@@ -84,6 +84,15 @@ impl Slots {
             .saturating_sub(u32::try_from(self.entries.len()).unwrap_or(u32::MAX))
     }
 
+    pub(super) fn held_by(&self, connection: usize) -> u32 {
+        let held = self
+            .entries
+            .values()
+            .filter(|slot| slot.connection == connection)
+            .count();
+        u32::try_from(held).unwrap_or(u32::MAX)
+    }
+
     pub(super) fn only_quarantined(&self) -> bool {
         self.entries
             .values()

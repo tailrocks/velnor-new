@@ -52,7 +52,7 @@ impl RustRunnerLauncher {
         self.disk_cap_gib.saturating_mul(GIB)
     }
 
-    fn machine_exists(&self) -> Result<bool, HostError> {
+    pub(super) fn machine_exists(&self) -> Result<bool, HostError> {
         let mut command = self.orb();
         command.args(["list", "-f", "json"]);
         let output = orb::run(command, self.deadline, true).map_err(failure)?;

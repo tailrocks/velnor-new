@@ -139,7 +139,7 @@ impl Run<'_> {
             if self.taken.contains(&(connection, request_id)) {
                 continue;
             }
-            if !matches!(self.admission(), Admission::Open { free } if free > 0) {
+            if !self.admits(connection) {
                 self.defer(connection);
                 continue;
             }
@@ -220,7 +220,7 @@ impl Run<'_> {
         {
             live.remember_default_branch(grant.default_branch(), Instant::now());
         }
-        if !matches!(self.admission(), Admission::Open { free } if free > 0) {
+        if !self.admits(connection) {
             self.defer(connection);
             self.advance(connection);
             return;
