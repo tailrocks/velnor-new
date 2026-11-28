@@ -1998,6 +1998,14 @@
               ]
             },
             {
+              "name": "velnor-runner-host",
+              "kind": "dev",
+              "manifest": "crates/velnor-runner-host/Cargo.toml",
+              "features": [
+                "test-support"
+              ]
+            },
+            {
               "name": "security-framework",
               "kind": "normal",
               "manifest": null,
@@ -2490,7 +2498,7 @@
     "crates/velnor-runner-cli/Cargo.toml": "e0ca4d4f9eb4babe27bfe7db17788b4d62ca77d0b752a99d079dbd89473691e7",
     "crates/velnor-runner-core/Cargo.toml": "840a5d400de507934a9977b52967e0e593e2e48ca5eadc248fae44cbca6f005e",
     "crates/velnor-runner-github/Cargo.toml": "2554a74db1c7c02032fb7ec7fad8c8ec56534affaf7a873516ebf4f413ea8251",
-    "crates/velnor-runner-host/Cargo.toml": "efd7f28979f470fbb33ec164e6fcecd2ec1f68706a28305f5704d1f2b5c1c91b",
+    "crates/velnor-runner-host/Cargo.toml": "caab91ce3fd2c5327969066591b97a5cbf3ae0045bdfa6715ff8f8ecc194e525",
     "crates/velnor-runner-image-manifest/Cargo.toml": "88138fa1bdeb8d4db2fbcf5f126cfb43aa182904d1e40ae8a09e848999d6da04",
     "crates/velnor-runner-qualification/Cargo.toml": "ec7d6d10f70bd284156c4f5849d6b3ca6c9fe90eb97f0ac93d79c9d9663ad731",
     "crates/velnor-runner/Cargo.toml": "50fb117a44114380598cc6f92ce159846ce4e7b81a8b2ddc12731fa67d923e5a",
