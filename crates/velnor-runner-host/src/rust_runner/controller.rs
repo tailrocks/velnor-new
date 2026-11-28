@@ -79,6 +79,11 @@ impl Context {
     }
 }
 
+enum Cleanup {
+    Owed,
+    Done,
+}
+
 enum Event {
     Polled {
         connection: usize,
@@ -95,17 +100,19 @@ enum Event {
     Checked {
         connection: usize,
         request_id: i64,
+        assigned: bool,
         result: Result<LaunchGrant, Refusal>,
     },
     Acquired {
         connection: usize,
         reservation: ReservationId,
+        request_id: i64,
         result: Result<Acquisition, ListenFault>,
     },
     Acked {
         connection: usize,
         message_id: i64,
-        result: Result<(), ListenFault>,
+        result: Result<github::Acked, ListenFault>,
     },
     Ended {
         reservation: ReservationId,
@@ -141,6 +148,7 @@ struct Run<'a> {
     connections: Vec<Live>,
     slots: Slots,
     taken: BTreeSet<(usize, i64)>,
+    refreshed_for: BTreeSet<(usize, i64)>,
     next_reservation: u64,
     tasks: JoinSet<Event>,
     machine_ok: bool,
@@ -148,6 +156,7 @@ struct Run<'a> {
     machine_probed: Instant,
     runner: &'a mut RunnerHealth,
     stopping: bool,
+    cleanup: Cleanup,
 }
 
 pub async fn run_rust_runner_host(
@@ -190,24 +199,36 @@ async fn run_with_health(
     if file_config != config {
         return Ok(RustRunnerExit::ConfigChanged);
     }
+    let cap = config
+        .host
+        .machine_disk_cap_gib()
+        .ok_or(HostError::Config)?;
     let cx = Context {
         state,
         config_sha256,
-        launcher,
+        launcher: launcher.with_machine_disk(cap, config.host.machine_disk.job_limit_gib),
     };
-    let (connections, _hold) = match startup::start(&cx, &config, &pats, shutdown).await? {
-        Started::Ready(connections, hold) => (connections, hold),
+    let (connections, _hold, wedged) = match startup::start(&cx, &config, &pats, shutdown).await? {
+        Started::Ready(connections, hold, wedged) => (connections, hold, wedged),
         Started::Shutdown => return Ok(RustRunnerExit::Shutdown),
         Started::ConfigChanged => return Ok(RustRunnerExit::ConfigChanged),
     };
     let capacity = config.host.max_jobs;
+    let mut slots = Slots::new(capacity);
+    for reservation in &wedged {
+        eprintln!(
+            "rust-runner quarantined reservation {reservation} at startup: its job directories cannot be removed; remove them in the velnor machine by hand, then restart the daemon"
+        );
+        slots.quarantine_at_startup(*reservation);
+    }
     let mut run = Run {
         cx,
         config,
         daemon_lock,
         connections,
-        slots: Slots::new(capacity),
+        slots,
         taken: BTreeSet::new(),
+        refreshed_for: BTreeSet::new(),
         next_reservation: 1,
         tasks: JoinSet::new(),
         machine_ok: true,
@@ -215,11 +236,12 @@ async fn run_with_health(
         machine_probed: Instant::now(),
         runner: health,
         stopping: false,
+        cleanup: Cleanup::Owed,
     };
     let result = run.serve(shutdown).await;
     if let Err(fault) = &result
         && !matches!(fault, ListenFault::Host(HostError::Lock))
-        && !run.stopping
+        && matches!(run.cleanup, Cleanup::Owed)
         && let Err(error) = run.stop().await
     {
         eprintln!("rust-runner cleanup after a controller error held: {error}");
@@ -245,7 +267,7 @@ impl Run<'_> {
                 _ = polls.tick() => {}
                 _ = tick.tick() => {
                     self.on_tick()?;
-                    if self.config_changed() && self.slots.is_empty() && self.idle() {
+                    if self.config_changed() && self.slots.only_quarantined() && self.idle() {
                         self.close_sessions().await;
                         return Ok(RustRunnerExit::ConfigChanged);
                     }
@@ -267,13 +289,15 @@ impl Run<'_> {
             Event::Checked {
                 connection,
                 request_id,
+                assigned,
                 result,
-            } => self.on_checked(connection, request_id, result),
+            } => self.on_checked(connection, request_id, assigned, result),
             Event::Acquired {
                 connection,
                 reservation,
+                request_id,
                 result,
-            } => self.on_acquired(connection, reservation, result),
+            } => self.on_acquired(connection, reservation, request_id, result),
             Event::Acked {
                 connection,
                 message_id,

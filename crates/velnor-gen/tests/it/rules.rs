@@ -93,6 +93,7 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
             timeout_minutes: 10,
             gate: None,
             skip_after_merge_group: None,
+            reuse: None,
             plan_outputs: Vec::new(),
             group_outputs: Vec::new(),
             reports_ignored: false,
@@ -111,6 +112,7 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
                     target_dir: None,
                     when: When::Success,
                     skip_after_merge_group: None,
+                    reuse: None,
                     skip_when_cold: false,
                     private_repo: false,
                     hosted_only: false,
@@ -310,6 +312,24 @@ fn an_env_value_whose_joined_expression_is_over_github_s_limit_is_refused() {
         violations(with_env(whole(21_001))).as_slice(),
         [Rule::ExpressionTooLong(21_001)]
     ));
+}
+
+#[test]
+fn a_step_condition_over_github_s_limit_is_refused() {
+    let conditioned = |length: usize| {
+        let mut step = run("echo");
+        step.condition = Some(format!("${{{{ {} }}}}", "a".repeat(length)));
+        violations(step)
+    };
+    assert_eq!(conditioned(21_000), Vec::new());
+    assert_eq!(conditioned(21_001), [Rule::ConditionTooLong(21_001)]);
+}
+
+#[test]
+fn a_step_condition_is_measured_in_utf16_units_like_github() {
+    let mut step = run("echo");
+    step.condition = Some(format!("${{{{ {} }}}}", "\u{1F600}".repeat(10_501)));
+    assert_eq!(violations(step), [Rule::ConditionTooLong(21_002)]);
 }
 
 #[test]

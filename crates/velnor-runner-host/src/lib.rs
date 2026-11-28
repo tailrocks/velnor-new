@@ -42,6 +42,7 @@ mod launch_identity;
 mod listen;
 #[cfg(feature = "local-mode")]
 pub mod local;
+mod path_trust;
 mod plist;
 mod readiness;
 mod readiness_scan;
@@ -57,7 +58,7 @@ pub use assign::{Offer, offer};
 pub use completion_admin::{CompletionAdminClient, CompletionAdminSession};
 pub use config::{
     ApprovedJobAuthorityPolicy, ConnectionId, DeveloperImages, DockerConfig, HostConfig,
-    HostLimits, JobAuthorityRole, KeychainReference, LaunchMode, MAX_HOST_TOML_BYTES,
+    HostLimits, JobAuthorityRole, KeychainReference, LaunchMode, MAX_HOST_TOML_BYTES, MachineDisk,
     PullRequestRule, RepositoryConnection, RunnerPlatform, ScaleSetSelector, SourcePolicy,
     SourcePolicyMode, WorkflowEvent, build_job_authority_policy_json,
 };
@@ -100,14 +101,15 @@ pub use launch::{
 };
 pub use launch_blocking::ListenFault;
 pub use listen::queue_path;
-pub use plist::{keychain_import_argv, launch_agent_plist};
+pub use path_trust::{untrusted_launch_environment, untrusted_path};
+pub use plist::{is_plist_text, keychain_import_argv, launch_agent_plist};
 pub use readiness::{Readiness, doctor_json, readiness_for_empty, status_json};
 pub use readiness_scan::{READINESS_BUDGET, controller_readiness};
 pub use reconcile::{
     IntentRow, LaunchPhase, Reconcile, ReleaseFact, before_advertise, occupies, release_permitted,
 };
 pub use rust_runner::{
-    ConnectionPats, HostHold, MachineProcess, ReservationId, RunningJob, RustRunnerExit,
+    ConnectionPats, GuestUser, HostHold, MachineProcess, ReservationId, RunningJob, RustRunnerExit,
     RustRunnerLauncher, install_rust_runner_launcher, run_rust_runner_host,
 };
 pub use scale_set::{EnsureError, EnsuredSet, product_runner_groups};
