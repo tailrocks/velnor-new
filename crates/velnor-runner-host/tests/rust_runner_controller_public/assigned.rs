@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::checks::{acquire_ids, assert_clean, runner_name};
-use super::events::wait_for;
+use super::events::{Event, wait_for};
 use super::fixtures::{
     TestResult, WORKFLOW, assigned, push_offer, with_acquire_returns, with_jit_failures,
 };
@@ -40,9 +40,9 @@ pub(super) fn never_goes_to_jit_from_an_unapproved_source(test: &str) -> TestRes
             .iter()
             .any(|event| event.label == "message.delete" && event.field("id") == "99")
     });
-    assert!(acquire_ids(&world).is_empty());
+    assert_eq!(acquire_ids(&world), Vec::<String>::new());
     assert!(world.gh("jit").is_empty());
-    assert!(!world.events().iter().any(|event| event.is_runner_start()));
+    assert!(!world.events().iter().any(Event::is_runner_start));
     world.stop()?;
     assert_eq!(world.finish(30)?, "Ok(Shutdown)");
     assert_clean(&world, "1");
@@ -73,7 +73,7 @@ pub(super) fn gives_up_after_a_failed_jit(test: &str) -> TestResult<()> {
     );
     let events = world.events();
     assert!(!events.iter().any(|event| event.label == "acquire"));
-    assert!(!events.iter().any(|event| event.is_runner_start()));
+    assert!(!events.iter().any(Event::is_runner_start));
     assert!(
         events.iter().any(|event| {
             event.label == "runner.delete" && event.field("name") == runner_name(1)
