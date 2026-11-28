@@ -8,7 +8,7 @@ use crate::error::HostError;
 
 use super::{canonical_json, count, digest};
 
-const MAX_POLICY_BYTES: usize = 256 * 1024;
+const MAX_POLICY_BYTES: usize = velnor_model::JobAuthorityLimit::PolicyBytes.max();
 
 pub(super) async fn validate(connection: &turso::Connection) -> Result<(), HostError> {
     let mut rows = connection
