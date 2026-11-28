@@ -12,6 +12,10 @@ pub trait GitHub {
     fn get(&self, path: &str) -> Result<String, CiError>;
 }
 
+pub trait GitHubGraphql: GitHub {
+    fn graphql(&self, query: &str, variables: &str) -> Result<String, CiError>;
+}
+
 pub trait GitHubWrite: GitHub {
     fn wait(&self, duration: Duration);
     fn upload(&self, url: &str, bytes: &[u8]) -> Result<String, CiError>;

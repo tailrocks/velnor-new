@@ -5,10 +5,11 @@ use std::error::Error;
 
 use serde_json::json;
 
-use crate::private_check::{BASE_SHA, GROUP_SHA, OTHER_SHA, Outcome, check_graphql, graphql_entries};
+use crate::private_check::{
+    BASE_SHA, GROUP_SHA, OTHER_SHA, Outcome, check_graphql, graphql_entries,
+};
 
 type TestResult = Result<(), Box<dyn Error>>;
-
 
 fn refused(outcome: &Outcome) {
     assert!(outcome.output.status.success(), "{:?}", outcome.output);

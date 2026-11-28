@@ -8,19 +8,22 @@ use ureq::RequestBuilder;
 use ureq::http::{Response, StatusCode};
 
 use crate::error::CiError;
-use crate::github::{GitHub, GitHubWrite};
+use crate::github::{GitHub, GitHubGraphql, GitHubWrite};
 use crate::release_family::GitHubPost;
 
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
+const REST_VERSION_SUFFIX: &str = "/api/v3";
+const GRAPHQL_VERSION_SUFFIX: &str = "/api/graphql";
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
 
 #[derive(Debug)]
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,
+    graphql: String,
     token: String,
 }
 
@@ -36,7 +39,16 @@ impl HttpGitHub {
             )
             .build()
             .into();
-        Self { agent, api, token }
+        let graphql = match api.strip_suffix(REST_VERSION_SUFFIX) {
+            Some(root) => format!("{root}{GRAPHQL_VERSION_SUFFIX}"),
+            None => format!("{api}/graphql"),
+        };
+        Self {
+            agent,
+            api,
+            graphql,
+            token,
+        }
     }
 
     fn signed<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
@@ -179,6 +191,29 @@ impl GitHubPost for HttpGitHub {
                 .header("Content-Type", "application/json")
                 .send(json),
         )
+    }
+}
+
+impl GitHubGraphql for HttpGitHub {
+    fn graphql(&self, query: &str, variables: &str) -> Result<String, CiError> {
+        let variables: serde_json::Value = serde_json::from_str(variables)
+            .map_err(|e| CiError::new(format!("GraphQL variables are not JSON: {e}")))?;
+        let request = serde_json::json!({ "query": query, "variables": variables }).to_string();
+        let answer = body(
+            "POST graphql",
+            self.signed(self.agent.post(&self.graphql))
+                .header("Content-Type", "application/json")
+                .send(request),
+        )?;
+        let parsed: serde_json::Value = serde_json::from_str(&answer)
+            .map_err(|e| CiError::new(format!("POST graphql is not readable: {e}")))?;
+        match parsed.get("errors").and_then(serde_json::Value::as_array) {
+            Some(errors) if !errors.is_empty() => Err(CiError::new(format!(
+                "POST graphql failed: {}",
+                clean(&serde_json::Value::Array(errors.clone()).to_string())
+            ))),
+            _ => Ok(answer),
+        }
     }
 }
 
