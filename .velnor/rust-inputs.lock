@@ -72,6 +72,7 @@ generator/samples/helper-lock/view/mise.toml	velnor-gen	crates/velnor-gen/Cargo.
 generator/samples/helper-source/view/.velnor/rust-ci.lock	velnor-gen	crates/velnor-gen/Cargo.toml
 generator/samples/lab/view/.velnor/rust-ci.lock	velnor-ci	crates/velnor-ci/Cargo.toml
 generator/samples/lab/view/mise.lock	velnor-ci	crates/velnor-ci/Cargo.toml
+generator/samples/lab/view/mise.toml	velnor-ci	crates/velnor-ci/Cargo.toml
 mise.lock	velnor-runner	crates/velnor-runner/Cargo.toml
 mise.toml	velnor-runner	crates/velnor-runner/Cargo.toml
 rust-toolchain.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
