@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_runner_github::{InnerKind, ParsedBatch, Poll};
+use velnor_runner_github::{InnerJob, InnerKind, ParsedBatch, Poll};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offer {
@@ -58,6 +58,13 @@ fn is_superseded_by_assigned(batch: &ParsedBatch, job: &velnor_runner_github::In
     })
 }
 
+pub(crate) fn active_offer_job(batch: &ParsedBatch, request_id: i64) -> Option<&InnerJob> {
+    batch
+        .jobs
+        .iter()
+        .find(|job| is_active_offer_job(batch, job) && job.request_id == Some(request_id))
+}
+
 fn available_ids(batch: &ParsedBatch) -> Vec<i64> {
     batch
         .jobs
@@ -66,3 +73,6 @@ fn available_ids(batch: &ParsedBatch) -> Vec<i64> {
         .filter_map(|job| job.request_id)
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

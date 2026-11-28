@@ -83,9 +83,8 @@ where
     let Some((batch, request_id)) = assignment(polled)? else {
         return Ok(ScopedProvisioningOutcome::NoStart);
     };
-    let already_assigned = batch.jobs.iter().any(|job| {
-        job.kind == velnor_runner_github::InnerKind::Assigned && job.request_id == Some(request_id)
-    });
+    let already_assigned = crate::assign::active_offer_job(batch, request_id)
+        .is_some_and(|job| job.kind == velnor_runner_github::InnerKind::Assigned);
     acquire_authorized_request_inner(
         lane,
         ctx,

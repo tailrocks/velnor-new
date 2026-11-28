@@ -113,13 +113,13 @@ pub(super) fn gives_up_after_a_failed_jit_following_an_acquire(test: &str) -> Te
         world
             .child_stderr()
             .lines()
-            .any(|line| line.starts_with("rust_runner_job=cleaned reservation=1 "))
+            .any(|line| line.starts_with("rust_runner_job=cleaned reservation=2 "))
     });
     let events = world.events();
     assert!(!events.iter().any(Event::is_runner_start));
     assert!(
         events.iter().any(|event| {
-            event.label == "runner.delete" && event.field("name") == runner_name(1)
+            event.label == "runner.delete" && event.field("name") == runner_name(2)
         })
     );
     world.stop()?;
