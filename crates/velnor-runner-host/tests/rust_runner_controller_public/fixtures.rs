@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use velnor_runner_host::{ConnectionId, HostConfig, build_job_authority_policy_json};
 
+use super::harness::CAP_GIB;
+
 pub(super) const WORKFLOW: &str = "name: ci\non: [push, pull_request]\njobs:\n  build:\n    runs-on: velnor-mac\n    steps:\n      - run: echo ok\n";
 pub(super) const OTHER_WORKFLOW: &str = "name: ci\non: [push]\njobs:\n  build:\n    runs-on: velnor-mac\n    steps:\n      - run: echo other\n";
 const SOURCE_SHA: &str = "1111111111111111111111111111111111111111";
@@ -259,9 +261,12 @@ fn host_toml_with(
          [host]\n\
          launch_mode = \"rust-runner\"\n\
          max_jobs = {max_jobs}\n\
+         [host.machine_disk]\n\
+         store_budget_gib = {budget}\n\
          [docker]\n\
          platform = \"linux/arm64\"\n",
         policy = source_policy,
+        budget = CAP_GIB - 72 * u64::from(max_jobs),
     );
     let config = HostConfig::parse_draft(&base)?;
     let id = ConnectionId::parse("lab")?;

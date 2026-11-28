@@ -10,9 +10,11 @@ pub const MAX_HOST_TOML_BYTES: u64 = 1_048_576;
 
 mod connection;
 mod developer_images;
+mod docker;
 mod job_authority;
 mod keychain_reference;
 mod launch_mode;
+mod machine_disk;
 mod platform;
 mod registration;
 mod release_read;
@@ -20,6 +22,8 @@ mod source_policy;
 
 pub use connection::{ConnectionId, RepositoryConnection, ScaleSetSelector};
 pub use developer_images::DeveloperImages;
+pub use docker::DockerConfig;
+use docker::validate_docker;
 pub(crate) use job_authority::require_current_journal_policy;
 #[cfg(feature = "local-mode")]
 pub(crate) use job_authority::require_current_json_policy;
@@ -32,6 +36,8 @@ pub use job_authority::{
 pub use keychain_reference::KeychainReference;
 pub(crate) use keychain_reference::off_runtime;
 pub use launch_mode::LaunchMode;
+pub use machine_disk::MachineDisk;
+pub(crate) use machine_disk::{DEFAULT_JOB_LIMIT_GIB, DEFAULT_ONE_JOB_CAP_GIB};
 pub use platform::RunnerPlatform;
 use release_read::{ReleaseReadConfig, validate_release_read};
 pub use source_policy::{PullRequestRule, SourcePolicy, SourcePolicyMode, WorkflowEvent};
@@ -67,29 +73,21 @@ pub struct HostLimits {
     pub launch_mode: LaunchMode,
 
     #[serde(default)]
+    pub machine_disk: MachineDisk,
+
+    #[serde(default)]
     pub(crate) resources: Option<ResourceBudgetConfig>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DockerConfig {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub context: Option<String>,
-
-    pub platform: String,
-
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub endpoint: Option<String>,
-}
-
-impl DockerConfig {
-    pub(crate) fn endpoint(&self) -> Result<&str, HostError> {
-        self.endpoint.as_deref().ok_or(HostError::Config)
-    }
 }
 
 const fn default_max_jobs() -> u32 {
     1
+}
+
+impl HostLimits {
+    #[must_use]
+    pub fn machine_disk_cap_gib(&self) -> Option<u64> {
+        self.machine_disk.cap_gib(u64::from(self.max_jobs))
+    }
 }
 
 impl HostConfig {
@@ -131,7 +129,9 @@ impl HostConfig {
     }
 
     pub(crate) fn validate(&self) -> Result<(), HostError> {
-        if self.schema != 2 || self.host.max_jobs == 0 {
+        let disk_unsound = self.host.launch_mode == LaunchMode::RustRunner
+            && self.host.machine_disk_cap_gib().is_none();
+        if self.schema != 2 || self.host.max_jobs == 0 || disk_unsound {
             return Err(HostError::Config);
         }
         validate_connections(&self.connections)?;
@@ -263,6 +263,7 @@ impl HostConfig {
             host: HostTomlLimits {
                 max_jobs: self.host.max_jobs,
                 launch_mode: self.host.launch_mode,
+                machine_disk: self.host.machine_disk,
                 resources: self
                     .host
                     .resources
@@ -299,6 +300,8 @@ struct HostToml<'a> {
 struct HostTomlLimits {
     max_jobs: u32,
     launch_mode: LaunchMode,
+    #[serde(skip_serializing_if = "MachineDisk::is_default")]
+    machine_disk: MachineDisk,
     #[serde(skip_serializing_if = "Option::is_none")]
     resources: Option<HostTomlResources>,
 }
@@ -310,48 +313,6 @@ struct HostTomlResources {
     dind_cpu_millicores: u64,
     dind_memory_bytes: u64,
     operational_memory_reserve_bytes: u64,
-}
-
-fn validate_docker(
-    docker: &DockerConfig,
-    resources: Option<&ResourceBudgetConfig>,
-    max_jobs: u32,
-    connections: &[RepositoryConnection],
-    launch_mode: LaunchMode,
-) -> Result<(), HostError> {
-    let platform = RunnerPlatform::parse(&docker.platform).ok_or(HostError::Config)?;
-    match launch_mode {
-        LaunchMode::RustRunner
-            if platform == RunnerPlatform::LinuxArm64
-                && resources.is_none()
-                && docker.context.is_none()
-                && docker.endpoint.is_none() =>
-        {
-            Ok(())
-        }
-        LaunchMode::RustRunner => Err(HostError::Config),
-        LaunchMode::OfficialRunner => {
-            let (Some(resources), Some(context), Some(endpoint)) = (
-                resources,
-                docker.context.as_deref(),
-                docker.endpoint.as_deref(),
-            ) else {
-                return Err(HostError::Config);
-            };
-            if context.is_empty() || !unix_endpoint(endpoint) {
-                return Err(HostError::Config);
-            }
-            resources.validate()?.pair().docker_limits(max_jobs)?;
-            if connections
-                .iter()
-                .all(|connection| platform.routes(&connection.scale_set))
-            {
-                Ok(())
-            } else {
-                Err(HostError::PlatformSelector)
-            }
-        }
-    }
 }
 
 fn validate_connections(connections: &[RepositoryConnection]) -> Result<(), HostError> {
@@ -384,12 +345,4 @@ fn validate_connections(connections: &[RepositoryConnection]) -> Result<(), Host
         }
     }
     Ok(())
-}
-
-fn unix_endpoint(endpoint: &str) -> bool {
-    endpoint.starts_with("unix://")
-        && !endpoint
-            .chars()
-            .any(|ch| ch.is_control() || ch.is_whitespace())
-        && crate::docker_client::unix_socket_path(endpoint).is_ok()
 }
