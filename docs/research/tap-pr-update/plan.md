@@ -123,7 +123,37 @@ gh api --method PATCH repos/tailrocks/velnor-lab -F allow_auto_merge=$ORIGINAL_A
 For pull-request timeline evidence, save the timeline, review authors, and auto-merge enabler with this query (substitute the recorded pull-request number):
 
 ```sh
-gh api graphql -F number=$PR -f query='query($number:Int!){repository(owner:"tailrocks",name:"velnor-lab"){pullRequest(number:$number){author{login} mergedBy{__typename login} headRefOid title body state mergedAt mergeCommit{oid} reviewDecision mergeStateStatus autoMergeRequest{enabledAt enabledBy{__typename} mergeMethod commitHeadline commitBody} timelineItems(first:100){nodes{__typename ... on AutoMergeEnabledEvent{createdAt enabler{login}} ... on PullRequestReview{author{login} state submittedAt}}}}}}'
+gh api graphql -F number=$PR -f query='
+query($number:Int!) {
+  repository(owner:"tailrocks", name:"velnor-lab") {
+    pullRequest(number:$number) {
+      author { login }
+      mergedBy { __typename login }
+      headRefOid
+      title
+      body
+      state
+      mergedAt
+      mergeCommit { oid }
+      reviewDecision
+      mergeStateStatus
+      autoMergeRequest {
+        enabledAt
+        enabledBy { __typename }
+        mergeMethod
+        commitHeadline
+        commitBody
+      }
+      timelineItems(first:100) {
+        nodes {
+          __typename
+          ... on AutoMergeEnabledEvent { createdAt enabler { login } }
+          ... on PullRequestReview { author { login } state submittedAt }
+        }
+      }
+    }
+  }
+}'
 ```
 
 For branch absence and cleanup, compare each returned `matching-refs` `ref` to the exact recorded ref; a prefix match is not proof of an exact branch. Record the settings projection from the repository GET before and after cleanup and compare the two JSON projections with `jq -S`.
