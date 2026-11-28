@@ -96,6 +96,10 @@ public_test!(
     assigned::gives_up_after_a_failed_jit
 );
 public_test!(
+    rust_runner_controller_gives_up_after_a_failed_jit_for_an_assigned_offer_after_an_acquire,
+    assigned::gives_up_after_a_failed_jit_following_an_acquire
+);
+public_test!(
     rust_runner_controller_never_acquires_unapproved_source,
     source::run
 );
