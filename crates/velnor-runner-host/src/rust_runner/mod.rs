@@ -25,6 +25,7 @@ mod trusted;
 pub use controller::{
     CONTROLLER_STOP_BUDGET, ConnectionPats, RustRunnerExit, run_rust_runner_host,
 };
+pub(crate) use job::JobBreach;
 pub use job::RunningJob;
 pub use paths::ReservationId;
 pub use processes::MachineProcess;

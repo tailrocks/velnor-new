@@ -184,6 +184,7 @@ export function guestCommand(guest: Guest, rest: string[]): number | undefined {
       say(`    Free (estimated):\t\t ${guest.setting("FAKE_GUEST_FREE") || String(2 ** 50)}\t(min: 0)\n`);
       return 0;
     case "cat":
+    case "/usr/bin/cat":
       try {
         say(readFileSync(real(guest, rest[1]), "utf8"));
         return 0;

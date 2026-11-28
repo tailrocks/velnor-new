@@ -9,16 +9,39 @@ use zeroize::Zeroizing;
 use super::frames;
 use super::machine::failure;
 use super::{
-    GUEST_RUNNER, GuestUser, JobPaths, ReservationId, RustRunnerLauncher, TrustedFacts,
+    GUEST_RUNNER, GuestUser, JobPaths, ReservationId, RustRunnerLauncher, TrustedFacts, orb,
     runner_binary,
 };
 use crate::error::{HostError, RustRunnerFailure};
+
+#[cfg(test)]
+mod tests;
+
+const BREACH_EXIT: i32 = 125;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum JobBreach {
+    Disk,
+    ForeignDevice,
+    MachineFull,
+    Processes,
+    Memory,
+    Killed,
+}
+
+#[derive(serde::Deserialize)]
+struct BreachRecord {
+    breach: JobBreach,
+}
 
 #[must_use]
 #[derive(Debug)]
 pub struct RunningJob {
     child: tokio::process::Child,
     binary: String,
+    launcher: RustRunnerLauncher,
+    reservation: ReservationId,
 }
 
 impl RustRunnerLauncher {
@@ -35,7 +58,12 @@ impl RustRunnerLauncher {
         let frames = frames::encode(jit.expose(), &facts.to_file())
             .ok_or_else(|| failure(RustRunnerFailure::FrameDelivery))?;
         let child = self.spawn_sandbox(reservation, &paths, user, frames)?;
-        Ok(RunningJob { child, binary })
+        Ok(RunningJob {
+            child,
+            binary,
+            launcher: self.clone(),
+            reservation,
+        })
     }
 
     fn spawn_sandbox(
@@ -86,6 +114,18 @@ impl RunningJob {
         status.map_err(|_| failure(RustRunnerFailure::Wait))
     }
 
+    pub(crate) async fn breach(&self, status: ExitStatus) -> Option<JobBreach> {
+        if status.code() != Some(BREACH_EXIT) {
+            return None;
+        }
+        let launcher = self.launcher.clone();
+        let reservation = self.reservation;
+        tokio::task::spawn_blocking(move || launcher.read_breach(reservation))
+            .await
+            .ok()
+            .flatten()
+    }
+
     pub async fn stop(mut self) -> Result<(), HostError> {
         if let Some(pid) = self.child.id().and_then(|id| i32::try_from(id).ok())
             && let Some(group) = Pid::from_raw(pid)
@@ -96,5 +136,21 @@ impl RunningJob {
         reaped
             .map(drop)
             .map_err(|_| failure(RustRunnerFailure::Wait))
+    }
+}
+
+impl RustRunnerLauncher {
+    fn read_breach(&self, reservation: ReservationId) -> Option<JobBreach> {
+        let mut command = self.guest();
+        command
+            .arg("/usr/bin/cat")
+            .arg(JobPaths::of(reservation).guest_breach_file());
+        let finished = orb::run(command, self.deadline, true).ok()?;
+        if !finished.status.success() {
+            return None;
+        }
+        serde_json::from_slice::<BreachRecord>(&finished.stdout)
+            .ok()
+            .map(|record| record.breach)
     }
 }

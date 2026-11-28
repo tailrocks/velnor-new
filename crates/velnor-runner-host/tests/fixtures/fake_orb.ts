@@ -273,6 +273,10 @@ function runner(rest: string[]): never {
     child.kill();
   }
   rmSync(jobs, { recursive: true, force: true });
+  if (setting("FAKE_RUNNER_BREACH") !== "") {
+    mkdirSync(jobs, { recursive: true });
+    writeFileSync(`${jobs}/breach.json`, `{"breach":"${setting("FAKE_RUNNER_BREACH")}"}\n`);
+  }
   return finish(Number(setting("FAKE_RUNNER_EXIT") || "0"));
 }
 

@@ -126,7 +126,7 @@ public_test!(
 );
 public_test!(
     rust_runner_controller_degrades_after_three_failed_runner_exits,
-    runners::run
+    runners::counts_failures_not_breaches
 );
 public_test!(
     rust_runner_controller_keeps_the_runner_health_across_a_config_reload,
