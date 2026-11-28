@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
-import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { constants, createReadStream } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { lsLines, untrustedPath } from "./install-velnor-runner-trust";
 
 export const EXIT_DIRTY = 2;
 export const EXIT_UNTRUSTED = 3;
@@ -13,7 +14,7 @@ const PT_INTERP = 3;
 const ELFCLASS64 = 2;
 const ELFDATA2LSB = 1;
 const MODE_OWNER_ONLY = 0o700;
-const TEMP_PATTERN = /^\.velnor-runner\..+\.tmp$/;
+const TEMP_PATTERN = /^\.velnor-runner\.([0-9]+)\.[0-9a-f]+\.tmp$/;
 
 export class InstallError extends Error {
   constructor(
@@ -93,25 +94,39 @@ export async function ensureDestination(destination: string, uid: number): Promi
   const directory = dirname(destination);
   await mkdir(directory, { recursive: true, mode: MODE_OWNER_ONLY });
   const info = await lstat(directory);
-  if (!info.isDirectory() || info.uid !== uid || (info.mode & 0o022) !== 0) {
-    throw new InstallError(`${directory} must be a directory owned by uid ${uid} that group and other cannot write`, EXIT_UNTRUSTED);
+  if (!info.isDirectory() || info.uid !== uid) {
+    throw new InstallError(`${directory} must be a directory owned by uid ${uid}`, EXIT_UNTRUSTED);
+  }
+  const untrusted = await untrustedPath(directory, uid, "directory");
+  if (untrusted !== undefined) {
+    throw new InstallError(`${untrusted} is not trusted: every directory on the path must be owned by uid ${uid} or root, closed to group and other writes unless sticky, and free of write ACLs`, EXIT_UNTRUSTED);
+  }
+}
+
+function pidIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
 export async function sweepStaleTemps(directory: string): Promise<string[]> {
-  const stale = (await readdir(directory)).filter((name) => TEMP_PATTERN.test(name));
+  const stale = (await readdir(directory)).filter((name) => {
+    const pid = TEMP_PATTERN.exec(name)?.[1];
+    return pid !== undefined && !pidIsAlive(Number(pid));
+  });
   await Promise.all(stale.map((name) => rm(join(directory, name), { force: true })));
   return stale;
 }
 
-async function aclLines(path: string): Promise<number> {
-  if (process.platform !== "darwin") {
-    return 1;
+async function fileSha256(path: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk as Buffer);
   }
-  const listing = Bun.spawn(["/bin/ls", "-lde", path], { stdout: "pipe", stderr: "inherit" });
-  const text = await new Response(listing.stdout).text();
-  await listing.exited;
-  return text.split("\n").filter((line) => line !== "").length;
+  return hash.digest("hex");
 }
 
 export async function matchesTrust(path: string, uid: number, sha256: string): Promise<boolean> {
@@ -119,10 +134,11 @@ export async function matchesTrust(path: string, uid: number, sha256: string): P
   if (info === undefined || !info.isFile() || info.uid !== uid || (info.mode & 0o777) !== MODE_OWNER_ONLY) {
     return false;
   }
-  if ((await aclLines(path)) !== 1) {
+  const listing = await lsLines(path);
+  if (listing === undefined || listing.length > 1) {
     return false;
   }
-  return sha256Hex(new Uint8Array(await Bun.file(path).arrayBuffer())) === sha256;
+  return (await fileSha256(path)) === sha256;
 }
 
 export async function installAtomically(bytes: Uint8Array, destination: string, uid: number): Promise<Installed> {

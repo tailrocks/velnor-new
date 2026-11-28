@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +14,7 @@ import {
   sha256Hex,
   sweepStaleTemps,
 } from "./install-velnor-runner-lib";
+import { allowsWrite } from "./install-velnor-runner-trust";
 
 const uid = process.getuid?.() ?? -1;
 const script = new URL("./install-velnor-runner.ts", import.meta.url).pathname;
@@ -30,12 +31,8 @@ function elf(machine: number, segmentTypes: readonly number[], head: readonly nu
   return bytes;
 }
 
-async function scratch(): Promise<string> {
-  return mkdtemp(join(tmpdir(), "install-velnor-runner-"));
-}
-
-async function within<T>(body: (directory: string) => Promise<T>): Promise<T> {
-  const directory = await scratch();
+async function within<T>(body: (directory: string) => Promise<T>, parent: string = tmpdir()): Promise<T> {
+  const directory = await mkdtemp(join(parent, "install-velnor-runner-"));
   try {
     return await body(directory);
   } finally {
@@ -106,18 +103,20 @@ test("a changed binary replaces the destination atomically and a wrong-mode file
     expect(await readdir(directory)).toEqual(["velnor-runner"]);
   }));
 
-test("stale temp files of a killed run are swept and other files stay", () =>
+test("temp files of dead runs are swept, a live run's temp and other files stay", () =>
   within(async (directory) => {
-    await writeFile(join(directory, ".velnor-runner.123.abc.tmp"), "x");
-    await writeFile(join(directory, ".velnor-runner.9.def.tmp"), "y");
+    const live = `.velnor-runner.${process.pid}.abc.tmp`;
+    await writeFile(join(directory, ".velnor-runner.99999999.abc.tmp"), "x");
+    await writeFile(join(directory, ".velnor-runner.99999998.def.tmp"), "y");
+    await writeFile(join(directory, live), "live");
     await writeFile(join(directory, "velnor-runner"), "keep");
     await writeFile(join(directory, ".other.tmp"), "keep");
     const swept = await sweepStaleTemps(directory);
-    expect(swept.sort()).toEqual([".velnor-runner.123.abc.tmp", ".velnor-runner.9.def.tmp"]);
-    expect((await readdir(directory)).sort()).toEqual([".other.tmp", "velnor-runner"]);
+    expect(swept.sort()).toEqual([".velnor-runner.99999998.def.tmp", ".velnor-runner.99999999.abc.tmp"]);
+    expect((await readdir(directory)).sort()).toEqual([".other.tmp", live, "velnor-runner"]);
   }));
 
-test("a relative, symlinked or directory destination and a group-writable directory are refused", () =>
+test("a relative, symlinked or directory destination is refused", () =>
   within(async (directory) => {
     expect(await exitCodeOf(ensureDestination("relative/velnor-runner", uid))).toBe(3);
     await writeFile(join(directory, "target"), "t");
@@ -125,10 +124,161 @@ test("a relative, symlinked or directory destination and a group-writable direct
     expect(await exitCodeOf(ensureDestination(join(directory, "link"), uid))).toBe(3);
     await mkdir(join(directory, "as-directory"));
     expect(await exitCodeOf(ensureDestination(join(directory, "as-directory"), uid))).toBe(3);
+    await mkdir(join(directory, "real"));
+    await symlink(join(directory, "real"), join(directory, "linked-bin"));
+    expect(await exitCodeOf(ensureDestination(join(directory, "linked-bin", "velnor-runner"), uid))).toBe(3);
+  }));
+
+async function refusalFor(parent: string, mode: number): Promise<string> {
+  await mkdir(parent, { mode });
+  await chmod(parent, mode);
+  const error = await ensureDestination(join(parent, "bin", "velnor-runner"), uid).then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  );
+  expect(error).toBeInstanceOf(InstallError);
+  expect((error as InstallError).code).toBe(3);
+  return (error as InstallError).message;
+}
+
+test("an ancestor directory that group or other can write is refused and named", () =>
+  within(async (directory) => {
+    for (const mode of [0o777, 0o775, 0o757]) {
+      const parent = join(directory, `open-${mode.toString(8)}`);
+      expect(await refusalFor(parent, mode)).toContain(parent);
+    }
+  }));
+
+test("the sticky bit on a directory the installer owns does not admit other writers", () =>
+  within(async (directory) => {
+    const parent = join(directory, "sticky");
+    expect(await refusalFor(parent, 0o1777)).toContain(parent);
+  }));
+
+test("a root-owned sticky directory such as /tmp admits an installer-owned child", () =>
+  within(async (directory) => {
+    await ensureDestination(join(directory, "bin", "velnor-runner"), uid);
+    expect((await stat(join(directory, "bin"))).mode & 0o777).toBe(0o700);
+  }, "/tmp"));
+
+test("a symlinked ancestor is followed and its target judged", () =>
+  within(async (directory) => {
     const open = join(directory, "open");
-    await mkdir(open, { mode: 0o777 });
-    await Bun.spawn(["chmod", "777", open]).exited;
-    expect(await exitCodeOf(ensureDestination(join(open, "velnor-runner"), uid))).toBe(3);
+    await mkdir(open);
+    await chmod(open, 0o777);
+    await symlink(open, join(directory, "via"));
+    const error = await ensureDestination(join(directory, "via", "bin", "velnor-runner"), uid).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+    expect((error as InstallError).message).toContain(open);
+  }));
+
+test.skipIf(process.platform !== "darwin")("a leaf directory with a write-granting ACL is refused", () =>
+  within(async (directory) => {
+    const leaf = join(directory, "acl");
+    await mkdir(leaf, { mode: 0o700 });
+    expect(await Bun.spawn(["chmod", "+a", "everyone allow write,add_file", leaf]).exited).toBe(0);
+    expect(await exitCodeOf(ensureDestination(join(leaf, "velnor-runner"), uid))).toBe(3);
+  }));
+
+test("only an ACL entry that allows a writing permission counts", () => {
+  for (const name of ["write", "append", "add_file", "add_subdirectory", "delete_child", "delete", "writesecurity", "chown"]) {
+    expect(allowsWrite(` 0: group:everyone allow read,${name}`)).toBe(true);
+  }
+  expect(allowsWrite(" 0: user:x allow read,execute")).toBe(false);
+  expect(allowsWrite(" 0: user:x deny write")).toBe(false);
+  expect(allowsWrite("drwx------  2 u  g  64 Nov  1 12:00 name")).toBe(false);
+});
+
+test("a file with the right digest but the wrong mode is replaced", () =>
+  within(async (directory) => {
+    const destination = join(directory, "velnor-runner");
+    const bytes = elf(183, [1]);
+    await writeFile(destination, bytes, { mode: 0o755 });
+    expect((await installAtomically(bytes, destination, uid)).replaced).toBe(true);
+    expect((await stat(destination)).mode & 0o777).toBe(0o700);
+  }));
+
+async function failedInstall(directory: string): Promise<NodeJS.ErrnoException> {
+  const destination = join(directory, "velnor-runner");
+  await mkdir(join(destination, "occupied"), { recursive: true });
+  const error = await installAtomically(elf(183, [1]), destination, uid).then(
+    () => undefined,
+    (thrown: unknown) => thrown,
+  );
+  return error as NodeJS.ErrnoException;
+}
+
+test("the staged file lives in the destination directory", () =>
+  within(async (directory) => {
+    const error = await failedInstall(directory);
+    expect(error.path?.startsWith(`${directory}/.velnor-runner.`)).toBe(true);
+  }));
+
+test("a failed install leaves no temp file behind", () =>
+  within(async (directory) => {
+    await failedInstall(directory);
+    expect(await readdir(directory)).toEqual(["velnor-runner"]);
+  }));
+
+async function runMain(directory: string, cargoOutput: Uint8Array | undefined, repository: string): Promise<{ out: string; err: string; status: number }> {
+  const bin = join(directory, "fakebin");
+  await mkdir(bin, { recursive: true });
+  const artifact = join(directory, "artifact");
+  await writeFile(artifact, cargoOutput ?? "");
+  const line = JSON.stringify({ reason: "compiler-artifact", target: { name: "velnor-runner", kind: ["bin"] }, executable: artifact });
+  await writeFile(join(bin, "cargo"), `#!/bin/sh\nprintf '%s\\n' '${line}'\n`, { mode: 0o755 });
+  const child = Bun.spawn([process.execPath, script, join(directory, "dest", "velnor-runner")], {
+    cwd: repository,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [out, err, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  return { out, err, status };
+}
+
+async function cleanRepository(directory: string): Promise<string> {
+  const repository = join(directory, "repo");
+  await mkdir(repository);
+  const git = async (...args: string[]) => {
+    const child = Bun.spawn(["git", "-C", repository, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { stdout: "ignore", stderr: "ignore" });
+    expect(await child.exited).toBe(0);
+  };
+  await git("init", "-q");
+  await writeFile(join(repository, "README.md"), "a\n");
+  await git("add", "README.md");
+  await git("commit", "-q", "-m", "init");
+  return repository;
+}
+
+test("main prints four lines and prints the same on a second run", () =>
+  within(async (directory) => {
+    const repository = await cleanRepository(directory);
+    const bytes = elf(183, [1]);
+    const first = await runMain(directory, bytes, repository);
+    const second = await runMain(directory, bytes, repository);
+    const destination = join(directory, "dest", "velnor-runner");
+    const lines = first.out.split("\n");
+    expect(first.status).toBe(0);
+    expect(lines.length).toBe(5);
+    expect(lines[0]).toBe("velnor-runner installed");
+    expect(lines[1]).toBe(`path=${destination}`);
+    expect(lines[2]).toMatch(/^commit=[0-9a-f]{40}$/);
+    expect(lines[3]).toBe(`sha256=${sha256Hex(bytes)}`);
+    expect(second).toEqual(first);
+    expect((await stat(destination)).mode & 0o777).toBe(0o700);
+  }));
+
+test("main exits 3 for a build output that is not a static aarch64 ELF and installs nothing", () =>
+  within(async (directory) => {
+    const repository = await cleanRepository(directory);
+    const result = await runMain(directory, elf(62, [1]), repository);
+    expect(result.status).toBe(3);
+    expect(result.out).toBe("");
+    expect(result.err).toContain("not a static aarch64 ELF");
+    expect(await readdir(join(directory, "dest"))).toEqual([]);
   }));
 
 test("a dirty tree is refused with exit 2, nothing on stdout, and the destination untouched", () =>

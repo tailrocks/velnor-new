@@ -9,6 +9,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::exec_support::Ran;
 use crate::mise_real::{Check, Plant, Row, Verify, canonical};
+use crate::mise_repo::repo_rust_targets;
 use crate::mise_store::link_runtime_versions;
 use crate::mise_world::{World, git};
 
@@ -28,8 +29,12 @@ fn marker(world: &World, label: &str) -> PathBuf {
 
 fn stub(marker: Option<&Path>) -> String {
     let touch = marker.map_or_default(|marker| format!("touch {}\n", marker.display()));
+    let targets: String = repo_rust_targets()
+        .iter()
+        .map(|target| format!("{target}\\n"))
+        .collect();
     format!(
-        "#!/bin/sh\n{touch}case \"$1 $2\" in\n  'show profile') echo minimal ;;\n  'component list') printf 'cargo\\nrustc\\nrust-std\\nclippy\\nrustfmt\\n' ;;\n  'target list') printf 'aarch64-unknown-linux-gnu\\nx86_64-unknown-linux-gnu\\n' ;;\nesac\nexit 0\n"
+        "#!/bin/sh\n{touch}case \"$1 $2\" in\n  'show profile') echo minimal ;;\n  'component list') printf 'cargo\\nrustc\\nrust-std\\nclippy\\nrustfmt\\n' ;;\n  'target list') printf '{targets}' ;;\nesac\nexit 0\n"
     )
 }
 
