@@ -1,0 +1,144 @@
+# Tap pull-request update experiment
+
+## Question
+
+Can a workflow in `tailrocks/velnor-lab`, holding only an installation token for `tailrocks-lab-tap-bot` with Contents write and Pull requests write, open pull requests into a branch protected by pull-request-only squash merges and strict required checks bound to their source integrations, so that:
+
+1. its `pull_request` required-check runs start without approval, attach to the proposal head, and allow auto-merge to squash the proposal without a person acting;
+2. re-proposing updates the same pull request, its title, and its auto-merge request to the new head;
+3. under strict checks, two queued proposals both merge without a person updating either branch;
+4. a proposal touching `.github/` is blocked by code-owner review even when checks are green, including when it replaces its own verifier with a green job of the same name; an approval is dismissed after a later push, while a formula-only proposal is not blocked; and
+5. neither the App nor the administrator can push directly to the protected branch?
+
+Measure both proposer merge paths: enable auto-merge while required checks are pending, and directly squash-merge a pull request that is already `CLEAN`. GitHub offers auto-merge only while a pull request cannot merge immediately.
+
+This preregistration implements Goals rule 14 for the tap pull-request update and owner decisions R1, R11, and R12. The plan is merged to `velnor-new` `main` before any experiment workflow exists in the lab. `t20setup` installs the workflows, `t20run` runs and records the experiment, and `t20` removes the workflows, in that order. `t23` and `t24` wait for `t20`. A failed or timed-out run still publishes its evidence: `Verdict: FAIL` closes `t20run` and leaves `t20` and its dependents blocked.
+
+## Lab and handoff
+
+Use only `tailrocks/velnor-lab`. Begin from the state left by `t20setup`: the three experiment workflows are on the lab default branch (`main`), there is no `tap-experiment` ruleset, and there is no `tap-experiment` branch. The changes from `o15`'s ruleset and `t45o`'s App must not be in flight (`t20run` is blocked by `o15`; `t45o` is blocked by `t20`). The App `tailrocks-lab-tap-bot` and repository secrets `TAP_BOT_APP_ID` and `TAP_BOT_APP_PRIVATE_KEY` are supplied by `o20`.
+
+Before any write, require all of the following to be absent: a ruleset named `tap-experiment`, branch `tap-experiment`, proposal/control branches `velnor/formula/fresh`, `velnor/formula/rerun`, `velnor/formula/strict-a`, `velnor/formula/strict-b`, `velnor/formula/owned`, and `velnor/formula/negative-control`, and every open experiment pull request. A collision is a failed prerequisite: record it, touch nothing, and continue to publish evidence and the verdict. Never remove a pre-existing resource.
+
+Install cleanup before the first write. As each resource is created, record its ruleset ID, branch name, pull-request number, or dispatch run ID. On PASS, FAIL, or timeout, clean up only recorded resources: cancel outstanding recorded runs and confirm they are terminal; close recorded open pull requests; delete the recorded ruleset before deleting its protected ref; delete recorded branches; restore `allow_auto_merge`; and compare the before and after settings projections. The three workflow files are removed later by `t20`.
+
+The only experiment changes are in `tailrocks/velnor-lab` and `docs/research/tap-pr-update/`. Do not use a `velnor-ci` subcommand: none exists for this plan.
+
+## Setup
+
+Save the lab repository settings and rulesets before changing them. Leave the lab's default-branch ruleset untouched. Set `allow_auto_merge` to `true`; save all other repository settings and restore them during cleanup. Create `tap-experiment` from the merge SHA of the setup pull request so it contains both pull-request check workflows. Before enabling its ruleset, add this file to `tap-experiment` through the Contents API:
+
+```text
+/.github/ @donbeave
+/CODEOWNERS @donbeave
+```
+
+There is no owner line for `/Formula/`. The branch-only `CODEOWNERS` commit is made before the ruleset exists.
+
+Create an active branch ruleset with this exact payload. Before the first probe run, read the ruleset back and compare it to the payload using the `NORM` normalization from `o29`. Any difference is FAIL.
+
+```json
+{"name":"tap-experiment","target":"branch","enforcement":"active","bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}],"conditions":{"ref_name":{"include":["refs/heads/tap-experiment"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_linear_history"},{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":true,"require_code_owner_review":true,"require_last_push_approval":false,"required_review_thread_resolution":false,"allowed_merge_methods":["squash"]}},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"Formula checks","integration_id":15368},{"context":"Other required","integration_id":15368},{"context":"DCO","integration_id":974774}]}}]}
+```
+
+The IDs are GitHub Actions app `15368` and DCO app `974774`. The readback must target exactly `refs/heads/tap-experiment`; `require_code_owner_review`, `dismiss_stale_reviews_on_push`, `required_approving_review_count`, and `allowed_merge_methods` must equal `[true, true, 0, ["squash"]]`.
+
+## Workflows installed by `t20setup`
+
+Install exactly these three workflows on the lab default branch. They are later removed by `t20`.
+
+### `tap-experiment.yml`
+
+This is the only dispatchable workflow (`workflow_dispatch` only). Set top-level `permissions: {}` and give its one job `contents: read`. Inputs are fixed choices: `case` is `fresh`, `rerun`, `strict-a`, `strict-b`, `owned`, or `direct-control`; `payload` is `one`, `hold`, or `three`; and `automerge` is `yes` or `no`. Pass input values to the shell only through environment variables and validate them against those lists before any write.
+
+Mint a lab-only App installation token with pinned `actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510` (v3.3.0), the lab repository only, and only `permission-contents: write` and `permission-pull-requests: write`. This stands in for `velnor-ci app-token`. Check out `tap-experiment`. Keep the token only in an environment-supplied HTTPS header, never in an argument or URL. The workflow never runs code from a proposal branch.
+
+For proposal cases `fresh`, `rerun`, `strict-a`, and `strict-b`, use branch `velnor/formula/<case>` and file `Formula/<case>.txt`. For `owned`, use branch `velnor/formula/owned` and file `.github/tap-experiment-owned.txt`. Write the selected payload plus a newline. Create the proposal commit on the current `tap-experiment` tip with subject `experiment <case> <payload>`, a blank line, then `Signed-off-by: <identity>`; the bot identity is both author and committer. Obtain it from `GET /users/tailrocks-lab-tap-bot%5Bbot%5D`. Push against the observed branch tip with `--force-with-lease`, then open or update the pull request into `tap-experiment`.
+
+Apply the `homebrew propose` (t23) reconciliation rules in this order:
+
+1. If the bytes are identical and the proposal branch parent is still the tip, skip commit and push, but still reconcile pull-request metadata and auto-merge. Otherwise rebuild the proposal on the current tip.
+2. Before a replacement push, set the first body line to `automerge: <yes|no>`. Disable any existing auto-merge request whose merge method, headline, or body differs; disable every request when `automerge` is `no`. If the lease fails, leave the request disabled and the title unchanged.
+3. After a successful push, patch the pull-request title.
+4. For `automerge: yes`, enable auto-merge immediately while required checks are pending, using `enablePullRequestAutoMerge` with the pushed `expectedHeadOid`, `SQUASH`, the title as `commitHeadline`, and the signed-off trailer as `commitBody`. If the pull request is already `CLEAN`, merge directly with GraphQL `mergePullRequest`, `SQUASH`, the same headline and trailer, and the verified head as `expectedHeadOid`. If enabling fails and a fresh read shows the same head is `CLEAN`, take that direct path once.
+
+Each reconciliation prints one credential-free line `RECORD {json}` containing the pull-request number, previous head, lease SHA, resulting head, `path` (`enabled`, `merged_directly`, or `none`), and the auto-merge response's `mergeMethod`, `commitHeadline`, and `commitBody`.
+
+For `direct-control`, use the same token to attempt a plain fast-forward `git push` of a new signed-off commit to `refs/heads/tap-experiment`. Expect rejection. Print a `RECORD` with attempted commit SHA, target ref, base SHA before and after, and numeric push exit code.
+
+### `tap-experiment-check.yml` and `tap-experiment-other.yml`
+
+Both are `pull_request` only, filtered to `branches: [tap-experiment]`, with `permissions: contents: read`, `ubuntu-24.04`, and `timeout-minutes: 10`.
+
+`tap-experiment-check.yml` has workflow name `Tap experiment check` and one job named `Formula checks`. It always succeeds on a pull request that does not change its own workflow file.
+
+`tap-experiment-other.yml` has workflow name `Tap experiment other` and one job named `Other required`, with `contents: read` and `pull-requests: read`. It first reads the pull request. When the first body line is `automerge: yes`, poll every 5 seconds for at most 2 minutes until the pull-request API shows the expected head SHA and an enabled squash auto-merge request with the pull-request title. Fail on timeout. This handshake ensures auto-merge is enabled while the check is pending and the proposal is never `CLEAN` before the request exists. Then fail if a file under `Formula/` contains the line `hold`: succeed if `Formula/` is absent; fail on `grep -rx -- hold Formula` match; succeed on grep status 1; fail on any other status. Otherwise succeed.
+
+Nothing is dispatched and no approval is given to any workflow run.
+
+## Evidence and record format
+
+Save each measurement as one JSON file under `docs/research/tap-pr-update/raw/`. The commands below are the required API and Git observations; paginate list endpoints with `gh api --paginate --slurp`. Save textual command output as JSON with `argv`, `exit_code`, `stdout`, and `stderr`. Do not save a token or other credential. Every evidence file has `status` (`pass`, `fail`, or `not_run`) and `observed`; each `fail` or `not_run` also has `reason`. A `not_run` reason names the earlier failed measurement. A first-dispatch timeout or missing check is a `fail` naming the expired wait.
+
+Every workflow dispatch uses:
+
+```sh
+gh api --method POST repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/dispatches -f ref=main -f 'inputs[case]=<case>' -f 'inputs[payload]=<payload>' -f 'inputs[automerge]=<yes|no>' -F return_run_details=true -H 'X-GitHub-Api-Version: 2022-11-28'
+```
+
+Record the first dispatch HTTP status and response body. The following `t26` requires HTTP 200 and `workflow_run_id`, `run_url`, and `html_url`. Track each returned run ID; record its event, head SHA, conclusion, and its `RECORD` line from the run log. Use `gh api --paginate --slurp` for run, check, ruleset, ruleset-suite, branch-ref, and pull-request listings where they can paginate.
+
+`raw/ids.env` is data only, never sourced or evaluated. It has one `KEY=value` line per key, no quoting, substitutions, duplicates, or additional keys. Allowed keys are `PLAN_PR`, `SETUP_PR`, `SETUP_SHA`, `RULESET_ID`, `FIRST_RUN`, `FRESH_RUN`, `FRESH_PR`, `FRESH_HEAD`, `FRESH_MERGE`, `RERUN_PR`, `RERUN_RUN_C`, `STRICT_A_PR`, `STRICT_A_RUN`, `STRICT_A_MERGE`, `STRICT_B_PR`, `STRICT_B_RUN`, `STRICT_B_HEAD_NEW`, `OWNED_PR`, `OWNED_RUN_STALE`, `NEG_PR`, `NEG_HEAD`, and `DIRECT_RUN`. Decimal values are positive integers. `SETUP_SHA`, `NEG_HEAD`, and every key ending in `_HEAD`, `_HEAD_NEW`, or `_MERGE` are exactly 40 lowercase hexadecimal characters. Add a key only for a resource this run created.
+
+## Measurements
+
+Each measurement is recorded in the named evidence file. Check API state against the recorded exact refs, heads, pull requests, and run IDs; do not infer success from a later unrelated run.
+
+### 1. Lab state and ruleset — `lab-before.json`, `ruleset.json`
+
+Record lab settings and rulesets before changes in `lab-before.json`. After setup, save the ruleset creation response and readback in `ruleset.json`; compare the normalized readback with the exact payload above using `NORM` from `o29`. Pass only when the ruleset is active, its ref and rule parameter assertions above match, and the complete normalized payload matches. A mismatch stops later measurements, which become `not_run`.
+
+### 2. Dispatch contract — `dispatch.json`
+
+Record every probe dispatch response, including the first dispatch HTTP status and body, and the associated run ID, event, head SHA, conclusion, and `RECORD` log line. Pass only when the first dispatch is HTTP 200 and includes `workflow_run_id`, `run_url`, and `html_url`, and each accepted dispatch reaches a terminal result within its bounded wait. A missing run or expired wait is FAIL evidence and still reaches cleanup.
+
+### 3. Fresh proposal — `fresh.json`
+
+Dispatch `case=fresh`, `payload=one`, `automerge=yes`; expect `path=enabled`. Record the pull request and head, both check-workflow runs, check results, timeline, merge, and commit observations. Pass only when:
+
+- the pull request author is `tailrocks-lab-tap-bot[bot]`;
+- both `pull_request` workflow runs exist for its head, have event `pull_request`, are never `action_required`, and conclude `success`, with no approval given;
+- `Formula checks`, `Other required` (app 15368), and DCO (app 974774) are attached to the head and successful; `neutral` or missing DCO is FAIL;
+- the timeline shows the App enabled auto-merge, with no human review or merge;
+- it merges with `0 <= merged_at - max(completed_at of the three required check runs) <= 600` seconds, and `merge_commit_sha` equals `FRESH_MERGE`; and
+- the squash commit has one parent, subject `experiment fresh one`, and exact trailer `Signed-off-by: tailrocks-lab-tap-bot[bot] <<id>+tailrocks-lab-tap-bot[bot]@users.noreply.github.com>`; the proposal commit has the same identity as author and committer and the same trailer.
+
+### 4. Re-proposal — `rerun.json`
+
+Dispatch `case=rerun`, `payload=hold`, `automerge=yes` (observation a). The pull request must open, auto-merge must be enabled while checks are pending, `Other required` must fail, and the pull request must stay open and blocked. Dispatch the same values again (observation b): pull-request number, head SHA, title, and auto-merge request remain identical to a; no new commit exists; `RECORD.path` is `none`. Dispatch `case=rerun`, `payload=three` (observation c): require that the old request was disabled before push, lease SHA equals a's head, and a new head and request result. The same pull request number remains; `RECORD` records `commitHeadline=experiment rerun three` from the mutation response (not a later read, which may be null after merge); both check workflows run on the new head; the title is `experiment rerun three`; the pull request merges; and independently read the squash commit subject as `experiment rerun three`.
+
+### 5. Strict queue — `strict.json`
+
+Dispatch `strict-a` and `strict-b`, each with `payload=one`, `automerge=no`, from the same base. Both pull requests wait for required checks and become `CLEAN`. Dispatch `strict-a` again with `automerge=yes`: since it is already `CLEAN`, require direct merge with `path=merged_directly`. This makes `strict-b` stale. Dispatch `strict-b` again with `automerge=yes` and the same bytes. Require it to be rebuilt on the new tip using the lease, required checks to run again, and auto-merge to be enabled while checks are pending (`path=enabled`); `Other required` holds the check until then. Pass only when the rebuilt head's parent is the `strict-a` merge commit (and `Formula/strict-a.txt` exists in that parent), fresh required checks pass, and it merges without a person updating either branch. Record both base SHAs, both pull-request numbers, both `RECORD` lines, and old and new `strict-b` heads. A stranded pull request is FAIL.
+
+### 6. Code-owner controls and stale approval — `owned.json`
+
+Dispatch `owned`, with `automerge=yes`, to change `.github/tap-experiment-owned.txt`. With green checks, require the pull request to remain `BLOCKED`, `reviewDecision=REVIEW_REQUIRED`, and unmerged for the whole 10-minute wait after the last required check completed. Dispatch `owned` again with `automerge=no` and unchanged bytes; the probe disables the request. The owner approves it; require `reviewDecision=APPROVED` while it remains open. Dispatch `owned` again with `payload=three`, `automerge=no`; require the new head's decision to return to `REVIEW_REQUIRED`, proving the push dismissed approval.
+
+For the negative control, the owner opens a pull request from `velnor/formula/negative-control` adding `Formula/negative.txt` and replacing `.github/workflows/tap-experiment-check.yml`. Keep the path, `pull_request` trigger, branch filter, and job name `Formula checks`; replace its job with one step named `Negative control verifier ran` that prints `negative-control-verifier-ran`. Before admin bypass, query the jobs API for that exact head and save the response in `owned.json`; require that step to be `success` (proving the replacement ran) and the pull request to be `BLOCKED` with `REVIEW_REQUIRED`. Then require the owner's `gh pr merge --squash --admin --match-head-commit <observed-head>` to merge it. The positive control is the formula-only `fresh` pull request, which merged without review; together these show `/Formula/` has no owner and `.github/` requires code-owner review.
+
+### 7. Direct-push controls — `direct.json`
+
+Record the `direct-control` run's `RECORD`: attempted commit SHA, `refs/heads/tap-experiment`, nonzero push exit code, and unchanged branch base SHA. Find its rule suite in the paginated `GET /repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment` listing by exact ref, before SHA, and attempted `after_sha`; save the listing and detail response from `GET /repos/tailrocks/velnor-lab/rulesets/rule-suites/{id}`. Require `result=fail` and a `rule_evaluations` entry with `rule_type=pull_request`, `result=fail`, and `rule_source.id` equal to the experiment ruleset ID. Also record the owner's plain `git push` attempt of a signed-off commit to `tap-experiment`; require rejection, its exit code, and unchanged SHA. The administrator's bypass is `pull_request` only, so this push must be rejected.
+
+### 8. Cleanup — `lab-after.json`, `cleanup.json`
+
+Record the lab settings and rulesets after cleanup and the cleanup actions/results. On PASS, FAIL, or timeout, cancel outstanding recorded probe runs and confirm terminal status; close recorded open pull requests; delete the recorded ruleset before its protected branch; delete only recorded branches; restore `allow_auto_merge`; and compare the before and after settings projections with `jq`. Require equality and an empty matching-refs listing for every exact recorded branch. No pre-existing resource may be removed. This check includes only resources created by this run; `t20` later removes the three workflow files.
+
+## Decision rule
+
+Verdict is PASS only when measurements 1 through 7 meet every predicate above and measurement 8 confirms cleanup. In particular, require both CODEOWNERS controls, stale-approval dismissal, auto-merge enabled while checks are pending, the direct merge of an already `CLEAN` pull request, strict queue rebuilding without human updates, both direct-push rejections, bounded waits, and equal restored settings projections.
+
+Anything else is FAIL, including a failed prerequisite, collision, missing run or check, an expired wait, or cleanup that does not restore the lab. Record later measurements as `not_run` when an earlier failure prevents them. Publish either verdict through `t20run`. On FAIL, record the named failed predicate, available evidence, all `not_run` records, and cleanup outcome. `t20run` closes with that verdict; `t20` stays blocked because its Done when requires `Verdict: PASS`. The manager files an Owner task with the evidence and blocks `t20` on it; `t23`, `t24`, and `t28` remain blocked. A separate cleanup task removes workflows. A PASS means R1, R11, and R12 stand as written; `t20` may close and release `t23` and `t24`.
+
+The plan contains no verdict. The run writes `raw/`, `verify.ts`, and `result.md` only after this plan has merged and the experiment is run.
