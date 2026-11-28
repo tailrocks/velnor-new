@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use velnor_runner_host::{Readiness, controller_readiness};
 
-use super::checks::{jit_name, reservation};
+use super::checks::{heartbeat_advances, jit_name, reservation};
 use super::events::{process_exists, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
@@ -179,6 +179,8 @@ fn session_failing(world: &World) -> bool {
     world.heartbeat_phase().as_deref() == Some("session_failing")
 }
 
+const REFUSED_CALLS_PER_REFRESH: usize = 2;
+
 fn refresh_calls(world: &World, answered: bool) -> usize {
     world
         .gh("session.refresh")
@@ -202,7 +204,7 @@ fn rust_runner_controller_counts_refused_refreshes_only_until_one_succeeds() -> 
         &[],
     )?;
     wait_for("two refused refreshes", 60, || {
-        refresh_calls(&world, false) >= 4
+        refresh_calls(&world, false) >= REFUSED_CALLS_PER_REFRESH * 2
     });
     assert!(!session_failing(&world));
     std::fs::write(world.seen.join("refresh-ok"), "")?;
@@ -210,10 +212,11 @@ fn rust_runner_controller_counts_refused_refreshes_only_until_one_succeeds() -> 
         refresh_calls(&world, true) >= 1
     });
     std::fs::remove_file(world.seen.join("refresh-ok"))?;
+    let refused_at_removal = refresh_calls(&world, false);
     wait_for("a refused refresh after the good one", 60, || {
-        refresh_calls(&world, false) >= 6
+        refresh_calls(&world, false) >= refused_at_removal + REFUSED_CALLS_PER_REFRESH
     });
-    std::thread::sleep(Duration::from_secs(4));
+    heartbeat_advances(&world, 2);
     assert!(
         !session_failing(&world),
         "one refused refresh after a good one must not degrade the session"
