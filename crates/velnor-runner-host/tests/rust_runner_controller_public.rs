@@ -55,6 +55,28 @@ mod sweep;
 mod unavailable;
 #[path = "rust_runner_controller_public/wedged.rs"]
 mod wedged;
+#[path = "rust_runner_controller_public/claimant.rs"]
+mod claimant;
+#[path = "rust_runner_controller_public/connection_drain.rs"]
+mod connection_drain;
+#[path = "rust_runner_controller_public/detach_scope.rs"]
+mod detach_scope;
+#[path = "rust_runner_controller_public/disconnect.rs"]
+mod disconnect;
+#[path = "rust_runner_controller_public/disconnect_set.rs"]
+mod disconnect_set;
+#[path = "rust_runner_controller_public/doctor_probe.rs"]
+mod doctor_probe;
+#[path = "rust_runner_controller_public/drain_wait.rs"]
+mod drain_wait;
+#[path = "rust_runner_controller_public/last_connection.rs"]
+mod last_connection;
+#[path = "rust_runner_controller_public/lost_create.rs"]
+mod lost_create;
+#[path = "rust_runner_controller_public/retire.rs"]
+mod retire;
+#[path = "rust_runner_controller_public/world_files.rs"]
+mod world_files;
 
 use fixtures::TestResult;
 
@@ -249,4 +271,48 @@ public_test!(
 public_test!(
     rust_runner_controller_leaves_a_runner_of_another_scale_set,
     scope::leaves_a_runner_of_another_scale_set
+);
+public_test!(
+    rust_runner_drain_wait_proves_every_slot_cleaned_by_a_fresh_census,
+    drain_wait::run
+);
+public_test!(
+    rust_runner_disconnect_drains_one_connection_and_removes_its_set,
+    disconnect::run
+);
+public_test!(
+    rust_runner_disconnect_deletes_only_an_unclaimed_set_it_created,
+    disconnect_set::run
+);
+public_test!(
+    rust_runner_disconnect_leaves_a_set_it_did_not_create,
+    last_connection::run
+);
+public_test!(
+    rust_runner_doctor_probe_names_each_failed_check,
+    doctor_probe::run
+);
+public_test!(
+    rust_runner_connection_drain_and_reconnect_follow_the_census_of_the_controller,
+    connection_drain::run
+);
+public_test!(
+    rust_runner_detach_stops_at_its_budget_and_ignores_an_organization_set_of_the_same_name,
+    detach_scope::run
+);
+public_test!(
+    rust_runner_removed_connection_closes_its_session_once_idle_and_retries_a_failed_close,
+    retire::removal
+);
+public_test!(
+    rust_runner_restarts_when_a_removal_comes_with_another_change,
+    retire::restart
+);
+public_test!(
+    rust_runner_detach_hands_the_set_to_the_connection_that_replaced_it,
+    claimant::run
+);
+public_test!(
+    rust_runner_disconnect_removes_a_set_whose_create_response_was_lost,
+    lost_create::run
 );

@@ -23,8 +23,14 @@ mod store;
 mod sweep;
 mod teardown;
 
-pub use census::{wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain};
-pub use controller::{ConnectionPats, RustRunnerExit, run_rust_runner_host};
+pub use census::{
+    parse_marker_token, wait_for_rust_runner_connection_admitted,
+    wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
+};
+pub use controller::{
+    ConnectionPats, Handover, PatSource, RustRunnerExit, ShutdownSignal, load_connection_pat,
+    run_rust_runner_host, supervise_rust_runner_host,
+};
 pub use doctor::run_rust_runner_doctor_probe;
 pub use job::RunningJob;
 pub use paths::ReservationId;
@@ -33,7 +39,8 @@ pub use shape::GuestUser;
 pub use store::HostHold;
 pub use teardown::detach_rust_runner_connection;
 
-pub(crate) use controller::{Handover, heartbeat_readiness, host_toml_sha256, run_blocking};
+pub use controller::{Handover, host_toml_sha256};
+pub(crate) use controller::{heartbeat_readiness, run_blocking};
 pub(crate) use paths::{GUEST_GEN, JobPaths};
 
 const MACHINE_NAME: &str = "velnor";
@@ -45,6 +52,7 @@ const GIB: u64 = 1 << 30;
 const DEFAULT_ORB: &str = "orb";
 const ORB_DEADLINE: Duration = Duration::from_secs(60);
 const ORB_CREATE_DEADLINE: Duration = Duration::from_mins(15);
+const DEFAULT_LISTER: &str = "/bin/ls";
 const DEFAULT_HOST_STORE_UNDER_ROOT: &str = "Users/Shared/velnor";
 const ORB_ENVIRONMENT: &str = "VELNOR_ORB";
 const RUNNER_BINARY_ENVIRONMENT: &str = "VELNOR_RUNNER_BINARY";
@@ -132,6 +140,12 @@ impl RustRunnerLauncher {
     }
 
     #[must_use]
+    pub fn with_lister(mut self, lister: PathBuf) -> Self {
+        self.lister = lister;
+        self
+    }
+
+    #[must_use]
     pub fn from_environment() -> Self {
         INSTALLED.get().cloned().unwrap_or_else(|| {
             let orb =
@@ -149,6 +163,10 @@ impl RustRunnerLauncher {
     #[must_use]
     pub fn host_store(&self) -> &Path {
         &self.host_store
+    }
+
+    fn store(&self) -> Result<Store, HostError> {
+        Store::open(&self.host_store).map(|store| store.listed_by(&self.lister))
     }
 
     fn orb(&self) -> Command {
