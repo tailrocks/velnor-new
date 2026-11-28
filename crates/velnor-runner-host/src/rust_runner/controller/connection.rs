@@ -123,6 +123,12 @@ impl Live {
         self.ack_refusals = 0;
     }
 
+    pub(super) const fn queue_drained(&mut self) {
+        if !self.cursor.holds_deferred() {
+            self.acknowledged();
+        }
+    }
+
     pub(super) const fn acknowledge_refused(&mut self) {
         self.ack_refusals = self.ack_refusals.saturating_add(1);
     }
@@ -154,7 +160,7 @@ impl Live {
             return Ok(());
         };
         self.queue = QueueAccess::of(&session, &admin)?;
-        self.session_failures = 0;
+        self.session_healthy();
         self.admin = admin;
         self.session = session;
         self.admin_due = now + ADMIN_RENEWAL;

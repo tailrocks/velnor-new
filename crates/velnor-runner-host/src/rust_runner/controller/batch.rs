@@ -102,6 +102,7 @@ impl Run<'_> {
                 self.spawn_refresh(connection);
             }
             Ok(PollPathResult::Response(Poll::Empty)) => {
+                live.queue_drained();
                 live.polling = false;
                 live.poll_retry_at = Some(now + POLL_GAP);
             }
