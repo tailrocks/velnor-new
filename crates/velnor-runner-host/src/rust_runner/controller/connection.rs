@@ -9,6 +9,7 @@ use zeroize::Zeroizing;
 use super::batch::Batch;
 use super::cursor::Cursor;
 use super::github::{Admin, QueueAccess};
+use super::sessions::CloseHistory;
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
 use crate::launch_blocking::ListenFault;
 
@@ -65,6 +66,7 @@ pub(super) struct Live {
     session_failures: u32,
     ack_refusals: u32,
     pub(super) closing: bool,
+    pub(super) close_history: CloseHistory,
     pub(super) admin_due: Instant,
 }
 
@@ -95,6 +97,7 @@ impl Pending {
             session_failures: 0,
             ack_refusals: 0,
             closing: false,
+            close_history: CloseHistory::Untried,
             admin_due: self.admin_at + ADMIN_RENEWAL,
         })
     }

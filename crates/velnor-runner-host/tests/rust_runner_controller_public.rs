@@ -340,3 +340,7 @@ public_test!(
     rust_runner_startup_holds_a_changed_config_until_every_session_is_closed,
     startup::holds_a_changed_config_until_the_session_is_closed
 );
+public_test!(
+    rust_runner_startup_counts_a_404_after_a_timed_out_close_as_closed,
+    startup::counts_a_404_after_a_timed_out_close_as_closed
+);
