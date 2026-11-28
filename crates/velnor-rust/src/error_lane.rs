@@ -28,6 +28,9 @@ impl Reason {
                 f,
                 "test_lane sets exclusive = true together with {key} = true, so the lane would take tests that exist only under that flag out of the default runs that need them; drop exclusive, or select the features with a features list, where the lane guard fails the job for a test of the default build that matches the filter and does not exist with those features"
             ),
+            Self::ExclusiveLane(ExclusiveLane::InlineJob) => f.write_str(
+                "test_lane.exclusive = true needs job = \"parallel\": an inline lane has no job of its own, so a package it takes entirely would list tests that no job reports as run; set job = \"parallel\" or drop exclusive",
+            ),
             Self::ExclusiveLane(ExclusiveLane::TakesGroup(group)) => write!(
                 f,
                 "the exclusive test_lane takes every test of the test_groups entry {group}, which has the same filter; drop the entry or narrow the lane's filter"

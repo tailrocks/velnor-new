@@ -35,9 +35,17 @@ fn guard(args: &LaneGuardArgs) -> Result<String, CiError> {
     } else {
         vec!["-E".to_owned(), format!("all(){excluded}")]
     };
+    let root_features: Vec<String> = args
+        .workspace_features
+        .iter()
+        .flat_map(|names| ["--features".to_owned(), names.clone()])
+        .collect();
     let features = feature_args(args);
     let selection = ["-E".to_owned(), format!("({}){excluded}", args.filter)];
-    let default = list(PREFIX, &default_filter)?;
+    let default = list(
+        PREFIX,
+        &[default_filter.as_slice(), &root_features].concat(),
+    )?;
     let universe = list(PREFIX, &[default_filter.as_slice(), &features].concat())?;
     let selected = list(PREFIX, &[features.as_slice(), &selection].concat())?;
     let default_keys = default.keys();
@@ -52,7 +60,7 @@ fn guard(args: &LaneGuardArgs) -> Result<String, CiError> {
         .filter(|key| !selected_keys.contains(key))
         .collect();
     let dropped: Vec<TestKey> = if args.exclusive {
-        list(PREFIX, &selection)?
+        list(PREFIX, &[root_features.as_slice(), &selection].concat())?
             .selected_runnable()
             .into_iter()
             .filter(|key| !selected_keys.contains(key))

@@ -32,7 +32,8 @@ impl RootJobs<'_> {
                     .map(|step| self.heavy(step))
                     .collect();
                 if lane.job.needs.contains(&TestNeed::Docker) {
-                    tests.insert(0, self.docker_check());
+                    let gate = tests.first().and_then(|test| test.gate.clone());
+                    tests.insert(0, Self::docker_check(gate));
                 }
                 steps.extend(self.member_steps(member, tests));
                 steps.extend(self.audit());

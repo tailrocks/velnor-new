@@ -32,6 +32,7 @@ pub enum DetectError {
 pub enum ExclusiveLane {
     FeatureFlag(&'static str),
     TakesGroup(String),
+    InlineJob,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

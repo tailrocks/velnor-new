@@ -108,6 +108,9 @@ fn lane(raw: RawTestLane) -> Result<TestLane, Reason> {
         needs: &raw.needs,
     })?;
     let scope = scope(raw.filter.clone(), raw.exclusive)?;
+    if matches!(scope, LaneScope::Exclusive(_)) && job.parallel().is_none() {
+        return Err(Reason::ExclusiveLane(ExclusiveLane::InlineJob));
+    }
     Ok(TestLane {
         root,
         features: LaneFeatures {

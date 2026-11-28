@@ -160,7 +160,7 @@ fn cargo_command(
             exclusive,
             except,
             ..
-        } => crate::cargo_features::lane_guard(features, filter, *exclusive, except),
+        } => crate::cargo_features::lane_guard(features, filter, *exclusive, except, workspace),
         CargoCommand::NextestRunArchive {
             file,
             filter,

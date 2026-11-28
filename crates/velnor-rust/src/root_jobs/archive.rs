@@ -249,7 +249,7 @@ impl RootJobs<'_> {
             into: self.member().root.manifest.parent(),
         }));
         if docker {
-            steps.push(self.docker_check());
+            steps.push(Self::docker_check(self.lane.steps()));
         }
         steps.extend(
             self.cargo(
