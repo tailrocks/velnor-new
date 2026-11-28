@@ -41,6 +41,9 @@ fn rust_runner_controller_refreshes_after_a_401_acquire() -> TestResult<()> {
     world.wait_for_event("the delete of message 91", 60, |events| {
         deleted(events, "204")
     });
+    world.wait_for_event("the runner of message 91 to start", 60, |events| {
+        events.iter().any(Event::is_runner_start)
+    });
     let acquires = world.gh("acquire");
     assert_eq!(acquire_ids(&world), ["1", "1"]);
     assert_eq!(acquires[0].field("status"), "401");
@@ -69,7 +72,19 @@ fn rust_runner_controller_refreshes_after_a_401_acquire() -> TestResult<()> {
             .all(|delete| delete.seq > jits[0].seq),
         "message 91 was deleted before its job was acquired"
     );
-    stopped(world)
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    assert_eq!(
+        world
+            .events()
+            .iter()
+            .filter(|event| event.is_runner_start())
+            .count(),
+        1,
+        "a second runner started"
+    );
+    Ok(())
 }
 
 #[test]
