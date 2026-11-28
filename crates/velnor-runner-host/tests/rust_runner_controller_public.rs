@@ -328,3 +328,15 @@ public_test!(
     rust_runner_serves_a_connection_again_when_its_removal_is_reverted_before_the_close,
     retire::revert
 );
+public_test!(
+    rust_runner_detach_holds_the_set_while_the_replacing_connection_has_another_record,
+    claimant::conflict
+);
+public_test!(
+    rust_runner_detach_waits_for_a_reconciled_census,
+    claimant::unreconciled
+);
+public_test!(
+    rust_runner_startup_holds_a_changed_config_until_every_session_is_closed,
+    startup::holds_a_changed_config_until_the_session_is_closed
+);

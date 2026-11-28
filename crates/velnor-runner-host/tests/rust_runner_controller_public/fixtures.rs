@@ -19,7 +19,7 @@ const SOURCE_SHA: &str = "1111111111111111111111111111111111111111";
 
 #[path = "spec.rs"]
 mod spec;
-use spec::MERGE_GROUP_POLICY;
+use spec::Policy;
 pub(super) use spec::Spec;
 
 pub(super) type TestResult<T> = Result<T, Box<dyn Error>>;
@@ -202,7 +202,6 @@ fn inventory(merge_group: bool) -> TestResult<String> {
     })?)
 }
 
-const REPOSITORY_PULL_REQUEST_POLICY: &str = "mode = \"repository\"\nbranches = []\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = []";
 pub(super) const KEYCHAIN_REFERENCE: &str = "keychain:com.tailrocks.velnor.host/lab";
 pub(super) const HOST_TOML_LIMIT: usize = 1_048_576;
 
@@ -222,14 +221,14 @@ pub(super) fn organization_host_toml(max_jobs: u32) -> TestResult<String> {
 }
 
 pub(super) fn merge_group_host_toml() -> TestResult<String> {
-    host_toml_with(1, &[Spec::lab(KEYCHAIN_REFERENCE)], Some(MERGE_GROUP_POLICY))
+    host_toml_with(1, &[Spec::lab(KEYCHAIN_REFERENCE)], Policy::MergeGroup)
 }
 
 pub(super) fn repository_pull_request_host_toml() -> TestResult<String> {
     host_toml_with(
         1,
         &[Spec::lab(KEYCHAIN_REFERENCE)],
-        Some(REPOSITORY_PULL_REQUEST_POLICY),
+        Policy::RepositoryPullRequest,
     )
 }
 
@@ -244,18 +243,14 @@ pub(super) fn padded(text: &str, bytes: usize) -> String {
     format!("{text}\n# {}\n", "x".repeat(fill))
 }
 
-pub(super) fn host_toml_of(root: &Path, max_jobs: u32, specs: &[Spec<'_>]) -> TestResult<String> {
-    host_toml_with(root, max_jobs, specs, false)
-}
-
 pub(super) fn host_toml_of(max_jobs: u32, specs: &[Spec<'_>]) -> TestResult<String> {
-    host_toml_with(max_jobs, specs, None)
+    host_toml_with(max_jobs, specs, Policy::Branch)
 }
 
 fn host_toml_with(
     max_jobs: u32,
     specs: &[Spec<'_>],
-    policy: Option<&str>,
+    policy: Policy,
 ) -> TestResult<String> {
     let connections: String = if specs.is_empty() {
         "connections = []\n".to_owned()
@@ -275,13 +270,12 @@ fn host_toml_with(
         budget = CAP_GIB - 72 * u64::from(max_jobs),
     );
     let mut config = HostConfig::parse_draft(&base)?;
-    let merge_group = policy.is_some_and(|text| text.contains("merge_group"));
     for spec in specs {
         let id = ConnectionId::parse(spec.id)?;
         let connection = config.connection(&id).ok_or("connection")?;
         let authority = build_job_authority_policy_json(
             connection,
-            &inventory(merge_group)?,
+            &inventory(policy == Policy::MergeGroup)?,
             SOURCE_SHA,
             &"d".repeat(64),
             1,
