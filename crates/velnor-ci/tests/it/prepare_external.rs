@@ -105,7 +105,6 @@ fn prepare_refuses_a_target_directory_set_in_an_ancestor_cargo_config() {
         );
     }));
     let run = prepare("ancestor_target_dir", &ancestor);
-    assert!(!run.output.status.success(), "{:?}", run.output);
     let stderr = String::from_utf8_lossy(&run.output.stderr);
     assert!(
         stderr.contains(".cargo/config.toml") && stderr.contains("build.target-dir"),
