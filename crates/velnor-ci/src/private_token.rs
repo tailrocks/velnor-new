@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::cache::encode;
 use crate::error::CiError;
-use crate::github::GitHub;
+use crate::github::{GitHub, GitHubGraphql};
 
 const QUEUE_PREFIX: &str = "gh-readonly-queue/";
 const REFS_HEADS: &str = "refs/heads/";
@@ -15,12 +15,14 @@ const SHA_LENGTH: usize = 40;
 const REFS_PAGE: usize = 100;
 const COMPARE_PAGE: usize = 100;
 const COMPARE_PAGES: usize = 3;
+const QUEUE_ENTRIES: usize = 100;
+const QUEUE_QUERY: &str = "query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){mergeQueue(branch:$branch){entries(first:100){totalCount nodes{pullRequest{number} headCommit{oid} baseCommit{oid}}}}}}";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct QueueEntry {
     pub base: String,
     pub number: u64,
-    pub sha: String,
+    pub base_commit: String,
 }
 
 #[derive(Deserialize)]
@@ -36,7 +38,6 @@ struct Author {
 
 #[derive(Deserialize)]
 struct Head {
-    sha: String,
     repo: Option<HeadRepo>,
 }
 
@@ -54,6 +55,54 @@ struct QueueRef {
 #[derive(Deserialize)]
 struct RefObject {
     sha: String,
+}
+
+#[derive(Deserialize)]
+struct GraphqlAnswer {
+    data: GraphqlData,
+}
+
+#[derive(Deserialize)]
+struct GraphqlData {
+    repository: GraphqlRepository,
+}
+
+#[derive(Deserialize)]
+struct GraphqlRepository {
+    #[serde(rename = "mergeQueue")]
+    merge_queue: MergeQueue,
+}
+
+#[derive(Deserialize)]
+struct MergeQueue {
+    entries: GraphqlEntries,
+}
+
+#[derive(Deserialize)]
+struct GraphqlEntries {
+    #[serde(rename = "totalCount")]
+    total_count: usize,
+    nodes: Vec<GraphqlEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GraphqlEntry {
+    #[serde(rename = "pullRequest")]
+    pull_request: GraphqlPullRequest,
+    #[serde(rename = "headCommit")]
+    head_commit: Option<GraphqlCommit>,
+    #[serde(rename = "baseCommit")]
+    base_commit: Option<GraphqlCommit>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphqlPullRequest {
+    number: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct GraphqlCommit {
+    oid: String,
 }
 
 #[derive(Deserialize)]
@@ -87,7 +136,7 @@ pub fn parse_queue_ref(head_ref: &str) -> Result<QueueEntry, CiError> {
     Ok(QueueEntry {
         base: base.to_owned(),
         number: number.parse().map_err(|_| malformed())?,
-        sha: sha.to_ascii_lowercase(),
+        base_commit: sha.to_ascii_lowercase(),
     })
 }
 
@@ -99,12 +148,74 @@ pub fn check(
     head_ref: &str,
     repository: &str,
     event_sha: &str,
-    github: &dyn GitHub,
+    github: &dyn GitHubGraphql,
 ) -> Result<(), CiError> {
     let entry = parse_queue_ref(head_ref)?;
     authenticate(&entry, repository, github)?;
-    for earlier in entries_in_checkout(&entry, repository, event_sha, github)? {
+    let nodes = merge_queue_entries(&entry, repository, github)?;
+    bind_entry(&entry, event_sha, &nodes)?;
+    for (earlier, commit) in entries_in_checkout(&entry, repository, event_sha, github)? {
         authenticate(&earlier, repository, github)?;
+        bind_entry(&earlier, &commit, &nodes)?;
+    }
+    Ok(())
+}
+
+fn merge_queue_entries(
+    entry: &QueueEntry,
+    repository: &str,
+    github: &dyn GitHubGraphql,
+) -> Result<Vec<GraphqlEntry>, CiError> {
+    let (owner, name) = repository.split_once('/').ok_or_else(|| {
+        CiError::new(format!(
+            "GITHUB_REPOSITORY `{repository}` is not owner/name"
+        ))
+    })?;
+    let variables = serde_json::json!({ "owner": owner, "name": name, "branch": entry.base });
+    let text = github.graphql(QUEUE_QUERY, &variables.to_string())?;
+    let answer: GraphqlAnswer = serde_json::from_str(&text)
+        .map_err(|e| CiError::new(format!("the merge queue answer is not readable: {e}")))?;
+    let entries = answer.data.repository.merge_queue.entries;
+    if entries.total_count > QUEUE_ENTRIES {
+        return Err(CiError::new(format!(
+            "the merge queue for {} has {} entries, more than the {QUEUE_ENTRIES} that can be authenticated",
+            entry.base, entries.total_count
+        )));
+    }
+    Ok(entries.nodes)
+}
+
+pub fn bind_entry(
+    entry: &QueueEntry,
+    head_commit: &str,
+    nodes: &[GraphqlEntry],
+) -> Result<(), CiError> {
+    let node = nodes
+        .iter()
+        .find(|node| node.pull_request.number == entry.number)
+        .ok_or_else(|| {
+            CiError::new(format!(
+                "the merge queue does not list pull request #{}",
+                entry.number
+            ))
+        })?;
+    let (Some(node_base), Some(node_head)) = (&node.base_commit, &node.head_commit) else {
+        return Err(CiError::new(format!(
+            "the merge queue entry of pull request #{} has no commits",
+            entry.number
+        )));
+    };
+    if !node_base.oid.eq_ignore_ascii_case(&entry.base_commit) {
+        return Err(CiError::new(format!(
+            "the merge queue entry of pull request #{} has base commit {}, but its queue ref names {}",
+            entry.number, node_base.oid, entry.base_commit
+        )));
+    }
+    if !node_head.oid.eq_ignore_ascii_case(head_commit) {
+        return Err(CiError::new(format!(
+            "the merge queue entry of pull request #{} has head commit {}, but its queue ref is at {head_commit}",
+            entry.number, node_head.oid
+        )));
     }
     Ok(())
 }
@@ -128,12 +239,6 @@ fn authenticate(entry: &QueueEntry, repository: &str, github: &dyn GitHub) -> Re
             entry.number, pull.user.login
         )));
     }
-    if !pull.head.sha.eq_ignore_ascii_case(&entry.sha) {
-        return Err(CiError::new(format!(
-            "pull request #{} is at {}, but the queue entry is {}",
-            entry.number, pull.head.sha, entry.sha
-        )));
-    }
     Ok(())
 }
 
@@ -142,7 +247,7 @@ fn entries_in_checkout(
     repository: &str,
     event_sha: &str,
     github: &dyn GitHub,
-) -> Result<Vec<QueueEntry>, CiError> {
+) -> Result<Vec<(QueueEntry, String)>, CiError> {
     let base: Vec<String> = entry.base.split('/').map(encode).collect();
     let path = format!(
         "/repos/{repository}/git/matching-refs/heads/{QUEUE_PREFIX}{}/?per_page={REFS_PAGE}",
@@ -170,7 +275,7 @@ fn entries_in_checkout(
                 queued.r#ref, queued.object.sha
             )));
         }
-        if parsed.number == entry.number && parsed.sha == entry.sha {
+        if parsed.number == entry.number && parsed.base_commit == entry.base_commit {
             ours = Some(queued.object.sha);
         } else {
             others.push((parsed, queued.object.sha));
@@ -179,7 +284,7 @@ fn entries_in_checkout(
     let checkout = ours.ok_or_else(|| {
         CiError::new(format!(
             "the merge queue does not list pr-{}-{}",
-            entry.number, entry.sha
+            entry.number, entry.base_commit
         ))
     })?;
     if !checkout.eq_ignore_ascii_case(event_sha) {
@@ -195,7 +300,6 @@ fn entries_in_checkout(
     Ok(others
         .into_iter()
         .filter(|(_, group)| in_checkout.contains(&group.to_ascii_lowercase()))
-        .map(|(other, _)| other)
         .collect())
 }
 
