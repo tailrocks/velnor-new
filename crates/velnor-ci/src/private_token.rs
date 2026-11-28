@@ -85,7 +85,7 @@ struct GraphqlEntries {
     nodes: Vec<GraphqlEntry>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct GraphqlEntry {
     #[serde(rename = "pullRequest")]
     pull_request: GraphqlPullRequest,
@@ -95,12 +95,12 @@ pub struct GraphqlEntry {
     base_commit: GraphqlCommit,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct GraphqlPullRequest {
     number: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct GraphqlCommit {
     oid: String,
 }
