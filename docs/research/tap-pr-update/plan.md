@@ -148,6 +148,7 @@ query($number:Int!) {
         nodes {
           __typename
           ... on AutoMergeEnabledEvent { createdAt enabler { __typename login } }
+          ... on AutoSquashEnabledEvent { createdAt actor { __typename login } }
           ... on PullRequestReview { author { login } state submittedAt }
         }
       }
@@ -177,7 +178,7 @@ Dispatch `case=fresh`, `payload=one`, `automerge=yes`; expect `path=enabled`. Re
 - the pull request author is `tailrocks-lab-tap-bot[bot]`;
 - both `pull_request` workflow runs exist for its head, have event `pull_request`, are never `action_required`, and conclude `success`, with no approval given;
 - `Formula checks`, `Other required` (app 15368), and DCO (app 974774) are attached to the head and successful; `neutral` or missing DCO is FAIL;
-- the `path=enabled` mutation's `expectedHeadOid` is `FRESH_HEAD` and its response records `autoMergeRequest.enabledBy` as `Bot` / `tailrocks-lab-tap-bot[bot]`; the final pull-request read records `mergedBy.__typename=Bot`, and the timeline identifies `tailrocks-lab-tap-bot[bot]` as the auto-merge enabler and contains no human review. Do not require the post-merge `autoMergeRequest` field to remain populated;
+- the `path=enabled` mutation's `expectedHeadOid` is `FRESH_HEAD` and its response records `autoMergeRequest.enabledBy` as `Bot` / `tailrocks-lab-tap-bot`; the final pull-request read records `mergedBy` as `Bot` / `tailrocks-lab-tap-bot`. In the timeline, require the squash event's `AutoSquashEnabledEvent.actor` to identify the App as either `Bot` / `tailrocks-lab-tap-bot` or `User` / `tailrocks-lab-tap-bot[bot]` (or apply the same typed identity check to `AutoMergeEnabledEvent.enabler` if GitHub reports that event instead); do not accept another login or an untyped actor. The timeline contains no human review. Do not require the post-merge `autoMergeRequest` field to remain populated;
 - it merges with `0 <= merged_at - max(completed_at of the three required check runs) <= 600` seconds, and `merge_commit_sha` equals `FRESH_MERGE`; and
 - the squash commit has one parent, subject `experiment fresh one`, and exact trailer `Signed-off-by: tailrocks-lab-tap-bot[bot] <<id>+tailrocks-lab-tap-bot[bot]@users.noreply.github.com>`; the proposal commit has the same identity as author and committer and the same trailer.
 
