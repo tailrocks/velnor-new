@@ -90,6 +90,44 @@ Record the first dispatch HTTP status and response body. The following `t26` req
 
 `raw/ids.env` is data only, never sourced or evaluated. It has one `KEY=value` line per key, no quoting, substitutions, duplicates, or additional keys. Allowed keys are `PLAN_PR`, `SETUP_PR`, `SETUP_SHA`, `RULESET_ID`, `FIRST_RUN`, `FRESH_RUN`, `FRESH_PR`, `FRESH_HEAD`, `FRESH_MERGE`, `RERUN_PR`, `RERUN_RUN_C`, `STRICT_A_PR`, `STRICT_A_RUN`, `STRICT_A_MERGE`, `STRICT_B_PR`, `STRICT_B_RUN`, `STRICT_B_HEAD_NEW`, `OWNED_PR`, `OWNED_RUN_STALE`, `NEG_PR`, `NEG_HEAD`, and `DIRECT_RUN`. Decimal values are positive integers. `SETUP_SHA`, `NEG_HEAD`, and every key ending in `_HEAD`, `_HEAD_NEW`, or `_MERGE` are exactly 40 lowercase hexadecimal characters. Add a key only for a resource this run created.
 
+### Command inventory
+
+Use these command forms with the recorded IDs and SHAs. Save each response as evidence before deriving its predicate. Add `-H 'X-GitHub-Api-Version: 2022-11-28'` to each REST call. List endpoints use `--paginate --slurp`.
+
+```sh
+gh api repos/tailrocks/velnor-lab
+gh api --paginate --slurp 'repos/tailrocks/velnor-lab/rulesets?per_page=100'
+gh api --paginate --slurp 'repos/tailrocks/velnor-lab/pulls?state=open&per_page=100'
+gh api repos/tailrocks/velnor-lab/git/ref/heads/tap-experiment
+gh api repos/tailrocks/velnor-lab/git/ref/heads/velnor/formula/fresh
+gh api --method POST repos/tailrocks/velnor-lab/rulesets --input ruleset.json
+gh api repos/tailrocks/velnor-lab/rulesets/$RULESET_ID
+gh api repos/tailrocks/velnor-lab/actions/runs/$RUN_ID
+gh run view $RUN_ID --repo tailrocks/velnor-lab --log
+gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=$HEAD&per_page=100"
+gh api --paginate --slurp "repos/tailrocks/velnor-lab/commits/$HEAD/check-runs?per_page=100"
+gh api repos/tailrocks/velnor-lab/pulls/$PR
+gh api --paginate --slurp "repos/tailrocks/velnor-lab/pulls/$PR/reviews?per_page=100"
+gh api --paginate --slurp repos/tailrocks/velnor-lab/commits/$SHA
+gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID/jobs?per_page=100"
+gh api --paginate --slurp "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100"
+gh api repos/tailrocks/velnor-lab/rulesets/rule-suites/$SUITE_ID
+gh api --paginate --slurp repos/tailrocks/velnor-lab/git/matching-refs/heads/$BRANCH
+gh api --method POST repos/tailrocks/velnor-lab/actions/runs/$RUN_ID/cancel
+gh api --method PATCH repos/tailrocks/velnor-lab/pulls/$PR -F state=closed
+gh api --method DELETE repos/tailrocks/velnor-lab/rulesets/$RULESET_ID
+gh api --method DELETE repos/tailrocks/velnor-lab/git/refs/heads/$BRANCH
+gh api --method PATCH repos/tailrocks/velnor-lab -F allow_auto_merge=$ORIGINAL_ALLOW_AUTO_MERGE
+```
+
+For pull-request timeline evidence, save the timeline, review authors, and auto-merge enabler with this query (substitute the recorded pull-request number):
+
+```sh
+gh api graphql -F number=$PR -f query='query($number:Int!){repository(owner:"tailrocks",name:"velnor-lab"){pullRequest(number:$number){author{login} headRefOid title body state mergedAt mergeCommit{oid} reviewDecision mergeStateStatus autoMergeRequest{enabledAt enabledBy{__typename} mergeMethod commitHeadline commitBody} timelineItems(first:100){nodes{__typename ... on AutoMergeEnabledEvent{createdAt enabler{login}} ... on PullRequestReview{author{login} state submittedAt}}}}}}}'
+```
+
+For branch absence and cleanup, compare each returned `matching-refs` `ref` to the exact recorded ref; a prefix match is not proof of an exact branch. Record the settings projection from the repository GET before and after cleanup and compare the two JSON projections with `jq -S`.
+
 ## Measurements
 
 Each measurement is recorded in the named evidence file. Check API state against the recorded exact refs, heads, pull requests, and run IDs; do not infer success from a later unrelated run.
