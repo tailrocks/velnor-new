@@ -972,6 +972,11 @@
               "manifest": "crates/velnor-cache-rules/Cargo.toml"
             },
             {
+              "name": "velnor-model",
+              "kind": "normal",
+              "manifest": "crates/velnor-model/Cargo.toml"
+            },
+            {
               "name": "tokio",
               "kind": "dev",
               "manifest": null,
@@ -2489,7 +2494,7 @@
     "crates/velnor-cache-rules/Cargo.toml": "b1f91a7da1743297b500893e7ce85fb1cfb03f2f854c757beabba023089930e2",
     "crates/velnor-ci/Cargo.toml": "c2cb9956ab19cffff9f42808244ad632deb80206e3013da1e57280debc863e47",
     "crates/velnor-gen/Cargo.toml": "c8a1162a284aa5e100cd8c64f7bbddf9c67e25c4d2b0471709c67dce2fa161ee",
-    "crates/velnor-local/Cargo.toml": "6cdf2ba685fc927b16675e0e0b1a703d629ce93d8ab322472cbe9e47ec56e3ca",
+    "crates/velnor-local/Cargo.toml": "1470c2291ff92dd6e29e0a46c2e638d28f04b836cec601f1b305dafad3202d01",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
     "crates/velnor-release/Cargo.toml": "dca29d0f14443af5811f5454770fce6193056a6e8e3c0c72ae1729399b176459",
     "crates/velnor-render/Cargo.toml": "71bb93bc3b049d7f387be28e8442b37c36c902ce9295e39d56aa38abeb66d46d",

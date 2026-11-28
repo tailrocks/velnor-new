@@ -15,7 +15,7 @@ use crate::launch::execution_authorization::ExecutionSourceRequest;
 
 use super::plan::Side;
 
-const MAX_POLICY_BYTES: u64 = 256 * 1024;
+const MAX_POLICY_BYTES: u64 = velnor_model::JobAuthorityLimit::PolicyBytes.max() as u64;
 
 #[derive(Debug)]
 pub(super) struct Policy(ApprovedJobAuthorityPolicy);
