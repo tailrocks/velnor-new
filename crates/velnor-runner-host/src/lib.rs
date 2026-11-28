@@ -110,7 +110,7 @@ pub use reconcile::{
 };
 pub use rust_runner::{
     CONTROLLER_STOP_BUDGET, ConnectionPats, GuestUser, HostHold, MachineProcess, ReservationId,
-    RunningJob, RustRunnerExit, RustRunnerLauncher, install_rust_runner_launcher,
+    RunningJob, RustRunnerExit, RustRunnerLauncher, TrustedFacts, install_rust_runner_launcher,
     run_rust_runner_host,
 };
 pub use scale_set::{EnsureError, EnsuredSet, product_runner_groups};

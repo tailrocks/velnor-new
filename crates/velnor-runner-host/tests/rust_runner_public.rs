@@ -7,8 +7,8 @@ mod hardening;
 mod hostile;
 #[path = "rust_runner_public/inside.rs"]
 mod inside;
-#[path = "rust_runner_public/launch.rs"]
-mod launch;
+#[path = "rust_runner_public/jobs.rs"]
+mod jobs;
 #[path = "rust_runner_public/layout.rs"]
 mod layout;
 #[path = "rust_runner_public/machine.rs"]
@@ -29,118 +29,10 @@ mod support;
 mod user;
 
 use std::error::Error;
-use std::time::{Duration, Instant};
 
-use velnor_runner_host::{HostConfig, HostError, LaunchMode, RunningJob, RustRunnerFailure};
+use velnor_runner_host::{HostConfig, HostError, LaunchMode, RustRunnerFailure};
 
-use support::{
-    Fixture, GUEST, SECRET_JIT, jit, process_exists, reservation, runner_lines, wait_for,
-};
-
-#[tokio::test(flavor = "current_thread")]
-async fn rust_runner_starts_run_jit_per_job_with_distinct_files() -> Result<(), Box<dyn Error>> {
-    let fixture = Fixture::ready()?;
-    let launcher = fixture.launcher();
-    launcher.ensure_machine()?;
-    let mut first = launcher.start_job(reservation(11)?, &jit("first-jit"))?;
-    let mut second = launcher.start_job(reservation(12)?, &jit("second-jit"))?;
-    assert!(first.wait().await?.success());
-    assert!(second.wait().await?.success());
-
-    let log = fixture.log()?;
-    let lines = runner_lines(&log);
-    assert_eq!(lines.len(), 2, "{log:?}");
-    assert!(
-        lines.contains(&&format!(
-            "{GUEST} unshare --user --map-current-user --pid --fork --kill-child /var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/11"
-        )),
-        "{lines:?}"
-    );
-    assert!(
-        lines.contains(&&format!(
-            "{GUEST} unshare --user --map-current-user --pid --fork --kill-child /var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/12"
-        )),
-        "{lines:?}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(fixture.seen("11.jit"))?,
-        "first-jit"
-    );
-    assert_eq!(
-        std::fs::read_to_string(fixture.seen("12.jit"))?,
-        "second-jit"
-    );
-    assert_eq!(std::fs::read_dir(&fixture.store)?.count(), 0);
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn rust_runner_keeps_jit_out_of_argv() -> Result<(), Box<dyn Error>> {
-    let fixture = Fixture::ready()?;
-    fixture.launcher().ensure_machine()?;
-    let mut job = fixture
-        .launcher()
-        .start_job(reservation(21)?, &jit(SECRET_JIT))?;
-    assert!(job.wait().await?.success());
-
-    assert_eq!(std::fs::read_to_string(fixture.seen("21.jit"))?, SECRET_JIT);
-    assert!(
-        fixture.log()?.iter().all(|line| !line.contains(SECRET_JIT)),
-        "{:?}",
-        fixture.log()?
-    );
-    assert!(!std::fs::read_to_string(fixture.seen("21.jit.env"))?.contains(SECRET_JIT));
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn rust_runner_ends_the_runner_and_its_child_with_the_job() -> Result<(), Box<dyn Error>> {
-    let fixture = Fixture::ready()?;
-    fixture.launcher().ensure_machine()?;
-    fixture.configure("FAKE_RUNNER_EXIT=3\n")?;
-    let mut job = fixture
-        .launcher()
-        .start_job(reservation(31)?, &jit(SECRET_JIT))?;
-    let status = job.wait().await?;
-    assert_eq!(status.code(), Some(3));
-
-    fixture.configure("FAKE_RUNNER_HOLD=1\n")?;
-    let job: RunningJob = fixture
-        .launcher()
-        .start_job(reservation(32)?, &jit(SECRET_JIT))?;
-    let child_file = fixture.seen("32.jit.child");
-    wait_for(&child_file).await?;
-    let child = std::fs::read_to_string(&child_file)?.trim().to_owned();
-    assert!(process_exists(&child));
-    job.stop().await?;
-    wait_until_dead(&child).await?;
-
-    let job = fixture
-        .launcher()
-        .start_job(reservation(33)?, &jit(SECRET_JIT))?;
-    let pid_file = fixture.seen("33.jit.pid");
-    wait_for(&pid_file).await?;
-    wait_for(&fixture.seen("33.jit.child")).await?;
-    let pid = std::fs::read_to_string(&pid_file)?.trim().to_owned();
-    drop(job);
-    wait_until_dead(&pid).await?;
-    let orphan = std::fs::read_to_string(fixture.seen("33.jit.child"))?
-        .trim()
-        .to_owned();
-    std::process::Command::new("kill").arg(&orphan).status()?;
-    wait_until_dead(&orphan).await
-}
-
-async fn wait_until_dead(pid: &str) -> Result<(), Box<dyn Error>> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while process_exists(pid) {
-        if Instant::now() > deadline {
-            return Err(format!("process {pid} survived").into());
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    Ok(())
-}
+use support::Fixture;
 
 #[test]
 fn rust_runner_fails_when_binary_missing() -> Result<(), Box<dyn Error>> {

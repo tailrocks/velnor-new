@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::root_workflow_path;
+use super::{LaunchGrant, grant_for_tests, root_workflow_path};
 
 const REPOSITORY: &str = "owner/repo";
 
@@ -61,6 +61,58 @@ fn the_file_name_ends_at_the_last_at_sign_before_the_first_slash_of_the_ref() {
             root_workflow_path(path, REPOSITORY).as_deref(),
             Ok(expected),
             "{path}"
+        );
+    }
+}
+
+fn grant(event: &str, event_ref: &str, head_repository_id: Option<i64>) -> LaunchGrant {
+    grant_for_tests(event, event_ref, head_repository_id)
+}
+
+fn facts(grant: &LaunchGrant) -> Option<serde_json::Value> {
+    let facts = grant.trusted_facts()?;
+    serde_json::from_slice(&facts.to_file()).ok()
+}
+
+#[test]
+fn a_push_a_tag_and_a_merge_queue_run_each_give_the_facts_of_their_own_event() {
+    let branch = facts(&grant("push", "refs/heads/main", None)).unwrap_or_default();
+    assert_eq!(
+        branch["event"],
+        serde_json::json!({"kind": "branch", "branch": "main"})
+    );
+    assert_eq!(branch["repository_id"], 42);
+    assert_eq!(branch["run_attempt"], 2);
+    assert_eq!(branch["event_name"], "push");
+    assert_eq!(branch["sha"], "0123456789abcdef0123456789abcdef01234567");
+    let tag = facts(&grant("push", "refs/tags/v1", None)).unwrap_or_default();
+    assert_eq!(
+        tag["event"],
+        serde_json::json!({"kind": "tag", "name": "v1"})
+    );
+    let queue = facts(&grant(
+        "merge_group",
+        "refs/heads/gh-readonly-queue/main/pr-1-abc",
+        None,
+    ))
+    .unwrap_or_default();
+    assert_eq!(
+        queue["event"],
+        serde_json::json!({"kind": "merge_group", "queue_branch": "gh-readonly-queue/main/pr-1-abc"})
+    );
+}
+
+#[test]
+fn an_event_ref_that_names_neither_a_branch_nor_a_tag_gives_no_facts() {
+    for (event, reference) in [
+        ("push", "refs/notes/x"),
+        ("push", "main"),
+        ("merge_group", "refs/merge-queue/x"),
+        ("pull_request", "refs/pull/7/merge"),
+    ] {
+        assert!(
+            facts(&grant(event, reference, None)).is_none(),
+            "{event} {reference}"
         );
     }
 }

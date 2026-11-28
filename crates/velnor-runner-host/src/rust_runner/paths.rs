@@ -5,6 +5,7 @@ use std::fmt;
 use std::num::NonZeroU64;
 
 pub(crate) const GUEST_GEN: &str = "/srv/velnor/gen";
+const GUEST_JOB_WORK: &str = "/work";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReservationId(NonZeroU64);
@@ -41,5 +42,9 @@ impl JobPaths {
 
     pub(crate) fn guest_work_dir(&self) -> &str {
         &self.guest_work_dir
+    }
+
+    pub(crate) const fn job_work_dir() -> &'static str {
+        GUEST_JOB_WORK
     }
 }

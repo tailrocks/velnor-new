@@ -88,13 +88,8 @@ pub enum RustRunnerFailure {
     #[error("the velnor-runner copy in the machine is missing or does not match the host runner")]
     BinaryCopy,
 
-    #[error(
-        "jobs cannot start: the launch would run them as root in the velnor machine and stays closed until the sandbox confines them"
-    )]
-    LaunchClosed,
-
-    #[error("the JIT could not be passed to velnor-runner")]
-    JitDelivery,
+    #[error("the JIT and the trusted facts could not be sent to the sandbox")]
+    FrameDelivery,
 
     #[error("velnor-runner could not be started in the velnor machine")]
     Spawn,

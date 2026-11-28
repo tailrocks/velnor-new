@@ -9,6 +9,7 @@ use std::time::Duration;
 use crate::error::HostError;
 
 mod controller;
+mod frames;
 mod job;
 mod machine;
 mod orb;
@@ -19,6 +20,7 @@ mod runner_binary;
 mod shape;
 mod store;
 mod sweep;
+mod trusted;
 
 pub use controller::{
     CONTROLLER_STOP_BUDGET, ConnectionPats, RustRunnerExit, run_rust_runner_host,
@@ -28,6 +30,9 @@ pub use paths::ReservationId;
 pub use processes::MachineProcess;
 pub use shape::GuestUser;
 pub use store::HostHold;
+pub use trusted::TrustedFacts;
+
+pub(crate) use trusted::{PullRequestHead, TrustedEvent, Verified};
 
 pub(crate) use controller::{Handover, heartbeat_readiness, run_blocking};
 pub(crate) use paths::{GUEST_GEN, JobPaths};
@@ -51,14 +56,6 @@ const GUEST_ENVIRONMENT: [&str; 4] = [
     "-i",
     "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
     "LC_ALL=C",
-];
-const PID_NAMESPACE: [&str; 6] = [
-    "unshare",
-    "--user",
-    "--map-current-user",
-    "--pid",
-    "--fork",
-    "--kill-child",
 ];
 const OBSOLETE_DIRECTORIES: [&str; 10] = [
     "bin", "crates", "tools", "git", "gen", "cache", "records", "work", "jit", "trusted",
@@ -84,8 +81,8 @@ pub struct RustRunnerLauncher {
     runner_binary: PathBuf,
     disk_cap_gib: u64,
     job_limit_gib: u64,
+    max_jobs: u32,
     deadline: Duration,
-    launch_open: bool,
 }
 
 impl RustRunnerLauncher {
@@ -97,22 +94,21 @@ impl RustRunnerLauncher {
             runner_binary,
             disk_cap_gib: crate::config::DEFAULT_ONE_JOB_CAP_GIB,
             job_limit_gib: crate::config::DEFAULT_JOB_LIMIT_GIB,
+            max_jobs: 1,
             deadline: ORB_DEADLINE,
-            launch_open: false,
         }
-    }
-
-    #[cfg(feature = "test-support")]
-    #[must_use]
-    pub const fn with_open_launch_for_tests(mut self) -> Self {
-        self.launch_open = true;
-        self
     }
 
     #[must_use]
     pub const fn with_machine_disk(mut self, disk_cap_gib: u64, job_limit_gib: u64) -> Self {
         self.disk_cap_gib = disk_cap_gib;
         self.job_limit_gib = job_limit_gib;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_jobs(mut self, max_jobs: u32) -> Self {
+        self.max_jobs = max_jobs;
         self
     }
 

@@ -12,7 +12,10 @@ use super::events::{Event, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
 
-const STALE_RUNNER: &str = "4242 /var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/99\n4343 sleep 600\n";
+const STALE_RUNNER: &str = concat!(
+    "4242 /var/lib/velnor/bin/velnor-runner sandbox --profile job --reservation 99 --uid 990 --gid 990 --home /home",
+    "/velnor-job --work-dir /srv/velnor/gen/work/99 --disk-limit-gib 64 --max-jobs 1 --stdin-frames -- /var/lib/velnor/bin/velnor-runner run --jit - --work-dir /work\n4343 sleep 600\n"
+);
 
 fn move_logs_aside(world: &World, run: &str) -> TestResult<()> {
     for name in ["requests", "seq"] {

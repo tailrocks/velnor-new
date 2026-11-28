@@ -97,9 +97,18 @@ fn holds_the_slot(world: &World, first: u64) -> TestResult<()> {
         .find(Event::is_runner_start)
         .ok_or("no runner start")?;
     assert!(
-        runner_line.text.contains(&format!(
-            "--jit @/dev/stdin --work-dir /srv/velnor/gen/work/{first}"
-        )),
+        runner_line
+            .text
+            .contains(&format!("sandbox --profile job --reservation {first} "))
+            && runner_line
+                .text
+                .contains(&format!("--work-dir /srv/velnor/gen/work/{first} "))
+            && runner_line
+                .text
+                .contains(concat!("--uid 500 --gid 500 --home /home", "/velnor-job "))
+            && runner_line.text.ends_with(
+                "--stdin-frames -- /var/lib/velnor/bin/velnor-runner run --jit - --work-dir /work"
+            ),
         "{}",
         runner_line.text
     );

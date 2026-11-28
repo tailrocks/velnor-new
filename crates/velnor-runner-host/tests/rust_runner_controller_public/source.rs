@@ -154,10 +154,13 @@ fn assert_outcome(world: &World) {
     assert_eq!(runners.len(), 1);
     let sentinel = reservation(&jits[0]);
     assert!(
-        runners[0].text.contains("--jit @/dev/stdin")
+        runners[0]
+            .text
+            .contains(&format!("sandbox --profile job --reservation {sentinel} "))
             && runners[0]
                 .text
-                .ends_with(&format!("--work-dir /srv/velnor/gen/work/{sentinel}")),
+                .contains(&format!("--work-dir /srv/velnor/gen/work/{sentinel} "))
+            && runners[0].text.ends_with("run --jit - --work-dir /work"),
         "{}",
         runners[0].text
     );

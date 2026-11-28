@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::path::Path;
 
-use super::support::{Fixture, GUEST, SECRET_JIT, jit, reservation, wait_for};
+use super::support::{Fixture, GUEST, SECRET_JIT, facts, jit, reservation, wait_for};
 
 const CHILD_MARKER: &str = "VELNOR_RUST_RUNNER_PUBLIC_CHILD";
 
@@ -81,11 +81,11 @@ async fn rust_runner_orb_calls_clear_the_environment_and_never_set_orbenv()
     }
     let fixture = Fixture::new("[]")?;
     let launcher = fixture.launcher();
-    launcher.ensure_machine()?;
-    let mut job = launcher.start_job(reservation(41)?, &jit(SECRET_JIT))?;
+    let user = launcher.ensure_machine()?;
+    let mut job = launcher.start_job(reservation(41)?, &jit(SECRET_JIT), &facts(), &user)?;
     assert!(job.wait().await?.success());
     fixture.configure("FAKE_RUNNER_HOLD=1\n")?;
-    let held = launcher.start_job(reservation(42)?, &jit(SECRET_JIT))?;
+    let held = launcher.start_job(reservation(42)?, &jit(SECRET_JIT), &facts(), &user)?;
     wait_for(&fixture.seen("42.jit.pid")).await?;
     held.stop().await?;
     std::fs::write(fixture.root.join("ps.table"), "4242 sleep 600\n")?;
@@ -98,7 +98,7 @@ async fn rust_runner_orb_calls_clear_the_environment_and_never_set_orbenv()
         "create --isolated --isolate-network --disk 172G -a arm64 ubuntu velnor".to_owned(),
         format!("{GUEST} install -d -o root -g root -m 0755"),
         format!("{GUEST} sha256sum /var/lib/velnor/bin/.stage"),
-        "/var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/41".to_owned(),
+        "/var/lib/velnor/bin/velnor-runner sandbox --profile job --reservation 41".to_owned(),
         format!("{GUEST} ps -eo pid=,args="),
         format!("{GUEST} kill -9 4242"),
     ] {

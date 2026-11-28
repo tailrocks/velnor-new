@@ -19,6 +19,8 @@ import { basename } from "node:path";
 import { guestCommand, listing, sandboxCleanup } from "./fake_orb_guest.ts";
 
 const RUNNER = "/var/lib/velnor/bin/velnor-runner";
+const GUEST_JOBS = "/run/velnor/jobs";
+const FRAME_LIMIT = 64 * 1024;
 const root = import.meta.dir;
 const settings = new Map<string, string>();
 for (const line of readFileSync(`${root}/fake_orb.env`, "utf8").split("\n")) {
@@ -160,12 +162,7 @@ function inGuest(args: string[]): never {
     writeFileSync(`${seen}/unbuilt`, `${args.join(" ")}\n`);
     finish(64);
   }
-  let rest = args.slice(GUEST_PREFIX.length);
-  if (rest[0] === "unshare") {
-    const start = rest.indexOf(RUNNER);
-    if (start < 0) finish(64);
-    rest = rest.slice(start);
-  }
+  const rest = args.slice(GUEST_PREFIX.length);
   switch (rest[0]) {
     case "ps":
       return listProcesses();
@@ -223,13 +220,37 @@ function escapeGroup(): void {
   libc.symbols.setpgid(0, libc.symbols.getpgid(process.ppid));
 }
 
+function frames(input: Buffer): [Buffer, Buffer] {
+  const parts: Buffer[] = [];
+  let at = 0;
+  while (parts.length < 2) {
+    const length = at + 4 <= input.length ? input.readUInt32BE(at) : 0;
+    if (length < 1 || length > FRAME_LIMIT || at + 4 + length > input.length) finish(65);
+    parts.push(input.subarray(at + 4, at + 4 + length));
+    at += 4 + length;
+  }
+  return [parts[0] as Buffer, parts[1] as Buffer];
+}
+
+function option(rest: string[], flag: string): string {
+  return text(rest[rest.indexOf(flag) + 1]);
+}
+
 function runner(rest: string[]): never {
   if (rest[1] === "sandbox-cleanup") return finish(sandboxCleanup({ root: `${root}/guest`, setting }, rest));
+  if (rest[1] !== "sandbox") finish(64);
   if (setting("FAKE_RUNNER_ESCAPE") !== "") escapeGroup();
-  const work = `${root}/guest${text(rest[5])}`;
+  const work = `${root}/guest${option(rest, "--work-dir")}`;
+  const reservation = option(rest, "--reservation");
   const name = `${basename(work)}.jit`;
-  writeFileSync(`${seen}/${name}`, readFileSync(0));
+  const [jit, trusted] = frames(readFileSync(0));
+  const jobs = `${root}/guest${GUEST_JOBS}/${reservation}`;
+  writeFileSync(`${seen}/${name}`, jit);
+  writeFileSync(`${seen}/${reservation}.json`, trusted);
+  mkdirSync(jobs, { recursive: true });
+  writeFileSync(`${jobs}/trusted.json`, trusted);
   writeFileSync(`${seen}/${name}.env`, environment());
+  writeFileSync(`${seen}/${name}.argv`, `${rest.join("\n")}\n`);
   mkdirSync(work, { recursive: true });
   const stage = work.replace("/gen/work/", "/gen/stage/");
   mkdirSync(stage, { recursive: true });
@@ -251,6 +272,7 @@ function runner(rest: string[]): never {
     while (!existsSync(`${seen}/release-${name}`) && !gone()) Bun.sleepSync(50);
     child.kill();
   }
+  rmSync(jobs, { recursive: true, force: true });
   return finish(Number(setting("FAKE_RUNNER_EXIT") || "0"));
 }
 
