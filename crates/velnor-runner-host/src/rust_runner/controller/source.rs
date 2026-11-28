@@ -90,12 +90,17 @@ impl LaunchGrant {
         self.fetched_default_branch
     }
 
+    fn pull_request_head(&self, pull: &GrantedPull) -> Option<PullRequestHead> {
+        (u64::try_from(pull.head_repository_id).ok() == Some(self.repository_id))
+            .then_some(PullRequestHead::SameRepository)
+    }
+
     pub(super) fn trusted_facts(&self) -> Option<TrustedFacts> {
         let event = match (self.event.as_str(), &self.pull_request) {
             ("pull_request", Some(pull)) => TrustedEvent::PullRequest {
                 number: pull.number,
                 base_branch: pull.base_ref.clone(),
-                head: PullRequestHead::SameRepository,
+                head: self.pull_request_head(pull)?,
             },
             ("pull_request", None) => return None,
             ("merge_group", _) => TrustedEvent::MergeGroup {

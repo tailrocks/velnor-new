@@ -116,3 +116,27 @@ fn an_event_ref_that_names_neither_a_branch_nor_a_tag_gives_no_facts() {
         );
     }
 }
+
+#[test]
+fn a_pull_request_from_the_repository_itself_gives_facts_with_a_same_repository_head() {
+    let facts = facts(&grant("pull_request", "refs/pull/7/merge", Some(42)));
+    assert_eq!(
+        facts.map(|facts| facts["event"].clone()),
+        Some(serde_json::json!({
+            "kind": "pull_request",
+            "number": 7,
+            "base_branch": "main",
+            "head": "same_repository"
+        }))
+    );
+}
+
+#[test]
+fn a_pull_request_whose_head_is_in_another_repository_gives_no_facts() {
+    for head in [43, 0, -1, i64::MAX] {
+        assert!(
+            facts(&grant("pull_request", "refs/pull/7/merge", Some(head))).is_none(),
+            "head repository {head}"
+        );
+    }
+}
