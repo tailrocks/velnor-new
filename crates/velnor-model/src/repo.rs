@@ -376,6 +376,6 @@ pub use crate::policy_table::{DenyCheck, DenyLane, PolicyTable};
 pub use crate::repo_config::{
     CacheDebug, CheckoutScope, CiDebugInfo, CratesMirror, DocsRun, FullRun, GitRepository,
     InputRule, LaneFeatures, MbxRemote, MbxStore, OnMain, PrCi, PrivateSources, PublicSources,
-    PushAfterMergeGroup, RustCiConfig, SetupPhase, SpeedBudget, TestSetup, TokenMint,
-    WorkspaceGroup,
+    PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget, TestSetup,
+    TokenMint, WorkspaceGroup,
 };
