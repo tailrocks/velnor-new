@@ -84,8 +84,8 @@ fn drain_lab(world: &World, first: u64) -> TestResult<()> {
 pub(super) fn run(test: &str) -> TestResult<()> {
     let (lab, second) = (Spec::lab(KEYCHAIN_REFERENCE), Spec::second());
     let mut world = World::with_extra("X2", 3, false, &[second])?;
-    let both = host_toml_of(&world.root, 3, &[lab, second])?;
-    let only_second = host_toml_of(&world.root, 3, &[second])?;
+    let both = host_toml_of(3, &[lab, second])?;
+    let only_second = host_toml_of(3, &[second])?;
     world.write_host_toml_text(&both)?;
     world.configure_orb("FAKE_RUNNER_HOLD=1\n")?;
     world.queue_message(21, &[push_offer(1, 2101, "main", WORKFLOW)])?;

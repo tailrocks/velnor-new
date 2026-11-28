@@ -46,7 +46,7 @@ impl RustRunnerLauncher {
     }
 
     fn stage_runner(&self, digest: &str) -> Result<(), HostError> {
-        let source = runner_binary::open(&self.runner_binary)?;
+        let source = runner_binary::open(&self.runner_binary, &self.lister, self.deadline)?;
         let mut command = self.guest();
         command.args(["sh", "-c", STAGE_WRITER, "sh", RUNNER_STAGE]);
         let streamed = orb::run_with_stdin(command, self.deadline, false, Stdio::from(source))

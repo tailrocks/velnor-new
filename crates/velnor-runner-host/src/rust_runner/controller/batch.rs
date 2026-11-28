@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use velnor_runner_github::{InnerKind, ParsedBatch, Poll, SourceMetadata};
 
-use super::admission::{Admission, JobExit};
+use super::admission::JobExit;
 use super::connection::Service;
 use super::github::{self, Acked, Acquisition};
 use super::source::{LaunchGrant, Refusal};

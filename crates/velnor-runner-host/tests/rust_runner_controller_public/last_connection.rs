@@ -11,7 +11,7 @@ use super::world_files::TOKEN_A;
 pub(super) fn run(test: &str) -> TestResult<()> {
     let mut world = World::new("L3", 1, true)?;
     let single = std::fs::read_to_string(world.state.join("host.toml"))?;
-    let empty = host_toml_of(&world.root, 1, &[])?;
+    let empty = host_toml_of(1, &[])?;
     world.write_marker("connection-drain/lab", TOKEN_A)?;
     world.spawn_controller(test, &[(SUPERVISED, "1")])?;
     world.wait_census("the lone connection serving", &single, &["lab"]);

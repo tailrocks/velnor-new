@@ -17,9 +17,9 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     }
     .in_organization();
     let mut world = World::new("S4", 1, false)?;
-    let single = host_toml_of(&world.root, 1, &[lab])?;
-    let none = host_toml_of(&world.root, 1, &[])?;
-    let organization = host_toml_of(&world.root, 1, &[same_set_in_the_organization])?;
+    let single = host_toml_of(1, &[lab])?;
+    let none = host_toml_of(1, &[])?;
+    let organization = host_toml_of(1, &[same_set_in_the_organization])?;
     world.spawn_controller(test, &[(SUPERVISED, "1")])?;
     world.wait_census("the lone connection serving", &single, &["lab"]);
     let record: serde_json::Value = serde_json::from_slice(&std::fs::read(

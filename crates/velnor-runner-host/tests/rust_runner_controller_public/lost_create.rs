@@ -16,7 +16,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     world.script_refusals(
         &json!({"scaleset.create.lost": {"statuses": [502], "repeat_last": false}}),
     )?;
-    let with_lab = host_toml(&world.root, 1)?;
+    let with_lab = host_toml(1)?;
     world.spawn_controller(test, &[(SUPERVISED, "1")])?;
     world.wait_for_event(
         "the session of the set the lost create made",
@@ -36,7 +36,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     });
 
     world.write_marker("connection-drain/lab", TOKEN_A)?;
-    let without = host_toml_of(&world.root, 1, &[])?;
+    let without = host_toml_of(1, &[])?;
     world.write_host_toml_text(&without)?;
     world.wait_census("the config without lab", &without, &[]);
     assert_eq!(world.detach(test, "lab", &with_lab)?, "Ok(Deleted)");

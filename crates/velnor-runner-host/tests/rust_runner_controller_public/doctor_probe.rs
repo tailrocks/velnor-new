@@ -16,8 +16,16 @@ use super::harness::World;
 const BUDGET: Duration = Duration::from_secs(5);
 
 fn probe(world: &World) -> Result<serde_json::Value, HostError> {
-    let launcher = RustRunnerLauncher::new(world.root.join("orb"), world.store.clone());
+    let launcher = launcher(world);
     run_rust_runner_doctor_probe(&world.state, &launcher, BUDGET)
+}
+
+fn launcher(world: &World) -> RustRunnerLauncher {
+    RustRunnerLauncher::new(
+        world.root.join("orb"),
+        world.store.clone(),
+        world.root.join("host-runner"),
+    )
 }
 
 fn refused(world: &World, failure: RustRunnerFailure) {
@@ -46,9 +54,9 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     refused(&world, RustRunnerFailure::MachineMissing);
     std::fs::write(&listing, machines)?;
 
-    let binary = world.store.join("bin/velnor-runner");
+    let binary = world.root.join("host-runner");
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o644))?;
-    refused(&world, RustRunnerFailure::BinaryMissing);
+    refused(&world, RustRunnerFailure::BinaryUnsafe);
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))?;
 
     std::fs::remove_file(&binary)?;
@@ -57,11 +65,6 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     std::fs::remove_dir(&binary)?;
     std::fs::write(&binary, "")?;
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))?;
-
-    let jit = world.store.join("jit");
-    std::fs::set_permissions(&jit, std::fs::Permissions::from_mode(0o755))?;
-    refused(&world, RustRunnerFailure::JitDirectoryAccessible);
-    std::fs::set_permissions(&jit, std::fs::Permissions::from_mode(0o700))?;
 
     let config = std::fs::read_to_string(world.state.join("host.toml"))?;
     world.write_host_toml_text(&format!("{config}\n# another config\n"))?;
@@ -79,12 +82,11 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     let lister = world.root.join("slow-ls");
     std::fs::write(&lister, "#!/bin/sh\nexec /bin/sleep 30\n")?;
     std::fs::set_permissions(&lister, std::fs::Permissions::from_mode(0o755))?;
-    let slow =
-        RustRunnerLauncher::new(world.root.join("orb"), world.store.clone()).with_lister(lister);
+    let slow = launcher(&world).with_lister(lister);
     let started = Instant::now();
     assert!(matches!(
         run_rust_runner_doctor_probe(&world.state, &slow, BUDGET),
-        Err(HostError::RustRunner(RustRunnerFailure::StoreUnsafe))
+        Err(HostError::RustRunner(RustRunnerFailure::BinaryUnsafe))
     ));
     assert!(started.elapsed() < Duration::from_secs(15));
 

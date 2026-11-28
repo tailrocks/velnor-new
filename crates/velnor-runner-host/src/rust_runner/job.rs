@@ -1,7 +1,6 @@
 use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::process::{ExitStatus, Stdio};
-use std::time::Instant;
 
 use rustix::process::{Pid, Signal, kill_process_group};
 use velnor_runner_github::EncodedJit;
@@ -29,7 +28,7 @@ impl RustRunnerLauncher {
         if !self.launch_open {
             return Err(failure(RustRunnerFailure::LaunchClosed));
         }
-        runner_binary::open(&self.runner_binary)?;
+        runner_binary::open(&self.runner_binary, &self.lister, self.deadline)?;
         let paths = JobPaths::of(reservation);
         let binary = self.installed_runner_digest()?;
         let child = self.spawn_runner(&paths, jit)?;

@@ -11,10 +11,24 @@ mod assigned;
 mod checks;
 #[path = "rust_runner_controller_public/child.rs"]
 mod child;
+#[path = "rust_runner_controller_public/claimant.rs"]
+mod claimant;
+#[path = "rust_runner_controller_public/connection_drain.rs"]
+mod connection_drain;
 #[path = "rust_runner_controller_public/credentials.rs"]
 mod credentials;
 #[path = "rust_runner_controller_public/deadline.rs"]
 mod deadline;
+#[path = "rust_runner_controller_public/detach_scope.rs"]
+mod detach_scope;
+#[path = "rust_runner_controller_public/disconnect.rs"]
+mod disconnect;
+#[path = "rust_runner_controller_public/disconnect_set.rs"]
+mod disconnect_set;
+#[path = "rust_runner_controller_public/doctor_probe.rs"]
+mod doctor_probe;
+#[path = "rust_runner_controller_public/drain_wait.rs"]
+mod drain_wait;
 #[path = "rust_runner_controller_public/events.rs"]
 mod events;
 #[path = "rust_runner_controller_public/failure.rs"]
@@ -27,12 +41,18 @@ mod fixtures;
 mod harness;
 #[path = "rust_runner_controller_public/heartbeat.rs"]
 mod heartbeat;
+#[path = "rust_runner_controller_public/last_connection.rs"]
+mod last_connection;
 #[path = "rust_runner_controller_public/limit.rs"]
 mod limit;
+#[path = "rust_runner_controller_public/lost_create.rs"]
+mod lost_create;
 #[path = "rust_runner_controller_public/once.rs"]
 mod once;
 #[path = "rust_runner_controller_public/organization.rs"]
 mod organization;
+#[path = "rust_runner_controller_public/retire.rs"]
+mod retire;
 #[path = "rust_runner_controller_public/runners.rs"]
 mod runners;
 #[path = "rust_runner_controller_public/scope.rs"]
@@ -55,26 +75,6 @@ mod sweep;
 mod unavailable;
 #[path = "rust_runner_controller_public/wedged.rs"]
 mod wedged;
-#[path = "rust_runner_controller_public/claimant.rs"]
-mod claimant;
-#[path = "rust_runner_controller_public/connection_drain.rs"]
-mod connection_drain;
-#[path = "rust_runner_controller_public/detach_scope.rs"]
-mod detach_scope;
-#[path = "rust_runner_controller_public/disconnect.rs"]
-mod disconnect;
-#[path = "rust_runner_controller_public/disconnect_set.rs"]
-mod disconnect_set;
-#[path = "rust_runner_controller_public/doctor_probe.rs"]
-mod doctor_probe;
-#[path = "rust_runner_controller_public/drain_wait.rs"]
-mod drain_wait;
-#[path = "rust_runner_controller_public/last_connection.rs"]
-mod last_connection;
-#[path = "rust_runner_controller_public/lost_create.rs"]
-mod lost_create;
-#[path = "rust_runner_controller_public/retire.rs"]
-mod retire;
 #[path = "rust_runner_controller_public/world_files.rs"]
 mod world_files;
 
@@ -343,4 +343,34 @@ public_test!(
 public_test!(
     rust_runner_startup_counts_a_404_after_a_timed_out_close_as_closed,
     startup::counts_a_404_after_a_timed_out_close_as_closed
+);
+
+public_test!(
+    rust_runner_startup_renews_the_admin_token_while_it_retries_a_close,
+    startup::renews_the_admin_token_while_it_retries_a_close
+);
+
+public_test!(
+    rust_runner_retired_connection_counts_a_404_after_a_timed_out_close_as_closed,
+    retire::closes_after_a_timeout_and_a_404
+);
+
+public_test!(
+    rust_runner_retired_connection_holds_a_404_on_its_first_close,
+    retire::holds_a_first_attempt_404
+);
+
+public_test!(
+    rust_runner_stop_counts_a_404_after_a_timed_out_retired_close_as_closed,
+    retire::stop_counts_a_404_after_a_timed_out_close_as_closed
+);
+
+public_test!(
+    rust_runner_stop_holds_a_404_on_a_first_close,
+    retire::stop_holds_a_first_attempt_404
+);
+
+public_test!(
+    rust_runner_serves_again_after_the_full_recovery_of_a_set_listed_under_another_id,
+    organization::serves_again_after_the_full_recovery_of_a_set_listed_under_another_id
 );

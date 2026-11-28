@@ -40,7 +40,7 @@ pub use shape::GuestUser;
 pub use store::HostHold;
 pub use teardown::detach_rust_runner_connection;
 
-pub use controller::{Handover, host_toml_sha256};
+pub use controller::host_toml_sha256;
 pub(crate) use controller::{heartbeat_readiness, run_blocking};
 pub(crate) use paths::{GUEST_GEN, JobPaths};
 
@@ -95,6 +95,7 @@ pub struct RustRunnerLauncher {
     orb: PathBuf,
     host_store: PathBuf,
     runner_binary: PathBuf,
+    lister: PathBuf,
     disk_cap_gib: u64,
     job_limit_gib: u64,
     deadline: Duration,
@@ -103,11 +104,12 @@ pub struct RustRunnerLauncher {
 
 impl RustRunnerLauncher {
     #[must_use]
-    pub const fn new(orb: PathBuf, host_store: PathBuf, runner_binary: PathBuf) -> Self {
+    pub fn new(orb: PathBuf, host_store: PathBuf, runner_binary: PathBuf) -> Self {
         Self {
             orb,
             host_store,
             runner_binary,
+            lister: DEFAULT_LISTER.into(),
             disk_cap_gib: crate::config::DEFAULT_ONE_JOB_CAP_GIB,
             job_limit_gib: crate::config::DEFAULT_JOB_LIMIT_GIB,
             deadline: ORB_DEADLINE,
@@ -164,10 +166,6 @@ impl RustRunnerLauncher {
     #[must_use]
     pub fn host_store(&self) -> &Path {
         &self.host_store
-    }
-
-    fn store(&self) -> Result<Store, HostError> {
-        Store::open(&self.host_store).map(|store| store.listed_by(&self.lister))
     }
 
     fn orb(&self) -> Command {

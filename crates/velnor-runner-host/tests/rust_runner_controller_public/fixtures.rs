@@ -214,10 +214,7 @@ pub(super) fn host_toml_for(max_jobs: u32, credential_ref: &str) -> TestResult<S
 }
 
 pub(super) fn organization_host_toml(max_jobs: u32) -> TestResult<String> {
-    host_toml_of(
-        max_jobs,
-        &[Spec::lab(KEYCHAIN_REFERENCE).in_organization()],
-    )
+    host_toml_of(max_jobs, &[Spec::lab(KEYCHAIN_REFERENCE).in_organization()])
 }
 
 pub(super) fn merge_group_host_toml() -> TestResult<String> {
@@ -247,11 +244,7 @@ pub(super) fn host_toml_of(max_jobs: u32, specs: &[Spec<'_>]) -> TestResult<Stri
     host_toml_with(max_jobs, specs, Policy::Branch)
 }
 
-fn host_toml_with(
-    max_jobs: u32,
-    specs: &[Spec<'_>],
-    policy: Policy,
-) -> TestResult<String> {
+fn host_toml_with(max_jobs: u32, specs: &[Spec<'_>], policy: Policy) -> TestResult<String> {
     let connections: String = if specs.is_empty() {
         "connections = []\n".to_owned()
     } else {

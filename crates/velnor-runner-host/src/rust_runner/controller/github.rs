@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use velnor_runner_github::{
     AckScope, AcquireOutcome, EncodedJit, JitResult, ParsedBatch, QueueSession, RefreshGate,
-    RunnerReference, ScaleSetById, ScaleSetByName, ScaleSetCreate, ScaleSetFound, SessionClose, SessionError,
-    WireError, ack, acquire, create_runner_scale_set, create_session, delete_session,
+    RunnerReference, ScaleSetById, ScaleSetByName, ScaleSetCreate, ScaleSetFound, SessionClose,
+    SessionError, WireError, ack, acquire, create_runner_scale_set, create_session, delete_session,
     get_runner_scale_set, get_runner_scale_set_by_id, jit, jit_request, list_runner_groups,
     list_scale_set_runners, refresh_session, remove_runner, sole_grant,
 };
@@ -159,7 +159,7 @@ fn recorded_set_held(recorded: i64) -> ListenFault {
 
 fn other_set_listed(recorded: i64, listed: i64) -> ListenFault {
     eprintln!(
-        "rust-runner startup held: the ownership record holds scale set {recorded}, but GitHub lists this name under scale set {listed}; delete scale set {listed} by its id in the runner settings of the repository or organization, then connect again"
+        "rust-runner startup held: the ownership record holds scale set {recorded}, but GitHub lists this name under scale set {listed}; delete scale set {listed} by its id in the runner settings of the repository or organization, run `velnor-host disconnect`, then connect again"
     );
     EnsureError::Uncertain.into()
 }

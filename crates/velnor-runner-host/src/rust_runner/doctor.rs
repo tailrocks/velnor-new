@@ -1,24 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rustix::process::geteuid;
-
-use super::{JIT_DIRECTORY, RustRunnerLauncher, heartbeat_readiness, host_toml_sha256};
+use super::{RustRunnerLauncher, heartbeat_readiness, host_toml_sha256};
 use crate::error::{HostError, RustRunnerFailure};
 use crate::readiness::Readiness;
-
-const PRIVATE_MODE: u32 = 0o700;
-
-fn is_private(mode: u32, owner: u32, caller: u32) -> bool {
-    mode & 0o777 == PRIVATE_MODE && owner == caller
-}
-
-#[cfg(test)]
-mod tests;
 
 impl RustRunnerLauncher {
     pub fn probe(&self, timeout: Duration) -> Result<(), HostError> {
@@ -33,23 +21,8 @@ impl RustRunnerLauncher {
         }
         self.clone()
             .with_orb_deadline(within(deadline))
-            .require_runner_binary()?;
-        self.store()?.require_runner_binary(deadline)?;
-        let metadata = std::fs::symlink_metadata(self.host_store.join(JIT_DIRECTORY))
-            .map_err(|_| HostError::RustRunner(RustRunnerFailure::HostStore))?;
-        if !metadata.is_dir() {
-            return Err(HostError::RustRunner(RustRunnerFailure::HostStore));
-        }
-        if !is_private(
-            metadata.permissions().mode(),
-            metadata.uid(),
-            geteuid().as_raw(),
-        ) {
-            return Err(HostError::RustRunner(
-                RustRunnerFailure::JitDirectoryAccessible,
-            ));
-        }
-        Ok(())
+            .installed_runner_digest()?;
+        super::runner_binary::open(&self.runner_binary, &self.lister, within(deadline)).map(drop)
     }
 }
 
@@ -70,7 +43,6 @@ pub fn run_rust_runner_doctor_probe(
         "report": {
             "machine": "reachable",
             "runner_binary": "installed",
-            "jit_directory": "private",
             "heartbeat": "fresh",
         },
         "readiness": readiness,

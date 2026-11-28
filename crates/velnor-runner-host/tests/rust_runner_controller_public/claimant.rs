@@ -39,9 +39,9 @@ pub(super) fn run(test: &str) -> TestResult<()> {
         ..first
     };
     let mut world = World::new("C6", 1, false)?;
-    let single = host_toml_of(&world.root, 1, &[first])?;
-    let swapped = host_toml_of(&world.root, 1, &[replacement])?;
-    let none = host_toml_of(&world.root, 1, &[])?;
+    let single = host_toml_of(1, &[first])?;
+    let swapped = host_toml_of(1, &[replacement])?;
+    let none = host_toml_of(1, &[])?;
     world.write_host_toml_text(&single)?;
     serve_then_stop(&mut world, test, &single, "lab")?;
     assert_eq!(record_id(&world, "lab"), Some(7));
@@ -89,8 +89,8 @@ pub(super) fn conflict(test: &str) -> TestResult<()> {
         ..first
     };
     let mut world = World::new("C7", 1, false)?;
-    let single = host_toml_of(&world.root, 1, &[first])?;
-    let swapped = host_toml_of(&world.root, 1, &[replacement])?;
+    let single = host_toml_of(1, &[first])?;
+    let swapped = host_toml_of(1, &[replacement])?;
     world.write_host_toml_text(&single)?;
     serve_then_stop(&mut world, test, &single, "lab")?;
     plant_intent(&world, "lab-b", "lab")?;
@@ -115,8 +115,8 @@ pub(super) fn conflict(test: &str) -> TestResult<()> {
 pub(super) fn unreconciled(test: &str) -> TestResult<()> {
     let lab = Spec::lab(KEYCHAIN_REFERENCE);
     let mut world = World::new("C8", 1, false)?;
-    let single = host_toml_of(&world.root, 1, &[lab])?;
-    let none = host_toml_of(&world.root, 1, &[])?;
+    let single = host_toml_of(1, &[lab])?;
+    let none = host_toml_of(1, &[])?;
     world.write_host_toml_text(&single)?;
     serve_then_stop(&mut world, test, &single, "lab")?;
 

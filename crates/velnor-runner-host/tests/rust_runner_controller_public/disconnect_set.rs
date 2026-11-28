@@ -122,8 +122,8 @@ fn refusals(world: &World, test: &str, both: &str) -> TestResult<()> {
 pub(super) fn run(test: &str) -> TestResult<()> {
     let (lab, second) = (Spec::lab(KEYCHAIN_REFERENCE), Spec::second());
     let mut world = World::with_extra("X3", 2, false, &[second])?;
-    let both = host_toml_of(&world.root, 2, &[lab, second])?;
-    let only_second = host_toml_of(&world.root, 2, &[second])?;
+    let both = host_toml_of(2, &[lab, second])?;
+    let only_second = host_toml_of(2, &[second])?;
     world.write_host_toml_text(&both)?;
     world.write_marker("connection-drain/lab", TOKEN_A)?;
     world.spawn_controller(test, &[(SUPERVISED, "1")])?;
@@ -152,7 +152,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     refusals(&world, test, &both)?;
 
     world.configure_orb("FAKE_ORB_FAIL=1\n")?;
-    let blocked = host_toml_of(&world.root, 3, &[second])?;
+    let blocked = host_toml_of(3, &[second])?;
     world.write_host_toml_text(&blocked)?;
     world.wait_census(
         "the census of a config whose startup is held",
