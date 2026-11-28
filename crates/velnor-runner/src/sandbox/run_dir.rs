@@ -11,6 +11,7 @@ use rustix::fs::{CWD, Mode, OFlags, openat};
 
 use super::dirs;
 use super::layout::run_dir_of;
+use super::mountinfo::Mounts;
 use super::tree::directory_flags;
 
 pub(super) const TRUSTED_FILE: &str = "trusted.json";
@@ -87,5 +88,5 @@ pub(super) fn write_at(directory: &Path, name: &str, bytes: &[u8]) -> Result<()>
 }
 
 pub(super) fn remove(reservation: u64) -> Result<()> {
-    dirs::remove(&run_dir_of(reservation))
+    dirs::remove(&run_dir_of(reservation), &Mounts::read()?)
 }

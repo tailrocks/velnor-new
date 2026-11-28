@@ -110,7 +110,7 @@ impl Sandbox {
     pub(crate) fn spawn(&self, command: &[&str]) -> Option<Child> {
         let mut child = self.command(command).spawn().ok()?;
         if let (Some(frames), Some(mut stdin)) = (&self.frames, child.stdin.take()) {
-            stdin.write_all(frames).ok()?;
+            let _ = stdin.write_all(frames);
         }
         Some(child)
     }
@@ -270,3 +270,58 @@ pub(crate) fn killed_with(sandbox: &Sandbox, script: &[&str], message: &str, kin
 
 pub(crate) const TERMINAL_INJECTION: &str = "import fcntl\nfor request in (0x5412, 0x541c):\n    try:\n        fcntl.ioctl(1, request, b'x')\n        print(request, 'injected')\n    except OSError as error:\n        print(request, error.errno)\n";
 const ON_A_PTY: &str = "import pty, sys\nsys.exit(pty.spawn(sys.argv[1:]) >> 8)";
+
+pub(crate) fn subvolume(parent: &Path, name: &str) -> PathBuf {
+    let made = succeeded(&unstarted(
+        Command::new("/usr/bin/python3")
+            .args(["-c", BTRFS_IOCTL])
+            .arg(parent)
+            .args(["5000940e", name])
+            .output(),
+    ));
+    assert_eq!(made.trim(), "created");
+    parent.join(name)
+}
+
+pub(crate) fn set_read_only(subvolume: &Path, value: &str) -> bool {
+    Command::new("/usr/bin/btrfs")
+        .args(["property", "set", "-ts"])
+        .arg(subvolume)
+        .args(["ro", value])
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+pub(crate) struct Bind {
+    source: PathBuf,
+    target: PathBuf,
+}
+
+impl Bind {
+    pub(crate) fn at(target: &Path) -> Self {
+        let source = Path::new(GENERATIONS).join(format!("bind-source-{}", std::process::id()));
+        assert!(std::fs::create_dir_all(&source).is_ok());
+        assert!(std::fs::write(source.join("precious"), b"kept").is_ok());
+        let mounted = Command::new("/usr/bin/mount")
+            .arg("--bind")
+            .arg(&source)
+            .arg(target)
+            .status();
+        assert!(mounted.is_ok_and(|status| status.success()), "mount");
+        Self {
+            source,
+            target: target.to_path_buf(),
+        }
+    }
+
+    pub(crate) fn precious(&self) -> PathBuf {
+        self.source.join("precious")
+    }
+}
+
+impl Drop for Bind {
+    fn drop(&mut self) {
+        let _ = Command::new("/usr/bin/umount").arg(&self.target).status();
+        let _ = std::fs::remove_dir_all(&self.source);
+    }
+}

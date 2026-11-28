@@ -12,6 +12,7 @@ use super::{Layout, MountOp, Profile, RootLink, SandboxArgs, plan};
 const HOME_ROOT: &str = "/home";
 
 mod accounting;
+mod cleanup;
 mod invocation;
 mod network;
 

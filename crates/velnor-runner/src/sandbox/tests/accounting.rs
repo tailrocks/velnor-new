@@ -13,6 +13,7 @@ use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use super::super::Layout;
 use super::super::dirs;
 use super::super::disk::{self, Bounds, Usage};
+use super::super::mountinfo::Mounts;
 use super::super::watch::start;
 
 const MIB: usize = 1 << 20;
@@ -132,7 +133,7 @@ fn the_walk_counts_down_to_its_depth_cap_and_nothing_below_it() {
     );
     assert!(disk::overage(below, 64).is_none());
     for root in [seen, unseen] {
-        let _ = dirs::remove(&root);
+        let _ = dirs::remove(&root, &Mounts::default());
     }
 }
 
@@ -141,7 +142,10 @@ fn a_tree_nested_200_levels_is_removed_with_a_handful_of_descriptors() {
     limit_descriptors(48);
     let root = scratch("deep");
     nest(&root, 200, 4 * MIB);
-    assert!(dirs::remove(&root).is_ok(), "the deep tree was not removed");
+    assert!(
+        dirs::remove(&root, &Mounts::default()).is_ok(),
+        "the deep tree was not removed"
+    );
     assert!(!root.exists());
 }
 
@@ -155,11 +159,14 @@ fn the_removal_finishes_a_tree_an_interrupted_run_left_flattened() {
     assert!(std::fs::create_dir_all(root.join("a/b/c")).is_ok());
     assert!(std::fs::write(root.join("a/b/c/file"), b"x").is_ok());
     assert!(
-        dirs::remove(&root).is_ok(),
+        dirs::remove(&root, &Mounts::default()).is_ok(),
         "the leftovers wedged the removal"
     );
     assert!(!root.exists());
-    assert!(dirs::remove(&root).is_ok(), "removing twice must converge");
+    assert!(
+        dirs::remove(&root, &Mounts::default()).is_ok(),
+        "removing twice must converge"
+    );
 }
 
 #[test]
@@ -216,7 +223,10 @@ fn a_directory_wider_than_one_batch_is_removed_completely() {
         assert!(std::fs::write(root.join(format!("d{index}/inner/file")), b"x").is_ok());
         assert!(std::fs::write(root.join(format!("f{index}")), b"x").is_ok());
     }
-    assert!(dirs::remove(&root).is_ok(), "the wide tree was not removed");
+    assert!(
+        dirs::remove(&root, &Mounts::default()).is_ok(),
+        "the wide tree was not removed"
+    );
     assert!(!root.exists());
 }
 

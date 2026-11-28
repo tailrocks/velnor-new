@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::process::Command;
 use std::time::Duration;
 
 use rustix::process::{Pid, Signal, kill_process};
 
 use super::support::{
-    BTRFS_IOCTL, Cleaned, Sandbox, cgroup, cleanup, joined, nothing_left, processes_running,
-    succeeded, wait_until,
+    Bind, Cleaned, RUNNER, Sandbox, cgroup, cleanup, joined, nothing_left, processes_running,
+    set_read_only, subvolume, succeeded, unstarted, wait_until,
 };
 
 #[test]
@@ -137,33 +138,66 @@ fn zombies_of_orphaned_processes_are_reaped_by_the_init_of_the_job() {
 }
 
 #[test]
-fn a_subvolume_inside_a_job_directory_wedges_the_cleanup_with_a_typed_exit_and_it_converges_after()
-{
+fn subvolumes_inside_a_job_directory_are_made_writable_flattened_and_removed_by_the_cleanup() {
     use std::os::unix::fs::MetadataExt;
     let sandbox = Sandbox::new("nested-subvolume");
     let _cleaned = Cleaned(&sandbox);
     assert!(cleanup(&sandbox).status.success());
     let work = sandbox.work_dir();
+    assert!(std::fs::create_dir_all(work.join("plain/deeper")).is_ok());
+    let outer = subvolume(&work, "outer");
+    let inner = subvolume(&outer, "inner");
+    let buried = subvolume(&work.join("plain/deeper"), "buried");
+    for path in [&inner, &buried] {
+        assert!(std::fs::write(path.join("file"), b"x").is_ok());
+    }
+    assert!(
+        set_read_only(&outer, "true"),
+        "the outer subvolume stays writable"
+    );
+    for path in [&outer, &inner, &buried] {
+        let devices = (
+            std::fs::metadata(path).map(|metadata| metadata.dev()).ok(),
+            std::fs::metadata(&work).map(|metadata| metadata.dev()).ok(),
+        );
+        assert_ne!(devices.0, devices.1, "{}", path.display());
+    }
+    let proof = cleanup(&sandbox);
+    assert!(proof.status.success(), "{}", super::support::text(&proof));
+    assert!(nothing_left(&sandbox));
+}
+
+#[test]
+fn more_than_64_subvolumes_wedge_the_cleanup_with_a_typed_exit_and_it_converges_after() {
+    let sandbox = Sandbox::new("many-subvolumes");
+    let _cleaned = Cleaned(&sandbox);
+    assert!(cleanup(&sandbox).status.success());
+    let work = sandbox.work_dir();
     assert!(std::fs::create_dir_all(&work).is_ok());
-    let made = succeeded(&super::support::unstarted(
-        std::process::Command::new("/usr/bin/python3")
-            .args(["-c", BTRFS_IOCTL])
-            .arg(&work)
-            .args(["5000940e", "nested"])
-            .output(),
-    ));
-    assert_eq!(made.trim(), "created");
-    let nested = work.join("nested");
-    let devices = (
-        std::fs::metadata(&nested)
-            .map(|metadata| metadata.dev())
-            .ok(),
-        std::fs::metadata(&work).map(|metadata| metadata.dev()).ok(),
+    for index in 0..65 {
+        subvolume(&work, &format!("s{index}"));
+    }
+    let wedged = cleanup(&sandbox);
+    assert_eq!(
+        wedged.status.code(),
+        Some(70),
+        "{}",
+        super::support::text(&wedged)
     );
-    assert_ne!(
-        devices.0, devices.1,
-        "the nested subvolume has its own device"
-    );
+    assert!(work.exists(), "the wedge removed the work directory");
+    let proof = cleanup(&sandbox);
+    assert!(proof.status.success(), "{}", super::support::text(&proof));
+    assert!(nothing_left(&sandbox));
+}
+
+#[test]
+fn a_mount_inside_a_job_directory_wedges_the_cleanup_and_nothing_below_it_is_removed() {
+    let sandbox = Sandbox::new("mounted-below");
+    let _cleaned = Cleaned(&sandbox);
+    assert!(cleanup(&sandbox).status.success());
+    let tools = sandbox.work_dir().join("tools");
+    assert!(std::fs::create_dir_all(&tools).is_ok());
+    let mount = Bind::at(&tools);
     let wedged = cleanup(&sandbox);
     assert_eq!(
         wedged.status.code(),
@@ -172,11 +206,36 @@ fn a_subvolume_inside_a_job_directory_wedges_the_cleanup_with_a_typed_exit_and_i
         super::support::text(&wedged)
     );
     assert!(
-        nested.exists(),
-        "the subvolume was removed behind the wedge"
+        mount.precious().exists(),
+        "the cleanup went through a mount"
     );
-    assert!(std::fs::remove_dir(&nested).is_ok());
-    let proof = cleanup(&sandbox);
-    assert!(proof.status.success(), "{}", super::support::text(&proof));
-    assert!(nothing_left(&sandbox));
+}
+
+#[test]
+fn the_sweep_names_a_reservation_with_a_mount_and_removes_every_other_one() {
+    let (mounted, plain) = (Sandbox::new("sweep-mounted"), Sandbox::new("sweep-plain"));
+    for sandbox in [&mounted, &plain] {
+        assert!(cleanup(sandbox).status.success());
+    }
+    let tools = mounted.work_dir().join("tools");
+    assert!(std::fs::create_dir_all(&tools).is_ok());
+    assert!(std::fs::create_dir_all(plain.work_dir()).is_ok());
+    assert!(std::fs::write(plain.work_dir().join("file"), b"x").is_ok());
+    let mount = Bind::at(&tools);
+    let swept = unstarted(
+        Command::new(RUNNER)
+            .args(["sandbox-cleanup", "--all"])
+            .output(),
+    );
+    assert!(swept.status.success(), "{}", super::support::text(&swept));
+    assert!(mount.precious().exists(), "the sweep went through a mount");
+    assert!(!plain.work_dir().exists());
+    let named: Vec<String> = String::from_utf8_lossy(&swept.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(named, [mounted.reservation.to_string()]);
+    drop(mount);
+    assert!(cleanup(&mounted).status.success());
+    assert!(nothing_left(&mounted));
 }

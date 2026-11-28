@@ -12,6 +12,7 @@ mod floor;
 mod frames;
 mod jit;
 mod layout;
+mod mountinfo;
 #[cfg(target_os = "linux")]
 mod mounts;
 mod net;

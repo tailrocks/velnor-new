@@ -6,8 +6,8 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use super::support::{
-    BTRFS_IOCTL, Sandbox, breach_record, cleanup, joined, killed_with, nothing_left, succeeded,
-    text, unstarted, wait_until,
+    BTRFS_IOCTL, Cleaned, Sandbox, breach_record, cleanup, joined, killed_with, nothing_left,
+    succeeded, text, unstarted, wait_until,
 };
 
 #[test]
@@ -17,15 +17,6 @@ fn one_file_past_16_gib_ends_the_write_with_sigxfsz() {
     assert!(succeeded(&below).contains("ok"), "{}", text(&below));
     let above = sandbox.shell("fallocate -l 17G \"$PWD/above\"");
     assert_eq!(above.status.code(), Some(153), "{}", text(&above));
-}
-
-struct SubvolumeCleaned<'a>(&'a Sandbox);
-
-impl Drop for SubvolumeCleaned<'_> {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir(self.0.work_dir().join("sneaky"));
-        let _ = cleanup(self.0);
-    }
 }
 
 fn killed_for_disk(sandbox: &Sandbox, script: &str) {
@@ -252,7 +243,7 @@ fn a_buffered_fill_to_one_gib_below_the_free_space_is_killed_nearly_full_within_
 #[test]
 fn a_subvolume_created_under_the_job_directories_kills_the_job() {
     let sandbox = Sandbox::new("foreign-device");
-    let _cleaned = SubvolumeCleaned(&sandbox);
+    let _cleaned = Cleaned(&sandbox);
     let mut child = sandbox.spawn(&["/bin/sleep", "607"]);
     assert!(joined(&sandbox), "the job never started");
     let made = succeeded(&unstarted(
@@ -291,9 +282,7 @@ fn a_subvolume_created_under_the_job_directories_kills_the_job() {
         breach_record(&sandbox).trim(),
         "{\"breach\":\"foreign_device\"}"
     );
-    let wedged = cleanup(&sandbox);
-    assert_eq!(wedged.status.code(), Some(70), "{}", text(&wedged));
-    assert!(std::fs::remove_dir(sandbox.work_dir().join("sneaky")).is_ok());
-    assert!(cleanup(&sandbox).status.success());
+    let proof = cleanup(&sandbox);
+    assert!(proof.status.success(), "{}", text(&proof));
     assert!(nothing_left(&sandbox));
 }

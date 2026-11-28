@@ -88,7 +88,7 @@ const MOUNTINFO: &str = "24 1 0:21 /scon/containers/X / rw,noatime - btrfs /dev/
 
 #[test]
 fn the_floor_finds_the_btrfs_mount_and_subvolume_of_the_generations() {
-    use super::super::floor::{Mount, mount_of};
+    use super::super::mountinfo::{Mount, mount_of};
     use std::path::Path;
     assert_eq!(
         mount_of(MOUNTINFO, Path::new("/srv/velnor/gen")),

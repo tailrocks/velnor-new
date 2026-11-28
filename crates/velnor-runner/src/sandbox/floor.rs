@@ -4,42 +4,10 @@
 use std::path::Path;
 
 use super::GEN_ROOT;
+use super::mountinfo::mount_of;
 
 const BTRFS_SYSFS: &str = "/sys/fs/btrfs";
 const MOUNTINFO: &str = "/proc/self/mountinfo";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Mount {
-    pub(super) device: String,
-    pub(super) subvolume: u64,
-}
-
-pub(super) fn mount_of(mountinfo: &str, path: &Path) -> Option<Mount> {
-    mountinfo
-        .lines()
-        .filter_map(|line| {
-            let (before, after) = line.split_once(" - ")?;
-            let mount_point = before.split_whitespace().nth(4)?;
-            let mut tail = after.split_whitespace();
-            let (kind, device, options) = (tail.next()?, tail.next()?, tail.next()?);
-            let subvolume = options
-                .split(',')
-                .find_map(|option| option.strip_prefix("subvolid="))?
-                .parse()
-                .ok()?;
-            (kind == "btrfs" && path.starts_with(mount_point)).then(|| {
-                (
-                    mount_point.len(),
-                    Mount {
-                        device: device.to_owned(),
-                        subvolume,
-                    },
-                )
-            })
-        })
-        .max_by_key(|(length, _)| *length)
-        .map(|(_, mount)| mount)
-}
 
 pub(super) fn free_bytes_of(
     referenced: &str,
