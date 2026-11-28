@@ -108,7 +108,7 @@ function jobs(path: string): void {
       return created;
     });
     const pending = readState().pending_jit ?? [];
-    const scripted = offers().find((offer) => offer.request_id !== undefined && pending.includes(offer.request_id) && (offer.jit_failures !== undefined || offer.jit_identity !== undefined));
+    const scripted = offers().find((offer) => offer.request_id !== undefined && (pending.length > 0 ? pending.includes(offer.request_id) : offer.kind === "JobAssigned") && (offer.jit_failures !== undefined || offer.jit_identity !== undefined));
     const failing = scripted?.jit_failures !== undefined && jitAttempt(scripted.request_id) <= scripted.jit_failures;
     record("jit", { name, status: failing ? 500 : 200 });
     if (failing) reply(500, { message: "jit failed" });

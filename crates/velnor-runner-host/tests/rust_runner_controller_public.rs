@@ -82,6 +82,18 @@ public_test!(
     assigned::goes_to_jit_after_an_available_one
 );
 public_test!(
+    rust_runner_controller_goes_to_jit_for_an_available_offer_with_two_assigned_copies,
+    assigned::goes_to_jit_after_two_assigned_copies
+);
+public_test!(
+    rust_runner_controller_never_goes_to_jit_for_an_assigned_offer_from_an_unapproved_source,
+    assigned::never_goes_to_jit_from_an_unapproved_source
+);
+public_test!(
+    rust_runner_controller_gives_up_after_a_failed_jit_for_an_assigned_offer,
+    assigned::gives_up_after_a_failed_jit
+);
+public_test!(
     rust_runner_controller_never_acquires_unapproved_source,
     source::run
 );
