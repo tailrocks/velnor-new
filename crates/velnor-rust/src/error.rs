@@ -29,6 +29,12 @@ pub enum DetectError {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExclusiveLane {
+    FeatureFlag(&'static str),
+    TakesGroup(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reason {
     NotUtf8,
     Syntax(String),
@@ -89,8 +95,7 @@ pub enum Reason {
         first: &'static str,
         second: &'static str,
     },
-    ExclusiveLaneFeatureFlag(&'static str),
-    ExclusiveLaneTakesGroup(String),
+    ExclusiveLane(ExclusiveLane),
     UnknownWorkspaceFeature {
         root: String,
         feature: String,

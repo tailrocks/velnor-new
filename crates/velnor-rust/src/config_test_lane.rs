@@ -13,7 +13,7 @@ use crate::config_lane_job::{RawLaneJob, scope};
 
 use crate::config::{CONFIG_PATH, TIMEOUT_RANGE};
 use crate::config_test_groups::ranged;
-use crate::error::{DetectError, Reason};
+use crate::error::{DetectError, ExclusiveLane, Reason};
 use crate::harness::uses_nextest;
 
 const FORBIDDEN_CHARACTERS: &[char] = &['"', '$', '`', '\\', '|', '&', ';', '<'];
@@ -67,11 +67,11 @@ fn lane(raw: RawTestLane) -> Result<TestLane, Reason> {
         });
     }
     if raw.exclusive == Some(true) && (all || no_default) {
-        return Err(Reason::ExclusiveLaneFeatureFlag(if all {
+        return Err(Reason::ExclusiveLane(ExclusiveLane::FeatureFlag(if all {
             "all_features"
         } else {
             "no_default_features"
-        }));
+        })));
     }
     let root = match raw.root.as_str() {
         "." => None,
@@ -317,7 +317,7 @@ pub(crate) fn check(config: &RustCiConfig, rust_roots: &[RustRoot]) -> Result<()
         if let Some(group) = taken_group(config, lane) {
             return Err(DetectError::invalid(
                 &CONFIG_PATH,
-                Reason::ExclusiveLaneTakesGroup(group.name.to_string()),
+                Reason::ExclusiveLane(ExclusiveLane::TakesGroup(group.name.to_string())),
             ));
         }
         let name = lane

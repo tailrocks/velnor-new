@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::error::Reason;
+use crate::error::{ExclusiveLane, Reason};
 
 impl Reason {
     pub(crate) fn fmt_test_lane(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -24,11 +24,11 @@ impl Reason {
                 f,
                 "test_lane sets {first} together with {second}, which select features in conflicting ways; keep one of them: all_features selects every feature and no_default_features drops the default ones, so the two cannot be combined with each other or with a features list"
             ),
-            Self::ExclusiveLaneFeatureFlag(key) => write!(
+            Self::ExclusiveLane(ExclusiveLane::FeatureFlag(key)) => write!(
                 f,
                 "test_lane sets exclusive = true together with {key} = true, so the lane would take tests that exist only under that flag out of the default runs that need them; drop exclusive, or select the features with a features list"
             ),
-            Self::ExclusiveLaneTakesGroup(group) => write!(
+            Self::ExclusiveLane(ExclusiveLane::TakesGroup(group)) => write!(
                 f,
                 "the exclusive test_lane takes every test of the test_groups entry {group}, which has the same filter; drop the entry or narrow the lane's filter"
             ),

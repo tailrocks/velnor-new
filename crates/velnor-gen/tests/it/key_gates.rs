@@ -244,7 +244,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.118",
         ),
         (
-            "[[test_lane]]\nroot = \".\"\nall_features = true\npackages = [\"package-0\"]\nfilter = \"all()\"\nexclusive = true\n",
+            "[[test_lane]]\nroot = \".\"\nfeatures = [\"local\"]\npackages = [\"package-0\"]\nfilter = \"all()\"\nexclusive = true\n",
             "test_lane.exclusive",
             "0.1.119",
             "0.1.118",
