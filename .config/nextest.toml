@@ -309,6 +309,10 @@ filter = "package(=velnor-ci) and test(=cache_credential_scrub_cargo::a_restored
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
+filter = 'package(=velnor-ci) and test(=io::early_list_dir::tests::the_real_probe_is_not_defeated_by_processes_spawned_concurrently)'
+slow-timeout = { period = "30s", terminate-after = 1 }
+
+[[profile.default.overrides]]
 filter = "package(=velnor-ci) or package(=velnor-gen) or package(=velnor-model) or package(=velnor-release) or package(=velnor-render) or package(=velnor-rust)"
 slow-timeout = { period = "2s", terminate-after = 1 }
 

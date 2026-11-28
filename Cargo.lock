@@ -4373,6 +4373,7 @@ name = "velnor-gen"
 version = "0.1.118"
 dependencies = [
  "clap",
+ "serde",
  "serde-saphyr",
  "serde_json",
  "sha2",
@@ -4516,6 +4517,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "velnor-gen",
+ "velnor-model",
  "velnor-runner-core",
  "velnor-runner-host",
 ]
@@ -4569,6 +4572,7 @@ dependencies = [
  "toml",
  "turso",
  "uuid",
+ "velnor-model",
  "velnor-resource-probe",
  "velnor-runner-core",
  "velnor-runner-github",
@@ -4625,6 +4629,7 @@ name = "velnor-workflows"
 version = "0.0.0"
 dependencies = [
  "serde",
+ "serde_json",
  "toml",
  "velnor-model",
 ]
