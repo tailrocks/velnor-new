@@ -3,7 +3,7 @@
 
 [package]
 name = "velnor-gen"
-version = "0.1.117"
+version = "0.1.118"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -37,6 +37,7 @@ clap.workspace = true
 serde_json.workspace = true
 serde-saphyr.workspace = true
 toml.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 similar.workspace = true
