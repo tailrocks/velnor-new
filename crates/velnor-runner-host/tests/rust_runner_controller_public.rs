@@ -100,6 +100,10 @@ public_test!(
     assigned::gives_up_after_a_failed_jit_following_an_acquire
 );
 public_test!(
+    rust_runner_controller_answers_each_acquire_with_its_own_jit,
+    assigned::answers_each_acquire_with_its_own_jit
+);
+public_test!(
     rust_runner_controller_never_acquires_unapproved_source,
     source::run
 );

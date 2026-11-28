@@ -128,6 +128,34 @@ pub(super) fn gives_up_after_a_failed_jit_following_an_acquire(test: &str) -> Te
     Ok(())
 }
 
+pub(super) fn answers_each_acquire_with_its_own_jit(test: &str) -> TestResult<()> {
+    let mut world = World::new("T43", 2, true)?;
+    world.queue_message(98, &[push_offer(1, 9901, "main", WORKFLOW)])?;
+    let offer = with_jit_failures(assigned(push_offer(2, 9902, "main", WORKFLOW)), 3);
+    world.queue_message(99, &[offer])?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event("the delete of message 99", 40, |events| {
+        events
+            .iter()
+            .any(|event| event.label == "message.delete" && event.field("id") == "99")
+    });
+    wait_for("the release of the slot of the assigned job", 40, || {
+        world
+            .child_stderr()
+            .lines()
+            .any(|line| line.starts_with("rust_runner_job=cleaned reservation=2 "))
+    });
+    let attempts = world.gh("jit");
+    let statuses: Vec<&str> = attempts
+        .iter()
+        .map(|attempt| attempt.field("status"))
+        .collect();
+    assert_eq!(statuses, ["200", "500", "500", "500"]);
+    world.stop()?;
+    world.finish(30)?;
+    Ok(())
+}
+
 fn run(test: &str, offers: &[serde_json::Value]) -> TestResult<()> {
     let mut world = World::new("T43", 1, true)?;
     world.queue_message(99, offers)?;
