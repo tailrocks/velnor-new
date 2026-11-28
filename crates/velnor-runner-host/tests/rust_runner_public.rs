@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+#[path = "rust_runner_public/config_options.rs"]
+mod config_options;
 #[path = "rust_runner_public/hardening.rs"]
 mod hardening;
 #[path = "rust_runner_public/orb_calls.rs"]
@@ -229,12 +231,32 @@ fn rust_runner_fails_when_binary_missing() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn host_config(launch_mode: Option<&str>, platform: &str, name: &str, labels: &[&str]) -> String {
+pub(crate) fn host_config(
+    launch_mode: Option<&str>,
+    platform: &str,
+    name: &str,
+    labels: &[&str],
+) -> String {
     let labels = labels
         .iter()
         .map(|label| format!("\"{label}\""))
         .collect::<Vec<_>>()
         .join(", ");
+    let official = launch_mode != Some("rust-runner");
+    let (resources, context, endpoint) = if official {
+        (
+            "[host.resources]\n\
+             runner_cpu_millicores = 2000\n\
+             runner_memory_bytes = 4294967296\n\
+             dind_cpu_millicores = 1000\n\
+             dind_memory_bytes = 2147483648\n\
+             operational_memory_reserve_bytes = 1073741824\n",
+            "context = \"orbstack\"\n",
+            "endpoint = \"unix:///var/run/docker.sock\"\n",
+        )
+    } else {
+        ("", "", "")
+    };
     let launch_mode =
         launch_mode.map_or_else(String::new, |mode| format!("launch_mode = \"{mode}\"\n"));
     format!(
@@ -256,20 +278,15 @@ fn host_config(launch_mode: Option<&str>, platform: &str, name: &str, labels: &[
          [host]\n\
          {launch_mode}\
          max_jobs = 1\n\
-         [host.resources]\n\
-         runner_cpu_millicores = 2000\n\
-         runner_memory_bytes = 4294967296\n\
-         dind_cpu_millicores = 1000\n\
-         dind_memory_bytes = 2147483648\n\
-         operational_memory_reserve_bytes = 1073741824\n\
+         {resources}\
          [docker]\n\
-         context = \"orbstack\"\n\
+         {context}\
          platform = \"{platform}\"\n\
-         endpoint = \"unix:///var/run/docker.sock\"\n"
+         {endpoint}"
     )
 }
 
-const MAC_LABELS: [&str; 2] = ["velnor", "velnor-mac"];
+pub(crate) const MAC_LABELS: [&str; 2] = ["velnor", "velnor-mac"];
 
 #[test]
 fn launch_mode_defaults_to_official_runner() -> Result<(), HostError> {

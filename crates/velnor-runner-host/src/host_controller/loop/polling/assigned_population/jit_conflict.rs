@@ -27,7 +27,7 @@ pub(super) async fn reconcile(
     }
     let engine = EngineContext {
         engine_id: context.selected_engine.engine_id().to_owned(),
-        endpoint: context.config.docker.endpoint.clone(),
+        endpoint: context.config.docker.endpoint()?.to_owned(),
         platform: context.config.docker.platform.clone(),
     };
     if !context.selected_engine.matches_selection(&engine) {

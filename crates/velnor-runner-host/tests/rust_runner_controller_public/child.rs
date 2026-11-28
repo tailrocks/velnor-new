@@ -50,7 +50,7 @@ pub(super) fn run(root: &Path) -> TestResult<()> {
         return blocking(&state, &text);
     }
     let passed = match std::env::var(PASSED_MAX_JOBS) {
-        Ok(max_jobs) => host_toml(root, max_jobs.parse()?)?,
+        Ok(max_jobs) => host_toml(max_jobs.parse()?)?,
         Err(_) => text,
     };
     let config = HostConfig::parse(&passed)?;

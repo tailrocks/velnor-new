@@ -191,27 +191,27 @@ pub struct ConnectArgs {
     /// Total permits. Defaults to 1.
     #[arg(long)]
     pub max_jobs: Option<u32>,
-    /// Runner CPU allocation in millicores.
+    /// Runner CPU allocation in millicores. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
     #[arg(long)]
-    pub runner_cpu_millicores: u64,
-    /// Runner memory limit in bytes.
+    pub runner_cpu_millicores: Option<u64>,
+    /// Runner memory limit in bytes. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
     #[arg(long)]
-    pub runner_memory_bytes: u64,
-    /// Private `DinD` CPU allocation in millicores.
+    pub runner_memory_bytes: Option<u64>,
+    /// Private `DinD` CPU allocation in millicores. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
     #[arg(long)]
-    pub dind_cpu_millicores: u64,
-    /// Private `DinD` memory limit in bytes.
+    pub dind_cpu_millicores: Option<u64>,
+    /// Private `DinD` memory limit in bytes. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
     #[arg(long)]
-    pub dind_memory_bytes: u64,
-    /// Host memory reserved for operational overhead in bytes.
+    pub dind_memory_bytes: Option<u64>,
+    /// Host memory reserved for operational overhead in bytes. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
     #[arg(long)]
-    pub operational_memory_reserve_bytes: u64,
-    /// Docker context name.
+    pub operational_memory_reserve_bytes: Option<u64>,
+    /// Docker context name. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
     #[arg(long)]
     pub docker_context: Option<String>,
-    /// Specify the exact Unix socket endpoint for the selected Docker engine.
-    #[arg(long, required = true)]
-    pub endpoint: String,
+    /// Specify the exact Unix socket endpoint for the selected Docker engine. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
+    #[arg(long)]
+    pub endpoint: Option<String>,
 }
 
 /// Host credential actions.

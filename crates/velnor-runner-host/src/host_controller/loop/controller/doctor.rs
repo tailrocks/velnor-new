@@ -97,13 +97,11 @@ fn run_doctor_probe_worker(
         .build();
     let result = match runtime {
         Ok(runtime) => match crate::launch::ImageAuthority::load(config) {
-            Ok(secret) => runtime.block_on(crate::launch::run_doctor_probe(
-                docker,
-                journal,
-                &secret,
-                ticket,
-                &config.docker().endpoint,
-            )),
+            Ok(secret) => config.docker().endpoint().and_then(|endpoint| {
+                runtime.block_on(crate::launch::run_doctor_probe(
+                    docker, journal, &secret, ticket, endpoint,
+                ))
+            }),
             Err(error) => {
                 if let Err(failure) =
                     runtime.block_on(journal.fail_queued_doctor_probe_request(ticket))

@@ -114,7 +114,7 @@ impl World {
         let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
         config["organization"] = json!("tailrocks");
         std::fs::write(path, config.to_string())?;
-        self.write_host_toml_text(&organization_host_toml(&self.root, 1)?)
+        self.write_host_toml_text(&organization_host_toml(1)?)
     }
 
     pub(super) fn write_state(
@@ -140,7 +140,7 @@ impl World {
     }
 
     pub(super) fn write_host_toml(&self, max_jobs: u32) -> TestResult<()> {
-        self.write_host_toml_text(&host_toml(&self.root, max_jobs)?)
+        self.write_host_toml_text(&host_toml(max_jobs)?)
     }
 
     pub(super) fn write_host_toml_text(&self, text: &str) -> TestResult<()> {

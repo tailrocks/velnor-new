@@ -240,14 +240,14 @@ async fn engine_identity(
     }
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
     let budget = ENGINE_BUDGET.min(remaining);
-    let info = docker_deadline_after(bounded_info(&config.docker.endpoint), budget)
+    let info = docker_deadline_after(bounded_info(config.docker.endpoint().ok()?), budget)
         .await
         .ok()?
         .ok()?;
     let engine_id = info.id.as_deref()?.to_owned();
     let selected = crate::journal::EngineContext {
         engine_id: engine_id.clone(),
-        endpoint: config.docker.endpoint.clone(),
+        endpoint: config.docker.endpoint().ok()?.to_owned(),
         platform: config.docker.platform.clone(),
     };
     let selected = crate::launch::SelectedEngineContext::capture(&selected, &info).ok()?;
