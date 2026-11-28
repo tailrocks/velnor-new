@@ -16,7 +16,7 @@ import {
 import { FFIType, dlopen } from "bun:ffi";
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
-import { guestCommand, listing } from "./fake_orb_guest.ts";
+import { guestCommand, listing, sandboxCleanup } from "./fake_orb_guest.ts";
 
 const RUNNER = "/var/lib/velnor/bin/velnor-runner";
 const root = import.meta.dir;
@@ -224,6 +224,7 @@ function escapeGroup(): void {
 }
 
 function runner(rest: string[]): never {
+  if (rest[1] === "sandbox-cleanup") return finish(sandboxCleanup({ root: `${root}/guest`, setting }, rest));
   if (setting("FAKE_RUNNER_ESCAPE") !== "") escapeGroup();
   const work = `${root}/guest${text(rest[5])}`;
   const name = `${basename(work)}.jit`;

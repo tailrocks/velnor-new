@@ -139,6 +139,13 @@ fn held_by_processes(world: &World) -> TestResult<()> {
         },
     );
     assert_held(world, "job A", &["31"], &["1"]);
+    assert!(
+        world
+            .events()
+            .iter()
+            .all(|event| !event.is_orb("sandbox-cleanup --reservation")),
+        "the cleanup ran while a process of the job was alive"
+    );
     Ok(())
 }
 

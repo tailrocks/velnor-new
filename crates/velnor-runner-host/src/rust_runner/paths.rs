@@ -30,22 +30,16 @@ impl fmt::Display for ReservationId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JobPaths {
     guest_work_dir: String,
-    guest_stage_dir: String,
 }
 
 impl JobPaths {
     pub(crate) fn of(reservation: ReservationId) -> Self {
         Self {
             guest_work_dir: format!("{GUEST_GEN}/work/{reservation}"),
-            guest_stage_dir: format!("{GUEST_GEN}/stage/{reservation}"),
         }
     }
 
     pub(crate) fn guest_work_dir(&self) -> &str {
         &self.guest_work_dir
-    }
-
-    pub(crate) fn guest_stage_dir(&self) -> &str {
-        &self.guest_stage_dir
     }
 }

@@ -13,7 +13,6 @@ mod cap;
 mod fuse;
 mod identity;
 mod inside;
-mod job_dirs;
 mod parse;
 mod runner_copy;
 #[cfg(test)]

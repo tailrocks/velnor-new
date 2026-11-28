@@ -113,33 +113,25 @@ function mounted(guest: Guest, path: string): boolean {
   });
 }
 
-function blind(guest: Guest, body: string): boolean {
-  return guest.setting("FAKE_GUEST_FINDMNT_FAIL") !== "" && body.includes("|| exit 73");
-}
-
-function cleanup(guest: Guest, body: string, paths: string[]): number {
-  if (blind(guest, body)) return 73;
-  if (body.includes('mounted "$dir"') && paths.some((path) => mounted(guest, path))) return 72;
-  if (guest.setting("FAKE_GUEST_WEDGE") !== "") return 70;
-  for (const path of paths) purge(real(guest, path));
-  return paths.some((path) => existsSync(real(guest, path))) ? 71 : 0;
-}
-
-function sweep(guest: Guest, body: string, dirs: string[]): number {
-  if (blind(guest, body)) return 73;
-  const wedged = guest.setting("FAKE_GUEST_WEDGE") !== "";
-  const readonly = list(guest, "FAKE_GUEST_READONLY");
-  const cleared = body.includes("btrfs property set -ts {} ro false");
-  const left = new Set<string>();
-  for (const dir of dirs) {
-    for (const name of readdirSync(real(guest, dir))) {
-      if (body.includes('mounted "$entry"') && mounted(guest, `${dir}/${name}`)) left.add(name);
-      else if (wedged || (readonly.includes(name) && !cleared)) left.add(name);
-      else purge(`${real(guest, dir)}/${name}`);
+export function sandboxCleanup(guest: Guest, rest: string[]): number {
+  if (guest.setting("FAKE_GUEST_FINDMNT_FAIL") !== "") return 70;
+  const wedged = guest.setting("FAKE_CLEANUP_WEDGE") !== "";
+  const parents = ["/srv/velnor/gen/work", "/srv/velnor/gen/stage", "/run/velnor/jobs"];
+  if (rest[2] === "--all") {
+    const left = new Set<string>();
+    for (const parent of parents.filter((path) => existsSync(real(guest, path)))) {
+      for (const name of readdirSync(real(guest, parent))) {
+        if (wedged || mounted(guest, `${parent}/${name}`)) left.add(name);
+        else purge(`${real(guest, parent)}/${name}`);
+      }
     }
+    for (const name of left) say(`${name}\n`);
+    return 0;
   }
-  for (const name of left) say(`${name}\n`);
-  return 0;
+  const dirs = parents.map((parent) => `${parent}/${rest[3]}`);
+  if (wedged || dirs.some((dir) => mounted(guest, dir))) return 70;
+  for (const dir of dirs) purge(real(guest, dir));
+  return dirs.some((dir) => existsSync(real(guest, dir))) ? 1 : 0;
 }
 
 const WORLD_WRITABLE = ["/tmp", "/var/tmp", "/var/lock", "/dev/shm"];
@@ -157,9 +149,7 @@ function script(guest: Guest, rest: string[]): number | undefined {
   const [, , body, , ...args] = rest;
   if (body.includes("fallocate -l")) return fallocate(guest, body, Number(args[0]), args[1]);
   if (body.includes("set -e; umask 077")) return stage(guest, args[0]);
-  if (body.includes("rm -rf -- \"$@\" || exit")) return cleanup(guest, body, args);
   if (body.includes("-group")) return owned(guest, body, args[0]);
-  if (body.includes("-mindepth")) return sweep(guest, body, args);
   if (body.includes("printf")) {
     const target = real(guest, args[1]);
     if (body.includes("set -C")) rmSync(`${target}.new`, { force: true });
