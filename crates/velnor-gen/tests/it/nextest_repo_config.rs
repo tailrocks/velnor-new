@@ -10,6 +10,8 @@ const PROFILES: [&str; 2] = ["default", "ci"];
 const SERIAL_GROUP: &str = "velnor-ci-serial";
 const PLAN_MAIN_GROUPS_ATOM: &str = "test(plan_main_groups::)";
 const VELNOR_CI: &str = "package(=velnor-ci)";
+const VELNOR_CI_INTEGRATION: &str = "package(=velnor-ci) and binary(=it)";
+const APPLE_SILICON_MACOS: &str = "cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))";
 
 fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -102,7 +104,14 @@ fn exact(name: &str) -> String {
     format!("test(={name})")
 }
 
-fn slow_timeouts(profile: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+struct SlowTimeout {
+    filter: String,
+    period: String,
+    terminate_after: Option<i64>,
+    platform: Option<toml::Value>,
+}
+
+fn slow_timeouts(profile: &str) -> Result<Vec<SlowTimeout>, Box<dyn std::error::Error>> {
     let mut chain = overrides(profile)?;
     if profile != "default" {
         chain.extend(overrides("default")?);
@@ -110,8 +119,19 @@ fn slow_timeouts(profile: &str) -> Result<Vec<(String, String)>, Box<dyn std::er
     Ok(chain
         .iter()
         .filter_map(|entry| {
-            let period = entry.get("slow-timeout")?.get("period")?.as_str()?;
-            Some((filter(entry).to_owned(), period.to_owned()))
+            let timeout = entry.get("slow-timeout")?;
+            let period = match timeout {
+                toml::Value::String(period) => period.clone(),
+                _ => timeout.get("period")?.as_str()?.to_owned(),
+            };
+            Some(SlowTimeout {
+                filter: filter(entry).to_owned(),
+                period,
+                terminate_after: timeout
+                    .get("terminate-after")
+                    .and_then(toml::Value::as_integer),
+                platform: entry.get("platform").cloned(),
+            })
         })
         .collect())
 }
@@ -122,8 +142,8 @@ fn assert_tier(tier: &str, atoms: &[String]) -> TestResult {
         for atom in atoms {
             let periods: Vec<&str> = timeouts
                 .iter()
-                .filter(|(selection, _)| selection.contains(atom.as_str()))
-                .map(|(_, period)| period.as_str())
+                .filter(|timeout| timeout.filter.contains(atom.as_str()))
+                .map(|timeout| timeout.period.as_str())
                 .collect();
             assert!(
                 !periods.is_empty() && periods.iter().all(|period| *period == tier),
@@ -148,14 +168,19 @@ fn the_named_slow_velnor_ci_tests_keep_the_thirty_second_tier_main_gives_them() 
 #[test]
 fn a_velnor_ci_test_without_a_scoped_tier_keeps_the_two_second_default() -> TestResult {
     for profile in PROFILES {
-        let velnor_ci: Vec<(String, String)> = slow_timeouts(profile)?
+        let velnor_ci: Vec<SlowTimeout> = slow_timeouts(profile)?
             .into_iter()
-            .filter(|(selection, _)| selection.contains(VELNOR_CI))
+            .filter(|timeout| timeout.filter.contains(VELNOR_CI))
             .collect();
         let package_wide: Vec<usize> = velnor_ci
             .iter()
             .enumerate()
-            .filter(|(_, (selection, _))| !selection.contains("test("))
+            .filter(|(_, timeout)| {
+                !["test(", "binary(", "binary_id(", "kind(", "platform("]
+                    .iter()
+                    .any(|selector| timeout.filter.contains(selector))
+                    && timeout.platform.is_none()
+            })
             .map(|(index, _)| index)
             .collect();
         assert_eq!(
@@ -163,7 +188,48 @@ fn a_velnor_ci_test_without_a_scoped_tier_keeps_the_two_second_default() -> Test
             [velnor_ci.len() - 1],
             "profile {profile}: the package-wide velnor-ci tier must be one entry, after every scoped tier"
         );
-        assert_eq!(velnor_ci[velnor_ci.len() - 1].1, "2s", "profile {profile}");
+        assert_eq!(
+            velnor_ci[velnor_ci.len() - 1].period,
+            "2s",
+            "profile {profile}"
+        );
+        assert_eq!(
+            velnor_ci[velnor_ci.len() - 1].terminate_after,
+            Some(1),
+            "profile {profile}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn the_apple_silicon_velnor_ci_integration_binary_gets_its_bounded_timeout() -> TestResult {
+    for profile in PROFILES {
+        let timeouts = slow_timeouts(profile)?;
+        let velnor_ci: Vec<&SlowTimeout> = timeouts
+            .iter()
+            .filter(|timeout| timeout.filter.contains(VELNOR_CI))
+            .collect();
+        let integration: Vec<(usize, &SlowTimeout)> = velnor_ci
+            .iter()
+            .enumerate()
+            .filter(|(_, timeout)| timeout.filter == VELNOR_CI_INTEGRATION)
+            .map(|(index, timeout)| (index, *timeout))
+            .collect();
+        assert_eq!(integration.len(), 1, "profile {profile}");
+        assert_eq!(
+            integration[0].0,
+            velnor_ci.len() - 2,
+            "profile {profile}: the integration timeout must remain after scoped tiers and before the final fallback"
+        );
+        let integration = integration[0].1;
+        assert_eq!(
+            integration.platform.as_ref().and_then(toml::Value::as_str),
+            Some(APPLE_SILICON_MACOS),
+            "profile {profile}"
+        );
+        assert_eq!(integration.period, "30s", "profile {profile}");
+        assert_eq!(integration.terminate_after, Some(1), "profile {profile}");
     }
     Ok(())
 }
