@@ -83,7 +83,7 @@ fn run(test: &str, failing: &str) -> TestResult<()> {
     );
     let stopped = Instant::now();
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert!(stopped.elapsed() < Duration::from_secs(20));
     assert!(
         world.child_stderr().contains("quarantined reservation"),
@@ -147,7 +147,7 @@ fn run_startup() -> TestResult<()> {
         "the quarantined slot was reused"
     );
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -180,7 +180,7 @@ fn run_config_change() -> TestResult<()> {
     });
     world.write_host_toml(1)?;
     assert_eq!(
-        world.finish(40)?,
+        world.finish()?,
         "Ok(ConfigChanged)",
         "a quarantined slot held the daemon on a stale host.toml"
     );

@@ -56,7 +56,7 @@ pub(super) fn degraded_session(test: &str) -> TestResult<()> {
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -67,7 +67,7 @@ pub(super) fn cleans_up_after_an_error(test: &str) -> TestResult<()> {
         "poll.expired": {"statuses": [401], "repeat_last": false},
         "session.refreshed": {"replies": [{"patch": {"messageQueueUrl": "http://queue.invalid/messages"}}]}
     }))?;
-    let exit = world.finish(60)?;
+    let exit = world.finish()?;
     assert!(exit.starts_with("Err("), "{exit}");
     wait_for("the runner process to end", 10, || {
         !process_exists(&pid) && !process_exists(&child)
@@ -97,7 +97,7 @@ pub(super) fn finishes_a_stop_after_a_handler_fails(test: &str) -> TestResult<()
     world.stop()?;
     std::thread::sleep(Duration::from_secs(3));
     std::fs::write(world.seen.join("release-refresh"), "")?;
-    let exit = world.finish(90)?;
+    let exit = world.finish()?;
     assert!(exit.starts_with("Err("), "{exit}");
     assert_eq!(registered_runners(&world)?, 0, "a runner stayed registered");
     assert!(
@@ -112,7 +112,7 @@ pub(super) fn leaves_everything_after_a_lost_lock(test: &str) -> TestResult<()> 
     let mut world = World::new("T16", 1, true)?;
     held_job(&mut world, test, HELD)?;
     std::fs::remove_file(world.state.join("daemon.lock"))?;
-    let exit = world.finish(30)?;
+    let exit = world.finish()?;
     assert_eq!(exit, "Err(daemon lock held)", "{exit}");
     assert!(
         world.gh("session.delete").is_empty() && world.gh("runner.delete").is_empty(),
@@ -133,7 +133,7 @@ fn degraded_then_recovered(world: &mut World) -> TestResult<()> {
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -222,7 +222,7 @@ fn rust_runner_controller_counts_refused_refreshes_only_until_one_succeeds() -> 
         "one refused refresh after a good one must not degrade the session"
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -251,6 +251,6 @@ fn rust_runner_controller_recovers_once_a_refused_message_is_gone() -> TestResul
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }

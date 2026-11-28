@@ -20,7 +20,9 @@ mod shape;
 mod store;
 mod sweep;
 
-pub use controller::{ConnectionPats, RustRunnerExit, run_rust_runner_host};
+pub use controller::{
+    CONTROLLER_STOP_BUDGET, ConnectionPats, RustRunnerExit, run_rust_runner_host,
+};
 pub use job::RunningJob;
 pub use paths::ReservationId;
 pub use processes::MachineProcess;
