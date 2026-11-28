@@ -90,9 +90,9 @@ pub struct GraphqlEntry {
     #[serde(rename = "pullRequest")]
     pull_request: GraphqlPullRequest,
     #[serde(rename = "headCommit")]
-    head_commit: GraphqlCommit,
+    head_commit: Option<GraphqlCommit>,
     #[serde(rename = "baseCommit")]
-    base_commit: GraphqlCommit,
+    base_commit: Option<GraphqlCommit>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -199,20 +199,22 @@ pub fn bind_entry(
                 entry.number
             ))
         })?;
-    if !node
-        .base_commit
-        .oid
-        .eq_ignore_ascii_case(&entry.base_commit)
-    {
+    let (Some(node_base), Some(node_head)) = (&node.base_commit, &node.head_commit) else {
+        return Err(CiError::new(format!(
+            "the merge queue entry of pull request #{} has no commits",
+            entry.number
+        )));
+    };
+    if !node_base.oid.eq_ignore_ascii_case(&entry.base_commit) {
         return Err(CiError::new(format!(
             "the merge queue entry of pull request #{} has base commit {}, but its queue ref names {}",
-            entry.number, node.base_commit.oid, entry.base_commit
+            entry.number, node_base.oid, entry.base_commit
         )));
     }
-    if !node.head_commit.oid.eq_ignore_ascii_case(head_commit) {
+    if !node_head.oid.eq_ignore_ascii_case(head_commit) {
         return Err(CiError::new(format!(
             "the merge queue entry of pull request #{} has head commit {}, but its queue ref is at {head_commit}",
-            entry.number, node.head_commit.oid
+            entry.number, node_head.oid
         )));
     }
     Ok(())

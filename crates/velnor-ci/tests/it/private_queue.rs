@@ -37,22 +37,28 @@ impl GitHubGraphql for Fake {
     }
 }
 
-fn graphql_listing(entries: &[(u32, &str, &str)]) -> String {
-    let nodes: Vec<serde_json::Value> = entries
-        .iter()
-        .map(|(number, base, head)| {
-            serde_json::json!({
-                "pullRequest": {"number": number},
-                "headCommit": {"oid": head},
-                "baseCommit": {"oid": base},
-            })
-        })
-        .collect();
+fn entry_node(number: u32, base: &str, head: &str) -> serde_json::Value {
+    serde_json::json!({
+        "pullRequest": {"number": number},
+        "headCommit": {"oid": head},
+        "baseCommit": {"oid": base},
+    })
+}
+
+fn queue_answer(total: usize, nodes: &[serde_json::Value]) -> String {
     serde_json::json!({"data": {"repository": {"mergeQueue": {"entries": {
-        "totalCount": nodes.len(),
+        "totalCount": total,
         "nodes": nodes,
     }}}}})
     .to_string()
+}
+
+fn graphql_listing(entries: &[(u32, &str, &str)]) -> String {
+    let nodes: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|(number, base, head)| entry_node(*number, base, head))
+        .collect();
+    queue_answer(nodes.len(), &nodes)
 }
 
 impl GitHub for Fake {
@@ -348,4 +354,39 @@ fn a_pull_request_without_an_author_is_refused() {
     );
     let message = error(check(&head_ref(42, OURS), REPOSITORY, OURS_GROUP, &github));
     assert!(message.contains("not readable"), "{message}");
+}
+
+fn commitless(number: u32) -> serde_json::Value {
+    serde_json::json!({"pullRequest": {"number": number}, "headCommit": null, "baseCommit": null})
+}
+
+#[test]
+fn an_unrelated_entry_without_commits_does_not_refuse_ours() {
+    let mut github = queue(&[(42, OURS, OURS_GROUP)], vec![pull(42, REPOSITORY)]);
+    let nodes = [commitless(7), entry_node(42, OURS, OURS_GROUP)];
+    github.graphql = queue_answer(nodes.len(), &nodes);
+    let result = check(&head_ref(42, OURS), REPOSITORY, OURS_GROUP, &github);
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn an_entry_without_commits_is_refused_when_it_is_ours_or_in_our_checkout() {
+    let github = |nodes: &[serde_json::Value]| {
+        let mut github = queue(
+            &[(42, OURS, OURS_GROUP), (41, AHEAD, AHEAD_GROUP)],
+            vec![
+                pull(42, REPOSITORY),
+                pull(41, REPOSITORY),
+                compare(&[AHEAD_GROUP, OURS_GROUP]),
+            ],
+        );
+        github.graphql = queue_answer(nodes.len(), nodes);
+        github
+    };
+    let ours = github(&[commitless(42), entry_node(41, AHEAD, AHEAD_GROUP)]);
+    let earlier = github(&[entry_node(42, OURS, OURS_GROUP), commitless(41)]);
+    for github in [ours, earlier] {
+        let message = error(check(&head_ref(42, OURS), REPOSITORY, OURS_GROUP, &github));
+        assert!(message.contains("no commits"), "{message}");
+    }
 }

@@ -11,12 +11,12 @@ use crate::error::CiError;
 use crate::github::{GitHub, GitHubGraphql, GitHubWrite};
 use crate::release_family::GitHubPost;
 
+mod graphql_url;
+
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
 const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
-const REST_VERSION_SUFFIX: &str = "/api/v3";
-const GRAPHQL_VERSION_SUFFIX: &str = "/api/graphql";
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
 
 #[derive(Debug)]
@@ -39,10 +39,7 @@ impl HttpGitHub {
             )
             .build()
             .into();
-        let graphql = match api.strip_suffix(REST_VERSION_SUFFIX) {
-            Some(root) => format!("{root}{GRAPHQL_VERSION_SUFFIX}"),
-            None => format!("{api}/graphql"),
-        };
+        let graphql = graphql_url::graphql_url(&api);
         Self {
             agent,
             api,
@@ -207,12 +204,12 @@ impl GitHubGraphql for HttpGitHub {
         )?;
         let parsed: serde_json::Value = serde_json::from_str(&answer)
             .map_err(|e| CiError::new(format!("POST graphql is not readable: {e}")))?;
-        match parsed.get("errors").and_then(serde_json::Value::as_array) {
-            Some(errors) if !errors.is_empty() => Err(CiError::new(format!(
+        match parsed.get("errors").filter(|errors| !errors.is_null()) {
+            Some(errors) => Err(CiError::new(format!(
                 "POST graphql failed: {}",
-                clean(&serde_json::Value::Array(errors.clone()).to_string())
+                clean(&errors.to_string())
             ))),
-            _ => Ok(answer),
+            None => Ok(answer),
         }
     }
 }

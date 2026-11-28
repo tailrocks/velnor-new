@@ -65,3 +65,27 @@ fn a_graphql_error_is_refused() -> TestResult {
     assert!(String::from_utf8_lossy(&outcome.output.stderr).contains("Resource not accessible"));
     Ok(())
 }
+
+#[test]
+fn a_graphql_errors_field_that_is_not_an_array_is_refused() -> TestResult {
+    let mut answer: serde_json::Value =
+        serde_json::from_str(&graphql_entries(42, GROUP_SHA, BASE_SHA))?;
+    answer["errors"] = json!("rate limited");
+    let outcome = check_graphql("pg-errors-string", &answer.to_string())?;
+    refused(&outcome);
+    assert!(String::from_utf8_lossy(&outcome.output.stderr).contains("rate limited"));
+    Ok(())
+}
+
+#[test]
+fn a_merge_queue_larger_than_the_authenticated_window_is_refused() -> TestResult {
+    let mut nodes: Vec<_> = (1000..1099)
+        .map(|number| json!({"pullRequest": {"number": number}, "headCommit": {"oid": OTHER_SHA}, "baseCommit": {"oid": BASE_SHA}}))
+        .collect();
+    nodes.push(json!({"pullRequest": {"number": 42}, "headCommit": {"oid": GROUP_SHA}, "baseCommit": {"oid": BASE_SHA}}));
+    let body = json!({"data": {"repository": {"mergeQueue": {"entries": {"totalCount": 101, "nodes": nodes}}}}});
+    let outcome = check_graphql("pg-window", &body.to_string())?;
+    refused(&outcome);
+    assert!(String::from_utf8_lossy(&outcome.output.stderr).contains("more than the 100"));
+    Ok(())
+}
