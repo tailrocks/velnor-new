@@ -110,6 +110,10 @@ fn prepare_refuses_a_target_directory_set_in_an_ancestor_cargo_config() {
         stderr.contains(".cargo/config.toml") && stderr.contains("build.target-dir"),
         "{stderr}"
     );
+}
+
+#[test]
+fn prepare_accepts_a_cargo_home_config_that_sets_no_target_directory() {
     let mut accepted = Setup::new(reported("1.99.1", Some("0.9.151")));
     accepted.cargo_config = Some("[build]\njobs = 2\n");
     let run = prepare("home_jobs_target", &accepted);
