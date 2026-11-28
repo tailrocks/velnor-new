@@ -157,9 +157,10 @@ fn cargo_command(
         CargoCommand::LaneGuard {
             features,
             filter,
+            exclusive,
             except,
             ..
-        } => crate::cargo_features::lane_guard(features, filter, except),
+        } => crate::cargo_features::lane_guard(features, filter, *exclusive, except),
         CargoCommand::NextestRunArchive {
             file,
             filter,

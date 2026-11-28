@@ -55,6 +55,7 @@ fn every_cargo_command_has_its_check_classification() {
                 features: LaneFeatures::default(),
                 packages: vec![package()],
                 filter: String::new(),
+                exclusive: false,
                 except: Vec::new(),
             },
             true,

@@ -60,6 +60,14 @@ impl Listing {
     }
 
     #[must_use]
+    pub fn selected_runnable(&self) -> Vec<TestKey> {
+        self.cases()
+            .filter(|(_, case)| case.filter_match.status == "matches" && !case.ignored)
+            .map(|(key, _)| key)
+            .collect()
+    }
+
+    #[must_use]
     pub fn selected(&self) -> BTreeSet<TestKey> {
         self.cases()
             .filter(|(_, case)| case.filter_match.status == "matches")

@@ -16,7 +16,7 @@ const MIRROR_STEP: &str = "Configure the crates mirror";
 const MIRROR: &str = "[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
 const FILTER: &str = "test(~local::) or binary(local_host_public)";
 
-fn two_package_jobs(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
+fn two_package_repo(config: &str) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
     let mut repo = lane_view(HELPER, config)?;
     let metadata = repo
         .rust_metadata
@@ -25,7 +25,11 @@ fn two_package_jobs(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let mut other = metadata.members[0].clone();
     other.name = PackageName::new("package-extra")?;
     metadata.members.push(other);
-    Ok(crate::yaml_tree::document(&workflow(&repo)?)?["jobs"].clone())
+    Ok(repo)
+}
+
+fn two_package_jobs(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    Ok(crate::yaml_tree::document(&workflow(&two_package_repo(config)?)?)?["jobs"].clone())
 }
 
 fn step_run(job: &Value, name: &str) -> Result<String, Box<dyn std::error::Error>> {
@@ -36,6 +40,12 @@ fn step_run(job: &Value, name: &str) -> Result<String, Box<dyn std::error::Error
         .find(|step| step["name"] == name)
         .and_then(|step| step["run"].as_str().map(str::to_owned))
         .ok_or_else(|| format!("no step {name}").into())
+}
+
+fn two_package_refusal(config: &str) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    Ok(workflow(&two_package_repo(config)?)
+        .err()
+        .map(|error| error.to_string()))
 }
 
 fn refusal(config: &str) -> Result<String, Box<dyn std::error::Error>> {
@@ -68,7 +78,10 @@ fn an_exclusive_lane_takes_tests_only_from_its_own_packages() -> TestResult {
         [format!("($TEST_FILTER) and ({SCOPED})")]
     );
     let guard = step_run(&jobs[LANE_ID], "Test lane guard (features: local-mode)")?;
-    assert!(guard.contains(&format!("--filter '{SCOPED}'")), "{guard}");
+    assert!(
+        guard.ends_with(&format!("--filter '{SCOPED}' --exclusive")),
+        "{guard}"
+    );
     Ok(())
 }
 
@@ -100,7 +113,9 @@ fn an_exclusive_lane_with_a_feature_flag_is_refused_naming_the_flag() -> TestRes
     ] {
         let message = refusal(&format!("{base}{flag}{EXCLUSIVE}"))?;
         assert!(
-            message.contains("exclusive") && message.contains(key),
+            message.contains("exclusive")
+                && message.contains(key)
+                && message.contains("the lane guard fails the job"),
             "{key}: {message}"
         );
     }
@@ -152,5 +167,19 @@ fn a_group_with_the_filter_of_an_exclusive_lane_is_refused() -> TestResult {
         message.contains("database") && message.contains("exclusive"),
         "{message}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_group_with_the_filter_is_allowed_when_its_root_has_packages_outside_the_lane() -> TestResult {
+    let group = format!("[[test_groups]]\nname = 'database'\nroot = '.'\nfilter = '{FILTER}'\n");
+    let config = format!("{BASE}{HOSTED}{EXCLUSIVE}{group}");
+    assert_eq!(two_package_refusal(&config)?, None);
+    let covered = config.replace(
+        "packages = ['package-0']",
+        "packages = ['package-0', 'package-extra']",
+    );
+    let message = two_package_refusal(&covered)?.ok_or("the covering lane was accepted")?;
+    assert!(message.contains("database"), "{message}");
     Ok(())
 }

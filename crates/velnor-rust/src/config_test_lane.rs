@@ -295,6 +295,7 @@ fn lane_commands(
             features: features(),
             packages: lane.packages.clone(),
             filter: expr,
+            exclusive: lane.exclusion().is_some(),
             except: direct.to_vec(),
         });
     }
@@ -314,7 +315,10 @@ fn lane_commands(
 
 pub(crate) fn check(config: &RustCiConfig, rust_roots: &[RustRoot]) -> Result<(), DetectError> {
     for lane in &config.test_lanes {
-        if let Some(group) = taken_group(config, lane) {
+        let found = rust_roots
+            .iter()
+            .find(|root| root.manifest.parent() == lane.root);
+        if let Some(group) = found.and_then(|root| taken_group(config, lane, root)) {
             return Err(DetectError::invalid(
                 &CONFIG_PATH,
                 Reason::ExclusiveLane(ExclusiveLane::TakesGroup(group.name.to_string())),
@@ -324,10 +328,7 @@ pub(crate) fn check(config: &RustCiConfig, rust_roots: &[RustRoot]) -> Result<()
             .root
             .as_ref()
             .map_or_else(|| ".".to_owned(), ToString::to_string);
-        let reason = match rust_roots
-            .iter()
-            .find(|root| root.manifest.parent() == lane.root)
-        {
+        let reason = match found {
             None => Reason::UnknownTestLaneRoot(name),
             Some(root) if !root.members.iter().any(|m| uses_nextest(config, m)) => {
                 Reason::TestLaneWithoutNextest(name)
@@ -348,12 +349,21 @@ pub(crate) fn check(config: &RustCiConfig, rust_roots: &[RustRoot]) -> Result<()
     Ok(())
 }
 
-fn taken_group<'a>(config: &'a RustCiConfig, lane: &TestLane) -> Option<&'a TestGroup> {
+fn taken_group<'a>(
+    config: &'a RustCiConfig,
+    lane: &TestLane,
+    root: &RustRoot,
+) -> Option<&'a TestGroup> {
     let LaneScope::Exclusive(filter) = &lane.scope else {
         return None;
     };
+    let all_taken = root
+        .members
+        .iter()
+        .all(|member| lane.packages.contains(&member.name));
     config.test_groups.iter().find(|group| {
-        group.filter == *filter
+        all_taken
+            && group.filter == *filter
             && match &group.root {
                 GroupRoot::OnlyRoot => true,
                 GroupRoot::Folder(folder) => *folder == lane.root,

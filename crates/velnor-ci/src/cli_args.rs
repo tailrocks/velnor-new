@@ -372,6 +372,11 @@ pub struct LaneGuardArgs {
     pub filter: String,
     #[arg(
         long,
+        help = "The lane owns its tests: the default test steps exclude the filter"
+    )]
+    pub exclusive: bool,
+    #[arg(
+        long,
         value_parser = clap::builder::NonEmptyStringValueParser::new(),
         help = "Nextest binary id the lane never lists; repeatable"
     )]

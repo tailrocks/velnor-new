@@ -26,7 +26,7 @@ impl Reason {
             ),
             Self::ExclusiveLane(ExclusiveLane::FeatureFlag(key)) => write!(
                 f,
-                "test_lane sets exclusive = true together with {key} = true, so the lane would take tests that exist only under that flag out of the default runs that need them; drop exclusive, or select the features with a features list"
+                "test_lane sets exclusive = true together with {key} = true, so the lane would take tests that exist only under that flag out of the default runs that need them; drop exclusive, or select the features with a features list, where the lane guard fails the job for a test of the default build that matches the filter and does not exist with those features"
             ),
             Self::ExclusiveLane(ExclusiveLane::TakesGroup(group)) => write!(
                 f,
