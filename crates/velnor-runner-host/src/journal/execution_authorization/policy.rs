@@ -8,7 +8,7 @@ use crate::journal::connection::storage::in_transaction;
 
 use super::{policy_digest, records::digest};
 
-const MAX_POLICY_BYTES: usize = 256 * 1024;
+const MAX_POLICY_BYTES: usize = velnor_model::JobAuthorityLimit::PolicyBytes.max();
 
 struct PolicyInstall {
     connection_id: String,

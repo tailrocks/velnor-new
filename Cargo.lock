@@ -4408,6 +4408,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "velnor-cache-rules",
+ "velnor-model",
  "velnor-test-support",
 ]
 

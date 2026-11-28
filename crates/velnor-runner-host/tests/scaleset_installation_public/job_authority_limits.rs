@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use velnor_model::JobAuthorityLimit as Limit;
 use velnor_runner_host::{
-    ConnectionId, HostConfig, HostError, KeychainReference, RepositoryConnection, ScaleSetSelector,
-    SourcePolicy, SourcePolicyMode, WorkflowEvent, build_job_authority_policy_json,
+    ConnectionId, HostConfig, HostError, KeychainReference, PullRequestRule, RepositoryConnection,
+    ScaleSetSelector, SourcePolicy, SourcePolicyMode, WorkflowEvent,
+    build_job_authority_policy_json,
 };
 
 use super::inventory_fixture::{
@@ -15,6 +16,35 @@ use super::inventory_fixture::{
 use super::{SOURCE_SHA, TestResult};
 
 fn connection() -> TestResult<RepositoryConnection> {
+    connection_with(SourcePolicy::try_new(
+        SourcePolicyMode::Repository,
+        Vec::new(),
+        Vec::new(),
+        vec![WorkflowEvent::Push, WorkflowEvent::PullRequest],
+        Vec::new(),
+    )?)
+}
+
+fn branch_restricted_connection() -> TestResult<RepositoryConnection> {
+    let rules = (0..128)
+        .map(|index| PullRequestRule {
+            number: None,
+            base_repository_id: 42,
+            base_branch: "main".to_owned(),
+            head_repository_id: 42,
+            head_branch: format!("{index:03}{}", "h".repeat(252)),
+        })
+        .collect();
+    connection_with(SourcePolicy::try_new(
+        SourcePolicyMode::BranchRestricted,
+        Vec::new(),
+        Vec::new(),
+        vec![WorkflowEvent::PullRequest],
+        rules,
+    )?)
+}
+
+fn connection_with(policy: SourcePolicy) -> TestResult<RepositoryConnection> {
     Ok(RepositoryConnection::try_new(
         ConnectionId::parse("conn-test-1")?,
         42,
@@ -24,13 +54,7 @@ fn connection() -> TestResult<RepositoryConnection> {
             "ubuntu-26.04-scale-set",
             &["velnor".to_owned(), "ubuntu-26.04-scale-set".to_owned()],
         )?,
-        SourcePolicy::try_new(
-            SourcePolicyMode::Repository,
-            Vec::new(),
-            Vec::new(),
-            vec![WorkflowEvent::Push, WorkflowEvent::PullRequest],
-            Vec::new(),
-        )?,
+        policy,
     )?)
 }
 
@@ -49,14 +73,15 @@ fn context(event: &'static str, refs: Vec<&'static str>) -> TestInventoryContext
 }
 
 fn admitted(workflows: &[TestInventoryWorkflow]) -> TestResult<bool> {
+    admitted_by(&connection()?, workflows)
+}
+
+fn admitted_by(
+    connection: &RepositoryConnection,
+    workflows: &[TestInventoryWorkflow],
+) -> TestResult<bool> {
     let inventory = inventory_json_from(workflows)?;
-    match build_job_authority_policy_json(
-        &connection()?,
-        &inventory,
-        SOURCE_SHA,
-        &"d".repeat(64),
-        1,
-    ) {
+    match build_job_authority_policy_json(connection, &inventory, SOURCE_SHA, &"d".repeat(64), 1) {
         Ok(_) => Ok(true),
         Err(HostError::Config) => Ok(false),
         Err(error) => Err(format!("{error:?}").into()),
@@ -218,5 +243,22 @@ fn the_host_refuses_a_policy_text_over_the_policy_byte_limit_whatever_its_conten
             .err(),
         Some(HostError::Config)
     );
+    Ok(())
+}
+
+#[test]
+fn the_host_refuses_a_branch_restricted_policy_over_the_policy_byte_limit() -> TestResult<()> {
+    let connection = branch_restricted_connection()?;
+    let permissions = BTreeMap::from([("contents", "read")]);
+    let workflows = |jobs| {
+        workflows_of(
+            &[context("pull_request", vec!["main"])],
+            &permissions,
+            1,
+            jobs,
+        )
+    };
+    assert!(admitted_by(&connection, &workflows(5))?);
+    assert!(!admitted_by(&connection, &workflows(20))?);
     Ok(())
 }
