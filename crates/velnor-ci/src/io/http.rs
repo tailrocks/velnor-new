@@ -8,8 +8,10 @@ use ureq::RequestBuilder;
 use ureq::http::{Response, StatusCode};
 
 use crate::error::CiError;
-use crate::github::{GitHub, GitHubWrite};
+use crate::github::{GitHub, GitHubGraphql, GitHubWrite};
 use crate::release_family::GitHubPost;
+
+mod graphql_url;
 
 pub(super) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const BODY_LIMIT: u64 = 512 * 1024 * 1024;
@@ -21,6 +23,7 @@ const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-r
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,
+    graphql: String,
     token: String,
 }
 
@@ -36,7 +39,13 @@ impl HttpGitHub {
             )
             .build()
             .into();
-        Self { agent, api, token }
+        let graphql = graphql_url::graphql_url(&api);
+        Self {
+            agent,
+            api,
+            graphql,
+            token,
+        }
     }
 
     fn signed<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
@@ -179,6 +188,29 @@ impl GitHubPost for HttpGitHub {
                 .header("Content-Type", "application/json")
                 .send(json),
         )
+    }
+}
+
+impl GitHubGraphql for HttpGitHub {
+    fn graphql(&self, query: &str, variables: &str) -> Result<String, CiError> {
+        let variables: serde_json::Value = serde_json::from_str(variables)
+            .map_err(|e| CiError::new(format!("GraphQL variables are not JSON: {e}")))?;
+        let request = serde_json::json!({ "query": query, "variables": variables }).to_string();
+        let answer = body(
+            "POST graphql",
+            self.signed(self.agent.post(&self.graphql))
+                .header("Content-Type", "application/json")
+                .send(request),
+        )?;
+        let parsed: serde_json::Value = serde_json::from_str(&answer)
+            .map_err(|e| CiError::new(format!("POST graphql is not readable: {e}")))?;
+        match parsed.get("errors").filter(|errors| !errors.is_null()) {
+            Some(errors) => Err(CiError::new(format!(
+                "POST graphql failed: {}",
+                clean(&errors.to_string())
+            ))),
+            None => Ok(answer),
+        }
     }
 }
 

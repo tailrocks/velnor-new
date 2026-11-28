@@ -82,7 +82,7 @@ pub(crate) fn fixture() -> Repo {
     let repo = Repo::new("batch-custom-targets");
     repo.write(
         "mise.toml",
-        "[tools]\nrust={version='1.99.1',mr_boxington=true}\n'aqua:nextest-rs/nextest/cargo-nextest'='0.9.151'\nmr-boxington={version='1.30.0',workflow='release.yml@refs/heads/main'}\n",
+        include_str!("../../../../generator/samples/lab/view/mise.toml"),
     );
     repo.write(
         "mise.lock",

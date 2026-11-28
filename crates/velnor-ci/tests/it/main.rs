@@ -164,6 +164,7 @@ mod prepare_lock_key;
 mod prepare_targets;
 mod preview_helpers;
 mod private_check;
+mod private_check_graphql;
 mod private_queue;
 mod public_probe;
 mod qualification_compare;
