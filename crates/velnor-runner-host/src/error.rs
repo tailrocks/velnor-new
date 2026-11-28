@@ -159,6 +159,9 @@ pub enum RustRunnerFailure {
 
     #[error("a blocking task of the rust-runner controller did not finish")]
     TaskFailed,
+
+    #[error("the runtime that loads the credential could not be built")]
+    RuntimeUnavailable,
 }
 
 const ERROR_DETAIL_BYTES: u8 = 64;
