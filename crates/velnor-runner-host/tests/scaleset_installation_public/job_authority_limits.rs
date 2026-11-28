@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::JobAuthorityLimit as Limit;
 use velnor_runner_host::{
-    ConnectionId, HostError, KeychainReference, RepositoryConnection, ScaleSetSelector,
+    ConnectionId, HostConfig, HostError, KeychainReference, RepositoryConnection, ScaleSetSelector,
     SourcePolicy, SourcePolicyMode, WorkflowEvent, build_job_authority_policy_json,
 };
 
@@ -145,4 +145,78 @@ fn the_host_admits_the_ref_text_the_generator_can_reach_up_to_the_limit() -> Tes
         workflows[0].jobs[0].contexts = vec![context("push", vec![branch.leak()])];
         workflows
     })
+}
+
+fn wide_refs() -> Vec<&'static str> {
+    let width = Limit::TextBytes.max() - "refs/heads/".len() - 3;
+    leaked((0..Limit::Refs.max()).map(|index| format!("{index:03}{}", "b".repeat(width))))
+}
+
+fn wide_policy_workflows(jobs: usize) -> Vec<TestInventoryWorkflow> {
+    let mut workflows = default_workflows(jobs);
+    for job in &mut workflows[0].jobs {
+        job.contexts = vec![context("push", wide_refs())];
+    }
+    workflows
+}
+
+fn host_toml() -> String {
+    "schema = 2\n\
+     [[connections]]\n\
+     connection_id = \"conn-test-1\"\n\
+     repository_id = 42\n\
+     repository = \"owner/repo\"\n\
+     credential_ref = \"keychain:velnor.test/conn-test-1\"\n\
+     [connections.scale_set]\n\
+     name = \"ubuntu-26.04-scale-set\"\n\
+     labels = [\"velnor\", \"ubuntu-26.04-scale-set\"]\n\
+     [connections.source_policy]\n\
+     mode = \"repository\"\n\
+     branches = []\n\
+     tag_prefixes = []\n\
+     events = [\"push\", \"pull_request\"]\n\
+     pull_request_rules = []\n\
+     [host]\n\
+     max_jobs = 1\n\
+     [host.resources]\n\
+     runner_cpu_millicores = 2000\n\
+     runner_memory_bytes = 4294967296\n\
+     dind_cpu_millicores = 1000\n\
+     dind_memory_bytes = 2147483648\n\
+     operational_memory_reserve_bytes = 1073741824\n\
+     [docker]\n\
+     context = \"orbstack\"\n\
+     platform = \"linux/amd64\"\n\
+     endpoint = \"unix:///var/run/docker.sock\"\n"
+        .to_owned()
+}
+
+#[test]
+fn the_host_refuses_a_converted_policy_over_the_policy_byte_limit() -> TestResult<()> {
+    assert!(admitted(&wide_policy_workflows(3))?);
+    assert!(!admitted(&wide_policy_workflows(4))?);
+    Ok(())
+}
+
+#[test]
+fn the_host_refuses_a_policy_text_over_the_policy_byte_limit_whatever_its_content() -> TestResult<()>
+{
+    let config = HostConfig::parse_draft(&host_toml())?;
+    let id = ConnectionId::parse("conn-test-1")?;
+    let policy = build_job_authority_policy_json(
+        &connection()?,
+        &inventory_json_from(&default_workflows(1))?,
+        SOURCE_SHA,
+        &"d".repeat(64),
+        1,
+    )?;
+    let padded = |bytes: usize| format!("{policy}{}", " ".repeat(bytes - policy.len()));
+    config.with_job_authority_policy_json(&id, &padded(Limit::PolicyBytes.max()))?;
+    assert_eq!(
+        config
+            .with_job_authority_policy_json(&id, &padded(Limit::PolicyBytes.max() + 1))
+            .err(),
+        Some(HostError::Config)
+    );
+    Ok(())
 }

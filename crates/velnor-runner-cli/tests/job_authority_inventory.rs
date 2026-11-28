@@ -5,10 +5,27 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+#[path = "job_authority_inventory/round_trip.rs"]
+mod round_trip;
+
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const ACCEPTED: &str = "empty secret";
 const REFUSAL: &str = "Config is invalid.";
+const BRANCH_RESTRICTED: [&str; 12] = [
+    "--source-policy-mode",
+    "branch-restricted",
+    "--event",
+    "pull_request",
+    "--event",
+    "push",
+    "--event",
+    "merge_group",
+    "--branch",
+    "main",
+    "--pull-request-rule",
+    "*:42:main:42:feature",
+];
 
 fn data(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -24,7 +41,13 @@ fn identity() -> TestResult<(String, String)> {
     Ok((source.to_owned(), artifact.to_owned()))
 }
 
-fn connect(state: &Path, inventory: &Path, source_sha: &str, artifact: &str) -> TestResult<Output> {
+fn connect(
+    state: &Path,
+    inventory: &Path,
+    source_sha: &str,
+    artifact: &str,
+    policy: &[&str],
+) -> TestResult<Output> {
     Ok(Command::new(env!("CARGO_BIN_EXE_velnor-host"))
         .arg("--state")
         .arg(state)
@@ -38,10 +61,7 @@ fn connect(state: &Path, inventory: &Path, source_sha: &str, artifact: &str) -> 
         .args(["--scale-set", "ubuntu-26.04-scale-set"])
         .args(["--scale-set-label", "velnor"])
         .args(["--scale-set-label", "ubuntu-26.04-scale-set"])
-        .args(["--source-policy-mode", "branch-restricted"])
-        .args(["--event", "pull_request", "--event", "push"])
-        .args(["--event", "merge_group", "--branch", "main"])
-        .args(["--pull-request-rule", "*:42:main:42:feature"])
+        .args(policy)
         .args(["--platform", "linux/amd64", "--max-jobs", "1"])
         .args(["--docker-context", "orbstack"])
         .args(["--endpoint", "unix:///var/run/docker.sock"])
@@ -63,7 +83,13 @@ fn connect_accepts_generated_inventory() -> TestResult {
 
     let accepted = state.join("accepted.json");
     std::fs::write(&accepted, &generated)?;
-    let output = connect(&state, &accepted, &source_sha, &artifact)?;
+    let output = connect(
+        &state,
+        &accepted,
+        &source_sha,
+        &artifact,
+        &BRANCH_RESTRICTED,
+    )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains(ACCEPTED), "{stderr}");
@@ -78,7 +104,13 @@ fn connect_accepts_generated_inventory() -> TestResult {
         &tampered,
         generated.replacen(job_key, &format!("{job_key}-edited"), 1),
     )?;
-    let output = connect(&state, &tampered, &source_sha, &artifact)?;
+    let output = connect(
+        &state,
+        &tampered,
+        &source_sha,
+        &artifact,
+        &BRANCH_RESTRICTED,
+    )?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(REFUSAL), "{stderr}");
     Ok(())

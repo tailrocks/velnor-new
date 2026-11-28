@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
 use std::error::Error;
+use std::io::Write as _;
 use std::process::Command;
 
 use serde_json::Value;
-use velnor_model::JOB_AUTHORITY_INVENTORY_PATH;
+use velnor_gen::expected_over;
+use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, RepoPath};
 use velnor_rust::sha256_hex;
 
-use super::job_authority_identity::written_tree;
+use super::job_authority_identity::{tree_view, written_tree};
 use super::{Fixture, WORKFLOW, fixture, git, text};
 use crate::facts::TestResult;
 
@@ -54,6 +57,57 @@ fn crlf_bytes_that_git_does_not_store_are_refused_naming_the_file() -> TestResul
     written_tree(&fixture)?;
     checked_out_as_crlf(&fixture)?;
     git(&fixture.repo(), &["rm", "--cached", "--quiet", WORKFLOW])?;
+    let output = fixture.velnor_gen("check")?;
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains(WORKFLOW), "{stderr}");
+    assert!(stderr.contains("git stores"), "{stderr}");
+    Ok(())
+}
+
+fn stage_exactly(fixture: &Fixture, mode: &str, bytes: &[u8]) -> TestResult {
+    let mut hash = Command::new(crate::setup_action::program("git"))
+        .args(["hash-object", "-w", "--no-filters", "--stdin"])
+        .current_dir(fixture.repo())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()?;
+    hash.stdin.take().ok_or("no stdin")?.write_all(bytes)?;
+    let object = text(&hash.wait_with_output()?.stdout);
+    let cacheinfo = format!("{mode},{},{WORKFLOW}", object.trim());
+    git(
+        &fixture.repo(),
+        &["update-index", "--add", "--cacheinfo", &cacheinfo],
+    )
+}
+
+#[test]
+fn a_stale_crlf_index_blob_under_an_lf_worktree_hashes_the_blob() -> TestResult {
+    let fixture = fixture()?;
+    written_tree(&fixture)?;
+    let lf = fixture.read(WORKFLOW)?;
+    let stored = lf.replace('\n', "\r\n").into_bytes();
+    let view = tree_view(&fixture)?;
+    stage_exactly(&fixture, "100644", &stored)?;
+    let on_disk = BTreeMap::from([(RepoPath::new(WORKFLOW)?, stored.clone())]);
+    let (files, _) = expected_over(&view, &on_disk)?;
+    let inventory = &files[&JOB_AUTHORITY_INVENTORY_PATH];
+    assert!(inventory.contains(&sha256_hex(&stored)));
+    fixture.write(JOB_AUTHORITY_INVENTORY_PATH.as_str(), inventory)?;
+    git(
+        &fixture.repo(),
+        &["add", JOB_AUTHORITY_INVENTORY_PATH.as_str()],
+    )?;
+    let output = fixture.velnor_gen("check")?;
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    Ok(())
+}
+
+#[test]
+fn a_symlink_index_entry_under_a_regular_worktree_file_is_refused_naming_the_file() -> TestResult {
+    let fixture = fixture()?;
+    written_tree(&fixture)?;
+    stage_exactly(&fixture, "120000", fixture.read(WORKFLOW)?.as_bytes())?;
     let output = fixture.velnor_gen("check")?;
     let stderr = text(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");

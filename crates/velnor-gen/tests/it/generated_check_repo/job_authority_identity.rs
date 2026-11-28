@@ -160,7 +160,8 @@ fn jobs_listed(count: usize) -> Result<RepoView, Box<dyn Error>> {
 }
 
 #[test]
-fn more_jobs_than_the_host_accepts_are_refused_and_the_limit_itself_is_not() -> TestResult {
+fn more_jobs_than_the_host_accepts_are_refused_and_the_limit_itself_outgrows_the_inventory()
+-> TestResult {
     let limit = JobAuthorityLimit::Jobs.max();
     let over = expected_with_notes(&jobs_listed(limit + 1)?)
         .err()
@@ -170,8 +171,16 @@ fn more_jobs_than_the_host_accepts_are_refused_and_the_limit_itself_is_not() -> 
         GenerateError::JobAuthority(JobAuthorityError::OverLimit { limit: JobAuthorityLimit::Jobs, listed, .. })
             if listed == limit + 1
     ));
-    let (files, _) = expected_with_notes(&jobs_listed(limit)?)?;
-    assert!(files.contains_key(&JOB_AUTHORITY_INVENTORY_PATH));
+    let unreachable = expected_with_notes(&jobs_listed(limit)?)
+        .err()
+        .ok_or("accepted")?;
+    assert!(matches!(
+        unreachable,
+        GenerateError::JobAuthority(JobAuthorityError::OverLimit {
+            limit: JobAuthorityLimit::InventoryBytes,
+            ..
+        })
+    ));
     Ok(())
 }
 
@@ -186,7 +195,7 @@ fn tracked(fixture: &Fixture) -> Result<BTreeSet<RepoPath>, Box<dyn Error>> {
         .collect()
 }
 
-pub(super) fn written_tree(fixture: &Fixture) -> TestResult {
+pub(super) fn tree_view(fixture: &Fixture) -> Result<RepoView, Box<dyn Error>> {
     fixture.write(
         ".velnor/job-authority.toml",
         "workflows = [\".github/workflows/ci.yml\"]\n",
@@ -212,6 +221,11 @@ pub(super) fn written_tree(fixture: &Fixture) -> TestResult {
             toolchain: None,
         }),
     )?;
+    Ok(view)
+}
+
+pub(super) fn written_tree(fixture: &Fixture) -> TestResult {
+    let view = tree_view(fixture)?;
     let files = generated_with_notes(&view)?.0;
     assert!(files.contains_key(&JOB_AUTHORITY_INVENTORY_PATH));
     std::fs::create_dir_all(fixture.repo().join(".github/workflows"))?;

@@ -242,3 +242,90 @@ fn the_limits_the_generator_cannot_reach_hold_by_construction() -> TestResult {
     }
     Ok(())
 }
+
+fn inventory_len(spec: Spec) -> Result<usize, Box<dyn Error>> {
+    let (files, _) = expected_with_notes(&view(&[spec])?)?;
+    Ok(files[&JOB_AUTHORITY_INVENTORY_PATH].len())
+}
+
+const FAT_JOBS: usize = 7;
+
+fn fat_spec(pads: &[usize], key_pad: usize) -> Spec {
+    let mut spec = Spec::one("gated");
+    spec.branches = pads
+        .iter()
+        .enumerate()
+        .map(|(index, pad)| format!("{index:03}{}", "b".repeat(*pad)))
+        .collect();
+    spec.jobs = (0..FAT_JOBS)
+        .map(|index| {
+            (
+                format!("j{index}{}", "k".repeat(key_pad * usize::from(index == 0))),
+                Vec::new(),
+            )
+        })
+        .collect();
+    spec
+}
+
+#[test]
+fn the_inventory_byte_limit_is_reached_by_the_generator_and_one_past_it_is_refused() -> TestResult {
+    let edge = Limit::InventoryBytes.max();
+    let refs = Limit::Refs.max();
+    let missing = edge - inventory_len(fat_spec(&vec![0; refs], 0))?;
+    let (each, rest) = (missing / (refs * FAT_JOBS), missing % (refs * FAT_JOBS));
+    let pads: Vec<usize> = (0..refs)
+        .map(|index| each + usize::from(index < rest / FAT_JOBS))
+        .collect();
+    let key_pad = rest % FAT_JOBS;
+    assert_eq!(inventory_len(fat_spec(&pads, key_pad))?, edge);
+    let error = expected_with_notes(&view(&[fat_spec(&pads, key_pad + 1)])?)
+        .err()
+        .ok_or("one past the limit was accepted")?;
+    assert!(
+        matches!(
+            &error,
+            GenerateError::JobAuthority(JobAuthorityError::OverLimit {
+                limit: Limit::InventoryBytes,
+                listed,
+                ..
+            }) if *listed == edge + 1
+        ),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+fn wide_spec(jobs: usize) -> Spec {
+    let width = Limit::TextBytes.max() - "refs/heads/".len() - 3;
+    let wide: Vec<String> = (0..Limit::Refs.max())
+        .map(|index| format!("{index:03}{}", "b".repeat(width)))
+        .collect();
+    let mut spec = Spec::one("gated");
+    spec.branches.clone_from(&wide);
+    spec.pull_request_branches = wide;
+    spec.jobs = (0..jobs)
+        .map(|index| (format!("j{index}"), Vec::new()))
+        .collect();
+    spec
+}
+
+#[test]
+fn a_policy_the_host_would_refuse_for_size_is_refused_by_the_generator_first() -> TestResult {
+    expected_with_notes(&view(&[wide_spec(1)])?)?;
+    let error = expected_with_notes(&view(&[wide_spec(3)])?)
+        .err()
+        .ok_or("a policy over the byte limit was accepted")?;
+    assert!(
+        matches!(
+            &error,
+            GenerateError::JobAuthority(JobAuthorityError::OverLimit {
+                limit: Limit::PolicyBytes,
+                listed,
+                ..
+            }) if *listed > Limit::PolicyBytes.max()
+        ),
+        "{error:?}"
+    );
+    Ok(())
+}

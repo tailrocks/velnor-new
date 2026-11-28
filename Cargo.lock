@@ -4517,6 +4517,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "velnor-gen",
+ "velnor-model",
  "velnor-runner-core",
  "velnor-runner-host",
 ]

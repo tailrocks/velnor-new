@@ -6,6 +6,7 @@ mod error;
 mod inventory;
 mod jobs;
 mod limits;
+mod policy_bound;
 mod triggers;
 
 use std::collections::BTreeMap;
@@ -120,7 +121,14 @@ pub(crate) fn emit(
         || format!("the workflows listed in {JOB_AUTHORITY_CONFIG_PATH}"),
         listed,
     )?;
+    policy_bound::within_limit(&workflows)?;
     let inventory = Inventory::new(source_sha, workflows)?;
-    files.insert(JOB_AUTHORITY_INVENTORY_PATH, inventory.render()?);
+    let rendered = inventory.render()?;
+    limits::within(
+        JobAuthorityLimit::InventoryBytes,
+        || format!("the job-authority inventory {JOB_AUTHORITY_INVENTORY_PATH}"),
+        rendered.len(),
+    )?;
+    files.insert(JOB_AUTHORITY_INVENTORY_PATH, rendered);
     Ok(notes)
 }

@@ -20,11 +20,13 @@ clap = { workspace = true }
 tokio = { workspace = true }
 serde_json = { workspace = true }
 rustix = { workspace = true }
+velnor-model = { workspace = true }
 velnor-runner-core = { version = "=0.1.0", path = "../velnor-runner-core" }
 velnor-runner-host = { version = "=0.1.0", path = "../velnor-runner-host" }
 
 [dev-dependencies]
 tempfile = { version = "=3.27.0" }
+velnor-gen = { version = "=0.1.117", path = "../velnor-gen" }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 security-framework = { version = "=3.7.0" }

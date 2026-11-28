@@ -15,6 +15,7 @@ pub enum JobAuthorityLimit {
     JobKeyBytes,
     EnvironmentBytes,
     PolicyBytes,
+    InventoryBytes,
 }
 
 const WORKFLOWS: usize = 32;
@@ -29,9 +30,10 @@ const TEXT_BYTES: usize = 512;
 const JOB_KEY_BYTES: usize = 100;
 const ENVIRONMENT_BYTES: usize = 255;
 const POLICY_BYTES: usize = 256 * 1024;
+const INVENTORY_BYTES: usize = 256 * 1024;
 
 impl JobAuthorityLimit {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Workflows,
         Self::Jobs,
         Self::Calls,
@@ -44,6 +46,7 @@ impl JobAuthorityLimit {
         Self::JobKeyBytes,
         Self::EnvironmentBytes,
         Self::PolicyBytes,
+        Self::InventoryBytes,
     ];
 
     #[must_use]
@@ -61,6 +64,7 @@ impl JobAuthorityLimit {
             Self::JobKeyBytes => JOB_KEY_BYTES,
             Self::EnvironmentBytes => ENVIRONMENT_BYTES,
             Self::PolicyBytes => POLICY_BYTES,
+            Self::InventoryBytes => INVENTORY_BYTES,
         }
     }
 
@@ -75,9 +79,11 @@ impl JobAuthorityLimit {
             Self::Secrets => "secrets",
             Self::Environments => "environments",
             Self::Needs => "needs",
-            Self::TextBytes | Self::JobKeyBytes | Self::EnvironmentBytes | Self::PolicyBytes => {
-                "bytes"
-            }
+            Self::TextBytes
+            | Self::JobKeyBytes
+            | Self::EnvironmentBytes
+            | Self::PolicyBytes
+            | Self::InventoryBytes => "bytes",
         }
     }
 }
@@ -101,6 +107,7 @@ mod tests {
             (Limit::JobKeyBytes, 100),
             (Limit::EnvironmentBytes, 255),
             (Limit::PolicyBytes, 262_144),
+            (Limit::InventoryBytes, 262_144),
         ];
         assert_eq!(promised.map(|(limit, _)| limit), Limit::ALL);
         for (limit, max) in promised {
