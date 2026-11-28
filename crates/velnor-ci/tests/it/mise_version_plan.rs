@@ -44,8 +44,14 @@ fn a_change_to_mise_version_runs_the_velnor_gen_tests_that_read_it() {
     packages.sort();
     assert_eq!(
         packages,
-        ["velnor-archive-guard", "velnor-ci", "velnor-gen",],
+        [
+            "velnor-archive-guard",
+            "velnor-ci",
+            "velnor-gen",
+            "velnor-runner-cli"
+        ],
         "a change to .mise-version must select exactly these packages, \
-         velnor-gen included so crates/velnor-gen/tests/it/mise_version_pin.rs runs"
+         velnor-gen included so crates/velnor-gen/tests/it/mise_version_pin.rs runs, \
+         and velnor-runner-cli through its dev-dependency on velnor-gen"
     );
 }
