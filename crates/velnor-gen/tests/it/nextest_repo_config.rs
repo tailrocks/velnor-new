@@ -39,6 +39,29 @@ fn filter(entry: &toml::Table) -> &str {
         .unwrap_or("")
 }
 
+fn is_scoped_velnor_ci_filter(filter: &str) -> bool {
+    let Some(selection) = filter
+        .strip_prefix(VELNOR_CI)
+        .and_then(|rest| rest.strip_prefix(" and "))
+    else {
+        return false;
+    };
+    if filter.contains(" or ") {
+        return false;
+    }
+    if selection.contains('|') {
+        selection.split('|').all(|branch| {
+            branch
+                .trim_start()
+                .trim_start_matches('(')
+                .starts_with("test(")
+        })
+    } else {
+        let selection = selection.trim_start().trim_start_matches('(');
+        selection.starts_with("test(") || selection.starts_with("binary(")
+    }
+}
+
 fn tests_of(file: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let path = root().join("crates/velnor-ci/tests/it").join(file);
     let text = fs::read_to_string(path)?;
@@ -176,10 +199,7 @@ fn a_velnor_ci_test_without_a_scoped_tier_keeps_the_two_second_default() -> Test
             .iter()
             .enumerate()
             .filter(|(_, timeout)| {
-                !["test(", "binary(", "binary_id(", "kind(", "platform("]
-                    .iter()
-                    .any(|selector| timeout.filter.contains(selector))
-                    && timeout.platform.is_none()
+                !is_scoped_velnor_ci_filter(&timeout.filter) && timeout.platform.is_none()
             })
             .map(|(index, _)| index)
             .collect();
