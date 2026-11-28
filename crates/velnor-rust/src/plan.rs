@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
     LaneFeatures, MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks,
-    PushAfterMergeGroup, RepoFacts, RootSlug, RustRoot, SetupOrder, Step, StepKind, TargetName,
-    Toolchain, When, WorkflowPlan,
+    PushAfterMergeGroup, RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind,
+    TargetName, Toolchain, When, WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
@@ -19,7 +19,7 @@ use crate::lane::{
 };
 use crate::mbx_steps::MBX_OUT_DIR_HELPER;
 use crate::plan_budget::{draft_guard, expose_selection, workflow};
-use crate::plan_tools::{mirror_step, tools_save, tools_tree};
+use crate::plan_tools::{mirror_step_on, tools_save, tools_tree};
 use crate::required_job::{expose_in_single, gate_outputs};
 use crate::root_jobs::{lane_jobs, root_jobs};
 use crate::shape::{decisions, helper_root, single_job};
@@ -136,6 +136,7 @@ fn helper_job(facts: &RepoFacts, root: &RustRoot, deltas: bool) -> Job {
         std::slice::from_ref(&unit),
         &lane,
         std::slice::from_ref(&HELPER_JOB),
+        &facts.config.runner,
     );
     steps.push(Step {
         directory: root.manifest.parent(),
@@ -229,8 +230,13 @@ pub(crate) fn setup_units(
     units: &[Unit],
     lane: &Lane,
     families: &[JobId],
+    runner: &RunnerLabel,
 ) -> Vec<Step> {
     let root = &units[0].roots[0];
+    let plan = lane
+        .plan
+        .as_ref()
+        .filter(|_| *runner == facts.config.runner);
     let roots: Vec<RustRoot> = units.iter().flat_map(|unit| unit.roots.clone()).collect();
     let mut steps = head(
         facts,
@@ -256,11 +262,11 @@ pub(crate) fn setup_units(
             }),
     );
     steps.extend(mbx(facts, lane.steps().as_ref()));
-    let mut toolchain: Vec<Step> = mirror_step(facts)
+    let mut toolchain: Vec<Step> = mirror_step_on(facts, runner)
         .into_iter()
-        .chain(tools_tree(facts, lane.plan.as_ref(), Some(root)))
+        .chain(tools_tree(facts, plan, Some(root), runner))
         .collect();
-    toolchain.extend(tools_save(facts, lane.plan.as_ref()));
+    toolchain.extend(tools_save(facts, plan));
     toolchain.push(step(StepKind::Prepare(PrepareLocks::All)));
     for (index, (unit, family)) in units.iter().zip(families).enumerate() {
         for member in &unit.roots {

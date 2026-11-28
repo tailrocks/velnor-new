@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BuildRecord, CargoCommand, Job, JobId, LaneFeatures};
+use velnor_model::{
+    BuildRecord, CargoCommand, Job, JobId, LaneFeatures, RunnerLabel, Step, TestNeed,
+};
 
 use super::RootJobs;
+use crate::plan::setup_units;
 
 const LANE_JOB_PREFIX: &str = "rust-lane";
 
@@ -21,12 +24,17 @@ impl RootJobs<'_> {
                 let id = self.id(id);
                 let timeout = lane.timeout_minutes;
                 let quick = lane.commands.iter().any(CargoCommand::is_compile_check);
-                let mut steps = self.setup(&id);
-                let tests = self
+                let runner = lane.job.runner.as_ref().map(|runner| &runner.label);
+                let mut steps = self.setup_on(&id, runner.unwrap_or(&self.facts.config.runner));
+                let mut tests: Vec<Step> = self
                     .cargo(member, lane.commands)
                     .into_iter()
                     .map(|step| self.heavy(step))
                     .collect();
+                if lane.job.needs.contains(&TestNeed::Docker) {
+                    let gate = tests.first().and_then(|test| test.gate.clone());
+                    tests.insert(0, Self::docker_check(gate));
+                }
                 steps.extend(self.member_steps(member, tests));
                 steps.extend(self.audit());
                 steps.extend(self.saves(&id, None, false));
@@ -40,10 +48,23 @@ impl RootJobs<'_> {
                 if let Some(minutes) = timeout {
                     job.timeout_minutes = minutes;
                 }
+                if let Some(runner) = runner {
+                    job.runs_on = runner.clone();
+                }
                 jobs.push(job);
             }
         }
         jobs
+    }
+
+    pub(super) fn setup_on(&self, job: &JobId, runner: &RunnerLabel) -> Vec<Step> {
+        setup_units(
+            self.facts,
+            std::slice::from_ref(self.unit),
+            self.lane,
+            std::slice::from_ref(job),
+            runner,
+        )
     }
 }
 

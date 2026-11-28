@@ -35,13 +35,24 @@ fn quoted(text: &str) -> String {
 pub(crate) fn lane_guard(
     features: &LaneFeatures,
     filter: &str,
+    exclusive: bool,
     except: &[String],
+    workspace: &LaneFeatures,
 ) -> (String, String, Vec<(String, Value)>) {
+    let root = if workspace.names.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " --workspace-features {}",
+            quoted(&workspace.names.join(","))
+        )
+    };
     let run = except.iter().fold(
         format!(
-            "velnor-ci lane-guard{} --filter {}",
+            "velnor-ci lane-guard{} --filter {}{}{root}",
             lane_flags(features),
-            quoted(filter)
+            quoted(filter),
+            if exclusive { " --exclusive" } else { "" }
         ),
         |text, id| format!("{text} --except-binary {}", quoted(id)),
     );

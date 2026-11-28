@@ -257,6 +257,7 @@ pub enum CargoCommand {
         features: LaneFeatures,
         packages: Vec<PackageName>,
         filter: String,
+        exclusive: bool,
         except: Vec<String>,
     },
     NextestArchive {

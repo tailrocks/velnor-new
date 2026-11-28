@@ -204,6 +204,7 @@ impl fmt::Display for Reason {
             | Self::TestLaneWithoutNextest(_)
             | Self::UnknownTestLanePackage(_)
             | Self::TestLaneFeatureConflict { .. }
+            | Self::ExclusiveLane(_)
             | Self::UnknownWorkspaceFeature { .. }
             | Self::TestLaneDuplicatesWorkspaceFeatures { .. }
             | Self::GatedHarnessWithWorkspaceFeatures { .. } => self.fmt_test_lane(f),

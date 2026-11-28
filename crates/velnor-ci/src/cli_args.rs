@@ -372,6 +372,17 @@ pub struct LaneGuardArgs {
     pub filter: String,
     #[arg(
         long,
+        help = "The lane owns its tests: the default test steps exclude the filter. The guard lists only on this runner's platform, so the lane must run on the same OS as the root"
+    )]
+    pub exclusive: bool,
+    #[arg(
+        long,
+        value_parser = clap::builder::NonEmptyStringValueParser::new(),
+        help = "Comma-separated features the root's default test steps build with (workspace_features)"
+    )]
+    pub workspace_features: Option<String>,
+    #[arg(
+        long,
         value_parser = clap::builder::NonEmptyStringValueParser::new(),
         help = "Nextest binary id the lane never lists; repeatable"
     )]
