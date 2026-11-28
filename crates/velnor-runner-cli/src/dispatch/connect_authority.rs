@@ -4,11 +4,13 @@
 use std::io::Read;
 use std::path::Path;
 
+use velnor_model::JobAuthorityLimit;
 use velnor_runner_host::{HostConfig, RepositoryConnection};
 
 use super::connect::{ConnectError, ConnectRequest};
 
-const MAX_AUTHORITY_INPUT_BYTES: usize = 256 * 1024;
+const MAX_AUTHORITY_INPUT_BYTES: usize = JobAuthorityLimit::InventoryBytes.max();
+const _: () = assert!(JobAuthorityLimit::PolicyBytes.max() <= MAX_AUTHORITY_INPUT_BYTES);
 
 pub(super) fn apply(
     mut candidate: HostConfig,
