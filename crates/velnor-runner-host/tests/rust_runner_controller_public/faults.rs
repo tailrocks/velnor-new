@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use velnor_runner_host::{Readiness, controller_readiness};
 
-use super::checks::{heartbeat_advances, jit_name, reservation};
+use super::checks::{assert_clean, heartbeat_advances, jit_name, reservation};
 use super::events::{process_exists, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
@@ -253,4 +253,54 @@ fn rust_runner_controller_recovers_once_a_refused_message_is_gone() -> TestResul
     world.stop()?;
     assert_eq!(world.finish(30)?, "Ok(Shutdown)");
     Ok(())
+}
+
+fn degraded_by_refused_polls(
+    test: &str,
+    id: &'static str,
+    statuses: &[i64],
+    repeat_last: bool,
+) -> TestResult<()> {
+    let mut world = World::new(id, 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {
+            "statuses": statuses,
+            "repeat_last": repeat_last,
+            "until": "seen/release-polls"
+        }
+    }))?;
+    world.spawn_controller(&format!("faults::{test}"), &[])?;
+    wait_for("three refreshes that succeed", 60, || {
+        refresh_calls(&world, true) >= 3
+    });
+    degraded_then_recovered(&mut world)?;
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+#[test]
+fn rust_runner_controller_reports_repeated_401_polls_as_degraded() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    degraded_by_refused_polls(
+        "rust_runner_controller_reports_repeated_401_polls_as_degraded",
+        "T47",
+        &[401],
+        true,
+    )
+}
+
+#[test]
+fn rust_runner_controller_reports_alternating_500_and_401_polls_as_degraded() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let statuses: Vec<i64> = [500, 401].into_iter().cycle().take(400).collect();
+    degraded_by_refused_polls(
+        "rust_runner_controller_reports_alternating_500_and_401_polls_as_degraded",
+        "T48",
+        &statuses,
+        false,
+    )
 }
