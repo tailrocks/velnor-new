@@ -24,6 +24,14 @@ impl Reason {
                 f,
                 "test_lane sets {first} together with {second}, which select features in conflicting ways; keep one of them: all_features selects every feature and no_default_features drops the default ones, so the two cannot be combined with each other or with a features list"
             ),
+            Self::ExclusiveLaneFeatureFlag(key) => write!(
+                f,
+                "test_lane sets exclusive = true together with {key} = true, so the lane would take tests that exist only under that flag out of the default runs that need them; drop exclusive, or select the features with a features list"
+            ),
+            Self::ExclusiveLaneTakesGroup(group) => write!(
+                f,
+                "the exclusive test_lane takes every test of the test_groups entry {group}, which has the same filter; drop the entry or narrow the lane's filter"
+            ),
             Self::UnknownWorkspaceFeature { root, feature } => write!(
                 f,
                 "workspace_features names {feature}, which is not a key of the [features] table of any package of the root {root}, so cargo could refuse the workspace-wide commands of that root; a name must be a plain feature name that a package of every root defines under [features] (an optional dependency counts only once a [features] entry names it)"

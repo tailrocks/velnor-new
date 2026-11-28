@@ -355,11 +355,12 @@ pub(crate) fn tools_tree(
     facts: &RepoFacts,
     plan: Option<&JobId>,
     root: Option<&RustRoot>,
+    runner: &RunnerLabel,
 ) -> Vec<Step> {
     let mut steps = tools_restore(facts, plan);
     steps.extend(tools_install(facts));
     if !facts.tools.tools.is_empty() {
-        steps.extend(mirror_step(facts));
+        steps.extend(mirror_step_on(facts, runner));
     }
     steps.extend(rust_additions(facts.toolchain.as_ref(), root));
     if complete_profile(facts) {

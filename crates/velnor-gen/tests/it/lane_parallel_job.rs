@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod hosted_docker;
+mod lane_scope;
 
 use std::collections::BTreeMap;
 

@@ -43,13 +43,26 @@ impl LaneScope {
             Self::Rerun(filter) | Self::Exclusive(filter) => Some(filter),
         }
     }
+}
+
+impl TestLane {
+    #[must_use]
+    pub fn exclusion(&self) -> Option<String> {
+        let LaneScope::Exclusive(filter) = &self.scope else {
+            return None;
+        };
+        let packages: Vec<String> = self
+            .packages
+            .iter()
+            .map(|package| format!("package(={package})"))
+            .collect();
+        Some(format!("({filter}) and ({})", packages.join(" or ")))
+    }
 
     #[must_use]
-    pub fn exclusive(&self) -> Option<&str> {
-        match self {
-            Self::Exclusive(filter) => Some(filter),
-            Self::Whole | Self::Rerun(_) => None,
-        }
+    pub fn selection(&self) -> Option<String> {
+        self.exclusion()
+            .or_else(|| self.scope.filter().map(str::to_owned))
     }
 }
 

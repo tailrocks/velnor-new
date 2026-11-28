@@ -89,6 +89,8 @@ pub enum Reason {
         first: &'static str,
         second: &'static str,
     },
+    ExclusiveLaneFeatureFlag(&'static str),
+    ExclusiveLaneTakesGroup(String),
     UnknownWorkspaceFeature {
         root: String,
         feature: String,

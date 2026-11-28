@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    BuildRecord, CargoCommand, Job, JobId, LaneFeatures, RunnerLabel, Step, StepKind, TestNeed,
+    BuildRecord, CargoCommand, Job, JobId, LaneFeatures, RunnerLabel, Step, TestNeed,
 };
 
 use super::RootJobs;
-use crate::plan_tools::mirror_step_on;
+use crate::plan::setup_units;
 
 const LANE_JOB_PREFIX: &str = "rust-lane";
 
@@ -25,10 +25,7 @@ impl RootJobs<'_> {
                 let timeout = lane.timeout_minutes;
                 let quick = lane.commands.iter().any(CargoCommand::is_compile_check);
                 let runner = lane.job.runner.as_ref().map(|runner| &runner.label);
-                let mut steps = self.setup(&id);
-                if let Some(runner) = runner {
-                    steps = self.mirrored_on(steps, runner);
-                }
+                let mut steps = self.setup_on(&id, runner.unwrap_or(&self.facts.config.runner));
                 let mut tests: Vec<Step> = self
                     .cargo(member, lane.commands)
                     .into_iter()
@@ -59,19 +56,14 @@ impl RootJobs<'_> {
         jobs
     }
 
-    fn mirrored_on(&self, steps: Vec<Step>, runner: &RunnerLabel) -> Vec<Step> {
-        steps
-            .into_iter()
-            .filter_map(|step| match step.kind {
-                StepKind::CratesMirror(_) => {
-                    mirror_step_on(self.facts, runner).map(|mirror| Step {
-                        gate: step.gate,
-                        ..mirror
-                    })
-                }
-                _ => Some(step),
-            })
-            .collect()
+    pub(super) fn setup_on(&self, job: &JobId, runner: &RunnerLabel) -> Vec<Step> {
+        setup_units(
+            self.facts,
+            std::slice::from_ref(self.unit),
+            self.lane,
+            std::slice::from_ref(job),
+            runner,
+        )
     }
 }
 

@@ -14,7 +14,7 @@ use crate::audit_job::{AuditLocation, audits_per_root};
 use crate::base_cache::{save_steps, saving_run};
 use crate::lane::Lane;
 use crate::members::{Member, check_alone, lint};
-use crate::plan::{LINT_JOB, RUST_JOB, TEST_JOB, job, setup_units, step};
+use crate::plan::{LINT_JOB, RUST_JOB, TEST_JOB, job, step};
 use crate::units::Unit;
 
 const ARCHIVE_ID: JobId = JobId::from_static("nextest-archive");
@@ -133,12 +133,7 @@ impl RootJobs<'_> {
     }
 
     fn setup(&self, job: &JobId) -> Vec<Step> {
-        setup_units(
-            self.facts,
-            std::slice::from_ref(self.unit),
-            self.lane,
-            std::slice::from_ref(job),
-        )
+        self.setup_on(job, &self.facts.config.runner)
     }
 
     fn nextest(&self) -> bool {

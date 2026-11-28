@@ -8,19 +8,20 @@ use crate::feature_lanes::lane_view;
 use crate::pipeline::workflow;
 use crate::test_group_partitions::{group, rendered_with};
 
-const HELPER: &str = "0.1.119";
-const LANE_ID: &str = "rust-lane-local-mode-root";
-const FILTER: &str = "test(~local::) or binary(local_host_public)";
-const BASE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::) or binary(local_host_public)'\njob = 'parallel'\n";
-const HOSTED: &str = "runner = 'ubuntu-24.04'\nhosted = true\nneeds = ['docker']\n";
-const EXCLUSIVE: &str = "exclusive = true\n";
+pub(super) const HELPER: &str = "0.1.119";
+pub(super) const LANE_ID: &str = "rust-lane-local-mode-root";
+pub(super) const SCOPED: &str =
+    "(test(~local::) or binary(local_host_public)) and (package(=package-0))";
+pub(super) const BASE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::) or binary(local_host_public)'\njob = 'parallel'\n";
+pub(super) const HOSTED: &str = "runner = 'ubuntu-24.04'\nhosted = true\nneeds = ['docker']\n";
+pub(super) const EXCLUSIVE: &str = "exclusive = true\n";
 
-fn jobs_of(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
+pub(super) fn jobs_of(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let repo = lane_view(HELPER, config)?;
     Ok(crate::yaml_tree::document(&workflow(&repo)?)?["jobs"].clone())
 }
 
-fn names(job: &Value) -> Vec<String> {
+pub(super) fn names(job: &Value) -> Vec<String> {
     job["steps"]
         .as_array()
         .into_iter()
@@ -29,7 +30,7 @@ fn names(job: &Value) -> Vec<String> {
         .collect()
 }
 
-fn selections(run: &str) -> Vec<String> {
+pub(super) fn selections(run: &str) -> Vec<String> {
     run.split("-E \"")
         .skip(1)
         .filter_map(|rest| rest.split('"').next())
@@ -37,7 +38,7 @@ fn selections(run: &str) -> Vec<String> {
         .collect()
 }
 
-fn default_test_runs(jobs: &Value, id: &str) -> Vec<String> {
+pub(super) fn default_test_runs(jobs: &Value, id: &str) -> Vec<String> {
     jobs[id]["steps"]
         .as_array()
         .into_iter()
@@ -86,7 +87,7 @@ fn an_exclusive_lane_takes_its_tests_out_of_every_default_test_step() -> TestRes
     let jobs = jobs_of(&format!("{BASE}{HOSTED}{EXCLUSIVE}"))?;
     let defaults = default_test_runs(&jobs, "rust-root");
     assert_ne!(defaults.len(), 0);
-    let tail = format!("and not ({FILTER})");
+    let tail = format!("and not ({SCOPED})");
     for run in &defaults {
         let selected = selections(run);
         assert_eq!(selected.len(), 1, "{run}");
@@ -107,7 +108,7 @@ fn an_exclusive_lane_takes_its_tests_out_of_every_default_test_step() -> TestRes
         .find(|step| step["name"] == "Test (features: local-mode)")
         .and_then(|step| step["run"].as_str())
         .ok_or("no lane test step")?;
-    assert_eq!(selections(lane), [format!("($TEST_FILTER) and ({FILTER})")]);
+    assert_eq!(selections(lane), [format!("($TEST_FILTER) and ({SCOPED})")]);
     Ok(())
 }
 
@@ -129,7 +130,7 @@ fn an_exclusive_lane_also_leaves_the_archive_runners_of_the_root() -> TestResult
         group("").replace("[[test_groups]]", "[[test_groups]]\nroot = '.'")
     );
     let jobs = rendered_with(&config, HELPER)?["jobs"].clone();
-    let tail = format!("and not ({FILTER})");
+    let tail = format!("and not ({SCOPED})");
     let mut seen = 0;
     for (id, job) in jobs.as_object().into_iter().flatten() {
         for step in job["steps"].as_array().into_iter().flatten() {
