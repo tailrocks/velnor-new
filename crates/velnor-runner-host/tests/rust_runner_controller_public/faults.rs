@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use velnor_runner_host::{Readiness, controller_readiness};
 
-use super::checks::{jit_name, reservation};
+use super::checks::{heartbeat_advances, jit_name, reservation};
 use super::events::{process_exists, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
@@ -119,5 +119,138 @@ pub(super) fn leaves_everything_after_a_lost_lock(test: &str) -> TestResult<()> 
         "a controller that lost its daemon lock ran cleanup"
     );
     assert_eq!(registered_runners(&world)?, 1);
+    Ok(())
+}
+
+fn degraded_then_recovered(world: &mut World) -> TestResult<()> {
+    wait_for("the session_failing heartbeat", 60, || {
+        world.heartbeat_phase().as_deref() == Some("session_failing")
+    });
+    assert_eq!(controller_readiness(&world.state), Readiness::Degraded);
+    std::fs::write(world.seen.join("release-polls"), "")?;
+    wait_for("the ready heartbeat after a real response", 60, || {
+        world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    assert_eq!(controller_readiness(&world.state), Readiness::Ready);
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    Ok(())
+}
+
+#[test]
+fn rust_runner_controller_reports_failing_polls_as_degraded() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T43", 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {"statuses": [500], "repeat_last": true, "until": "seen/release-polls"}
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_reports_failing_polls_as_degraded",
+        &[],
+    )?;
+    degraded_then_recovered(&mut world)?;
+    assert!(world.gh("session.refresh").is_empty());
+    Ok(())
+}
+
+#[test]
+fn rust_runner_controller_reports_repeated_401_acknowledges_as_degraded() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T44", 1, true)?;
+    world.queue_message(91, &[push_offer(1, 9101, "main", WORKFLOW)])?;
+    world.script_refusals(&json!({
+        "message.expired": {"statuses": [401], "repeat_last": true, "until": "seen/release-polls"}
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_reports_repeated_401_acknowledges_as_degraded",
+        &[],
+    )?;
+    degraded_then_recovered(&mut world)?;
+    assert!(world.gh("session.refresh").len() >= 3);
+    assert_eq!(world.gh("jit").len(), 1);
+    Ok(())
+}
+
+fn session_failing(world: &World) -> bool {
+    world.heartbeat_phase().as_deref() == Some("session_failing")
+}
+
+const REFUSED_CALLS_PER_REFRESH: usize = 2;
+
+fn refresh_calls(world: &World, answered: bool) -> usize {
+    world
+        .gh("session.refresh")
+        .iter()
+        .filter(|event| (event.field("status") == "200") == answered)
+        .count()
+}
+
+#[test]
+fn rust_runner_controller_counts_refused_refreshes_only_until_one_succeeds() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T45", 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {"statuses": [401], "repeat_last": true},
+        "session.refresh": {"statuses": [500], "repeat_last": true, "until": "seen/refresh-ok"}
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_counts_refused_refreshes_only_until_one_succeeds",
+        &[],
+    )?;
+    wait_for("two refused refreshes", 60, || {
+        refresh_calls(&world, false) >= REFUSED_CALLS_PER_REFRESH * 2
+    });
+    assert!(!session_failing(&world));
+    std::fs::write(world.seen.join("refresh-ok"), "")?;
+    wait_for("a refresh that succeeds", 30, || {
+        refresh_calls(&world, true) >= 1
+    });
+    std::fs::remove_file(world.seen.join("refresh-ok"))?;
+    let refused_at_removal = refresh_calls(&world, false);
+    wait_for("a refused refresh after the good one", 60, || {
+        refresh_calls(&world, false) >= refused_at_removal + REFUSED_CALLS_PER_REFRESH
+    });
+    heartbeat_advances(&world, 2);
+    assert!(
+        !session_failing(&world),
+        "one refused refresh after a good one must not degrade the session"
+    );
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    Ok(())
+}
+
+#[test]
+fn rust_runner_controller_recovers_once_a_refused_message_is_gone() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T46", 1, true)?;
+    world.queue_message(91, &[push_offer(1, 9101, "main", WORKFLOW)])?;
+    world.script_refusals(&json!({
+        "message.expired": {"statuses": [401], "repeat_last": true}
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_recovers_once_a_refused_message_is_gone",
+        &[],
+    )?;
+    wait_for("the session_failing heartbeat", 60, || {
+        session_failing(&world)
+    });
+    for entry in std::fs::read_dir(world.github.join("messages"))? {
+        std::fs::remove_file(entry?.path())?;
+    }
+    wait_for("the ready heartbeat after the message is gone", 60, || {
+        world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    assert_eq!(controller_readiness(&world.state), Readiness::Ready);
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
     Ok(())
 }
