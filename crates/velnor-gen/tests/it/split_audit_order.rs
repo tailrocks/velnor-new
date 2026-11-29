@@ -43,8 +43,13 @@ fn the_split_test_lane_audits_the_build_before_it_prunes_and_saves() -> TestResu
 fn the_split_test_lane_saves_only_after_the_audit_passed() -> TestResult {
     let lane = test_lane("0.1.116")?;
     let saved = step(&lane, "velnor-ci inputs save").ok_or("missing save")?;
+    let record = step(&lane, "Record that the build can be saved").ok_or("missing save gate")?;
     assert!(
-        saved.contains("steps.audit_1.outcome == ''success''"),
+        record.contains("steps.audit_1.outcome == ''success''"),
+        "{record}"
+    );
+    assert!(
+        saved.contains("steps.saveable.outcome == ''success''"),
         "{saved}"
     );
     Ok(())
@@ -66,7 +71,7 @@ fn a_helper_below_0_1_116_keeps_the_audit_after_the_saves_in_the_split_test_lane
 fn the_split_audit_collects_clippy_inputs_in_its_own_job() -> TestResult {
     let lane = test_lane("0.1.121")?;
     let order = names(&lane);
-    let lint = step(&lane, "Lint").ok_or("missing Clippy inventory")?;
+    let lint = lint_run("shape = 'lint-test'\n", "rust-test")?;
     assert!(
         lint.contains("velnor-ci inputs build -- cargo-clippy clippy"),
         "{lint}"
@@ -75,10 +80,10 @@ fn the_split_audit_collects_clippy_inputs_in_its_own_job() -> TestResult {
         position(&order, "Lint")? < position(&order, AUDIT)?,
         "{order:?}"
     );
-    let save = step(&lane, "velnor-ci inputs save").ok_or("missing inputs save")?;
+    let record = step(&lane, "Record that the build can be saved").ok_or("missing save gate")?;
     assert!(
-        save.contains("steps.compile_1.outcome != ''failure''"),
-        "{save}"
+        record.contains("steps.compile_1.outcome != ''failure''"),
+        "{record}"
     );
     Ok(())
 }
@@ -110,7 +115,7 @@ fn archive_and_parallel_audit_jobs_collect_clippy_inputs() -> TestResult {
             .collect();
         assert!(!audits.is_empty(), "no audit job for {config}");
         for (id, lane) in audits {
-            let inventory = step(lane, "Lint").ok_or("missing Clippy inventory")?;
+            let inventory = lint_run(config, id)?;
             assert!(
                 inventory.contains("velnor-ci inputs build -- cargo-clippy clippy"),
                 "{id}: {inventory}"
@@ -123,4 +128,12 @@ fn archive_and_parallel_audit_jobs_collect_clippy_inputs() -> TestResult {
         }
     }
     Ok(())
+}
+
+fn lint_run(config: &str, id: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let repo = crate::base_save::pinned("0.1.121", config)?;
+    let workflow = crate::pipeline::workflow(&repo)?;
+    let document = crate::yaml_tree::document(&workflow)?;
+    let job = crate::test_groups::job(&document, id)?;
+    Ok(crate::test_groups::run_of(job, "Lint")?.to_owned())
 }
