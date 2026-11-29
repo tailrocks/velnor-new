@@ -128,6 +128,7 @@ struct Leader {
 
 pub(super) struct Output {
     pub(super) succeeded: bool,
+    pub(super) code: Option<i32>,
     pub(super) stdout: String,
     pub(super) stderr: String,
 }
@@ -139,14 +140,14 @@ enum Pipes {
     Update,
 }
 
-fn wait_for_exit(leader: Pid) -> Result<bool, Errno> {
+fn wait_for_exit(leader: Pid) -> Result<Option<i32>, Errno> {
     let status = uninterrupted(|| {
         waitid(
             WaitId::Pid(leader),
             WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
         )
     })?;
-    Ok(status.is_some_and(|status| status.exit_status() == Some(0)))
+    Ok(status.and_then(|status| status.exit_status()))
 }
 
 impl Leader {
@@ -215,13 +216,14 @@ impl Leader {
         let mut err = Vec::new();
         let ((), drained, read, exit) =
             tokio::join!(feed, drain, stderr.read_to_end(&mut err), exit);
-        let succeeded = exit
+        let code = exit
             .context("wait for the git exit task")?
             .context("wait for git")?;
         drained.context("read git stdout")?;
         read.context("read git stderr")?;
         Ok(Output {
-            succeeded,
+            succeeded: code == Some(0),
+            code,
             stdout: String::from_utf8_lossy(&out).into_owned(),
             stderr: String::from_utf8_lossy(&err).trim().to_owned(),
         })

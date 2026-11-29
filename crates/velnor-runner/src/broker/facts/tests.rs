@@ -293,58 +293,6 @@ fn a_server_url_that_is_not_http_https_or_file_is_refused_without_echoing_it() -
     Ok(())
 }
 
-fn parse_with_server(server: &str) -> Result<TrustedFacts, FactsError> {
-    let mut job = job().expect("fixture");
-    let github = github(&mut job).expect("github context");
-    github.retain(|entry| entry["k"] != "server_url");
-    github.push(entry("server_url", &string(server)));
-    parse(&job)
-}
-
-#[test]
-fn an_http_server_that_is_not_loopback_is_refused_at_admission() {
-    for server in [
-        "http://github.example.com",
-        "http://10.0.0.5:8080",
-        "http://[2001:db8::1]",
-        "http://localhost.example.com",
-    ] {
-        let error = parse_with_server(server).expect_err(server);
-        assert!(
-            matches!(
-                error,
-                FactsError::Invalid {
-                    field: "server_url",
-                    ..
-                }
-            ),
-            "{error}"
-        );
-        assert!(!error.to_string().contains("secret"), "{error}");
-    }
-    let error = parse_with_server("http://github.example.com/base").expect_err("http");
-    assert!(
-        error.to_string().contains(
-            "the server URL http://github.example.com uses http; the checkout token is sent only over https"
-        ),
-        "{error}"
-    );
-}
-
-#[test]
-fn a_loopback_http_server_is_admitted() {
-    for server in [
-        "http://127.0.0.1:8080",
-        "http://localhost",
-        "http://LOCALHOST:3000/base",
-        "http://[::1]:1",
-        "https://github.example.com",
-        "file:///srv/git",
-    ] {
-        parse_with_server(server).expect(server);
-    }
-}
-
 fn facts_of_repository(repository: &str) -> Result<TrustedFacts, FactsError> {
     let mut job = job().expect("fixture");
     let github = github(&mut job).expect("github context");
@@ -384,3 +332,58 @@ fn a_repository_part_that_names_a_directory_is_refused() {
         );
     }
 }
+
+#[test]
+fn refspecs_name_only_what_the_event_trusts() -> Result<()> {
+    let mut facts = facts_for("push", "refs/heads/main", None)?;
+    let sha = facts.sha.as_str().to_owned();
+    let cases = [
+        (
+            TrustedEvent::Branch {
+                branch: "feature".to_owned(),
+            },
+            vec!["+refs/heads/feature:refs/heads/feature".to_owned()],
+        ),
+        (
+            TrustedEvent::MergeGroup {
+                queue_branch: "gh-readonly-queue/main/pr-1".to_owned(),
+            },
+            vec![
+                "+refs/heads/gh-readonly-queue/main/pr-1:refs/heads/gh-readonly-queue/main/pr-1"
+                    .to_owned(),
+            ],
+        ),
+        (
+            TrustedEvent::PullRequest {
+                number: 7,
+                base_branch: "main".to_owned(),
+                head: PullRequestHead::SameRepository,
+            },
+            vec![
+                "+refs/heads/main:refs/heads/main".to_owned(),
+                format!("+{sha}:refs/pull/7/merge"),
+            ],
+        ),
+        (
+            TrustedEvent::PullRequest {
+                number: 7,
+                base_branch: String::new(),
+                head: PullRequestHead::SameRepository,
+            },
+            vec![format!("+{sha}:refs/pull/7/merge")],
+        ),
+        (
+            TrustedEvent::Tag {
+                name: "v1".to_owned(),
+            },
+            vec!["+refs/tags/v1:refs/tags/v1".to_owned()],
+        ),
+    ];
+    for (event, expected) in cases {
+        facts.event = event;
+        assert_eq!(facts.refspecs(), expected, "{:?}", facts.event);
+    }
+    Ok(())
+}
+
+mod server;
