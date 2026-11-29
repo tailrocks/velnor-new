@@ -296,7 +296,7 @@ impl Job<'_> {
     }
 
     fn interrupted_status(&self) -> JobStatus {
-        if self.cancel.is_shutdown() && self.status != JobStatus::Cancelled {
+        if self.cancel.is_shutdown() && !self.cancel.is_job_cancel() {
             JobStatus::Failure
         } else {
             JobStatus::Cancelled

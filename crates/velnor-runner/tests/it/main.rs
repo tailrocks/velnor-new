@@ -97,6 +97,7 @@ mod lifecycle;
 mod lifecycle_abandon;
 mod lifecycle_busy;
 mod lifecycle_cancel;
+mod lifecycle_cancel_then_shutdown;
 mod lifecycle_cancel_timeout;
 mod lifecycle_logs;
 mod lifecycle_refresh;
