@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::Value;
@@ -71,7 +72,13 @@ fn units(repo: &Repo) -> Vec<(String, bool)> {
     units
 }
 
-fn binary_check_metadata_and_build_script_remain_fresh() {
+struct BinaryEvidence {
+    check: String,
+    records: String,
+    products: Vec<String>,
+}
+
+fn binary_fixture() -> Repo {
     let repo = Repo::new("prune-binary-check");
     repo.write("Cargo.toml", "[package]\nname = 'leaf'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\ndep = '1.0.0'\n[workspace]\n");
     repo.write(
@@ -88,9 +95,17 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
         "vendor/dep/.cargo-checksum.json",
         "{\"files\":{},\"package\":null}\n",
     );
-    cargo_command(&repo, &["check"]);
-    let check = fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
-        .unwrap_or_else(|error| unreachable!("{error}"));
+    repo
+}
+
+fn read_invocations(repo: &Repo) -> String {
+    fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
+        .unwrap_or_else(|error| unreachable!("{error}"))
+}
+
+fn collect_binary_evidence(repo: &Repo) -> BinaryEvidence {
+    cargo_command(repo, &["check"]);
+    let check = read_invocations(repo);
     let mut records = check.clone();
     let mut products = Vec::new();
     for args in [
@@ -98,80 +113,105 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
         &["build"][..],
         &["test", "--no-run"][..],
     ] {
-        cargo_command(&repo, args);
-        let record = fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
-            .unwrap_or_else(|error| unreachable!("{error}"));
+        cargo_command(repo, args);
+        let record = read_invocations(repo);
         records.push_str(&record);
         products.push(record);
     }
-    cargo_command(&repo, &["check"]);
-    let before_prune = fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
-        .unwrap_or_else(|error| unreachable!("{error}"));
+    cargo_command(repo, &["check"]);
+    let before_prune = read_invocations(repo);
     records.push_str(&before_prune);
-    let artifacts = |record: &str| -> Vec<Value> {
-        record
-            .lines()
-            .flat_map(|line| {
-                let invocation: Value =
-                    serde_json::from_str(line).unwrap_or_else(|error| unreachable!("{error}"));
-                invocation["artifacts"]
+    BinaryEvidence {
+        check,
+        records,
+        products,
+    }
+}
+
+fn leaf_bin_artifacts(record: &str) -> Vec<Value> {
+    record
+        .lines()
+        .flat_map(|line| {
+            let invocation: Value =
+                serde_json::from_str(line).unwrap_or_else(|error| unreachable!("{error}"));
+            invocation["artifacts"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter(|artifact| {
+            artifact["package_id"]
+                .as_str()
+                .is_some_and(|id| id.contains("#leaf@"))
+                && artifact["target"]["kind"]
                     .as_array()
-                    .cloned()
-                    .unwrap_or_default()
-            })
-            .filter(|artifact| {
-                artifact["package_id"]
-                    .as_str()
-                    .is_some_and(|id| id.contains("#leaf@"))
-                    && artifact["target"]["kind"]
-                        .as_array()
-                        .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
-            })
-            .collect()
-    };
-    let hashes = |items: Vec<Value>| -> Vec<(String, bool)> {
-        items
-            .iter()
-            .flat_map(|artifact| {
-                let test = artifact["profile"]["test"] == true;
-                artifact["filenames"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(move |name| {
-                        let name = name.as_str()?;
-                        Some((
-                            velnor_ci::cache_prune::artifact_hash(name)?.to_owned(),
-                            test,
-                        ))
-                    })
-            })
-            .collect()
-    };
-    let check_hashes = hashes(artifacts(&check));
-    assert!(!check_hashes.is_empty());
-    for artifact in artifacts(&check) {
+                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
+        })
+        .collect()
+}
+
+fn artifact_hashes(artifacts: &[Value]) -> Vec<(String, bool)> {
+    artifacts
+        .iter()
+        .flat_map(|artifact| {
+            let test = artifact["profile"]["test"] == true;
+            artifact["filenames"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(move |filename| {
+                    let filename = filename.as_str()?;
+                    Some((
+                        velnor_ci::cache_prune::artifact_hash(filename)?.to_owned(),
+                        test,
+                    ))
+                })
+        })
+        .collect()
+}
+
+fn has_extension(filename: &str, extension: &str) -> bool {
+    Path::new(filename)
+        .extension()
+        .is_some_and(|actual| actual.eq_ignore_ascii_case(extension))
+}
+
+fn reported_metadata(record: &str) -> Vec<(String, String)> {
+    let artifacts = leaf_bin_artifacts(record);
+    assert_ne!(artifacts.len(), 0, "Cargo reported no binary artifacts");
+    let mut metadata = Vec::new();
+    for artifact in artifacts {
         let filenames = artifact["filenames"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .collect::<Vec<_>>();
-        assert!(!filenames.is_empty(), "Cargo artifact has no filenames");
-        assert!(
-            filenames
-                .iter()
-                .any(|filename| filename.ends_with(".rmeta")),
-            "Cargo artifact has no reported metadata output: {filenames:?}"
-        );
-        for filename in filenames
+        assert_ne!(filenames.len(), 0, "Cargo artifact has no filenames");
+        let metadata_names = filenames
             .iter()
-            .filter(|filename| filename.ends_with(".rmeta"))
-        {
+            .filter(|filename| has_extension(filename, "rmeta"))
+            .collect::<Vec<_>>();
+        assert_ne!(
+            metadata_names.len(),
+            0,
+            "Cargo artifact has no metadata output"
+        );
+        for filename in metadata_names {
             fs::metadata(filename).unwrap_or_else(|error| unreachable!("{error}"));
+            metadata.push((
+                velnor_ci::cache_prune::artifact_hash(filename)
+                    .unwrap_or_else(|| unreachable!("{filename}"))
+                    .to_owned(),
+                (*filename).to_owned(),
+            ));
         }
     }
-    let test_hashes = hashes(artifacts(&products[0]));
+    metadata
+}
+
+fn excluded_hashes(repo: &Repo, products: &[String], kept: &[(String, String)]) -> Vec<String> {
+    let test_hashes = artifact_hashes(&leaf_bin_artifacts(&products[0]));
     assert!(test_hashes.iter().any(|(_, test)| *test));
     let mut excluded: Vec<_> = test_hashes
         .into_iter()
@@ -179,7 +219,11 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
         .map(|(hash, _)| hash)
         .collect();
     for record in &products[1..] {
-        excluded.extend(hashes(artifacts(record)).into_iter().map(|(hash, _)| hash));
+        excluded.extend(
+            artifact_hashes(&leaf_bin_artifacts(record))
+                .into_iter()
+                .map(|(hash, _)| hash),
+        );
     }
     let build = repo.root().join("target/debug/build/leaf");
     excluded.extend(
@@ -195,7 +239,7 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
                     .flatten()
             }),
     );
-    excluded.retain(|hash| !check_hashes.iter().any(|(kept, _)| kept == hash));
+    excluded.retain(|hash| !kept.iter().any(|(kept_hash, _)| kept_hash == hash));
     excluded.sort();
     excluded.dedup();
     assert!(
@@ -212,10 +256,17 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
             fs::read_dir(unit.join("out"))
                 .unwrap_or_else(|error| unreachable!("{error}"))
                 .filter_map(Result::ok)
-                .any(|entry| entry.path().extension().is_some_and(|ext| ext == "d")),
+                .any(|entry| entry
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("d"))),
             "missing dep-info for {hash}"
         );
     }
+    excluded
+}
+
+fn prune_binary_fixture(repo: &Repo, records: &str) {
     let unrelated = "deadbeefdeadbeef";
     repo.write_unstaged(
         &format!("target/debug/build/unrelated/{unrelated}/out/unrelated.d"),
@@ -232,27 +283,27 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
             ))
             .is_file()
     );
-    repo.write_unstaged("temp/velnor-invocations.jsonl", &records);
+    repo.write_unstaged("temp/velnor-invocations.jsonl", records);
     success(&helper(
-        &repo,
+        repo,
         &["cache", "decide", "--target-dir", "target"],
     ));
-    let retained: Vec<_> = check_hashes
-        .iter()
-        .map(|(hash, _)| {
-            let unit = build.join(hash);
-            (
-                unit.join("fingerprint").is_dir(),
-                fs::read_dir(unit.join("out")).ok().is_some_and(|entries| {
-                    entries.filter_map(Result::ok).any(|entry| {
-                        entry.path().extension().is_some_and(|ext| ext == "rmeta")
-                            && entry.metadata().is_ok()
-                    })
-                }),
-            )
-        })
-        .collect();
-    for hash in &excluded {
+}
+
+fn verify_pruned_products(repo: &Repo, kept: &[(String, String)], excluded: &[String]) {
+    let unrelated = "deadbeefdeadbeef";
+    let build = repo.root().join("target/debug/build/leaf");
+    for (hash, filename) in kept {
+        assert!(
+            build.join(hash).join("fingerprint").is_dir(),
+            "missing fingerprint for {hash}"
+        );
+        assert!(
+            Path::new(filename).is_file(),
+            "missing reported metadata file {filename}"
+        );
+    }
+    for hash in excluded {
         assert!(!build.join(hash).exists(), "unit retained for {hash}");
     }
     assert!(
@@ -261,17 +312,21 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
             .join(format!("target/debug/build/unrelated/{unrelated}"))
             .exists()
     );
-    cargo_command(&repo, &["check"]);
-    let unchanged = units(&repo);
-    let repeated = fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
-        .unwrap_or_else(|error| unreachable!("{error}"));
+}
+
+fn verify_binary_freshness(repo: &Repo) {
+    cargo_command(repo, &["check"]);
+    let unchanged = units(repo);
+    let repeated = read_invocations(repo);
     assert!(
-        artifacts(&repeated)
+        leaf_bin_artifacts(&repeated)
             .iter()
             .any(|artifact| artifact["fresh"] == true
-                && artifact["filenames"].as_array().is_some_and(|files| files
-                    .iter()
-                    .any(|file| file.as_str().is_some_and(|name| name.ends_with(".rmeta"))))),
+                && artifact["filenames"]
+                    .as_array()
+                    .is_some_and(|files| files.iter().any(|file| file
+                        .as_str()
+                        .is_some_and(|name| has_extension(name, "rmeta"))))),
         "binary must stay fresh: {unchanged:?}"
     );
     assert!(
@@ -280,12 +335,16 @@ fn binary_check_metadata_and_build_script_remain_fresh() {
             .any(|(package, fresh)| package.contains("#dep@") && *fresh),
         "registry dependency must stay fresh: {unchanged:?}"
     );
-    assert!(
-        retained
-            .iter()
-            .all(|(fingerprint, metadata)| *fingerprint && *metadata),
-        "metadata and fingerprint must survive pruning: {retained:?}"
-    );
+}
+
+fn binary_check_metadata_and_build_script_remain_fresh() {
+    let repo = binary_fixture();
+    let evidence = collect_binary_evidence(&repo);
+    let kept = reported_metadata(&evidence.check);
+    let excluded = excluded_hashes(&repo, &evidence.products, &kept);
+    prune_binary_fixture(&repo, &evidence.records);
+    verify_pruned_products(&repo, &kept, &excluded);
+    verify_binary_freshness(&repo);
 }
 
 #[test]
