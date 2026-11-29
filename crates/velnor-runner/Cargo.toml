@@ -41,6 +41,8 @@ flate2 = { workspace = true }
 futures-util = { workspace = true }
 jiff = { version = "=1.0.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 reqwest = { workspace = true }
+rustls = { workspace = true }
+rustls-platform-verifier = { workspace = true }
 ring = { workspace = true }
 regex-automata = { workspace = true }
 rustix = { workspace = true }
@@ -61,7 +63,9 @@ velnor-cache-rules = { path = "../velnor-cache-rules", version = "=0.0.0" }
 zip = { workspace = true }
 
 [dev-dependencies]
+rcgen = { workspace = true }
 rsa = { workspace = true }
 serde-saphyr = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
+tokio-rustls = { workspace = true }

@@ -61,6 +61,10 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["rustls",
 ring = { version = "=0.17.14", default-features = false, features = ["alloc"] }
 time = { version = "=0.3.55", features = ["formatting", "parsing"] }
 tokio-tungstenite = { version = "=0.30.0", features = ["rustls-tls-native-roots"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+rustls-platform-verifier = { version = "=0.7.1" }
+rcgen = { version = "=0.14.10", default-features = false, features = ["crypto", "aws_lc_rs", "pem"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 uuid = { version = "=1.29.3", features = ["v4"] }
 rsa = { version = "=0.10.0" }
 

@@ -237,6 +237,7 @@ mod strict;
 mod support;
 #[path = "exec_threads.rs"]
 mod threads;
+mod tls_handshake;
 #[path = "exec_tracking.rs"]
 mod tracking;
 #[path = "exec_triage.rs"]
