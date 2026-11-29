@@ -52,7 +52,20 @@ fn is_build(step: &Step) -> bool {
 }
 
 fn is_compile_check(step: &Step) -> bool {
-    matches!(&step.kind, StepKind::Cargo(command) if command.is_compile_check())
+    matches!(&step.kind, StepKind::InputsClippy)
+        || matches!(&step.kind, StepKind::Cargo(command) if command.is_compile_check())
+}
+
+fn inventory_guard(
+    step: &Step,
+    compiled: &[Compiled],
+    saved_here: Option<&Gate>,
+    modes: &Modes,
+) -> Option<String> {
+    (matches!(step.kind, StepKind::InputsClippy) && !compiled.is_empty()).then(|| {
+        let before = audit_runs(compiled, saved_here, modes);
+        format!("${{{{ {} }}}}", before.join(" && "))
+    })
 }
 
 fn is_test_run(job: &Job, step: &Step) -> bool {
@@ -116,6 +129,7 @@ impl SaveGate {
                 let id = format!("{COMPILE_ID}_{}", checks.len() + 1);
                 gate.ids[index] = Some(id.clone());
                 checks.push(id);
+                gate.audit_runs[index] = inventory_guard(step, &compiled, saved_here, &modes);
             } else if is_audit(step) {
                 let id = format!("{AUDIT_ID}_{}", audits.len() + 1);
                 gate.ids[index] = Some(id.clone());

@@ -196,6 +196,17 @@ fn a_target_directory_that_contains_tracked_inputs_is_refused() {
 }
 
 #[test]
+fn an_unbuilt_feature_target_does_not_claim_its_external_read() {
+    let repo = workspace_below_the_root();
+    own_units(&repo, "rust/target/debug", &[]);
+    let written = audit(&repo, &["--write"]);
+    assert!(written.status.success(), "{written:?}");
+    let lock = fs::read_to_string(repo.root().join(".velnor/rust-inputs.lock"))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(!lock.contains("shared/greeting.txt\tapp"), "{lock}");
+}
+
+#[test]
 fn a_built_target_that_needs_features_still_credits_its_reads() {
     let repo = workspace_below_the_root();
     let target = "rust/target/debug";

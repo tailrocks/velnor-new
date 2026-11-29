@@ -350,7 +350,7 @@ impl RootJobs<'_> {
                     steps.extend(self.member_steps(member, tests));
                 }
                 if !audit_last {
-                    steps.extend(self.audit());
+                    steps.extend(self.audit_with_clippy());
                 }
                 steps.extend(saves.iter().cloned());
             } else {
@@ -360,7 +360,7 @@ impl RootJobs<'_> {
                 }
             }
             if audit_last || !saving {
-                steps.extend(self.audit());
+                steps.extend(self.audit_with_clippy());
             }
             if !saving {
                 steps.extend(saves);

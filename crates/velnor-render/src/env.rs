@@ -25,6 +25,7 @@ fn installs_rust(plan: &WorkflowPlan) -> bool {
         matches!(
             step.kind,
             StepKind::Cargo(_)
+                | StepKind::InputsClippy
                 | StepKind::RustComponents(_)
                 | StepKind::RustTargets(_)
                 | StepKind::MbxRemote { .. }

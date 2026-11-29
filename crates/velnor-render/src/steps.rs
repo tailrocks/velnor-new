@@ -216,7 +216,10 @@ fn rendered_steps(
     rendered.extend(trailing_steps(&step.kind, lane));
     for body in &mut rendered {
         if let (
-            StepKind::Cargo(_) | StepKind::TestSetup { .. } | StepKind::GeneratorCheck { .. },
+            StepKind::Cargo(_)
+            | StepKind::InputsClippy
+            | StepKind::TestSetup { .. }
+            | StepKind::GeneratorCheck { .. },
             Some(target),
         ) = (&step.kind, &step.target_dir)
         {
@@ -338,6 +341,7 @@ fn step_body(step: &Step, audit: bool, tests: &Tests, lane: CargoLane) -> Render
             lane,
             reports_tests(command).then(|| tests.id(step.reads.as_ref().map(|plan| &plan.slug))),
         ),
+        StepKind::InputsClippy => steps_helpers::inputs_clippy(step, lane),
         StepKind::Helper(command) => crate::helper_steps::helper_step(*command),
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),

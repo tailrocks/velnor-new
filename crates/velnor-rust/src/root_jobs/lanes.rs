@@ -36,7 +36,7 @@ impl RootJobs<'_> {
                     tests.insert(0, Self::docker_check(gate));
                 }
                 steps.extend(self.member_steps(member, tests));
-                steps.extend(self.audit());
+                steps.extend(self.audit_with_clippy());
                 steps.extend(self.saves(&id, None, false));
                 let mut job = self.lane_job(id, steps, false);
                 if crate::lane::lane_job_fixes(self.facts) {

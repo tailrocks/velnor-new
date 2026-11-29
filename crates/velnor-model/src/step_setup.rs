@@ -50,6 +50,7 @@ impl StepKind {
             | Self::UploadGroupArtifact(_)
             | Self::DownloadArchive { .. }
             | Self::Cargo(_)
+            | Self::InputsClippy
             | Self::Prepare(_)
             | Self::ToolsComponents
             | Self::InputsAuditRoot(_)

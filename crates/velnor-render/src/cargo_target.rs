@@ -25,10 +25,10 @@ fn shared_target_dir(job: &Job) -> Option<&RepoPath> {
     }) {
         return None;
     }
-    let mut building = job
-        .steps
-        .iter()
-        .filter(|step| matches!(&step.kind, StepKind::Cargo(command) if command.builds()));
+    let mut building = job.steps.iter().filter(|step| {
+        matches!(&step.kind, StepKind::InputsClippy)
+            || matches!(&step.kind, StepKind::Cargo(command) if command.builds())
+    });
     let first = building.next()?;
     let target = first.target_dir.as_ref()?;
     let one_root = building

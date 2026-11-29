@@ -10,6 +10,17 @@ use super::{
 use crate::plan_modes::plan_modes;
 use velnor_model::{RepoPath, SetupOrder};
 
+pub(super) fn inputs_clippy(step: &Step, lane: CargoLane) -> RenderedStep {
+    cargo_step(
+        &CargoCommand::Clippy { extra: vec![] },
+        step.manifest.as_ref(),
+        &step.features,
+        true,
+        lane,
+        None,
+    )
+}
+
 pub(super) fn saved_unless_hit(kind: &StepKind) -> Vec<String> {
     match kind {
         StepKind::CacheRestore(CacheKey::Delta { root, .. }) => vec![
