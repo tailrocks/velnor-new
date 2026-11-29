@@ -33,7 +33,7 @@ pub(super) fn server_identity(url: &Url) -> String {
     identity
 }
 
-fn server_key(url: &Url) -> Result<String> {
+pub(super) fn server_key(url: &Url) -> Result<String> {
     let identity = server_identity(url);
     let key = escaped(&identity);
     if key.len() > MAX_SERVER_KEY {
