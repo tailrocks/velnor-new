@@ -159,7 +159,7 @@ fn options(args: &ExecArgs) -> Result<(RunOptions, Scratch)> {
     let options = RunOptions {
         workspace,
         temp,
-        tool_cache: tool_cache_from_env().unwrap_or_else(|| root.join("_tool")),
+        tool_cache: tool_cache_from_env()?.unwrap_or_else(|| root.join("_tool")),
         runner_name: "velnor-exec".to_owned(),
         os: RunnerOs::detect()?,
     };
@@ -282,7 +282,7 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
         upload_drain_budget: UPLOAD_DRAIN_BUDGET,
         feed_flush_interval: FEED_FLUSH_INTERVAL,
         retry_delays: RetryDelays::default(),
-        tool_cache: tool_cache_from_env(),
+        tool_cache: tool_cache_from_env()?,
         os,
         adapters: build_adapters(),
         started: Started::from_environment(),
