@@ -108,6 +108,11 @@ pub enum RustRunnerFailure {
     #[error("the host velnor-runner is not an owned, executable regular file closed to others")]
     BinaryUnsafe,
 
+    #[error(
+        "the orb named by VELNOR_ORB, or found on PATH, is not an owned executable closed to others"
+    )]
+    OrbUnsafe,
+
     #[error("the processes of the velnor machine could not be listed")]
     ProcessList,
 
