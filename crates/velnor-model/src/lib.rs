@@ -115,7 +115,9 @@ pub use test_group::{
     ARTIFACT_RETENTION_DEFAULT, ArtifactWhen, GroupArtifact, GroupEvent, GroupRoot, NoTests,
     TestGroup, TestNeed,
 };
-pub use test_lane::{LaneJob, LaneKeysWritten, LaneRunner, LaneScope, ParallelLane, TestLane};
+pub use test_lane::{
+    APART_LANE_HELPER, LaneJob, LaneKeysWritten, LaneRunner, LaneScope, ParallelLane, TestLane,
+};
 pub use token_permission::{
     token_permission_accesses, token_permission_accesses_prose, token_permission_scopes,
 };
