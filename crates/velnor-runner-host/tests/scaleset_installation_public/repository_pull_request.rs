@@ -167,16 +167,8 @@ pull_request_rules = []\n";
 const HOST_TOML_TAIL: &str = "[host]\n\
 launch_mode = \"rust-runner\"\n\
 max_jobs = 1\n\
-[host.resources]\n\
-runner_cpu_millicores = 2000\n\
-runner_memory_bytes = 4294967296\n\
-dind_cpu_millicores = 1000\n\
-dind_memory_bytes = 2147483648\n\
-operational_memory_reserve_bytes = 1073741824\n\
 [docker]\n\
-context = \"orbstack\"\n\
-platform = \"linux/arm64\"\n\
-endpoint = \"unix:///var/run/docker.sock\"\n";
+platform = \"linux/arm64\"\n";
 
 fn host_toml(policy: &str) -> String {
     format!("{HOST_TOML_HEAD}{policy}{HOST_TOML_TAIL}")

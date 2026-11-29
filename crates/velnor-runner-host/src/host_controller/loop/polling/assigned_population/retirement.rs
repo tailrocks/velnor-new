@@ -17,9 +17,12 @@ pub(super) async fn reconcile(prepared: &PreparedConnection, context: &PositiveP
     let Some(binding) = context.config.connection(&prepared.binding.connection_id) else {
         return;
     };
+    let Ok(endpoint) = context.config.docker.endpoint() else {
+        return;
+    };
     let engine = crate::journal::EngineContext {
         engine_id: context.selected_engine.engine_id().to_owned(),
-        endpoint: context.config.docker.endpoint.clone(),
+        endpoint: endpoint.to_owned(),
         platform: context.config.docker.platform.clone(),
     };
     let selected = context.selected_engine;

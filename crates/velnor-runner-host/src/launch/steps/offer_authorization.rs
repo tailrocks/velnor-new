@@ -34,12 +34,7 @@ pub(in crate::launch) async fn authorize_offer_with_transport<T: Transport + ?Si
             Err(source_blocked(source::SourceBlock::ClosedWorldUnproven))
         };
     };
-    let job = batch
-        .jobs
-        .iter()
-        .find(|job| {
-            crate::assign::is_active_offer_job(batch, job) && job.request_id == Some(request_id)
-        })
+    let job = crate::assign::active_offer_job(batch, request_id)
         .ok_or_else(|| source_blocked(source::SourceBlock::Missing))?;
     let already_assigned = job.kind == velnor_runner_github::InnerKind::Assigned;
     let source = &job.source;

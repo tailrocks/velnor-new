@@ -80,50 +80,29 @@ where
             super::source::SourceBlock::ClosedWorldUnproven,
         ));
     }
-    let Some((batch, request_id)) = assignment(polled)? else {
+    let Some((_, request_id)) = assignment(polled)? else {
         return Ok(ScopedProvisioningOutcome::NoStart);
     };
-    let already_assigned = batch.jobs.iter().any(|job| {
-        job.kind == velnor_runner_github::InnerKind::Assigned && job.request_id == Some(request_id)
-    });
-    acquire_authorized_request_inner(
-        lane,
-        ctx,
-        request_id,
-        already_assigned,
-        permit,
-        expected_engine,
-    )
-    .await
+    acquire_authorized_request_inner(lane, ctx, request_id, permit, expected_engine).await
 }
 
 pub(crate) async fn acquire_authorized_request<T>(
     lane: &mut T,
     ctx: &Drive,
     request_id: i64,
-    already_assigned: bool,
     permit: crate::launch::StartPermit,
     expected_engine: &crate::launch::SelectedEngineContext,
 ) -> Result<ScopedProvisioningOutcome, EnsureError>
 where
     T: Transport + Lane,
 {
-    acquire_authorized_request_inner(
-        lane,
-        ctx,
-        request_id,
-        already_assigned,
-        permit,
-        expected_engine,
-    )
-    .await
+    acquire_authorized_request_inner(lane, ctx, request_id, permit, expected_engine).await
 }
 
 async fn acquire_authorized_request_inner<T>(
     lane: &mut T,
     ctx: &Drive,
     request_id: i64,
-    already_assigned: bool,
     permit: crate::launch::StartPermit,
     expected_engine: &crate::launch::SelectedEngineContext,
 ) -> Result<ScopedProvisioningOutcome, EnsureError>
@@ -182,7 +161,7 @@ where
         &ctx.queue_token,
         scoped,
         claim,
-        already_assigned || stored_already_assigned,
+        stored_already_assigned,
     )
     .await?;
     map_acquire_disposition(disposition, *physical, request)
