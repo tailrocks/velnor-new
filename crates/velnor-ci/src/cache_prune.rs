@@ -8,6 +8,9 @@ use crate::cargo_artifacts::{CargoArtifact, CargoTarget};
 use crate::cargo_package::PackageIdentity;
 use crate::telemetry::Invocation;
 
+mod category;
+pub use category::Category;
+
 const HASH_LENGTH: usize = 16;
 
 /// Whether `text` is a unit hash on its own: the name of a unit directory in the layout of
@@ -122,33 +125,149 @@ fn keep_library(
         && !closure_touches_outside(package.name, compilations, outside)
 }
 
-fn keep_binary_metadata(
-    artifact: &CargoArtifact,
-    compilations: &[crate::telemetry::Compilation],
-    outside: &BTreeSet<String>,
-) -> bool {
+fn keep_binary_metadata(artifact: &CargoArtifact, invocation: &Invocation) -> bool {
     let Some(package) = PackageIdentity::parse(&artifact.package_id) else {
         return false;
     };
-    let extensions: Vec<_> = artifact
-        .filenames
-        .iter()
-        .map(|name| {
-            Path::new(name)
-                .extension()
-                .and_then(|extension| extension.to_str())
+    let Some(provenance) = invocation.provenance.as_ref() else {
+        return false;
+    };
+    let root = Path::new(&invocation.root);
+    let manifest = Path::new(&artifact.manifest_path);
+    let Ok(manifest) = manifest.canonicalize() else {
+        return false;
+    };
+    let selected = package_argument(&invocation.argv);
+    let selected_matches = if crate::provenance::workspace_clippy(&invocation.argv) {
+        workspace_binary(root, artifact, &manifest, &package)
+            && provenance.binary_manifests.iter().any(|path| {
+                root.join(path)
+                    .canonicalize()
+                    .is_ok_and(|candidate| candidate == manifest)
+            })
+    } else {
+        selected.is_some_and(|name| {
+            package.name == name
+                && selected_manifest(root, name).is_some_and(|candidate| candidate == manifest)
         })
-        .collect();
+    };
+    if !selected_matches
+        || !provenance.manifests.iter().any(|(path, _)| {
+            root.join(path)
+                .canonicalize()
+                .is_ok_and(|candidate| candidate == manifest)
+        })
+    {
+        return false;
+    }
     is_path_source(&artifact.package_id)
-        && manifest_in_checkout(&artifact.manifest_path)
-        && !closure_touches_outside(package.name, compilations, outside)
         && artifact.target.kind.iter().any(|kind| kind == "bin")
         && !artifact.profile.test
         && !artifact.filenames.is_empty()
-        && extensions.contains(&Some("rmeta"))
-        && extensions
-            .iter()
-            .all(|extension| matches!(extension, Some("rmeta" | "d")))
+        && artifact.filenames.iter().all(|name| {
+            matches!(
+                Path::new(name)
+                    .extension()
+                    .and_then(|extension| extension.to_str()),
+                Some("rmeta" | "d")
+            )
+        })
+        && provenance.revalidate(root, &invocation.argv, &invocation.execution)
+}
+
+fn workspace_binary(
+    root: &Path,
+    artifact: &CargoArtifact,
+    manifest: &Path,
+    identity: &PackageIdentity<'_>,
+) -> bool {
+    if artifact.target.kind != ["bin"] || artifact.target.crate_types != ["bin"] {
+        return false;
+    }
+    let Some(source) = identity
+        .source
+        .and_then(|source| source.strip_prefix("path+file://"))
+    else {
+        return false;
+    };
+    if !Path::new(source)
+        .canonicalize()
+        .is_ok_and(|source| manifest.parent() == Some(source.as_path()))
+    {
+        return false;
+    }
+    let Ok(checkout) = velnor_gen::io::read_recorded_checkout(root) else {
+        return false;
+    };
+    let Some(metadata) = checkout
+        .view
+        .rust_metadata
+        .get(&velnor_model::RepoPath::from_static("Cargo.toml"))
+    else {
+        return false;
+    };
+    let mut members = metadata.members.iter().filter(|member| {
+        member.name.as_str() == identity.name
+            && member.version.as_deref() == Some(identity.version)
+            && root
+                .join(member.manifest.as_str())
+                .canonicalize()
+                .is_ok_and(|path| path == manifest)
+    });
+    let Some(member) = members.next() else {
+        return false;
+    };
+    if members.next().is_some() {
+        return false;
+    }
+    let mut targets = member.targets.iter().filter(|target| {
+        target.name.as_str() == artifact.target.name
+            && target.kinds.contains(&velnor_model::TargetKind::Bin)
+            && target.source.as_ref().is_some_and(|source| {
+                root.join(source.as_str())
+                    .canonicalize()
+                    .is_ok_and(|expected| {
+                        Path::new(&artifact.target.src_path)
+                            .canonicalize()
+                            .is_ok_and(|actual| actual == expected)
+                    })
+            })
+    });
+    targets.next().is_some() && targets.next().is_none()
+}
+
+fn selected_manifest(root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    let checkout = velnor_gen::io::read_recorded_checkout(root).ok()?;
+    let metadata = checkout.view.rust_metadata.values().next()?;
+    let mut packages = metadata
+        .members
+        .iter()
+        .filter(|package| package.name.as_str() == name);
+    let package = packages.next()?;
+    packages
+        .next()
+        .is_none()
+        .then(|| root.join(package.manifest.as_str()).canonicalize().ok())
+        .flatten()
+}
+
+fn package_argument(argv: &[String]) -> Option<&str> {
+    let mut arguments = argv
+        .iter()
+        .skip(1)
+        .take_while(|value| value.as_str() != "--");
+    while let Some(value) = arguments.next() {
+        if let Some(package) = value
+            .strip_prefix("--package=")
+            .or_else(|| value.strip_prefix("-p="))
+        {
+            return Some(package);
+        }
+        if value == "--package" || value == "-p" {
+            return arguments.next().map(String::as_str);
+        }
+    }
+    None
 }
 
 fn keep_build_script(package_id: &str, kept_path_ids: &BTreeSet<&str>) -> bool {
@@ -216,9 +335,7 @@ impl UsedUnits {
             let binary_ids: BTreeSet<&str> = invocation
                 .artifacts
                 .iter()
-                .filter(|artifact| {
-                    keep_binary_metadata(artifact, &invocation.compilations, &outside)
-                })
+                .filter(|artifact| keep_binary_metadata(artifact, invocation))
                 .map(|artifact| artifact.package_id.as_str())
                 .collect();
             let script_ids: BTreeSet<&str> = kept_path_ids.union(&binary_ids).copied().collect();
@@ -226,7 +343,8 @@ impl UsedUnits {
                 !is_path_source(&artifact.package_id)
                     && PackageIdentity::parse(&artifact.package_id).is_some()
                     || kept_path_ids.contains(artifact.package_id.as_str())
-                    || keep_binary_metadata(artifact, &invocation.compilations, &outside)
+                    || (binary_ids.contains(artifact.package_id.as_str())
+                        && keep_binary_metadata(artifact, invocation))
                     || (is_path_source(&artifact.package_id)
                         && is_custom_build(&artifact.target)
                         && script_ids.contains(artifact.package_id.as_str()))
@@ -258,30 +376,5 @@ impl UsedUnits {
     #[must_use]
     pub fn unused(&self, name: &str) -> bool {
         unit_hash(name).is_some_and(|hash| !self.hashes.contains(hash))
-    }
-}
-
-/// Bytes a prune removed, by what they were.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Category {
-    Dependencies,
-    Fingerprints,
-    BuildScripts,
-    Executables,
-    Documentation,
-    Scratch,
-}
-
-impl Category {
-    #[must_use]
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Dependencies => "unused or workspace artifacts",
-            Self::Fingerprints => "fingerprints",
-            Self::BuildScripts => "build script outputs",
-            Self::Executables => "executables and workspace outputs",
-            Self::Documentation => "documentation",
-            Self::Scratch => "nextest and temporary files",
-        }
     }
 }
