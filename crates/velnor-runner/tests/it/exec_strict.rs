@@ -51,6 +51,33 @@ async fn secrets_that_differ_only_by_case_resolve_to_the_last_value() -> Result<
 }
 
 #[tokio::test]
+async fn a_shadowed_secret_value_is_still_masked() -> Result<()> {
+    let mut message = job(vec![run("a", "echo alpha-value beta-value")]);
+    message["Variables"] = json!({
+        "MY_SECRET": {"Value": "alpha-value", "IsSecret": true},
+        "my_secret": {"Value": "beta-value", "IsSecret": true}
+    });
+    let (finished, lines) = finish(&message).await?;
+    assert_eq!(finished.result, JobResult::Succeeded, "{lines:?}");
+    assert!(has_line(&lines, "*** ***"), "{lines:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_later_non_secret_variant_makes_the_secret_unavailable() -> Result<()> {
+    let script = "echo \"[${{ secrets.MY_SECRET }}]\"";
+    let mut message = job(vec![run("a", script)]);
+    message["Variables"] = json!({
+        "MY_SECRET": {"Value": "alpha-value", "IsSecret": true},
+        "my_secret": {"Value": "beta-value", "IsSecret": false}
+    });
+    let (finished, lines) = finish(&message).await?;
+    assert_eq!(finished.result, JobResult::Succeeded, "{lines:?}");
+    assert!(has_line(&lines, "[]"), "{lines:?}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn step_ids_that_differ_only_by_non_ascii_case_keep_the_last_step() -> Result<()> {
     let steps = vec![
         run("\u{e9}", "echo x=1 >> \"$GITHUB_OUTPUT\""),

@@ -202,6 +202,7 @@ mod native_setup_velnor_admission;
 mod native_setup_velnor_contexts;
 mod native_setup_velnor_fetch;
 mod native_setup_velnor_files;
+mod native_setup_velnor_negotiation;
 mod native_setup_velnor_race;
 mod native_setup_velnor_ref;
 mod native_setup_velnor_repair;
