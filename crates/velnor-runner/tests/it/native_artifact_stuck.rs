@@ -7,7 +7,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 
 use super::artifact_support::{JOB_RUN, OLD_JOB, fixture, spawn_path, zip_of};
-use super::exec_builder::{literal, mapping, run, wait_for_file, with};
+use super::exec_builder::{expression, literal, mapping, run, wait_for_file, with};
 use super::exec_support::Scratch;
 use super::fake_results::FakeResults;
 
@@ -27,6 +27,7 @@ fn job_with_an_after_step(
         .map(|(key, value)| (*key, literal(value)))
         .collect();
     message["Steps"][0]["Inputs"] = mapping(&pairs);
+    message["JobOutputs"] = mapping(&[("after", expression("steps.after.outcome"))]);
     let after = with(
         run("after", "echo after-ran"),
         "Condition",
@@ -61,6 +62,11 @@ fn assert_ended_by_the_stuck_worker(finished: &super::artifact_support::Finished
     );
     assert!(
         !finished.stdout.contains("after-ran"),
+        "{}",
+        finished.stdout
+    );
+    assert!(
+        finished.stdout.contains("output after=skipped"),
         "{}",
         finished.stdout
     );

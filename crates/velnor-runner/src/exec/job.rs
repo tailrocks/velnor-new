@@ -145,14 +145,16 @@ impl Job<'_> {
             out.enter(number);
             let name = out.masker.mask(&step_name(step, &env).await).into_owned();
             out.sink.step_finished(number, StepResult::Skipped);
-            run.steps.push(StepRecord {
+            let record = StepRecord {
                 number,
                 context_id: context_id(step).map(str::to_owned),
                 name,
                 outcome: StepResult::Skipped,
                 conclusion: StepResult::Skipped,
                 summary_path: None,
-            });
+            };
+            self.settle(&record, Vec::new());
+            run.steps.push(record);
         }
     }
 
