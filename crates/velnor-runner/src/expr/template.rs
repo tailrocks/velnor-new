@@ -101,9 +101,6 @@ pub fn evaluate_template(source: &str, env: &ExprEnv) -> Result<String, ExprErro
             }
         }
     }
-    if !single_span {
-        evaluation.add_amount(0, string_bytes(rendered.encode_utf16().count()), true)?;
-    }
     Ok(rendered)
 }
 

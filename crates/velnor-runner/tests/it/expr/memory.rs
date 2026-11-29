@@ -5,6 +5,7 @@ use crate::expr_support::{
     env_with, error_text, eval, exceeded_memory, same_text, template_error_text, text,
 };
 use anyhow::Result;
+use serde_json::{Value, json};
 use std::fmt::Write as _;
 use velnor_runner::expr::{ExprEnv, RootContext, evaluate_template};
 
@@ -194,6 +195,13 @@ const OPERAND_UNITS_THAT_EXCEED: usize = 3_000_000;
 const TRIPLED_UNITS_THAT_FIT: usize = 800_000;
 const TRIPLED_UNITS_THAT_EXCEED: usize = 900_000;
 const RELEASED_UNITS: usize = 5_000_000;
+const PARSED_UNITS_THAT_EXCEED: usize = 3_000_000;
+const PARSED_UNITS_THAT_FIT: usize = 1_000_000;
+const AND_UNITS_THAT_FIT: usize = 2_000_000;
+const OR_UNITS_THAT_FIT: usize = 3_000_000;
+const PROJECTED_ENTRIES: usize = 100;
+const FLAT_PROJECTION_UNITS_THAT_FIT: usize = 5_242_391;
+const NESTED_PROJECTION_UNITS_THAT_FIT: usize = 5_242_003;
 
 fn env_with_pair(units: usize) -> Result<ExprEnv> {
     env_with(&[(
@@ -283,4 +291,107 @@ fn a_template_span_is_charged_like_an_expression() -> Result<()> {
         &template_error_text("${{ env.J == 'x' }}", &env)?,
         &exceeded_memory(COMPARISON),
     )
+}
+
+fn env_with_json_text(units: usize) -> Result<ExprEnv> {
+    env_with_key("J", &format!(r#"\"{}\""#, "j".repeat(units)))
+}
+
+#[test]
+fn expr_from_json_result_stays_charged_while_its_source_is_held() -> Result<()> {
+    let expression = "fromJSON(env.J) == 'x'";
+
+    assert_eq!(
+        text(expression, &env_with_json_text(PARSED_UNITS_THAT_FIT)?)?,
+        "false"
+    );
+    same_text(
+        &error_text(expression, &env_with_json_text(PARSED_UNITS_THAT_EXCEED)?)?,
+        &exceeded_memory("(fromJSON(env.J) == 'x')"),
+    )
+}
+
+#[test]
+fn expr_logical_operators_release_their_operands_once_they_have_a_result() -> Result<()> {
+    let cases = [
+        ("env.A && env.B", AND_UNITS_THAT_FIT),
+        ("env.A || env.B", OR_UNITS_THAT_FIT),
+    ];
+    for (expression, units) in cases {
+        assert_eq!(
+            text(expression, &env_with_pair(units)?)?.len(),
+            units,
+            "{expression}"
+        );
+    }
+    Ok(())
+}
+
+fn env_with_projection(units: usize, entry: fn(usize) -> Value) -> Result<ExprEnv> {
+    let entries: serde_json::Map<String, Value> = (0..PROJECTED_ENTRIES)
+        .map(|index| (format!("v{index}"), entry(index)))
+        .collect();
+    env_with(&[
+        (
+            RootContext::Env,
+            &json!({ "J": "j".repeat(units) }).to_string(),
+        ),
+        (RootContext::Vars, &Value::Object(entries).to_string()),
+    ])
+}
+
+#[test]
+fn expr_wildcard_projection_is_charged_by_the_pointers_it_holds() -> Result<()> {
+    let cases: [(&str, &str, usize, fn(usize) -> Value); 2] = [
+        (
+            "vars.* == env.J",
+            "(vars[*] == env.J)",
+            FLAT_PROJECTION_UNITS_THAT_FIT,
+            |_| json!(""),
+        ),
+        (
+            "vars.*.a == env.J",
+            "(vars[*].a == env.J)",
+            NESTED_PROJECTION_UNITS_THAT_FIT,
+            |_| json!({"a": ""}),
+        ),
+    ];
+    for (expression, rendered, fits, entry) in cases {
+        assert_eq!(
+            text(expression, &env_with_projection(fits, entry)?)?,
+            "false"
+        );
+        same_text(
+            &error_text(expression, &env_with_projection(fits + 1, entry)?)?,
+            &exceeded_memory(rendered),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn expr_memory_counts_a_string_in_utf16_units() -> Result<()> {
+    let cases = [
+        ("\u{20ac}", NODE_UNITS_THAT_FIT, 0),
+        (
+            "\u{1f600}",
+            NODE_UNITS_THAT_FIT / 2,
+            NODE_UNITS_THAT_FIT % 2,
+        ),
+    ];
+    for (character, copies, padding) in cases {
+        let string = |padding: usize| {
+            env_with_key(
+                "J",
+                &format!("{}{}", character.repeat(copies), "a".repeat(padding)),
+            )
+        };
+
+        assert_eq!(text(COMPARISON_SOURCE, &string(padding)?)?, "false");
+        same_text(
+            &error_text(COMPARISON_SOURCE, &string(padding + 1)?)?,
+            &exceeded_memory(COMPARISON),
+        )?;
+    }
+    Ok(())
 }

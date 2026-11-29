@@ -56,7 +56,7 @@ impl<'a> MemoryCounter<'a> {
         if value.is_empty() {
             return Ok(());
         }
-        self.add_units(value.encode_utf16().count())
+        self.add_units(utf16_len(value))
     }
 
     pub(crate) fn add_units(&mut self, units: usize) -> Result<(), ExprError> {
@@ -124,7 +124,15 @@ pub(crate) fn string_bytes(units: usize) -> usize {
 
 fn value_bytes(value: &Value) -> usize {
     match value {
-        Value::String(text) => string_bytes(text.encode_utf16().count()),
+        Value::String(text) => string_bytes(utf16_len(text)),
         _ => MIN_OBJECT_BYTES,
     }
+}
+
+pub(crate) fn utf16_len(text: &str) -> usize {
+    let non_continuation = text.chars().count();
+    if non_continuation == text.len() {
+        return non_continuation;
+    }
+    non_continuation + text.bytes().filter(|byte| *byte >= 0xF0).count()
 }
