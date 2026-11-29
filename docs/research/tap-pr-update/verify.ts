@@ -234,7 +234,7 @@ function measuredCommit(value: Json | undefined, sha: Json | undefined): RecordJ
   return live.sha === sha && equal(metadata(captured), metadata(live)) ? captured : {};
 }
 
-function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
+function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePulls: Map<number, RecordJson>): void {
   const fresh = record(files["fresh.json"]?.observed);
   const pr = pullRequest(fresh.pull_request);
   const recordLine = evidenceRecord(fresh.record);
@@ -268,7 +268,12 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
   const trailer = `Signed-off-by: tailrocks-lab-tap-bot[bot] <${botEmail}>`;
   const mergeOid = str(record(pr.mergeCommit).oid);
   const enabledBy = record(recordLine.enabledBy);
-  check("fresh PR author and merge bot", record(pr.author).login === "tailrocks-lab-tap-bot[bot]" && record(pr.mergedBy).__typename === "Bot" && record(pr.mergedBy).login === "tailrocks-lab-tap-bot");
+  const live = typeof ids.FRESH_PR === "number" ? livePulls.get(ids.FRESH_PR) : undefined;
+  const liveAuthor = record(live?.user);
+  const liveMerger = record(live?.merged_by);
+  check("fresh PR author and merge bot", record(pr.author).login === "tailrocks-lab-tap-bot[bot]" && record(pr.mergedBy).__typename === "Bot" && record(pr.mergedBy).login === "tailrocks-lab-tap-bot" &&
+    liveAuthor.type === "Bot" && liveAuthor.login === record(pr.author).login &&
+    liveMerger.type === "Bot" && liveMerger.login === `${str(record(pr.mergedBy).login)}[bot]`);
   const experimentRuns = runs.filter((run) => [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"].includes(str(run.path).split("@")[0]) && run.event === "pull_request" && run.head_sha === expectedHead);
   const formulaRuns = experimentRuns.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-check.yml");
   const otherRuns = experimentRuns.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-other.yml");
@@ -283,7 +288,7 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
 function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, livePulls: Map<number, RecordJson>): void {
   const status = (name: string): string => str(files[name]?.status);
   if (status("fresh.json") !== "pass") return;
-  checkFresh(files, ids);
+  checkFresh(files, ids, livePulls);
   if (status("rerun.json") !== "pass") return;
 
   const rerun = record(files["rerun.json"]?.observed);
@@ -1148,17 +1153,15 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
   }
   if (needsGreen || negative.pr_checks !== undefined) {
     const capture = record(negative.pr_checks);
-    let checks: Json = null;
-    try {
-      checks = JSON.parse(str(capture.stdout)) as Json;
-    } catch {
-      checks = null;
-    }
+    const checks = str(capture.stdout).split(/\r?\n/).filter((line) => line.length > 0).map((line) => line.split("\t"));
     check("negative control captured current checks for the measured pull request",
-      capture.pull_request_number === number && Array.isArray(checks) &&
-      (capture.argv === undefined || list(capture.argv).includes(String(number))) &&
-      (!needsGreen || capture.exit_code === 0 && requiredChecks.every(({ name }) =>
-        checks.some((item) => record(item).name === name && record(item).state === "SUCCESS"))));
+      capture.pull_request_number === number && typeof capture.stdout === "string" && typeof capture.stderr === "string" &&
+      equal(capture.argv ?? null, ["gh", "pr", "checks", String(number), "--repo", "tailrocks/velnor-lab"]) &&
+      checks.length > 0 && checks.every((item) => item.length >= 4) &&
+      (!needsGreen || capture.exit_code === 0 && requiredChecks.every(({ name }) => {
+        const matching = checks.filter((item) => item[0] === name);
+        return matching.length > 0 && matching.every((item) => item[1] === "pass");
+      })));
   }
 }
 
