@@ -274,7 +274,7 @@ fn unchanged(
             .iter()
             .map(|input| (&input.file.path, &input.file))
             .collect();
-        let changed = super::changed_packages::changed_packages(
+        let changed = super::inputs::changed_packages::changed_packages(
             facts,
             root,
             saved

@@ -19,7 +19,6 @@ pub mod cache_purge;
 mod cache_sources;
 mod cache_target_link;
 mod cache_upload;
-mod changed_packages;
 mod changes;
 mod cold;
 mod configurations;

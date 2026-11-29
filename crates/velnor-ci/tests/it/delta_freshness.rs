@@ -168,7 +168,7 @@ impl Fixture {
         ])
     }
 
-    fn incomplete_watchsets(&self, empty: bool) {
+    pub(super) fn incomplete_watchsets(&self, empty: bool) {
         let mut count = 0;
         for folder in fingerprint_folders(&self.directory.join("target/debug")) {
             for file in fs::read_dir(folder).unwrap_or_else(|e| unreachable!("{e}")) {

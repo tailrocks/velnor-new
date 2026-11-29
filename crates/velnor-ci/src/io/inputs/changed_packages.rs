@@ -19,7 +19,23 @@ fn selection(
     .remove(&root.manifest)
 }
 
-pub(super) fn changed_packages<'a>(
+fn absorb(
+    selection: RustSelection,
+    affected: &mut BTreeSet<String>,
+    outside_scope: bool,
+) -> Option<()> {
+    match selection {
+        RustSelection::None => {}
+        RustSelection::Some(packages) | RustSelection::All(AllTrigger::MostPackages(packages)) => {
+            affected.extend(packages.keys().map(ToString::to_string));
+        }
+        RustSelection::All(AllTrigger::UnknownPath(_)) if outside_scope => {}
+        RustSelection::All(_) => return None,
+    }
+    Some(())
+}
+
+pub(in crate::io) fn changed_packages<'a>(
     facts: &RepoFacts,
     root: &RustRoot,
     differing: impl IntoIterator<Item = &'a str>,
@@ -40,20 +56,14 @@ pub(super) fn changed_packages<'a>(
                     .iter()
                     .any(|rule| rule.glob.matches(path))
         });
+    let mut affected = BTreeSet::new();
     for path in outside {
-        let reaches = matches!(
-            selection(facts, root, BTreeSet::from([path])),
-            Some(RustSelection::All(trigger)) if !matches!(trigger, AllTrigger::UnknownPath(_))
-        );
-        if reaches {
-            return None;
-        }
+        absorb(
+            selection(facts, root, BTreeSet::from([path]))?,
+            &mut affected,
+            true,
+        )?;
     }
-    match selection(facts, root, inside)? {
-        RustSelection::None => Some(BTreeSet::new()),
-        RustSelection::Some(packages) | RustSelection::All(AllTrigger::MostPackages(packages)) => {
-            Some(packages.keys().map(ToString::to_string).collect())
-        }
-        RustSelection::All(_) => None,
-    }
+    absorb(selection(facts, root, inside)?, &mut affected, false)?;
+    Some(affected)
 }
