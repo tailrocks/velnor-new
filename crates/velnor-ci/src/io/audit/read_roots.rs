@@ -38,7 +38,13 @@ fn package_directories(workspace: &Path) -> Result<Vec<PathBuf>, CiError> {
     };
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
-        .args(["metadata", "--locked", "--format-version", "1"])
+        .args([
+            "metadata",
+            "--locked",
+            "--all-features",
+            "--format-version",
+            "1",
+        ])
         .current_dir(workspace)
         .output()
         .map_err(|e| failed(&e))?;

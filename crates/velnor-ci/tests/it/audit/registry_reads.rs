@@ -69,3 +69,21 @@ fn a_failing_metadata_listing_refuses_an_outside_read() {
     );
     assert!(lock(&repo).is_none());
 }
+
+#[test]
+fn a_read_of_an_optional_dependency_enabled_by_the_build_is_accepted() {
+    let repo = units();
+    unit(
+        &repo,
+        APP_DEPS,
+        &format!(
+            "out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/index/dep-1.0.0/src/lib.rs\n"
+        ),
+    );
+    let body = format!(
+        "case \" $* \" in\n*\" --all-features \"*) {LOCKED};;\n*) echo '{{\"packages\":[]}}';;\nesac"
+    );
+    let cargo = fake_cargo(&repo, &body);
+    let result = with_cargo(&repo, &cargo);
+    assert!(result.status.success(), "{result:?}");
+}
