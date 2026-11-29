@@ -11,6 +11,7 @@ use super::git::{ask, read_blob};
 use crate::broker::facts::CommitId;
 use crate::broker::{Request, StoreWriter, TrustedFacts, mirror_path};
 use crate::context_value::{ContextValue, ContextValueError};
+use crate::exec::private::write_replacing;
 use crate::exec::{
     DeclaredInputs, ExecError, InputValue, StepAdapter, StepContext, StepFuture, StepResult,
 };
@@ -344,9 +345,20 @@ impl StepAdapter for SetupVelnor {
             let (facts, pin) = self.accepted(&reference, &admitted)?;
             let yml = pinned_action_yml(&self.store, ctx, facts, pin).await?;
             let steps = expand(&yml, &given, &ctx.expressions)?;
+            let scratch = [
+                ("GITHUB_OUTPUT", "setup-velnor-output"),
+                ("GITHUB_STATE", "setup-velnor-state"),
+            ];
+            let mut private = Vec::new();
+            for (variable, file) in scratch {
+                let path = ctx.temp.join(file);
+                write_replacing(&path, b"").await?;
+                private.push((variable.to_owned(), path.to_string_lossy().into_owned()));
+            }
             for step in steps {
                 ctx.log(&format!("setup-velnor step: {}", step.name));
-                let result = ctx.run_script(&step.script, &step.shell, &step.env).await?;
+                let env = [step.env.as_slice(), private.as_slice()].concat();
+                let result = ctx.run_script(&step.script, &step.shell, &env).await?;
                 if result != StepResult::Succeeded {
                     return Ok(result);
                 }
