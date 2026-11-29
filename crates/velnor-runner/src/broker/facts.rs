@@ -10,6 +10,8 @@ use url::Url;
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::job_message::AgentJobRequestMessage;
 
+use super::location::server_key;
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FactsError {
     #[error("trusted facts: {0}")]
@@ -22,6 +24,8 @@ pub(crate) enum FactsError {
         "trusted facts: sha '{0}' is a SHA-256 commit id; SHA-256 repositories are not supported by velnor-runner"
     )]
     Sha256(String),
+    #[error("{0}")]
+    MirrorKey(String),
 }
 
 fn valid_part(part: &str) -> bool {
@@ -127,7 +131,9 @@ impl TryFrom<String> for ServerUrl {
                         "{origin} (a query or a fragment is not allowed)"
                     )))
                 } else {
-                    Ok(Self(url))
+                    server_key(&url)
+                        .map(|_| Self(url))
+                        .map_err(|error| FactsError::MirrorKey(error.to_string()))
                 }
             }
             _ => Err(invalid("not an http, https or file URL".to_owned())),
