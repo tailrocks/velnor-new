@@ -101,7 +101,15 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
         valid_fallback_config(&parsed),
         "the fallback is not last and unconditional in each effective profile"
     );
-    let disjoint_filter = "package(=velnor-gen) and binary(=it) and test(=drift::each_generated_header_names_its_own_config)";
+    assert_disjoint_selector_controls(&parsed)?;
+    assert_fallback_shape_controls(&base, &parsed)?;
+    assert_invalid_selector_controls(&parsed)?;
+    assert_inheritance_control(&parsed)?;
+    Ok(())
+}
+
+fn assert_disjoint_selector_controls(parsed: &toml::Table) -> TestResult {
+    let selector = "package(=velnor-gen) and binary(=it) and test(=drift::each_generated_header_names_its_own_config)";
     let timeout =
         toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
             .remove("slow-timeout")
@@ -109,24 +117,28 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
     let mut disjoint = parsed.clone();
     assert!(insert_integration_candidate(
         &mut disjoint,
-        disjoint_filter,
+        selector,
         INTEGRATION_PLATFORM,
         timeout.clone()
     ));
     assert!(valid_fallback_config(&disjoint));
-    for filter in [
-        format!("{disjoint_filter} | all()"),
-        format!("{disjoint_filter} or all()"),
+    for selector in [
+        format!("{selector} | all()"),
+        format!("{selector} or all()"),
         "package(=velnor-ci) and binary(=it) and test(=audit::migration::nextest_discovery_compiles_first_and_executes_the_tests_once)".to_owned(),
     ] {
         let mut candidate = parsed.clone();
         assert!(insert_override_before_fallback(
             &mut candidate,
-            &filter,
+            &selector,
             timeout.clone()
         ));
-        assert!(!approved_timeout_inventory(&candidate), "accepted {filter}");
+        assert!(!approved_timeout_inventory(&candidate), "accepted {selector}");
     }
+    Ok(())
+}
+
+fn assert_fallback_shape_controls(base: &str, parsed: &toml::Table) -> TestResult {
     let missing_termination = base.replace(
         "slow-timeout = { period = \"2s\", terminate-after = 1 }",
         "slow-timeout = \"2s\"",
@@ -168,7 +180,11 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
             .map(toml::Value::Table)?,
     );
     assert!(!valid_fallback_config(&bad_platform));
-    for filter in [
+    Ok(())
+}
+
+fn assert_invalid_selector_controls(parsed: &toml::Table) -> TestResult {
+    for selector in [
         "package(=velnor-ci) and not (test(=audit::x))",
         "package(=velnor-ci) and test(::)",
         "package(=velnor-ci) and (test(a) or test(e) or test(i) or test(o) or test(u))",
@@ -189,10 +205,10 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
         .ok_or("missing slow-timeout")?;
         assert!(insert_override_before_fallback(
             &mut candidate,
-            filter,
+            selector,
             timeout
         ));
-        assert!(!valid_fallback_config(&candidate), "accepted {filter}");
+        assert!(!valid_fallback_config(&candidate), "accepted {selector}");
     }
     let mut changed = parsed.clone();
     let timeout = toml::from_str::<toml::Table>(
@@ -206,6 +222,10 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
         timeout
     ));
     assert!(!valid_fallback_config(&changed));
+    Ok(())
+}
+
+fn assert_inheritance_control(parsed: &toml::Table) -> TestResult {
     let mut inherited = parsed.clone();
     inherited
         .get_mut("profile")
@@ -216,6 +236,7 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
     assert!(!valid_fallback_config(&inherited));
     Ok(())
 }
+
 pub(super) fn integration_contract_acceptance() -> TestResult {
     let mut config: toml::Table = toml::from_str(&fs::read_to_string(
         Path::new(ROOT).join(".config/nextest.toml"),
@@ -223,13 +244,20 @@ pub(super) fn integration_contract_acceptance() -> TestResult {
     assert!(valid_integration_config(&config));
     remove_integration_candidate(&mut config);
     let base = toml::to_string(&config)?;
+    assert_integration_tier_controls(&base)?;
+    assert_integration_profile_controls(&base)?;
+    assert_integration_timeout_controls(&base)?;
+    assert_integration_order_controls(&base)
+}
+
+fn assert_integration_tier_controls(base: &str) -> TestResult {
     for (platform, period, termination, expected) in [
         (INTEGRATION_PLATFORM, "30s", 1, true),
         ("cfg(target_os = \"linux\")", "30s", 1, false),
         (INTEGRATION_PLATFORM, "31s", 1, false),
         (INTEGRATION_PLATFORM, "30s", 2, false),
     ] {
-        let mut candidate: toml::Table = toml::from_str(&base)?;
+        let mut candidate: toml::Table = toml::from_str(base)?;
         let timeout = toml::from_str::<toml::Table>(&format!(
             "slow-timeout = {{ period = \"{period}\", terminate-after = {termination} }}"
         ))?
@@ -246,10 +274,14 @@ pub(super) fn integration_contract_acceptance() -> TestResult {
             assert!(valid_fallback_config(&candidate));
         }
     }
+    Ok(())
+}
+
+fn assert_integration_profile_controls(base: &str) -> TestResult {
     let spaced = format!(
         "filter = 'package(=velnor-ci) and  binary(=it)'\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}\n"
     );
-    let mut spaced_config: toml::Table = toml::from_str(&base)?;
+    let mut spaced_config: toml::Table = toml::from_str(base)?;
     let mut spaced_entry = toml::from_str::<toml::Table>(&spaced)?;
     let spaced_filter = filter(&spaced_entry).to_owned();
     let timeout = spaced_entry
@@ -262,17 +294,34 @@ pub(super) fn integration_contract_acceptance() -> TestResult {
         timeout
     ));
     assert!(!valid_integration_config(&spaced_config));
-    let mut ci_only: toml::Table = toml::from_str(&base)?;
-    ci_only.get_mut("profile").and_then(|p| p.get_mut("ci")).and_then(|p| p.get_mut("overrides")).and_then(toml::Value::as_array_mut).ok_or("missing ci overrides")?.push(toml::Value::Table(toml::from_str::<toml::Table>(&format!("filter = \"{INTEGRATION_FILTER}\"\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}"))?));
-    assert!(!valid_integration_config(&ci_only));
-    let mut slow_only: toml::Table = toml::from_str(&base)?;
-    slow_only.get_mut("profile").and_then(|p| p.get_mut("slow")).and_then(|p| p.get_mut("overrides")).and_then(toml::Value::as_array_mut).ok_or("missing slow overrides")?.push(toml::Value::Table(toml::from_str::<toml::Table>(&format!("filter = \"{INTEGRATION_FILTER}\"\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}"))?));
-    assert!(!valid_integration_config(&slow_only));
+    for profile in ["ci", "slow"] {
+        let mut candidate: toml::Table = toml::from_str(base)?;
+        add_integration_override(&mut candidate, profile)?;
+        assert!(!valid_integration_config(&candidate));
+    }
+    Ok(())
+}
+
+fn add_integration_override(config: &mut toml::Table, profile: &str) -> TestResult {
+    let overrides = config
+        .get_mut("profile")
+        .and_then(|profiles| profiles.get_mut(profile))
+        .and_then(|profile| profile.get_mut("overrides"))
+        .and_then(toml::Value::as_array_mut)
+        .ok_or("missing profile overrides")?;
+    let entry = toml::from_str::<toml::Table>(&format!(
+        "filter = \"{INTEGRATION_FILTER}\"\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}"
+    ))?;
+    overrides.push(toml::Value::Table(entry));
+    Ok(())
+}
+
+fn assert_integration_timeout_controls(base: &str) -> TestResult {
     for timeout in [
         "period = \"30s\", terminate-after = 1, on-timeout = \"pass\"",
         "period = \"30s\", terminate-after = 1, unknown = true",
     ] {
-        let mut candidate: toml::Table = toml::from_str(&base)?;
+        let mut candidate: toml::Table = toml::from_str(base)?;
         let value = toml::from_str::<toml::Table>(&format!("slow-timeout = {{ {timeout} }}"))?
             .remove("slow-timeout")
             .ok_or("missing timeout")?;
@@ -287,7 +336,7 @@ pub(super) fn integration_contract_acceptance() -> TestResult {
             "accepted timeout {timeout}"
         );
     }
-    let mut extra_key: toml::Table = toml::from_str(&base)?;
+    let mut extra_key: toml::Table = toml::from_str(base)?;
     let timeout =
         toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
             .remove("slow-timeout")
@@ -298,100 +347,42 @@ pub(super) fn integration_contract_acceptance() -> TestResult {
         INTEGRATION_PLATFORM,
         timeout
     ));
-    let mut bad_platform = extra_key.clone();
-    let bad_entry = bad_platform
-        .get_mut("profile")
-        .and_then(|p| p.get_mut("default"))
-        .and_then(|p| p.get_mut("overrides"))
-        .and_then(toml::Value::as_array_mut)
-        .and_then(|entries| {
-            entries.iter_mut().find(|entry| {
-                entry
-                    .as_table()
-                    .is_some_and(|entry| filter(entry) == INTEGRATION_FILTER)
-            })
-        })
-        .and_then(toml::Value::as_table_mut)
-        .ok_or("missing integration entry")?;
-    bad_entry.insert("platform".into(), toml::Value::Integer(1));
+    assert_invalid_integration_platform(&mut extra_key)?;
+    assert_invalid_integration_test_group(&mut extra_key)
+}
+
+fn assert_invalid_integration_platform(config: &mut toml::Table) -> TestResult {
+    let mut bad_platform = config.clone();
+    let entry = integration_entry(&mut bad_platform)?;
+    entry.insert("platform".into(), toml::Value::Integer(1));
     assert!(!valid_integration_config(&bad_platform));
-    let entry = extra_key
-        .get_mut("profile")
-        .and_then(|p| p.get_mut("default"))
-        .and_then(|p| p.get_mut("overrides"))
-        .and_then(toml::Value::as_array_mut)
-        .and_then(|entries| {
-            entries.iter_mut().find(|entry| {
-                entry
-                    .as_table()
-                    .is_some_and(|entry| filter(entry) == INTEGRATION_FILTER)
-            })
-        })
-        .and_then(toml::Value::as_table_mut)
-        .ok_or("missing integration entry")?;
-    entry.insert(
+    Ok(())
+}
+
+fn assert_invalid_integration_test_group(config: &mut toml::Table) -> TestResult {
+    integration_entry(config)?.insert(
         "test-group".into(),
         toml::Value::String("unexpected".into()),
     );
-    assert!(!valid_integration_config(&extra_key));
-    let mut after_fallback: toml::Table = toml::from_str(&base)?;
-    let timeout =
-        toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
-            .remove("slow-timeout")
-            .ok_or("missing timeout")?;
-    let mut after_entry = toml::Table::new();
-    after_entry.insert(
-        "filter".into(),
-        toml::Value::String(INTEGRATION_FILTER.into()),
-    );
-    after_entry.insert(
-        "platform".into(),
-        toml::Value::String(INTEGRATION_PLATFORM.into()),
-    );
-    after_entry.insert("slow-timeout".into(), timeout);
-    after_fallback
+    assert!(!valid_integration_config(config));
+    Ok(())
+}
+
+fn integration_entry(
+    config: &mut toml::Table,
+) -> Result<&mut toml::Table, Box<dyn std::error::Error>> {
+    config
         .get_mut("profile")
-        .and_then(|p| p.get_mut("default"))
-        .and_then(|p| p.get_mut("overrides"))
+        .and_then(|profiles| profiles.get_mut("default"))
+        .and_then(|profile| profile.get_mut("overrides"))
         .and_then(toml::Value::as_array_mut)
-        .ok_or("missing default overrides")?
-        .push(toml::Value::Table(after_entry));
-    assert!(!valid_integration_config(&after_fallback));
-    let mut early: toml::Table = toml::from_str(&base)?;
-    let timeout =
-        toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
-            .remove("slow-timeout")
-            .ok_or("missing timeout")?;
-    let mut early_entry = toml::Table::new();
-    early_entry.insert(
-        "filter".into(),
-        toml::Value::String(INTEGRATION_FILTER.into()),
-    );
-    early_entry.insert(
-        "platform".into(),
-        toml::Value::String(INTEGRATION_PLATFORM.into()),
-    );
-    early_entry.insert("slow-timeout".into(), timeout);
-    let early_index = early
-        .get("profile")
-        .and_then(|p| p.get("default"))
-        .and_then(|p| p.get("overrides"))
-        .and_then(toml::Value::as_array)
         .and_then(|entries| {
-            entries.iter().position(|entry| {
+            entries.iter_mut().find(|entry| {
                 entry
                     .as_table()
-                    .is_some_and(|entry| filter(entry).contains("plan_generator_check"))
+                    .is_some_and(|entry| filter(entry) == INTEGRATION_FILTER)
             })
         })
-        .ok_or("missing 120 second tier")?;
-    early
-        .get_mut("profile")
-        .and_then(|p| p.get_mut("default"))
-        .and_then(|p| p.get_mut("overrides"))
-        .and_then(toml::Value::as_array_mut)
-        .ok_or("missing default overrides")?
-        .insert(early_index, toml::Value::Table(early_entry));
-    assert!(!valid_integration_config(&early));
-    Ok(())
+        .and_then(toml::Value::as_table_mut)
+        .ok_or_else(|| "missing integration entry".into())
 }

@@ -326,3 +326,62 @@ fn the_replays_of_every_recorded_case_get_the_sixty_second_tier() -> TestResult 
         .collect::<Vec<_>>(),
     )
 }
+fn assert_integration_order_controls(base: &str) -> TestResult {
+    let mut after_fallback: toml::Table = toml::from_str(base)?;
+    let timeout =
+        toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
+            .remove("slow-timeout")
+            .ok_or("missing timeout")?;
+    let after_entry = integration_candidate_entry(timeout);
+    after_fallback
+        .get_mut("profile")
+        .and_then(|profiles| profiles.get_mut("default"))
+        .and_then(|profile| profile.get_mut("overrides"))
+        .and_then(toml::Value::as_array_mut)
+        .ok_or("missing default overrides")?
+        .push(toml::Value::Table(after_entry));
+    assert!(!valid_integration_config(&after_fallback));
+
+    let mut early: toml::Table = toml::from_str(base)?;
+    let timeout =
+        toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
+            .remove("slow-timeout")
+            .ok_or("missing timeout")?;
+    let entry = integration_candidate_entry(timeout);
+    let early_index = early
+        .get("profile")
+        .and_then(|profiles| profiles.get("default"))
+        .and_then(|profile| profile.get("overrides"))
+        .and_then(toml::Value::as_array)
+        .and_then(|entries| {
+            entries.iter().position(|entry| {
+                entry
+                    .as_table()
+                    .is_some_and(|entry| filter(entry).contains("plan_generator_check"))
+            })
+        })
+        .ok_or("missing 120 second tier")?;
+    early
+        .get_mut("profile")
+        .and_then(|profiles| profiles.get_mut("default"))
+        .and_then(|profile| profile.get_mut("overrides"))
+        .and_then(toml::Value::as_array_mut)
+        .ok_or("missing default overrides")?
+        .insert(early_index, toml::Value::Table(entry));
+    assert!(!valid_integration_config(&early));
+    Ok(())
+}
+
+fn integration_candidate_entry(timeout: toml::Value) -> toml::Table {
+    toml::Table::from_iter([
+        (
+            "filter".into(),
+            toml::Value::String(INTEGRATION_FILTER.into()),
+        ),
+        (
+            "platform".into(),
+            toml::Value::String(INTEGRATION_PLATFORM.into()),
+        ),
+        ("slow-timeout".into(), timeout),
+    ])
+}
