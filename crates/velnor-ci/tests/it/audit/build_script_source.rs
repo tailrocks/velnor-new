@@ -104,6 +104,7 @@ fn the_audit_rejects_a_lock_missing_an_actual_clippy_read() {
     build_in_order(&repo, true);
     let written = audit(&repo, &["--write"]);
     assert!(written.status.success(), "{written:?}");
+    repo.git(&["add", "--all"]);
     let complete = audit(&repo, &[]);
     assert!(complete.status.success(), "{complete:?}");
     let lock = repo.root().join(".velnor/rust-inputs.lock");
