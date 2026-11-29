@@ -31,5 +31,6 @@ mod shipped_crates;
 mod sources;
 mod symlinks;
 mod tags;
+mod target;
 mod token_hardening;
 mod version_groups;
