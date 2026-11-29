@@ -162,7 +162,7 @@ pub(super) fn root_source_commit_matches(claim: &SourceClaim) -> bool {
 }
 
 fn workflow_path(value: &str, owner: &str, repository: &str) -> Result<String, HostError> {
-    let path = value.split_once('@').map_or(value, |(path, _)| path);
+    let path = velnor_resource_probe::workflow_ref::split(value).map_or(value, |(path, _)| path);
     let path = path.strip_prefix("./").unwrap_or(path);
     let prefix = format!("{owner}/{repository}/");
     let path = path.strip_prefix(&prefix).unwrap_or(path);
@@ -217,3 +217,7 @@ pub(super) fn source_refs_match_approved_closure(
     let observed = source_refs.keys().cloned().collect::<BTreeSet<_>>();
     &observed == reachable
 }
+
+#[cfg(test)]
+#[path = "workflow_verification/tests.rs"]
+mod tests;

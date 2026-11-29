@@ -176,3 +176,7 @@ fn template(challenge: &Challenge, bytes: &[u8], facts: Option<&Facts>) -> Decis
         deny_code: None,
     }
 }
+
+#[cfg(test)]
+#[path = "decide_tests.rs"]
+mod tests;
