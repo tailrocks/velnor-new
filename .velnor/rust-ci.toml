@@ -49,6 +49,19 @@ root = "."
 name = "Prepare pinned attestation verifier"
 run = "mise --no-config --no-env --no-hooks install gh@2.104.0"
 
+[[test_lane]]
+root = "."
+features = ["local-mode"]
+packages = ["velnor-runner-host", "velnor-local"]
+filter = "(package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))"
+exclusive = true
+lint = true
+doc = true
+job = "parallel"
+runner = "ubuntu-latest"
+hosted = true
+needs = ["docker"]
+
 # Workflow and repository-policy lint. Each entry is a generated job that the
 # Required check waits for. Tool versions come from mise.toml and mise.lock.
 [[lint]]
