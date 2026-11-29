@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
@@ -99,21 +100,34 @@ fn pinned_install_under(data: &Path) -> PathBuf {
         .join("mise/bin/mise")
 }
 
-fn pinned_install() -> Option<PathBuf> {
-    let data = std::env::var_os("MISE_DATA_DIR")
+fn pinned_install_in(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let data = var("MISE_DATA_DIR")
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share/mise"))
-        })?;
+        .or_else(|| var("XDG_DATA_HOME").map(|xdg| PathBuf::from(xdg).join("mise")))
+        .or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".local/share/mise")))?;
     Some(pinned_install_under(&data))
 }
 
+fn pinned_install() -> Option<PathBuf> {
+    pinned_install_in(|name| std::env::var_os(name))
+}
+
 #[test]
-fn pinned_install_path_follows_the_data_directory() {
-    assert_eq!(
-        pinned_install_under(Path::new("/data")),
-        Path::new("/data/installs/aqua-jdx-mise/2026.11.10/mise/bin/mise")
+fn pinned_install_is_found_under_xdg_data_home() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new()?;
+    let xdg = world.root.join("xdg");
+    let binary = pinned_install_under(&xdg.join("mise"));
+    std::fs::create_dir_all(binary.parent().context("binary directory")?)?;
+    std::fs::write(&binary, "#!/bin/sh\n")?;
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))?;
+    let found = pinned_install_in(|name| (name == "XDG_DATA_HOME").then(|| xdg.clone().into()));
+    ensure!(
+        found.as_deref().is_some_and(is_executable) && found.as_deref() == Some(binary.as_path()),
+        "lookup found {found:?}, wanted {}",
+        binary.display()
     );
+    Ok(())
 }
 
 pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
