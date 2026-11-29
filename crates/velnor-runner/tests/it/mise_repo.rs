@@ -20,3 +20,18 @@ pub(crate) fn repo_config_without_wrappers() -> Result<String> {
         .context("the rust tool has no mr_boxington option")?;
     toml::to_string(&config).context("write mise.toml")
 }
+
+pub(crate) fn repo_rust_targets() -> Result<Vec<String>> {
+    let config: toml::Table = REPO_MISE_CONFIG.parse().context("parse mise.toml")?;
+    config["tools"]["rust"]["targets"]
+        .as_array()
+        .context("the rust tool has a targets list")?
+        .iter()
+        .map(|target| {
+            target
+                .as_str()
+                .map(str::to_owned)
+                .context("a target is a string")
+        })
+        .collect()
+}

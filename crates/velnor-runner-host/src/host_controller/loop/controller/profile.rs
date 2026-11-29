@@ -24,6 +24,13 @@ impl ControllerLoop<'_> {
             // Already closed: the retry only runs while `admission_ready` is false.
             return;
         }
+        let endpoint = match self.current.docker().endpoint() {
+            Ok(endpoint) => endpoint,
+            Err(error) => {
+                eprintln!("host controller storage profile refresh held: {error}");
+                return;
+            }
+        };
         let profile = startup_storage_profile(
             &self.docker,
             &self.journal,
@@ -37,7 +44,7 @@ impl ControllerLoop<'_> {
             self.current.max_jobs(),
             &self.image_authority,
             &self.worker_images,
-            &self.current.docker().endpoint,
+            endpoint,
         )
         .await;
         let Some(profile) = profile else {

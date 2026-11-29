@@ -16,7 +16,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
         "keychain:com.tailrocks.velnor.test-{}/lab",
         hex_sha256(world.root.to_string_lossy().as_bytes())
     );
-    world.write_host_toml_text(&host_toml_for(&world.root, 1, &reference)?)?;
+    world.write_host_toml_text(&host_toml_for(1, &reference)?)?;
     let first = file_hash(&world)?;
     world.spawn_controller(test, &[(HOST_BLOCKING, "1")])?;
     wait_for("the wait for credentials", 40, || {
@@ -34,7 +34,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
             .any(|line| line == reference.trim_start_matches("keychain:")),
         "the credential lookups did not reach the injected source: {lookups:?}"
     );
-    world.write_host_toml_text(&host_toml_for(&world.root, 2, &reference)?)?;
+    world.write_host_toml_text(&host_toml_for(2, &reference)?)?;
     let second = file_hash(&world)?;
     wait_for("the heartbeat of the new configuration", 75, || {
         world.heartbeat_hash().as_deref() == Some(second.as_str())

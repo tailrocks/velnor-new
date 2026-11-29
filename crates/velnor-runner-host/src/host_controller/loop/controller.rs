@@ -61,7 +61,7 @@ pub(super) async fn open_controller_base(
     if !state.is_dir() || !daemon_lock.matches_path(&state.join("daemon.lock")) {
         return Err(HostError::Lock.into());
     }
-    let docker = connect_unix(&current.docker.endpoint)?;
+    let docker = connect_unix(current.docker.endpoint()?)?;
     let info = docker_deadline(docker.info())
         .await?
         .map_err(|_| HostError::Docker)?;
@@ -72,7 +72,7 @@ pub(super) async fn open_controller_base(
         .ok_or(HostError::Docker)?;
     let durable_engine = EngineContext {
         engine_id: engine_id.clone(),
-        endpoint: current.docker.endpoint.clone(),
+        endpoint: current.docker.endpoint()?.to_owned(),
         platform: current.docker.platform.clone(),
     };
     let selected_engine = SelectedEngineContext::capture(&durable_engine, &info)?;

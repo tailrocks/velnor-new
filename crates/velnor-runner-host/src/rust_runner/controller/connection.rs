@@ -160,7 +160,6 @@ impl Live {
             return Ok(());
         };
         self.queue = QueueAccess::of(&session, &admin)?;
-        self.session_healthy();
         self.admin = admin;
         self.session = session;
         self.admin_due = now + ADMIN_RENEWAL;
