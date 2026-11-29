@@ -36,6 +36,8 @@ mod tests_growth;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
+mod tests_owner;
+#[cfg(test)]
 mod tests_purge;
 #[cfg(test)]
 mod tests_repair;
