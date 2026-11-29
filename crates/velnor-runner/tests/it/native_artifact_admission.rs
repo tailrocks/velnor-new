@@ -150,3 +150,89 @@ async fn a_step_state_pattern_that_resolves_to_unsupported_syntax_is_refused_whe
     assert!(!scratch.workspace().join("restored").exists());
     Ok(())
 }
+
+const BAD: &str = "@(a|b)";
+const GOOD: &str = "ci-metrics-*";
+
+async fn download(
+    inputs: &[(&str, &str)],
+    script_before: Option<&str>,
+) -> Result<(crate::exec_support::Ran, Scratch, FakeResults)> {
+    let fake = FakeResults::start().await?;
+    fake.seed(
+        "ci-metrics-a",
+        JOB_RUN,
+        OLD_JOB,
+        zip_of(&[("m.json", b"one")])?,
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = run_job_env(
+        &scratch,
+        "artifact_download",
+        &fake.url(),
+        inputs,
+        Env {
+            script_before,
+            ..Env::default()
+        },
+    )?;
+    Ok((ran, scratch, fake))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bad_pattern_overridden_by_a_later_expression_key_is_not_refused() -> Result<()> {
+    let (ran, scratch, _fake) = download(
+        &[
+            ("pattern", BAD),
+            ("${{ 'pattern' }}", GOOD),
+            ("path", "restored"),
+        ],
+        None,
+    )
+    .await?;
+    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
+    assert_eq!(
+        read_file(scratch.workspace().join("restored/m.json"))?,
+        b"one"
+    );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_last_literal_pattern_decides() -> Result<()> {
+    let (ran, scratch, fake) = download(
+        &[("pattern", GOOD), ("pattern", BAD), ("path", "restored")],
+        Some(BEFORE),
+    )
+    .await?;
+    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains(&format!(
+            "unsupported: actions/download-artifact pattern '{BAD}' uses minimatch syntax"
+        )),
+        "{}",
+        ran.stdout
+    );
+    assert!(!scratch.workspace().join("before.txt").exists());
+    assert_eq!(fake.calls("ListArtifacts")?.len(), 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_expression_key_that_reads_step_state_is_left_to_the_runtime() -> Result<()> {
+    let (ran, scratch, _fake) = download(
+        &[
+            ("pattern", BAD),
+            ("${{ steps.before.outputs.k }}", GOOD),
+            ("path", "restored"),
+        ],
+        Some("echo 'k=pattern' >> \"$GITHUB_OUTPUT\""),
+    )
+    .await?;
+    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
+    assert_eq!(
+        read_file(scratch.workspace().join("restored/m.json"))?,
+        b"one"
+    );
+    Ok(())
+}

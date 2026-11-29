@@ -62,9 +62,7 @@ fn input_value(value: &str) -> Value {
 fn inputs_token(inputs: &[(&str, &str)]) -> Value {
     let map: Vec<Value> = inputs
         .iter()
-        .map(
-            |(key, value)| json!({ "key": { "type": 0, "lit": key }, "value": input_value(value) }),
-        )
+        .map(|(key, value)| json!({ "key": input_value(key), "value": input_value(value) }))
         .collect();
     json!({ "type": 2, "map": map })
 }
