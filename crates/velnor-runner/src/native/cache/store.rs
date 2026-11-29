@@ -98,7 +98,13 @@ fn read_entry(dir: &Path, scope: &Scope, now: u64) -> Result<Option<Entry>> {
     }))
 }
 
-fn read_scope(root: &Path, owner: &CacheOwner, scope: &Scope, now: u64) -> Result<Vec<Entry>> {
+fn read_scope(
+    root: &Path,
+    owner: &CacheOwner,
+    scope: &Scope,
+    now: u64,
+    cancel: Option<&JobCancel>,
+) -> Result<Vec<Entry>> {
     let directory = scope_dir(root, owner, scope);
     let items = match fs::read_dir(&directory) {
         Ok(items) => items,
@@ -107,6 +113,7 @@ fn read_scope(root: &Path, owner: &CacheOwner, scope: &Scope, now: u64) -> Resul
     };
     let mut entries = Vec::new();
     for item in items {
+        checkpoint(cancel)?;
         let item = item.with_context(|| format!("read {}", directory.display()))?;
         entries.extend(read_entry(&item.path(), scope, now)?);
     }
@@ -139,7 +146,7 @@ pub(super) fn find(
     let now = seconds(SystemTime::now())?;
     let mut entries = Vec::new();
     for scope in &access.read {
-        entries.extend(read_scope(root, owner, scope, now)?);
+        entries.extend(read_scope(root, owner, scope, now, cancel)?);
     }
     checkpoint(cancel)?;
     Ok(
