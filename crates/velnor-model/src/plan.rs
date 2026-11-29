@@ -130,6 +130,7 @@ pub struct Job {
     pub mbx_stats: crate::MbxStats,
     /// Titles the job with the selection of the run, read from the plan outputs.
     pub selection_name: Option<SelectionName>,
+    pub machine: Option<RunnerLabel>,
     pub steps: Vec<Step>,
 }
 
