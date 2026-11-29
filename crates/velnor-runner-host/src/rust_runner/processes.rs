@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use super::job::DIAGNOSTICS_KEPT;
 use super::machine::failure;
 use super::{GUEST_RUNNER, ReservationId, RustRunnerLauncher, orb};
 use crate::error::{HostError, RustRunnerFailure};
@@ -96,7 +97,14 @@ impl RustRunnerLauncher {
             .arg(GUEST_RUNNER)
             .args(["sandbox-cleanup", "--reservation"])
             .arg(reservation.to_string());
-        let finished = orb::run(command, self.deadline, false).map_err(failure)?;
+        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
+        let kept = &finished.stderr[..finished.stderr.len().min(DIAGNOSTICS_KEPT)];
+        if !kept.is_empty() {
+            eprintln!(
+                "rust_runner_job=clean_output reservation={reservation} {:?}",
+                String::from_utf8_lossy(kept)
+            );
+        }
         removal_verdict(finished.status.code()).map_err(failure)
     }
 

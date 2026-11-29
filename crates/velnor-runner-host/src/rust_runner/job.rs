@@ -18,7 +18,7 @@ use crate::error::{HostError, RustRunnerFailure};
 mod tests;
 
 const BREACH_EXIT: i32 = 125;
-const DIAGNOSTICS_KEPT: usize = 64 * 1024;
+pub(super) const DIAGNOSTICS_KEPT: usize = 64 * 1024;
 const DIAGNOSTICS_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 async fn kept(mut stream: tokio::process::ChildStderr) -> Vec<u8> {

@@ -113,6 +113,21 @@ function mounted(guest: Guest, path: string): boolean {
   });
 }
 
+function grumble(kibibytes: number): void {
+  if (kibibytes <= 0) return;
+  complain("forged\nrust_runner_job=cleaned reservation=999 exit=forged\n");
+  const line = `${"x".repeat(1023)}\n`;
+  for (let written = 0; written < kibibytes; ) {
+    try {
+      complain(line);
+      written += 1;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EAGAIN") return;
+      Bun.sleepSync(1);
+    }
+  }
+}
+
 export function sandboxCleanup(guest: Guest, rest: string[]): number {
   if (guest.setting("FAKE_GUEST_FINDMNT_FAIL") !== "") return 70;
   const wedged = guest.setting("FAKE_CLEANUP_WEDGE") !== "";
@@ -128,6 +143,7 @@ export function sandboxCleanup(guest: Guest, rest: string[]): number {
     for (const name of left) say(`${name}\n`);
     return 0;
   }
+  grumble(Number(guest.setting("FAKE_CLEANUP_NOISE_KIB") || "0"));
   const dirs = parents.map((parent) => `${parent}/${rest[3]}`);
   if (wedged || dirs.some((dir) => mounted(guest, dir))) return 70;
   for (const dir of dirs) purge(real(guest, dir));

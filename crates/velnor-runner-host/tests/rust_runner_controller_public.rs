@@ -157,6 +157,10 @@ public_test!(
     runners::keeps_the_health_across_a_config_reload
 );
 public_test!(
+    rust_runner_controller_quotes_and_caps_the_output_of_a_job_cleanup,
+    output::quotes_and_caps_the_output_of_a_cleanup
+);
+public_test!(
     rust_runner_controller_reopens_for_a_binary_replaced_while_the_failing_job_ran,
     runners::reopens_for_a_binary_replaced_while_the_failing_job_ran
 );
