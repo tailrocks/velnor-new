@@ -13,7 +13,7 @@ use crate::doc_steps::tokens::{Token, tokens};
 use crate::error::DetectError;
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
-use crate::select::{claims, relative};
+use crate::select::relative;
 
 mod nested_modules;
 mod path_attributes;
