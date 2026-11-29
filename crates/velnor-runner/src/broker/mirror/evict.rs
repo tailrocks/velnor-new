@@ -60,14 +60,15 @@ pub(super) async fn sweep_trash(mirror: &Path, held: &Held) {
         .await;
 }
 
-pub(super) async fn mark_fresh(mirror: &Path) {
-    let _ = tokio::fs::write(sibling(mirror, ".fresh"), b"").await;
+pub(super) async fn mark_fresh(mirror: &Path, bytes: u64) {
+    let _ = tokio::fs::write(sibling(mirror, ".fresh"), bytes.to_string()).await;
 }
 
-pub(super) async fn is_fresh(mirror: &Path) -> bool {
-    tokio::fs::symlink_metadata(sibling(mirror, ".fresh"))
+pub(super) async fn fresh_size(mirror: &Path) -> Option<u64> {
+    let text = tokio::fs::read_to_string(sibling(mirror, ".fresh"))
         .await
-        .is_ok()
+        .ok()?;
+    text.trim().parse().ok()
 }
 
 pub(super) async fn clear_fresh(mirror: &Path) {

@@ -9,6 +9,7 @@ use super::super::git::{git, git_args, output};
 use super::MIRROR_QUOTA_BYTES;
 use super::evict;
 use super::held::Held;
+use super::lease;
 
 const LOOSE_OBJECTS: u64 = 6700;
 const PACKS: u64 = 50;
@@ -64,29 +65,46 @@ pub(super) enum Upkeep {
     Evicted,
 }
 
+fn bytes(found: &Counts) -> u64 {
+    found.kib.saturating_mul(1024)
+}
+
+pub(super) async fn mark_fresh(mirror: &Path) {
+    if let Some(found) = counts(mirror).await {
+        evict::mark_fresh(mirror, bytes(&found)).await;
+    }
+}
+
 pub(super) async fn maintain(mirror: &Path, held: &Held, limits: Limits) -> Result<Upkeep> {
     let Some(mut found) = counts(mirror).await else {
         return Ok(Upkeep::Kept);
     };
     if found.loose > limits.loose_objects || found.packs > limits.packs {
         let prune = format!("--prune={}", limits.prune_expiry);
-        let args = git_args(
-            Some(mirror),
-            &["-c", "gc.auto=0", "gc", "--quiet", prune.as_str()],
-        );
+        let guard = lease::try_exclusive(mirror)?;
+        let prune = if guard.is_some() {
+            prune.as_str()
+        } else {
+            "--prune=never"
+        };
+        let args = git_args(Some(mirror), &["-c", "gc.auto=0", "gc", "--quiet", prune]);
         let _ = git(&args, &[]).await;
+        drop(guard);
         if let Some(after) = counts(mirror).await {
             found = after;
         }
     }
-    let bytes = found.kib.saturating_mul(1024);
-    if bytes <= limits.quota_bytes {
+    let size = bytes(&found);
+    if size <= limits.quota_bytes {
         evict::clear_fresh(mirror).await;
         return Ok(Upkeep::Kept);
     }
-    if evict::is_fresh(mirror).await {
+    if evict::fresh_size(mirror)
+        .await
+        .is_some_and(|fresh| size <= fresh)
+    {
         return Ok(Upkeep::Oversize(format!(
-            "mirror {} holds {bytes} bytes, over its {} byte quota, right after a fresh fetch; keeping it",
+            "mirror {} holds {size} bytes, over its {} byte quota, and has not grown since its last fresh fetch; keeping it",
             mirror.display(),
             limits.quota_bytes
         )));

@@ -175,7 +175,7 @@ pub(crate) async fn fetch(
             Upkeep::Evicted => {
                 prepare(&mirror, &held, SystemTime::now()).await?;
                 notices.extend(fetch_locked(mirror.clone(), held, facts, token).await?);
-                evict::mark_fresh(&mirror).await;
+                maintain::mark_fresh(&mirror).await;
             }
         }
         Ok(notices)
@@ -273,7 +273,7 @@ pub(crate) async fn repair(
         }
         prepare(&mirror, &held, SystemTime::now()).await?;
         let notices = fetch_locked(mirror.clone(), held, facts, token).await?;
-        evict::mark_fresh(&mirror).await;
+        maintain::mark_fresh(&mirror).await;
         Ok(Repair::Repaired(notices))
     })
     .await
