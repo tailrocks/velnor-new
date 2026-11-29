@@ -161,8 +161,11 @@ scan() {
     if (counted) {
       rtext = substr($0, 2)
       nr = versions(rtext, rv)
-      if (nr > 0) {
+      if (nr > 0 && tolower(rtext) ~ /helper|gate|minimum|at_least|pin/) {
         ri = ++rmN[blk]
+        fk = file SUBSEP rtext
+        frN[fk] = frN[fk] + 1
+        fr[fk SUBSEP frN[fk]] = blk SUBSEP ri
         rmNorm[blk SUBSEP ri] = norm(rtext)
         rmKind[blk SUBSEP ri] = kind(rtext)
         for (j = 1; j <= nr; j++) rmVer[blk SUBSEP ri SUBSEP rv[j]] = 1
@@ -205,7 +208,17 @@ scan() {
   }
   END {
     for (i = 1; i <= count; i++) {
-      if (ctx[i]) continue
+      if (ctx[i] || markN[i] != "") continue
+      fk = added[i]
+      for (j = 1; j <= frN[fk]; j++) {
+        if (fr[fk SUBSEP j] in taken) continue
+        taken[fr[fk SUBSEP j]] = 1
+        same[i] = 1
+        break
+      }
+    }
+    for (i = 1; i <= count; i++) {
+      if (ctx[i] || (i in same)) continue
       split(added[i], parts, SUBSEP)
       b = blkOf[i]
       for (j = 1; j <= rmN[b]; j++) {
@@ -216,7 +229,7 @@ scan() {
       }
     }
     for (i = 1; i <= count; i++) {
-      if (ctx[i] || (i in pair)) continue
+      if (ctx[i] || (i in same) || (i in pair)) continue
       b = blkOf[i]
       for (j = 1; j <= rmN[b]; j++) {
         if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i]) continue
@@ -229,6 +242,7 @@ scan() {
       split(added[i], parts, SUBSEP)
       n = versions(parts[2], found)
       for (k = 1; k <= n; k++) {
+        if (i in same) continue
         if (!ctx[i] && markN[i] == "" && (i in pair) && ((blkOf[i] SUBSEP pair[i] SUBSEP found[k]) in rmVer)) continue
         if ((added[i] SUBSEP found[k]) in seen) continue
         seen[added[i] SUBSEP found[k]] = 1

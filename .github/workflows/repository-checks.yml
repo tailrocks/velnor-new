@@ -123,7 +123,7 @@ jobs:
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-released-marked.diff" --current 0.1.110
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-marker-unchanged-good.diff" --current 0.1.110
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-prose-in-code.diff" --current 0.1.110
-          for f in gate-visibility-edit gate-rename-same-version; do
+          for f in gate-visibility-edit gate-rename-same-version gate-reorder; do
             bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.100
           done
           if out=$(bash scripts/check-helper-gates.sh --diff "$fixtures/gate-version-change.diff" --current 0.1.100 2>&1); then
@@ -134,7 +134,7 @@ jobs:
             *"already released"*) ;;
             *) echo "the check did not name the released gate: $out" >&2; exit 1 ;;
           esac
-          for f in gate-moved-file gate-version-move-unrelated-removal gate-new-with-removed-comment gate-rename-plus-new gate-bogus-marker-existing; do
+          for f in gate-visibility-plus-new gate-nongate-removal gate-moved-file gate-version-move-unrelated-removal gate-new-with-removed-comment gate-rename-plus-new gate-bogus-marker-existing; do
             if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.100; then
               echo "the check accepted $f.diff" >&2
               exit 1
