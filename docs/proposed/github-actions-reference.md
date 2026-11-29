@@ -1287,7 +1287,7 @@ claimed to match.
     archive and does not take the no-files branch, as upstream. An entry that
     vanishes after the search is a recorded difference. Velnor skips one that
     vanishes between the listing and the open silently, and fails the step
-    before `CreateArtifact` for one that vanishes after the search: with
+    before `CreateArtifact` (item 20) for one that vanishes after the search: with
     `stat <path>` when the file is gone before the zip starts, and with
     `open <path>` when it vanishes while earlier files are being
     compressed. Upstream drops it silently at the glob stat
@@ -1296,6 +1296,18 @@ claimed to match.
     the `archiver` `lstat`, and fails at `realpath` for a vanished link
     target. `hashFiles` keeps failing with `<path>: not a regular file` and
     keeps its guarded opens.
+
+20. Velnor builds the whole ZIP in the step's temporary directory
+    before `CreateArtifact` is called. The toolkit (`@actions/artifact` 6.3.1, [toolkit
+    commit `3e145bf7`](https://github.com/actions/toolkit/blob/3e145bf7757797499b3ff168c99984389f117322/packages/artifact/src/internal/upload/upload-artifact.ts#L93-L114))
+    calls `CreateArtifact` first (`upload-artifact.ts:93`), then creates the ZIP
+    stream (`upload-artifact.ts:107`, `zip.ts:38-58`) and sends it
+    (`upload-artifact.ts:114`). When a selected source vanishes, becomes
+    unreadable or the temporary directory runs out of space while the ZIP is
+    built, Velnor fails the step with no artifact created remotely, where the
+    toolkit fails it with the artifact name already created and no content. A
+    failure after `CreateArtifact` (the blob PUT or `FinalizeArtifact`) behaves
+    as in the toolkit. This is a deliberate departure.
 
 The native steps claim only the pinned revisions: `actions/upload-artifact` at
 `cf430e030ddbb5b0abf93d22962f4752f3646cd9`, `v7` or `v7.0.2`, and
