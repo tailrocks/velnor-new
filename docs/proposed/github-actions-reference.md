@@ -1334,11 +1334,13 @@ names `.` and `..` match only an alternative made of literal characters, and
 `*`, `?` and classes never match `/`. A `?` matches one UTF-16 code unit, as in
 JavaScript. Extraction does not restore the file modes recorded in the zip, so
 files are `0644` and directories `0755` under the usual `022` umask, as the
-pinned actions document. A regular file that already exists is opened and
-truncated in place, as the toolkit's write stream does, so it keeps its mode,
-owner and hard links, and a file the step may not write fails the step (EACCES).
-A symbolic link or another kind of file is replaced by a new file instead,
-where the toolkit would write through a link. A blob download follows up to 50 redirects (status 301, 302, 303, 307 or 308
+pinned actions document. A file that already exists is removed and created again, and a regular
+file keeps its mode. The toolkit's write stream truncates the file in place, so
+it keeps its owner and hard links and a file the step may not write fails the
+step (EACCES); Velnor deliberately differs, because writing in place would write
+through a hard link to a file outside the destination, and it replaces a
+read-only file. A symbolic link is replaced by a new file too, where the toolkit
+would write through a link. A blob download follows up to 50 redirects (status 301, 302, 303, 307 or 308
 with a `Location`), as @actions/http-client 4.0.1 `lib/index.js:281-312` does,
 and a status outside that list is the final answer. A relative or unparsable
 `Location`, or one that is not HTTPS or carries credentials, fails the attempt,

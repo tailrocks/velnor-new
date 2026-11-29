@@ -12,7 +12,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result, bail};
-use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, readlinkat, unlinkat};
+use rustix::fs::{
+    AtFlags, FileType, Mode, OFlags, fchmod, mkdirat, openat, readlinkat, statat, unlinkat,
+};
 use rustix::io::Errno;
 use zip::ZipArchive;
 use zip::read::Config;
@@ -191,6 +193,10 @@ fn ensure_dir(root: &Root, relative: &Path) -> Result<OwnedFd> {
 }
 
 fn create_fresh(directory: &OwnedFd, name: &OsStr) -> Result<File> {
+    let kept = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
+        .ok()
+        .filter(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile)
+        .map(|stat| Mode::from_raw_mode(stat.st_mode & 0o777));
     match unlinkat(directory, name, AtFlags::empty()) {
         Ok(()) | Err(Errno::NOENT) => {}
         Err(error) => return Err(error).context("replace the existing path"),
@@ -201,6 +207,9 @@ fn create_fresh(directory: &OwnedFd, name: &OsStr) -> Result<File> {
         OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
         Mode::from_raw_mode(0o666),
     )?;
+    if let Some(mode) = kept {
+        fchmod(&created, mode).context("keep the mode of the replaced file")?;
+    }
     Ok(File::from(created))
 }
 
