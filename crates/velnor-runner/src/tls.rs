@@ -56,8 +56,13 @@ fn verifier(
             .add(certificate)
             .with_context(|| format!("add a root from {SSL_CERT_FILE}"))?;
     }
-    for directory in openssl_probe::candidate_cert_dirs() {
+    let probed = openssl_probe::probe();
+    for directory in &probed.cert_dir {
         let loaded = rustls_native_certs::load_certs_from_paths(None, Some(directory));
+        roots.add_parsable_certificates(loaded.certs);
+    }
+    if let Some(file) = &probed.cert_file {
+        let loaded = rustls_native_certs::load_certs_from_paths(Some(file), None);
         roots.add_parsable_certificates(loaded.certs);
     }
     if roots.is_empty() {
