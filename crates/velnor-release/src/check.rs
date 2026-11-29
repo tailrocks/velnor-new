@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
+use crate::ReleaseTarget;
 use serde::Deserialize;
-use velnor_model::{Platform, token_permission_accesses, token_permission_accesses_prose};
+use velnor_model::{token_permission_accesses, token_permission_accesses_prose};
 
 use crate::error::ReleaseError;
 use crate::plan::BinaryPlan;
@@ -46,7 +47,7 @@ pub enum CheckStage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckArtifact {
     pub package: String,
-    pub platform: Platform,
+    pub platform: ReleaseTarget,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
