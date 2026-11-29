@@ -125,11 +125,14 @@ fn json_string(
 }
 
 pub(super) fn workflow_path(workflow_ref: &str, repository: &str) -> Result<String, ProbeError> {
+    if !workflow_ref.contains('@') {
+        return Err(ProbeError::Invalid("job_hook_workflow_ref"));
+    }
     let prefix = format!("{repository}/");
     let tail = workflow_ref
         .strip_prefix(&prefix)
         .ok_or(ProbeError::Invalid("job_hook_workflow_repository"))?;
-    let (path, _) = split(tail).ok_or(ProbeError::Invalid("job_hook_workflow_ref"))?;
+    let (path, _) = split(tail).ok_or(ProbeError::Invalid("job_hook_workflow_path"))?;
     if !path.starts_with(".github/workflows/")
         || path.len() > 512
         || path.contains("..")
@@ -218,3 +221,6 @@ fn parse_positive_u64(value: &str, field: &'static str) -> Result<u64, ProbeErro
         .filter(|value| *value > 0)
         .ok_or(ProbeError::Invalid(field))
 }
+
+#[cfg(test)]
+mod tests;
