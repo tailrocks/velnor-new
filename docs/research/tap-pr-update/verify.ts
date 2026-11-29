@@ -14,6 +14,16 @@ function check(name: string, ok: boolean): void {
   checks.push({ name, ok });
 }
 
+function reportChecks(verdict: string): void {
+  const failed = checks.filter((item) => !item.ok);
+  if (failed.length > 0) {
+    for (const item of failed) console.error(`evidence check failed: ${item.name}`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`evidence ok ${verdict === "Verdict: PASS" ? "PASS" : "FAIL"}`);
+}
+
 function record(value: Json | undefined): RecordJson {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
   return value;
@@ -379,12 +389,13 @@ const firstDispatchArgv = [
   "-F", "return_run_details=true",
   "-H", "X-GitHub-Api-Version: 2022-11-28",
 ];
+const dispatchWaitMs = 900_000;
 
 function firstDispatchInvocationMatches(observed: RecordJson): boolean {
   return equal(list(observed.argv), firstDispatchArgv);
 }
 
-function dispatchHttpBody(stdout: string, status: number): unknown {
+function capturedHttpBody(stdout: string, status: number): unknown {
   const statusLine = /^HTTP\/\d+(?:\.\d+)? (\d{3})(?:[ \t][^\r\n]*)?\r?\n/.exec(stdout);
   if (statusLine?.[1] !== String(status)) return undefined;
 
@@ -399,6 +410,16 @@ function dispatchHttpBody(stdout: string, status: number): unknown {
   }
 }
 
+function capturedHttpError(status: number, stdout: string, stderr: string): string | undefined {
+  const captured = capturedHttpBody(stdout, status);
+  if (typeof captured !== "object" || captured === null ||
+    !("status" in captured) || captured.status !== String(status) ||
+    !("message" in captured) || typeof captured.message !== "string" ||
+    captured.message.trim() === "" || !stderr.includes(captured.message) ||
+    !stderr.includes(`(HTTP ${status})`)) return undefined;
+  return captured.message;
+}
+
 function dispatchRejectionCaptured(observed: RecordJson): boolean {
   const { body, exit_code: exitCode, http_status: status, stderr, stdout } = observed;
   if (!nonzeroExit(exitCode) || typeof stdout !== "string" ||
@@ -410,38 +431,113 @@ function dispatchRejectionCaptured(observed: RecordJson): boolean {
   if (typeof status !== "number" || !Number.isInteger(status) || status < 400 || status > 599) return false;
 
   const bodyRecord = record(body);
-  const message = str(bodyRecord.message);
-  if (bodyRecord.status !== String(status) || message.trim() === "" ||
-    !stderr.includes(message) || !stderr.includes(`(HTTP ${status})`)) return false;
-
-  const captured = dispatchHttpBody(stdout, status);
-  return typeof captured === "object" && captured !== null &&
-    "status" in captured && captured.status === String(status) &&
-    "message" in captured && captured.message === message;
+  const message = capturedHttpError(status, stdout, stderr);
+  return message !== undefined && bodyRecord.status === String(status) && bodyRecord.message === message;
 }
 
-function dispatchWaitExpired({ observed, reason, firstRunId }: {
-  observed: RecordJson;
-  reason: string;
-  firstRunId: Json | undefined;
-}): boolean {
+function dispatchAcceptedCapture(observed: RecordJson, firstRunId: number): boolean {
   const { body, exit_code: exitCode, http_status: status, stderr, stdout } = observed;
-  if (status !== 200 || exitCode !== 0 || typeof stdout !== "string" || typeof stderr !== "string" ||
-    typeof firstRunId !== "number" || !Number.isSafeInteger(firstRunId) || firstRunId <= 0 ||
-    !/\b(?:timed out|timeout|expired wait|wait expired)\b/i.test(reason)) return false;
-
-  const acceptedAt = validTimestamp(observed.accepted_at);
-  const terminalAt = validTimestamp(observed.terminal_at);
-  if (acceptedAt === undefined || terminalAt === undefined || terminalAt - acceptedAt <= 900_000) return false;
+  if (status !== 200 || exitCode !== 0 || typeof stdout !== "string" || typeof stderr !== "string") return false;
 
   const response = record(body);
   if (response.workflow_run_id !== firstRunId || str(response.run_url).length === 0 ||
     str(response.html_url).length === 0) return false;
-  const captured = dispatchHttpBody(stdout, status);
+  const captured = capturedHttpBody(stdout, status);
   return typeof captured === "object" && captured !== null &&
     "workflow_run_id" in captured && captured.workflow_run_id === firstRunId &&
     "run_url" in captured && captured.run_url === response.run_url &&
     "html_url" in captured && captured.html_url === response.html_url;
+}
+
+function captureTimestamp(value: Json | undefined): number | undefined {
+  const timestamp = str(value);
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/.exec(timestamp);
+  if (match === null) return undefined;
+  const parsed = Date.parse(timestamp);
+  const canonical = `${match[1]}.${(match[2] ?? "").padEnd(3, "0")}Z`;
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === canonical ? parsed : undefined;
+}
+
+type DispatchFailure =
+  | { kind: "rejected" }
+  | { kind: "late"; acceptedAt: number; terminalAt: number }
+  | { kind: "missing"; id: number; acceptedAt: number };
+
+function dispatchRunLookupArgs(id: number): string[] {
+  return ["api", "--include", `repos/tailrocks/velnor-lab/actions/runs/${id}`];
+}
+
+function dispatchFailureEvidence(observed: RecordJson, reason: string, firstRunId: Json | undefined): DispatchFailure | undefined {
+  if (!firstDispatchInvocationMatches(observed)) return undefined;
+  const claimsMissing = Object.hasOwn(observed, "missing_run");
+  if (!claimsMissing && dispatchRejectionCaptured(observed)) {
+    return firstRunId === undefined ? { kind: "rejected" } : undefined;
+  }
+  if (typeof firstRunId !== "number" || !Number.isSafeInteger(firstRunId) || firstRunId <= 0 ||
+    !dispatchAcceptedCapture(observed, firstRunId)) return undefined;
+
+  const namesTimeout = /\b(?:timed out|timeout|expired wait|wait expired)\b/i.test(reason);
+  if (!claimsMissing) {
+    const acceptedAt = validTimestamp(observed.accepted_at);
+    const terminalAt = validTimestamp(observed.terminal_at);
+    return namesTimeout && acceptedAt !== undefined && terminalAt !== undefined &&
+      terminalAt - acceptedAt > dispatchWaitMs && terminalAt <= Date.now() ? { kind: "late", acceptedAt, terminalAt } : undefined;
+  }
+
+  const acceptedAt = captureTimestamp(observed.accepted_at);
+  const missing = record(observed.missing_run);
+  const checkedAt = captureTimestamp(missing.checked_at);
+  const namesMissing = /\b(?:missing (?:workflow )?run|run (?:(?:was )?missing|did not appear|never appeared))\b/i.test(reason);
+  const response = record(observed.body);
+  if ((!namesTimeout && !namesMissing) || acceptedAt === undefined || checkedAt === undefined ||
+    checkedAt - acceptedAt < dispatchWaitMs || checkedAt > Date.now() ||
+    response.run_url !== `https://api.github.com/repos/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
+    response.html_url !== `https://github.com/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
+    observed.run_id !== undefined && observed.run_id !== firstRunId ||
+    observed.terminal_at !== undefined || observed.record_line !== undefined ||
+    observed.dispatches !== undefined && (!Array.isArray(observed.dispatches) || observed.dispatches.length > 0) ||
+    !equal(list(missing.argv), ["gh", ...dispatchRunLookupArgs(firstRunId)]) ||
+    missing.http_status !== 404 || !nonzeroExit(missing.exit_code) ||
+    typeof missing.stdout !== "string" || typeof missing.stderr !== "string") return undefined;
+
+  const message = capturedHttpError(404, missing.stdout, missing.stderr);
+  const body = record(missing.body);
+  if (message !== "Not Found" || body.status !== "404" || body.message !== message) return undefined;
+  return { kind: "missing", id: firstRunId, acceptedAt };
+}
+
+type DispatchRun = { status: string; createdAt: number };
+type DispatchRunLookup =
+  | { kind: "missing" | "invalid" }
+  | { kind: "found"; run: DispatchRun };
+
+function parseFirstDispatchRun(run: unknown, id: number): DispatchRun | undefined {
+  if (typeof run !== "object" || run === null || !("id" in run) || run.id !== id ||
+    !("event" in run) || run.event !== "workflow_dispatch" ||
+    !("head_branch" in run) || run.head_branch !== "main" ||
+    !("path" in run) || typeof run.path !== "string" || run.path.split("@")[0] !== ".github/workflows/tap-experiment.yml" ||
+    !("status" in run) || typeof run.status !== "string" ||
+    !("created_at" in run) || typeof run.created_at !== "string") return undefined;
+  const createdAt = captureTimestamp(run.created_at);
+  return createdAt === undefined ? undefined : { status: run.status, createdAt };
+}
+
+function lookupDispatchRun(id: number): DispatchRunLookup {
+  const result = Bun.spawnSync({ cmd: ["gh", ...dispatchRunLookupArgs(id)], stdout: "pipe", stderr: "pipe" });
+  const stdout = result.stdout.toString();
+  if (result.exitCode !== 0) {
+    return capturedHttpError(404, stdout, result.stderr.toString()) === "Not Found" ?
+      { kind: "missing" } : { kind: "invalid" };
+  }
+
+  const run = parseFirstDispatchRun(capturedHttpBody(stdout, 200), id);
+  return run === undefined ? { kind: "invalid" } : { kind: "found", run };
+}
+
+function singleWorkflowRunPage(pages: Json): Json[] | undefined {
+  if (!Array.isArray(pages) || pages.length !== 1) return undefined;
+  const { workflow_runs: runs, total_count: count } = record(pages[0]);
+  return Array.isArray(runs) && count === runs.length ? runs : undefined;
 }
 
 function checkDispatchCompletion(files: Record<string, RecordJson>): void {
@@ -461,7 +557,7 @@ function checkDispatchCompletion(files: Record<string, RecordJson>): void {
     const acceptedAt = validTimestamp(entry.accepted_at);
     const terminalAt = validTimestamp(entry.terminal_at);
     const duration = acceptedAt === undefined || terminalAt === undefined ? Number.NaN : terminalAt - acceptedAt;
-    valid &&= run.event === "workflow_dispatch" && run.status === "completed" && run.conclusion === "success" && Number.isFinite(duration) && duration >= 0 && duration <= 900_000 && str(entry.record_line).startsWith("RECORD ");
+    valid &&= run.event === "workflow_dispatch" && run.status === "completed" && run.conclusion === "success" && Number.isFinite(duration) && duration >= 0 && duration <= dispatchWaitMs && str(entry.record_line).startsWith("RECORD ");
   }
   check("passed dispatch measurement has complete bounded run evidence", valid);
 }
@@ -527,6 +623,15 @@ async function main(): Promise<void> {
   check("exactly one valid verdict line", verdictLines.length === 1 && ["Verdict: PASS", "Verdict: FAIL"].includes(verdictLines[0]!));
   const verdict = verdictLines[0] ?? "";
   const status = (name: string): string => str(files[name]?.status);
+  const dispatchFailure = verdict === "Verdict: FAIL" && status("dispatch.json") === "fail" ?
+    dispatchFailureEvidence(firstDispatch, str(files["dispatch.json"].reason), ids.FIRST_RUN) : undefined;
+  const missingDispatch = dispatchFailure?.kind === "missing" ? dispatchFailure : undefined;
+  if (Object.hasOwn(firstDispatch, "missing_run") && missingDispatch === undefined) {
+    check("captured missing-run evidence supports a failed dispatch measurement", false);
+    reportChecks(verdict);
+    return;
+  }
+  const missingRunLookup = missingDispatch === undefined ? undefined : lookupDispatchRun(missingDispatch.id);
   const failures = required.filter((name) => status(name) === "fail");
   const notRun = required.filter((name) => status(name) === "not_run");
   const stageByFile: Record<string, number> = { "preflight.json": 1, "setup.json": 1, "ruleset.json": 1, "lab-before.json": 1, "dispatch.json": 2, "fresh.json": 3, "rerun.json": 4, "strict.json": 5, "owned.json": 6, "direct.json": 7, "lab-after.json": 8, "cleanup.json": 8 };
@@ -594,8 +699,16 @@ async function main(): Promise<void> {
   check("every recorded pull request is closed", recordedPullsClosed && equal(list(files["cleanup.json"].prs_closed).map(Number) as Json, createdPrs.slice().sort((a, b) => a - b) as Json));
 
   let recordedRunsTerminal = true;
-  for (const id of createdRuns) recordedRunsTerminal &&= record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`])).status === "completed";
-  check("every recorded probe run is terminal", recordedRunsTerminal && files["cleanup.json"].runs_terminal === true && list(files["cleanup.json"].runs_cancelled).every((value) => createdRuns.includes(Number(value))));
+  const runsCancelled = list(files["cleanup.json"].runs_cancelled).map(Number);
+  for (const id of createdRuns) {
+    if (id === missingDispatch?.id) {
+      recordedRunsTerminal &&= missingRunLookup?.kind === "found" && missingRunLookup.run.status === "completed" ||
+        missingRunLookup?.kind === "missing" && !runsCancelled.includes(id);
+    } else {
+      recordedRunsTerminal &&= record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`])).status === "completed";
+    }
+  }
+  check("every recorded probe run is terminal or verified absent", recordedRunsTerminal && files["cleanup.json"].runs_terminal === true && runsCancelled.every((id) => createdRuns.includes(id)));
   const cleanupOkay = files["cleanup.json"].ruleset_deleted === true && files["cleanup.json"].preexisting_untouched === true && files["cleanup.json"].runs_terminal === true && exactBranchesLeft === 0 && requiredBranchesLeft === 0 && createdPrs.length === list(files["cleanup.json"].prs_closed).length;
   check("cleanup predicates are true", cleanupOkay && (status("cleanup.json") === "pass" || verdict === "Verdict: FAIL"));
   check("verdict matches recorded failure state", verdict === "Verdict: PASS" ? failures.length === 0 && notRun.length === 0 && cleanupOkay : failures.length > 0 || !cleanupOkay);
@@ -605,16 +718,36 @@ async function main(): Promise<void> {
   const planMergedAt = validTimestamp(plan.merged_at);
   const setupMergedAt = validTimestamp(setup.merged_at);
   check("preregistration and setup merged in order", planMergedAt !== undefined && setupMergedAt !== undefined && planMergedAt < setupMergedAt && str(setup.merge_commit_sha) === ids.SETUP_SHA);
-  const workflowRuns = workflowRunPages(gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100"]));
+  const workflowPages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100"]);
+  const workflowRuns = workflowRunPages(workflowPages);
   const experimentRuns = workflowRuns.filter((run) => str(run.path).split("@")[0].endsWith("tap-experiment.yml") || str(record(run.workflow).path).split("@")[0].endsWith("tap-experiment.yml"));
-  const dispatch = record(files["dispatch.json"].observed);
-  if (typeof ids.FIRST_RUN === "number") {
+  const earliest = [...experimentRuns].sort((left, right) => str(left.created_at).localeCompare(str(right.created_at)))[0];
+  if (missingDispatch !== undefined) {
+    check("the missing dispatch was accepted after preregistration and setup", setupMergedAt !== undefined &&
+      setupMergedAt < missingDispatch.acceptedAt);
+    check("missing dispatch cleanup tracks only its accepted run", createdRuns.length === 1 && createdRuns[0] === missingDispatch.id);
+    const runs = singleWorkflowRunPage(workflowPages);
+    if (missingRunLookup?.kind === "missing") {
+      check("missing dispatch run remains absent from the workflow listing", runs?.length === 0);
+    } else {
+      const listed = runs?.length === 1 ? parseFirstDispatchRun(runs[0], missingDispatch.id) : undefined;
+      check("a run found after its missing-run observation agrees with live workflow data",
+        missingRunLookup?.kind === "found" && listed !== undefined && setupMergedAt !== undefined &&
+        setupMergedAt < listed.createdAt && listed.createdAt === missingRunLookup.run.createdAt &&
+        listed.status === missingRunLookup.run.status);
+    }
+  } else if (typeof ids.FIRST_RUN === "number") {
     const firstRun = record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${ids.FIRST_RUN}`]));
     const mergedAt = validTimestamp(plan.merged_at) ?? Number.NaN;
     const createdAt = Date.parse(str(firstRun.created_at));
     check("plan merged before first run", Number.isFinite(mergedAt) && Number.isFinite(createdAt) && mergedAt < createdAt);
-    const earliest = [...experimentRuns].sort((left, right) => str(left.created_at).localeCompare(str(right.created_at)))[0];
     check("first run is earliest experiment run", earliest !== undefined && earliest.id === ids.FIRST_RUN);
+    if (dispatchFailure?.kind === "late") {
+      const updatedAt = validTimestamp(firstRun.updated_at);
+      check("expired dispatch wait agrees with setup and run chronology", setupMergedAt !== undefined &&
+        setupMergedAt < dispatchFailure.acceptedAt && setupMergedAt < createdAt && createdAt <= dispatchFailure.terminalAt &&
+        (firstRun.updated_at === undefined || updatedAt !== undefined && updatedAt > dispatchFailure.acceptedAt + dispatchWaitMs));
+    }
   } else {
     check("no dispatch run exists when no run ID is recorded", verdict !== "Verdict: PASS" && experimentRuns.length === 0 && createdRuns.length === 0 && (status("dispatch.json") === "fail" || status("preflight.json") === "fail" || status("ruleset.json") === "fail"));
   }
@@ -751,7 +884,7 @@ async function main(): Promise<void> {
       const acceptedAt = validTimestamp(dispatchRecord.accepted_at);
       const terminalAt = validTimestamp(dispatchRecord.terminal_at);
       const duration = acceptedAt === undefined || terminalAt === undefined ? Number.NaN : terminalAt - acceptedAt;
-      dispatchRunsValid &&= run.event === "workflow_dispatch" && run.status === "completed" && run.conclusion === "success" && Number.isFinite(duration) && duration >= 0 && duration <= 900_000;
+      dispatchRunsValid &&= run.event === "workflow_dispatch" && run.status === "completed" && run.conclusion === "success" && Number.isFinite(duration) && duration >= 0 && duration <= dispatchWaitMs;
     }
     dispatchRunsValid &&= dispatches.every((item) => item.http_status === 200 && num(item.run_id) !== undefined && str(item.run_url).length > 0 && str(item.html_url).length > 0 && str(item.record_line).startsWith("RECORD ") && validTimestamp(item.accepted_at) !== undefined && validTimestamp(item.terminal_at) !== undefined);
     check("every accepted dispatch completed successfully within 15 minutes", dispatchRunsValid);
@@ -761,22 +894,11 @@ async function main(): Promise<void> {
   } else {
     check("FAIL has a named failed predicate", failures.length > 0 && (failedStages.some((stage) => new RegExp(`Failed predicate: measurement ${stage}`, "i").test(result)) || /Failed predicate: cleanup/i.test(result)));
     if (status("dispatch.json") === "fail") {
-      check("dispatch failure evidence supports the recorded outcome", firstDispatchInvocationMatches(firstDispatch) &&
-        (dispatchRejectionCaptured(firstDispatch) || dispatchWaitExpired({
-          observed: firstDispatch,
-          reason: str(files["dispatch.json"].reason),
-          firstRunId: ids.FIRST_RUN,
-        })));
+      check("dispatch failure evidence supports the recorded outcome", dispatchFailure !== undefined);
     }
   }
 
-  const failed = checks.filter((item) => !item.ok);
-  if (failed.length > 0) {
-    for (const item of failed) console.error(`evidence check failed: ${item.name}`);
-    process.exitCode = 1;
-    return;
-  }
-  console.log(`evidence ok ${verdict === "Verdict: PASS" ? "PASS" : "FAIL"}`);
+  reportChecks(verdict);
 }
 
 await main();
