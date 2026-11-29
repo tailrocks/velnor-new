@@ -27,19 +27,6 @@ fn the_token_reaches_only_the_real_cargo_and_git_and_is_revoked_after_the_fetch(
                 .any(|line| line == "GIT_ALLOW_PROTOCOL=https"),
             "{environment}"
         );
-        let slot = environment
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("GIT_CONFIG_KEY_")?
-                    .strip_suffix("=http.followRedirects")
-            })
-            .ok_or("no http.followRedirects setting")?;
-        assert!(
-            environment
-                .lines()
-                .any(|line| line == format!("GIT_CONFIG_VALUE_{slot}=false")),
-            "{environment}"
-        );
     }
     assert!(!cargo_env.contains("PRIVATE_TOKEN"), "{cargo_env}");
     let requests = api.requests.lock().map_err(|e| e.to_string())?.clone();
@@ -50,6 +37,25 @@ fn the_token_reaches_only_the_real_cargo_and_git_and_is_revoked_after_the_fetch(
             TOKEN.to_lowercase()
         )]
     );
+    Ok(())
+}
+
+#[test]
+fn git_under_the_token_never_follows_a_redirect() -> TestResult {
+    let fixture = Fixture::new("fetch-redirects", 0)?;
+    let root = fs::canonicalize(fixture.repo.root())?;
+    let out = root.join("log/redirects.out");
+    script(
+        &root.join("trusted/bin/cargo"),
+        &format!(
+            "/usr/bin/git config --get http.followRedirects > {out} 2>&1; echo \"status=$?\" >> {out}",
+            out = out.display()
+        ),
+    )?;
+    let api = serve(204)?;
+    let output = fixture.run(&api, Some(TOKEN), None);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fixture.log("redirects.out"), "false\nstatus=0\n");
     Ok(())
 }
 

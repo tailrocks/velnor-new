@@ -92,6 +92,7 @@ fn plain_http_git_server(sha: String) -> Result<(String, Receiver<String>)> {
                 head.push(byte[0]);
             }
             let head = String::from_utf8_lossy(&head).into_owned();
+            let _ = sender.send(head.clone());
             let reply = if head.starts_with("GET ") {
                 let body = advertisement(&sha);
                 format!(
@@ -103,7 +104,6 @@ fn plain_http_git_server(sha: String) -> Result<(String, Receiver<String>)> {
                     .to_owned()
             };
             let _ = stream.write_all(reply.as_bytes());
-            let _ = sender.send(head);
         }
     });
     Ok((origin, seen))
@@ -128,11 +128,6 @@ fn assert_not_followed_to_plain_http(edits: &[(&str, &str)]) -> Result<()> {
         requests.join("\n")
     );
     Ok(())
-}
-
-#[test]
-fn an_https_server_cannot_redirect_the_token_to_plain_http() -> Result<()> {
-    assert_not_followed_to_plain_http(&[])
 }
 
 #[test]
