@@ -102,7 +102,7 @@ fn fixture(out: std::path::PathBuf, archive: &[u8]) -> (ImageVerifyPinnedArgs, F
     ]);
     (args, Fake(map))
 }
-fn field(fake: &mut Fake, path: &str) -> &mut Value {
+fn field<'a>(fake: &'a mut Fake, path: &str) -> &'a mut Value {
     fake.0
         .get_mut(&format!("{ROOT}{path}"))
         .unwrap_or_else(|| unreachable!())
