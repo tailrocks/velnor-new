@@ -25,6 +25,22 @@ use super::support::TOKEN;
 const CHILD: &str = "VELNOR_TLS_CHILD";
 const HTTPS_PORT: &str = "VELNOR_TLS_HTTPS_PORT";
 const WSS_PORT: &str = "VELNOR_TLS_WSS_PORT";
+const PUBLIC_URL: &str = "VELNOR_TLS_PUBLIC_URL";
+const PUBLIC_SERVER: &str = "https://api.github.com/";
+const CLEARED_VARIABLES: [&str; 10] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+];
+const KEPT: &str = "a_public_ca_server_still_verifies_when_ssl_cert_file_names_a_custom_ca";
+const EMPTY: &str = "an_empty_ssl_cert_file_is_treated_as_unset";
 const TRUSTED: &str = "https_and_wss_both_complete_a_handshake_with_a_root_from_ssl_cert_file";
 const REFUSED: &str = "https_and_wss_both_refuse_a_certificate_from_an_unknown_ca";
 
@@ -137,7 +153,21 @@ async fn serve_wss(listener: TcpListener, acceptor: TlsAcceptor, served: Arc<Ser
     }
 }
 
+async fn public_report(url: &str) -> Result<()> {
+    let outcome = github_json_http_response(Method::GET, url, TOKEN, None, Duration::from_secs(20))
+        .await
+        .map(|_| ());
+    match outcome {
+        Ok(()) => println!("https=ok"),
+        Err(error) => println!("https=err {}", format!("{error:?}").replace('\n', " ")),
+    }
+    Ok(())
+}
+
 async fn client_report() -> Result<()> {
+    if let Ok(url) = std::env::var(PUBLIC_URL) {
+        return public_report(&url).await;
+    }
     let https_port = std::env::var(HTTPS_PORT)?;
     let wss_port = std::env::var(WSS_PORT)?;
     let https = github_json_http_response(
@@ -197,21 +227,33 @@ async fn run_scenario(name: &str, trust_the_ca: bool) -> Result<(String, Arc<Ser
     let scratch = Scratch::new()?;
     let ca = scratch.path().join("ca.pem");
     std::fs::write(&ca, &pki.ca_pem)?;
-    let mut command = tokio::process::Command::new(std::env::current_exe()?);
+    let mut command = client_command(name)?;
     command
-        .args(["--exact", &format!("tls_handshake::{name}"), "--nocapture"])
-        .env(CHILD, "1")
         .env(HTTPS_PORT, https_port.to_string())
-        .env(WSS_PORT, wss_port.to_string())
-        .env_remove("SSL_CERT_FILE")
-        .env_remove("SSL_CERT_DIR");
+        .env(WSS_PORT, wss_port.to_string());
     if trust_the_ca {
         command.env("SSL_CERT_FILE", &ca);
     }
-    let output = command.output().await.context("run the TLS client")?;
+    let report = run_client(command).await;
     for server in servers {
         server.abort();
     }
+    Ok((report?, served))
+}
+
+fn client_command(name: &str) -> Result<tokio::process::Command> {
+    let mut command = tokio::process::Command::new(std::env::current_exe()?);
+    command
+        .args(["--exact", &format!("tls_handshake::{name}"), "--nocapture"])
+        .env(CHILD, "1");
+    for variable in CLEARED_VARIABLES {
+        command.env_remove(variable);
+    }
+    Ok(command)
+}
+
+async fn run_client(mut command: tokio::process::Command) -> Result<String> {
+    let output = command.output().await.context("run the TLS client")?;
     let report = String::from_utf8_lossy(&output.stdout).into_owned();
     if !output.status.success() {
         bail!(
@@ -219,7 +261,15 @@ async fn run_scenario(name: &str, trust_the_ca: bool) -> Result<(String, Arc<Ser
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    Ok((report, served))
+    Ok(report)
+}
+
+async fn run_public(name: &str, ssl_cert_file: &std::ffi::OsStr) -> Result<String> {
+    let mut command = client_command(name)?;
+    command
+        .env(PUBLIC_URL, PUBLIC_SERVER)
+        .env("SSL_CERT_FILE", ssl_cert_file);
+    run_client(command).await
 }
 
 #[tokio::test]
@@ -253,5 +303,28 @@ async fn https_and_wss_both_refuse_a_certificate_from_an_unknown_ca() -> Result<
     );
     assert_eq!(served.https_requests.load(Ordering::SeqCst), 0);
     assert_eq!(served.wss_upgrades.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_public_ca_server_still_verifies_when_ssl_cert_file_names_a_custom_ca() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let scratch = Scratch::new()?;
+    let ca = scratch.path().join("ca.pem");
+    std::fs::write(&ca, pki()?.ca_pem)?;
+    let report = run_public(KEPT, ca.as_os_str()).await?;
+    assert!(report.contains("https=ok"), "{report}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_empty_ssl_cert_file_is_treated_as_unset() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let report = run_public(EMPTY, std::ffi::OsStr::new("")).await?;
+    assert!(report.contains("https=ok"), "{report}");
     Ok(())
 }

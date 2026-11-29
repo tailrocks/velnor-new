@@ -62,6 +62,10 @@ uuid = { workspace = true }
 velnor-cache-rules = { path = "../velnor-cache-rules", version = "=0.0.0" }
 zip = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+openssl-probe = { workspace = true }
+rustls-native-certs = { workspace = true }
+
 [dev-dependencies]
 rcgen = { workspace = true }
 rsa = { workspace = true }
