@@ -237,11 +237,11 @@ function measuredCommit(value: Json | undefined, sha: Json | undefined): RecordJ
 
 function enabledBeforeChecks(time: Json | undefined, checks: Json | undefined, head: Json | undefined): boolean {
   const enabledAt = captureTimestamp(time);
-  return enabledAt !== undefined && requiredChecks.every(({ name, app }) => {
-    const matching = checkRunsOf(checks).filter((item) => item.name === name && record(item.app).id === app && item.head_sha === head);
-    return matching.length > 0 && matching.every((item) => item.status === "completed" &&
-      (captureTimestamp(item.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt);
-  });
+  const required = requiredChecks.map(({ name, app }) =>
+    checkRunsOf(checks).filter((item) => item.name === name && record(item.app).id === app && item.head_sha === head));
+  return enabledAt !== undefined && required.every((matching) =>
+    matching.length > 0 && matching.every((item) => item.status === "completed" && captureTimestamp(item.completed_at) !== undefined)) &&
+    required.some((matching) => matching.some((item) => (captureTimestamp(item.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt));
 }
 
 function enableEvent(pr: RecordJson): Json | undefined {
@@ -742,7 +742,8 @@ function checkDispatchReadbacks(
     const actualWaitIsTimely = run === undefined || capture.kind !== "terminal" || !timely(capture) ||
       capture.terminalAt - Math.min(capture.acceptedAt, run.createdAt + 999) <= dispatchWaitMs;
     const observationBound = capture.kind === "terminal" ?
-      runBound && Math.max(run.createdAt, run.startedAt ?? 0, run.updatedAt ?? 0) <= capture.terminalAt &&
+      runBound && capture.acceptedAt <= (run.updatedAt ?? run.startedAt ?? run.createdAt) + 999 &&
+        Math.max(run.createdAt, run.startedAt ?? 0, run.updatedAt ?? 0) <= capture.terminalAt &&
         (timely(capture) || run.updatedAt === undefined || run.updatedAt > capture.acceptedAt + dispatchWaitMs) :
       lookup.kind === "missing" ?
         !listedIds.includes(capture.id) && !runsCancelled.includes(capture.id) :

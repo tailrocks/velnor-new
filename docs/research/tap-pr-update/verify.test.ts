@@ -943,6 +943,52 @@ test("review witness: enablement must precede required check completion", () => 
   }
 });
 
+for (const [which, head, start] of [["fresh", 1, 0], ["rerun", 3, 300], ["strict", 9, 1800]] as const) {
+  test(`staggered ${which} checks allow enablement while one check remains pending`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const file = fixture.read(`${which}.json`);
+      const observed = object(file.observed);
+      if (which === "rerun") {
+        for (const key of ["a", "b"]) object(object(object(observed[key]).pull_request).autoMergeRequest).enabledAt = timestamp(start + 15);
+      }
+      const checks = which === "fresh" ? object(observed.check_runs) : which === "rerun" ?
+        object(object(observed.a).check_runs) : object(object(observed.strict_b).check_runs_after_rebuild);
+      const entries = checks.check_runs;
+      if (!Array.isArray(entries)) throw new Error("Expected required checks");
+      const dco = entries.map(object).find((entry) => entry.name === "DCO");
+      if (dco === undefined) throw new Error("Expected DCO check");
+      dco.completed_at = timestamp(start + 10);
+      const live = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(head)}/check-runs?per_page=100`)];
+      if (!Array.isArray(live)) throw new Error("Expected live checks");
+      const liveEntries = object(live[0]).check_runs;
+      if (!Array.isArray(liveEntries)) throw new Error("Expected live required checks");
+      const liveDco = liveEntries.map(object).find((entry) => entry.name === "DCO");
+      if (liveDco === undefined) throw new Error("Expected live DCO check");
+      liveDco.completed_at = timestamp(start + 10);
+      fixture.write(`${which}.json`, file);
+      exactProjection(fixture);
+    });
+    expect(result.stderr).toBe("");
+    expect(result.exit).toBe(0);
+    expect(result.stdout.trim()).toBe("evidence ok PASS");
+  }, 120_000);
+}
+
+test("a claimed acceptance after a short run completed is rejected", () => {
+  const result = replay((fixture) => {
+    longDispatch(fixture, true);
+    const dispatch = fixture.read("dispatch.json");
+    const observed = object(dispatch.observed);
+    observed.accepted_at = timestamp(59);
+    observed.terminal_at = timestamp(60);
+    fixture.write("dispatch.json", dispatch);
+    object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]).updated_at = timestamp(50);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("recorded dispatch matches its live run, attempt and bounded observation");
+});
+
 test("review witness: response and lifecycle must corroborate claimed dispatch acceptance", () => {
   const result = replay((fixture) => {
     longDispatch(fixture, true);
