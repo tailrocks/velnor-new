@@ -1124,6 +1124,85 @@ test("negative control creation must be within the experiment", () => {
   expect(result.exit).not.toBe(0);
 });
 
+test("measured FAIL accepts a closed negative control without a merge timestamp", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const owned = fixture.read("owned.json");
+    owned.status = "fail";
+    owned.reason = "The administrator merge was rejected";
+    fixture.write("owned.json", owned);
+    const direct = fixture.read("direct.json");
+    direct.status = "not_run";
+    direct.reason = "measurement 6 failed";
+    direct.observed = {};
+    fixture.write("direct.json", direct);
+    writeFileSync(join(fixture.dir, "result.md"), "Verdict: FAIL\nFailed predicate: measurement 6\n");
+    const ids = readFileSync(join(fixture.dir, "raw", "ids.env"), "utf8").replace(/^DIRECT_RUN=.*\n/m, "");
+    writeFileSync(join(fixture.dir, "raw", "ids.env"), ids);
+    withoutDirectRun(fixture);
+    const negative = object(object(owned.observed).negative_control);
+    const finalPull = object(negative.final_pull_request);
+    finalPull.state = "CLOSED";
+    finalPull.mergedAt = null;
+    finalPull.mergeCommit = null;
+    negative.admin_merge_exit_code = 1;
+    fixture.write("owned.json", owned);
+    const live = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]);
+    live.merged_by = null;
+    live.merged_at = null;
+    live.merge_commit_sha = null;
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+}, 120_000);
+
+test("a merged negative-control claim without a timestamp is rejected", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const owned = fixture.read("owned.json");
+    owned.status = "fail";
+    owned.reason = "The administrator merge was rejected";
+    fixture.write("owned.json", owned);
+    const direct = fixture.read("direct.json");
+    direct.status = "not_run";
+    direct.reason = "measurement 6 failed";
+    direct.observed = {};
+    fixture.write("direct.json", direct);
+    writeFileSync(join(fixture.dir, "result.md"), "Verdict: FAIL\nFailed predicate: measurement 6\n");
+    const ids = readFileSync(join(fixture.dir, "raw", "ids.env"), "utf8").replace(/^DIRECT_RUN=.*\n/m, "");
+    writeFileSync(join(fixture.dir, "raw", "ids.env"), ids);
+    withoutDirectRun(fixture);
+    const negative = object(object(owned.observed).negative_control);
+    const finalPull = object(negative.final_pull_request);
+    finalPull.mergedAt = null;
+    const live = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]);
+    live.merged_at = null;
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).not.toBe("");
+}, 120_000);
+
+function withoutDirectRun(fixture: Fixture): void {
+  const dispatch = fixture.read("dispatch.json");
+  const evidence = object(dispatch.observed);
+  if (!Array.isArray(evidence.dispatches)) throw new Error("Expected dispatch evidence");
+  evidence.dispatches = evidence.dispatches.filter((entry) => object(entry).run_id !== 111) as Json[];
+  fixture.write("dispatch.json", dispatch);
+  const key = apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100");
+  const pages = fixture.api[key];
+  if (!Array.isArray(pages)) throw new Error("Expected workflow run pages");
+  const page = object(pages[0]);
+  if (!Array.isArray(page.workflow_runs)) throw new Error("Expected workflow runs");
+  page.workflow_runs = page.workflow_runs.filter((run) => object(run).id !== 111) as Json[];
+  page.total_count = page.workflow_runs.length;
+  const cleanup = fixture.read("cleanup.json");
+  const created = object(cleanup.created);
+  if (!Array.isArray(created.runs)) throw new Error("Expected cleanup run IDs");
+  created.runs = created.runs.filter((run) => run !== 111) as Json[];
+  fixture.write("cleanup.json", cleanup);
+}
+
 for (const [order, createdAt] of [["after required activity", timestamp(3620)], ["after exact merge", timestamp(3750)]] as const) {
   test(`negative control creation is rejected ${order}`, () => {
     const result = replay((fixture) => {

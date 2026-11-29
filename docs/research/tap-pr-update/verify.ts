@@ -1182,9 +1182,13 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
   ].filter((time): time is number => time !== undefined).sort((left, right) => left - right)[0];
   const recordedCreation = captureTimestamp(livePull.created_at);
   const exactMerge = captureTimestamp(pullRequest(negative.final_pull_request).mergedAt);
+  const claimedMerge = needsGreen || pullRequest(negative.final_pull_request).state === "MERGED" ||
+    pullRequest(negative.final_pull_request).mergedAt !== null && pullRequest(negative.final_pull_request).mergedAt !== undefined ||
+    livePull.merged_at !== null && livePull.merged_at !== undefined;
   check("negative control creation follows setup and precedes required activity and its exact merge",
-    setupAt !== undefined && recordedCreation !== undefined && firstActivity !== undefined && exactMerge !== undefined &&
-      recordedCreation >= setupAt && recordedCreation <= firstActivity && recordedCreation <= exactMerge);
+    setupAt !== undefined && recordedCreation !== undefined && firstActivity !== undefined &&
+      recordedCreation >= setupAt && recordedCreation <= firstActivity &&
+      (!claimedMerge || exactMerge !== undefined && recordedCreation <= exactMerge));
   const jobGroups = list(negative.jobs_by_run).map(record);
   const seenIds = new Set<Json>();
   for (const [index, path] of checkWorkflowPaths.entries()) {
