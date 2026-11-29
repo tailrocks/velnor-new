@@ -16,7 +16,7 @@ use super::frames::Delivery;
 use super::jit::Jit;
 use super::trusted::Header;
 use super::watch::{Breach, Limits, WATCH_EVERY, Watch};
-use super::{Layout, cleanup, dirs, net, run_dir};
+use super::{Layout, cleanup, dirs, net, output, run_dir};
 use crate::started::{self, FD_ENV, Watch as StartedWatch};
 
 const SETPRIV: &str = "/usr/bin/setpriv";
@@ -118,11 +118,17 @@ async fn launch(
     let runner = std::env::current_exe().context("find the runner binary")?;
     let mut interrupts = Interrupts::listen()?;
     let (announce, started) = started::pipe()?;
+    let (stdout, stderr) = output::capture(run_dir::create_file(
+        args.reservation,
+        run_dir::OUTPUT_FILE,
+    )?)?;
     let mut child = tokio::process::Command::new(SETPRIV)
         .args(chain(layout, &runner, &args.command)?)
         .env_clear()
         .env(FD_ENV, announce.as_raw_fd().to_string())
         .stdin(stdin)
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
         .kill_on_drop(true)
         .spawn()
         .context("start the sandbox")?;
@@ -180,13 +186,13 @@ fn deliver(args: &SandboxArgs, delivery: Option<Delivery>) -> Result<Option<Jit>
         args.reservation,
         Header::parse(&delivery.trusted)?.describe()
     );
-    run_dir::create(args.reservation)?;
     run_dir::write(args.reservation, run_dir::TRUSTED_FILE, &delivery.trusted)?;
     Ok(Some(Jit(delivery.jit)))
 }
 
 async fn supervise(args: &SandboxArgs, delivery: Option<Delivery>) -> Result<Finished> {
     let layout = dirs::layout(args)?;
+    run_dir::create(args.reservation)?;
     let jit = deliver(args, delivery)?;
     let cgroup = Cgroup::create(layout.cgroup.clone(), args.max_jobs)?;
     launch(args, &layout, &cgroup, jit).await
@@ -218,9 +224,20 @@ pub async fn run(args: &SandboxArgs) -> Result<ExitCode> {
         .then(|| Delivery::read(std::io::stdin().lock()))
         .transpose()?;
     let outcome = supervise(args, delivery).await;
+    let output = outcome
+        .as_ref()
+        .is_ok_and(|finished| !finished.status.success())
+        .then(|| output::head(args.reservation));
     let cleaned = cleanup::reservation(args.reservation);
     let finished = outcome?;
-    record(args.reservation, finished.breach, finished.started.seen());
+    let started = finished.started.seen();
+    if let Some(output) = output
+        && !started
+        && !output.is_empty()
+    {
+        eprintln!("velnor sandbox: the runner failed before the job started: {output:?}");
+    }
+    record(args.reservation, finished.breach, started);
     if let Some(breach) = finished.breach {
         eprintln!("{}", breach.message(args.disk_limit_gib));
         return Ok(ExitCode::from(BREACH_EXIT));

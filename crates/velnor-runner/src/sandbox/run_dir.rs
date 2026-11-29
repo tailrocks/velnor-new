@@ -17,6 +17,7 @@ use super::tree::directory_flags;
 pub(super) const TRUSTED_FILE: &str = "trusted.json";
 pub(super) const BREACH_FILE: &str = "breach.json";
 pub(super) const STARTED_FILE: &str = "started.json";
+pub(super) const OUTPUT_FILE: &str = "output.log";
 
 const PRIVATE: u32 = 0o700;
 const GROUP_AND_OTHERS: u32 = 0o077;
@@ -67,6 +68,20 @@ pub(super) fn create(reservation: u64) -> Result<()> {
         .mode(PRIVATE)
         .create(&directory)
         .with_context(|| format!("create {}", directory.display()))
+}
+
+pub(super) fn create_file(reservation: u64, name: &str) -> Result<std::fs::File> {
+    let directory = run_dir_of(reservation);
+    let parent = openat(CWD, &directory, directory_flags(), Mode::empty())
+        .with_context(|| format!("open {}", directory.display()))?;
+    openat(
+        &parent,
+        name,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+        Mode::RUSR | Mode::WUSR,
+    )
+    .map(std::fs::File::from)
+    .with_context(|| format!("create {name} in {}", directory.display()))
 }
 
 pub(super) fn write(reservation: u64, name: &str, bytes: &[u8]) -> Result<()> {

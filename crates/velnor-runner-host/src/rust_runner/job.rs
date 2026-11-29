@@ -18,6 +18,23 @@ use crate::error::{HostError, RustRunnerFailure};
 mod tests;
 
 const BREACH_EXIT: i32 = 125;
+const DIAGNOSTICS_KEPT: usize = 64 * 1024;
+const DIAGNOSTICS_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+async fn kept(mut stream: tokio::process::ChildStderr) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+
+    let mut bytes = Vec::new();
+    let mut chunk = vec![0_u8; 8192];
+    while let Ok(read) = stream.read(&mut chunk).await {
+        if read == 0 {
+            break;
+        }
+        let room = DIAGNOSTICS_KEPT - bytes.len();
+        bytes.extend_from_slice(&chunk[..read.min(room)]);
+    }
+    bytes
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,6 +61,7 @@ struct StartedRecord {
 #[derive(Debug)]
 pub struct RunningJob {
     child: tokio::process::Child,
+    stderr: Option<tokio::task::JoinHandle<Vec<u8>>>,
     binary: String,
     launcher: RustRunnerLauncher,
     reservation: ReservationId,
@@ -62,9 +80,11 @@ impl RustRunnerLauncher {
         let binary = self.installed_runner_digest()?;
         let frames = frames::encode(jit.expose(), &facts.to_file())
             .ok_or_else(|| failure(RustRunnerFailure::FrameDelivery))?;
-        let child = self.spawn_sandbox(reservation, &paths, user, frames)?;
+        let mut child = self.spawn_sandbox(reservation, &paths, user, frames)?;
+        let stderr = child.stderr.take().map(|stream| tokio::spawn(kept(stream)));
         Ok(RunningJob {
             child,
+            stderr,
             binary,
             launcher: self.clone(),
             reservation,
@@ -100,6 +120,8 @@ impl RustRunnerLauncher {
             .args(["--", GUEST_RUNNER, "run", "--jit", "-"])
             .args(["--work-dir", JobPaths::job_work_dir()])
             .stdin(Stdio::from(reader))
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
             .process_group(0);
         tokio::process::Command::from(command)
             .kill_on_drop(true)
@@ -137,6 +159,16 @@ impl RunningJob {
         tokio::task::spawn_blocking(move || launcher.read_started(reservation))
             .await
             .unwrap_or(true)
+    }
+
+    pub(crate) async fn diagnostics(&mut self) -> String {
+        let Some(handle) = self.stderr.take() else {
+            return String::new();
+        };
+        match tokio::time::timeout(DIAGNOSTICS_WAIT, handle).await {
+            Ok(Ok(bytes)) => String::from_utf8_lossy(&bytes).into_owned(),
+            _ => String::new(),
+        }
     }
 
     pub async fn stop(mut self) -> Result<(), HostError> {

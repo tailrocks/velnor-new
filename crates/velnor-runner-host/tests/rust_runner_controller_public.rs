@@ -33,6 +33,8 @@ mod limit;
 mod once;
 #[path = "rust_runner_controller_public/organization.rs"]
 mod organization;
+#[path = "rust_runner_controller_public/output.rs"]
+mod output;
 #[path = "rust_runner_controller_public/runners.rs"]
 mod runners;
 #[path = "rust_runner_controller_public/scope.rs"]
@@ -145,6 +147,10 @@ public_test!(
 public_test!(
     rust_runner_controller_ends_a_job_that_outlives_the_runtime_cap,
     started::ends_a_job_that_outlives_the_runtime_cap
+);
+public_test!(
+    rust_runner_controller_keeps_the_output_of_a_job_out_of_the_host_log,
+    output::keeps_the_output_of_a_job_out_of_the_host_log
 );
 public_test!(
     rust_runner_controller_keeps_the_runner_health_across_a_config_reload,

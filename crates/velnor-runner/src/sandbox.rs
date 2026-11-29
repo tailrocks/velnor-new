@@ -16,6 +16,7 @@ mod mountinfo;
 #[cfg(target_os = "linux")]
 mod mounts;
 mod net;
+mod output;
 mod parent;
 mod plan;
 mod run_dir;

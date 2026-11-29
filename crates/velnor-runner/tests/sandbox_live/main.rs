@@ -9,6 +9,7 @@ mod identity;
 mod isolation;
 mod limits;
 mod network;
+mod output;
 mod processes;
 mod runner_signals;
 mod start;

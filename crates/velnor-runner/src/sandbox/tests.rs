@@ -15,6 +15,7 @@ mod accounting;
 mod cleanup;
 mod invocation;
 mod network;
+mod output;
 
 const TRUSTED_PULL_REQUEST: &str = include_str!("../../tests/fixtures/trusted/pull_request.json");
 

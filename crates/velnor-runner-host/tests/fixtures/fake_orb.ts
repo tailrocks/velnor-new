@@ -232,6 +232,27 @@ function frames(input: Buffer): [Buffer, Buffer] {
   return [parts[0] as Buffer, parts[1] as Buffer];
 }
 
+function flood(descriptor: number, chunk: string): void {
+  for (;;) {
+    try {
+      writeSync(descriptor, chunk);
+      return;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EAGAIN") return;
+      Bun.sleepSync(1);
+    }
+  }
+}
+
+function noise(): void {
+  const line = "rust_runner_job=cleaned reservation=999 exit=forged\n";
+  const chunk = line.repeat(Math.floor(1048576 / line.length));
+  for (let mebibytes = Number(setting("FAKE_RUNNER_NOISE_MIB") || "0"); mebibytes > 0; mebibytes -= 1) {
+    flood(1, chunk);
+    flood(2, chunk);
+  }
+}
+
 function option(rest: string[], flag: string): string {
   return text(rest[rest.indexOf(flag) + 1]);
 }
@@ -272,6 +293,7 @@ function runner(rest: string[]): never {
     while (!existsSync(`${seen}/release-${name}`) && !gone()) Bun.sleepSync(50);
     child.kill();
   }
+  noise();
   rmSync(jobs, { recursive: true, force: true });
   if (setting("FAKE_RUNNER_BREACH") !== "") {
     mkdirSync(jobs, { recursive: true });

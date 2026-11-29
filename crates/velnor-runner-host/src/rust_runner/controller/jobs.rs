@@ -27,6 +27,10 @@ async fn supervise(
                 None if !status.success() && job.started().await => JobExit::RanAndFailed(status),
                 None => JobExit::Exited(status),
             };
+            let diagnostics = job.diagnostics().await;
+            if !diagnostics.is_empty() {
+                eprintln!("rust_runner_job=output reservation={reservation} {diagnostics:?}");
+            }
             exit
         } else {
             let _ = job.stop().await;
