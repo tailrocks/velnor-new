@@ -61,6 +61,16 @@ function workflowRunPages(value: Json): RecordJson[] {
   return list(value).flatMap((page) => list(record(page).workflow_runs)).map(record);
 }
 
+function validWorkflowRunPages(value: Json): boolean {
+  return Array.isArray(value) && value.length > 0 && value.every((page) =>
+    !Array.isArray(page) && typeof page === "object" && page !== null && Array.isArray(record(page).workflow_runs));
+}
+
+function validCheckRunPages(value: Json): boolean {
+  return Array.isArray(value) && value.length > 0 && value.every((page) =>
+    !Array.isArray(page) && typeof page === "object" && page !== null && Array.isArray(record(page).check_runs));
+}
+
 function apiObject(value: Json | undefined): RecordJson {
   if (Array.isArray(value)) return record(value[0]);
   return record(value);
@@ -235,13 +245,17 @@ function measuredCommit(value: Json | undefined, sha: Json | undefined): RecordJ
   return live.sha === sha && equal(metadata(captured), metadata(live)) ? captured : {};
 }
 
-function enabledBeforeChecks(time: Json | undefined, checks: Json | undefined, head: Json | undefined): boolean {
+function enabledBeforeChecks(time: Json | undefined, checks: Json | undefined, head: Json | undefined, number: Json | undefined): boolean {
   const enabledAt = captureTimestamp(time);
   const required = requiredChecks.map(({ name, app }) =>
     checkRunsOf(checks).filter((item) => item.name === name && record(item.app).id === app && item.head_sha === head));
+  const runs = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${str(head)}&per_page=100`]));
+  const other = runs.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-other.yml" && run.head_sha === head && run.event === "pull_request" && list(run.pull_requests).map(record).some((pr) => pr.number === number))
+    .sort((a, b) => str(b.created_at).localeCompare(str(a.created_at)) || (num(b.id) ?? 0) - (num(a.id) ?? 0))[0];
+  const designated = required[1]?.filter((item) => record(item.check_suite).id === other?.check_suite_id).sort((a, b) => (num(b.id) ?? 0) - (num(a.id) ?? 0))[0];
   return enabledAt !== undefined && required.every((matching) =>
     matching.length > 0 && matching.every((item) => item.status === "completed" && captureTimestamp(item.completed_at) !== undefined)) &&
-    required[1]?.some((item) => (captureTimestamp(item.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt) === true;
+    typeof other?.check_suite_id === "number" && designated !== undefined && (captureTimestamp(designated.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt;
 }
 
 function enableEvent(pr: RecordJson): Json | undefined {
@@ -249,6 +263,25 @@ function enableEvent(pr: RecordJson): Json | undefined {
     ["AutoSquashEnabledEvent", "AutoMergeEnabledEvent"].includes(str(event.__typename)) &&
     ((record(event.actor ?? event.enabler).__typename === "Bot" && record(event.actor ?? event.enabler).login === "tailrocks-lab-tap-bot") ||
       (record(event.actor ?? event.enabler).__typename === "User" && record(event.actor ?? event.enabler).login === "tailrocks-lab-tap-bot[bot]")))?.createdAt;
+}
+
+function appMerger(pr: RecordJson, live: RecordJson | undefined): boolean {
+  const graphql = record(pr.mergedBy);
+  const rest = record(live?.merged_by);
+  return graphql.__typename === "Bot" && graphql.login === "tailrocks-lab-tap-bot" &&
+    rest.type === "Bot" && rest.login === "tailrocks-lab-tap-bot[bot]";
+}
+
+function proposalDescendsFromSetup(head: Json | undefined): boolean {
+  if (!fullSha(head)) return false;
+  const commit = record(ghMaybe(["api", `repos/tailrocks/velnor-lab/commits/${str(head)}`]));
+  const parents = list(commit.parents).map(record);
+  const parent = parents[0]?.sha;
+  if (commit.sha !== head || parents.length !== 1 || !fullSha(parent)) return false;
+  const base = "48af9e9870beea1a74e55865af15df8cb836c15b";
+  const comparison = record(ghMaybe(["api", `repos/tailrocks/velnor-lab/compare/${base}...${str(parent)}`]));
+  return ["ahead", "identical"].includes(str(comparison.status)) && record(comparison.base_commit).sha === base &&
+    record(comparison.merge_base_commit).sha === base;
 }
 
 function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePulls: Map<number, RecordJson>): void {
@@ -260,6 +293,7 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePull
   const timeline = list(record(pr.timelineItems).nodes);
   const mergeCommit = measuredCommit(fresh.merge_commit, ids.FRESH_MERGE);
   const proposalCommit = measuredCommit(fresh.proposal_commit, ids.FRESH_HEAD);
+  check("fresh proposal descends from branch-only setup", proposalDescendsFromSetup(ids.FRESH_HEAD));
   const expectedHead = ids.FRESH_HEAD;
   const required = [
     { name: "Formula checks", app: 15368 },
@@ -287,10 +321,9 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePull
   const enabledBy = record(recordLine.enabledBy);
   const live = typeof ids.FRESH_PR === "number" ? livePulls.get(ids.FRESH_PR) : undefined;
   const liveAuthor = record(live?.user);
-  const liveMerger = record(live?.merged_by);
   check("fresh PR author and merge bot", record(pr.author).login === "tailrocks-lab-tap-bot[bot]" && record(pr.mergedBy).__typename === "Bot" && record(pr.mergedBy).login === "tailrocks-lab-tap-bot" &&
     liveAuthor.type === "Bot" && liveAuthor.login === record(pr.author).login &&
-    liveMerger.type === "Bot" && liveMerger.login === `${str(record(pr.mergedBy).login)}[bot]`);
+    appMerger(pr, live));
   const experimentRuns = runs.filter((run) => [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"].includes(str(run.path).split("@")[0]) && run.event === "pull_request" && run.head_sha === expectedHead);
   const formulaRuns = experimentRuns.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-check.yml");
   const otherRuns = experimentRuns.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-other.yml");
@@ -299,12 +332,21 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePull
   check("fresh auto-merge record", recordLine.path === "enabled" && recordLine.expectedHeadOid === expectedHead && recordLine.mergeMethod === "SQUASH" && recordLine.commitHeadline === "experiment fresh one" && recordLine.commitBody === trailer && enabledBy.__typename === "Bot" && enabledBy.login === "tailrocks-lab-tap-bot");
   check("fresh signed squash commit", oneParent && mergeOid === ids.FRESH_MERGE && mergedMessage.split("\n")[0] === "experiment fresh one" && mergedMessage.split("\n").includes(trailer) && proposalMessage.split("\n")[0] === "experiment fresh one" && proposalMessage.split("\n").includes(trailer) && proposalAuthor.name === "tailrocks-lab-tap-bot[bot]" && proposalCommitter.name === "tailrocks-lab-tap-bot[bot]" && proposalAuthor.email === botEmail && proposalCommitter.email === botEmail && /^[0-9]+\+tailrocks-lab-tap-bot\[bot\]@users\.noreply\.github\.com$/.test(botEmail));
   check("fresh bounded merge and actor", Number.isFinite(mergedAt) && Number.isFinite(lastCheck) && mergedAt >= lastCheck && mergedAt - lastCheck <= 600_000 && (squashEvents.some((event) => typedActor(event.actor)) || mergeEvents.some((event) => typedActor(event.enabler))));
-  check("fresh has no human review", !timeline.map(record).some((item) => item.__typename === "PullRequestReview"));
   const reviews = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/pulls/${String(ids.FRESH_PR)}/reviews?per_page=100`]);
+  const timelineReviews = timeline.map(record).filter((item) => item.__typename === "PullRequestReview");
+  const liveReviews = flattenPages(reviews).map(record);
+  const matchesReview = (event: RecordJson, review: RecordJson): boolean =>
+    record(event.author).login === record(review.user).login && event.state === review.state &&
+    captureTimestamp(event.submittedAt) !== undefined && captureTimestamp(event.submittedAt) === captureTimestamp(review.submitted_at) && review.commit_id === expectedHead;
+  check("fresh has no human review", timelineReviews.every((event) => {
+    const matching = liveReviews.filter((review) => record(review.user).type === "Bot" && typeof review.id === "number" && matchesReview(event, review));
+    const identicalEvents = timelineReviews.filter((other) => record(event.author).login === record(other.author).login && event.state === other.state && event.submittedAt === other.submittedAt);
+    return matching.length === identicalEvents.length && new Set(matching.map((review) => review.id)).size === matching.length;
+  }));
   check("fresh live reviews contain no human review before merge", Array.isArray(reviews) && reviews.length > 0 && reviews.every(Array.isArray) &&
-    flattenPages(reviews).map(record).every((review) => record(review.user).type === "Bot" ||
+    liveReviews.every((review) => record(review.user).type === "Bot" && typeof review.id === "number" && timelineReviews.some((event) => matchesReview(event, review)) ||
       (captureTimestamp(review.submitted_at) ?? Number.NEGATIVE_INFINITY) > mergedAt));
-  check("fresh auto-merge precedes required checks", enabledBeforeChecks(enableEvent(pr), fresh.check_runs, expectedHead));
+  check("fresh auto-merge precedes required checks", enabledBeforeChecks(enableEvent(pr), fresh.check_runs, expectedHead, ids.FRESH_PR));
 }
 
 function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, livePulls: Map<number, RecordJson>): void {
@@ -320,6 +362,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const cRecord = evidenceRecord(c.record);
   const aRecord = evidenceRecord(a.record);
   const bRecord = evidenceRecord(b.record);
+  check("rerun proposals descend from branch-only setup", [aRecord.resultingHead, cRecord.resultingHead].every(proposalDescendsFromSetup));
   const aPr = pullRequest(a.pull_request);
   const bPr = pullRequest(b.pull_request);
   const cPr = pullRequest(c.pull_request);
@@ -342,7 +385,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const heldRequest = record(aPr.autoMergeRequest);
   check("rerun same auto-merge request", heldRequest.mergeMethod === "SQUASH" && heldRequest.commitHeadline === aPr.title &&
     equal(heldRequest, record(bPr.autoMergeRequest)) && aRecord.resultingHead === bRecord.resultingHead &&
-    enabledBeforeChecks(heldRequest.enabledAt, a.check_runs, aRecord.resultingHead));
+    enabledBeforeChecks(heldRequest.enabledAt, a.check_runs, aRecord.resultingHead, ids.RERUN_PR));
   const disabledMutation = record(disableResponse.pullRequest);
   check("rerun disables before leased replacement", cRecord.leaseSha === aRecord.resultingHead &&
     fullSha(cRecord.attemptedSha) && cRecord.attemptedSha === cRecord.resultingHead && cRecord.resultingHead !== aRecord.resultingHead &&
@@ -350,7 +393,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
     typeof ids.RERUN_PR === "number" && typeof disabledMutation.id === "string" && disabledMutation.id === livePulls.get(ids.RERUN_PR)?.node_id && disabledMutation.autoMergeRequest === null &&
     matchesPullSnapshot(disabledRead, ids.RERUN_PR, aRecord.resultingHead) && disabledRead.title === aPr.title && disabledRead.autoMergeRequest === null);
   const rerunCommit = measuredCommit(c.merge_commit, record(cPr.mergeCommit).oid);
-  check("rerun merged new proposal", matchesPullSnapshot(cPr, ids.RERUN_PR, cRecord.resultingHead) && cPr.title === "experiment rerun three" && cPr.state === "MERGED" && captureTimestamp(cPr.mergedAt) !== undefined && cRecord.path === "enabled" && cRecord.commitHeadline === "experiment rerun three" && cRequiredGreen && str(record(rerunCommit.commit).message).split("\n")[0] === "experiment rerun three");
+  check("rerun merged new proposal", matchesPullSnapshot(cPr, ids.RERUN_PR, cRecord.resultingHead) && cPr.title === "experiment rerun three" && cPr.state === "MERGED" && captureTimestamp(cPr.mergedAt) !== undefined && cRecord.path === "enabled" && cRecord.expectedHeadOid === cRecord.resultingHead && cRecord.commitHeadline === "experiment rerun three" && appMerger(cPr, typeof ids.RERUN_PR === "number" ? livePulls.get(ids.RERUN_PR) : undefined) && cRequiredGreen && str(record(rerunCommit.commit).message).split("\n")[0] === "experiment rerun three");
 
   if (status("strict.json") !== "pass") return;
   const strict = record(files["strict.json"]?.observed);
@@ -359,6 +402,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const strictAPr = pullRequest(strictA.pre_merge_pull_request);
   const strictBPr = pullRequest(strictB.pre_merge_pull_request);
   const strictBRecord = evidenceRecord(strictB.record);
+  check("strict proposals descend from branch-only setup", [pullRequest(strictA.pre_merge_pull_request).headRefOid, pullRequest(strictB.pre_merge_pull_request).headRefOid, strictBRecord.resultingHead].every(proposalDescendsFromSetup));
   const strictAPreChecks = checkRunsOf(strictA.check_runs);
   const strictBPreChecks = checkRunsOf(strictB.check_runs_before_merge);
   const strictRequired = [
@@ -372,8 +416,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const strictAMergeResponse = record(record(list(strictARecord.events).map(record).find((item) => item.type === "merge_directly")).response);
   const strictAMergedPr = record(record(strictAMergeResponse.data).mergePullRequest).pullRequest;
   const strictBFinalPr = pullRequest(strictB.final_pull_request);
-  const strictBLiveMerger = record(typeof ids.STRICT_B_PR === "number" ? livePulls.get(ids.STRICT_B_PR)?.merged_by : undefined);
-  check("strict-b live merger is the App", strictBLiveMerger.type === "Bot" && strictBLiveMerger.login === "tailrocks-lab-tap-bot[bot]");
+  check("strict-b live merger is the App", appMerger(strictBFinalPr, typeof ids.STRICT_B_PR === "number" ? livePulls.get(ids.STRICT_B_PR) : undefined));
   const strictBChecks = checkRunsOf(strictB.check_runs_after_rebuild);
   const strictBGreen = strictRequired.every((wanted) => strictBChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === strictBRecord.resultingHead && item.conclusion === "success"));
   const strictBCommit = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${String(ids.STRICT_B_HEAD_NEW)}`]));
@@ -392,10 +435,10 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   check("strict clean direct merge", strictARecord.path === "merged_directly" && captureTimestamp(record(strictAMergedPr).mergedAt) !== undefined && record(strictAMergedPr).state === "MERGED" && record(record(strictAMergedPr).mergeCommit).oid === ids.STRICT_A_MERGE);
   check("strict stale queue rebuilt on live merged parent", strictB.old_head === strictBPr.headRefOid && strictBRecord.leaseSha === strictB.old_head &&
     strictBRecord.resultingHead === ids.STRICT_B_HEAD_NEW && fullSha(ids.STRICT_B_HEAD_NEW) && strictBCommit.sha === ids.STRICT_B_HEAD_NEW &&
-    str(record(list(strictBCommit.parents)[0]).sha) === ids.STRICT_A_MERGE &&
+    list(strictBCommit.parents).length === 1 && str(record(list(strictBCommit.parents)[0]).sha) === ids.STRICT_A_MERGE && strictBRecord.expectedHeadOid === strictBRecord.resultingHead &&
     record(strictAFormula).path === "Formula/strict-a.txt" && strictBContentMatches && strictBRecord.path === "enabled" && strictBGreen &&
     strictBFinalPr.state === "MERGED" && captureTimestamp(strictBFinalPr.mergedAt) !== undefined &&
-    enabledBeforeChecks(enableEvent(strictBFinalPr), strictB.check_runs_after_rebuild, strictBRecord.resultingHead));
+    enabledBeforeChecks(enableEvent(strictBFinalPr), strictB.check_runs_after_rebuild, strictBRecord.resultingHead, ids.STRICT_B_PR));
 
   if (status("owned.json") !== "pass") return;
   const owned = record(files["owned.json"]?.observed);
@@ -403,8 +446,10 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const ownedApproved = record(owned.owned_approved);
   const ownedStale = record(owned.owned_stale);
   const negative = record(owned.negative_control);
+  check("negative control descends from branch-only setup", proposalDescendsFromSetup(ids.NEG_HEAD));
   const ownedFirstPr = pullRequest(ownedFirst.pull_request);
   const ownedFirstRecord = evidenceRecord(ownedFirst.record);
+  check("owned proposals descend from branch-only setup", [ownedFirstRecord.resultingHead, evidenceRecord(ownedStale.record).resultingHead].every(proposalDescendsFromSetup));
   const ownedFirstChecks = checkRunsOf(ownedFirst.check_runs);
   const ownedRequired = [
     { name: "Formula checks", app: 15368 },
@@ -930,7 +975,7 @@ function checkChecksReadback(
           liveCheck.id === item.id && record(liveCheck.check_suite).id === run.check_suite_id))));
     check("live workflow runs agree with measured IDs, heads and timestamps",
       measured.every((entry) => attributable(entry) && current.some((item) =>
-        typeof entry.id === "number" && entry.id === item.id && entry.check_suite_id === item.check_suite_id &&
+        typeof entry.id === "number" && entry.id === item.id && entry.path === item.path && entry.check_suite_id === item.check_suite_id &&
         entry.status === item.status && entry.conclusion === item.conclusion &&
         captureTimestamp(entry.created_at) === captureTimestamp(item.created_at))) &&
       (!needsWorkflows || checkWorkflowPaths.every((path) =>
@@ -1165,14 +1210,25 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
   if (!needsGreen && negative.workflow_runs === undefined && negative.jobs_by_run === undefined && negative.pr_checks === undefined) return;
   const head = str(ids.NEG_HEAD);
   const number = ids.NEG_PR;
-  const liveRuns = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`]));
+  const liveRunPages = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`]);
+  const liveRuns = workflowRunPages(liveRunPages);
   const recordedRuns = list(negative.workflow_runs).map(record);
   const latest = (runs: RecordJson[], path: string): RecordJson | undefined => runs.filter((run) =>
     str(run.path).split("@")[0] === path && run.head_sha === head && run.event === "pull_request" &&
     list(run.pull_requests).map(record).some((pr) => pr.number === number)).sort((a, b) =>
       (captureTimestamp(b.created_at) ?? 0) - (captureTimestamp(a.created_at) ?? 0) || (num(b.id) ?? 0) - (num(a.id) ?? 0))[0];
-  const liveChecks = checkRunsOf(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?filter=all&per_page=100`]));
+  const liveCheckPages = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?filter=all&per_page=100`]);
+  const liveChecks = checkRunsOf(liveCheckPages);
   const recordedChecks = checkRunsOf(negative.check_runs);
+  const liveRunPagesValid = validWorkflowRunPages(liveRunPages);
+  const liveCheckPagesValid = validCheckRunPages(liveCheckPages);
+  check("live negative control workflow pages have the expected shape", liveRunPagesValid);
+  check("live negative control filter-all check pages have the expected shape", liveCheckPagesValid);
+  if (!needsGreen && recordedRuns.length === 0 && recordedChecks.length === 0) {
+    check("empty negative control activity is corroborated", Array.isArray(negative.workflow_runs) &&
+      Array.isArray(record(negative.check_runs).check_runs) && liveRunPagesValid && liveCheckPagesValid &&
+      liveRuns.length === 0 && liveChecks.length === 0);
+  }
   const setupAt = captureTimestamp(record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${ids.SETUP_PR}`])).merged_at);
   const livePull = record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${number}`]));
   const firstActivity = [
@@ -1188,8 +1244,8 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
     pullRequest(negative.final_pull_request).mergedAt !== null && pullRequest(negative.final_pull_request).mergedAt !== undefined ||
     livePull.merged_at !== null && livePull.merged_at !== undefined;
   check("negative control creation follows setup and precedes required activity and its exact merge",
-    setupAt !== undefined && recordedCreation !== undefined && firstActivity !== undefined &&
-      recordedCreation >= setupAt && recordedCreation <= firstActivity &&
+    setupAt !== undefined && recordedCreation !== undefined && (!needsGreen || firstActivity !== undefined) &&
+      recordedCreation >= setupAt && (firstActivity === undefined || recordedCreation <= firstActivity) &&
       (!claimedMerge || exactMerge !== undefined && recordedCreation <= exactMerge));
   const jobGroups = list(negative.jobs_by_run).map(record);
   const seenIds = new Set<Json>();
@@ -1457,6 +1513,25 @@ async function main(): Promise<void> {
   const setupStatus = str(files["setup.json"].status);
   const setupWorkflowFiles = record(setupObserved.workflow_files);
   check("setup evidence is valid for its recorded outcome", setupStatus === "pass" ? setupObserved.workflow_ref === "main" && setupObserved.workflow_file === ".github/workflows/tap-experiment.yml" && setupObserved.setup_sha === ids.SETUP_SHA && fullSha(setupObserved.codeowners_commit) && fullSha(setupObserved.codeowners_blob) && equal(list(setupObserved.automerge_options) as Json, ["yes", "no"]) && equal(Object.keys(setupWorkflowFiles).sort() as Json, [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"]) && fullSha(setupWorkflowFiles[".github/workflows/tap-experiment-check.yml"]) && fullSha(setupWorkflowFiles[".github/workflows/tap-experiment-other.yml"]) : ["fail", "not_run"].includes(setupStatus) && str(files["setup.json"].reason).length > 0);
+  if (setupStatus === "pass") {
+    const setupSha = "5225112d5038a4b896c9d3d20deca59fd3c4fa20";
+    const ownersSha = "48af9e9870beea1a74e55865af15df8cb836c15b";
+    const expected = {
+      ".github/workflows/tap-experiment.yml": "c7b0dce52b6ec54b4144e17e5ffe231c4be390f0",
+      ".github/workflows/tap-experiment-check.yml": "843325810b33e2cd0609f6f0b3766386f820f734",
+      ".github/workflows/tap-experiment-other.yml": "dbe603f161899faf4ab3269b5e360b53efa1dcfc",
+    };
+    const tree = record(gh(["api", `repos/tailrocks/velnor-lab/git/trees/${setupSha}?recursive=1`]));
+    const entries = list(tree.tree).map(record);
+    const ownersCommit = record(gh(["api", `repos/tailrocks/velnor-lab/commits/${ownersSha}`]));
+    const owners = record(gh(["api", `repos/tailrocks/velnor-lab/contents/.github/CODEOWNERS?ref=${ownersSha}`]));
+    check("immutable setup workflows and branch-only CODEOWNERS match the plan",
+      tree.sha === setupSha && tree.truncated === false && Object.entries(expected).every(([path, sha]) =>
+        entries.some((entry) => entry.path === path && entry.type === "blob" && entry.sha === sha)) &&
+      Object.entries(expected).filter(([path]) => path !== ".github/workflows/tap-experiment.yml").every(([path, sha]) => setupWorkflowFiles[path] === sha) &&
+      setupObserved.codeowners_commit === ownersSha && ownersCommit.sha === ownersSha && list(ownersCommit.parents).length === 1 && record(list(ownersCommit.parents)[0]).sha === setupSha &&
+      setupObserved.codeowners_blob === "a99189f09e77f34503d6a3f81cb14f4da1cfaf97" && owners.path === ".github/CODEOWNERS" && owners.sha === setupObserved.codeowners_blob && owners.encoding === "base64" && str(owners.content).replace(/\s/g, "") === "Ly5naXRodWIvIEBkb25iZWF2ZQovQ09ERU9XTkVSUyBAZG9uYmVhdmUK");
+  }
   const beforeSettings = record(files["lab-before.json"].settings);
   const beforeActions = record(beforeSettings.actions);
   const expectedRulesets = ["lab-zigbuild-tags", "protect-main", "protect-tags", "release-tags-probe"];
