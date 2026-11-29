@@ -149,6 +149,7 @@ mod native_cache_modes;
 mod native_cache_readers;
 mod native_cache_support;
 mod native_cache_tar;
+mod native_cache_whole;
 mod native_checkout;
 mod native_checkout_attack;
 mod native_checkout_cancel;
