@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
-use url::Url;
+use url::{Host, Url};
 
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::job_message::AgentJobRequestMessage;
@@ -126,12 +126,25 @@ impl TryFrom<String> for ServerUrl {
                     Err(invalid(format!(
                         "{origin} (a query or a fragment is not allowed)"
                     )))
+                } else if url.scheme() == "http" && !is_loopback(&url) {
+                    Err(invalid(format!(
+                        "the server URL {origin} uses http; the checkout token is sent only over https"
+                    )))
                 } else {
                     Ok(Self(url))
                 }
             }
             _ => Err(invalid("not an http, https or file URL".to_owned())),
         }
+    }
+}
+
+fn is_loopback(url: &Url) -> bool {
+    match url.host() {
+        Some(Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+        Some(Host::Ipv4(address)) => address.is_loopback(),
+        Some(Host::Ipv6(address)) => address.is_loopback(),
+        None => false,
     }
 }
 

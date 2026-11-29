@@ -293,6 +293,58 @@ fn a_server_url_that_is_not_http_https_or_file_is_refused_without_echoing_it() -
     Ok(())
 }
 
+fn parse_with_server(server: &str) -> Result<TrustedFacts, FactsError> {
+    let mut job = job().expect("fixture");
+    let github = github(&mut job).expect("github context");
+    github.retain(|entry| entry["k"] != "server_url");
+    github.push(entry("server_url", &string(server)));
+    parse(&job)
+}
+
+#[test]
+fn an_http_server_that_is_not_loopback_is_refused_at_admission() {
+    for server in [
+        "http://github.example.com",
+        "http://10.0.0.5:8080",
+        "http://[2001:db8::1]",
+        "http://localhost.example.com",
+    ] {
+        let error = parse_with_server(server).expect_err(server);
+        assert!(
+            matches!(
+                error,
+                FactsError::Invalid {
+                    field: "server_url",
+                    ..
+                }
+            ),
+            "{error}"
+        );
+        assert!(!error.to_string().contains("secret"), "{error}");
+    }
+    let error = parse_with_server("http://github.example.com/base").expect_err("http");
+    assert!(
+        error.to_string().contains(
+            "the server URL http://github.example.com uses http; the checkout token is sent only over https"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_loopback_http_server_is_admitted() {
+    for server in [
+        "http://127.0.0.1:8080",
+        "http://localhost",
+        "http://LOCALHOST:3000/base",
+        "http://[::1]:1",
+        "https://github.example.com",
+        "file:///srv/git",
+    ] {
+        parse_with_server(server).expect(server);
+    }
+}
+
 fn facts_of_repository(repository: &str) -> Result<TrustedFacts, FactsError> {
     let mut job = job().expect("fixture");
     let github = github(&mut job).expect("github context");
