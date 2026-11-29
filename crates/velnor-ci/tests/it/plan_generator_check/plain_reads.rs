@@ -27,7 +27,7 @@ fn real_git() -> String {
     String::from_utf8_lossy(&found.stdout).trim().to_owned()
 }
 
-fn logging_git(folder: &Path) -> std::path::PathBuf {
+fn logging_git(folder: &Path, fault: &str) -> std::path::PathBuf {
     let bin = folder.join("bin");
     fs::create_dir_all(&bin).unwrap_or_else(|e| unreachable!("{e}"));
     let script = bin.join("git");
@@ -35,7 +35,7 @@ fn logging_git(folder: &Path) -> std::path::PathBuf {
     fs::write(
         &script,
         format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in *' cat-file --batch') {fault} ;; esac\nexec '{}' \"$@\"\n",
             log.display(),
             real_git()
         ),
@@ -47,6 +47,15 @@ fn logging_git(folder: &Path) -> std::path::PathBuf {
 }
 
 fn bulk(name: &str, count: usize, edit: impl Fn(usize) -> String) -> (String, Calls) {
+    faulty(name, count, "", edit)
+}
+
+fn faulty(
+    name: &str,
+    count: usize,
+    fault: &str,
+    edit: impl Fn(usize) -> String,
+) -> (String, Calls) {
     let repo = world_over(name, FLAT, PINNED, |repo| {
         for index in 0..count {
             repo.write_unstaged(&format!("crates/other/src/bulk/f{index}.rs"), PLAIN);
@@ -58,7 +67,7 @@ fn bulk(name: &str, count: usize, edit: impl Fn(usize) -> String) -> (String, Ca
         }
     });
     let scratch = Repo::empty(&format!("{name}-git"));
-    let bin = logging_git(scratch.root());
+    let bin = logging_git(scratch.root(), fault);
     let (_, values) = plan_with(&repo, |command| {
         let path = std::env::var("PATH").unwrap_or_default();
         command.env("PATH", format!("{}:{path}", bin.display()));
@@ -109,4 +118,23 @@ fn more_than_the_cap_of_edited_sources_are_all_unplain_without_reading_blobs() {
     assert_eq!(decision, "run");
     assert_eq!(calls.cat_file, 0);
     assert_eq!(calls.show, 0);
+}
+
+const FAULTS: [(&str, &str); 4] = [
+    ("truncated", "printf 'abc blob 100\\nshort'; exit 0"),
+    ("garbled", "printf 'abc blob notanumber\\n'; exit 0"),
+    ("killed", "kill -9 $$"),
+    (
+        "not-a-blob",
+        "while read -r line; do printf '%s tree 5\\nabcde\\n' \"$line\"; done; exit 0",
+    ),
+];
+
+#[test]
+fn a_batch_read_that_fails_or_answers_with_a_non_blob_runs_the_generated_check() {
+    for (name, fault) in FAULTS {
+        let (decision, calls) = faulty(&format!("gc-fault-{name}"), 3, fault, |_| EDITED.to_owned());
+        assert_eq!(decision, "run", "{name}");
+        assert_eq!(calls.show, 0, "{name}");
+    }
 }
