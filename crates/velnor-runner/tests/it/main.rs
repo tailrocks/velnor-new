@@ -212,6 +212,7 @@ mod parity;
 #[path = "exec_process.rs"]
 mod process;
 mod protocol_acquire_renew;
+mod protocol_acquire_status;
 mod protocol_broker;
 mod protocol_broker_refusals;
 mod protocol_complete;
