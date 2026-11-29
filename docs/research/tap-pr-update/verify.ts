@@ -9,6 +9,7 @@ const root = new URL("./", import.meta.url);
 const rawDir = new URL("raw/", root);
 const rawPath = fileURLToPath(rawDir);
 const checks: Check[] = [];
+const plannedBranches = ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"];
 
 function check(name: string, ok: boolean): void {
   checks.push({ name, ok });
@@ -143,13 +144,29 @@ function expectedRuleset(): Json {
 
 function hasRulesetPolicy(value: RecordJson): boolean {
   const ref = record(record(value.conditions).ref_name);
-  return typeof value.name === "string" &&
-    typeof value.target === "string" &&
-    typeof value.enforcement === "string" &&
-    Array.isArray(value.bypass_actors) &&
-    Array.isArray(ref.include) &&
-    Array.isArray(ref.exclude) &&
-    Array.isArray(value.rules);
+  return str(value.name) !== "" && str(value.target) !== "" && str(value.enforcement) !== "" &&
+    Array.isArray(value.bypass_actors) && value.bypass_actors.every((actor) => {
+      const { actor_id: id, actor_type: type, bypass_mode: mode } = record(actor);
+      return (id === null || typeof id === "number" && Number.isSafeInteger(id)) && str(type) !== "" && str(mode) !== "";
+    }) &&
+    Array.isArray(ref.include) && ref.include.every((pattern) => typeof pattern === "string") &&
+    Array.isArray(ref.exclude) && ref.exclude.every((pattern) => typeof pattern === "string") &&
+    Array.isArray(value.rules) && value.rules.every((rule) => {
+      const capture = record(rule);
+      const params = record(capture.parameters);
+      if (capture.type === "pull_request") {
+        return typeof params.required_approving_review_count === "number" &&
+          typeof params.dismiss_stale_reviews_on_push === "boolean" &&
+          typeof params.require_code_owner_review === "boolean" &&
+          Array.isArray(params.allowed_merge_methods);
+      }
+      if (capture.type === "required_status_checks") {
+        return typeof params.strict_required_status_checks_policy === "boolean" &&
+          Array.isArray(params.required_status_checks) &&
+          params.required_status_checks.every((check) => str(record(check).context) !== "");
+      }
+      return str(capture.type) !== "";
+    });
 }
 
 function checkRulesetCapture(value: RecordJson, recordedId: Json | undefined): void {
@@ -160,26 +177,28 @@ function checkRulesetCapture(value: RecordJson, recordedId: Json | undefined): v
   const created = record(value.created);
   const payload = record(value.payload);
   const readback = record(value.readback);
+  const normalizedEqual = equal(normRuleset(payload), normRuleset(readback));
+  const prRule = list(readback.rules).map(record).find((item) => item.type === "pull_request");
+  const prParameters = record(prRule?.parameters);
+  const reviewerDefaults = equal(prParameters.required_reviewers ?? [], []);
+  const dismissalRestriction = prParameters.dismissal_restriction;
+  const dismissalEnabled = record(dismissalRestriction).enabled;
+  const defaultFieldsValid = (prParameters.required_reviewers == null || Array.isArray(prParameters.required_reviewers)) &&
+    (dismissalRestriction == null || typeof dismissalRestriction === "object" && !Array.isArray(dismissalRestriction)) &&
+    (dismissalEnabled == null || typeof dismissalEnabled === "boolean");
+  const dismissalDefault = (dismissalEnabled ?? false) === false;
+  const observed = record(value.observed);
   check("ruleset creation, readback and normalization are consistent",
     (value.status === "pass" || value.status === "fail") &&
     typeof recordedId === "number" && Number.isSafeInteger(recordedId) && recordedId > 0 &&
     value.id === recordedId && created.id === recordedId && readback.id === recordedId &&
-    hasRulesetPolicy(payload) && hasRulesetPolicy(readback) &&
-    value.normalized_equal === equal(normRuleset(payload), normRuleset(readback)));
-}
-
-function exactRuleset(value: RecordJson): boolean {
-  const payload = value.payload;
-  const readback = value.readback;
-  const prRule = list(record(readback).rules).map(record).find((item) => item.type === "pull_request");
-  const prParameters = record(prRule?.parameters);
-  return value.normalized_equal === true &&
-    equal(normRuleset(payload ?? null), normRuleset(expectedRuleset())) &&
-    equal(normRuleset(readback ?? null), normRuleset(expectedRuleset())) &&
-    list(prParameters.required_reviewers).length === 0 &&
-    record(prParameters.dismissal_restriction).enabled === false &&
-    record(record(value.observed)).required_reviewers_empty === true &&
-    record(record(value.observed)).dismissal_restriction_disabled === true;
+    equal(payload, expectedRuleset()) && hasRulesetPolicy(created) && hasRulesetPolicy(readback) &&
+    defaultFieldsValid && value.normalized_equal === normalizedEqual &&
+    (value.status !== "pass" || equal(normRuleset(created), normRuleset(readback))) &&
+    (observed.required_reviewers_empty === undefined || observed.required_reviewers_empty === reviewerDefaults) &&
+    (observed.dismissal_restriction_disabled === undefined || observed.dismissal_restriction_disabled === dismissalDefault));
+  check("ruleset measurement matches the normalized policy and review defaults",
+    (value.status === "pass") === (normalizedEqual && reviewerDefaults && dismissalDefault));
 }
 
 function evidenceRecord(value: Json | undefined): RecordJson {
@@ -251,10 +270,6 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
 
 function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): void {
   const status = (name: string): string => str(files[name]?.status);
-  const first = record(files["dispatch.json"]?.observed);
-  const firstBody = record(first.body);
-  if (status("ruleset.json") === "pass") check("ruleset payload and readback", exactRuleset(files["ruleset.json"] ?? {}));
-  if (status("dispatch.json") === "pass") check("first dispatch contract", first.http_status === 200 && typeof firstBody.workflow_run_id === "number" && str(firstBody.run_url).length > 0 && str(firstBody.html_url).length > 0 && Number(ids.FIRST_RUN) === firstBody.workflow_run_id);
   if (status("fresh.json") !== "pass") return;
   checkFresh(files, ids);
   if (status("rerun.json") !== "pass") return;
@@ -437,11 +452,14 @@ function dispatchRejectionCaptured(observed: RecordJson): boolean {
 
 function dispatchAcceptedCapture(observed: RecordJson, firstRunId: number): boolean {
   const { body, exit_code: exitCode, http_status: status, stderr, stdout } = observed;
-  if (status !== 200 || exitCode !== 0 || typeof stdout !== "string" || typeof stderr !== "string") return false;
+  if (status !== 200 || exitCode !== 0 || typeof stdout !== "string" || typeof stderr !== "string" ||
+    /\(HTTP [45]\d{2}\)/i.test(stderr)) return false;
 
   const response = record(body);
-  if (response.workflow_run_id !== firstRunId || str(response.run_url).length === 0 ||
-    str(response.html_url).length === 0) return false;
+  if (response.workflow_run_id !== firstRunId ||
+    response.run_url !== `https://api.github.com/repos/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
+    response.html_url !== `https://github.com/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
+    observed.run_id !== undefined && observed.run_id !== firstRunId) return false;
   const captured = capturedHttpBody(stdout, status);
   return typeof captured === "object" && captured !== null &&
     "workflow_run_id" in captured && captured.workflow_run_id === firstRunId &&
@@ -451,50 +469,49 @@ function dispatchAcceptedCapture(observed: RecordJson, firstRunId: number): bool
 
 function captureTimestamp(value: Json | undefined): number | undefined {
   const timestamp = str(value);
-  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?Z$/.exec(timestamp);
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/.exec(timestamp);
   if (match === null) return undefined;
   const parsed = Date.parse(timestamp);
+  const zone = match[3];
+  const offset = zone === "Z" ? 0 : (zone.startsWith("-") ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(4)));
   const canonical = `${match[1]}.${(match[2] ?? "").padEnd(3, "0")}Z`;
-  return Number.isFinite(parsed) && new Date(parsed).toISOString() === canonical ? parsed : undefined;
+  return Number.isFinite(parsed) && new Date(parsed + offset * 60_000).toISOString() === canonical ? parsed : undefined;
 }
 
-type DispatchFailure =
+type DispatchCapture =
   | { kind: "rejected" }
-  | { kind: "late"; acceptedAt: number; terminalAt: number }
+  | { kind: "terminal"; id: number; acceptedAt: number; terminalAt: number }
   | { kind: "missing"; id: number; acceptedAt: number };
 
 function dispatchRunLookupArgs(id: number): string[] {
   return ["api", "--include", `repos/tailrocks/velnor-lab/actions/runs/${id}`];
 }
 
-function dispatchFailureEvidence(observed: RecordJson, reason: string, firstRunId: Json | undefined): DispatchFailure | undefined {
+function parseDispatchCapture(observed: RecordJson, firstRunId: Json | undefined, now: number): DispatchCapture | undefined {
   if (!firstDispatchInvocationMatches(observed)) return undefined;
   const claimsMissing = Object.hasOwn(observed, "missing_run");
   if (!claimsMissing && dispatchRejectionCaptured(observed)) {
-    return firstRunId === undefined ? { kind: "rejected" } : undefined;
+    return firstRunId === undefined && observed.run_id === undefined && observed.accepted_at === undefined &&
+      observed.terminal_at === undefined && observed.event === undefined && observed.head_sha === undefined &&
+      observed.conclusion === undefined && observed.record_line === undefined &&
+      (observed.dispatches === undefined || equal(observed.dispatches, [])) ? { kind: "rejected" } : undefined;
   }
   if (typeof firstRunId !== "number" || !Number.isSafeInteger(firstRunId) || firstRunId <= 0 ||
     !dispatchAcceptedCapture(observed, firstRunId)) return undefined;
 
-  const namesTimeout = /\b(?:timed out|timeout|expired wait|wait expired)\b/i.test(reason);
+  const acceptedAt = captureTimestamp(observed.accepted_at);
+  if (acceptedAt === undefined) return undefined;
   if (!claimsMissing) {
-    const acceptedAt = validTimestamp(observed.accepted_at);
-    const terminalAt = validTimestamp(observed.terminal_at);
-    return namesTimeout && acceptedAt !== undefined && terminalAt !== undefined &&
-      terminalAt - acceptedAt > dispatchWaitMs && terminalAt <= Date.now() ? { kind: "late", acceptedAt, terminalAt } : undefined;
+    const terminalAt = captureTimestamp(observed.terminal_at);
+    return terminalAt !== undefined && acceptedAt <= terminalAt && terminalAt <= now ?
+      { kind: "terminal", id: firstRunId, acceptedAt, terminalAt } : undefined;
   }
 
-  const acceptedAt = captureTimestamp(observed.accepted_at);
   const missing = record(observed.missing_run);
   const checkedAt = captureTimestamp(missing.checked_at);
-  const namesMissing = /\b(?:missing (?:workflow )?run|run (?:(?:was )?missing|did not appear|never appeared))\b/i.test(reason);
-  const response = record(observed.body);
-  if ((!namesTimeout && !namesMissing) || acceptedAt === undefined || checkedAt === undefined ||
-    checkedAt - acceptedAt < dispatchWaitMs || checkedAt > Date.now() ||
-    response.run_url !== `https://api.github.com/repos/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
-    response.html_url !== `https://github.com/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
-    observed.run_id !== undefined && observed.run_id !== firstRunId ||
+  if (checkedAt === undefined || checkedAt - acceptedAt < dispatchWaitMs || checkedAt > now ||
     observed.terminal_at !== undefined || observed.record_line !== undefined ||
+    observed.conclusion !== undefined || observed.event !== undefined || observed.head_sha !== undefined ||
     observed.dispatches !== undefined && (!Array.isArray(observed.dispatches) || observed.dispatches.length > 0) ||
     !equal(list(missing.argv), ["gh", ...dispatchRunLookupArgs(firstRunId)]) ||
     missing.http_status !== 404 || !nonzeroExit(missing.exit_code) ||
@@ -506,23 +523,48 @@ function dispatchFailureEvidence(observed: RecordJson, reason: string, firstRunI
   return { kind: "missing", id: firstRunId, acceptedAt };
 }
 
-type DispatchRun = { status: string; createdAt: number };
+function dispatchMeasurementMatches(capture: DispatchCapture | undefined, status: string, reason: string): boolean {
+  const namesTimeout = /\b(?:timed out|timeout|expired wait|wait expired)\b/i.test(reason);
+  switch (capture?.kind) {
+    case "rejected": return status === "fail";
+    case "missing": return status === "fail" &&
+      (namesTimeout || /\b(?:missing (?:workflow )?run|run (?:(?:was )?missing|did not appear|never appeared))\b/i.test(reason));
+    case "terminal": return capture.terminalAt - capture.acceptedAt <= dispatchWaitMs ?
+      status === "pass" : status === "fail" && namesTimeout;
+    default: return false;
+  }
+}
+
+type DispatchRun = {
+  status: string;
+  createdAt: number;
+  updatedAt: number | undefined;
+  conclusion: string;
+  headSha: string;
+};
 type DispatchRunLookup =
   | { kind: "missing" | "invalid" }
   | { kind: "found"; run: DispatchRun };
 
-function parseFirstDispatchRun(run: unknown, id: number): DispatchRun | undefined {
+function parseDispatchRun(run: unknown, id: number, now: number): DispatchRun | undefined {
   if (typeof run !== "object" || run === null || !("id" in run) || run.id !== id ||
     !("event" in run) || run.event !== "workflow_dispatch" ||
     !("head_branch" in run) || run.head_branch !== "main" ||
-    !("path" in run) || typeof run.path !== "string" || run.path.split("@")[0] !== ".github/workflows/tap-experiment.yml" ||
+    !("path" in run) || typeof run.path !== "string" ||
+    !/^\.github\/workflows\/tap-experiment\.yml(?:@(?:refs\/heads\/)?main)?$/.test(run.path) ||
     !("status" in run) || typeof run.status !== "string" ||
     !("created_at" in run) || typeof run.created_at !== "string") return undefined;
   const createdAt = captureTimestamp(run.created_at);
-  return createdAt === undefined ? undefined : { status: run.status, createdAt };
+  if (createdAt === undefined || createdAt > now) return undefined;
+  const updatedAt = "updated_at" in run && typeof run.updated_at === "string" ? captureTimestamp(run.updated_at) : undefined;
+  if ("updated_at" in run && (updatedAt === undefined || updatedAt < createdAt || updatedAt > now)) return undefined;
+  if (!("head_sha" in run) || typeof run.head_sha !== "string" || !fullSha(run.head_sha)) return undefined;
+  const conclusion = "conclusion" in run && typeof run.conclusion === "string" ? run.conclusion : "";
+  if (run.status === "completed" && conclusion === "") return undefined;
+  return { status: run.status, createdAt, updatedAt, conclusion, headSha: run.head_sha };
 }
 
-function lookupDispatchRun(id: number): DispatchRunLookup {
+function lookupDispatchRun(id: number, now: number): DispatchRunLookup {
   const result = Bun.spawnSync({ cmd: ["gh", ...dispatchRunLookupArgs(id)], stdout: "pipe", stderr: "pipe" });
   const stdout = result.stdout.toString();
   if (result.exitCode !== 0) {
@@ -530,7 +572,7 @@ function lookupDispatchRun(id: number): DispatchRunLookup {
       { kind: "missing" } : { kind: "invalid" };
   }
 
-  const run = parseFirstDispatchRun(capturedHttpBody(stdout, 200), id);
+  const run = parseDispatchRun(capturedHttpBody(stdout, 200), id, now);
   return run === undefined ? { kind: "invalid" } : { kind: "found", run };
 }
 
@@ -540,26 +582,80 @@ function singleWorkflowRunPage(pages: Json): Json[] | undefined {
   return Array.isArray(runs) && count === runs.length ? runs : undefined;
 }
 
-function checkDispatchCompletion(files: Record<string, RecordJson>): void {
-  if (str(files["dispatch.json"]?.status) !== "pass") return;
-  const observed = record(files["dispatch.json"].observed);
-  const body = record(observed.body);
-  const entries = [observed, ...list(observed.dispatches).map(record)];
-  const ids = entries.map((entry) => num(entry.run_id) ?? (entry === observed ? num(body.workflow_run_id) : undefined));
-  let valid = observed.http_status === 200 && typeof body.workflow_run_id === "number" && str(body.run_url).length > 0 && str(body.html_url).length > 0 && entries.length > 0 && ids.every((id): id is number => id !== undefined && Number.isInteger(id) && id > 0) && new Set(ids).size === ids.length;
-  for (const [index, entry] of entries.entries()) {
-    const id = ids[index];
-    if (id === undefined) {
-      valid = false;
-      continue;
-    }
-    const run = record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`]));
-    const acceptedAt = validTimestamp(entry.accepted_at);
-    const terminalAt = validTimestamp(entry.terminal_at);
-    const duration = acceptedAt === undefined || terminalAt === undefined ? Number.NaN : terminalAt - acceptedAt;
-    valid &&= run.event === "workflow_dispatch" && run.status === "completed" && run.conclusion === "success" && Number.isFinite(duration) && duration >= 0 && duration <= dispatchWaitMs && str(entry.record_line).startsWith("RECORD ");
+function dispatchRunMatchesCapture(observed: RecordJson, run: DispatchRun, recordRequired = false): boolean {
+  return run.status === "completed" &&
+    (observed.event === undefined || observed.event === "workflow_dispatch") &&
+    (observed.head_sha === undefined || observed.head_sha === run.headSha) &&
+    (observed.conclusion === undefined || observed.conclusion === run.conclusion) &&
+    (observed.record_line === undefined ? !recordRequired : str(observed.record_line).startsWith("RECORD "));
+}
+
+function dispatchRunMatchesListing(run: DispatchRun, listed: DispatchRun | undefined): boolean {
+  return listed !== undefined && run.createdAt === listed.createdAt && run.status === listed.status &&
+    run.headSha === listed.headSha && run.conclusion === listed.conclusion;
+}
+
+function checkAdditionalDispatches(observed: RecordJson, firstRunId: number, createdRuns: number[], setupMergedAt: number | undefined, now: number): void {
+  const ids = new Set([firstRunId]);
+  const extra = observed.dispatches;
+  const valid = extra === undefined || Array.isArray(extra) && extra.every((item) => {
+    const entry = record(item);
+    const id = num(entry.run_id);
+    const acceptedAt = captureTimestamp(entry.accepted_at);
+    const terminalAt = captureTimestamp(entry.terminal_at);
+    if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || ids.has(id) || !createdRuns.includes(id) ||
+      entry.http_status !== 200 || str(entry.run_url) === "" || str(entry.html_url) === "" ||
+      setupMergedAt === undefined || acceptedAt === undefined || terminalAt === undefined ||
+      setupMergedAt >= acceptedAt || terminalAt < acceptedAt || terminalAt > now || terminalAt - acceptedAt > dispatchWaitMs) return false;
+    ids.add(id);
+    const run = parseDispatchRun(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`]), id, now);
+    return run !== undefined && setupMergedAt < run.createdAt && run.createdAt <= terminalAt &&
+      dispatchRunMatchesCapture(entry, run, run.conclusion === "success");
+  });
+  check("additional dispatches have tracked bounded terminal results", valid);
+}
+
+function branchInventory(values: Json[]): RecordJson | undefined {
+  const refs = new Set(plannedBranches.map((branch) => `refs/heads/${branch}`));
+  const state: RecordJson = {};
+  for (const value of values) {
+    const ref = str(record(value).ref);
+    if (ref === "") return undefined;
+    if (!refs.has(ref)) continue;
+    const sha = record(record(value).object).sha;
+    if (!fullSha(sha) || Object.hasOwn(state, ref)) return undefined;
+    state[ref] = sha;
   }
-  check("passed dispatch measurement has complete bounded run evidence", valid);
+  return state;
+}
+
+function pullInventory(values: Json[]): RecordJson | undefined {
+  const state: RecordJson = {};
+  for (const value of values) {
+    const pull = record(value);
+    const head = record(pull.head);
+    const base = record(pull.base);
+    if (head.ref === undefined) return undefined;
+    const headRef = str(head.ref);
+    if (headRef !== "tap-experiment" && !headRef.startsWith("velnor/formula/") && base.ref !== "tap-experiment") continue;
+    const id = num(pull.number);
+    if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || Object.hasOwn(state, id) ||
+      str(base.ref) === "" || !fullSha(head.sha)) return undefined;
+    state[id] = { head: headRef, base: base.ref, sha: head.sha };
+  }
+  return state;
+}
+
+function runInventory(values: Json[], now: number): RecordJson | undefined {
+  const state: RecordJson = {};
+  for (const value of values) {
+    const id = num(record(value).id);
+    if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || Object.hasOwn(state, id)) return undefined;
+    const run = parseDispatchRun(value, id, now);
+    if (run === undefined) return undefined;
+    state[id] = { created_at: run.createdAt, head_sha: run.headSha };
+  }
+  return state;
 }
 
 async function main(): Promise<void> {
@@ -592,14 +688,12 @@ async function main(): Promise<void> {
   const beforeSettings = record(files["lab-before.json"].settings);
   const beforeActions = record(beforeSettings.actions);
   const expectedRulesets = ["lab-zigbuild-tags", "protect-main", "protect-tags", "release-tags-probe"];
-  check("passed initial lab-state measurement matches expected baseline", str(files["lab-before.json"].status) !== "pass" || beforeSettings.allow_auto_merge === false && beforeSettings.default_branch === "main" && beforeSettings.delete_branch_on_merge === true && beforeSettings.visibility === "public" && beforeActions.enabled === true && beforeActions.allowed_actions === "all" && beforeActions.sha_pinning_required === false && equal(list(files["lab-before.json"].rulesets) as Json, expectedRulesets));
+  const preflightAborted = files["preflight.json"].status === "fail";
+  const initialRuleNames = list(files["lab-before.json"].rulesets);
+  const usualRuleNames = preflightAborted ? initialRuleNames.filter((name) => name !== "tap-experiment") : initialRuleNames;
+  check("passed initial lab-state measurement matches expected baseline", str(files["lab-before.json"].status) !== "pass" || beforeSettings.allow_auto_merge === false && beforeSettings.default_branch === "main" && beforeSettings.delete_branch_on_merge === true && beforeSettings.visibility === "public" && beforeActions.enabled === true && beforeActions.allowed_actions === "all" && beforeActions.sha_pinning_required === false && equal(usualRuleNames, expectedRulesets));
   checkRulesetCapture(files["ruleset.json"], ids.RULESET_ID);
-  check("passed ruleset measurement is exact", str(files["ruleset.json"].status) !== "pass" || exactRuleset(files["ruleset.json"]));
   const firstDispatch = record(files["dispatch.json"].observed);
-  const dispatchBody = record(firstDispatch.body);
-  const dispatchPassed = files["dispatch.json"].status === "pass";
-  check("first dispatch invocation matches the preregistration", !dispatchPassed || firstDispatchInvocationMatches(firstDispatch));
-  check("passed dispatch measurement has a complete accepted response", !dispatchPassed || firstDispatch.http_status === 200 && typeof dispatchBody.workflow_run_id === "number" && str(dispatchBody.run_url).length > 0 && str(dispatchBody.html_url).length > 0 && Number(ids.FIRST_RUN) === dispatchBody.workflow_run_id);
 
   const allRawPaths = [...new Bun.Glob("**/*").scanSync({ cwd: rawPath, dot: true, onlyFiles: true })];
   let rawClean = true;
@@ -623,15 +717,22 @@ async function main(): Promise<void> {
   check("exactly one valid verdict line", verdictLines.length === 1 && ["Verdict: PASS", "Verdict: FAIL"].includes(verdictLines[0]!));
   const verdict = verdictLines[0] ?? "";
   const status = (name: string): string => str(files[name]?.status);
-  const dispatchFailure = verdict === "Verdict: FAIL" && status("dispatch.json") === "fail" ?
-    dispatchFailureEvidence(firstDispatch, str(files["dispatch.json"].reason), ids.FIRST_RUN) : undefined;
-  const missingDispatch = dispatchFailure?.kind === "missing" ? dispatchFailure : undefined;
-  if (Object.hasOwn(firstDispatch, "missing_run") && missingDispatch === undefined) {
-    check("captured missing-run evidence supports a failed dispatch measurement", false);
+  const now = Date.now();
+  const dispatchStatus = status("dispatch.json");
+  const dispatchCapture = dispatchStatus === "not_run" ? undefined : parseDispatchCapture(firstDispatch, ids.FIRST_RUN, now);
+  const consistentDispatch = dispatchStatus === "not_run" ?
+    ids.FIRST_RUN === undefined && Object.keys(firstDispatch).length === 0 :
+    dispatchMeasurementMatches(dispatchCapture, dispatchStatus, str(files["dispatch.json"].reason));
+  check("dispatch capture supports its recorded outcome", consistentDispatch);
+  if (!consistentDispatch) {
     reportChecks(verdict);
     return;
   }
-  const missingRunLookup = missingDispatch === undefined ? undefined : lookupDispatchRun(missingDispatch.id);
+  const acceptedDispatch = dispatchCapture?.kind === "terminal" || dispatchCapture?.kind === "missing" ? dispatchCapture : undefined;
+  const firstRunLookup = acceptedDispatch?.kind === "missing" ? lookupDispatchRun(acceptedDispatch.id, now) : undefined;
+  const firstRun = acceptedDispatch?.kind === "terminal" ?
+    parseDispatchRun(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${acceptedDispatch.id}`]), acceptedDispatch.id, now) :
+    firstRunLookup?.kind === "found" ? firstRunLookup.run : undefined;
   const failures = required.filter((name) => status(name) === "fail");
   const notRun = required.filter((name) => status(name) === "not_run");
   const stageByFile: Record<string, number> = { "preflight.json": 1, "setup.json": 1, "ruleset.json": 1, "lab-before.json": 1, "dispatch.json": 2, "fresh.json": 3, "rerun.json": 4, "strict.json": 5, "owned.json": 6, "direct.json": 7, "lab-after.json": 8, "cleanup.json": 8 };
@@ -643,7 +744,8 @@ async function main(): Promise<void> {
   });
   check("not_run records name an earlier failed measurement", referencedFailures);
   const firstFailedOrder = Math.min(...failures.map((name) => orderByFile[name] ?? Number.POSITIVE_INFINITY));
-  check("no later measurement passes after a failure", !Number.isFinite(firstFailedOrder) || !required.some((name) => !["lab-after.json", "cleanup.json"].includes(name) && status(name) === "pass" && (orderByFile[name] ?? 0) > firstFailedOrder));
+  const snapshotFiles = preflightAborted ? ["lab-before.json", "lab-after.json", "cleanup.json"] : ["lab-after.json", "cleanup.json"];
+  check("no later measurement passes after a failure", !Number.isFinite(firstFailedOrder) || !required.some((name) => !snapshotFiles.includes(name) && status(name) === "pass" && (orderByFile[name] ?? 0) > firstFailedOrder));
   check("failed records name the failed predicate", failures.every((name) => str(files[name]?.reason).length > 0) && (failures.length === 0 || failedStages.some((stage) => new RegExp(`Failed predicate: measurement ${stage}`, "i").test(result)) || /Failed predicate: cleanup/i.test(result)));
 
   const before = record(files["lab-before.json"]);
@@ -660,13 +762,33 @@ async function main(): Promise<void> {
   const listedRunIds = runIdKeys.map((key) => Number(ids[key])).filter((value) => Number.isInteger(value) && value > 0);
   const listedPullIds = pullIdKeys.map((key) => Number(ids[key])).filter((value) => Number.isInteger(value) && value > 0);
   const rulesetIdConsistent = created.ruleset === null ? ids.RULESET_ID === undefined : ids.RULESET_ID === created.ruleset && files["ruleset.json"].id === created.ruleset;
-  const allowedBranches = new Set(["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"]);
-  check("cleanup record names only this run's resources", rulesetIdConsistent && createdBranches.every((branch) => allowedBranches.has(branch)) && new Set(createdBranches).size === createdBranches.length && createdPrs.every((value) => Number.isInteger(value) && value > 0) && createdRuns.every((value) => Number.isInteger(value) && value > 0) && listedRunIds.every((value) => createdRuns.includes(value)) && listedPullIds.every((value) => createdPrs.includes(value)));
+  check("cleanup record names only this run's resources", rulesetIdConsistent && createdBranches.every((branch) => plannedBranches.includes(branch)) && new Set(createdBranches).size === createdBranches.length && createdPrs.every((value) => Number.isInteger(value) && value > 0) && createdRuns.every((value) => Number.isInteger(value) && value > 0) && listedRunIds.every((value) => createdRuns.includes(value)) && listedPullIds.every((value) => createdPrs.includes(value)));
   const preflight = record(files["preflight.json"].observed);
   const preflightRefs = record(preflight.branch_refs);
   const preflightStatus = str(files["preflight.json"].status);
-  const plannedBranches = ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"];
-  check("preflight evidence matches its result", preflightStatus === "pass" ? list(preflight.collisions).length === 0 && preflight.initial_open_experiment_pull_requests === 0 && preflight.initial_experiment_workflow_runs === 0 && equal(list(preflight.branches) as Json, plannedBranches) && list(preflightRefs["tap-experiment"]).length === 0 && list(preflightRefs["velnor/formula"]).length === 0 && equal(list(preflight.rulesets), list(before.rulesets)) : ["fail", "not_run"].includes(preflightStatus) && str(files["preflight.json"].reason).length > 0);
+  const initialTapRefs = preflightRefs["tap-experiment"];
+  const initialFormulaRefs = preflightRefs["velnor/formula"];
+  const initialBranches = Array.isArray(initialTapRefs) && Array.isArray(initialFormulaRefs) ?
+    branchInventory([...initialTapRefs, ...initialFormulaRefs]) : undefined;
+  const initialPulls = Array.isArray(preflight.open_experiment_pull_requests) ?
+    pullInventory(preflight.open_experiment_pull_requests) : undefined;
+  const initialRuns = Array.isArray(preflight.workflow_dispatch_runs) ?
+    runInventory(preflight.workflow_dispatch_runs, now) : undefined;
+  const initialRulesets = preflight.rulesets;
+  const collisions = preflight.collisions;
+  const hasCollision = Object.keys(initialBranches ?? {}).length > 0 || Object.keys(initialPulls ?? {}).length > 0 ||
+    Object.keys(initialRuns ?? {}).length > 0 || list(initialRulesets).includes("tap-experiment");
+  const noCreatedResources = created.ruleset === null && createdBranches.length === 0 && createdPrs.length === 0 && createdRuns.length === 0;
+  check("preflight evidence identifies the baseline and its outcome",
+    initialBranches !== undefined && initialPulls !== undefined && initialRuns !== undefined &&
+    Array.isArray(collisions) && Array.isArray(initialRulesets) && equal(initialRulesets, list(before.rulesets)) &&
+    equal(list(preflight.branches), plannedBranches) &&
+    (preflight.ruleset_named_tap_experiment_absent === undefined ||
+      preflight.ruleset_named_tap_experiment_absent === !initialRulesets.includes("tap-experiment")) &&
+    preflight.initial_open_experiment_pull_requests === Object.keys(initialPulls).length &&
+    preflight.initial_experiment_workflow_runs === Object.keys(initialRuns).length &&
+    (preflightStatus === "pass" ? collisions.length === 0 && !hasCollision :
+      preflightStatus === "fail" && collisions.length > 0 && hasCollision && noCreatedResources));
 
   const liveRulePages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100"]);
   const liveRulesets = flattenPages(liveRulePages).map(record);
@@ -677,23 +799,29 @@ async function main(): Promise<void> {
   check("live settings restored", equal(liveSettings, recordedSettings));
   const beforeRuleNames = list(before.rulesets);
   const afterRuleNames = list(after.rulesets);
-  check("experiment ruleset absent and prior rulesets retained", !liveRulesets.some((item) => item.name === "tap-experiment" || item.id === ids.RULESET_ID) && equal(beforeRuleNames as Json, afterRuleNames as Json) && equal(afterRuleNames as Json, liveRulesets.map((item) => item.name)));
+  check("created ruleset is absent and the baseline rulesets are retained",
+    !liveRulesets.some((item) => ids.RULESET_ID !== undefined && item.id === ids.RULESET_ID) &&
+    equal(beforeRuleNames, afterRuleNames) && equal(afterRuleNames, liveRulesets.map((item) => item.name)));
 
-  let exactBranchesLeft = 0;
-  for (const branch of createdBranches) {
-    const refs = list(gh(["api", `repos/tailrocks/velnor-lab/git/matching-refs/heads/${branch}`])).map(record);
-    exactBranchesLeft += refs.filter((item) => item.ref === `refs/heads/${branch}`).length;
+  const liveBranchRefs: Json[] = [];
+  let liveRefsValid = true;
+  for (const branch of plannedBranches) {
+    const refs = gh(["api", `repos/tailrocks/velnor-lab/git/matching-refs/heads/${branch}`]);
+    liveRefsValid &&= Array.isArray(refs) && refs.every((item) => str(record(item).ref) !== "");
+    liveBranchRefs.push(...list(refs).filter((item) => record(item).ref === `refs/heads/${branch}`));
   }
-  const requiredBranches = ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"];
-  let requiredBranchesLeft = 0;
-  for (const branch of requiredBranches) {
-    const refs = list(gh(["api", `repos/tailrocks/velnor-lab/git/matching-refs/heads/${branch}`])).map(record);
-    requiredBranchesLeft += refs.filter((item) => item.ref === `refs/heads/${branch}`).length;
-  }
-  check("recorded and planned branches absent", exactBranchesLeft === 0 && requiredBranchesLeft === 0 && files["cleanup.json"].branches_left === exactBranchesLeft);
+  const liveBranches = branchInventory(liveBranchRefs);
+  const exactBranchesLeft = createdBranches.filter((branch) => Object.hasOwn(liveBranches ?? {}, `refs/heads/${branch}`)).length;
+  const branchesRestored = liveRefsValid && liveBranches !== undefined && initialBranches !== undefined &&
+    equal(liveBranches, initialBranches);
+  check("created branches are absent and the baseline refs are preserved",
+    branchesRestored && exactBranchesLeft === 0 && files["cleanup.json"].branches_left === exactBranchesLeft);
 
-  const livePulls = flattenPages(gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls?state=open&per_page=100"])).map(record);
-  check("experiment pull requests absent", !livePulls.some((item) => /^(tap-experiment|velnor\/formula\/)/.test(str(record(item.head).ref))));
+  const livePullPages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls?state=open&per_page=100"]);
+  const livePulls = Array.isArray(livePullPages) && livePullPages.length > 0 && livePullPages.every(Array.isArray) ?
+    pullInventory(flattenPages(livePullPages)) : undefined;
+  check("open experiment pull requests match the baseline",
+    livePulls !== undefined && initialPulls !== undefined && equal(livePulls, initialPulls));
   let recordedPullsClosed = true;
   for (const number of createdPrs) recordedPullsClosed &&= record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${number}`])).state === "closed";
   check("every recorded pull request is closed", recordedPullsClosed && equal(list(files["cleanup.json"].prs_closed).map(Number) as Json, createdPrs.slice().sort((a, b) => a - b) as Json));
@@ -701,15 +829,15 @@ async function main(): Promise<void> {
   let recordedRunsTerminal = true;
   const runsCancelled = list(files["cleanup.json"].runs_cancelled).map(Number);
   for (const id of createdRuns) {
-    if (id === missingDispatch?.id) {
-      recordedRunsTerminal &&= missingRunLookup?.kind === "found" && missingRunLookup.run.status === "completed" ||
-        missingRunLookup?.kind === "missing" && !runsCancelled.includes(id);
+    if (id === acceptedDispatch?.id) {
+      recordedRunsTerminal &&= firstRun?.status === "completed" ||
+        firstRunLookup?.kind === "missing" && !runsCancelled.includes(id);
     } else {
       recordedRunsTerminal &&= record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`])).status === "completed";
     }
   }
   check("every recorded probe run is terminal or verified absent", recordedRunsTerminal && files["cleanup.json"].runs_terminal === true && runsCancelled.every((id) => createdRuns.includes(id)));
-  const cleanupOkay = files["cleanup.json"].ruleset_deleted === true && files["cleanup.json"].preexisting_untouched === true && files["cleanup.json"].runs_terminal === true && exactBranchesLeft === 0 && requiredBranchesLeft === 0 && createdPrs.length === list(files["cleanup.json"].prs_closed).length;
+  const cleanupOkay = files["cleanup.json"].ruleset_deleted === true && files["cleanup.json"].preexisting_untouched === true && files["cleanup.json"].runs_terminal === true && exactBranchesLeft === 0 && branchesRestored && createdPrs.length === list(files["cleanup.json"].prs_closed).length;
   check("cleanup predicates are true", cleanupOkay && (status("cleanup.json") === "pass" || verdict === "Verdict: FAIL"));
   check("verdict matches recorded failure state", verdict === "Verdict: PASS" ? failures.length === 0 && notRun.length === 0 && cleanupOkay : failures.length > 0 || !cleanupOkay);
 
@@ -719,40 +847,43 @@ async function main(): Promise<void> {
   const setupMergedAt = validTimestamp(setup.merged_at);
   check("preregistration and setup merged in order", planMergedAt !== undefined && setupMergedAt !== undefined && planMergedAt < setupMergedAt && str(setup.merge_commit_sha) === ids.SETUP_SHA);
   const workflowPages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100"]);
+  const workflowPagesValid = Array.isArray(workflowPages) && workflowPages.length > 0 &&
+    workflowPages.every((page) => Array.isArray(record(page).workflow_runs));
+  check("experiment workflow runs were listed successfully", workflowPagesValid);
   const workflowRuns = workflowRunPages(workflowPages);
   const experimentRuns = workflowRuns.filter((run) => str(run.path).split("@")[0].endsWith("tap-experiment.yml") || str(record(run.workflow).path).split("@")[0].endsWith("tap-experiment.yml"));
   const earliest = [...experimentRuns].sort((left, right) => str(left.created_at).localeCompare(str(right.created_at)))[0];
-  if (missingDispatch !== undefined) {
-    check("the missing dispatch was accepted after preregistration and setup", setupMergedAt !== undefined &&
-      setupMergedAt < missingDispatch.acceptedAt);
-    check("missing dispatch cleanup tracks only its accepted run", createdRuns.length === 1 && createdRuns[0] === missingDispatch.id);
+  if (acceptedDispatch !== undefined) {
+    check("the dispatch and run follow preregistration and setup", setupMergedAt !== undefined &&
+      setupMergedAt < acceptedDispatch.acceptedAt && (firstRun === undefined || setupMergedAt < firstRun.createdAt));
+  }
+  if (acceptedDispatch?.kind === "missing") {
+    check("missing dispatch cleanup tracks only its accepted run", createdRuns.length === 1 && createdRuns[0] === acceptedDispatch.id);
     const runs = singleWorkflowRunPage(workflowPages);
-    if (missingRunLookup?.kind === "missing") {
+    if (firstRunLookup?.kind === "missing") {
       check("missing dispatch run remains absent from the workflow listing", runs?.length === 0);
     } else {
-      const listed = runs?.length === 1 ? parseFirstDispatchRun(runs[0], missingDispatch.id) : undefined;
+      const listed = runs?.length === 1 ? parseDispatchRun(runs[0], acceptedDispatch.id, now) : undefined;
       check("a run found after its missing-run observation agrees with live workflow data",
-        missingRunLookup?.kind === "found" && listed !== undefined && setupMergedAt !== undefined &&
-        setupMergedAt < listed.createdAt && listed.createdAt === missingRunLookup.run.createdAt &&
-        listed.status === missingRunLookup.run.status);
+        firstRun !== undefined && dispatchRunMatchesCapture(firstDispatch, firstRun) && dispatchRunMatchesListing(firstRun, listed));
     }
-  } else if (typeof ids.FIRST_RUN === "number") {
-    const firstRun = record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${ids.FIRST_RUN}`]));
-    const mergedAt = validTimestamp(plan.merged_at) ?? Number.NaN;
-    const createdAt = Date.parse(str(firstRun.created_at));
-    check("plan merged before first run", Number.isFinite(mergedAt) && Number.isFinite(createdAt) && mergedAt < createdAt);
-    check("first run is earliest experiment run", earliest !== undefined && earliest.id === ids.FIRST_RUN);
-    if (dispatchFailure?.kind === "late") {
-      const updatedAt = validTimestamp(firstRun.updated_at);
-      check("expired dispatch wait agrees with setup and run chronology", setupMergedAt !== undefined &&
-        setupMergedAt < dispatchFailure.acceptedAt && setupMergedAt < createdAt && createdAt <= dispatchFailure.terminalAt &&
-        (firstRun.updated_at === undefined || updatedAt !== undefined && updatedAt > dispatchFailure.acceptedAt + dispatchWaitMs));
-    }
+  } else if (acceptedDispatch?.kind === "terminal") {
+    const listed = parseDispatchRun(earliest, acceptedDispatch.id, now);
+    const deadline = acceptedDispatch.acceptedAt + dispatchWaitMs;
+    check("first dispatch reached the reported terminal result on the planned run",
+      firstRun !== undefined &&
+      dispatchRunMatchesCapture(firstDispatch, firstRun, acceptedDispatch.terminalAt <= deadline && firstRun.conclusion === "success") &&
+      dispatchRunMatchesListing(firstRun, listed) && firstRun.createdAt <= acceptedDispatch.terminalAt &&
+      (acceptedDispatch.terminalAt <= deadline || firstRun.updatedAt === undefined || firstRun.updatedAt > deadline));
+    if (dispatchStatus === "pass") checkAdditionalDispatches(firstDispatch, acceptedDispatch.id, createdRuns, setupMergedAt, now);
+    else check("a first dispatch timeout has no later dispatch captures", firstDispatch.dispatches === undefined || equal(firstDispatch.dispatches, []));
   } else {
-    check("no dispatch run exists when no run ID is recorded", verdict !== "Verdict: PASS" && experimentRuns.length === 0 && createdRuns.length === 0 && (status("dispatch.json") === "fail" || status("preflight.json") === "fail" || status("ruleset.json") === "fail"));
+    const liveRuns = runInventory(workflowRuns, now);
+    check("workflow runs match the baseline when none were accepted", verdict !== "Verdict: PASS" &&
+      liveRuns !== undefined && initialRuns !== undefined && equal(liveRuns, initialRuns) && createdRuns.length === 0 &&
+      (dispatchStatus === "fail" || dispatchStatus === "not_run"));
   }
 
-  checkDispatchCompletion(files);
   checkPassEvidence(files, ids);
   if (verdict === "Verdict: PASS") {
     check("all measurements pass", required.every((name) => status(name) === "pass"));
@@ -877,25 +1008,11 @@ async function main(): Promise<void> {
     const dispatches = list(record(files["dispatch.json"].observed).dispatches).map(record);
     const allDispatchRuns = [num(record(record(files["dispatch.json"].observed).body).workflow_run_id), ...dispatches.map((item) => num(item.run_id))].filter((value): value is number => value !== undefined);
     check("cleanup lists every identified and dispatched run", idRuns.every((id) => createdRuns.includes(id)) && allDispatchRuns.every((id) => createdRuns.includes(id)));
-    let dispatchRunsValid = allDispatchRuns.length > 0 && allDispatchRuns.every((id) => createdRuns.includes(id));
-    for (const id of allDispatchRuns) {
-      const run = record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`]));
-      const dispatchRecord = dispatches.find((item) => Number(item.run_id) === id) ?? (Number(record(record(files["dispatch.json"].observed).body).workflow_run_id) === id ? record(files["dispatch.json"].observed) : {});
-      const acceptedAt = validTimestamp(dispatchRecord.accepted_at);
-      const terminalAt = validTimestamp(dispatchRecord.terminal_at);
-      const duration = acceptedAt === undefined || terminalAt === undefined ? Number.NaN : terminalAt - acceptedAt;
-      dispatchRunsValid &&= run.event === "workflow_dispatch" && run.status === "completed" && run.conclusion === "success" && Number.isFinite(duration) && duration >= 0 && duration <= dispatchWaitMs;
-    }
-    dispatchRunsValid &&= dispatches.every((item) => item.http_status === 200 && num(item.run_id) !== undefined && str(item.run_url).length > 0 && str(item.html_url).length > 0 && str(item.record_line).startsWith("RECORD ") && validTimestamp(item.accepted_at) !== undefined && validTimestamp(item.terminal_at) !== undefined);
-    check("every accepted dispatch completed successfully within 15 minutes", dispatchRunsValid);
     const prKeys = ["FRESH_PR", "RERUN_PR", "STRICT_A_PR", "STRICT_B_PR", "OWNED_PR", "NEG_PR"];
     const idPrs = prKeys.map((key) => Number(ids[key])).filter((value) => Number.isInteger(value) && value > 0);
     check("cleanup lists every identified pull request", idPrs.every((id) => createdPrs.includes(id)));
   } else {
     check("FAIL has a named failed predicate", failures.length > 0 && (failedStages.some((stage) => new RegExp(`Failed predicate: measurement ${stage}`, "i").test(result)) || /Failed predicate: cleanup/i.test(result)));
-    if (status("dispatch.json") === "fail") {
-      check("dispatch failure evidence supports the recorded outcome", dispatchFailure !== undefined);
-    }
   }
 
   reportChecks(verdict);
