@@ -23,7 +23,9 @@ use super::{
     connection_poll::{ConnectionPollContext, poll_active_connections},
     setup,
     state::setup_receipt_inputs,
-    transitions::{JournalEffects, apply_config, handover_to, retire_pending, settle_handover},
+    transitions::{
+        HandoverDrain, JournalEffects, apply_config, begin_handover, handover_to, retire_pending,
+    },
 };
 use crate::rust_runner::Handover;
 #[path = "controller/doctor.rs"]
@@ -114,8 +116,7 @@ struct ControllerLoop<'a> {
     rotation_due: bool,
     next_profile_attempt: tokio::time::Instant,
     hold_log: startup::HoldLog,
-    handing_over: bool,
-    handover_held: u32,
+    handover: Option<HandoverDrain>,
 }
 
 impl<'a> ControllerLoop<'a> {
@@ -210,8 +211,7 @@ impl<'a> ControllerLoop<'a> {
             rotation_due: false,
             next_profile_attempt: tokio::time::Instant::now() + STORAGE_PROFILE_RETRY,
             hold_log: startup.hold_log,
-            handing_over: false,
-            handover_held: 0,
+            handover: None,
         })
     }
 
@@ -246,15 +246,11 @@ impl<'a> ControllerLoop<'a> {
             docker: &self.docker,
             connection_sessions: &mut self.connection_sessions,
         };
-        if self.handing_over {
-            return Ok(settle_handover(
-                sessions_empty,
-                &mut self.pending_retirements,
-                &mut self.handover_held,
-                &mut effects,
-            )
-            .await
-            .then_some(Handover::RustRunner));
+        if let Some(drain) = &mut self.handover {
+            return Ok(drain
+                .settle(sessions_empty, &mut self.pending_retirements, &mut effects)
+                .await
+                .then_some(Handover::RustRunner));
         }
         let next = match crate::host_controller::config_watch::read_host_config(
             &self.state.join("host.toml"),
@@ -271,11 +267,9 @@ impl<'a> ControllerLoop<'a> {
             eprintln!(
                 "host controller: launch mode changed; draining every connection before the rust-runner controller takes over"
             );
-            let drained = self.current.without_connections();
-            self.handing_over = apply_config(
+            self.handover = begin_handover(
                 &mut self.current,
                 &mut self.pending_retirements,
-                drained,
                 &mut effects,
             )
             .await;
@@ -383,3 +377,7 @@ impl<'a> ControllerLoop<'a> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "controller/handover_tests.rs"]
+mod handover_tests;
