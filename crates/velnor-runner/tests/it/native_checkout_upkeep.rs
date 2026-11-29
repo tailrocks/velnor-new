@@ -101,22 +101,11 @@ fn a_stale_shallow_file_in_the_mirror_is_removed() -> Result<()> {
 }
 
 #[test]
-fn a_repair_drops_the_branches_the_server_no_longer_has() -> Result<()> {
+fn a_repair_drops_the_branches_the_job_does_not_fetch() -> Result<()> {
     let rig = Rig::new()?;
-    let upstream = rig
-        .root
-        .join("up/tailrocks/velnor-new.git")
-        .to_string_lossy()
-        .into_owned();
-    let work = rig.root.join("work");
-    git(&work, &["push", "-q", &upstream, "feature:gone"])?;
     let warm = rig.run("checkout_depth1", &rig.head, &Scratch::new()?)?;
     assert_eq!(warm.code, Some(0), "{}\n{}", warm.stdout, warm.stderr);
-    git(
-        &rig.mirror(),
-        &["rev-parse", "--verify", "-q", "refs/heads/gone"],
-    )?;
-    git(&work, &["push", "-q", &upstream, ":gone"])?;
+    git(&rig.mirror(), &["update-ref", "refs/heads/gone", &rig.head])?;
     let blob = git(
         &rig.mirror(),
         &["rev-parse", &format!("{}:second", rig.head)],
@@ -131,7 +120,7 @@ fn a_repair_drops_the_branches_the_server_no_longer_has() -> Result<()> {
             &["rev-parse", "--verify", "-q", "refs/heads/gone"]
         )
         .is_err(),
-        "the mirror kept a branch the server deleted"
+        "the mirror kept a branch the job does not fetch"
     );
     git(
         &rig.mirror(),
@@ -143,31 +132,24 @@ fn a_repair_drops_the_branches_the_server_no_longer_has() -> Result<()> {
 #[test]
 fn a_repair_replaces_a_branch_by_one_under_its_name() -> Result<()> {
     let rig = Rig::new()?;
-    let upstream = rig
-        .root
-        .join("up/tailrocks/velnor-new.git")
-        .to_string_lossy()
-        .into_owned();
-    let work = rig.root.join("work");
-    git(&work, &["push", "-q", &upstream, "feature:topic"])?;
     let warm = rig.run("checkout_depth1", &rig.head, &Scratch::new()?)?;
     assert_eq!(warm.code, Some(0), "{}\n{}", warm.stdout, warm.stderr);
-    git(
-        &work,
-        &["push", "-q", &upstream, ":topic", "feature:topic/part"],
-    )?;
-    let blob = git(
-        &rig.mirror(),
-        &["rev-parse", &format!("{}:second", rig.head)],
-    )?;
-    overwrite(&object_path(&rig.mirror(), &blob), b"")?;
+    let mirror = rig.mirror();
+    git(&mirror, &["update-ref", "-d", "refs/heads/main"])?;
+    git(&mirror, &["update-ref", "refs/heads/main/part", &rig.head])?;
+    let blob = git(&mirror, &["rev-parse", &format!("{}:second", rig.head)])?;
+    overwrite(&object_path(&mirror, &blob), b"")?;
     let ran = rig.run("checkout_depth1", &rig.head, &Scratch::new()?)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(rig.refetches(), 1);
-    git(
-        &rig.mirror(),
-        &["rev-parse", "--verify", "-q", "refs/heads/topic/part"],
-    )?;
+    git(&mirror, &["rev-parse", "--verify", "-q", "refs/heads/main"])?;
+    assert!(
+        git(
+            &mirror,
+            &["rev-parse", "--verify", "-q", "refs/heads/main/part"]
+        )
+        .is_err()
+    );
     Ok(())
 }
 

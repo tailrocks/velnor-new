@@ -95,9 +95,8 @@ pub(super) fn object(pairs: &[(String, String)], case_sensitive: bool) -> Contex
 pub(super) fn variable<'a>(message: &'a AgentJobRequestMessage, name: &str) -> Option<&'a str> {
     message
         .variables
-        .iter()
-        .find(|(known, _)| known.eq_ignore_ascii_case(name))
-        .and_then(|(_, variable)| variable.value.as_ref().map(|value| value.expose().as_str()))
+        .get(name)
+        .and_then(|variable| variable.value.as_ref().map(|value| value.expose().as_str()))
 }
 
 pub(super) fn github_token(message: &AgentJobRequestMessage) -> Option<String> {
@@ -112,17 +111,26 @@ pub(super) fn upsert(entries: &mut Vec<(String, ContextValue)>, name: &str, valu
 pub(super) fn secrets_context(message: &AgentJobRequestMessage) -> ContextValue {
     let pairs: Vec<(String, String)> = message
         .variables
-        .iter()
+        .effective()
         .filter(|(name, variable)| {
             variable.is_secret
                 && !name.eq_ignore_ascii_case(ACCESS_TOKEN_VARIABLE)
                 && !name.eq_ignore_ascii_case(GITHUB_TOKEN_VARIABLE)
         })
         .filter_map(|(name, variable)| {
-            Some((name.clone(), variable.value.as_ref()?.expose().clone()))
+            Some((name.to_owned(), variable.value.as_ref()?.expose().clone()))
         })
         .collect();
     object(&pairs, false)
+}
+
+pub(super) fn utf8<'a>(name: &str, path: &'a Path) -> Result<&'a str, ExecError> {
+    path.to_str().ok_or_else(|| {
+        ExecError::Invalid(format!(
+            "the {name} path is not valid UTF-8: {}",
+            path.display()
+        ))
+    })
 }
 
 pub(super) fn github_context(
@@ -130,7 +138,7 @@ pub(super) fn github_context(
     source: Option<&ContextValue>,
     options: &RunOptions,
     event_path: &Path,
-) -> ContextValue {
+) -> Result<ContextValue, ExecError> {
     let mut entries = Vec::new();
     if let Some(value) = variable(message, GITHUB_TOKEN_VARIABLE) {
         upsert(&mut entries, "token", string(value));
@@ -144,17 +152,17 @@ pub(super) fn github_context(
     upsert(
         &mut entries,
         "workspace",
-        string(&options.workspace.to_string_lossy()),
+        string(utf8("workspace", &options.workspace)?),
     );
     upsert(
         &mut entries,
         "event_path",
-        string(&event_path.to_string_lossy()),
+        string(utf8("event", event_path)?),
     );
-    ContextValue::Object {
+    Ok(ContextValue::Object {
         case_sensitive: false,
         entries,
-    }
+    })
 }
 
 pub(super) fn with_action(
@@ -212,13 +220,10 @@ pub(super) fn runner_context(
         ("os".to_owned(), options.os.as_str().to_owned()),
         ("arch".to_owned(), arch.to_owned()),
         ("name".to_owned(), options.runner_name.clone()),
-        (
-            "temp".to_owned(),
-            options.temp.to_string_lossy().into_owned(),
-        ),
+        ("temp".to_owned(), utf8("temp", &options.temp)?.to_owned()),
         (
             "tool_cache".to_owned(),
-            options.tool_cache.to_string_lossy().into_owned(),
+            utf8("tool_cache", &options.tool_cache)?.to_owned(),
         ),
         ("environment".to_owned(), environment.to_owned()),
     ];

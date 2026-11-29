@@ -217,11 +217,19 @@ pub(crate) fn spawn_job(
     process: &[(&str, &str)],
 ) -> Result<Running> {
     let path = write_job(scratch, name, results_url, inputs, Env::default())?;
+    spawn_path(scratch, &path, process)
+}
+
+pub(crate) fn spawn_path(
+    scratch: &Scratch,
+    path: &Path,
+    process: &[(&str, &str)],
+) -> Result<Running> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_velnor-runner"))
         .envs(process.iter().copied())
         .arg("exec")
         .arg("--job")
-        .arg(&path)
+        .arg(path)
         .arg("--workspace")
         .arg(scratch.workspace())
         .arg("--temp")

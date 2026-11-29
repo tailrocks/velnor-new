@@ -8,6 +8,7 @@ use rustix::fs::OFlags;
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
+use super::contexts::utf8;
 use super::lines::split_lines;
 use super::output::Output;
 use super::private;
@@ -134,16 +135,14 @@ impl FileCommands {
         })
     }
 
-    pub(super) fn variables(&self) -> [(&'static str, String); 4] {
-        [
-            ("GITHUB_ENV", self.env.to_string_lossy().into_owned()),
-            ("GITHUB_OUTPUT", self.output.to_string_lossy().into_owned()),
-            ("GITHUB_PATH", self.path.to_string_lossy().into_owned()),
-            (
-                "GITHUB_STEP_SUMMARY",
-                self.summary.to_string_lossy().into_owned(),
-            ),
-        ]
+    pub(super) fn variables(&self) -> Result<[(&'static str, String); 4], ExecError> {
+        let text = |path: &Path| utf8("file command", path).map(str::to_owned);
+        Ok([
+            ("GITHUB_ENV", text(&self.env)?),
+            ("GITHUB_OUTPUT", text(&self.output)?),
+            ("GITHUB_PATH", text(&self.path)?),
+            ("GITHUB_STEP_SUMMARY", text(&self.summary)?),
+        ])
     }
 
     pub(super) async fn collect(self) -> Collected {
