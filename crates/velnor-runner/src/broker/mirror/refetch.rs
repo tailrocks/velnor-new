@@ -69,7 +69,8 @@ async fn adopt_refs(stage: &Path, mirror: &Path) -> Result<()> {
     let kept: BTreeSet<&str> = fresh.iter().map(|(_, name)| name.as_str()).collect();
     let mut deletions = String::new();
     for (_, name) in refs(mirror).await? {
-        if name.starts_with("refs/heads/") && !kept.contains(name.as_str()) {
+        let retirable = name.starts_with("refs/heads/") || name.starts_with("refs/tags/");
+        if retirable && !kept.contains(name.as_str()) {
             deletions.extend(["delete ", &name, "\n"]);
         }
     }
