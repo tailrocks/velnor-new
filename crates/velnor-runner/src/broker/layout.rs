@@ -276,6 +276,7 @@ impl Layout {
                 .0,
         );
         let locks = open_path(&self.root.join("locks")).context("open the lock directory")?;
+        let _ = unlinkat(&locks, "store", AtFlags::empty());
         let file = openat(
             CWD,
             self.root.join("locks").join(name),

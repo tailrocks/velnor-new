@@ -95,3 +95,16 @@ async fn saves_of_one_owner_still_serialize() -> Result<()> {
     drop(held);
     Ok(())
 }
+
+#[tokio::test]
+async fn the_lock_file_of_the_store_wide_lock_is_removed_on_the_next_save() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let legacy = open_lock(&fixture, "store")?;
+    drop(legacy);
+    let path = fixture.root().join("locks").join("store");
+    assert!(path.exists());
+    let response = fixture.upload("k-1", &[b'x'; 10]).await;
+    assert!(published(&response), "{response:?}");
+    assert!(!path.exists());
+    Ok(())
+}
