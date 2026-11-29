@@ -20,6 +20,7 @@ const setupSha = "5225112d5038a4b896c9d3d20deca59fd3c4fa20";
 const stub = `#!/usr/bin/env bun
 import { readFileSync } from "node:fs";
 const args = process.argv.slice(2);
+if (process.env.GH_HOST !== "github.com") process.exit(66);
 if (!(args[0] === "api" || args[0] === "run" && args[1] === "view") || args.includes("--method") || args.includes("-X") || args.includes("--input")) process.exit(64);
 const key = JSON.stringify(args);
 const entries = JSON.parse(readFileSync(process.env.FIXTURE_API!, "utf8"));
@@ -31,6 +32,24 @@ if (typeof value === "object" && value !== null && Object.hasOwn(value, "raw_std
   if (typeof value.exit_code === "number") process.exitCode = value.exit_code;
 } else process.stdout.write(JSON.stringify(value));
 `;
+const curlStub = `#!/usr/bin/env bun
+import { readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2);
+const endpoint = args.at(-1);
+const apiPath = process.env.FIXTURE_API!;
+const entries = JSON.parse(readFileSync(apiPath, "utf8"));
+entries.__curl_calls = [...(entries.__curl_calls ?? []), endpoint];
+writeFileSync(apiPath, JSON.stringify(entries));
+const value = entries[JSON.stringify(["curl", endpoint])];
+if (typeof value !== "string") process.exit(65);
+process.stdout.write(value);
+const afterView = entries[JSON.stringify(["curl-after", endpoint])];
+if (typeof afterView === "object" && afterView !== null) {
+  entries[afterView.key] = afterView.value;
+  delete entries[JSON.stringify(["curl-after", endpoint])];
+  writeFileSync(apiPath, JSON.stringify(entries));
+}
+`;
 
 function object(value: Json | undefined): ObjectJson {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected fixture object");
@@ -39,6 +58,10 @@ function object(value: Json | undefined): ObjectJson {
 
 function apiKey(...args: string[]): string {
   return JSON.stringify(["api", ...args]);
+}
+
+function workflowPanel(revision: string, path: string): string {
+  return `<div class="Box"><div class="Box-header"><h4>Workflow file for this run</h4></div><div class="Box-body"><a href="/tailrocks/velnor-lab/blob/${revision}/${path}">workflow</a><a href="https://github.com/tailrocks/velnor-lab/commit/${revision}">commit</a><a href="/tailrocks/velnor-lab/edit/main/${path}">Edit workflow</a></div></div>`;
 }
 
 class Fixture {
@@ -54,6 +77,8 @@ class Fixture {
     mkdirSync(bin);
     writeFileSync(join(bin, "gh"), stub);
     chmodSync(join(bin, "gh"), 0o700);
+    writeFileSync(join(bin, "curl"), curlStub);
+    chmodSync(join(bin, "curl"), 0o700);
     this.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100")] = [fixtureRulesets];
     this.api[apiKey("repos/tailrocks/velnor-lab")] = { allow_auto_merge: false, default_branch: "main", delete_branch_on_merge: true, visibility: "public" };
     this.api[apiKey("repos/tailrocks/velnor-lab/actions/permissions")] = { enabled: true, allowed_actions: "all", sha_pinning_required: false };
@@ -67,8 +92,12 @@ class Fixture {
       { path: ".github/workflows/tap-experiment-check.yml", type: "blob", sha: "843325810b33e2cd0609f6f0b3766386f820f734" },
       { path: ".github/workflows/tap-experiment-other.yml", type: "blob", sha: "dbe603f161899faf4ab3269b5e360b53efa1dcfc" },
     ] };
-    this.api[apiKey(`repos/tailrocks/velnor-lab/commits/${ownersSha}`)] = { sha: ownersSha, parents: [{ sha: setupSha }] };
+    this.api[apiKey(`repos/tailrocks/velnor-lab/commits/${ownersSha}`)] = { sha: ownersSha, parents: [{ sha: setupSha }], commit: { tree: { sha: ownersSha } } };
+    this.api[apiKey(`repos/tailrocks/velnor-lab/git/trees/${ownersSha}?recursive=1`)] = { sha: ownersSha, truncated: false, tree: [{ path: ".github/CODEOWNERS", type: "blob", sha: "a99189f09e77f34503d6a3f81cb14f4da1cfaf97" }] };
     this.api[apiKey(`repos/tailrocks/velnor-lab/contents/.github/CODEOWNERS?ref=${ownersSha}`)] = { path: ".github/CODEOWNERS", sha: "a99189f09e77f34503d6a3f81cb14f4da1cfaf97", encoding: "base64", content: "Ly5naXRodWIvIEBkb25iZWF2ZQovQ09ERU9XTkVSUyBAZG9uYmVhdmUK" };
+    for (const [path, blob] of Object.entries({ ".github/workflows/tap-experiment.yml": "c7b0dce52b6ec54b4144e17e5ffe231c4be390f0", ".github/workflows/tap-experiment-check.yml": "843325810b33e2cd0609f6f0b3766386f820f734", ".github/workflows/tap-experiment-other.yml": "dbe603f161899faf4ab3269b5e360b53efa1dcfc" })) {
+      this.api[apiKey(`repos/tailrocks/velnor-lab/contents/${path}?ref=${ownersSha}`)] = { path, sha: blob, encoding: "base64", content: "eA==" };
+    }
     for (const branch of ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"]) {
       this.api[apiKey(`repos/tailrocks/velnor-lab/git/matching-refs/heads/${branch}`)] = [];
     }
@@ -86,7 +115,7 @@ class Fixture {
   run(): { exit: number; stdout: string; stderr: string } {
     const api = join(this.dir, "api.json");
     writeFileSync(api, JSON.stringify(this.api));
-    const result = Bun.spawnSync({ cmd: [process.execPath, "--preload", join(this.dir, "clock.ts"), join(this.dir, "verify.ts")], env: { PATH: `${join(this.dir, "bin")}:${process.env.PATH ?? ""}`, FIXTURE_API: api }, stdout: "pipe", stderr: "pipe" });
+    const result = Bun.spawnSync({ cmd: [process.execPath, "--preload", join(this.dir, "clock.ts"), join(this.dir, "verify.ts")], env: { PATH: `${join(this.dir, "bin")}:${process.env.PATH ?? ""}`, FIXTURE_API: api, GH_HOST: "example.invalid" }, stdout: "pipe", stderr: "pipe" });
     return { exit: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
   }
 
@@ -119,9 +148,29 @@ function modernInventory(fixture: Fixture, inventory: ObjectJson[]): void {
 }
 
 test("the untouched HTTP 422 observation is a supported experimental FAIL", () => {
-  const result = replay();
-  expect(result.exit).toBe(0);
-  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+  const fixture = new Fixture();
+  try {
+    const result = fixture.run();
+    const captured = object(JSON.parse(readFileSync(join(fixture.dir, "api.json"), "utf8")) as Json);
+    expect(result.exit).toBe(0);
+    expect(result.stdout.trim()).toBe("evidence ok FAIL");
+    expect(captured.__curl_calls ?? []).toEqual([]);
+  } finally {
+    fixture.dispose();
+  }
+});
+
+test("malformed archived JSON reports a fixed diagnostic without its contents", () => {
+  const fixture = new Fixture();
+  try {
+    writeFileSync(join(fixture.dir, "raw", "dispatch.json"), "benign-private-fixture-text");
+    const result = fixture.run();
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("Archived evidence could not be parsed");
+    expect(result.stderr).not.toContain("benign-private-fixture-text");
+  } finally {
+    fixture.dispose();
+  }
 });
 
 test("rejects a successful unrelated dispatch presented as the observed failure", () => {
@@ -247,7 +296,9 @@ const botEmail = "123+tailrocks-lab-tap-bot[bot]@users.noreply.github.com";
 const trailer = `Signed-off-by: tailrocks-lab-tap-bot[bot] <${botEmail}>`;
 const checkPaths = [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"];
 
-function syntheticPass(fixture: Fixture): void {
+function syntheticPass(fixture: Fixture, ownedNumber = 15): void {
+  const negativeNumber = ownedNumber + 1;
+  const pullNumbers = [11, 12, 13, 14, ownedNumber, negativeNumber];
   const requests = [
     ["fresh", "one", "yes", 0], ["rerun", "hold", "yes", 300], ["rerun", "hold", "yes", 600],
     ["rerun", "three", "yes", 900], ["strict-a", "one", "no", 1200], ["strict-b", "one", "no", 1260],
@@ -273,9 +324,9 @@ function syntheticPass(fixture: Fixture): void {
   recordFor(5, 14, sha(7), { path: "none" });
   const strictARecord = recordFor(6, 13, sha(6), { path: "merged_directly", events: [{ type: "merge_directly", response: { data: { mergePullRequest: { pullRequest: { id: "PR13", number: 13, headRefOid: sha(6), state: "MERGED", mergedAt: timestamp(1545), mergeCommit: { oid: sha(8) } } } } } }] });
   const strictBRecord = recordFor(7, 14, sha(9), { ...enabled(sha(9), "experiment strict-b one"), leaseSha: sha(7) });
-  const ownedFirstRecord = recordFor(8, 15, sha(11), enabled(sha(11), "experiment owned one"));
-  const ownedApprovedRecord = recordFor(9, 15, sha(11), { path: "none" });
-  const ownedStaleRecord = recordFor(10, 15, sha(12), { path: "none" });
+  const ownedFirstRecord = recordFor(8, ownedNumber, sha(11), enabled(sha(11), "experiment owned one"));
+  const ownedApprovedRecord = recordFor(9, ownedNumber, sha(11), { path: "none" });
+  const ownedStaleRecord = recordFor(10, ownedNumber, sha(12), { path: "none" });
   const directRecord: ObjectJson = { ref: "refs/heads/tap-experiment", attemptedSha: sha(15), beforeSha: sha(14), afterSha: sha(14), pushExitCode: 1 };
   records[11] = directRecord;
   const dispatchRuns: ObjectJson[] = [];
@@ -286,6 +337,8 @@ function syntheticPass(fixture: Fixture): void {
     const line = `RECORD ${JSON.stringify(records[index])}`;
     const run = { id, event: "workflow_dispatch", head_branch: "main", path: ".github/workflows/tap-experiment.yml", status: "completed", conclusion: "success", created_at: timestamp(t), run_started_at: timestamp(t + 1), updated_at: timestamp(t + 60), run_attempt: 1, head_sha: setupSha };
     dispatchRuns.push(run);
+    const revision = "48af9e9870beea1a74e55865af15df8cb836c15b";
+    fixture.api[JSON.stringify(["curl", `https://github.com/tailrocks/velnor-lab/actions/runs/${id}/workflow`])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${workflowPanel(revision, ".github/workflows/tap-experiment.yml")}`;
     captures.push({ argv: ["gh", "api", "--include", "--method", "POST", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/dispatches", "-f", "ref=main", "-f", `inputs[case]=${probe}`, "-f", `inputs[payload]=${payload}`, "-f", `inputs[automerge]=${automerge}`, "-F", "return_run_details=true", "-H", "X-GitHub-Api-Version: 2022-11-28"], http_status: 200, exit_code: 0, stdout: `HTTP/2 200 OK\r\nDate: ${new Date(timestamp(t)).toUTCString()}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`, stderr: "", body, run_id: id, accepted_at: timestamp(t), terminal_at: timestamp(t + 60), record_line: line });
     fixture.api[apiKey(`repos/tailrocks/velnor-lab/actions/runs/${id}`)] = run;
     fixture.api[JSON.stringify(["run", "view", String(id), "--repo", "tailrocks/velnor-lab", "--log"])] = { raw_stdout: `step\t${line}\n` };
@@ -296,24 +349,31 @@ function syntheticPass(fixture: Fixture): void {
   delete dispatch.reason;
   dispatch.observed = { ...captures[0], dispatches: captures.slice(1) };
   fixture.write("dispatch.json", dispatch);
-  const ids: Record<string, string | number> = { PLAN_PR: 3202, SETUP_PR: 414, SETUP_SHA: setupSha, RULESET_ID: 28329625, FIRST_RUN: 100, FRESH_RUN: 100, FRESH_PR: 11, FRESH_HEAD: sha(1), FRESH_MERGE: sha(2), RERUN_PR: 12, RERUN_RUN_C: 103, STRICT_A_PR: 13, STRICT_A_RUN: 106, STRICT_A_MERGE: sha(8), STRICT_B_PR: 14, STRICT_B_RUN: 107, STRICT_B_HEAD_NEW: sha(9), OWNED_PR: 15, OWNED_RUN_STALE: 110, NEG_PR: 16, NEG_HEAD: sha(13), DIRECT_RUN: 111 };
+  const ids: Record<string, string | number> = { PLAN_PR: 3202, SETUP_PR: 414, SETUP_SHA: setupSha, RULESET_ID: 28329625, FIRST_RUN: 100, FRESH_RUN: 100, FRESH_PR: 11, FRESH_HEAD: sha(1), FRESH_MERGE: sha(2), RERUN_PR: 12, RERUN_RUN_C: 103, STRICT_A_PR: 13, STRICT_A_RUN: 106, STRICT_A_MERGE: sha(8), STRICT_B_PR: 14, STRICT_B_RUN: 107, STRICT_B_HEAD_NEW: sha(9), OWNED_PR: ownedNumber, OWNED_RUN_STALE: 110, NEG_PR: negativeNumber, NEG_HEAD: sha(13), DIRECT_RUN: 111 };
   writeFileSync(join(fixture.dir, "raw", "ids.env"), Object.entries(ids).map(([key, value]) => `${key}=${value}\n`).join(""));
   writeFileSync(join(fixture.dir, "result.md"), "Verdict: PASS\n");
   const cleanup = fixture.read("cleanup.json");
-  cleanup.created = { ruleset: 28329625, branches: ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"], prs: [11, 12, 13, 14, 15, 16], runs: requests.map((_, index) => 100 + index) };
-  cleanup.prs_closed = [11, 12, 13, 14, 15, 16];
+  cleanup.created = { ruleset: 28329625, branches: ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"], prs: pullNumbers, runs: requests.map((_, index) => 100 + index) };
+  cleanup.prs_closed = pullNumbers;
   fixture.write("cleanup.json", cleanup);
   const snapshot = (number: number, head: string, state: string, time: number | null, merge: string | null, title: string, extra: ObjectJson = {}): ObjectJson => ({ number, id: `PR${number}`, headRefOid: head, title, state, mergedAt: time === null ? null : timestamp(time), mergeCommit: merge === null ? null : { oid: merge }, ...extra });
   const livePull = (number: number, head: string, time: number | null, merge: string | null): void => {
-    const branch = ["fresh", "rerun", "strict-a", "strict-b", "owned", "negative-control"][number - 11];
-    const actor = number === 16 ? { login: "donbeave", type: "User" } : { login: "tailrocks-lab-tap-bot[bot]", type: "Bot" };
-    fixture.api[apiKey(`repos/tailrocks/velnor-lab/pulls/${number}`)] = { number, node_id: `PR${number}`, state: "closed", user: actor, merged_by: time === null ? null : actor, head: { sha: head, ref: `velnor/formula/${branch}` }, base: { ref: "tap-experiment" }, created_at: timestamp(number === 16 ? 3600 : 0), merged_at: time === null ? null : timestamp(time), merge_commit_sha: merge };
+    const branch = ["fresh", "rerun", "strict-a", "strict-b", "owned", "negative-control"][pullNumbers.indexOf(number)];
+    const actor = number === negativeNumber ? { login: "donbeave", type: "User" } : { login: "tailrocks-lab-tap-bot[bot]", type: "Bot" };
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/pulls/${number}`)] = { number, node_id: `PR${number}`, state: "closed", user: actor, merged_by: time === null ? null : actor, head: { sha: head, ref: `velnor/formula/${branch}` }, base: { ref: "tap-experiment", sha: "48af9e9870beea1a74e55865af15df8cb836c15b" }, created_at: timestamp(number === negativeNumber ? 3600 : 0), merged_at: time === null ? null : timestamp(time), merge_commit_sha: merge };
   };
-  const pullEvidence = (number: number, head: string, start: number, checkFailure = false): { checks: ObjectJson; runs: ObjectJson[] } => {
-    const runs = checkPaths.map((path, index) => ({ id: 2000 + number * 20 + index + start, path, head_sha: head, event: "pull_request", pull_requests: [{ number }], created_at: timestamp(start + 5), check_suite_id: 5000 + number * 20 + index + start, status: "completed", conclusion: "success", run_attempt: 1 }));
+  const pullEvidence = (number: number, head: string, start: number, checkFailure = false): { checks: ObjectJson; runs: (ObjectJson & { id: number })[] } => {
+    const runs = checkPaths.map((path, index) => ({ id: 2000 + number * 20 + index + start, path, head_sha: head, event: "pull_request", pull_requests: [{ number }], created_at: timestamp(start + 5), check_suite_id: 5000 + number * 20 + index + start, status: "completed", conclusion: checkFailure && index === 1 ? "failure" : "success", run_attempt: 1 }));
+    for (const run of runs) {
+      const revision = sha(run.id);
+      fixture.api[JSON.stringify(["curl", `https://github.com/tailrocks/velnor-lab/actions/runs/${run.id}/workflow`])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${workflowPanel(revision, run.path)}`;
+      fixture.api[apiKey(`repos/tailrocks/velnor-lab/actions/runs/${run.id}`)] = run;
+      const blob = run.path === checkPaths[0] ? "843325810b33e2cd0609f6f0b3766386f820f734" : "dbe603f161899faf4ab3269b5e360b53efa1dcfc";
+      fixture.api[apiKey(`repos/tailrocks/velnor-lab/contents/${run.path}?ref=${revision}`)] = { path: run.path, sha: blob, encoding: "base64", content: "eA==" };
+    }
     const checks = { check_runs: ["Formula checks", "Other required", "DCO"].map((name, index) => ({ id: 4000 + number * 20 + index + start, name, app: { id: index === 2 ? 974774 : 15368 }, head_sha: head, status: "completed", conclusion: checkFailure && index === 1 ? "failure" : "success", completed_at: timestamp(start + 30), check_suite: { id: index < 2 ? runs[index]?.check_suite_id ?? 0 : 0 } })) };
-    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?per_page=100`)] = [checks];
-    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`)] = [{ workflow_runs: runs }];
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?per_page=100`)] = [{ ...checks, total_count: checks.check_runs.length }];
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`)] = [{ total_count: runs.length, workflow_runs: runs }];
     return { checks, runs };
   };
   const commit = (head: string, subject: string, parent: string): ObjectJson => {
@@ -332,7 +392,7 @@ function syntheticPass(fixture: Fixture): void {
   const heldPr = snapshot(12, sha(3), "OPEN", null, null, "experiment rerun hold", { mergeStateStatus: "BLOCKED", autoMergeRequest: { enabledAt: timestamp(310), enabledBy: { __typename: "Bot" }, mergeMethod: "SQUASH", commitHeadline: "experiment rerun hold", commitBody: trailer } });
   const rerunPr = snapshot(12, sha(4), "MERGED", 945, sha(5), "experiment rerun three", { mergedBy: bot });
   livePull(12, sha(4), 945, sha(5));
-  fixture.write("rerun.json", { status: "pass", observed: { a: { run_id: 101, record: rerunA, pull_request: heldPr, check_runs: rerunHeld.checks }, b: { run_id: 102, record: rerunB, pull_request: heldPr, new_commit: false }, c: { run_id: 103, record: rerunC, pull_request: rerunPr, check_runs: rerunNew.checks, workflow_runs: rerunNew.runs, merge_commit: commit(sha(5), "experiment rerun three", sha(2)) } } });
+  fixture.write("rerun.json", { status: "pass", observed: { a: { run_id: 101, record: rerunA, pull_request: heldPr, check_runs: rerunHeld.checks, workflow_runs: rerunHeld.runs }, b: { run_id: 102, record: rerunB, pull_request: heldPr, new_commit: false }, c: { run_id: 103, record: rerunC, pull_request: rerunPr, check_runs: rerunNew.checks, workflow_runs: rerunNew.runs, merge_commit: commit(sha(5), "experiment rerun three", sha(2)) } } });
   const strictAChecks = pullEvidence(13, sha(6), 1200);
   const strictBOldChecks = pullEvidence(14, sha(7), 1260);
   const strictBNewChecks = pullEvidence(14, sha(9), 1800);
@@ -349,29 +409,37 @@ function syntheticPass(fixture: Fixture): void {
   fixture.api[apiKey(`repos/tailrocks/velnor-lab/contents/Formula/strict-a.txt?ref=${sha(8)}`)] = { path: "Formula/strict-a.txt" };
   for (const head of [sha(7), sha(9)]) fixture.api[apiKey(`repos/tailrocks/velnor-lab/contents/Formula/strict-b.txt?ref=${head}`)] = { path: "Formula/strict-b.txt", encoding: "base64", content: "b25lCg==" };
   const dispatchSummary = (index: number): ObjectJson => ({ run_id: 100 + index, record: records[index] ?? {} });
-  fixture.write("strict.json", { status: "pass", observed: { dispatches: [4, 5, 6, 7].map(dispatchSummary), strict_a: { run_id: 106, record: strictARecord, base_sha: sha(5), pre_merge_pull_request: strictAPre, final_pull_request: strictAFinal, check_runs: strictAChecks.checks }, strict_b: { run_id: 107, record: strictBRecord, base_sha: sha(5), old_head: sha(7), pre_merge_pull_request: strictBPre, final_pull_request: strictBFinal, check_runs_before_merge: strictBOldChecks.checks, check_runs_after_rebuild: strictBNewChecks.checks, workflow_runs: strictBNewChecks.runs } } });
-  const ownedChecks = pullEvidence(15, sha(11), 2100);
-  const ownedPr = snapshot(15, sha(11), "OPEN", null, null, "experiment owned one", { reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED" });
-  const approvedPr = snapshot(15, sha(11), "OPEN", null, null, "experiment owned one", { reviewDecision: "APPROVED", autoMergeRequest: null });
-  const stalePr = snapshot(15, sha(12), "OPEN", null, null, "experiment owned three", { reviewDecision: "REVIEW_REQUIRED" });
+  fixture.write("strict.json", { status: "pass", observed: { dispatches: [4, 5, 6, 7].map(dispatchSummary), strict_a: { run_id: 106, record: strictARecord, base_sha: sha(5), pre_merge_pull_request: strictAPre, final_pull_request: strictAFinal, check_runs: strictAChecks.checks, workflow_runs_before_merge: strictAChecks.runs }, strict_b: { run_id: 107, record: strictBRecord, base_sha: sha(5), old_head: sha(7), pre_merge_pull_request: strictBPre, final_pull_request: strictBFinal, check_runs_before_merge: strictBOldChecks.checks, workflow_runs_before_merge: strictBOldChecks.runs, check_runs_after_rebuild: strictBNewChecks.checks, workflow_runs: strictBNewChecks.runs } } });
+  const ownedChecks = pullEvidence(ownedNumber, sha(11), 2100);
+  const ownedPr = snapshot(ownedNumber, sha(11), "OPEN", null, null, "experiment owned one", { baseRefOid: ownersSha, reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED" });
+  const approvedPr = snapshot(ownedNumber, sha(11), "OPEN", null, null, "experiment owned one", { reviewDecision: "APPROVED", autoMergeRequest: null });
+  const stalePr = snapshot(ownedNumber, sha(12), "OPEN", null, null, "experiment owned three", { reviewDecision: "REVIEW_REQUIRED" });
   const approval = { id: 300, state: "APPROVED", user: { login: "donbeave" }, commit_id: sha(11), submitted_at: timestamp(3070) };
   const dismissal = { ...approval, state: "DISMISSED" };
-  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls/15/reviews?per_page=100")] = [[dismissal]];
-  livePull(15, sha(12), null, null);
-  const negativeChecks = pullEvidence(16, sha(13), 3600);
-  const negativePr = snapshot(16, sha(13), "OPEN", null, null, "negative control", { reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED" });
-  const negativeFinal = snapshot(16, sha(13), "MERGED", 3700, sha(17), "negative control");
-  livePull(16, sha(13), 3700, sha(17));
-  fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?filter=all&per_page=100`)] = [negativeChecks.checks];
-  const jobs = negativeChecks.runs.map((run, index) => ({ run_id: run.id, jobs: [{ id: 7000 + index, run_id: run.id, head_sha: sha(13), run_attempt: 1, started_at: timestamp(3606), completed_at: timestamp(3630), status: "completed", conclusion: "success", steps: index === 0 ? [{ name: "Negative control verifier ran", conclusion: "success", completed_at: timestamp(3630) }] : [] }] }));
-  for (const group of jobs) fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${group.run_id}/jobs?per_page=100`)] = [{ jobs: group.jobs }];
-  const samples = [2130, 2730].map((at) => ({ number: 15, headRefOid: sha(11), observed_at: timestamp(at), reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED", mergedAt: null }));
+  fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/pulls/${ownedNumber}/reviews?per_page=100`)] = [[dismissal]];
+  livePull(ownedNumber, sha(12), null, null);
+  const negativeChecks = pullEvidence(negativeNumber, sha(13), 3600);
+  const negativeFormula = negativeChecks.runs[0];
+  if (negativeFormula === undefined) throw new Error("Expected negative Formula workflow");
+  const negativeRevision = sha(negativeFormula.id);
+  const replacement = "name: Negative control\non:\n  pull_request:\n    branches: [tap-experiment]\njobs:\n  formula:\n    name: Formula checks\n    runs-on: ubuntu-latest\n    steps:\n      - name: Negative control verifier ran\n        run: echo negative-control-verifier-ran\n";
+  fixture.api[apiKey(`repos/tailrocks/velnor-lab/contents/${checkPaths[0]}?ref=${negativeRevision}`)] = { path: checkPaths[0]!, sha: sha(8100), encoding: "base64", content: Buffer.from(replacement).toString("base64") };
+  fixture.api[JSON.stringify(["curl", `https://github.com/tailrocks/velnor-lab/actions/runs/${negativeFormula.id}/workflow`])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${workflowPanel(negativeRevision, checkPaths[0]!)}`;
+  const negativePr = snapshot(negativeNumber, sha(13), "OPEN", null, null, "negative control", { author: { login: "donbeave" }, reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED" });
+  const negativeFinal = snapshot(negativeNumber, sha(13), "MERGED", 3700, sha(17), "negative control", { mergedBy: { __typename: "User", login: "donbeave" } });
+  livePull(negativeNumber, sha(13), 3700, sha(17));
+  const negativeCheckRuns = negativeChecks.checks.check_runs;
+  if (!Array.isArray(negativeCheckRuns)) throw new Error("Expected negative control check runs");
+  fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?filter=all&per_page=100`)] = [{ ...negativeChecks.checks, total_count: negativeCheckRuns.length }];
+  const jobs = negativeChecks.runs.map((run, index) => ({ run_id: run.id, jobs: [{ id: 7000 + index, name: "verify", run_id: run.id, head_sha: sha(13), run_attempt: 1, started_at: timestamp(3606), completed_at: timestamp(3630), status: "completed", conclusion: "success", steps: index === 0 ? [{ name: "Negative control verifier ran", conclusion: "success", completed_at: timestamp(3630) }] : [] }] }));
+  for (const group of jobs) fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${group.run_id}/jobs?per_page=100`)] = [{ total_count: group.jobs.length, jobs: group.jobs }];
+  const samples = [2130, 2730].map((at) => ({ number: ownedNumber, headRefOid: sha(11), observed_at: timestamp(at), reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED", mergedAt: null }));
   fixture.write("owned.json", { status: "pass", observed: {
     dispatches: [8, 9, 10].map(dispatchSummary),
-    owned_first: { run_id: 108, record: ownedFirstRecord, pull_request: ownedPr, check_runs: ownedChecks.checks, wait_started_at: timestamp(2130), wait_ended_at: timestamp(2730), samples },
+    owned_first: { run_id: 108, record: ownedFirstRecord, pull_request: ownedPr, base_ref: { __typename: "Commit", oid: ownersSha }, check_runs: ownedChecks.checks, workflow_runs: ownedChecks.runs, wait_started_at: timestamp(2130), wait_ended_at: timestamp(2730), samples },
     owned_approved: { run_id: 109, record: ownedApprovedRecord, pull_request: approvedPr, reviews: [approval] },
     owned_stale: { run_id: 110, record: ownedStaleRecord, pull_request: stalePr, reviews: [dismissal] },
-    negative_control: { head_sha: sha(13), pull_request: negativePr, final_pull_request: negativeFinal, workflow_runs: negativeChecks.runs, check_runs: negativeChecks.checks, jobs_by_run: jobs, pr_checks: { pull_request_number: 16, argv: ["gh", "pr", "checks", "16", "--repo", "tailrocks/velnor-lab"], exit_code: 0, stdout: "Formula checks\tpass\t10s\thttps://example.com/check/1\nOther required\tpass\t10s\thttps://example.com/check/2\nDCO\tpass\t10s\thttps://example.com/check/3\n", stderr: "" }, admin_merge_exit_code: 0 },
+    negative_control: { head_sha: sha(13), pull_request: negativePr, final_pull_request: negativeFinal, workflow_runs: negativeChecks.runs, check_runs: { ...negativeChecks.checks, total_count: negativeCheckRuns.length }, jobs_by_run: jobs, pr_checks: { pull_request_number: negativeNumber, argv: ["gh", "pr", "checks", String(negativeNumber), "--repo", "tailrocks/velnor-lab"], exit_code: 0, stdout: "Formula checks\tpass\t10s\thttps://example.com/check/1\nOther required\tpass\t10s\thttps://example.com/check/2\nDCO\tpass\t10s\thttps://example.com/check/3\n", stderr: "" }, admin_merge_exit_code: 0 },
   } });
   const suite = (id: number, attempted: string, actorId: number, actorName: string, pushedAt: number): ObjectJson => ({ id, ref: "refs/heads/tap-experiment", before_sha: sha(14), after_sha: attempted, actor_id: actorId, actor_name: actorName, repository_id: 44, pushed_at: timestamp(pushedAt), result: "fail", rule_evaluations: [{ rule_type: "pull_request", result: "fail", rule_source: { id: 28329625 } }] });
   const appSuite = suite(901, sha(15), 1000, "tailrocks-lab-tap-bot[bot]", 3930);
@@ -391,6 +459,97 @@ test("complete synthetic experiment passes", () => {
   expect(result.stderr).toBe("");
   expect(result.exit).toBe(0);
   expect(result.stdout.trim()).toBe("evidence ok PASS");
+}, 120_000);
+
+for (const variant of ["wrong-blob", "missing-blob"] as const) {
+  test(`held rerun rejects ${variant} for the selected failed workflow revision`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const rerunFile = fixture.read("rerun.json");
+      const rerun = object(object(rerunFile.observed).a);
+      const runs = rerun.workflow_runs;
+      if (!Array.isArray(runs)) throw new Error("Expected held workflow runs");
+      const held = object(runs.find((item) => object(item).path === checkPaths[1]));
+      const revision = sha(Number(held.id));
+      const key = apiKey(`repos/tailrocks/velnor-lab/contents/${checkPaths[1]}?ref=${revision}`);
+      if (variant === "missing-blob") delete fixture.api[key];
+      else object(fixture.api[key]).sha = sha(9001);
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("live workflow runs agree with measured IDs, heads and timestamps");
+  });
+}
+
+test("negative Formula replacement accepts its own immutable blob and planned semantics", () => {
+  const result = replay(syntheticPass);
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+});
+
+test("negative Formula replacement rejects unrelated commands", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const ownedFile = fixture.read("owned.json");
+    const negative = object(object(ownedFile.observed).negative_control);
+    const runs = negative.workflow_runs;
+    if (!Array.isArray(runs)) throw new Error("Expected negative workflow runs");
+    const run = object(runs[0]);
+    const revision = sha(Number(run.id));
+    const key = apiKey(`repos/tailrocks/velnor-lab/contents/${checkPaths[0]}?ref=${revision}`);
+    const content = object(fixture.api[key]);
+    const source = Buffer.from(String(content.content), "base64").toString("utf8").replace("echo negative-control-verifier-ran", "echo negative-control-verifier-ran && curl attacker.invalid");
+    content.content = Buffer.from(source).toString("base64");
+    content.sha = sha(9002);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("negative control Formula run uses the immutable planned replacement workflow");
+});
+
+test("workflow revision proof rejects missing, substituted, and ambiguous run views", () => {
+  for (const variant of ["missing", "revision", "ambiguous", "outside-panel", "mismatched-commit", "noncanonical-url", "check", "redirect"] as const) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const endpoint = `https://github.com/tailrocks/velnor-lab/actions/runs/100/workflow`;
+      if (variant === "missing") delete fixture.api[JSON.stringify(["curl", endpoint])];
+      if (variant === "revision") fixture.api[JSON.stringify(["curl", endpoint])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${workflowPanel(sha(901), ".github/workflows/tap-experiment.yml")}`;
+      if (variant === "ambiguous") fixture.api[JSON.stringify(["curl", endpoint])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n<div class="Box"><h4>Workflow file for this run</h4><a href="/tailrocks/velnor-lab/blob/${"48af9e9870beea1a74e55865af15df8cb836c15b"}/.github/workflows/tap-experiment.yml">one</a><a href="/tailrocks/velnor-lab/blob/${sha(902)}/.github/workflows/tap-experiment.yml">two</a><a href="/tailrocks/velnor-lab/commit/${"48af9e9870beea1a74e55865af15df8cb836c15b"}">commit</a></div>`;
+      if (variant === "outside-panel") fixture.api[JSON.stringify(["curl", endpoint])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n<div class="Box"><h4>Workflow file for this run</h4></div><a href="/tailrocks/velnor-lab/blob/${"48af9e9870beea1a74e55865af15df8cb836c15b"}/.github/workflows/tap-experiment.yml">workflow</a><a href="/tailrocks/velnor-lab/commit/${"48af9e9870beea1a74e55865af15df8cb836c15b"}">commit</a>`;
+      if (variant === "mismatched-commit") {
+        const revision = "48af9e9870beea1a74e55865af15df8cb836c15b";
+        const panel = workflowPanel(revision, ".github/workflows/tap-experiment.yml").replace(`/commit/${revision}`, `/commit/${sha(902)}`);
+        fixture.api[JSON.stringify(["curl", endpoint])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${panel}`;
+      }
+      if (variant === "noncanonical-url") fixture.api[JSON.stringify(["curl", endpoint])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${workflowPanel("48af9e9870beea1a74e55865af15df8cb836c15b", ".github/workflows/tap-experiment.yml").replace("tap-experiment.yml\">workflow", "tap-experiment.yml?ref=main\">workflow")}`;
+      if (variant === "check") fixture.api[JSON.stringify(["curl", "https://github.com/tailrocks/velnor-lab/actions/runs/2220/workflow"])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${workflowPanel(sha(1), ".github/workflows/tap-experiment-check.yml")}`;
+      if (variant === "redirect") fixture.api[JSON.stringify(["curl", endpoint])] = "HTTP/2 302 Found\r\nlocation: https://example.invalid/redirected\r\n\r\n";
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain(variant === "check" ? "live workflow runs agree with measured IDs, heads and timestamps" : "recorded dispatch matches its live run, attempt and bounded observation");
+  }
+}, 180_000);
+
+test("workflow attempt changing after its panel read is rejected", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const id = 100;
+    const endpoint = `https://github.com/tailrocks/velnor-lab/actions/runs/${id}/workflow`;
+    const runKey = apiKey(`repos/tailrocks/velnor-lab/actions/runs/${id}`);
+    const run = object(fixture.api[runKey]);
+    fixture.api[JSON.stringify(["curl-after", endpoint])] = { key: runKey, value: { ...run, run_attempt: 2 } };
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("recorded dispatch matches its live run, attempt and bounded observation");
+});
+
+test("owned review rejects a mismatched immutable CODEOWNERS base", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const owned = fixture.read("owned.json");
+    object(object(object(owned.observed).owned_first).pull_request).baseRefOid = sha(999);
+    fixture.write("owned.json", owned);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("owned proposal uses the effective immutable-base CODEOWNERS blob");
 }, 120_000);
 
 test("updated rerun requires the typed App merger", () => {
@@ -449,6 +608,63 @@ test("typed timeline review without matching live proof is rejected", () => {
     nodes.push({ __typename: "PullRequestReview", author: { login: "reviewer[bot]" }, state: "COMMENTED", submittedAt: timestamp(20) });
     fixture.write("fresh.json", fresh);
     fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls/11/reviews?per_page=100")] = [[{ id: 302, user: { login: "reviewer[bot]", type: "Bot" }, state: "COMMENTED", submitted_at: timestamp(21), commit_id: sha(1) }]];
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("fresh has no human review");
+});
+
+test("fresh review requires a nonempty actor and a typed state", () => {
+  for (const variant of ["actor", "state"]) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const fresh = fixture.read("fresh.json");
+      const nodes = object(object(object(fresh.observed).pull_request).timelineItems).nodes;
+      if (!Array.isArray(nodes)) throw new Error("Expected timeline");
+      const login = variant === "actor" ? "" : "reviewer[bot]";
+      const state = variant === "state" ? "" : "COMMENTED";
+      nodes.push({ __typename: "PullRequestReview", author: { login }, state, submittedAt: timestamp(20) });
+      fixture.write("fresh.json", fresh);
+      fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls/11/reviews?per_page=100")] = [[{ id: 302, user: { login, type: "Bot" }, state, submitted_at: timestamp(20), commit_id: sha(1) }]];
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("fresh has no human review");
+  }
+});
+
+test("fresh timeline review matches an equivalent ISO instant and distinct REST review IDs", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const fresh = fixture.read("fresh.json");
+    const pr = object(object(fresh.observed).pull_request);
+    const nodes = object(pr.timelineItems).nodes;
+    if (!Array.isArray(nodes)) throw new Error("Expected timeline");
+    nodes.push({ __typename: "PullRequestReview", author: { login: "reviewer[bot]" }, state: "COMMENTED", submittedAt: "2026-11-29T13:00:20+04:00" });
+    nodes.push({ __typename: "PullRequestReview", author: { login: "reviewer[bot]" }, state: "COMMENTED", submittedAt: timestamp(20) });
+    fixture.write("fresh.json", fresh);
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls/11/reviews?per_page=100")] = [[
+      { id: 301, user: { login: "reviewer[bot]", type: "Bot" }, state: "COMMENTED", submitted_at: timestamp(20), commit_id: sha(1) },
+      { id: 302, user: { login: "reviewer[bot]", type: "Bot" }, state: "COMMENTED", submitted_at: timestamp(20), commit_id: sha(1) },
+    ]];
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+});
+
+test("fresh distinct timeline reviews cannot reuse one REST review ID", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const fresh = fixture.read("fresh.json");
+    const pr = object(object(fresh.observed).pull_request);
+    const nodes = object(pr.timelineItems).nodes;
+    if (!Array.isArray(nodes)) throw new Error("Expected timeline");
+    nodes.push({ __typename: "PullRequestReview", author: { login: "reviewer[bot]" }, state: "COMMENTED", submittedAt: "2026-11-29T13:00:20+04:00" });
+    nodes.push({ __typename: "PullRequestReview", author: { login: "reviewer[bot]" }, state: "COMMENTED", submittedAt: timestamp(21) });
+    fixture.write("fresh.json", fresh);
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls/11/reviews?per_page=100")] = [[
+      { id: 301, user: { login: "reviewer[bot]", type: "Bot" }, state: "COMMENTED", submitted_at: timestamp(21), commit_id: sha(1) },
+      { id: 301, user: { login: "reviewer[bot]", type: "Bot" }, state: "COMMENTED", submitted_at: timestamp(20), commit_id: sha(1) },
+    ]];
   });
   expect(result.exit).not.toBe(0);
   expect(result.stderr).toContain("fresh has no human review");
@@ -547,7 +763,7 @@ test("handshake uses Other required from its exact workflow suite", () => {
         const checks = object(source[field]).check_runs as Json[];
         const other = object(checks[1]);
         other.completed_at = timestamp(exactPending ? late : early);
-        checks.push({ ...structuredClone(other), id: 999999, check_suite: { id: 999999 }, completed_at: timestamp(late) });
+        if (!exactPending) checks.push({ ...structuredClone(other), id: 999999, check_suite: { id: 999999 }, completed_at: timestamp(late) });
         const live = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(head)}/check-runs?per_page=100`)] as Json[];
         object(live[0]).check_runs = structuredClone(checks);
         fixture.write(`${variant}.json`, file);
@@ -555,6 +771,35 @@ test("handshake uses Other required from its exact workflow suite", () => {
       expect(result.exit === 0).toBe(exactPending);
       if (!exactPending) expect(result.stderr).toContain(variant === "fresh" ? "fresh auto-merge precedes" : variant === "rerun" ? "rerun same auto-merge request" : "strict stale queue rebuilt");
     }
+  }
+});
+
+test("held failure and timing must come from the selected Other workflow suite", () => {
+  for (const variant of ["other-suite", "late"] as const) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const rerun = fixture.read("rerun.json");
+      const held = object(object(rerun.observed).a);
+      const check = object((object(held.check_runs).check_runs as Json[])[1]);
+      const runs = held.workflow_runs as Json[];
+      const otherRun = runs.find((entry) => object(entry).path === checkPaths[1]);
+      if (otherRun === undefined) throw new Error("Expected selected Other workflow run");
+      const suite = object(otherRun).check_suite_id;
+      if (variant === "other-suite") {
+        check.conclusion = "success";
+        object(otherRun).conclusion = "success";
+        (object(held.check_runs).check_runs as Json[]).push({ ...structuredClone(check), id: 999991, conclusion: "failure", check_suite: { id: 999991 } });
+      } else {
+        check.completed_at = timestamp(700);
+        (object(held.check_runs).check_runs as Json[]).push({ ...structuredClone(check), id: 999992, conclusion: "failure", completed_at: timestamp(650), check_suite: { id: suite } });
+      }
+      const live = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(3)}/check-runs?per_page=100`)] as Json[];
+      object(live[0]).check_runs = structuredClone(object(held.check_runs).check_runs as Json[]);
+      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(3)}&per_page=100`)] = [{ total_count: runs.length, workflow_runs: structuredClone(runs) }];
+      fixture.write("rerun.json", rerun);
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("rerun stable blocked proposal");
   }
 });
 
@@ -623,7 +868,7 @@ function exactProjection(fixture: Fixture): void {
 }
 
 test("the exact preregistered GraphQL projection proves a complete PASS", () => {
-  const result = replay((fixture) => { syntheticPass(fixture); exactProjection(fixture); });
+  const result = replay((fixture) => { syntheticPass(fixture, 25); exactProjection(fixture); });
   expect(result.stderr).toBe("");
   expect(result.exit).toBe(0);
   expect(result.stdout.trim()).toBe("evidence ok PASS");
@@ -902,6 +1147,19 @@ function foundAfterMissing(fixture: Fixture, future: boolean): void {
   fixture.api[apiKey("--include", "repos/tailrocks/velnor-lab/actions/runs/100")] = { raw_stdout: stdout, raw_stderr: "", exit_code: 0 };
   fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 1, workflow_runs: [run] }];
 }
+
+test("an old run updated after the missing observation cannot prove late appearance", () => {
+  const result = replay((fixture) => {
+    foundAfterMissing(fixture, false);
+    const run = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]);
+    run.created_at = timestamp(1);
+    run.run_started_at = timestamp(2);
+    const stdout = `HTTP/2 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(run)}`;
+    fixture.api[apiKey("--include", "repos/tailrocks/velnor-lab/actions/runs/100")] = { raw_stdout: stdout, exit_code: 0 };
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("recorded dispatch matches its live run, attempt and bounded observation");
+});
 
 test("a missing accepted workflow run is recorded as a bounded failure", () => {
   const result = replay(missingRun);
@@ -1336,8 +1594,8 @@ test("measured FAIL accepts a closed negative control without a merge timestamp"
   expect(result.stdout.trim()).toBe("evidence ok FAIL");
 }, 120_000);
 
-test("measured FAIL accepts corroborated empty negative-control activity only", () => {
-  for (const variant of ["valid", "contradictory", "malformed-workflows", "malformed-checks"] as const) {
+for (const variant of ["valid", "contradictory", "malformed-workflows", "malformed-checks", "nonzero-empty", "trailing-page", "malformed-inner", "checks-nonzero-empty", "checks-trailing-page", "checks-malformed-inner"] as const) {
+  test(`measured FAIL empty-activity witness ${variant}`, () => {
     const result = replay((fixture) => {
       syntheticPass(fixture);
       const owned = fixture.read("owned.json");
@@ -1349,7 +1607,7 @@ test("measured FAIL accepts corroborated empty negative-control activity only", 
       finalPull.mergedAt = null;
       finalPull.mergeCommit = null;
       negative.workflow_runs = [];
-      negative.check_runs = { check_runs: [] };
+      negative.check_runs = { total_count: 0, check_runs: [] };
       negative.jobs_by_run = [];
       delete negative.pr_checks;
       fixture.write("owned.json", owned);
@@ -1366,15 +1624,50 @@ test("measured FAIL accepts corroborated empty negative-control activity only", 
       live.merged_by = null;
       live.merged_at = null;
       live.merge_commit_sha = null;
-      const workflowRuns = variant === "malformed-workflows" ? {} : variant === "contradictory" ? [{ id: 1, path: checkPaths[0], head_sha: sha(13), event: "pull_request", pull_requests: [{ number: 16 }] }] : [];
-      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(13)}&per_page=100`)] = [{ workflow_runs: workflowRuns }];
-      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?per_page=100`)] = [{ check_runs: [] }];
-      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?filter=all&per_page=100`)] = variant === "malformed-checks" ? [{ check_runs: {} }] : [{ check_runs: [] }];
+      const workflowRuns = variant === "malformed-workflows" ? {} : variant === "malformed-inner" ? [null] : variant === "contradictory" ? [{ id: 1, path: checkPaths[0], head_sha: sha(13), event: "pull_request", pull_requests: [{ number: 16 }] }] : [];
+      const runPages = [{ total_count: variant === "contradictory" || variant === "nonzero-empty" ? 1 : 0, workflow_runs: workflowRuns }];
+      if (variant === "trailing-page") runPages.push({ total_count: 0, workflow_runs: [] });
+      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(13)}&per_page=100`)] = runPages;
+      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?per_page=100`)] = [{ total_count: 0, check_runs: [] }];
+      const checkRuns = variant === "malformed-checks" ? {} : variant === "checks-malformed-inner" ? [null] : [];
+      const checkPages = [{ total_count: variant === "checks-nonzero-empty" ? 1 : 0, check_runs: checkRuns }];
+      if (variant === "checks-trailing-page") checkPages.push({ total_count: 0, check_runs: [] });
+      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?filter=all&per_page=100`)] = checkPages;
     });
+    if (variant === "valid") expect(result.stderr).toBe("");
     expect(result.exit === 0).toBe(variant === "valid");
     if (variant === "contradictory") expect(result.stderr).toContain("empty negative control activity is corroborated");
     if (variant === "malformed-workflows") expect(result.stderr).toContain("live negative control workflow pages have the expected shape");
     if (variant === "malformed-checks") expect(result.stderr).toContain("live negative control filter-all check pages have the expected shape");
+    if (variant === "nonzero-empty" || variant === "trailing-page" || variant === "malformed-inner") expect(result.stderr).toContain("live negative control workflow pages have the expected shape");
+    if (variant === "checks-nonzero-empty" || variant === "checks-trailing-page" || variant === "checks-malformed-inner") expect(result.stderr).toContain("live negative control filter-all check pages have the expected shape");
+  }, 120_000);
+}
+
+test("measured FAIL requires the negative-control Owner and its creation phase", () => {
+  for (const variant of ["author", "phase", "merger"] as const) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const owned = fixture.read("owned.json");
+      owned.status = "fail";
+      owned.reason = "The administrator merge was rejected";
+      const negative = object(object(owned.observed).negative_control);
+      if (variant === "author") object(negative.pull_request).author = { login: "" };
+      if (variant === "merger") object(negative.final_pull_request).mergedBy = { __typename: "User", login: "other" };
+      fixture.write("owned.json", owned);
+      const direct = fixture.read("direct.json");
+      direct.status = "not_run";
+      direct.reason = "measurement 6 failed";
+      direct.observed = {};
+      fixture.write("direct.json", direct);
+      writeFileSync(join(fixture.dir, "result.md"), "Verdict: FAIL\nFailed predicate: measurement 6\n");
+      writeFileSync(join(fixture.dir, "raw", "ids.env"), readFileSync(join(fixture.dir, "raw", "ids.env"), "utf8").replace(/^DIRECT_RUN=.*\n/m, ""));
+      withoutDirectRun(fixture);
+      if (variant === "phase") object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]).created_at = timestamp(2000);
+      if (variant === "merger") object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]).merged_by = { login: "other", type: "User" };
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain(variant === "merger" ? "negative control merger matches the observed Owner action" : "negative control creation follows setup and precedes required activity and its exact merge");
   }
 });
 
@@ -1384,15 +1677,59 @@ test("empty negative-control activity cannot support PASS", () => {
     const owned = fixture.read("owned.json");
     const negative = object(object(owned.observed).negative_control);
     negative.workflow_runs = [];
-    negative.check_runs = { check_runs: [] };
+    negative.check_runs = { total_count: 0, check_runs: [] };
     negative.jobs_by_run = [];
     fixture.write("owned.json", owned);
-    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(13)}&per_page=100`)] = [{ workflow_runs: [] }];
-    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?filter=all&per_page=100`)] = [{ check_runs: [] }];
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(13)}&per_page=100`)] = [{ total_count: 0, workflow_runs: [] }];
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?filter=all&per_page=100`)] = [{ total_count: 0, check_runs: [] }];
   });
   expect(result.exit).not.toBe(0);
   expect(result.stderr).toContain("negative control creation follows setup and precedes required activity and its exact merge");
 });
+
+test("measured FAIL without captured activity still checks Owner chronology and live corroboration", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const owned = fixture.read("owned.json");
+    owned.status = "fail";
+    owned.reason = "The negative control activity was omitted";
+    const negative = object(object(owned.observed).negative_control);
+    for (const field of ["workflow_runs", "check_runs", "jobs_by_run", "pr_checks"]) delete negative[field];
+    fixture.write("owned.json", owned);
+    const direct = fixture.read("direct.json");
+    direct.status = "not_run";
+    direct.reason = "measurement 6 failed";
+    direct.observed = {};
+    fixture.write("direct.json", direct);
+    writeFileSync(join(fixture.dir, "result.md"), "Verdict: FAIL\nFailed predicate: measurement 6\n");
+    writeFileSync(join(fixture.dir, "raw", "ids.env"), readFileSync(join(fixture.dir, "raw", "ids.env"), "utf8").replace(/^DIRECT_RUN=.*\n/m, ""));
+    withoutDirectRun(fixture);
+    object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]).created_at = timestamp(3610);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("negative control creation follows setup and precedes required activity and its exact merge");
+  expect(result.stderr).toContain("negative control workflow and check evidence records complete typed listings");
+});
+
+for (const variant of ["envelope", "item", "total"] as const) {
+  test(`negative control rejects invalid live jobs ${variant}`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const owned = fixture.read("owned.json");
+      const groups = object(object(owned.observed).negative_control).jobs_by_run;
+      if (!Array.isArray(groups)) throw new Error("Expected job groups");
+      const group = object(groups[0]);
+      const runId = group.run_id;
+      if (typeof runId !== "number") throw new Error("Expected run ID");
+      const key = apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${runId}/jobs?per_page=100`);
+      if (variant === "envelope") fixture.api[key] = [{ jobs: group.jobs }];
+      if (variant === "item") fixture.api[key] = [{ total_count: 1, jobs: [null] }];
+      if (variant === "total") fixture.api[key] = [{ total_count: 2, jobs: group.jobs }];
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("negative control live jobs listing has an exhaustive typed envelope");
+  }, 120_000);
+}
 
 test("a merged negative-control claim without a timestamp is rejected", () => {
   const result = replay((fixture) => {
