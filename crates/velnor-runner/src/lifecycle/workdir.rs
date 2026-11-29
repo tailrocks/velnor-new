@@ -85,15 +85,12 @@ impl WorkDirs {
                 .await
                 .map_err(|source| work_dir_error(&self.root, source))?;
         }
-        if shutdown.is_cancelled() {
-            return Ok(None);
-        }
-        fresh_dir(&self.run.workspace, SHARED_DIR_MODE)
-            .await
-            .map_err(|source| work_dir_error(&self.run.workspace, source))?;
-        if shutdown.is_cancelled() {
-            return Ok(None);
-        }
+        let workspace = tokio::select! {
+            biased;
+            () = shutdown.cancelled() => return Ok(None),
+            workspace = fresh_dir(&self.run.workspace, SHARED_DIR_MODE) => workspace,
+        };
+        workspace.map_err(|source| work_dir_error(&self.run.workspace, source))?;
         for directory in [&self.run.temp, &self.logs] {
             fresh_dir(directory, PRIVATE_DIR_MODE)
                 .await

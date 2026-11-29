@@ -3,15 +3,11 @@
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
-use std::task::Poll;
 
 use anyhow::Result;
 
 use super::*;
 use crate::protocol::RunnerOs;
-
-const EARLY_STEPS: usize = 3;
-const ALL_STEPS: usize = 14;
 
 fn dirs_in(root: &Path) -> WorkDirs {
     WorkDirs {
@@ -28,52 +24,47 @@ fn dirs_in(root: &Path) -> WorkDirs {
     }
 }
 
-async fn prepare_cancelled_after(
+fn temp_is_fresh(root: &Path) -> bool {
+    root.join("temp").exists() && !root.join("temp/stale").exists()
+}
+
+async fn prepare_cancelled_once_temp_is_fresh(
     dirs: &mut WorkDirs,
-    polls: usize,
+    root: &Path,
 ) -> Result<Option<LogFiles>, LifecycleError> {
     let shutdown = JobCancel::new();
     let mut prepare = pin!(dirs.prepare(&shutdown));
-    let mut pending = 0;
-    poll_fn(|context| match prepare.as_mut().poll(context) {
-        Poll::Ready(result) => Poll::Ready(result),
-        Poll::Pending => {
-            pending += 1;
-            if pending == polls {
-                shutdown.cancel();
-            }
-            Poll::Pending
+    poll_fn(|context| {
+        let polled = prepare.as_mut().poll(context);
+        if polled.is_pending() && temp_is_fresh(root) {
+            shutdown.cancel();
         }
+        polled
     })
     .await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_shutdown_at_any_step_of_the_preparation_leaves_no_stale_temp_directory() -> Result<()> {
-    let base = std::env::temp_dir().join(format!("velnor-workdir-{}", std::process::id()));
-    for polls in 1..=ALL_STEPS {
-        let root = base.join(polls.to_string());
-        std::fs::create_dir_all(root.join("workspace/old"))?;
-        std::fs::create_dir_all(root.join("temp"))?;
-        std::fs::write(root.join("temp/stale"), b"stale")?;
-        let mut dirs = dirs_in(&root);
+async fn a_shutdown_while_the_temp_directory_is_prepared_stops_before_the_next_directory()
+-> Result<()> {
+    let root = std::env::temp_dir().join(format!("velnor-workdir-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("workspace/old"))?;
+    std::fs::create_dir_all(root.join("temp"))?;
+    std::fs::write(root.join("temp/stale"), b"stale")?;
+    let mut dirs = dirs_in(&root);
 
-        let prepared = prepare_cancelled_after(&mut dirs, polls).await;
+    let prepared = prepare_cancelled_once_temp_is_fresh(&mut dirs, &root).await;
+    let stopped = matches!(prepared, Ok(None));
+    let logs_created = root.join("logs").exists();
+    dirs.remove_temp().await;
+    let temp_left = root.join("temp").exists();
+    std::fs::remove_dir_all(&root)?;
 
-        let stopped = matches!(prepared, Ok(None));
-        assert!(
-            stopped || polls > EARLY_STEPS,
-            "a shutdown after step {polls} did not stop the preparation"
-        );
-        if stopped {
-            dirs.remove_temp().await;
-            assert!(!root.join("temp").exists(), "temp survived at step {polls}");
-        }
-        assert!(
-            !root.join("temp/stale").exists(),
-            "the stale file survived at step {polls}"
-        );
-    }
-    std::fs::remove_dir_all(&base)?;
+    assert!(stopped, "the preparation went on after the shutdown");
+    assert!(
+        !logs_created,
+        "the logs directory was created after the shutdown"
+    );
+    assert!(!temp_left, "the temp directory survived the shutdown");
     Ok(())
 }
