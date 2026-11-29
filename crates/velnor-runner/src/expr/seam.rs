@@ -92,6 +92,6 @@ impl fmt::Debug for Seam {
         formatter
             .debug_struct("Seam")
             .field("armed", &self.hook.is_some())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
