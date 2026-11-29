@@ -6,16 +6,6 @@ use velnor_model::CI_RUN_LABEL;
 use crate::rules::{RenderedStep, Value};
 
 const IS_DRAFT: &str = "${{ github.event.pull_request.draft == true }}";
-const DRAFT_NOTICE: &str = "echo \"::notice title=Draft::draft: CI not requested\"";
-
-pub(crate) fn draft_notice() -> RenderedStep {
-    RenderedStep {
-        name: "Note that CI is not requested on a draft pull request".to_owned(),
-        condition: Some(IS_DRAFT.to_owned()),
-        run: Some(DRAFT_NOTICE.to_owned()),
-        ..RenderedStep::default()
-    }
-}
 
 pub(crate) fn clear_run_label() -> RenderedStep {
     RenderedStep {
@@ -40,7 +30,8 @@ pub(crate) fn clear_run_label() -> RenderedStep {
 
 pub(crate) fn fail_on_draft() -> RenderedStep {
     RenderedStep {
-        name: "Fail on a draft pull request, whose jobs were skipped".to_owned(),
+        name: "Fail: CI is not requested on a draft pull request, so its jobs were skipped"
+            .to_owned(),
         condition: Some(IS_DRAFT.to_owned()),
         run: Some("exit 1".to_owned()),
         ..RenderedStep::default()

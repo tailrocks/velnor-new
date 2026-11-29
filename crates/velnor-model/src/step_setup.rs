@@ -66,7 +66,6 @@ impl StepKind {
             | Self::InstallGenerator(_)
             | Self::FailWhenANeedFailed
             | Self::FailOnDraftRun
-            | Self::DraftNotice
             | Self::ClearRunLabel
             | Self::Verdict { .. }
             | Self::UploadCargoLog

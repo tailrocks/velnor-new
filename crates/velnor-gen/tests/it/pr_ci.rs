@@ -13,7 +13,8 @@ use crate::pr_ci_sim::{Event, fork_pull, labeled, other, outcome, pull, state, s
 pub(crate) const LABEL_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\n";
 const GATE: &str = "velnor-ci gate";
 const LENIENT: &str = "Fail when a Rust job failed or was cancelled";
-const NOTICE: &str = "Note that CI is not requested on a draft pull request";
+const DRAFT_STEP: &str =
+    "Fail: CI is not requested on a draft pull request, so its jobs were skipped";
 const QUICK_JOBS: &[&str] = &["rust-plan", "rust-lint", "policy"];
 const FULL_JOBS: &[&str] = &["rust-test"];
 const RESET: &str = "ci-run-label";
@@ -94,9 +95,13 @@ impl Runs {
         }
     }
 
+    fn required_passes(self) -> bool {
+        !matches!(self, Self::Nothing)
+    }
+
     fn required_steps(self) -> Vec<&'static str> {
         match self {
-            Self::Nothing => vec![NOTICE],
+            Self::Nothing => vec![DRAFT_STEP],
             Self::Quick => Vec::new(),
             Self::Everything => vec![
                 "Resolve released helper tools",
@@ -195,9 +200,8 @@ fn a_pull_request_runs_what_its_draft_state_and_labels_request_and_main_runs_eve
         for job in skipped {
             assert_eq!(state(&results, job), "skipped", "{what}: {job}");
         }
-        assert_eq!(state(&results, "required"), "success", "{what}");
         assert_eq!(verdict.steps, row.runs.required_steps(), "{what}");
-        assert!(verdict.passed, "{what}");
+        assert_eq!(verdict.passed, row.runs.required_passes(), "{what}");
         assert_eq!(state(&results, RESET), row.reset, "{what}");
     }
     Ok(())
@@ -273,7 +277,7 @@ fn required_on_a_merge_group_or_a_push_to_main_needs_every_lane_and_allows_no_sk
         }
         assert!(verdict.steps.iter().any(|step| step == GATE));
         assert!(!verdict.steps.iter().any(|step| step == LENIENT));
-        assert!(!verdict.steps.iter().any(|step| step == NOTICE));
+        assert!(!verdict.steps.iter().any(|step| step == DRAFT_STEP));
         let (_, failed) = outcome(&label, &event, &["rust-test"])?;
         assert!(failed.steps.iter().any(|step| step == GATE));
         assert!(!failed.steps.iter().any(|step| step == LENIENT));
@@ -366,13 +370,13 @@ fn a_one_job_workflow_lints_a_ready_pull_request_and_tests_only_on_request() -> 
             "{name}"
         );
     }
-    for (event, job) in [
-        (pull(true, &["ci:run"]), "skipped"),
-        (pull(false, &[]), "success"),
+    for (event, job, passed) in [
+        (pull(true, &["ci:run"]), "skipped", false),
+        (pull(false, &[]), "success", true),
     ] {
         let (results, verdict) = outcome(&tree, &event, &[])?;
         assert_eq!(state(&results, "rust"), job);
-        assert!(verdict.passed);
+        assert_eq!(verdict.passed, passed);
     }
     Ok(())
 }

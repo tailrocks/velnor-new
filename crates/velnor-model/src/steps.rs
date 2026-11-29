@@ -165,7 +165,6 @@ pub enum StepKind {
     InstallHelper(HelperRelease),
     FailWhenANeedFailed,
     FailOnDraftRun,
-    DraftNotice,
     ClearRunLabel,
     Verdict {
         spec: VerdictSpec,
@@ -278,7 +277,6 @@ impl StepKind {
             | Self::InstallHelper(_)
             | Self::FailWhenANeedFailed { .. }
             | Self::FailOnDraftRun { .. }
-            | Self::DraftNotice { .. }
             | Self::ClearRunLabel { .. }
             | Self::Verdict { .. }
             | Self::UploadCargoLog { .. }

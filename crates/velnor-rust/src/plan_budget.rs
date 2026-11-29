@@ -163,7 +163,7 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
 
 pub(crate) fn draft_guard(facts: &RepoFacts) -> Option<Step> {
     match facts.config.pr_ci {
-        PrCi::Label => Some(step(StepKind::DraftNotice)),
+        PrCi::Label => Some(step(StepKind::FailOnDraftRun)),
         PrCi::Always => facts
             .config
             .skip_draft_pull_requests
