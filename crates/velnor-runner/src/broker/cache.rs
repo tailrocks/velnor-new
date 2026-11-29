@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 use std::io::Read as _;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use anyhow::{Result, ensure};
 use ring::digest::{SHA256, digest};
@@ -14,6 +15,7 @@ use velnor_cache_rules::{Access, Event, Scope, Timestamp, access_for, is_expired
 use super::facts::{PullRequestHead, TrustedEvent, TrustedFacts};
 use super::location::server_identity;
 use super::proto::Denied;
+use super::publish::not_abandoned;
 use super::safe_fs::{directory_flags, is_regular_mode, names, open_regular};
 
 pub(crate) const DATA: &str = "data.tar";
@@ -152,9 +154,10 @@ pub(crate) fn sequence_of(entry: BorrowedFd<'_>) -> u64 {
         .unwrap_or_default()
 }
 
-pub(super) fn next_sequence(scope: &OwnedFd) -> Result<u64> {
+pub(super) fn next_sequence(scope: &OwnedFd, abandoned: &AtomicBool) -> Result<u64> {
     let mut largest = 0;
     for name in names(scope)? {
+        not_abandoned(abandoned, "before it numbered the entry")?;
         if let Ok(entry) = openat(scope, &name, directory_flags(), Mode::empty()) {
             largest = largest.max(sequence_of(entry.as_fd()));
         }

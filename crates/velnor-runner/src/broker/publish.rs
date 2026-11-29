@@ -228,7 +228,7 @@ fn install(
         let aside = layout.open_aside()?;
         remove_entry(scope.as_fd(), entry, aside.as_fd()).context("remove the leftover")?;
     }
-    let sequence = next_sequence(scope)?;
+    let sequence = next_sequence(scope, abandoned)?;
     seal(&upload.dir, target, layout.now(), sequence)?;
     not_abandoned(abandoned, "before it was committed")?;
     upload
