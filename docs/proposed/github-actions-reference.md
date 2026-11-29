@@ -1347,7 +1347,7 @@ on an HTTPS to HTTP downgrade, and its retry loop catches it); the toolkit
 follows a target with credentials, which Velnor refuses as it does for any
 authenticated URL. A blob download or upload has no total deadline. A
 download fails a transfer when no chunk arrives within 30 seconds, as the
-toolkit's single 30-second idle timer does. The deadline is set to 30 seconds
+toolkit's single 30-second idle timer does. The timer starts only after the response headers arrive, because `streamExtractExternal` in the toolkit's `packages/artifact/src/internal/download/download-artifact.ts` awaits `HttpClient.get()` before it creates the timer, so the wait for the headers is bounded by the 180-second socket timeout of `@actions/http-client` (each request of a redirect chain has its own wait). The deadline is set to 30 seconds
 after each chunk arrives and covers that chunk's write, the wait for the next
 chunk and the final flush. The toolkit restarts the timer on each data event and
 lets the read of the next chunk proceed while the write of the previous one is
