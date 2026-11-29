@@ -3,6 +3,8 @@
 
 use std::fs::File;
 use std::io::{ErrorKind, PipeWriter, Read, Write};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 
@@ -12,6 +14,7 @@ use super::run_dir::OUTPUT_FILE;
 pub(super) const KEPT_BYTES: usize = 1 << 20;
 const HEAD_BYTES: u64 = 4096;
 const CHUNK: usize = 64 * 1024;
+const SETTLE: Duration = Duration::from_secs(5);
 
 pub(super) fn drain(mut source: impl Read, mut sink: impl Write, cap: usize) -> usize {
     let mut kept = 0;
@@ -23,7 +26,7 @@ pub(super) fn drain(mut source: impl Read, mut sink: impl Write, cap: usize) -> 
             Ok(read) => {
                 let take = read.min(cap - kept);
                 if writable && take > 0 {
-                    writable = sink.write_all(&chunk[..take]).is_ok();
+                    writable = sink.write_all(&chunk[..take]).is_ok() && sink.flush().is_ok();
                     kept += take;
                 }
             }
@@ -34,16 +37,29 @@ pub(super) fn drain(mut source: impl Read, mut sink: impl Write, cap: usize) -> 
     kept
 }
 
-pub(super) fn capture(file: File) -> Result<(PipeWriter, PipeWriter)> {
+pub(super) struct Drained(Receiver<()>);
+
+impl Drained {
+    pub(super) fn wait(&self) {
+        let _ = self.0.recv_timeout(SETTLE);
+    }
+}
+
+pub(super) fn capture(
+    sink: impl Write + Send + 'static,
+    cap: usize,
+) -> Result<(PipeWriter, PipeWriter, Drained)> {
     let (reader, writer) = std::io::pipe().context("create the output pipe")?;
     let second = writer.try_clone().context("share the output pipe")?;
+    let (done, drained) = channel();
     std::thread::Builder::new()
         .name("job-output".to_owned())
         .spawn(move || {
-            drain(reader, file, KEPT_BYTES);
+            drain(reader, sink, cap);
+            let _ = done.send(());
         })
         .context("drain the output pipe")?;
-    Ok((writer, second))
+    Ok((writer, second, Drained(drained)))
 }
 
 pub(super) fn head(reservation: u64) -> String {

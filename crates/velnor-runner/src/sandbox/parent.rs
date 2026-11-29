@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::io::PipeWriter;
 use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
@@ -101,6 +102,27 @@ struct Finished {
     status: ExitStatus,
     breach: Option<Breach>,
     started: StartedWatch,
+    drained: output::Drained,
+}
+
+#[cfg(feature = "test-support")]
+fn captured(args: &SandboxArgs) -> Result<(PipeWriter, PipeWriter, output::Drained)> {
+    if args.pass_output {
+        return output::capture(std::io::stdout(), usize::MAX);
+    }
+    kept_in_the_run_dir(args)
+}
+
+#[cfg(not(feature = "test-support"))]
+fn captured(args: &SandboxArgs) -> Result<(PipeWriter, PipeWriter, output::Drained)> {
+    kept_in_the_run_dir(args)
+}
+
+fn kept_in_the_run_dir(args: &SandboxArgs) -> Result<(PipeWriter, PipeWriter, output::Drained)> {
+    output::capture(
+        run_dir::create_file(args.reservation, run_dir::OUTPUT_FILE)?,
+        output::KEPT_BYTES,
+    )
 }
 
 async fn launch(
@@ -118,10 +140,7 @@ async fn launch(
     let runner = std::env::current_exe().context("find the runner binary")?;
     let mut interrupts = Interrupts::listen()?;
     let (announce, started) = started::pipe()?;
-    let (stdout, stderr) = output::capture(run_dir::create_file(
-        args.reservation,
-        run_dir::OUTPUT_FILE,
-    )?)?;
+    let (stdout, stderr, drained) = captured(args)?;
     let mut child = tokio::process::Command::new(SETPRIV)
         .args(chain(layout, &runner, &args.command)?)
         .env_clear()
@@ -155,7 +174,7 @@ async fn launch(
                         tokio::task::block_in_place(|| watch.settle(layout, cgroup, &limits))
                     };
                 }
-                return Ok(Finished { status, breach, started });
+                return Ok(Finished { status, breach, started, drained });
             }
             () = interrupts.next() => {
                 if asked {
@@ -224,6 +243,9 @@ pub async fn run(args: &SandboxArgs) -> Result<ExitCode> {
         .then(|| Delivery::read(std::io::stdin().lock()))
         .transpose()?;
     let outcome = supervise(args, delivery).await;
+    if let Ok(finished) = &outcome {
+        finished.drained.wait();
+    }
     let output = outcome
         .as_ref()
         .is_ok_and(|finished| !finished.status.success())

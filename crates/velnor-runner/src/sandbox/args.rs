@@ -74,6 +74,13 @@ pub struct SandboxArgs {
         help = "A directory under the cache or git store that the job may read; repeatable"
     )]
     pub store_read_only: Vec<PathBuf>,
+    #[cfg(feature = "test-support")]
+    #[arg(
+        long,
+        hide = true,
+        help = "Test builds only: pass the output of the command on to the standard output of the parent instead of the capped file"
+    )]
+    pub pass_output: bool,
     #[arg(last = true, required = true, value_name = "COMMAND")]
     pub command: Vec<String>,
 }

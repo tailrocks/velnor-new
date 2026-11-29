@@ -243,6 +243,8 @@ fn arguments(adjust: impl FnOnce(&mut SandboxArgs)) -> SandboxArgs {
         stdin_frames: false,
         max_jobs: 1,
         store_read_only: vec![PathBuf::from("/var/lib/velnor/git/github.com/o/n/42.git")],
+        #[cfg(feature = "test-support")]
+        pass_output: false,
         command: vec!["/bin/true".to_owned()],
     };
     adjust(&mut args);

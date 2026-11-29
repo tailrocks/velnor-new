@@ -3,12 +3,12 @@
 
 use super::support::{Sandbox, cleanup, nothing_left, run_dir, text};
 
-const ANNOUNCE: &str = "printf 1 >&\"$VELNOR_SANDBOX_STARTED_FD\"";
+const ANNOUNCE: &str = "eval \"printf 1 >&$VELNOR_SANDBOX_STARTED_FD\"";
 const MEBIBYTE: usize = 1 << 20;
 
 #[test]
 fn a_job_that_writes_100_mib_to_the_descriptor_of_the_runner_reaches_nobody_outside() {
-    let sandbox = Sandbox::new("output-flood");
+    let sandbox = Sandbox::new("output-flood").keeping_the_output_private();
     let output = sandbox.shell(&format!(
         "{ANNOUNCE}; head -c {} /dev/zero > /proc/2/fd/1; head -c {} /dev/zero > /proc/2/fd/2; echo flooded",
         100 * MEBIBYTE,
@@ -27,7 +27,7 @@ fn a_job_that_writes_100_mib_to_the_descriptor_of_the_runner_reaches_nobody_outs
 
 #[test]
 fn the_output_of_a_runner_that_failed_before_the_job_started_is_passed_on_once() {
-    let sandbox = Sandbox::new("output-before-start");
+    let sandbox = Sandbox::new("output-before-start").keeping_the_output_private();
     let output = sandbox.shell("echo error: the JIT is unreadable >&2; exit 3");
     assert_eq!(output.status.code(), Some(3), "{}", text(&output));
     assert!(
@@ -40,7 +40,7 @@ fn the_output_of_a_runner_that_failed_before_the_job_started_is_passed_on_once()
 
 #[test]
 fn the_output_of_a_job_that_started_is_never_passed_on() {
-    let sandbox = Sandbox::new("output-after-start");
+    let sandbox = Sandbox::new("output-after-start").keeping_the_output_private();
     let output = sandbox.shell(&format!("{ANNOUNCE}; echo hostile line; exit 3"));
     assert_eq!(output.status.code(), Some(3), "{}", text(&output));
     assert!(!text(&output).contains("hostile line"), "{}", text(&output));

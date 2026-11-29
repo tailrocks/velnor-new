@@ -6,7 +6,7 @@ use super::support::{
     stopped_processes, text, wait_until,
 };
 
-const ANNOUNCE: &str = "printf 1 >&\"$VELNOR_SANDBOX_STARTED_FD\"";
+const ANNOUNCE: &str = "eval \"printf 1 >&$VELNOR_SANDBOX_STARTED_FD\"";
 
 #[test]
 fn a_step_that_crashes_the_runner_after_it_started_leaves_a_started_record_and_no_breach() {

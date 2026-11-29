@@ -27,6 +27,7 @@ pub(crate) struct Sandbox {
     arguments: Vec<String>,
     frames: Option<Vec<u8>>,
     user: (u32, u32, String),
+    pass_output: bool,
 }
 
 pub(crate) fn require_live_environment() {
@@ -50,7 +51,13 @@ impl Sandbox {
             arguments: vec!["--machine-floor-gib".to_owned(), "0".to_owned()],
             frames: None,
             user: (UID, GID, HOME.to_owned()),
+            pass_output: true,
         }
+    }
+
+    pub(crate) fn keeping_the_output_private(mut self) -> Self {
+        self.pass_output = false;
+        self
     }
 
     pub(crate) fn running_as(mut self, uid: u32, gid: u32, home: &str) -> Self {
@@ -95,6 +102,7 @@ impl Sandbox {
             .arg(self.work_dir())
             .args(&self.arguments)
             .args(self.frames.iter().map(|_| "--stdin-frames"))
+            .args(self.pass_output.then_some("--pass-output"))
             .arg("--")
             .args(command)
             .stdin(if self.frames.is_some() {
