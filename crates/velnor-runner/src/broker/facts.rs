@@ -366,34 +366,30 @@ impl TrustedFacts {
     }
 
     pub(crate) fn refspecs(&self, all_refs: bool) -> Vec<String> {
-        if all_refs {
-            let mut specs = vec![
+        let branch = |name: &str| format!("+refs/heads/{name}:refs/heads/{name}");
+        let mut specs = match (&self.event, all_refs) {
+            (_, true) => vec![
                 "+refs/heads/*:refs/heads/*".to_owned(),
                 "+refs/tags/*:refs/tags/*".to_owned(),
-            ];
-            if let TrustedEvent::PullRequest { number, .. } = &self.event {
-                specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
+            ],
+            (
+                TrustedEvent::Branch { branch: name }
+                | TrustedEvent::MergeGroup { queue_branch: name },
+                false,
+            ) => vec![branch(name)],
+            (TrustedEvent::PullRequest { base_branch, .. }, false) => Some(base_branch)
+                .filter(|name| !name.is_empty())
+                .map(|name| branch(name))
+                .into_iter()
+                .collect(),
+            (TrustedEvent::Tag { name }, false) => {
+                vec![format!("+refs/tags/{name}:refs/tags/{name}")]
             }
-            return specs;
+        };
+        if let TrustedEvent::PullRequest { number, .. } = &self.event {
+            specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
         }
-        let branch = |name: &str| format!("+refs/heads/{name}:refs/heads/{name}");
-        match &self.event {
-            TrustedEvent::Branch { branch: name }
-            | TrustedEvent::MergeGroup { queue_branch: name } => vec![branch(name)],
-            TrustedEvent::PullRequest {
-                number,
-                base_branch,
-                ..
-            } => {
-                let mut specs = Vec::new();
-                if !base_branch.is_empty() {
-                    specs.push(branch(base_branch));
-                }
-                specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
-                specs
-            }
-            TrustedEvent::Tag { name } => vec![format!("+refs/tags/{name}:refs/tags/{name}")],
-        }
+        specs
     }
 }
 
