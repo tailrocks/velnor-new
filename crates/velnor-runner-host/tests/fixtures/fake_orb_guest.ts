@@ -13,6 +13,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { createHash } from "node:crypto";
 import { Guest, complain, list, real, say } from "./fake_orb_base.ts";
@@ -144,6 +145,11 @@ export function sandboxCleanup(guest: Guest, rest: string[]): number {
     return 0;
   }
   grumble(Number(guest.setting("FAKE_CLEANUP_NOISE_KIB") || "0"));
+  if (guest.setting("FAKE_CLEANUP_STDERR_HELD") !== "") {
+    const held = spawn("sleep", ["30"], { stdio: ["ignore", "ignore", "inherit"], detached: true });
+    writeFileSync(`${guest.setting("FAKE_ORB_SEEN")}/cleanup-held.pid`, `${held.pid}\n`);
+    held.unref();
+  }
   if (guest.setting("FAKE_CLEANUP_HANG") !== "") Bun.sleepSync(120_000);
   const dirs = parents.map((parent) => `${parent}/${rest[3]}`);
   if (wedged || dirs.some((dir) => mounted(guest, dir))) return 70;

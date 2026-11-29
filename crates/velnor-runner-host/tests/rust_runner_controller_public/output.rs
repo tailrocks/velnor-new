@@ -46,6 +46,7 @@ pub(super) fn keeps_the_output_of_a_job_out_of_the_host_log(test: &str) -> TestR
 const CLEANUP_NOISE: &str = "FAKE_CLEANUP_NOISE_KIB=256\n";
 const CLEANUP_FLOOD: &str = "FAKE_CLEANUP_NOISE_KIB=9000\n";
 const CLEANUP_HANG: &str = "FAKE_CLEANUP_NOISE_KIB=256\nFAKE_CLEANUP_HANG=1\n";
+const CLEANUP_HELD: &str = "FAKE_CLEANUP_NOISE_KIB=256\nFAKE_CLEANUP_STDERR_HELD=1\n";
 const HANG_DEADLINE_MS: &str = "4000";
 const CLEANUP_LINE: &str = "rust_runner_job=clean_output reservation=1 ";
 const CLEANUP_KEPT_BYTES: usize = 70_000;
@@ -118,5 +119,27 @@ pub(super) fn logs_the_output_of_a_cleanup_that_outlived_its_deadline(
     world.stop()?;
     world.finish()?;
     assert_quoted_and_capped(&world.child_stderr());
+    Ok(())
+}
+
+pub(super) fn logs_the_output_of_a_cleanup_whose_descendant_holds_stderr_past_the_deadline(
+    test: &str,
+) -> TestResult<()> {
+    let mut world = World::new("T10k", 1, true)?;
+    world.configure_orb(CLEANUP_HELD)?;
+    queue(&world, 1)?;
+    world.spawn_controller(test, &[(ORB_DEADLINE_MS, HANG_DEADLINE_MS)])?;
+    failed(&world, 1);
+    wait_for("the output of the cleanup with a held stderr", 60, || {
+        !cleanup_lines(&world.child_stderr()).is_empty()
+    });
+    world.stop()?;
+    world.finish()?;
+    assert_quoted_and_capped(&world.child_stderr());
+    if let Ok(pid) = std::fs::read_to_string(world.seen.join("cleanup-held.pid")) {
+        let _ = std::process::Command::new("kill")
+            .args(["-9", pid.trim()])
+            .status();
+    }
     Ok(())
 }

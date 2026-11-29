@@ -169,6 +169,10 @@ public_test!(
     output::logs_the_output_of_a_cleanup_that_outlived_its_deadline
 );
 public_test!(
+    rust_runner_controller_logs_the_output_of_a_job_cleanup_whose_descendant_holds_stderr_past_the_deadline,
+    output::logs_the_output_of_a_cleanup_whose_descendant_holds_stderr_past_the_deadline
+);
+public_test!(
     rust_runner_controller_keeps_the_runner_health_across_a_config_reload,
     runners::keeps_the_health_across_a_config_reload
 );
