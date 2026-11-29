@@ -3,17 +3,23 @@
 
 use velnor_runner_host::{HostConfig, HostError};
 
-use super::config_options::{MAC_LABELS, host_config};
+use super::config_options::host_config;
+
+const LABELS: [&str; 2] = ["velnor", "ubuntu-26.04-scale-set"];
+
+fn official() -> String {
+    host_config(None, "linux/amd64", "ubuntu-26.04-scale-set", &LABELS)
+}
 
 fn with_runtime(line: &str) -> String {
-    let text = host_config(None, "linux/arm64", "velnor-mac", &MAC_LABELS);
+    let text = official();
     assert!(text.contains("max_jobs = 1\n"));
     text.replacen("max_jobs = 1\n", &format!("max_jobs = 1\n{line}"), 1)
 }
 
 #[test]
 fn a_job_may_run_six_hours_unless_the_config_says_otherwise() -> Result<(), HostError> {
-    let parsed = HostConfig::parse(&host_config(None, "linux/arm64", "velnor-mac", &MAC_LABELS))?;
+    let parsed = HostConfig::parse(&official())?;
     assert_eq!(parsed.host.max_job_runtime_secs, 21_600);
     let set = HostConfig::parse(&with_runtime("max_job_runtime_secs = 90\n"))?;
     assert_eq!(set.host.max_job_runtime_secs, 90);

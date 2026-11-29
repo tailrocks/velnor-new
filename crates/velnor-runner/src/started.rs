@@ -3,12 +3,14 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{PipeWriter, Read, Write};
+#[cfg(target_os = "linux")]
 use std::os::unix::fs::fchown;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
 use rustix::fs::{Mode, fchmod};
 use rustix::io::{FdFlags, fcntl_setfd};
 
@@ -61,10 +63,18 @@ impl Started {
 
 pub(crate) struct Watch(Receiver<bool>);
 
+#[cfg(target_os = "linux")]
+fn hand_over(writer: &PipeWriter, uid: u32, gid: u32) -> Result<()> {
+    fchown(writer, Some(uid), Some(gid)).context("hand the started pipe to the job user")?;
+    fchmod(writer, Mode::WUSR).context("close the started pipe to everyone else")
+}
+
 pub(crate) fn pipe(uid: u32, gid: u32) -> Result<(PipeWriter, Watch)> {
     let (mut reader, writer) = std::io::pipe().context("create the started pipe")?;
-    fchown(&writer, Some(uid), Some(gid)).context("hand the started pipe to the job user")?;
-    fchmod(&writer, Mode::WUSR).context("close the started pipe to everyone else")?;
+    #[cfg(target_os = "linux")]
+    hand_over(&writer, uid, gid)?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = (uid, gid);
     fcntl_setfd(&writer, FdFlags::empty()).context("let the runner inherit the started pipe")?;
     let (sender, receiver) = channel();
     std::thread::Builder::new()
