@@ -113,12 +113,11 @@ fn wrapper(rig: &Rig) -> Result<()> {
     crate::native_checkout_env::wrapper_env(&rig.root, "export GIT_SSL_NO_VERIFY=1\n")
 }
 
-#[test]
-fn an_https_server_cannot_redirect_the_token_to_plain_http() -> Result<()> {
+fn assert_not_followed_to_plain_http(edits: &[(&str, &str)]) -> Result<()> {
     let rig = Rig::new()?;
     let (target, seen) = plain_http_git_server(rig.head.clone())?;
     let redirector = Redirector::start(&rig.root, &target)?;
-    let job = rig.job("checkout_depth1", &rig.head, &redirector.url())?;
+    let job = rig.job_edit("checkout_depth1", &rig.head, &redirector.url(), edits)?;
     wrapper(&rig)?;
     let ran = finish(rig.start(&job, &Scratch::new()?)?)?;
     assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
@@ -129,6 +128,16 @@ fn an_https_server_cannot_redirect_the_token_to_plain_http() -> Result<()> {
         requests.join("\n")
     );
     Ok(())
+}
+
+#[test]
+fn an_https_server_cannot_redirect_the_token_to_plain_http() -> Result<()> {
+    assert_not_followed_to_plain_http(&[])
+}
+
+#[test]
+fn an_https_server_cannot_redirect_a_fetch_without_a_token_to_plain_http() -> Result<()> {
+    assert_not_followed_to_plain_http(&[("checkout-token-value", "")])
 }
 
 #[test]
