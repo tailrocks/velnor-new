@@ -70,10 +70,12 @@ pub(super) fn run(root: &Path) -> TestResult<()> {
         launcher = launcher.with_orb_deadline(Duration::from_millis(milliseconds.parse()?));
     }
     let stop = root.join("seen/stop");
+    let observed = root.join("seen/stop-observed");
     let shutdown = async move {
         while !stop.exists() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+        let _ = std::fs::write(observed, "");
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

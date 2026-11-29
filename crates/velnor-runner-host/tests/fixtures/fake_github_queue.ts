@@ -8,6 +8,7 @@ export async function queue(path: string): Promise<never> {
     const expired = queueAuthorized() ? refusal("poll.expired") : { status: 401 };
     if (expired) {
       record("poll", { capacity: headers.get("x-scalesetmaxcapacity") ?? "none", last: "none", returned: "expired", token: bearer() });
+      held("poll");
       reply(expired.status, { message: "expired" });
     }
     const last = Number(url.searchParams.get("lastMessageId") ?? 0);

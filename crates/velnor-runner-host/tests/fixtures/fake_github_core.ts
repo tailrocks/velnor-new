@@ -204,8 +204,10 @@ export function scriptedReply(base: string): Reply | undefined {
 }
 
 export function held(marker: string): void {
-  for (let waited = 0; existsSync(`${seen}/hold-${marker}`) && !existsSync(`${seen}/release-${marker}`) && existsSync(root); waited += 1) {
+  if (!existsSync(`${seen}/hold-${marker}`)) return;
+  for (let waited = 0; !existsSync(`${seen}/release-${marker}`) && existsSync(root); waited += 1) {
     if (waited > 2400) break;
     Bun.sleepSync(50);
   }
+  record(`released.${marker}`, {});
 }

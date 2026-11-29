@@ -187,7 +187,9 @@ impl World {
     }
 
     pub(super) fn script_refusals(&self, script: &Value) -> TestResult<()> {
-        std::fs::write(self.github.join("script.json"), script.to_string())?;
+        let staging = self.github.join("script.json.tmp");
+        std::fs::write(&staging, script.to_string())?;
+        std::fs::rename(staging, self.github.join("script.json"))?;
         Ok(())
     }
 
