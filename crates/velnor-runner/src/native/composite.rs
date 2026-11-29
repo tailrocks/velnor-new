@@ -181,6 +181,10 @@ pub(crate) fn expand(
     )
     .map_err(invalid)?;
     env.retain_only(&KEPT_CONTEXTS);
+    env.merge_strings(
+        RootContext::Github,
+        &[("action_status".to_owned(), "success".to_owned())],
+    );
     let mut steps = Vec::new();
     for raw in &action.runs.steps {
         if raw.uses.is_some() {
