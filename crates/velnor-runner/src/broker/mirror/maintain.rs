@@ -6,7 +6,9 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::super::git::{git, git_args, output};
-use super::{MIRROR_QUOTA_BYTES, remove_entry};
+use super::MIRROR_QUOTA_BYTES;
+use super::evict;
+use super::held::Held;
 
 const LOOSE_OBJECTS: u64 = 6700;
 const PACKS: u64 = 50;
@@ -56,9 +58,15 @@ async fn counts(mirror: &Path) -> Option<Counts> {
     })
 }
 
-pub(super) async fn maintain(mirror: &Path, limits: Limits) -> Result<bool> {
+pub(super) enum Upkeep {
+    Kept,
+    Oversize(String),
+    Evicted,
+}
+
+pub(super) async fn maintain(mirror: &Path, held: &Held, limits: Limits) -> Result<Upkeep> {
     let Some(mut found) = counts(mirror).await else {
-        return Ok(true);
+        return Ok(Upkeep::Kept);
     };
     if found.loose > limits.loose_objects || found.packs > limits.packs {
         let prune = format!("--prune={}", limits.prune_expiry);
@@ -71,9 +79,21 @@ pub(super) async fn maintain(mirror: &Path, limits: Limits) -> Result<bool> {
             found = after;
         }
     }
-    if found.kib.saturating_mul(1024) > limits.quota_bytes {
-        remove_entry(mirror).await?;
-        return Ok(false);
+    let bytes = found.kib.saturating_mul(1024);
+    if bytes <= limits.quota_bytes {
+        evict::clear_fresh(mirror).await;
+        return Ok(Upkeep::Kept);
     }
-    Ok(true)
+    if evict::is_fresh(mirror).await {
+        return Ok(Upkeep::Oversize(format!(
+            "mirror {} holds {bytes} bytes, over its {} byte quota, right after a fresh fetch; keeping it",
+            mirror.display(),
+            limits.quota_bytes
+        )));
+    }
+    Ok(if evict::evict(mirror, held).await? {
+        Upkeep::Evicted
+    } else {
+        Upkeep::Kept
+    })
 }

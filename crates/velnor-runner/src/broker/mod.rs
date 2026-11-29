@@ -55,6 +55,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 
+pub(crate) use mirror::Lease;
 use mirror::Repair;
 
 pub(crate) use facts::TrustedFacts;

@@ -20,7 +20,9 @@ use super::transfer::{Transfer, fetch_wanted};
 use super::within;
 
 mod dirty;
+mod evict;
 mod held;
+mod lease;
 mod maintain;
 mod owned;
 mod pin;
@@ -29,8 +31,9 @@ mod refs;
 mod sound;
 
 use held::Held;
+pub(crate) use lease::Lease;
 pub(super) use maintain::Limits;
-use maintain::maintain;
+use maintain::{Upkeep, maintain};
 use owned::Sweep;
 pub(crate) use pin::verify_pin;
 use refetch::{Refetch, refetch};
@@ -166,9 +169,14 @@ pub(crate) async fn fetch(
     let what = "fetching into the mirror";
     locked(root, facts, cap, what, |mirror, held| async move {
         let mut notices = fetch_locked(mirror.clone(), held.clone(), facts, token).await?;
-        if !maintain(&mirror, limits).await? {
-            prepare(&mirror, &held, SystemTime::now()).await?;
-            notices.extend(fetch_locked(mirror, held, facts, token).await?);
+        match maintain(&mirror, &held, limits).await? {
+            Upkeep::Kept => {}
+            Upkeep::Oversize(notice) => notices.push(notice),
+            Upkeep::Evicted => {
+                prepare(&mirror, &held, SystemTime::now()).await?;
+                notices.extend(fetch_locked(mirror.clone(), held, facts, token).await?);
+                evict::mark_fresh(&mirror).await;
+            }
         }
         Ok(notices)
     })
@@ -260,13 +268,13 @@ pub(crate) async fn repair(
     let what = "repairing the mirror";
     locked(root, facts, cap, what, |mirror, held| async move {
         let repaired = repair_locked(&mirror, &held, facts, token, window, failed).await?;
-        if maintain(&mirror, limits).await? {
+        if !matches!(maintain(&mirror, &held, limits).await?, Upkeep::Evicted) {
             return Ok(repaired);
         }
         prepare(&mirror, &held, SystemTime::now()).await?;
-        Ok(Repair::Repaired(
-            fetch_locked(mirror, held, facts, token).await?,
-        ))
+        let notices = fetch_locked(mirror.clone(), held, facts, token).await?;
+        evict::mark_fresh(&mirror).await;
+        Ok(Repair::Repaired(notices))
     })
     .await
 }
@@ -289,6 +297,7 @@ async fn prepare(mirror: &Path, held: &Held, acquired: SystemTime) -> Result<()>
     } else {
         Sweep::Packs
     };
+    evict::sweep_trash(mirror, held).await;
     dirty::set(mirror).await?;
     owned::keep_only_owned(mirror, held).await?;
     let present = is_file(&mirror.join("config")).await
