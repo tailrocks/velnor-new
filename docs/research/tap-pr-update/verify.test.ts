@@ -291,7 +291,7 @@ function syntheticPass(fixture: Fixture): void {
     return data;
   };
   const freshChecks = pullEvidence(11, sha(1), 0);
-  const freshPr = snapshot(11, sha(1), "MERGED", 45, sha(2), "experiment fresh one", { author: { login: "tailrocks-lab-tap-bot[bot]" }, mergedBy: bot, timelineItems: { nodes: [{ __typename: "AutoSquashEnabledEvent", actor: bot }] } });
+  const freshPr = snapshot(11, sha(1), "MERGED", 45, sha(2), "experiment fresh one", { author: { login: "tailrocks-lab-tap-bot[bot]" }, mergedBy: bot, timelineItems: { nodes: [{ __typename: "AutoSquashEnabledEvent", createdAt: timestamp(15), actor: bot }] } });
   livePull(11, sha(1), 45, sha(2));
   fixture.write("fresh.json", { status: "pass", observed: { run_id: 100, record: freshRecord, pull_request: freshPr, workflow_runs: freshChecks.runs, check_runs: freshChecks.checks, proposal_commit: commit(sha(1), "experiment fresh one", setupSha), merge_commit: commit(sha(2), "experiment fresh one", setupSha) } });
   const rerunHeld = pullEvidence(12, sha(3), 300, true);
@@ -644,24 +644,50 @@ test("a later accepted dispatch can time out without invalidating completed earl
   expect(result.stdout.trim()).toBe("evidence ok FAIL");
 }, 120_000);
 
+function missingRun(fixture: Fixture): void {
+  longDispatch(fixture, false);
+  const dispatch = fixture.read("dispatch.json");
+  const observed = object(dispatch.observed);
+  delete observed.terminal_at;
+  const body = { status: "404", message: "Not Found" };
+  const stdout = `HTTP/2 404 Not Found\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`;
+  const stderr = "Not Found (HTTP 404)";
+  observed.missing_run = { argv: ["gh", "api", "--include", "repos/tailrocks/velnor-lab/actions/runs/100"], checked_at: timestamp(901), http_status: 404, exit_code: 1, body, stdout, stderr };
+  dispatch.reason = "measurement 2 failed: missing workflow run";
+  fixture.write("dispatch.json", dispatch);
+  fixture.api[apiKey("--include", "repos/tailrocks/velnor-lab/actions/runs/100")] = { raw_stdout: stdout, raw_stderr: stderr, exit_code: 1 };
+  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 0, workflow_runs: [] }];
+}
+
+function foundAfterMissing(fixture: Fixture, future: boolean): void {
+  missingRun(fixture);
+  const run = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]);
+  run.created_at = future ? "2026-12-01T00:00:00Z" : timestamp(902);
+  run.run_started_at = future ? "2026-12-01T00:00:01Z" : timestamp(903);
+  run.updated_at = future ? "2026-12-01T00:01:00Z" : timestamp(960);
+  const stdout = `HTTP/2 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(run)}`;
+  fixture.api[apiKey("--include", "repos/tailrocks/velnor-lab/actions/runs/100")] = { raw_stdout: stdout, raw_stderr: "", exit_code: 0 };
+  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 1, workflow_runs: [run] }];
+}
+
 test("a missing accepted workflow run is recorded as a bounded failure", () => {
-  const result = replay((fixture) => {
-    longDispatch(fixture, false);
-    const dispatch = fixture.read("dispatch.json");
-    const observed = object(dispatch.observed);
-    delete observed.terminal_at;
-    const body = { status: "404", message: "Not Found" };
-    const stdout = `HTTP/2 404 Not Found\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`;
-    const stderr = "Not Found (HTTP 404)";
-    observed.missing_run = { argv: ["gh", "api", "--include", "repos/tailrocks/velnor-lab/actions/runs/100"], checked_at: timestamp(901), http_status: 404, exit_code: 1, body, stdout, stderr };
-    dispatch.reason = "measurement 2 failed: missing workflow run";
-    fixture.write("dispatch.json", dispatch);
-    fixture.api[apiKey("--include", "repos/tailrocks/velnor-lab/actions/runs/100")] = { raw_stdout: stdout, raw_stderr: stderr, exit_code: 1 };
-    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 0, workflow_runs: [] }];
-  });
+  const result = replay(missingRun);
   expect(result.stderr).toBe("");
   expect(result.exit).toBe(0);
   expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("a workflow run appearing after the missing-run observation preserves the failure", () => {
+  const result = replay((fixture) => foundAfterMissing(fixture, false));
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("a missing-run lookup cannot be corroborated by a run created in the future", () => {
+  const result = replay((fixture) => foundAfterMissing(fixture, true));
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("recorded dispatch matches its live run, attempt and bounded observation");
 });
 
 test("omitted optional ruleset defaults normalize as the plan requires", () => {
