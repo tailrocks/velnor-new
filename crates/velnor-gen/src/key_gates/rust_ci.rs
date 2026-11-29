@@ -111,25 +111,25 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate_untagged(RustCi, "image.name", IMAGE_HELPER),
     gate_untagged(RustCi, "image.openssl", IMAGE_HELPER),
     gate_untagged(RustCi, "image.package", IMAGE_HELPER),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.artifact_id", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.artifact_sha256", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.binary_sha256", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.checkout_sha", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.ci_run", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.image_run", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.pull_request", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.source_sha", (0, 1, 121)),
-    // helper-gate: first in tools-v0.1.121 via d595fac66b
+    // helper-gate: first in tools-v0.1.121 via 7bbf53ec55
     gate_untagged(RustCi, "image.pinned.tree_sha", (0, 1, 121)),
     gate_untagged(RustCi, "image.pr_build", IMAGE_HELPER),
     gate_untagged(RustCi, "image.pr_only_checks", IMAGE_HELPER),
