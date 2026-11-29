@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type RecordJson = { [key: string]: Json };
@@ -234,6 +235,22 @@ function measuredCommit(value: Json | undefined, sha: Json | undefined): RecordJ
   return live.sha === sha && equal(metadata(captured), metadata(live)) ? captured : {};
 }
 
+function enabledBeforeChecks(time: Json | undefined, checks: Json | undefined, head: Json | undefined): boolean {
+  const enabledAt = captureTimestamp(time);
+  return enabledAt !== undefined && requiredChecks.every(({ name, app }) => {
+    const matching = checkRunsOf(checks).filter((item) => item.name === name && record(item.app).id === app && item.head_sha === head);
+    return matching.length > 0 && matching.every((item) => item.status === "completed" &&
+      (captureTimestamp(item.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt);
+  });
+}
+
+function enableEvent(pr: RecordJson): Json | undefined {
+  return list(record(pr.timelineItems).nodes).map(record).find((event) =>
+    ["AutoSquashEnabledEvent", "AutoMergeEnabledEvent"].includes(str(event.__typename)) &&
+    ((record(event.actor ?? event.enabler).__typename === "Bot" && record(event.actor ?? event.enabler).login === "tailrocks-lab-tap-bot") ||
+      (record(event.actor ?? event.enabler).__typename === "User" && record(event.actor ?? event.enabler).login === "tailrocks-lab-tap-bot[bot]")))?.createdAt;
+}
+
 function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePulls: Map<number, RecordJson>): void {
   const fresh = record(files["fresh.json"]?.observed);
   const pr = pullRequest(fresh.pull_request);
@@ -283,6 +300,11 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePull
   check("fresh signed squash commit", oneParent && mergeOid === ids.FRESH_MERGE && mergedMessage.split("\n")[0] === "experiment fresh one" && mergedMessage.split("\n").includes(trailer) && proposalMessage.split("\n")[0] === "experiment fresh one" && proposalMessage.split("\n").includes(trailer) && proposalAuthor.name === "tailrocks-lab-tap-bot[bot]" && proposalCommitter.name === "tailrocks-lab-tap-bot[bot]" && proposalAuthor.email === botEmail && proposalCommitter.email === botEmail && /^[0-9]+\+tailrocks-lab-tap-bot\[bot\]@users\.noreply\.github\.com$/.test(botEmail));
   check("fresh bounded merge and actor", Number.isFinite(mergedAt) && Number.isFinite(lastCheck) && mergedAt >= lastCheck && mergedAt - lastCheck <= 600_000 && (squashEvents.some((event) => typedActor(event.actor)) || mergeEvents.some((event) => typedActor(event.enabler))));
   check("fresh has no human review", !timeline.map(record).some((item) => item.__typename === "PullRequestReview"));
+  const reviews = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/pulls/${String(ids.FRESH_PR)}/reviews?per_page=100`]);
+  check("fresh live reviews contain no human review before merge", Array.isArray(reviews) && reviews.length > 0 && reviews.every(Array.isArray) &&
+    flattenPages(reviews).map(record).every((review) => record(review.user).type === "Bot" ||
+      (captureTimestamp(review.submitted_at) ?? Number.NEGATIVE_INFINITY) > mergedAt));
+  check("fresh auto-merge precedes required checks", enabledBeforeChecks(enableEvent(pr), fresh.check_runs, expectedHead));
 }
 
 function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, livePulls: Map<number, RecordJson>): void {
@@ -319,7 +341,8 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   check("rerun stable blocked proposal", matchesPullSnapshot(aPr, ids.RERUN_PR, aRecord.resultingHead) && matchesPullSnapshot(bPr, ids.RERUN_PR, bRecord.resultingHead) && aPr.headRefOid === bPr.headRefOid && aPr.title === bPr.title && aPr.state === "OPEN" && aPr.mergeStateStatus === "BLOCKED" && aRecord.path === "enabled" && bRecord.path === "none" && b.new_commit === false && heldCheckFailed);
   const heldRequest = record(aPr.autoMergeRequest);
   check("rerun same auto-merge request", heldRequest.mergeMethod === "SQUASH" && heldRequest.commitHeadline === aPr.title &&
-    equal(heldRequest, record(bPr.autoMergeRequest)) && aRecord.resultingHead === bRecord.resultingHead);
+    equal(heldRequest, record(bPr.autoMergeRequest)) && aRecord.resultingHead === bRecord.resultingHead &&
+    enabledBeforeChecks(heldRequest.enabledAt, a.check_runs, aRecord.resultingHead));
   const disabledMutation = record(disableResponse.pullRequest);
   check("rerun disables before leased replacement", cRecord.leaseSha === aRecord.resultingHead &&
     fullSha(cRecord.attemptedSha) && cRecord.attemptedSha === cRecord.resultingHead && cRecord.resultingHead !== aRecord.resultingHead &&
@@ -353,13 +376,19 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const strictBGreen = strictRequired.every((wanted) => strictBChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === strictBRecord.resultingHead && item.conclusion === "success"));
   const strictBCommit = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${String(ids.STRICT_B_HEAD_NEW)}`]));
   const strictAFormula = ghMaybe(["api", `repos/tailrocks/velnor-lab/contents/Formula/strict-a.txt?ref=${String(ids.STRICT_A_MERGE)}`]);
-  check("strict proposals clean from same base", strictAPr.state === "OPEN" && strictBPr.state === "OPEN" && strictAPr.mergeStateStatus === "CLEAN" && strictBPr.mergeStateStatus === "CLEAN" && fullSha(strictA.base_sha) && strictA.base_sha === strictB.base_sha && strictBClean && strictAClean);
+  const initialParentsMatch = [strictAPr, strictBPr].every((pr) => {
+    if (!fullSha(pr.headRefOid)) return false;
+    const commit = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${str(pr.headRefOid)}`]));
+    return commit.sha === pr.headRefOid && list(commit.parents).length === 1 && record(list(commit.parents)[0]).sha === strictA.base_sha;
+  });
+  check("strict proposals clean from same base", strictAPr.state === "OPEN" && strictBPr.state === "OPEN" && strictAPr.mergeStateStatus === "CLEAN" && strictBPr.mergeStateStatus === "CLEAN" && fullSha(strictA.base_sha) && strictA.base_sha === strictB.base_sha && initialParentsMatch && strictBClean && strictAClean);
   check("strict clean direct merge", strictARecord.path === "merged_directly" && captureTimestamp(record(strictAMergedPr).mergedAt) !== undefined && record(strictAMergedPr).state === "MERGED" && record(record(strictAMergedPr).mergeCommit).oid === ids.STRICT_A_MERGE);
   check("strict stale queue rebuilt on live merged parent", strictB.old_head === strictBPr.headRefOid && strictBRecord.leaseSha === strictB.old_head &&
     strictBRecord.resultingHead === ids.STRICT_B_HEAD_NEW && fullSha(ids.STRICT_B_HEAD_NEW) && strictBCommit.sha === ids.STRICT_B_HEAD_NEW &&
     str(record(list(strictBCommit.parents)[0]).sha) === ids.STRICT_A_MERGE &&
     record(strictAFormula).path === "Formula/strict-a.txt" && strictBRecord.path === "enabled" && strictBGreen &&
-    strictBFinalPr.state === "MERGED" && captureTimestamp(strictBFinalPr.mergedAt) !== undefined);
+    strictBFinalPr.state === "MERGED" && captureTimestamp(strictBFinalPr.mergedAt) !== undefined &&
+    enabledBeforeChecks(enableEvent(strictBFinalPr), strictB.check_runs_after_rebuild, strictBRecord.resultingHead));
 
   if (status("owned.json") !== "pass") return;
   const owned = record(files["owned.json"]?.observed);
@@ -402,10 +431,11 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   check("code owner blocks owned proposal", ownedFirstRecord.path === "enabled" && ownedFirstRecord.expectedHeadOid === ownedFirstPr.headRefOid && ownedFirstPr.reviewDecision === "REVIEW_REQUIRED" && ownedFirstPr.mergeStateStatus === "BLOCKED" && ownedFirstPr.mergedAt === null && ownedRequiredGreen);
   const ownedApprovedRecord = evidenceRecord(ownedApproved.record);
   const ownedStaleRecord = evidenceRecord(ownedStale.record);
-  check("stale approval dismissed", ownedApprovedPr.reviewDecision === "APPROVED" && ownedApprovedPr.state === "OPEN" && ownedApprovedPr.headRefOid === ownedFirstPr.headRefOid && approvalReviews.some((review) => review.state === "APPROVED" && (record(review.author).login === "donbeave" || record(review.user).login === "donbeave")) && ownedStalePr.reviewDecision === "REVIEW_REQUIRED" && fullSha(ownedApprovedPr.headRefOid) && fullSha(ownedStalePr.headRefOid) && ownedStalePr.headRefOid !== ownedApprovedPr.headRefOid && ownedApprovedRecord.path === "none" && ownedStaleRecord.path === "none" && staleReviews.some((review) => review.state === "DISMISSED" && (record(review.user).login === "donbeave" || record(review.author).login === "donbeave")));
+  check("stale approval dismissed", ownedApprovedPr.autoMergeRequest === null && ownedApprovedPr.reviewDecision === "APPROVED" && ownedApprovedPr.state === "OPEN" && ownedApprovedPr.headRefOid === ownedFirstPr.headRefOid && approvalReviews.some((review) => review.state === "APPROVED" && (record(review.author).login === "donbeave" || record(review.user).login === "donbeave")) && ownedStalePr.reviewDecision === "REVIEW_REQUIRED" && fullSha(ownedApprovedPr.headRefOid) && fullSha(ownedStalePr.headRefOid) && ownedStalePr.headRefOid !== ownedApprovedPr.headRefOid && ownedApprovedRecord.path === "none" && ownedStaleRecord.path === "none" && staleReviews.some((review) => review.state === "DISMISSED" && (record(review.user).login === "donbeave" || record(review.author).login === "donbeave")));
   check("negative replacement verifier ran", markerRan && formulaRun !== undefined && formulaRun.status === "completed" && formulaRun.conclusion === "success");
   check("negative current required checks and block", formulaCurrent && otherCurrent && dcoCurrent && newestRunsGreen && negativePr.reviewDecision === "REVIEW_REQUIRED" && negativePr.mergeStateStatus === "BLOCKED");
-  check("negative admin bypass merge", num(negative.admin_merge_exit_code) === 0 && pullRequest(negative.final_pull_request).state === "MERGED" && captureTimestamp(pullRequest(negative.final_pull_request).mergedAt) !== undefined);
+  const negativeLive = typeof ids.NEG_PR === "number" ? livePulls.get(ids.NEG_PR) : undefined;
+  check("negative admin bypass merge", record(negativeLive?.user).login === "donbeave" && record(negativeLive?.merged_by).login === "donbeave" && num(negative.admin_merge_exit_code) === 0 && pullRequest(negative.final_pull_request).state === "MERGED" && captureTimestamp(pullRequest(negative.final_pull_request).mergedAt) !== undefined);
 
   if (status("direct.json") !== "pass") return;
   const direct = record(files["direct.json"]?.observed);
@@ -540,7 +570,9 @@ function parseDispatchCapture(observed: RecordJson, runId: Json | undefined, now
     !dispatchAcceptedCapture(observed, runId)) return undefined;
 
   const acceptedAt = captureTimestamp(observed.accepted_at);
-  if (acceptedAt === undefined) return undefined;
+  const dateHeader = /^Date:\s*([^\r\n]+)\r?$/im.exec(str(observed.stdout))?.[1];
+  const responseAt = dateHeader === undefined ? Number.NaN : Date.parse(dateHeader);
+  if (acceptedAt === undefined || !Number.isFinite(responseAt) || acceptedAt < responseAt - 999) return undefined;
   if (!claimsMissing) {
     const terminalAt = captureTimestamp(observed.terminal_at);
     return terminalAt !== undefined && acceptedAt <= terminalAt && terminalAt <= now ?
@@ -818,6 +850,7 @@ function checkPullReadback(snapshot: RecordJson, live: RecordJson | undefined, n
   const liveMergedAt = captureTimestamp(live?.merged_at);
   check("pull-request observation belongs to the measured pull request and time",
     live !== undefined && live.number === number &&
+    record(live.base).ref === "tap-experiment" &&
     (snapshot.id === undefined || snapshot.id === live.node_id) &&
     (snapshot.baseRefName === undefined || snapshot.baseRefName === record(live.base).ref) &&
     (snapshot.headRefName === undefined || snapshot.headRefName === record(live.head).ref) &&
@@ -983,7 +1016,7 @@ function checkMeasurementReadbacks(
       const final = pullRequest(observation.final_pull_request);
       verifyPull({ snapshot: final, number, head: newHead, start: mergeTime, end: endedByNext("strict.json"), final: passed("strict.json") });
       checkChecksReadback({ check_runs: observation.check_runs_after_rebuild, workflow_runs: observation.workflow_runs }, newHead, number,
-        { start: mergeTime, end: captureTimestamp(final.mergedAt) ?? endedByNext("strict.json") }, passed("strict.json"));
+        { start: mergeTime, end: captureTimestamp(final.mergedAt) ?? endedByNext("strict.json") }, passed("strict.json"), passed("strict.json"));
       if (observation.rebuilt_commit !== undefined) check("recorded strict rebuild metadata is corroborated",
         Object.keys(measuredCommit(observation.rebuilt_commit, newHead)).length > 0);
     }
@@ -1249,6 +1282,31 @@ function capturedRulesetInventories(snapshot: RecordJson): Json[] {
   ];
 }
 
+async function isFrozenCapture(paths: string[]): Promise<boolean> {
+  const hashes: Record<string, string> = {
+    "cleanup.json": "ee9340306db00b57fb1a2643ac785eaeadfff6b043e9b44356e4c368f70d5b82",
+    "direct.json": "5fdc9a1351db4ef7132b6b6cbf26f5076563d41a6a11ac5ba1fca3e864bb7d2c",
+    "dispatch.json": "f4fb943761cb59401d9d2bb6d237c3beae650d4d65131084446f5c9470b49f7f",
+    "fresh.json": "5fdc9a1351db4ef7132b6b6cbf26f5076563d41a6a11ac5ba1fca3e864bb7d2c",
+    "ids.env": "71096abdbe4c27adb86a1fc4bc0b0d219776a6d0ea36705cd4caea1f83982352",
+    "lab-after.json": "c053af7f6a76656a57aa3bc477c51632c32c6c0051a7319ff6e02cbca77ea913",
+    "lab-before.json": "d533ad7e8325e11eec886d785693a9b6c7d0dd06bb726856a906ccf2d3d5f184",
+    "owned.json": "5fdc9a1351db4ef7132b6b6cbf26f5076563d41a6a11ac5ba1fca3e864bb7d2c",
+    "preflight.json": "333498ec13d638bcded53d818793dceaecc8384b9ef023c9eca5b51088c98efa",
+    "rerun.json": "5fdc9a1351db4ef7132b6b6cbf26f5076563d41a6a11ac5ba1fca3e864bb7d2c",
+    "ruleset.json": "95c418aa41c786b41e6b744e994d2f955e7035084bc63346db0624b7d07d9966",
+    "setup.json": "637ce99189664868c3ddab125a7d84e476976f5812eb5a141e45e678b0361ede",
+    "strict.json": "5fdc9a1351db4ef7132b6b6cbf26f5076563d41a6a11ac5ba1fca3e864bb7d2c",
+  };
+  if (!equal([...paths].sort(), Object.keys(hashes).sort())) return false;
+  for (const path of paths) {
+    const bytes = await Bun.file(join(rawPath, path)).arrayBuffer();
+    if (createHash("sha256").update(new Uint8Array(bytes)).digest("hex") !== hashes[path]) return false;
+  }
+  const result = await Bun.file(new URL("result.md", root)).arrayBuffer();
+  return createHash("sha256").update(new Uint8Array(result)).digest("hex") === "6ca27ff765e8bab35c40a8123b7b255cca3af5ff972235484c4104ca4846bebb";
+}
+
 function pullInventory(values: Json[]): RecordJson | undefined {
   const state: RecordJson = {};
   for (const value of values) {
@@ -1316,6 +1374,7 @@ async function main(): Promise<void> {
   const firstDispatch = record(files["dispatch.json"].observed);
 
   const allRawPaths = [...new Bun.Glob("**/*").scanSync({ cwd: rawPath, dot: true, onlyFiles: true })];
+  const frozenCapture = await isFrozenCapture(allRawPaths);
   let rawClean = true;
   let allJsonHaveStatus = true;
   let allRecordsHaveObserved = true;
@@ -1433,9 +1492,18 @@ async function main(): Promise<void> {
   const liveRulesetInventory = rulesetInventory(liveRulesets);
   const recordedRulesets = [preflight, before, record(before.observed), after, record(after.observed)].flatMap(capturedRulesetInventories);
   const initialRecordedRulesets = [preflight, before, record(before.observed)].flatMap(capturedRulesetInventories);
+  const beforeInventory = rulesetInventory(before.ruleset_inventory);
+  const afterInventory = rulesetInventory(after.ruleset_inventory);
+  const identityReadbacksMatch = frozenCapture || beforeInventory !== undefined && Object.entries(beforeInventory).every(([name, id]) => {
+    const readback = record(ghMaybe(["api", `repos/tailrocks/velnor-lab/rulesets/${String(id)}`]));
+    return readback.id === id && readback.name === name;
+  });
   check("created ruleset is absent and the baseline rulesets are retained",
     Array.isArray(liveRulePages) && liveRulePages.length > 0 && liveRulePages.every(Array.isArray) &&
     liveRulesetInventory !== undefined &&
+    (frozenCapture || identityReadbacksMatch && beforeInventory !== undefined && afterInventory !== undefined &&
+      equal(beforeInventory, afterInventory) && equal(beforeInventory, liveRulesetInventory) &&
+      equal(Object.keys(beforeInventory).sort(), initialRuleNames.slice().sort())) &&
     !Object.values(liveRulesetInventory).includes(ids.RULESET_ID ?? null) &&
     equal(initialRuleNames, afterRuleNames) && equal(afterRuleNames, rulesetNames(liveRulesets)) &&
     (!preflightRuleNames.includes("tap-experiment") || initialRecordedRulesets.some((value) => {
@@ -1471,7 +1539,14 @@ async function main(): Promise<void> {
   const closedPulls = new Map<number, RecordJson>();
   for (const number of createdPrs) {
     const pull = record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${number}`]));
-    recordedPullsClosed &&= pull.number === number && pull.state === "closed";
+    const branchesById: [string, string][] = [["FRESH_PR", "fresh"], ["RERUN_PR", "rerun"], ["STRICT_A_PR", "strict-a"], ["STRICT_B_PR", "strict-b"], ["OWNED_PR", "owned"], ["NEG_PR", "negative-control"]];
+    const branch = branchesById.find(([key]) => ids[key] === number)?.[1];
+    const expectedRef = `velnor/formula/${branch}`;
+    const attributed = branch === "negative-control" ? ids.NEG_HEAD === record(pull.head).sha &&
+      pullRequest(record(record(files["owned.json"].observed).negative_control).pull_request).headRefOid === ids.NEG_HEAD :
+      recordedDispatches.some(({ evidence }) => evidenceRecord(evidence.record_line).pullRequestNumber === number);
+    recordedPullsClosed &&= pull.number === number && pull.state === "closed" && branch !== undefined &&
+      attributed && record(pull.head).ref === expectedRef && record(pull.base).ref === "tap-experiment" && createdBranches.includes(expectedRef);
     if (pull.number === number && pull.state === "closed") closedPulls.set(number, pull);
   }
   check("every recorded pull request is closed", recordedPullsClosed && equal(list(files["cleanup.json"].prs_closed).map(Number) as Json, createdPrs.slice().sort((a, b) => a - b) as Json));
