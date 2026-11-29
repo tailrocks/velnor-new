@@ -15,6 +15,7 @@ use super::support::{
 use super::wrapper::Wrapped;
 
 const LOCK: &str = "/var/lib/velnor/locks/net.lock";
+const SLOTS: u32 = 1 << 15;
 
 fn ip(arguments: &[&str]) -> bool {
     unstarted(Command::new("ip").args(arguments).output())
@@ -30,7 +31,7 @@ fn ifindex(slot: &str) -> String {
 }
 
 fn lowest_free_slot() -> String {
-    (0_u32..)
+    (0_u32..SLOTS)
         .map(|slot| slot.to_string())
         .find(|slot| !has_veth(slot))
         .unwrap_or_default()
@@ -108,7 +109,7 @@ fn a_cleanup_decides_ownership_only_after_it_holds_the_slot_lock() {
         "the stand-in of the next job did not start"
     );
     let standin = ifindex(&slot);
-    assert!(!standin.is_empty());
+    assert_ne!(standin, "", "the stand-in has no index");
     drop(holder);
     let finished = wait_until(|| waiting.try_wait().is_ok_and(|status| status.is_some()));
     if !finished {
