@@ -201,6 +201,7 @@ mod native_setup_velnor;
 mod native_setup_velnor_admission;
 mod native_setup_velnor_contexts;
 mod native_setup_velnor_fetch;
+mod native_setup_velnor_negotiation;
 mod native_setup_velnor_race;
 mod native_setup_velnor_ref;
 mod native_setup_velnor_repair;
@@ -211,6 +212,7 @@ mod parity;
 #[path = "exec_process.rs"]
 mod process;
 mod protocol_acquire_renew;
+mod protocol_acquire_status;
 mod protocol_broker;
 mod protocol_broker_refusals;
 mod protocol_complete;
