@@ -108,7 +108,7 @@ fn closure_touches_outside(
     false
 }
 
-fn keep_library(
+fn keep_checkout_unit(
     artifact: &CargoArtifact,
     compilations: &[crate::telemetry::Compilation],
     outside: &BTreeSet<String>,
@@ -117,7 +117,7 @@ fn keep_library(
         return false;
     };
     is_path_source(&artifact.package_id)
-        && library_target(&artifact.target)
+        && (library_target(&artifact.target) || metadata_only(artifact))
         && manifest_in_checkout(&artifact.manifest_path)
         && !closure_touches_outside(package.name, compilations, outside)
 }
@@ -143,6 +143,15 @@ fn library_target(target: &CargoTarget) -> bool {
         .iter()
         .chain(target.crate_types.iter())
         .any(|kind| KINDS.contains(&kind.as_str()))
+}
+
+fn metadata_only(artifact: &CargoArtifact) -> bool {
+    !artifact.filenames.is_empty()
+        && artifact.filenames.iter().all(|file| {
+            Path::new(file)
+                .extension()
+                .is_some_and(|ext| ext == "rmeta")
+        })
 }
 
 fn manifest_in_checkout(manifest: &str) -> bool {
@@ -181,7 +190,7 @@ impl UsedUnits {
             let kept_path_ids: BTreeSet<&str> = invocation
                 .artifacts
                 .iter()
-                .filter(|artifact| keep_library(artifact, &invocation.compilations, &outside))
+                .filter(|artifact| keep_checkout_unit(artifact, &invocation.compilations, &outside))
                 .map(|artifact| artifact.package_id.as_str())
                 .collect();
             for artifact in invocation.artifacts.iter().filter(|artifact| {

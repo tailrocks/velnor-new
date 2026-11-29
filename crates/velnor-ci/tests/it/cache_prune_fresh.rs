@@ -32,7 +32,7 @@ fn success(output: &Output) {
 
 /// The vendored copy of `dep` stands in for a registry crate: the cache decision refuses a
 /// checkout whose Cargo configuration replaces a source, so the replacement is a command line option.
-fn build(repo: &Repo) {
+fn cargo(repo: &Repo, subcommand: &str) {
     let vendor = repo.root().join("vendor");
     for file in ["velnor-run.log", "velnor-invocations.jsonl"] {
         repo.write_unstaged(&format!("temp/{file}"), "");
@@ -44,7 +44,7 @@ fn build(repo: &Repo) {
             "run",
             "--",
             &cargo,
-            "build",
+            subcommand,
             "--offline",
             "--config",
             "source.crates-io.replace-with='vendored'",
@@ -53,6 +53,27 @@ fn build(repo: &Repo) {
             "--message-format=json-render-diagnostics",
         ],
     ));
+}
+
+fn build(repo: &Repo) {
+    cargo(repo, "build");
+}
+
+fn check(repo: &Repo) {
+    cargo(repo, "check");
+}
+
+fn vendor_dep(repo: &Repo) {
+    repo.write(
+        "vendor/dep/Cargo.toml",
+        "[package]\nname = 'dep'\nversion = '1.0.0'\nedition = '2021'\nbuild = 'build.rs'\n",
+    );
+    repo.write("vendor/dep/build.rs", "fn main() {}\n");
+    repo.write("vendor/dep/src/lib.rs", "pub fn dep() -> u8 { 1 }\n");
+    repo.write(
+        "vendor/dep/.cargo-checksum.json",
+        "{\"files\":{},\"package\":null}\n",
+    );
 }
 
 fn units(repo: &Repo) -> Vec<(String, bool)> {
@@ -77,16 +98,7 @@ fn a_pruned_build_directory_leaves_every_dependency_fresh_for_the_next_build() {
         "[package]\nname = 'leaf'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\ndep = '1.0.0'\n[workspace]\n",
     );
     repo.write("src/lib.rs", "pub fn leaf() -> u8 { dep::dep() }\n");
-    repo.write(
-        "vendor/dep/Cargo.toml",
-        "[package]\nname = 'dep'\nversion = '1.0.0'\nedition = '2021'\nbuild = 'build.rs'\n",
-    );
-    repo.write("vendor/dep/build.rs", "fn main() {}\n");
-    repo.write("vendor/dep/src/lib.rs", "pub fn dep() -> u8 { 1 }\n");
-    repo.write(
-        "vendor/dep/.cargo-checksum.json",
-        "{\"files\":{},\"package\":null}\n",
-    );
+    vendor_dep(&repo);
     build(&repo);
     assert!(units(&repo).iter().all(|(_, fresh)| !fresh));
     let decided = helper(&repo, &["cache", "decide", "--target-dir", "target"]);
@@ -121,4 +133,45 @@ fn a_pruned_build_directory_leaves_every_dependency_fresh_for_the_next_build() {
         "the build script and the library: {units:?}"
     );
     assert!(dependencies.iter().all(|(_, fresh)| *fresh), "{units:?}");
+}
+
+#[test]
+fn a_pruned_build_directory_leaves_a_checked_binary_only_package_fresh() {
+    let repo = Repo::new("prune-fresh-binary");
+    repo.write(
+        "Cargo.toml",
+        "[package]\nname = 'tool'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\ndep = '1.0.0'\n[workspace]\n",
+    );
+    repo.write(
+        "src/main.rs",
+        "fn main() { println!(\"{}\", dep::dep()); }\n",
+    );
+    vendor_dep(&repo);
+    check(&repo);
+    assert!(units(&repo).iter().all(|(_, fresh)| !fresh));
+    success(&helper(
+        &repo,
+        &["cache", "decide", "--target-dir", "target"],
+    ));
+    check(&repo);
+    let unchanged = units(&repo);
+    assert!(
+        unchanged
+            .iter()
+            .any(|(package, fresh)| package.contains("#tool@") && *fresh),
+        "unchanged binary-only path package must stay fresh: {unchanged:?}"
+    );
+    assert!(unchanged.iter().all(|(_, fresh)| *fresh), "{unchanged:?}");
+    repo.write_unstaged(
+        "src/main.rs",
+        "fn main() { println!(\"{}\", dep::dep() + 1); }\n",
+    );
+    check(&repo);
+    let edited = units(&repo);
+    assert!(
+        edited
+            .iter()
+            .any(|(package, fresh)| package.contains("#tool@") && !*fresh),
+        "edited binary-only path package must rebuild: {edited:?}"
+    );
 }
