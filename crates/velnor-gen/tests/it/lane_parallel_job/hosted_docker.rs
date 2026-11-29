@@ -8,7 +8,7 @@ use crate::feature_lanes::lane_view;
 use crate::pipeline::workflow;
 use crate::test_group_partitions::{group, rendered_with};
 
-pub(super) const HELPER: &str = "0.1.122";
+pub(super) const HELPER: &str = "0.1.123";
 pub(super) const LANE_ID: &str = "rust-lane-local-mode-root";
 pub(super) const SCOPED: &str =
     "(test(~local::) or binary(local_host_public)) and (package(=package-0))";
