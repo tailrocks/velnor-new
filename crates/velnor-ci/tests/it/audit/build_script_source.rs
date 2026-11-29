@@ -99,6 +99,25 @@ fn a_build_first_lane_audits_a_member_build_script_and_lists_the_same_reads() {
 }
 
 #[test]
+fn the_audit_rejects_a_lock_missing_an_actual_clippy_read() {
+    let repo = workspace("build.rs");
+    build_in_order(&repo, true);
+    let written = audit(&repo, &["--write"]);
+    assert!(written.status.success(), "{written:?}");
+    let complete = audit(&repo, &[]);
+    assert!(complete.status.success(), "{complete:?}");
+    let lock = repo.root().join(".velnor/rust-inputs.lock");
+    let missing = READS.replace("clippy.toml\tmember\n", "");
+    fs::write(&lock, missing).unwrap_or_else(|error| unreachable!("{error}"));
+    let refused = audit(&repo, &[]);
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("clippy.toml"),
+        "{refused:?}"
+    );
+}
+
+#[test]
 fn a_clippy_first_lane_audits_a_build_script_the_manifest_names() {
     assert_eq!(audited_lock("src/gen.rs", true), READS);
 }
