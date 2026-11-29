@@ -148,9 +148,7 @@ fn admin_position(job: &RenderedJob) -> Option<usize> {
     }
 }
 
-pub fn render_image(
-    workflow: &ImageWorkflow<'_>,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
     let events = Events {
         repository: workflow.repository,
         branch: workflow.branch,
@@ -183,8 +181,7 @@ pub fn render_image(
             jobs.push(promote_job(workflow, build));
         }
     }
-    let jobs: Vec<RenderedJob> = jobs
-        .into_iter()
+    jobs.into_iter()
         .map(|job| {
             let job = match admin_position(&job) {
                 Some(position) if !workflow.pr_only_checks().is_empty() => {
@@ -197,7 +194,13 @@ pub fn render_image(
                 ..job
             }
         })
-        .collect();
+        .collect()
+}
+
+pub fn render_image(
+    workflow: &ImageWorkflow<'_>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let jobs = image_jobs(workflow);
     let boundary = check_image_boundary(&jobs);
     if !boundary.is_empty() {
         return Err(boundary);
