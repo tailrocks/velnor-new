@@ -14,7 +14,6 @@ const PT_INTERP = 3;
 const ELFCLASS64 = 2;
 const ELFDATA2LSB = 1;
 const MODE_OWNER_ONLY = 0o700;
-const TEMP_PATTERN = /^\.velnor-runner\.([0-9]+)\.[0-9a-f]+\.tmp$/;
 
 export class InstallError extends Error {
   constructor(
@@ -112,9 +111,12 @@ function pidIsAlive(pid: number): boolean {
   }
 }
 
-export async function sweepStaleTemps(directory: string): Promise<string[]> {
+export async function sweepStaleTemps(destination: string): Promise<string[]> {
+  const directory = dirname(destination);
+  const escaped = basename(destination).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const tempPattern = new RegExp(`^\\.${escaped}\\.([0-9]+)\\.[0-9a-f]+\\.tmp$`);
   const stale = (await readdir(directory)).filter((name) => {
-    const pid = TEMP_PATTERN.exec(name)?.[1];
+    const pid = tempPattern.exec(name)?.[1];
     return pid !== undefined && !pidIsAlive(Number(pid));
   });
   await Promise.all(stale.map((name) => rm(join(directory, name), { force: true })));

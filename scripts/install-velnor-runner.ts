@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import {
   artifactPath,
   checkStaticAarch64Elf,
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   }
   const commit = await git(["-C", root, "rev-parse", "HEAD"]);
   await ensureDestination(destination, uid);
-  await sweepStaleTemps(dirname(destination));
+  await sweepStaleTemps(destination);
   const artifact = await build(root);
   const bytes = new Uint8Array(await Bun.file(artifact).arrayBuffer());
   checkStaticAarch64Elf(bytes);

@@ -111,9 +111,18 @@ test("temp files of dead runs are swept, a live run's temp and other files stay"
     await writeFile(join(directory, live), "live");
     await writeFile(join(directory, "velnor-runner"), "keep");
     await writeFile(join(directory, ".other.tmp"), "keep");
-    const swept = await sweepStaleTemps(directory);
+    const swept = await sweepStaleTemps(join(directory, "velnor-runner"));
     expect(swept.sort()).toEqual([".velnor-runner.99999998.def.tmp", ".velnor-runner.99999999.abc.tmp"]);
     expect((await readdir(directory)).sort()).toEqual([".other.tmp", live, "velnor-runner"]);
+  }));
+
+test("temp files are swept by the destination's own name", () =>
+  within(async (directory) => {
+    await writeFile(join(directory, ".custom.v1.99999999.abc.tmp"), "x");
+    await writeFile(join(directory, ".velnor-runner.99999999.abc.tmp"), "keep");
+    const swept = await sweepStaleTemps(join(directory, "custom.v1"));
+    expect(swept).toEqual([".custom.v1.99999999.abc.tmp"]);
+    expect((await readdir(directory)).sort()).toEqual([".velnor-runner.99999999.abc.tmp"]);
   }));
 
 test("a relative, symlinked or directory destination is refused", () =>

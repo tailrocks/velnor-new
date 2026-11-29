@@ -21,12 +21,17 @@ pub(crate) fn repo_config_without_wrappers() -> Result<String> {
     toml::to_string(&config).context("write mise.toml")
 }
 
-pub(crate) fn repo_rust_targets() -> Vec<String> {
-    let config: toml::Table = REPO_MISE_CONFIG.parse().expect("parse mise.toml");
+pub(crate) fn repo_rust_targets() -> Result<Vec<String>> {
+    let config: toml::Table = REPO_MISE_CONFIG.parse().context("parse mise.toml")?;
     config["tools"]["rust"]["targets"]
         .as_array()
-        .expect("the rust tool has a targets list")
+        .context("the rust tool has a targets list")?
         .iter()
-        .map(|target| target.as_str().expect("a target is a string").to_owned())
+        .map(|target| {
+            target
+                .as_str()
+                .map(str::to_owned)
+                .context("a target is a string")
+        })
         .collect()
 }
