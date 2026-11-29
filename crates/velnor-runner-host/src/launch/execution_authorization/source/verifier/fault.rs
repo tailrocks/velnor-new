@@ -8,6 +8,7 @@ use crate::error::HostError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SourceFault {
     Retryable(&'static str),
+    Unreadable,
     Final(HostError),
 }
 
@@ -16,10 +17,10 @@ impl SourceFault {
 
     pub(crate) const fn lookup(error: WorkflowRunError) -> Self {
         match error {
-            WorkflowRunError::Uncertain
-            | WorkflowRunError::Malformed
-            | WorkflowRunError::ResponseTooLarge
-            | WorkflowRunError::HttpStatus(408 | 429) => Self::Retryable("source_api_unavailable"),
+            WorkflowRunError::Uncertain | WorkflowRunError::HttpStatus(408 | 429) => {
+                Self::Retryable("source_api_unavailable")
+            }
+            WorkflowRunError::Malformed | WorkflowRunError::ResponseTooLarge => Self::Unreadable,
             _ => Self::Final(HostError::Identity),
         }
     }
@@ -42,7 +43,7 @@ impl SourceFault {
 
     pub(crate) const fn into_host(self) -> HostError {
         match self {
-            Self::Retryable(_) => HostError::Identity,
+            Self::Retryable(_) | Self::Unreadable => HostError::Identity,
             Self::Final(error) => error,
         }
     }

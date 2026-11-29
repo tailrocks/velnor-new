@@ -16,6 +16,8 @@ use crate::launch_blocking::ListenFault;
 use crate::listen::PollPathResult;
 use crate::rust_runner::ReservationId;
 
+mod deferral;
+
 const CHECK_BUDGET: Duration = Duration::from_secs(60);
 const POLL_GAP: Duration = Duration::from_millis(500);
 
@@ -29,13 +31,10 @@ pub(super) struct Batch {
     parsed: ParsedBatch,
     offers: VecDeque<Offer>,
     deferred: bool,
+    unreadable: bool,
 }
 
 impl Batch {
-    pub(super) const fn message_id(&self) -> i64 {
-        self.parsed.message_id
-    }
-
     fn new(parsed: ParsedBatch) -> Self {
         let offers = parsed
             .jobs
@@ -53,6 +52,7 @@ impl Batch {
             parsed,
             offers,
             deferred: false,
+            unreadable: false,
         }
     }
 }
@@ -208,12 +208,7 @@ impl Run<'_> {
         let grant = match result {
             Ok(grant) => grant,
             Err(refusal) => {
-                let verdict = if refusal.is_unavailable() && self.source_may_defer(connection) {
-                    self.defer(connection);
-                    "deferred"
-                } else {
-                    "blocked"
-                };
+                let verdict = self.refuse(connection, refusal);
                 eprintln!("source_admission={verdict} reason={}", refusal.code());
                 self.advance(connection);
                 return;
@@ -336,6 +331,9 @@ impl Run<'_> {
         };
         let now = Instant::now();
         let message_id = batch.parsed.message_id;
+        if batch.unreadable {
+            live.cursor.unreadable_delivered(message_id);
+        }
         if batch.deferred || !velnor_runner_github::may_ack(&batch.parsed, true) {
             live.cursor.deferred(message_id, now);
             live.polling = false;

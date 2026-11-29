@@ -26,17 +26,14 @@ const IDENTITY: Refusal = Refusal::Blocked("identity");
 pub(super) enum Refusal {
     Blocked(&'static str),
     Unavailable(&'static str),
+    Unreadable(&'static str),
 }
 
 impl Refusal {
     pub(super) const fn code(self) -> &'static str {
         match self {
-            Self::Blocked(code) | Self::Unavailable(code) => code,
+            Self::Blocked(code) | Self::Unavailable(code) | Self::Unreadable(code) => code,
         }
-    }
-
-    pub(super) const fn is_unavailable(self) -> bool {
-        matches!(self, Self::Unavailable(_))
     }
 
     const fn blocked(error: HostError) -> Self {
@@ -52,6 +49,7 @@ impl From<SourceFault> for Refusal {
     fn from(fault: SourceFault) -> Self {
         match fault {
             SourceFault::Retryable(code) => Self::Unavailable(code),
+            SourceFault::Unreadable => Self::Unreadable(SourceBlock::ResponseUnreadable.code()),
             SourceFault::Final(error) => Self::blocked(error),
         }
     }
@@ -127,14 +125,13 @@ pub(super) fn check_offer(
 ) -> Result<LaunchGrant, Refusal> {
     let mut transport = HttpsTransport::with_deadline(GITHUB_API, deadline)
         .map_err(|_| Refusal::Unavailable("transport"))?;
-    let verified =
-        authorize_source(connection, source, token, &mut transport).map_err(|block| {
-            if matches!(block, SourceBlock::ApiUnavailable) {
-                Refusal::Unavailable(block.code())
-            } else {
-                Refusal::Blocked(block.code())
-            }
-        })?;
+    let verified = authorize_source(connection, source, token, &mut transport).map_err(
+        |block| match block {
+            SourceBlock::ApiUnavailable => Refusal::Unavailable(block.code()),
+            SourceBlock::ResponseUnreadable => Refusal::Unreadable(block.code()),
+            _ => Refusal::Blocked(block.code()),
+        },
+    )?;
     verify_launch_source(
         connection,
         policy,

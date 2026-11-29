@@ -15,6 +15,8 @@ mod child;
 mod credentials;
 #[path = "rust_runner_controller_public/deadline.rs"]
 mod deadline;
+#[path = "rust_runner_controller_public/deferral.rs"]
+mod deferral;
 #[path = "rust_runner_controller_public/events.rs"]
 mod events;
 #[path = "rust_runner_controller_public/failure.rs"]

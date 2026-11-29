@@ -6,9 +6,9 @@ use super::events::Event;
 use serde_json::json;
 
 use super::fixtures::{
-    OTHER_WORKFLOW, TestResult, WORKFLOW, merge_group_host_toml, merge_group_offer, padded,
-    pull_offer, push_offer, repository_pull_request_host_toml, sha, with_acquire_returns,
-    with_head_ref, with_head_repository, with_run_repository,
+    OTHER_WORKFLOW, TestResult, WORKFLOW, merge_group_host_toml, merge_group_offer, pull_offer,
+    push_offer, repository_pull_request_host_toml, sha, with_acquire_returns, with_head_ref,
+    with_head_repository, with_run_repository,
 };
 use super::harness::World;
 
@@ -197,135 +197,6 @@ pub(super) fn merge_groups(test: &str) -> TestResult<()> {
             .any(|line| line.starts_with("source_admission=blocked")),
         "a merge group offer was refused"
     );
-    world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
-    assert_clean(&world, "1");
-    Ok(())
-}
-
-#[test]
-fn an_unreadable_pull_request_answer_defers_the_offer_and_the_redelivery_is_admitted()
--> TestResult<()> {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
-    }
-    let test =
-        "source::an_unreadable_pull_request_answer_defers_the_offer_and_the_redelivery_is_admitted";
-    let mut world = World::new("T2d", 1, true)?;
-    world.write_host_toml_text(&repository_pull_request_host_toml()?)?;
-    world.script_refusals(
-        &json!({"pull.get": {"after_session": true, "replies": [{"raw": "not json"}]}}),
-    )?;
-    world.queue_message(41, &[pull_offer(1, 4001, 7, None)])?;
-    world.spawn_controller(test, &[])?;
-    world.wait_for_event_unless(
-        "the pull request offer to be acquired after its redelivery",
-        60,
-        |_| acquire_ids(&world) == ["1"],
-        |events| {
-            let acquired = events.iter().any(|event| event.label == "acquire");
-            let deleted = events
-                .iter()
-                .any(|event| event.label == "message.delete" && event.field("id") == "41");
-            (deleted && !acquired)
-                .then(|| "message 41 was deleted although its check was unreadable".to_owned())
-        },
-    );
-    let reads = world.gh("pull.get");
-    assert!(reads.len() >= 2, "{reads:?}");
-    assert_eq!(reads[0].field("unreadable"), "true");
-    assert!(
-        world
-            .child_stderr()
-            .lines()
-            .any(|line| line == "source_admission=deferred reason=source_api_unavailable")
-    );
-    world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
-    assert_clean(&world, "1");
-    Ok(())
-}
-
-fn deleted_message(events: &[Event], id: &str) -> bool {
-    events
-        .iter()
-        .any(|event| event.label == "message.delete" && event.field("id") == id)
-}
-
-fn admissions(world: &World) -> Vec<String> {
-    world
-        .child_stderr()
-        .lines()
-        .filter(|line| line.starts_with("source_admission="))
-        .map(str::to_owned)
-        .collect()
-}
-
-#[test]
-fn an_oversized_workflow_is_refused_at_once_and_never_deferred() -> TestResult<()> {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
-    }
-    let test = "source::an_oversized_workflow_is_refused_at_once_and_never_deferred";
-    let mut world = World::new("T2e", 1, true)?;
-    let workflow = padded(WORKFLOW, 300 * 1024);
-    world.queue_message(51, &[push_offer(1, 5101, "main", &workflow)])?;
-    world.spawn_controller(test, &[])?;
-    world.wait_for_event_unless(
-        "the delete of the refused message 51",
-        60,
-        |events| deleted_message(events, "51"),
-        |_| {
-            admissions(&world)
-                .iter()
-                .any(|line| line.starts_with("source_admission=deferred"))
-                .then(|| "an oversized workflow was deferred".to_owned())
-        },
-    );
-    assert!(world.gh("acquire").is_empty());
-    assert_eq!(
-        admissions(&world),
-        ["source_admission=blocked reason=identity"]
-    );
-    world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
-    assert_clean(&world, "1");
-    Ok(())
-}
-
-#[test]
-fn a_persistently_unreadable_pull_request_answer_is_final_after_twelve_deferrals() -> TestResult<()>
-{
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
-    }
-    let test =
-        "source::a_persistently_unreadable_pull_request_answer_is_final_after_twelve_deferrals";
-    let mut world = World::new("T2f", 1, true)?;
-    world.write_host_toml_text(&repository_pull_request_host_toml()?)?;
-    world.script_refusals(&json!({
-        "pull.get": {"after_session": true, "replies": vec![json!({"raw": "not json"}); 40]}
-    }))?;
-    world.queue_message(41, &[pull_offer(1, 4001, 7, None)])?;
-    world.spawn_controller(test, &[])?;
-    world.wait_for_event_unless(
-        "the delete of message 41 after its twelfth deferral",
-        180,
-        |events| deleted_message(events, "41"),
-        |events| {
-            let reads = events
-                .iter()
-                .filter(|event| event.label == "pull.get")
-                .count();
-            (reads > 13 && !deleted_message(events, "41"))
-                .then(|| format!("{reads} reads and the message is still deferred"))
-        },
-    );
-    assert!(world.gh("acquire").is_empty());
-    let mut expected =
-        vec!["source_admission=deferred reason=source_api_unavailable".to_owned(); 12];
-    expected.push("source_admission=blocked reason=source_api_unavailable".to_owned());
-    assert_eq!(admissions(&world), expected);
     world.stop()?;
     assert_eq!(world.finish(30)?, "Ok(Shutdown)");
     assert_clean(&world, "1");

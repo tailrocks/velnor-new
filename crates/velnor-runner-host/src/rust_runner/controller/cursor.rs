@@ -1,17 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::HashMap;
 use std::time::Instant;
 
 use crate::launch::steady::{RETRY, poll_cursor, steady_cursor};
 
-const SOURCE_DEFERRALS: u32 = 12;
+const UNREADABLE_DELIVERIES: u32 = 12;
 
 #[derive(Debug, Default)]
 pub(super) struct Cursor {
     position: i64,
     retry_at: Option<Instant>,
-    source_deferrals: Option<(i64, u32)>,
+    unreadable_deliveries: HashMap<i64, u32>,
 }
 
 impl Cursor {
@@ -35,20 +36,19 @@ impl Cursor {
         }
     }
 
-    pub(super) fn source_may_defer(&mut self, message_id: i64) -> bool {
-        let deferrals = match self.source_deferrals {
-            Some((id, count)) if id == message_id => count,
-            _ => 0,
-        };
-        if deferrals >= SOURCE_DEFERRALS {
-            return false;
-        }
-        self.source_deferrals = Some((message_id, deferrals + 1));
-        true
+    pub(super) fn unreadable_exhausted(&self, message_id: i64) -> bool {
+        self.unreadable_deliveries
+            .get(&message_id)
+            .is_some_and(|deliveries| *deliveries >= UNREADABLE_DELIVERIES)
+    }
+
+    pub(super) fn unreadable_delivered(&mut self, message_id: i64) {
+        let deliveries = self.unreadable_deliveries.entry(message_id).or_default();
+        *deliveries = deliveries.saturating_add(1);
     }
 
     pub(super) fn processed(&mut self, message_id: i64) {
-        self.source_deferrals = None;
+        self.unreadable_deliveries.remove(&message_id);
         if self.retry_at.is_none() {
             self.position = 0;
         } else if let Some(position) = steady_cursor(self.position, message_id) {
