@@ -206,7 +206,7 @@ impl Audit<'_> {
             "root-output file",
         )?;
         let path = normalize(Path::new(text.trim()));
-        Ok(own_out(output, &path).then_some(path))
+        Ok(own_out(output, &path).then(|| resolved(&path)))
     }
 
     fn reads_unseen_output(
@@ -220,7 +220,7 @@ impl Audit<'_> {
             .is_some_and(|run| match &run.out {
                 Some(out) => paths
                     .iter()
-                    .any(|path| normalize(&workspace.join(path)).starts_with(out)),
+                    .any(|path| resolved(&workspace.join(path)).starts_with(out)),
                 None => true,
             })
     }
@@ -255,15 +255,20 @@ impl Audit<'_> {
         let foreign = paths
             .iter()
             .filter(|path| !matches!(locate(self.repository, workspace, path), Located::Outside))
-            .map(|path| normalize(&workspace.join(path)))
-            .find(|full| {
+            .map(|path| {
+                (
+                    normalize(&workspace.join(path)),
+                    resolved(&workspace.join(path)),
+                )
+            })
+            .find(|(_, full)| {
                 self.outputs
                     .runs
                     .values()
                     .filter_map(|run| run.out.as_ref())
                     .any(|out| Some(out) != own && full.starts_with(out))
             });
-        if let Some(path) = foreign {
+        if let Some((path, _)) = foreign {
             return Err(CiError::new(format!(
                 "{} names {}, which lies in the build-script output directory of another package's build: a package cannot read the OUT_DIR of another package, rebuild without that read",
                 file.display(),
@@ -275,6 +280,7 @@ impl Audit<'_> {
             .filter(|path| matches!(locate(self.repository, workspace, path), Located::Outside))
             .map(|path| normalize(&workspace.join(path)))
             .filter(|full| {
+                let full = resolved(full);
                 !self
                     .run_of(unit)
                     .and_then(|run| run.out.as_ref())
@@ -335,6 +341,10 @@ impl Audit<'_> {
             "build-script output",
         )
     }
+}
+
+fn resolved(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| normalize(path))
 }
 
 fn own_out(output: &Path, recorded: &Path) -> bool {
