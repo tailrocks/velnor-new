@@ -143,7 +143,14 @@ scan() {
   /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|render|rust)\/src\//); prevnew = ""; prevadded = 0; next }
   /^@@/ { prevnew = ""; prevadded = 0; next }
   /^\+\+\+ |^--- / { next }
-  /^-/ { if (counted) removed[file SUBSEP substr($0, 2)] = 1; next }
+  /^-/ {
+    if (counted) {
+      removed[file SUBSEP substr($0, 2)] = 1
+      nr = versions(substr($0, 2), rv)
+      for (j = 1; j <= nr; j++) removedver[file SUBSEP rv[j]] = 1
+    }
+    next
+  }
   /^[ +]/ {
     text = substr($0, 2)
     above = prevnew
@@ -179,6 +186,7 @@ scan() {
       if (!ctx[i] && added[i] in removed) continue
       n = versions(parts[2], found)
       for (k = 1; k <= n; k++) {
+        if (!ctx[i] && ((parts[1] SUBSEP found[k]) in removedver)) continue
         if ((added[i] SUBSEP found[k]) in seen) continue
         seen[added[i] SUBSEP found[k]] = 1
         if (tree) {
