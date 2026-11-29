@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -28,6 +30,23 @@ fn cancel_grace() -> Duration {
             .map_or(CANCEL_GRACE, Duration::from_millis)
     } else {
         CANCEL_GRACE
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Stuck(Arc<AtomicBool>);
+
+impl Stuck {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn set(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
     }
 }
 
@@ -141,6 +160,7 @@ pub struct StepContext<'a> {
     pub cancel: Option<JobCancel>,
     pub(crate) expressions: ExprEnv,
     pub results: Option<ResultsScope>,
+    pub(crate) stuck: Stuck,
     pub(super) outputs: Vec<(String, String)>,
     pub(super) groups: &'a Groups,
     pub(super) out: &'a mut Output<'a>,
@@ -320,6 +340,7 @@ pub(super) struct AdapterCall<'a> {
     pub(super) timeout: Option<Timeout>,
     pub(super) groups: &'a Groups,
     pub(super) results: Option<ResultsScope>,
+    pub(super) stuck: Stuck,
 }
 
 pub(super) async fn invoke(
@@ -345,6 +366,7 @@ pub(super) async fn invoke(
         cancel: Some(step_cancel.clone()),
         expressions: call.expressions,
         results: call.results,
+        stuck: call.stuck,
         outputs: Vec::new(),
         groups: call.groups,
         out: &mut inner,

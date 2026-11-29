@@ -332,3 +332,58 @@ fn a_repository_part_that_names_a_directory_is_refused() {
         );
     }
 }
+
+#[test]
+fn refspecs_name_only_what_the_event_trusts() -> Result<()> {
+    let mut facts = facts_for("push", "refs/heads/main", None)?;
+    let sha = facts.sha.as_str().to_owned();
+    let cases = [
+        (
+            TrustedEvent::Branch {
+                branch: "feature".to_owned(),
+            },
+            vec!["+refs/heads/feature:refs/heads/feature".to_owned()],
+        ),
+        (
+            TrustedEvent::MergeGroup {
+                queue_branch: "gh-readonly-queue/main/pr-1".to_owned(),
+            },
+            vec![
+                "+refs/heads/gh-readonly-queue/main/pr-1:refs/heads/gh-readonly-queue/main/pr-1"
+                    .to_owned(),
+            ],
+        ),
+        (
+            TrustedEvent::PullRequest {
+                number: 7,
+                base_branch: "main".to_owned(),
+                head: PullRequestHead::SameRepository,
+            },
+            vec![
+                "+refs/heads/main:refs/heads/main".to_owned(),
+                format!("+{sha}:refs/pull/7/merge"),
+            ],
+        ),
+        (
+            TrustedEvent::PullRequest {
+                number: 7,
+                base_branch: String::new(),
+                head: PullRequestHead::SameRepository,
+            },
+            vec![format!("+{sha}:refs/pull/7/merge")],
+        ),
+        (
+            TrustedEvent::Tag {
+                name: "v1".to_owned(),
+            },
+            vec!["+refs/tags/v1:refs/tags/v1".to_owned()],
+        ),
+    ];
+    for (event, expected) in cases {
+        facts.event = event;
+        assert_eq!(facts.refspecs(), expected, "{:?}", facts.event);
+    }
+    Ok(())
+}
+
+mod server;

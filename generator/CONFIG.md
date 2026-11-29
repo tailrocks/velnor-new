@@ -1,5 +1,13 @@
 # Generator configuration
 
+An image may declare `[image.pinned]` to publish one reviewed artifact on a default-branch push. The table fixes `source_sha`, `checkout_sha`, `tree_sha`, `pull_request`, `image_run`, `ci_run`, `artifact_id`, `artifact_sha256`, and `binary_sha256`. Use full lowercase hexadecimal commits and digests.
+
+The artifact must contain one binary. The repository must be private because current configuration cannot establish whether a historical artifact contains private dependencies. The pull request head, its merged commit, and `source_sha` must match. Only the first attempt of each pinned run is supported. The verifier checks the merged pull request, source and checkout trees, successful CI and image jobs, artifact identity, and digests before registry login.
+
+GitHub's run API reports the pull request head, not the synthetic checkout used by a job. Before approving the pin, reviewers must establish the checkout-to-artifact association from authenticated job logs. The image records the reviewed source, build checkout, and tree in labels. It includes provenance and an SBOM.
+
+While the pin exists, the image's ordinary publication and default-branch tag advance are disabled. Remove the pin after the maintenance release to resume them. A SHA tag can move on rerun. Deploy the recorded digest. The existing `images` environment controls its jobs. It does not restrict a registry secret exposed separately at repository or organization scope.
+
 The new Rust generator reads `.velnor/rust-ci.toml`. To move a project from the velnor-actions engine, follow [`docs/migrating-to-velnor-gen.md`](../docs/migrating-to-velnor-gen.md).
 
 The generator reads `.velnor/rust-ci.toml`, `.velnor/release.toml` and `.velnor/workflows.toml` only through Git's tracked view. A file that exists on disk but that Git does not track (or ignores) is refused with an error, not replaced by defaults: run `git add <path>` (`git add -f` for an ignored file), or delete the file.

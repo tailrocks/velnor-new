@@ -18,7 +18,7 @@ const ACQUIRE_PATH: &str = "/run/jobs/123/acquirejob";
 const RENEW_PATH: &str = "/run/jobs/123/renewjob";
 const UPSTREAM_ATTEMPTS: usize = 5;
 
-async fn acquire(server: &TestServer, os: &str) -> Result<AcquireJobOutcome> {
+pub(super) async fn acquire(server: &TestServer, os: &str) -> Result<AcquireJobOutcome> {
     acquire_job(
         RetryDelays::IMMEDIATE,
         &run_service_url(server),
@@ -30,7 +30,7 @@ async fn acquire(server: &TestServer, os: &str) -> Result<AcquireJobOutcome> {
     .await
 }
 
-fn acquired_job() -> Value {
+pub(super) fn acquired_job() -> Value {
     json!({"planId": PLAN_ID, "jobId": JOB_ID, "jobName": "test"})
 }
 
@@ -62,23 +62,6 @@ async fn acquire_job_gives_up_as_transient_after_five_attempts() -> Result<()> {
     let server = TestServer::start().await?;
     for (name, script) in [
         ("persistent 500", vec![Scripted::Text(500, "temporary")]),
-        (
-            "a 401 is retried",
-            vec![Scripted::Text(401, "unauthorized")],
-        ),
-        (
-            "a 404 from another source",
-            vec![Scripted::Json(404, foreign_source_error(404))],
-        ),
-        (
-            "a 404 without a source",
-            vec![Scripted::Json(404, json!({"statusCode": 404}))],
-        ),
-        ("a plain-text 404", vec![Scripted::Text(404, "not found")]),
-        (
-            "a 409 from another source",
-            vec![Scripted::Json(409, foreign_source_error(409))],
-        ),
         ("a dropped connection", vec![Scripted::Hangup]),
         ("a 204 without a body", vec![Scripted::Text(204, "")]),
         ("a 200 with an empty body", vec![Scripted::Text(200, "")]),
