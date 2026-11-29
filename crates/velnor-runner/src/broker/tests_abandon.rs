@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow};
 use rustix::fs::{FlockOperation, flock};
 
-use super::cache::{CacheOwner, MARKER};
+use super::cache::{CacheOwner, MARKER, owner_hash};
 use super::incoming::Upload;
 use super::publish::{Target, publish};
 use super::tests::{BRANCH, Fixture, failed, published, version};
@@ -95,5 +95,22 @@ async fn a_publish_abandoned_while_it_waited_for_the_store_lock_evicts_nothing()
     let response = response.map_err(|_| anyhow!("the publish thread panicked"))?;
     failed(&response, "abandoned");
     assert!(fixture.entry("k-old")?.join(MARKER).is_file());
+    Ok(())
+}
+
+#[test]
+fn abandoned_publish_retires_its_empty_scope() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let (upload, data, target) = prepared(&fixture)?;
+    let abandoned = AtomicBool::new(true);
+    let response = publish(&fixture.broker.layout, &target, &upload, &data, &abandoned);
+    failed(&response, "abandoned before it was sealed");
+    let owner = fixture
+        .root()
+        .join("cache")
+        .join("v1")
+        .join(owner_hash(&target.owner));
+    let scopes: Vec<_> = fs::read_dir(&owner)?.collect::<Result<_, _>>()?;
+    assert!(scopes.is_empty(), "{scopes:?}");
     Ok(())
 }
