@@ -108,6 +108,7 @@ impl fmt::Display for GenerateError {
             Self::BudgetModesHelperTooOld(v) => write!(f, "{}", modes_too_old(v)),
             Self::ApartLaneHelperTooOld(version) => write!(
                 f,
+                // helper-gate: first in tools-v0.1.120 via a5bb4a8861
                 "velnor-ci {version} refuses an exclusive test_lane with its own runner that builds only with features workspace_features already turns on; pin velnor-ci 0.1.120 or later with `velnor-gen pin-helper 0.1.120`, or add a feature of its own to the lane"
             ),
             Self::MergeGroupHelperTooOld(version) => write!(
