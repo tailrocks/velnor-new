@@ -75,10 +75,18 @@ impl Drop for Blob {
     }
 }
 
+fn short_waits(header_wait_ms: &str) -> [(&str, &str); 3] {
+    [
+        ("VELNOR_ARTIFACT_CALL_TIMEOUT_MS", "300"),
+        ("VELNOR_ARTIFACT_HEADER_WAIT_MS", header_wait_ms),
+        ("VELNOR_ARTIFACT_BLOB_BASE_MS", "1"),
+    ]
+}
+
 async fn download_from(
     zip: Vec<u8>,
     headers_after: Option<Duration>,
-    header_wait_ms: &str,
+    process: &[(&str, &str)],
 ) -> Result<(Scratch, Ran, Blob)> {
     let fake = FakeResults::start().await?;
     fake.seed("bundle", JOB_RUN, OLD_JOB, zip.clone())?;
@@ -97,11 +105,7 @@ async fn download_from(
         &fake.url(),
         &[("pattern", "bundle"), ("path", "restored")],
         Env {
-            process: &[
-                ("VELNOR_ARTIFACT_CALL_TIMEOUT_MS", "300"),
-                ("VELNOR_ARTIFACT_HEADER_WAIT_MS", header_wait_ms),
-                ("VELNOR_ARTIFACT_BLOB_BASE_MS", "1"),
-            ],
+            process,
             ..Env::default()
         },
     )?;
@@ -112,7 +116,7 @@ async fn download_from(
 async fn a_slow_response_header_is_not_cut_by_the_chunk_deadline() -> Result<()> {
     let zip = zip_of(&[("a.txt", b"slow but valid")])?;
     let (scratch, ran, blob) =
-        download_from(zip, Some(Duration::from_millis(1000)), "3000").await?;
+        download_from(zip, Some(Duration::from_millis(1000)), &short_waits("3000")).await?;
     assert_eq!(ran.code, Some(0), "{}", ran.stdout);
     assert_eq!(
         std::fs::read(scratch.workspace().join("restored/a.txt"))?,
@@ -125,7 +129,7 @@ async fn a_slow_response_header_is_not_cut_by_the_chunk_deadline() -> Result<()>
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_response_header_that_never_arrives_fails_by_the_header_wait() -> Result<()> {
     let zip = zip_of(&[("a.txt", b"never sent")])?;
-    let (_scratch, ran, blob) = download_from(zip, None, "500").await?;
+    let (_scratch, ran, blob) = download_from(zip, None, &short_waits("500")).await?;
     assert_eq!(ran.code, Some(1), "{}", ran.stdout);
     assert_eq!(
         error_lines(&ran.stdout),
@@ -142,5 +146,24 @@ async fn a_response_header_that_never_arrives_fails_by_the_header_wait() -> Resu
         assert!(gap >= HEADER_WAIT.mul_f64(0.9), "{gap:?}");
         assert!(gap < HEADER_WAIT * 2, "{gap:?}");
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn by_default_the_headers_of_a_blob_may_take_longer_than_the_30_second_call_deadline()
+-> Result<()> {
+    let zip = zip_of(&[("a.txt", b"slower than a call")])?;
+    let (scratch, ran, blob) = download_from(
+        zip,
+        Some(Duration::from_secs(31)),
+        &[("VELNOR_ARTIFACT_BLOB_BASE_MS", "1")],
+    )
+    .await?;
+    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
+    assert_eq!(
+        std::fs::read(scratch.workspace().join("restored/a.txt"))?,
+        b"slower than a call"
+    );
+    assert_eq!(blob.arrivals()?.len(), 1, "{}", ran.stdout);
     Ok(())
 }
