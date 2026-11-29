@@ -157,14 +157,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     crate::config_test_groups::check_tests(&config, &rust_roots)?;
     crate::groups::check(view, &config, &rust_roots)?;
     crate::groups::check_shape(&config)?;
-    let helper = view
-        .files
-        .get(&LOCK_PATH)
-        .map(|bytes| {
-            parse_lock(bytes)
-                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
-        })
-        .transpose()?;
+    let helper = helper_release(view)?;
     crate::config_test_lane::check(&config, &rust_roots)?;
     crate::config_workspace_features::check(view, &config, &rust_roots)?;
     crate::config_root_timeouts::check(&config, &rust_roots)?;
@@ -229,6 +222,16 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         target_sources,
         unowned,
     })
+}
+
+fn helper_release(view: &RepoView) -> Result<Option<velnor_model::HelperRelease>, DetectError> {
+    view.files
+        .get(&LOCK_PATH)
+        .map(|bytes| {
+            parse_lock(bytes)
+                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
+        })
+        .transpose()
 }
 
 fn check_root_slugs(roots: &[RustRoot]) -> Result<(), DetectError> {
