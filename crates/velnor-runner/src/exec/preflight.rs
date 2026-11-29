@@ -64,19 +64,25 @@ fn step_problem(
             },
             None => DeclaredInputs::Known(BTreeMap::new()),
         };
-        if let Some(problem) = adapter.problem(&reference, &inputs) {
-            return Some(problem);
-        }
         let env = context
             .admission_env(step)
             .unwrap_or_else(|_| context.base_env());
-        return step.inputs.as_ref().and_then(|inputs| {
-            token::effective_inputs(inputs, &env)
-                .ok()??
-                .into_iter()
-                .find_map(|(name, value)| {
-                    adapter.unsupported_input(&reference, &name, value.as_deref())
-                })
+        let effective = match step
+            .inputs
+            .as_ref()
+            .map(|inputs| token::effective_inputs(inputs, &env))
+            .transpose()
+        {
+            Ok(effective) => effective.flatten(),
+            Err(error) => return Some(format!("{reference} {error}")),
+        };
+        if let Some(problem) = adapter.problem(&reference, &inputs) {
+            return Some(problem);
+        }
+        return effective.and_then(|effective| {
+            effective.into_iter().find_map(|(name, value)| {
+                adapter.unsupported_input(&reference, &name, value.as_deref())
+            })
         });
     }
     shell_problem(step, context)
