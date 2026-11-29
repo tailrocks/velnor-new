@@ -65,11 +65,6 @@ function apiObject(value: Json | undefined): RecordJson {
   return record(value);
 }
 
-function validTimestamp(value: Json | undefined): number | undefined {
-  const parsed = Date.parse(str(value));
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 function nonzeroExit(value: Json | undefined): boolean {
   return typeof value === "number" && Number.isInteger(value) && value !== 0;
 }
@@ -222,6 +217,23 @@ function checkRunsOf(value: Json | undefined): RecordJson[] {
   return list(record(value).check_runs).map(record);
 }
 
+function measuredCommit(value: Json | undefined, sha: Json | undefined): RecordJson {
+  const captured = apiObject(value);
+  if (!fullSha(sha) || captured.sha !== sha) return {};
+  const live = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${str(sha)}`]));
+  const metadata = (commit: RecordJson): Json => {
+    const data = record(commit.commit);
+    return {
+      sha: commit.sha ?? null,
+      message: data.message ?? null,
+      author: data.author ?? null,
+      committer: data.committer ?? null,
+      parents: list(commit.parents).map((parent) => record(parent).sha ?? null),
+    };
+  };
+  return live.sha === sha && equal(metadata(captured), metadata(live)) ? captured : {};
+}
+
 function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
   const fresh = record(files["fresh.json"]?.observed);
   const pr = pullRequest(fresh.pull_request);
@@ -229,8 +241,8 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
   const runs = list(fresh.workflow_runs).map(record);
   const checks = checkRunsOf(fresh.check_runs);
   const timeline = list(record(pr.timelineItems).nodes);
-  const mergeCommit = apiObject(fresh.merge_commit);
-  const proposalCommit = apiObject(fresh.proposal_commit);
+  const mergeCommit = measuredCommit(fresh.merge_commit, ids.FRESH_MERGE);
+  const proposalCommit = measuredCommit(fresh.proposal_commit, ids.FRESH_HEAD);
   const expectedHead = ids.FRESH_HEAD;
   const required = [
     { name: "Formula checks", app: 15368 },
@@ -238,8 +250,8 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
     { name: "DCO", app: 974774 },
   ];
   const namedChecks = required.map((wanted) => checks.find((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === expectedHead && item.conclusion === "success"));
-  const completionTimes = namedChecks.map((item) => validTimestamp(item?.completed_at) ?? Number.NaN);
-  const mergedAt = validTimestamp(pr.mergedAt) ?? Number.NaN;
+  const completionTimes = namedChecks.map((item) => captureTimestamp(item?.completed_at) ?? Number.NaN);
+  const mergedAt = captureTimestamp(pr.mergedAt) ?? Number.NaN;
   const lastCheck = Math.max(...completionTimes);
   const squashEvents = timeline.map(record).filter((item) => item.__typename === "AutoSquashEnabledEvent");
   const mergeEvents = timeline.map(record).filter((item) => item.__typename === "AutoMergeEnabledEvent");
@@ -263,7 +275,7 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
   check("fresh pull-request runs", formulaRuns.length > 0 && otherRuns.length > 0 && experimentRuns.every((run) => run.status === "completed" && run.conclusion === "success"));
   check("fresh required checks and app identities", namedChecks.every((item) => item !== undefined && item.status === "completed" && item.conclusion === "success"));
   check("fresh auto-merge record", recordLine.path === "enabled" && recordLine.expectedHeadOid === expectedHead && recordLine.mergeMethod === "SQUASH" && recordLine.commitHeadline === "experiment fresh one" && recordLine.commitBody === trailer && enabledBy.__typename === "Bot" && enabledBy.login === "tailrocks-lab-tap-bot");
-  check("fresh signed squash commit", oneParent && mergeOid === ids.FRESH_MERGE && mergedMessage.split("\n")[0] === "experiment fresh one" && mergedMessage.includes(trailer) && proposalMessage.split("\n")[0] === "experiment fresh one" && proposalMessage.includes(trailer) && proposalAuthor.name === "tailrocks-lab-tap-bot[bot]" && proposalCommitter.name === "tailrocks-lab-tap-bot[bot]" && proposalAuthor.email === botEmail && proposalCommitter.email === botEmail && /^[0-9]+\+tailrocks-lab-tap-bot\[bot\]@users\.noreply\.github\.com$/.test(botEmail));
+  check("fresh signed squash commit", oneParent && mergeOid === ids.FRESH_MERGE && mergedMessage.split("\n")[0] === "experiment fresh one" && mergedMessage.split("\n").includes(trailer) && proposalMessage.split("\n")[0] === "experiment fresh one" && proposalMessage.split("\n").includes(trailer) && proposalAuthor.name === "tailrocks-lab-tap-bot[bot]" && proposalCommitter.name === "tailrocks-lab-tap-bot[bot]" && proposalAuthor.email === botEmail && proposalCommitter.email === botEmail && /^[0-9]+\+tailrocks-lab-tap-bot\[bot\]@users\.noreply\.github\.com$/.test(botEmail));
   check("fresh bounded merge and actor", Number.isFinite(mergedAt) && Number.isFinite(lastCheck) && mergedAt >= lastCheck && mergedAt - lastCheck <= 600_000 && (squashEvents.some((event) => typedActor(event.actor)) || mergeEvents.some((event) => typedActor(event.enabler))));
   check("fresh has no human review", !timeline.map(record).some((item) => item.__typename === "PullRequestReview"));
 }
@@ -300,9 +312,17 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   ];
   const cRequiredGreen = cRequired.every((wanted) => cChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === cRecord.resultingHead && item.conclusion === "success"));
   check("rerun stable blocked proposal", aPr.number === bPr.number && aPr.headRefOid === bPr.headRefOid && aPr.title === bPr.title && aPr.state === "OPEN" && aPr.mergeStateStatus === "BLOCKED" && aRecord.path === "enabled" && bRecord.path === "none" && b.new_commit === false && heldCheckFailed);
-  check("rerun same auto-merge request", equal(record(aPr.autoMergeRequest), record(bPr.autoMergeRequest)) && aRecord.resultingHead === bRecord.resultingHead);
-  check("rerun disables before leased replacement", cRecord.leaseSha === aRecord.resultingHead && fullSha(cRecord.attemptedSha) && fullSha(cRecord.resultingHead) && cRecord.resultingHead !== aRecord.resultingHead && num(cEvents[pushIndex]?.exitCode) === 0 && disableIndex >= 0 && disabledReadIndex > disableIndex && pushIndex > disabledReadIndex && record(disableResponse.pullRequest).autoMergeRequest === null && disabledRead.autoMergeRequest === null);
-  check("rerun merged new proposal", cPr.number === aPr.number && cPr.title === "experiment rerun three" && cPr.state === "MERGED" && validTimestamp(cPr.mergedAt) !== undefined && cRecord.path === "enabled" && cRecord.commitHeadline === "experiment rerun three" && cRequiredGreen && str(record(apiObject(c.merge_commit).commit).message).split("\n")[0] === "experiment rerun three");
+  const heldRequest = record(aPr.autoMergeRequest);
+  check("rerun same auto-merge request", heldRequest.mergeMethod === "SQUASH" && heldRequest.commitHeadline === aPr.title &&
+    equal(heldRequest, record(bPr.autoMergeRequest)) && aRecord.resultingHead === bRecord.resultingHead);
+  const disabledMutation = record(disableResponse.pullRequest);
+  check("rerun disables before leased replacement", cRecord.leaseSha === aRecord.resultingHead &&
+    fullSha(cRecord.attemptedSha) && cRecord.attemptedSha === cRecord.resultingHead && cRecord.resultingHead !== aRecord.resultingHead &&
+    cEvents[pushIndex]?.exitCode === 0 && disableIndex >= 0 && disabledReadIndex > disableIndex && pushIndex > disabledReadIndex &&
+    typeof aPr.id === "string" && disabledMutation.id === aPr.id && disabledMutation.autoMergeRequest === null &&
+    disabledRead.number === ids.RERUN_PR && disabledRead.headRefOid === aRecord.resultingHead && disabledRead.title === aPr.title && disabledRead.autoMergeRequest === null);
+  const rerunCommit = measuredCommit(c.merge_commit, record(cPr.mergeCommit).oid);
+  check("rerun merged new proposal", cPr.number === aPr.number && cPr.title === "experiment rerun three" && cPr.state === "MERGED" && captureTimestamp(cPr.mergedAt) !== undefined && cRecord.path === "enabled" && cRecord.commitHeadline === "experiment rerun three" && cRequiredGreen && str(record(rerunCommit.commit).message).split("\n")[0] === "experiment rerun three");
 
   if (status("strict.json") !== "pass") return;
   const strict = record(files["strict.json"]?.observed);
@@ -329,8 +349,12 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   const strictBCommit = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${String(ids.STRICT_B_HEAD_NEW)}`]));
   const strictAFormula = ghMaybe(["api", `repos/tailrocks/velnor-lab/contents/Formula/strict-a.txt?ref=${String(ids.STRICT_A_MERGE)}`]);
   check("strict proposals clean from same base", strictAPr.state === "OPEN" && strictBPr.state === "OPEN" && strictAPr.mergeStateStatus === "CLEAN" && strictBPr.mergeStateStatus === "CLEAN" && fullSha(strictA.base_sha) && strictA.base_sha === strictB.base_sha && strictBClean && strictAClean);
-  check("strict clean direct merge", strictARecord.path === "merged_directly" && validTimestamp(record(strictAMergedPr).mergedAt) !== undefined && record(strictAMergedPr).state === "MERGED" && record(record(strictAMergedPr).mergeCommit).oid === ids.STRICT_A_MERGE);
-  check("strict stale queue rebuilt on live merged parent", strictB.old_head === strictBPr.headRefOid && strictBRecord.resultingHead === ids.STRICT_B_HEAD_NEW && fullSha(ids.STRICT_B_HEAD_NEW) && str(record(list(strictBCommit.parents)[0]).sha) === ids.STRICT_A_MERGE && record(strictAFormula).path === "Formula/strict-a.txt" && strictBRecord.path === "enabled" && strictBGreen && strictBFinalPr.state === "MERGED" && validTimestamp(strictBFinalPr.mergedAt) !== undefined);
+  check("strict clean direct merge", strictARecord.path === "merged_directly" && captureTimestamp(record(strictAMergedPr).mergedAt) !== undefined && record(strictAMergedPr).state === "MERGED" && record(record(strictAMergedPr).mergeCommit).oid === ids.STRICT_A_MERGE);
+  check("strict stale queue rebuilt on live merged parent", strictB.old_head === strictBPr.headRefOid && strictBRecord.leaseSha === strictB.old_head &&
+    strictBRecord.resultingHead === ids.STRICT_B_HEAD_NEW && fullSha(ids.STRICT_B_HEAD_NEW) && strictBCommit.sha === ids.STRICT_B_HEAD_NEW &&
+    str(record(list(strictBCommit.parents)[0]).sha) === ids.STRICT_A_MERGE &&
+    record(strictAFormula).path === "Formula/strict-a.txt" && strictBRecord.path === "enabled" && strictBGreen &&
+    strictBFinalPr.state === "MERGED" && captureTimestamp(strictBFinalPr.mergedAt) !== undefined);
 
   if (status("owned.json") !== "pass") return;
   const owned = record(files["owned.json"]?.observed);
@@ -341,9 +365,6 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   const ownedFirstPr = pullRequest(ownedFirst.pull_request);
   const ownedFirstRecord = evidenceRecord(ownedFirst.record);
   const ownedFirstChecks = checkRunsOf(ownedFirst.check_runs);
-  const waitSamples = list(ownedFirst.samples).map(record);
-  const waitStartedAt = validTimestamp(ownedFirst.wait_started_at);
-  const waitEndedAt = validTimestamp(ownedFirst.wait_ended_at);
   const ownedRequired = [
     { name: "Formula checks", app: 15368 },
     { name: "Other required", app: 15368 },
@@ -351,9 +372,6 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   ];
   const ownedRequiredChecks = ownedRequired.map((wanted) => ownedFirstChecks.filter((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === ownedFirstPr.headRefOid));
   const ownedCurrentChecks = ownedRequiredChecks.map((matching) => matching.length === 1 ? matching[0] : undefined);
-  const lastOwnedCheck = Math.max(...ownedCurrentChecks.map((item) => validTimestamp(item?.completed_at) ?? Number.NaN));
-  const waitStartOffset = waitStartedAt === undefined ? Number.NaN : waitStartedAt - lastOwnedCheck;
-  const waitDuration = waitEndedAt === undefined || waitStartedAt === undefined ? Number.NaN : waitEndedAt - waitStartedAt;
   const ownedRequiredGreen = ownedCurrentChecks.every((item) => item !== undefined && item.status === "completed" && item.conclusion === "success");
   const ownedApprovedPr = pullRequest(ownedApproved.pull_request);
   const ownedStalePr = pullRequest(ownedStale.pull_request);
@@ -376,13 +394,13 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   const dcoCurrent = latestDco.length === 1 && latestDco[0]?.status === "completed" && latestDco[0]?.conclusion === "success";
   const negativePr = pullRequest(negative.pull_request);
   const newestRunsGreen = formulaRun !== undefined && otherRun !== undefined && [formulaRun, otherRun].every((run) => run.status === "completed" && run.conclusion === "success");
-  check("code owner blocks owned proposal", ownedFirstRecord.path === "enabled" && ownedFirstRecord.expectedHeadOid === ownedFirstPr.headRefOid && waitSamples.length >= 2 && Number.isFinite(lastOwnedCheck) && Number.isFinite(waitStartOffset) && waitStartOffset >= 0 && Number.isFinite(waitDuration) && waitDuration >= 600_000 && waitSamples.every((sample) => sample.reviewDecision === "REVIEW_REQUIRED" && sample.mergeStateStatus === "BLOCKED" && sample.mergedAt === null) && ownedFirstPr.reviewDecision === "REVIEW_REQUIRED" && ownedFirstPr.mergeStateStatus === "BLOCKED" && ownedFirstPr.mergedAt === null && ownedRequiredGreen);
+  check("code owner blocks owned proposal", ownedFirstRecord.path === "enabled" && ownedFirstRecord.expectedHeadOid === ownedFirstPr.headRefOid && ownedFirstPr.reviewDecision === "REVIEW_REQUIRED" && ownedFirstPr.mergeStateStatus === "BLOCKED" && ownedFirstPr.mergedAt === null && ownedRequiredGreen);
   const ownedApprovedRecord = evidenceRecord(ownedApproved.record);
   const ownedStaleRecord = evidenceRecord(ownedStale.record);
   check("stale approval dismissed", ownedApprovedPr.reviewDecision === "APPROVED" && ownedApprovedPr.state === "OPEN" && ownedApprovedPr.headRefOid === ownedFirstPr.headRefOid && approvalReviews.some((review) => review.state === "APPROVED" && (record(review.author).login === "donbeave" || record(review.user).login === "donbeave")) && ownedStalePr.reviewDecision === "REVIEW_REQUIRED" && fullSha(ownedApprovedPr.headRefOid) && fullSha(ownedStalePr.headRefOid) && ownedStalePr.headRefOid !== ownedApprovedPr.headRefOid && ownedApprovedRecord.path === "none" && ownedStaleRecord.path === "none" && staleReviews.some((review) => review.state === "DISMISSED" && (record(review.user).login === "donbeave" || record(review.author).login === "donbeave")));
   check("negative replacement verifier ran", markerRan && formulaRun !== undefined && formulaRun.status === "completed" && formulaRun.conclusion === "success");
   check("negative current required checks and block", formulaCurrent && otherCurrent && dcoCurrent && newestRunsGreen && negativePr.reviewDecision === "REVIEW_REQUIRED" && negativePr.mergeStateStatus === "BLOCKED");
-  check("negative admin bypass merge", num(negative.admin_merge_exit_code) === 0 && pullRequest(negative.final_pull_request).state === "MERGED" && validTimestamp(pullRequest(negative.final_pull_request).mergedAt) !== undefined);
+  check("negative admin bypass merge", num(negative.admin_merge_exit_code) === 0 && pullRequest(negative.final_pull_request).state === "MERGED" && captureTimestamp(pullRequest(negative.final_pull_request).mergedAt) !== undefined);
 
   if (status("direct.json") !== "pass") return;
   const direct = record(files["direct.json"]?.observed);
@@ -394,20 +412,36 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   check("owner direct push rejected by experiment ruleset", nonzeroExit(direct.owner_push_exit_code) && fullSha(direct.owner_base_before) && direct.owner_base_before === direct.owner_base_after && fullSha(direct.owner_attempted_sha) && ownerEvaluation.result === "fail" && Object.keys(failedRule(ownerEvaluation)).length > 0 && flattenPages(direct.owner_rule_suite_listing ?? null).map(record).some((item) => item.id === ownerEvaluation.id && item.ref === "refs/heads/tap-experiment" && item.before_sha === direct.owner_base_before && item.after_sha === direct.owner_attempted_sha));
 }
 
-const firstDispatchArgv = [
-  "gh", "api", "--include", "--method", "POST",
-  "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/dispatches",
-  "-f", "ref=main",
-  "-f", "inputs[case]=fresh",
-  "-f", "inputs[payload]=one",
-  "-f", "inputs[automerge]=yes",
-  "-F", "return_run_details=true",
-  "-H", "X-GitHub-Api-Version: 2022-11-28",
-];
 const dispatchWaitMs = 900_000;
+const dispatchPlan = [
+  { file: "fresh.json", probe: "fresh", payload: "one", automerge: "yes", idKey: "FRESH_RUN" },
+  { file: "rerun.json", probe: "rerun", payload: "hold", automerge: "yes", observation: "a" },
+  { file: "rerun.json", probe: "rerun", payload: "hold", automerge: "yes", observation: "b" },
+  { file: "rerun.json", probe: "rerun", payload: "three", automerge: "yes", observation: "c", idKey: "RERUN_RUN_C" },
+  { file: "strict.json", probe: "strict-a", payload: "one", automerge: "no" },
+  { file: "strict.json", probe: "strict-b", payload: "one", automerge: "no" },
+  { file: "strict.json", probe: "strict-a", payload: "one", automerge: "yes", observation: "strict_a", idKey: "STRICT_A_RUN" },
+  { file: "strict.json", probe: "strict-b", payload: "one", automerge: "yes", observation: "strict_b", idKey: "STRICT_B_RUN" },
+  { file: "owned.json", probe: "owned", automerge: "yes", observation: "owned_first" },
+  { file: "owned.json", probe: "owned", automerge: "no", observation: "owned_approved" },
+  { file: "owned.json", probe: "owned", payload: "three", automerge: "no", observation: "owned_stale", idKey: "OWNED_RUN_STALE" },
+  { file: "direct.json", probe: "direct-control", idKey: "DIRECT_RUN" },
+];
+type DispatchSlot = (typeof dispatchPlan)[number];
 
-function firstDispatchInvocationMatches(observed: RecordJson): boolean {
-  return equal(list(observed.argv), firstDispatchArgv);
+function dispatchInvocationMatches(observed: RecordJson, slot: DispatchSlot, ownedPayload: string | undefined): boolean {
+  return (slot.payload === undefined ? ownedPayload === undefined ? ["one", "hold", "three"] : [ownedPayload] : [slot.payload]).some((payload) =>
+    (slot.automerge === undefined ? ["yes", "no"] : [slot.automerge]).some((automerge) =>
+      equal(observed.argv ?? null, [
+        "gh", "api", "--include", "--method", "POST",
+        "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/dispatches",
+        "-f", "ref=main",
+        "-f", `inputs[case]=${slot.probe}`,
+        "-f", `inputs[payload]=${payload}`,
+        "-f", `inputs[automerge]=${automerge}`,
+        "-F", "return_run_details=true",
+        "-H", "X-GitHub-Api-Version: 2022-11-28",
+      ])));
 }
 
 function capturedHttpBody(stdout: string, status: number): unknown {
@@ -459,7 +493,10 @@ function dispatchAcceptedCapture(observed: RecordJson, firstRunId: number): bool
   if (response.workflow_run_id !== firstRunId ||
     response.run_url !== `https://api.github.com/repos/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
     response.html_url !== `https://github.com/tailrocks/velnor-lab/actions/runs/${firstRunId}` ||
-    observed.run_id !== undefined && observed.run_id !== firstRunId) return false;
+    observed.run_id !== undefined && observed.run_id !== firstRunId ||
+    observed.run_url !== undefined && observed.run_url !== response.run_url ||
+    observed.html_url !== undefined && observed.html_url !== response.html_url ||
+    observed.workflow_run_id !== undefined && observed.workflow_run_id !== firstRunId) return false;
   const captured = capturedHttpBody(stdout, status);
   return typeof captured === "object" && captured !== null &&
     "workflow_run_id" in captured && captured.workflow_run_id === firstRunId &&
@@ -481,30 +518,28 @@ function captureTimestamp(value: Json | undefined): number | undefined {
 type DispatchCapture =
   | { kind: "rejected" }
   | { kind: "terminal"; id: number; acceptedAt: number; terminalAt: number }
-  | { kind: "missing"; id: number; acceptedAt: number };
+  | { kind: "missing"; id: number; acceptedAt: number; checkedAt: number };
 
 function dispatchRunLookupArgs(id: number): string[] {
   return ["api", "--include", `repos/tailrocks/velnor-lab/actions/runs/${id}`];
 }
 
-function parseDispatchCapture(observed: RecordJson, firstRunId: Json | undefined, now: number): DispatchCapture | undefined {
-  if (!firstDispatchInvocationMatches(observed)) return undefined;
+function parseDispatchCapture(observed: RecordJson, runId: Json | undefined, now: number): DispatchCapture | undefined {
   const claimsMissing = Object.hasOwn(observed, "missing_run");
   if (!claimsMissing && dispatchRejectionCaptured(observed)) {
-    return firstRunId === undefined && observed.run_id === undefined && observed.accepted_at === undefined &&
+    return runId === undefined && observed.run_id === undefined && observed.accepted_at === undefined &&
       observed.terminal_at === undefined && observed.event === undefined && observed.head_sha === undefined &&
-      observed.conclusion === undefined && observed.record_line === undefined &&
-      (observed.dispatches === undefined || equal(observed.dispatches, [])) ? { kind: "rejected" } : undefined;
+      observed.conclusion === undefined && observed.record_line === undefined ? { kind: "rejected" } : undefined;
   }
-  if (typeof firstRunId !== "number" || !Number.isSafeInteger(firstRunId) || firstRunId <= 0 ||
-    !dispatchAcceptedCapture(observed, firstRunId)) return undefined;
+  if (typeof runId !== "number" || !Number.isSafeInteger(runId) || runId <= 0 ||
+    !dispatchAcceptedCapture(observed, runId)) return undefined;
 
   const acceptedAt = captureTimestamp(observed.accepted_at);
   if (acceptedAt === undefined) return undefined;
   if (!claimsMissing) {
     const terminalAt = captureTimestamp(observed.terminal_at);
     return terminalAt !== undefined && acceptedAt <= terminalAt && terminalAt <= now ?
-      { kind: "terminal", id: firstRunId, acceptedAt, terminalAt } : undefined;
+      { kind: "terminal", id: runId, acceptedAt, terminalAt } : undefined;
   }
 
   const missing = record(observed.missing_run);
@@ -512,33 +547,40 @@ function parseDispatchCapture(observed: RecordJson, firstRunId: Json | undefined
   if (checkedAt === undefined || checkedAt - acceptedAt < dispatchWaitMs || checkedAt > now ||
     observed.terminal_at !== undefined || observed.record_line !== undefined ||
     observed.conclusion !== undefined || observed.event !== undefined || observed.head_sha !== undefined ||
-    observed.dispatches !== undefined && (!Array.isArray(observed.dispatches) || observed.dispatches.length > 0) ||
-    !equal(list(missing.argv), ["gh", ...dispatchRunLookupArgs(firstRunId)]) ||
+    !equal(list(missing.argv), ["gh", ...dispatchRunLookupArgs(runId)]) ||
     missing.http_status !== 404 || !nonzeroExit(missing.exit_code) ||
     typeof missing.stdout !== "string" || typeof missing.stderr !== "string") return undefined;
 
   const message = capturedHttpError(404, missing.stdout, missing.stderr);
   const body = record(missing.body);
   if (message !== "Not Found" || body.status !== "404" || body.message !== message) return undefined;
-  return { kind: "missing", id: firstRunId, acceptedAt };
+  return { kind: "missing", id: runId, acceptedAt, checkedAt };
 }
 
 function dispatchMeasurementMatches(capture: DispatchCapture | undefined, status: string, reason: string): boolean {
-  const namesTimeout = /\b(?:timed out|timeout|expired wait|wait expired)\b/i.test(reason);
   switch (capture?.kind) {
     case "rejected": return status === "fail";
-    case "missing": return status === "fail" &&
-      (namesTimeout || /\b(?:missing (?:workflow )?run|run (?:(?:was )?missing|did not appear|never appeared))\b/i.test(reason));
+    case "missing": return status === "fail" && describesMissingRun(reason);
     case "terminal": return capture.terminalAt - capture.acceptedAt <= dispatchWaitMs ?
-      status === "pass" : status === "fail" && namesTimeout;
+      status === "pass" : status === "fail" && describesTimeout(reason);
     default: return false;
   }
+}
+
+function describesTimeout(reason: string): boolean {
+  return /\b(?:timed out|timeout|expired wait|wait expired)\b/i.test(reason);
+}
+
+function describesMissingRun(reason: string): boolean {
+  return describesTimeout(reason) || /\b(?:missing (?:workflow )?run|run (?:(?:was )?missing|did not appear|never appeared))\b/i.test(reason);
 }
 
 type DispatchRun = {
   status: string;
   createdAt: number;
+  startedAt: number | undefined;
   updatedAt: number | undefined;
+  attempt: number | undefined;
   conclusion: string;
   headSha: string;
 };
@@ -556,12 +598,16 @@ function parseDispatchRun(run: unknown, id: number, now: number): DispatchRun | 
     !("created_at" in run) || typeof run.created_at !== "string") return undefined;
   const createdAt = captureTimestamp(run.created_at);
   if (createdAt === undefined || createdAt > now) return undefined;
+  const startedAt = "run_started_at" in run && typeof run.run_started_at === "string" ? captureTimestamp(run.run_started_at) : undefined;
+  if ("run_started_at" in run && run.run_started_at !== null && (startedAt === undefined || startedAt < createdAt || startedAt > now)) return undefined;
   const updatedAt = "updated_at" in run && typeof run.updated_at === "string" ? captureTimestamp(run.updated_at) : undefined;
-  if ("updated_at" in run && (updatedAt === undefined || updatedAt < createdAt || updatedAt > now)) return undefined;
+  if ("updated_at" in run && (updatedAt === undefined || updatedAt < (startedAt ?? createdAt) || updatedAt > now)) return undefined;
+  const attempt = "run_attempt" in run && typeof run.run_attempt === "number" ? run.run_attempt : undefined;
+  if ("run_attempt" in run && (attempt === undefined || !Number.isSafeInteger(attempt) || attempt <= 0)) return undefined;
   if (!("head_sha" in run) || typeof run.head_sha !== "string" || !fullSha(run.head_sha)) return undefined;
   const conclusion = "conclusion" in run && typeof run.conclusion === "string" ? run.conclusion : "";
   if (run.status === "completed" && conclusion === "") return undefined;
-  return { status: run.status, createdAt, updatedAt, conclusion, headSha: run.head_sha };
+  return { status: run.status, createdAt, startedAt, updatedAt, attempt, conclusion, headSha: run.head_sha };
 }
 
 function lookupDispatchRun(id: number, now: number): DispatchRunLookup {
@@ -576,14 +622,12 @@ function lookupDispatchRun(id: number, now: number): DispatchRunLookup {
   return run === undefined ? { kind: "invalid" } : { kind: "found", run };
 }
 
-function singleWorkflowRunPage(pages: Json): Json[] | undefined {
-  if (!Array.isArray(pages) || pages.length !== 1) return undefined;
-  const { workflow_runs: runs, total_count: count } = record(pages[0]);
-  return Array.isArray(runs) && count === runs.length ? runs : undefined;
-}
-
 function dispatchRunMatchesCapture(observed: RecordJson, run: DispatchRun, recordRequired = false): boolean {
   return run.status === "completed" &&
+    (observed.created_at === undefined || captureTimestamp(observed.created_at) === run.createdAt) &&
+    (observed.run_started_at === undefined || observed.run_started_at === null && run.startedAt === undefined ||
+      run.startedAt !== undefined && captureTimestamp(observed.run_started_at) === run.startedAt) &&
+    (observed.run_attempt === undefined ? run.attempt === undefined || run.attempt === 1 : observed.run_attempt === run.attempt) &&
     (observed.event === undefined || observed.event === "workflow_dispatch") &&
     (observed.head_sha === undefined || observed.head_sha === run.headSha) &&
     (observed.conclusion === undefined || observed.conclusion === run.conclusion) &&
@@ -592,27 +636,568 @@ function dispatchRunMatchesCapture(observed: RecordJson, run: DispatchRun, recor
 
 function dispatchRunMatchesListing(run: DispatchRun, listed: DispatchRun | undefined): boolean {
   return listed !== undefined && run.createdAt === listed.createdAt && run.status === listed.status &&
+    run.startedAt === listed.startedAt && run.updatedAt === listed.updatedAt && run.attempt === listed.attempt &&
     run.headSha === listed.headSha && run.conclusion === listed.conclusion;
 }
 
-function checkAdditionalDispatches(observed: RecordJson, firstRunId: number, createdRuns: number[], setupMergedAt: number | undefined, now: number): void {
-  const ids = new Set([firstRunId]);
-  const extra = observed.dispatches;
-  const valid = extra === undefined || Array.isArray(extra) && extra.every((item) => {
-    const entry = record(item);
-    const id = num(entry.run_id);
-    const acceptedAt = captureTimestamp(entry.accepted_at);
-    const terminalAt = captureTimestamp(entry.terminal_at);
-    if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || ids.has(id) || !createdRuns.includes(id) ||
-      entry.http_status !== 200 || str(entry.run_url) === "" || str(entry.html_url) === "" ||
-      setupMergedAt === undefined || acceptedAt === undefined || terminalAt === undefined ||
-      setupMergedAt >= acceptedAt || terminalAt < acceptedAt || terminalAt > now || terminalAt - acceptedAt > dispatchWaitMs) return false;
-    ids.add(id);
-    const run = parseDispatchRun(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`]), id, now);
-    return run !== undefined && setupMergedAt < run.createdAt && run.createdAt <= terminalAt &&
-      dispatchRunMatchesCapture(entry, run, run.conclusion === "success");
-  });
-  check("additional dispatches have tracked bounded terminal results", valid);
+function timely(capture: DispatchCapture): boolean {
+  return capture.kind === "terminal" && capture.terminalAt - capture.acceptedAt <= dispatchWaitMs;
+}
+
+type RecordedDispatch = { slot: DispatchSlot; evidence: RecordJson; capture: DispatchCapture };
+type CompletedDispatch = { slot: DispatchSlot; evidence: RecordJson; capture: Extract<DispatchCapture, { kind: "terminal" }>; run: DispatchRun };
+
+function readDispatches(observed: RecordJson, firstRunId: Json | undefined, now: number): RecordedDispatch[] | undefined {
+  if (observed.dispatches !== undefined && !Array.isArray(observed.dispatches)) return undefined;
+  const entries = [observed, ...list(observed.dispatches).map(record)];
+  const ids = new Set<number>();
+  const dispatches: RecordedDispatch[] = [];
+  let previousAcceptance = 0;
+  let previousTerminal = 0;
+  let ownedPayload: string | undefined;
+  for (const [index, evidence] of entries.entries()) {
+    const slot = dispatchPlan[index];
+    if (slot === undefined || !dispatchInvocationMatches(evidence, slot, slot.probe === "owned" ? ownedPayload : undefined)) return undefined;
+    if (slot.observation === "owned_first") ownedPayload = str(list(evidence.argv)[11]).slice("inputs[payload]=".length);
+    if (slot.observation === "owned_approved") ownedPayload = undefined;
+    const capture = parseDispatchCapture(evidence, index === 0 ? firstRunId : evidence.run_id, now);
+    if (capture === undefined || !timely(capture) && index !== entries.length - 1) return undefined;
+    if (capture.kind !== "rejected") {
+      const independentStrictProposal = slot.probe === "strict-b" && slot.automerge === "no";
+      if (ids.has(capture.id) || capture.acceptedAt < (independentStrictProposal ? previousAcceptance : previousTerminal)) return undefined;
+      ids.add(capture.id);
+      previousAcceptance = capture.acceptedAt;
+      if (capture.kind === "terminal") previousTerminal = Math.max(previousTerminal, capture.terminalAt);
+    }
+    dispatches.push({ slot, evidence, capture });
+  }
+  return dispatches;
+}
+
+function checkDispatchReadbacks(
+  dispatches: RecordedDispatch[],
+  workflowRuns: RecordJson[],
+  createdRuns: number[],
+  setupMergedAt: number | undefined,
+  now: number,
+  runsCancelled: number[],
+): CompletedDispatch[] {
+  const accepted = dispatches.flatMap(({ evidence, capture }) => capture.kind === "rejected" ? [] : [{ evidence, capture }]);
+  const runIds = accepted.map(({ capture }) => capture.id);
+  check("cleanup tracks exactly the accepted dispatch runs", new Set(createdRuns).size === createdRuns.length &&
+    createdRuns.length === runIds.length && createdRuns.every((id) => runIds.includes(id)) &&
+    runsCancelled.every((id) => runIds.includes(id)));
+  const earliest = [...workflowRuns].sort((a, b) => (captureTimestamp(a.created_at) ?? 0) - (captureTimestamp(b.created_at) ?? 0))[0];
+  const listedIds = workflowRuns.map((run) => num(run.id));
+  check("experiment workflow inventory contains only recorded dispatches", new Set(listedIds).size === listedIds.length &&
+    listedIds.every((id) => id !== undefined && runIds.includes(id)) &&
+    (earliest === undefined || earliest.id === runIds[0]));
+  const completed: CompletedDispatch[] = [];
+  for (const { slot, evidence, capture } of dispatches) {
+    if (capture.kind === "rejected") continue;
+    const listed = parseDispatchRun(workflowRuns.find((run) => run.id === capture.id), capture.id, now);
+    const lookup = capture.kind === "missing" ?
+      lookupDispatchRun(capture.id, now) :
+      { kind: "found", run: parseDispatchRun(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${capture.id}`]), capture.id, now) };
+    const run = lookup.kind === "found" ? lookup.run : undefined;
+    const runBound = run !== undefined && setupMergedAt !== undefined && setupMergedAt < run.createdAt &&
+      dispatchRunMatchesListing(run, listed) && dispatchRunMatchesCapture(evidence, run, timely(capture) && run.conclusion === "success");
+    const observationBound = capture.kind === "terminal" ?
+      runBound && Math.max(run.createdAt, run.startedAt ?? 0, run.updatedAt ?? 0) <= capture.terminalAt &&
+        (timely(capture) || run.updatedAt === undefined || run.updatedAt > capture.acceptedAt + dispatchWaitMs) :
+      lookup.kind === "missing" ?
+        !listedIds.includes(capture.id) && !runsCancelled.includes(capture.id) :
+        runBound && (run.updatedAt ?? run.startedAt ?? run.createdAt) > capture.checkedAt;
+    check("recorded dispatch matches its live run, attempt and bounded observation",
+      setupMergedAt !== undefined && setupMergedAt < capture.acceptedAt && observationBound);
+    if (capture.kind === "terminal" && run !== undefined && observationBound) completed.push({ slot, evidence, capture, run });
+  }
+  return completed;
+}
+
+function checkDispatchObservations(
+  files: Record<string, RecordJson>,
+  ids: RecordJson,
+  recordedDispatches: RecordedDispatch[],
+  runs: CompletedDispatch[],
+  secretLike: RegExp,
+): void {
+  const snapshotFor = (slot: DispatchSlot): RecordJson => {
+    const observed = record(files[slot.file].observed);
+    return slot.observation === undefined ?
+      slot.file === "fresh.json" || slot.file === "direct.json" ? observed : {} :
+      record(observed[slot.observation]);
+  };
+  for (const slot of dispatchPlan) {
+    const snapshot = snapshotFor(slot);
+    if (Object.keys(snapshot).length === 0) continue;
+    check("each measurement observation has the planned dispatch",
+      runs.some((run) => run.slot === slot && run.capture.id === snapshot.run_id) ||
+      recordedDispatches.some(({ slot: recordedSlot, capture }) => recordedSlot === slot && capture.kind === "missing" &&
+        capture.id === snapshot.run_id && Object.keys(snapshot).every((key) => key === "run_id")));
+  }
+  for (const { slot, evidence, capture, run } of runs) {
+    const measurement = files[slot.file];
+    const observed = record(measurement.observed);
+    const nested = list(observed.dispatches).map(record);
+    const snapshot = snapshotFor(slot);
+    const dispatchSummary = nested.find((entry) => entry.run_id === capture.id);
+    const recorded = evidenceRecord(evidence.record_line);
+    const hasRecord = Object.keys(recorded).length > 0;
+    check("recorded dispatch log line is parseable", evidence.record_line === undefined || hasRecord);
+    const matches = (entry: RecordJson): boolean => entry.run_id === capture.id &&
+      (entry.event === undefined || entry.event === "workflow_dispatch") &&
+      (entry.run_head_sha === undefined || entry.run_head_sha === run.headSha) &&
+      (entry.conclusion === undefined || entry.conclusion === run.conclusion) &&
+      (entry.terminal_at === undefined || captureTimestamp(entry.terminal_at) === capture.terminalAt) &&
+      (entry.accepted_at === undefined || captureTimestamp(entry.accepted_at) === capture.acceptedAt) &&
+      (entry.record === undefined || hasRecord && equal(evidenceRecord(entry.record), recorded));
+    const snapshotExists = Object.keys(snapshot).length > 0;
+    if (slot.idKey !== undefined && (snapshotExists || measurement.status === "pass")) check("dispatch run matches its measured ID", ids[slot.idKey] === capture.id);
+    check("measurement observations belong to their dispatch",
+      (!snapshotExists || matches(snapshot)) &&
+      (dispatchSummary === undefined || matches(dispatchSummary) &&
+        (dispatchSummary.head_sha === undefined || dispatchSummary.head_sha === run.headSha)) &&
+      (measurement.status !== "pass" || hasRecord &&
+        (slot.observation === undefined && (slot.file === "strict.json" || slot.file === "owned.json") ||
+          snapshotExists && snapshot.record !== undefined) &&
+        (!["strict.json", "owned.json"].includes(slot.file) || dispatchSummary?.record !== undefined)));
+    if (hasRecord) {
+      const log = ghText(["run", "view", String(capture.id), "--repo", "tailrocks/velnor-lab", "--log"]);
+      const lines = (log ?? "").split(/\r?\n/).flatMap((line) => {
+        const match = /\t(?:(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) )?(RECORD \{.*\})$/.exec(line);
+        return match?.[2] === undefined ? [] : [{ timestamp: match[1], text: match[2] }];
+      });
+      const line = lines[0];
+      const timestamp = captureTimestamp(line?.timestamp?.replace(/(\.\d{3})\d+Z$/, "$1Z"));
+      check("live dispatch log corroborates the measured RECORD",
+        lines.length === 1 && line !== undefined && !secretLike.test(line.text) &&
+        equal(evidenceRecord(line.text), recorded) &&
+        (line.timestamp === undefined || timestamp !== undefined &&
+          timestamp >= (run.startedAt ?? run.createdAt) && timestamp <= capture.terminalAt));
+    }
+  }
+  for (const { slot, capture } of recordedDispatches) {
+    if (slot.idKey !== undefined && ids[slot.idKey] !== undefined) check("recorded run ID belongs to its planned dispatch",
+      capture.kind !== "rejected" && ids[slot.idKey] === capture.id);
+  }
+  for (const file of ["strict.json", "owned.json"]) {
+    const observed = record(files[file].observed);
+    if (observed.dispatches === undefined) continue;
+    const entries = list(observed.dispatches).map(record);
+    const ids = entries.map((entry) => entry.run_id);
+    check("each nested dispatch observation is unique and measured",
+      Array.isArray(observed.dispatches) && new Set(ids).size === ids.length &&
+      entries.every((entry) => runs.some(({ slot, capture }) => slot.file === file && capture.id === entry.run_id) ||
+        recordedDispatches.some(({ slot, capture }) => slot.file === file && capture.kind === "missing" &&
+          capture.id === entry.run_id && Object.keys(entry).every((key) => key === "run_id"))));
+  }
+}
+
+const requiredChecks = [
+  { name: "Formula checks", app: 15368 },
+  { name: "Other required", app: 15368 },
+  { name: "DCO", app: 974774 },
+];
+const checkWorkflowPaths = [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"];
+
+function matchesPullSnapshot(snapshot: RecordJson, number: Json | undefined, head: Json | undefined): boolean {
+  return typeof number === "number" && Number.isSafeInteger(number) && number > 0 &&
+    snapshot.number === number && fullSha(head) && snapshot.headRefOid === head;
+}
+
+function checkPullReadback(snapshot: RecordJson, live: RecordJson | undefined, now: number, final: boolean): void {
+  const mergedAt = captureTimestamp(snapshot.mergedAt);
+  const liveMergedAt = captureTimestamp(live?.merged_at);
+  check("pull-request observation belongs to the measured pull request and time",
+    live !== undefined && live.number === snapshot.number &&
+    (snapshot.id === undefined || snapshot.id === live.node_id) &&
+    (snapshot.baseRefName === undefined || snapshot.baseRefName === record(live.base).ref) &&
+    (snapshot.headRefName === undefined || snapshot.headRefName === record(live.head).ref) &&
+    (snapshot.state === "MERGED" ?
+      fullSha(record(snapshot.mergeCommit).oid) && record(snapshot.mergeCommit).oid === live.merge_commit_sha &&
+        mergedAt !== undefined && mergedAt <= now && mergedAt === liveMergedAt :
+      (snapshot.mergedAt === undefined || snapshot.mergedAt === null) && (!final || live.merged_at === null)) &&
+    (!final || record(live.head).sha === snapshot.headRefOid && live.state === "closed"));
+}
+
+function completedChecks(value: Json | undefined, head: Json | undefined, firstAt: number, lastAt: number): boolean {
+  return requiredChecks.every((wanted) => checkRunsOf(value).some((item) => {
+    const completedAt = captureTimestamp(item.completed_at);
+    return item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === head &&
+      item.status === "completed" && item.conclusion === "success" &&
+      completedAt !== undefined && completedAt >= firstAt && completedAt <= lastAt;
+  }));
+}
+
+function checkChecksReadback(
+  observed: RecordJson,
+  head: Json | undefined,
+  number: Json | undefined,
+  window: { start: number; end: number },
+  needsGreen: boolean,
+  needsWorkflows = false,
+): void {
+  if (!fullSha(head)) {
+    check("required check evidence names the measured head", !needsGreen && observed.check_runs === undefined && observed.workflow_runs === undefined);
+    return;
+  }
+  if (needsGreen || observed.check_runs !== undefined) {
+    const live = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${str(head)}/check-runs?per_page=100`]);
+    const measured = checkRunsOf(observed.check_runs).filter((entry) =>
+      requiredChecks.some(({ name, app }) => entry.name === name && record(entry.app).id === app));
+    const current = checkRunsOf(live);
+    check("live check runs agree with measured IDs, heads and timestamps",
+      measured.every((entry) => entry.head_sha === head &&
+        (entry.status !== "completed" || within(entry.completed_at, window.start, window.end)) && current.some((item) =>
+        typeof entry.id === "number" && item.id === entry.id && item.head_sha === entry.head_sha &&
+        item.name === entry.name && record(item.app).id === record(entry.app).id &&
+        item.status === entry.status && item.conclusion === entry.conclusion &&
+        captureTimestamp(item.completed_at) === captureTimestamp(entry.completed_at))) &&
+      (!needsGreen || completedChecks(live, head, window.start, window.end) && completedChecks(observed.check_runs, head, window.start, window.end)));
+  }
+  if (needsWorkflows || observed.workflow_runs !== undefined) {
+    const live = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${str(head)}&per_page=100`]));
+    const relevant = (entry: RecordJson): boolean => checkWorkflowPaths.includes(str(entry.path).split("@")[0]);
+    const attributable = (entry: RecordJson): boolean => {
+      const createdAt = captureTimestamp(entry.created_at);
+      return entry.event === "pull_request" && entry.head_sha === head &&
+        list(entry.pull_requests).map(record).some((pr) => pr.number === number) &&
+        createdAt !== undefined && createdAt >= window.start && createdAt <= window.end;
+    };
+    const measured = list(observed.workflow_runs).map(record).filter(relevant);
+    const current = live.filter((entry) => relevant(entry) && attributable(entry));
+    check("live workflow runs agree with measured IDs, heads and timestamps",
+      measured.every((entry) => attributable(entry) && current.some((item) =>
+        typeof entry.id === "number" && entry.id === item.id && entry.check_suite_id === item.check_suite_id &&
+        entry.status === item.status && entry.conclusion === item.conclusion &&
+        captureTimestamp(entry.created_at) === captureTimestamp(item.created_at))) &&
+      (!needsWorkflows || checkWorkflowPaths.every((path) =>
+        measured.some((entry) => str(entry.path).split("@")[0] === path) && current.some((entry) => str(entry.path).split("@")[0] === path)) &&
+        current.every((entry) => entry.status === "completed" && entry.conclusion === "success")));
+  }
+}
+
+function checkMeasurementReadbacks(
+  files: Record<string, RecordJson>,
+  ids: RecordJson,
+  livePulls: Map<number, RecordJson>,
+  recordedDispatches: RecordedDispatch[],
+  dispatches: CompletedDispatch[],
+  now: number,
+): void {
+  const observed = (name: string): RecordJson => record(files[name].observed);
+  const passed = (name: string): boolean => files[name].status === "pass";
+  const attempts = (name: string): CompletedDispatch[] => dispatches.filter(({ slot }) => slot.file === name);
+  const captures = (name: string): DispatchCapture[] => recordedDispatches.filter(({ slot }) => slot.file === name).map(({ capture }) => capture);
+  const start = (attempt: CompletedDispatch | undefined): number => attempt?.run.startedAt ?? attempt?.run.createdAt ?? Number.POSITIVE_INFINITY;
+  const acceptedAt = (capture: DispatchCapture | undefined): number | undefined => capture === undefined || capture.kind === "rejected" ? undefined : capture.acceptedAt;
+  const endedByNext = (name: string): number => {
+    const last = recordedDispatches.findLastIndex(({ slot }) => slot.file === name);
+    return last < 0 ? now : acceptedAt(recordedDispatches[last + 1]?.capture) ?? now;
+  };
+  const verifyPull = (args: { snapshot: RecordJson; number: Json | undefined; head: Json | undefined; start: number; end: number; final?: boolean }): void => {
+    if (Object.keys(args.snapshot).length === 0) return;
+    const live = typeof args.number === "number" ? livePulls.get(args.number) : undefined;
+    const mergeTime = captureTimestamp(args.snapshot.mergedAt);
+    check("captured pull request has the measured PR, head and observation interval",
+      matchesPullSnapshot(args.snapshot, args.number, args.head) &&
+      (args.snapshot.observed_at === undefined || within(args.snapshot.observed_at, args.start, args.end)) &&
+      (mergeTime === undefined || mergeTime >= args.start && mergeTime <= args.end));
+    checkPullReadback(args.snapshot, live, now, args.final === true);
+  };
+  const verifyRecord = (value: Json | undefined, number: Json | undefined, head: Json | undefined): void => {
+    if (value === undefined) return;
+    const line = evidenceRecord(value);
+    check("proposal RECORD belongs to the measured pull request and head",
+      typeof number === "number" && line.pullRequestNumber === number && fullSha(head) && line.resultingHead === head);
+  };
+  const fresh = observed("fresh.json");
+  if (Object.keys(fresh).length > 0) {
+    const first = attempts("fresh.json")[0];
+    const freshPr = pullRequest(fresh.pull_request);
+    const firstAt = start(first);
+    const lastAt = captureTimestamp(freshPr.mergedAt) ?? endedByNext("fresh.json");
+    verifyPull({ snapshot: freshPr, number: ids.FRESH_PR, head: ids.FRESH_HEAD, start: firstAt, end: endedByNext("fresh.json"), final: passed("fresh.json") });
+    verifyRecord(fresh.record, ids.FRESH_PR, ids.FRESH_HEAD);
+    checkChecksReadback(fresh, ids.FRESH_HEAD, ids.FRESH_PR, { start: firstAt, end: lastAt }, passed("fresh.json"), passed("fresh.json"));
+    if (!passed("fresh.json")) {
+      if (fresh.proposal_commit !== undefined) check("recorded fresh proposal metadata is corroborated", Object.keys(measuredCommit(fresh.proposal_commit, ids.FRESH_HEAD)).length > 0);
+      if (fresh.merge_commit !== undefined) check("recorded fresh merge metadata is corroborated", Object.keys(measuredCommit(fresh.merge_commit, ids.FRESH_MERGE)).length > 0);
+    }
+  }
+  const rerun = observed("rerun.json");
+  const rerunRuns = attempts("rerun.json");
+  const rerunFirst = pullRequest(record(rerun.a).pull_request);
+  for (const [index, key] of ["a", "b", "c"].entries()) {
+    const observation = record(rerun[key]);
+    if (Object.keys(observation).length === 0) continue;
+    const snapshot = pullRequest(observation.pull_request);
+    const head = key === "c" ? evidenceRecord(observation.record).resultingHead : rerunFirst.headRefOid;
+    const firstAt = start(rerunRuns[key === "b" ? 0 : index]);
+    const lastAt = acceptedAt(captures("rerun.json")[index + 1]) ?? endedByNext("rerun.json");
+    verifyPull({ snapshot, number: ids.RERUN_PR, head, start: firstAt, end: lastAt, final: key === "c" && passed("rerun.json") });
+    verifyRecord(observation.record, ids.RERUN_PR, head);
+    checkChecksReadback(observation, head, ids.RERUN_PR, { start: firstAt, end: captureTimestamp(snapshot.mergedAt) ?? lastAt }, key === "c" && passed("rerun.json"), key === "c" && passed("rerun.json"));
+    if (!passed("rerun.json") && observation.merge_commit !== undefined) check("recorded rerun merge metadata is corroborated",
+      Object.keys(measuredCommit(observation.merge_commit, record(snapshot.mergeCommit).oid)).length > 0);
+  }
+  const strict = observed("strict.json");
+  const strictRuns = attempts("strict.json");
+  for (const [index, { key, number }] of [{ key: "strict_a", number: ids.STRICT_A_PR }, { key: "strict_b", number: ids.STRICT_B_PR }].entries()) {
+    const observation = record(strict[key]);
+    if (Object.keys(observation).length === 0) continue;
+    const preMerge = pullRequest(observation.pre_merge_pull_request);
+    const initial = list(strict.dispatches)[index];
+    const initialHead = evidenceRecord(record(initial).record).resultingHead;
+    const newHead = index === 0 ? initialHead : ids.STRICT_B_HEAD_NEW;
+    const initialTime = start(strictRuns[index]);
+    const mergeAttempt = strictRuns[index + 2];
+    const mergeTime = start(mergeAttempt);
+    const cleanBy = acceptedAt(captures("strict.json")[2]) ?? endedByNext("strict.json");
+    verifyPull({ snapshot: preMerge, number, head: initialHead, start: initialTime, end: cleanBy });
+    verifyRecord(record(initial).record, number, initialHead);
+    verifyRecord(observation.record, number, newHead);
+    const preChecks = index === 0 ? observation.check_runs : observation.check_runs_before_merge;
+    const preEvidence = index === 0 ? observation : { check_runs: preChecks };
+    checkChecksReadback(preEvidence, initialHead, number,
+      { start: initialTime, end: cleanBy }, passed("strict.json"));
+    if (index === 0) {
+      const line = evidenceRecord(observation.record);
+      const response = record(list(line.events).map(record).find((item) => item.type === "merge_directly")?.response);
+      const actual = record(record(record(response.data).mergePullRequest).pullRequest);
+      if (Object.keys(actual).length > 0) {
+        check("strict direct merge response has the measured PR node",
+          typeof actual.id === "string" && actual.id === preMerge.id);
+        verifyPull({ snapshot: { ...actual, number: number ?? null }, number, head: newHead, start: mergeTime, end: mergeAttempt?.capture.terminalAt ?? now, final: passed("strict.json") });
+      }
+      verifyPull({ snapshot: pullRequest(observation.final_pull_request), number, head: newHead, start: mergeTime, end: endedByNext("strict.json"), final: passed("strict.json") });
+    } else {
+      const final = pullRequest(observation.final_pull_request);
+      verifyPull({ snapshot: final, number, head: newHead, start: mergeTime, end: endedByNext("strict.json"), final: passed("strict.json") });
+      checkChecksReadback({ check_runs: observation.check_runs_after_rebuild, workflow_runs: observation.workflow_runs }, newHead, number,
+        { start: mergeTime, end: captureTimestamp(final.mergedAt) ?? endedByNext("strict.json") }, passed("strict.json"));
+      if (observation.rebuilt_commit !== undefined) check("recorded strict rebuild metadata is corroborated",
+        Object.keys(measuredCommit(observation.rebuilt_commit, newHead)).length > 0);
+    }
+  }
+  const owned = observed("owned.json");
+  const ownedRuns = attempts("owned.json");
+  const ownedFirst = pullRequest(record(owned.owned_first).pull_request);
+  for (const [index, key] of ["owned_first", "owned_approved", "owned_stale"].entries()) {
+    const observation = record(owned[key]);
+    if (Object.keys(observation).length === 0) continue;
+    const snapshot = pullRequest(observation.pull_request);
+    const head = key === "owned_stale" ? evidenceRecord(observation.record).resultingHead : ownedFirst.headRefOid;
+    const lastAt = acceptedAt(captures("owned.json")[index + 1]) ?? endedByNext("owned.json");
+    verifyPull({ snapshot, number: ids.OWNED_PR, head, start: start(ownedRuns[index]), end: lastAt, final: key === "owned_stale" && passed("owned.json") });
+    verifyRecord(observation.record, ids.OWNED_PR, head);
+    checkChecksReadback(observation, head, ids.OWNED_PR, { start: start(ownedRuns[index]), end: lastAt }, key === "owned_first" && passed("owned.json"));
+    if (key === "owned_first") checkOwnedWait(observation, { number: ids.OWNED_PR, head, start: start(ownedRuns[index]), end: lastAt }, passed("owned.json"));
+  }
+  const negative = record(owned.negative_control);
+  if (Object.keys(negative).length > 0) {
+    const first = pullRequest(negative.pull_request);
+    const final = pullRequest(negative.final_pull_request);
+    const firstAt = ownedRuns.at(-1)?.capture.terminalAt ?? Number.POSITIVE_INFINITY;
+    const lastAt = captureTimestamp(final.mergedAt) ?? endedByNext("owned.json");
+    verifyPull({ snapshot: first, number: ids.NEG_PR, head: ids.NEG_HEAD, start: firstAt, end: lastAt });
+    verifyPull({ snapshot: final, number: ids.NEG_PR, head: ids.NEG_HEAD, start: firstAt, end: endedByNext("owned.json"), final: passed("owned.json") });
+    check("negative control observation records the measured head", negative.head_sha === ids.NEG_HEAD && fullSha(ids.NEG_HEAD));
+    checkChecksReadback(negative, ids.NEG_HEAD, ids.NEG_PR, { start: firstAt, end: lastAt }, passed("owned.json"));
+    checkNegativeReadbacks(negative, ids, { start: firstAt, end: lastAt }, passed("owned.json"));
+  }
+  checkOwnedReviews(owned, ids, ownedRuns, acceptedAt(captures("owned.json")[2]), endedByNext("owned.json"), passed("owned.json"));
+  checkDirectReadbacks(observed("direct.json"), ids, attempts("direct.json")[0], now);
+}
+
+function within(value: Json | undefined, start: number, end: number): boolean {
+  const at = captureTimestamp(value);
+  return at !== undefined && at >= start && at <= end;
+}
+
+function checkOwnedWait(
+  owned: RecordJson,
+  measured: { number: Json | undefined; head: Json | undefined; start: number; end: number },
+  passed: boolean,
+): void {
+  if (!passed && owned.wait_started_at === undefined && owned.wait_ended_at === undefined && owned.samples === undefined) return;
+  const start = captureTimestamp(owned.wait_started_at);
+  const end = captureTimestamp(owned.wait_ended_at);
+  const samples = list(owned.samples).map(record);
+  const checkTimes = checkRunsOf(owned.check_runs).filter((item) => item.head_sha === measured.head &&
+    requiredChecks.some(({ name, app }) => item.name === name && record(item.app).id === app)).map((item) => captureTimestamp(item.completed_at) ?? 0);
+  check("CODEOWNERS samples record the measured PR and an elapsed observation interval",
+    start !== undefined && start >= Math.max(measured.start, ...checkTimes) && start <= measured.end &&
+    (end === undefined ? !passed && owned.wait_ended_at === undefined : end >= start && end <= measured.end) &&
+    (owned.samples === undefined || Array.isArray(owned.samples)) &&
+    typeof measured.number === "number" && fullSha(measured.head) &&
+    samples.every((sample, index) => {
+      const previous = index === 0 ? start : captureTimestamp(samples[index - 1]?.observed_at);
+      return previous !== undefined && within(sample.observed_at, previous, end ?? measured.end) &&
+        sample.number === measured.number && sample.headRefOid === measured.head &&
+        (sample.mergedAt === undefined || sample.mergedAt === null || within(sample.mergedAt, measured.start, captureTimestamp(sample.observed_at) ?? 0));
+    }) &&
+    (!passed || end !== undefined && end - start >= 600_000 && samples.length >= 2 &&
+      captureTimestamp(samples[0]?.observed_at) === start && captureTimestamp(samples.at(-1)?.observed_at) === end &&
+      samples.every((sample) => sample.reviewDecision === "REVIEW_REQUIRED" && sample.mergeStateStatus === "BLOCKED" && sample.mergedAt === null)));
+}
+
+function checkOwnedReviews(
+  owned: RecordJson,
+  ids: RecordJson,
+  dispatches: CompletedDispatch[],
+  staleAcceptedAt: number | undefined,
+  stageEndedAt: number,
+  passed: boolean,
+): void {
+  const approved = record(owned.owned_approved);
+  const stale = record(owned.owned_stale);
+  const head = pullRequest(approved.pull_request).headRefOid;
+  const approvedAfter = dispatches[1]?.capture.terminalAt ?? Number.POSITIVE_INFINITY;
+  const approvedBefore = staleAcceptedAt ?? stageEndedAt;
+  const owner = (review: RecordJson): boolean => record(review.user).login === "donbeave" || record(review.author).login === "donbeave";
+  const approvals = list(approved.reviews).map(record).filter((review) => review.state === "APPROVED" && owner(review));
+  const dismissals = list(stale.reviews).map(record).filter((review) => review.state === "DISMISSED" && owner(review));
+  if (approved.reviews === undefined && stale.reviews === undefined && !passed) return;
+  if (typeof ids.OWNED_PR !== "number" || !fullSha(head)) {
+    check("owned reviews identify the measured pull request and head", false);
+    return;
+  }
+  const live = flattenPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/pulls/${ids.OWNED_PR}/reviews?per_page=100`])).map(record);
+  const attributable = (review: RecordJson): boolean => typeof review.id === "number" &&
+    review.commit_id === head && within(review.submitted_at, approvedAfter, approvedBefore);
+  const sameReview = (left: RecordJson, right: RecordJson): boolean => left.id === right.id && attributable(right) &&
+    captureTimestamp(left.submitted_at) === captureTimestamp(right.submitted_at);
+  check("owned review readbacks bind approval and dismissal to the measured head and interval",
+    approvals.every((review) => attributable(review) && live.some((item) => sameReview(review, item) && owner(item))) &&
+    dismissals.every((review) => attributable(review) && approvals.some((item) => sameReview(review, item)) &&
+      live.some((item) => item.state === "DISMISSED" && sameReview(review, item) && owner(item))) &&
+    (!passed || approvals.length > 0 && dismissals.length > 0));
+}
+
+function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: { start: number; end: number }, needsGreen: boolean): void {
+  if (!needsGreen && negative.workflow_runs === undefined && negative.jobs_by_run === undefined && negative.pr_checks === undefined) return;
+  const head = str(ids.NEG_HEAD);
+  const number = ids.NEG_PR;
+  const liveRuns = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`]));
+  const recordedRuns = list(negative.workflow_runs).map(record);
+  const latest = (runs: RecordJson[], path: string): RecordJson | undefined => runs.filter((run) =>
+    str(run.path).split("@")[0] === path && run.head_sha === head && run.event === "pull_request" &&
+    list(run.pull_requests).map(record).some((pr) => pr.number === number)).sort((a, b) =>
+      (captureTimestamp(b.created_at) ?? 0) - (captureTimestamp(a.created_at) ?? 0) || (num(b.id) ?? 0) - (num(a.id) ?? 0))[0];
+  const liveChecks = checkRunsOf(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?filter=all&per_page=100`]));
+  const recordedChecks = checkRunsOf(negative.check_runs);
+  const jobGroups = list(negative.jobs_by_run).map(record);
+  const seenIds = new Set<Json>();
+  for (const [index, path] of checkWorkflowPaths.entries()) {
+    const recorded = latest(recordedRuns, path);
+    const live = latest(liveRuns, path);
+    if (recorded === undefined && !needsGreen) continue;
+    const runId = num(recorded?.id);
+    if (runId === undefined || live?.id !== runId) {
+      check("negative control readback identifies the latest measured workflow run", false);
+      continue;
+    }
+    seenIds.add(runId);
+    const capture = jobGroups.find((entry) => entry.run_id === runId);
+    const jobs = list(capture?.jobs).map(record);
+    if (capture !== undefined || needsGreen) {
+      const liveJobs = list(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${runId}/jobs?per_page=100`])).flatMap((page) => list(record(page).jobs)).map(record);
+      const isBound = (job: RecordJson): boolean => job.run_id === runId && job.head_sha === head &&
+        (job.run_attempt === undefined || job.run_attempt === live.run_attempt) &&
+        within(job.started_at, window.start, window.end) &&
+        (job.completed_at === null || within(job.completed_at, captureTimestamp(job.started_at) ?? window.start, window.end));
+      const markerRan = (entries: RecordJson[]): boolean => entries.some((job) => isBound(job) && list(job.steps).map(record).some((step) =>
+        step.name === "Negative control verifier ran" && step.conclusion === "success" &&
+        within(step.completed_at ?? job.completed_at, window.start, window.end)));
+      check("negative control recorded jobs are attributable to the measured run",
+        jobs.length > 0 && jobs.every((job) => isBound(job) && liveJobs.some((item) =>
+          typeof job.id === "number" && item.id === job.id && isBound(item) &&
+          item.status === job.status && item.conclusion === job.conclusion && captureTimestamp(item.started_at) === captureTimestamp(job.started_at) &&
+          captureTimestamp(item.completed_at) === captureTimestamp(job.completed_at))) &&
+        (!needsGreen || index !== 0 || markerRan(jobs) && markerRan(liveJobs)));
+    }
+    if (needsGreen) {
+      const wanted = requiredChecks[index];
+      const current = (item: RecordJson): boolean => item.name === wanted?.name && record(item.app).id === wanted?.app &&
+        typeof live.check_suite_id === "number" && record(item.check_suite).id === live.check_suite_id &&
+        item.head_sha === head && item.status === "completed" && item.conclusion === "success" &&
+        within(item.completed_at, window.start, window.end);
+      check("negative control latest run and associated check succeeded",
+        live.status === "completed" && live.conclusion === "success" && within(live.created_at, window.start, window.end) &&
+        recordedChecks.some(current) && liveChecks.some(current));
+    }
+  }
+  const jobGroupIds = jobGroups.map((entry) => entry.run_id);
+  check("negative control job groups use unique measured workflow runs",
+    new Set(jobGroupIds).size === jobGroupIds.length && jobGroupIds.every((id) => id !== undefined && seenIds.has(id)));
+  if (needsGreen) {
+    const dco = (items: RecordJson[]): RecordJson | undefined => {
+      const checks = items.filter((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === head);
+      const latestId = Math.max(...checks.map((item) => num(item.id) ?? Number.NaN));
+      const matches = checks.filter((item) => item.id === latestId);
+      return matches.length === 1 ? matches[0] : undefined;
+    };
+    const latestDco = dco(liveChecks);
+    check("negative control latest DCO result matches the measured check",
+      latestDco !== undefined && typeof latestDco.id === "number" && latestDco.id === dco(recordedChecks)?.id &&
+      latestDco.status === "completed" && latestDco.conclusion === "success" && within(latestDco.completed_at, window.start, window.end));
+  }
+  if (needsGreen || negative.pr_checks !== undefined) {
+    const capture = record(negative.pr_checks);
+    let checks: Json = null;
+    try {
+      checks = JSON.parse(str(capture.stdout)) as Json;
+    } catch {
+      checks = null;
+    }
+    check("negative control captured current checks for the measured pull request",
+      capture.pull_request_number === number && Array.isArray(checks) &&
+      (capture.argv === undefined || list(capture.argv).includes(String(number))) &&
+      (!needsGreen || capture.exit_code === 0 && requiredChecks.every(({ name }) =>
+        checks.some((item) => record(item).name === name && record(item).state === "SUCCESS"))));
+  }
+}
+
+function checkDirectReadbacks(direct: RecordJson, ids: RecordJson, attempt: CompletedDispatch | undefined, now: number): void {
+  const app = evidenceRecord(direct.record);
+  if (direct.record !== undefined) {
+    check("direct push observation matches the measured run's record",
+      attempt !== undefined && direct.run_id === attempt.capture.id && app.ref === "refs/heads/tap-experiment" &&
+      app.attemptedSha === direct.app_attempted_sha && app.beforeSha === direct.app_base_before &&
+      app.afterSha === direct.app_base_after && app.pushExitCode === direct.app_push_exit_code);
+  }
+  const actors = ["app", "owner"].filter((actor) => direct[`${actor}_rule_suite_detail`] !== undefined);
+  if (actors.length === 0) return;
+  const suites = flattenPages(gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100"])).map(record);
+  const seen = new Set<number>();
+  for (const actor of actors) {
+    const captured = record(direct[`${actor}_rule_suite_detail`]);
+    const id = num(captured.id);
+    const compare = (item: RecordJson): boolean => item.id === id && item.ref === "refs/heads/tap-experiment" &&
+      item.before_sha === direct[`${actor}_base_before`] && item.after_sha === direct[`${actor}_attempted_sha`];
+    if (id === undefined || !Number.isSafeInteger(id) || id <= 0 || seen.has(id)) {
+      check("direct push rule suite has a unique measured ID", false);
+      continue;
+    }
+    seen.add(id);
+    const live = record(gh(["api", `repos/tailrocks/velnor-lab/rulesets/rule-suites/${id}`]));
+    const capturedList = flattenPages(direct[`${actor}_rule_suite_listing`] ?? null).map(record);
+    const recordedItem = capturedList.find(compare);
+    const liveItem = suites.find(compare);
+    const at = captureTimestamp(live.pushed_at ?? liveItem?.pushed_at);
+    const lower = attempt?.run.startedAt ?? attempt?.run.createdAt ?? Number.POSITIVE_INFINITY;
+    const upper = actor === "app" ? attempt?.capture.terminalAt ?? 0 : now;
+    const relevant = (detail: RecordJson): Json => list(detail.rule_evaluations).map(record).filter((entry) =>
+      entry.rule_type === "pull_request" && record(entry.rule_source).id === ids.RULESET_ID).map((entry) => entry.result ?? null);
+    check("direct push rule suite records the measured ref, commits and push time",
+      compare(captured) && compare(live) && recordedItem !== undefined && liveItem !== undefined && at !== undefined && at >= lower && at <= upper &&
+      [captured, live, recordedItem, liveItem].every((item) => captureTimestamp(item.pushed_at) === at) &&
+      [captured, recordedItem, liveItem].every((item) =>
+        ["actor_id", "actor_name", "repository_id"].every((key) => item[key] === live[key])) &&
+      captured.result === live.result && equal(relevant(captured), relevant(live)));
+  }
 }
 
 function branchInventory(values: Json[]): RecordJson | undefined {
@@ -627,6 +1212,31 @@ function branchInventory(values: Json[]): RecordJson | undefined {
     state[ref] = sha;
   }
   return state;
+}
+
+function rulesetInventory(value: Json | undefined): RecordJson | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const inventory: RecordJson = {};
+  const ids = new Set<number>();
+  for (const entry of value) {
+    const { name, id } = record(entry);
+    if (typeof name !== "string" || name === "" || typeof id !== "number" ||
+      !Number.isSafeInteger(id) || id <= 0 || Object.hasOwn(inventory, name) || ids.has(id)) return undefined;
+    inventory[name] = id;
+    ids.add(id);
+  }
+  return inventory;
+}
+
+function rulesetNames(value: Json | undefined): Json[] {
+  return list(value).map((entry) => typeof entry === "string" ? entry : record(entry).name ?? null);
+}
+
+function capturedRulesetInventories(snapshot: RecordJson): Json[] {
+  return [
+    ...(snapshot.ruleset_inventory === undefined ? [] : [snapshot.ruleset_inventory]),
+    ...(snapshot.rulesets !== undefined && list(snapshot.rulesets).some((entry) => typeof entry !== "string") ? [snapshot.rulesets] : []),
+  ];
 }
 
 function pullInventory(values: Json[]): RecordJson | undefined {
@@ -689,7 +1299,7 @@ async function main(): Promise<void> {
   const beforeActions = record(beforeSettings.actions);
   const expectedRulesets = ["lab-zigbuild-tags", "protect-main", "protect-tags", "release-tags-probe"];
   const preflightAborted = files["preflight.json"].status === "fail";
-  const initialRuleNames = list(files["lab-before.json"].rulesets);
+  const initialRuleNames = rulesetNames(files["lab-before.json"].rulesets);
   const usualRuleNames = preflightAborted ? initialRuleNames.filter((name) => name !== "tap-experiment") : initialRuleNames;
   check("passed initial lab-state measurement matches expected baseline", str(files["lab-before.json"].status) !== "pass" || beforeSettings.allow_auto_merge === false && beforeSettings.default_branch === "main" && beforeSettings.delete_branch_on_merge === true && beforeSettings.visibility === "public" && beforeActions.enabled === true && beforeActions.allowed_actions === "all" && beforeActions.sha_pinning_required === false && equal(usualRuleNames, expectedRulesets));
   checkRulesetCapture(files["ruleset.json"], ids.RULESET_ID);
@@ -719,20 +1329,16 @@ async function main(): Promise<void> {
   const status = (name: string): string => str(files[name]?.status);
   const now = Date.now();
   const dispatchStatus = status("dispatch.json");
-  const dispatchCapture = dispatchStatus === "not_run" ? undefined : parseDispatchCapture(firstDispatch, ids.FIRST_RUN, now);
+  const recordedDispatches = dispatchStatus === "not_run" ? [] : readDispatches(firstDispatch, ids.FIRST_RUN, now);
+  const lastDispatch = recordedDispatches?.at(-1);
   const consistentDispatch = dispatchStatus === "not_run" ?
     ids.FIRST_RUN === undefined && Object.keys(firstDispatch).length === 0 :
-    dispatchMeasurementMatches(dispatchCapture, dispatchStatus, str(files["dispatch.json"].reason));
+    dispatchMeasurementMatches(lastDispatch?.capture, dispatchStatus, str(files["dispatch.json"].reason));
   check("dispatch capture supports its recorded outcome", consistentDispatch);
-  if (!consistentDispatch) {
+  if (!consistentDispatch || recordedDispatches === undefined) {
     reportChecks(verdict);
     return;
   }
-  const acceptedDispatch = dispatchCapture?.kind === "terminal" || dispatchCapture?.kind === "missing" ? dispatchCapture : undefined;
-  const firstRunLookup = acceptedDispatch?.kind === "missing" ? lookupDispatchRun(acceptedDispatch.id, now) : undefined;
-  const firstRun = acceptedDispatch?.kind === "terminal" ?
-    parseDispatchRun(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${acceptedDispatch.id}`]), acceptedDispatch.id, now) :
-    firstRunLookup?.kind === "found" ? firstRunLookup.run : undefined;
   const failures = required.filter((name) => status(name) === "fail");
   const notRun = required.filter((name) => status(name) === "not_run");
   const stageByFile: Record<string, number> = { "preflight.json": 1, "setup.json": 1, "ruleset.json": 1, "lab-before.json": 1, "dispatch.json": 2, "fresh.json": 3, "rerun.json": 4, "strict.json": 5, "owned.json": 6, "direct.json": 7, "lab-after.json": 8, "cleanup.json": 8 };
@@ -743,14 +1349,29 @@ async function main(): Promise<void> {
     return match !== null && required.some((failedName) => status(failedName) === "fail" && stageByFile[failedName] === Number(match[1]) && (orderByFile[failedName] ?? 0) < (orderByFile[name] ?? 0));
   });
   check("not_run records name an earlier failed measurement", referencedFailures);
-  const firstFailedOrder = Math.min(...failures.map((name) => orderByFile[name] ?? Number.POSITIVE_INFINITY));
+  const laterDispatchFailed = dispatchStatus === "fail" && recordedDispatches.length > 1 && lastDispatch !== undefined;
+  const firstFailedOrder = Math.min(...failures.map((name) => orderByFile[laterDispatchFailed && name === "dispatch.json" ? lastDispatch.slot.file : name] ?? Number.POSITIVE_INFINITY));
   const snapshotFiles = preflightAborted ? ["lab-before.json", "lab-after.json", "cleanup.json"] : ["lab-after.json", "cleanup.json"];
   check("no later measurement passes after a failure", !Number.isFinite(firstFailedOrder) || !required.some((name) => !snapshotFiles.includes(name) && status(name) === "pass" && (orderByFile[name] ?? 0) > firstFailedOrder));
+  const measurementFiles = new Set(dispatchPlan.map((slot) => slot.file));
+  for (const file of measurementFiles) {
+    const attempts = recordedDispatches.filter(({ slot }) => slot.file === file);
+    if (attempts.length > 0) check("dispatches follow the preceding completed measurements",
+      [...measurementFiles].filter((prior) => orderByFile[prior] < orderByFile[file]).every((prior) => status(prior) === "pass"));
+    if (status(file) === "pass") check("passed measurement has all planned bounded dispatches",
+      attempts.length === dispatchPlan.filter((slot) => slot.file === file).length && attempts.every(({ capture }) => timely(capture)));
+    if (attempts.some(({ capture }) => timely(capture)) && status(file) === "not_run") check("dispatch-only evidence stops at its failed wait",
+      laterDispatchFailed && file === lastDispatch.slot.file);
+  }
+  if (laterDispatchFailed) check("later dispatch failure stops its measurement",
+    (status(lastDispatch.slot.file) === "not_run" || status(lastDispatch.slot.file) === "fail" &&
+      dispatchMeasurementMatches(lastDispatch.capture, "fail", str(files[lastDispatch.slot.file]?.reason))) &&
+    recordedDispatches.every(({ slot }) => slot.file === lastDispatch.slot.file || status(slot.file) === "pass"));
   check("failed records name the failed predicate", failures.every((name) => str(files[name]?.reason).length > 0) && (failures.length === 0 || failedStages.some((stage) => new RegExp(`Failed predicate: measurement ${stage}`, "i").test(result)) || /Failed predicate: cleanup/i.test(result)));
 
   const before = record(files["lab-before.json"]);
   const after = record(files["lab-after.json"]);
-  const projection = (value: RecordJson): Json => ({ settings: value.settings ?? null, rulesets: value.rulesets ?? null });
+  const projection = (value: RecordJson): Json => ({ settings: value.settings ?? null, rulesets: rulesetNames(value.rulesets) });
   check("before and after settings projection match", equal(projection(before), projection(after)));
 
   const created = record(files["cleanup.json"].created);
@@ -775,16 +1396,17 @@ async function main(): Promise<void> {
   const initialRuns = Array.isArray(preflight.workflow_dispatch_runs) ?
     runInventory(preflight.workflow_dispatch_runs, now) : undefined;
   const initialRulesets = preflight.rulesets;
+  const preflightRuleNames = rulesetNames(initialRulesets);
   const collisions = preflight.collisions;
   const hasCollision = Object.keys(initialBranches ?? {}).length > 0 || Object.keys(initialPulls ?? {}).length > 0 ||
-    Object.keys(initialRuns ?? {}).length > 0 || list(initialRulesets).includes("tap-experiment");
+    Object.keys(initialRuns ?? {}).length > 0 || preflightRuleNames.includes("tap-experiment");
   const noCreatedResources = created.ruleset === null && createdBranches.length === 0 && createdPrs.length === 0 && createdRuns.length === 0;
   check("preflight evidence identifies the baseline and its outcome",
     initialBranches !== undefined && initialPulls !== undefined && initialRuns !== undefined &&
-    Array.isArray(collisions) && Array.isArray(initialRulesets) && equal(initialRulesets, list(before.rulesets)) &&
+    Array.isArray(collisions) && Array.isArray(initialRulesets) && equal(preflightRuleNames, initialRuleNames) &&
     equal(list(preflight.branches), plannedBranches) &&
     (preflight.ruleset_named_tap_experiment_absent === undefined ||
-      preflight.ruleset_named_tap_experiment_absent === !initialRulesets.includes("tap-experiment")) &&
+      preflight.ruleset_named_tap_experiment_absent === !preflightRuleNames.includes("tap-experiment")) &&
     preflight.initial_open_experiment_pull_requests === Object.keys(initialPulls).length &&
     preflight.initial_experiment_workflow_runs === Object.keys(initialRuns).length &&
     (preflightStatus === "pass" ? collisions.length === 0 && !hasCollision :
@@ -797,11 +1419,19 @@ async function main(): Promise<void> {
   const liveSettings = { allow_auto_merge: repo.allow_auto_merge ?? null, default_branch: repo.default_branch ?? null, delete_branch_on_merge: repo.delete_branch_on_merge ?? null, visibility: repo.visibility ?? null, actions } as Json;
   const recordedSettings = record(after.settings);
   check("live settings restored", equal(liveSettings, recordedSettings));
-  const beforeRuleNames = list(before.rulesets);
-  const afterRuleNames = list(after.rulesets);
+  const afterRuleNames = rulesetNames(after.rulesets);
+  const liveRulesetInventory = rulesetInventory(liveRulesets);
+  const recordedRulesets = [preflight, before, record(before.observed), after, record(after.observed)].flatMap(capturedRulesetInventories);
   check("created ruleset is absent and the baseline rulesets are retained",
-    !liveRulesets.some((item) => ids.RULESET_ID !== undefined && item.id === ids.RULESET_ID) &&
-    equal(beforeRuleNames, afterRuleNames) && equal(afterRuleNames, liveRulesets.map((item) => item.name)));
+    Array.isArray(liveRulePages) && liveRulePages.length > 0 && liveRulePages.every(Array.isArray) &&
+    liveRulesetInventory !== undefined &&
+    !Object.values(liveRulesetInventory).includes(ids.RULESET_ID ?? null) &&
+    equal(initialRuleNames, afterRuleNames) && equal(afterRuleNames, rulesetNames(liveRulesets)) &&
+    recordedRulesets.every((value) => {
+      const inventory = rulesetInventory(value);
+      return inventory !== undefined && Object.entries(inventory).every(([name, id]) =>
+        initialRuleNames.includes(name) && liveRulesetInventory[name] === id);
+    }));
 
   const liveBranchRefs: Json[] = [];
   let liveRefsValid = true;
@@ -823,194 +1453,47 @@ async function main(): Promise<void> {
   check("open experiment pull requests match the baseline",
     livePulls !== undefined && initialPulls !== undefined && equal(livePulls, initialPulls));
   let recordedPullsClosed = true;
-  for (const number of createdPrs) recordedPullsClosed &&= record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${number}`])).state === "closed";
+  const closedPulls = new Map<number, RecordJson>();
+  for (const number of createdPrs) {
+    const pull = record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${number}`]));
+    recordedPullsClosed &&= pull.number === number && pull.state === "closed";
+    if (pull.number === number && pull.state === "closed") closedPulls.set(number, pull);
+  }
   check("every recorded pull request is closed", recordedPullsClosed && equal(list(files["cleanup.json"].prs_closed).map(Number) as Json, createdPrs.slice().sort((a, b) => a - b) as Json));
 
-  let recordedRunsTerminal = true;
   const runsCancelled = list(files["cleanup.json"].runs_cancelled).map(Number);
-  for (const id of createdRuns) {
-    if (id === acceptedDispatch?.id) {
-      recordedRunsTerminal &&= firstRun?.status === "completed" ||
-        firstRunLookup?.kind === "missing" && !runsCancelled.includes(id);
-    } else {
-      recordedRunsTerminal &&= record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`])).status === "completed";
-    }
-  }
-  check("every recorded probe run is terminal or verified absent", recordedRunsTerminal && files["cleanup.json"].runs_terminal === true && runsCancelled.every((id) => createdRuns.includes(id)));
   const cleanupOkay = files["cleanup.json"].ruleset_deleted === true && files["cleanup.json"].preexisting_untouched === true && files["cleanup.json"].runs_terminal === true && exactBranchesLeft === 0 && branchesRestored && createdPrs.length === list(files["cleanup.json"].prs_closed).length;
   check("cleanup predicates are true", cleanupOkay && (status("cleanup.json") === "pass" || verdict === "Verdict: FAIL"));
   check("verdict matches recorded failure state", verdict === "Verdict: PASS" ? failures.length === 0 && notRun.length === 0 && cleanupOkay : failures.length > 0 || !cleanupOkay);
 
   const plan = record(gh(["api", `repos/tailrocks/velnor-new/pulls/${ids.PLAN_PR}`]));
   const setup = record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${ids.SETUP_PR}`]));
-  const planMergedAt = validTimestamp(plan.merged_at);
-  const setupMergedAt = validTimestamp(setup.merged_at);
-  check("preregistration and setup merged in order", planMergedAt !== undefined && setupMergedAt !== undefined && planMergedAt < setupMergedAt && str(setup.merge_commit_sha) === ids.SETUP_SHA);
+  const planMergedAt = captureTimestamp(plan.merged_at);
+  const setupMergedAt = captureTimestamp(setup.merged_at);
+  check("preregistration and setup merged in order", plan.number === ids.PLAN_PR && setup.number === ids.SETUP_PR &&
+    planMergedAt !== undefined && setupMergedAt !== undefined && planMergedAt < setupMergedAt && setupMergedAt <= now &&
+    setup.merge_commit_sha === ids.SETUP_SHA);
   const workflowPages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100"]);
-  const workflowPagesValid = Array.isArray(workflowPages) && workflowPages.length > 0 &&
-    workflowPages.every((page) => Array.isArray(record(page).workflow_runs));
-  check("experiment workflow runs were listed successfully", workflowPagesValid);
   const workflowRuns = workflowRunPages(workflowPages);
-  const experimentRuns = workflowRuns.filter((run) => str(run.path).split("@")[0].endsWith("tap-experiment.yml") || str(record(run.workflow).path).split("@")[0].endsWith("tap-experiment.yml"));
-  const earliest = [...experimentRuns].sort((left, right) => str(left.created_at).localeCompare(str(right.created_at)))[0];
-  if (acceptedDispatch !== undefined) {
-    check("the dispatch and run follow preregistration and setup", setupMergedAt !== undefined &&
-      setupMergedAt < acceptedDispatch.acceptedAt && (firstRun === undefined || setupMergedAt < firstRun.createdAt));
-  }
-  if (acceptedDispatch?.kind === "missing") {
-    check("missing dispatch cleanup tracks only its accepted run", createdRuns.length === 1 && createdRuns[0] === acceptedDispatch.id);
-    const runs = singleWorkflowRunPage(workflowPages);
-    if (firstRunLookup?.kind === "missing") {
-      check("missing dispatch run remains absent from the workflow listing", runs?.length === 0);
-    } else {
-      const listed = runs?.length === 1 ? parseDispatchRun(runs[0], acceptedDispatch.id, now) : undefined;
-      check("a run found after its missing-run observation agrees with live workflow data",
-        firstRun !== undefined && dispatchRunMatchesCapture(firstDispatch, firstRun) && dispatchRunMatchesListing(firstRun, listed));
-    }
-  } else if (acceptedDispatch?.kind === "terminal") {
-    const listed = parseDispatchRun(earliest, acceptedDispatch.id, now);
-    const deadline = acceptedDispatch.acceptedAt + dispatchWaitMs;
-    check("first dispatch reached the reported terminal result on the planned run",
-      firstRun !== undefined &&
-      dispatchRunMatchesCapture(firstDispatch, firstRun, acceptedDispatch.terminalAt <= deadline && firstRun.conclusion === "success") &&
-      dispatchRunMatchesListing(firstRun, listed) && firstRun.createdAt <= acceptedDispatch.terminalAt &&
-      (acceptedDispatch.terminalAt <= deadline || firstRun.updatedAt === undefined || firstRun.updatedAt > deadline));
-    if (dispatchStatus === "pass") checkAdditionalDispatches(firstDispatch, acceptedDispatch.id, createdRuns, setupMergedAt, now);
-    else check("a first dispatch timeout has no later dispatch captures", firstDispatch.dispatches === undefined || equal(firstDispatch.dispatches, []));
+  check("experiment workflow runs were listed successfully", Array.isArray(workflowPages) && workflowPages.length > 0 &&
+    workflowPages.every((page) => Array.isArray(record(page).workflow_runs) && record(page).total_count === workflowRuns.length));
+  let completedDispatches: CompletedDispatch[] = [];
+  if (recordedDispatches.some(({ capture }) => capture.kind !== "rejected")) {
+    completedDispatches = checkDispatchReadbacks(recordedDispatches, workflowRuns, createdRuns, setupMergedAt, now, runsCancelled);
   } else {
     const liveRuns = runInventory(workflowRuns, now);
     check("workflow runs match the baseline when none were accepted", verdict !== "Verdict: PASS" &&
       liveRuns !== undefined && initialRuns !== undefined && equal(liveRuns, initialRuns) && createdRuns.length === 0 &&
-      (dispatchStatus === "fail" || dispatchStatus === "not_run"));
+      runsCancelled.length === 0 && (dispatchStatus === "fail" || dispatchStatus === "not_run"));
   }
 
+  checkDispatchObservations(files, ids, recordedDispatches, completedDispatches, secretLike);
+  checkMeasurementReadbacks(files, ids, closedPulls, recordedDispatches, completedDispatches, now);
   checkPassEvidence(files, ids);
   if (verdict === "Verdict: PASS") {
     check("all measurements pass", required.every((name) => status(name) === "pass"));
     const passIds = ["RULESET_ID", "FIRST_RUN", "FRESH_RUN", "FRESH_PR", "FRESH_HEAD", "FRESH_MERGE", "RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "OWNED_RUN_STALE", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"];
     check("PASS has every plan-required resource ID", passIds.every((key) => ids[key] !== undefined));
-    const freshPr = pullRequest(record(files["fresh.json"].observed).pull_request);
-    const freshRecord = evidenceRecord(record(files["fresh.json"].observed).record);
-    const rerunObserved = record(files["rerun.json"].observed);
-    const strictObserved = record(files["strict.json"].observed);
-    const ownedObserved = record(files["owned.json"].observed);
-    const negativeObserved = record(ownedObserved.negative_control);
-    const directObserved = record(files["direct.json"].observed);
-    check("plan IDs match recorded observations", freshPr.number === ids.FRESH_PR && freshRecord.resultingHead === ids.FRESH_HEAD && record(freshPr.mergeCommit).oid === ids.FRESH_MERGE && pullRequest(record(rerunObserved.a).pull_request).number === ids.RERUN_PR && Number(record(rerunObserved.c).run_id) === ids.RERUN_RUN_C && pullRequest(record(strictObserved.strict_a).pre_merge_pull_request).number === ids.STRICT_A_PR && Number(record(strictObserved.strict_a).run_id) === ids.STRICT_A_RUN && record(strictObserved.strict_a).merge_commit_sha === ids.STRICT_A_MERGE && pullRequest(record(strictObserved.strict_b).pre_merge_pull_request).number === ids.STRICT_B_PR && Number(record(strictObserved.strict_b).run_id) === ids.STRICT_B_RUN && evidenceRecord(record(strictObserved.strict_b).record).resultingHead === ids.STRICT_B_HEAD_NEW && pullRequest(record(ownedObserved.owned_first).pull_request).number === ids.OWNED_PR && Number(record(ownedObserved.owned_stale).run_id) === ids.OWNED_RUN_STALE && pullRequest(negativeObserved.pull_request).number === ids.NEG_PR && negativeObserved.head_sha === ids.NEG_HEAD && Number(directObserved.run_id) === ids.DIRECT_RUN);
-    const livePr = (id: Json): RecordJson => record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${String(id)}`]));
-    const liveFreshPr = livePr(ids.FRESH_PR);
-    const liveRerunPr = livePr(ids.RERUN_PR);
-    const liveStrictAPr = livePr(ids.STRICT_A_PR);
-    const liveStrictBPr = livePr(ids.STRICT_B_PR);
-    const liveOwnedPr = livePr(ids.OWNED_PR);
-    const liveNegativePr = livePr(ids.NEG_PR);
-    check("live pull requests agree with recorded merges", liveFreshPr.state === "closed" && liveFreshPr.merged_at !== null && record(liveFreshPr.head).sha === ids.FRESH_HEAD && liveFreshPr.merge_commit_sha === ids.FRESH_MERGE && liveRerunPr.state === "closed" && liveRerunPr.merged_at !== null && liveStrictAPr.state === "closed" && liveStrictAPr.merge_commit_sha === ids.STRICT_A_MERGE && liveStrictBPr.state === "closed" && liveStrictBPr.merged_at !== null && liveOwnedPr.state === "closed" && liveOwnedPr.merged_at === null && liveNegativePr.state === "closed" && liveNegativePr.merged_at !== null && record(liveNegativePr.head).sha === ids.NEG_HEAD);
-    const requiredHeads = [ids.FRESH_HEAD, evidenceRecord(record(rerunObserved.c).record).resultingHead, ids.STRICT_B_HEAD_NEW, pullRequest(record(ownedObserved.owned_first).pull_request).headRefOid, ids.NEG_HEAD].map(str);
-    const requiredContexts = [{ name: "Formula checks", app: 15368 }, { name: "Other required", app: 15368 }, { name: "DCO", app: 974774 }];
-    let liveRequiredChecks = true;
-    for (const head of requiredHeads) {
-      const checkData = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?per_page=100`]);
-      const liveChecks = checkRunsOf(checkData);
-      liveRequiredChecks &&= fullSha(head) && requiredContexts.every((wanted) => liveChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === head && item.status === "completed" && item.conclusion === "success"));
-    }
-    check("live required checks attached to every final head", liveRequiredChecks);
-    let liveWorkflowRunsValid = true;
-    for (const head of requiredHeads) {
-      const runs = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`]));
-      const experimentRuns = runs.filter((run) => [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"].includes(str(run.path).split("@")[0]) && run.head_sha === head && run.event === "pull_request");
-      const checkRuns = experimentRuns.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-check.yml");
-      const otherRuns = experimentRuns.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-other.yml");
-      liveWorkflowRunsValid &&= checkRuns.length > 0 && otherRuns.length > 0 && experimentRuns.every((run) => run.status === "completed" && run.conclusion !== "action_required");
-    }
-    check("live pull-request workflow runs match each recorded head", liveWorkflowRunsValid);
-    const directEvidence = record(files["direct.json"].observed);
-    const liveRuleSuites = flattenPages(gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100"])).map(record);
-    const appSuiteId = num(record(directEvidence.app_rule_suite_detail).id);
-    const ownerSuiteId = num(record(directEvidence.owner_rule_suite_detail).id);
-    const liveAppSuite = appSuiteId === undefined ? {} : record(gh(["api", `repos/tailrocks/velnor-lab/rulesets/rule-suites/${appSuiteId}`]));
-    const liveOwnerSuite = ownerSuiteId === undefined ? {} : record(gh(["api", `repos/tailrocks/velnor-lab/rulesets/rule-suites/${ownerSuiteId}`]));
-    const suiteFailedFromRuleset = (suite: RecordJson): boolean => suite.result === "fail" && list(suite.rule_evaluations).map(record).some((item) => item.rule_type === "pull_request" && item.result === "fail" && record(item.rule_source).id === ids.RULESET_ID);
-    check("live direct-push rule suites match experiment evidence", appSuiteId !== undefined && ownerSuiteId !== undefined && liveRuleSuites.some((item) => item.id === appSuiteId) && liveRuleSuites.some((item) => item.id === ownerSuiteId) && suiteFailedFromRuleset(liveAppSuite) && suiteFailedFromRuleset(liveOwnerSuite));
-    const liveNegativeRuns = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${String(ids.NEG_HEAD)}&per_page=100`]));
-    const latestNegativeRun = (workflow: string): RecordJson | undefined => [...liveNegativeRuns].filter((run) => str(run.path).split("@")[0] === `.github/workflows/${workflow}` && run.head_sha === ids.NEG_HEAD && list(run.pull_requests).map(record).some((pr) => pr.number === ids.NEG_PR)).sort((left, right) => str(right.created_at).localeCompare(str(left.created_at)))[0];
-    const liveFormulaRun = latestNegativeRun("tap-experiment-check.yml");
-    const liveOtherRun = latestNegativeRun("tap-experiment-other.yml");
-    const liveNegativeChecks = checkRunsOf(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${String(ids.NEG_HEAD)}/check-runs?filter=all&per_page=100`]));
-    const liveFormulaJobs = liveFormulaRun === undefined ? [] : list(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${String(liveFormulaRun.id)}/jobs?per_page=100`])).flatMap((page) => list(record(page).jobs)).map(record);
-    const liveMarker = liveFormulaJobs.some((job) => list(job.steps).map(record).some((step) => step.name === "Negative control verifier ran" && step.conclusion === "success"));
-    const liveFormulaCheck = liveNegativeChecks.some((item) => item.name === "Formula checks" && record(item.app).id === 15368 && record(item.check_suite).id === liveFormulaRun?.check_suite_id && item.head_sha === ids.NEG_HEAD && item.status === "completed" && item.conclusion === "success");
-    const liveOtherCheck = liveNegativeChecks.some((item) => item.name === "Other required" && record(item.app).id === 15368 && record(item.check_suite).id === liveOtherRun?.check_suite_id && item.head_sha === ids.NEG_HEAD && item.status === "completed" && item.conclusion === "success");
-    const liveDcoChecks = liveNegativeChecks.filter((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === ids.NEG_HEAD);
-    const liveDcoNewestId = Math.max(...liveDcoChecks.map((item) => num(item.id) ?? Number.NaN));
-    const liveLatestDco = liveDcoChecks.filter((item) => num(item.id) === liveDcoNewestId);
-    const recordedNegativeChecks = checkRunsOf(record(ownedObserved.negative_control).check_runs);
-    const recordedDcoChecks = recordedNegativeChecks.filter((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === ids.NEG_HEAD);
-    const recordedDcoNewestId = Math.max(...recordedDcoChecks.map((item) => num(item.id) ?? Number.NaN));
-    const recordedLatestDco = recordedDcoChecks.filter((item) => num(item.id) === recordedDcoNewestId);
-    const recordedLatestDcoId = recordedLatestDco.length === 1 ? num(recordedLatestDco[0]?.id) : undefined;
-    check("live negative control uses latest runs, jobs and checks", liveFormulaRun?.status === "completed" && liveFormulaRun.conclusion === "success" && liveOtherRun?.status === "completed" && liveOtherRun.conclusion === "success" && liveMarker && liveFormulaCheck && liveOtherCheck && liveLatestDco.length === 1 && liveLatestDco[0]?.status === "completed" && liveLatestDco[0]?.conclusion === "success" && num(liveLatestDco[0]?.id) === recordedLatestDcoId);
-    const negativeChecksCapture = record(record(ownedObserved.negative_control).pr_checks);
-    let capturedPrChecks: Json = null;
-    try {
-      capturedPrChecks = JSON.parse(str(negativeChecksCapture.stdout)) as Json;
-    } catch {
-      capturedPrChecks = null;
-    }
-    check("negative control recorded the current pull-request check results", num(negativeChecksCapture.exit_code) === 0 && num(negativeChecksCapture.pull_request_number) === ids.NEG_PR && ["Formula checks", "Other required", "DCO"].every((name) => list(capturedPrChecks).some((item) => record(item).name === name && record(item).state === "SUCCESS")));
-    let liveDispatchLogs = true;
-    const measurementPairs: Array<{ id: number; record: RecordJson }> = [];
-    const addPair = (value: Json | undefined): void => {
-      const entry = record(value);
-      const id = num(entry.run_id);
-      const line = evidenceRecord(entry.record);
-      if (id !== undefined && Object.keys(line).length > 0) measurementPairs.push({ id, record: line });
-    };
-    addPair(record(files["fresh.json"].observed));
-    for (const name of ["a", "b", "c"]) addPair(record(rerunObserved[name]));
-    const strictDispatches = list(strictObserved.dispatches).map(record);
-    const ownedDispatches = list(ownedObserved.dispatches).map(record);
-    for (const entry of strictDispatches) addPair(entry);
-    for (const entry of ownedDispatches) addPair(entry);
-    const strictNamedRunIds = [num(record(strictObserved.strict_a).run_id), num(record(strictObserved.strict_b).run_id)];
-    const ownedNamedRunIds = [num(record(ownedObserved.owned_first).run_id), num(record(ownedObserved.owned_approved).run_id), num(record(ownedObserved.owned_stale).run_id)];
-    const namedDispatchMatches = (entries: RecordJson[], snapshots: RecordJson[]): boolean => snapshots.every((snapshot) => {
-      const id = num(snapshot.run_id);
-      const matches = entries.filter((entry) => num(entry.run_id) === id);
-      return id !== undefined && matches.length === 1 && equal(evidenceRecord(snapshot.record), evidenceRecord(matches[0]?.record));
-    });
-    liveDispatchLogs &&= strictDispatches.length === 4 && ownedDispatches.length === 3 && namedDispatchMatches(strictDispatches, [record(strictObserved.strict_a), record(strictObserved.strict_b)]) && namedDispatchMatches(ownedDispatches, [record(ownedObserved.owned_first), record(ownedObserved.owned_approved), record(ownedObserved.owned_stale)]);
-    addPair(directObserved);
-    const dispatchObserved = record(files["dispatch.json"].observed);
-    const dispatchRecords = [
-      { id: num(record(dispatchObserved.body).workflow_run_id), record: evidenceRecord(dispatchObserved.record_line) },
-      ...list(dispatchObserved.dispatches).map((item) => ({ id: num(record(item).run_id), record: evidenceRecord(record(item).record_line) })),
-    ];
-    for (const entry of dispatchRecords) {
-      if (entry.id === undefined || Object.keys(entry.record).length === 0) {
-        liveDispatchLogs = false;
-        continue;
-      }
-      const measured = measurementPairs.find((item) => item.id === entry.id);
-      const log = ghText(["run", "view", String(entry.id), "--repo", "tailrocks/velnor-lab", "--log"]);
-      const lines = (log ?? "").split(/\r?\n/).flatMap((line) => {
-        const match = /\t(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z )?(RECORD \{.*\})$/.exec(line);
-        return match === null ? [] : [match[1]!];
-      });
-      const logRecord = lines[0];
-      liveDispatchLogs &&= measured !== undefined && lines.length === 1 && !secretLike.test(logRecord ?? "") && equal(evidenceRecord(logRecord), entry.record) && equal(entry.record as Json, measured.record as Json);
-    }
-    const dispatchedIds = dispatchRecords.map((entry) => entry.id);
-    const measuredIds = measurementPairs.map((entry) => entry.id);
-    liveDispatchLogs &&= dispatchRecords.length === 12 && measurementPairs.length === 12 && dispatchedIds.every((id): id is number => id !== undefined) && new Set(dispatchedIds).size === 12 && new Set(measuredIds).size === 12 && dispatchedIds.every((id) => measuredIds.includes(id)) && measuredIds.every((id) => dispatchedIds.includes(id));
-    check("live dispatch logs corroborate credential-free RECORD lines", liveDispatchLogs);
-    const runKeys = ["FIRST_RUN", "FRESH_RUN", "RERUN_RUN_C", "STRICT_A_RUN", "STRICT_B_RUN", "OWNED_RUN_STALE", "DIRECT_RUN"];
-    const idRuns = runKeys.map((key) => Number(ids[key])).filter((value) => Number.isInteger(value) && value > 0);
-    const dispatches = list(record(files["dispatch.json"].observed).dispatches).map(record);
-    const allDispatchRuns = [num(record(record(files["dispatch.json"].observed).body).workflow_run_id), ...dispatches.map((item) => num(item.run_id))].filter((value): value is number => value !== undefined);
-    check("cleanup lists every identified and dispatched run", idRuns.every((id) => createdRuns.includes(id)) && allDispatchRuns.every((id) => createdRuns.includes(id)));
-    const prKeys = ["FRESH_PR", "RERUN_PR", "STRICT_A_PR", "STRICT_B_PR", "OWNED_PR", "NEG_PR"];
-    const idPrs = prKeys.map((key) => Number(ids[key])).filter((value) => Number.isInteger(value) && value > 0);
-    check("cleanup lists every identified pull request", idPrs.every((id) => createdPrs.includes(id)));
   } else {
     check("FAIL has a named failed predicate", failures.length > 0 && (failedStages.some((stage) => new RegExp(`Failed predicate: measurement ${stage}`, "i").test(result)) || /Failed predicate: cleanup/i.test(result)));
   }
