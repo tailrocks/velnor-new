@@ -92,9 +92,11 @@ pub async fn run_job(
         }
     }
     run.annotations = issues.into_items();
-    let workspace = options.workspace.to_string_lossy();
+    let workspace = options.workspace.to_str();
     for annotation in &mut run.annotations {
-        commands::relativize(annotation, &workspace);
+        if let Some(workspace) = workspace {
+            commands::relativize(annotation, workspace);
+        }
         mask::mask_annotation(&masker, annotation);
     }
     let logged = JobRun {
