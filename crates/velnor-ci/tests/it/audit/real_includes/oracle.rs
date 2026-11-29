@@ -99,7 +99,20 @@ fn owner_of(file: &Path) -> String {
         .map_or(folder.clone(), |(package, _)| package.to_owned())
 }
 
-pub(super) fn named_reads(repo: &Repo) -> BTreeSet<String> {
+fn unit_owner(file: &Path) -> String {
+    let built = owner_of(file);
+    if !built.is_empty() {
+        return built;
+    }
+    let stem = file
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let name = stem.rsplit_once('-').map_or(stem.as_str(), |(name, _)| name);
+    name.strip_prefix("lib").unwrap_or(name).replace('_', "-")
+}
+
+pub(super) fn named_reads(repo: &Repo) -> BTreeSet<(String, String)> {
     let root = fs::canonicalize(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
     let mut files = Vec::new();
     walk(&root.join("target"), &mut files);
@@ -112,6 +125,7 @@ pub(super) fn named_reads(repo: &Repo) -> BTreeSet<String> {
         let Ok(text) = fs::read_to_string(&file) else {
             continue;
         };
+        let owner = unit_owner(&file);
         let listed: Vec<(String, PathBuf)> = if file.extension().is_some_and(|e| e == "d") {
             dep_info_files(&text)
                 .into_iter()
@@ -130,7 +144,7 @@ pub(super) fn named_reads(repo: &Repo) -> BTreeSet<String> {
             if let Located::Inside(path) = locate(&root, &base, &raw)
                 && !path.as_str().starts_with("target/")
             {
-                named.insert(path.to_string());
+                named.insert((path.to_string(), owner.clone()));
             }
         }
     }

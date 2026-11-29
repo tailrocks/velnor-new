@@ -16,7 +16,9 @@ use oracle::{Layout, Share, audit_written, build, named_reads, planned, tracked}
 
 const PRECISE: [&str; 7] = ["kept", "gen", "pm", "puser", "root", "nested", "outenv"];
 
-const ROWS: [(&str, &str); 18] = [
+const ROWS: [(&str, &str); 20] = [
+    ("docs/kept.md", "kept"),
+    ("docs/kept2.md", "kept"),
     ("docs/macro.md", "user"),
     ("crates/docs/near.md", "user"),
     ("docs/pm.md", "puser"),
@@ -46,17 +48,18 @@ fn oracle(share: Share, layout: Layout) {
     build(&repo, share, layout);
     audit_written(&repo);
     let tracked = tracked(&repo);
-    let named: Vec<String> = named_reads(&repo)
+    let named: Vec<(String, String)> = named_reads(&repo)
         .into_iter()
-        .filter(|path| tracked.contains(path))
+        .filter(|(path, _)| tracked.contains(path))
         .collect();
-    let silent: Vec<&String> = named
+    let silent: Vec<String> = named
         .iter()
-        .filter(|path| planned(&repo, path).is_empty())
+        .filter(|(path, owner)| !planned(&repo, path).iter().any(|(name, _)| name == owner))
+        .map(|(path, owner)| format!("{path} must select {owner}"))
         .collect();
     assert!(
         silent.is_empty(),
-        "a change to these files selects nothing, yet a build reads them: {silent:?}\n{}",
+        "a build reads these files but a change to them does not select the unit that read them: {silent:?}\n{}",
         lock_of(&repo)
     );
     let missed: Vec<String> = ROWS
@@ -77,13 +80,6 @@ fn oracle(share: Share, layout: Layout) {
     assert!(
         wrongly.is_empty(),
         "docs/other.md selects {wrongly:?}\n{}",
-        lock_of(&repo)
-    );
-    assert!(
-        planned(&repo, "docs/kept.md")
-            .iter()
-            .any(|(name, _)| name == "kept"),
-        "{}",
         lock_of(&repo)
     );
 }
