@@ -40,6 +40,7 @@ impl CargoCommand {
             | Self::NextestArchive { .. }
             | Self::NextestRun { .. }
             | Self::Doctest
+            | Self::LaneGuard { .. }
             | Self::BuildAll => true,
             Self::BuildBinary { .. }
             | Self::FmtCheck
@@ -47,7 +48,6 @@ impl CargoCommand {
             | Self::NextestFeatures { .. }
             | Self::ClippyFeatures { .. }
             | Self::DocFeatures { .. }
-            | Self::LaneGuard { .. }
             | Self::NextestRunArchive { .. }
             | Self::TestTarget { .. }
             | Self::Deny { .. }

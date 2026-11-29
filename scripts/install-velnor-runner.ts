@@ -49,12 +49,12 @@ async function main(): Promise<void> {
     throw new InstallError("tracked files have uncommitted changes; commit or revert them first", EXIT_DIRTY);
   }
   const commit = await git(["-C", root, "rev-parse", "HEAD"]);
-  await ensureDestination(destination, uid);
-  await sweepStaleTemps(destination);
+  const resolved = await ensureDestination(destination, uid);
+  await sweepStaleTemps(resolved);
   const artifact = await build(root);
   const bytes = new Uint8Array(await Bun.file(artifact).arrayBuffer());
   checkStaticAarch64Elf(bytes);
-  const { sha256 } = await installAtomically(bytes, destination, uid);
+  const { sha256 } = await installAtomically(bytes, resolved, uid);
   process.stdout.write(`velnor-runner installed\npath=${destination}\ncommit=${commit}\nsha256=${sha256}\n`);
 }
 

@@ -3,7 +3,7 @@
 "use strict";
 import { createHash, randomBytes } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { lstat, mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { lsLines, untrustedPath } from "./install-velnor-runner-trust";
 
@@ -82,7 +82,8 @@ export function sha256Hex(bytes: Uint8Array): string {
   return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
-export async function ensureDestination(destination: string, uid: number): Promise<void> {
+// Returns the destination with its parent resolved physically, once: staging, rename and sweep all use it.
+export async function ensureDestination(destination: string, uid: number): Promise<string> {
   if (!isAbsolute(destination)) {
     throw new InstallError(`the destination ${destination} must be an absolute path`, EXIT_UNTRUSTED);
   }
@@ -100,6 +101,7 @@ export async function ensureDestination(destination: string, uid: number): Promi
   if (untrusted !== undefined) {
     throw new InstallError(`${untrusted} is not trusted: every directory on the path must be owned by uid ${uid} or root, closed to group and other writes unless sticky, and free of write ACLs`, EXIT_UNTRUSTED);
   }
+  return join(await realpath(directory), basename(destination));
 }
 
 function pidIsAlive(pid: number): boolean {

@@ -68,7 +68,7 @@ pub(crate) fn audit_job(facts: &RepoFacts, units: &[Unit], jobs: &[Job]) -> Opti
         .iter()
         .map(|unit| target_family(facts, jobs, unit).unwrap_or(AUDIT_JOB))
         .collect();
-    let mut steps = setup_units(facts, units, &lane, &families);
+    let mut steps = setup_units(facts, units, &lane, &families, &facts.config.runner);
     steps.extend(units.iter().flat_map(|unit| {
         unit.roots.iter().map(|root| {
             let mut build = lane.cargo(facts, CargoCommand::BuildAll, Some(root));

@@ -21,6 +21,10 @@ impl Cursor {
         self.position
     }
 
+    pub(super) const fn holds_deferred(&self) -> bool {
+        self.retry_at.is_some()
+    }
+
     pub(super) fn deferred(&mut self, message_id: i64, now: Instant) {
         if let Some(position) = steady_cursor(self.position, message_id) {
             self.position = position;

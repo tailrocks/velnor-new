@@ -197,14 +197,15 @@ impl Pairs {
 }
 
 pub(super) const POLICY: &str = "policy.json";
-const MAX_POLICY_BYTES: u64 = 256 * 1024;
+const MAX_POLICY_BYTES: u64 = velnor_model::JobAuthorityLimit::PolicyBytes.max() as u64;
 
 pub(super) async fn read_policy(file: &Path) -> io::Result<String> {
     let meta = fs::symlink_metadata(file).await?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_POLICY_BYTES {
         return Err(io::Error::other(format!(
-            "--policy {} is not a regular file of 1 byte to 256 KiB",
-            file.display()
+            "--policy {} is not a regular file of 1 byte to {} KiB",
+            file.display(),
+            velnor_model::JobAuthorityLimit::PolicyBytes.max() / 1024
         )));
     }
     fs::read_to_string(file).await

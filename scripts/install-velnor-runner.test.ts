@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -311,4 +311,21 @@ test("a dirty tree is refused with exit 2, nothing on stdout, and the destinatio
     expect(err).toContain("uncommitted changes");
     expect(await Bun.file(destination).exists()).toBe(false);
     expect(await stat(join(directory, "dest")).catch(() => undefined)).toBeUndefined();
+  }));
+
+test("a symlinked parent containing .. stages, renames and sweeps in the one physical directory", () =>
+  within(async (directory) => {
+    const inner = join(directory, "real", "inner");
+    await mkdir(inner, { recursive: true });
+    await symlink(inner, join(directory, "link"));
+    const requested = `${directory}/link/../bin/velnor-runner`;
+    const resolved = await ensureDestination(requested, uid);
+    const physical = join(directory, "real", "bin");
+    expect(resolved).toBe(join(await realpath(physical), "velnor-runner"));
+    await writeFile(join(physical, ".velnor-runner.99999999.abc.tmp"), "x");
+    expect(await sweepStaleTemps(resolved)).toEqual([".velnor-runner.99999999.abc.tmp"]);
+    const bytes = elf(183, [1]);
+    expect((await installAtomically(bytes, resolved, uid)).replaced).toBe(true);
+    expect(await readdir(physical)).toEqual(["velnor-runner"]);
+    expect((await stat(join(physical, "velnor-runner"))).mode & 0o777).toBe(0o700);
   }));

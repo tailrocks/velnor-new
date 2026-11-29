@@ -14,6 +14,7 @@ use velnor_local::io::pair::{MintError, Minted};
 use velnor_local::io::supervisor::{self, Pairs};
 use velnor_local::pairs::{PlanInput, plan};
 use velnor_local::side::Side;
+use velnor_model::JobAuthorityLimit;
 
 use crate::support::temp_dir;
 
@@ -115,7 +116,8 @@ async fn a_policy_that_is_empty_too_large_a_link_or_missing_stops_the_start() {
     let target = dir.join("target.json");
     let link = dir.join("link.json");
     std::fs::write(&empty, "").unwrap_or_else(|e| unreachable!("{e}"));
-    std::fs::write(&large, vec![b' '; 256 * 1024 + 1]).unwrap_or_else(|e| unreachable!("{e}"));
+    std::fs::write(&large, vec![b' '; JobAuthorityLimit::PolicyBytes.max() + 1])
+        .unwrap_or_else(|e| unreachable!("{e}"));
     std::fs::write(&target, "{}").unwrap_or_else(|e| unreachable!("{e}"));
     symlink(&target, &link).unwrap_or_else(|e| unreachable!("{e}"));
     for file in [empty, large, link, dir.join("missing.json")] {
