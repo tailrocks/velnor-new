@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::contexts::{
     EVENT_DIRECTORY, exported_variables, github_context, object, run_defaults, runner_context,
-    secrets_context, service_variables, set_pair, string, variable, with_action, write_event,
+    secrets_context, service_variables, set_pair, string, utf8, variable, with_action, write_event,
 };
 use super::host_env::host_env;
 use super::tracking::Tracking;
@@ -61,13 +61,12 @@ impl JobContext {
         message: &AgentJobRequestMessage,
         options: &RunOptions,
     ) -> Result<Self, ExecError> {
-        for (name, path) in [("workspace", &options.workspace), ("temp", &options.temp)] {
-            if path.to_str().is_none() {
-                return Err(ExecError::Invalid(format!(
-                    "the {name} path is not valid UTF-8: {}",
-                    path.display()
-                )));
-            }
+        for (name, path) in [
+            ("workspace", &options.workspace),
+            ("temp", &options.temp),
+            ("tool_cache", &options.tool_cache),
+        ] {
+            utf8(name, path)?;
         }
         private::create_dir(&options.temp).await?;
         private::create_dir(&options.workspace).await?;
@@ -87,7 +86,7 @@ impl JobContext {
                 .map(|(_, value)| value)
         };
         let event_path = options.temp.join(EVENT_DIRECTORY).join("event.json");
-        let github = github_context(message, lookup("github"), options, &event_path);
+        let github = github_context(message, lookup("github"), options, &event_path)?;
         let runner = runner_context(message, options)?;
         let mut base = ExprEnv::new(options.workspace.clone());
         put(&mut base, RootContext::Github, &github)?;

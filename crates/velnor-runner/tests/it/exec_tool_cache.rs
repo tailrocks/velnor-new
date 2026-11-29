@@ -84,3 +84,32 @@ fn exec_makes_a_relative_tool_cache_absolute() -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tool_cache_that_is_not_utf8_is_refused_when_the_job_starts() -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+
+    for name in VARIABLES {
+        let scratch = Scratch::new()?;
+        let message = job(vec![run("s", "echo \"cache=${{ runner.tool_cache }}\"")]);
+        let path = write_job(&scratch, &message)?;
+        let directory = scratch
+            .work_dir()
+            .join(std::ffi::OsStr::from_bytes(b"tc-\xff"));
+        std::fs::create_dir_all(&directory)?;
+        let mut command = bounded(&scratch, &path);
+        command.env(name, &directory);
+
+        let ran = finished(command)?;
+
+        assert_eq!(ran.code, Some(2), "{name}: {}{}", ran.stdout, ran.stderr);
+        assert!(
+            ran.stderr.contains(&format!("{name} is not valid UTF-8")),
+            "{}",
+            ran.stderr
+        );
+        assert!(!ran.stdout.contains("cache="), "{}", ran.stdout);
+    }
+    Ok(())
+}
