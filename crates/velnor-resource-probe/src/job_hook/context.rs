@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use crate::ProbeError;
+use crate::workflow_ref::split;
 
 use super::{Challenge, EVENT_LIMIT, SourceRequest, channel};
 
@@ -124,15 +125,12 @@ fn json_string(
 }
 
 pub(super) fn workflow_path(workflow_ref: &str, repository: &str) -> Result<String, ProbeError> {
-    let (repository_and_path, ref_value) = workflow_ref
-        .rsplit_once('@')
-        .ok_or(ProbeError::Invalid("job_hook_workflow_ref"))?;
     let prefix = format!("{repository}/");
-    let path = repository_and_path
+    let tail = workflow_ref
         .strip_prefix(&prefix)
         .ok_or(ProbeError::Invalid("job_hook_workflow_repository"))?;
-    if ref_value.is_empty()
-        || !path.starts_with(".github/workflows/")
+    let (path, _) = split(tail).ok_or(ProbeError::Invalid("job_hook_workflow_ref"))?;
+    if !path.starts_with(".github/workflows/")
         || path.len() > 512
         || path.contains("..")
         || path.bytes().any(|byte| byte.is_ascii_control())
