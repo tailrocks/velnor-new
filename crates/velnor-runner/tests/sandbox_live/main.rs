@@ -3,6 +3,7 @@
 
 #![cfg(target_os = "linux")]
 
+mod announce;
 mod cleanup;
 mod conntrack;
 mod dumpable;

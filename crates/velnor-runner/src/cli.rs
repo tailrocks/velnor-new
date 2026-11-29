@@ -221,6 +221,7 @@ async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
     let store = store_writer(args, &message)?;
     let adapters = crate::native::registry(store, umask);
     let mut sink = StdoutSink;
+    Started::from_environment().announce();
     let job = run_job(&message, &options, &adapters, &mut sink, cancel.clone());
     let escalation = async {
         signals.next().await;
@@ -318,6 +319,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
 }
 
 pub fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
     if let Err(error) = crate::hardening::close_process_files() {
         eprintln!("error: {error:#}");
         return ExitCode::from(USAGE_ERROR);

@@ -3,7 +3,6 @@
 
 use anyhow::Result;
 
-#[cfg(target_os = "linux")]
 pub(crate) fn close_process_files() -> Result<()> {
     use anyhow::Context;
     use rustix::process::{DumpableBehavior, set_dumpable_behavior};
@@ -11,12 +10,7 @@ pub(crate) fn close_process_files() -> Result<()> {
     set_dumpable_behavior(DumpableBehavior::NotDumpable).context("clear PR_SET_DUMPABLE")
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn close_process_files() -> Result<()> {
-    Ok(())
-}
-
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod tests {
     use rustix::process::{DumpableBehavior, dumpable_behavior};
 

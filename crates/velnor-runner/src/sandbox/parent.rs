@@ -139,7 +139,7 @@ async fn launch(
     };
     let runner = std::env::current_exe().context("find the runner binary")?;
     let mut interrupts = Interrupts::listen()?;
-    let (announce, started) = started::pipe()?;
+    let (announce, started) = started::pipe(layout.uid, layout.gid)?;
     let (stdout, stderr, drained) = captured(args)?;
     let mut child = tokio::process::Command::new(SETPRIV)
         .args(chain(layout, &runner, &args.command)?)

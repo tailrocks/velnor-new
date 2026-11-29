@@ -3,11 +3,13 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{PipeWriter, Read, Write};
+use std::os::unix::fs::fchown;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use rustix::fs::{Mode, fchmod};
 use rustix::io::{FdFlags, fcntl_setfd};
 
 pub const FD_ENV: &str = "VELNOR_SANDBOX_STARTED_FD";
@@ -59,8 +61,10 @@ impl Started {
 
 pub(crate) struct Watch(Receiver<bool>);
 
-pub(crate) fn pipe() -> Result<(PipeWriter, Watch)> {
+pub(crate) fn pipe(uid: u32, gid: u32) -> Result<(PipeWriter, Watch)> {
     let (mut reader, writer) = std::io::pipe().context("create the started pipe")?;
+    fchown(&writer, Some(uid), Some(gid)).context("hand the started pipe to the job user")?;
+    fchmod(&writer, Mode::WUSR).context("close the started pipe to everyone else")?;
     fcntl_setfd(&writer, FdFlags::empty()).context("let the runner inherit the started pipe")?;
     let (sender, receiver) = channel();
     std::thread::Builder::new()

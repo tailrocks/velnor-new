@@ -31,30 +31,30 @@ impl fmt::Display for ReservationId {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JobPaths {
-    guest_breach_file: String,
-    guest_started_file: String,
-    guest_work_dir: String,
+    breach_file: String,
+    started_file: String,
+    work_dir: String,
 }
 
 impl JobPaths {
     pub(crate) fn of(reservation: ReservationId) -> Self {
         Self {
-            guest_breach_file: format!("{GUEST_JOBS}/{reservation}/breach.json"),
-            guest_started_file: format!("{GUEST_JOBS}/{reservation}/started.json"),
-            guest_work_dir: format!("{GUEST_GEN}/work/{reservation}"),
+            breach_file: format!("{GUEST_JOBS}/{reservation}/breach.json"),
+            started_file: format!("{GUEST_JOBS}/{reservation}/started.json"),
+            work_dir: format!("{GUEST_GEN}/work/{reservation}"),
         }
     }
 
     pub(crate) fn guest_breach_file(&self) -> &str {
-        &self.guest_breach_file
+        &self.breach_file
     }
 
     pub(crate) fn guest_started_file(&self) -> &str {
-        &self.guest_started_file
+        &self.started_file
     }
 
     pub(crate) fn guest_work_dir(&self) -> &str {
-        &self.guest_work_dir
+        &self.work_dir
     }
 
     pub(crate) const fn job_work_dir() -> &'static str {

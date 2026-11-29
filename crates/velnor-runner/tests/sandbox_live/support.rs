@@ -256,6 +256,15 @@ pub(crate) fn breach_record(sandbox: &Sandbox) -> String {
     std::fs::read_to_string(run_dir(sandbox).join("breach.json")).unwrap_or_default()
 }
 
+pub(crate) fn install_runner(name: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+
+    let installed = format!("/var/lib/velnor/bin/{name}");
+    assert!(std::fs::copy(RUNNER, &installed).is_ok());
+    assert!(std::fs::set_permissions(&installed, std::fs::Permissions::from_mode(0o755)).is_ok());
+    installed
+}
+
 pub(crate) fn started_record(sandbox: &Sandbox) -> String {
     std::fs::read_to_string(run_dir(sandbox).join("started.json")).unwrap_or_default()
 }

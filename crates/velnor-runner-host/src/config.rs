@@ -272,7 +272,9 @@ impl HostConfig {
                 max_jobs: self.host.max_jobs,
                 launch_mode: self.host.launch_mode,
                 machine_disk: self.host.machine_disk,
-                max_job_runtime_secs: self.host.max_job_runtime_secs,
+                max_job_runtime_secs: (self.host.max_job_runtime_secs
+                    != job_runtime::DEFAULT_MAX_JOB_RUNTIME_SECS)
+                    .then_some(self.host.max_job_runtime_secs),
                 resources: self
                     .host
                     .resources
@@ -311,8 +313,8 @@ struct HostTomlLimits {
     launch_mode: LaunchMode,
     #[serde(skip_serializing_if = "MachineDisk::is_default")]
     machine_disk: MachineDisk,
-    #[serde(skip_serializing_if = "job_runtime::is_default")]
-    max_job_runtime_secs: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_job_runtime_secs: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     resources: Option<HostTomlResources>,
 }

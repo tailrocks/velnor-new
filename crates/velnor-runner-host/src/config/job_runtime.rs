@@ -8,10 +8,6 @@ pub(super) const fn default_secs() -> u64 {
     DEFAULT_MAX_JOB_RUNTIME_SECS
 }
 
-pub(super) const fn is_default(secs: &u64) -> bool {
-    *secs == DEFAULT_MAX_JOB_RUNTIME_SECS
-}
-
 pub(super) fn is_valid(secs: u64) -> bool {
     (1..=MAX_JOB_RUNTIME_SECS).contains(&secs)
 }
