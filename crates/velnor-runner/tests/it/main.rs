@@ -220,6 +220,7 @@ mod protocol_complete_ack;
 mod protocol_feed;
 mod protocol_http_guard;
 mod protocol_oauth;
+mod protocol_oauth_limit;
 mod protocol_results;
 mod protocol_results_blobs;
 mod redaction;
