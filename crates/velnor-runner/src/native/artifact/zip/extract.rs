@@ -164,7 +164,7 @@ fn ensure_dir(root: &Root, relative: &Path) -> Result<OwnedFd> {
                 let target = match readlinkat(&current, name.as_os_str(), Vec::new()) {
                     Ok(target) => target,
                     Err(Errno::INVAL) => bail!(
-                        "artifact entry '{}' needs '{}' to be a directory",
+                        "artifact entry '{}' is declared as a directory but '{}' is not a directory",
                         relative.display(),
                         here.display()
                     ),
