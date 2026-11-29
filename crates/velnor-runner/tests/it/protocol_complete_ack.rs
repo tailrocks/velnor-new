@@ -74,7 +74,7 @@ async fn complete_job_gives_up_at_once_when_unauthorized() -> Result<()> {
 }
 
 #[tokio::test]
-async fn complete_job_stops_after_five_attempts() -> Result<()> {
+async fn complete_job_stops_after_twenty_five_attempts_of_a_persistent_failure() -> Result<()> {
     let (server, client, url) = mounted().await?;
     server.respond("POST", COMPLETE, |_| Reply::text(400, "bad completion"))?;
 
@@ -83,7 +83,26 @@ async fn complete_job_stops_after_five_attempts() -> Result<()> {
     };
 
     assert_github_status(&error, 400, "complete run-service job")?;
-    assert_eq!(server.requests_to("POST", COMPLETE)?.len(), 5);
+    assert_eq!(server.requests_to("POST", COMPLETE)?.len(), 25);
+    Ok(())
+}
+
+#[tokio::test]
+async fn complete_job_keeps_trying_past_the_first_retry_round() -> Result<()> {
+    let (server, client, url) = mounted().await?;
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let responder_attempts = Arc::clone(&attempts);
+    server.respond("POST", COMPLETE, move |_| {
+        if responder_attempts.fetch_add(1, Ordering::SeqCst) < 7 {
+            Reply::text(500, "temporary")
+        } else {
+            Reply::status(200)
+        }
+    })?;
+
+    client.complete_job(&url, &complete_job()).await?;
+
+    assert_eq!(server.requests_to("POST", COMPLETE)?.len(), 8);
     Ok(())
 }
 
