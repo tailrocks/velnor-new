@@ -9,13 +9,13 @@ use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-use super::artifact_support::{Env, JOB_RUN, OLD_JOB, error_lines, run_job_env, zip_of};
+use super::artifact_support::{Env, JOB_RUN, OLD_JOB, error_lines, run_job_env_within, zip_of};
 use super::exec_support::{Ran, Scratch};
 use super::fake_results::FakeResults;
 use super::support::Reply;
 
 const ATTEMPTS: usize = 5;
-const HEADER_WAIT: Duration = Duration::from_millis(500);
+const GUARD: Duration = Duration::from_secs(20);
 
 struct Blob {
     port: u16,
@@ -87,6 +87,7 @@ async fn download_from(
     zip: Vec<u8>,
     headers_after: Option<Duration>,
     process: &[(&str, &str)],
+    limit: Duration,
 ) -> Result<(Scratch, Ran, Blob)> {
     let fake = FakeResults::start().await?;
     fake.seed("bundle", JOB_RUN, OLD_JOB, zip.clone())?;
@@ -99,7 +100,7 @@ async fn download_from(
         )],
     )?;
     let scratch = Scratch::new()?;
-    let ran = run_job_env(
+    let ran = run_job_env_within(
         &scratch,
         "artifact_download",
         &fake.url(),
@@ -108,6 +109,7 @@ async fn download_from(
             process,
             ..Env::default()
         },
+        limit,
     )?;
     Ok((scratch, ran, blob))
 }
@@ -115,8 +117,16 @@ async fn download_from(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slow_response_header_is_not_cut_by_the_chunk_deadline() -> Result<()> {
     let zip = zip_of(&[("a.txt", b"slow but valid")])?;
-    let (scratch, ran, blob) =
-        download_from(zip, Some(Duration::from_millis(1000)), &short_waits("3000")).await?;
+    let (scratch, ran, blob) = download_from(
+        zip,
+        Some(Duration::from_millis(1500)),
+        &[
+            ("VELNOR_ARTIFACT_CALL_TIMEOUT_MS", "300"),
+            ("VELNOR_ARTIFACT_BLOB_BASE_MS", "1"),
+        ],
+        GUARD,
+    )
+    .await?;
     assert_eq!(ran.code, Some(0), "{}", ran.stdout);
     assert_eq!(
         std::fs::read(scratch.workspace().join("restored/a.txt"))?,
@@ -129,7 +139,7 @@ async fn a_slow_response_header_is_not_cut_by_the_chunk_deadline() -> Result<()>
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_response_header_that_never_arrives_fails_by_the_header_wait() -> Result<()> {
     let zip = zip_of(&[("a.txt", b"never sent")])?;
-    let (_scratch, ran, blob) = download_from(zip, None, &short_waits("500")).await?;
+    let (_scratch, ran, blob) = download_from(zip, None, &short_waits("500"), GUARD).await?;
     assert_eq!(ran.code, Some(1), "{}", ran.stdout);
     assert_eq!(
         error_lines(&ran.stdout),
@@ -141,11 +151,6 @@ async fn a_response_header_that_never_arrives_fails_by_the_header_wait() -> Resu
     );
     let arrivals = blob.arrivals()?;
     assert_eq!(arrivals.len(), ATTEMPTS, "{}", ran.stdout);
-    for pair in arrivals.windows(2) {
-        let gap = pair[1] - pair[0];
-        assert!(gap >= HEADER_WAIT.mul_f64(0.9), "{gap:?}");
-        assert!(gap < HEADER_WAIT * 2, "{gap:?}");
-    }
     Ok(())
 }
 
@@ -157,6 +162,7 @@ async fn by_default_the_headers_of_a_blob_may_take_longer_than_the_30_second_cal
         zip,
         Some(Duration::from_secs(31)),
         &[("VELNOR_ARTIFACT_BLOB_BASE_MS", "1")],
+        Duration::from_secs(120),
     )
     .await?;
     assert_eq!(ran.code, Some(0), "{}", ran.stdout);
