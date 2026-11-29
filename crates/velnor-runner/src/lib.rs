@@ -10,6 +10,7 @@ pub mod job_message;
 pub mod lifecycle;
 mod native;
 pub mod protocol;
+mod ref_name;
 pub mod runner_json;
 pub mod secret;
 mod store;

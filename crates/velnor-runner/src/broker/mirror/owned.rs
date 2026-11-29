@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 
 use super::dirty;
 use super::held::Held;
+use crate::broker::transfer::TIP_FILE;
 
 const OBJECT_TEMPORARIES: [&[u8]; 1] = [b"tmp_obj_"];
 const PACK_TEMPORARIES: [&[u8]; 3] = [b"tmp_pack_", b"tmp_idx_", b"tmp_rev_"];
@@ -93,7 +94,7 @@ fn complete_packs(pack: &Path) -> Result<BTreeSet<Vec<u8>>> {
 fn tidy_top(mirror: &Path) -> Result<()> {
     retain(mirror, |_, name, kind| match name {
         b"HEAD" | b"config" | b"packed-refs" => kind.is_file(),
-        _ if name == dirty::NAME.as_bytes() => kind.is_file(),
+        _ if name == dirty::NAME.as_bytes() || name == TIP_FILE.as_bytes() => kind.is_file(),
         b"objects" | b"refs" | b"quarantine" | b"sound" => kind.is_dir(),
         _ => false,
     })

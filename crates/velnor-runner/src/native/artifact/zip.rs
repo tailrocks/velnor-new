@@ -326,6 +326,8 @@ fn store(archive: &Path, destination: &Path, name: &str, stop: &AtomicBool) -> R
 }
 
 fn extract(archive: &Path, destination: &Path, stop: &AtomicBool) -> Result<()> {
+    #[cfg(feature = "test-support")]
+    crate::expr::Seam::hold_before_open(archive);
     let file = File::open(archive).context("open the downloaded zip")?;
     check_member_count(&file)?;
     let mut zip = ZipArchive::new(file).context("read the downloaded zip")?;

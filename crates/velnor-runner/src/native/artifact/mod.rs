@@ -23,9 +23,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::FutureExt;
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TryRecvError;
 
 use self::inputs::{DOWNLOAD, DOWNLOAD_INPUTS, UPLOAD, UPLOAD_INPUTS};
-use crate::exec::{ExecError, StepAdapter, StepContext, StepFuture, StepResult};
+use crate::exec::{ExecError, StepAdapter, StepContext, StepFuture, StepResult, Stuck};
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
@@ -146,6 +147,19 @@ fn failed(error: &impl std::fmt::Display) -> ExecError {
 #[derive(Debug)]
 pub(super) struct ArtifactAdapter;
 
+struct Workers {
+    finished: mpsc::Receiver<()>,
+    stuck: Stuck,
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        if matches!(self.finished.try_recv(), Err(TryRecvError::Empty)) {
+            self.stuck.set();
+        }
+    }
+}
+
 struct Blocking {
     stop: Arc<AtomicBool>,
     alive: mpsc::Sender<()>,
@@ -209,7 +223,11 @@ impl StepAdapter for ArtifactAdapter {
     fn run<'a>(&'a self, ctx: &'a mut StepContext<'_>) -> StepFuture<'a> {
         async move {
             let stop = Arc::new(AtomicBool::new(false));
-            let (alive, mut finished) = mpsc::channel(1);
+            let (alive, finished) = mpsc::channel(1);
+            let mut workers = Workers {
+                finished,
+                stuck: ctx.stuck.clone(),
+            };
             let blocking = Blocking {
                 stop: Arc::clone(&stop),
                 alive,
@@ -223,7 +241,7 @@ impl StepAdapter for ArtifactAdapter {
             };
             stop.store(true, Ordering::Relaxed);
             drop(blocking);
-            finished.recv().await;
+            workers.finished.recv().await;
             result
         }
         .boxed()
