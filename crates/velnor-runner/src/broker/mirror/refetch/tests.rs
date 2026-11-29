@@ -116,7 +116,7 @@ async fn replaced_tag(name: &str, from: &str, to: &str) -> String {
         );
         git(bare, &["update-ref", &format!("refs/tags/{tag}"), &id]);
     }
-    adopt_refs(&stage, &mirror).await.expect("adopt refs");
+    adopt_refs(&stage, &mirror, true).await.expect("adopt refs");
     let tags = git(
         &mirror,
         &["for-each-ref", "--format=%(refname)", "refs/tags"],
@@ -138,5 +138,44 @@ async fn stale_tag_namespace_is_retired_for_a_flat_replacement() {
     assert_eq!(
         replaced_tag("tag-flat", "release/v2", "release").await,
         "refs/tags/release"
+    );
+}
+
+#[tokio::test]
+async fn a_stage_that_fetched_no_tags_retires_neither_tags_nor_foreign_namespaces() {
+    let root = scratch("narrow");
+    std::fs::remove_dir_all(root.join("stage")).expect("clear stage");
+    std::fs::remove_dir_all(root.join("mirror")).expect("clear mirror");
+    let work = root.join("work");
+    let stage = root.join("stage");
+    let mirror = root.join("mirror");
+    std::fs::create_dir_all(&work).expect("work");
+    git(&work, &["init", "-q", "-b", "main"]);
+    git(&work, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    let id = git(&work, &["rev-parse", "HEAD"]);
+    for bare in [&mirror, &stage] {
+        git(
+            &root,
+            &[
+                "clone",
+                "-q",
+                "--bare",
+                "work",
+                bare.to_str().expect("utf8"),
+            ],
+        );
+    }
+    for kept in ["refs/tags/v1", "refs/pull/7/merge", "refs/velnor/sha/abc"] {
+        git(&mirror, &["update-ref", kept, &id]);
+    }
+    git(&mirror, &["update-ref", "refs/heads/gone", &id]);
+    adopt_refs(&stage, &mirror, false)
+        .await
+        .expect("adopt refs");
+    let names = git(&mirror, &["for-each-ref", "--format=%(refname)"]);
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(
+        names,
+        "refs/heads/main\nrefs/pull/7/merge\nrefs/tags/v1\nrefs/velnor/sha/abc"
     );
 }

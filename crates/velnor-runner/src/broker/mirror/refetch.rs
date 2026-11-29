@@ -64,12 +64,13 @@ async fn update_refs(mirror: &Path, script: &str) -> Result<()> {
     Ok(())
 }
 
-async fn adopt_refs(stage: &Path, mirror: &Path) -> Result<()> {
+async fn adopt_refs(stage: &Path, mirror: &Path, tags_fetched: bool) -> Result<()> {
     let fresh = refs(stage).await?;
     let kept: BTreeSet<&str> = fresh.iter().map(|(_, name)| name.as_str()).collect();
     let mut deletions = String::new();
     for (_, name) in refs(mirror).await? {
-        let retirable = name.starts_with("refs/heads/") || name.starts_with("refs/tags/");
+        let retirable =
+            name.starts_with("refs/heads/") || (tags_fetched && name.starts_with("refs/tags/"));
         if retirable && !kept.contains(name.as_str()) {
             deletions.extend(["delete ", &name, "\n"]);
         }
@@ -116,7 +117,7 @@ async fn adopt(
                 return Err(missing_tree(stage, sha, clone_url).await);
             }
             adopt_packs(stage, mirror).await?;
-            adopt_refs(stage, mirror).await
+            adopt_refs(stage, mirror, *all_refs).await
         }
         Refetch::Pin(trusted) => {
             fetch_trusted(stage, clone_url, trusted, env, Transfer::Refetch)
