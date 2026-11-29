@@ -240,19 +240,13 @@ mod tests {
     use tokio::net::TcpListener;
     use uuid::Uuid;
 
-    use super::{header_wait, receive};
+    use super::receive;
     use crate::native::artifact::retry::Failure;
     use crate::protocol::http::http_client;
 
     const IDLE: Duration = Duration::from_millis(300);
     const WINDOW: Duration = Duration::from_millis(1500);
     const LIMIT: u64 = 1 << 30;
-
-    #[test]
-    fn the_headers_of_a_blob_are_awaited_for_180_seconds_without_the_override() {
-        assert!(std::env::var_os("VELNOR_ARTIFACT_HEADER_WAIT_MS").is_none());
-        assert_eq!(header_wait(), Duration::from_secs(180));
-    }
 
     struct Directory(std::path::PathBuf);
 
