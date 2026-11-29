@@ -225,6 +225,7 @@ mod run_process;
 mod run_summary;
 mod runner_drift;
 mod runner_drift_binary;
+mod runner_drift_file_bug;
 mod scope_identity;
 mod setup_mise_identity;
 mod setup_pure;

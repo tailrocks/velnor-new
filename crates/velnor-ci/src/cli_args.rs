@@ -350,6 +350,11 @@ pub struct RunnerDriftArgs {
         help = "The latest release tag, for example v2.338.2; skips the lookup"
     )]
     pub latest: Option<String>,
+    #[arg(
+        long,
+        help = "When behind, open a Bug for the latest release, or update the oldest open one with that exact title; reads GITHUB_REPOSITORY and needs issues: write"
+    )]
+    pub file_bug: bool,
 }
 
 #[derive(Debug, Args)]
