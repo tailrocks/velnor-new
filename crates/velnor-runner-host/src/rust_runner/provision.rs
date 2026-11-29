@@ -42,8 +42,8 @@ const CLOSED_DIRECTORIES: [&str; 4] = [
 ];
 const STORE_FILESYSTEM: &str = "btrfs";
 const PROTECTED_LINKS: [&str; 2] = ["fs.protected_hardlinks", "fs.protected_symlinks"];
-const TOOL_PACKAGES: [&str; 2] = ["nftables", "btrfs-progs"];
-const REQUIRED_TOOLS: [&str; 3] = ["nft", "ip", "btrfs"];
+const TOOL_PACKAGES: [&str; 3] = ["nftables", "btrfs-progs", "conntrack"];
+const REQUIRED_TOOLS: [&str; 4] = ["nft", "ip", "btrfs", "conntrack"];
 const TOOLS_PROBE: &str = r#"for tool in "$@"; do command -v "$tool" >/dev/null || exit 1; done"#;
 const DIRECTORY: &str = "directory";
 const REGULAR_FILE: &str = "regular file";

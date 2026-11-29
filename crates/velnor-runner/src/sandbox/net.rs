@@ -15,6 +15,7 @@ use super::{NET_LOCK, RESOLV_CONF};
 
 const IP: &str = "/usr/sbin/ip";
 const NFT: &str = "/usr/sbin/nft";
+const CONNTRACK: &str = "/usr/sbin/conntrack";
 const NETNS_DIRECTORY: &str = "/run/netns";
 const NETNS_PREFIX: &str = "velnor-job-";
 const VETH_PREFIX: &str = "vj";
@@ -229,6 +230,19 @@ pub(super) fn up(reservation: u64) -> Result<()> {
     Ok(())
 }
 
+fn flush_conntrack(slot: u32) -> Result<()> {
+    let (_, peer) = addresses(slot);
+    let peer = peer.to_string();
+    for direction in ["--orig-src", "--orig-dst"] {
+        match tool(CONNTRACK, &["-D", direction, &peer]) {
+            Ok(_) => {}
+            Err(error) if error.to_string().contains("0 flow entries") => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
 fn ignoring_absence(result: Result<String>) -> Result<()> {
     match result {
         Ok(_) => Ok(()),
@@ -250,6 +264,7 @@ pub(super) fn down(reservation: u64) -> Result<()> {
         .and_then(|text| text.trim().parse::<u32>().ok())
     {
         ignoring_absence(tool(IP, &["link", "del", &veth_name(slot)]))?;
+        flush_conntrack(slot)?;
     }
     if netns_path(reservation).exists() {
         ignoring_absence(tool(IP, &["netns", "del", &netns_name(reservation)]))?;
@@ -265,12 +280,13 @@ pub(super) fn down_all() -> Result<()> {
     };
     for entry in links.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(VETH_PREFIX)
-            && name[VETH_PREFIX.len()..]
-                .bytes()
-                .all(|byte| byte.is_ascii_digit())
-        {
+        let slot = name
+            .strip_prefix(VETH_PREFIX)
+            .filter(|digits| digits.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|digits| digits.parse::<u32>().ok());
+        if let Some(slot) = slot {
             ignoring_absence(tool(IP, &["link", "del", &name]))?;
+            flush_conntrack(slot)?;
         }
     }
     if let Ok(entries) = std::fs::read_dir(NETNS_DIRECTORY) {

@@ -48,7 +48,7 @@ pub enum RustRunnerFailure {
     MachineShape,
 
     #[error(
-        "nft, ip or btrfs is missing from the velnor machine and nftables and btrfs-progs could not be installed"
+        "nft, ip, btrfs or conntrack is missing from the velnor machine and nftables, btrfs-progs and conntrack could not be installed"
     )]
     MachineTools,
 

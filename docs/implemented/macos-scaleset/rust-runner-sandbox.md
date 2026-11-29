@@ -42,7 +42,7 @@ The root sandbox parent builds the namespace before the job starts: a veth pair 
 - only traffic leaving through the single default-route device is allowed, and return traffic must be established or related;
 - masquerade is applied on the way out.
 
-Teardown deletes `vj<n>`, then the namespace. The startup sweep removes every `vj*` and `velnor-job-*`. A resolver or default-device change after an OrbStack update fails closed. The machine and its trusted host and broker commands can still reach the Mac from the root namespace, and DNS goes to the Mac's resolver; both are accepted.
+Teardown deletes `vj<n>`, flushes the conntrack entries of the slot's two addresses (`conntrack -D --orig-src` and `--orig-dst`), so the next job on the same /31 inherits no established flow, then deletes the namespace. The startup sweep removes every `vj*` and `velnor-job-*`. A resolver or default-device change after an OrbStack update fails closed. The machine and its trusted host and broker commands can still reach the Mac from the root namespace, and DNS goes to the Mac's resolver; both are accepted.
 
 ## Disk accounting
 

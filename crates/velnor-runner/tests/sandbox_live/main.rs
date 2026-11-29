@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 
 mod cleanup;
+mod conntrack;
 mod filesystem;
 mod identity;
 mod isolation;
