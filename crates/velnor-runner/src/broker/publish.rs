@@ -15,7 +15,8 @@ use velnor_cache_rules::Scope;
 use super::access::stamp_access;
 use super::budget::make_room;
 use super::cache::{
-    ACCESSED, CacheOwner, DATA, KEY, MARKER, SCOPE, VERSION, entry_name, is_whole, scope_hash,
+    ACCESSED, CacheOwner, DATA, KEY, MARKER, SCOPE, SEQUENCE, VERSION, entry_name, is_whole,
+    next_sequence, scope_hash,
 };
 use super::incoming::Upload;
 use super::layout::Layout;
@@ -54,12 +55,13 @@ fn create_synced(entry: BorrowedFd<'_>, name: &str, bytes: &[u8]) -> Result<()> 
         .with_context(|| format!("write {name} in the cache entry"))
 }
 
-fn seal(entry: &OwnedFd, target: &Target, now: u64) -> Result<()> {
+fn seal(entry: &OwnedFd, target: &Target, now: u64, sequence: u64) -> Result<()> {
     create_synced(entry.as_fd(), KEY, target.key.as_bytes())?;
     create_synced(entry.as_fd(), VERSION, target.version.as_bytes())?;
     create_synced(entry.as_fd(), SCOPE, target.scope.0.as_bytes())?;
     create_synced(entry.as_fd(), ACCESSED, b"")?;
     stamp_access(entry.as_fd(), now)?;
+    create_synced(entry.as_fd(), SEQUENCE, sequence.to_string().as_bytes())?;
     create_synced(entry.as_fd(), MARKER, b"")?;
     sync_fd(entry, "the staged cache entry")
 }
@@ -226,7 +228,8 @@ fn install(
         let aside = layout.open_aside()?;
         remove_entry(scope.as_fd(), entry, aside.as_fd()).context("remove the leftover")?;
     }
-    seal(&upload.dir, target, layout.now())?;
+    let sequence = next_sequence(scope)?;
+    seal(&upload.dir, target, layout.now(), sequence)?;
     not_abandoned(abandoned, "before it was committed")?;
     upload
         .rename_into(scope.as_fd(), entry)
