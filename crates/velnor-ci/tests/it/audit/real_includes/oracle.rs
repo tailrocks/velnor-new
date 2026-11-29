@@ -106,9 +106,10 @@ fn unit_owner(file: &Path) -> String {
     }
     let stem = file
         .file_stem()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let name = stem.rsplit_once('-').map_or(stem.as_str(), |(name, _)| name);
+        .map_or_default(|n| n.to_string_lossy().into_owned());
+    let name = stem
+        .rsplit_once('-')
+        .map_or(stem.as_str(), |(name, _)| name);
     name.strip_prefix("lib").unwrap_or(name).replace('_', "-")
 }
 
