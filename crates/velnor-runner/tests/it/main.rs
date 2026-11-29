@@ -226,6 +226,7 @@ mod run_cli_dirs;
 mod run_cli_jit;
 mod run_cli_memory;
 mod run_cli_shutdown;
+mod run_umask;
 #[path = "exec_semantics.rs"]
 mod semantics;
 #[path = "exec_shells.rs"]
