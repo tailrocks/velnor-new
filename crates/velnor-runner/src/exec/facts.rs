@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::context_value::ContextValue;
+use crate::ref_name::qualified_ref;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct JobFacts {
@@ -32,7 +33,7 @@ fn pull_request_of(git_ref: &str) -> Option<u64> {
 impl JobFacts {
     pub(super) fn new(github: &ContextValue, cache_mode: Option<&str>) -> Self {
         let top = |name: &str| text(github, &[name]).unwrap_or_default();
-        let git_ref = top("ref");
+        let git_ref = qualified_ref(&top("ref")).into_owned();
         Self {
             event_name: top("event_name"),
             base_ref: top("base_ref"),
@@ -42,5 +43,36 @@ impl JobFacts {
                 .filter(|value| !value.is_empty()),
             cache_mode: cache_mode.map(ToOwned::to_owned),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn github(git_ref: &str) -> ContextValue {
+        ContextValue::Object {
+            case_sensitive: false,
+            entries: vec![("ref".to_owned(), ContextValue::String(git_ref.to_owned()))],
+        }
+    }
+
+    #[test]
+    fn unqualified_ref_is_qualified_in_job_facts() {
+        let cases = [
+            ("main", "refs/heads/main"),
+            ("refs/heads/main", "refs/heads/main"),
+            ("refs/tags/v1", "refs/tags/v1"),
+            ("refs/pull/7/merge", "refs/pull/7/merge"),
+            ("", ""),
+        ];
+        for (raw, expected) in cases {
+            let facts = JobFacts::new(&github(raw), None);
+            assert_eq!(facts.git_ref, expected, "{raw:?}");
+        }
+        assert_eq!(
+            JobFacts::new(&github("refs/pull/7/merge"), None).pull_request,
+            Some(7)
+        );
     }
 }
