@@ -1302,10 +1302,12 @@ claimed to match.
     commit `3e145bf7`](https://github.com/actions/toolkit/blob/3e145bf7757797499b3ff168c99984389f117322/packages/artifact/src/internal/upload/upload-artifact.ts#L93-L114))
     calls `CreateArtifact` first (`upload-artifact.ts:93`), then creates the ZIP
     stream (`upload-artifact.ts:107`, `zip.ts:38-58`) and sends it
-    (`upload-artifact.ts:114`). When a selected source vanishes, becomes
-    unreadable or the temporary directory runs out of space while the ZIP is
-    built, Velnor fails the step with no artifact created remotely, where the
-    toolkit fails it with the artifact name already created and no content. A
+    (`upload-artifact.ts:114`). When a selected source is unreadable, the
+    toolkit's archiver raises an error (`zip.ts:24`, `zip.ts:64-69`) after
+    `CreateArtifact` has run, so the toolkit fails the step with the artifact
+    name already created and no content, where Velnor fails it with no
+    artifact created remotely. A source that vanishes is not this case: the
+    toolkit logs a warning and goes on (`zip.ts:72-78`), as item 19 records. A
     failure after `CreateArtifact` (the blob PUT or `FinalizeArtifact`) behaves
     as in the toolkit. This is a deliberate departure.
 
