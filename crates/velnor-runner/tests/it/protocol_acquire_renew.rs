@@ -62,23 +62,6 @@ async fn acquire_job_gives_up_as_transient_after_five_attempts() -> Result<()> {
     let server = TestServer::start().await?;
     for (name, script) in [
         ("persistent 500", vec![Scripted::Text(500, "temporary")]),
-        (
-            "a 401 is retried",
-            vec![Scripted::Text(401, "unauthorized")],
-        ),
-        (
-            "a 404 from another source",
-            vec![Scripted::Json(404, foreign_source_error(404))],
-        ),
-        (
-            "a 404 without a source",
-            vec![Scripted::Json(404, json!({"statusCode": 404}))],
-        ),
-        ("a plain-text 404", vec![Scripted::Text(404, "not found")]),
-        (
-            "a 409 from another source",
-            vec![Scripted::Json(409, foreign_source_error(409))],
-        ),
         ("a dropped connection", vec![Scripted::Hangup]),
         ("a 204 without a body", vec![Scripted::Text(204, "")]),
         ("a 200 with an empty body", vec![Scripted::Text(200, "")]),
@@ -112,6 +95,70 @@ async fn acquire_job_gives_up_as_transient_after_five_attempts() -> Result<()> {
             server.requests_to("POST", ACQUIRE_PATH)?.len(),
             UPSTREAM_ATTEMPTS,
             "{name}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_4xx_acquire_status_is_terminal() -> Result<()> {
+    let server = TestServer::start().await?;
+    for (name, script) in [
+        (
+            "a 400",
+            vec![Scripted::Json(400, json!({"message": "bad"}))],
+        ),
+        ("a 401", vec![Scripted::Text(401, "unauthorized")]),
+        ("a 403", vec![Scripted::Text(403, "forbidden")]),
+        (
+            "a 404 from another source",
+            vec![Scripted::Json(404, foreign_source_error(404))],
+        ),
+        (
+            "a 404 without a source",
+            vec![Scripted::Json(404, json!({"statusCode": 404}))],
+        ),
+        ("a plain-text 404", vec![Scripted::Text(404, "not found")]),
+        (
+            "a 409 from another source",
+            vec![Scripted::Json(409, foreign_source_error(409))],
+        ),
+    ] {
+        server.reset()?;
+        server.respond("POST", ACQUIRE_PATH, scripted(script))?;
+
+        let error = acquire(&server, "Linux")
+            .await
+            .err()
+            .with_context(|| format!("{name}: must fail"))?;
+
+        assert!(!is_transient_acquire_error(&error), "{name}: {error:#}");
+        assert_eq!(server.requests_to("POST", ACQUIRE_PATH)?.len(), 1, "{name}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_408_a_429_and_a_5xx_acquire_status_is_retried() -> Result<()> {
+    let server = TestServer::start().await?;
+    for status in [408, 429, 500, 502, 503, 504] {
+        server.reset()?;
+        server.respond(
+            "POST",
+            ACQUIRE_PATH,
+            scripted(vec![Scripted::Json(status, json!({"message": "later"}))]),
+        )?;
+
+        let error = acquire(&server, "Linux")
+            .await
+            .err()
+            .with_context(|| format!("{status}: must fail"))?;
+
+        assert!(is_transient_acquire_error(&error), "{status}: {error:#}");
+        assert_eq!(
+            server.requests_to("POST", ACQUIRE_PATH)?.len(),
+            UPSTREAM_ATTEMPTS,
+            "{status}"
         );
     }
     Ok(())

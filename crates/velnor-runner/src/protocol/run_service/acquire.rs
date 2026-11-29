@@ -12,7 +12,8 @@ use serde_json::Value;
 use super::super::error::{BrokerErrorCategory, github_api_error_categorized};
 use super::super::http::{GithubHttpResponse, github_json_http_response};
 use super::{
-    Failure, REQUEST_TIMEOUT, RetryDelays, RunServiceClient, retry, run_service_error_code,
+    Failure, REQUEST_TIMEOUT, RetryDelays, RetryEnd, RunServiceClient, retry,
+    run_service_error_code,
 };
 use crate::job_message::AgentJobRequestMessage;
 use crate::secret::Secret;
@@ -109,7 +110,10 @@ where
         acquire_once(url.as_str(), &body, &token).await
     })
     .await
-    .map_err(|error| AcquireRetriesExhausted(error).into())
+    .map_err(|end| match end {
+        RetryEnd::Fatal(error) => error,
+        RetryEnd::Exhausted(error) => AcquireRetriesExhausted(error).into(),
+    })
 }
 
 async fn acquire_once(url: &str, body: &str, token: &str) -> Result<AcquireJobOutcome, Failure> {
@@ -141,12 +145,21 @@ async fn acquire_once(url: &str, body: &str, token: &str) -> Result<AcquireJobOu
             body: response.body.into_inner(),
         });
     }
-    Err(Failure::Retry(github_api_error_categorized(
+    let (category, failure): (_, fn(anyhow::Error) -> Failure) = if is_transient_status(status) {
+        (BrokerErrorCategory::Transient, Failure::Retry)
+    } else {
+        (BrokerErrorCategory::Terminal, Failure::Fatal)
+    };
+    Err(failure(github_api_error_categorized(
         ACTION,
         status,
         response.body.expose(),
-        BrokerErrorCategory::Transient,
+        category,
     )))
+}
+
+fn is_transient_status(status: u16) -> bool {
+    matches!(status, 408 | 429 | 500..)
 }
 
 fn is_json_body(response: &GithubHttpResponse) -> bool {
