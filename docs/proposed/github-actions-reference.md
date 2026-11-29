@@ -120,13 +120,18 @@ Deliberate deviations:
   on this exit. A wrong plan id or job id also yields job-not-found, so the
   same answer hides a malformed completion request.
 - A session whose create request is in flight when shutdown arrives is not
-  abandoned: `Session::open` awaits the reply and closes the session it
-  created. Upstream passes `RunnerShutdownToken` to `CreateSessionAsync`
-  (`src/Runner.Listener/Runner.cs` lines 454 and 477) and deletes the session
-  on exit only when `_session` was set (`Runner.cs` line 865,
-  `src/Runner.Listener/MessageListener.cs` lines 195-215), so it loses a
-  session whose create request was cancelled in flight. The create and delete
-  requests are unchanged.
+  abandoned at once: `Session::open` waits for the reply for a short grace and
+  closes the session it created, and abandons the request when the grace runs
+  out. Upstream passes `RunnerShutdownToken` to `CreateSessionAsync`
+  (`src/Runner.Listener/Runner.cs` lines 454 and 477), which cancels the
+  request (`src/Runner.Listener/MessageListener.cs` lines 115-118 and
+  136-140) and leaves `_session` unset. `Runner.cs` line 860 guards the
+  delete behind `!skipSessionDeletion`, and line 865 calls
+  `DeleteSessionAsync`, which deletes only when `_session` was set
+  (`MessageListener.cs` lines 195-215), so upstream loses a session whose
+  create request was cancelled in flight. The create and delete requests are
+  unchanged. The grace is 5 s so that it and the close fit the 10 s the
+  host allows a runner container to stop.
 - An acquire whose 2xx response has no JSON object (an empty body, a
   non-JSON body, `null` or an array) or whose JSON object fails the typed
   `AgentJobRequestMessage` parse is a transient failure, and is retried under

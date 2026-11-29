@@ -34,7 +34,7 @@ use cancel_poll::CancelGrace;
 use logs::{GithubSink, LogFiles};
 use renew::RenewTarget;
 use report::{ReportSummary, Reporter};
-use session::{Assignment, Opened, Session};
+use session::{Assignment, Grace, Opened, Session};
 use workdir::WorkDirs;
 
 #[derive(Debug)]
@@ -48,6 +48,7 @@ pub struct RunJitOptions {
     pub upload_block_budget: Duration,
     pub cancel_poll_error_delay: Duration,
     pub session_retry_interval: Duration,
+    pub session_create_grace: Duration,
     pub session_close_timeout: Duration,
     pub report_budget: Duration,
     pub upload_drain_budget: Duration,
@@ -121,7 +122,10 @@ pub async fn run_jit(options: RunJitOptions) -> Result<LifecycleOutcome, Lifecyc
         options.session_retry_interval,
         options.retry_delays.token,
         &options.shutdown,
-        options.session_close_timeout,
+        Grace {
+            create: options.session_create_grace,
+            close: options.session_close_timeout,
+        },
     )
     .await?;
     let session = match opened {

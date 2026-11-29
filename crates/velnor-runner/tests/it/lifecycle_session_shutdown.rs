@@ -8,7 +8,7 @@ use velnor_runner::lifecycle::LifecycleOutcome;
 
 use super::exec_support::Scratch;
 use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, run_in, run_until};
-use super::support::mock_github::{Behavior, MockGithub, OAuthTokens, SessionCreate};
+use super::support::mock_github::{Behavior, MockGithub, OAuthTokens, SessionCreate, SessionFault};
 
 const SESSION: &str = "/broker/session";
 
@@ -47,6 +47,7 @@ async fn shutdown_before_the_create_request_sends_nothing() -> Result<()> {
     let outcome = run_in(&mock, &scratch, settings).await??;
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert!(mock.requests_to("POST", "/oauth/token")?.is_empty());
     assert!(mock.requests_to("POST", SESSION)?.is_empty());
     assert!(mock.requests_to("DELETE", SESSION)?.is_empty());
     Ok(())
@@ -73,5 +74,59 @@ async fn shutdown_during_the_sign_in_before_session_creation_sends_no_session_re
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
     assert!(mock.requests_to("POST", SESSION)?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_during_the_retry_wait_ends_before_the_retry_interval() -> Result<()> {
+    let behavior = Behavior {
+        session: SessionCreate::failing(SessionFault::Unavailable, 100),
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+    let settings = Settings::new()
+        .retrying_sessions_every(CANCEL_BUDGET * 4)
+        .within(CANCEL_BUDGET);
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        settings,
+        "the create session request",
+        || Ok(!mock.requests_to("POST", SESSION)?.is_empty()),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert_eq!(mock.requests_to("POST", SESSION)?.len(), 1);
+    assert!(mock.requests_to("DELETE", SESSION)?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_abandons_a_create_that_outlasts_the_grace() -> Result<()> {
+    let behavior = Behavior {
+        session: SessionCreate::Slow(CANCEL_BUDGET * 4),
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+    let settings = Settings::new()
+        .abandoning_a_session_create_after(Duration::from_millis(200))
+        .within(CANCEL_BUDGET);
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        settings,
+        "the create session request",
+        || Ok(!mock.requests_to("POST", SESSION)?.is_empty()),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert_eq!(mock.requests_to("POST", SESSION)?.len(), 1);
+    assert!(mock.requests_to("DELETE", SESSION)?.is_empty());
     Ok(())
 }

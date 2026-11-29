@@ -77,8 +77,15 @@ pub(super) struct Session {
     os: RunnerOs,
     template: TaskAgentSession,
     retry_interval: Duration,
+    create_grace: Duration,
     recovery: SessionRecovery,
     auth: Mutex<Auth>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Grace {
+    pub(super) create: Duration,
+    pub(super) close: Duration,
 }
 
 #[derive(Debug)]
@@ -150,7 +157,7 @@ impl Session {
         retry_interval: Duration,
         token_backoff: TokenBackoff,
         shutdown: &JobCancel,
-        close_timeout: Duration,
+        grace: Grace,
     ) -> Result<Opened, LifecycleError> {
         let credentials = oauth_credentials(config).map_err(LifecycleError::Config)?;
         let base_url = config
@@ -176,6 +183,7 @@ impl Session {
             os,
             template,
             retry_interval,
+            create_grace: grace.create,
             recovery: config.settings.session_recovery,
             auth: Mutex::new(Auth {
                 token: Secret::new(String::new()),
@@ -194,7 +202,7 @@ impl Session {
         match established {
             Established::Shutdown => Ok(Opened::Shutdown),
             Established::Created if shutdown.is_cancelled() => {
-                session.close(close_timeout).await;
+                session.close(grace.close).await;
                 Ok(Opened::Shutdown)
             }
             Established::Created => Ok(Opened::Session(Box::new(session))),

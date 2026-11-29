@@ -83,10 +83,15 @@ impl Session {
                 return Ok(Established::Shutdown);
             }
             let broker = self.auth().broker.clone();
-            let created = broker
-                .create_session(&self.template)
-                .await
-                .and_then(session_id);
+            let abandoned = async {
+                shutdown.cancelled().await;
+                tokio::time::sleep(self.create_grace).await;
+            };
+            let created = tokio::select! {
+                biased;
+                created = broker.create_session(&self.template) => created.and_then(session_id),
+                () = abandoned => return Ok(Established::Shutdown),
+            };
             let error = match created {
                 Ok(id) => {
                     self.auth().id = id;
