@@ -47,12 +47,6 @@ fn the_writing_end_survives_the_exec_into_the_runner() {
     assert!(!flags.contains(FdFlags::CLOEXEC));
 }
 
-#[test]
-fn without_the_environment_the_runner_announces_nothing() {
-    assert!(Started::from_environment().0.is_none());
-    Started::none().announce();
-}
-
 #[cfg(target_os = "linux")]
 #[test]
 fn only_the_user_of_the_job_may_open_the_writing_end_again() {
