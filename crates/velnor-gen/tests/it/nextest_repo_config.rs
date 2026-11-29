@@ -210,39 +210,7 @@ const OTHER_PACKAGE_FILTERS: [&str; 14] = [
     "package(=velnor-runner-host)",
 ];
 #[rustfmt::skip]
-fn filter_is_other_package(text: &str) -> bool {
-    if OTHER_PACKAGE_FILTERS.contains(&text) {
-        return true;
-    }
-    let Some((package, rest)) = text
-        .strip_prefix("package(=")
-        .and_then(|text| text.split_once(") and binary(="))
-    else {
-        return false;
-    };
-    let Some((binary, test)) = rest.split_once(") and test(=") else {
-        return false;
-    };
-    let Some(test) = test.strip_suffix(')') else {
-        return false;
-    };
-    package != "velnor-ci"
-        && is_selector_identifier(package)
-        && is_selector_identifier(binary)
-        && test.split("::").all(is_rust_identifier)
-}
-fn is_selector_identifier(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
-}
-fn is_rust_identifier(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_')
-}
+fn filter_is_other_package(text: &str) -> bool { if OTHER_PACKAGE_FILTERS.contains(&text) { return true; } let Some((package, rest)) = text.strip_prefix("package(=").and_then(|text| text.split_once(") and binary(=")) else { return false; }; let Some((binary, test)) = rest.split_once(") and test(=") else { return false; }; let Some(test) = test.strip_suffix(')') else { return false; }; let identifier = |value: &str| !value.is_empty() && value.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-')); package != "velnor-ci" && identifier(package) && identifier(binary) && test.split("::").all(|part| !part.is_empty() && part.chars().all(|character| character.is_ascii_alphanumeric() || character == '_')) }
 type SlowTimeout = (String, String, Option<i64>);
 fn slow_timeout(entry: &toml::Table) -> Option<SlowTimeout> {
     let timeout = entry.get("slow-timeout")?;
@@ -323,28 +291,9 @@ fn a_velnor_ci_test_without_a_scoped_tier_keeps_the_two_second_default() -> Test
     assert!(approved_timeout_inventory(&parsed), "the effective timeout inventory changed");
     assert!(valid_fallback_config(&parsed), "the fallback is not last and unconditional in each effective profile");
     let disjoint_filter = "package(=velnor-gen) and binary(=it) and test(=drift::each_generated_header_names_its_own_config)";
-    let timeout = toml::from_str::<toml::Table>(
-        "slow-timeout = { period = \"30s\", terminate-after = 1 }",
-    )?
-    .remove("slow-timeout")
-    .ok_or("missing timeout")?;
-    let mut disjoint = parsed.clone();
-    assert!(insert_integration_candidate(
-        &mut disjoint,
-        disjoint_filter,
-        INTEGRATION_PLATFORM,
-        timeout.clone()
-    ));
-    assert!(valid_fallback_config(&disjoint));
-    for filter in [format!("{disjoint_filter} | all()"), format!("{disjoint_filter} or all()"), "package(=velnor-ci) and binary(=it) and test(=audit::migration::nextest_discovery_compiles_first_and_executes_the_tests_once)".to_owned()] {
-        let mut candidate = parsed.clone();
-        assert!(insert_override_before_fallback(
-            &mut candidate,
-            &filter,
-            timeout.clone()
-        ));
-        assert!(!approved_timeout_inventory(&candidate), "accepted {filter}");
-    }
+    let timeout = toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?.remove("slow-timeout").ok_or("missing timeout")?;
+    let mut disjoint = parsed.clone(); assert!(insert_integration_candidate(&mut disjoint, disjoint_filter, INTEGRATION_PLATFORM, timeout.clone())); assert!(valid_fallback_config(&disjoint));
+    for filter in [format!("{disjoint_filter} | all()"), format!("{disjoint_filter} or all()"), "package(=velnor-ci) and binary(=it) and test(=audit::migration::nextest_discovery_compiles_first_and_executes_the_tests_once)".to_owned()] { let mut candidate = parsed.clone(); assert!(insert_override_before_fallback(&mut candidate, &filter, timeout.clone())); assert!(!approved_timeout_inventory(&candidate), "accepted {filter}"); }
     let missing_termination = base.replace("slow-timeout = { period = \"2s\", terminate-after = 1 }", "slow-timeout = \"2s\"");
     assert!(!valid_fallback_config(&toml::from_str(&missing_termination)?));
     let fallback_filter = format!("filter = \"{VELNOR_CI_FALLBACK}\"\nslow-timeout");
