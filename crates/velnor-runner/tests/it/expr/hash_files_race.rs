@@ -132,6 +132,33 @@ fn expr_hash_files_fails_on_a_directory_swapped_for_an_outside_link_before_it_op
 }
 
 #[test]
+fn a_directory_replaced_during_the_walk_fails_with_the_named_error() -> Result<()> {
+    let dir = TempDir::new()?;
+    dir.write("ws/a.txt", "a")?;
+    dir.write("ws/outer/nested/b.txt", "b")?;
+    dir.write("outside/secret.txt", "secret")?;
+    let swapped = dir.workspace()?.join("outer/nested");
+    let outside = dir.path().join("outside");
+    let mut env = dir.env();
+    let (trap, hook) = Trap::armed(swapped.clone(), move || {
+        replace_with_symlink(&swapped, &outside)
+    });
+    env.set_walk_seam(hook);
+
+    let message = error_text("hashFiles('**/*.txt')", &env)?;
+
+    assert!(
+        message.ends_with("outer/nested: replaced during the walk"),
+        "{message}"
+    );
+    assert!(!message.contains("Invalid argument"), "{message}");
+    assert!(!message.contains("os error 22"), "{message}");
+    assert!(!message.contains("secret"), "{message}");
+    trap.assert_swapped();
+    Ok(())
+}
+
+#[test]
 fn expr_hash_files_fails_on_a_link_target_swapped_for_an_outside_link_before_it_opens() -> Result<()>
 {
     let dir = TempDir::new()?;
