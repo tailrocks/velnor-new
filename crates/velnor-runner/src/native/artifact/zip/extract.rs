@@ -197,6 +197,9 @@ fn create_fresh(directory: &OwnedFd, name: &OsStr) -> Result<File> {
         .ok()
         .filter(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile)
         .map(|stat| Mode::from_raw_mode(stat.st_mode & 0o777));
+    if kept.is_some_and(|mode| mode.bits() & 0o200 == 0) {
+        bail!("refusing to replace a read-only file");
+    }
     match unlinkat(directory, name, AtFlags::empty()) {
         Ok(()) | Err(Errno::NOENT) => {}
         Err(error) => return Err(error).context("replace the existing path"),

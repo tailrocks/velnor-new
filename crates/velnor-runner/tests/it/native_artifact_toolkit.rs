@@ -190,7 +190,7 @@ async fn download_over(existing_mode: u32) -> Result<(Scratch, Ran)> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_download_replaces_the_existing_file_without_writing_through_its_hard_links() -> Result<()>
 {
-    let (scratch, ran) = download_over(0o644).await?;
+    let (scratch, ran) = download_over(0o640).await?;
     assert_eq!(ran.code, Some(0), "{}", ran.stdout);
     assert_eq!(
         std::fs::read(scratch.workspace().join("out/m.json"))?,
@@ -200,18 +200,28 @@ async fn a_download_replaces_the_existing_file_without_writing_through_its_hard_
         std::fs::read(scratch.workspace().join("out/twin.json"))?,
         OLDER_LONGER
     );
+    assert_eq!(
+        std::fs::metadata(scratch.workspace().join("out/m.json"))?
+            .permissions()
+            .mode()
+            & 0o777,
+        0o640
+    );
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_download_replaces_a_read_only_file_and_keeps_it_read_only() -> Result<()> {
+async fn a_download_refuses_to_replace_a_read_only_file() -> Result<()> {
     let (scratch, ran) = download_over(0o444).await?;
-    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
-    let replaced = scratch.workspace().join("out/m.json");
-    assert_eq!(std::fs::read(&replaced)?, b"new");
+    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains("refusing to replace a read-only file"),
+        "{}",
+        ran.stdout
+    );
     assert_eq!(
-        std::fs::metadata(&replaced)?.permissions().mode() & 0o777,
-        0o444
+        std::fs::read(scratch.workspace().join("out/m.json"))?,
+        OLDER_LONGER
     );
     Ok(())
 }
