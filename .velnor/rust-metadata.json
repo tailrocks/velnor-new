@@ -2342,6 +2342,11 @@
               "manifest": null
             },
             {
+              "name": "velnor-resource-probe",
+              "kind": "normal",
+              "manifest": "crates/velnor-resource-probe/Cargo.toml"
+            },
+            {
               "name": "velnor-runner-core",
               "kind": "normal",
               "manifest": "crates/velnor-runner-core/Cargo.toml"
