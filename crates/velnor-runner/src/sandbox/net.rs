@@ -11,8 +11,10 @@ use anyhow::{Context, Result, bail};
 use super::layout::root_of;
 use super::{NET_LOCK, RESOLV_CONF};
 
+pub(super) mod quarantine;
 pub(super) mod tool;
 
+use quarantine::Quarantine;
 use tool::{LOCK_WAIT, NetError, TOOL_DEADLINE, lock_within, tool, tool_with_input};
 
 const IP: &str = "/usr/sbin/ip";
@@ -140,9 +142,15 @@ fn lock_slots() -> Result<File> {
 
 fn take_slot(reservation: u64) -> Result<u32> {
     let _slots = lock_slots()?;
-    let slot = (0..SLOTS)
-        .find(|slot| !in_use(*slot))
+    let quarantine = Quarantine::current()?;
+    let slot = quarantine
+        .first_free(in_use)
         .context("all network slots are taken")?;
+    quarantine.on_stuck(slot, attach(reservation, slot))?;
+    Ok(slot)
+}
+
+fn attach(reservation: u64, slot: u32) -> Result<()> {
     flush_conntrack(slot)?;
     let name = veth_name(slot);
     let namespace = netns_name(reservation);
@@ -155,7 +163,7 @@ fn take_slot(reservation: u64) -> Result<u32> {
     )?;
     tool(IP, &["addr", "add", &format!("{host}/31"), "dev", &name])?;
     tool(IP, &["link", "set", &name, "up"])?;
-    Ok(slot)
+    Ok(())
 }
 
 pub(super) fn up(reservation: u64) -> Result<()> {
@@ -197,14 +205,20 @@ pub(super) fn up(reservation: u64) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn absent(error: &anyhow::Error, phrases: &[&str]) -> bool {
+    error.downcast_ref::<NetError>().is_none()
+        && phrases
+            .iter()
+            .any(|phrase| error.to_string().contains(phrase))
+}
+
 fn flush_conntrack(slot: u32) -> Result<()> {
     let (_, peer) = addresses(slot);
     let peer = peer.to_string();
     for direction in ["--orig-src", "--orig-dst"] {
         match tool(CONNTRACK, &["-D", direction, &peer]) {
-            Ok(_) => {}
-            Err(error) if error.to_string().contains("0 flow entries") => {}
-            Err(error) => return Err(error),
+            Err(error) if !absent(&error, &["0 flow entries"]) => return Err(error),
+            _ => {}
         }
     }
     Ok(())
@@ -212,16 +226,19 @@ fn flush_conntrack(slot: u32) -> Result<()> {
 
 fn ignoring_absence(result: Result<String>) -> Result<()> {
     match result {
-        Ok(_) => Ok(()),
         Err(error)
-            if error.downcast_ref::<NetError>().is_none()
-                && (error.to_string().contains("Cannot find device")
-                    || error.to_string().contains("No such file")
-                    || error.to_string().contains("Cannot open network namespace")) =>
+            if !absent(
+                &error,
+                &[
+                    "Cannot find device",
+                    "No such file",
+                    "Cannot open network namespace",
+                ],
+            ) =>
         {
-            Ok(())
+            Err(error)
         }
-        Err(error) => Err(error),
+        _ => Ok(()),
     }
 }
 
@@ -255,6 +272,14 @@ fn owns(reservation: u64, slot: u32) -> Result<bool> {
     Ok(owned_by(index, peer_index(&links)))
 }
 
+fn detach(reservation: u64, slot: u32) -> Result<()> {
+    if owns(reservation, slot)? {
+        ignoring_absence(tool(IP, &["link", "del", &veth_name(slot)]))?;
+        flush_conntrack(slot)?;
+    }
+    Ok(())
+}
+
 pub(super) fn down(reservation: u64) -> Result<()> {
     let record = root_of(reservation).join(SLOT_FILE);
     if let Some(slot) = std::fs::read_to_string(&record)
@@ -262,10 +287,7 @@ pub(super) fn down(reservation: u64) -> Result<()> {
         .and_then(|text| text.trim().parse::<u32>().ok())
     {
         let _slots = lock_slots()?;
-        if owns(reservation, slot)? {
-            ignoring_absence(tool(IP, &["link", "del", &veth_name(slot)]))?;
-            flush_conntrack(slot)?;
-        }
+        Quarantine::current()?.on_stuck(slot, detach(reservation, slot))?;
         match std::fs::remove_file(&record) {
             Err(error) if error.kind() != ErrorKind::NotFound => {
                 return Err(error).context("remove the network slot record");
@@ -277,6 +299,11 @@ pub(super) fn down(reservation: u64) -> Result<()> {
         ignoring_absence(tool(IP, &["netns", "del", &netns_name(reservation)]))?;
     }
     Ok(())
+}
+
+fn unplug(name: &str, slot: u32) -> Result<()> {
+    ignoring_absence(tool(IP, &["link", "del", name]))?;
+    flush_conntrack(slot)
 }
 
 pub(super) fn down_all() -> Result<()> {
@@ -293,8 +320,7 @@ pub(super) fn down_all() -> Result<()> {
             .and_then(|digits| digits.parse::<u32>().ok());
         if let Some(slot) = slot {
             let _slots = lock_slots()?;
-            ignoring_absence(tool(IP, &["link", "del", &name]))?;
-            flush_conntrack(slot)?;
+            Quarantine::current()?.on_stuck(slot, unplug(&name, slot))?;
         }
     }
     if let Ok(entries) = std::fs::read_dir(NETNS_DIRECTORY) {

@@ -13,6 +13,8 @@ use anyhow::{Context, Result, ensure};
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 
+use super::super::mountinfo::device_of;
+
 pub(in crate::sandbox) const TOOL_DEADLINE: Duration = Duration::from_secs(30);
 pub(in crate::sandbox) const LOCK_WAIT: Duration = Duration::from_secs(90);
 const KILL_GRACE: Duration = Duration::from_secs(5);
@@ -181,20 +183,31 @@ pub(in crate::sandbox) fn tool_with_input(
     Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
-fn holders(lock: &File) -> String {
-    let (Ok(metadata), Ok(locks)) = (lock.metadata(), std::fs::read_to_string("/proc/locks"))
-    else {
-        return "an unknown process".to_owned();
-    };
-    let inode = metadata.ino().to_string();
-    let pids: Vec<&str> = locks
+pub(in crate::sandbox) fn holding(locks: &str, device: (u32, u32), inode: u64) -> Vec<&str> {
+    let identity = format!("{:02x}:{:02x}:{inode}", device.0, device.1);
+    locks
         .lines()
         .filter(|line| !line.contains("->"))
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.get(5)?.rsplit(':').next()? == inode).then(|| fields.get(4).copied())?
+            (fields.get(5).copied()? == identity).then(|| fields.get(4).copied())?
         })
-        .collect();
+        .collect()
+}
+
+fn holders(path: &Path, lock: &File) -> String {
+    let (Ok(metadata), Ok(locks), Ok(table)) = (
+        lock.metadata(),
+        std::fs::read_to_string("/proc/locks"),
+        std::fs::read_to_string("/proc/self/mountinfo"),
+    ) else {
+        return "an unknown process".to_owned();
+    };
+    let resolved = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let Some(device) = device_of(&table, &resolved) else {
+        return "an unknown process".to_owned();
+    };
+    let pids = holding(&locks, device, metadata.ino());
     if pids.is_empty() {
         "an unknown process".to_owned()
     } else {
@@ -218,7 +231,7 @@ pub(in crate::sandbox) fn lock_within(path: &Path, wait: Duration) -> Result<Fil
                 return Err(NetError::LockTimeout {
                     path: path.display().to_string(),
                     seconds: wait.as_secs_f64(),
-                    holders: holders(&lock),
+                    holders: holders(path, &lock),
                 }
                 .into());
             }

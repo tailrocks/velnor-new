@@ -3,13 +3,17 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::support::{
     Bind, Cleaned, Sandbox, cleanup, joined, nothing_left, text, unstarted, wait_until,
 };
 use super::wrapper::Wrapped;
 
+const COUNT: &str = "/proc/sys/net/netfilter/nf_conntrack_count";
+const MAX: &str = "/proc/sys/net/netfilter/nf_conntrack_max";
+const UDP_TIMEOUT: &str = "/proc/sys/net/netfilter/nf_conntrack_udp_timeout";
+const FILL: &str = "import socket, sys\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\nfor n in range(int(sys.argv[1])):\n    h, p = divmod(n, 60000)\n    s.sendto(b'x', ('1.1.%d.%d' % (h // 250 + 1, h % 250 + 1), p + 1000))\n";
 const SEND: &str = "import socket\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\ns.connect(('1.1.1.1', 9))\ns.send(b'x')\n";
 
 pub(super) fn peer_of(sandbox: &Sandbox) -> String {
@@ -307,4 +311,64 @@ fn a_job_starting_on_a_slot_finds_no_conntrack_entry_left_by_the_job_before_it()
     assert!(ended(next), "the second job did not end");
     assert!(cleanup(&second).status.success());
     assert!(nothing_left(&first) && nothing_left(&second));
+}
+
+fn counter(path: &str) -> usize {
+    std::fs::read_to_string(path).map_or(0, |text| text.trim().parse().unwrap_or_default())
+}
+
+struct LongUdpFlows(String);
+
+impl LongUdpFlows {
+    fn kept() -> Self {
+        let before = std::fs::read_to_string(UDP_TIMEOUT).unwrap_or_default();
+        assert!(std::fs::write(UDP_TIMEOUT, "600").is_ok());
+        Self(before.trim().to_owned())
+    }
+}
+
+impl Drop for LongUdpFlows {
+    fn drop(&mut self) {
+        let _ = std::fs::write(UDP_TIMEOUT, &self.0);
+    }
+}
+
+#[test]
+fn a_job_that_fills_the_conntrack_table_cannot_push_its_flush_past_the_tool_deadline() {
+    let full = Sandbox::new("conntrack-full");
+    let after = Sandbox::new("conntrack-full-after");
+    let _cleaned = (Cleaned(&full), Cleaned(&after));
+    let _flows = LongUdpFlows::kept();
+    let max = counter(MAX);
+    let script = format!("python3 -c \"{FILL}\" {}; {WAITING}", max + max / 5);
+    let child = full.spawn(&["/bin/sh", "-c", &script]);
+    assert!(joined(&full), "the job never started");
+    let peer = peer_of(&full);
+    assert!(!peer.is_empty(), "the job has no address");
+    assert!(
+        wait_until(|| counter(COUNT) >= max - max / 100),
+        "the job did not fill the table: {} of {max}",
+        counter(COUNT)
+    );
+    let held = entries(&peer);
+    assert!(held >= max / 10 * 9, "the job holds {held} of {max} flows");
+    let started = Instant::now();
+    let next = after.shell("true");
+    let start = started.elapsed();
+    assert!(next.status.success(), "{}", text(&next));
+    assert!(std::fs::write(full.work_dir().join("go"), b"").is_ok());
+    let started = Instant::now();
+    let finished = ended(child);
+    let teardown = started.elapsed();
+    eprintln!(
+        "conntrack table of {max}, {held} flows of the job: start {start:?}, teardown {teardown:?}"
+    );
+    assert!(finished, "the job did not end");
+    assert!(
+        start < Duration::from_secs(20) && teardown < Duration::from_secs(20),
+        "a full table took {start:?} to start a job and {teardown:?} to tear one down"
+    );
+    assert_eq!(entries(&peer), 0, "a flow of the job outlived its flush");
+    assert!(cleanup(&full).status.success() && cleanup(&after).status.success());
+    assert!(nothing_left(&full) && nothing_left(&after));
 }

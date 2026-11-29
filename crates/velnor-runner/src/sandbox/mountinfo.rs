@@ -80,6 +80,21 @@ impl Mounts {
     }
 }
 
+pub(super) fn device_of(mountinfo: &str, path: &Path) -> Option<(u32, u32)> {
+    mountinfo
+        .lines()
+        .filter_map(|line| {
+            let (before, _) = line.split_once(" - ")?;
+            let mount_point = point_of(before.as_bytes())?;
+            let (major, minor) = before.split_whitespace().nth(2)?.split_once(':')?;
+            let device: (u32, u32) = (major.parse().ok()?, minor.parse().ok()?);
+            path.starts_with(&mount_point)
+                .then_some((mount_point.as_os_str().len(), device))
+        })
+        .max_by_key(|(length, _)| *length)
+        .map(|(_, device)| device)
+}
+
 pub(super) fn mount_of(mountinfo: &str, path: &Path) -> Option<Mount> {
     mountinfo
         .lines()

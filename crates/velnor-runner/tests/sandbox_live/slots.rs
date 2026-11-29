@@ -220,3 +220,28 @@ fn a_tool_that_hangs_under_the_slot_lock_fails_the_start_at_its_deadline_and_fre
     assert!(cleanup(&hung).status.success() && cleanup(&after).status.success());
     assert!(nothing_left(&hung) && nothing_left(&after));
 }
+
+#[test]
+fn a_flush_that_overruns_its_deadline_keeps_the_record_although_its_stderr_reads_as_no_entries() {
+    let job = Sandbox::new("flush-overrun");
+    let _cleaned = Cleaned(&job);
+    let waiting = job.spawn(&["/bin/sh", "-c", WAITING]);
+    assert!(joined(&job), "the job never started");
+    let slot = slot_of(&job);
+    assert!(!slot.is_empty(), "the job has no slot");
+    let overrun = Wrapped::over_conntrack(
+        &PathBuf::from("/var/tmp/velnor-live-conntrack-overrun"),
+        "if [ \"$1\" = -D ]; then echo 'conntrack: 0 flow entries have been deleted.' >&2; exec sleep 60; fi",
+    );
+    assert!(std::fs::write(job.work_dir().join("go"), b"").is_ok());
+    assert!(ended(waiting), "the job did not end");
+    drop(overrun);
+    assert!(!has_veth(&slot), "the veth outlived the job");
+    assert!(
+        root_of(&job).join("slot").exists(),
+        "a flush that overran its deadline was read as an empty table and the record of the teardown was removed"
+    );
+    let repeated = cleanup(&job);
+    assert!(repeated.status.success(), "{}", text(&repeated));
+    assert!(nothing_left(&job));
+}

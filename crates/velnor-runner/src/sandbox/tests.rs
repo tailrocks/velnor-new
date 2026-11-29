@@ -14,6 +14,7 @@ const HOME_ROOT: &str = "/home";
 mod accounting;
 mod cleanup;
 mod invocation;
+mod net_quarantine;
 mod net_tool;
 mod network;
 mod output;

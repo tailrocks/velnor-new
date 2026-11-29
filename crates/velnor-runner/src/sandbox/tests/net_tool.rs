@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, test_kill_process};
 
-use super::super::net::tool::{NetError, lock_within, reaped, tool_with_input, tool_within};
+use super::super::mountinfo::device_of;
+use super::super::net::tool::{
+    NetError, holding, lock_within, reaped, tool_with_input, tool_within,
+};
 use super::super::net::{owned_by, peer_index};
 
 fn scratch(name: &str) -> PathBuf {
@@ -133,4 +136,23 @@ fn a_lock_that_stays_held_fails_the_waiter_with_a_typed_error_naming_the_holder(
     drop(held);
     assert!(lock_within(&file, Duration::from_secs(5)).is_ok());
     let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn a_lock_is_held_by_the_process_on_its_device_and_inode_and_by_no_other_file() {
+    let locks = "1: FLOCK  ADVISORY  WRITE 411 fe:01:777 0 EOF\n2: FLOCK  ADVISORY  WRITE 512 08:02:777 0 EOF\n3: POSIX  ADVISORY  WRITE 613 fe:01:778 0 EOF\n4: -> FLOCK  ADVISORY  WRITE 714 fe:01:777 0 EOF\n";
+    assert_eq!(holding(locks, (0xfe, 0x01), 777), ["411"]);
+    assert_eq!(holding(locks, (0x08, 0x02), 777), ["512"]);
+    assert_eq!(holding(locks, (0x09, 0x01), 777), Vec::<&str>::new());
+    assert_eq!(holding(locks, (0xfe, 0x01), 999), Vec::<&str>::new());
+}
+
+#[test]
+fn the_device_of_a_file_is_the_one_of_the_longest_mount_that_holds_it() {
+    let table = "22 1 254:1 / / rw - ext4 /dev/vda1 rw\n40 22 0:48 /locks /var/lib/velnor/locks rw - btrfs /dev/vda2 rw,subvolid=257\n41 22 0:50 / /var/lib/velnor rw - btrfs /dev/vda2 rw,subvolid=5\n";
+    let device = |path: &str| device_of(table, std::path::Path::new(path));
+    assert_eq!(device("/var/lib/velnor/locks/net.lock"), Some((0, 48)));
+    assert_eq!(device("/var/lib/velnor/bin/x"), Some((0, 50)));
+    assert_eq!(device("/run/net.lock"), Some((254, 1)));
+    assert_eq!(device_of("", std::path::Path::new("/run/net.lock")), None);
 }
