@@ -703,7 +703,7 @@ function checkDispatchReadbacks(
     const runBound = run !== undefined && setupMergedAt !== undefined && setupMergedAt < run.createdAt &&
       dispatchRunMatchesListing(run, listed) && dispatchRunMatchesCapture(evidence, run, timely(capture) && run.conclusion === "success");
     const actualWaitIsTimely = run === undefined || capture.kind !== "terminal" || !timely(capture) ||
-      capture.terminalAt - Math.min(capture.acceptedAt, run.createdAt) <= dispatchWaitMs;
+      capture.terminalAt - Math.min(capture.acceptedAt, run.createdAt + 999) <= dispatchWaitMs;
     const observationBound = capture.kind === "terminal" ?
       runBound && Math.max(run.createdAt, run.startedAt ?? 0, run.updatedAt ?? 0) <= capture.terminalAt &&
         (timely(capture) || run.updatedAt === undefined || run.updatedAt > capture.acceptedAt + dispatchWaitMs) :

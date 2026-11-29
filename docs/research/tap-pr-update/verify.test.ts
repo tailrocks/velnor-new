@@ -720,3 +720,18 @@ test("a response observed after run creation retains the full actual wait", () =
   expect(result.exit).toBe(0);
   expect(result.stdout.trim()).toBe("evidence ok FAIL");
 });
+
+test("a timely dispatch tolerates the run creation timestamp's second precision", () => {
+  const result = replay((fixture) => {
+    longDispatch(fixture, true);
+    const dispatch = fixture.read("dispatch.json");
+    const capture = object(dispatch.observed);
+    capture.accepted_at = timestamp(0.5);
+    capture.terminal_at = timestamp(900.5);
+    fixture.write("dispatch.json", dispatch);
+    object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]).updated_at = timestamp(900.5);
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
