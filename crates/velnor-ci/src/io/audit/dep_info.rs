@@ -13,6 +13,7 @@ use velnor_rust::{Located, dep_info_paths, locate, normalize, rerun_if_changed};
 
 use super::super::units::UnitFile;
 use super::links::{self, Links, Resolved};
+use super::tracked;
 use super::{Audit, REBUILD, modified};
 use crate::error::CiError;
 use crate::io::{SOURCE_LIMIT, SOURCE_TOTAL_LIMIT};
@@ -88,6 +89,16 @@ impl Audit<'_> {
             return Ok(None);
         }
         self.refuse_unexplained_reads(workspace, unit, file, &paths)?;
+        if self.run_of(unit).is_some() {
+            let inside: Vec<RepoPath> = paths
+                .iter()
+                .filter_map(|path| match locate(self.repository, workspace, path) {
+                    Located::Inside(source) if self.tracked.contains(&source) => Some(source),
+                    _ => None,
+                })
+                .collect();
+            tracked::refuse_replaced(self.repository, file, &inside)?;
+        }
         let unseen = self.reads_unseen_output(workspace, unit, &paths);
         for owner in self.owners.of(Some(package), &source) {
             self.credit(&owner, workspace, &paths, false);

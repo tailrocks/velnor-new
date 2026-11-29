@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::io::Read as _;
 use std::os::fd::{AsFd, OwnedFd};
+use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result};
 use rustix::fs::{Mode, openat};
@@ -14,7 +15,7 @@ use velnor_cache_rules::{Entry, EntryId, Scope, Timestamp, evict};
 
 use super::cache::{DATA, KEY, MARKER, SCOPE, VERSION, last_access, regular};
 use super::layout::Layout;
-use super::publish::{Target, sync_fd};
+use super::publish::{Target, not_abandoned, sync_fd};
 use super::safe_fs::{directory_flags, names, open_regular, remove_entry};
 
 const MAX_TEXT: u64 = 4096;
@@ -94,13 +95,19 @@ fn evict_listed(
     owner: &OwnedFd,
     placed: &HashMap<EntryId, Placed>,
     evicted: Vec<EntryId>,
+    abandoned: &AtomicBool,
 ) -> Result<Vec<OsString>> {
     if evicted.is_empty() {
         return Ok(Vec::new());
     }
     let aside = layout.open_aside()?;
     let mut changed = BTreeMap::new();
+    let mut stopped = None;
     for id in evicted {
+        if let Err(error) = not_abandoned(abandoned, "before it evicted an entry") {
+            stopped = Some(error);
+            break;
+        }
         let Some(place) = placed.get(&id) else {
             continue;
         };
@@ -118,15 +125,23 @@ fn evict_listed(
     for scope in changed.values() {
         sync_fd(scope, "the cache scope of an evicted entry")?;
     }
-    Ok(changed.into_keys().collect())
+    match stopped {
+        Some(error) => Err(error),
+        None => Ok(changed.into_keys().collect()),
+    }
 }
 
-pub(super) fn make_room(layout: &Layout, target: &Target, incoming: u64) -> Result<()> {
+pub(super) fn make_room(
+    layout: &Layout,
+    target: &Target,
+    incoming: u64,
+    abandoned: &AtomicBool,
+) -> Result<()> {
     let now = Timestamp(layout.now());
     let owner = layout.open_owner(&target.owner)?;
     let found = scan(&owner).context("total the cache entries of this repository")?;
     let evicted = evict(&found.entries, now, layout.budget.saturating_sub(incoming));
-    let emptied = evict_listed(layout, &owner, &found.placed, evicted)?;
+    let emptied = evict_listed(layout, &owner, &found.placed, evicted, abandoned)?;
     for scope in found.empty.iter().chain(&emptied) {
         let _ = layout.retire_scope(&owner, scope);
     }
