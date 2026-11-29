@@ -1124,6 +1124,17 @@ test("negative control creation must be within the experiment", () => {
   expect(result.exit).not.toBe(0);
 });
 
+for (const [order, createdAt] of [["after required activity", timestamp(3620)], ["after exact merge", timestamp(3750)]] as const) {
+  test(`negative control creation is rejected ${order}`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]).created_at = createdAt;
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("negative control creation follows setup and precedes required activity and its exact merge");
+  });
+}
+
 test("missing-run response must corroborate the claimed deadline", () => {
   const result = replay((fixture) => {
     missingRun(fixture);

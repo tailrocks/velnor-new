@@ -1171,6 +1171,20 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
       (captureTimestamp(b.created_at) ?? 0) - (captureTimestamp(a.created_at) ?? 0) || (num(b.id) ?? 0) - (num(a.id) ?? 0))[0];
   const liveChecks = checkRunsOf(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?filter=all&per_page=100`]));
   const recordedChecks = checkRunsOf(negative.check_runs);
+  const setupAt = captureTimestamp(record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${ids.SETUP_PR}`])).merged_at);
+  const livePull = record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${number}`]));
+  const firstActivity = [
+    ...[...recordedRuns, ...liveRuns].filter((run) => checkWorkflowPaths.some((path) => str(run.path).split("@")[0] === path) &&
+      run.head_sha === head && run.event === "pull_request" && list(run.pull_requests).map(record).some((pr) => pr.number === number))
+      .flatMap((run) => [captureTimestamp(run.created_at), captureTimestamp(run.run_started_at)]),
+    ...[...recordedChecks, ...liveChecks].filter((item) => requiredChecks.some(({ name, app }) => item.name === name && record(item.app).id === app) && item.head_sha === head)
+      .flatMap((item) => [captureTimestamp(item.started_at), captureTimestamp(item.completed_at)]),
+  ].filter((time): time is number => time !== undefined).sort((left, right) => left - right)[0];
+  const recordedCreation = captureTimestamp(livePull.created_at);
+  const exactMerge = captureTimestamp(pullRequest(negative.final_pull_request).mergedAt);
+  check("negative control creation follows setup and precedes required activity and its exact merge",
+    setupAt !== undefined && recordedCreation !== undefined && firstActivity !== undefined && exactMerge !== undefined &&
+      recordedCreation >= setupAt && recordedCreation <= firstActivity && recordedCreation <= exactMerge);
   const jobGroups = list(negative.jobs_by_run).map(record);
   const seenIds = new Set<Json>();
   for (const [index, path] of checkWorkflowPaths.entries()) {
