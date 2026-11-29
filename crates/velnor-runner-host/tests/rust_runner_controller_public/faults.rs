@@ -265,3 +265,42 @@ fn rust_runner_controller_reports_alternating_500_and_401_polls_as_degraded() ->
         false,
     )
 }
+
+#[test]
+fn rust_runner_controller_keeps_an_isolated_token_expiry_out_of_session_failing() -> TestResult<()>
+{
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T49", 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {"statuses": [401, 500], "repeat_last": false}
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_keeps_an_isolated_token_expiry_out_of_session_failing",
+        &[],
+    )?;
+    wait_for("a refresh that succeeds", 60, || {
+        successful_refreshes(&world) >= 1
+    });
+    let mut last = world.heartbeat_ms().unwrap_or_default();
+    let mut advances = 0;
+    let mut failing = false;
+    wait_for("the ready heartbeat after real polls", 60, || {
+        failing |= session_failing(&world);
+        let now = world.heartbeat_ms().unwrap_or_default();
+        if now > last {
+            advances += 1;
+            last = now;
+        }
+        advances >= 3 && world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    assert!(
+        !failing,
+        "an isolated token expiry reported session_failing"
+    );
+    assert_eq!(controller_readiness(&world.state), Readiness::Ready);
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    Ok(())
+}
