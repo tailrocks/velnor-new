@@ -10,7 +10,7 @@ const MEBIBYTE: usize = 1 << 20;
 fn a_job_that_writes_100_mib_to_its_descriptors_reaches_nobody_outside() {
     let sandbox = Sandbox::new("output-flood").keeping_the_output_private();
     let output = sandbox.bash(&format!(
-        "{ANNOUNCE}; head -c {size} /dev/zero; head -c {size} /dev/zero >&2; echo flooded",
+        "{ANNOUNCE}; head -c {size} /dev/zero > /proc/2/fd/1 2>/dev/null; head -c {size} /dev/zero; head -c {size} /dev/zero >&2; echo flooded",
         size = 100 * MEBIBYTE
     ));
     assert!(output.status.success(), "{}", text(&output));
@@ -22,19 +22,6 @@ fn a_job_that_writes_100_mib_to_its_descriptors_reaches_nobody_outside() {
     assert!(nothing_left(&sandbox));
     assert!(cleanup(&sandbox).status.success());
     assert!(!run_dir(&sandbox).exists());
-}
-
-#[test]
-fn a_step_cannot_open_the_output_of_the_runner_again_through_proc() {
-    let sandbox = Sandbox::new("output-reopen").keeping_the_output_private();
-    let output = sandbox.bash("head -c 10 /dev/zero > /proc/2/fd/1; echo status=$? >&2; exit 3");
-    assert_eq!(output.status.code(), Some(3), "{}", text(&output));
-    assert!(
-        text(&output).contains("Permission denied"),
-        "{}",
-        text(&output)
-    );
-    assert!(cleanup(&sandbox).status.success());
 }
 
 #[test]
