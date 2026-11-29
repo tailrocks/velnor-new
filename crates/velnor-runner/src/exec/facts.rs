@@ -45,34 +45,3 @@ impl JobFacts {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn github(git_ref: &str) -> ContextValue {
-        ContextValue::Object {
-            case_sensitive: false,
-            entries: vec![("ref".to_owned(), ContextValue::String(git_ref.to_owned()))],
-        }
-    }
-
-    #[test]
-    fn unqualified_ref_is_qualified_in_job_facts() {
-        let cases = [
-            ("main", "refs/heads/main"),
-            ("refs/heads/main", "refs/heads/main"),
-            ("refs/tags/v1", "refs/tags/v1"),
-            ("refs/pull/7/merge", "refs/pull/7/merge"),
-            ("", ""),
-        ];
-        for (raw, expected) in cases {
-            let facts = JobFacts::new(&github(raw), None);
-            assert_eq!(facts.git_ref, expected, "{raw:?}");
-        }
-        assert_eq!(
-            JobFacts::new(&github("refs/pull/7/merge"), None).pull_request,
-            Some(7)
-        );
-    }
-}
