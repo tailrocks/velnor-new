@@ -3,6 +3,7 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/runner.rs
 
 mod acquire;
+mod assigned;
 mod cancel_poll;
 mod complete;
 mod logs;
@@ -30,6 +31,7 @@ use crate::protocol::{
 };
 use crate::secret::Secret;
 use acquire::JobConnection;
+pub use assigned::AfterAssignment;
 use cancel_poll::CancelGrace;
 use logs::{GithubSink, LogFiles};
 use renew::RenewTarget;
@@ -56,6 +58,7 @@ pub struct RunJitOptions {
     pub tool_cache: Option<PathBuf>,
     pub os: RunnerOs,
     pub adapters: AdapterRegistry,
+    pub after_assignment: AfterAssignment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,16 +141,13 @@ async fn serve(
         Assignment::Job(request) => request,
         Assignment::Shutdown => return Ok(LifecycleOutcome::NoJob),
     };
-    let prepared = tokio::select! {
-        biased;
-        () = options.shutdown.cancelled() => {
+    options.after_assignment.run();
+    let outcome = match dirs.prepare(&options.shutdown).await {
+        Ok(Some(files)) => acquire_and_run(options, session, &dirs.run, files, &request).await,
+        Ok(None) => {
             dirs.remove_temp().await;
             return Ok(LifecycleOutcome::NoJob);
         }
-        prepared = dirs.prepare() => prepared,
-    };
-    let outcome = match prepared {
-        Ok(files) => acquire_and_run(options, session, &dirs.run, files, &request).await,
         Err(error) => Err(error),
     };
     tokio::select! {

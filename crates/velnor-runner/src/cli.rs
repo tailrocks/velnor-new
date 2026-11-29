@@ -16,7 +16,7 @@ use crate::exec::{
     AdapterRegistry, JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env,
 };
 use crate::job_message::AgentJobRequestMessage;
-use crate::lifecycle::{RunJitOptions, run_jit};
+use crate::lifecycle::{AfterAssignment, RunJitOptions, run_jit};
 use crate::native::Umask;
 use crate::protocol::{BLOCK_BUDGET, RetryDelays, RunnerOs};
 use crate::secret::Secret;
@@ -291,6 +291,7 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
         tool_cache: tool_cache_from_env()?,
         os,
         adapters: build_adapters(),
+        after_assignment: AfterAssignment::default(),
     };
     Ok(match run_jit(options).await {
         Ok(_) => ExitCode::SUCCESS,

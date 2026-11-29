@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use super::logs::LogFiles;
 use super::{LifecycleError, RunJitOptions};
 use crate::exec::private::{PRIVATE_DIR_MODE, create_dir_with_mode};
-use crate::exec::{RunOptions, SHARED_DIR_MODE};
+use crate::exec::{JobCancel, RunOptions, SHARED_DIR_MODE};
 
 #[derive(Debug)]
 pub(super) struct WorkDirs {
@@ -69,7 +69,10 @@ impl WorkDirs {
         })
     }
 
-    pub(super) async fn prepare(&mut self) -> Result<LogFiles, LifecycleError> {
+    pub(super) async fn prepare(
+        &mut self,
+        shutdown: &JobCancel,
+    ) -> Result<Option<LogFiles>, LifecycleError> {
         let exists = tokio::fs::try_exists(&self.root)
             .await
             .map_err(|source| work_dir_error(&self.root, source))?;
@@ -82,15 +85,24 @@ impl WorkDirs {
                 .await
                 .map_err(|source| work_dir_error(&self.root, source))?;
         }
+        if shutdown.is_cancelled() {
+            return Ok(None);
+        }
         fresh_dir(&self.run.workspace, SHARED_DIR_MODE)
             .await
             .map_err(|source| work_dir_error(&self.run.workspace, source))?;
+        if shutdown.is_cancelled() {
+            return Ok(None);
+        }
         for directory in [&self.run.temp, &self.logs] {
             fresh_dir(directory, PRIVATE_DIR_MODE)
                 .await
                 .map_err(|source| work_dir_error(directory, source))?;
+            if shutdown.is_cancelled() {
+                return Ok(None);
+            }
         }
-        Ok(LogFiles::at(self.logs.clone()))
+        Ok(Some(LogFiles::at(self.logs.clone())))
     }
 
     pub(super) async fn remove(&self) {
@@ -110,3 +122,6 @@ impl WorkDirs {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

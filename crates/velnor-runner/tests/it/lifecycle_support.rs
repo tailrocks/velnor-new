@@ -7,7 +7,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
-use velnor_runner::lifecycle::{LifecycleError, LifecycleOutcome, RunJitOptions, run_jit};
+use velnor_runner::lifecycle::{
+    AfterAssignment, LifecycleError, LifecycleOutcome, RunJitOptions, run_jit,
+};
 use velnor_runner::protocol::{RetryDelays, RunnerOs, TokenBackoff};
 use velnor_runner::secret::Secret;
 
@@ -73,6 +75,7 @@ pub(crate) struct Settings {
     pub(crate) os: RunnerOs,
     pub(crate) budget: Duration,
     pub(crate) shutdown: JobCancel,
+    pub(crate) after_assignment: AfterAssignment,
 }
 
 impl Settings {
@@ -93,6 +96,7 @@ impl Settings {
             os: RunnerOs::Linux,
             budget: RUN_BUDGET,
             shutdown: JobCancel::new(),
+            after_assignment: AfterAssignment::default(),
         }
     }
 
@@ -165,6 +169,11 @@ impl Settings {
         self.budget = budget;
         self
     }
+
+    pub(crate) fn after_assignment(mut self, hook: AfterAssignment) -> Self {
+        self.after_assignment = hook;
+        self
+    }
 }
 
 pub(crate) async fn run_in(
@@ -193,6 +202,7 @@ pub(crate) async fn run_in(
         },
         tool_cache: settings.tool_cache,
         os: settings.os,
+        after_assignment: settings.after_assignment,
         adapters: AdapterRegistry::empty(),
     };
     tokio::time::timeout(budget, run_jit(options))
