@@ -100,7 +100,10 @@ async fn a_job_runs_to_completion_under_the_common_umask() -> Result<()> {
 async fn a_runner_file_a_step_made_world_writable_is_rewritten_private() -> Result<()> {
     let mut job = job_replacing("hello", Some(("echo hello", REPLACE_SCRIPT)))?;
     let steps = job["Steps"].as_array_mut().context("fixture steps")?;
-    let step = steps.first().cloned().context("fixture step")?;
+    let mut step = steps.first().cloned().context("fixture step")?;
+    step["Id"] = Value::from("00000000-0000-0000-0000-000000000002");
+    step["Name"] = Value::from("__run_2");
+    step["ContextName"] = Value::from("__run_2");
     steps.push(step);
 
     let written = run_job(job, "022").await?;
