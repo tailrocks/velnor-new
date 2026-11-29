@@ -121,6 +121,10 @@ public_test!(
 );
 public_test!(rust_runner_controller_stops_jobs_on_shutdown, shutdown::run);
 public_test!(
+    rust_runner_controller_stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall,
+    shutdown::stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall
+);
+public_test!(
     rust_runner_controller_proves_cleanup_after_a_failed_launch,
     failure::run
 );
@@ -153,12 +157,12 @@ public_test!(
     output::keeps_the_output_of_a_job_out_of_the_host_log
 );
 public_test!(
-    rust_runner_controller_keeps_the_runner_health_across_a_config_reload,
-    runners::keeps_the_health_across_a_config_reload
-);
-public_test!(
     rust_runner_controller_quotes_and_caps_the_output_of_a_job_cleanup,
     output::quotes_and_caps_the_output_of_a_cleanup
+);
+public_test!(
+    rust_runner_controller_keeps_the_runner_health_across_a_config_reload,
+    runners::keeps_the_health_across_a_config_reload
 );
 public_test!(
     rust_runner_controller_reopens_for_a_binary_replaced_while_the_failing_job_ran,

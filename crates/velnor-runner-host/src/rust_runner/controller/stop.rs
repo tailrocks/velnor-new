@@ -70,17 +70,3 @@ impl Run<'_> {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        ACQUIRE_BUDGET, ACQUIRE_STOP_SLACK, CONTROLLER_STOP_BUDGET, JOB_STOP_WAIT, PROOF_WAIT,
-    };
-
-    #[test]
-    fn the_stop_budget_covers_every_wait_of_a_stop() {
-        let longest_drain = JOB_STOP_WAIT.max(ACQUIRE_BUDGET + ACQUIRE_STOP_SLACK);
-        assert!(CONTROLLER_STOP_BUDGET >= longest_drain + PROOF_WAIT);
-        assert!(CONTROLLER_STOP_BUDGET >= JOB_STOP_WAIT + PROOF_WAIT);
-    }
-}

@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::checks::{assert_clean, deleted_messages, jit_name, reservation, runner_name};
+use super::checks::{
+    acquire_ids, assert_clean, deleted_messages, jit_name, reservation, runner_name,
+};
 use super::events::{process_exists, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
@@ -172,5 +174,50 @@ pub(super) fn proves_a_job_that_will_not_stop(test: &str) -> TestResult<()> {
     assert!(!world.work().join(job.to_string()).exists());
     assert!(!world.stage().join(job.to_string()).exists());
     world.release(&name)?;
+    Ok(())
+}
+
+const STALLED: &str = "FAKE_RUNNER_HOLD=1\nFAKE_RUNNER_ESCAPE=1\n";
+const STALLED_CLEANUP: &str = "FAKE_RUNNER_HOLD=1\nFAKE_RUNNER_ESCAPE=1\nFAKE_CLEANUP_WEDGE=1\n";
+
+pub(super) fn stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall(
+    test: &str,
+) -> TestResult<()> {
+    let mut world = World::new("T5e", 2, true)?;
+    world.configure_orb(STALLED)?;
+    world.queue_message(57, &[push_offer(1, 5701, "main", WORKFLOW)])?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event("the jit of the job", 40, |events| {
+        events.iter().any(|event| event.label == "jit")
+    });
+    let name = jit_name(reservation(&world.gh("jit")[0]));
+    wait_for("the stand-in and its child", 20, || {
+        world.pid_of(&name).is_some() && world.seen.join(format!("{name}.child")).exists()
+    });
+    std::fs::write(world.seen.join("hold-acquire"), "")?;
+    world.queue_message(58, &[push_offer(2, 5702, "main", WORKFLOW)])?;
+    wait_for("the held acquire of the second offer", 40, || {
+        acquire_ids(&world).len() == 2
+    });
+    world.configure_orb(STALLED_CLEANUP)?;
+    let stopped = Instant::now();
+    world.stop()?;
+    wait_for(
+        "the controller to return",
+        velnor_runner_host::CONTROLLER_STOP_BUDGET.as_secs() + 15,
+        || {
+            std::fs::read_to_string(world.root.join("child.out"))
+                .is_ok_and(|text| text.contains("CONTROLLER_EXIT"))
+        },
+    );
+    let took = stopped.elapsed();
+    println!("the stop took {took:?}");
+    std::fs::write(world.seen.join("release-acquire"), "")?;
+    world.release(&name)?;
+    world.finish()?;
+    assert!(
+        took <= velnor_runner_host::CONTROLLER_STOP_BUDGET,
+        "the stop took {took:?}"
+    );
     Ok(())
 }
