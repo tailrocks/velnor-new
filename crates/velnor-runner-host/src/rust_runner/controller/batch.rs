@@ -98,6 +98,7 @@ impl Run<'_> {
                 live.poll_retry_at = Some(now + RETRY);
             }
             Ok(PollPathResult::RefreshRequired) => {
+                live.session_failed();
                 live.polling = false;
                 self.spawn_refresh(connection);
             }
