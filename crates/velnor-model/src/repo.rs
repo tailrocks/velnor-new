@@ -126,10 +126,18 @@ pub struct RepoFacts {
     pub private_sources: Option<String>,
     pub private_base_caches: bool,
     pub private_suggestion: Option<String>,
+    pub local_patches: BTreeMap<RepoPath, LocalPatches>,
+    pub patch_inputs: BTreeMap<RepoPath, BTreeSet<InputKey>>,
     pub unowned: BTreeMap<RepoPath, UnownedPackage>,
     pub policy: PolicyTools,
     pub deny_configs: BTreeMap<RepoPath, RepoPath>,
     pub weakenings: Vec<Weakening>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPatches {
+    pub targets: BTreeMap<RepoPath, PackageName>,
+    pub possible_consumers: Vec<RepoPath>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +209,7 @@ pub enum Unread {
     Git(String),
     Inherited(String),
     Outside(String),
+    ExternalTarget(String),
 }
 
 impl fmt::Display for Unread {
@@ -216,6 +225,12 @@ impl fmt::Display for Unread {
                 )
             }
             Self::Outside(key) => write!(f, "its dependency {key} is outside the repository"),
+            Self::ExternalTarget(path) => {
+                write!(
+                    f,
+                    "its target source {path} cannot be confined to the package"
+                )
+            }
         }
     }
 }

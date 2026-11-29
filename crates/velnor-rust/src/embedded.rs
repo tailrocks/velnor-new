@@ -13,7 +13,7 @@ use crate::doc_steps::tokens::{Token, tokens};
 use crate::error::DetectError;
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
-use crate::select::relative;
+use crate::select::{claims, relative};
 
 const MACROS: &[&str] = &["include_str", "include_bytes", "include"];
 
@@ -34,6 +34,27 @@ pub(crate) fn embedded_inputs(
         }
     }
     inputs
+}
+
+pub(crate) fn unowned_reads(view: &RepoView, manifest: &RepoPath) -> BTreeSet<InputKey> {
+    let directory = manifest.parent();
+    let pending = view
+        .tracked_paths
+        .iter()
+        .filter(|path| {
+            is_rust_source(path) && claims(directory.as_ref(), directory.is_some(), path)
+        })
+        .collect();
+    Scan {
+        view,
+        directory: directory.as_ref(),
+        evidence: IncludeEvidence::SourceOnly,
+        strict: true,
+        reads: BTreeSet::new(),
+        seen: BTreeSet::new(),
+        pending,
+    }
+    .run()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +84,7 @@ struct Scan<'a> {
     view: &'a RepoView,
     directory: Option<&'a RepoPath>,
     evidence: IncludeEvidence,
+    strict: bool,
     reads: BTreeSet<InputKey>,
     seen: BTreeSet<&'a RepoPath>,
     pending: Vec<&'a RepoPath>,
@@ -108,6 +130,7 @@ impl<'a> Scan<'a> {
             view,
             directory: member.directory.as_ref(),
             evidence,
+            strict: false,
             reads: BTreeSet::new(),
             seen: BTreeSet::new(),
             pending,
@@ -121,7 +144,7 @@ impl<'a> Scan<'a> {
             }
             match self.view.files.get(file) {
                 Some(bytes) => self.scan(file, &String::from_utf8_lossy(bytes)),
-                None if self.view.symlinks.contains(file) => {
+                None if self.strict || self.view.symlinks.contains(file) => {
                     self.reads.insert(InputKey::Unresolved);
                 }
                 None => {}

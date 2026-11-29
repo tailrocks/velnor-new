@@ -93,12 +93,12 @@ pub use release_asset::{ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain, PackageDependency,
-    PolicyTable, PolicyTools, PrCi, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts,
-    RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember,
-    RustMetadata, RustPackage, RustRoot, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup,
-    Timings, TokenMint, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage,
-    Unread, Weakening, WorkspaceGroup,
+    InputRule, LaneFeatures, LocalPatches, MbxRemote, MbxStore, MemberDependency, OnMain,
+    PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateSources, PublicSources,
+    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase, SpeedBudget, Target,
+    TargetKind, TestSetup, Timings, TokenMint, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain,
+    UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;

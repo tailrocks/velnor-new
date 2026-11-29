@@ -5,11 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use toml::{Table, Value};
 use velnor_model::{
-    DependencyKind, MemberDependency, PackageName, RepoPath, RepoView, RustRoot, UnownedPackage,
-    Unread,
+    DependencyKind, LocalPatches, MemberDependency, PackageName, RepoPath, RepoView, RustRoot,
+    UnownedPackage, Unread,
 };
 
+use crate::embedded::resolve;
 use crate::roots::{Targets, within};
+use crate::select::claims;
 use crate::toml_file::table;
 
 const SECTIONS: [(&str, DependencyKind); 3] = [
@@ -30,25 +32,33 @@ pub(crate) fn unowned(
     view: &RepoView,
     roots: &[RustRoot],
     targets: &Targets,
+    local_patches: &BTreeMap<RepoPath, LocalPatches>,
 ) -> BTreeMap<RepoPath, UnownedPackage> {
     let members: BTreeSet<&RepoPath> = roots
         .iter()
         .flat_map(|root| &root.members)
         .map(|member| &member.manifest)
         .collect();
-    let mut pending: Vec<MemberDependency> = roots
+    let pairs = |edge: &MemberDependency| (edge.manifest.clone(), edge.name.clone());
+    let mut pending: Vec<(RepoPath, PackageName)> = roots
         .iter()
         .flat_map(|root| &root.members)
-        .flat_map(|member| member.dependencies.iter().cloned())
+        .flat_map(|member| member.dependencies.iter().map(pairs))
+        .chain(local_patches.values().flat_map(|patches| {
+            patches
+                .targets
+                .iter()
+                .map(|(manifest, name)| (manifest.clone(), name.clone()))
+        }))
         .collect();
     let mut found = BTreeMap::new();
-    while let Some(dependency) = pending.pop() {
-        if members.contains(&dependency.manifest) || found.contains_key(&dependency.manifest) {
+    while let Some((manifest, name)) = pending.pop() {
+        if members.contains(&manifest) || found.contains_key(&manifest) {
             continue;
         }
-        let package = package(view, targets, &dependency.manifest, dependency.name);
-        pending.extend(package.dependencies.iter().cloned());
-        found.insert(dependency.manifest, package);
+        let package = package(view, targets, &manifest, name);
+        pending.extend(package.dependencies.iter().map(pairs));
+        found.insert(manifest, package);
     }
     found
 }
@@ -82,7 +92,7 @@ fn package(
             .and_then(|declared| PackageName::new(declared).ok())
             .unwrap_or(name),
         dependencies: Vec::new(),
-        unread: None,
+        unread: external_target(view, manifest, &own),
     };
     for section in sections(&own) {
         let (scope, platform, entries, kind) = match section {
@@ -120,6 +130,34 @@ fn package(
         }
     }
     package
+}
+
+fn external_target(view: &RepoView, manifest: &RepoPath, own: &Table) -> Option<Unread> {
+    let directory = manifest.parent();
+    let base: Vec<&str> = directory.as_ref().map_or_else(Vec::new, |directory| {
+        directory.as_str().split('/').collect()
+    });
+    let build = own.get("package").and_then(|package| package.get("build"));
+    let library = own.get("lib").and_then(|target| target.get("path"));
+    let other = ["bin", "test", "bench", "example"]
+        .into_iter()
+        .flat_map(|kind| {
+            own.get(kind)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|target| target.get("path"))
+        });
+    build
+        .into_iter()
+        .chain(library)
+        .chain(other)
+        .filter_map(Value::as_str)
+        .find(|path| {
+            resolve(view, &base, path)
+                .is_none_or(|source| !claims(directory.as_ref(), directory.is_some(), &source))
+        })
+        .map(|path| Unread::ExternalTarget(path.to_owned()))
 }
 
 fn sections(own: &Table) -> Vec<Section<'_>> {

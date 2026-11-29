@@ -49,6 +49,19 @@ fn listing(facts: &RepoFacts, roots: &[RustRoot]) -> Option<Vec<String>> {
     if roots.is_empty()
         || !facts.config.test_setup.is_empty()
         || facts.compile_inputs.keys().any(|key| key.path().is_none())
+        || roots.iter().any(|root| {
+            facts
+                .local_patches
+                .get(&root.manifest)
+                .is_some_and(|patches| {
+                    patches.targets.keys().any(|target| {
+                        !roots
+                            .iter()
+                            .flat_map(|root| &root.members)
+                            .any(|member| member.manifest == *target)
+                    })
+                })
+        })
     {
         return None;
     }
@@ -69,7 +82,7 @@ fn listing(facts: &RepoFacts, roots: &[RustRoot]) -> Option<Vec<String>> {
         }
         paths.extend(ancestor_cargo_directories(&root.manifest));
     }
-    paths.extend(unowned_directories(facts, roots)?);
+    paths.extend(dependency_paths(facts, roots)?);
     paths.extend(toolchain_directory(facts)?);
     paths.extend(
         facts
@@ -98,7 +111,16 @@ fn ancestor_cargo_directories(manifest: &RepoPath) -> Vec<String> {
     ancestors
 }
 
-fn unowned_directories(facts: &RepoFacts, roots: &[RustRoot]) -> Option<Vec<String>> {
+fn dependency_paths(facts: &RepoFacts, roots: &[RustRoot]) -> Option<Vec<String>> {
+    let owned: BTreeMap<_, _> = facts
+        .rust_roots
+        .iter()
+        .flat_map(|root| {
+            root.members
+                .iter()
+                .map(move |member| (&member.manifest, (root, member)))
+        })
+        .collect();
     let mut pending: Vec<&RepoPath> = roots
         .iter()
         .flat_map(|root| &root.members)
@@ -108,12 +130,18 @@ fn unowned_directories(facts: &RepoFacts, roots: &[RustRoot]) -> Option<Vec<Stri
     let mut seen = BTreeSet::new();
     let mut directories = Vec::new();
     while let Some(manifest) = pending.pop() {
-        let Some(package) = facts.unowned.get(manifest) else {
-            continue;
-        };
         if !seen.insert(manifest) {
             continue;
         }
+        if let Some((root, member)) = owned.get(manifest) {
+            directories.push(directory(&root.manifest)?);
+            directories.push(directory(&member.manifest)?);
+            pending.extend(member.dependencies.iter().map(|edge| &edge.manifest));
+            continue;
+        }
+        let Some(package) = facts.unowned.get(manifest) else {
+            continue;
+        };
         if package
             .unread
             .as_ref()
@@ -122,6 +150,9 @@ fn unowned_directories(facts: &RepoFacts, roots: &[RustRoot]) -> Option<Vec<Stri
             return None;
         }
         directories.push(directory(manifest)?);
+        for read in facts.patch_inputs.get(manifest).into_iter().flatten() {
+            directories.push(format!("/{}", escaped(read.path()?.as_str())));
+        }
         pending.extend(package.dependencies.iter().map(|edge| &edge.manifest));
     }
     Some(directories)

@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use self::walk::{Walk, walk};
 use crate::classify::{Class, classify, generated_workflow};
 use crate::config::rule_matches;
 use crate::lock_affected::lock_affected;
@@ -16,6 +17,8 @@ use velnor_model::{
 };
 
 type Pick<'p> = &'p dyn Fn(&PackageName, &RepoPath) -> bool;
+
+mod walk;
 
 #[must_use]
 pub fn select(facts: &RepoFacts, changes: &ChangeSet) -> BTreeMap<RepoPath, RustSelection> {
@@ -65,33 +68,6 @@ pub fn unread_packages(facts: &RepoFacts, changes: &ChangeSet) -> BTreeMap<RepoP
         .collect()
 }
 
-fn walk<'a>(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Walk<'a> {
-    let graph = Graph::new(facts, changes);
-    let mut walk = Walk {
-        triggers: vec![None; facts.rust_roots.len()],
-        ..Walk::default()
-    };
-    for path in &changes.paths {
-        graph.place(path, &mut walk);
-    }
-    while let Some(manifest) = walk.queue.pop() {
-        let name = graph.nodes[manifest].name;
-        let reason = if graph.unread.contains(manifest) {
-            SelectionReason::DependsOnUnread(name.clone())
-        } else {
-            SelectionReason::DependsOn(name.clone())
-        };
-        for dependent in graph.dependents.get(manifest).into_iter().flatten() {
-            walk.seed(dependent, reason.clone());
-        }
-        for unread in &graph.unread {
-            walk.seed(unread, SelectionReason::DependsOn(name.clone()));
-        }
-    }
-    walk.unread = graph.unread;
-    walk
-}
-
 const OWN_FOLDERS: &[&str] = &["src/", "tests/", "benches/", "examples/"];
 const BUILD_SCRIPT: &str = "build.rs";
 
@@ -116,16 +92,8 @@ struct Graph<'a> {
     inputs: &'a CompileInputs,
     nodes: BTreeMap<&'a RepoPath, Node<'a>>,
     dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
-    unread: BTreeSet<&'a RepoPath>,
-}
-
-#[derive(Default)]
-struct Walk<'a> {
-    triggers: Vec<Option<AllTrigger>>,
-    reasons: BTreeMap<&'a RepoPath, SelectionReason>,
-    reached: BTreeSet<&'a RepoPath>,
-    queue: Vec<&'a RepoPath>,
-    unknown: BTreeSet<&'a RepoPath>,
+    patch_dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
+    patch_inputs: &'a BTreeMap<RepoPath, BTreeSet<InputKey>>,
     unread: BTreeSet<&'a RepoPath>,
 }
 
@@ -139,6 +107,8 @@ impl<'a> Graph<'a> {
             inputs: &facts.compile_inputs,
             nodes: BTreeMap::new(),
             dependents: BTreeMap::new(),
+            patch_dependents: BTreeMap::new(),
+            patch_inputs: &facts.patch_inputs,
             unread: BTreeSet::new(),
         };
         for (index, root) in roots.iter().enumerate() {
@@ -176,6 +146,15 @@ impl<'a> Graph<'a> {
                 graph.depend(manifest, dependency);
             }
         }
+        for patches in facts.local_patches.values() {
+            for target in patches.targets.keys() {
+                graph
+                    .patch_dependents
+                    .entry(target)
+                    .or_default()
+                    .extend(&patches.possible_consumers);
+            }
+        }
         graph.unread = graph
             .nodes
             .iter()
@@ -205,7 +184,25 @@ impl<'a> Graph<'a> {
         });
     }
 
+    fn place_patch(&self, path: &RepoPath, walk: &mut Walk<'a>) -> bool {
+        let mut patch_changed = false;
+        let patch_read = InputKey::Path(path.clone());
+        for (manifest, reads) in self.patch_inputs {
+            let node = &self.nodes[manifest];
+            let directory = node.directory.as_ref();
+            if manifest == path
+                || claims(directory, node.whole && directory.is_some(), path)
+                || reads.contains(&patch_read)
+            {
+                walk.seed(manifest, SelectionReason::Changed(path.clone()));
+                patch_changed = true;
+            }
+        }
+        patch_changed
+    }
+
     fn place(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
+        let patch_changed = self.place_patch(path, walk);
         let text = path.as_str();
         let locked: Vec<&InputOwner> = text
             .match_indices('/')
@@ -288,7 +285,7 @@ impl<'a> Graph<'a> {
                 self.seed_where(&|name, _| names.contains(&name), &input, walk);
             }
             Class::Global(trigger) => walk.trigger(&trigger),
-            Class::Unknown if !locked.is_empty() => {}
+            Class::Unknown if patch_changed || !locked.is_empty() => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
                 walk.trigger(&AllTrigger::UnknownPath(path.clone()));
@@ -377,24 +374,5 @@ impl<'a> Graph<'a> {
                 .nodes
                 .values()
                 .any(|node| node.directory.is_some() && contains(node.directory.as_ref(), path))
-    }
-}
-
-impl<'a> Walk<'a> {
-    fn seed(&mut self, manifest: &'a RepoPath, reason: SelectionReason) {
-        self.reasons.entry(manifest).or_insert(reason);
-        self.reach(manifest);
-    }
-
-    fn reach(&mut self, manifest: &'a RepoPath) {
-        if self.reached.insert(manifest) {
-            self.queue.push(manifest);
-        }
-    }
-
-    fn trigger(&mut self, trigger: &AllTrigger) {
-        for slot in &mut self.triggers {
-            slot.get_or_insert_with(|| trigger.clone());
-        }
     }
 }

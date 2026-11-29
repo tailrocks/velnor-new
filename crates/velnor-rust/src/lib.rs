@@ -95,6 +95,7 @@ mod mise_template;
 mod mise_template_context;
 mod os_pins;
 mod owners;
+mod patch_inputs;
 mod plan;
 mod plan_budget;
 mod plan_check;
