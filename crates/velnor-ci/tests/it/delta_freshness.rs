@@ -268,15 +268,15 @@ fn changed_source_is_checked_despite_nonempty_incomplete_cached_watchsets() {
 }
 
 #[test]
-fn changed_member_rechecks_every_cached_package() {
+fn a_changed_member_rechecks_its_dependents_and_every_unlisted_path_package() {
     let fixture = Fixture::new("delta-selective-members", false);
     fixture.incomplete_watchsets(false);
     fixture.change("app/src/lib.rs", "pub fn value() -> u32 { 3 }\n");
     fixture.restore();
     assert_units(
         &fixture.build(),
-        &["app", "peer", "spare", "local", "stable"],
-        &[],
+        &["app", "peer", "local", "stable"],
+        &["spare"],
     );
 }
 

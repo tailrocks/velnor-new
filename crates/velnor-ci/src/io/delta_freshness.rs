@@ -9,6 +9,7 @@ use super::delta::{failure, safe_path};
 use super::delta_source::SourceSnapshot;
 use crate::cache_prune::is_hash;
 use crate::error::CiError;
+use velnor_model::RepoPath;
 
 pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize, CiError> {
     let directory = target
@@ -31,11 +32,17 @@ pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize,
         identity: super::delta_source::identity_of(&tracked)?,
         tracked,
     };
-    if before == current.records()? {
+    let after = current.records()?;
+    if before == after {
         return Ok(0);
     }
-    let external = external_packages(&root);
-    let fingerprints = fingerprints(target, &external)?;
+    let differing = before
+        .keys()
+        .chain(after.keys())
+        .filter(|path| before.get(*path) != after.get(*path))
+        .map(RepoPath::as_str);
+    let kept = kept_packages(&root, affected_packages(&root, target, differing));
+    let fingerprints = fingerprints(target, &kept)?;
     let removed = fingerprints.len();
     for path in fingerprints {
         safe_path(&path)?;
@@ -44,12 +51,7 @@ pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize,
     Ok(removed)
 }
 
-/// Names of the locked packages that come from a registry or git source and have no path
-/// package of the same name. Their sources are immutable for the locked version, so a change to
-/// the tracked sources cannot make their fingerprints stale; cargo still rebuilds one whose
-/// dependency was rebuilt. A missing or unreadable lockfile yields no names, which keeps every
-/// fingerprint invalidated.
-fn external_packages(root: &Path) -> BTreeSet<String> {
+fn kept_packages(root: &Path, impact: Option<Impact>) -> BTreeSet<String> {
     let Ok(text) = fs::read_to_string(root.join("Cargo.lock")) else {
         return BTreeSet::new();
     };
@@ -79,7 +81,40 @@ fn external_packages(root: &Path) -> BTreeSet<String> {
             }
         }
     }
-    &external - &local
+    let mut kept = &external - &local;
+    match impact {
+        Some(Impact::Nothing) => kept.extend(local),
+        Some(Impact::Unaffected(members)) => kept.extend(local.intersection(&members).cloned()),
+        None => {}
+    }
+    kept
+}
+
+enum Impact {
+    Nothing,
+    Unaffected(BTreeSet<String>),
+}
+
+fn affected_packages<'a>(
+    root: &Path,
+    target: &Path,
+    differing: impl IntoIterator<Item = &'a str>,
+) -> Option<Impact> {
+    let checkout = super::report_checkout::read(root).ok()?;
+    let facts = velnor_rust::detect(&checkout.checkout.view).ok()?;
+    let target = fs::canonicalize(target).ok()?;
+    let owner = facts.rust_roots.iter().find(|candidate| {
+        fs::canonicalize(checkout.checkout.root.join(candidate.target_dir.as_str()))
+            .is_ok_and(|directory| directory == target)
+    })?;
+    let affected = super::changed_packages::changed_packages(&facts, owner, differing)?;
+    if affected.is_empty() {
+        return Some(Impact::Nothing);
+    }
+    let members = owner.members.iter().map(|member| member.name.to_string());
+    Some(Impact::Unaffected(
+        members.filter(|name| !affected.contains(name)).collect(),
+    ))
 }
 
 /// The package that owns a fingerprint directory of Cargo 1.100, `build/<package>/<hash>/fingerprint`.
