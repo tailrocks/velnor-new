@@ -111,7 +111,7 @@ pub(super) fn upsert(entries: &mut Vec<(String, ContextValue)>, name: &str, valu
 pub(super) fn secrets_context(message: &AgentJobRequestMessage) -> ContextValue {
     let pairs: Vec<(String, String)> = message
         .variables
-        .iter()
+        .effective()
         .filter(|(name, variable)| {
             variable.is_secret
                 && !name.eq_ignore_ascii_case(ACCESS_TOKEN_VARIABLE)

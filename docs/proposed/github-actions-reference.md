@@ -147,11 +147,17 @@ Deliberate deviations:
   696-698 guard `UpdateTimelineRecordsAsync` with `!_resultsServiceOnly`). A
   run-service job reports annotations, with `rawDetails`, and outputs in
   `completejob` (`src/Runner.Worker/JobRunner.cs` line 332).
-- `AgentJobRequestMessage.variables` is a case-sensitive map. Upstream's wire
-  message also deserializes into a plain dictionary; the case-insensitive
-  store is `Runner.Worker.Variables`, a `ConcurrentDictionary` with
-  `StringComparer.OrdinalIgnoreCase` (`src/Runner.Worker/Variables.cs` line
-  17). The step executor that builds that store owns the case folding.
+- `AgentJobRequestMessage.variables` keeps the wire order of the job message
+  and resolves a name case-insensitively with the last entry winning.
+  Upstream's wire message deserializes into a plain dictionary, and the
+  case-insensitive store is `Runner.Worker.Variables`, a
+  `ConcurrentDictionary` with `StringComparer.OrdinalIgnoreCase`, filled in
+  wire order so a later case variant overwrites an earlier one
+  (`src/Runner.Worker/Variables.cs` lines 25-51 at v2.338.2). Every reader
+  here goes through `Variables`: lookups use `get`, the `secrets` context
+  uses `effective` (so a later non-secret variant hides an earlier secret,
+  as upstream's `ToSecretsContext` iterates the deduplicated store), and
+  masking uses `iter` so a shadowed secret value is still masked.
 - Step-update and blob uploads to the results service make 3 attempts with a
   200 ms step between them. This is Velnor's policy; it is not copied from
   upstream.

@@ -39,6 +39,18 @@ impl Variables {
     pub fn iter(&self) -> impl Iterator<Item = (&str, &VariableValue)> {
         self.0.iter().map(|(name, value)| (name.as_str(), value))
     }
+
+    pub fn effective(&self) -> impl Iterator<Item = (&str, &VariableValue)> {
+        self.0
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (name, value))| {
+                let shadowed = self.0[index + 1..]
+                    .iter()
+                    .any(|(later, _)| later.eq_ignore_ascii_case(name));
+                (!shadowed).then_some((name.as_str(), value))
+            })
+    }
 }
 
 impl<'de> Deserialize<'de> for Variables {
