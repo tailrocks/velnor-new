@@ -364,22 +364,34 @@ impl TrustedFacts {
     }
 
     pub(crate) fn refspecs(&self, all_refs: bool) -> Vec<String> {
-        let mut specs = vec!["+refs/heads/*:refs/heads/*".to_owned()];
         if all_refs {
-            specs.push("+refs/tags/*:refs/tags/*".to_owned());
-        }
-        match &self.event {
-            TrustedEvent::PullRequest { number, .. } => {
+            let mut specs = vec![
+                "+refs/heads/*:refs/heads/*".to_owned(),
+                "+refs/tags/*:refs/tags/*".to_owned(),
+            ];
+            if let TrustedEvent::PullRequest { number, .. } = &self.event {
                 specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
             }
-            TrustedEvent::Tag { name } if !all_refs => {
-                specs.push(format!("+refs/tags/{name}:refs/tags/{name}"));
-            }
-            TrustedEvent::Tag { .. }
-            | TrustedEvent::Branch { .. }
-            | TrustedEvent::MergeGroup { .. } => {}
+            return specs;
         }
-        specs
+        let branch = |name: &str| format!("+refs/heads/{name}:refs/heads/{name}");
+        match &self.event {
+            TrustedEvent::Branch { branch: name }
+            | TrustedEvent::MergeGroup { queue_branch: name } => vec![branch(name)],
+            TrustedEvent::PullRequest {
+                number,
+                base_branch,
+                ..
+            } => {
+                let mut specs = Vec::new();
+                if !base_branch.is_empty() {
+                    specs.push(branch(base_branch));
+                }
+                specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
+                specs
+            }
+            TrustedEvent::Tag { name } => vec![format!("+refs/tags/{name}:refs/tags/{name}")],
+        }
     }
 }
 

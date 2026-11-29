@@ -64,7 +64,7 @@ impl Job<'_> {
     ) -> Result<Executed, ExecError> {
         let timeout = Timeout::start(step_timeout(step, env, out).await);
         let files = FileCommands::create(&self.options.temp).await?;
-        let process_env = self.ctx.process_env(&step_env, &files.variables());
+        let process_env = self.ctx.process_env(&step_env, &files.variables()?);
         let limits = Limits {
             timeout,
             cancel,
@@ -159,6 +159,7 @@ impl Job<'_> {
             timeout: limits.timeout,
             groups: limits.groups,
             results: ResultsScope::from_message(self.message),
+            stuck: self.stuck.clone(),
         };
         invoke(adapter, call, out).await
     }

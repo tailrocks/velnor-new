@@ -130,6 +130,7 @@ mod native_artifact_review;
 mod native_artifact_search;
 mod native_artifact_skips;
 mod native_artifact_stall;
+mod native_artifact_stuck;
 mod native_artifact_texts;
 mod native_artifact_toolkit;
 mod native_artifact_upstream;
@@ -160,6 +161,7 @@ mod native_checkout_facts;
 mod native_checkout_full_refs;
 mod native_checkout_inputs;
 mod native_checkout_layout;
+mod native_checkout_lease;
 mod native_checkout_links;
 mod native_checkout_marker;
 mod native_checkout_mirror;
@@ -244,4 +246,6 @@ mod tracking;
 mod triage;
 #[path = "exec_unsettled.rs"]
 mod unsettled;
+#[path = "exec_vars.rs"]
+mod vars;
 mod zip_forgery;
