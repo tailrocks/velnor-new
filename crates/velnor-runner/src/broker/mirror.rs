@@ -21,6 +21,7 @@ use super::within;
 
 mod dirty;
 mod held;
+mod maintain;
 mod owned;
 mod pin;
 mod refetch;
@@ -28,11 +29,14 @@ mod refs;
 mod sound;
 
 use held::Held;
+pub(super) use maintain::Limits;
+use maintain::maintain;
 use owned::Sweep;
 pub(crate) use pin::verify_pin;
 use refetch::{Refetch, refetch};
 
 const MIRROR_CONFIG: &str = "[core]\n\trepositoryformatversion = 0\n\tbare = true\n";
+pub(super) const MIRROR_QUOTA_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MIRROR_HEAD: &str = "ref: refs/heads/main\n";
 
 async fn remove_entry(path: &Path) -> Result<()> {
@@ -157,10 +161,16 @@ pub(crate) async fn fetch(
     facts: &TrustedFacts,
     token: Option<&str>,
     cap: Duration,
+    limits: Limits,
 ) -> Result<Vec<String>> {
     let what = "fetching into the mirror";
-    locked(root, facts, cap, what, |mirror, held| {
-        fetch_locked(mirror, held, facts, token)
+    locked(root, facts, cap, what, |mirror, held| async move {
+        let mut notices = fetch_locked(mirror.clone(), held.clone(), facts, token).await?;
+        if !maintain(&mirror, limits).await? {
+            prepare(&mirror, &held, SystemTime::now()).await?;
+            notices.extend(fetch_locked(mirror, held, facts, token).await?);
+        }
+        Ok(notices)
     })
     .await
 }
@@ -245,10 +255,18 @@ pub(crate) async fn repair(
     window: Window,
     failed: FailedStep,
     cap: Duration,
+    limits: Limits,
 ) -> Result<Repair> {
     let what = "repairing the mirror";
     locked(root, facts, cap, what, |mirror, held| async move {
-        repair_locked(&mirror, &held, facts, token, window, failed).await
+        let repaired = repair_locked(&mirror, &held, facts, token, window, failed).await?;
+        if maintain(&mirror, limits).await? {
+            return Ok(repaired);
+        }
+        prepare(&mirror, &held, SystemTime::now()).await?;
+        Ok(Repair::Repaired(
+            fetch_locked(mirror, held, facts, token).await?,
+        ))
     })
     .await
 }
