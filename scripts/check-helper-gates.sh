@@ -135,24 +135,44 @@ scan() {
     out["commit"] = substr(m, index(m, " via ") + 5)
     return 1
   }
+  function norm(line,    s) {
+    s = line
+    gsub(/\(0, ?1, ?[0-9]+\)|0\.1\.[0-9]+/, "V", s)
+    gsub(/pub(\([a-z: ]+\))? /, "", s)
+    gsub(/[ \t]+/, " ", s)
+    sub(/^ /, "", s)
+    sub(/ $/, "", s)
+    return s
+  }
+  function kind(line) {
+    return (line ~ /^[ \t]*(\/\/|\/\*|\*)/) ? "c" : "k"
+  }
   function strip(line,    s) {
     s = line
     sub(/helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+/, "", s)
     return s
   }
-  /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|render|rust)\/src\//); prevnew = ""; prevadded = 0; next }
-  /^@@/ { prevnew = ""; prevadded = 0; next }
+  /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|render|rust)\/src\//); prevnew = ""; prevadded = 0; blk++; last = ""; next }
+  /^@@/ { prevnew = ""; prevadded = 0; blk++; last = ""; next }
   /^\+\+\+ |^--- / { next }
   /^-/ {
+    if (last == "+") blk++
+    last = "-"
     if (counted) {
-      removed[file SUBSEP substr($0, 2)] = 1
-      nr = versions(substr($0, 2), rv)
-      for (j = 1; j <= nr; j++) removedver[file SUBSEP rv[j]] = 1
+      rtext = substr($0, 2)
+      nr = versions(rtext, rv)
+      if (nr > 0) {
+        ri = ++rmN[blk]
+        rmNorm[blk SUBSEP ri] = norm(rtext)
+        rmKind[blk SUBSEP ri] = kind(rtext)
+        for (j = 1; j <= nr; j++) rmVer[blk SUBSEP ri SUBSEP rv[j]] = 1
+      }
     }
     next
   }
   /^[ +]/ {
     text = substr($0, 2)
+    if ($0 ~ /^ /) { blk++; last = " " } else last = "+"
     above = prevnew
     aboveadded = prevadded
     prevnew = text
@@ -160,6 +180,7 @@ scan() {
     if (!prevadded) {
       if (!counted || !aboveadded || !marker(above, am) || versions(strip(above), av) > 0) next
       added[++count] = file SUBSEP strip(text)
+      blkOf[count] = blk
       markN[count] = am["n"]
       markC[count] = am["commit"]
       ctx[count] = 1
@@ -177,16 +198,38 @@ scan() {
     if (has && versions(stripped, probe) == 0) next
     if (tolower(stripped) !~ /helper|gate|minimum|at_least|pin/) next
     added[++count] = file SUBSEP stripped
+    blkOf[count] = blk
+    kindOf[count] = kind(stripped)
     markN[count] = markN_now
     markC[count] = markC_now
   }
   END {
     for (i = 1; i <= count; i++) {
+      if (ctx[i]) continue
       split(added[i], parts, SUBSEP)
-      if (!ctx[i] && added[i] in removed) continue
+      b = blkOf[i]
+      for (j = 1; j <= rmN[b]; j++) {
+        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i] || rmNorm[b SUBSEP j] != norm(parts[2])) continue
+        pair[i] = j
+        taken[b SUBSEP j] = 1
+        break
+      }
+    }
+    for (i = 1; i <= count; i++) {
+      if (ctx[i] || (i in pair)) continue
+      b = blkOf[i]
+      for (j = 1; j <= rmN[b]; j++) {
+        if ((b SUBSEP j) in taken || rmKind[b SUBSEP j] != kindOf[i]) continue
+        pair[i] = j
+        taken[b SUBSEP j] = 1
+        break
+      }
+    }
+    for (i = 1; i <= count; i++) {
+      split(added[i], parts, SUBSEP)
       n = versions(parts[2], found)
       for (k = 1; k <= n; k++) {
-        if (!ctx[i] && ((parts[1] SUBSEP found[k]) in removedver)) continue
+        if (!ctx[i] && markN[i] == "" && (i in pair) && ((blkOf[i] SUBSEP pair[i] SUBSEP found[k]) in rmVer)) continue
         if ((added[i] SUBSEP found[k]) in seen) continue
         seen[added[i] SUBSEP found[k]] = 1
         if (tree) {

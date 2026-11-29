@@ -134,6 +134,12 @@ jobs:
             *"already released"*) ;;
             *) echo "the check did not name the released gate: $out" >&2; exit 1 ;;
           esac
+          for f in gate-moved-file gate-version-move-unrelated-removal gate-new-with-removed-comment gate-rename-plus-new gate-bogus-marker-existing; do
+            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.100; then
+              echo "the check accepted $f.diff" >&2
+              exit 1
+            fi
+          done
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-bump-marked.diff" --current 0.1.111
           if bash scripts/check-helper-gates.sh --diff "$fixtures/gate-bump-unmarked.diff" --current 0.1.111; then
             echo "the check accepted an unmarked gate in the release bump" >&2
