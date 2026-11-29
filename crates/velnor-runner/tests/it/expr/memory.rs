@@ -327,9 +327,9 @@ fn expr_logical_operators_release_their_operands_once_they_have_a_result() -> Re
     Ok(())
 }
 
-fn env_with_projection(units: usize, entry: fn(usize) -> Value) -> Result<ExprEnv> {
+fn env_with_projection(units: usize, entry: &Value) -> Result<ExprEnv> {
     let entries: serde_json::Map<String, Value> = (0..PROJECTED_ENTRIES)
-        .map(|index| (format!("v{index}"), entry(index)))
+        .map(|index| (format!("v{index}"), entry.clone()))
         .collect();
     env_with(&[
         (
@@ -342,27 +342,27 @@ fn env_with_projection(units: usize, entry: fn(usize) -> Value) -> Result<ExprEn
 
 #[test]
 fn expr_wildcard_projection_is_charged_by_the_pointers_it_holds() -> Result<()> {
-    let cases: [(&str, &str, usize, fn(usize) -> Value); 2] = [
+    let cases = [
         (
             "vars.* == env.J",
             "(vars[*] == env.J)",
             FLAT_PROJECTION_UNITS_THAT_FIT,
-            |_| json!(""),
+            json!(""),
         ),
         (
             "vars.*.a == env.J",
             "(vars[*].a == env.J)",
             NESTED_PROJECTION_UNITS_THAT_FIT,
-            |_| json!({"a": ""}),
+            json!({"a": ""}),
         ),
     ];
     for (expression, rendered, fits, entry) in cases {
         assert_eq!(
-            text(expression, &env_with_projection(fits, entry)?)?,
+            text(expression, &env_with_projection(fits, &entry)?)?,
             "false"
         );
         same_text(
-            &error_text(expression, &env_with_projection(fits + 1, entry)?)?,
+            &error_text(expression, &env_with_projection(fits + 1, &entry)?)?,
             &exceeded_memory(rendered),
         )?;
     }
