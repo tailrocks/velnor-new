@@ -15,7 +15,7 @@ use velnor_cache_rules::Scope;
 use super::access::stamp_access;
 use super::budget::make_room;
 use super::cache::{
-    ACCESSED, CacheOwner, DATA, KEY, MARKER, SCOPE, VERSION, entry_name, live_access, scope_hash,
+    ACCESSED, CacheOwner, DATA, KEY, MARKER, SCOPE, VERSION, entry_name, is_whole, scope_hash,
 };
 use super::incoming::Upload;
 use super::layout::Layout;
@@ -137,7 +137,7 @@ fn is_streamed(published: &OwnedFd, upload: &Upload, data: &File) -> Result<()> 
 
 fn is_complete(scope: BorrowedFd<'_>, name: &OsString, now: u64) -> bool {
     openat(scope, name, directory_flags(), Mode::empty())
-        .is_ok_and(|entry| live_access(entry.as_fd(), now).is_some())
+        .is_ok_and(|entry| is_whole(entry.as_fd(), now).is_some())
 }
 
 pub(super) fn not_abandoned(abandoned: &AtomicBool, step: &str) -> Result<()> {
