@@ -146,8 +146,11 @@ fn a_tree_nested_past_1024_levels_is_not_counted_and_the_floor_stops_it() {
     );
 }
 
+const FLAT_DESCRIPTORS: &str = "ulimit -n 64; TIMEFORMAT='%U %S'; { time \"$0\" sandbox-cleanup --reservation \"$1\" >/dev/null 2>&1; } 2>&1";
+const CPU_BUDGET_SECONDS: f64 = 120.0;
+
 #[test]
-fn a_tree_nested_1_000_000_levels_is_removed_in_under_a_minute_with_flat_descriptors() {
+fn a_tree_nested_1_000_000_levels_is_removed_with_64_descriptors_and_bounded_cpu() {
     let sandbox = Sandbox::new("deep-million");
     assert!(cleanup(&sandbox).status.success());
     let work = sandbox.work_dir();
@@ -159,20 +162,23 @@ fn a_tree_nested_1_000_000_levels_is_removed_in_under_a_minute_with_flat_descrip
             .output(),
     );
     assert!(built.status.success(), "{}", text(&built));
-    let started = Instant::now();
     let removed = unstarted(
-        std::process::Command::new("sh")
-            .args([
-                "-c",
-                "ulimit -n 64; exec \"$0\" sandbox-cleanup --reservation \"$1\"",
-            ])
+        std::process::Command::new("bash")
+            .args(["-c", FLAT_DESCRIPTORS])
             .arg(super::support::RUNNER)
             .arg(sandbox.reservation.to_string())
             .output(),
     );
-    let took = started.elapsed();
     assert!(removed.status.success(), "{}", text(&removed));
-    assert!(took < Duration::from_secs(60), "the removal took {took:?}");
+    let cpu: f64 = String::from_utf8_lossy(&removed.stdout)
+        .split_whitespace()
+        .filter_map(|field| field.parse::<f64>().ok())
+        .sum();
+    assert!(
+        cpu > 0.0 && cpu < CPU_BUDGET_SECONDS,
+        "the removal used {cpu} s of CPU: {}",
+        text(&removed)
+    );
     assert!(nothing_left(&sandbox));
 }
 

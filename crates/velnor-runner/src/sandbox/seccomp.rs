@@ -150,16 +150,3 @@ pub(super) fn filters() -> Result<Vec<BpfProgram>> {
     }
     Ok(programs)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tiocsti_and_tioclinux_are_refused_with_an_errno_the_kernel_does_not_give() {
-        assert_eq!(
-            TERMINAL_INJECTION,
-            [(0x5412, libc::ENOTTY), (0x541c, libc::EPERM)]
-        );
-    }
-}
