@@ -152,3 +152,19 @@ async fn a_shutdown_after_a_cancel_keeps_the_job_canceled() -> Result<()> {
     assert_eq!(outcomes, [StepResult::Cancelled, StepResult::Cancelled]);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_shutdown_during_an_always_step_after_a_cancel_keeps_the_job_canceled() -> Result<()> {
+    let run = run_triggered(
+        vec![
+            always(run("a", "sleep 60")),
+            always(run("b", "echo cleanup")),
+        ],
+        &[(300, Trigger::Cancel), (1500, Trigger::Shutdown)],
+    )
+    .await?;
+    assert_eq!(run.result, JobResult::Cancelled);
+    let outcomes: Vec<_> = run.steps.iter().map(|step| step.outcome).collect();
+    assert_eq!(outcomes, [StepResult::Cancelled, StepResult::Skipped]);
+    Ok(())
+}

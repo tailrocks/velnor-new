@@ -213,22 +213,11 @@ async fn acquire_and_run(
     failure.map(LifecycleOutcome::Completed)
 }
 
-fn forward(from: &JobCancel, to: &JobCancel) {
-    if from.is_shutdown() {
-        to.shutdown();
-    } else if from.is_cancelled() {
-        to.cancel();
-    }
-}
-
 fn job_cancel(shutdown: &JobCancel) -> (JobCancel, BackgroundTask) {
     let cancel = JobCancel::new();
-    forward(shutdown, &cancel);
+    cancel.adopt(shutdown);
     let (shutdown, forwarded) = (shutdown.clone(), cancel.clone());
-    let task = BackgroundTask::spawn(async move {
-        shutdown.cancelled().await;
-        forward(&shutdown, &forwarded);
-    });
+    let task = BackgroundTask::spawn(async move { shutdown.forward_to(&forwarded).await });
     (cancel, task)
 }
 
