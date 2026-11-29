@@ -38,6 +38,7 @@ clippy.toml	velnor-runner-image-manifest	crates/velnor-runner-image-manifest/Car
 clippy.toml	velnor-runner-qualification	crates/velnor-runner-qualification/Cargo.toml
 clippy.toml	velnor-test-support	crates/velnor-test-support/Cargo.toml
 crates/velnor-ci/tests/it/data/app_token/TEST-ONLY-not-a-secret-rsa-pkcs1.pem	velnor-runner	crates/velnor-runner/Cargo.toml
+crates/velnor-gen/tests/it/golden_sample.rs	velnor-ci	crates/velnor-ci/Cargo.toml
 crates/velnor-resource-probe/src/bin/velnor_job_start_hook.rs	velnor-runner-host	crates/velnor-runner-host/Cargo.toml
 crates/velnor-runner-image-manifest/Cargo.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 crates/velnor-runner-image-manifest/src	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
