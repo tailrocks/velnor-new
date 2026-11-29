@@ -119,6 +119,14 @@ Deliberate deviations:
   protocol-level non-event, and the result of the job on GitHub does not depend
   on this exit. A wrong plan id or job id also yields job-not-found, so the
   same answer hides a malformed completion request.
+- A session whose create request is in flight when shutdown arrives is not
+  abandoned: `Session::open` awaits the reply and closes the session it
+  created. Upstream passes `RunnerShutdownToken` to `CreateSessionAsync`
+  (`src/Runner.Listener/Runner.cs` lines 454 and 477) and deletes the session
+  on exit only when `_session` was set (`Runner.cs` line 865,
+  `src/Runner.Listener/MessageListener.cs` lines 195-215), so it loses a
+  session whose create request was cancelled in flight. The create and delete
+  requests are unchanged.
 - An acquire whose 2xx response has no JSON object (an empty body, a
   non-JSON body, `null` or an array) or whose JSON object fails the typed
   `AgentJobRequestMessage` parse is a transient failure, and is retried under
