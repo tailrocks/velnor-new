@@ -28,7 +28,7 @@ use crate::image_deploy::promote::{Promotion, live_tag_commit, promote};
 use crate::image_deploy::stage::{Glibc, Openssl, check};
 
 pub mod checks;
-mod pinned;
+pub mod pinned;
 mod registry;
 mod stage_dir;
 pub mod sysroot;
