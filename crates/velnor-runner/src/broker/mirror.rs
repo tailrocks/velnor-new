@@ -16,7 +16,7 @@ use super::git::{HELD_LOCK, fetch_env, git, git_args, has_commit, has_tree};
 use super::location::mirror_path;
 use super::proto::{FailedStep, Window};
 use super::repair::{Scan, drop_broken_refs, holds_commit, quarantine_corrupt};
-use super::transfer::{Transfer, fetch_all_refs, fetch_wanted};
+use super::transfer::{Transfer, fetch_wanted};
 use super::within;
 
 mod dirty;
@@ -173,30 +173,25 @@ async fn fetch_locked(
     token: Option<&str>,
     all_refs: bool,
 ) -> Result<Vec<String>> {
-    let notices = fetch_job(&mirror, &held, facts, token).await?;
-    if all_refs {
-        let env = fetch_env(facts.server_url.url(), token);
-        fetch_all_refs(&mirror, &facts.clone_url(), &env).await?;
-    }
-    Ok(notices)
-}
-
-async fn fetch_job(
-    mirror: &Path,
-    held: &Held,
-    facts: &TrustedFacts,
-    token: Option<&str>,
-) -> Result<Vec<String>> {
+    let mirror = mirror.as_path();
     let sha = facts.sha.as_str();
-    refs::tidy(mirror, held).await?;
+    refs::tidy(mirror, &held).await?;
     let notices = drop_broken_refs(mirror).await?;
-    if has_tree(mirror, sha).await {
+    if !all_refs && has_tree(mirror, sha).await {
         return Ok(notices);
     }
     let clone_url = facts.clone_url();
     let env = fetch_env(facts.server_url.url(), token);
-    let mut fetched = fetch_wanted(mirror, &clone_url, facts, &env, Transfer::Incremental).await;
-    if !has_tree(mirror, sha).await {
+    let mut fetched = fetch_wanted(
+        mirror,
+        &clone_url,
+        facts,
+        &env,
+        Transfer::Incremental,
+        all_refs,
+    )
+    .await;
+    if fetched.is_err() || !has_tree(mirror, sha).await {
         let scan = quarantine_corrupt(mirror, sha, Window::COMMIT).await?;
         if scan == Scan::Quarantined
             || !notices.is_empty()
@@ -205,10 +200,10 @@ async fn fetch_job(
                 .as_ref()
                 .is_err_and(|error| !refused_by_the_server(error))
         {
-            fetched = refetch(mirror, &clone_url, Refetch::Job(facts), &env).await;
+            fetched = refetch(mirror, &clone_url, Refetch::Job(facts, all_refs), &env).await;
         }
     }
-    if has_tree(mirror, sha).await {
+    if fetched.is_ok() && has_tree(mirror, sha).await {
         return Ok(notices);
     }
     fetched?;
@@ -235,6 +230,7 @@ async fn repair_locked(
     token: Option<&str>,
     window: Window,
     failed: FailedStep,
+    all_refs: bool,
 ) -> Result<Repair> {
     let sha = facts.sha.as_str();
     let remembers = failed.reads_only_the_commit();
@@ -249,7 +245,13 @@ async fn repair_locked(
     refs::tidy(mirror, held).await?;
     let notices = drop_broken_refs(mirror).await?;
     let env = fetch_env(facts.server_url.url(), token);
-    refetch(mirror, &facts.clone_url(), Refetch::Job(facts), &env).await?;
+    refetch(
+        mirror,
+        &facts.clone_url(),
+        Refetch::Job(facts, all_refs),
+        &env,
+    )
+    .await?;
     Ok(Repair::Repaired(notices))
 }
 
@@ -259,11 +261,12 @@ pub(crate) async fn repair(
     token: Option<&str>,
     window: Window,
     failed: FailedStep,
+    all_refs: bool,
     cap: Duration,
 ) -> Result<Repair> {
     let what = "repairing the mirror";
     locked(root, facts, cap, what, |mirror, held| async move {
-        repair_locked(&mirror, &held, facts, token, window, failed).await
+        repair_locked(&mirror, &held, facts, token, window, failed, all_refs).await
     })
     .await
 }

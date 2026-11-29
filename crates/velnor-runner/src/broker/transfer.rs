@@ -22,8 +22,10 @@ pub(super) async fn fetch_wanted(
     facts: &TrustedFacts,
     env: &[(OsString, OsString)],
     transfer: Transfer,
+    all_refs: bool,
 ) -> Result<()> {
-    let mut fetched = fetch_refs(mirror, clone_url, facts.refspecs(), env, transfer).await;
+    let specs = facts.refspecs(all_refs);
+    let mut fetched = fetch_refs(mirror, clone_url, specs, env, transfer).await;
     if !has_tree(mirror, facts.sha.as_str()).await
         && let Some(spec) = facts.sha_refspec()
     {
@@ -47,16 +49,6 @@ pub(super) async fn fetch_trusted(
         transfer,
     )
     .await
-}
-
-pub(super) async fn fetch_all_refs(
-    mirror: &Path,
-    clone_url: &str,
-    env: &[(OsString, OsString)],
-) -> Result<()> {
-    let specs = ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"];
-    let specs = specs.into_iter().map(str::to_owned).collect();
-    fetch_refs(mirror, clone_url, specs, env, Transfer::Incremental).await
 }
 
 async fn fetch_refs(

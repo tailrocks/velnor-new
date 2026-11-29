@@ -69,6 +69,8 @@ pub(crate) enum Request {
         token: Option<Token>,
         window: Window,
         failed: FailedStep,
+        #[serde(default)]
+        all_refs: bool,
     },
     BeginCache {
         key: String,

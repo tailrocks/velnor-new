@@ -299,6 +299,7 @@ async fn populate(
             token,
             window: depth.window(),
             failed,
+            all_refs,
         })
         .await?;
         if let Some(ended) = empty_directory(ctx.workspace, ctx.cancel.as_ref())

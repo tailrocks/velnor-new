@@ -35,6 +35,7 @@ async fn a_repair_that_outlives_its_cap_reports_failure_and_stops_git() {
         token: None,
         window: Window::COMMIT,
         failed: FailedStep::CheckoutIndex,
+        all_refs: false,
     };
     let response =
         tokio::time::timeout(Duration::from_secs(60), broker.handle(&mut None, request)).await;
@@ -66,6 +67,7 @@ async fn the_cap_does_not_count_the_wait_for_the_mirror_lock() {
         token: None,
         window: Window::COMMIT,
         failed: FailedStep::CheckoutIndex,
+        all_refs: false,
     };
     let response =
         tokio::time::timeout(Duration::from_secs(120), broker.handle(&mut None, request)).await;

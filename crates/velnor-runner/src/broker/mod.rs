@@ -215,11 +215,13 @@ impl Broker {
                 token,
                 window,
                 failed,
+                all_refs,
             } => {
                 let token = token.as_ref().map(Token::expose);
                 let cap = self.repair_cap;
+                let root = &self.layout.root;
                 mirrored(
-                    mirror::repair(&self.layout.root, &self.facts, token, window, failed, cap)
+                    mirror::repair(root, &self.facts, token, window, failed, all_refs, cap)
                         .await
                         .map(|repair| match repair {
                             Repair::Sound => Response::Sound,
