@@ -107,11 +107,11 @@ fn encoded_jit_config(authorization_url: &str) -> Result<String> {
     Ok(STANDARD.encode(serde_json::to_string(&files)?))
 }
 
-fn decoded_config(authorization_url: &str) -> Result<DecodedJitConfig> {
+pub(super) fn decoded_config(authorization_url: &str) -> Result<DecodedJitConfig> {
     decode_jit_config(&encoded_jit_config(authorization_url)?)
 }
 
-fn oauth_credentials(config: &DecodedJitConfig) -> Result<OAuthJwtCredentials> {
+pub(super) fn oauth_credentials(config: &DecodedJitConfig) -> Result<OAuthJwtCredentials> {
     let data = &config.credentials.data;
     Ok(OAuthJwtCredentials {
         client_id: data.get("clientId").context("clientId")?.clone(),
