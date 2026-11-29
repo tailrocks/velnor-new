@@ -33,7 +33,7 @@ The command's standard output and standard error are one pipe that the parent dr
 
 ## Network
 
-The root sandbox parent builds the namespace before the job starts: a veth pair `vj<n>` (machine side) and `eth0` (job side) with a /31 from 198.18.0.0/16, the slot taken under a lock on `/var/lib/velnor/locks/net.lock`, `lo` up, and the default route through the machine side. At every start it loads one atomic nft table, `inet velnor_job`, in the machine's root namespace:
+The root sandbox parent builds the namespace before the job starts: a veth pair `vj<n>` (machine side) and `eth0` (job side) with a /31 from 198.18.0.0/16, the slot taken under a lock on `/var/lib/velnor/locks/net.lock` that teardown holds too, `lo` up, and the default route through the machine side. At every start it loads one atomic nft table, `inet velnor_job`, in the machine's root namespace:
 
 - input from `vj*` is rejected, so a job cannot reach the machine;
 - forward drops IPv6 from `vj*`, and drops anything new towards `vj*`, so jobs cannot reach each other;
@@ -42,7 +42,7 @@ The root sandbox parent builds the namespace before the job starts: a veth pair 
 - only traffic leaving through the single default-route device is allowed, and return traffic must be established or related;
 - masquerade is applied on the way out.
 
-Teardown deletes `vj<n>`, flushes the conntrack entries of the slot's two addresses (`conntrack -D --orig-src` and `--orig-dst`), so the next job on the same /31 inherits no established flow, then deletes the namespace. The startup sweep removes every `vj*` and `velnor-job-*`. A resolver or default-device change after an OrbStack update fails closed. The machine and its trusted host and broker commands can still reach the Mac from the root namespace, and DNS goes to the Mac's resolver; both are accepted.
+Teardown holds the slot lock while it deletes `vj<n>` and flushes the conntrack entries of the slot's two addresses (`conntrack -D --orig-src` and `--orig-dst`), so the slot stays reserved until the flush ends: the next job on the same /31 inherits no established flow and the flush never deletes its flows. It then deletes the namespace. The startup sweep removes every `vj*` and `velnor-job-*`. A resolver or default-device change after an OrbStack update fails closed. The machine and its trusted host and broker commands can still reach the Mac from the root namespace, and DNS goes to the Mac's resolver; both are accepted.
 
 ## Disk accounting
 

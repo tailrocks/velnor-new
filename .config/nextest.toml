@@ -29,7 +29,7 @@ filter = 'binary(sandbox_live) and test(~limits::)'
 test-group = 'sandbox-disk'
 
 [[profile.default.overrides]]
-filter = 'binary(sandbox_live) and test(~network::)'
+filter = 'binary(sandbox_live) and (test(~network::) or test(~conntrack::))'
 test-group = 'sandbox-net'
 
 [[profile.default.overrides]]

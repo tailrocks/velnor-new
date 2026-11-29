@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -166,7 +166,7 @@ fn in_use(slot: u32) -> bool {
     Path::new("/sys/class/net").join(veth_name(slot)).exists()
 }
 
-fn take_slot(reservation: u64) -> Result<u32> {
+fn lock_slots() -> Result<File> {
     let lock = OpenOptions::new()
         .write(true)
         .create(true)
@@ -174,6 +174,11 @@ fn take_slot(reservation: u64) -> Result<u32> {
         .open(NET_LOCK)
         .with_context(|| format!("open {NET_LOCK}; provision the machine first"))?;
     flock(&lock, FlockOperation::LockExclusive).context("lock the network slots")?;
+    Ok(lock)
+}
+
+fn take_slot(reservation: u64) -> Result<u32> {
+    let _slots = lock_slots()?;
     let slot = (0..SLOTS)
         .find(|slot| !in_use(*slot))
         .context("all network slots are taken")?;
@@ -263,6 +268,7 @@ pub(super) fn down(reservation: u64) -> Result<()> {
         .ok()
         .and_then(|text| text.trim().parse::<u32>().ok())
     {
+        let _slots = lock_slots()?;
         ignoring_absence(tool(IP, &["link", "del", &veth_name(slot)]))?;
         flush_conntrack(slot)?;
     }
@@ -285,6 +291,7 @@ pub(super) fn down_all() -> Result<()> {
             .filter(|digits| digits.bytes().all(|byte| byte.is_ascii_digit()))
             .and_then(|digits| digits.parse::<u32>().ok());
         if let Some(slot) = slot {
+            let _slots = lock_slots()?;
             ignoring_absence(tool(IP, &["link", "del", &name]))?;
             flush_conntrack(slot)?;
         }
