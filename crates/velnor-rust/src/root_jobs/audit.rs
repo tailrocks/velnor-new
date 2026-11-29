@@ -1,13 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperCommand, Step, StepKind};
+use velnor_model::{CargoCommand, HelperCommand, Step, StepKind};
 
 use super::RootJobs;
 use crate::audit_job::{AuditLocation, audit_when, audits_before_saves, audits_per_root};
 use crate::plan::step;
 
 impl RootJobs<'_> {
+    pub(super) fn audit_with_clippy(&self) -> Vec<Step> {
+        let Some(audit) = self.audit() else {
+            return Vec::new();
+        };
+        let mut steps = Vec::new();
+        for member in &self.members {
+            for mut inventory in self.cargo(member, [CargoCommand::Clippy { extra: vec![] }]) {
+                inventory.when = audit.when;
+                inventory.gate.clone_from(&audit.gate);
+                steps.push(inventory);
+            }
+        }
+        steps.push(audit);
+        steps
+    }
     pub(super) fn audit(&self) -> Option<Step> {
         if self.audit == AuditLocation::Separate {
             return None;
