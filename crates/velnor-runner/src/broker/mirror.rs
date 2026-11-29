@@ -192,7 +192,12 @@ async fn fetch_locked(
     )
     .await;
     if fetched.is_err() || !has_tree(mirror, sha).await {
-        let scan = quarantine_corrupt(mirror, sha, Window::COMMIT).await?;
+        let window = if all_refs {
+            Window::All
+        } else {
+            Window::COMMIT
+        };
+        let scan = quarantine_corrupt(mirror, sha, window).await?;
         if scan == Scan::Quarantined
             || !notices.is_empty()
             || holds_commit(mirror, sha).await
