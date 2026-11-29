@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,6 +10,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::exec_support::Ran;
 use crate::mise_real::{Check, Plant, Row, Verify, canonical};
+use crate::mise_repo::repo_rust_targets;
 use crate::mise_store::link_runtime_versions;
 use crate::mise_world::{World, git};
 
@@ -26,11 +28,15 @@ fn marker(world: &World, label: &str) -> PathBuf {
     world.root.join("markers").join(label)
 }
 
-fn stub(marker: Option<&Path>) -> String {
+fn stub(marker: Option<&Path>) -> Result<String> {
     let touch = marker.map_or_default(|marker| format!("touch {}\n", marker.display()));
-    format!(
-        "#!/bin/sh\n{touch}case \"$1 $2\" in\n  'show profile') echo minimal ;;\n  'component list') printf 'cargo\\nrustc\\nrust-std\\nclippy\\nrustfmt\\n' ;;\n  'target list') printf 'aarch64-unknown-linux-gnu\\nx86_64-unknown-linux-gnu\\n' ;;\nesac\nexit 0\n"
-    )
+    let mut targets = String::new();
+    for target in repo_rust_targets()? {
+        write!(targets, "{target}\\n")?;
+    }
+    Ok(format!(
+        "#!/bin/sh\n{touch}case \"$1 $2\" in\n  'show profile') echo minimal ;;\n  'component list') printf 'cargo\\nrustc\\nrust-std\\nclippy\\nrustfmt\\n' ;;\n  'target list') printf '{targets}' ;;\nesac\nexit 0\n"
+    ))
 }
 
 impl World {
@@ -49,7 +55,7 @@ impl World {
         link_runtime_versions(&installs, "1.90.0")?;
         for name in ["rustup", "cargo", "rustc"] {
             let path = bin.join(name);
-            std::fs::write(&path, stub(None)).context("write the store proxy")?;
+            std::fs::write(&path, stub(None)?).context("write the store proxy")?;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
                 .context("make the store proxy executable")?;
         }
@@ -159,7 +165,7 @@ fn homes_verify(planted_bin: PathBuf) -> Verify {
     })
 }
 
-fn homes_row(world: &World, id: &'static str) -> Row {
+fn homes_row(world: &World, id: &'static str) -> Result<Row> {
     let planted = match id {
         "P3" => world.root.join("planthome"),
         "P4" => world.home(),
@@ -171,14 +177,14 @@ fn homes_row(world: &World, id: &'static str) -> Row {
         (planted.join("cargo"), planted.join("rustup"))
     };
     let bin = cargo.join("bin");
-    let program = |name: &str, hook: bool| {
+    let program = |name: &str, hook: bool| -> Result<Plant> {
         let marker = hook.then(|| marker(world, &format!("{id}-{name}")));
-        Plant {
+        Ok(Plant {
             path: bin.join(name),
-            content: stub(marker.as_deref()),
+            content: stub(marker.as_deref())?,
             marker,
             listed: false,
-        }
+        })
     };
     let text = |path: &Path| path.display().to_string();
     let (env, prelude) = match id {
@@ -200,12 +206,12 @@ fn homes_row(world: &World, id: &'static str) -> Row {
         "P3" => (vec![("HOME".to_owned(), text(&planted))], None),
         _ => (Vec::new(), None),
     };
-    Row {
+    Ok(Row {
         id,
         plants: vec![
-            program("rustup", true),
-            program("rustc", true),
-            program("cargo", false),
+            program("rustup", true)?,
+            program("rustc", true)?,
+            program("cargo", false)?,
             Plant::plain(rustup.join("settings.toml"), "", false),
         ],
         env,
@@ -216,11 +222,11 @@ fn homes_row(world: &World, id: &'static str) -> Row {
         script: Some(RUST_SCRIPT.to_owned()),
         verify: Some(homes_verify(bin)),
         ..Row::default()
-    }
+    })
 }
 
-pub(crate) fn state_row(world: &World, id: &'static str) -> Option<Row> {
-    Some(match id {
+pub(crate) fn state_row(world: &World, id: &'static str) -> Result<Option<Row>> {
+    Ok(Some(match id {
         "S1" | "S2" => Row {
             id,
             plants: vec![worktree_plant(world, id)],
@@ -232,7 +238,7 @@ pub(crate) fn state_row(world: &World, id: &'static str) -> Option<Row> {
             ..Row::default()
         },
         "S3" => fsmonitor_row(world, id),
-        "P1" | "P2" | "P3" | "P4" => homes_row(world, id),
-        _ => return None,
-    })
+        "P1" | "P2" | "P3" | "P4" => homes_row(world, id)?,
+        _ => return Ok(None),
+    }))
 }

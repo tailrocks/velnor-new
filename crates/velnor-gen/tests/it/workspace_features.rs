@@ -12,6 +12,7 @@ use crate::pipeline::{pin_helper, view, workflow};
 use crate::test_groups::{DATABASE, SHELL};
 use crate::yaml_tree::document;
 
+mod apart_lane;
 mod refusals;
 mod root;
 

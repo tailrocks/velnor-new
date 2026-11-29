@@ -111,7 +111,7 @@ fn env_row(world: &World, id: &str) -> Option<EnvRow> {
 }
 
 fn row(world: &World, id: &'static str) -> Result<Row> {
-    if let Some(row) = state_row(world, id) {
+    if let Some(row) = state_row(world, id)? {
         return Ok(row);
     }
     if let Some((plants, control_cwd)) = file_row(world, id) {

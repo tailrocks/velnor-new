@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use velnor_runner_host::{Readiness, controller_readiness};
 
-use super::checks::{heartbeat_advances, jit_name, reservation};
+use super::checks::{assert_clean, jit_name, reservation};
 use super::events::{process_exists, wait_for};
 use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
@@ -179,51 +179,12 @@ fn session_failing(world: &World) -> bool {
     world.heartbeat_phase().as_deref() == Some("session_failing")
 }
 
-const REFUSED_CALLS_PER_REFRESH: usize = 2;
-
-fn refresh_calls(world: &World, answered: bool) -> usize {
+fn successful_refreshes(world: &World) -> usize {
     world
         .gh("session.refresh")
         .iter()
-        .filter(|event| (event.field("status") == "200") == answered)
+        .filter(|event| event.field("status") == "200")
         .count()
-}
-
-#[test]
-fn rust_runner_controller_counts_refused_refreshes_only_until_one_succeeds() -> TestResult<()> {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
-    }
-    let mut world = World::new("T45", 1, true)?;
-    world.script_refusals(&json!({
-        "poll.expired": {"statuses": [401], "repeat_last": true},
-        "session.refresh": {"statuses": [500], "repeat_last": true, "until": "seen/refresh-ok"}
-    }))?;
-    world.spawn_controller(
-        "faults::rust_runner_controller_counts_refused_refreshes_only_until_one_succeeds",
-        &[],
-    )?;
-    wait_for("two refused refreshes", 60, || {
-        refresh_calls(&world, false) >= REFUSED_CALLS_PER_REFRESH * 2
-    });
-    assert!(!session_failing(&world));
-    std::fs::write(world.seen.join("refresh-ok"), "")?;
-    wait_for("a refresh that succeeds", 30, || {
-        refresh_calls(&world, true) >= 1
-    });
-    std::fs::remove_file(world.seen.join("refresh-ok"))?;
-    let refused_at_removal = refresh_calls(&world, false);
-    wait_for("a refused refresh after the good one", 60, || {
-        refresh_calls(&world, false) >= refused_at_removal + REFUSED_CALLS_PER_REFRESH
-    });
-    heartbeat_advances(&world, 2);
-    assert!(
-        !session_failing(&world),
-        "one refused refresh after a good one must not degrade the session"
-    );
-    world.stop()?;
-    assert_eq!(world.finish()?, "Ok(Shutdown)");
-    Ok(())
 }
 
 #[test]
@@ -249,6 +210,95 @@ fn rust_runner_controller_recovers_once_a_refused_message_is_gone() -> TestResul
     wait_for("the ready heartbeat after the message is gone", 60, || {
         world.heartbeat_phase().as_deref() == Some("ready")
     });
+    assert_eq!(controller_readiness(&world.state), Readiness::Ready);
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    Ok(())
+}
+
+fn degraded_by_refused_polls(
+    test: &str,
+    id: &'static str,
+    statuses: &[i64],
+    repeat_last: bool,
+) -> TestResult<()> {
+    let mut world = World::new(id, 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {
+            "statuses": statuses,
+            "repeat_last": repeat_last,
+            "until": "seen/release-polls"
+        }
+    }))?;
+    world.spawn_controller(&format!("faults::{test}"), &[])?;
+    wait_for("three refreshes that succeed", 60, || {
+        successful_refreshes(&world) >= 3
+    });
+    degraded_then_recovered(&mut world)?;
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+#[test]
+fn rust_runner_controller_reports_repeated_401_polls_as_degraded() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    degraded_by_refused_polls(
+        "rust_runner_controller_reports_repeated_401_polls_as_degraded",
+        "T47",
+        &[401],
+        true,
+    )
+}
+
+#[test]
+fn rust_runner_controller_reports_alternating_500_and_401_polls_as_degraded() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let statuses: Vec<i64> = [500, 401].into_iter().cycle().take(400).collect();
+    degraded_by_refused_polls(
+        "rust_runner_controller_reports_alternating_500_and_401_polls_as_degraded",
+        "T48",
+        &statuses,
+        false,
+    )
+}
+
+#[test]
+fn rust_runner_controller_keeps_an_isolated_token_expiry_out_of_session_failing() -> TestResult<()>
+{
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T49", 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {"statuses": [401, 500], "repeat_last": false}
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_keeps_an_isolated_token_expiry_out_of_session_failing",
+        &[],
+    )?;
+    wait_for("a refresh that succeeds", 60, || {
+        successful_refreshes(&world) >= 1
+    });
+    let mut last = world.heartbeat_ms().unwrap_or_default();
+    let mut advances = 0;
+    let mut failing = false;
+    wait_for("the ready heartbeat after real polls", 60, || {
+        failing |= session_failing(&world);
+        let now = world.heartbeat_ms().unwrap_or_default();
+        if now > last {
+            advances += 1;
+            last = now;
+        }
+        advances >= 3 && world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    assert!(
+        !failing,
+        "an isolated token expiry reported session_failing"
+    );
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");

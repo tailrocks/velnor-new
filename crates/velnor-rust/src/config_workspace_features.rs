@@ -18,13 +18,11 @@ pub(crate) fn check(
     if workspace.is_empty() {
         return Ok(());
     }
-    if let Some(lane) = config.test_lanes.iter().find(|lane| {
-        let features = &lane.features;
-        !features.names.is_empty()
-            && !features.all
-            && !features.no_default
-            && features.names.iter().all(|name| workspace.contains(name))
-    }) {
+    if let Some(lane) = config
+        .test_lanes
+        .iter()
+        .find(|lane| lane.builds_only(&config.workspace_features) && !lane.runs_apart())
+    {
         return Err(invalid(Reason::TestLaneDuplicatesWorkspaceFeatures {
             features: lane.features.names.join(","),
         }));

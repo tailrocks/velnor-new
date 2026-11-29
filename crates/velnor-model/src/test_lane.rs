@@ -45,7 +45,30 @@ impl LaneScope {
     }
 }
 
+pub const APART_LANE_HELPER: (u64, u64, u64) = (0, 1, 120);
+
 impl TestLane {
+    #[must_use]
+    pub fn runs_apart(&self) -> bool {
+        matches!(self.scope, LaneScope::Exclusive(_))
+            && self
+                .job
+                .parallel()
+                .is_some_and(|parallel| parallel.runner.is_some())
+    }
+
+    #[must_use]
+    pub fn builds_only(&self, workspace: &LaneFeatures) -> bool {
+        let features = &self.features;
+        !features.names.is_empty()
+            && !features.all
+            && !features.no_default
+            && features
+                .names
+                .iter()
+                .all(|name| workspace.names.contains(name))
+    }
+
     #[must_use]
     pub fn exclusion(&self) -> Option<String> {
         let LaneScope::Exclusive(filter) = &self.scope else {
