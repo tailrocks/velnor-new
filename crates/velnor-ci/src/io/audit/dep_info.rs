@@ -5,7 +5,6 @@ use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::SystemTime;
 
 use velnor_model::RepoPath;
@@ -13,6 +12,7 @@ use velnor_rust::{Located, dep_info_paths, locate, normalize, rerun_if_changed};
 
 use super::super::units::UnitFile;
 use super::links::{self, Links, Resolved};
+use super::read_roots::read_only_roots;
 use super::tracked;
 use super::{Audit, REBUILD, modified};
 use crate::error::CiError;
@@ -251,6 +251,25 @@ impl Audit<'_> {
         file: &Path,
         paths: &[String],
     ) -> Result<(), CiError> {
+        let own = self.run_of(unit).and_then(|run| run.out.as_ref());
+        let foreign = paths
+            .iter()
+            .filter(|path| !matches!(locate(self.repository, workspace, path), Located::Outside))
+            .map(|path| normalize(&workspace.join(path)))
+            .find(|full| {
+                self.outputs
+                    .runs
+                    .values()
+                    .filter_map(|run| run.out.as_ref())
+                    .any(|out| Some(out) != own && full.starts_with(out))
+            });
+        if let Some(path) = foreign {
+            return Err(CiError::new(format!(
+                "{} names {}, which lies in the build-script output directory of another package's build: a package cannot read the OUT_DIR of another package, rebuild without that read",
+                file.display(),
+                path.display()
+            )));
+        }
         let outside: Vec<PathBuf> = paths
             .iter()
             .filter(|path| matches!(locate(self.repository, workspace, path), Located::Outside))
@@ -333,38 +352,6 @@ fn own_out(output: &Path, recorded: &Path) -> bool {
                 .ok()
                 .zip(std::fs::canonicalize(parent).ok())
                 .is_some_and(|(unit, parent)| unit == parent))
-}
-
-fn trusted(root: &Path) -> bool {
-    root.is_absolute() && root.parent().is_some()
-}
-
-fn read_only_roots() -> Vec<PathBuf> {
-    let home = std::env::var_os("CARGO_HOME")
-        .filter(|home| !home.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cargo")));
-    let mut roots: Vec<PathBuf> = home
-        .filter(|home| trusted(home))
-        .into_iter()
-        .flat_map(|home| [home.join("registry"), home.join("git")])
-        .collect();
-    let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    if let Ok(output) = Command::new(compiler).args(["--print", "sysroot"]).output()
-        && output.status.success()
-    {
-        roots.push(PathBuf::from(
-            String::from_utf8_lossy(&output.stdout).trim(),
-        ));
-    }
-    roots.retain(|root| trusted(root));
-    let resolved: Vec<PathBuf> = roots
-        .iter()
-        .filter_map(|root| std::fs::canonicalize(root).ok())
-        .filter(|root| trusted(root))
-        .collect();
-    roots.extend(resolved);
-    roots
 }
 
 fn read(file: &Path, total: &mut u64, file_limit: u64, kind: &str) -> Result<String, CiError> {
