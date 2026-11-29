@@ -8,9 +8,10 @@ use anyhow::{Context, Result};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
+use super::exec_support::Scratch;
 use super::lifecycle_support::fixture_job;
-use super::run_cli::velnor_runner;
-use super::support::mock_github::{Behavior, MockGithub};
+use super::run_cli::{start_runner, velnor_runner};
+use super::support::mock_github::{Behavior, Complete, MockGithub};
 
 const EXIT_BUDGET: Duration = Duration::from_secs(20);
 
@@ -55,5 +56,29 @@ async fn run_cli_reads_the_jit_value_from_standard_input() -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(mock.complete_request()?["conclusion"], "succeeded");
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_cli_exits_zero_and_says_so_when_the_service_already_observed_the_job_as_terminal()
+-> Result<()> {
+    let behavior = Behavior {
+        complete: Complete::JobNotFound,
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+    let started = start_runner(&mock, &scratch)?;
+
+    let output = tokio::time::timeout(EXIT_BUDGET, started.child.wait_with_output())
+        .await
+        .context("the runner exited")??;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("the service already observed the job as terminal"),
+        "{stderr}"
+    );
     Ok(())
 }
