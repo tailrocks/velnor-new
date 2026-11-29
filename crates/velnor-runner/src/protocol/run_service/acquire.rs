@@ -56,7 +56,7 @@ pub enum AcquireJobOutcome {
     Acquired(Box<AcquiredJobPayload>),
     Skipped {
         status: StatusCode,
-        body: String,
+        body: Secret<String>,
         reason: AcquireJobSkipReason,
         category: BrokerErrorCategory,
     },
@@ -142,7 +142,7 @@ async fn acquire_once(url: &str, body: &str, token: &str) -> Result<AcquireJobOu
             status: StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             category: reason.category(),
             reason,
-            body: response.body.into_inner(),
+            body: response.body,
         });
     }
     let (category, failure): (_, fn(anyhow::Error) -> Failure) = if is_transient_status(status) {
