@@ -36,9 +36,7 @@ impl DeferredAuthorizedOffer {
         let envelope_message_id = batch.message_id;
         if request_id <= 0
             || envelope_message_id < 0
-            || !batch.jobs.iter().any(|job| {
-                crate::assign::is_active_offer_job(batch, job) && job.request_id == Some(request_id)
-            })
+            || crate::assign::active_offer_job(batch, request_id).is_none()
             || receipt.connection_id() != &connection.connection_id
             || receipt.connection_id() != scoped.connection_id()
             || receipt.scale_set_id() != set_id
@@ -78,10 +76,7 @@ impl DeferredAuthorizedOffer {
             return false;
         };
         self.envelope_message_id == batch.message_id
-            && batch.jobs.iter().any(|job| {
-                crate::assign::is_active_offer_job(batch, job)
-                    && job.request_id == Some(self.offer.request_id())
-            })
+            && crate::assign::active_offer_job(batch, self.offer.request_id()).is_some()
             && self.offer.connection_id() == scoped.connection_id()
             && self.offer.scale_set_id() == set_id
             && self.offer.binding_digest() == binding.binding_digest()

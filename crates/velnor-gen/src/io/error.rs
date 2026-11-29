@@ -42,7 +42,7 @@ impl fmt::Display for Error {
             ),
             Self::StoredBytes(path) => write!(
                 f,
-                "{path} is not a regular file in the git index, or its index blob differs from the file on disk, so velnor-gen cannot tell which bytes git stores for the job-authority inventory; run `git add {path}` after `velnor-gen generate`, or check the file out without end-of-line conversion"
+                "{path} is not a regular file in the git index (a symbolic link, a submodule or an unmerged path), or its index blob differs from the file on disk, so velnor-gen cannot tell which bytes git stores for the job-authority inventory; stage the file with `git add {path}` and run velnor-gen again, or check the file out without end-of-line conversion"
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::MetadataFile(error) => error.fmt(f),

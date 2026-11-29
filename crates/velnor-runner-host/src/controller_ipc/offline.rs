@@ -129,7 +129,7 @@ fn open_existing_journal(
     path: &Path,
 ) -> Result<(HostConfig, Journal, EngineLineageGuard), HostError> {
     let config = read_config(state)?;
-    let docker = connect_unix(&config.docker().endpoint)?;
+    let docker = connect_unix(config.docker().endpoint()?)?;
     let runtime = runtime()?;
     let engine_id = runtime
         .block_on(docker.info())

@@ -5,13 +5,15 @@ use std::collections::BTreeSet;
 
 use serde::Deserialize;
 use velnor_model::{
-    CargoCommand, FilterRef, LaneFeatures, LaneJob, LaneKeysWritten, PackageName, RepoPath,
-    RustCiConfig, RustRoot, TestLane,
+    CargoCommand, FilterRef, GroupRoot, LaneFeatures, LaneKeysWritten, LaneScope, PackageName,
+    RepoPath, RustCiConfig, RustRoot, TestGroup, TestLane,
 };
+
+use crate::config_lane_job::{RawLaneJob, scope};
 
 use crate::config::{CONFIG_PATH, TIMEOUT_RANGE};
 use crate::config_test_groups::ranged;
-use crate::error::{DetectError, Reason};
+use crate::error::{DetectError, ExclusiveLane, Reason};
 use crate::harness::uses_nextest;
 
 const FORBIDDEN_CHARACTERS: &[char] = &['"', '$', '`', '\\', '|', '&', ';', '<'];
@@ -26,6 +28,7 @@ pub(crate) struct RawTestLane {
     all_features: Option<bool>,
     no_default_features: Option<bool>,
     filter: Option<String>,
+    exclusive: Option<bool>,
     #[serde(default)]
     lint: bool,
     #[serde(default)]
@@ -33,6 +36,10 @@ pub(crate) struct RawTestLane {
     #[serde(default)]
     packages: Vec<String>,
     job: Option<String>,
+    runner: Option<String>,
+    hosted: Option<bool>,
+    #[serde(default)]
+    needs: Vec<String>,
     timeout_minutes: Option<u16>,
 }
 
@@ -58,6 +65,13 @@ fn lane(raw: RawTestLane) -> Result<TestLane, Reason> {
             first: "all_features = true",
             second: "no_default_features = true",
         });
+    }
+    if raw.exclusive == Some(true) && (all || no_default) {
+        return Err(Reason::ExclusiveLane(ExclusiveLane::FeatureFlag(if all {
+            "all_features"
+        } else {
+            "no_default_features"
+        })));
     }
     let root = match raw.root.as_str() {
         "." => None,
@@ -87,16 +101,16 @@ fn lane(raw: RawTestLane) -> Result<TestLane, Reason> {
         raw.timeout_minutes,
         &TIMEOUT_RANGE,
     )?;
-    let job = match raw.job.as_deref() {
-        None | Some("inline") => LaneJob::Inline,
-        Some("parallel") => LaneJob::Parallel,
-        Some(other) => {
-            return Err(Reason::InvalidValue {
-                key: "test_lane.job",
-                value: other.to_owned(),
-            });
-        }
-    };
+    let job = crate::config_lane_job::parse(&RawLaneJob {
+        job: raw.job.as_deref(),
+        runner: raw.runner.as_deref(),
+        hosted: raw.hosted,
+        needs: &raw.needs,
+    })?;
+    let scope = scope(raw.filter.clone(), raw.exclusive)?;
+    if matches!(scope, LaneScope::Exclusive(_)) && job.parallel().is_none() {
+        return Err(Reason::ExclusiveLane(ExclusiveLane::InlineJob));
+    }
     Ok(TestLane {
         root,
         features: LaneFeatures {
@@ -104,7 +118,7 @@ fn lane(raw: RawTestLane) -> Result<TestLane, Reason> {
             all,
             no_default,
         },
-        filter: raw.filter,
+        scope,
         lint: raw.lint,
         doc: raw.doc,
         packages,
@@ -197,14 +211,16 @@ pub(crate) fn commands(
 ) -> Vec<CargoCommand> {
     let mut linted = BTreeSet::new();
     let mut documented = BTreeSet::new();
-    lanes_of(config, root, LaneJob::Inline)
+    lanes_of(config, root)
+        .filter(|lane| lane.job.parallel().is_none())
         .flat_map(|lane| lane_commands(lane, root, direct, &mut linted, &mut documented))
         .collect()
 }
 
-pub(crate) struct ParallelLane {
+pub(crate) struct LaneJobPlan {
     pub(crate) features: LaneFeatures,
     pub(crate) timeout_minutes: Option<u16>,
+    pub(crate) job: velnor_model::ParallelLane,
     pub(crate) commands: Vec<CargoCommand>,
 }
 
@@ -212,18 +228,21 @@ pub(crate) fn parallel(
     config: &RustCiConfig,
     root: &RustRoot,
     direct: &[String],
-) -> Vec<ParallelLane> {
-    lanes_of(config, root, LaneJob::Parallel)
-        .map(|lane| ParallelLane {
-            features: lane.features.clone(),
-            timeout_minutes: lane.timeout_minutes,
-            commands: lane_commands(
-                lane,
-                root,
-                direct,
-                &mut BTreeSet::new(),
-                &mut BTreeSet::new(),
-            ),
+) -> Vec<LaneJobPlan> {
+    lanes_of(config, root)
+        .filter_map(|lane| {
+            Some(LaneJobPlan {
+                features: lane.features.clone(),
+                timeout_minutes: lane.timeout_minutes,
+                job: lane.job.parallel()?.clone(),
+                commands: lane_commands(
+                    lane,
+                    root,
+                    direct,
+                    &mut BTreeSet::new(),
+                    &mut BTreeSet::new(),
+                ),
+            })
         })
         .collect()
 }
@@ -232,18 +251,23 @@ pub(crate) fn has_parallel(config: &RustCiConfig) -> bool {
     config
         .test_lanes
         .iter()
-        .any(|lane| lane.job == LaneJob::Parallel)
+        .any(|lane| lane.job.parallel().is_some())
+}
+
+pub(crate) fn exclusive(config: &RustCiConfig, root: &RustRoot) -> Vec<String> {
+    lanes_of(config, root)
+        .filter_map(TestLane::exclusion)
+        .collect()
 }
 
 fn lanes_of<'a>(
     config: &'a RustCiConfig,
     root: &'a RustRoot,
-    job: LaneJob,
 ) -> impl Iterator<Item = &'a TestLane> {
     config
         .test_lanes
         .iter()
-        .filter(move |lane| lane.job == job && lane.root == root.manifest.parent())
+        .filter(move |lane| lane.root == root.manifest.parent())
 }
 
 fn lane_commands(
@@ -254,25 +278,27 @@ fn lane_commands(
     documented: &mut BTreeSet<LaneFeatures>,
 ) -> Vec<CargoCommand> {
     let features = || lane.features.clone();
+    let selection = lane.selection();
     let mut commands = vec![CargoCommand::NextestFeatures {
         features: features(),
         packages: lane.packages.clone(),
-        filter: match &lane.filter {
+        filter: match selection.clone() {
             Some(expr) => FilterRef::Expr {
-                expr: expr.clone(),
+                expr,
                 except: direct.to_vec(),
             },
             None if direct.is_empty() => FilterRef::All,
             None => FilterRef::AllExcept(direct.to_vec()),
         },
         ci_profile: root.nextest_ci_profile,
-        reports: lane.job == LaneJob::Parallel,
+        reports: lane.job.parallel().is_some(),
     }];
-    if let Some(expr) = &lane.filter {
+    if let Some(expr) = selection {
         commands.push(CargoCommand::LaneGuard {
             features: features(),
             packages: lane.packages.clone(),
-            filter: expr.clone(),
+            filter: expr,
+            exclusive: lane.exclusion().is_some(),
             except: direct.to_vec(),
         });
     }
@@ -292,14 +318,20 @@ fn lane_commands(
 
 pub(crate) fn check(config: &RustCiConfig, rust_roots: &[RustRoot]) -> Result<(), DetectError> {
     for lane in &config.test_lanes {
+        let found = rust_roots
+            .iter()
+            .find(|root| root.manifest.parent() == lane.root);
+        if let Some(group) = found.and_then(|root| taken_group(config, lane, root)) {
+            return Err(DetectError::invalid(
+                &CONFIG_PATH,
+                Reason::ExclusiveLane(ExclusiveLane::TakesGroup(group.name.to_string())),
+            ));
+        }
         let name = lane
             .root
             .as_ref()
             .map_or_else(|| ".".to_owned(), ToString::to_string);
-        let reason = match rust_roots
-            .iter()
-            .find(|root| root.manifest.parent() == lane.root)
-        {
+        let reason = match found {
             None => Reason::UnknownTestLaneRoot(name),
             Some(root) if !root.members.iter().any(|m| uses_nextest(config, m)) => {
                 Reason::TestLaneWithoutNextest(name)
@@ -318,4 +350,26 @@ pub(crate) fn check(config: &RustCiConfig, rust_roots: &[RustRoot]) -> Result<()
         return Err(DetectError::invalid(&CONFIG_PATH, reason));
     }
     Ok(())
+}
+
+fn taken_group<'a>(
+    config: &'a RustCiConfig,
+    lane: &TestLane,
+    root: &RustRoot,
+) -> Option<&'a TestGroup> {
+    let LaneScope::Exclusive(filter) = &lane.scope else {
+        return None;
+    };
+    let all_taken = root
+        .members
+        .iter()
+        .all(|member| lane.packages.contains(&member.name));
+    config.test_groups.iter().find(|group| {
+        all_taken
+            && group.filter == *filter
+            && match &group.root {
+                GroupRoot::OnlyRoot => true,
+                GroupRoot::Folder(folder) => *folder == lane.root,
+            }
+    })
 }

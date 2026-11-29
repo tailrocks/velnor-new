@@ -1,6 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod exclusive_guard;
+mod hosted_docker;
+mod lane_scope;
+
 use std::collections::BTreeMap;
 
 use serde_json::Value;

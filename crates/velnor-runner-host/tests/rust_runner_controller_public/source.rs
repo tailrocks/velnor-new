@@ -169,7 +169,7 @@ fn assert_outcome(world: &World) {
 
 pub(super) fn merge_groups(test: &str) -> TestResult<()> {
     let mut world = World::new("T2b", 1, true)?;
-    world.write_host_toml_text(&merge_group_host_toml(&world.root)?)?;
+    world.write_host_toml_text(&merge_group_host_toml()?)?;
     let queue = |pull: u64, run: u64| format!("gh-readonly-queue/main/pr-{pull}-{}", sha(run));
     world.queue_message(
         31,
@@ -215,7 +215,7 @@ fn rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks
     let test =
         "source::rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks";
     let mut world = World::new("T2c", 1, true)?;
-    world.write_host_toml_text(&repository_pull_request_host_toml(&world.root)?)?;
+    world.write_host_toml_text(&repository_pull_request_host_toml()?)?;
     world.queue_message(41, &[pull_offer(1, 4001, 7, None)])?;
     world.queue_message(
         42,

@@ -85,7 +85,6 @@ function jobs(path: string): void {
     const requested = JSON.parse(body) as number[];
     const expired = refusal("acquire.expired");
     snapshot(record("acquire", { ids: requested.join(","), status: expired?.status ?? 200 }));
-    mutate((state) => (state.pending_jit = requested));
     held("acquire");
     if (expired) reply(expired.status, { message: "expired" });
     const returned = (id: number): number[] => {
@@ -96,6 +95,7 @@ function jobs(path: string): void {
       return [id];
     };
     const value = requested.flatMap(returned);
+    mutate((state) => (state.pending_jit = [...new Set(value)]));
     reply(200, { count: value.length, value });
   }
   if (method === "POST" && /\/generatejitconfig$/.test(path)) {
@@ -107,9 +107,11 @@ function jobs(path: string): void {
       state.runners.push(created);
       return created;
     });
-    const pending = readState().pending_jit ?? [];
-    const scripted = offers().find((offer) => offer.request_id !== undefined && (pending.length > 0 ? pending.includes(offer.request_id) : offer.kind === "JobAssigned") && (offer.jit_failures !== undefined || offer.jit_identity !== undefined));
+    const acquired = (readState().pending_jit ?? [])[0];
+    const scriptedOffers = offers().filter((offer) => offer.request_id !== undefined && (offer.jit_failures !== undefined || offer.jit_identity !== undefined));
+    const scripted = acquired === undefined ? scriptedOffers.find((offer) => offer.kind === "JobAssigned") : scriptedOffers.find((offer) => offer.request_id === acquired);
     const failing = scripted?.jit_failures !== undefined && jitAttempt(scripted.request_id) <= scripted.jit_failures;
+    if (acquired !== undefined && !failing) mutate((state) => state.pending_jit?.shift());
     record("jit", { name, status: failing ? 500 : 200 });
     if (failing) reply(500, { message: "jit failed" });
     const wrong = { id: { ...runner, id: 0 }, scale_set: { ...runner, runnerScaleSetId: 99 }, name: { ...runner, name: `${name}-other` } };

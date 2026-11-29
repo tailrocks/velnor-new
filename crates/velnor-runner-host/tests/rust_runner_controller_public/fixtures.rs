@@ -203,21 +203,16 @@ const REPOSITORY_PULL_REQUEST_POLICY: &str = "mode = \"repository\"\nbranches = 
 pub(super) const KEYCHAIN_REFERENCE: &str = "keychain:com.tailrocks.velnor.host/lab";
 pub(super) const HOST_TOML_LIMIT: usize = 1_048_576;
 
-pub(super) fn host_toml(root: &Path, max_jobs: u32) -> TestResult<String> {
-    host_toml_for(root, max_jobs, KEYCHAIN_REFERENCE)
+pub(super) fn host_toml(max_jobs: u32) -> TestResult<String> {
+    host_toml_for(max_jobs, KEYCHAIN_REFERENCE)
 }
 
-pub(super) fn host_toml_for(
-    root: &Path,
-    max_jobs: u32,
-    credential_ref: &str,
-) -> TestResult<String> {
-    host_toml_with(root, max_jobs, credential_ref, "", BRANCH_POLICY)
+pub(super) fn host_toml_for(max_jobs: u32, credential_ref: &str) -> TestResult<String> {
+    host_toml_with(max_jobs, credential_ref, "", BRANCH_POLICY)
 }
 
-pub(super) fn organization_host_toml(root: &Path, max_jobs: u32) -> TestResult<String> {
+pub(super) fn organization_host_toml(max_jobs: u32) -> TestResult<String> {
     host_toml_with(
-        root,
         max_jobs,
         KEYCHAIN_REFERENCE,
         "organization = \"tailrocks\"\n",
@@ -225,18 +220,12 @@ pub(super) fn organization_host_toml(root: &Path, max_jobs: u32) -> TestResult<S
     )
 }
 
-pub(super) fn merge_group_host_toml(root: &Path) -> TestResult<String> {
-    host_toml_with(root, 1, KEYCHAIN_REFERENCE, "", MERGE_GROUP_POLICY)
+pub(super) fn merge_group_host_toml() -> TestResult<String> {
+    host_toml_with(1, KEYCHAIN_REFERENCE, "", MERGE_GROUP_POLICY)
 }
 
-pub(super) fn repository_pull_request_host_toml(root: &Path) -> TestResult<String> {
-    host_toml_with(
-        root,
-        1,
-        KEYCHAIN_REFERENCE,
-        "",
-        REPOSITORY_PULL_REQUEST_POLICY,
-    )
+pub(super) fn repository_pull_request_host_toml() -> TestResult<String> {
+    host_toml_with(1, KEYCHAIN_REFERENCE, "", REPOSITORY_PULL_REQUEST_POLICY)
 }
 
 pub(super) fn with_head_ref(mut offer: Value, branch: &str) -> Value {
@@ -251,7 +240,6 @@ pub(super) fn padded(text: &str, bytes: usize) -> String {
 }
 
 fn host_toml_with(
-    root: &Path,
     max_jobs: u32,
     credential_ref: &str,
     connection_lines: &str,
@@ -273,19 +261,10 @@ fn host_toml_with(
          [host]\n\
          launch_mode = \"rust-runner\"\n\
          max_jobs = {max_jobs}\n\
-         [host.resources]\n\
-         runner_cpu_millicores = 2000\n\
-         runner_memory_bytes = 4294967296\n\
-         dind_cpu_millicores = 1000\n\
-         dind_memory_bytes = 2147483648\n\
-         operational_memory_reserve_bytes = 1073741824\n\
          [host.machine_disk]\n\
          store_budget_gib = {budget}\n\
          [docker]\n\
-         context = \"orbstack\"\n\
-         platform = \"linux/arm64\"\n\
-         endpoint = \"unix://{}/no-such-docker.sock\"\n",
-        root.display(),
+         platform = \"linux/arm64\"\n",
         policy = source_policy,
         budget = CAP_GIB - 72 * u64::from(max_jobs),
     );

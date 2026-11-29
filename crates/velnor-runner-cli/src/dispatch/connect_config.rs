@@ -35,9 +35,8 @@ pub(super) fn sample_config(
     };
     let source_policy_mode = toml_basic_string(source_policy_mode);
     let pull_request_rules = toml_pull_request_rules(&connection.source_policy.pull_request_rules);
-    let docker_context = toml_basic_string(request.docker_context.unwrap_or("orbstack"));
-    let endpoint = toml_basic_string(request.endpoint);
-    let platform = toml_basic_string(request.platform);
+    let docker = docker_section(request);
+    let resources = resources_section(request);
     let registration = connection
         .organization
         .as_deref()
@@ -51,15 +50,47 @@ pub(super) fn sample_config(
             format!("organization = {}\n{group}", toml_basic_string(org))
         });
     format!(
-        "schema = 2\n[[connections]]\nconnection_id = {connection_id}\nrepository_id = {}\nrepository = {repository}\ncredential_ref = {credential_ref}\n{registration}[connections.scale_set]\nname = {scale_set_name}\nlabels = {labels}\n[connections.source_policy]\nmode = {source_policy_mode}\nbranches = {branches}\ntag_prefixes = {tag_prefixes}\nevents = {events}\npull_request_rules = {pull_request_rules}\n[host]\nlaunch_mode = \"{}\"\nmax_jobs = {}\n[host.resources]\nrunner_cpu_millicores = {}\nrunner_memory_bytes = {}\ndind_cpu_millicores = {}\ndind_memory_bytes = {}\noperational_memory_reserve_bytes = {}\n[docker]\ncontext = {docker_context}\nplatform = {platform}\nendpoint = {endpoint}\n",
+        "schema = 2\n[[connections]]\nconnection_id = {connection_id}\nrepository_id = {}\nrepository = {repository}\ncredential_ref = {credential_ref}\n{registration}[connections.scale_set]\nname = {scale_set_name}\nlabels = {labels}\n[connections.source_policy]\nmode = {source_policy_mode}\nbranches = {branches}\ntag_prefixes = {tag_prefixes}\nevents = {events}\npull_request_rules = {pull_request_rules}\n[host]\nlaunch_mode = \"{}\"\nmax_jobs = {}\n{resources}{docker}",
         connection.repository_id,
         request.launch_mode.as_str(),
         request.max_jobs.unwrap_or(1),
-        request.runner_cpu_millicores,
-        request.runner_memory_bytes,
-        request.dind_cpu_millicores,
-        request.dind_memory_bytes,
-        request.operational_memory_reserve_bytes,
+    )
+}
+
+fn resources_section(request: &ConnectRequest<'_>) -> String {
+    let lines = [
+        ("runner_cpu_millicores", request.runner_cpu_millicores),
+        ("runner_memory_bytes", request.runner_memory_bytes),
+        ("dind_cpu_millicores", request.dind_cpu_millicores),
+        ("dind_memory_bytes", request.dind_memory_bytes),
+        (
+            "operational_memory_reserve_bytes",
+            request.operational_memory_reserve_bytes,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| value.map(|value| format!("{key} = {value}\n")))
+    .collect::<String>();
+    if lines.is_empty() {
+        lines
+    } else {
+        format!("[host.resources]\n{lines}")
+    }
+}
+
+fn docker_section(request: &ConnectRequest<'_>) -> String {
+    let context = request
+        .docker_context
+        .or_else(|| request.endpoint.map(|_| "orbstack"))
+        .map_or_else(String::new, |context| {
+            format!("context = {}\n", toml_basic_string(context))
+        });
+    let endpoint = request.endpoint.map_or_else(String::new, |endpoint| {
+        format!("endpoint = {}\n", toml_basic_string(endpoint))
+    });
+    format!(
+        "[docker]\n{context}platform = {}\n{endpoint}",
+        toml_basic_string(request.platform)
     )
 }
 

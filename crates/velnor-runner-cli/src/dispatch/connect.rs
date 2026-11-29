@@ -49,12 +49,12 @@ pub(super) struct ConnectRequest<'a> {
     pub(super) launch_mode: LaunchMode,
     pub(super) max_jobs: Option<u32>,
     pub(super) docker_context: Option<&'a str>,
-    pub(super) endpoint: &'a str,
-    pub(super) runner_cpu_millicores: u64,
-    pub(super) runner_memory_bytes: u64,
-    pub(super) dind_cpu_millicores: u64,
-    pub(super) dind_memory_bytes: u64,
-    pub(super) operational_memory_reserve_bytes: u64,
+    pub(super) endpoint: Option<&'a str>,
+    pub(super) runner_cpu_millicores: Option<u64>,
+    pub(super) runner_memory_bytes: Option<u64>,
+    pub(super) dind_cpu_millicores: Option<u64>,
+    pub(super) dind_memory_bytes: Option<u64>,
+    pub(super) operational_memory_reserve_bytes: Option<u64>,
 }
 
 pub(super) fn connect(request: &ConnectRequest<'_>) -> ExitCode {
@@ -214,7 +214,7 @@ fn candidate_config(
     let candidate = match existing {
         None => requested,
         Some(current) => {
-            if !same_shared_settings(current, &requested)? {
+            if !same_shared_settings(current, &requested) {
                 return Err(ConnectError::Rejected);
             }
             let mut candidate = current.clone();
@@ -358,18 +358,9 @@ fn parse_pull_request_rule(value: &str) -> Result<PullRequestRule, ConnectError>
     })
 }
 
-pub(super) fn same_shared_settings(
-    current: &HostConfig,
-    requested: &HostConfig,
-) -> Result<bool, ConnectError> {
-    let current_resources = current
-        .resource_budget()
-        .map_err(|_| ConnectError::Config)?;
-    let requested_resources = requested
-        .resource_budget()
-        .map_err(|_| ConnectError::Config)?;
-    Ok(current.host.max_jobs == requested.host.max_jobs
+pub(super) fn same_shared_settings(current: &HostConfig, requested: &HostConfig) -> bool {
+    current.host.max_jobs == requested.host.max_jobs
         && current.host.launch_mode == requested.host.launch_mode
-        && current_resources == requested_resources
-        && current.docker == requested.docker)
+        && current.same_resources(requested)
+        && current.docker == requested.docker
 }

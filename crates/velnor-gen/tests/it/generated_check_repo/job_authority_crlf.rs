@@ -115,3 +115,68 @@ fn a_symlink_index_entry_under_a_regular_worktree_file_is_refused_naming_the_fil
     assert!(stderr.contains("git stores"), "{stderr}");
     Ok(())
 }
+
+#[test]
+fn an_unstaged_workflow_edit_is_refused_with_a_hint_that_stages_it() -> TestResult {
+    let fixture = fixture()?;
+    written_tree(&fixture)?;
+    fixture.write(WORKFLOW, &format!("{}# edited\n", fixture.read(WORKFLOW)?))?;
+    let output = fixture.velnor_gen("check")?;
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(
+        stderr.contains(&format!("`git add {WORKFLOW}`")),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("`velnor-gen generate`"), "{stderr}");
+    git(&fixture.repo(), &["add", WORKFLOW])?;
+    let staged = fixture.velnor_gen("check")?;
+    let staged_stderr = text(&staged.stderr);
+    assert!(
+        staged.status.code() != Some(2) || !staged_stderr.contains("git stores"),
+        "{staged_stderr}"
+    );
+    Ok(())
+}
+
+fn replace_stage_zero_with_conflict(fixture: &Fixture) -> TestResult {
+    let program = crate::setup_action::program("git");
+    let spec = format!(":{WORKFLOW}");
+    let rev = Command::new(&program)
+        .args(["rev-parse", &spec])
+        .current_dir(fixture.repo())
+        .output()?;
+    let object = text(&rev.stdout);
+    let object = object.trim();
+    let lines = format!(
+        "0 0000000000000000000000000000000000000000\t{WORKFLOW}\n\
+         100644 {object} 2\t{WORKFLOW}\n\
+         100644 {object} 3\t{WORKFLOW}\n"
+    );
+    let mut update = Command::new(&program)
+        .args(["update-index", "--index-info"])
+        .current_dir(fixture.repo())
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    update
+        .stdin
+        .take()
+        .ok_or("no stdin")?
+        .write_all(lines.as_bytes())?;
+    assert!(update.wait()?.success());
+    Ok(())
+}
+
+#[test]
+fn an_unmerged_index_entry_under_a_regular_worktree_file_is_refused_naming_the_file() -> TestResult
+{
+    let fixture = fixture()?;
+    written_tree(&fixture)?;
+    replace_stage_zero_with_conflict(&fixture)?;
+    let output = fixture.velnor_gen("check")?;
+    let stderr = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains(WORKFLOW), "{stderr}");
+    assert!(stderr.contains("git stores"), "{stderr}");
+    Ok(())
+}

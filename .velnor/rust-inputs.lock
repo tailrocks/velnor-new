@@ -4,6 +4,7 @@
 .velnor/rust-ci.lock	velnor-ci	crates/velnor-ci/Cargo.toml
 .velnor/rust-toolchain.toml	velnor-ci	crates/velnor-ci/Cargo.toml
 .velnor/version-policy.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
+.velnor/version-policy.toml	velnor-runner	crates/velnor-runner/Cargo.toml
 Cargo.lock	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 Cargo.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 Cargo.toml	velnor-cache-rules	crates/velnor-cache-rules/Cargo.toml
@@ -36,6 +37,7 @@ clippy.toml	velnor-runner-host	crates/velnor-runner-host/Cargo.toml
 clippy.toml	velnor-runner-image-manifest	crates/velnor-runner-image-manifest/Cargo.toml
 clippy.toml	velnor-runner-qualification	crates/velnor-runner-qualification/Cargo.toml
 clippy.toml	velnor-test-support	crates/velnor-test-support/Cargo.toml
+crates/velnor-ci/tests/it/data/app_token/TEST-ONLY-not-a-secret-rsa-pkcs1.pem	velnor-runner	crates/velnor-runner/Cargo.toml
 crates/velnor-resource-probe/src/bin/velnor_job_start_hook.rs	velnor-runner-host	crates/velnor-runner-host/Cargo.toml
 crates/velnor-runner-image-manifest/Cargo.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 crates/velnor-runner-image-manifest/src	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
@@ -70,6 +72,9 @@ generator/samples/helper-lock/view/mise.toml	velnor-gen	crates/velnor-gen/Cargo.
 generator/samples/helper-source/view/.velnor/rust-ci.lock	velnor-gen	crates/velnor-gen/Cargo.toml
 generator/samples/lab/view/.velnor/rust-ci.lock	velnor-ci	crates/velnor-ci/Cargo.toml
 generator/samples/lab/view/mise.lock	velnor-ci	crates/velnor-ci/Cargo.toml
+generator/samples/lab/view/mise.toml	velnor-ci	crates/velnor-ci/Cargo.toml
+mise.lock	velnor-runner	crates/velnor-runner/Cargo.toml
+mise.toml	velnor-runner	crates/velnor-runner/Cargo.toml
 rust-toolchain.toml	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 scripts/archive-guard-build-namespace.sh	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml
 scripts/archive-guard-inputs.txt	velnor-archive-guard	crates/velnor-archive-guard/Cargo.toml

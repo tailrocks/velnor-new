@@ -85,6 +85,77 @@ pub(super) fn gives_up_after_a_failed_jit(test: &str) -> TestResult<()> {
     Ok(())
 }
 
+pub(super) fn gives_up_after_a_failed_jit_following_an_acquire(test: &str) -> TestResult<()> {
+    let mut world = World::new("T43", 1, true)?;
+    let available = with_acquire_returns(push_offer(1, 9901, "main", WORKFLOW), "none");
+    world.queue_message(98, &[available])?;
+    let offer = with_jit_failures(assigned(push_offer(2, 9902, "main", WORKFLOW)), 3);
+    world.queue_message(99, &[offer])?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event("the delete of message 99", 40, |events| {
+        events
+            .iter()
+            .any(|event| event.label == "message.delete" && event.field("id") == "99")
+    });
+    assert_eq!(acquire_ids(&world), vec!["1".to_string()]);
+    let attempts = world.gh("jit");
+    assert_eq!(
+        attempts.len(),
+        3,
+        "the JIT request was not retried to its budget"
+    );
+    assert!(
+        attempts
+            .iter()
+            .all(|attempt| attempt.field("status") == "500")
+    );
+    wait_for("the release of the slot of the job", 40, || {
+        world
+            .child_stderr()
+            .lines()
+            .any(|line| line.starts_with("rust_runner_job=cleaned reservation=2 "))
+    });
+    let events = world.events();
+    assert!(!events.iter().any(Event::is_runner_start));
+    assert!(
+        events.iter().any(|event| {
+            event.label == "runner.delete" && event.field("name") == runner_name(2)
+        })
+    );
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+pub(super) fn answers_each_acquire_with_its_own_jit(test: &str) -> TestResult<()> {
+    let mut world = World::new("T43", 2, true)?;
+    world.queue_message(98, &[push_offer(1, 9901, "main", WORKFLOW)])?;
+    let offer = with_jit_failures(assigned(push_offer(2, 9902, "main", WORKFLOW)), 3);
+    world.queue_message(99, &[offer])?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event("the delete of message 99", 40, |events| {
+        events
+            .iter()
+            .any(|event| event.label == "message.delete" && event.field("id") == "99")
+    });
+    wait_for("the release of the slot of the assigned job", 40, || {
+        world
+            .child_stderr()
+            .lines()
+            .any(|line| line.starts_with("rust_runner_job=cleaned reservation=2 "))
+    });
+    let attempts = world.gh("jit");
+    let statuses: Vec<&str> = attempts
+        .iter()
+        .map(|attempt| attempt.field("status"))
+        .collect();
+    assert_eq!(statuses, ["200", "500", "500", "500"]);
+    world.stop()?;
+    world.finish(30)?;
+    Ok(())
+}
+
 fn run(test: &str, offers: &[serde_json::Value]) -> TestResult<()> {
     let mut world = World::new("T43", 1, true)?;
     world.queue_message(99, offers)?;

@@ -241,7 +241,7 @@ async fn prepare_storage_profile(
         current.max_jobs(),
         image_authority,
         worker_images,
-        &current.docker().endpoint,
+        current.docker().endpoint()?,
     )
     .await;
     if let Some(profile) = profile {
