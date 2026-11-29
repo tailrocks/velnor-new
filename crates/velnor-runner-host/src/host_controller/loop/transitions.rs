@@ -87,6 +87,33 @@ pub(super) async fn apply_config(
     }
 }
 
+const HANDOVER_RETIREMENT_ATTEMPTS: u32 = 20;
+
+pub(super) async fn settle_handover<E: TransitionEffects>(
+    sessions_empty: bool,
+    pending: &mut Vec<RepositoryConnection>,
+    held_iterations: &mut u32,
+    effects: &mut E,
+) -> bool {
+    if let Err(error) = retire_pending(pending, effects).await {
+        eprintln!("host controller handover retirement held: {error}");
+    }
+    if !sessions_empty {
+        return false;
+    }
+    if pending.is_empty() {
+        return true;
+    }
+    *held_iterations += 1;
+    for binding in pending.iter() {
+        eprintln!(
+            "host controller handover: connection {} is not retired yet",
+            binding.connection_id
+        );
+    }
+    *held_iterations >= HANDOVER_RETIREMENT_ATTEMPTS
+}
+
 pub(crate) async fn retire_pending<E: TransitionEffects>(
     pending: &mut Vec<RepositoryConnection>,
     effects: &mut E,

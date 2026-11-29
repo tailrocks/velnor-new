@@ -23,7 +23,7 @@ use super::{
     connection_poll::{ConnectionPollContext, poll_active_connections},
     setup,
     state::setup_receipt_inputs,
-    transitions::{JournalEffects, apply_config, handover_to, retire_pending},
+    transitions::{JournalEffects, apply_config, handover_to, retire_pending, settle_handover},
 };
 use crate::rust_runner::Handover;
 #[path = "controller/doctor.rs"]
@@ -115,6 +115,7 @@ struct ControllerLoop<'a> {
     next_profile_attempt: tokio::time::Instant,
     hold_log: startup::HoldLog,
     handing_over: bool,
+    handover_held: u32,
 }
 
 impl<'a> ControllerLoop<'a> {
@@ -210,6 +211,7 @@ impl<'a> ControllerLoop<'a> {
             next_profile_attempt: tokio::time::Instant::now() + STORAGE_PROFILE_RETRY,
             hold_log: startup.hold_log,
             handing_over: false,
+            handover_held: 0,
         })
     }
 
@@ -233,21 +235,7 @@ impl<'a> ControllerLoop<'a> {
         {
             return Err(HostError::Lock.into());
         }
-        if self.handing_over {
-            return Ok(self
-                .connection_sessions
-                .is_empty()
-                .then_some(Handover::RustRunner));
-        }
-        let next = match crate::host_controller::config_watch::read_host_config(
-            &self.state.join("host.toml"),
-        ) {
-            Ok(next) => next,
-            Err(error) => {
-                eprintln!("host controller config reload held: {error}");
-                None
-            }
-        };
+        let sessions_empty = self.connection_sessions.is_empty();
         let mut effects = JournalEffects {
             state: &self.state,
             journal: &self.journal,
@@ -257,6 +245,25 @@ impl<'a> ControllerLoop<'a> {
             image_authority: &self.image_authority,
             docker: &self.docker,
             connection_sessions: &mut self.connection_sessions,
+        };
+        if self.handing_over {
+            return Ok(settle_handover(
+                sessions_empty,
+                &mut self.pending_retirements,
+                &mut self.handover_held,
+                &mut effects,
+            )
+            .await
+            .then_some(Handover::RustRunner));
+        }
+        let next = match crate::host_controller::config_watch::read_host_config(
+            &self.state.join("host.toml"),
+        ) {
+            Ok(next) => next,
+            Err(error) => {
+                eprintln!("host controller config reload held: {error}");
+                None
+            }
         };
         if let Some(next) = &next
             && handover_to(&self.current, next).is_some()

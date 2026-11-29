@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{TransitionEffects, apply_config_transition, handover_to};
+use super::{
+    HANDOVER_RETIREMENT_ATTEMPTS, TransitionEffects, apply_config_transition, handover_to,
+    settle_handover,
+};
 use crate::config::{HostConfig, LaunchMode, RepositoryConnection};
 use crate::error::HostError;
 use crate::rust_runner::Handover;
@@ -11,6 +14,7 @@ struct RecordingEffects {
     budgets: usize,
     bound: usize,
     published: Vec<HostConfig>,
+    held: bool,
 }
 
 impl TransitionEffects for RecordingEffects {
@@ -40,7 +44,7 @@ impl TransitionEffects for RecordingEffects {
         &mut self,
         _binding: &RepositoryConnection,
     ) -> impl Future<Output = Result<bool, HostError>> {
-        std::future::ready(Ok(true))
+        std::future::ready(Ok(!self.held))
     }
 }
 
@@ -148,5 +152,56 @@ async fn a_handover_retires_every_connection_through_the_config_transition() -> 
             .all(|published| published.connections().is_empty()),
         "the published configuration must hold no connection"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn handover_waits_for_the_sessions_and_retires_every_connection() -> Result<(), HostError> {
+    let mut pending = config("")?.connections().to_vec();
+    let mut held = 0;
+    let mut effects = RecordingEffects::default();
+    assert!(!settle_handover(false, &mut pending, &mut held, &mut effects).await);
+    assert!(
+        pending.is_empty(),
+        "the retirement must run while sessions are still draining"
+    );
+    assert!(settle_handover(true, &mut pending, &mut held, &mut effects).await);
+    assert_eq!(held, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn handover_retires_connections_after_the_sessions_empty() -> Result<(), HostError> {
+    let mut pending = config("")?.connections().to_vec();
+    let mut held = 0;
+    let mut effects = RecordingEffects {
+        held: true,
+        ..RecordingEffects::default()
+    };
+    assert!(!settle_handover(true, &mut pending, &mut held, &mut effects).await);
+    assert_eq!(pending.len(), 1);
+    effects.held = false;
+    assert!(settle_handover(true, &mut pending, &mut held, &mut effects).await);
+    assert_eq!(pending.len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn handover_goes_ahead_after_the_bound_and_names_the_held_connection() -> Result<(), HostError>
+{
+    let mut pending = config("")?.connections().to_vec();
+    let mut held = 0;
+    let mut effects = RecordingEffects {
+        held: true,
+        ..RecordingEffects::default()
+    };
+    for call in 1..HANDOVER_RETIREMENT_ATTEMPTS {
+        assert!(
+            !settle_handover(true, &mut pending, &mut held, &mut effects).await,
+            "call {call} went ahead before the bound"
+        );
+    }
+    assert!(settle_handover(true, &mut pending, &mut held, &mut effects).await);
+    assert_eq!(pending.len(), 1, "the held connection must stay listed");
     Ok(())
 }
