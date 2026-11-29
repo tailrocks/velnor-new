@@ -17,7 +17,7 @@ const SCRIPT: &str = "echo hi > \"$RUNNER_TOOL_CACHE/said\"; { \
     find \"$RUNNER_TOOL_CACHE/../..\" -type d -exec ls -ld {} +; \
     } > \"$RUNNER_TOOL_CACHE/modes\"";
 const REPLACE_SCRIPT: &str = "d=\"$RUNNER_TEMP/step_summary\"; mkdir -p \"$d\"; \
-    ls -l \"$d/1.md\" >> \"$RUNNER_TOOL_CACHE/replaced\" 2>&1; \
+    ls -l \"$d/1.md\" >> \"$RUNNER_TOOL_CACHE/replaced\" 2>&1 || true; \
     for n in 1 2 3; do : > \"$d/$n.md\"; chmod 666 \"$d/$n.md\"; done; \
     echo hi >> \"$GITHUB_STEP_SUMMARY\"";
 
