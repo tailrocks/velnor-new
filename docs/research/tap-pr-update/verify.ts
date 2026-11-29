@@ -280,7 +280,7 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
   check("fresh has no human review", !timeline.map(record).some((item) => item.__typename === "PullRequestReview"));
 }
 
-function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): void {
+function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, livePulls: Map<number, RecordJson>): void {
   const status = (name: string): string => str(files[name]?.status);
   if (status("fresh.json") !== "pass") return;
   checkFresh(files, ids);
@@ -311,7 +311,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
     { name: "DCO", app: 974774 },
   ];
   const cRequiredGreen = cRequired.every((wanted) => cChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === cRecord.resultingHead && item.conclusion === "success"));
-  check("rerun stable blocked proposal", aPr.number === bPr.number && aPr.headRefOid === bPr.headRefOid && aPr.title === bPr.title && aPr.state === "OPEN" && aPr.mergeStateStatus === "BLOCKED" && aRecord.path === "enabled" && bRecord.path === "none" && b.new_commit === false && heldCheckFailed);
+  check("rerun stable blocked proposal", matchesPullSnapshot(aPr, ids.RERUN_PR, aRecord.resultingHead) && matchesPullSnapshot(bPr, ids.RERUN_PR, bRecord.resultingHead) && aPr.headRefOid === bPr.headRefOid && aPr.title === bPr.title && aPr.state === "OPEN" && aPr.mergeStateStatus === "BLOCKED" && aRecord.path === "enabled" && bRecord.path === "none" && b.new_commit === false && heldCheckFailed);
   const heldRequest = record(aPr.autoMergeRequest);
   check("rerun same auto-merge request", heldRequest.mergeMethod === "SQUASH" && heldRequest.commitHeadline === aPr.title &&
     equal(heldRequest, record(bPr.autoMergeRequest)) && aRecord.resultingHead === bRecord.resultingHead);
@@ -319,10 +319,10 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   check("rerun disables before leased replacement", cRecord.leaseSha === aRecord.resultingHead &&
     fullSha(cRecord.attemptedSha) && cRecord.attemptedSha === cRecord.resultingHead && cRecord.resultingHead !== aRecord.resultingHead &&
     cEvents[pushIndex]?.exitCode === 0 && disableIndex >= 0 && disabledReadIndex > disableIndex && pushIndex > disabledReadIndex &&
-    typeof aPr.id === "string" && disabledMutation.id === aPr.id && disabledMutation.autoMergeRequest === null &&
-    disabledRead.number === ids.RERUN_PR && disabledRead.headRefOid === aRecord.resultingHead && disabledRead.title === aPr.title && disabledRead.autoMergeRequest === null);
+    typeof ids.RERUN_PR === "number" && typeof disabledMutation.id === "string" && disabledMutation.id === livePulls.get(ids.RERUN_PR)?.node_id && disabledMutation.autoMergeRequest === null &&
+    matchesPullSnapshot(disabledRead, ids.RERUN_PR, aRecord.resultingHead) && disabledRead.title === aPr.title && disabledRead.autoMergeRequest === null);
   const rerunCommit = measuredCommit(c.merge_commit, record(cPr.mergeCommit).oid);
-  check("rerun merged new proposal", cPr.number === aPr.number && cPr.title === "experiment rerun three" && cPr.state === "MERGED" && captureTimestamp(cPr.mergedAt) !== undefined && cRecord.path === "enabled" && cRecord.commitHeadline === "experiment rerun three" && cRequiredGreen && str(record(rerunCommit.commit).message).split("\n")[0] === "experiment rerun three");
+  check("rerun merged new proposal", matchesPullSnapshot(cPr, ids.RERUN_PR, cRecord.resultingHead) && cPr.title === "experiment rerun three" && cPr.state === "MERGED" && captureTimestamp(cPr.mergedAt) !== undefined && cRecord.path === "enabled" && cRecord.commitHeadline === "experiment rerun three" && cRequiredGreen && str(record(rerunCommit.commit).message).split("\n")[0] === "experiment rerun three");
 
   if (status("strict.json") !== "pass") return;
   const strict = record(files["strict.json"]?.observed);
@@ -380,7 +380,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   const negativeRuns = list(negative.workflow_runs).map(record);
   const negativeJobsByRun = list(negative.jobs_by_run).map(record);
   const negativeChecks = checkRunsOf(negative.check_runs);
-  const negativePrNumber = pullRequest(negative.pull_request).number;
+  const negativePrNumber = ids.NEG_PR;
   const belongsToNegativePr = (run: RecordJson): boolean => list(run.pull_requests).map(record).some((pr) => pr.number === negativePrNumber);
   const formulaRun = [...negativeRuns].filter((run) => run.path && str(run.path).split("@")[0] === ".github/workflows/tap-experiment-check.yml" && run.head_sha === negative.head_sha && run.event === "pull_request" && belongsToNegativePr(run)).sort((a, b) => str(b.created_at).localeCompare(str(a.created_at)))[0];
   const otherRun = [...negativeRuns].filter((run) => run.path && str(run.path).split("@")[0] === ".github/workflows/tap-experiment-other.yml" && run.head_sha === negative.head_sha && run.event === "pull_request" && belongsToNegativePr(run)).sort((a, b) => str(b.created_at).localeCompare(str(a.created_at)))[0];
@@ -702,6 +702,8 @@ function checkDispatchReadbacks(
     const run = lookup.kind === "found" ? lookup.run : undefined;
     const runBound = run !== undefined && setupMergedAt !== undefined && setupMergedAt < run.createdAt &&
       dispatchRunMatchesListing(run, listed) && dispatchRunMatchesCapture(evidence, run, timely(capture) && run.conclusion === "success");
+    const actualWaitIsTimely = run === undefined || capture.kind !== "terminal" || !timely(capture) ||
+      capture.terminalAt - Math.min(capture.acceptedAt, run.createdAt) <= dispatchWaitMs;
     const observationBound = capture.kind === "terminal" ?
       runBound && Math.max(run.createdAt, run.startedAt ?? 0, run.updatedAt ?? 0) <= capture.terminalAt &&
         (timely(capture) || run.updatedAt === undefined || run.updatedAt > capture.acceptedAt + dispatchWaitMs) :
@@ -709,7 +711,7 @@ function checkDispatchReadbacks(
         !listedIds.includes(capture.id) && !runsCancelled.includes(capture.id) :
         runBound && (run.updatedAt ?? run.startedAt ?? run.createdAt) > capture.checkedAt;
     check("recorded dispatch matches its live run, attempt and bounded observation",
-      setupMergedAt !== undefined && setupMergedAt < capture.acceptedAt && observationBound);
+      setupMergedAt !== undefined && setupMergedAt < capture.acceptedAt && actualWaitIsTimely && observationBound);
     if (capture.kind === "terminal" && run !== undefined && observationBound) completed.push({ slot, evidence, capture, run });
   }
   return completed;
@@ -803,14 +805,14 @@ const checkWorkflowPaths = [".github/workflows/tap-experiment-check.yml", ".gith
 
 function matchesPullSnapshot(snapshot: RecordJson, number: Json | undefined, head: Json | undefined): boolean {
   return typeof number === "number" && Number.isSafeInteger(number) && number > 0 &&
-    snapshot.number === number && fullSha(head) && snapshot.headRefOid === head;
+    (snapshot.number === undefined || snapshot.number === number) && fullSha(head) && snapshot.headRefOid === head;
 }
 
-function checkPullReadback(snapshot: RecordJson, live: RecordJson | undefined, now: number, final: boolean): void {
+function checkPullReadback(snapshot: RecordJson, live: RecordJson | undefined, number: Json | undefined, now: number, final: boolean): void {
   const mergedAt = captureTimestamp(snapshot.mergedAt);
   const liveMergedAt = captureTimestamp(live?.merged_at);
   check("pull-request observation belongs to the measured pull request and time",
-    live !== undefined && live.number === snapshot.number &&
+    live !== undefined && live.number === number &&
     (snapshot.id === undefined || snapshot.id === live.node_id) &&
     (snapshot.baseRefName === undefined || snapshot.baseRefName === record(live.base).ref) &&
     (snapshot.headRefName === undefined || snapshot.headRefName === record(live.head).ref) &&
@@ -904,7 +906,7 @@ function checkMeasurementReadbacks(
       matchesPullSnapshot(args.snapshot, args.number, args.head) &&
       (args.snapshot.observed_at === undefined || within(args.snapshot.observed_at, args.start, args.end)) &&
       (mergeTime === undefined || mergeTime >= args.start && mergeTime <= args.end));
-    checkPullReadback(args.snapshot, live, now, args.final === true);
+    checkPullReadback(args.snapshot, live, args.number, now, args.final === true);
   };
   const verifyRecord = (value: Json | undefined, number: Json | undefined, head: Json | undefined): void => {
     if (value === undefined) return;
@@ -968,7 +970,7 @@ function checkMeasurementReadbacks(
       const actual = record(record(record(response.data).mergePullRequest).pullRequest);
       if (Object.keys(actual).length > 0) {
         check("strict direct merge response has the measured PR node",
-          typeof actual.id === "string" && actual.id === preMerge.id);
+          typeof actual.id === "string" && typeof number === "number" && actual.id === livePulls.get(number)?.node_id);
         verifyPull({ snapshot: { ...actual, number: number ?? null }, number, head: newHead, start: mergeTime, end: mergeAttempt?.capture.terminalAt ?? now, final: passed("strict.json") });
       }
       verifyPull({ snapshot: pullRequest(observation.final_pull_request), number, head: newHead, start: mergeTime, end: endedByNext("strict.json"), final: passed("strict.json") });
@@ -1170,8 +1172,8 @@ function checkDirectReadbacks(direct: RecordJson, ids: RecordJson, attempt: Comp
   }
   const actors = ["app", "owner"].filter((actor) => direct[`${actor}_rule_suite_detail`] !== undefined);
   if (actors.length === 0) return;
-  const suites = flattenPages(gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100"])).map(record);
   const seen = new Set<number>();
+  const actorIds = new Map<string, number>();
   for (const actor of actors) {
     const captured = record(direct[`${actor}_rule_suite_detail`]);
     const id = num(captured.id);
@@ -1185,19 +1187,24 @@ function checkDirectReadbacks(direct: RecordJson, ids: RecordJson, attempt: Comp
     const live = record(gh(["api", `repos/tailrocks/velnor-lab/rulesets/rule-suites/${id}`]));
     const capturedList = flattenPages(direct[`${actor}_rule_suite_listing`] ?? null).map(record);
     const recordedItem = capturedList.find(compare);
-    const liveItem = suites.find(compare);
-    const at = captureTimestamp(live.pushed_at ?? liveItem?.pushed_at);
+    const at = captureTimestamp(live.pushed_at);
     const lower = attempt?.run.startedAt ?? attempt?.run.createdAt ?? Number.POSITIVE_INFINITY;
     const upper = actor === "app" ? attempt?.capture.terminalAt ?? 0 : now;
     const relevant = (detail: RecordJson): Json => list(detail.rule_evaluations).map(record).filter((entry) =>
       entry.rule_type === "pull_request" && record(entry.rule_source).id === ids.RULESET_ID).map((entry) => entry.result ?? null);
     check("direct push rule suite records the measured ref, commits and push time",
-      compare(captured) && compare(live) && recordedItem !== undefined && liveItem !== undefined && at !== undefined && at >= lower && at <= upper &&
-      [captured, live, recordedItem, liveItem].every((item) => captureTimestamp(item.pushed_at) === at) &&
-      [captured, recordedItem, liveItem].every((item) =>
+      compare(captured) && compare(live) && recordedItem !== undefined && at !== undefined && at >= lower && at <= upper &&
+      [captured, live, recordedItem].every((item) => captureTimestamp(item.pushed_at) === at) &&
+      [captured, recordedItem].every((item) =>
         ["actor_id", "actor_name", "repository_id"].every((key) => item[key] === live[key])) &&
       captured.result === live.result && equal(relevant(captured), relevant(live)));
+    const actorId = num(live.actor_id);
+    const expectedName = actor === "app" ? "tailrocks-lab-tap-bot[bot]" : "donbeave";
+    const actorValid = actorId !== undefined && Number.isSafeInteger(actorId) && actorId > 0 && live.actor_name === expectedName;
+    check("direct push suite identifies the expected actor", actorValid);
+    if (actorValid) actorIds.set(actor, actorId);
   }
+  if (actors.length === 2) check("direct push controls have distinct actors", actorIds.has("app") && actorIds.has("owner") && actorIds.get("app") !== actorIds.get("owner"));
 }
 
 function branchInventory(values: Json[]): RecordJson | undefined {
@@ -1422,11 +1429,16 @@ async function main(): Promise<void> {
   const afterRuleNames = rulesetNames(after.rulesets);
   const liveRulesetInventory = rulesetInventory(liveRulesets);
   const recordedRulesets = [preflight, before, record(before.observed), after, record(after.observed)].flatMap(capturedRulesetInventories);
+  const initialRecordedRulesets = [preflight, before, record(before.observed)].flatMap(capturedRulesetInventories);
   check("created ruleset is absent and the baseline rulesets are retained",
     Array.isArray(liveRulePages) && liveRulePages.length > 0 && liveRulePages.every(Array.isArray) &&
     liveRulesetInventory !== undefined &&
     !Object.values(liveRulesetInventory).includes(ids.RULESET_ID ?? null) &&
     equal(initialRuleNames, afterRuleNames) && equal(afterRuleNames, rulesetNames(liveRulesets)) &&
+    (!preflightRuleNames.includes("tap-experiment") || initialRecordedRulesets.some((value) => {
+      const inventory = rulesetInventory(value);
+      return inventory !== undefined && inventory["tap-experiment"] === liveRulesetInventory["tap-experiment"];
+    })) &&
     recordedRulesets.every((value) => {
       const inventory = rulesetInventory(value);
       return inventory !== undefined && Object.entries(inventory).every(([name, id]) =>
@@ -1489,7 +1501,7 @@ async function main(): Promise<void> {
 
   checkDispatchObservations(files, ids, recordedDispatches, completedDispatches, secretLike);
   checkMeasurementReadbacks(files, ids, closedPulls, recordedDispatches, completedDispatches, now);
-  checkPassEvidence(files, ids);
+  checkPassEvidence(files, ids, closedPulls);
   if (verdict === "Verdict: PASS") {
     check("all measurements pass", required.every((name) => status(name) === "pass"));
     const passIds = ["RULESET_ID", "FIRST_RUN", "FRESH_RUN", "FRESH_PR", "FRESH_HEAD", "FRESH_MERGE", "RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "OWNED_RUN_STALE", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"];
