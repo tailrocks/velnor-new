@@ -101,8 +101,7 @@ fn command_kind(invocation: &Invocation) -> CommandKind {
 /// Units that were compiled more than once where one compilation would have served.
 ///
 /// A unit repeated inside one job is a miss. A unit repeated between jobs is a miss when both run
-/// the same kind of command on the same machine: they could have shared a cache or an archive. A
-/// lane that runs apart has a machine of its own, so what it builds again is a separate build. The lint job and the
+/// the same kind of command: they could have shared a cache or an archive. The lint job and the
 /// test-archive job of the split are the exception, because they are parallel by design and
 /// cannot share a target cache. What they both compile is the host side (proc-macro crates and the
 /// crates only they need), which `clippy` and `nextest archive` build in the same way.
