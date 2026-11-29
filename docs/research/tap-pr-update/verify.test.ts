@@ -1,0 +1,646 @@
+import { expect, test } from "bun:test";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type ObjectJson = { [key: string]: Json };
+
+const source = dirname(fileURLToPath(import.meta.url));
+const verifier = join(source, "verify.ts");
+const fixtureRulesets = [
+  { name: "lab-zigbuild-tags", id: 28320755 },
+  { name: "protect-main", id: 27119695 },
+  { name: "protect-tags", id: 27119696 },
+  { name: "release-tags-probe", id: 27278721 },
+];
+const setupSha = "5225112d5038a4b896c9d3d20deca59fd3c4fa20";
+const stub = `#!/usr/bin/env bun
+import { readFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (!(args[0] === "api" || args[0] === "run" && args[1] === "view") || args.includes("--method") || args.includes("-X") || args.includes("--input")) process.exit(64);
+const key = JSON.stringify(args);
+const entries = JSON.parse(readFileSync(process.env.FIXTURE_API!, "utf8"));
+if (!Object.hasOwn(entries, key)) process.exit(65);
+const value = entries[key];
+if (typeof value === "object" && value !== null && Object.hasOwn(value, "raw_stdout")) {
+  process.stdout.write(value.raw_stdout);
+  if (typeof value.raw_stderr === "string") process.stderr.write(value.raw_stderr);
+  if (typeof value.exit_code === "number") process.exitCode = value.exit_code;
+} else process.stdout.write(JSON.stringify(value));
+`;
+
+function object(value: Json | undefined): ObjectJson {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected fixture object");
+  return value;
+}
+
+function apiKey(...args: string[]): string {
+  return JSON.stringify(["api", ...args]);
+}
+
+class Fixture {
+  readonly dir = mkdtempSync(join(tmpdir(), "tap-verifier-"));
+  readonly api: Record<string, Json> = {};
+
+  constructor() {
+    cpSync(join(source, "raw"), join(this.dir, "raw"), { recursive: true });
+    cpSync(join(source, "result.md"), join(this.dir, "result.md"));
+    cpSync(verifier, join(this.dir, "verify.ts"));
+    const bin = join(this.dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "gh"), stub);
+    chmodSync(join(bin, "gh"), 0o700);
+    this.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100")] = [fixtureRulesets];
+    this.api[apiKey("repos/tailrocks/velnor-lab")] = { allow_auto_merge: false, default_branch: "main", delete_branch_on_merge: true, visibility: "public" };
+    this.api[apiKey("repos/tailrocks/velnor-lab/actions/permissions")] = { enabled: true, allowed_actions: "all", sha_pinning_required: false };
+    this.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls?state=open&per_page=100")] = [[]];
+    this.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 0, workflow_runs: [] }];
+    this.api[apiKey("repos/tailrocks/velnor-new/pulls/3202")] = { number: 3202, merged_at: "2026-11-28T21:04:54Z" };
+    this.api[apiKey("repos/tailrocks/velnor-lab/pulls/414")] = { number: 414, merged_at: "2026-11-29T08:25:58Z", merge_commit_sha: setupSha };
+    for (const branch of ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"]) {
+      this.api[apiKey(`repos/tailrocks/velnor-lab/git/matching-refs/heads/${branch}`)] = [];
+    }
+  }
+
+  read(name: string): ObjectJson {
+    return object(JSON.parse(readFileSync(join(this.dir, "raw", name), "utf8")) as Json);
+  }
+
+  write(name: string, value: ObjectJson): void {
+    writeFileSync(join(this.dir, "raw", name), JSON.stringify(value));
+  }
+
+  run(): { exit: number; stdout: string; stderr: string } {
+    const api = join(this.dir, "api.json");
+    writeFileSync(api, JSON.stringify(this.api));
+    const result = Bun.spawnSync({ cmd: [process.execPath, join(this.dir, "verify.ts")], env: { PATH: `${join(this.dir, "bin")}:${process.env.PATH ?? ""}`, FIXTURE_API: api }, stdout: "pipe", stderr: "pipe" });
+    return { exit: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+  }
+
+  dispose(): void {
+    rmSync(this.dir, { recursive: true, force: true });
+  }
+}
+
+function replay(change: (fixture: Fixture) => void = () => {}): { exit: number; stdout: string; stderr: string } {
+  const fixture = new Fixture();
+  try {
+    change(fixture);
+    return fixture.run();
+  } finally {
+    fixture.dispose();
+  }
+}
+
+test("the untouched HTTP 422 observation is a supported experimental FAIL", () => {
+  const result = replay();
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("rejects a successful unrelated dispatch presented as the observed failure", () => {
+  const result = replay((fixture) => {
+    const dispatch = fixture.read("dispatch.json");
+    const observed = object(dispatch.observed);
+    observed.argv = ["gh", "api", "repos/unrelated/project"];
+    observed.http_status = 200;
+    observed.exit_code = 0;
+    fixture.write("dispatch.json", dispatch);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("dispatch capture supports its recorded outcome");
+});
+
+test("rejects exit zero when dispatch status is missing", () => {
+  const result = replay((fixture) => {
+    const dispatch = fixture.read("dispatch.json");
+    const observed = object(dispatch.observed);
+    delete observed.http_status;
+    observed.exit_code = 0;
+    fixture.write("dispatch.json", dispatch);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("dispatch capture supports its recorded outcome");
+});
+
+test("rejects a missing ruleset creation response", () => {
+  const result = replay((fixture) => {
+    const ruleset = fixture.read("ruleset.json");
+    delete ruleset.created;
+    fixture.write("ruleset.json", ruleset);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("ruleset creation, readback and normalization are consistent");
+});
+
+test("rejects mismatched ruleset identities", () => {
+  const result = replay((fixture) => {
+    const ruleset = fixture.read("ruleset.json");
+    object(ruleset.created).id = 42;
+    fixture.write("ruleset.json", ruleset);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("ruleset creation, readback and normalization are consistent");
+});
+
+function collision(fixture: Fixture, identity: "matching" | "changed" | "missing"): void {
+  const rulesets = [...fixtureRulesets, { name: "tap-experiment", id: 827 }];
+  const names = rulesets.map((entry) => entry.name);
+  const preflight = fixture.read("preflight.json");
+  preflight.status = "fail";
+  preflight.reason = "measurement 1 failed: pre-existing ruleset collision";
+  const observed = object(preflight.observed);
+  observed.rulesets = names;
+  observed.ruleset_named_tap_experiment_absent = false;
+  observed.collisions = ["tap-experiment ruleset already exists"];
+  if (identity !== "missing") observed.ruleset_inventory = rulesets;
+  fixture.write("preflight.json", preflight);
+  for (const name of ["lab-before.json", "lab-after.json"]) {
+    const snapshot = fixture.read(name);
+    snapshot.rulesets = names;
+    fixture.write(name, snapshot);
+  }
+  for (const name of ["setup.json", "ruleset.json", "dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json"]) {
+    fixture.write(name, { status: "not_run", reason: "measurement 1 failed: pre-existing ruleset collision", observed: {} });
+  }
+  const cleanup = fixture.read("cleanup.json");
+  cleanup.created = { ruleset: null, branches: [], prs: [], runs: [] };
+  fixture.write("cleanup.json", cleanup);
+  const idsPath = join(fixture.dir, "raw", "ids.env");
+  writeFileSync(idsPath, readFileSync(idsPath, "utf8").split("\n").filter((line) => !line.startsWith("RULESET_ID=")).join("\n"));
+  writeFileSync(join(fixture.dir, "result.md"), "Failed predicate: measurement 1 collision\n\nVerdict: FAIL\n");
+  const live = rulesets.map((entry) => entry.name === "tap-experiment" && identity === "changed" ? { ...entry, id: 828 } : entry);
+  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100")] = [live];
+}
+
+test("a collision preserves the captured ruleset identity", () => {
+  const result = replay((fixture) => collision(fixture, "matching"));
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("a replacement ruleset is not proof of collision preservation", () => {
+  const result = replay((fixture) => collision(fixture, "changed"));
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("baseline rulesets are retained");
+});
+
+test("a name alone is not proof of collision preservation", () => {
+  const result = replay((fixture) => collision(fixture, "missing"));
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("baseline rulesets are retained");
+});
+
+const sha = (n: number): string => n.toString(16).padStart(40, "0");
+const timestamp = (seconds: number): string => new Date(Date.parse("2026-11-29T09:00:00Z") + seconds * 1000).toISOString();
+const bot = { __typename: "Bot", login: "tailrocks-lab-tap-bot" };
+const botEmail = "123+tailrocks-lab-tap-bot[bot]@users.noreply.github.com";
+const trailer = `Signed-off-by: tailrocks-lab-tap-bot[bot] <${botEmail}>`;
+const checkPaths = [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"];
+
+function syntheticPass(fixture: Fixture): void {
+  const requests = [
+    ["fresh", "one", "yes", 0], ["rerun", "hold", "yes", 300], ["rerun", "hold", "yes", 600],
+    ["rerun", "three", "yes", 900], ["strict-a", "one", "no", 1200], ["strict-b", "one", "no", 1260],
+    ["strict-a", "one", "yes", 1500], ["strict-b", "one", "yes", 1800], ["owned", "one", "yes", 2100],
+    ["owned", "one", "no", 3000], ["owned", "three", "no", 3300], ["direct-control", "one", "no", 3900],
+  ] as const;
+  const records: ObjectJson[] = [];
+  const recordFor = (index: number, number: number, head: string, extra: ObjectJson = {}): ObjectJson => {
+    const result = { pullRequestNumber: number, resultingHead: head, ...extra };
+    records[index] = result;
+    return result;
+  };
+  const enabled = (head: string, title: string): ObjectJson => ({ path: "enabled", expectedHeadOid: head, mergeMethod: "SQUASH", commitHeadline: title, commitBody: trailer, enabledBy: bot });
+  const freshRecord = recordFor(0, 11, sha(1), enabled(sha(1), "experiment fresh one"));
+  const rerunA = recordFor(1, 12, sha(3), enabled(sha(3), "experiment rerun hold"));
+  const rerunB = recordFor(2, 12, sha(3), { path: "none" });
+  const rerunC = recordFor(3, 12, sha(4), { ...enabled(sha(4), "experiment rerun three"), leaseSha: sha(3), attemptedSha: sha(4), events: [
+    { type: "disable_auto_merge", response: { data: { disablePullRequestAutoMerge: { pullRequest: { id: "PR12", autoMergeRequest: null } } } } },
+    { type: "read_after_disable", read: { number: 12, headRefOid: sha(3), title: "experiment rerun hold", autoMergeRequest: null } },
+    { type: "push", exitCode: 0 },
+  ] });
+  recordFor(4, 13, sha(6), { path: "none" });
+  recordFor(5, 14, sha(7), { path: "none" });
+  const strictARecord = recordFor(6, 13, sha(6), { path: "merged_directly", events: [{ type: "merge_directly", response: { data: { mergePullRequest: { pullRequest: { id: "PR13", number: 13, headRefOid: sha(6), state: "MERGED", mergedAt: timestamp(1545), mergeCommit: { oid: sha(8) } } } } } }] });
+  const strictBRecord = recordFor(7, 14, sha(9), { ...enabled(sha(9), "experiment strict-b one"), leaseSha: sha(7) });
+  const ownedFirstRecord = recordFor(8, 15, sha(11), enabled(sha(11), "experiment owned one"));
+  const ownedApprovedRecord = recordFor(9, 15, sha(11), { path: "none" });
+  const ownedStaleRecord = recordFor(10, 15, sha(12), { path: "none" });
+  const directRecord: ObjectJson = { ref: "refs/heads/tap-experiment", attemptedSha: sha(15), beforeSha: sha(14), afterSha: sha(14), pushExitCode: 1 };
+  records[11] = directRecord;
+  const dispatchRuns: ObjectJson[] = [];
+  const captures: ObjectJson[] = [];
+  for (const [index, [probe, payload, automerge, t]] of requests.entries()) {
+    const id = 100 + index;
+    const body = { workflow_run_id: id, run_url: `https://api.github.com/repos/tailrocks/velnor-lab/actions/runs/${id}`, html_url: `https://github.com/tailrocks/velnor-lab/actions/runs/${id}` };
+    const line = `RECORD ${JSON.stringify(records[index])}`;
+    const run = { id, event: "workflow_dispatch", head_branch: "main", path: ".github/workflows/tap-experiment.yml", status: "completed", conclusion: "success", created_at: timestamp(t), run_started_at: timestamp(t + 1), updated_at: timestamp(t + 60), run_attempt: 1, head_sha: setupSha };
+    dispatchRuns.push(run);
+    captures.push({ argv: ["gh", "api", "--include", "--method", "POST", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/dispatches", "-f", "ref=main", "-f", `inputs[case]=${probe}`, "-f", `inputs[payload]=${payload}`, "-f", `inputs[automerge]=${automerge}`, "-F", "return_run_details=true", "-H", "X-GitHub-Api-Version: 2022-11-28"], http_status: 200, exit_code: 0, stdout: `HTTP/2 200 OK\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`, stderr: "", body, run_id: id, accepted_at: timestamp(t), terminal_at: timestamp(t + 60), record_line: line });
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/actions/runs/${id}`)] = run;
+    fixture.api[JSON.stringify(["run", "view", String(id), "--repo", "tailrocks/velnor-lab", "--log"])] = { raw_stdout: `step\t${line}\n` };
+  }
+  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: dispatchRuns.length, workflow_runs: dispatchRuns }];
+  const dispatch = fixture.read("dispatch.json");
+  dispatch.status = "pass";
+  delete dispatch.reason;
+  dispatch.observed = { ...captures[0], dispatches: captures.slice(1) };
+  fixture.write("dispatch.json", dispatch);
+  const ids: Record<string, string | number> = { PLAN_PR: 3202, SETUP_PR: 414, SETUP_SHA: setupSha, RULESET_ID: 28329625, FIRST_RUN: 100, FRESH_RUN: 100, FRESH_PR: 11, FRESH_HEAD: sha(1), FRESH_MERGE: sha(2), RERUN_PR: 12, RERUN_RUN_C: 103, STRICT_A_PR: 13, STRICT_A_RUN: 106, STRICT_A_MERGE: sha(8), STRICT_B_PR: 14, STRICT_B_RUN: 107, STRICT_B_HEAD_NEW: sha(9), OWNED_PR: 15, OWNED_RUN_STALE: 110, NEG_PR: 16, NEG_HEAD: sha(13), DIRECT_RUN: 111 };
+  writeFileSync(join(fixture.dir, "raw", "ids.env"), Object.entries(ids).map(([key, value]) => `${key}=${value}\n`).join(""));
+  writeFileSync(join(fixture.dir, "result.md"), "Verdict: PASS\n");
+  const cleanup = fixture.read("cleanup.json");
+  cleanup.created = { ruleset: 28329625, branches: ["tap-experiment"], prs: [11, 12, 13, 14, 15, 16], runs: requests.map((_, index) => 100 + index) };
+  cleanup.prs_closed = [11, 12, 13, 14, 15, 16];
+  fixture.write("cleanup.json", cleanup);
+  const snapshot = (number: number, head: string, state: string, time: number | null, merge: string | null, title: string, extra: ObjectJson = {}): ObjectJson => ({ number, id: `PR${number}`, headRefOid: head, title, state, mergedAt: time === null ? null : timestamp(time), mergeCommit: merge === null ? null : { oid: merge }, ...extra });
+  const livePull = (number: number, head: string, time: number | null, merge: string | null): void => {
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/pulls/${number}`)] = { number, node_id: `PR${number}`, state: "closed", head: { sha: head, ref: `velnor/formula/pr${number}` }, base: { ref: "tap-experiment" }, merged_at: time === null ? null : timestamp(time), merge_commit_sha: merge };
+  };
+  const pullEvidence = (number: number, head: string, start: number, checkFailure = false): { checks: ObjectJson; runs: ObjectJson[] } => {
+    const runs = checkPaths.map((path, index) => ({ id: 2000 + number * 20 + index + start, path, head_sha: head, event: "pull_request", pull_requests: [{ number }], created_at: timestamp(start + 5), check_suite_id: 5000 + number * 20 + index + start, status: "completed", conclusion: "success", run_attempt: 1 }));
+    const checks = { check_runs: ["Formula checks", "Other required", "DCO"].map((name, index) => ({ id: 4000 + number * 20 + index + start, name, app: { id: index === 2 ? 974774 : 15368 }, head_sha: head, status: "completed", conclusion: checkFailure && index === 1 ? "failure" : "success", completed_at: timestamp(start + 30), check_suite: { id: index < 2 ? runs[index]?.check_suite_id ?? 0 : 0 } })) };
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?per_page=100`)] = [checks];
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`)] = [{ workflow_runs: runs }];
+    return { checks, runs };
+  };
+  const commit = (head: string, subject: string, parent: string): ObjectJson => {
+    const identity = { name: "tailrocks-lab-tap-bot[bot]", email: botEmail };
+    const data = { sha: head, commit: { message: `${subject}\n\n${trailer}`, author: identity, committer: identity }, parents: [{ sha: parent }] };
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/commits/${head}`)] = data;
+    return data;
+  };
+  const freshChecks = pullEvidence(11, sha(1), 0);
+  const freshPr = snapshot(11, sha(1), "MERGED", 45, sha(2), "experiment fresh one", { author: { login: "tailrocks-lab-tap-bot[bot]" }, mergedBy: bot, timelineItems: { nodes: [{ __typename: "AutoSquashEnabledEvent", actor: bot }] } });
+  livePull(11, sha(1), 45, sha(2));
+  fixture.write("fresh.json", { status: "pass", observed: { run_id: 100, record: freshRecord, pull_request: freshPr, workflow_runs: freshChecks.runs, check_runs: freshChecks.checks, proposal_commit: commit(sha(1), "experiment fresh one", setupSha), merge_commit: commit(sha(2), "experiment fresh one", setupSha) } });
+  const rerunHeld = pullEvidence(12, sha(3), 300, true);
+  const rerunNew = pullEvidence(12, sha(4), 900);
+  const heldPr = snapshot(12, sha(3), "OPEN", null, null, "experiment rerun hold", { mergeStateStatus: "BLOCKED", autoMergeRequest: { mergeMethod: "SQUASH", commitHeadline: "experiment rerun hold" } });
+  const rerunPr = snapshot(12, sha(4), "MERGED", 945, sha(5), "experiment rerun three");
+  livePull(12, sha(4), 945, sha(5));
+  fixture.write("rerun.json", { status: "pass", observed: { a: { run_id: 101, record: rerunA, pull_request: heldPr, check_runs: rerunHeld.checks }, b: { run_id: 102, record: rerunB, pull_request: heldPr, new_commit: false }, c: { run_id: 103, record: rerunC, pull_request: rerunPr, check_runs: rerunNew.checks, workflow_runs: rerunNew.runs, merge_commit: commit(sha(5), "experiment rerun three", sha(2)) } } });
+  const strictAChecks = pullEvidence(13, sha(6), 1200);
+  const strictBOldChecks = pullEvidence(14, sha(7), 1260);
+  const strictBNewChecks = pullEvidence(14, sha(9), 1800);
+  const strictAPre = snapshot(13, sha(6), "OPEN", null, null, "experiment strict-a one", { mergeStateStatus: "CLEAN" });
+  const strictBPre = snapshot(14, sha(7), "OPEN", null, null, "experiment strict-b one", { mergeStateStatus: "CLEAN" });
+  const strictAFinal = snapshot(13, sha(6), "MERGED", 1545, sha(8), "experiment strict-a one");
+  const strictBFinal = snapshot(14, sha(9), "MERGED", 1845, sha(10), "experiment strict-b one");
+  livePull(13, sha(6), 1545, sha(8));
+  livePull(14, sha(9), 1845, sha(10));
+  commit(sha(9), "experiment strict-b one", sha(8));
+  fixture.api[apiKey(`repos/tailrocks/velnor-lab/contents/Formula/strict-a.txt?ref=${sha(8)}`)] = { path: "Formula/strict-a.txt" };
+  const dispatchSummary = (index: number): ObjectJson => ({ run_id: 100 + index, record: records[index] ?? {} });
+  fixture.write("strict.json", { status: "pass", observed: { dispatches: [4, 5, 6, 7].map(dispatchSummary), strict_a: { run_id: 106, record: strictARecord, base_sha: sha(5), pre_merge_pull_request: strictAPre, final_pull_request: strictAFinal, check_runs: strictAChecks.checks }, strict_b: { run_id: 107, record: strictBRecord, base_sha: sha(5), old_head: sha(7), pre_merge_pull_request: strictBPre, final_pull_request: strictBFinal, check_runs_before_merge: strictBOldChecks.checks, check_runs_after_rebuild: strictBNewChecks.checks, workflow_runs: strictBNewChecks.runs } } });
+  const ownedChecks = pullEvidence(15, sha(11), 2100);
+  const ownedPr = snapshot(15, sha(11), "OPEN", null, null, "experiment owned one", { reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED" });
+  const approvedPr = snapshot(15, sha(11), "OPEN", null, null, "experiment owned one", { reviewDecision: "APPROVED" });
+  const stalePr = snapshot(15, sha(12), "OPEN", null, null, "experiment owned three", { reviewDecision: "REVIEW_REQUIRED" });
+  const approval = { id: 300, state: "APPROVED", user: { login: "donbeave" }, commit_id: sha(11), submitted_at: timestamp(3070) };
+  const dismissal = { ...approval, state: "DISMISSED" };
+  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/pulls/15/reviews?per_page=100")] = [[dismissal]];
+  livePull(15, sha(12), null, null);
+  const negativeChecks = pullEvidence(16, sha(13), 3600);
+  const negativePr = snapshot(16, sha(13), "OPEN", null, null, "negative control", { reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED" });
+  const negativeFinal = snapshot(16, sha(13), "MERGED", 3700, sha(17), "negative control");
+  livePull(16, sha(13), 3700, sha(17));
+  fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(13)}/check-runs?filter=all&per_page=100`)] = [negativeChecks.checks];
+  const jobs = negativeChecks.runs.map((run, index) => ({ run_id: run.id, jobs: [{ id: 7000 + index, run_id: run.id, head_sha: sha(13), run_attempt: 1, started_at: timestamp(3606), completed_at: timestamp(3630), status: "completed", conclusion: "success", steps: index === 0 ? [{ name: "Negative control verifier ran", conclusion: "success", completed_at: timestamp(3630) }] : [] }] }));
+  for (const group of jobs) fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${group.run_id}/jobs?per_page=100`)] = [{ jobs: group.jobs }];
+  const samples = [2130, 2730].map((at) => ({ number: 15, headRefOid: sha(11), observed_at: timestamp(at), reviewDecision: "REVIEW_REQUIRED", mergeStateStatus: "BLOCKED", mergedAt: null }));
+  fixture.write("owned.json", { status: "pass", observed: {
+    dispatches: [8, 9, 10].map(dispatchSummary),
+    owned_first: { run_id: 108, record: ownedFirstRecord, pull_request: ownedPr, check_runs: ownedChecks.checks, wait_started_at: timestamp(2130), wait_ended_at: timestamp(2730), samples },
+    owned_approved: { run_id: 109, record: ownedApprovedRecord, pull_request: approvedPr, reviews: [approval] },
+    owned_stale: { run_id: 110, record: ownedStaleRecord, pull_request: stalePr, reviews: [dismissal] },
+    negative_control: { head_sha: sha(13), pull_request: negativePr, final_pull_request: negativeFinal, workflow_runs: negativeChecks.runs, check_runs: negativeChecks.checks, jobs_by_run: jobs, pr_checks: { pull_request_number: 16, exit_code: 0, stdout: JSON.stringify(["Formula checks", "Other required", "DCO"].map((name) => ({ name, state: "SUCCESS" }))) }, admin_merge_exit_code: 0 },
+  } });
+  const suite = (id: number, attempted: string, actorId: number, actorName: string, pushedAt: number): ObjectJson => ({ id, ref: "refs/heads/tap-experiment", before_sha: sha(14), after_sha: attempted, actor_id: actorId, actor_name: actorName, repository_id: 44, pushed_at: timestamp(pushedAt), result: "fail", rule_evaluations: [{ rule_type: "pull_request", result: "fail", rule_source: { id: 28329625 } }] });
+  const appSuite = suite(901, sha(15), 1000, "tailrocks-lab-tap-bot[bot]", 3930);
+  const ownerSuite = suite(902, sha(16), 1001, "donbeave", 3970);
+  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100")] = [[appSuite, ownerSuite]];
+  fixture.api[apiKey("repos/tailrocks/velnor-lab/rulesets/rule-suites/901")] = appSuite;
+  fixture.api[apiKey("repos/tailrocks/velnor-lab/rulesets/rule-suites/902")] = ownerSuite;
+  fixture.write("direct.json", { status: "pass", observed: { run_id: 111, record: directRecord, app_base_before: sha(14), app_base_after: sha(14), app_attempted_sha: sha(15), app_push_exit_code: 1, app_rule_suite_listing: [[appSuite]], app_rule_suite_detail: appSuite, owner_base_before: sha(14), owner_base_after: sha(14), owner_attempted_sha: sha(16), owner_push_exit_code: 1, owner_rule_suite_listing: [[ownerSuite]], owner_rule_suite_detail: ownerSuite } });
+}
+
+test("complete synthetic experiment passes", () => {
+  const result = replay(syntheticPass);
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+}, 120_000);
+
+function exactProjection(fixture: Fixture): void {
+  const strip = (value: Json | undefined): void => {
+    const entry = object(value);
+    delete entry.number;
+    delete entry.id;
+  };
+  const paths: Record<string, string[][]> = {
+    "fresh.json": [["pull_request"]],
+    "rerun.json": [["a", "pull_request"], ["b", "pull_request"], ["c", "pull_request"]],
+    "strict.json": [["strict_a", "pre_merge_pull_request"], ["strict_a", "final_pull_request"], ["strict_b", "pre_merge_pull_request"], ["strict_b", "final_pull_request"]],
+    "owned.json": [["owned_first", "pull_request"], ["owned_approved", "pull_request"], ["owned_stale", "pull_request"], ["negative_control", "pull_request"], ["negative_control", "final_pull_request"]],
+  };
+  for (const [name, selections] of Object.entries(paths)) {
+    const file = fixture.read(name);
+    for (const selection of selections) {
+      let parent = object(file.observed);
+      for (const key of selection.slice(0, -1)) parent = object(parent[key]);
+      strip(parent[selection.at(-1) ?? ""]);
+    }
+    fixture.write(name, file);
+  }
+}
+
+test("the exact preregistered GraphQL projection proves a complete PASS", () => {
+  const result = replay((fixture) => { syntheticPass(fixture); exactProjection(fixture); });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+}, 120_000);
+
+test("a captured pull request with a different identity cannot prove the measured PR", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const fresh = fixture.read("fresh.json");
+    object(object(fresh.observed).pull_request).number = 999;
+    fixture.write("fresh.json", fresh);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("pull request has the measured PR");
+}, 120_000);
+
+test("rule suites remain verifiable after aging out of the recent listing", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100")] = [[]];
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+}, 120_000);
+
+test("aged listings require the exact rule suite detail", () => {
+  for (const detail of [null, { id: 999, ref: "refs/heads/tap-experiment" }]) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100")] = [[]];
+      fixture.api[apiKey("repos/tailrocks/velnor-lab/rulesets/rule-suites/901")] = detail;
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("direct push rule suite records");
+  }
+}, 120_000);
+
+test("two App pushes cannot substitute for the administrator push", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const direct = fixture.read("direct.json");
+    const observed = object(direct.observed);
+    const suite = object(observed.owner_rule_suite_detail);
+    suite.actor_id = 1000;
+    suite.actor_name = "tailrocks-lab-tap-bot[bot]";
+    observed.owner_rule_suite_listing = [[suite]];
+    fixture.write("direct.json", direct);
+    fixture.api[apiKey("repos/tailrocks/velnor-lab/rulesets/rule-suites/902")] = suite;
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100")] = [[object(fixture.api[apiKey("repos/tailrocks/velnor-lab/rulesets/rule-suites/901")]), suite]];
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("actor");
+}, 120_000);
+
+function longDispatch(fixture: Fixture, lateClaim: boolean): void {
+  syntheticPass(fixture);
+  const dispatch = fixture.read("dispatch.json");
+  const capture = object(dispatch.observed);
+  delete capture.dispatches;
+  delete capture.record_line;
+  capture.accepted_at = timestamp(lateClaim ? 1790 : 0);
+  capture.terminal_at = timestamp(1800);
+  dispatch.status = lateClaim ? "pass" : "fail";
+  if (lateClaim) delete dispatch.reason;
+  else dispatch.reason = "measurement 2 failed: expired wait";
+  fixture.write("dispatch.json", dispatch);
+  const run = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]);
+  run.updated_at = timestamp(1800);
+  run.conclusion = "failure";
+  fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 1, workflow_runs: [run] }];
+  const fresh = lateClaim ? { status: "fail", reason: "measurement 3 failed: run failed", observed: {} } : { status: "not_run", reason: "measurement 2 failed: expired wait", observed: {} };
+  fixture.write("fresh.json", fresh);
+  for (const name of ["rerun.json", "strict.json", "owned.json", "direct.json"]) fixture.write(name, { status: "not_run", reason: `measurement ${lateClaim ? 3 : 2} failed`, observed: {} });
+  const idsPath = join(fixture.dir, "raw", "ids.env");
+  writeFileSync(idsPath, readFileSync(idsPath, "utf8").split("\n").filter((line) => /^(PLAN_PR|SETUP_PR|SETUP_SHA|RULESET_ID|FIRST_RUN|FRESH_RUN)=/.test(line)).join("\n") + "\n");
+  const cleanup = fixture.read("cleanup.json");
+  cleanup.created = { ruleset: 28329625, branches: ["tap-experiment"], prs: [], runs: [100] };
+  cleanup.prs_closed = [];
+  fixture.write("cleanup.json", cleanup);
+  writeFileSync(join(fixture.dir, "result.md"), `Failed predicate: measurement ${lateClaim ? 3 : 2}\n\nVerdict: FAIL\n`);
+}
+
+test("a thirty-minute dispatch is a valid timed-out FAIL", () => {
+  const result = replay((fixture) => longDispatch(fixture, false));
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+}, 120_000);
+
+test("a late claimed acceptance cannot shorten a thirty-minute wait", () => {
+  const result = replay((fixture) => longDispatch(fixture, true));
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("recorded dispatch matches");
+}, 120_000);
+
+test("a timely terminal failure supports a later failed measurement", () => {
+  const result = replay((fixture) => {
+    longDispatch(fixture, true);
+    const dispatch = fixture.read("dispatch.json");
+    const capture = object(dispatch.observed);
+    capture.accepted_at = timestamp(0);
+    capture.terminal_at = timestamp(60);
+    fixture.write("dispatch.json", dispatch);
+    object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]).updated_at = timestamp(60);
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+}, 120_000);
+
+test("a dispatch with an inconsistent live run or reversed chronology is rejected", () => {
+  for (const mutation of ["wrong-ref", "reversed"]) {
+    const result = replay((fixture) => {
+      longDispatch(fixture, false);
+      const run = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]);
+      if (mutation === "wrong-ref") run.head_branch = "other";
+      else run.run_started_at = timestamp(1801);
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("recorded dispatch matches");
+  }
+}, 120_000);
+
+test("the first dispatch cannot claim success when its capture is HTTP 422", () => {
+  const result = replay((fixture) => {
+    const dispatch = fixture.read("dispatch.json");
+    dispatch.status = "pass";
+    fixture.write("dispatch.json", dispatch);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("dispatch capture supports its recorded outcome");
+});
+
+test("a mismatched ruleset payload or incomplete creation response is rejected", () => {
+  for (const mutation of ["payload", "creation"]) {
+    const result = replay((fixture) => {
+      const ruleset = fixture.read("ruleset.json");
+      if (mutation === "payload") object(ruleset.payload).enforcement = "disabled";
+      else ruleset.created = { id: ruleset.id ?? null };
+      fixture.write("ruleset.json", ruleset);
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("ruleset creation, readback and normalization are consistent");
+  }
+});
+
+test("unrelated proposal or squash metadata cannot prove the fresh commits", () => {
+  for (const key of ["proposal_commit", "merge_commit"]) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const fresh = fixture.read("fresh.json");
+      object(object(fresh.observed)[key]).sha = sha(12345);
+      fixture.write("fresh.json", fresh);
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("fresh signed squash commit");
+  }
+}, 120_000);
+
+test("a future or untimestamped CODEOWNERS wait cannot prove the block", () => {
+  for (const mutation of ["future", "missing-sample-time"]) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const owned = fixture.read("owned.json");
+      const first = object(object(owned.observed).owned_first);
+      if (mutation === "future") {
+        first.wait_started_at = "2050-01-01T00:00:00Z";
+        first.wait_ended_at = "2050-01-01T00:10:00Z";
+      } else {
+        const samples = first.samples;
+        if (!Array.isArray(samples)) throw new Error("Expected wait samples");
+        for (const sample of samples) delete object(sample).observed_at;
+      }
+      fixture.write("owned.json", owned);
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("CODEOWNERS samples");
+  }
+}, 120_000);
+
+test("the cleanup baseline cannot claim a created branch was removed when it remains", () => {
+  const result = replay((fixture) => {
+    fixture.api[apiKey("repos/tailrocks/velnor-lab/git/matching-refs/heads/tap-experiment")] = [{ ref: "refs/heads/tap-experiment", object: { sha: sha(1) } }];
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("created branches are absent");
+});
+
+test("a later accepted dispatch can time out without invalidating completed earlier evidence", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const dispatch = fixture.read("dispatch.json");
+    const observed = object(dispatch.observed);
+    const rest = observed.dispatches;
+    if (!Array.isArray(rest)) throw new Error("Expected dispatches");
+    const later = object(rest[0]);
+    later.terminal_at = timestamp(2100);
+    delete later.record_line;
+    observed.dispatches = [later];
+    dispatch.status = "fail";
+    dispatch.reason = "measurement 4 failed: expired wait";
+    fixture.write("dispatch.json", dispatch);
+    const run0 = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]);
+    const run1 = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/101")]);
+    run1.updated_at = timestamp(2100);
+    run1.conclusion = "failure";
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 2, workflow_runs: [run0, run1] }];
+    fixture.write("rerun.json", { status: "fail", reason: "measurement 4 failed: expired wait", observed: {} });
+    for (const name of ["strict.json", "owned.json", "direct.json"]) fixture.write(name, { status: "not_run", reason: "measurement 4 failed", observed: {} });
+    const idsPath = join(fixture.dir, "raw", "ids.env");
+    writeFileSync(idsPath, readFileSync(idsPath, "utf8").split("\n").filter((line) => /^(PLAN_PR|SETUP_PR|SETUP_SHA|RULESET_ID|FIRST_RUN|FRESH_RUN|FRESH_PR|FRESH_HEAD|FRESH_MERGE)=/.test(line)).join("\n") + "\n");
+    const cleanup = fixture.read("cleanup.json");
+    cleanup.created = { ruleset: 28329625, branches: ["tap-experiment"], prs: [11], runs: [100, 101] };
+    cleanup.prs_closed = [11];
+    fixture.write("cleanup.json", cleanup);
+    writeFileSync(join(fixture.dir, "result.md"), "Failed predicate: measurement 4\n\nVerdict: FAIL\n");
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+}, 120_000);
+
+test("a missing accepted workflow run is recorded as a bounded failure", () => {
+  const result = replay((fixture) => {
+    longDispatch(fixture, false);
+    const dispatch = fixture.read("dispatch.json");
+    const observed = object(dispatch.observed);
+    delete observed.terminal_at;
+    const body = { status: "404", message: "Not Found" };
+    const stdout = `HTTP/2 404 Not Found\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`;
+    const stderr = "Not Found (HTTP 404)";
+    observed.missing_run = { argv: ["gh", "api", "--include", "repos/tailrocks/velnor-lab/actions/runs/100"], checked_at: timestamp(901), http_status: 404, exit_code: 1, body, stdout, stderr };
+    dispatch.reason = "measurement 2 failed: missing workflow run";
+    fixture.write("dispatch.json", dispatch);
+    fixture.api[apiKey("--include", "repos/tailrocks/velnor-lab/actions/runs/100")] = { raw_stdout: stdout, raw_stderr: stderr, exit_code: 1 };
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100")] = [{ total_count: 0, workflow_runs: [] }];
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("omitted optional ruleset defaults normalize as the plan requires", () => {
+  const result = replay((fixture) => {
+    const ruleset = fixture.read("ruleset.json");
+    for (const section of ["created", "readback"]) {
+      const rules = object(ruleset[section]).rules;
+      if (!Array.isArray(rules)) throw new Error("Expected rules");
+      const rule = rules.map(object).find((entry) => entry.type === "pull_request");
+      if (rule === undefined) throw new Error("Expected pull request rule");
+      const parameters = object(rule.parameters);
+      delete parameters.required_reviewers;
+      delete parameters.dismissal_restriction;
+    }
+    fixture.write("ruleset.json", ruleset);
+  });
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("a pre-existing branch collision is preserved without deleting it", () => {
+  const result = replay((fixture) => {
+    collision(fixture, "matching");
+    const preflight = fixture.read("preflight.json");
+    const observed = object(preflight.observed);
+    observed.rulesets = fixtureRulesets.map((entry) => entry.name);
+    observed.ruleset_inventory = fixtureRulesets;
+    observed.ruleset_named_tap_experiment_absent = true;
+    observed.collisions = ["pre-existing branch"];
+    object(observed.branch_refs)["tap-experiment"] = [{ ref: "refs/heads/tap-experiment", object: { sha: sha(1) } }];
+    fixture.write("preflight.json", preflight);
+    for (const name of ["lab-before.json", "lab-after.json"]) {
+      const snapshot = fixture.read(name);
+      snapshot.rulesets = fixtureRulesets.map((entry) => entry.name);
+      fixture.write(name, snapshot);
+    }
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100")] = [fixtureRulesets];
+    fixture.api[apiKey("repos/tailrocks/velnor-lab/git/matching-refs/heads/tap-experiment")] = [{ ref: "refs/heads/tap-experiment", object: { sha: sha(1) } }];
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
