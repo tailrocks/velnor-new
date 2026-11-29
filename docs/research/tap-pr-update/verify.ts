@@ -372,6 +372,8 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const strictAMergeResponse = record(record(list(strictARecord.events).map(record).find((item) => item.type === "merge_directly")).response);
   const strictAMergedPr = record(record(strictAMergeResponse.data).mergePullRequest).pullRequest;
   const strictBFinalPr = pullRequest(strictB.final_pull_request);
+  const strictBLiveMerger = record(typeof ids.STRICT_B_PR === "number" ? livePulls.get(ids.STRICT_B_PR)?.merged_by : undefined);
+  check("strict-b live merger is the App", strictBLiveMerger.type === "Bot" && strictBLiveMerger.login === "tailrocks-lab-tap-bot[bot]");
   const strictBChecks = checkRunsOf(strictB.check_runs_after_rebuild);
   const strictBGreen = strictRequired.every((wanted) => strictBChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === strictBRecord.resultingHead && item.conclusion === "success"));
   const strictBCommit = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${String(ids.STRICT_B_HEAD_NEW)}`]));
@@ -1332,6 +1334,37 @@ function rulesetInventory(value: Json | undefined): RecordJson | undefined {
   return inventory;
 }
 
+function normalizedPolicy(value: Json | undefined): Json | undefined {
+  const policy = record(value);
+  if (typeof policy.name !== "string" || typeof policy.target !== "string" || typeof policy.enforcement !== "string" ||
+    policy.conditions === null || typeof policy.conditions !== "object" || Array.isArray(policy.conditions) ||
+    !Array.isArray(policy.rules) || !Array.isArray(policy.bypass_actors) ||
+    !policy.rules.every((rule) => typeof record(rule).type === "string") ||
+    !policy.bypass_actors.every((actor) => {
+      const item = record(actor);
+      if (typeof item.actor_type !== "string" || typeof item.bypass_mode !== "string") return false;
+      if (["Integration", "RepositoryRole", "Team", "User"].includes(item.actor_type)) return typeof item.actor_id === "number" && Number.isSafeInteger(item.actor_id) && item.actor_id > 0;
+      if (item.actor_type === "DeployKey") return item.actor_id === null;
+      if (item.actor_type === "OrganizationAdmin") return item.actor_id === undefined || item.actor_id === null || typeof item.actor_id === "number" && Number.isSafeInteger(item.actor_id);
+      return false;
+    })) return undefined;
+  const actors = policy.bypass_actors.map((actor) => {
+    const item = record(actor);
+    if (item.actor_type === "OrganizationAdmin") {
+      const { actor_id: _ignored, ...rest } = item;
+      return rest;
+    }
+    if (item.actor_type === "DeployKey") return { ...item, actor_id: null };
+    return item;
+  });
+  const normalize = (item: Json): Json => {
+    if (Array.isArray(item)) return item.map(normalize).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    if (item !== null && typeof item === "object") return Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, normalize(child)]));
+    return item;
+  };
+  return normalize({ name: policy.name, target: policy.target, enforcement: policy.enforcement, conditions: policy.conditions, rules: policy.rules, bypass_actors: actors });
+}
+
 function rulesetNames(value: Json | undefined): Json[] {
   return list(value).map((entry) => typeof entry === "string" ? entry : record(entry).name ?? null);
 }
@@ -1557,7 +1590,10 @@ async function main(): Promise<void> {
   const afterInventory = rulesetInventory(after.ruleset_inventory);
   const identityReadbacksMatch = frozenCapture || beforeInventory !== undefined && Object.entries(beforeInventory).every(([name, id]) => {
     const readback = record(ghMaybe(["api", `repos/tailrocks/velnor-lab/rulesets/${String(id)}`]));
-    return readback.id === id && readback.name === name;
+    const original = list(before.ruleset_inventory).map(record).find((entry) => entry.id === id && entry.name === name);
+    const restored = list(after.ruleset_inventory).map(record).find((entry) => entry.id === id && entry.name === name);
+    const policy = normalizedPolicy(original);
+    return readback.id === id && readback.name === name && policy !== undefined && equal(policy, normalizedPolicy(restored) ?? null) && equal(policy, normalizedPolicy(readback) ?? null);
   });
   check("created ruleset is absent and the baseline rulesets are retained",
     Array.isArray(liveRulePages) && liveRulePages.length > 0 && liveRulePages.every(Array.isArray) &&

@@ -101,12 +101,13 @@ function replay(change?: (fixture: Fixture) => void): { exit: number; stdout: st
 }
 
 function modernInventory(fixture: Fixture, inventory: ObjectJson[]): void {
+  const policies: ObjectJson[] = inventory.map((entry) => ({ ...entry, target: "branch", enforcement: "active", conditions: { ref_name: { include: ["~DEFAULT_BRANCH"], exclude: [] } }, rules: [{ type: "deletion" }], bypass_actors: [] }));
   for (const name of ["lab-before.json", "lab-after.json"]) {
     const snapshot = fixture.read(name);
-    snapshot.ruleset_inventory = inventory;
+    snapshot.ruleset_inventory = policies;
     fixture.write(name, snapshot);
   }
-  for (const entry of inventory) fixture.api[apiKey(`repos/tailrocks/velnor-lab/rulesets/${entry.id}`)] = entry;
+  for (const entry of policies) fixture.api[apiKey(`repos/tailrocks/velnor-lab/rulesets/${entry.id}`)] = structuredClone(entry);
 }
 
 test("the untouched HTTP 422 observation is a supported experimental FAIL", () => {
@@ -1175,13 +1176,87 @@ test("a merged negative-control claim without a timestamp is rejected", () => {
     withoutDirectRun(fixture);
     const negative = object(object(owned.observed).negative_control);
     const finalPull = object(negative.final_pull_request);
-    finalPull.mergedAt = null;
+    finalPull.mergedAt = "not-a-timestamp";
+    fixture.write("owned.json", owned);
     const live = object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]);
     live.merged_at = null;
   });
   expect(result.exit).not.toBe(0);
-  expect(result.stderr).not.toBe("");
+  expect(result.stderr).toContain("negative control creation follows setup and precedes required activity and its exact merge");
 }, 120_000);
+
+const invalidStrictMergers: ObjectJson[] = [{ login: "donbeave", type: "User" }, { login: "other[bot]", type: "Bot" }, { login: "tailrocks-lab-tap-bot[bot]", type: "User" }, { login: "tailrocks-lab-tap-bot[bot]" }];
+test.each(invalidStrictMergers)("strict-b success requires the typed live App merger: %j", (merger) => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/14")]).merged_by = merger;
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("strict-b live merger is the App");
+});
+
+test.each(["enforcement", "rule", "bypass", "baseline", "readback", "metadata"])("modern baseline policies require complete matching semantic readbacks: %s", (variant) => {
+    const result = replay((fixture) => {
+      const before = fixture.read("lab-before.json");
+      const entry = object((before.ruleset_inventory as Json[])[0]);
+      const live = object(fixture.api[apiKey(`repos/tailrocks/velnor-lab/rulesets/${entry.id}`)]);
+      if (variant === "enforcement") live.enforcement = "disabled";
+      if (variant === "rule") live.rules = [];
+      if (variant === "bypass") live.bypass_actors = [{ actor_id: 5, actor_type: "RepositoryRole", bypass_mode: "always" }];
+      if (variant === "baseline") delete entry.rules;
+      if (variant === "readback") delete live.conditions;
+      if (variant === "metadata") live.updated_at = "later";
+      fixture.write("lab-before.json", before);
+    });
+    if (variant === "metadata") expect(result.exit).toBe(0);
+    else {
+      expect(result.exit).not.toBe(0);
+      expect(result.stderr).toContain("baseline rulesets are retained");
+    }
+});
+
+test("modern baseline policies normalize documented DeployKey and OrganizationAdmin actors", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const before = fixture.read("lab-before.json");
+    const policies = before.ruleset_inventory as Json[];
+    const entry = object(policies[0]);
+    entry.bypass_actors = [
+      { actor_type: "DeployKey", actor_id: null, bypass_mode: "always" },
+      { actor_type: "OrganizationAdmin", bypass_mode: "always" },
+    ];
+    const after = fixture.read("lab-after.json");
+    after.ruleset_inventory = structuredClone(policies);
+    fixture.write("lab-before.json", before);
+    fixture.write("lab-after.json", after);
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/rulesets/${String(entry.id)}`)] = {
+      ...entry,
+      bypass_actors: [
+        { actor_type: "DeployKey", actor_id: null, bypass_mode: "always" },
+        { actor_type: "OrganizationAdmin", actor_id: 999, bypass_mode: "always" },
+      ],
+    };
+  });
+  expect(result.exit).toBe(0);
+  expect(result.stdout).toBe("evidence ok PASS\n");
+});
+
+test("modern baseline policies reject missing IDs for actor types that require them", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const before = fixture.read("lab-before.json");
+    const policies = before.ruleset_inventory as Json[];
+    const entry = object(policies[0]);
+    entry.bypass_actors = [{ actor_type: "User", bypass_mode: "always" }];
+    const after = fixture.read("lab-after.json");
+    after.ruleset_inventory = structuredClone(policies);
+    fixture.write("lab-before.json", before);
+    fixture.write("lab-after.json", after);
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/rulesets/${String(entry.id)}`)] = structuredClone(entry);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("baseline rulesets are retained");
+});
 
 function withoutDirectRun(fixture: Fixture): void {
   const dispatch = fixture.read("dispatch.json");
