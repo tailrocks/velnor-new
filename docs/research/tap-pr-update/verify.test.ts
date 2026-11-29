@@ -298,7 +298,7 @@ function syntheticPass(fixture: Fixture): void {
   const livePull = (number: number, head: string, time: number | null, merge: string | null): void => {
     const branch = ["fresh", "rerun", "strict-a", "strict-b", "owned", "negative-control"][number - 11];
     const actor = number === 16 ? { login: "donbeave", type: "User" } : { login: "tailrocks-lab-tap-bot[bot]", type: "Bot" };
-    fixture.api[apiKey(`repos/tailrocks/velnor-lab/pulls/${number}`)] = { number, node_id: `PR${number}`, state: "closed", user: actor, merged_by: time === null ? null : actor, head: { sha: head, ref: `velnor/formula/${branch}` }, base: { ref: "tap-experiment" }, merged_at: time === null ? null : timestamp(time), merge_commit_sha: merge };
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/pulls/${number}`)] = { number, node_id: `PR${number}`, state: "closed", user: actor, merged_by: time === null ? null : actor, head: { sha: head, ref: `velnor/formula/${branch}` }, base: { ref: "tap-experiment" }, created_at: timestamp(number === 16 ? 3600 : 0), merged_at: time === null ? null : timestamp(time), merge_commit_sha: merge };
   };
   const pullEvidence = (number: number, head: string, start: number, checkFailure = false): { checks: ObjectJson; runs: ObjectJson[] } => {
     const runs = checkPaths.map((path, index) => ({ id: 2000 + number * 20 + index + start, path, head_sha: head, event: "pull_request", pull_requests: [{ number }], created_at: timestamp(start + 5), check_suite_id: 5000 + number * 20 + index + start, status: "completed", conclusion: "success", run_attempt: 1 }));
@@ -332,10 +332,12 @@ function syntheticPass(fixture: Fixture): void {
   const strictBFinal = snapshot(14, sha(9), "MERGED", 1845, sha(10), "experiment strict-b one", { timelineItems: { nodes: [{ __typename: "AutoSquashEnabledEvent", createdAt: timestamp(1815), actor: bot }] } });
   livePull(13, sha(6), 1545, sha(8));
   livePull(14, sha(9), 1845, sha(10));
-  commit(sha(9), "experiment strict-b one", sha(8));
+  const rebuilt = commit(sha(9), "experiment strict-b one", sha(8));
+  object(object(rebuilt.commit).committer).date = timestamp(1808);
   commit(sha(6), "experiment strict-a one", sha(5));
   commit(sha(7), "experiment strict-b one", sha(5));
   fixture.api[apiKey(`repos/tailrocks/velnor-lab/contents/Formula/strict-a.txt?ref=${sha(8)}`)] = { path: "Formula/strict-a.txt" };
+  for (const head of [sha(7), sha(9)]) fixture.api[apiKey(`repos/tailrocks/velnor-lab/contents/Formula/strict-b.txt?ref=${head}`)] = { path: "Formula/strict-b.txt", encoding: "base64", content: "b25lCg==" };
   const dispatchSummary = (index: number): ObjectJson => ({ run_id: 100 + index, record: records[index] ?? {} });
   fixture.write("strict.json", { status: "pass", observed: { dispatches: [4, 5, 6, 7].map(dispatchSummary), strict_a: { run_id: 106, record: strictARecord, base_sha: sha(5), pre_merge_pull_request: strictAPre, final_pull_request: strictAFinal, check_runs: strictAChecks.checks }, strict_b: { run_id: 107, record: strictBRecord, base_sha: sha(5), old_head: sha(7), pre_merge_pull_request: strictBPre, final_pull_request: strictBFinal, check_runs_before_merge: strictBOldChecks.checks, check_runs_after_rebuild: strictBNewChecks.checks, workflow_runs: strictBNewChecks.runs } } });
   const ownedChecks = pullEvidence(15, sha(11), 2100);
@@ -702,7 +704,7 @@ function missingRun(fixture: Fixture): void {
   const observed = object(dispatch.observed);
   delete observed.terminal_at;
   const body = { status: "404", message: "Not Found" };
-  const stdout = `HTTP/2 404 Not Found\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`;
+  const stdout = `HTTP/2 404 Not Found\r\nDate: ${new Date(timestamp(901)).toUTCString()}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(body)}`;
   const stderr = "Not Found (HTTP 404)";
   observed.missing_run = { argv: ["gh", "api", "--include", "repos/tailrocks/velnor-lab/actions/runs/100"], checked_at: timestamp(901), http_status: 404, exit_code: 1, body, stdout, stderr };
   dispatch.reason = "measurement 2 failed: missing workflow run";
@@ -1037,3 +1039,227 @@ test("a modified legacy capture cannot use the frozen exception", () => {
     fixture.dispose();
   }
 });
+
+function requiredEntries(value: Json | undefined): ObjectJson[] {
+  const entries = object(value).check_runs;
+  if (!Array.isArray(entries)) throw new Error("Expected check runs");
+  return entries.map(object);
+}
+
+test("owned approval reuses the original head checks", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const file = fixture.read("owned.json");
+    const observed = object(file.observed);
+    object(observed.owned_approved).check_runs = object(observed.owned_first).check_runs;
+    fixture.write("owned.json", file);
+  });
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+});
+
+for (const variant of ["head", "time", "id"] as const) {
+  test(`owned approval rejects reused checks with mismatched ${variant}`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const file = fixture.read("owned.json");
+      const observed = object(file.observed);
+      const checks = JSON.parse(JSON.stringify(object(observed.owned_first).check_runs)) as Json;
+      const entry = requiredEntries(checks)[0];
+      if (entry === undefined) throw new Error("Expected check");
+      if (variant === "head") entry.head_sha = sha(12);
+      else if (variant === "time") entry.completed_at = timestamp(3001);
+      else entry.id = 999999;
+      object(observed.owned_approved).check_runs = checks;
+      fixture.write("owned.json", file);
+    });
+    expect(result.exit).not.toBe(0);
+  });
+}
+
+for (const variant of ["changed", "wrong", "missing"] as const) {
+  test(`strict rebuild rejects ${variant} immutable payload`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const oldKey = apiKey(`repos/tailrocks/velnor-lab/contents/Formula/strict-b.txt?ref=${sha(7)}`);
+      const newKey = apiKey(`repos/tailrocks/velnor-lab/contents/Formula/strict-b.txt?ref=${sha(9)}`);
+      if (variant === "missing") delete fixture.api[newKey];
+      else {
+        object(fixture.api[newKey]).content = "dHdvCg==";
+        if (variant === "wrong") object(fixture.api[oldKey]).content = "dHdvCg==";
+      }
+    });
+    expect(result.exit).not.toBe(0);
+  });
+}
+
+for (const variant of ["swapped", "detached"] as const) {
+  test(`rebuilt required Actions checks reject ${variant} workflow suites`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const file = fixture.read("strict.json");
+      const strict = object(object(file.observed).strict_b);
+      const runs = strict.workflow_runs;
+      if (!Array.isArray(runs)) throw new Error("Expected workflow runs");
+      const entries = runs.map(object);
+      const first = entries[0];
+      const second = entries[1];
+      if (first === undefined || second === undefined) throw new Error("Expected two workflow runs");
+      const firstSuite = first.check_suite_id;
+      const secondSuite = second.check_suite_id;
+      first.check_suite_id = variant === "swapped" ? secondSuite ?? null : 98761;
+      second.check_suite_id = variant === "swapped" ? firstSuite ?? null : 98762;
+      fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(9)}&per_page=100`)] = [{ workflow_runs: runs }];
+      fixture.write("strict.json", file);
+    });
+    expect(result.exit).not.toBe(0);
+  });
+}
+
+test("negative control creation must be within the experiment", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/16")]).created_at = "2026-11-29T08:00:00Z";
+  });
+  expect(result.exit).not.toBe(0);
+});
+
+test("missing-run response must corroborate the claimed deadline", () => {
+  const result = replay((fixture) => {
+    missingRun(fixture);
+    const dispatch = fixture.read("dispatch.json");
+    const missing = object(object(dispatch.observed).missing_run);
+    missing.stdout = String(missing.stdout).replace(new Date(timestamp(901)).toUTCString(), new Date(timestamp(60)).toUTCString());
+    fixture.write("dispatch.json", dispatch);
+  });
+  expect(result.exit).not.toBe(0);
+});
+
+for (const which of ["fresh", "rerun", "strict"] as const) {
+  test(`${which} enablement belongs to its dispatch lifecycle`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const file = fixture.read(`${which}.json`);
+      const observed = object(file.observed);
+      if (which === "rerun") {
+        for (const key of ["a", "b"]) object(object(object(observed[key]).pull_request).autoMergeRequest).enabledAt = timestamp(299);
+      } else {
+        const pr = which === "fresh" ? object(observed.pull_request) : object(object(observed.strict_b).final_pull_request);
+        object(pr.timelineItems).nodes = [{ __typename: "AutoSquashEnabledEvent", createdAt: timestamp(which === "fresh" ? -1 : 1540), actor: bot }];
+      }
+      fixture.write(`${which}.json`, file);
+    });
+    expect(result.exit).not.toBe(0);
+  });
+}
+
+for (const [which, start] of [["fresh", 0], ["rerun", 300], ["strict", 1800]] as const) {
+  test(`${which} requires Other required to remain pending at enablement`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const file = fixture.read(`${which}.json`);
+      const observed = object(file.observed);
+      const checks = which === "fresh" ? observed.check_runs : which === "rerun" ? object(observed.a).check_runs : object(observed.strict_b).check_runs_after_rebuild;
+      const other = requiredEntries(checks).find((entry) => entry.name === "Other required");
+      if (other === undefined) throw new Error("Expected Other required");
+      other.completed_at = timestamp(start + 5);
+      const head = which === "fresh" ? sha(1) : which === "rerun" ? sha(3) : sha(9);
+      const live = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${head}/check-runs?per_page=100`)];
+      if (!Array.isArray(live)) throw new Error("Expected live checks");
+      const liveOther = requiredEntries(live[0]).find((entry) => entry.name === "Other required");
+      if (liveOther === undefined) throw new Error("Expected live Other required");
+      liveOther.completed_at = timestamp(start + 5);
+      fixture.write(`${which}.json`, file);
+    });
+    expect(result.exit).not.toBe(0);
+  });
+}
+
+test("response receipt may follow fresh run startup and enablement", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const file = fixture.read("dispatch.json");
+    const observed = object(file.observed);
+    observed.accepted_at = timestamp(20);
+    observed.stdout = String(observed.stdout).replace(new Date(timestamp(0)).toUTCString(), new Date(timestamp(20)).toUTCString());
+    fixture.write("dispatch.json", file);
+  });
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+});
+
+test("strict enablement cannot precede the rebuilt commit", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const commit = object(fixture.api[apiKey(`repos/tailrocks/velnor-lab/commits/${sha(9)}`)]);
+    object(object(commit.commit).committer).date = timestamp(1820);
+  });
+  expect(result.exit).not.toBe(0);
+});
+
+for (const variant of ["missing", "after-observation"] as const) {
+  test(`missing-run response rejects ${variant} Date`, () => {
+    const result = replay((fixture) => {
+      missingRun(fixture);
+      const file = fixture.read("dispatch.json");
+      const missing = object(object(file.observed).missing_run);
+      missing.stdout = variant === "missing" ? String(missing.stdout).replace(/Date: [^\r\n]+\r\n/, "") :
+        String(missing.stdout).replace(new Date(timestamp(901)).toUTCString(), new Date(timestamp(910)).toUTCString());
+      fixture.write("dispatch.json", file);
+    });
+    expect(result.exit).not.toBe(0);
+  });
+}
+
+test("missing-run response accepts second precision at the deadline", () => {
+  const result = replay((fixture) => {
+    missingRun(fixture);
+    const file = fixture.read("dispatch.json");
+    const observed = object(file.observed);
+    observed.accepted_at = "2026-11-29T09:00:00.500Z";
+    const missing = object(observed.missing_run);
+    missing.checked_at = "2026-11-29T09:15:00.500Z";
+    missing.stdout = String(missing.stdout).replace(new Date(timestamp(901)).toUTCString(), new Date(timestamp(900)).toUTCString());
+    fixture.write("dispatch.json", file);
+  });
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("DCO does not need an Actions workflow suite", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const file = fixture.read("strict.json");
+    const checks = object(object(file.observed).strict_b).check_runs_after_rebuild;
+    const dco = requiredEntries(checks).find((entry) => entry.name === "DCO");
+    if (dco === undefined) throw new Error("Expected DCO");
+    dco.check_suite = { id: 123456 };
+    const live = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(9)}/check-runs?per_page=100`)];
+    if (!Array.isArray(live)) throw new Error("Expected live checks");
+    const liveDco = requiredEntries(live[0]).find((entry) => entry.name === "DCO");
+    if (liveDco === undefined) throw new Error("Expected live DCO");
+    liveDco.check_suite = { id: 123456 };
+    fixture.write("strict.json", file);
+  });
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok PASS");
+});
+
+for (const [which, head, start] of [["fresh", 1, 0], ["rerun", 3, 300], ["strict", 9, 1800]] as const) {
+  test(`${which} permits Formula and DCO completion before enablement`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const file = fixture.read(`${which}.json`);
+      const observed = object(file.observed);
+      const checks = which === "fresh" ? observed.check_runs : which === "rerun" ? object(observed.a).check_runs : object(observed.strict_b).check_runs_after_rebuild;
+      const live = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(head)}/check-runs?per_page=100`)];
+      if (!Array.isArray(live)) throw new Error("Expected live checks");
+      for (const entries of [requiredEntries(checks), requiredEntries(live[0])]) {
+        for (const entry of entries.filter((item) => item.name === "Formula checks" || item.name === "DCO")) entry.completed_at = timestamp(start + 5);
+      }
+      fixture.write(`${which}.json`, file);
+    });
+    expect(result.exit).toBe(0);
+    expect(result.stdout.trim()).toBe("evidence ok PASS");
+  });
+}

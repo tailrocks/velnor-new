@@ -241,7 +241,7 @@ function enabledBeforeChecks(time: Json | undefined, checks: Json | undefined, h
     checkRunsOf(checks).filter((item) => item.name === name && record(item.app).id === app && item.head_sha === head));
   return enabledAt !== undefined && required.every((matching) =>
     matching.length > 0 && matching.every((item) => item.status === "completed" && captureTimestamp(item.completed_at) !== undefined)) &&
-    required.some((matching) => matching.some((item) => (captureTimestamp(item.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt));
+    required[1]?.some((item) => (captureTimestamp(item.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt) === true;
 }
 
 function enableEvent(pr: RecordJson): Json | undefined {
@@ -376,6 +376,11 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const strictBGreen = strictRequired.every((wanted) => strictBChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === strictBRecord.resultingHead && item.conclusion === "success"));
   const strictBCommit = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${String(ids.STRICT_B_HEAD_NEW)}`]));
   const strictAFormula = ghMaybe(["api", `repos/tailrocks/velnor-lab/contents/Formula/strict-a.txt?ref=${String(ids.STRICT_A_MERGE)}`]);
+  const strictBContentMatches = [strictB.old_head, ids.STRICT_B_HEAD_NEW].every((head) => {
+    if (!fullSha(head)) return false;
+    const content = record(ghMaybe(["api", `repos/tailrocks/velnor-lab/contents/Formula/strict-b.txt?ref=${str(head)}`]));
+    return content.path === "Formula/strict-b.txt" && content.encoding === "base64" && str(content.content).replace(/\s/g, "") === "b25lCg==";
+  });
   const initialParentsMatch = [strictAPr, strictBPr].every((pr) => {
     if (!fullSha(pr.headRefOid)) return false;
     const commit = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${str(pr.headRefOid)}`]));
@@ -386,7 +391,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   check("strict stale queue rebuilt on live merged parent", strictB.old_head === strictBPr.headRefOid && strictBRecord.leaseSha === strictB.old_head &&
     strictBRecord.resultingHead === ids.STRICT_B_HEAD_NEW && fullSha(ids.STRICT_B_HEAD_NEW) && strictBCommit.sha === ids.STRICT_B_HEAD_NEW &&
     str(record(list(strictBCommit.parents)[0]).sha) === ids.STRICT_A_MERGE &&
-    record(strictAFormula).path === "Formula/strict-a.txt" && strictBRecord.path === "enabled" && strictBGreen &&
+    record(strictAFormula).path === "Formula/strict-a.txt" && strictBContentMatches && strictBRecord.path === "enabled" && strictBGreen &&
     strictBFinalPr.state === "MERGED" && captureTimestamp(strictBFinalPr.mergedAt) !== undefined &&
     enabledBeforeChecks(enableEvent(strictBFinalPr), strictB.check_runs_after_rebuild, strictBRecord.resultingHead));
 
@@ -581,7 +586,10 @@ function parseDispatchCapture(observed: RecordJson, runId: Json | undefined, now
 
   const missing = record(observed.missing_run);
   const checkedAt = captureTimestamp(missing.checked_at);
+  const missingDate = /^Date:\s*([^\r\n]+)\r?$/im.exec(str(missing.stdout))?.[1];
+  const missingResponseAt = missingDate === undefined ? Number.NaN : Date.parse(missingDate);
   if (checkedAt === undefined || checkedAt - acceptedAt < dispatchWaitMs || checkedAt > now ||
+    !Number.isFinite(missingResponseAt) || missingResponseAt + 999 < acceptedAt + dispatchWaitMs || missingResponseAt > checkedAt + 999 ||
     observed.terminal_at !== undefined || observed.record_line !== undefined ||
     observed.conclusion !== undefined || observed.event !== undefined || observed.head_sha !== undefined ||
     !equal(list(missing.argv), ["gh", ...dispatchRunLookupArgs(runId)]) ||
@@ -894,6 +902,7 @@ function checkChecksReadback(
         typeof entry.id === "number" && item.id === entry.id && item.head_sha === entry.head_sha &&
         item.name === entry.name && record(item.app).id === record(entry.app).id &&
         item.status === entry.status && item.conclusion === entry.conclusion &&
+        (record(entry.app).id !== 15368 || record(item.check_suite).id === record(entry.check_suite).id) &&
         captureTimestamp(item.completed_at) === captureTimestamp(entry.completed_at))) &&
       (!needsGreen || completedChecks(live, head, window.start, window.end) && completedChecks(observed.check_runs, head, window.start, window.end)));
   }
@@ -908,6 +917,15 @@ function checkChecksReadback(
     };
     const measured = list(observed.workflow_runs).map(record).filter(relevant);
     const current = live.filter((entry) => relevant(entry) && attributable(entry));
+    const currentChecks = needsWorkflows ? checkRunsOf(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${str(head)}/check-runs?per_page=100`])) : [];
+    const pairedSuites = checkWorkflowPaths.map((path, index) => measured.filter((run) =>
+      str(run.path).split("@")[0] === path && typeof run.check_suite_id === "number" &&
+      current.some((item) => item.id === run.id && item.check_suite_id === run.check_suite_id) &&
+      checkRunsOf(observed.check_runs).some((item) => item.name === requiredChecks[index]?.name &&
+        record(item.app).id === 15368 && item.head_sha === head && record(item.check_suite).id === run.check_suite_id &&
+        item.status === "completed" && item.conclusion === "success" &&
+        currentChecks.some((liveCheck) =>
+          liveCheck.id === item.id && record(liveCheck.check_suite).id === run.check_suite_id))));
     check("live workflow runs agree with measured IDs, heads and timestamps",
       measured.every((entry) => attributable(entry) && current.some((item) =>
         typeof entry.id === "number" && entry.id === item.id && entry.check_suite_id === item.check_suite_id &&
@@ -915,7 +933,8 @@ function checkChecksReadback(
         captureTimestamp(entry.created_at) === captureTimestamp(item.created_at))) &&
       (!needsWorkflows || checkWorkflowPaths.every((path) =>
         measured.some((entry) => str(entry.path).split("@")[0] === path) && current.some((entry) => str(entry.path).split("@")[0] === path)) &&
-        current.every((entry) => entry.status === "completed" && entry.conclusion === "success")));
+        current.every((entry) => entry.status === "completed" && entry.conclusion === "success") &&
+        pairedSuites[0]?.some((first) => pairedSuites[1]?.some((second) => first.check_suite_id !== second.check_suite_id)) === true));
   }
 }
 
@@ -959,6 +978,7 @@ function checkMeasurementReadbacks(
     const freshPr = pullRequest(fresh.pull_request);
     const firstAt = start(first);
     const lastAt = captureTimestamp(freshPr.mergedAt) ?? endedByNext("fresh.json");
+    if (passed("fresh.json")) check("fresh enablement belongs to its dispatch run", within(enableEvent(freshPr), firstAt, first?.capture.terminalAt ?? 0));
     verifyPull({ snapshot: freshPr, number: ids.FRESH_PR, head: ids.FRESH_HEAD, start: firstAt, end: endedByNext("fresh.json"), final: passed("fresh.json") });
     verifyRecord(fresh.record, ids.FRESH_PR, ids.FRESH_HEAD);
     checkChecksReadback(fresh, ids.FRESH_HEAD, ids.FRESH_PR, { start: firstAt, end: lastAt }, passed("fresh.json"), passed("fresh.json"));
@@ -970,6 +990,7 @@ function checkMeasurementReadbacks(
   const rerun = observed("rerun.json");
   const rerunRuns = attempts("rerun.json");
   const rerunFirst = pullRequest(record(rerun.a).pull_request);
+  if (passed("rerun.json")) check("held enablement belongs to its dispatch run", within(record(rerunFirst.autoMergeRequest).enabledAt, start(rerunRuns[0]), rerunRuns[0]?.capture.terminalAt ?? 0));
   for (const [index, key] of ["a", "b", "c"].entries()) {
     const observation = record(rerun[key]);
     if (Object.keys(observation).length === 0) continue;
@@ -1015,6 +1036,15 @@ function checkMeasurementReadbacks(
       verifyPull({ snapshot: pullRequest(observation.final_pull_request), number, head: newHead, start: mergeTime, end: endedByNext("strict.json"), final: passed("strict.json") });
     } else {
       const final = pullRequest(observation.final_pull_request);
+      if (passed("strict.json")) {
+        const rebuilt = apiObject(gh(["api", `repos/tailrocks/velnor-lab/commits/${str(newHead)}`]));
+        const rebuiltAt = captureTimestamp(record(record(rebuilt.commit).committer).date);
+        const strictAMergedAt = captureTimestamp(pullRequest(record(strict.strict_a).final_pull_request).mergedAt);
+        const enabledAt = captureTimestamp(enableEvent(final));
+        check("rebuilt enablement follows its dispatch, merged parent and rebuilt commit", enabledAt !== undefined &&
+          strictAMergedAt !== undefined && rebuiltAt !== undefined && enabledAt >= strictAMergedAt && enabledAt >= rebuiltAt &&
+          within(enableEvent(final), mergeTime, mergeAttempt?.capture.terminalAt ?? 0));
+      }
       verifyPull({ snapshot: final, number, head: newHead, start: mergeTime, end: endedByNext("strict.json"), final: passed("strict.json") });
       checkChecksReadback({ check_runs: observation.check_runs_after_rebuild, workflow_runs: observation.workflow_runs }, newHead, number,
         { start: mergeTime, end: captureTimestamp(final.mergedAt) ?? endedByNext("strict.json") }, passed("strict.json"), passed("strict.json"));
@@ -1033,7 +1063,19 @@ function checkMeasurementReadbacks(
     const lastAt = acceptedAt(captures("owned.json")[index + 1]) ?? endedByNext("owned.json");
     verifyPull({ snapshot, number: ids.OWNED_PR, head, start: start(ownedRuns[index]), end: lastAt, final: key === "owned_stale" && passed("owned.json") });
     verifyRecord(observation.record, ids.OWNED_PR, head);
-    checkChecksReadback(observation, head, ids.OWNED_PR, { start: start(ownedRuns[index]), end: lastAt }, key === "owned_first" && passed("owned.json"));
+    const checksStart = key === "owned_approved" ? start(ownedRuns[0]) : start(ownedRuns[index]);
+    const checksEnd = key === "owned_approved" ? acceptedAt(captures("owned.json")[1]) ?? 0 : lastAt;
+    if (key === "owned_approved" && observation.check_runs !== undefined) {
+      const original = checkRunsOf(record(owned.owned_first).check_runs);
+      const reused = checkRunsOf(observation.check_runs);
+      check("unchanged owned head reuses its original required checks", requiredChecks.every(({ name, app }) => {
+        const before = original.filter((item) => item.name === name && record(item.app).id === app);
+        const after = reused.filter((item) => item.name === name && record(item.app).id === app);
+        return before.length === 1 && after.length === 1 && before[0]?.id === after[0]?.id &&
+          before[0]?.head_sha === after[0]?.head_sha && before[0]?.completed_at === after[0]?.completed_at;
+      }));
+    }
+    checkChecksReadback(observation, head, ids.OWNED_PR, { start: checksStart, end: checksEnd }, key === "owned_first" && passed("owned.json"));
     if (key === "owned_first") checkOwnedWait(observation, { number: ids.OWNED_PR, head, start: start(ownedRuns[index]), end: lastAt }, passed("owned.json"));
   }
   const negative = record(owned.negative_control);
@@ -1538,12 +1580,16 @@ async function main(): Promise<void> {
     livePulls !== undefined && initialPulls !== undefined && equal(livePulls, initialPulls));
   let recordedPullsClosed = true;
   const closedPulls = new Map<number, RecordJson>();
+  const setupTime = captureTimestamp(record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${ids.SETUP_PR}`])).merged_at);
+  const directCapture = recordedDispatches.find(({ slot }) => slot.probe === "direct-control")?.capture;
+  const experimentEnd = directCapture === undefined || directCapture.kind === "rejected" ? now : directCapture.acceptedAt;
   for (const number of createdPrs) {
     const pull = record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${number}`]));
     const branchesById: [string, string][] = [["FRESH_PR", "fresh"], ["RERUN_PR", "rerun"], ["STRICT_A_PR", "strict-a"], ["STRICT_B_PR", "strict-b"], ["OWNED_PR", "owned"], ["NEG_PR", "negative-control"]];
     const branch = branchesById.find(([key]) => ids[key] === number)?.[1];
     const expectedRef = `velnor/formula/${branch}`;
     const attributed = branch === "negative-control" ? ids.NEG_HEAD === record(pull.head).sha &&
+      setupTime !== undefined && within(pull.created_at, setupTime, experimentEnd) &&
       pullRequest(record(record(files["owned.json"].observed).negative_control).pull_request).headRefOid === ids.NEG_HEAD :
       recordedDispatches.some(({ evidence }) => evidenceRecord(evidence.record_line).pullRequestNumber === number);
     recordedPullsClosed &&= pull.number === number && pull.state === "closed" && branch !== undefined &&
