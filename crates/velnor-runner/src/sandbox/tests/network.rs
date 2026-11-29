@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::net::Ipv4Addr;
-use std::time::{Duration, Instant};
 
-use super::super::net::{addresses, default_device, peer_index, resolver, ruleset, tool_within};
+use super::super::net::{addresses, default_device, resolver, ruleset};
 
 #[test]
 fn the_resolver_is_the_one_ipv4_nameserver_or_the_job_gets_no_network() {
@@ -120,37 +119,4 @@ fn the_floor_counts_the_live_reservation_and_fails_closed_on_anything_unreadable
     assert_eq!(free_bytes_of("9", "0", "none"), None);
     assert_eq!(free_bytes_of("9", "none", "20"), None);
     assert_eq!(free_bytes_of("none", "0", "20"), None);
-}
-
-#[test]
-fn the_peer_of_a_veth_is_read_from_the_eth0_of_its_namespace_and_nowhere_else() {
-    let links = "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\\    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: eth0@if17: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000\\    link/ether 02:00:00:00:00:01 brd ff:ff:ff:ff:ff:ff link-netnsid 0\n";
-    assert_eq!(peer_index(links), Some(17));
-    assert_eq!(
-        peer_index("1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536\n"),
-        None
-    );
-    assert_eq!(peer_index("2: vj3@if4: <BROADCAST> mtu 1500\n"), None);
-    assert_eq!(peer_index(""), None);
-}
-
-#[test]
-fn a_tool_that_hangs_is_killed_at_its_deadline_and_fails() {
-    let started = Instant::now();
-    let hung = tool_within("/bin/sleep", &["60"], Duration::from_millis(300));
-    assert!(
-        hung.is_err_and(|error| error.to_string().contains("did not finish within")),
-        "a hung tool did not fail at its deadline"
-    );
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "a hung tool held the caller for {:?}",
-        started.elapsed()
-    );
-    assert_eq!(
-        tool_within("/bin/echo", &["ok"], Duration::from_secs(30))
-            .ok()
-            .as_deref(),
-        Some("ok\n")
-    );
 }

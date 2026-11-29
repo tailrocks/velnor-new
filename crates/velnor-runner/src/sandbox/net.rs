@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read, Write};
+use std::fs::File;
+use std::io::ErrorKind;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail, ensure};
-use rustix::fs::{FlockOperation, flock};
+use anyhow::{Context, Result, bail};
 
 use super::layout::root_of;
 use super::{NET_LOCK, RESOLV_CONF};
+
+pub(super) mod tool;
+
+use tool::{LOCK_WAIT, NetError, TOOL_DEADLINE, lock_within, tool, tool_with_input};
 
 const IP: &str = "/usr/sbin/ip";
 const NFT: &str = "/usr/sbin/nft";
@@ -26,8 +27,6 @@ const SLOTS: u32 = 1 << 15;
 const FORWARDING: &str = "/proc/sys/net/ipv4/ip_forward";
 const SLOT_FILE: &str = "slot";
 const PEER_PREFIX: &str = "eth0@if";
-const TOOL_DEADLINE: Duration = Duration::from_secs(30);
-const TOOL_POLL: Duration = Duration::from_millis(10);
 const REJECTED: [&str; 13] = [
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -121,87 +120,13 @@ table inet {TABLE} {{\n\
     )
 }
 
-fn drained(stream: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut stream) = stream {
-            let _ = stream.read_to_end(&mut bytes);
-        }
-        bytes
-    })
-}
-
-fn tool(program: &str, arguments: &[&str]) -> Result<String> {
-    tool_within(program, arguments, TOOL_DEADLINE)
-}
-
-pub(super) fn tool_within(program: &str, arguments: &[&str], deadline: Duration) -> Result<String> {
-    let mut child = Command::new(program)
-        .args(arguments)
-        .env_clear()
-        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("run {program}"))?;
-    let stdout = drained(child.stdout.take());
-    let stderr = drained(child.stderr.take());
-    let limit = Instant::now() + deadline;
-    let status = loop {
-        if let Some(status) = child
-            .try_wait()
-            .with_context(|| format!("wait for {program}"))?
-        {
-            break status;
-        }
-        if Instant::now() >= limit {
-            let _ = child.kill();
-            let _ = child.wait();
-            bail!(
-                "{program} {} did not finish within {} s",
-                arguments.join(" "),
-                deadline.as_secs()
-            );
-        }
-        std::thread::sleep(TOOL_POLL);
-    };
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
-    ensure!(
-        status.success(),
-        "{program} {} failed: {}",
-        arguments.join(" "),
-        String::from_utf8_lossy(&stderr).trim()
-    );
-    Ok(String::from_utf8_lossy(&stdout).into_owned())
-}
-
 fn load_ruleset() -> Result<()> {
     let resolv =
         std::fs::read_to_string(RESOLV_CONF).with_context(|| format!("read {RESOLV_CONF}"))?;
     let device = default_device(&tool(IP, &["-4", "route", "show", "default"])?)?;
     let text = ruleset(resolver(&resolv)?, &device);
-    let mut child = Command::new(NFT)
-        .args(["-f", "-"])
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .context("run nft")?;
-    child
-        .stdin
-        .take()
-        .context("open the nft input")?
-        .write_all(text.as_bytes())
-        .context("write the nft ruleset")?;
-    let finished = child.wait_with_output().context("wait for nft")?;
-    ensure!(
-        finished.status.success(),
-        "nft refused the job ruleset: {}",
-        String::from_utf8_lossy(&finished.stderr).trim()
-    );
+    tool_with_input(NFT, &["-f", "-"], Some(text.as_bytes()), TOOL_DEADLINE)
+        .context("nft refused the job ruleset")?;
     std::fs::write(FORWARDING, "1").context("enable IPv4 forwarding")
 }
 
@@ -210,14 +135,7 @@ fn in_use(slot: u32) -> bool {
 }
 
 fn lock_slots() -> Result<File> {
-    let lock = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(NET_LOCK)
-        .with_context(|| format!("open {NET_LOCK}; provision the machine first"))?;
-    flock(&lock, FlockOperation::LockExclusive).context("lock the network slots")?;
-    Ok(lock)
+    lock_within(Path::new(NET_LOCK), LOCK_WAIT)
 }
 
 fn take_slot(reservation: u64) -> Result<u32> {
@@ -296,9 +214,10 @@ fn ignoring_absence(result: Result<String>) -> Result<()> {
     match result {
         Ok(_) => Ok(()),
         Err(error)
-            if error.to_string().contains("Cannot find device")
-                || error.to_string().contains("No such file")
-                || error.to_string().contains("Cannot open network namespace") =>
+            if error.downcast_ref::<NetError>().is_none()
+                && (error.to_string().contains("Cannot find device")
+                    || error.to_string().contains("No such file")
+                    || error.to_string().contains("Cannot open network namespace")) =>
         {
             Ok(())
         }
@@ -307,25 +226,33 @@ fn ignoring_absence(result: Result<String>) -> Result<()> {
 }
 
 pub(super) fn peer_index(links: &str) -> Option<u32> {
-    links
-        .split_whitespace()
-        .find_map(|field| field.strip_prefix(PEER_PREFIX))
-        .and_then(|digits| digits.trim_end_matches(':').parse().ok())
+    links.lines().find_map(|line| {
+        line.split_whitespace()
+            .nth(1)?
+            .strip_prefix(PEER_PREFIX)?
+            .trim_end_matches(':')
+            .parse()
+            .ok()
+    })
+}
+
+pub(super) const fn owned_by(index: Option<u32>, peer: Option<u32>) -> bool {
+    matches!((index, peer), (Some(index), Some(peer)) if index == peer)
 }
 
 fn owns(reservation: u64, slot: u32) -> Result<bool> {
-    let Ok(index) = std::fs::read_to_string(
+    let index = std::fs::read_to_string(
         Path::new("/sys/class/net")
             .join(veth_name(slot))
             .join("ifindex"),
-    ) else {
-        return Ok(false);
-    };
-    if !netns_path(reservation).exists() {
+    )
+    .ok()
+    .and_then(|text| text.trim().parse::<u32>().ok());
+    if index.is_none() || !netns_path(reservation).exists() {
         return Ok(false);
     }
     let links = tool(IP, &["-n", &netns_name(reservation), "-o", "link", "show"])?;
-    Ok(index.trim().parse::<u32>().ok() == peer_index(&links))
+    Ok(owned_by(index, peer_index(&links)))
 }
 
 pub(super) fn down(reservation: u64) -> Result<()> {
