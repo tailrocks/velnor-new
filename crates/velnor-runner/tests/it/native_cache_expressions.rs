@@ -40,10 +40,9 @@ fn expression(source: &str) -> Value {
 
 fn refused_when_the_step_runs(run: &Run, store: &Store) -> Result<()> {
     assert_eq!(run.ran.code, Some(1), "{}", run.ran.stdout);
-    let stdout = run.ran.stdout.to_ascii_lowercase();
     assert!(
-        stdout.contains(
-            "unsupported: actions/cache input 'enablecrossosarchive' is not supported by velnor-runner"
+        run.ran.stdout.contains(
+            "unsupported: actions/cache input 'enableCrossOsArchive' is not supported by velnor-runner"
         ),
         "{}",
         run.ran.stdout
@@ -86,5 +85,24 @@ fn an_expression_with_supported_inputs_saves() -> Result<()> {
     assert!(run.succeeded(), "{}", run.ran.stdout);
     assert!(run.ran.has_line("Cache saved with key: k-expr"));
     assert_eq!(store.entries()?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn an_unsupported_input_is_named_as_written_when_the_step_runs() -> Result<()> {
+    let (run, _store) = run_with(|inputs| {
+        *inputs =
+            expression(r#"fromJSON('{"path":"data","key":"k","enableCrossOsArchive":"true"}')"#);
+    })?;
+    assert!(
+        run.ran.stdout.contains("'enableCrossOsArchive'"),
+        "{}",
+        run.ran.stdout
+    );
+    assert!(
+        !run.ran.stdout.contains("'enablecrossosarchive'"),
+        "{}",
+        run.ran.stdout
+    );
     Ok(())
 }
