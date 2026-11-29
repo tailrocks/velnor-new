@@ -12,7 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, Result, bail};
-use rustix::fs::{AtFlags, FileType, Mode, OFlags, mkdirat, openat, readlinkat, statat, unlinkat};
+use rustix::fs::{AtFlags, Mode, OFlags, mkdirat, openat, readlinkat, unlinkat};
 use rustix::io::Errno;
 use zip::ZipArchive;
 use zip::read::Config;
@@ -24,7 +24,16 @@ use super::{MAX_EXTRACTED_BYTES, MAX_MEMBERS, copy};
 mod tests;
 
 const MAX_LINK_HOPS: usize = 40;
-const DIRECTORY: OFlags = OFlags::RDONLY
+const MAX_COMPONENTS: usize = 128;
+
+#[cfg(target_os = "linux")]
+const HANDLE: OFlags = OFlags::PATH;
+#[cfg(target_os = "macos")]
+const HANDLE: OFlags = OFlags::from_bits_retain(libc::O_SEARCH as u32);
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+const HANDLE: OFlags = OFlags::RDONLY;
+
+const DIRECTORY: OFlags = HANDLE
     .union(OFlags::DIRECTORY)
     .union(OFlags::NOFOLLOW)
     .union(OFlags::CLOEXEC);
@@ -44,6 +53,7 @@ struct Root {
 }
 
 enum Step {
+    Root,
     Enter(OsString),
     Up,
 }
@@ -53,6 +63,20 @@ fn leaves(relative: &Path) -> anyhow::Error {
         "artifact entry '{}' leads through a symbolic link outside the destination directory",
         relative.display()
     )
+}
+
+fn too_deep(relative: &Path) -> anyhow::Error {
+    anyhow::anyhow!(
+        "artifact entry '{}' is nested deeper than {MAX_COMPONENTS} path components",
+        relative.display()
+    )
+}
+
+fn check_depth(relative: &Path) -> Result<()> {
+    if relative.components().count() > MAX_COMPONENTS {
+        return Err(too_deep(relative));
+    }
+    Ok(())
 }
 
 fn open_root(destination: &Path) -> Result<Root> {
@@ -81,7 +105,9 @@ fn link_steps(root: &Root, target: &[u8], relative: &Path) -> Result<Vec<Step>> 
         let inside = target
             .strip_prefix(&root.path)
             .map_err(|_| leaves(relative))?;
-        return steps_of(inside, relative);
+        let mut steps = vec![Step::Root];
+        steps.extend(steps_of(inside, relative)?);
+        return Ok(steps);
     }
     steps_of(target, relative)
 }
@@ -97,6 +123,15 @@ fn ensure_dir(root: &Root, relative: &Path) -> Result<OwnedFd> {
     let mut hops = 0_usize;
     while let Some(step) = pending.pop_front() {
         let name = match step {
+            Step::Root => {
+                current = root
+                    .handle
+                    .try_clone()
+                    .context("duplicate the destination handle")?;
+                ancestors.clear();
+                walked = PathBuf::new();
+                continue;
+            }
             Step::Up => {
                 current = ancestors.pop().ok_or_else(|| leaves(relative))?;
                 walked.pop();
@@ -104,6 +139,9 @@ fn ensure_dir(root: &Root, relative: &Path) -> Result<OwnedFd> {
             }
             Step::Enter(name) => name,
         };
+        if ancestors.len() >= MAX_COMPONENTS {
+            return Err(too_deep(relative));
+        }
         let here = walked.join(&name);
         match mkdirat(&current, name.as_os_str(), Mode::from_raw_mode(0o777)) {
             Ok(()) | Err(Errno::EXIST) => {}
@@ -153,17 +191,6 @@ fn ensure_dir(root: &Root, relative: &Path) -> Result<OwnedFd> {
 }
 
 fn create_fresh(directory: &OwnedFd, name: &OsStr) -> Result<File> {
-    let regular = statat(directory, name, AtFlags::SYMLINK_NOFOLLOW)
-        .is_ok_and(|stat| FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile);
-    if regular {
-        let opened = openat(
-            directory,
-            name,
-            OFlags::WRONLY | OFlags::TRUNC | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-            Mode::empty(),
-        )?;
-        return Ok(File::from(opened));
-    }
     match unlinkat(directory, name, AtFlags::empty()) {
         Ok(()) | Err(Errno::NOENT) => {}
         Err(error) => return Err(error).context("replace the existing path"),
@@ -207,6 +234,7 @@ pub(in super::super) fn install(
 }
 
 fn store(archive: &Path, destination: &Path, name: &str, stop: &AtomicBool) -> Result<()> {
+    check_depth(Path::new(name))?;
     let root = open_root(destination)?;
     let mut input = File::open(archive).context("open the downloaded file")?;
     let mut output = create_member(&root, Path::new(name))?;
@@ -250,6 +278,7 @@ fn extract(archive: &Path, destination: &Path, stop: &AtomicBool) -> Result<()> 
                 String::from_utf8_lossy(member.name_raw())
             );
         };
+        check_depth(&relative)?;
         if member.is_dir() {
             ensure_dir(&root, &relative)?;
             continue;

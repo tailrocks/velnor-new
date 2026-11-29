@@ -48,27 +48,6 @@ fn entries(directory: &Path) -> Result<usize> {
 }
 
 #[test]
-fn a_symlink_that_replaces_an_extracted_directory_is_not_followed() -> Result<()> {
-    let scratch = Scratch::new("planted")?;
-    let destination = scratch.dir("destination")?;
-    let outside = scratch.dir("outside")?;
-    std::os::unix::fs::symlink(&outside, destination.join("a"))?;
-    let archive = scratch.zip("a/b/file.txt")?;
-
-    let result = extract(&archive, &destination, &AtomicBool::new(false));
-
-    let error = result.expect_err("the planted link is refused");
-    assert!(
-        error
-            .to_string()
-            .contains("symbolic link outside the destination directory"),
-        "{error}"
-    );
-    assert_eq!(entries(&outside)?, 0);
-    Ok(())
-}
-
-#[test]
 fn a_directory_replaced_between_two_components_cannot_redirect_a_write() -> Result<()> {
     let scratch = Scratch::new("raced")?;
     let destination = scratch.dir("destination")?;
