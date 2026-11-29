@@ -13,6 +13,7 @@ use crate::pr_ci_sim::{Event, fork_pull, labeled, other, outcome, pull, state, s
 pub(crate) const LABEL_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\n";
 const GATE: &str = "velnor-ci gate";
 const LENIENT: &str = "Fail when a Rust job failed or was cancelled";
+const DRAFT_REASON: &str = "Say why: CI is not requested on a draft pull request";
 const DRAFT_STEP: &str =
     "Fail: CI is not requested on a draft pull request, so its jobs were skipped";
 const QUICK_JOBS: &[&str] = &["rust-plan", "rust-lint", "policy"];
@@ -101,7 +102,7 @@ impl Runs {
 
     fn required_steps(self) -> Vec<&'static str> {
         match self {
-            Self::Nothing => vec![DRAFT_STEP],
+            Self::Nothing => vec![DRAFT_REASON, DRAFT_STEP],
             Self::Quick => Vec::new(),
             Self::Everything => vec![
                 "Resolve released helper tools",
@@ -277,7 +278,12 @@ fn required_on_a_merge_group_or_a_push_to_main_needs_every_lane_and_allows_no_sk
         }
         assert!(verdict.steps.iter().any(|step| step == GATE));
         assert!(!verdict.steps.iter().any(|step| step == LENIENT));
-        assert!(!verdict.steps.iter().any(|step| step == DRAFT_STEP));
+        assert!(
+            !verdict
+                .steps
+                .iter()
+                .any(|step| step == DRAFT_REASON || step == DRAFT_STEP)
+        );
         let (_, failed) = outcome(&label, &event, &["rust-test"])?;
         assert!(failed.steps.iter().any(|step| step == GATE));
         assert!(!failed.steps.iter().any(|step| step == LENIENT));

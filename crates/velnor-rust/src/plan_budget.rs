@@ -161,12 +161,17 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
     }
 }
 
-pub(crate) fn draft_guard(facts: &RepoFacts) -> Option<Step> {
-    match facts.config.pr_ci {
-        PrCi::Label => Some(step(StepKind::FailOnDraftRun)),
-        PrCi::Always => facts
-            .config
-            .skip_draft_pull_requests
-            .then(|| step(StepKind::FailOnDraftRun)),
+pub(crate) fn draft_guard(facts: &RepoFacts) -> Vec<Step> {
+    let guarded = match facts.config.pr_ci {
+        PrCi::Label => true,
+        PrCi::Always => facts.config.skip_draft_pull_requests,
+    };
+    if guarded {
+        vec![
+            step(StepKind::SayDraftFailed),
+            step(StepKind::FailOnDraftRun),
+        ]
+    } else {
+        Vec::new()
     }
 }

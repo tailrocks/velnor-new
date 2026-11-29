@@ -377,6 +377,7 @@ fn step_body(step: &Step, audit: bool, tests: &Tests, lane: CargoLane) -> Render
         }
         StepKind::InstallGenerator(release) => install_generator_step(release),
         StepKind::InstallHelper(release) => install_helper(release),
+        StepKind::SayDraftFailed => crate::draft_steps::say_draft_failed(),
         StepKind::FailOnDraftRun => crate::draft_steps::fail_on_draft(),
         StepKind::ClearRunLabel => crate::draft_steps::clear_run_label(),
         StepKind::UploadCargoLog => upload_cargo_log(),

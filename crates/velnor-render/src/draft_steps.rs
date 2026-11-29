@@ -6,6 +6,16 @@ use velnor_model::CI_RUN_LABEL;
 use crate::rules::{RenderedStep, Value};
 
 const IS_DRAFT: &str = "${{ github.event.pull_request.draft == true }}";
+const DRAFT_ERROR: &str = "echo \"::error title=Draft::CI is not requested on a draft pull request, so its jobs were skipped and Required fails. Mark the pull request ready or add the ci:run label\"";
+
+pub(crate) fn say_draft_failed() -> RenderedStep {
+    RenderedStep {
+        name: "Say why: CI is not requested on a draft pull request".to_owned(),
+        condition: Some(IS_DRAFT.to_owned()),
+        run: Some(DRAFT_ERROR.to_owned()),
+        ..RenderedStep::default()
+    }
+}
 
 pub(crate) fn clear_run_label() -> RenderedStep {
     RenderedStep {
