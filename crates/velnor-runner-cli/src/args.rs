@@ -206,7 +206,7 @@ pub struct ConnectArgs {
     /// Host memory reserved for operational overhead in bytes. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
     #[arg(long)]
     pub operational_memory_reserve_bytes: Option<u64>,
-    /// Docker context name. Required with `--launch-mode official-runner`; rejected with `rust-runner`.
+    /// Docker context name. Defaults to `orbstack` with `--endpoint`; rejected with `rust-runner`.
     #[arg(long)]
     pub docker_context: Option<String>,
     /// Specify the exact Unix socket endpoint for the selected Docker engine. Required with `--launch-mode official-runner`; rejected with `rust-runner`.

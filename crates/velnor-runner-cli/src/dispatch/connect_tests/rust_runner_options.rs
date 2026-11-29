@@ -45,3 +45,58 @@ fn connect_rust_runner_without_docker_or_budgets() -> Result<(), Box<dyn std::er
     );
     Ok(())
 }
+
+#[test]
+fn connect_official_runner_rejects_partial_budgets() -> Result<(), Box<dyn std::error::Error>> {
+    type Strip = for<'a> fn(ConnectRequest<'a>) -> ConnectRequest<'a>;
+    let cases: [(&str, Strip); 7] = [
+        ("runner cpu only", |r| ConnectRequest {
+            runner_memory_bytes: None,
+            dind_cpu_millicores: None,
+            dind_memory_bytes: None,
+            operational_memory_reserve_bytes: None,
+            ..r
+        }),
+        ("no runner cpu", |r| ConnectRequest {
+            runner_cpu_millicores: None,
+            ..r
+        }),
+        ("no runner memory", |r| ConnectRequest {
+            runner_memory_bytes: None,
+            ..r
+        }),
+        ("no dind cpu", |r| ConnectRequest {
+            dind_cpu_millicores: None,
+            ..r
+        }),
+        ("no dind memory", |r| ConnectRequest {
+            dind_memory_bytes: None,
+            ..r
+        }),
+        ("no reserve", |r| ConnectRequest {
+            operational_memory_reserve_bytes: None,
+            ..r
+        }),
+        ("endpoint only", |r| ConnectRequest {
+            docker_context: None,
+            ..without_docker_options(ConnectRequest {
+                endpoint: Some("unix:///var/run/docker.sock"),
+                ..r
+            })
+        }),
+    ];
+    for (name, strip) in cases {
+        let temp = tempfile::tempdir()?;
+        let state = temp.path().canonicalize()?;
+        let keychain = FakeKeychain::default();
+        let broken = strip(request(&state, None));
+        assert_eq!(
+            connect(&keychain, &broken, "token-0"),
+            Err(ConnectError::Config),
+            "{name}"
+        );
+        assert!(keychain.stored().is_empty(), "{name}");
+        assert!(!state.join("host.toml").exists(), "{name}");
+    }
+    Ok(())
+}
