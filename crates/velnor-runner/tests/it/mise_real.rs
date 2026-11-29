@@ -93,14 +93,38 @@ fn version_of(binary: &Path, world: &World) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+fn pinned_install_under(data: &Path) -> PathBuf {
+    data.join("installs/aqua-jdx-mise")
+        .join(VERSION)
+        .join("mise/bin/mise")
+}
+
+fn pinned_install() -> Option<PathBuf> {
+    let data = std::env::var_os("MISE_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share/mise"))
+        })?;
+    Some(pinned_install_under(&data))
+}
+
+#[test]
+fn pinned_install_path_follows_the_data_directory() {
+    assert_eq!(
+        pinned_install_under(Path::new("/data")),
+        Path::new("/data/installs/aqua-jdx-mise/2026.11.10/mise/bin/mise")
+    );
+}
+
 pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::fs::create_dir_all(world.home()).context("create the home directory")?;
     let mut seen = Vec::new();
-    for candidate in std::env::split_paths(&path)
+    let candidates = std::env::split_paths(&path)
         .map(|directory| directory.join("mise"))
-        .filter(|candidate| is_executable(candidate))
-    {
+        .chain(pinned_install())
+        .filter(|candidate| is_executable(candidate));
+    for candidate in candidates {
         let binary = std::fs::canonicalize(&candidate).context("resolve the real mise binary")?;
         let version = version_of(&binary, world)?;
         if version.split(' ').next() == Some(VERSION) {
@@ -109,7 +133,7 @@ pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
         seen.push(format!("{} is {version}", binary.display()));
     }
     bail!(
-        "{MISSING} at the version {VERSION} pinned in .velnor/version-policy.toml; found {seen:?}"
+        "{MISSING} at the version {VERSION} pinned in .velnor/version-policy.toml; found {seen:?}; install it with: mise install aqua:jdx/mise@{VERSION}"
     )
 }
 
