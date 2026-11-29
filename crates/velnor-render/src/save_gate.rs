@@ -117,6 +117,10 @@ impl SaveGate {
                 let id = format!("{COMPILE_ID}_{}", checks.len() + 1);
                 gate.ids[index] = Some(id.clone());
                 checks.push(id);
+                if matches!(step.kind, StepKind::InputsClippy) && !compiled.is_empty() {
+                    let before = audit_runs(&compiled, saved_here, &modes);
+                    gate.audit_runs[index] = Some(format!("${{{{ {} }}}}", before.join(" && ")));
+                }
             } else if is_audit(step) {
                 let id = format!("{AUDIT_ID}_{}", audits.len() + 1);
                 gate.ids[index] = Some(id.clone());

@@ -130,6 +130,25 @@ fn archive_and_parallel_audit_jobs_collect_clippy_inputs() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn a_skipped_parallel_feature_lane_skips_its_inventory_and_audit() -> TestResult {
+    let config = "shape = 'lint-test'\n[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\njob = 'parallel'\n";
+    let lanes = jobs("0.1.121", config)?;
+    let (id, lane) = lanes
+        .iter()
+        .find(|(id, _)| id.starts_with("rust-lane-"))
+        .ok_or("missing parallel lane")?;
+    let inventory = step(lane, "Lint").ok_or("missing inventory")?;
+    let audit = step(lane, AUDIT).ok_or("missing audit")?;
+    for block in [inventory, audit] {
+        assert!(
+            block.contains("steps.test.outputs.built == ''true''"),
+            "{id}: {block}"
+        );
+    }
+    Ok(())
+}
+
 fn lint_run(config: &str, id: &str) -> Result<String, Box<dyn std::error::Error>> {
     let repo = crate::base_save::pinned("0.1.121", config)?;
     let workflow = crate::pipeline::workflow(&repo)?;
