@@ -190,7 +190,7 @@ fn job_steps(
 }
 
 /// What the job around a step adds to it.
-struct Around<'a> {
+pub(super) struct Around<'a> {
     /// The id a compile or audit step gets so a save can wait for it.
     id: Option<&'a str>,
     saved_after: &'a [String],
@@ -235,12 +235,7 @@ fn rendered_steps(
         {
             body.env.push(crate::cargo::offline_env());
         }
-        report_env(
-            step,
-            body,
-            (around.job_name, around.machine, around.privacy_gate),
-            setup,
-        );
+        report_env(step, body, around, setup);
         let extra = crate::verdict_steps::for_body(
             extra_conditions(step, setup, &around.after_setup),
             body,
