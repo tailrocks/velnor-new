@@ -65,6 +65,7 @@ pub(crate) struct Settings {
     pub(crate) session_retry_interval: Duration,
     pub(crate) session_create_grace: Duration,
     pub(crate) session_close_timeout: Duration,
+    pub(crate) session_shutdown_close_timeout: Duration,
     pub(crate) tool_cache: Option<PathBuf>,
     pub(crate) poll_error_delay: Duration,
     pub(crate) report_budget: Duration,
@@ -86,6 +87,7 @@ impl Settings {
             session_retry_interval: Duration::from_millis(50),
             session_create_grace: Duration::from_secs(5),
             session_close_timeout: Duration::from_secs(30),
+            session_shutdown_close_timeout: Duration::from_secs(4),
             tool_cache: None,
             poll_error_delay: Duration::from_millis(50),
             report_budget: Duration::from_secs(10),
@@ -125,6 +127,14 @@ impl Settings {
 
     pub(crate) fn closing_the_session_within(mut self, timeout: Duration) -> Self {
         self.session_close_timeout = timeout;
+        self
+    }
+
+    pub(crate) fn closing_a_session_created_during_shutdown_within(
+        mut self,
+        timeout: Duration,
+    ) -> Self {
+        self.session_shutdown_close_timeout = timeout;
         self
     }
 
@@ -192,6 +202,7 @@ pub(crate) async fn run_in(
         session_retry_interval: settings.session_retry_interval,
         session_create_grace: settings.session_create_grace,
         session_close_timeout: settings.session_close_timeout,
+        session_shutdown_close_timeout: settings.session_shutdown_close_timeout,
         report_budget: settings.report_budget,
         upload_drain_budget: settings.upload_drain_budget,
         feed_flush_interval: settings.feed_flush_interval,

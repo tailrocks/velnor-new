@@ -130,8 +130,12 @@ Deliberate deviations:
   `DeleteSessionAsync`, which deletes only when `_session` was set
   (`MessageListener.cs` lines 195-215), so upstream loses a session whose
   create request was cancelled in flight. The create and delete requests are
-  unchanged. The grace is 5 s so that it and the close fit the 10 s the
-  host allows a runner container to stop.
+  unchanged. The grace is 5 s and the close on this path is capped at 4 s,
+  so the shutdown path ends within 9 s; the close after a job or a poll keeps
+  30 s. The host controller stops `velnor-runner` with SIGKILL and no grace
+  (`crates/velnor-runner-host/src/rust_runner/job.rs` line 81), and the
+  Docker path runs the official runner, so the 9 s applies only to a signal
+  sent to `velnor-runner` directly, where a second signal ends it at once.
 - An acquire whose 2xx response has no JSON object (an empty body, a
   non-JSON body, `null` or an array) or whose JSON object fails the typed
   `AgentJobRequestMessage` parse is a transient failure, and is retried under

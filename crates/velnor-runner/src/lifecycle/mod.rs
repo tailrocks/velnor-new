@@ -50,6 +50,7 @@ pub struct RunJitOptions {
     pub session_retry_interval: Duration,
     pub session_create_grace: Duration,
     pub session_close_timeout: Duration,
+    pub session_shutdown_close_timeout: Duration,
     pub report_budget: Duration,
     pub upload_drain_budget: Duration,
     pub feed_flush_interval: Duration,
@@ -124,7 +125,7 @@ pub async fn run_jit(options: RunJitOptions) -> Result<LifecycleOutcome, Lifecyc
         &options.shutdown,
         Grace {
             create: options.session_create_grace,
-            close: options.session_close_timeout,
+            close: options.session_shutdown_close_timeout,
         },
     )
     .await?;

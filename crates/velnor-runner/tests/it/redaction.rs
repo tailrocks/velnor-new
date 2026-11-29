@@ -344,6 +344,7 @@ fn run_jit_options_debug_output_hides_the_jit_configuration() {
         session_retry_interval: Duration::from_secs(30),
         session_create_grace: Duration::from_secs(5),
         session_close_timeout: Duration::from_secs(30),
+        session_shutdown_close_timeout: Duration::from_secs(4),
         report_budget: Duration::from_secs(10),
         upload_drain_budget: Duration::from_secs(600),
         feed_flush_interval: Duration::from_millis(250),

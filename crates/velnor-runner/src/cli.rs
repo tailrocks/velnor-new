@@ -33,6 +33,7 @@ const CANCEL_POLL_ERROR_DELAY: Duration = Duration::from_secs(2);
 const SESSION_RETRY_INTERVAL: Duration = Duration::from_secs(30);
 const SESSION_CREATE_GRACE: Duration = Duration::from_secs(5);
 const SESSION_CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
+const SESSION_SHUTDOWN_CLOSE_TIMEOUT: Duration = Duration::from_secs(4);
 const REPORT_BUDGET: Duration = Duration::from_secs(10);
 const UPLOAD_DRAIN_BUDGET: Duration = Duration::from_secs(600);
 const FEED_FLUSH_INTERVAL: Duration = Duration::from_millis(250);
@@ -286,6 +287,7 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
         session_retry_interval: SESSION_RETRY_INTERVAL,
         session_create_grace: SESSION_CREATE_GRACE,
         session_close_timeout: SESSION_CLOSE_TIMEOUT,
+        session_shutdown_close_timeout: SESSION_SHUTDOWN_CLOSE_TIMEOUT,
         report_budget: REPORT_BUDGET,
         upload_drain_budget: UPLOAD_DRAIN_BUDGET,
         feed_flush_interval: FEED_FLUSH_INTERVAL,

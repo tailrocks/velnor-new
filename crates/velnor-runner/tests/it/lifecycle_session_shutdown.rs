@@ -130,3 +130,37 @@ async fn shutdown_abandons_a_create_that_outlasts_the_grace() -> Result<()> {
     assert!(mock.requests_to("DELETE", SESSION)?.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn shutdown_ends_before_the_close_of_a_session_it_created_gets_an_answer() -> Result<()> {
+    let bound = Duration::from_millis(300);
+    let behavior = Behavior {
+        session: SessionCreate::Slow(Duration::from_millis(500)),
+        close_delay: CANCEL_BUDGET * 4,
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+    let settings = Settings::new()
+        .closing_a_session_created_during_shutdown_within(bound)
+        .within(CANCEL_BUDGET);
+    let started = std::time::Instant::now();
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        settings,
+        "the create session request",
+        || Ok(!mock.requests_to("POST", SESSION)?.is_empty()),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
+    assert!(
+        started.elapsed() < CANCEL_BUDGET / 3,
+        "the close that never answered was bounded by {bound:?}: {:?}",
+        started.elapsed()
+    );
+    Ok(())
+}

@@ -130,7 +130,7 @@ fn mount_acknowledge(server: &TestServer, acknowledge: Acknowledge) -> Result<()
     })
 }
 
-fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
+fn mount_session(server: &TestServer, create: SessionCreate, close_delay: Duration) -> Result<()> {
     let attempts = AtomicUsize::new(0);
     let created = AtomicUsize::new(0);
     server.respond("POST", "/broker/session", move |_| {
@@ -188,8 +188,8 @@ fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
         )
         .after(delay)
     })?;
-    server.respond("DELETE", "/broker/session", |seen| {
-        Reply::status(if is_stale(seen) { 401 } else { 204 })
+    server.respond("DELETE", "/broker/session", move |seen| {
+        Reply::status(if is_stale(seen) { 401 } else { 204 }).after(close_delay)
     })
 }
 
@@ -211,7 +211,7 @@ fn busy_script(
 }
 
 pub(super) fn mount_broker(server: &TestServer, base: &str, behavior: &Behavior) -> Result<()> {
-    mount_session(server, behavior.session)?;
+    mount_session(server, behavior.session, behavior.close_delay)?;
     mount_acknowledge(server, behavior.acknowledge)?;
     let kind = |name: &str| match behavior.message_types {
         MessageTypes::Lowercase => name.to_lowercase(),
