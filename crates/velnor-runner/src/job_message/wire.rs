@@ -12,7 +12,7 @@ use super::ordered_context::OrderedContextData;
 use super::plan::{TaskOrchestrationPlanReference, TimelineReference};
 use super::resources::{JobResources, ServiceEndpoint};
 use super::step::ActionStep;
-use super::variables::{MaskHint, VariableValue};
+use super::variables::{MaskHint, Variables};
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::secret::Secret;
 
@@ -66,7 +66,7 @@ pub struct AgentJobRequestMessage {
     #[serde(alias = "LockedUntil")]
     pub locked_until: Option<String>,
     #[serde(deserialize_with = "deserialize_null_default", alias = "Variables")]
-    pub variables: BTreeMap<String, VariableValue>,
+    pub variables: Variables,
     #[serde(deserialize_with = "deserialize_null_default", alias = "Mask")]
     pub mask: Vec<MaskHint>,
     #[serde(deserialize_with = "deserialize_null_default", alias = "Resources")]
