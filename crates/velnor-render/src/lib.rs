@@ -33,6 +33,7 @@ mod image_changes;
 mod image_check;
 mod image_gate;
 mod image_group;
+mod image_pinned;
 mod image_publish;
 mod image_release;
 mod image_stage;
