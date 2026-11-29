@@ -123,3 +123,34 @@ fn a_lock_of_any_type_is_removed_without_following_it() -> Result<()> {
     assert_eq!(std::fs::read(&outside)?, b"keep me");
     Ok(())
 }
+
+#[test]
+fn cyclic_symbolic_ref_is_replaced_before_fetch() -> Result<()> {
+    let rig = warmed()?;
+    let mirror = rig.mirror();
+    let extra = mirror.join("refs/extra");
+    let _ = std::fs::remove_file(mirror.join("packed-refs"));
+    plant(&mirror.join("refs/heads/main"), b"ref: refs/heads/main\n")?;
+    plant(&extra.join("ping"), b"ref: refs/extra/pong\n")?;
+    plant(&extra.join("pong"), b"ref: refs/extra/ping\n")?;
+    plant(&extra.join("dangling"), b"ref: refs/extra/nowhere\n")?;
+    plant(&extra.join("escape"), b"ref: refs/../HEAD\n")?;
+    follows_upstream(&rig, "next")?;
+    for name in ["ping", "pong", "dangling", "escape"] {
+        assert!(gone(&extra.join(name)), "{name} survived");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_symbolic_chain_that_ends_at_a_ref_is_kept() -> Result<()> {
+    let rig = warmed()?;
+    let mirror = rig.mirror();
+    let extra = mirror.join("refs/extra");
+    plant(&extra.join("outer"), b"ref: refs/extra/inner\n")?;
+    plant(&extra.join("inner"), b"ref: refs/heads/main\n")?;
+    follows_upstream(&rig, "next")?;
+    let tip = git(&mirror, &["rev-parse", "refs/heads/main"])?;
+    assert_eq!(git(&mirror, &["rev-parse", "refs/extra/outer"])?, tip);
+    Ok(())
+}

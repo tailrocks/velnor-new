@@ -24,25 +24,105 @@ enum Refs {
     Replace,
 }
 
-fn is_ref(body: &[u8]) -> bool {
+fn symbolic_target(body: &[u8]) -> Option<&[u8]> {
     let line = body.strip_suffix(b"\n").unwrap_or(body);
-    let id = matches!(line.len(), 40 | 64) && line.iter().all(u8::is_ascii_hexdigit);
-    let symbolic = line
-        .strip_prefix(b"ref: refs/")
-        .is_some_and(|name| !name.is_empty() && !name.contains(&b'\n'));
-    id || symbolic
+    line.strip_prefix(b"ref: ")
+        .filter(|name| {
+            name.strip_prefix(b"refs/")
+                .is_some_and(|rest| !rest.is_empty())
+        })
+        .filter(|name| !name.contains(&b'\n'))
 }
 
-fn holds_a_ref(dir: &OwnedFd, name: &CStr) -> bool {
-    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
-    let Ok(fd) = rustix::fs::openat(dir, name, flags, Mode::empty()) else {
-        return false;
-    };
+fn is_id(body: &[u8]) -> bool {
+    let line = body.strip_suffix(b"\n").unwrap_or(body);
+    matches!(line.len(), 40 | 64) && line.iter().all(u8::is_ascii_hexdigit)
+}
+
+fn is_ref(body: &[u8]) -> bool {
+    is_id(body) || symbolic_target(body).is_some()
+}
+
+fn read_capped(fd: OwnedFd) -> Option<Vec<u8>> {
     let mut body = Vec::new();
     File::from(fd)
         .take(MAX_REF_BYTES + 1)
         .read_to_end(&mut body)
-        .is_ok_and(|read| read as u64 <= MAX_REF_BYTES && is_ref(&body))
+        .ok()
+        .filter(|read| *read as u64 <= MAX_REF_BYTES)?;
+    Some(body)
+}
+
+enum Loose {
+    Body(Vec<u8>),
+    Absent,
+    Unusable,
+}
+
+fn read_loose(mirror: &OwnedFd, name: &[u8]) -> Loose {
+    let dir_flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let file_flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let parts: Vec<&[u8]> = name.split(|byte| *byte == b'/').collect();
+    let Some((last, parents)) = parts.split_last() else {
+        return Loose::Unusable;
+    };
+    if parts.iter().any(|part| matches!(*part, b"" | b"." | b"..")) {
+        return Loose::Unusable;
+    }
+    let mut current = None;
+    for part in parents {
+        let from = current.as_ref().unwrap_or(mirror);
+        match rustix::fs::openat(from, *part, dir_flags, Mode::empty()) {
+            Ok(next) => current = Some(next),
+            Err(Errno::NOENT) => return Loose::Absent,
+            Err(_) => return Loose::Unusable,
+        }
+    }
+    let from = current.as_ref().unwrap_or(mirror);
+    match rustix::fs::openat(from, *last, file_flags, Mode::empty()) {
+        Ok(fd) => read_capped(fd).map_or(Loose::Unusable, Loose::Body),
+        Err(Errno::NOENT) => Loose::Absent,
+        Err(_) => Loose::Unusable,
+    }
+}
+
+fn is_packed(mirror: &OwnedFd, name: &[u8]) -> bool {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let Ok(fd) = rustix::fs::openat(mirror, "packed-refs", flags, Mode::empty()) else {
+        return false;
+    };
+    read_capped(fd).is_some_and(|body| {
+        body.split(|byte| *byte == b'\n').any(|line| {
+            line.iter()
+                .position(|byte| *byte == b' ')
+                .is_some_and(|space| is_id(&line[..space]) && &line[space + 1..] == name)
+        })
+    })
+}
+
+fn resolves(mirror: &OwnedFd, body: &[u8]) -> bool {
+    let mut seen: Vec<Vec<u8>> = Vec::new();
+    let mut body = body.to_vec();
+    while let Some(target) = symbolic_target(&body).map(<[u8]>::to_vec) {
+        if seen.len() >= MAX_DEPTH || seen.contains(&target) {
+            return false;
+        }
+        match read_loose(mirror, &target) {
+            Loose::Body(next) => body = next,
+            Loose::Absent => return is_packed(mirror, &target),
+            Loose::Unusable => return false,
+        }
+        seen.push(target);
+    }
+    is_id(&body)
+}
+
+fn holds_a_ref(root: &OwnedFd, dir: &OwnedFd, name: &CStr) -> bool {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let Ok(fd) = rustix::fs::openat(dir, name, flags, Mode::empty()) else {
+        return false;
+    };
+    read_capped(fd).is_some_and(|body| is_ref(&body) && resolves(root, &body))
 }
 
 fn unlink(dir: &OwnedFd, name: &CStr) -> Result<()> {
@@ -59,7 +139,7 @@ fn remove_tree(path: &Path) -> Result<()> {
     }
 }
 
-fn tidy_dir(dir: &OwnedFd, path: &Path, depth: usize) -> Result<Refs> {
+fn tidy_dir(root: &OwnedFd, dir: &OwnedFd, path: &Path, depth: usize) -> Result<Refs> {
     let entries = Dir::read_from(dir).context("read a refs directory")?;
     for entry in entries {
         let entry = entry.context("read a refs entry")?;
@@ -82,7 +162,7 @@ fn tidy_dir(dir: &OwnedFd, path: &Path, depth: usize) -> Result<Refs> {
                 match rustix::fs::openat(dir, name, flags, Mode::empty()) {
                     Ok(child) => {
                         let child_path = path.join(OsStr::from_bytes(name.to_bytes()));
-                        if tidy_dir(&child, &child_path, depth + 1)? == Refs::Replace {
+                        if tidy_dir(root, &child, &child_path, depth + 1)? == Refs::Replace {
                             return Ok(Refs::Replace);
                         }
                     }
@@ -91,7 +171,7 @@ fn tidy_dir(dir: &OwnedFd, path: &Path, depth: usize) -> Result<Refs> {
                     Err(error) => return Err(error).context("open a refs directory"),
                 }
             }
-            Ok(FileType::RegularFile) if !locked && holds_a_ref(dir, name) => {}
+            Ok(FileType::RegularFile) if !locked && holds_a_ref(root, dir, name) => {}
             Ok(_) => unlink(dir, name)?,
             Err(Errno::NOENT) => {}
             Err(error) => return Err(error).context("inspect a refs entry"),
@@ -105,7 +185,7 @@ fn tidy_blocking(mirror: &Path) -> Result<Refs> {
     let mirror_fd = rustix::fs::openat(CWD, mirror, flags, Mode::empty())
         .with_context(|| format!("open {}", mirror.display()))?;
     match rustix::fs::openat(&mirror_fd, "refs", flags | OFlags::NOFOLLOW, Mode::empty()) {
-        Ok(refs) => tidy_dir(&refs, &mirror.join("refs"), 0),
+        Ok(refs) => tidy_dir(&mirror_fd, &refs, &mirror.join("refs"), 0),
         Err(Errno::NOENT) => Ok(Refs::Sound),
         Err(Errno::LOOP | Errno::NOTDIR) => Ok(Refs::Replace),
         Err(error) => Err(error).context("open the mirror refs directory"),
