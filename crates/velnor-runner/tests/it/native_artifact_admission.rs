@@ -234,3 +234,33 @@ async fn a_step_state_expression_key_that_repeats_a_literal_key_is_refused_when_
     )
     .await
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bad_pattern_next_to_a_step_state_key_is_refused_before_the_first_step() -> Result<()> {
+    let fake = FakeResults::start().await?;
+    let scratch = Scratch::new()?;
+    let ran = run_job_env(
+        &scratch,
+        "artifact_download",
+        &fake.url(),
+        &[
+            ("pattern", "@(a|b)"),
+            ("${{ steps.before.outputs.k }}", "restored"),
+        ],
+        Env {
+            script_before: Some("echo ran > before.txt; echo 'k=path' >> \"$GITHUB_OUTPUT\""),
+            ..Env::default()
+        },
+    )?;
+    assert_eq!(ran.code, Some(1), "{}", ran.stdout);
+    assert!(
+        ran.stdout.contains(
+            "unsupported: actions/download-artifact pattern '@(a|b)' uses minimatch syntax"
+        ),
+        "{}",
+        ran.stdout
+    );
+    assert!(!scratch.workspace().join("before.txt").exists());
+    assert_eq!(fake.calls("ListArtifacts")?.len(), 0);
+    Ok(())
+}
