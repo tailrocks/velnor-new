@@ -49,7 +49,7 @@ fn the_conntrack_entries_of_a_job_are_gone_before_its_slot_is_reused() {
         "the job left no conntrack entry to flush"
     );
     assert!(std::fs::write(sandbox.work_dir().join("go"), b"").is_ok());
-    let finished = child.map(|child| child.wait_with_output());
+    let finished = child.map(std::process::Child::wait_with_output);
     assert!(
         finished.is_some_and(|output| output.is_ok_and(|output| output.status.success())),
         "the job did not end"
