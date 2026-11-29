@@ -10,6 +10,8 @@ fn render(roots: &[&str], config: &str) -> Result<String, Box<dyn std::error::Er
     workflow(&view(roots, Some(config.as_bytes()))?)
 }
 
+mod patches;
+
 const OFF: &str = "full_run = \"off\"\n";
 const NEXTEST_ONLY: &str = "[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n\n[tools]\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n";
 const ON: &str = "full_run = \"off\"\nsparse_checkout = true\n";
@@ -247,6 +249,60 @@ fn a_lane_keeps_the_path_dependencies_that_sit_outside_every_root() -> TestResul
     {
         assert!(!lane_listing(block).contains(&"/vendor/mid/"), "{id}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_sparse_lane_keeps_an_external_read_through_another_workspace() -> TestResult {
+    let patched = package(
+        "patched",
+        "a/patched/Cargo.toml",
+        &[("base", DependencyKind::Normal, "b/base/Cargo.toml")],
+        &[("patched", TargetKind::Lib, true)],
+    )?;
+    let base = package(
+        "base",
+        "b/base/Cargo.toml",
+        &[("helper", DependencyKind::Normal, "vendor/helper/Cargo.toml")],
+        &[("base", TargetKind::Lib, true)],
+    )?;
+    let text = workflow(&repo(
+        vec![
+            ("a/Cargo.toml", vec![patched]),
+            ("b/Cargo.toml", vec![base]),
+            ("c/Cargo.toml", vec![lib("other", "c/other/Cargo.toml")?]),
+        ],
+        &[
+            ("mise.toml", WITH_RUST),
+            (".velnor/rust-ci.toml", ON),
+            (
+                "a/Cargo.toml",
+                "[workspace]\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n",
+            ),
+            ("vendor/helper/Cargo.toml", "[package]\nname = \"helper\"\n"),
+            (
+                "vendor/helper/src/lib.rs",
+                "const DATA: &str = include_str!(\"../../../shared.txt\");\n",
+            ),
+            ("shared.txt", "data"),
+        ],
+    )?)?;
+    let jobs = jobs_of(&text);
+    let lane = |name: &str| {
+        jobs.iter()
+            .find(|(id, _)| id == name)
+            .map(|(_, block)| block.as_str())
+    };
+    let a = lane("rust-a").ok_or("missing patch consumer lane")?;
+    let c = lane("rust-c").ok_or("missing unrelated lane")?;
+    assert!(
+        !a.contains("sparse-checkout: |")
+            || (lane_listing(a).contains(&"/vendor/helper/")
+                && lane_listing(a).contains(&"/shared.txt")),
+        "{a}"
+    );
+    assert!(lane_listing(c).contains(&"/c/"), "{c}");
+    assert!(!lane_listing(c).contains(&"/shared.txt"), "{c}");
     Ok(())
 }
 

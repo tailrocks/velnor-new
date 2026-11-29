@@ -13,7 +13,11 @@ use crate::doc_steps::tokens::{Token, tokens};
 use crate::error::DetectError;
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
-use crate::select::relative;
+use crate::select::{claims, relative};
+
+mod path_attributes;
+
+use self::path_attributes::path_attributes;
 
 const MACROS: &[&str] = &["include_str", "include_bytes", "include"];
 
@@ -34,6 +38,27 @@ pub(crate) fn embedded_inputs(
         }
     }
     inputs
+}
+
+pub(crate) fn unowned_reads(view: &RepoView, manifest: &RepoPath) -> BTreeSet<InputKey> {
+    let directory = manifest.parent();
+    let pending = view
+        .tracked_paths
+        .iter()
+        .filter(|path| {
+            is_rust_source(path) && claims(directory.as_ref(), directory.is_some(), path)
+        })
+        .collect();
+    Scan {
+        view,
+        directory: directory.as_ref(),
+        evidence: IncludeEvidence::SourceOnly,
+        strict: true,
+        reads: BTreeSet::new(),
+        seen: BTreeSet::new(),
+        pending,
+    }
+    .run()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -63,6 +88,7 @@ struct Scan<'a> {
     view: &'a RepoView,
     directory: Option<&'a RepoPath>,
     evidence: IncludeEvidence,
+    strict: bool,
     reads: BTreeSet<InputKey>,
     seen: BTreeSet<&'a RepoPath>,
     pending: Vec<&'a RepoPath>,
@@ -108,6 +134,7 @@ impl<'a> Scan<'a> {
             view,
             directory: member.directory.as_ref(),
             evidence,
+            strict: false,
             reads: BTreeSet::new(),
             seen: BTreeSet::new(),
             pending,
@@ -121,7 +148,7 @@ impl<'a> Scan<'a> {
             }
             match self.view.files.get(file) {
                 Some(bytes) => self.scan(file, &String::from_utf8_lossy(bytes)),
-                None if self.view.symlinks.contains(file) => {
+                None if self.strict || self.view.symlinks.contains(file) => {
                     self.reads.insert(InputKey::Unresolved);
                 }
                 None => {}
@@ -132,6 +159,19 @@ impl<'a> Scan<'a> {
 
     fn scan(&mut self, file: &RepoPath, text: &str) {
         let tokens = tokens(text);
+        for (at, brace_depth) in path_attributes(&tokens) {
+            let resolved = match (brace_depth, tokens.get(at + 1..at + 3)) {
+                (0, Some([Token::Punct('='), Token::Str(literal)])) => literal_path(literal)
+                    .and_then(|path| resolve(self.view, &directory_of(file), path)),
+                _ => None,
+            };
+            if let Some(resolved) = resolved {
+                self.follow(&resolved);
+                self.reads.insert(InputKey::Path(resolved));
+            } else {
+                self.reads.insert(InputKey::Unresolved);
+            }
+        }
         for (at, token) in tokens.iter().enumerate() {
             let Token::Ident(name) = token else { continue };
             if !MACROS.contains(name) {
@@ -301,5 +341,8 @@ pub(crate) fn locked_and_embedded(
 
 #[must_use]
 pub fn is_plain_source(path: &RepoPath, bytes: &[u8]) -> bool {
-    is_rust_source(path) && !bytes.windows(7).any(|window| window == b"include")
+    is_rust_source(path)
+        && !bytes.windows(7).any(|window| window == b"include")
+        && (!bytes.windows(4).any(|window| window == b"path")
+            || path_attributes(&tokens(&String::from_utf8_lossy(bytes))).is_empty())
 }

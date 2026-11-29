@@ -18,7 +18,7 @@ use crate::mise::{MISE_CONFIGS, MISE_LOCK};
 use crate::policy::{deny_configs, policy_tools};
 use crate::private_sources::{private_suggestion, refuse_locked_credentials};
 use crate::reads::INPUTS_LOCK;
-use crate::roots::{CARGO_LOCK, is_cargo_config, is_cargo_lock, rust_roots};
+use crate::roots::{CARGO_LOCK, RootDiscovery, is_cargo_config, is_cargo_lock, rust_roots};
 use crate::timings::{TIMINGS_PATH, usable_timings};
 use crate::toolchain::{TOOLCHAIN_PLAIN, TOOLCHAIN_TOML, toolchain};
 use crate::unowned::unowned;
@@ -125,17 +125,15 @@ pub fn metadata_roots(view: &RepoView) -> Result<Vec<RepoPath>, DetectError> {
 
 pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let config = config(view)?;
-    let (rust_roots, targets) = rust_roots(view, &config)?;
-    let unowned = unowned(view, &rust_roots, &targets);
-    let mut slugs = BTreeMap::new();
-    for root in &rust_roots {
-        if let Some(first) = slugs.insert(RootSlug::of(&root.manifest), &root.manifest) {
-            return Err(DetectError::SameSlug {
-                first: first.clone(),
-                second: root.manifest.clone(),
-            });
-        }
-    }
+    let RootDiscovery {
+        roots: rust_roots,
+        targets,
+        local_patches,
+    } = rust_roots(view, &config)?;
+    let unowned = unowned(view, &rust_roots, &targets, &local_patches);
+    let patch_inputs =
+        crate::patch_inputs::patch_inputs(view, &rust_roots, &unowned, &local_patches);
+    check_root_slugs(&rust_roots)?;
     let compile_inputs = crate::embedded::locked_and_embedded(view, &rust_roots, &config)?;
     let inputs_lock_identified = view
         .files
@@ -222,8 +220,23 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         helper,
         compile_inputs,
         inputs_lock_identified,
+        local_patches,
+        patch_inputs,
         unowned,
     })
+}
+
+fn check_root_slugs(roots: &[RustRoot]) -> Result<(), DetectError> {
+    let mut slugs = BTreeMap::new();
+    for root in roots {
+        if let Some(first) = slugs.insert(RootSlug::of(&root.manifest), &root.manifest) {
+            return Err(DetectError::SameSlug {
+                first: first.clone(),
+                second: root.manifest.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn refuse_gate_without_lane(config: &RustCiConfig, policy: PolicyTools) -> Result<(), DetectError> {

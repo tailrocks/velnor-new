@@ -10,7 +10,7 @@ use velnor_rust::{detect, is_plain_source};
 
 use crate::facts::{TestResult, lib, repo};
 
-const READ: [&str; 11] = [
+const READ: [&str; 18] = [
     "pub const A: &str = include_str!(\"../x.md\");",
     "pub const A: &[u8] = include_bytes!(\"../x.bin\");",
     "include!(\"gen.rs\");",
@@ -22,12 +22,26 @@ const READ: [&str; 11] = [
     "macro_rules! m { () => { include_str!(\"x\") }; }",
     "pub const A: &str = std::include_str!(\"/abs\");",
     "pub const A: &str = include_str!(\"../../../../../outside\");",
-];
-const PLAIN: [&str; 4] = [
-    "pub fn f() {}",
     "#[path = \"other.rs\"]\nmod other;",
+    "mod inline { #[path = \"other.rs\"] mod other; }",
+    "# [ path = \"other.rs\" ] mod other;",
+    "#[cfg_attr(unix, path = \"other.rs\")] mod other;",
+    "#[path = concat!(\"other.rs\")] mod other;",
+    "#[cfg_attr(unix, cfg_attr(unix, path = \"other.rs\"))] mod other;",
+    "#[r#cfg_attr(unix, r#path = \"other.rs\")] mod other;",
+];
+const PLAIN: [&str; 11] = [
+    "pub fn f() {}",
     "mod child;\npub fn f() { child::g() }",
     "pub fn f() -> &'static str { \"text\" }",
+    "fn path() {}",
+    "const TEXT: &str = \"#[path = \\\"decoy.rs\\\"]\";",
+    "// #[path = \"decoy.rs\"]\nfn f() {}",
+    "#[error(\"prepare the work directory {}: {source}\", path.display())] struct E;",
+    "#[error(\"{}\", path == expected)] struct E;",
+    "#[another_attribute(path = \"display.rs\")] struct E;",
+    "#[cfg_attr(unix, cfg_attr(unix, error(\"{}\", path == expected)))] struct E;",
+    "#[cfg_attr(all(unix, path = \"probe\"), allow(dead_code))] struct E;",
 ];
 
 fn reads_of(source: &str) -> Result<bool, Box<dyn Error>> {
