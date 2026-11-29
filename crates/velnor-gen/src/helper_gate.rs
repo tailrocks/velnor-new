@@ -70,12 +70,9 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
             release.version().clone(),
         ));
     }
-    if facts
-        .config
-        .test_lanes
-        .iter()
-        .any(|lane| lane.runs_apart() && lane.builds_only(&facts.config.workspace_features))
-        && !release.version().at_least(APART_LANE_HELPER)
+    if facts.config.test_lanes.iter().any(|lane| {
+        lane.runs_apart(&facts.config.runner) && lane.builds_only(&facts.config.workspace_features)
+    }) && !release.version().at_least(APART_LANE_HELPER)
     {
         return Err(GenerateError::ApartLaneHelperTooOld(
             release.version().clone(),

@@ -18,7 +18,8 @@ const MANIFEST: &str =
     "[package]\nname = \"package-0\"\n[features]\nlocal-mode = []\ntest-support = []\n";
 const LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::)'\n";
 const PARALLEL: &str = "job = 'parallel'\n";
-const RUNNER: &str = "runner = 'ubuntu-latest'\nneeds = ['docker']\n";
+const RUNNER: &str = "runner = 'ubuntu-24.04'\nhosted = true\nneeds = ['docker']\n";
+const ROOT_RUNNER: &str = "runner = 'ubuntu-latest'\nhosted = true\nneeds = ['docker']\n";
 const EXCLUSIVE: &str = "exclusive = true\n";
 const LANE_JOB: &str = "rust-lane-local-mode";
 
@@ -60,7 +61,7 @@ fn runs(job: &Value, name: &str) -> Vec<String> {
 fn an_exclusive_parallel_lane_with_a_runner_renders_beside_workspace_features() -> TestResult {
     let config = format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}");
     let jobs = rendered(&config, "0.1.120")??;
-    assert_eq!(jobs[LANE_JOB]["runs-on"], "ubuntu-latest", "{jobs}");
+    assert_eq!(jobs[LANE_JOB]["runs-on"], "ubuntu-24.04", "{jobs}");
     let tests = runs(&jobs["rust"], "Test");
     assert_ne!(tests.len(), 0);
     for run in &tests {
@@ -126,5 +127,17 @@ fn the_accepted_lane_is_refused_under_a_helper_older_than_0_1_120() -> TestResul
     assert!(error.to_string().contains("pin-helper 0.1.120"), "{error}");
     let own = config.replace("['local-mode']", "['local-mode', 'own']");
     assert!(rendered(&own, "0.1.119")?.is_ok());
+    Ok(())
+}
+
+#[test]
+fn an_exclusive_parallel_lane_on_the_root_runner_is_still_refused() -> TestResult {
+    let config = format!("{LANE}{PARALLEL}{ROOT_RUNNER}{EXCLUSIVE}");
+    assert!(refused_as_duplicate(&config)?);
+    let error = rendered(&config, "0.1.120")?.err().ok_or("accepted")?;
+    assert!(
+        error.contains("a runner different from the root runner"),
+        "{error}"
+    );
     Ok(())
 }

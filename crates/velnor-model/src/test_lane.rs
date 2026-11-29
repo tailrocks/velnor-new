@@ -49,12 +49,14 @@ pub const APART_LANE_HELPER: (u64, u64, u64) = (0, 1, 120);
 
 impl TestLane {
     #[must_use]
-    pub fn runs_apart(&self) -> bool {
+    pub fn runs_apart(&self, root_runner: &RunnerLabel) -> bool {
         matches!(self.scope, LaneScope::Exclusive(_))
-            && self
-                .job
-                .parallel()
-                .is_some_and(|parallel| parallel.runner.is_some())
+            && self.job.parallel().is_some_and(|parallel| {
+                parallel
+                    .runner
+                    .as_ref()
+                    .is_some_and(|runner| runner.label != *root_runner)
+            })
     }
 
     #[must_use]
