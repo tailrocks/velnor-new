@@ -99,16 +99,9 @@ pub(super) fn scalar_before_steps(
     scalar(token, env).map(Some)
 }
 
-pub(super) fn declared(token: &Json) -> Result<DeclaredInputs, ExprError> {
-    if expression_of(token)?.is_some() {
-        return Ok(DeclaredInputs::Unknown);
-    }
-    let mut folded: Vec<(String, InputValue)> = Vec::new();
-    for (key, value) in pairs(token)? {
-        let InputValue::Literal(name) = declared_value(key)? else {
-            return Ok(DeclaredInputs::Unknown);
-        };
-        let value = declared_value(value)?;
+fn fold_last<T>(entries: impl IntoIterator<Item = (String, T)>) -> Vec<(String, T)> {
+    let mut folded: Vec<(String, T)> = Vec::new();
+    for (name, value) in entries {
         match folded
             .iter_mut()
             .find(|(known, _)| ordinal_ignore_case_eq(known, &name))
@@ -117,7 +110,39 @@ pub(super) fn declared(token: &Json) -> Result<DeclaredInputs, ExprError> {
             None => folded.push((name, value)),
         }
     }
-    Ok(DeclaredInputs::Known(folded.into_iter().collect()))
+    folded
+}
+
+pub(super) fn declared(token: &Json) -> Result<DeclaredInputs, ExprError> {
+    if expression_of(token)?.is_some() {
+        return Ok(DeclaredInputs::Unknown);
+    }
+    let mut entries = Vec::new();
+    for (key, value) in pairs(token)? {
+        let InputValue::Literal(name) = declared_value(key)? else {
+            return Ok(DeclaredInputs::Unknown);
+        };
+        entries.push((name, declared_value(value)?));
+    }
+    Ok(DeclaredInputs::Known(
+        fold_last(entries).into_iter().collect(),
+    ))
+}
+
+pub(super) type EffectiveInputs = Vec<(String, Option<String>)>;
+
+pub(super) fn effective_inputs(
+    token: &Json,
+    env: &ExprEnv,
+) -> Result<Option<EffectiveInputs>, ExprError> {
+    let mut entries = Vec::new();
+    for (key, value) in pairs(token)? {
+        let Some(name) = scalar_before_steps(key, env).ok().flatten() else {
+            return Ok(None);
+        };
+        entries.push((name, scalar_before_steps(value, env).ok().flatten()));
+    }
+    Ok(Some(fold_last(entries)))
 }
 
 fn tag(object: &Map<String, Json>) -> Result<i64, ExprError> {
