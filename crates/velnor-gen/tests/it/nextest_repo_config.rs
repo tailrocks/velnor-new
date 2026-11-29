@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
-
 use crate::facts::TestResult;
 use std::fs;
 use std::path::Path;
@@ -245,7 +244,8 @@ fn filter_is_other_package(text: &str) -> bool {
         })
     })
 }
-fn slow_timeout(entry: &toml::Table) -> Option<(String, String, Option<i64>)> {
+type SlowTimeout = (String, String, Option<i64>);
+fn slow_timeout(entry: &toml::Table) -> Option<SlowTimeout> {
     let timeout = entry.get("slow-timeout")?;
     let period = timeout
         .as_str()
@@ -257,7 +257,7 @@ fn slow_timeout(entry: &toml::Table) -> Option<(String, String, Option<i64>)> {
     Some((filter(entry).to_owned(), period, terminate_after))
 }
 #[rustfmt::skip]
-fn slow_timeouts(profile: &str) -> Result<Vec<(String, String, Option<i64>)>, Box<dyn std::error::Error>> {
+fn slow_timeouts(profile: &str) -> Result<Vec<SlowTimeout>, Box<dyn std::error::Error>> {
     let mut entries = overrides(profile)?;
     if profile != "default" {
         entries.extend(overrides("default")?);
