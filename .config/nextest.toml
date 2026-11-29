@@ -337,6 +337,11 @@ filter = 'package(=velnor-ci) and test(=io::early_list_dir::tests::the_real_prob
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
+filter = 'package(=velnor-ci) and binary(=it)'
+platform = 'cfg(all(target_os = "macos", target_arch = "aarch64"))'
+slow-timeout = { period = "30s", terminate-after = 1 }
+
+[[profile.default.overrides]]
 filter = "package(=velnor-ci) or package(=velnor-gen) or package(=velnor-model) or package(=velnor-release) or package(=velnor-render) or package(=velnor-rust)"
 slow-timeout = { period = "2s", terminate-after = 1 }
 
