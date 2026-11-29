@@ -216,7 +216,10 @@ fn rendered_steps(
     rendered.extend(trailing_steps(&step.kind, lane));
     for body in &mut rendered {
         if let (
-            StepKind::Cargo(_) | StepKind::TestSetup { .. } | StepKind::GeneratorCheck { .. },
+            StepKind::Cargo(_)
+            | StepKind::InputsClippy
+            | StepKind::TestSetup { .. }
+            | StepKind::GeneratorCheck { .. },
             Some(target),
         ) = (&step.kind, &step.target_dir)
         {

@@ -16,7 +16,6 @@ impl RootJobs<'_> {
         for member in &self.members {
             for mut inventory in self.cargo(member, [CargoCommand::Clippy { extra: vec![] }]) {
                 inventory.when = audit.when;
-                inventory.gate.clone_from(&audit.gate);
                 inventory.kind = StepKind::InputsClippy;
                 steps.push(inventory);
             }

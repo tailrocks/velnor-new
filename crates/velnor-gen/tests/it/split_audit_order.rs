@@ -156,3 +156,44 @@ fn lint_run(config: &str, id: &str) -> Result<String, Box<dyn std::error::Error>
     let job = crate::test_groups::job(&document, id)?;
     Ok(crate::test_groups::run_of(job, "Lint")?.to_owned())
 }
+
+#[test]
+fn grouped_inventories_keep_each_root_gate_and_shared_target() -> TestResult {
+    let config = "shape = 'lint-test'\n[[workspace_groups]]\nname = 'tools'\nroots = ['tools/a', 'tools/b']\n";
+    let mut repo = crate::pipeline::view(
+        &["Cargo.toml", "tools/a/Cargo.toml", "tools/b/Cargo.toml"],
+        Some(config.as_bytes()),
+    )?;
+    crate::pipeline::pin_helper(&mut repo, "0.1.121")?;
+    let document = crate::yaml_tree::document(&crate::pipeline::workflow(&repo)?)?;
+    let jobs = document["jobs"].as_object().ok_or("missing jobs")?;
+    let (_, job) = jobs
+        .iter()
+        .find(|(id, _)| id.as_str() == "rust-test-tools")
+        .ok_or("missing grouped test job")?;
+    for (manifest, slug) in [
+        ("tools/a/Cargo.toml", "tools_a"),
+        ("tools/b/Cargo.toml", "tools_b"),
+    ] {
+        let inventory = crate::test_groups::steps(job)
+            .iter()
+            .find(|entry| {
+                entry["name"] == "Lint"
+                    && entry["run"]
+                        .as_str()
+                        .is_some_and(|run| run.contains(manifest))
+            })
+            .ok_or("missing root inventory")?;
+        let condition = inventory["if"].as_str().ok_or("missing root gate")?;
+        assert!(condition.contains(slug), "{manifest}: {condition}");
+        let target = inventory["env"]["CARGO_TARGET_DIR"]
+            .as_str()
+            .or_else(|| job["env"]["CARGO_TARGET_DIR"].as_str())
+            .ok_or("missing target directory")?;
+        assert!(
+            target.contains("target-velnor/tools"),
+            "{manifest}: {target}"
+        );
+    }
+    Ok(())
+}
