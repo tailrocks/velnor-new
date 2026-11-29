@@ -61,3 +61,31 @@ fn setup_velnor_embedded_step_state_is_discarded() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn setup_velnor_embedded_step_malformed_output_line_fails_the_step() -> Result<()> {
+    let ran = run_probe(
+        "        echo not-a-pair >> \"$GITHUB_OUTPUT\"\n",
+        &[json!({"type": 0, "lit": "echo after-probe"})],
+    )?;
+    ensure!(
+        !ran.has_line("job succeeded") && !ran.has_line("after-probe"),
+        "{}",
+        ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
+fn setup_velnor_embedded_step_malformed_state_line_fails_the_step() -> Result<()> {
+    let ran = run_probe(
+        "        echo not-a-pair >> \"$GITHUB_STATE\"\n",
+        &[json!({"type": 0, "lit": "echo after-probe"})],
+    )?;
+    ensure!(
+        !ran.has_line("job succeeded") && !ran.has_line("after-probe"),
+        "{}",
+        ran.stdout
+    );
+    Ok(())
+}
