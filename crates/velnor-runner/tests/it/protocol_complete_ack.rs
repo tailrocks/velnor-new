@@ -3,10 +3,13 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use anyhow::{Result, bail};
 use serde_json::json;
-use velnor_runner::protocol::{CompletionAcknowledgement, RetryDelays, RunServiceClient};
+use velnor_runner::protocol::{
+    CompletionAcknowledgement, RetryDelays, RunServiceClient, TokenBackoff,
+};
 
 use super::support::{Reply, TOKEN, TestServer, assert_github_status, complete_job};
 
@@ -125,5 +128,36 @@ async fn complete_job_stops_when_the_run_service_reports_the_job_gone() -> Resul
         CompletionAcknowledgement::RemoteObservedTerminal
     );
     assert_eq!(server.requests_to("POST", COMPLETE)?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn complete_job_waits_the_retry_delay_between_rounds() -> Result<()> {
+    const GAP: Duration = Duration::from_millis(100);
+    let (server, _, url) = mounted().await?;
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let responder_attempts = Arc::clone(&attempts);
+    server.respond("POST", COMPLETE, move |_| {
+        if responder_attempts.fetch_add(1, Ordering::SeqCst) < 5 {
+            Reply::text(500, "temporary")
+        } else {
+            Reply::status(200)
+        }
+    })?;
+    let client = RunServiceClient::new(TOKEN)?.with_retry_delays(RetryDelays {
+        min: GAP,
+        max: GAP,
+        token: TokenBackoff::IMMEDIATE,
+    });
+
+    client.complete_job(&url, &complete_job()).await?;
+
+    let requests = server.requests_to("POST", COMPLETE)?;
+    assert_eq!(requests.len(), 6);
+    let gaps: Vec<Duration> = requests
+        .windows(2)
+        .map(|pair| pair[1].arrived() - pair[0].arrived())
+        .collect();
+    assert!(gaps.iter().all(|gap| *gap >= GAP), "{gaps:?}");
     Ok(())
 }
