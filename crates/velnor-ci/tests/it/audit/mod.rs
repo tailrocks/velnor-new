@@ -33,6 +33,7 @@ mod plain_build;
 mod reads;
 mod real_cargo;
 mod real_includes;
+mod registry_reads;
 mod relative_build_dir;
 mod restored;
 mod restored_groups;
@@ -133,7 +134,11 @@ pub(super) fn workspace_below_the_root() -> Repo {
         "rust/Cargo.toml",
         "[workspace]\nmembers = [\"app\", \"lib\", \"macros\"]\nresolver = \"3\"\n",
     );
-    unit(&repo, "rust/Cargo.lock", "version = 4\n");
+    unit(
+        &repo,
+        "rust/Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"lib\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"macros\"\nversion = \"0.0.0\"\n",
+    );
     for (package, extra) in [
         (
             "app",

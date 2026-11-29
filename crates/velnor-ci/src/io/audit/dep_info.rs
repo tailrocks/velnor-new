@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::cell::OnceCell;
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -13,7 +13,7 @@ use velnor_rust::{Located, dep_info_paths, locate, normalize, rerun_if_changed, 
 use super::super::units::UnitFile;
 use super::inventory::unresolved;
 use super::links::{self, Links, Resolved};
-use super::read_roots::read_only_roots;
+use super::read_roots::read_only_source_roots;
 use super::tracked;
 use super::{Audit, REBUILD, modified};
 use crate::error::CiError;
@@ -48,7 +48,7 @@ pub(super) struct BuildOutputs {
     runs: BTreeMap<(usize, String, String), Run>,
     texts: BTreeMap<PathBuf, String>,
     linked: Resolved,
-    read_only: OnceCell<Vec<PathBuf>>,
+    read_only: BTreeMap<usize, Vec<PathBuf>>,
 }
 
 impl Audit<'_> {
@@ -89,7 +89,7 @@ impl Audit<'_> {
             }
             return Ok(None);
         }
-        self.refuse_unexplained_reads(workspace, unit, file, &paths)?;
+        self.refuse_unexplained_reads(workspace, index, unit, file, &paths)?;
         if self.run_of(unit).is_some() {
             let inside: Vec<RepoPath> = paths
                 .iter()
@@ -250,8 +250,9 @@ impl Audit<'_> {
     }
 
     fn refuse_unexplained_reads(
-        &self,
+        &mut self,
         workspace: &Path,
+        index: usize,
         unit: UnitIdentity<'_>,
         file: &Path,
         paths: &[String],
@@ -295,7 +296,10 @@ impl Audit<'_> {
         if outside.is_empty() {
             return Ok(());
         }
-        let roots = self.outputs.read_only.get_or_init(read_only_roots);
+        let roots = match self.outputs.read_only.entry(index) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(slot) => slot.insert(read_only_source_roots(workspace)?),
+        };
         let Some(first) = outside
             .iter()
             .find(|full| !roots.iter().any(|root| full.starts_with(root)))
@@ -303,7 +307,7 @@ impl Audit<'_> {
             return Ok(());
         };
         Err(CiError::new(format!(
-            "{} names {}, which is outside the repository, in no build-script output directory and in no read-only source root (the CARGO_HOME registry or git folders, the Rust sysroot); the target was built in another environment or a build reads a file this audit cannot see: rebuild every observed target in this checkout through {REBUILD}",
+            "{} names {}, which is outside the repository, in no build-script output directory and in no read-only source root (the source directory of a locked package, the Rust sysroot); the target was built in another environment or a build reads a file this audit cannot see: rebuild every observed target in this checkout through {REBUILD}",
             file.display(),
             first.display()
         )))
