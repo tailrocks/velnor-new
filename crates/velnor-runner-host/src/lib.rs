@@ -23,6 +23,7 @@ mod digest_hex;
 mod docker_client;
 mod docker_spec;
 mod error;
+mod error_qualification;
 #[cfg(test)]
 mod error_tests;
 mod helper_supervisor;

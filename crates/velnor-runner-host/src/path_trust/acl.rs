@@ -29,9 +29,6 @@ pub(crate) enum AclError {
     Unparsable,
 }
 
-/// Refuses only ACL entries that allow a writing permission. An ancestor such as
-/// `/Users/<name>` carries a benign `deny delete` entry on macOS, so a path check
-/// cannot refuse every ACL. Any listing failure counts as unsafe.
 pub(crate) fn grants_write(path: &Path) -> bool {
     acl_entries(path).map_or(true, |entries| allows_writing(&entries))
 }
@@ -46,19 +43,33 @@ fn allows_writing(entries: &[AclEntry]) -> bool {
     })
 }
 
-/// Refuses any ACL entry at all. The host store and the host runner binary are
-/// ours alone, so a deny entry is as unexpected there as an allow entry. Any
-/// listing failure counts as unsafe.
 pub(crate) fn has_any_acl(path: &Path) -> bool {
-    acl_entries(path).map_or(true, |entries| !entries.is_empty())
+    if cfg!(target_os = "macos") {
+        return acl_entries(path).map_or(true, |entries| !entries.is_empty());
+    }
+    listing("-ld", path).map_or(true, |text| has_plus_marker(&text))
+}
+
+fn has_plus_marker(text: &str) -> bool {
+    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
+    let marker = lines
+        .next()
+        .and_then(|line| line.split_whitespace().next())
+        .and_then(|mode| mode.as_bytes().get(10).copied());
+    marker == Some(b'+') || lines.next().is_some()
 }
 
 pub(crate) fn acl_entries(path: &Path) -> Result<Vec<AclEntry>, AclError> {
     if !cfg!(target_os = "macos") {
         return Ok(Vec::new());
     }
+    parse(&listing("-lde", path)?)
+}
+
+fn listing(flags: &str, path: &Path) -> Result<String, AclError> {
     let output = Command::new(LS)
-        .args(["-lde", "--"])
+        .arg(flags)
+        .arg("--")
         .arg(path)
         .env_clear()
         .env("LC_ALL", "C")
@@ -69,8 +80,7 @@ pub(crate) fn acl_entries(path: &Path) -> Result<Vec<AclEntry>, AclError> {
     if !output.status.success() {
         return Err(AclError::Listing);
     }
-    let text = String::from_utf8(output.stdout).map_err(|_| AclError::NotUtf8)?;
-    parse(&text)
+    String::from_utf8(output.stdout).map_err(|_| AclError::NotUtf8)
 }
 
 fn parse(listing: &str) -> Result<Vec<AclEntry>, AclError> {
@@ -108,7 +118,7 @@ mod tests {
     use super::*;
 
     const LISTING: &str =
-        "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /Users/user\n 0: group:everyone deny delete\n";
+        "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /path/x\n 0: group:everyone deny delete\n";
     const ALLOW: &str = "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /x\n 0: user:Some Name allow list,add_file,search,delete_child,file_inherit\n 1: group:everyone deny delete\n";
 
     #[test]
@@ -133,12 +143,12 @@ mod tests {
     }
 
     #[test]
-    fn the_two_policies_differ_on_a_deny_delete_entry() {
-        let entries = parse(LISTING).expect("parse");
-        assert!(!allows_writing(&entries));
-        assert_eq!(entries.len(), 1);
-        let allowed = parse(ALLOW).expect("parse");
-        assert!(allows_writing(&allowed));
+    fn a_plus_after_the_mode_bits_marks_an_acl_and_only_there() {
+        let plain = "drwxr-xr-x  5 user  staff  160 Nov 29 10:00 /x\n";
+        let marked = "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /x\n";
+        assert!(!has_plus_marker(plain));
+        assert!(has_plus_marker(marked));
+        assert!(has_plus_marker(&format!("{plain}{plain}")));
     }
 
     #[test]
