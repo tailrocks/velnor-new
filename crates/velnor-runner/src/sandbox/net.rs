@@ -24,6 +24,7 @@ const POOL_BASE: u32 = 0xc612_0000;
 const SLOTS: u32 = 1 << 15;
 const FORWARDING: &str = "/proc/sys/net/ipv4/ip_forward";
 const SLOT_FILE: &str = "slot";
+const PEER_PREFIX: &str = "eth0@if";
 const REJECTED: [&str; 13] = [
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -182,6 +183,7 @@ fn take_slot(reservation: u64) -> Result<u32> {
     let slot = (0..SLOTS)
         .find(|slot| !in_use(*slot))
         .context("all network slots are taken")?;
+    flush_conntrack(slot)?;
     let name = veth_name(slot);
     let namespace = netns_name(reservation);
     let (host, _) = addresses(slot);
@@ -262,15 +264,45 @@ fn ignoring_absence(result: Result<String>) -> Result<()> {
     }
 }
 
+pub(super) fn peer_index(links: &str) -> Option<u32> {
+    links
+        .split_whitespace()
+        .find_map(|field| field.strip_prefix(PEER_PREFIX))
+        .and_then(|digits| digits.trim_end_matches(':').parse().ok())
+}
+
+fn owns(reservation: u64, slot: u32) -> Result<bool> {
+    let Ok(index) = std::fs::read_to_string(
+        Path::new("/sys/class/net")
+            .join(veth_name(slot))
+            .join("ifindex"),
+    ) else {
+        return Ok(false);
+    };
+    if !netns_path(reservation).exists() {
+        return Ok(false);
+    }
+    let links = tool(IP, &["-n", &netns_name(reservation), "-o", "link", "show"])?;
+    Ok(index.trim().parse::<u32>().ok() == peer_index(&links))
+}
+
 pub(super) fn down(reservation: u64) -> Result<()> {
-    let recorded = std::fs::read_to_string(root_of(reservation).join(SLOT_FILE));
-    if let Some(slot) = recorded
+    let record = root_of(reservation).join(SLOT_FILE);
+    if let Some(slot) = std::fs::read_to_string(&record)
         .ok()
         .and_then(|text| text.trim().parse::<u32>().ok())
     {
         let _slots = lock_slots()?;
-        ignoring_absence(tool(IP, &["link", "del", &veth_name(slot)]))?;
-        flush_conntrack(slot)?;
+        if owns(reservation, slot)? {
+            ignoring_absence(tool(IP, &["link", "del", &veth_name(slot)]))?;
+            flush_conntrack(slot)?;
+        }
+        match std::fs::remove_file(&record) {
+            Err(error) if error.kind() != ErrorKind::NotFound => {
+                return Err(error).context("remove the network slot record");
+            }
+            _ => {}
+        }
     }
     if netns_path(reservation).exists() {
         ignoring_absence(tool(IP, &["netns", "del", &netns_name(reservation)]))?;
