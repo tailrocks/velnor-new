@@ -13,7 +13,7 @@ const COPIES_THAT_FIT: usize = 52;
 const COPIES_THAT_EXCEED: usize = 53;
 const TEXT_THAT_FITS: usize = 5_200_000;
 const TEXT_THAT_EXCEEDS: usize = 5_300_000;
-const TIGHT_PAYLOAD_CHARS: usize = 104_800;
+const TIGHT_PAYLOAD_CHARS: usize = 104_751;
 const TIGHT_COPIES: usize = 50;
 const TEMPLATE_TEXT_THAT_FITS: usize = 2_200;
 const TEMPLATE_TEXT_THAT_EXCEEDS: usize = 2_300;
@@ -181,4 +181,106 @@ fn expr_wildcard_projection_charges_the_strings_it_copies() -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+const COMPARISON: &str = "(env.J == 'x')";
+const COMPARISON_SOURCE: &str = "env.J == 'x'";
+const STRING_UNITS_OVER_THE_BUDGET: usize = 6_000_000;
+const STRING_UNITS_UNDER_THE_BUDGET: usize = 4_000_000;
+const NODE_UNITS_THAT_FIT: usize = 5_242_829;
+const NODE_UNITS_THAT_EXCEED: usize = 5_242_830;
+const OPERAND_UNITS_THAT_FIT: usize = 2_500_000;
+const OPERAND_UNITS_THAT_EXCEED: usize = 3_000_000;
+const TRIPLED_UNITS_THAT_FIT: usize = 800_000;
+const TRIPLED_UNITS_THAT_EXCEED: usize = 900_000;
+const RELEASED_UNITS: usize = 5_000_000;
+
+fn env_with_pair(units: usize) -> Result<ExprEnv> {
+    env_with(&[(
+        RootContext::Env,
+        &format!(r#"{{"A":"{0}","B":"{0}"}}"#, "a".repeat(units)),
+    )])
+}
+
+#[test]
+fn a_context_string_over_the_budget_fails_at_its_own_node() -> Result<()> {
+    let env = env_with_key("J", &"j".repeat(STRING_UNITS_OVER_THE_BUDGET))?;
+
+    same_text(
+        &error_text(COMPARISON_SOURCE, &env)?,
+        &exceeded_memory(COMPARISON),
+    )
+}
+
+#[test]
+fn a_context_string_under_the_budget_still_compares() -> Result<()> {
+    let env = env_with_key("J", &"j".repeat(STRING_UNITS_UNDER_THE_BUDGET))?;
+
+    assert_eq!(text(COMPARISON_SOURCE, &env)?, "false");
+    Ok(())
+}
+
+#[test]
+fn the_largest_context_string_that_fits_one_node_still_compares() -> Result<()> {
+    let env = env_with_key("J", &"j".repeat(NODE_UNITS_THAT_FIT))?;
+
+    assert_eq!(text(COMPARISON_SOURCE, &env)?, "false");
+    Ok(())
+}
+
+#[test]
+fn the_smallest_context_string_that_exceeds_one_node_fails() -> Result<()> {
+    let env = env_with_key("J", &"j".repeat(NODE_UNITS_THAT_EXCEED))?;
+
+    same_text(
+        &error_text(COMPARISON_SOURCE, &env)?,
+        &exceeded_memory(COMPARISON),
+    )
+}
+
+#[test]
+fn operands_that_each_fit_fail_when_held_together() -> Result<()> {
+    let expression = "env.A == env.B";
+
+    assert_eq!(
+        text(expression, &env_with_pair(OPERAND_UNITS_THAT_FIT)?)?,
+        "true"
+    );
+    same_text(
+        &error_text(expression, &env_with_pair(OPERAND_UNITS_THAT_EXCEED)?)?,
+        &exceeded_memory("(env.A == env.B)"),
+    )
+}
+
+#[test]
+fn a_nested_function_result_is_charged_at_its_own_depth() -> Result<()> {
+    let expression = "format('{0}{0}{0}', env.A) == format('{0}{0}{0}', env.B)";
+    let rendered = "(format('{0}{0}{0}', env.A) == format('{0}{0}{0}', env.B))";
+
+    assert_eq!(
+        text(expression, &env_with_pair(TRIPLED_UNITS_THAT_FIT)?)?,
+        "true"
+    );
+    same_text(
+        &error_text(expression, &env_with_pair(TRIPLED_UNITS_THAT_EXCEED)?)?,
+        &exceeded_memory(rendered),
+    )
+}
+
+#[test]
+fn a_finished_subtree_is_released_once_its_parent_is_evaluated() -> Result<()> {
+    let env = env_with_pair(RELEASED_UNITS)?;
+
+    assert_eq!(text("format('{0}', env.A) == 'x'", &env)?, "false");
+    Ok(())
+}
+
+#[test]
+fn a_template_span_is_charged_like_an_expression() -> Result<()> {
+    let env = env_with_key("J", &"j".repeat(STRING_UNITS_OVER_THE_BUDGET))?;
+
+    same_text(
+        &template_error_text("${{ env.J == 'x' }}", &env)?,
+        &exceeded_memory(COMPARISON),
+    )
 }

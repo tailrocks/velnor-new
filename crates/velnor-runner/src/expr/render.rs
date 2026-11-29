@@ -80,7 +80,7 @@ pub(crate) enum Argument {
     Parsed,
 }
 
-pub(crate) fn template_expression(parts: &[Part<'_>], argument: Argument) -> String {
+fn template_call(parts: &[Part<'_>], argument: Argument) -> (String, Vec<String>) {
     let mut format = String::new();
     let mut arguments: Vec<String> = Vec::new();
     for part in parts {
@@ -95,6 +95,18 @@ pub(crate) fn template_expression(parts: &[Part<'_>], argument: Argument) -> Str
             }
         }
     }
+    (format, arguments)
+}
+
+pub(crate) fn template_format_units(parts: &[Part<'_>]) -> usize {
+    template_call(parts, Argument::Source)
+        .0
+        .encode_utf16()
+        .count()
+}
+
+pub(crate) fn template_expression(parts: &[Part<'_>], argument: Argument) -> String {
+    let (format, mut arguments) = template_call(parts, argument);
     if let ([only], "{0}") = (arguments.as_mut_slice(), format.as_str()) {
         return std::mem::take(only);
     }
