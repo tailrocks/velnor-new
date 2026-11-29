@@ -114,6 +114,7 @@ impl fmt::Display for GenerateError {
             ),
             Self::ApartWasteHelperTooOld(version) => write!(
                 f,
+                // helper-gate: first in tools-v0.1.123 via c38770bc6f
                 "velnor-ci {version} counts a unit built on the runner of an exclusive test_lane and again in the root job as a repeated compilation; pin velnor-ci 0.1.123 or later with `velnor-gen pin-helper 0.1.123`"
             ),
             Self::MergeGroupHelperTooOld(version) => write!(
