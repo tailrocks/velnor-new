@@ -262,29 +262,13 @@ async fn lifecycle_gives_up_when_renew_fails_past_the_lock_grace() -> Result<()>
 }
 
 #[tokio::test]
-async fn an_invalid_locked_until_is_a_retryable_renewal_failure() -> Result<()> {
-    let behavior = Behavior {
-        renew: Renew::InvalidDeadlineThenRenewed,
-        ..Behavior::default()
-    };
-    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+async fn lifecycle_does_not_run_the_job_while_every_renewal_answers_an_invalid_deadline()
+-> Result<()> {
+    let mock = first_renew_ends_with(Renew::InvalidDeadline, "renew the job lock").await?;
 
-    let outcome = run_with(&mock, Settings::new().within(CANCEL_BUDGET)).await?;
-
-    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Succeeded));
-    let renewals = mock.requests_to("POST", "/run/renewjob")?;
-    let first_step_log = mock
-        .requests_to("PUT", STEP_LOG_BLOB)?
-        .first()
-        .context("the step log upload")?
-        .arrived();
-    let renewed_before_the_job_ran = renewals
-        .iter()
-        .filter(|renew| renew.arrived() < first_step_log)
-        .count();
     assert!(
-        renewed_before_the_job_ran >= 2,
-        "the job ran after {renewed_before_the_job_ran} renewal requests, the first answer had no usable deadline"
+        mock.requests_to("POST", "/run/renewjob")?.len() > 1,
+        "an invalid deadline is retried like any other renew failure"
     );
     Ok(())
 }

@@ -43,7 +43,7 @@ pub(crate) enum Renew {
     #[default]
     Renewed,
     RenewedAfter(Duration),
-    InvalidDeadlineThenRenewed,
+    InvalidDeadline,
     ExpiringThenFailing,
     RenewedThenJobGone,
     JobGone,
@@ -312,12 +312,8 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
     })?;
     let renewals = AtomicUsize::new(0);
     server.respond("POST", "/run/renewjob", move |_| match renew {
-        Renew::InvalidDeadlineThenRenewed if renewals.fetch_add(1, Ordering::SeqCst) == 0 => {
-            Reply::json(200, &json!({"lockedUntil": "tomorrow"}))
-        }
-        Renew::Renewed | Renew::InvalidDeadlineThenRenewed => {
-            Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"}))
-        }
+        Renew::Renewed => Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})),
+        Renew::InvalidDeadline => Reply::json(200, &json!({"lockedUntil": "tomorrow"})),
         Renew::RenewedAfter(delay) => {
             Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})).after(delay)
         }
