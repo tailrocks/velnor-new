@@ -157,6 +157,7 @@ fn a_job_cannot_take_a_slot_while_the_conntrack_entries_of_its_last_job_are_flus
     flush.release();
     assert!(joined(&second), "the second job never started");
     let reused = peer_of(&second);
+    assert_eq!(reused, peer, "the second job did not reuse the slot");
     assert!(
         wait_until(|| entries(&reused) > 0),
         "the flush of the first job deleted the flows of the second"
