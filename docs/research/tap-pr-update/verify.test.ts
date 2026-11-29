@@ -407,6 +407,20 @@ test("a captured pull request with a different identity cannot prove the measure
   expect(result.stderr).toContain("pull request has the measured PR");
 }, 120_000);
 
+test("an exact GraphQL projection with a different head cannot identify the measured PR", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    exactProjection(fixture);
+    const fresh = fixture.read("fresh.json");
+    const response = object(object(fresh.observed).pull_request);
+    const repository = object(object(response.data).repository);
+    object(repository.pullRequest).headRefOid = sha(999);
+    fixture.write("fresh.json", fresh);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("pull request has the measured PR");
+}, 120_000);
+
 test("rule suites remain verifiable after aging out of the recent listing", () => {
   const result = replay((fixture) => {
     syntheticPass(fixture);
@@ -444,6 +458,22 @@ test("two App pushes cannot substitute for the administrator push", () => {
   });
   expect(result.exit).not.toBe(0);
   expect(result.stderr).toContain("actor");
+}, 120_000);
+
+test("different actor names cannot share one actor identity", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const direct = fixture.read("direct.json");
+    const observed = object(direct.observed);
+    const suite = object(observed.owner_rule_suite_detail);
+    suite.actor_id = 1000;
+    observed.owner_rule_suite_listing = [[suite]];
+    fixture.write("direct.json", direct);
+    fixture.api[apiKey("repos/tailrocks/velnor-lab/rulesets/rule-suites/902")] = suite;
+    fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets/rule-suites?ref=refs/heads/tap-experiment&per_page=100")] = [[object(fixture.api[apiKey("repos/tailrocks/velnor-lab/rulesets/rule-suites/901")]), suite]];
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("direct push controls have distinct actors");
 }, 120_000);
 
 function longDispatch(fixture: Fixture, lateClaim: boolean): void {
