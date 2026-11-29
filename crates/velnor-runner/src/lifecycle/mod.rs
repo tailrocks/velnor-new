@@ -34,7 +34,7 @@ use cancel_poll::CancelGrace;
 use logs::{GithubSink, LogFiles};
 use renew::RenewTarget;
 use report::{ReportSummary, Reporter};
-use session::{Assignment, Session};
+use session::{Assignment, Opened, Session};
 use workdir::WorkDirs;
 
 #[derive(Debug)]
@@ -115,12 +115,19 @@ pub async fn run_jit(options: RunJitOptions) -> Result<LifecycleOutcome, Lifecyc
     let config = decode_jit_config(options.jit.expose()).map_err(LifecycleError::Config)?;
     let agent_name = config.settings.agent_name.clone().unwrap_or_default();
     let mut dirs = WorkDirs::resolve(&options, &agent_name)?;
-    let opened = tokio::select! {
-        biased;
-        () = options.shutdown.cancelled() => return Ok(LifecycleOutcome::NoJob),
-        opened = Session::open(&config, options.os, options.session_retry_interval, options.retry_delays.token) => opened?,
+    let opened = Session::open(
+        &config,
+        options.os,
+        options.session_retry_interval,
+        options.retry_delays.token,
+        &options.shutdown,
+        options.session_close_timeout,
+    )
+    .await?;
+    let session = match opened {
+        Opened::Session(session) => Arc::from(session),
+        Opened::Shutdown => return Ok(LifecycleOutcome::NoJob),
     };
-    let session = Arc::new(opened);
     let outcome = serve(&options, &session, &mut dirs).await;
     session.close(options.session_close_timeout).await;
     outcome

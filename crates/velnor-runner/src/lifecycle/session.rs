@@ -3,6 +3,7 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/runner.rs
 
 mod create;
+mod credentials;
 
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard};
@@ -20,7 +21,8 @@ use crate::protocol::{
     broker_error_category, oauth_error_kind,
 };
 use crate::secret::Secret;
-use create::Token;
+use create::{Established, Token};
+use credentials::oauth_credentials;
 
 const SESSION_CONFLICT_ATTEMPTS: u32 = 8;
 const CLOCK_SKEW_ATTEMPTS: u32 = 60;
@@ -80,40 +82,15 @@ pub(super) struct Session {
 }
 
 #[derive(Debug)]
-pub(super) enum Assignment {
-    Job(RunnerJobRequestRef),
+pub(super) enum Opened {
+    Session(Box<Session>),
     Shutdown,
 }
 
-fn credential<'a>(config: &'a DecodedJitConfig, name: &str) -> Option<&'a str> {
-    config
-        .credentials
-        .data
-        .iter()
-        .find(|(key, _)| key.eq_ignore_ascii_case(name))
-        .map(|(_, value)| value.as_str())
-        .filter(|value| !value.is_empty())
-}
-
-fn oauth_credentials(config: &DecodedJitConfig) -> anyhow::Result<OAuthJwtCredentials> {
-    if !config.credentials.scheme.eq_ignore_ascii_case("OAuth") {
-        return Err(anyhow!(
-            "unsupported JIT credential scheme {}",
-            config.credentials.scheme
-        ));
-    }
-    let authorization_url = credential(config, "authorizationUrl")
-        .context("JIT credentials have no authorizationUrl")?;
-    Ok(OAuthJwtCredentials {
-        client_id: credential(config, "clientId")
-            .context("JIT credentials have no clientId")?
-            .to_owned(),
-        authorization_url: authorization_url.to_owned(),
-        token_url: credential(config, "oauthEndpointUrl")
-            .unwrap_or(authorization_url)
-            .to_owned(),
-        private_key_pem: config.private_key_pem.clone(),
-    })
+#[derive(Debug)]
+pub(super) enum Assignment {
+    Job(RunnerJobRequestRef),
+    Shutdown,
 }
 
 fn api_status(error: &anyhow::Error) -> Option<u16> {
@@ -172,7 +149,9 @@ impl Session {
         os: RunnerOs,
         retry_interval: Duration,
         token_backoff: TokenBackoff,
-    ) -> Result<Self, LifecycleError> {
+        shutdown: &JobCancel,
+        close_timeout: Duration,
+    ) -> Result<Opened, LifecycleError> {
         let credentials = oauth_credentials(config).map_err(LifecycleError::Config)?;
         let base_url = config
             .settings
@@ -205,13 +184,21 @@ impl Session {
                 id: String::new(),
             }),
         };
-        session.establish(Token::Missing).await.map_err(|error| {
-            match oauth_error_kind(&error) {
+        let established = session
+            .establish(Token::Missing, shutdown)
+            .await
+            .map_err(|error| match oauth_error_kind(&error) {
                 Some(_) => LifecycleError::SignIn(error),
                 None => LifecycleError::Session(error),
+            })?;
+        match established {
+            Established::Shutdown => Ok(Opened::Shutdown),
+            Established::Created if shutdown.is_cancelled() => {
+                session.close(close_timeout).await;
+                Ok(Opened::Shutdown)
             }
-        })?;
-        Ok(session)
+            Established::Created => Ok(Opened::Session(Box::new(session))),
+        }
     }
 
     fn auth(&self) -> MutexGuard<'_, Auth> {
@@ -278,7 +265,8 @@ impl Session {
                 Err(error)
                     if self.recovery == SessionRecovery::Recreate && is_session_expired(&error) =>
                 {
-                    if let Err(failure) = self.establish(Token::Held).await {
+                    let unstoppable = JobCancel::new();
+                    if let Err(failure) = self.establish(Token::Held, &unstoppable).await {
                         return Err(error
                             .context(format!("recreate the expired broker session: {failure:#}")));
                     }

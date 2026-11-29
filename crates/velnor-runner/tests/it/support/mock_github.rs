@@ -79,6 +79,7 @@ pub(crate) enum OAuthTokens {
     StaleFirst,
     StaleThenFails(u16),
     HangsUpAfterSignIn,
+    Slow(Duration),
     UnavailableAfterSignIn(usize),
     UnavailableFirst(usize),
     Fails {
@@ -115,6 +116,7 @@ pub(crate) enum SessionCreate {
     Created,
     ConflictsFirst(usize),
     ConflictsAlways,
+    Slow(Duration),
     Answers(&'static [u16]),
     Fails {
         fault: SessionFault,

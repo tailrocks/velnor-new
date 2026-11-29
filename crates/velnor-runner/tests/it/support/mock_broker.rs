@@ -58,6 +58,7 @@ fn exchange_reply(tokens: OAuthTokens, number: usize) -> Reply {
         OAuthTokens::StaleThenFails(status) if number > 0 => Reply::status(status),
         OAuthTokens::StaleThenFails(_) => token_reply(STALE_OAUTH_TOKEN),
         OAuthTokens::HangsUpAfterSignIn if number == 1 => Reply::hangup(),
+        OAuthTokens::Slow(delay) => token_reply(OAUTH_TOKEN).after(delay),
         OAuthTokens::UnavailableFirst(count) if number < count => Reply::status(503),
         OAuthTokens::UnavailableAfterSignIn(count) if (1..=count).contains(&number) => {
             Reply::status(503)
@@ -164,9 +165,14 @@ fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
                 };
             }
             SessionCreate::Created
+            | SessionCreate::Slow(_)
             | SessionCreate::ConflictsFirst(_)
             | SessionCreate::Fails { .. } => {}
         }
+        let delay = match create {
+            SessionCreate::Slow(delay) => delay,
+            _ => Duration::ZERO,
+        };
         let created = if created.fetch_add(1, Ordering::SeqCst) == 0 {
             SESSION_ID
         } else {
@@ -180,6 +186,7 @@ fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
                 "agent": {"id": 42, "name": "velnor-test"},
             }),
         )
+        .after(delay)
     })?;
     server.respond("DELETE", "/broker/session", |seen| {
         Reply::status(if is_stale(seen) { 401 } else { 204 })
