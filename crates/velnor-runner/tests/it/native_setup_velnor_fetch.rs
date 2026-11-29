@@ -100,7 +100,7 @@ impl Cold<'_> {
         self.job_at(reference, &self.rig.head)
     }
 
-    fn job_at(&self, reference: &str, commit: &str) -> Result<PathBuf> {
+    pub(crate) fn job_at(&self, reference: &str, commit: &str) -> Result<PathBuf> {
         let url = self.rig.server_url();
         self.world.with_text(
             &job_fixture("setup_velnor_real_action"),
