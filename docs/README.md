@@ -11,7 +11,7 @@ This documentation separates work by delivery state:
 | State | Meaning | Document |
 |---|---|---|
 | Proposed specifications | Normative Velnor specifications and contracts for the workflow generator and runner. | [Proposed specifications](proposed/README.md) |
-| Historical / deferred work | Historical roadmap clauses superseded by the macOS Scale Set runner spec. | [Deferred work](deferred/README.md) |
+| Historical or deferred work | Historical roadmap clauses superseded by the macOS Scale Set runner spec. | [Deferred work](deferred/README.md) |
 | Active runner specification | Native macOS Scale Set controller and generator routing. | [macOS Scale Set runner](proposed/macos-scaleset-runner.md) |
 | Already implemented | Verified implementation records and acceptance criteria. | [Implemented index](implemented/README.md) |
 | Research references | Primary documentation and tool references used by the specifications. | [References](references.md) |
