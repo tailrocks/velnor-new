@@ -383,6 +383,9 @@ impl Run<'_> {
     }
 
     pub(super) fn request_refresh(&mut self, connection: usize) {
+        if self.stopping {
+            return;
+        }
         if self
             .connections
             .get(connection)

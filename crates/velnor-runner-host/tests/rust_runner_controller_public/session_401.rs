@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use super::checks::{acquire_ids, assert_clean};
@@ -138,4 +140,97 @@ fn rust_runner_controller_refreshes_after_a_401_acknowledge() -> TestResult<()> 
     assert!(deletes[0].seq < refreshes[0].seq && refreshes[0].seq < deletes[1].seq);
     assert_eq!(world.gh("jit").len(), 1);
     stopped(world)
+}
+
+fn stop_then_release(world: &World, marker: &str) -> TestResult<()> {
+    world.stop()?;
+    std::thread::sleep(Duration::from_secs(2));
+    std::fs::write(world.seen.join(format!("release-{marker}")), "")?;
+    Ok(())
+}
+
+#[test]
+fn the_second_acquire_after_a_refresh_carries_the_refreshed_token() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T50", 1, true)?;
+    started(
+        &mut world,
+        "session_401::the_second_acquire_after_a_refresh_carries_the_refreshed_token",
+        &json!({"acquire.expired": {"statuses": [401], "repeat_last": false}}),
+    )?;
+    world.wait_for_event("the retried acquire", 60, |events| {
+        events
+            .iter()
+            .filter(|event| event.label == "acquire")
+            .count()
+            >= 2
+    });
+    let acquires = world.gh("acquire");
+    assert_eq!(acquires.len(), 2);
+    assert_eq!(acquires[0].field("token"), "queue-token-session-1-1");
+    assert_eq!(acquires[1].field("token"), "queue-token-session-1-2");
+    assert_eq!(acquires[1].field("status"), "200");
+    world.wait_for_event("the runner of message 91 to start", 60, |events| {
+        events.iter().any(Event::is_runner_start)
+    });
+    stopped(world)
+}
+
+#[test]
+fn a_401_received_while_stopping_does_not_refresh_the_session() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T51", 1, true)?;
+    std::fs::write(world.seen.join("hold-acquire"), "")?;
+    started(
+        &mut world,
+        "session_401::a_401_received_while_stopping_does_not_refresh_the_session",
+        &json!({"acquire.expired": {"statuses": [401], "repeat_last": false}}),
+    )?;
+    world.wait_for_event("the held acquire", 60, |events| {
+        events.iter().any(|event| event.label == "acquire")
+    });
+    stop_then_release(&world, "acquire")?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.gh("acquire")[0].field("status"), "401");
+    assert!(world.gh("session.refresh").is_empty());
+    assert!(world.gh("jit").is_empty());
+    assert!(world.gh("message.delete").is_empty());
+    assert!(!world.gh("session.delete").is_empty());
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+#[test]
+fn a_401_on_acknowledge_while_stopping_does_not_refresh_the_session() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T52", 1, true)?;
+    world.configure_orb("FAKE_RUNNER_HOLD=1\n")?;
+    std::fs::write(world.seen.join("hold-delete"), "")?;
+    started(
+        &mut world,
+        "session_401::a_401_on_acknowledge_while_stopping_does_not_refresh_the_session",
+        &json!({
+            "message.expired": {"statuses": [401], "repeat_last": false},
+            "velnor-mac-1": {"statuses": [409], "repeat_last": true, "until": "seen/release-runner"}
+        }),
+    )?;
+    world.wait_for_event("the held acknowledge", 60, |events| {
+        events.iter().any(|event| event.label == "message.delete")
+    });
+    stop_then_release(&world, "delete")?;
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(world.gh("session.refresh").is_empty());
+    std::fs::write(world.seen.join("release-runner"), "")?;
+    assert_eq!(world.finish(60)?, "Ok(Shutdown)");
+    assert_eq!(world.gh("message.delete").len(), 1);
+    assert_eq!(world.gh("jit").len(), 1);
+    assert!(world.gh("session.refresh").is_empty());
+    assert_clean(&world, "1");
+    Ok(())
 }

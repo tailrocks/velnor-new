@@ -48,6 +48,7 @@ export interface State {
   next_runner_id: number;
   next_session: number;
   pending_jit?: number[];
+  queue_tokens?: Record<string, number>;
 }
 interface Refusal {
   statuses: number[];
@@ -155,6 +156,19 @@ export function mutate<T>(work: (state: State) => T): T {
     renameSync(`${github}/state.json.tmp`, `${github}/state.json`);
     return result;
   });
+}
+
+export function queueToken(session: string, generation: number): string {
+  return `queue-token-${session}-${generation}`;
+}
+
+export function bearer(): string {
+  return (headers.get("authorization") ?? "").replace(/^Bearer /i, "");
+}
+
+export function queueAuthorized(): boolean {
+  const token = bearer();
+  return Object.entries(readState().queue_tokens ?? {}).some(([session, generation]) => token === queueToken(session, generation));
 }
 
 export function phase(): string {
