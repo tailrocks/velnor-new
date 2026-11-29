@@ -1,6 +1,4 @@
 # SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 # SPDX-License-Identifier: Apache-2.0
 
-# The workflows whose jobs run on the velnor-mac host. velnor-gen reads this
-# file and writes .velnor/job-authority-inventory.json from them.
 workflows = [".github/workflows/ci.yml"]
