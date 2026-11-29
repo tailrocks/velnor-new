@@ -29,11 +29,11 @@ filter = 'binary(sandbox_live) and test(~limits::)'
 test-group = 'sandbox-disk'
 
 [[profile.default.overrides]]
-filter = 'binary(sandbox_live) and (test(~network::) or test(~conntrack::))'
+filter = 'binary(sandbox_live) and (test(~network::) or test(~conntrack::) or test(~slots::))'
 test-group = 'sandbox-net'
 
 [[profile.default.overrides]]
-filter = 'binary(sandbox_live) and (test(=conntrack::a_job_cannot_take_a_slot_while_the_conntrack_entries_of_its_last_job_are_flushed) or test(=conntrack::a_repeated_cleanup_of_a_wedged_job_leaves_the_veth_and_flows_of_the_job_on_its_slot) or test(=conntrack::a_job_starting_on_a_slot_finds_no_conntrack_entry_left_by_the_job_before_it) or test(=cleanup::every_dead_sandbox_is_swept_with_its_cgroup_and_directories) or test(=cleanup::the_sweep_names_a_reservation_with_a_mount_and_removes_every_other_one) or test(=processes::a_fork_bomb_is_contained_and_the_job_is_killed_cleanly) or test(=limits::a_tree_nested_1_000_000_levels_is_removed_with_64_descriptors_and_bounded_cpu) or test(=start::the_sandbox_parent_and_its_chain_use_under_100_ms_of_cpu_at_the_median))'
+filter = 'binary(sandbox_live) and (test(=conntrack::a_job_cannot_take_a_slot_while_the_conntrack_entries_of_its_last_job_are_flushed) or test(=conntrack::a_repeated_cleanup_of_a_wedged_job_leaves_the_veth_and_flows_of_the_job_on_its_slot) or test(=conntrack::a_job_starting_on_a_slot_finds_no_conntrack_entry_left_by_the_job_before_it) or test(=slots::a_cleanup_decides_ownership_only_after_it_holds_the_slot_lock) or test(=slots::a_repeated_cleanup_after_a_failed_flush_leaves_the_veth_and_flows_of_the_job_on_its_slot) or test(=slots::a_tool_that_hangs_under_the_slot_lock_fails_the_start_at_its_deadline_and_frees_the_lock) or test(=cleanup::every_dead_sandbox_is_swept_with_its_cgroup_and_directories) or test(=cleanup::the_sweep_names_a_reservation_with_a_mount_and_removes_every_other_one) or test(=processes::a_fork_bomb_is_contained_and_the_job_is_killed_cleanly) or test(=limits::a_tree_nested_1_000_000_levels_is_removed_with_64_descriptors_and_bounded_cpu) or test(=start::the_sandbox_parent_and_its_chain_use_under_100_ms_of_cpu_at_the_median))'
 threads-required = "num-cpus"
 
 [profile.slow]

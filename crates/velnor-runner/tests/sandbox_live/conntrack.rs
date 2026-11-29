@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -9,12 +8,11 @@ use std::time::Duration;
 use super::support::{
     Bind, Cleaned, Sandbox, cleanup, joined, nothing_left, text, unstarted, wait_until,
 };
-
-const CONNTRACK: &str = "/usr/sbin/conntrack";
+use super::wrapper::Wrapped;
 
 const SEND: &str = "import socket\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)\ns.connect(('1.1.1.1', 9))\ns.send(b'x')\n";
 
-fn peer_of(sandbox: &Sandbox) -> String {
+pub(super) fn peer_of(sandbox: &Sandbox) -> String {
     let output = unstarted(
         Command::new("ip")
             .args(["-n", &format!("velnor-job-{}", sandbox.reservation)])
@@ -29,7 +27,7 @@ fn peer_of(sandbox: &Sandbox) -> String {
         .to_owned()
 }
 
-fn entries(peer: &str) -> usize {
+pub(super) fn entries(peer: &str) -> usize {
     ["--orig-src", "--orig-dst"]
         .iter()
         .map(|direction| {
@@ -67,54 +65,36 @@ fn the_conntrack_entries_of_a_job_are_gone_before_its_slot_is_reused() {
 }
 
 struct Flush {
-    directory: PathBuf,
+    wrapped: Wrapped,
 }
 
 impl Flush {
     fn holding(peer: &str) -> Self {
-        while Command::new("/usr/bin/umount")
-            .args(["-l", CONNTRACK])
-            .status()
-            .is_ok_and(|status| status.success())
-        {}
         let directory = PathBuf::from("/var/tmp/velnor-live-conntrack-flush");
         assert!(std::fs::create_dir_all(&directory).is_ok());
         let _ = std::fs::remove_file(directory.join("entered"));
         let _ = std::fs::remove_file(directory.join("release"));
-        let fresh = directory.join("conntrack.new");
-        assert!(std::fs::copy(CONNTRACK, &fresh).is_ok());
-        assert!(std::fs::rename(&fresh, directory.join("conntrack")).is_ok());
-        let wrapper = directory.join("wrapper");
-        let script = format!(
-            "#!/bin/sh\nif [ \"$1\" = -D ] && [ \"$3\" = {peer} ]; then\n  : > {dir}/entered\n  n=0\n  while [ ! -e {dir}/release ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done\nfi\nexec {dir}/conntrack \"$@\"\n",
+        let before = format!(
+            "if [ \"$1\" = -D ] && [ \"$3\" = {peer} ]; then\n  : > {dir}/entered\n  n=0\n  while [ ! -e {dir}/release ] && [ $n -lt 1200 ]; do sleep 0.05; n=$((n+1)); done\nfi",
             dir = directory.display()
         );
-        assert!(std::fs::write(&wrapper, script).is_ok());
-        assert!(std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).is_ok());
-        let mounted = Command::new("/usr/bin/mount")
-            .arg("--bind")
-            .arg(&wrapper)
-            .arg(CONNTRACK)
-            .status();
-        assert!(mounted.is_ok_and(|status| status.success()), "mount");
-        Self { directory }
+        Self {
+            wrapped: Wrapped::over_conntrack(&directory, &before),
+        }
     }
 
     fn entered(&self) -> bool {
-        self.directory.join("entered").exists()
+        self.wrapped.directory().join("entered").exists()
     }
 
     fn release(&self) {
-        let _ = std::fs::write(self.directory.join("release"), b"");
+        let _ = std::fs::write(self.wrapped.directory().join("release"), b"");
     }
 }
 
 impl Drop for Flush {
     fn drop(&mut self) {
         self.release();
-        let _ = Command::new("/usr/bin/umount")
-            .args(["-l", CONNTRACK])
-            .status();
     }
 }
 
@@ -176,26 +156,26 @@ fn a_job_cannot_take_a_slot_while_the_conntrack_entries_of_its_last_job_are_flus
     assert!(cleanup(&first).status.success() && cleanup(&second).status.success());
 }
 
-const WAITING: &str = "until [ -e /work/go ]; do sleep 0.05; done";
+pub(super) const WAITING: &str = "until [ -e /work/go ]; do sleep 0.05; done";
 
-fn root_of(sandbox: &Sandbox) -> PathBuf {
+pub(super) fn root_of(sandbox: &Sandbox) -> PathBuf {
     Path::new("/run/velnor-sandbox").join(sandbox.reservation.to_string())
 }
 
-fn slot_of(sandbox: &Sandbox) -> String {
+pub(super) fn slot_of(sandbox: &Sandbox) -> String {
     std::fs::read_to_string(root_of(sandbox).join("slot"))
         .unwrap_or_default()
         .trim()
         .to_owned()
 }
 
-fn has_veth(slot: &str) -> bool {
+pub(super) fn has_veth(slot: &str) -> bool {
     Path::new("/sys/class/net")
         .join(format!("vj{slot}"))
         .exists()
 }
 
-fn ended(child: Option<std::process::Child>) -> bool {
+pub(super) fn ended(child: Option<std::process::Child>) -> bool {
     child
         .map(std::process::Child::wait_with_output)
         .is_some_and(|output| output.is_ok())
@@ -244,8 +224,7 @@ fn a_repeated_cleanup_of_a_wedged_job_leaves_the_veth_and_flows_of_the_job_on_it
         !root_of(&first).join("slot").exists(),
         "the cleanup kept the record of a slot it had released"
     );
-    let script = format!("python3 -c \"{SEND}\"; {WAITING}");
-    let next = second.spawn(&["/bin/sh", "-c", &script]);
+    let next = second.spawn(&["/bin/sh", "-c", WAITING]);
     assert!(joined(&second), "the second job never started");
     assert_eq!(
         slot_of(&second),
@@ -253,10 +232,8 @@ fn a_repeated_cleanup_of_a_wedged_job_leaves_the_veth_and_flows_of_the_job_on_it
         "the second job did not reuse the slot"
     );
     let peer = peer_of(&second);
-    assert!(
-        wait_until(|| entries(&peer) > 0),
-        "the second job left no conntrack entry"
-    );
+    assert!(injected(&peer), "the test could not leave an entry behind");
+    assert!(entries(&peer) > 0, "no entry was left behind");
     assert!(std::fs::write(root_of(&first).join("slot"), &slot).is_ok());
     assert!(
         foreign_peer_in_the_namespace_of(&first),
@@ -287,7 +264,7 @@ fn a_repeated_cleanup_of_a_wedged_job_leaves_the_veth_and_flows_of_the_job_on_it
     assert!(nothing_left(&first) && nothing_left(&second));
 }
 
-fn injected(peer: &str) -> bool {
+pub(super) fn injected(peer: &str) -> bool {
     unstarted(
         Command::new("conntrack")
             .args(["-I", "-p", "udp", "-s", peer, "-d", "1.1.1.1"])
