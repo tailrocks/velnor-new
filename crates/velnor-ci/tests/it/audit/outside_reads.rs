@@ -381,3 +381,17 @@ fn a_sysroot_naming_a_parent_directory_never_makes_a_read_explained() {
     assert!(message.contains("outside the repository"), "{message}");
     assert!(lock(&repo).is_none());
 }
+
+#[test]
+fn a_read_of_a_missing_file_under_a_symlinked_own_output_directory_keeps_the_dot_line() {
+    let repo = units();
+    let out = repo.lib_output("out");
+    recorded(&repo, &format!("{out}\n"));
+    unit(&repo, &format!("{LIB_OUTPUT}/out/present.txt"), "payload");
+    unit(
+        &repo,
+        LIB_DEPS,
+        &format!("out.d: lib/src/lib.rs {out}/missing.txt\n"),
+    );
+    assert_eq!(written(&repo), ".\tlib\n");
+}

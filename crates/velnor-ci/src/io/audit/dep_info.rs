@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use velnor_model::RepoPath;
-use velnor_rust::{Located, dep_info_paths, locate, normalize, rerun_if_changed};
+use velnor_rust::{Located, dep_info_paths, locate, normalize, rerun_if_changed, resolve};
 
 use super::super::units::UnitFile;
+use super::inventory::unresolved;
 use super::links::{self, Links, Resolved};
 use super::read_roots::read_only_roots;
 use super::tracked;
@@ -99,7 +100,7 @@ impl Audit<'_> {
                 .collect();
             tracked::refuse_replaced(self.repository, file, &inside)?;
         }
-        let unseen = self.reads_unseen_output(workspace, unit, &paths);
+        let unseen = self.reads_unseen_output(workspace, unit, &paths)?;
         for owner in self.owners.of(Some(package), &source) {
             self.credit(&owner, workspace, &paths, false);
             if unseen {
@@ -206,7 +207,9 @@ impl Audit<'_> {
             "root-output file",
         )?;
         let path = normalize(Path::new(text.trim()));
-        Ok(own_out(output, &path).then(|| resolved(&path)))
+        own_out(output, &path)
+            .then(|| resolved(&path))
+            .transpose()
     }
 
     fn reads_unseen_output(
@@ -214,15 +217,19 @@ impl Audit<'_> {
         workspace: &Path,
         unit: UnitIdentity<'_>,
         paths: &[String],
-    ) -> bool {
-        self.run_of(unit)
-            .filter(|run| run.undeclared)
-            .is_some_and(|run| match &run.out {
-                Some(out) => paths
-                    .iter()
-                    .any(|path| resolved(&workspace.join(path)).starts_with(out)),
-                None => true,
-            })
+    ) -> Result<bool, CiError> {
+        let Some(run) = self.run_of(unit).filter(|run| run.undeclared) else {
+            return Ok(false);
+        };
+        let Some(out) = &run.out else {
+            return Ok(true);
+        };
+        for path in paths {
+            if resolved(&workspace.join(path))?.starts_with(out) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn run_of(&self, unit: UnitIdentity<'_>) -> Option<&Run> {
@@ -252,41 +259,41 @@ impl Audit<'_> {
         paths: &[String],
     ) -> Result<(), CiError> {
         let own = self.run_of(unit).and_then(|run| run.out.as_ref());
-        let foreign = paths
+        let mut foreign = None;
+        for path in paths
             .iter()
             .filter(|path| !matches!(locate(self.repository, workspace, path), Located::Outside))
-            .map(|path| {
-                (
-                    normalize(&workspace.join(path)),
-                    resolved(&workspace.join(path)),
-                )
-            })
-            .find(|(_, full)| {
-                self.outputs
-                    .runs
-                    .values()
-                    .filter_map(|run| run.out.as_ref())
-                    .any(|out| Some(out) != own && full.starts_with(out))
-            });
-        if let Some((path, _)) = foreign {
+        {
+            let full = resolved(&workspace.join(path))?;
+            if self
+                .outputs
+                .runs
+                .values()
+                .filter_map(|run| run.out.as_ref())
+                .any(|out| Some(out) != own && full.starts_with(out))
+            {
+                foreign = Some(normalize(&workspace.join(path)));
+                break;
+            }
+        }
+        if let Some(path) = foreign {
             return Err(CiError::new(format!(
                 "{} names {}, which lies in the build-script output directory of another package's build: a package cannot read the OUT_DIR of another package, rebuild without that read",
                 file.display(),
                 path.display()
             )));
         }
-        let outside: Vec<PathBuf> = paths
+        let mut outside: Vec<PathBuf> = Vec::new();
+        for path in paths
             .iter()
             .filter(|path| matches!(locate(self.repository, workspace, path), Located::Outside))
-            .map(|path| normalize(&workspace.join(path)))
-            .filter(|full| {
-                let full = resolved(full);
-                !self
-                    .run_of(unit)
-                    .and_then(|run| run.out.as_ref())
-                    .is_some_and(|out| full.starts_with(out))
-            })
-            .collect();
+        {
+            let full = normalize(&workspace.join(path));
+            let real = resolved(&full)?;
+            if !own.is_some_and(|out| real.starts_with(out)) {
+                outside.push(full);
+            }
+        }
         if outside.is_empty() {
             return Ok(());
         }
@@ -343,8 +350,8 @@ impl Audit<'_> {
     }
 }
 
-fn resolved(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| normalize(path))
+fn resolved(path: &Path) -> Result<PathBuf, CiError> {
+    resolve(path).map_err(|error| unresolved(path, &error))
 }
 
 fn own_out(output: &Path, recorded: &Path) -> bool {
