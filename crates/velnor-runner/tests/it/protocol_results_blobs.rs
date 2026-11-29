@@ -110,6 +110,8 @@ async fn job_log_over_one_block_of_other_storage_is_appended_in_blocks_without_a
     for block in blocks {
         assert_eq!(block.query("comp"), Some("appendblock"));
         assert_eq!(block.query("seal"), None);
+        let size = block.text().len();
+        assert_eq!(size, 2 * 1024 * 1024);
     }
     assert_eq!(last.query("comp"), Some("appendblock"));
     assert_eq!(last.query("seal"), Some("true"));

@@ -41,7 +41,7 @@ async fn drain(log: &Log) -> Result<(Vec<Vec<u8>>, i64)> {
 }
 
 #[tokio::test]
-async fn a_block_never_outgrows_its_capacity() -> Result<()> {
+async fn log_block_never_outgrows_its_capacity() -> Result<()> {
     let mut text = String::new();
     let mut number = 0_u32;
     while text.len() < BLOCK_SIZE * 2 + 1000 {
@@ -59,7 +59,7 @@ async fn a_block_never_outgrows_its_capacity() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_line_longer_than_a_block_is_split_without_loss() -> Result<()> {
+async fn log_block_splits_a_line_longer_than_a_block_without_loss() -> Result<()> {
     let text = vec![b'y'; BLOCK_SIZE * 2 + 10];
     let log = Log::write("long-line", &text)?;
 
