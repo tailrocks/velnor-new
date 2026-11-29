@@ -8,7 +8,12 @@ use crate::image_workflow::{CONFIG, edited, image, rendered, step_named, steps};
 use serde_json::Value;
 
 fn assert_private_guard(job: &Value, upload_name: &str) -> TestResult {
-    let guard = step_named(job, "Refuse to stage private-source binaries")?;
+    let guard = steps(job)
+        .into_iter()
+        .find(|step| {
+            step["name"] == "Refuse to stage private-source binaries in a public repository"
+        })
+        .ok_or("no private visibility guard")?;
     assert_eq!(
         guard["if"],
         "${{ github.event.repository.visibility != 'private' }}"
