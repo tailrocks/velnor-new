@@ -8,7 +8,7 @@ use velnor_ci::error::CiError;
 use velnor_ci::github::GitHub;
 use velnor_ci::image_candidate::hashing::sha256_hex;
 use velnor_ci::image_deploy::verify_pinned::{ImageVerifyPinnedArgs, evidence, stage, verify};
-use velnor_test_support::fresh_dir;
+use crate::support::fresh_dir;
 
 const SOURCE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const CHECKOUT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
