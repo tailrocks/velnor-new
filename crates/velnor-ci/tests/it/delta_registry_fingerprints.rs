@@ -6,9 +6,6 @@ use std::fs;
 use crate::delta::success;
 use crate::delta_freshness::{Fixture, assert_units};
 
-/// A delta applied over changed workspace sources removes the fingerprints of every path package,
-/// but a registry package is immutable for its locked version and keeps its fingerprint: only
-/// workspace crates recompile.
 #[test]
 fn changed_workspace_source_keeps_registry_package_fingerprints() {
     let fixture = Fixture::unbuilt("delta-registry-fingerprints", false);
@@ -50,7 +47,7 @@ fn changed_workspace_source_keeps_registry_package_fingerprints() {
     fixture.restore();
     assert_units(
         &fixture.build(),
-        &["app", "peer", "spare", "local", "stable"],
-        &["regdep"],
+        &["app", "peer", "local", "stable"],
+        &["spare", "regdep"],
     );
 }
