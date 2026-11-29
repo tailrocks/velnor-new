@@ -4,7 +4,7 @@
 use velnor_model::{ImageHost, ImageRegistry, PinnedImage};
 
 use crate::image::{Events, IMAGE_ENVIRONMENT, ImageBuild, ImageWorkflow};
-use crate::image_build::{artifact, job_id, setup_buildx, staged};
+use crate::image_build::{ARTIFACT_RETENTION_DAYS, artifact, job_id, setup_buildx, staged};
 use crate::image_gate::GATE_JOB;
 use crate::image_publish::{
     DIGEST_OUTPUT, PUBLISH_TIMEOUT_MINUTES, PUSH_STEP, ghcr_preflight, host_guard, login,
@@ -48,10 +48,16 @@ pub(crate) fn pinned_verify_job(
                 shell_word(compile), shell_word(&job_id(image, "check")), shell_word(workflow.required_check))
         )
     });
-    steps.push(upload(
+    let mut staged_artifact = upload(
         format!("pinned-{}", image.name),
         "${{ runner.temp }}/pinned-stage".to_owned(),
-    ));
+    );
+    for (name, value) in &mut staged_artifact.with {
+        if name == "retention-days" {
+            *value = Value::Int(ARTIFACT_RETENTION_DAYS);
+        }
+    }
+    steps.push(staged_artifact);
     RenderedJob {
         id: job_id(image, "pinned-verify"),
         needs: vec![GATE_JOB.to_owned()],

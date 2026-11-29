@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::support::fresh_dir;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
@@ -8,7 +9,6 @@ use velnor_ci::error::CiError;
 use velnor_ci::github::GitHub;
 use velnor_ci::image_candidate::hashing::sha256_hex;
 use velnor_ci::image_deploy::verify_pinned::{ImageVerifyPinnedArgs, evidence, stage, verify};
-use crate::support::fresh_dir;
 
 const SOURCE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const CHECKOUT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";

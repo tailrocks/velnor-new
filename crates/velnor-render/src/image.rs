@@ -16,7 +16,8 @@ use crate::image_changes::changes_job;
 use crate::image_check::check_job;
 use crate::image_gate::{EXEMPTIONS_JOB, admin_token, exemptions_job, gate_job};
 use crate::image_group::compile_groups;
-use crate::image_pinned::{pinned_publish_job, pinned_verify_job};
+mod pinned;
+
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
 use crate::release::HOSTED_RUNNER;
@@ -25,6 +26,7 @@ use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{GENERATED_HEADER, MAX_WORKFLOW_BYTES, RenderedWorkflow, seal};
+use pinned::{pinned_publish_job, pinned_verify_job};
 
 pub const IMAGE_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/image.yml");
 pub const IMAGE_ENVIRONMENT: &str = "images";

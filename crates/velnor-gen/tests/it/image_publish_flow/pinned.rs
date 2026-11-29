@@ -69,6 +69,10 @@ fn pinned_publication_uses_only_reviewed_source_and_main_authority() -> TestResu
     assert_eq!(publish["environment"], "images");
     let verify_job = &workflow["jobs"]["image-plain-svc-pinned-verify"];
     assert_private_guard(verify_job, "Upload pinned-plain-svc")?;
+    assert_eq!(
+        step_named(verify_job, "Upload pinned-plain-svc")?["with"]["retention-days"],
+        7
+    );
     assert!(
         publish["needs"]
             .as_array()
