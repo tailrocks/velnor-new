@@ -18,6 +18,7 @@ use crate::broker::trusted::TrustedRef;
 enum Ancestry {
     Yes,
     No,
+    Absent,
     Broken(String),
 }
 
@@ -41,7 +42,7 @@ async fn tip(mirror: &Path) -> Result<CommitId> {
 
 async fn is_ancestor(mirror: &Path, pin: &CommitId, tip: &CommitId) -> Ancestry {
     if !has_commit(mirror, pin.as_str()).await {
-        return Ancestry::No;
+        return Ancestry::Absent;
     }
     let args = ["merge-base", "--is-ancestor", pin.as_str(), tip.as_str()];
     match output(&git_args(Some(mirror), &args), None).await {
@@ -105,13 +106,13 @@ async fn verify(
         .await
         .with_context(|| format!("fetch {}", trusted.remote()))?;
     let mut verdict = is_ancestor(mirror, pin, &tip(mirror).await?).await;
-    if matches!(verdict, Ancestry::Broken(_)) {
+    if matches!(verdict, Ancestry::Broken(_) | Ancestry::Absent) {
         repair(mirror, clone_url, trusted, pin, env).await?;
         verdict = is_ancestor(mirror, pin, &tip(mirror).await?).await;
     }
     match verdict {
         Ancestry::Yes => {}
-        Ancestry::No => bail!(
+        Ancestry::No | Ancestry::Absent => bail!(
             "setup-velnor: the pin {} is not reachable from {}",
             pin.as_str(),
             trusted.remote()
