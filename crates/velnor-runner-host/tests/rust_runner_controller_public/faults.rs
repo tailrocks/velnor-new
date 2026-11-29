@@ -269,15 +269,19 @@ fn rust_runner_controller_backs_off_between_repeated_401_polls() -> TestResult<(
         "faults::rust_runner_controller_backs_off_between_repeated_401_polls",
         &[],
     )?;
-    wait_for("a refresh that succeeds", 60, || {
-        successful_refreshes(&world) >= 1
+    wait_for("four refreshes that succeed", 90, || {
+        successful_refreshes(&world) >= 4
     });
-    let before = successful_refreshes(&world);
-    std::thread::sleep(Duration::from_secs(12));
-    let during = successful_refreshes(&world) - before;
+    let at: Vec<u64> = world
+        .gh("session.refresh")
+        .iter()
+        .filter(|event| event.field("status") == "200")
+        .map(|event| event.ms)
+        .collect();
+    let gap = at[3] - at[2];
     assert!(
-        during <= 5,
-        "{during} refreshes in 12 s of repeated 401 polls"
+        gap >= 4500,
+        "the refresh after the second consecutive 401 came {gap} ms later: {at:?}"
     );
     world.stop()?;
     assert_eq!(world.finish(30)?, "Ok(Shutdown)");
