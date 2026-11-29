@@ -6,6 +6,7 @@ use super::plan_command;
 use crate::io::Repo;
 
 mod modules;
+mod opaque;
 
 fn repo(owned: bool) -> Repo {
     let repo = Repo::new("shared-local-inputs");

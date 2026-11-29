@@ -61,7 +61,7 @@ fn facts(replaced: &str, text: Option<&str>) -> Result<RepoFacts, Box<dyn std::e
     for member in ["p", "q", "u", "v", "w", "y", "z", "f"] {
         b.push(lib(member, &format!("b/{member}/Cargo.toml"))?);
     }
-    let files: Vec<(&str, &str)> = MANIFESTS
+    let mut files: Vec<(&str, &str)> = MANIFESTS
         .iter()
         .filter_map(|(file, original)| {
             if *file == replaced {
@@ -71,6 +71,10 @@ fn facts(replaced: &str, text: Option<&str>) -> Result<RepoFacts, Box<dyn std::e
             }
         })
         .collect();
+    files.extend([
+        ("vendor/leaf/src/lib.rs", ""),
+        ("a/excluded/loop/src/lib.rs", ""),
+    ]);
     let view: RepoView = repo(vec![("a/Cargo.toml", a), ("b/Cargo.toml", b)], &files)?;
     Ok(detect(&view)?)
 }
@@ -91,13 +95,6 @@ static THROUGH_MID: &[(&str, &str)] = &[
     ("q", "b/q/src/lib.rs"),
 ];
 static THROUGH_LOOP: &[(&str, &str)] = &[("z", "b/z/src/lib.rs"), ("u", "b/u/src/lib.rs")];
-static INSIDE: &[&str] = &[
-    "vendor/leaf/src/lib.rs",
-    "a/excluded/loop/src/lib.rs",
-    "vendor/mid/Cargo.toml",
-    "a/excluded/Cargo.toml",
-];
-
 #[test]
 fn a_change_selects_only_the_members_that_reach_it_through_the_edges_of_unowned_packages()
 -> TestResult {
@@ -135,12 +132,25 @@ fn a_change_selects_only_the_members_that_reach_it_through_the_edges_of_unowned_
             ],
         )
     }));
-    rows.extend(INSIDE.iter().map(|file| {
-        (
-            std::slice::from_ref(file),
-            vec![unknown(file), unknown(file)],
-        )
-    }));
+    rows.push((
+        &["vendor/leaf/src/lib.rs"],
+        vec![some(std::slice::from_ref(&app)), none.clone()],
+    ));
+    rows.push((
+        &["vendor/mid/Cargo.toml"],
+        vec![some(std::slice::from_ref(&app)), none.clone()],
+    ));
+    rows.push((
+        &["a/excluded/loop/src/lib.rs"],
+        vec![none.clone(), some(&[("base", depends_on("loop"))])],
+    ));
+    rows.push((
+        &["a/excluded/Cargo.toml"],
+        vec![
+            unknown("a/excluded/Cargo.toml"),
+            unknown("a/excluded/Cargo.toml"),
+        ],
+    ));
     assert_selects(&facts, rows);
     assert!(unread_after(&facts, &["b/y/src/lib.rs"]).is_empty());
     Ok(())
