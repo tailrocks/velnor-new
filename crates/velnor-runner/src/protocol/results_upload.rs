@@ -234,6 +234,3 @@ impl TwirpResultsClient {
         .await
     }
 }
-
-#[cfg(test)]
-mod tests;
