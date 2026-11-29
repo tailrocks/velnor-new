@@ -156,7 +156,7 @@ pub enum Command {
     )]
     LaneGuard(LaneGuardArgs),
     #[command(
-        about = "Compare RUNNER_PROTOCOL_VERSION, the actions/runner release that velnor-runner reports, with the newest release of actions/runner (GET /repos/actions/runner/releases/latest, or the tag --latest names, which makes no request) as three integers. Prints `runner protocol current: <v>` and exits 0, or `runner protocol behind: <reported> < <latest>` and exits 1, both versions without the leading v. A failed lookup or an unreadable version exits 2, never 1. Reads GITHUB_TOKEN, which needs only the default read access"
+        about = "Compare RUNNER_PROTOCOL_VERSION, the actions/runner release that velnor-runner reports, with the newest release of actions/runner (GET /repos/actions/runner/releases/latest, or the tag --latest names, which makes no request) as three integers. Prints `runner protocol current: <v>` and exits 0, or `runner protocol behind: <reported> < <latest>` and exits 1, both versions without the leading v. With --file-bug, a behind version opens or updates the Bug and exits 0 once it is filed. A failed lookup, an unreadable version or a failed filing exits 2, never 1. Reads GITHUB_TOKEN, which needs only the default read access, or issues: write with --file-bug"
     )]
     RunnerDrift(RunnerDriftArgs),
     #[command(
