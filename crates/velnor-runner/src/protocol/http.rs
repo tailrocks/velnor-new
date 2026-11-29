@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use url::Url;
 
+use super::token_backoff::is_retryable;
 use crate::secret::Secret;
 
 pub const RUNNER_USER_AGENT: &str = concat!(
@@ -212,6 +213,15 @@ pub(crate) async fn oauth_form_request(
         .get(RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
+    if is_retryable(status) {
+        discard_body(&mut response, max_body_bytes).await;
+        return Ok(OAuthResponse {
+            status,
+            json: false,
+            body: String::new(),
+            retry_after,
+        });
+    }
     let headers = response.headers().clone();
     let mut buffer = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|error| {
@@ -233,6 +243,16 @@ pub(crate) async fn oauth_form_request(
         body,
         retry_after,
     })
+}
+
+async fn discard_body(response: &mut reqwest::Response, max_body_bytes: usize) {
+    let mut seen = 0;
+    while let Ok(Some(chunk)) = response.chunk().await {
+        seen += chunk.len();
+        if seen > max_body_bytes {
+            break;
+        }
+    }
 }
 
 pub(crate) fn validate_authenticated_url(raw: &str) -> Result<Url> {

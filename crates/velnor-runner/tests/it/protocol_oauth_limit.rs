@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -146,6 +147,54 @@ async fn an_oauth_response_is_refused_before_the_whole_body_is_read() -> Result<
     assert!(
         written < 1024 * 1024,
         "the server wrote {written} bytes before the client gave up"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_retryable_status_discards_its_body_without_a_size_or_encoding_error() -> Result<()> {
+    for status in [429, 500, 502, 503, 504] {
+        for (name, body) in [
+            ("oversized", vec![b'a'; LIMIT * 2]),
+            ("not UTF-8", vec![0xff, 0xfe, 0xfd]),
+        ] {
+            let server = TestServer::start().await?;
+            let success = token_body_of(256);
+            let calls = AtomicUsize::new(0);
+            server.respond("POST", TOKEN_PATH, move |_| {
+                if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                    Reply::bytes(status, "application/json", body.clone())
+                } else {
+                    Reply::bytes(200, "application/json", success.clone())
+                }
+            })?;
+
+            let token = exchange(&format!("{}{TOKEN_PATH}", server.uri()))
+                .await
+                .with_context(|| format!("{status} with a {name} body must be retried"))?;
+
+            assert_eq!(token.token, "sentinel-access-token", "{status} {name}");
+            assert_eq!(server.requests_to("POST", TOKEN_PATH)?.len(), 2);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_oauth_response_that_is_not_utf8_is_refused() -> Result<()> {
+    let server = TestServer::start().await?;
+    server.respond("POST", TOKEN_PATH, |_| {
+        Reply::bytes(200, "application/json", vec![b'{', 0xff, 0xfe, b'}'])
+    })?;
+
+    let error = exchange(&format!("{}{TOKEN_PATH}", server.uri()))
+        .await
+        .err()
+        .context("a body that is not UTF-8 must be refused")?;
+
+    assert!(
+        format!("{error:#}").contains("not valid UTF-8"),
+        "{error:#}"
     );
     Ok(())
 }
