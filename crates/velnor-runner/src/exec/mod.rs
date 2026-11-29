@@ -33,6 +33,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub(crate) use adapter::ProcessOutcome;
+pub(crate) use adapter::Stuck;
 pub use adapter::{
     AdapterRegistry, CANCEL_GRACE, DeclaredInputs, InputValue, ResultsScope, StepAdapter,
     StepContext, StepFuture,

@@ -75,7 +75,7 @@ upstream mechanism the code copies.
 | Behavior | Upstream source |
 | --- | --- |
 | Every run-service call makes at most 5 attempts with a random 5 to 15 second back-off. The completion repeats that round up to 5 times, so a persistent failure sends 25 requests, as `JobRunner.CompleteJobAsync` loops 5 times around `RunServer.CompleteJobAsync`. Upstream waits a fixed 5 seconds between those rounds; Velnor waits its randomised retry delay of 5 to 15 seconds. Acquire does not retry a typed 404, 409 or 422. Completion does not retry a 401 or a typed 404. Renew does not retry a typed 404. Everything else is retried, including a 400 and a dropped connection. | `src/Runner.Common/RunServer.cs` lines 63-102, `src/Runner.Common/RunnerService.cs` lines 71-110, `src/Runner.Worker/JobRunner.cs` `CompleteJobAsync` (`IRunServer` overload) |
-| A run-service error is typed only when its body has `source` equal to `actions-run-service`. The body `statusCode`, not the HTTP status, decides. A completion that gets a typed 404 fails as job not found, as upstream records the job-not-found exception and fails. A 404 with another or no `source` is an ordinary retried error. | `src/Sdk/RSWebApi/RunServiceHttpClient.cs` lines 100-112, 165-172, 212-219, 237-256 |
+| A run-service error is typed only when its body has `source` equal to `actions-run-service`. The body `statusCode`, not the HTTP status, decides. A completion that gets a typed 404 fails as job not found, as upstream records the job-not-found exception and fails; `RunServiceClient::complete_job` returns that error, and the lifecycle accepts it as a deliberate deviation (see below). A 404 with another or no `source` is an ordinary retried error. | `src/Sdk/RSWebApi/RunServiceHttpClient.cs` lines 100-112, 165-172, 212-219, 237-256 |
 | A broker error is typed only when its body has `source` equal to `actions-broker-listener`. Poll types `RunnerNotFound`, `RunnerVersionTooOld`, `HostedRunnerDeprovisioned` and `RunnerSessionInvalid`. Acknowledge types `AcknowledgeJobNotFound` and `RunnerNotFound`. Every other broker error is untyped. | `src/Sdk/WebApi/WebApi/BrokerHttpClient.cs` lines 116-133, 268-276, 285-304; `src/Sdk/RSWebApi/Contracts/BrokerErrorKind.cs` |
 | Session creation maps 403 to access denied and 409 to a session conflict, and does not retry. | `src/Sdk/WebApi/WebApi/BrokerHttpClient.cs` lines 157-167 |
 | The worker applies only Regex mask hints. It logs and skips every other type, including Variable, and the job still runs. A `type` that is not an integer, a numeric string or a known name fails the job message. | `src/Runner.Worker/Worker.cs` lines 176-190; `src/Sdk/WebApi/WebApi/VssJsonMediaTypeFormatter.cs` line 87; `src/Runner.Sdk/Util/StringUtil.cs` lines 12-18, 35-38 |
@@ -108,6 +108,17 @@ Deliberate deviations:
   raises the unauthorized exception only when that fails
   (`src/Sdk/Common/Common/RawHttpMessageHandler.cs` lines 175-217). The crate
   has no token provider, so refreshing the token belongs to its caller.
+- The lifecycle treats a completion that gets a typed job-not-found answer as
+  success, after one stderr line (`the service already observed the job as
+  terminal`). Upstream breaks the retry loop on
+  `TaskOrchestrationJobNotFoundException` and then throws the collected
+  exceptions, so the worker fails (`src/Runner.Worker/JobRunner.cs` at
+  `d1eb12d4b115c301201de27d667284e1a80f2ab5` lines 342-362). At completion,
+  job-not-found means the service holds no job to complete, so failing the
+  runner process would only feed the host's consecutive-failure breaker with a
+  protocol-level non-event, and the result of the job on GitHub does not depend
+  on this exit. A wrong plan id or job id also yields job-not-found, so the
+  same answer hides a malformed completion request.
 - An acquire whose 2xx response has no JSON object (an empty body, a
   non-JSON body, `null` or an array) or whose JSON object fails the typed
   `AgentJobRequestMessage` parse is a transient failure, and is retried under

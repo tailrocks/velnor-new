@@ -84,7 +84,7 @@ Three families hold the work between runs. Each key is built from one typed valu
 
 | Event | What runs | `Required` |
 |---|---|---|
-| Draft pull request | nothing | passes with the notice `draft: CI not requested` |
+| Draft pull request | nothing | fails with the annotation `CI is not requested on a draft pull request` |
 | Ready pull request | the quick set: plan, lint jobs (in a one-job workflow, every step except tests) and the policy job | passes when the quick set passes |
 | Label `ci:run` | the full suite once for this commit; the job `ci-run-label` removes the label | the gate |
 | Label `ci:auto` | the full suite on every push; the label stays | the gate |
