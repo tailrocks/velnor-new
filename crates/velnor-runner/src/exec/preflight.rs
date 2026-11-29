@@ -67,22 +67,18 @@ fn step_problem(
         let env = context
             .admission_env(step)
             .unwrap_or_else(|_| context.base_env());
-        let effective = match step
-            .inputs
-            .as_ref()
-            .map(|inputs| token::effective_inputs(inputs, &env))
-            .transpose()
-        {
-            Ok(effective) => effective.flatten(),
+        let effective = match step.inputs.as_ref().map_or_else(
+            || Ok(Vec::new()),
+            |inputs| token::effective_inputs(inputs, &env),
+        ) {
+            Ok(effective) => effective,
             Err(error) => return Some(format!("{reference} {error}")),
         };
         if let Some(problem) = adapter.problem(&reference, &inputs) {
             return Some(problem);
         }
-        return effective.and_then(|effective| {
-            effective.into_iter().find_map(|(name, value)| {
-                adapter.unsupported_input(&reference, &name, value.as_deref())
-            })
+        return effective.into_iter().find_map(|(name, value)| {
+            adapter.unsupported_input(&reference, &name, value.as_deref())
         });
     }
     shell_problem(step, context)

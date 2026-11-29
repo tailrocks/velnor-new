@@ -128,23 +128,19 @@ pub(super) fn declared(token: &Json) -> Result<DeclaredInputs, ExprError> {
 
 pub(super) type EffectiveInputs = Vec<(String, Option<String>)>;
 
-pub(super) fn effective_inputs(
-    token: &Json,
-    env: &ExprEnv,
-) -> Result<Option<EffectiveInputs>, ExprError> {
+pub(super) fn effective_inputs(token: &Json, env: &ExprEnv) -> Result<EffectiveInputs, ExprError> {
     let Ok(pairs) = pairs(token) else {
-        return Ok(None);
+        return Ok(Vec::new());
     };
-    let mut entries = Vec::new();
-    let mut complete = true;
-    for (key, value) in pairs {
-        match scalar_before_steps(key, env).ok().flatten() {
-            Some(name) => entries.push((name, scalar_before_steps(value, env).ok().flatten())),
-            None => complete = false,
-        }
-    }
+    let entries: EffectiveInputs = pairs
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let name = scalar_before_steps(key, env).ok().flatten()?;
+            Some((name, scalar_before_steps(value, env).ok().flatten()))
+        })
+        .collect();
     reject_duplicates(entries.iter().map(|(name, _)| name.as_str()))?;
-    Ok(complete.then_some(entries))
+    Ok(entries)
 }
 
 pub(super) fn inputs(token: &Json, env: &ExprEnv) -> Result<Vec<(String, String)>, ExprError> {
