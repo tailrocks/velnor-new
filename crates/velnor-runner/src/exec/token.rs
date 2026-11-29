@@ -99,18 +99,17 @@ pub(super) fn scalar_before_steps(
     scalar(token, env).map(Some)
 }
 
-fn fold_last<T>(entries: impl IntoIterator<Item = (String, T)>) -> Vec<(String, T)> {
-    let mut folded: Vec<(String, T)> = Vec::new();
-    for (name, value) in entries {
-        match folded
-            .iter_mut()
-            .find(|(known, _)| ordinal_ignore_case_eq(known, &name))
-        {
-            Some(entry) => entry.1 = value,
-            None => folded.push((name, value)),
+fn reject_duplicates<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<(), ExprError> {
+    let mut seen: Vec<&str> = Vec::new();
+    for name in names {
+        if seen.iter().any(|known| ordinal_ignore_case_eq(known, name)) {
+            return Err(ExprError::evaluation(format!(
+                "'{name}' is already defined"
+            )));
         }
+        seen.push(name);
     }
-    folded
+    Ok(())
 }
 
 pub(super) fn declared(token: &Json) -> Result<DeclaredInputs, ExprError> {
@@ -124,9 +123,7 @@ pub(super) fn declared(token: &Json) -> Result<DeclaredInputs, ExprError> {
         };
         entries.push((name, declared_value(value)?));
     }
-    Ok(DeclaredInputs::Known(
-        fold_last(entries).into_iter().collect(),
-    ))
+    Ok(DeclaredInputs::Known(entries.into_iter().collect()))
 }
 
 pub(super) type EffectiveInputs = Vec<(String, Option<String>)>;
@@ -135,14 +132,25 @@ pub(super) fn effective_inputs(
     token: &Json,
     env: &ExprEnv,
 ) -> Result<Option<EffectiveInputs>, ExprError> {
+    let Ok(pairs) = pairs(token) else {
+        return Ok(None);
+    };
     let mut entries = Vec::new();
-    for (key, value) in pairs(token)? {
-        let Some(name) = scalar_before_steps(key, env).ok().flatten() else {
-            return Ok(None);
-        };
-        entries.push((name, scalar_before_steps(value, env).ok().flatten()));
+    let mut complete = true;
+    for (key, value) in pairs {
+        match scalar_before_steps(key, env).ok().flatten() {
+            Some(name) => entries.push((name, scalar_before_steps(value, env).ok().flatten())),
+            None => complete = false,
+        }
     }
-    Ok(Some(fold_last(entries)))
+    reject_duplicates(entries.iter().map(|(name, _)| name.as_str()))?;
+    Ok(complete.then_some(entries))
+}
+
+pub(super) fn inputs(token: &Json, env: &ExprEnv) -> Result<Vec<(String, String)>, ExprError> {
+    let entries = mapping(token, env)?;
+    reject_duplicates(entries.iter().map(|(name, _)| name.as_str()))?;
+    Ok(entries)
 }
 
 fn tag(object: &Map<String, Json>) -> Result<i64, ExprError> {

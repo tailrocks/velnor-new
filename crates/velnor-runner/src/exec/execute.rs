@@ -143,7 +143,7 @@ impl Job<'_> {
             .find(reference)
             .ok_or_else(|| ExecError::Unsupported(format!("uses {reference}")))?;
         let inputs = match step.inputs.as_ref() {
-            Some(inputs) => evaluate::mapping(inputs, env).await?.into_iter().collect(),
+            Some(inputs) => evaluate::inputs(inputs, env).await?.into_iter().collect(),
             None => Inputs::default(),
         };
         let call = AdapterCall {

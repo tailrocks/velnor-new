@@ -35,6 +35,14 @@ pub(super) async fn mapping(
     offload(move || token::mapping(&token, &env)).await
 }
 
+pub(super) async fn inputs(
+    token: &Json,
+    env: &ExprEnv,
+) -> Result<Vec<(String, String)>, ExprError> {
+    let (token, env) = (token.clone(), env.clone());
+    offload(move || token::inputs(&token, &env)).await
+}
+
 pub(super) async fn input(
     inputs: Option<&Json>,
     name: &str,

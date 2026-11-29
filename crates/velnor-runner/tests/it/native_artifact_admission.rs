@@ -151,13 +151,14 @@ async fn a_step_state_pattern_that_resolves_to_unsupported_syntax_is_refused_whe
     Ok(())
 }
 
-const BAD: &str = "@(a|b)";
 const GOOD: &str = "ci-metrics-*";
 
-async fn download(
+async fn refused_duplicate(
     inputs: &[(&str, &str)],
-    script_before: Option<&str>,
-) -> Result<(crate::exec_support::Ran, Scratch, FakeResults)> {
+    script_before: &str,
+    key: &str,
+    reached_runtime: bool,
+) -> Result<()> {
     let fake = FakeResults::start().await?;
     fake.seed(
         "ci-metrics-a",
@@ -172,67 +173,64 @@ async fn download(
         &fake.url(),
         inputs,
         Env {
-            script_before,
+            script_before: Some(script_before),
             ..Env::default()
         },
     )?;
-    Ok((ran, scratch, fake))
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_bad_pattern_overridden_by_a_later_expression_key_is_not_refused() -> Result<()> {
-    let (ran, scratch, _fake) = download(
-        &[
-            ("pattern", BAD),
-            ("${{ 'pattern' }}", GOOD),
-            ("path", "restored"),
-        ],
-        None,
-    )
-    .await?;
-    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
-    assert_eq!(
-        read_file(scratch.workspace().join("restored/m.json"))?,
-        b"one"
-    );
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_last_literal_pattern_decides() -> Result<()> {
-    let (ran, scratch, fake) = download(
-        &[("pattern", GOOD), ("pattern", BAD), ("path", "restored")],
-        Some(BEFORE),
-    )
-    .await?;
     assert_eq!(ran.code, Some(1), "{}", ran.stdout);
     assert!(
-        ran.stdout.contains(&format!(
-            "unsupported: actions/download-artifact pattern '{BAD}' uses minimatch syntax"
-        )),
+        ran.stdout.contains(&format!("'{key}' is already defined")),
         "{}",
         ran.stdout
     );
-    assert!(!scratch.workspace().join("before.txt").exists());
+    assert_eq!(
+        scratch.workspace().join("before.txt").exists(),
+        reached_runtime
+    );
     assert_eq!(fake.calls("ListArtifacts")?.len(), 0);
+    assert!(!scratch.workspace().join("restored").exists());
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_expression_key_that_reads_step_state_is_left_to_the_runtime() -> Result<()> {
-    let (ran, scratch, _fake) = download(
+async fn a_literal_key_and_an_expression_key_of_one_name_are_refused_before_the_first_step()
+-> Result<()> {
+    refused_duplicate(
         &[
-            ("pattern", BAD),
+            ("pattern", GOOD),
+            ("${{ 'pattern' }}", GOOD),
+            ("path", "restored"),
+        ],
+        BEFORE,
+        "pattern",
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_keys_that_differ_only_in_case_are_refused_before_the_first_step() -> Result<()> {
+    refused_duplicate(
+        &[("pattern", GOOD), ("Pattern", GOOD), ("path", "restored")],
+        BEFORE,
+        "Pattern",
+        false,
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_state_expression_key_that_repeats_a_literal_key_is_refused_when_its_step_runs()
+-> Result<()> {
+    refused_duplicate(
+        &[
+            ("pattern", GOOD),
             ("${{ steps.before.outputs.k }}", GOOD),
             ("path", "restored"),
         ],
-        Some("echo 'k=pattern' >> \"$GITHUB_OUTPUT\""),
+        "echo ran > before.txt; echo 'k=pattern' >> \"$GITHUB_OUTPUT\"",
+        "pattern",
+        true,
     )
-    .await?;
-    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
-    assert_eq!(
-        read_file(scratch.workspace().join("restored/m.json"))?,
-        b"one"
-    );
-    Ok(())
+    .await
 }
