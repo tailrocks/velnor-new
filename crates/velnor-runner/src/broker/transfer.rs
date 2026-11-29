@@ -49,6 +49,16 @@ pub(super) async fn fetch_trusted(
     .await
 }
 
+pub(super) async fn fetch_all_refs(
+    mirror: &Path,
+    clone_url: &str,
+    env: &[(OsString, OsString)],
+) -> Result<()> {
+    let specs = ["+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"];
+    let specs = specs.into_iter().map(str::to_owned).collect();
+    fetch_refs(mirror, clone_url, specs, env, Transfer::Incremental).await
+}
+
 async fn fetch_refs(
     mirror: &Path,
     clone_url: &str,

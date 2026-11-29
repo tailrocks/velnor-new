@@ -16,7 +16,7 @@ use super::git::{HELD_LOCK, fetch_env, git, git_args, has_commit, has_tree};
 use super::location::mirror_path;
 use super::proto::{FailedStep, Window};
 use super::repair::{Scan, drop_broken_refs, holds_commit, quarantine_corrupt};
-use super::transfer::{Transfer, fetch_wanted};
+use super::transfer::{Transfer, fetch_all_refs, fetch_wanted};
 use super::within;
 
 mod dirty;
@@ -157,10 +157,11 @@ pub(crate) async fn fetch(
     facts: &TrustedFacts,
     token: Option<&str>,
     cap: Duration,
+    all_refs: bool,
 ) -> Result<Vec<String>> {
     let what = "fetching into the mirror";
     locked(root, facts, cap, what, |mirror, held| {
-        fetch_locked(mirror, held, facts, token)
+        fetch_locked(mirror, held, facts, token, all_refs)
     })
     .await
 }
@@ -170,10 +171,24 @@ async fn fetch_locked(
     held: Held,
     facts: &TrustedFacts,
     token: Option<&str>,
+    all_refs: bool,
 ) -> Result<Vec<String>> {
-    let mirror = mirror.as_path();
+    let notices = fetch_job(&mirror, &held, facts, token).await?;
+    if all_refs {
+        let env = fetch_env(facts.server_url.url(), token);
+        fetch_all_refs(&mirror, &facts.clone_url(), &env).await?;
+    }
+    Ok(notices)
+}
+
+async fn fetch_job(
+    mirror: &Path,
+    held: &Held,
+    facts: &TrustedFacts,
+    token: Option<&str>,
+) -> Result<Vec<String>> {
     let sha = facts.sha.as_str();
-    refs::tidy(mirror, &held).await?;
+    refs::tidy(mirror, held).await?;
     let notices = drop_broken_refs(mirror).await?;
     if has_tree(mirror, sha).await {
         return Ok(notices);

@@ -176,15 +176,25 @@ impl Broker {
         }
     }
 
+    async fn fetch_mirror(&self, token: Option<&Token>, all_refs: bool) -> Reply {
+        let token = token.map(Token::expose);
+        mirrored(
+            mirror::fetch(
+                &self.layout.root,
+                &self.facts,
+                token,
+                self.fetch_cap,
+                all_refs,
+            )
+            .await
+            .map(|notices| Response::Done { notices }),
+        )
+    }
+
     pub(crate) async fn handle(&self, slot: &mut Option<Session>, request: Request) -> Reply {
         match request {
-            Request::FetchMirror { token } => {
-                let token = token.as_ref().map(Token::expose);
-                mirrored(
-                    mirror::fetch(&self.layout.root, &self.facts, token, self.fetch_cap)
-                        .await
-                        .map(|notices| Response::Done { notices }),
-                )
+            Request::FetchMirror { token, all_refs } => {
+                self.fetch_mirror(token.as_ref(), all_refs).await
             }
             Request::VerifyPin { token, pin, path } => {
                 let token = token.as_ref().map(Token::expose);

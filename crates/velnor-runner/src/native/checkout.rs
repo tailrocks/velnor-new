@@ -187,6 +187,28 @@ async fn materialize(
             if let Some(ended) = step(ctx, &check, FailedStep::Other).await? {
                 return Ok(ended);
             }
+            let source = url::Url::from_file_path(mirror_abs)
+                .map_err(|()| invalid("mirror path is not absolute"))?;
+            let fetch = [
+                "-C",
+                dest_arg,
+                "-c",
+                "protocol.version=2",
+                "-c",
+                "core.alternateRefsCommand=true",
+                "-c",
+                "gc.auto=0",
+                "fetch",
+                "--no-auto-maintenance",
+                "--quiet",
+                "--no-tags",
+                source.as_str(),
+                "+refs/heads/*:refs/remotes/origin/*",
+                "+refs/tags/*:refs/tags/*",
+            ];
+            if let Some(ended) = step(ctx, &fetch, FailedStep::Other).await? {
+                return Ok(ended);
+            }
         }
         Depth::Last(1) => {
             let shallow = Path::new(dest_arg).join(".git/shallow");
@@ -258,8 +280,9 @@ async fn populate(
     if present == ProcessOutcome::Cancelled {
         return Ok(StepResult::Cancelled);
     }
-    if present == ProcessOutcome::Failed || depth.fetches_through_the_mirror_refs() {
-        ask(store, ctx, |token| Request::FetchMirror { token }).await?;
+    let all_refs = depth == Depth::Full;
+    if present == ProcessOutcome::Failed || all_refs || depth.fetches_through_the_mirror_refs() {
+        ask(store, ctx, |token| Request::FetchMirror { token, all_refs }).await?;
     }
     for guarded in [&store_root().join("git"), ctx.temp] {
         ensure_disjoint(ctx.workspace, guarded).map_err(invalid)?;
