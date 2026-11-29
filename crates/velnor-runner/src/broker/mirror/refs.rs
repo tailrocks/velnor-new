@@ -3,7 +3,7 @@
 
 use std::ffi::{CStr, OsStr};
 use std::fs::File;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ use super::remove_entry;
 
 const MAX_DEPTH: usize = 32;
 const MAX_REF_BYTES: u64 = 256;
+const MAX_PACKED_BYTES: u64 = 1 << 20;
 
 #[derive(PartialEq, Eq)]
 enum Refs {
@@ -91,20 +92,37 @@ fn is_packed(mirror: &OwnedFd, name: &[u8]) -> bool {
     let Ok(fd) = rustix::fs::openat(mirror, "packed-refs", flags, Mode::empty()) else {
         return false;
     };
-    read_capped(fd).is_some_and(|body| {
-        body.split(|byte| *byte == b'\n').any(|line| {
-            line.iter()
-                .position(|byte| *byte == b' ')
-                .is_some_and(|space| is_id(&line[..space]) && &line[space + 1..] == name)
-        })
-    })
+    let mut reader = BufReader::new(File::from(fd).take(MAX_PACKED_BYTES + 1));
+    let mut line = Vec::new();
+    let mut total = 0;
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return false,
+            Ok(read) => total += read as u64,
+        }
+        if total > MAX_PACKED_BYTES {
+            return false;
+        }
+        let entry = line.strip_suffix(b"\n").unwrap_or(&line);
+        let found = entry
+            .iter()
+            .position(|byte| *byte == b' ')
+            .is_some_and(|space| is_id(&entry[..space]) && &entry[space + 1..] == name);
+        if found {
+            return true;
+        }
+    }
 }
 
 fn resolves(mirror: &OwnedFd, body: &[u8]) -> bool {
-    let mut seen: Vec<Vec<u8>> = Vec::new();
+    let mut depth = 0;
     let mut body = body.to_vec();
     while let Some(target) = symbolic_target(&body).map(<[u8]>::to_vec) {
-        if seen.len() >= MAX_DEPTH || seen.contains(&target) {
+        let locked = target
+            .split(|byte| *byte == b'/')
+            .any(|part| part.ends_with(b".lock"));
+        if locked || depth >= MAX_DEPTH {
             return false;
         }
         match read_loose(mirror, &target) {
@@ -112,7 +130,7 @@ fn resolves(mirror: &OwnedFd, body: &[u8]) -> bool {
             Loose::Absent => return is_packed(mirror, &target),
             Loose::Unusable => return false,
         }
-        seen.push(target);
+        depth += 1;
     }
     is_id(&body)
 }
