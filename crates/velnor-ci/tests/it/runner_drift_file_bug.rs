@@ -61,9 +61,18 @@ fn answer(rows: &[Row], request: &Seen) -> (u16, String) {
     match request.method.as_str() {
         "GET" => {
             let state = query(&request.path, "state").unwrap_or_default();
+            let number = |key: &str, fallback: usize| {
+                query(&request.path, key)
+                    .and_then(|text| text.parse::<usize>().ok())
+                    .unwrap_or(fallback)
+            };
+            let per_page = number("per_page", 30);
+            let page = number("page", 1);
             let listed: Vec<Value> = rows
                 .iter()
                 .filter(|row| state == "all" || row.state == state)
+                .skip(per_page * (page - 1))
+                .take(per_page)
                 .map(|row| {
                     let mut issue =
                         json!({"number": row.number, "title": row.title, "state": row.state});
@@ -280,4 +289,22 @@ fn a_version_that_is_not_behind_makes_no_request_and_exits_0() {
         run.stdout(),
         format!("runner protocol current: {RUNNER_PROTOCOL_VERSION}\n")
     );
+}
+
+#[test]
+fn a_match_on_the_second_page_of_open_issues_is_updated_not_duplicated() {
+    let mut rows: Vec<Row> = (1..=150)
+        .map(|number| open(number, "an unrelated open issue"))
+        .collect();
+    rows[119].title = TITLE;
+    rows[139].title = TITLE;
+    let run = behind(rows);
+    assert_eq!(run.output.status.code(), Some(0), "{:?}", run.output);
+    let writes = run.writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        (writes[0].method.as_str(), writes[0].path.as_str()),
+        ("PATCH", "/repos/o/r/issues/120")
+    );
+    assert!(run.stdout().ends_with("updated #120\n"), "{}", run.stdout());
 }
