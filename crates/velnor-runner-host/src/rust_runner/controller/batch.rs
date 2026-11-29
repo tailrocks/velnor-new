@@ -32,6 +32,10 @@ pub(super) struct Batch {
 }
 
 impl Batch {
+    pub(super) const fn message_id(&self) -> i64 {
+        self.parsed.message_id
+    }
+
     fn new(parsed: ParsedBatch) -> Self {
         let offers = parsed
             .jobs
@@ -204,7 +208,7 @@ impl Run<'_> {
         let grant = match result {
             Ok(grant) => grant,
             Err(refusal) => {
-                let verdict = if refusal.is_unavailable() {
+                let verdict = if refusal.is_unavailable() && self.source_may_defer(connection) {
                     self.defer(connection);
                     "deferred"
                 } else {

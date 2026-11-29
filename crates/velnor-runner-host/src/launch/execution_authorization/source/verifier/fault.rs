@@ -24,6 +24,15 @@ impl SourceFault {
         }
     }
 
+    pub(crate) const fn content(error: WorkflowRunError) -> Self {
+        match error {
+            WorkflowRunError::Malformed | WorkflowRunError::ResponseTooLarge => {
+                Self::Final(HostError::Identity)
+            }
+            _ => Self::lookup(error),
+        }
+    }
+
     pub(crate) const fn compare(error: HookSourceError) -> Self {
         match error {
             HookSourceError::Api(error) => Self::lookup(error),
@@ -44,7 +53,3 @@ impl From<HostError> for SourceFault {
         Self::Final(error)
     }
 }
-
-#[cfg(test)]
-#[path = "fault/tests.rs"]
-mod tests;

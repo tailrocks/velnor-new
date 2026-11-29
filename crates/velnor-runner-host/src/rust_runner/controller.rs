@@ -22,6 +22,7 @@ mod batch;
 mod cleanup;
 mod connection;
 mod cursor;
+mod deferral;
 mod github;
 mod jobs;
 mod owned;
