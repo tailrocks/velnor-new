@@ -300,6 +300,29 @@ impl World {
         Ok(patched)
     }
 
+    pub(crate) fn with_trailing_scripts(&self, job: &Path, scripts: &[Value]) -> Result<PathBuf> {
+        let mut message: Value =
+            serde_json::from_slice(&std::fs::read(job).context("read the job fixture")?)
+                .context("parse the job fixture")?;
+        let steps = message["Steps"].as_array_mut().context("the job steps")?;
+        for (index, script) in scripts.iter().enumerate() {
+            steps.push(json!({
+                "Type": "action",
+                "Id": format!("00000000-0000-0000-0000-0000000001{index:02}"),
+                "Name": format!("__run_{index}"),
+                "ContextName": format!("__run_{index}"),
+                "Reference": {"Type": "script"},
+                "DisplayNameToken": {"type": 0, "lit": "Probe"},
+                "Inputs": {"type": 2, "map": [
+                    {"key": {"type": 0, "lit": "script"}, "value": script}
+                ]}
+            }));
+        }
+        let patched = self.root.join("trailing.json");
+        std::fs::write(&patched, serde_json::to_vec(&message)?).context("write the job")?;
+        Ok(patched)
+    }
+
     pub(crate) fn fake_git_marker(&self) -> PathBuf {
         self.temp().join("fake-git-ran")
     }
