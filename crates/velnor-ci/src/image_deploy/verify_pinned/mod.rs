@@ -173,6 +173,7 @@ pub fn evidence(github: &dyn GitHub, args: &ImageVerifyPinnedArgs) -> Result<u64
     Ok(size)
 }
 
+#[derive(Clone, Copy)]
 struct Run<'a> {
     id: u64,
     attempt: u32,

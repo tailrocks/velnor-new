@@ -29,9 +29,9 @@ pub fn binary(
     if file.name_raw() != args.binary.as_bytes()
         || !file.is_file()
         || file.is_symlink()
-        || !file
+        || file
             .unix_mode()
-            .is_some_and(|mode| mode & 0o170000 == 0o100000)
+            .is_none_or(|mode| mode & 0o170_000 != 0o100_000)
         || file.enclosed_name().is_none()
         || file.encrypted()
         || file.size() > MAX_BINARY
