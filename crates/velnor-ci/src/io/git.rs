@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use velnor_model::RepoPath;
 use velnor_rust::{is_plain_source, is_rust_source};
@@ -166,11 +167,13 @@ pub(super) fn unplain_paths(root: &Path, base: &str) -> Result<BTreeSet<RepoPath
     if sources.len() > PLAIN_CHECK_CAP {
         unplain.extend(sources);
     } else {
-        for path in sources {
-            if !plain_at(root, base, &path) || !plain_at(root, HEAD, &path) {
-                unplain.insert(path);
-            }
-        }
+        let base_plain = plain_blobs(root, base, &sources);
+        let head_plain = plain_blobs(root, HEAD, &sources);
+        unplain.extend(
+            sources
+                .into_iter()
+                .filter(|path| !base_plain.contains(path) || !head_plain.contains(path)),
+        );
     }
     Ok(unplain)
 }
@@ -183,7 +186,74 @@ fn in_place(meta: &str) -> bool {
     )
 }
 
-fn plain_at(root: &Path, revision: &str, path: &RepoPath) -> bool {
-    git(root, &["show", &format!("{revision}:{}", path.as_str())])
-        .is_ok_and(|bytes| is_plain_source(path, &bytes))
+fn plain_blobs(root: &Path, revision: &str, paths: &[RepoPath]) -> BTreeSet<RepoPath> {
+    batched_plain_blobs(root, revision, paths).unwrap_or_default()
+}
+
+fn batched_plain_blobs(
+    root: &Path,
+    revision: &str,
+    paths: &[RepoPath],
+) -> std::io::Result<BTreeSet<RepoPath>> {
+    let requests: Vec<&RepoPath> = paths
+        .iter()
+        .filter(|path| !path.as_str().contains('\n'))
+        .collect();
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(root)
+        .args(["cat-file", "--batch"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(std::io::Error::other("git cat-file has no pipes"));
+    };
+    let found = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut writer = BufWriter::new(stdin);
+            let _ = requests
+                .iter()
+                .try_for_each(|path| writeln!(writer, "{revision}:{}", path.as_str()))
+                .and_then(|()| writer.flush());
+        });
+        let found = read_plain(BufReader::new(stdout), &requests);
+        let _ = child.kill();
+        found
+    });
+    let _ = child.wait();
+    found
+}
+
+fn read_plain(
+    mut reader: impl BufRead,
+    requests: &[&RepoPath],
+) -> std::io::Result<BTreeSet<RepoPath>> {
+    let mut plain = BTreeSet::new();
+    for path in requests {
+        let mut header = String::new();
+        if reader.read_line(&mut header)? == 0 {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        let fields: Vec<&str> = header.trim_end_matches('\n').split(' ').collect();
+        let [_, kind, size] = fields.as_slice() else {
+            continue;
+        };
+        let size: u64 = size.parse().map_err(|_| {
+            std::io::Error::other("git cat-file printed a size that is not a number")
+        })?;
+        let mut bytes = Vec::new();
+        reader.by_ref().take(size).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != size {
+            return Err(std::io::ErrorKind::UnexpectedEof.into());
+        }
+        reader.read_exact(&mut [0; 1])?;
+        if *kind == "blob" && is_plain_source(path, &bytes) {
+            plain.insert((*path).clone());
+        }
+    }
+    Ok(plain)
 }

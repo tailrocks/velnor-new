@@ -11,6 +11,7 @@ use crate::plan_api::event;
 
 mod merges;
 mod oracle;
+mod plain_reads;
 mod registry;
 mod render;
 mod rustflags;
@@ -131,16 +132,24 @@ pub(super) fn revision(repo: &Repo, name: &str) -> String {
 }
 
 pub(super) fn plan(repo: &Repo) -> (Output, BTreeMap<String, String>) {
+    plan_with(repo, |_| ())
+}
+
+pub(super) fn plan_with(
+    repo: &Repo,
+    adjust: impl FnOnce(&mut Command),
+) -> (Output, BTreeMap<String, String>) {
     let outputs = repo.root().join("github-output");
     fs::write(&outputs, "").unwrap_or_else(|e| unreachable!("{e}"));
-    let output = plan_command(repo)
+    let mut command = plan_command(repo);
+    command
         .args(["plan", "--explain"])
         .env("GITHUB_EVENT_NAME", "pull_request")
         .env("GITHUB_EVENT_PATH", event(repo, "main"))
         .env("GITHUB_SHA", revision(repo, "HEAD"))
-        .env("GITHUB_OUTPUT", &outputs)
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
+        .env("GITHUB_OUTPUT", &outputs);
+    adjust(&mut command);
+    let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
     let written = fs::read_to_string(&outputs).unwrap_or_else(|e| unreachable!("{e}"));
     let values = written
