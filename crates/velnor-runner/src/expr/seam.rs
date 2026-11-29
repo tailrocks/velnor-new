@@ -34,6 +34,15 @@ impl Seam {
                 }
             });
         }
+        if let Some(gate) = std::env::var_os("VELNOR_TEST_BLOCK_BEFORE_OPEN") {
+            let gate = std::path::PathBuf::from(gate);
+            return Self::new(move |_| {
+                let mut reached = gate.clone().into_os_string();
+                reached.push(".reached");
+                std::fs::write(reached, b"").ok();
+                std::fs::File::open(&gate).ok();
+            });
+        }
         Self::unhooked()
     }
 
