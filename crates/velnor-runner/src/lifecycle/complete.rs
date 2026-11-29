@@ -10,8 +10,9 @@ use super::report::ReportSummary;
 use crate::exec::{Annotation, AnnotationLevel, JobResult, JobRun, StepRecord, StepResult};
 use crate::job_message::AgentJobRequestMessage;
 use crate::protocol::{
-    RunServiceAnnotation, RunServiceAnnotationLevel, RunServiceCompleteJob, RunServiceStepResult,
-    RunServiceVariableValue, TaskResult, TimelineRecordState,
+    CompletionAcknowledgement, RunServiceAnnotation, RunServiceAnnotationLevel,
+    RunServiceCompleteJob, RunServiceStepResult, RunServiceVariableValue, TaskResult,
+    TimelineRecordState,
 };
 
 const LOGS_DROPPED: &str =
@@ -203,9 +204,13 @@ pub(super) async fn send(
     connection: &JobConnection,
     completion: &RunServiceCompleteJob,
 ) -> Result<(), LifecycleError> {
-    connection
+    let acknowledgement = connection
         .run_service
-        .complete_job(&connection.run_service_url, completion)
+        .complete_job_with_acknowledgement(&connection.run_service_url, completion)
         .await
-        .map_err(LifecycleError::Complete)
+        .map_err(LifecycleError::Complete)?;
+    if acknowledgement == CompletionAcknowledgement::RemoteObservedTerminal {
+        eprintln!("the service already observed the job as terminal");
+    }
+    Ok(())
 }
