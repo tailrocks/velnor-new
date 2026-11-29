@@ -58,11 +58,8 @@ fn a_symlinked_data_tar_is_never_read() -> Result<()> {
     fs::remove_file(&data)?;
     symlink(&copy, &data)?;
     let restored = run("cache-restore-exact", &store, &[])?;
-    assert!(
-        restored.ran.code == Some(1) || restored.ran.has_line(MISS),
-        "{}",
-        restored.ran.stdout
-    );
+    assert_eq!(restored.ran.code, Some(0), "{}", restored.ran.stdout);
+    assert!(restored.ran.has_line(MISS), "{}", restored.ran.stdout);
     assert!(!restored.workspace_file("data").exists());
     Ok(())
 }
