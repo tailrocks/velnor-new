@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,6 +9,7 @@ type ObjectJson = { [key: string]: Json };
 
 const source = dirname(fileURLToPath(import.meta.url));
 const verifier = join(source, "verify.ts");
+setDefaultTimeout(120_000);
 const fixtureRulesets = [
   { name: "lab-zigbuild-tags", id: 28320755 },
   { name: "protect-main", id: 27119695 },
@@ -48,6 +49,7 @@ class Fixture {
     cpSync(join(source, "raw"), join(this.dir, "raw"), { recursive: true });
     cpSync(join(source, "result.md"), join(this.dir, "result.md"));
     cpSync(verifier, join(this.dir, "verify.ts"));
+    writeFileSync(join(this.dir, "clock.ts"), 'Date.now = () => Date.parse("2026-11-30T00:00:00Z");\n');
     const bin = join(this.dir, "bin");
     mkdirSync(bin);
     writeFileSync(join(bin, "gh"), stub);
@@ -75,7 +77,7 @@ class Fixture {
   run(): { exit: number; stdout: string; stderr: string } {
     const api = join(this.dir, "api.json");
     writeFileSync(api, JSON.stringify(this.api));
-    const result = Bun.spawnSync({ cmd: [process.execPath, join(this.dir, "verify.ts")], env: { PATH: `${join(this.dir, "bin")}:${process.env.PATH ?? ""}`, FIXTURE_API: api }, stdout: "pipe", stderr: "pipe" });
+    const result = Bun.spawnSync({ cmd: [process.execPath, "--preload", join(this.dir, "clock.ts"), join(this.dir, "verify.ts")], env: { PATH: `${join(this.dir, "bin")}:${process.env.PATH ?? ""}`, FIXTURE_API: api }, stdout: "pipe", stderr: "pipe" });
     return { exit: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
   }
 
@@ -193,6 +195,21 @@ test("a name alone is not proof of collision preservation", () => {
   expect(result.stderr).toContain("baseline rulesets are retained");
 });
 
+test("an invalid collision ruleset identity cannot establish preservation", () => {
+  const result = replay((fixture) => {
+    collision(fixture, "matching");
+    const preflight = fixture.read("preflight.json");
+    const inventory = object(preflight.observed).ruleset_inventory;
+    if (!Array.isArray(inventory)) throw new Error("Expected ruleset inventory");
+    const target = inventory.map(object).find((entry) => entry.name === "tap-experiment");
+    if (target === undefined) throw new Error("Expected collision ruleset");
+    target.id = 0;
+    fixture.write("preflight.json", preflight);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("baseline rulesets are retained");
+});
+
 const sha = (n: number): string => n.toString(16).padStart(40, "0");
 const timestamp = (seconds: number): string => new Date(Date.parse("2026-11-29T09:00:00Z") + seconds * 1000).toISOString();
 const bot = { __typename: "Bot", login: "tailrocks-lab-tap-bot" };
@@ -279,7 +296,7 @@ function syntheticPass(fixture: Fixture): void {
   fixture.write("fresh.json", { status: "pass", observed: { run_id: 100, record: freshRecord, pull_request: freshPr, workflow_runs: freshChecks.runs, check_runs: freshChecks.checks, proposal_commit: commit(sha(1), "experiment fresh one", setupSha), merge_commit: commit(sha(2), "experiment fresh one", setupSha) } });
   const rerunHeld = pullEvidence(12, sha(3), 300, true);
   const rerunNew = pullEvidence(12, sha(4), 900);
-  const heldPr = snapshot(12, sha(3), "OPEN", null, null, "experiment rerun hold", { mergeStateStatus: "BLOCKED", autoMergeRequest: { mergeMethod: "SQUASH", commitHeadline: "experiment rerun hold" } });
+  const heldPr = snapshot(12, sha(3), "OPEN", null, null, "experiment rerun hold", { mergeStateStatus: "BLOCKED", autoMergeRequest: { enabledAt: timestamp(310), enabledBy: { __typename: "Bot" }, mergeMethod: "SQUASH", commitHeadline: "experiment rerun hold", commitBody: trailer } });
   const rerunPr = snapshot(12, sha(4), "MERGED", 945, sha(5), "experiment rerun three");
   livePull(12, sha(4), 945, sha(5));
   fixture.write("rerun.json", { status: "pass", observed: { a: { run_id: 101, record: rerunA, pull_request: heldPr, check_runs: rerunHeld.checks }, b: { run_id: 102, record: rerunB, pull_request: heldPr, new_commit: false }, c: { run_id: 103, record: rerunC, pull_request: rerunPr, check_runs: rerunNew.checks, workflow_runs: rerunNew.runs, merge_commit: commit(sha(5), "experiment rerun three", sha(2)) } } });
@@ -336,10 +353,23 @@ test("complete synthetic experiment passes", () => {
 }, 120_000);
 
 function exactProjection(fixture: Fixture): void {
-  const strip = (value: Json | undefined): void => {
+  const project = (value: Json | undefined): ObjectJson => {
     const entry = object(value);
-    delete entry.number;
-    delete entry.id;
+    const projection: ObjectJson = {
+      author: entry.author ?? { login: "tailrocks-lab-tap-bot[bot]" },
+      mergedBy: entry.mergedBy ?? null,
+      headRefOid: entry.headRefOid ?? null,
+      title: entry.title ?? null,
+      body: entry.body ?? "",
+      state: entry.state ?? null,
+      mergedAt: entry.mergedAt ?? null,
+      mergeCommit: entry.mergeCommit ?? null,
+      reviewDecision: entry.reviewDecision ?? null,
+      mergeStateStatus: entry.mergeStateStatus ?? "CLEAN",
+      autoMergeRequest: entry.autoMergeRequest ?? null,
+      timelineItems: entry.timelineItems ?? { nodes: [] },
+    };
+    return { data: { repository: { pullRequest: projection } } };
   };
   const paths: Record<string, string[][]> = {
     "fresh.json": [["pull_request"]],
@@ -352,7 +382,8 @@ function exactProjection(fixture: Fixture): void {
     for (const selection of selections) {
       let parent = object(file.observed);
       for (const key of selection.slice(0, -1)) parent = object(parent[key]);
-      strip(parent[selection.at(-1) ?? ""]);
+      const key = selection.at(-1) ?? "";
+      parent[key] = project(parent[key]);
     }
     fixture.write(name, file);
   }
@@ -639,6 +670,21 @@ test("a pre-existing branch collision is preserved without deleting it", () => {
     }
     fixture.api[apiKey("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100")] = [fixtureRulesets];
     fixture.api[apiKey("repos/tailrocks/velnor-lab/git/matching-refs/heads/tap-experiment")] = [{ ref: "refs/heads/tap-experiment", object: { sha: sha(1) } }];
+  });
+  expect(result.stderr).toBe("");
+  expect(result.exit).toBe(0);
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+});
+
+test("a response observed after run creation retains the full actual wait", () => {
+  const result = replay((fixture) => {
+    longDispatch(fixture, true);
+    const dispatch = fixture.read("dispatch.json");
+    const capture = object(dispatch.observed);
+    capture.accepted_at = timestamp(10);
+    capture.terminal_at = timestamp(60);
+    fixture.write("dispatch.json", dispatch);
+    object(fixture.api[apiKey("repos/tailrocks/velnor-lab/actions/runs/100")]).updated_at = timestamp(60);
   });
   expect(result.stderr).toBe("");
   expect(result.exit).toBe(0);
