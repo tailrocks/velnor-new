@@ -144,7 +144,7 @@ pub(crate) fn verdict_job(
     facts: &RepoFacts,
     jobs: &[Job],
     single: bool,
-    draft_guard: Option<Step>,
+    draft_guard: Vec<Step>,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
     let strict = if on_label {
