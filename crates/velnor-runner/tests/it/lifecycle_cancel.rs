@@ -28,7 +28,7 @@ pub(crate) fn cancelled_with_cleanup(complete: &serde_json::Value) -> Result<()>
 }
 
 #[tokio::test]
-async fn lifecycle_cancel_message_cancels_running_step() -> Result<()> {
+async fn a_job_cancellation_message_still_completes_the_job_as_canceled() -> Result<()> {
     let behavior = Behavior {
         cancel: Cancel::After(Duration::from_millis(300)),
         ..Behavior::default()
@@ -48,7 +48,7 @@ async fn lifecycle_cancel_message_cancels_running_step() -> Result<()> {
 }
 
 #[tokio::test]
-async fn lifecycle_hosted_runner_shutdown_cancels_the_running_job() -> Result<()> {
+async fn a_hosted_runner_shutdown_message_completes_the_job_as_failed() -> Result<()> {
     let behavior = Behavior {
         cancel: Cancel::HostedShutdownAfter(Duration::from_millis(300)),
         ..Behavior::default()
@@ -63,8 +63,13 @@ async fn lifecycle_hosted_runner_shutdown_cancels_the_running_job() -> Result<()
     )
     .await?;
 
-    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Cancelled));
-    cancelled_with_cleanup(&mock.complete_request()?)
+    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Failed));
+    let complete = mock.complete_request()?;
+    assert_eq!(complete["conclusion"], "failed");
+    let steps = complete["stepResults"].as_array().context("step results")?;
+    let conclusions: Vec<_> = steps.iter().map(|step| &step["conclusion"]).collect();
+    assert_eq!(conclusions, ["canceled", "skipped"]);
+    Ok(())
 }
 
 #[tokio::test]
@@ -316,7 +321,7 @@ async fn lifecycle_stops_clearing_a_leftover_workspace_when_shutdown_arrives() -
         while std::fs::read_dir(&watched).is_ok_and(|entries| entries.count() == 200) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        signal.cancel();
+        signal.shutdown();
     });
     let mut settings = Settings::new().within(CANCEL_BUDGET);
     settings.shutdown = shutdown;
@@ -359,7 +364,7 @@ async fn lifecycle_stops_clearing_the_workspace_after_the_job_when_shutdown_arri
         while std::fs::read_dir(&watched).is_ok_and(|entries| entries.count() == DIRECTORIES) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
-        signal.cancel();
+        signal.shutdown();
     });
     let mut settings = Settings::new().within(RUN_BUDGET);
     settings.shutdown = shutdown;
