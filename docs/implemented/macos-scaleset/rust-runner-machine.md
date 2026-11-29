@@ -49,7 +49,7 @@ job_limit_gib = 64
 job_slack_gib = 8
 ```
 
-The cap is `store_budget_gib + max_jobs * (job_limit_gib + job_slack_gib)`. With the defaults above and `max_jobs = 1` it is 172 GiB. A value that overflows, sets `job_limit_gib` to 0 or exceeds 16384 GiB fails the config parse.
+The cap is `store_budget_gib + max_jobs * (job_limit_gib + job_slack_gib)`. With the defaults above and `max_jobs = 1` it is 172 GiB. A value that overflows, sets `job_limit_gib` to 0 or above 4096, sets `max_jobs` above 1024 (the bounds of `--disk-limit-gib` and `--max-jobs` of the sandbox) or exceeds 16384 GiB fails the config parse.
 
 OrbStack enforces `--disk` as `max_referenced` on the qgroup of the machine's subvolume (`/sys/fs/btrfs/<fsid>/qgroups/0_<subvolid>/max_referenced`). `ensure_machine` reads that value on every call and requires it to equal the cap, so a machine whose cap differs from the configuration, or has none, is refused.
 

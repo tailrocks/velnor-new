@@ -185,8 +185,28 @@ fn rust_runner_machine_cap_is_the_store_budget_plus_the_job_allowance_per_job()
         "store_budget_gib = 10\njob_limit_gib = 20\njob_slack_gib = 5",
     ))?;
     assert_eq!(sized.host.machine_disk_cap_gib(), Some(35));
+    let largest = HostConfig::parse_draft(&with_machine_disk(
+        "store_budget_gib = 0\njob_limit_gib = 4096\njob_slack_gib = 0",
+    ))?;
+    assert_eq!(largest.host.machine_disk_cap_gib(), Some(4096));
+    let jobs =
+        |count: u32| {
+            with_machine_disk("store_budget_gib = 0\njob_limit_gib = 1\njob_slack_gib = 0")
+                .replacen("max_jobs = 1\n", &format!("max_jobs = {count}\n"), 1)
+        };
+    assert_eq!(
+        HostConfig::parse_draft(&jobs(1024))?
+            .host
+            .machine_disk_cap_gib(),
+        Some(1024)
+    );
+    assert_eq!(
+        HostConfig::parse_draft(&jobs(1025)).err(),
+        Some(HostError::Config)
+    );
     for invalid in [
         "job_limit_gib = 0",
+        "store_budget_gib = 0\njob_limit_gib = 4097\njob_slack_gib = 0",
         "store_budget_gib = 18446744073709551615",
         "job_slack_gib = 18446744073709551615",
         "store_budget_gib = 20000",
