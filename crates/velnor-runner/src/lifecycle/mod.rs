@@ -140,7 +140,10 @@ async fn serve(
     };
     let prepared = tokio::select! {
         biased;
-        () = options.shutdown.cancelled() => return Ok(LifecycleOutcome::NoJob),
+        () = options.shutdown.cancelled() => {
+            dirs.remove_temp().await;
+            return Ok(LifecycleOutcome::NoJob);
+        }
         prepared = dirs.prepare() => prepared,
     };
     let outcome = match prepared {
