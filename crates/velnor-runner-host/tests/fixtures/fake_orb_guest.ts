@@ -144,6 +144,7 @@ export function sandboxCleanup(guest: Guest, rest: string[]): number {
     return 0;
   }
   grumble(Number(guest.setting("FAKE_CLEANUP_NOISE_KIB") || "0"));
+  if (guest.setting("FAKE_CLEANUP_HANG") !== "") Bun.sleepSync(120_000);
   const dirs = parents.map((parent) => `${parent}/${rest[3]}`);
   if (wedged || dirs.some((dir) => mounted(guest, dir))) return 70;
   for (const dir of dirs) purge(real(guest, dir));

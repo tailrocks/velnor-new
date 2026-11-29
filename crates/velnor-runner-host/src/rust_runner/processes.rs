@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use std::process::Stdio;
 
 use super::job::DIAGNOSTICS_KEPT;
 use super::machine::failure;
@@ -97,14 +98,19 @@ impl RustRunnerLauncher {
             .arg(GUEST_RUNNER)
             .args(["sandbox-cleanup", "--reservation"])
             .arg(reservation.to_string());
-        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
-        let kept = &finished.stderr[..finished.stderr.len().min(DIAGNOSTICS_KEPT)];
+        let outcome = orb::run_keeping_stderr(command, self.deadline, true, Stdio::null());
+        let stderr = match &outcome {
+            Ok(finished) => &finished.stderr,
+            Err(failed) => &failed.stderr,
+        };
+        let kept = &stderr[..stderr.len().min(DIAGNOSTICS_KEPT)];
         if !kept.is_empty() {
             eprintln!(
                 "rust_runner_job=clean_output reservation={reservation} {:?}",
                 String::from_utf8_lossy(kept)
             );
         }
+        let finished = outcome.map_err(|failed| failure(failed.failure))?;
         removal_verdict(finished.status.code()).map_err(failure)
     }
 

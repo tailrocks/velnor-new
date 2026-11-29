@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::checks::assert_clean;
+use super::child::ORB_DEADLINE_MS;
+use super::events::wait_for;
 use super::fixtures::TestResult;
 use super::harness::World;
 use super::runners::{failed, proven, queue};
@@ -42,24 +44,23 @@ pub(super) fn keeps_the_output_of_a_job_out_of_the_host_log(test: &str) -> TestR
 }
 
 const CLEANUP_NOISE: &str = "FAKE_CLEANUP_NOISE_KIB=256\n";
+const CLEANUP_FLOOD: &str = "FAKE_CLEANUP_NOISE_KIB=9000\n";
+const CLEANUP_HANG: &str = "FAKE_CLEANUP_NOISE_KIB=256\nFAKE_CLEANUP_HANG=1\n";
+const HANG_DEADLINE_MS: &str = "4000";
 const CLEANUP_LINE: &str = "rust_runner_job=clean_output reservation=1 ";
 const CLEANUP_KEPT_BYTES: usize = 70_000;
 
-pub(super) fn quotes_and_caps_the_output_of_a_cleanup(test: &str) -> TestResult<()> {
-    let mut world = World::new("T10h", 1, true)?;
-    world.configure_orb(CLEANUP_NOISE)?;
-    queue(&world, 1)?;
-    world.spawn_controller(test, &[])?;
-    proven(&world, failed(&world, 1));
-    world.stop()?;
-    assert_eq!(world.finish()?, "Ok(Shutdown)");
-    let stderr = world.child_stderr();
-    let logged: Vec<&str> = stderr
+fn cleanup_lines(stderr: &str) -> Vec<&str> {
+    stderr
         .lines()
         .filter(|line| line.starts_with(CLEANUP_LINE))
-        .collect();
-    assert!(!logged.is_empty(), "the output of the cleanup was dropped");
-    for line in logged {
+        .collect()
+}
+
+fn assert_quoted_and_capped(stderr: &str) {
+    let lines = cleanup_lines(stderr);
+    assert!(!lines.is_empty(), "the output of the cleanup was dropped");
+    for line in lines {
         assert!(line.ends_with('"'), "the output was not quoted");
         assert!(
             line.len() < CLEANUP_KEPT_BYTES,
@@ -71,6 +72,51 @@ pub(super) fn quotes_and_caps_the_output_of_a_cleanup(test: &str) -> TestResult<
         stderr.lines().all(|line| !line.starts_with(FORGED)),
         "the output of the cleanup forged a log line"
     );
+}
+
+pub(super) fn quotes_and_caps_the_output_of_a_cleanup(test: &str) -> TestResult<()> {
+    let mut world = World::new("T10h", 1, true)?;
+    world.configure_orb(CLEANUP_NOISE)?;
+    queue(&world, 1)?;
+    world.spawn_controller(test, &[])?;
+    proven(&world, failed(&world, 1));
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_quoted_and_capped(&world.child_stderr());
     assert_clean(&world, "1");
+    Ok(())
+}
+
+pub(super) fn logs_the_output_of_a_cleanup_that_overran_the_capture_bound(
+    test: &str,
+) -> TestResult<()> {
+    let mut world = World::new("T10i", 1, true)?;
+    world.configure_orb(CLEANUP_FLOOD)?;
+    queue(&world, 1)?;
+    world.spawn_controller(test, &[])?;
+    failed(&world, 1);
+    wait_for("the output of the flooded cleanup", 60, || {
+        !cleanup_lines(&world.child_stderr()).is_empty()
+    });
+    world.stop()?;
+    world.finish()?;
+    assert_quoted_and_capped(&world.child_stderr());
+    Ok(())
+}
+
+pub(super) fn logs_the_output_of_a_cleanup_that_outlived_its_deadline(
+    test: &str,
+) -> TestResult<()> {
+    let mut world = World::new("T10j", 1, true)?;
+    world.configure_orb(CLEANUP_HANG)?;
+    queue(&world, 1)?;
+    world.spawn_controller(test, &[(ORB_DEADLINE_MS, HANG_DEADLINE_MS)])?;
+    failed(&world, 1);
+    wait_for("the output of the hung cleanup", 60, || {
+        !cleanup_lines(&world.child_stderr()).is_empty()
+    });
+    world.stop()?;
+    world.finish()?;
+    assert_quoted_and_capped(&world.child_stderr());
     Ok(())
 }
