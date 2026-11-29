@@ -71,7 +71,7 @@ fn runs(job: &Value, name: &str) -> Vec<String> {
 #[test]
 fn an_exclusive_parallel_lane_with_a_runner_renders_beside_workspace_features() -> TestResult {
     let config = format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}");
-    let jobs = rendered(&config, "0.1.121")??;
+    let jobs = rendered(&config, "0.1.122")??;
     assert_eq!(jobs[LANE_JOB]["runs-on"], "ubuntu-latest", "{jobs}");
     let tests = runs(&jobs["rust"], "Test");
     assert_ne!(tests.len(), 0);
@@ -137,17 +137,17 @@ fn the_accepted_lane_is_refused_under_a_helper_older_than_0_1_120() -> TestResul
     );
     assert!(error.to_string().contains("pin-helper 0.1.120"), "{error}");
     let own = config.replace("['local-mode']", "['local-mode', 'own']");
-    assert!(rendered(&own, "0.1.121")?.is_ok());
+    assert!(rendered(&own, "0.1.122")?.is_ok());
     Ok(())
 }
 
 #[test]
-fn an_apart_lane_is_refused_under_a_helper_older_than_0_1_121() -> TestResult {
+fn an_apart_lane_is_refused_under_a_helper_older_than_0_1_122() -> TestResult {
     let config = format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}");
     let mut repo = repository(&["Cargo.toml"], &format!("{WORKSPACE}{config}"))?;
     repo.files
         .insert(RepoPath::new("Cargo.toml")?, MANIFEST.as_bytes().to_vec());
-    pin_helper(&mut repo, "0.1.120")?;
+    pin_helper(&mut repo, "0.1.121")?;
     let error = workflow(&repo).err().ok_or("accepted")?;
     assert!(
         matches!(
@@ -156,21 +156,21 @@ fn an_apart_lane_is_refused_under_a_helper_older_than_0_1_121() -> TestResult {
         ),
         "{error}"
     );
-    pin_helper(&mut repo, "0.1.121")?;
+    pin_helper(&mut repo, "0.1.122")?;
     assert!(workflow(&repo).is_ok());
     Ok(())
 }
 
 #[test]
 fn only_the_report_step_of_an_apart_lane_names_its_machine() -> TestResult {
-    let apart = rendered(&format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}"), "0.1.121")??;
+    let apart = rendered(&format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}"), "0.1.122")??;
     assert_eq!(
         machines(&apart),
         [(LANE_JOB.to_owned(), "ubuntu-latest".to_owned())],
         "{apart}"
     );
     let own = format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}").replace("['local-mode']", "['own']");
-    let joined = rendered(&own.replace(EXCLUSIVE, ""), "0.1.121")??;
+    let joined = rendered(&own.replace(EXCLUSIVE, ""), "0.1.122")??;
     assert_eq!(machines(&joined), [], "{joined}");
     Ok(())
 }
