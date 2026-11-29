@@ -95,9 +95,8 @@ pub(super) fn object(pairs: &[(String, String)], case_sensitive: bool) -> Contex
 pub(super) fn variable<'a>(message: &'a AgentJobRequestMessage, name: &str) -> Option<&'a str> {
     message
         .variables
-        .iter()
-        .find(|(known, _)| known.eq_ignore_ascii_case(name))
-        .and_then(|(_, variable)| variable.value.as_ref().map(|value| value.expose().as_str()))
+        .get(name)
+        .and_then(|variable| variable.value.as_ref().map(|value| value.expose().as_str()))
 }
 
 pub(super) fn github_token(message: &AgentJobRequestMessage) -> Option<String> {
@@ -112,14 +111,14 @@ pub(super) fn upsert(entries: &mut Vec<(String, ContextValue)>, name: &str, valu
 pub(super) fn secrets_context(message: &AgentJobRequestMessage) -> ContextValue {
     let pairs: Vec<(String, String)> = message
         .variables
-        .iter()
+        .effective()
         .filter(|(name, variable)| {
             variable.is_secret
                 && !name.eq_ignore_ascii_case(ACCESS_TOKEN_VARIABLE)
                 && !name.eq_ignore_ascii_case(GITHUB_TOKEN_VARIABLE)
         })
         .filter_map(|(name, variable)| {
-            Some((name.clone(), variable.value.as_ref()?.expose().clone()))
+            Some((name.to_owned(), variable.value.as_ref()?.expose().clone()))
         })
         .collect();
     object(&pairs, false)

@@ -229,3 +229,19 @@ fn github_context_data_wins_over_system_variables() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn the_last_case_variant_of_a_variable_name_wins() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let mut message = job(vec![step(
+        "s",
+        expression("format('echo \"token={0}\"', github.token)"),
+    )]);
+    message["Variables"] = json!({
+        "SYSTEM.GITHUB.TOKEN": {"Value": "first", "IsSecret": false},
+        "system.github.token": {"Value": "second", "IsSecret": false}
+    });
+    let ran = run_message(&scratch, &message)?;
+    assert!(ran.has_line("token=second"), "{}", ran.stdout);
+    Ok(())
+}

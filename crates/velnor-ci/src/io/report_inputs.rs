@@ -8,7 +8,7 @@ use crate::report::{Hit, LaneMetrics};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use velnor_model::{AllTrigger, ChangeSet, RepoPath, RustSelection};
+use velnor_model::RepoPath;
 
 #[path = "report_artifacts.rs"]
 mod artifact_evidence;
@@ -274,41 +274,20 @@ fn unchanged(
             .iter()
             .map(|input| (&input.file.path, &input.file))
             .collect();
-        let prefix = root
-            .manifest
-            .parent()
-            .map_or_else(String::new, |directory| format!("{directory}/"));
-        let scope = crate::scope::Scope::new(&prefix, &facts.compile_inputs, Some(facts));
-        let current: BTreeMap<_, _> = current
-            .iter()
-            .filter(|(path, _)| {
-                scope.contains_bytes(path.as_bytes())
-                    || RepoPath::new(path.as_str()).is_ok_and(|path| {
-                        facts
-                            .config
-                            .inputs
-                            .iter()
-                            .any(|rule| rule.glob.matches(&path))
-                    })
-            })
-            .map(|(path, file)| (*path, *file))
-            .collect();
-        let changes = ChangeSet {
-            paths: saved
+        let changed = super::inputs::changed_packages::changed_packages(
+            facts,
+            root,
+            saved
                 .keys()
                 .chain(current.keys())
                 .filter(|path| saved.get(*path) != current.get(*path))
-                .copied()
-                .filter_map(|path| RepoPath::new(path.as_str()).ok())
-                .collect(),
-            ..ChangeSet::default()
-        };
-        let selection = velnor_rust::select(facts, &changes);
-        for member in &root.members {
-            if matches!(selection.get(&root.manifest), Some(RustSelection::None))
-                || matches!(selection.get(&root.manifest), Some(RustSelection::Some(packages) | RustSelection::All(AllTrigger::MostPackages(packages))) if !packages.contains_key(&member.name))
-            {
-                unchanged.insert(member.name.to_string());
+                .map(|path| path.as_str()),
+        );
+        if let Some(changed) = changed {
+            for member in &root.members {
+                if !changed.contains(member.name.as_str()) {
+                    unchanged.insert(member.name.to_string());
+                }
             }
         }
     }

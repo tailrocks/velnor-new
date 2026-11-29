@@ -117,3 +117,26 @@ fn a_sha_256_commit_is_refused_before_its_first_step() -> Result<()> {
     assert!(!rig.trace().exists(), "git ran");
     Ok(())
 }
+
+#[test]
+fn over_long_server_key_is_refused_at_admission() -> Result<()> {
+    let rig = Rig::new()?;
+    let job = rig.job_edit(
+        "checkout_depth1",
+        &rig.head,
+        &format!("https://{}", "a".repeat(250)),
+        &[("\"Steps\": [", MARKER_STEP)],
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(
+        ran.stdout.contains("is too long for a mirror directory"),
+        "{}\n{}",
+        ran.stdout,
+        ran.stderr
+    );
+    assert!(!ran_step_one(&ran), "step 1 ran");
+    assert!(!rig.trace().exists(), "git ran");
+    Ok(())
+}
