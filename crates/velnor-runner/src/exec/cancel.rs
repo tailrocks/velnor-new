@@ -18,6 +18,32 @@ enum Cancel {
     None,
     Cancelled,
     Shutdown,
+    CancelledThenShutdown,
+}
+
+impl Cancel {
+    fn is_shutdown(self) -> bool {
+        matches!(self, Self::Shutdown | Self::CancelledThenShutdown)
+    }
+
+    fn is_job_cancel(self) -> bool {
+        matches!(self, Self::Cancelled | Self::CancelledThenShutdown)
+    }
+
+    fn after_cancel(self) -> Self {
+        match self {
+            Self::None => Self::Cancelled,
+            latched => latched,
+        }
+    }
+
+    fn after_shutdown(self) -> Self {
+        match self {
+            Self::None => Self::Shutdown,
+            Self::Cancelled => Self::CancelledThenShutdown,
+            latched => latched,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -37,20 +63,19 @@ impl JobCancel {
     }
 
     pub fn cancel(&self) {
-        self.sender.send_if_modified(|state| {
-            let fresh = *state == Cancel::None;
-            if fresh {
-                *state = Cancel::Cancelled;
-            }
-            fresh
-        });
+        self.advance(Cancel::after_cancel);
     }
 
     pub fn shutdown(&self) {
+        self.advance(Cancel::after_shutdown);
+    }
+
+    fn advance(&self, next: impl Fn(Cancel) -> Cancel) {
         self.sender.send_if_modified(|state| {
-            let fresh = *state != Cancel::Shutdown;
-            *state = Cancel::Shutdown;
-            fresh
+            let after = next(*state);
+            let changed = after != *state;
+            *state = after;
+            changed
         });
     }
 
@@ -61,7 +86,33 @@ impl JobCancel {
 
     #[must_use]
     pub fn is_shutdown(&self) -> bool {
-        *self.receiver.borrow() == Cancel::Shutdown
+        self.receiver.borrow().is_shutdown()
+    }
+
+    #[must_use]
+    pub(super) fn is_job_cancel(&self) -> bool {
+        self.receiver.borrow().is_job_cancel()
+    }
+
+    pub(crate) fn adopt(&self, from: &JobCancel) {
+        let state = *from.receiver.borrow();
+        if state.is_job_cancel() {
+            self.cancel();
+        }
+        if state.is_shutdown() {
+            self.shutdown();
+        }
+    }
+
+    pub(crate) async fn forward_to(&self, to: &JobCancel) {
+        let mut receiver = self.receiver.clone();
+        loop {
+            let state = *receiver.borrow_and_update();
+            to.adopt(self);
+            if state.is_shutdown() || receiver.changed().await.is_err() {
+                return;
+            }
+        }
     }
 
     pub async fn cancelled(&self) {
@@ -69,7 +120,7 @@ impl JobCancel {
     }
 
     pub(super) async fn shut_down(&self) {
-        self.reached(|state| state == Cancel::Shutdown).await;
+        self.reached(Cancel::is_shutdown).await;
     }
 
     async fn reached(&self, wanted: impl Fn(Cancel) -> bool) {
