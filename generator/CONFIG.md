@@ -1074,7 +1074,7 @@ pr_ci = "label"
 
 | Event | What runs | `Required` |
 |---|---|---|
-| Draft pull request | Nothing | Passes with the notice `draft: CI not requested` |
+| Draft pull request | Nothing | Fails with the annotation `CI is not requested on a draft pull request` |
 | Ready pull request | The quick set: the plan job, the lint jobs (in a one-job workflow, everything but the test steps) and the policy job | Passes when the quick set passes; the gate is not run |
 | Ready pull request with the label `ci:run` | The full suite once for this commit; a job removes the label once `Required` has succeeded | The gate, as without `pr_ci` |
 | Ready pull request with the label `ci:auto` | The full suite on every push; the label stays | The gate, as without `pr_ci` |
