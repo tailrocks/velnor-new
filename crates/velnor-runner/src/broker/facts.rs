@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::borrow::Cow;
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +8,7 @@ use url::Url;
 
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::job_message::AgentJobRequestMessage;
+use crate::ref_name::qualified_ref;
 
 use super::location::server_key;
 
@@ -249,11 +249,7 @@ fn event_of(
     repository: &RepoName,
 ) -> Result<TrustedEvent, FactsError> {
     let raw = required(github, "ref")?;
-    let git_ref = if raw.is_empty() || raw.starts_with("refs/") {
-        Cow::Borrowed(raw)
-    } else {
-        Cow::Owned(format!("refs/heads/{raw}"))
-    };
+    let git_ref = qualified_ref(raw);
     let pull = git_ref
         .strip_prefix("refs/pull/")
         .and_then(|rest| rest.strip_suffix("/merge"))
