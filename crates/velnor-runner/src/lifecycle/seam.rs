@@ -4,32 +4,38 @@
 use std::fmt;
 use std::sync::Arc;
 
-type Hook = Arc<dyn Fn() + Send + Sync>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    Assigned,
+    WorkspaceReady,
+}
+
+type Hook = Arc<dyn Fn(Stage) + Send + Sync>;
 
 #[derive(Clone, Default)]
-pub struct AfterAssignment {
+pub struct StageHook {
     hook: Option<Hook>,
 }
 
-impl AfterAssignment {
+impl StageHook {
     #[cfg(feature = "test-support")]
-    pub fn new(hook: impl Fn() + Send + Sync + 'static) -> Self {
+    pub fn new(hook: impl Fn(Stage) + Send + Sync + 'static) -> Self {
         Self {
             hook: Some(Arc::new(hook)),
         }
     }
 
-    pub(super) fn run(&self) {
+    pub(super) fn reached(&self, stage: Stage) {
         if let Some(hook) = &self.hook {
-            hook();
+            hook(stage);
         }
     }
 }
 
-impl fmt::Debug for AfterAssignment {
+impl fmt::Debug for StageHook {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
-            .debug_struct("AfterAssignment")
+            .debug_struct("StageHook")
             .field("armed", &self.hook.is_some())
             .finish()
     }

@@ -3,12 +3,12 @@
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/runner.rs
 
 mod acquire;
-mod assigned;
 mod cancel_poll;
 mod complete;
 mod logs;
 mod renew;
 mod report;
+mod seam;
 mod session;
 mod status;
 mod tail;
@@ -31,11 +31,11 @@ use crate::protocol::{
 };
 use crate::secret::Secret;
 use acquire::JobConnection;
-pub use assigned::AfterAssignment;
 use cancel_poll::CancelGrace;
 use logs::{GithubSink, LogFiles};
 use renew::RenewTarget;
 use report::{ReportSummary, Reporter};
+pub use seam::{Stage, StageHook};
 use session::{Assignment, Session};
 use workdir::WorkDirs;
 
@@ -58,7 +58,7 @@ pub struct RunJitOptions {
     pub tool_cache: Option<PathBuf>,
     pub os: RunnerOs,
     pub adapters: AdapterRegistry,
-    pub after_assignment: AfterAssignment,
+    pub stage_hook: StageHook,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,8 +141,8 @@ async fn serve(
         Assignment::Job(request) => request,
         Assignment::Shutdown => return Ok(LifecycleOutcome::NoJob),
     };
-    options.after_assignment.run();
-    let outcome = match dirs.prepare(&options.shutdown).await {
+    options.stage_hook.reached(Stage::Assigned);
+    let outcome = match dirs.prepare(options).await {
         Ok(Some(files)) => acquire_and_run(options, session, &dirs.run, files, &request).await,
         Ok(None) => {
             dirs.remove_temp().await;

@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use serde_json::Value;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
 use velnor_runner::lifecycle::{
-    AfterAssignment, LifecycleError, LifecycleOutcome, RunJitOptions, run_jit,
+    LifecycleError, LifecycleOutcome, RunJitOptions, StageHook, run_jit,
 };
 use velnor_runner::protocol::{RetryDelays, RunnerOs, TokenBackoff};
 use velnor_runner::secret::Secret;
@@ -75,7 +75,7 @@ pub(crate) struct Settings {
     pub(crate) os: RunnerOs,
     pub(crate) budget: Duration,
     pub(crate) shutdown: JobCancel,
-    pub(crate) after_assignment: AfterAssignment,
+    pub(crate) stage_hook: StageHook,
 }
 
 impl Settings {
@@ -96,7 +96,7 @@ impl Settings {
             os: RunnerOs::Linux,
             budget: RUN_BUDGET,
             shutdown: JobCancel::new(),
-            after_assignment: AfterAssignment::default(),
+            stage_hook: StageHook::default(),
         }
     }
 
@@ -170,8 +170,8 @@ impl Settings {
         self
     }
 
-    pub(crate) fn after_assignment(mut self, hook: AfterAssignment) -> Self {
-        self.after_assignment = hook;
+    pub(crate) fn at_stage(mut self, hook: StageHook) -> Self {
+        self.stage_hook = hook;
         self
     }
 }
@@ -202,7 +202,7 @@ pub(crate) async fn run_in(
         },
         tool_cache: settings.tool_cache,
         os: settings.os,
-        after_assignment: settings.after_assignment,
+        stage_hook: settings.stage_hook,
         adapters: AdapterRegistry::empty(),
     };
     tokio::time::timeout(budget, run_jit(options))

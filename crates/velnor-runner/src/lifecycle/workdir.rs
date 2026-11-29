@@ -7,9 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use super::logs::LogFiles;
-use super::{LifecycleError, RunJitOptions};
+use super::{LifecycleError, RunJitOptions, Stage};
 use crate::exec::private::{PRIVATE_DIR_MODE, create_dir_with_mode};
-use crate::exec::{JobCancel, RunOptions, SHARED_DIR_MODE};
+use crate::exec::{RunOptions, SHARED_DIR_MODE};
 
 #[derive(Debug)]
 pub(super) struct WorkDirs {
@@ -71,7 +71,7 @@ impl WorkDirs {
 
     pub(super) async fn prepare(
         &mut self,
-        shutdown: &JobCancel,
+        options: &RunJitOptions,
     ) -> Result<Option<LogFiles>, LifecycleError> {
         let exists = tokio::fs::try_exists(&self.root)
             .await
@@ -87,15 +87,16 @@ impl WorkDirs {
         }
         let workspace = tokio::select! {
             biased;
-            () = shutdown.cancelled() => return Ok(None),
+            () = options.shutdown.cancelled() => return Ok(None),
             workspace = fresh_dir(&self.run.workspace, SHARED_DIR_MODE) => workspace,
         };
         workspace.map_err(|source| work_dir_error(&self.run.workspace, source))?;
+        options.stage_hook.reached(Stage::WorkspaceReady);
         for directory in [&self.run.temp, &self.logs] {
             fresh_dir(directory, PRIVATE_DIR_MODE)
                 .await
                 .map_err(|source| work_dir_error(directory, source))?;
-            if shutdown.is_cancelled() {
+            if options.shutdown.is_cancelled() {
                 return Ok(None);
             }
         }
@@ -119,6 +120,3 @@ impl WorkDirs {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;
