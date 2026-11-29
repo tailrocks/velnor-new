@@ -67,10 +67,19 @@ fn the_split_audit_collects_clippy_inputs_in_its_own_job() -> TestResult {
     let lane = test_lane("0.1.121")?;
     let order = names(&lane);
     let lint = step(&lane, "Lint").ok_or("missing Clippy inventory")?;
-    assert!(lint.contains("velnor-ci inputs build -- cargo-clippy clippy"), "{lint}");
-    assert!(position(&order, "Lint")? < position(&order, AUDIT)?, "{order:?}");
+    assert!(
+        lint.contains("velnor-ci inputs build -- cargo-clippy clippy"),
+        "{lint}"
+    );
+    assert!(
+        position(&order, "Lint")? < position(&order, AUDIT)?,
+        "{order:?}"
+    );
     let save = step(&lane, "velnor-ci inputs save").ok_or("missing inputs save")?;
-    assert!(save.contains("steps.compile_1.outcome != ''failure''"), "{save}");
+    assert!(
+        save.contains("steps.compile_1.outcome != ''failure''"),
+        "{save}"
+    );
     Ok(())
 }
 
@@ -81,6 +90,37 @@ fn the_one_job_shape_does_not_repeat_clippy() -> TestResult {
         .find(|(id, _)| id == "rust")
         .map(|(_, lane)| lane)
         .ok_or("no rust job")?;
-    assert_eq!(names(&lane).iter().filter(|name| *name == "Lint").count(), 1);
+    assert_eq!(
+        names(&lane).iter().filter(|name| *name == "Lint").count(),
+        1
+    );
+    Ok(())
+}
+
+#[test]
+fn archive_and_parallel_audit_jobs_collect_clippy_inputs() -> TestResult {
+    for config in [
+        "shape = 'groups'\n[[test_groups]]\nname = 'database'\nfilter = 'all()'\n",
+        "shape = 'lint-test'\n[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\njob = 'parallel'\n",
+    ] {
+        let lanes = jobs("0.1.121", config)?;
+        let audits: Vec<_> = lanes
+            .iter()
+            .filter(|(_, lane)| step(lane, AUDIT).is_some())
+            .collect();
+        assert!(!audits.is_empty(), "no audit job for {config}");
+        for (id, lane) in audits {
+            let inventory = step(lane, "Lint").ok_or("missing Clippy inventory")?;
+            assert!(
+                inventory.contains("velnor-ci inputs build -- cargo-clippy clippy"),
+                "{id}: {inventory}"
+            );
+            let order = names(lane);
+            assert!(
+                position(&order, "Lint")? < position(&order, AUDIT)?,
+                "{id}: {order:?}"
+            );
+        }
+    }
     Ok(())
 }
