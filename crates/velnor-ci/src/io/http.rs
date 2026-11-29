@@ -252,6 +252,17 @@ impl HttpGitHub {
     /// Open the content of a release asset. The API answers with a redirect to signed storage,
     /// and the agent drops the `Authorization` header when it follows it.
     pub(super) fn open_asset(&self, path: &str) -> Result<Box<dyn Read + Send>, CiError> {
+        self.open_download(path, "application/octet-stream")
+    }
+
+    pub(super) fn open_actions_artifact(
+        &self,
+        path: &str,
+    ) -> Result<Box<dyn Read + Send>, CiError> {
+        self.open_download(path, "application/vnd.github+json")
+    }
+
+    fn open_download(&self, path: &str, accept: &str) -> Result<Box<dyn Read + Send>, CiError> {
         let url = format!("{}{path}", self.api);
         let what = format!("GET {path}");
         let mut response = self
@@ -261,7 +272,7 @@ impl HttpGitHub {
             .redirect_auth_headers(ureq::config::RedirectAuthHeaders::Never)
             .build()
             .header("Authorization", format!("Bearer {}", self.token))
-            .header("Accept", "application/octet-stream")
+            .header("Accept", accept)
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "velnor-ci")
             .call()
@@ -295,90 +306,4 @@ pub(super) fn trusted_api(api: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
-    use std::thread;
-
-    use super::*;
-
-    fn api_answering(status: u16) -> HttpGitHub {
-        api_answering_with(status, "")
-    }
-
-    fn api_answering_with(status: u16, body: &'static str) -> HttpGitHub {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let api = format!("http://{}", listener.local_addr().expect("addr"));
-        thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let mut reader = BufReader::new(&stream);
-                let mut line = String::new();
-                while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
-                    line.clear();
-                }
-                let mut stream = &stream;
-                stream
-                    .write_all(
-                        format!(
-                            "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                            body.len()
-                        )
-                        .as_bytes(),
-                    )
-                    .ok();
-            }
-        });
-        HttpGitHub::new(api, "t".to_owned(), Duration::from_secs(5))
-    }
-
-    #[test]
-    fn server_errors_and_rate_limits_are_transient_and_other_statuses_are_not() {
-        for status in [500, 502, 503, 504, 429] {
-            let api = api_answering(status);
-            assert!(
-                api.get("/x").expect_err("failure").is_transient(),
-                "GET {status}"
-            );
-            assert!(
-                api.post("/x", "{}").expect_err("failure").is_transient(),
-                "POST {status}"
-            );
-        }
-        for status in [400, 401, 403, 404, 410, 422] {
-            let api = api_answering(status);
-            assert!(
-                !api.get("/x").expect_err("failure").is_transient(),
-                "GET {status}"
-            );
-            assert!(
-                !api.post("/x", "{}").expect_err("failure").is_transient(),
-                "POST {status}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_secondary_rate_limit_answer_is_transient_and_a_plain_403_is_not() {
-        let limited = api_answering_with(
-            403,
-            r#"{"message":"You have exceeded a secondary rate limit."}"#,
-        );
-        assert!(limited.get("/x").expect_err("failure").is_transient());
-        let denied = api_answering_with(403, r#"{"message":"Resource not accessible"}"#);
-        assert!(!denied.get("/x").expect_err("failure").is_transient());
-    }
-
-    #[test]
-    fn a_dropped_connection_is_transient() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let address = listener.local_addr().expect("addr");
-        thread::spawn(move || listener.incoming().for_each(drop));
-        let api = HttpGitHub::new(
-            format!("http://{address}"),
-            "t".to_owned(),
-            Duration::from_secs(5),
-        );
-        let error = api.get("/x").expect_err("failure");
-        assert!(error.is_transient(), "{error}");
-    }
-}
+mod tests;

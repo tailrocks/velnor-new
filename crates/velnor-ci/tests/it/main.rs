@@ -66,6 +66,7 @@ mod delta_freshness;
 mod delta_integrity;
 mod delta_metadata;
 mod delta_registry_fingerprints;
+mod delta_scoped_fingerprints;
 mod delta_source;
 mod delta_target_paths;
 mod delta_tree;
@@ -81,6 +82,8 @@ mod fetch_server;
 mod fetch_unpinned;
 mod fresh_dir_sweep;
 mod gate;
+mod pinned_image;
+
 mod group_runs;
 mod helper_commands;
 mod http_errors;

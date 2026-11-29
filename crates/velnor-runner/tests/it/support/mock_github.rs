@@ -142,6 +142,14 @@ impl SessionCreate {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum Complete {
+    #[default]
+    Accepted,
+    JobNotFound,
+    Rejected,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum Acknowledge {
     #[default]
     Accepted,
@@ -177,6 +185,7 @@ pub(crate) struct Behavior {
     pub(crate) oauth: OAuthTokens,
     pub(crate) acquire_delay: Duration,
     pub(crate) complete_delay: Duration,
+    pub(crate) complete: Complete,
     pub(crate) status: StepStatus,
 }
 
@@ -201,6 +210,7 @@ impl Default for Behavior {
             oauth: OAuthTokens::Fresh,
             acquire_delay: Duration::ZERO,
             complete_delay: Duration::ZERO,
+            complete: Complete::Accepted,
             status: StepStatus::Accepted,
         }
     }
@@ -325,8 +335,13 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
             Reply::json(500, &json!({"message": "unavailable"}))
         }
     })?;
-    let complete_delay = behavior.complete_delay;
-    server.respond("POST", "/run/completejob", move |_| {
-        Reply::status(200).after(complete_delay)
+    let (complete_delay, complete) = (behavior.complete_delay, behavior.complete);
+    server.respond("POST", "/run/completejob", move |_| match complete {
+        Complete::Accepted => Reply::status(200).after(complete_delay),
+        Complete::JobNotFound => Reply::json(
+            404,
+            &json!({"source": "actions-run-service", "statusCode": 404, "message": "gone"}),
+        ),
+        Complete::Rejected => Reply::json(400, &json!({"message": "bad completion"})),
     })
 }

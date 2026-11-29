@@ -95,6 +95,7 @@ impl JobContext {
         for (name, root) in [
             ("needs", RootContext::Needs),
             ("inputs", RootContext::Inputs),
+            ("vars", RootContext::Vars),
         ] {
             if let Some(value) = lookup(name) {
                 put(&mut base, root, value)?;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // SPDX-FileContributor: tailrocks/velnor-legacy@1b9fc0388925d21ff44ba1be5027684c38c8e4c9 crates/velnor-runner/src/protocol.rs
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::rand::SystemRandom;
 use ring::signature::{RSA_PKCS1_SHA256, RsaKeyPair};
@@ -165,7 +165,13 @@ impl OAuthClient {
         let mut retries = 0;
         loop {
             let body = exchange_body(credentials)?;
-            let response = oauth_form_request(&credentials.token_url, &body, OAUTH_TIMEOUT).await?;
+            let response = oauth_form_request(
+                &credentials.token_url,
+                &body,
+                OAUTH_TIMEOUT,
+                OAUTH_MAX_RESPONSE_BYTES,
+            )
+            .await?;
             if retries < MAX_RETRIES && is_retryable(response.status) {
                 retries += 1;
                 let delay = self.backoff.delay(retries, response.retry_after.as_deref());
@@ -191,9 +197,6 @@ fn exchange_body(credentials: &OAuthJwtCredentials) -> Result<String> {
 
 fn parse_oauth_token_response(reply: &OAuthResponse) -> Result<OAuthAccessToken> {
     let status = reply.status;
-    if reply.body.len() > OAUTH_MAX_RESPONSE_BYTES {
-        bail!("OAuth token response exceeded {OAUTH_MAX_RESPONSE_BYTES} bytes");
-    }
     if status != 200 && (status != 400 || !reply.json) {
         return Err(OAuthTokenError::refused(format!("HTTP status {status}")).into());
     }
