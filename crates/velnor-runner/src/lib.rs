@@ -6,6 +6,7 @@ pub mod cli;
 pub mod context_value;
 pub mod exec;
 pub mod expr;
+mod hardening;
 pub mod job_message;
 pub mod lifecycle;
 mod native;

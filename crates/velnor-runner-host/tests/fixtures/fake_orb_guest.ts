@@ -165,7 +165,7 @@ export function guestCommand(guest: Guest, rest: string[]): number | undefined {
     case "stat":
       return rest[1] === "-f" ? statFilesystem(guest, rest.slice(4)) : stat(guest, rest.slice(3));
     case "sysctl":
-      say(`${(guest.setting("FAKE_GUEST_SYSCTL") || "1,1").split(",").join("\n")}\n`);
+      say(`${(guest.setting("FAKE_GUEST_SYSCTL") || "1,1,1").split(",").join("\n")}\n`);
       return 0;
     case "install":
       return install(guest, rest.slice(1));

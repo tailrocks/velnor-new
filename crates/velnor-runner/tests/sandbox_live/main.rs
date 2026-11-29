@@ -5,6 +5,7 @@
 
 mod cleanup;
 mod conntrack;
+mod dumpable;
 mod filesystem;
 mod identity;
 mod isolation;

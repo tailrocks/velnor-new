@@ -318,6 +318,10 @@ fn run(cli: &Cli) -> Result<ExitCode> {
 }
 
 pub fn main() -> ExitCode {
+    if let Err(error) = crate::hardening::close_process_files() {
+        eprintln!("error: {error:#}");
+        return ExitCode::from(USAGE_ERROR);
+    }
     let cli = Cli::parse();
     match run(&cli) {
         Ok(code) => code,

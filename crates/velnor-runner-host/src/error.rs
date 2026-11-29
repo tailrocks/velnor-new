@@ -43,7 +43,7 @@ pub enum RustRunnerFailure {
     MachineIncompatible,
 
     #[error(
-        "the velnor machine does not have the required shape (isolated, network-isolated, no ssh agent forwarding, the disk cap on the machine and in its btrfs qgroup, no mounts, no route to the Mac, protected hardlinks and symlinks); delete it with orb delete velnor"
+        "the velnor machine does not have the required shape (isolated, network-isolated, no ssh agent forwarding, the disk cap on the machine and in its btrfs qgroup, no mounts, no route to the Mac, protected hardlinks and symlinks, a ptrace scope of 1 or more); delete it with orb delete velnor"
     )]
     MachineShape,
 
