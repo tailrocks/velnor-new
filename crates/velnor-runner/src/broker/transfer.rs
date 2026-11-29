@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use tokio::io::AsyncReadExt;
 
 use super::facts::{CommitId, TrustedFacts};
 use super::git::{git, git_args, has_tree, output};
@@ -43,15 +44,21 @@ pub(super) async fn fetch_trusted(
         Transfer::Incremental => read_tip(mirror).await,
         Transfer::Refetch => None,
     };
-    fetch_refs(
+    let specs = vec![trusted.remote().to_owned()];
+    let mut fetched = fetch_refs(
         mirror,
         clone_url,
-        vec![trusted.remote().to_owned()],
+        specs.clone(),
         tip.as_deref(),
         env,
         transfer,
     )
-    .await?;
+    .await;
+    if fetched.is_err() && tip.is_some() {
+        let _ = tokio::fs::remove_file(tip_file(mirror)).await;
+        fetched = fetch_refs(mirror, clone_url, specs, None, env, transfer).await;
+    }
+    fetched?;
     if matches!(transfer, Transfer::Incremental) {
         let _ = write_tip(mirror).await;
     }
@@ -64,12 +71,16 @@ fn tip_file(mirror: &Path) -> PathBuf {
     mirror.join(TIP_FILE)
 }
 
+const TIP_READ_LIMIT: u64 = 128;
+
 async fn read_tip(mirror: &Path) -> Option<String> {
-    let text = tokio::fs::read_to_string(tip_file(mirror)).await.ok()?;
+    let file = tokio::fs::File::open(tip_file(mirror)).await.ok()?;
+    let mut text = String::new();
+    file.take(TIP_READ_LIMIT)
+        .read_to_string(&mut text)
+        .await
+        .ok()?;
     let id = CommitId::try_from(text.trim().to_owned()).ok()?;
-    let spec = format!("{}^{{commit}}", id.as_str());
-    let args = git_args(Some(mirror), &["cat-file", "-e", &spec]);
-    git(&args, &[]).await.ok()?;
     Some(id.as_str().to_owned())
 }
 
@@ -121,8 +132,16 @@ async fn fetch_refs(
         "--no-tags",
         "--quiet",
     ];
-    let negotiation = tip.map(|id| format!("--negotiation-tip={id}"));
-    let negotiation: Vec<&str> = negotiation.as_deref().into_iter().collect();
+    let negotiation: Vec<String> = tip
+        .into_iter()
+        .flat_map(|id| {
+            [
+                format!("--negotiation-tip={id}"),
+                "--negotiation-tip=refs/*".to_owned(),
+            ]
+        })
+        .collect();
+    let negotiation: Vec<&str> = negotiation.iter().map(String::as_str).collect();
     let mut args = git_args(
         Some(mirror),
         &[
