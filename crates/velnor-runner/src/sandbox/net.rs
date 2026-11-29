@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use rustix::fs::{FlockOperation, flock};
@@ -25,6 +26,8 @@ const SLOTS: u32 = 1 << 15;
 const FORWARDING: &str = "/proc/sys/net/ipv4/ip_forward";
 const SLOT_FILE: &str = "slot";
 const PEER_PREFIX: &str = "eth0@if";
+const TOOL_DEADLINE: Duration = Duration::from_secs(30);
+const TOOL_POLL: Duration = Duration::from_millis(10);
 const REJECTED: [&str; 13] = [
     "0.0.0.0/8",
     "10.0.0.0/8",
@@ -118,21 +121,60 @@ table inet {TABLE} {{\n\
     )
 }
 
+fn drained(stream: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut stream) = stream {
+            let _ = stream.read_to_end(&mut bytes);
+        }
+        bytes
+    })
+}
+
 fn tool(program: &str, arguments: &[&str]) -> Result<String> {
-    let output = Command::new(program)
+    tool_within(program, arguments, TOOL_DEADLINE)
+}
+
+pub(super) fn tool_within(program: &str, arguments: &[&str], deadline: Duration) -> Result<String> {
+    let mut child = Command::new(program)
         .args(arguments)
         .env_clear()
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .with_context(|| format!("run {program}"))?;
+    let stdout = drained(child.stdout.take());
+    let stderr = drained(child.stderr.take());
+    let limit = Instant::now() + deadline;
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .with_context(|| format!("wait for {program}"))?
+        {
+            break status;
+        }
+        if Instant::now() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!(
+                "{program} {} did not finish within {} s",
+                arguments.join(" "),
+                deadline.as_secs()
+            );
+        }
+        std::thread::sleep(TOOL_POLL);
+    };
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
     ensure!(
-        output.status.success(),
+        status.success(),
         "{program} {} failed: {}",
         arguments.join(" "),
-        String::from_utf8_lossy(&output.stderr).trim()
+        String::from_utf8_lossy(&stderr).trim()
     );
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
 }
 
 fn load_ruleset() -> Result<()> {
