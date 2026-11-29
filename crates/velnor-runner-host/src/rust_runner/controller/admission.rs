@@ -30,6 +30,7 @@ pub(super) enum JobExit {
     RanAndFailed(ExitStatus),
     Breached(JobBreach),
     Stopped,
+    TimedOut,
     SpawnFailed,
     AcquireFailed,
 }
@@ -41,6 +42,7 @@ impl JobExit {
             Self::RanAndFailed(status) => format!("failed_after_start({status})"),
             Self::Breached(breach) => format!("breached({breach:?})"),
             Self::Stopped => "stopped".to_owned(),
+            Self::TimedOut => "timed_out".to_owned(),
             Self::SpawnFailed => "spawn_failed".to_owned(),
             Self::AcquireFailed => "acquire_failed".to_owned(),
         }

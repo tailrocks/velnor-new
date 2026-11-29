@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Duration;
+
 use tokio::sync::oneshot;
 use velnor_runner_github::EncodedJit;
 
@@ -15,15 +17,17 @@ async fn supervise(
     reservation: ReservationId,
     mut job: RunningJob,
     stop: oneshot::Receiver<()>,
+    max_runtime: Duration,
 ) -> Event {
     let binary = job.binary().to_owned();
     let exit = tokio::select! {
         status = job.wait() => if let Ok(status) = status {
-            match job.breach(status).await {
+            let exit = match job.breach(status).await {
                 Some(breach) => JobExit::Breached(breach),
                 None if !status.success() && job.started().await => JobExit::RanAndFailed(status),
                 None => JobExit::Exited(status),
-            }
+            };
+            exit
         } else {
             let _ = job.stop().await;
             JobExit::Stopped
@@ -31,6 +35,10 @@ async fn supervise(
         _ = stop => {
             let _ = job.stop().await;
             JobExit::Stopped
+        }
+        () = tokio::time::sleep(max_runtime) => {
+            let _ = job.stop().await;
+            JobExit::TimedOut
         }
     };
     Event::Ended {
@@ -65,7 +73,9 @@ impl Run<'_> {
                 let (stop, stopped) = oneshot::channel();
                 if self.slots.start_running(reservation, stop) {
                     eprintln!("rust_runner_job=started reservation={reservation}");
-                    self.tasks.spawn(supervise(reservation, job, stopped));
+                    let max_runtime = Duration::from_secs(self.config.host.max_job_runtime_secs);
+                    self.tasks
+                        .spawn(supervise(reservation, job, stopped, max_runtime));
                 }
             }
             Err(error) => {

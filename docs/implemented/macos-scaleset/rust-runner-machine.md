@@ -123,6 +123,10 @@ The facts come from the launch grant, which the controller verified against GitH
 
 There is no launch gate and no switch that opens one: a launch is the sandbox or it does not happen. The sandbox exit status `125` plus a record in `/run/velnor/jobs/<n>/breach.json` means the sandbox killed the job for a breach (disk, a foreign device, a full machine, too many processes, memory or a kill from inside). The host reads that record with the same root command builder, only after an exit of 125, and counts it as a failed job and not as a failed runner. A failed exit of any other status counts toward the runner-health breaker only when `/run/velnor/jobs/<n>/started.json` does not exist (see [the sandbox](rust-runner-sandbox.md#runner-failures-and-job-failures)).
 
+## Job runtime cap
+
+The host ends a job that is still running after `host.max_job_runtime_secs` (default 21600, the six hours of a GitHub job; 1 to 604800 is accepted). A step can stop the runner with `kill -STOP 2`, which no process of the sandbox notices, so the host does not wait for the sandbox to return. At the cap it kills the `orb` process group of the job, records the exit as `timed_out` and runs the cleanup proof of [Job directories](#job-directories), which kills the cgroup of the job. A `timed_out` job is not a runner failure.
+
 ## Job directories
 
 A job's work and stage dirs are inside the machine, and the sandbox owns them. The cleanup proof of a job runs three steps, in this order:

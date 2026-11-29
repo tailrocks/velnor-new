@@ -9,6 +9,8 @@ mod hardening;
 mod hostile;
 #[path = "rust_runner_public/inside.rs"]
 mod inside;
+#[path = "rust_runner_public/job_runtime.rs"]
+mod job_runtime;
 #[path = "rust_runner_public/jobs.rs"]
 mod jobs;
 #[path = "rust_runner_public/layout.rs"]

@@ -143,6 +143,10 @@ public_test!(
     started::failures_after_the_job_started_leave_admission_open
 );
 public_test!(
+    rust_runner_controller_ends_a_job_that_outlives_the_runtime_cap,
+    started::ends_a_job_that_outlives_the_runtime_cap
+);
+public_test!(
     rust_runner_controller_keeps_the_runner_health_across_a_config_reload,
     runners::keeps_the_health_across_a_config_reload
 );

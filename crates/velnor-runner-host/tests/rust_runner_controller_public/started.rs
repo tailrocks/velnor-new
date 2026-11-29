@@ -5,7 +5,7 @@ use velnor_runner_host::{Readiness, controller_readiness};
 
 use super::checks::{acquire_ids, assert_clean, jit_name};
 use super::events::wait_for;
-use super::fixtures::TestResult;
+use super::fixtures::{TestResult, host_toml_with_runtime};
 use super::harness::World;
 use super::runners::{failed, held, proven, queue};
 
@@ -40,6 +40,27 @@ pub(super) fn failures_after_the_job_started_leave_admission_open(test: &str) ->
     );
     world.release(&jit_name(fourth))?;
     proven(&world, fourth);
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+pub(super) fn ends_a_job_that_outlives_the_runtime_cap(test: &str) -> TestResult<()> {
+    let mut world = World::new("T10f", 1, true)?;
+    world.write_host_toml_text(&host_toml_with_runtime(1, 2)?)?;
+    world.configure_orb(HELD)?;
+    queue(&world, 1)?;
+    world.spawn_controller(test, &[])?;
+    let job = held(&world, 1);
+    proven(&world, job);
+    assert!(
+        world
+            .child_stderr()
+            .contains("rust_runner_job=ended reservation=1 exit=timed_out"),
+        "the job was not ended at the cap: {}",
+        world.child_stderr()
+    );
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
