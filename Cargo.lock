@@ -4555,7 +4555,7 @@ dependencies = [
 
 [[package]]
 name = "velnor-ci"
-version = "0.1.122"
+version = "0.1.123"
 dependencies = [
  "base64 0.23.1",
  "blake3",
@@ -4584,7 +4584,7 @@ dependencies = [
 
 [[package]]
 name = "velnor-gen"
-version = "0.1.122"
+version = "0.1.123"
 dependencies = [
  "clap",
  "serde",
