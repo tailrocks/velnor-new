@@ -116,7 +116,8 @@ pub use test_group::{
     TestGroup, TestNeed,
 };
 pub use test_lane::{
-    APART_LANE_HELPER, LaneJob, LaneKeysWritten, LaneRunner, LaneScope, ParallelLane, TestLane,
+    APART_LANE_HELPER, APART_WASTE_HELPER, LaneJob, LaneKeysWritten, LaneRunner, LaneScope,
+    ParallelLane, TestLane,
 };
 pub use token_permission::{
     token_permission_accesses, token_permission_accesses_prose, token_permission_scopes,

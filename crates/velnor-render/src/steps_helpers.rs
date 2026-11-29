@@ -184,7 +184,11 @@ pub(super) fn setup_not_failed(id: &str) -> String {
 pub(super) fn report_env(
     step: &Step,
     body: &mut RenderedStep,
-    (job_name, privacy_gate): (Option<&str>, Option<&velnor_model::Gate>),
+    (job_name, machine, privacy_gate): (
+        Option<&str>,
+        Option<&velnor_model::RunnerLabel>,
+        Option<&velnor_model::Gate>,
+    ),
     setup: Setup,
 ) {
     if !matches!(step.kind, StepKind::ReportCaches { .. }) {
@@ -194,6 +198,12 @@ pub(super) fn report_env(
         body.env.push((
             "VELNOR_REPORT_JOB_NAME".to_owned(),
             Value::Text(name.to_owned()),
+        ));
+    }
+    if let Some(machine) = machine {
+        body.env.push((
+            "VELNOR_REPORT_MACHINE".to_owned(),
+            Value::Text(machine.as_str().to_owned()),
         ));
     }
     if let Some(gate) = privacy_gate {

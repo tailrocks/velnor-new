@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    APART_LANE_HELPER, BUDGET_MODES_HELPER, DocsRun, HelperRelease, HelperVersion, LintKind,
-    MisePlatform, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts, RepoView,
-    WORKFLOWS_CONFIG_PATH,
+    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HelperRelease,
+    HelperVersion, LintKind, MisePlatform, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH,
+    RepoFacts, RepoView, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
@@ -78,6 +78,13 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
         && !release.version().at_least(APART_LANE_HELPER)
     {
         return Err(GenerateError::ApartLaneHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    if facts.config.test_lanes.iter().any(TestLane::runs_apart)
+        && !release.version().at_least(APART_WASTE_HELPER)
+    {
+        return Err(GenerateError::ApartWasteHelperTooOld(
             release.version().clone(),
         ));
     }

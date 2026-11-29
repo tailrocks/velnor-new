@@ -155,6 +155,7 @@ fn job_steps(
                     saved_after: gate.required(),
                     chained: job.chained_saves,
                     job_name: job.name.as_deref(),
+                    machine: job.machine.as_ref(),
                     privacy_gate: job
                         .steps
                         .iter()
@@ -195,6 +196,7 @@ struct Around<'a> {
     saved_after: &'a [String],
     chained: bool,
     job_name: Option<&'a str>,
+    machine: Option<&'a velnor_model::RunnerLabel>,
     privacy_gate: Option<&'a velnor_model::Gate>,
     after_setup: Vec<String>,
 }
@@ -233,7 +235,12 @@ fn rendered_steps(
         {
             body.env.push(crate::cargo::offline_env());
         }
-        report_env(step, body, (around.job_name, around.privacy_gate), setup);
+        report_env(
+            step,
+            body,
+            (around.job_name, around.machine, around.privacy_gate),
+            setup,
+        );
         let extra = crate::verdict_steps::for_body(
             extra_conditions(step, setup, &around.after_setup),
             body,
