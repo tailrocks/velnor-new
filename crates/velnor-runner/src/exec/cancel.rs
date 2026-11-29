@@ -13,16 +13,23 @@ use super::tracking::Tracking;
 pub(super) const KILL_GRACE: Duration = Duration::from_secs(5);
 const GROUP_POLL: Duration = Duration::from_millis(50);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cancel {
+    None,
+    Cancelled,
+    Shutdown,
+}
+
 #[derive(Debug, Clone)]
 pub struct JobCancel {
-    sender: Arc<watch::Sender<bool>>,
-    receiver: watch::Receiver<bool>,
+    sender: Arc<watch::Sender<Cancel>>,
+    receiver: watch::Receiver<Cancel>,
 }
 
 impl JobCancel {
     #[must_use]
     pub fn new() -> Self {
-        let (sender, receiver) = watch::channel(false);
+        let (sender, receiver) = watch::channel(Cancel::None);
         Self {
             sender: Arc::new(sender),
             receiver,
@@ -30,17 +37,44 @@ impl JobCancel {
     }
 
     pub fn cancel(&self) {
-        self.sender.send_replace(true);
+        self.sender.send_if_modified(|state| {
+            let fresh = *state == Cancel::None;
+            if fresh {
+                *state = Cancel::Cancelled;
+            }
+            fresh
+        });
+    }
+
+    pub fn shutdown(&self) {
+        self.sender.send_if_modified(|state| {
+            let fresh = *state != Cancel::Shutdown;
+            *state = Cancel::Shutdown;
+            fresh
+        });
     }
 
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
-        *self.receiver.borrow()
+        *self.receiver.borrow() != Cancel::None
+    }
+
+    #[must_use]
+    pub fn is_shutdown(&self) -> bool {
+        *self.receiver.borrow() == Cancel::Shutdown
     }
 
     pub async fn cancelled(&self) {
+        self.reached(|state| state != Cancel::None).await;
+    }
+
+    pub(super) async fn shut_down(&self) {
+        self.reached(|state| state == Cancel::Shutdown).await;
+    }
+
+    async fn reached(&self, wanted: impl Fn(Cancel) -> bool) {
         let mut receiver = self.receiver.clone();
-        if receiver.wait_for(|cancelled| *cancelled).await.is_err() {
+        if receiver.wait_for(|state| wanted(*state)).await.is_err() {
             std::future::pending::<()>().await;
         }
     }
