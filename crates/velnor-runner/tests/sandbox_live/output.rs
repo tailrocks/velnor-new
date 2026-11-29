@@ -29,8 +29,9 @@ fn the_output_of_a_runner_that_failed_before_the_job_started_is_passed_on_once()
     let sandbox = Sandbox::new("output-before-start").keeping_the_output_private();
     let output = sandbox.bash("echo error: the JIT is unreadable >&2; exit 3");
     assert_eq!(output.status.code(), Some(3), "{}", text(&output));
-    assert!(
-        text(&output).contains("the JIT is unreadable"),
+    assert_eq!(
+        text(&output).matches("the JIT is unreadable").count(),
+        1,
         "{}",
         text(&output)
     );

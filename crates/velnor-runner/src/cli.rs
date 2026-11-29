@@ -320,7 +320,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
 
 pub fn main() -> ExitCode {
     #[cfg(target_os = "linux")]
-    if let Err(error) = crate::hardening::close_process_files() {
+    if let Err(error) = crate::hardening::make_non_dumpable() {
         eprintln!("error: {error:#}");
         return ExitCode::from(USAGE_ERROR);
     }
