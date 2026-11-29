@@ -4,7 +4,7 @@ The preregistered first dispatch failed before GitHub created a workflow run. Th
 
 No proposal pull request or probe run was created. Cleanup removed the experiment ruleset and branch and restored `allow_auto_merge`; the before and after settings projections match.
 
-Plan: [PR #3202](https://github.com/tailrocks/velnor-new/pull/3202). Lab workflow setup: [PR #414](https://github.com/tailrocks/velnor-lab/pull/414). No probe run or proposal pull request exists.
+Plan: [preregistered experiment plan](plan.md). No probe run or proposal pull request exists.
 
 Failed predicate: measurement 2, dispatch contract. No run was accepted, so the experiment cannot establish any later predicate. Correcting or rerunning the lab workflow is outside this task's approved scope.
 

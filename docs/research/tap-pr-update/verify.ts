@@ -213,11 +213,14 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson): void {
 }
 
 function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): void {
+  const status = (name: string): string => str(files[name]?.status);
   const first = record(files["dispatch.json"]?.observed);
   const firstBody = record(first.body);
-  check("ruleset payload and readback", exactRuleset(files["ruleset.json"] ?? {}));
-  check("first dispatch contract", first.http_status === 200 && typeof firstBody.workflow_run_id === "number" && str(firstBody.run_url).length > 0 && str(firstBody.html_url).length > 0 && Number(ids.FIRST_RUN) === firstBody.workflow_run_id);
+  if (status("ruleset.json") === "pass") check("ruleset payload and readback", exactRuleset(files["ruleset.json"] ?? {}));
+  if (status("dispatch.json") === "pass") check("first dispatch contract", first.http_status === 200 && typeof firstBody.workflow_run_id === "number" && str(firstBody.run_url).length > 0 && str(firstBody.html_url).length > 0 && Number(ids.FIRST_RUN) === firstBody.workflow_run_id);
+  if (status("fresh.json") !== "pass") return;
   checkFresh(files, ids);
+  if (status("rerun.json") !== "pass") return;
 
   const rerun = record(files["rerun.json"]?.observed);
   const a = record(rerun.a);
@@ -249,6 +252,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   check("rerun disables before leased replacement", cRecord.leaseSha === aRecord.resultingHead && fullSha(cRecord.attemptedSha) && fullSha(cRecord.resultingHead) && cRecord.resultingHead !== aRecord.resultingHead && num(cEvents[pushIndex]?.exitCode) === 0 && disableIndex >= 0 && disabledReadIndex > disableIndex && pushIndex > disabledReadIndex && record(disableResponse.pullRequest).autoMergeRequest === null && disabledRead.autoMergeRequest === null);
   check("rerun merged new proposal", cPr.number === aPr.number && cPr.title === "experiment rerun three" && cPr.state === "MERGED" && validTimestamp(cPr.mergedAt) !== undefined && cRecord.path === "enabled" && cRecord.commitHeadline === "experiment rerun three" && cRequiredGreen && str(record(apiObject(c.merge_commit).commit).message).split("\n")[0] === "experiment rerun three");
 
+  if (status("strict.json") !== "pass") return;
   const strict = record(files["strict.json"]?.observed);
   const strictA = record(strict.strict_a);
   const strictB = record(strict.strict_b);
@@ -276,6 +280,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   check("strict clean direct merge", strictARecord.path === "merged_directly" && validTimestamp(record(strictAMergedPr).mergedAt) !== undefined && record(strictAMergedPr).state === "MERGED" && record(record(strictAMergedPr).mergeCommit).oid === ids.STRICT_A_MERGE);
   check("strict stale queue rebuilt on live merged parent", strictB.old_head === strictBPr.headRefOid && strictBRecord.resultingHead === ids.STRICT_B_HEAD_NEW && fullSha(ids.STRICT_B_HEAD_NEW) && str(record(list(strictBCommit.parents)[0]).sha) === ids.STRICT_A_MERGE && record(strictAFormula).path === "Formula/strict-a.txt" && strictBRecord.path === "enabled" && strictBGreen && strictBFinalPr.state === "MERGED" && validTimestamp(strictBFinalPr.mergedAt) !== undefined);
 
+  if (status("owned.json") !== "pass") return;
   const owned = record(files["owned.json"]?.observed);
   const ownedFirst = record(owned.owned_first);
   const ownedApproved = record(owned.owned_approved);
@@ -327,6 +332,7 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   check("negative current required checks and block", formulaCurrent && otherCurrent && dcoCurrent && newestRunsGreen && negativePr.reviewDecision === "REVIEW_REQUIRED" && negativePr.mergeStateStatus === "BLOCKED");
   check("negative admin bypass merge", num(negative.admin_merge_exit_code) === 0 && pullRequest(negative.final_pull_request).state === "MERGED" && validTimestamp(pullRequest(negative.final_pull_request).mergedAt) !== undefined);
 
+  if (status("direct.json") !== "pass") return;
   const direct = record(files["direct.json"]?.observed);
   const rulesetId = Number(ids.RULESET_ID);
   const appEvaluation = record(direct.app_rule_suite_detail);
@@ -334,6 +340,28 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson): 
   const failedRule = (suite: RecordJson): RecordJson => list(suite.rule_evaluations).map(record).find((item) => item.rule_type === "pull_request" && item.result === "fail" && Number(record(item.rule_source).id) === rulesetId) ?? {};
   check("App direct push rejected by experiment ruleset", nonzeroExit(direct.app_push_exit_code) && fullSha(direct.app_base_before) && direct.app_base_before === direct.app_base_after && fullSha(direct.app_attempted_sha) && appEvaluation.result === "fail" && Object.keys(failedRule(appEvaluation)).length > 0 && flattenPages(direct.app_rule_suite_listing ?? null).map(record).some((item) => item.id === appEvaluation.id && item.ref === "refs/heads/tap-experiment" && item.before_sha === direct.app_base_before && item.after_sha === direct.app_attempted_sha));
   check("owner direct push rejected by experiment ruleset", nonzeroExit(direct.owner_push_exit_code) && fullSha(direct.owner_base_before) && direct.owner_base_before === direct.owner_base_after && fullSha(direct.owner_attempted_sha) && ownerEvaluation.result === "fail" && Object.keys(failedRule(ownerEvaluation)).length > 0 && flattenPages(direct.owner_rule_suite_listing ?? null).map(record).some((item) => item.id === ownerEvaluation.id && item.ref === "refs/heads/tap-experiment" && item.before_sha === direct.owner_base_before && item.after_sha === direct.owner_attempted_sha));
+}
+
+function checkDispatchCompletion(files: Record<string, RecordJson>): void {
+  if (str(files["dispatch.json"]?.status) !== "pass") return;
+  const observed = record(files["dispatch.json"].observed);
+  const body = record(observed.body);
+  const entries = [observed, ...list(observed.dispatches).map(record)];
+  const ids = entries.map((entry) => num(entry.run_id) ?? (entry === observed ? num(body.workflow_run_id) : undefined));
+  let valid = observed.http_status === 200 && typeof body.workflow_run_id === "number" && str(body.run_url).length > 0 && str(body.html_url).length > 0 && entries.length > 0 && ids.every((id): id is number => id !== undefined && Number.isInteger(id) && id > 0) && new Set(ids).size === ids.length;
+  for (const [index, entry] of entries.entries()) {
+    const id = ids[index];
+    if (id === undefined) {
+      valid = false;
+      continue;
+    }
+    const run = record(gh(["api", `repos/tailrocks/velnor-lab/actions/runs/${id}`]));
+    const acceptedAt = validTimestamp(entry.accepted_at);
+    const terminalAt = validTimestamp(entry.terminal_at);
+    const duration = acceptedAt === undefined || terminalAt === undefined ? Number.NaN : terminalAt - acceptedAt;
+    valid &&= run.event === "workflow_dispatch" && run.status === "completed" && run.conclusion === "success" && Number.isFinite(duration) && duration >= 0 && duration <= 900_000 && str(entry.record_line).startsWith("RECORD ");
+  }
+  check("passed dispatch measurement has complete bounded run evidence", valid);
 }
 
 async function main(): Promise<void> {
@@ -361,7 +389,15 @@ async function main(): Promise<void> {
   check("ids.env contains only valid plan keys", idsValid && mandatoryIds.every((key) => ids[key] !== undefined) && ids.PLAN_PR === 3202 && ids.SETUP_PR === 414 && ids.SETUP_SHA === "5225112d5038a4b896c9d3d20deca59fd3c4fa20");
   const setupObserved = record(files["setup.json"].observed);
   const setupStatus = str(files["setup.json"].status);
-  check("setup evidence is valid for its recorded outcome", setupStatus === "pass" ? setupObserved.workflow_ref === "main" && setupObserved.workflow_file === ".github/workflows/tap-experiment.yml" && equal(list(setupObserved.automerge_options) as Json, ["yes", "no"]) : ["fail", "not_run"].includes(setupStatus) && str(files["setup.json"].reason).length > 0);
+  const setupWorkflowFiles = record(setupObserved.workflow_files);
+  check("setup evidence is valid for its recorded outcome", setupStatus === "pass" ? setupObserved.workflow_ref === "main" && setupObserved.workflow_file === ".github/workflows/tap-experiment.yml" && setupObserved.setup_sha === ids.SETUP_SHA && fullSha(setupObserved.codeowners_commit) && fullSha(setupObserved.codeowners_blob) && equal(list(setupObserved.automerge_options) as Json, ["yes", "no"]) && equal(Object.keys(setupWorkflowFiles).sort() as Json, [".github/workflows/tap-experiment-check.yml", ".github/workflows/tap-experiment-other.yml"]) && fullSha(setupWorkflowFiles[".github/workflows/tap-experiment-check.yml"]) && fullSha(setupWorkflowFiles[".github/workflows/tap-experiment-other.yml"]) : ["fail", "not_run"].includes(setupStatus) && str(files["setup.json"].reason).length > 0);
+  const beforeSettings = record(files["lab-before.json"].settings);
+  const beforeActions = record(beforeSettings.actions);
+  const expectedRulesets = ["lab-zigbuild-tags", "protect-main", "protect-tags", "release-tags-probe"];
+  check("passed initial lab-state measurement matches expected baseline", str(files["lab-before.json"].status) !== "pass" || beforeSettings.allow_auto_merge === false && beforeSettings.default_branch === "main" && beforeSettings.delete_branch_on_merge === true && beforeSettings.visibility === "public" && beforeActions.enabled === true && beforeActions.allowed_actions === "all" && beforeActions.sha_pinning_required === false && equal(list(files["lab-before.json"].rulesets) as Json, expectedRulesets));
+  check("passed ruleset measurement is exact", str(files["ruleset.json"].status) !== "pass" || exactRuleset(files["ruleset.json"]));
+  const dispatchBody = record(record(files["dispatch.json"].observed).body);
+  check("passed dispatch measurement has a complete accepted response", str(files["dispatch.json"].status) !== "pass" || record(files["dispatch.json"].observed).http_status === 200 && typeof dispatchBody.workflow_run_id === "number" && str(dispatchBody.run_url).length > 0 && str(dispatchBody.html_url).length > 0 && Number(ids.FIRST_RUN) === dispatchBody.workflow_run_id);
 
   const allRawPaths = [...new Bun.Glob("**/*").scanSync({ cwd: rawPath, dot: true, onlyFiles: true })];
   let rawClean = true;
@@ -395,6 +431,8 @@ async function main(): Promise<void> {
     return match !== null && required.some((failedName) => status(failedName) === "fail" && stageByFile[failedName] === Number(match[1]) && (orderByFile[failedName] ?? 0) < (orderByFile[name] ?? 0));
   });
   check("not_run records name an earlier failed measurement", referencedFailures);
+  const firstFailedOrder = Math.min(...failures.map((name) => orderByFile[name] ?? Number.POSITIVE_INFINITY));
+  check("no later measurement passes after a failure", !Number.isFinite(firstFailedOrder) || !required.some((name) => !["lab-after.json", "cleanup.json"].includes(name) && status(name) === "pass" && (orderByFile[name] ?? 0) > firstFailedOrder));
   check("failed records name the failed predicate", failures.every((name) => str(files[name]?.reason).length > 0) && (failures.length === 0 || failedStages.some((stage) => new RegExp(`Failed predicate: measurement ${stage}`, "i").test(result)) || /Failed predicate: cleanup/i.test(result)));
 
   const before = record(files["lab-before.json"]);
@@ -416,7 +454,8 @@ async function main(): Promise<void> {
   const preflight = record(files["preflight.json"].observed);
   const preflightRefs = record(preflight.branch_refs);
   const preflightStatus = str(files["preflight.json"].status);
-  check("preflight evidence matches its result", preflightStatus === "pass" ? list(preflight.collisions).length === 0 && preflight.initial_open_experiment_pull_requests === 0 && preflight.initial_experiment_workflow_runs === 0 && list(preflight.branches).length === 7 && list(preflightRefs["tap-experiment"]).length === 0 && list(preflightRefs["velnor/formula"]).length === 0 && equal(list(preflight.rulesets), list(before.rulesets)) : ["fail", "not_run"].includes(preflightStatus) && str(files["preflight.json"].reason).length > 0);
+  const plannedBranches = ["tap-experiment", "velnor/formula/fresh", "velnor/formula/rerun", "velnor/formula/strict-a", "velnor/formula/strict-b", "velnor/formula/owned", "velnor/formula/negative-control"];
+  check("preflight evidence matches its result", preflightStatus === "pass" ? list(preflight.collisions).length === 0 && preflight.initial_open_experiment_pull_requests === 0 && preflight.initial_experiment_workflow_runs === 0 && equal(list(preflight.branches) as Json, plannedBranches) && list(preflightRefs["tap-experiment"]).length === 0 && list(preflightRefs["velnor/formula"]).length === 0 && equal(list(preflight.rulesets), list(before.rulesets)) : ["fail", "not_run"].includes(preflightStatus) && str(files["preflight.json"].reason).length > 0);
 
   const liveRulePages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100"]);
   const liveRulesets = flattenPages(liveRulePages).map(record);
@@ -474,11 +513,12 @@ async function main(): Promise<void> {
     check("no dispatch run exists when no run ID is recorded", verdict !== "Verdict: PASS" && experimentRuns.length === 0 && createdRuns.length === 0 && (status("dispatch.json") === "fail" || status("preflight.json") === "fail" || status("ruleset.json") === "fail"));
   }
 
+  checkDispatchCompletion(files);
+  checkPassEvidence(files, ids);
   if (verdict === "Verdict: PASS") {
     check("all measurements pass", required.every((name) => status(name) === "pass"));
     const passIds = ["RULESET_ID", "FIRST_RUN", "FRESH_RUN", "FRESH_PR", "FRESH_HEAD", "FRESH_MERGE", "RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "OWNED_RUN_STALE", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"];
     check("PASS has every plan-required resource ID", passIds.every((key) => ids[key] !== undefined));
-    checkPassEvidence(files, ids);
     const freshPr = pullRequest(record(files["fresh.json"].observed).pull_request);
     const freshRecord = evidenceRecord(record(files["fresh.json"].observed).record);
     const rerunObserved = record(files["rerun.json"].observed);
