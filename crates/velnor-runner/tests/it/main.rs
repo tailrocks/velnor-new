@@ -168,6 +168,7 @@ mod native_checkout_mirror_refs;
 mod native_checkout_packed;
 mod native_checkout_preflight;
 mod native_checkout_quarantine;
+mod native_checkout_redirect;
 mod native_checkout_refetch;
 mod native_checkout_repair;
 mod native_checkout_sink;

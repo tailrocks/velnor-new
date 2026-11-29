@@ -5,7 +5,9 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
 
-use super::{git, output};
+use url::Url;
+
+use super::{fetch_env, git, output};
 
 fn state(pid: &str) -> String {
     let out = Command::new("ps")
@@ -120,4 +122,41 @@ async fn git_runs_in_the_c_locale_whatever_the_host_locale_is() {
     let args = ["-c".to_owned(), alias, "s".to_owned()];
     let out = output(&args, None).await.expect("run git");
     assert_eq!(out.stdout.trim(), "[C][][]");
+}
+
+fn setting(env: &[(std::ffi::OsString, std::ffi::OsString)], name: &str) -> Option<String> {
+    env.iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.to_string_lossy().into_owned())
+}
+
+#[test]
+fn a_token_fetch_over_https_never_follows_a_redirect() {
+    let url = Url::parse("https://github.example.com").expect("url");
+    let env = fetch_env(&url, Some("secret"));
+    assert_eq!(setting(&env, "GIT_CONFIG_COUNT").as_deref(), Some("2"));
+    assert_eq!(
+        setting(&env, "GIT_CONFIG_KEY_1").as_deref(),
+        Some("http.followRedirects")
+    );
+    assert_eq!(
+        setting(&env, "GIT_CONFIG_VALUE_1").as_deref(),
+        Some("false")
+    );
+}
+
+#[test]
+fn git_may_speak_only_https_and_the_scheme_of_the_admitted_server() {
+    for (server, allowed) in [
+        ("https://github.example.com", "https"),
+        ("http://127.0.0.1:8080", "https:http"),
+        ("file:///srv/git", "https:file"),
+    ] {
+        let env = fetch_env(&Url::parse(server).expect("url"), Some("secret"));
+        assert_eq!(
+            setting(&env, "GIT_ALLOW_PROTOCOL").as_deref(),
+            Some(allowed),
+            "{server}"
+        );
+    }
 }

@@ -27,6 +27,19 @@ fn the_token_reaches_only_the_real_cargo_and_git_and_is_revoked_after_the_fetch(
                 .any(|line| line == "GIT_ALLOW_PROTOCOL=https"),
             "{environment}"
         );
+        let slot = environment
+            .lines()
+            .find_map(|line| {
+                line.strip_prefix("GIT_CONFIG_KEY_")?
+                    .strip_suffix("=http.followRedirects")
+            })
+            .ok_or("no http.followRedirects setting")?;
+        assert!(
+            environment
+                .lines()
+                .any(|line| line == format!("GIT_CONFIG_VALUE_{slot}=false")),
+            "{environment}"
+        );
     }
     assert!(!cargo_env.contains("PRIVATE_TOKEN"), "{cargo_env}");
     let requests = api.requests.lock().map_err(|e| e.to_string())?.clone();

@@ -86,17 +86,26 @@ pub(crate) fn git_args(git_dir: Option<&Path>, args: &[&str]) -> Vec<String> {
     all
 }
 
+fn allowed_protocols(url: &Url) -> &'static str {
+    match url.scheme() {
+        "http" => "https:http",
+        "file" => "https:file",
+        _ => "https",
+    }
+}
+
 pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = NETWORK_ENV
         .iter()
         .filter_map(|name| Some((OsString::from(name), std::env::var_os(name)?)))
         .collect();
+    env.push(("GIT_ALLOW_PROTOCOL".into(), allowed_protocols(url).into()));
     if let Some(token) = token.filter(|token| !token.is_empty())
         && url.scheme() == "https"
     {
         let credential = STANDARD.encode(format!("x-access-token:{token}"));
         env.extend([
-            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            ("GIT_CONFIG_COUNT".into(), "2".into()),
             (
                 "GIT_CONFIG_KEY_0".into(),
                 format!("http.{}/.extraheader", url.origin().ascii_serialization()).into(),
@@ -105,6 +114,8 @@ pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsStri
                 "GIT_CONFIG_VALUE_0".into(),
                 format!("AUTHORIZATION: basic {credential}").into(),
             ),
+            ("GIT_CONFIG_KEY_1".into(), "http.followRedirects".into()),
+            ("GIT_CONFIG_VALUE_1".into(), "false".into()),
         ]);
     }
     env
