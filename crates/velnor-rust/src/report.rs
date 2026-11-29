@@ -184,12 +184,7 @@ fn label_reset(facts: &RepoFacts) -> Option<Job> {
     })
 }
 
-pub(crate) fn finish(
-    facts: &RepoFacts,
-    jobs: &mut Vec<Job>,
-    single: bool,
-    draft_guard: Option<Step>,
-) {
+pub(crate) fn finish(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool, draft_guard: Vec<Step>) {
     if facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed {
         crate::merge_group_skip::ask(facts, jobs, single);
     }

@@ -16,7 +16,8 @@ use super::support::{
 
 const COMPLETE_PATH: &str = "/run/jobs/123/completejob";
 const COMPLETE_ACTION: &str = "complete run-service job";
-const ATTEMPTS: usize = 5;
+const INNER_ATTEMPTS: usize = 5;
+const ATTEMPTS: usize = 25;
 
 enum Expected {
     Accepted,
@@ -35,7 +36,7 @@ struct CompleteCase {
 fn complete_cases() -> Vec<CompleteCase> {
     vec![
         CompleteCase {
-            name: "persistent 500 stops after the fifth attempt",
+            name: "persistent 500 stops after twenty-five attempts",
             script: vec![Scripted::Text(500, "temporary")],
             requests: ATTEMPTS,
             expected: Expected::Rejected(500, BrokerErrorCategory::Transient),
@@ -49,7 +50,7 @@ fn complete_cases() -> Vec<CompleteCase> {
                 Scripted::Text(500, "temporary"),
                 Scripted::Text(204, ""),
             ],
-            requests: ATTEMPTS,
+            requests: INNER_ATTEMPTS,
             expected: Expected::Accepted,
         },
         CompleteCase {
