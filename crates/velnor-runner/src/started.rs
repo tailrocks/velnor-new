@@ -35,19 +35,17 @@ impl Started {
 
     #[must_use]
     pub fn from_environment() -> Self {
-        let Ok(value) = std::env::var(FD_ENV) else {
+        if std::env::var_os(FD_ENV).is_none() {
             return Self::none();
-        };
-        let opened = value
-            .parse::<i32>()
-            .ok()
-            .filter(|descriptor| *descriptor >= LOWEST_FD)
-            .and_then(|descriptor| {
-                OpenOptions::new()
-                    .write(true)
-                    .open(format!("/proc/self/fd/{descriptor}"))
-                    .ok()
-            });
+        }
+        let opened = inherited_descriptor().and_then(|descriptor| {
+            let reopened = OpenOptions::new()
+                .write(true)
+                .open(format!("/proc/self/fd/{descriptor}"))
+                .ok();
+            let _ = nix::unistd::close(descriptor);
+            reopened
+        });
         if opened.is_none() {
             eprintln!("velnor-runner: {FD_ENV} does not name a descriptor that can be written");
         }
@@ -59,6 +57,14 @@ impl Started {
             let _ = (&**file).write_all(&[BYTE]);
         }
     }
+}
+
+pub(crate) fn inherited_descriptor() -> Option<i32> {
+    std::env::var(FD_ENV)
+        .ok()?
+        .parse::<i32>()
+        .ok()
+        .filter(|descriptor| *descriptor >= LOWEST_FD)
 }
 
 pub(crate) struct Watch(Receiver<bool>);

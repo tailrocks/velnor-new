@@ -55,8 +55,8 @@ fn the_jit_reaches_the_command_once_through_a_pipe_and_leaves_no_file() {
         again, "jit-secret\nend\n",
         "a second read found the JIT again"
     );
-    let descriptors = succeeded(&sandbox.shell(
-        "ls /proc/self/fd | sort -n | grep -vx \"$VELNOR_SANDBOX_STARTED_FD\" | tr '\\n' ' '",
+    let descriptors = succeeded(&sandbox.bash(
+        "eval \"exec $VELNOR_SANDBOX_STARTED_FD>&-\"; ls /proc/self/fd | sort -n | tr '\\n' ' '",
     ));
     assert_eq!(descriptors.trim(), "0 1 2 3", "{descriptors}");
     let init = succeeded(&sandbox.shell(

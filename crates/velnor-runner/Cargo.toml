@@ -46,6 +46,7 @@ clap = { workspace = true }
 flate2 = { workspace = true }
 futures-util = { workspace = true }
 jiff = { version = "=1.0.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+nix = { version = "=0.32.0", default-features = false }
 reqwest = { workspace = true }
 ring = { workspace = true }
 regex-automata = { workspace = true }

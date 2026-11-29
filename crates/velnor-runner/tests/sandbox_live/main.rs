@@ -6,6 +6,7 @@
 mod announce;
 mod cleanup;
 mod conntrack;
+mod descriptors;
 mod dumpable;
 mod filesystem;
 mod identity;

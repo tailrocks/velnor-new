@@ -4716,6 +4716,7 @@ dependencies = [
  "jiff 1.0.1",
  "landlock",
  "libc",
+ "nix",
  "regex-automata",
  "reqwest",
  "ring",

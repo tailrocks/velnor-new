@@ -205,7 +205,7 @@ fn cancel_on_signal() -> Result<JobCancel> {
     Ok(cancel)
 }
 
-async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
+async fn exec(args: &ExecArgs, umask: Umask, started: Started) -> Result<ExitCode> {
     let body = std::fs::read_to_string(&args.job)
         .with_context(|| format!("read {}", args.job.display()))?;
     let message = AgentJobRequestMessage::parse_json(&body)?;
@@ -221,7 +221,7 @@ async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
     let store = store_writer(args, &message)?;
     let adapters = crate::native::registry(store, umask);
     let mut sink = StdoutSink;
-    Started::from_environment().announce();
+    started.announce();
     let job = run_job(&message, &options, &adapters, &mut sink, cancel.clone());
     let escalation = async {
         signals.next().await;
@@ -263,7 +263,7 @@ fn jit_value(source: &str) -> Result<String> {
     Ok(text.trim().to_owned())
 }
 
-async fn run_command(args: &RunArgs) -> Result<ExitCode> {
+async fn run_command(args: &RunArgs, started: Started) -> Result<ExitCode> {
     let jit = Secret::new(jit_value(args.jit.expose())?);
     let os = RunnerOs::detect()?;
     let shutdown = cancel_on_signal()?;
@@ -285,7 +285,7 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
         tool_cache: tool_cache_from_env()?,
         os,
         adapters: build_adapters(),
-        started: Started::from_environment(),
+        started,
     };
     Ok(match run_jit(options).await {
         Ok(_) => ExitCode::SUCCESS,
@@ -307,11 +307,30 @@ fn with_runtime(task: impl Future<Output = Result<ExitCode>>) -> Result<ExitCode
     code
 }
 
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the descriptor sweep exists on Linux only, where it can fail"
+    )
+)]
+fn adopt_started() -> Result<Started> {
+    #[cfg(target_os = "linux")]
+    crate::hardening::close_inherited_files(crate::started::inherited_descriptor())?;
+    Ok(Started::from_environment())
+}
+
 fn run(cli: &Cli) -> Result<ExitCode> {
     let umask = Umask::read();
     match &cli.command {
-        Command::Exec(args) => with_runtime(exec(args, umask)),
-        Command::Run(args) => with_runtime(run_command(args)),
+        Command::Exec(args) => {
+            let started = adopt_started()?;
+            with_runtime(exec(args, umask, started))
+        }
+        Command::Run(args) => {
+            let started = adopt_started()?;
+            with_runtime(run_command(args, started))
+        }
         Command::Sandbox(args) => with_runtime(crate::sandbox::run(args)),
         Command::SandboxCleanup(args) => crate::sandbox::cleanup(args),
         Command::SandboxApply(args) => crate::sandbox::apply(args),
