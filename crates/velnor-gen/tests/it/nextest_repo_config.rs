@@ -1,11 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::facts::TestResult;
 use std::fs;
 use std::path::Path;
-
-use crate::facts::TestResult;
-
 const PROFILES: [&str; 2] = ["default", "ci"];
 const SERIAL_GROUP: &str = "velnor-ci-serial";
 const PLAN_MAIN_GROUPS_ATOM: &str = "test(plan_main_groups::)";
@@ -14,21 +12,51 @@ const VELNOR_CI_FALLBACK: &str = "package(=velnor-ci) or package(=velnor-gen) or
 const INTEGRATION_FILTER: &str = "package(=velnor-ci) and binary(=it)";
 const INTEGRATION_PLATFORM: &str = "cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))";
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-
 fn overrides(profile: &str) -> Result<Vec<toml::Table>, Box<dyn std::error::Error>> {
     let text = fs::read_to_string(Path::new(ROOT).join(".config/nextest.toml"))?;
     overrides_in(&toml::from_str(&text)?, profile)
 }
-
 fn profile_overrides(
     config: &toml::Table,
     profile: &str,
 ) -> Result<Vec<toml::Table>, Box<dyn std::error::Error>> {
+    if config
+        .get("profile")
+        .and_then(|profiles| profiles.get(profile))
+        .and_then(toml::Value::as_table)
+        .is_none_or(|profile| profile.contains_key("inherits"))
+    {
+        return Err("missing profile or unsupported profile inheritance".into());
+    }
     let mut entries = overrides_in(config, profile)?;
     if profile != "default" {
         entries.extend(overrides_in(config, "default")?);
     }
     Ok(entries)
+}
+#[rustfmt::skip]
+fn remove_integration_candidate(config: &mut toml::Table) {
+    if let Some(entries) = config.get_mut("profile").and_then(|p| p.get_mut("default")).and_then(|p| p.get_mut("overrides")).and_then(toml::Value::as_array_mut) {
+        entries.retain(|entry| entry.as_table().is_none_or(|entry| filter(entry) != INTEGRATION_FILTER));
+    }
+}
+#[rustfmt::skip]
+fn insert_override_before_fallback(config: &mut toml::Table, selector: &str, timeout: toml::Value) -> bool {
+    let Some(entries) = config
+        .get_mut("profile")
+        .and_then(|profiles| profiles.get_mut("default"))
+        .and_then(|profile| profile.get_mut("overrides"))
+        .and_then(toml::Value::as_array_mut)
+    else {
+        return false;
+    };
+    let Some(index) = entries.iter().position(|e| e.as_table().is_some_and(|e| filter(e) == VELNOR_CI_FALLBACK)) else {
+        return false;
+    };
+    let mut entry = toml::Table::new();
+    entry.insert("filter".into(), toml::Value::String(selector.to_owned())); entry.insert("slow-timeout".into(), timeout);
+    entries.insert(index, toml::Value::Table(entry));
+    true
 }
 fn overrides_in(
     config: &toml::Table,
@@ -45,11 +73,8 @@ fn overrides_in(
         .filter_map(|entry| entry.as_table().cloned())
         .collect())
 }
-
-fn filter(e: &toml::Table) -> &str {
-    e.get("filter").and_then(toml::Value::as_str).unwrap_or("")
-}
-
+#[rustfmt::skip]
+fn filter(e: &toml::Table) -> &str { e.get("filter").and_then(toml::Value::as_str).unwrap_or("") }
 fn tests_of(file: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let path = Path::new(ROOT).join("crates/velnor-ci/tests/it").join(file);
     let text = fs::read_to_string(path)?;
@@ -63,7 +88,6 @@ fn tests_of(file: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
         .map(|name| format!("{module}::{name}"))
         .collect())
 }
-
 #[test]
 fn the_velnor_ci_serial_group_holds_every_plan_main_groups_test() -> TestResult {
     let names = tests_of("plan_main_groups.rs")?;
@@ -86,7 +110,6 @@ fn the_velnor_ci_serial_group_holds_every_plan_main_groups_test() -> TestResult 
     }
     Ok(())
 }
-
 #[rustfmt::skip]
 const SCOPED_NAMED_TESTS: [&str; 13] = [
     "configuration_targets::configuration_targets_rejects_incomplete_workspace_metadata_before_checks", "configuration_targets::configuration_targets_reports_unknown_when_feature_contexts_are_ambiguous",
@@ -97,11 +120,8 @@ const SCOPED_NAMED_TESTS: [&str; 13] = [
     "plan_diff::a_check_id_outside_the_identifier_alphabet_is_refused", "plan_main::a_push_reads_the_base_lock_while_it_fits_and_selects_everything_past_the_byte_budget",
     "io_plan_groups::plan_outputs_one_run_or_skip_per_group_and_root",
 ];
-
-fn exact(name: &str) -> String {
-    format!("test(={name})")
-}
-
+#[rustfmt::skip]
+fn exact(name: &str) -> String { format!("test(={name})") }
 fn split_top_level<'a>(text: &'a str, word: &str, pipe: bool) -> Option<Vec<&'a str>> {
     let (mut parts, mut depth, mut start) = (Vec::new(), 0, 0);
     for (offset, ch) in text.char_indices() {
@@ -139,31 +159,21 @@ fn split_top_level<'a>(text: &'a str, word: &str, pipe: bool) -> Option<Vec<&'a 
     parts.push(text[start..].trim());
     parts.iter().all(|part| !part.is_empty()).then_some(parts)
 }
-
-fn wrapped(text: &str) -> Option<&str> {
-    let inner = text.strip_prefix('(')?.strip_suffix(')')?;
-    let mut depth = 0;
-    for (offset, ch) in text.char_indices() {
-        depth += i32::from(ch == '(') - i32::from(ch == ')');
-        if depth < 0 || (depth == 0 && offset + ch.len_utf8() < text.len()) {
-            return None;
-        }
-    }
-    (depth == 0).then_some(inner.trim())
-}
-
+#[rustfmt::skip]
+fn wrapped(text: &str) -> Option<&str> { Some(text.strip_prefix('(')?.strip_suffix(')')?.trim()) }
 fn selector_body<'a>(text: &'a str, selector: &str) -> Option<&'a str> {
     text.strip_prefix(selector)?
         .strip_prefix('(')?
         .strip_suffix(')')
 }
-
 fn safe_name(text: &str, extra: &str) -> bool {
     !text.is_empty()
+        && text.chars().any(|ch| ch.is_ascii_alphanumeric())
         && text
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || extra.contains(ch))
 }
+#[rustfmt::skip]
 fn safe_test_selector(text: &str) -> bool {
     let Some(body) = selector_body(text, "test") else {
         return false;
@@ -171,11 +181,7 @@ fn safe_test_selector(text: &str) -> bool {
     let pattern = body
         .strip_prefix('=')
         .or_else(|| body.strip_prefix('~'))
-        .or_else(|| {
-            body.strip_prefix('/')
-                .and_then(|s| s.strip_suffix('/'))
-                .and_then(|s| s.strip_prefix('^'))
-        })
+        .or_else(|| body.strip_prefix('/').and_then(|s| s.strip_suffix('/')).and_then(|s| s.strip_prefix('^')))
         .unwrap_or(body);
     safe_name(pattern, "_:")
 }
@@ -239,45 +245,42 @@ fn filter_is_other_package(text: &str) -> bool {
         })
     })
 }
-
-fn slow_timeout(entry: &toml::Table) -> Option<(String, String)> {
+fn slow_timeout(entry: &toml::Table) -> Option<(String, String, Option<i64>)> {
     let timeout = entry.get("slow-timeout")?;
     let period = timeout
         .as_str()
         .or_else(|| timeout.get("period")?.as_str())?
         .to_owned();
-    Some((filter(entry).to_owned(), period))
+    let terminate_after = timeout
+        .get("terminate-after")
+        .and_then(toml::Value::as_integer);
+    Some((filter(entry).to_owned(), period, terminate_after))
 }
-fn slow_timeouts(profile: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+#[rustfmt::skip]
+fn slow_timeouts(profile: &str) -> Result<Vec<(String, String, Option<i64>)>, Box<dyn std::error::Error>> {
     let mut entries = overrides(profile)?;
     if profile != "default" {
         entries.extend(overrides("default")?);
     }
     Ok(entries.iter().filter_map(slow_timeout).collect())
 }
-
+#[rustfmt::skip]
 fn valid_integration_config(config: &toml::Table) -> bool {
+    if overrides_in(config, "ci").is_ok_and(|entries| entries.iter().any(|e| filter(e).contains(VELNOR_CI) && filter(e).contains("binary"))) { return false; }
     PROFILES
         .iter()
         .map(|p| profile_overrides(config, p))
         .collect::<Result<Vec<_>, _>>()
         .is_ok_and(|entries| {
-            entries
-                .into_iter()
-                .flatten()
-                .filter(|e| filter(e) == INTEGRATION_FILTER)
-                .all(|e| {
-                    let timeout = e.get("slow-timeout");
+            entries.into_iter().all(|entries| {
+                let integration: Vec<_> = entries.iter().filter(|e| filter(e).contains(VELNOR_CI) && filter(e).contains("binary")).collect();
+                integration.is_empty() || (integration.len() == 1 && filter(integration[0]) == INTEGRATION_FILTER && {
+                    let e = integration[0]; let timeout = e.get("slow-timeout");
                     e.get("platform").and_then(toml::Value::as_str) == Some(INTEGRATION_PLATFORM)
-                        && timeout
-                            .and_then(|t| t.get("period"))
-                            .and_then(toml::Value::as_str)
-                            == Some("30s")
-                        && timeout
-                            .and_then(|t| t.get("terminate-after"))
-                            .and_then(toml::Value::as_integer)
-                            == Some(1)
+                        && timeout.and_then(|t| t.get("period")).and_then(toml::Value::as_str) == Some("30s")
+                        && timeout.and_then(|t| t.get("terminate-after")).and_then(toml::Value::as_integer) == Some(1)
                 })
+            })
         })
 }
 fn assert_tier(tier: &str, atoms: &[String]) -> TestResult {
@@ -303,71 +306,70 @@ fn the_named_slow_velnor_ci_tests_keep_the_thirty_second_tier_main_gives_them() 
     atoms.push(PLAN_MAIN_GROUPS_ATOM.to_owned());
     assert_tier("30s", &atoms)
 }
+#[rustfmt::skip]
 fn valid_fallback_config(config: &toml::Table) -> bool {
     PROFILES.iter().all(|profile| {
-        let Ok(entries) = profile_overrides(config, profile) else {
-            return false;
-        };
-        let timeouts: Vec<_> = entries.iter().filter_map(slow_timeout).collect();
-        let Some(fallback) = timeouts.iter().position(|t| t.0 == VELNOR_CI_FALLBACK) else {
-            return false;
-        };
-        timeouts
-            .iter()
-            .filter(|t| t.0 == VELNOR_CI_FALLBACK)
-            .count()
-            == 1
-            && timeouts[fallback].1 == "2s"
-            && timeouts.iter().enumerate().all(|(i, t)| {
-                i == fallback
-                    || filter_is_other_package(&t.0)
-                    || (i < fallback && filter_scopes_velnor_ci(&t.0))
-            })
-    })
+            let Ok(entries) = profile_overrides(config, profile) else {
+                return false;
+            };
+            let timeouts: Vec<_> = entries.iter().filter_map(slow_timeout).collect();
+            let Some(fallback) = timeouts.iter().position(|t| t.0 == VELNOR_CI_FALLBACK) else { return false; };
+            timeouts
+                .iter()
+                .filter(|t| t.0 == VELNOR_CI_FALLBACK).count() == 1
+                && timeouts[fallback].1 == "2s"
+                && timeouts[fallback].2 == Some(1)
+                && timeouts.iter().enumerate().all(|(i, t)| {
+                    i == fallback || filter_is_other_package(&t.0) || (i < fallback && filter_scopes_velnor_ci(&t.0))
+                })
+        })
 }
-
 #[test]
+#[rustfmt::skip]
 fn a_velnor_ci_test_without_a_scoped_tier_keeps_the_two_second_default() -> TestResult {
     let base = fs::read_to_string(Path::new(ROOT).join(".config/nextest.toml"))?;
-    assert!(valid_fallback_config(&toml::from_str(&base)?));
-    for filter in [
-        "package(=velnor-ci) and not (test(=audit::x))",
-        "package(=velnor-ci) and test(audit::) | test(/.*/)",
-        "package(=velnor-ci) and test(audit::) or test(/.*/)",
-        "package(=velnor-gen) and test(audit::) + all()",
-    ] {
-        let candidate = format!(
-            "{base}\n[[profile.default.overrides]]\nfilter = '{filter}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}\n"
-        );
-        assert!(
-            !valid_fallback_config(&toml::from_str(&candidate)?),
-            "accepted {filter}"
-        );
+    let parsed: toml::Table = toml::from_str(&base)?;
+    assert!(valid_fallback_config(&parsed));
+    let missing_termination = base.replace(
+        "slow-timeout = { period = \"2s\", terminate-after = 1 }",
+        "slow-timeout = \"2s\"",
+    );
+    assert!(!valid_fallback_config(&toml::from_str(&missing_termination)?));
+    for filter in ["package(=velnor-ci) and not (test(=audit::x))", "package(=velnor-ci) and test(::)", "package(=velnor-ci) and test(audit::) | test(/.*/)", "package(=velnor-ci) and test(audit::) or test(/.*/)", "package(=velnor-gen) and test(audit::) + all()"] {
+        let mut candidate = parsed.clone();
+        let timeout = toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?.remove("slow-timeout").ok_or("missing slow-timeout")?;
+        assert!(insert_override_before_fallback(&mut candidate, filter, timeout));
+        assert!(!valid_fallback_config(&candidate), "accepted {filter}");
     }
+    let mut inherited = parsed.clone();
+    inherited
+        .get_mut("profile")
+        .and_then(|profiles| profiles.get_mut("ci"))
+        .and_then(toml::Value::as_table_mut)
+        .ok_or("the ci profile is missing")?
+        .insert("inherits".into(), toml::Value::String("broad".into()));
+    assert!(!valid_fallback_config(&inherited));
     Ok(())
 }
-
 #[test]
+#[rustfmt::skip]
 fn the_macos_arm64_integration_tier_keeps_its_platform_and_deadline() -> TestResult {
-    let base = fs::read_to_string(Path::new(ROOT).join(".config/nextest.toml"))?;
-    assert!(valid_integration_config(&toml::from_str(&base)?));
-    for (platform, period, termination, expected) in [
-        (INTEGRATION_PLATFORM, "30s", 1, true),
-        ("cfg(target_os = \"linux\")", "30s", 1, false),
-        (INTEGRATION_PLATFORM, "31s", 1, false),
-        (INTEGRATION_PLATFORM, "30s", 2, false),
-    ] {
+    let mut config: toml::Table = toml::from_str(&fs::read_to_string(Path::new(ROOT).join(".config/nextest.toml"))?)?;
+    assert!(valid_integration_config(&config));
+    remove_integration_candidate(&mut config); let base = toml::to_string(&config)?;
+    for (platform, period, termination, expected) in [(INTEGRATION_PLATFORM, "30s", 1, true), ("cfg(target_os = \"linux\")", "30s", 1, false), (INTEGRATION_PLATFORM, "31s", 1, false), (INTEGRATION_PLATFORM, "30s", 2, false)] {
         let candidate = format!(
             "{base}\n[[profile.default.overrides]]\nfilter = \"{INTEGRATION_FILTER}\"\nplatform = '{platform}'\nslow-timeout = {{ period = \"{period}\", terminate-after = {termination} }}\n"
         );
-        assert_eq!(
-            valid_integration_config(&toml::from_str(&candidate)?),
-            expected
-        );
+        assert_eq!(valid_integration_config(&toml::from_str(&candidate)?), expected);
     }
+    let spaced = format!(
+        "{base}\n[[profile.default.overrides]]\nfilter = 'package(=velnor-ci) and  binary(=it)'\nplatform = 'cfg(target_os = \"linux\")'\nslow-timeout = {{ period = \"31s\", terminate-after = 2 }}\n"
+    );
+    assert!(!valid_integration_config(&toml::from_str(&spaced)?));
+    let ci_only = format!("{base}\n[[profile.ci.overrides]]\nfilter = \"{INTEGRATION_FILTER}\"\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}\n"); assert!(!valid_integration_config(&toml::from_str(&ci_only)?));
     Ok(())
 }
-
 #[test]
 fn the_measured_slow_velnor_ci_families_get_the_thirty_second_tier() -> TestResult {
     assert_tier(
@@ -382,7 +384,6 @@ fn the_measured_slow_velnor_ci_families_get_the_thirty_second_tier() -> TestResu
         ],
     )
 }
-
 #[test]
 fn the_replays_of_every_recorded_case_get_the_sixty_second_tier() -> TestResult {
     assert_tier(
