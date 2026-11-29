@@ -159,7 +159,7 @@ async fn acquire_once(url: &str, body: &str, token: &str) -> Result<AcquireJobOu
 }
 
 fn is_transient_status(status: u16) -> bool {
-    matches!(status, 408 | 429 | 500..)
+    matches!(status, 401 | 408 | 429 | 500..)
 }
 
 fn is_json_body(response: &GithubHttpResponse) -> bool {
