@@ -82,7 +82,6 @@ export function sha256Hex(bytes: Uint8Array): string {
   return new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 }
 
-// Returns the destination with its parent resolved physically, once: staging, rename and sweep all use it.
 export async function ensureDestination(destination: string, uid: number): Promise<string> {
   if (!isAbsolute(destination)) {
     throw new InstallError(`the destination ${destination} must be an absolute path`, EXIT_UNTRUSTED);
