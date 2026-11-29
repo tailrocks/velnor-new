@@ -188,9 +188,10 @@ pub(crate) async fn oauth_form_request(
     url: &str,
     form_body: &str,
     timeout: Duration,
+    max_body_bytes: usize,
 ) -> Result<OAuthResponse> {
     validate_authenticated_url(url)?;
-    let response = http_client()?
+    let mut response = http_client()?
         .post(url)
         .header(USER_AGENT, RUNNER_USER_AGENT)
         .header(ACCEPT, "application/json")
@@ -212,12 +213,20 @@ pub(crate) async fn oauth_form_request(
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
     let headers = response.headers().clone();
-    let body = response.text().await.map_err(|error| {
+    let mut buffer = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| {
         anyhow::anyhow!(
             "read OAuth token response: {}",
             redacted_reqwest_error(&error)
         )
-    })?;
+    })? {
+        if buffer.len() + chunk.len() > max_body_bytes {
+            bail!("OAuth token response exceeded {max_body_bytes} bytes");
+        }
+        buffer.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8(buffer)
+        .map_err(|_| anyhow::anyhow!("read OAuth token response: not valid UTF-8"))?;
     Ok(OAuthResponse {
         status,
         json: is_json_content(&headers, &body),
