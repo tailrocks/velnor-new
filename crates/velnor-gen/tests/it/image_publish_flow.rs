@@ -7,6 +7,8 @@ use crate::facts::TestResult;
 use crate::image_workflow::{CONFIG, edited, image, jobs, rendered, sample, step_named, steps};
 use serde_json::Value;
 
+mod pinned;
+
 #[test]
 fn the_staged_binaries_get_their_executable_bits_back_before_the_image_is_built() -> TestResult {
     let workflow = rendered("image-workspace")?;

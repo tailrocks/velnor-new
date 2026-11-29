@@ -102,6 +102,20 @@ pub struct ImageConfig {
     pub control_runner: Option<RunnerLabel>,
     pub publish_runner: Option<RunnerLabel>,
     pub registries: Vec<ImageRegistry>,
+    pub pinned: Option<PinnedImage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinnedImage {
+    pub source_sha: String,
+    pub checkout_sha: String,
+    pub tree_sha: String,
+    pub pull_request: u64,
+    pub image_run: u64,
+    pub ci_run: u64,
+    pub artifact_id: u64,
+    pub artifact_sha256: String,
+    pub binary_sha256: String,
 }
 
 impl ImageConfig {
