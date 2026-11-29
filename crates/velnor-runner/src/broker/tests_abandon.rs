@@ -20,9 +20,13 @@ const ENTRY: usize = 100;
 const BUDGET: u64 = 150;
 
 fn prepared(fixture: &Fixture) -> Result<(Arc<Upload>, File, Target)> {
+    prepared_of(fixture, ENTRY)
+}
+
+fn prepared_of(fixture: &Fixture, size: usize) -> Result<(Arc<Upload>, File, Target)> {
     let layout = &fixture.broker.layout;
     let (upload, mut data) = layout.create_incoming(&layout.next_name())?;
-    data.write_all(&[b'x'; ENTRY])?;
+    data.write_all(&vec![b'x'; size])?;
     let target = Target {
         owner: CacheOwner::of(&fixture.facts),
         scope: fixture
@@ -64,6 +68,34 @@ fn a_publish_abandoned_while_it_made_room_never_installs_its_entry() -> Result<(
     failed(&response, "abandoned before it was committed");
     fixture.assert_nothing_published();
     fixture.assert_no_leftover();
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_publish_abandoned_while_it_evicted_leaves_every_listed_entry() -> Result<()> {
+    let tripped = Arc::new(AtomicBool::new(false));
+    let armed = Arc::new(AtomicBool::new(false));
+    let (trip, arm) = (tripped.clone(), armed.clone());
+    let reads = AtomicUsize::new(0);
+    let fixture = Fixture::with(BRANCH, |broker| {
+        broker.with_budget(250).with_clock(Arc::new(move || {
+            if arm.load(Ordering::SeqCst) && reads.fetch_add(1, Ordering::SeqCst) > 0 {
+                trip.store(true, Ordering::SeqCst);
+            }
+            1_800_000_000
+        }))
+    })?;
+    for key in ["k-old-a", "k-old-b"] {
+        let response = fixture.upload(key, &[b'x'; ENTRY]).await;
+        assert!(published(&response), "{response:?}");
+    }
+    let (upload, data, target) = prepared_of(&fixture, 200)?;
+    armed.store(true, Ordering::SeqCst);
+    let response = publish(&fixture.broker.layout, &target, &upload, &data, &tripped);
+    failed(&response, "abandoned before it evicted an entry");
+    for key in ["k-old-a", "k-old-b"] {
+        assert!(fixture.entry(key)?.join(MARKER).is_file(), "{key}");
+    }
     Ok(())
 }
 
