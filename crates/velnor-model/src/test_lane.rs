@@ -52,10 +52,12 @@ impl TestLane {
     pub fn runs_apart(&self, root_runner: &RunnerLabel) -> bool {
         matches!(self.scope, LaneScope::Exclusive(_))
             && self.job.parallel().is_some_and(|parallel| {
-                parallel
-                    .runner
-                    .as_ref()
-                    .is_some_and(|runner| runner.label != *root_runner)
+                parallel.runner.as_ref().is_some_and(|runner| {
+                    !runner
+                        .label
+                        .as_str()
+                        .eq_ignore_ascii_case(root_runner.as_str())
+                })
             })
     }
 

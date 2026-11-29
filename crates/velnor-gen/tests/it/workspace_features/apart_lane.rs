@@ -20,6 +20,7 @@ const LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackag
 const PARALLEL: &str = "job = 'parallel'\n";
 const RUNNER: &str = "runner = 'ubuntu-24.04'\nhosted = true\nneeds = ['docker']\n";
 const ROOT_RUNNER: &str = "runner = 'ubuntu-latest'\nhosted = true\nneeds = ['docker']\n";
+const CASED_RUNNER: &str = "runner = 'Ubuntu-Latest'\nhosted = true\nneeds = ['docker']\n";
 const EXCLUSIVE: &str = "exclusive = true\n";
 const LANE_JOB: &str = "rust-lane-local-mode";
 
@@ -127,6 +128,13 @@ fn the_accepted_lane_is_refused_under_a_helper_older_than_0_1_120() -> TestResul
     assert!(error.to_string().contains("pin-helper 0.1.120"), "{error}");
     let own = config.replace("['local-mode']", "['local-mode', 'own']");
     assert!(rendered(&own, "0.1.119")?.is_ok());
+    Ok(())
+}
+
+#[test]
+fn a_lane_runner_that_differs_from_the_root_runner_only_in_case_is_still_refused() -> TestResult {
+    let config = format!("{LANE}{PARALLEL}{CASED_RUNNER}{EXCLUSIVE}");
+    assert!(refused_as_duplicate(&config)?);
     Ok(())
 }
 
