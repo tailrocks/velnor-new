@@ -75,6 +75,9 @@ impl RustRunnerLauncher {
         facts: &TrustedFacts,
         user: &GuestUser,
     ) -> Result<RunningJob, HostError> {
+        if !self.launch_open {
+            return Err(failure(RustRunnerFailure::LaunchClosed));
+        }
         runner_binary::open(&self.runner_binary)?;
         let paths = JobPaths::of(reservation);
         let binary = self.installed_runner_digest()?;

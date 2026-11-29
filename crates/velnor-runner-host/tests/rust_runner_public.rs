@@ -13,6 +13,8 @@ mod inside;
 mod job_runtime;
 #[path = "rust_runner_public/jobs.rs"]
 mod jobs;
+#[path = "rust_runner_public/launch.rs"]
+mod launch;
 #[path = "rust_runner_public/layout.rs"]
 mod layout;
 #[path = "rust_runner_public/machine.rs"]

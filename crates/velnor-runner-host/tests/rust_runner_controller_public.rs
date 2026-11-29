@@ -129,6 +129,10 @@ public_test!(
     failure::run
 );
 public_test!(
+    rust_runner_controller_refuses_to_launch_while_the_launch_gate_is_closed,
+    failure::refuses_to_launch_while_the_launch_gate_is_closed
+);
+public_test!(
     rust_runner_controller_defers_a_check_github_could_not_answer,
     unavailable::run
 );

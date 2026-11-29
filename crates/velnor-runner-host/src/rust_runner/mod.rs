@@ -84,6 +84,7 @@ pub struct RustRunnerLauncher {
     job_limit_gib: u64,
     max_jobs: u32,
     deadline: Duration,
+    launch_open: bool,
 }
 
 impl RustRunnerLauncher {
@@ -97,7 +98,15 @@ impl RustRunnerLauncher {
             job_limit_gib: crate::config::DEFAULT_JOB_LIMIT_GIB,
             max_jobs: 1,
             deadline: ORB_DEADLINE,
+            launch_open: false,
         }
+    }
+
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn with_open_launch_for_tests(mut self) -> Self {
+        self.launch_open = true;
+        self
     }
 
     #[must_use]
