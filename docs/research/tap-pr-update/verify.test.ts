@@ -275,7 +275,7 @@ function syntheticPass(fixture: Fixture): void {
   fixture.write("cleanup.json", cleanup);
   const snapshot = (number: number, head: string, state: string, time: number | null, merge: string | null, title: string, extra: ObjectJson = {}): ObjectJson => ({ number, id: `PR${number}`, headRefOid: head, title, state, mergedAt: time === null ? null : timestamp(time), mergeCommit: merge === null ? null : { oid: merge }, ...extra });
   const livePull = (number: number, head: string, time: number | null, merge: string | null): void => {
-    fixture.api[apiKey(`repos/tailrocks/velnor-lab/pulls/${number}`)] = { number, node_id: `PR${number}`, state: "closed", head: { sha: head, ref: `velnor/formula/pr${number}` }, base: { ref: "tap-experiment" }, merged_at: time === null ? null : timestamp(time), merge_commit_sha: merge };
+    fixture.api[apiKey(`repos/tailrocks/velnor-lab/pulls/${number}`)] = { number, node_id: `PR${number}`, state: "closed", user: { login: "tailrocks-lab-tap-bot[bot]", type: "Bot" }, merged_by: time === null ? null : { login: "tailrocks-lab-tap-bot[bot]", type: "Bot" }, head: { sha: head, ref: `velnor/formula/pr${number}` }, base: { ref: "tap-experiment" }, merged_at: time === null ? null : timestamp(time), merge_commit_sha: merge };
   };
   const pullEvidence = (number: number, head: string, start: number, checkFailure = false): { checks: ObjectJson; runs: ObjectJson[] } => {
     const runs = checkPaths.map((path, index) => ({ id: 2000 + number * 20 + index + start, path, head_sha: head, event: "pull_request", pull_requests: [{ number }], created_at: timestamp(start + 5), check_suite_id: 5000 + number * 20 + index + start, status: "completed", conclusion: "success", run_attempt: 1 }));
@@ -334,7 +334,7 @@ function syntheticPass(fixture: Fixture): void {
     owned_first: { run_id: 108, record: ownedFirstRecord, pull_request: ownedPr, check_runs: ownedChecks.checks, wait_started_at: timestamp(2130), wait_ended_at: timestamp(2730), samples },
     owned_approved: { run_id: 109, record: ownedApprovedRecord, pull_request: approvedPr, reviews: [approval] },
     owned_stale: { run_id: 110, record: ownedStaleRecord, pull_request: stalePr, reviews: [dismissal] },
-    negative_control: { head_sha: sha(13), pull_request: negativePr, final_pull_request: negativeFinal, workflow_runs: negativeChecks.runs, check_runs: negativeChecks.checks, jobs_by_run: jobs, pr_checks: { pull_request_number: 16, exit_code: 0, stdout: JSON.stringify(["Formula checks", "Other required", "DCO"].map((name) => ({ name, state: "SUCCESS" }))) }, admin_merge_exit_code: 0 },
+    negative_control: { head_sha: sha(13), pull_request: negativePr, final_pull_request: negativeFinal, workflow_runs: negativeChecks.runs, check_runs: negativeChecks.checks, jobs_by_run: jobs, pr_checks: { pull_request_number: 16, argv: ["gh", "pr", "checks", "16", "--repo", "tailrocks/velnor-lab"], exit_code: 0, stdout: "Formula checks\tpass\t10s\thttps://example.com/check/1\nOther required\tpass\t10s\thttps://example.com/check/2\nDCO\tpass\t10s\thttps://example.com/check/3\n", stderr: "" }, admin_merge_exit_code: 0 },
   } });
   const suite = (id: number, attempted: string, actorId: number, actorName: string, pushedAt: number): ObjectJson => ({ id, ref: "refs/heads/tap-experiment", before_sha: sha(14), after_sha: attempted, actor_id: actorId, actor_name: actorName, repository_id: 44, pushed_at: timestamp(pushedAt), result: "fail", rule_evaluations: [{ rule_type: "pull_request", result: "fail", rule_source: { id: 28329625 } }] });
   const appSuite = suite(901, sha(15), 1000, "tailrocks-lab-tap-bot[bot]", 3930);
@@ -350,6 +350,33 @@ test("complete synthetic experiment passes", () => {
   expect(result.stderr).toBe("");
   expect(result.exit).toBe(0);
   expect(result.stdout.trim()).toBe("evidence ok PASS");
+}, 120_000);
+
+test("fresh success requires the live author and merger to be the App", () => {
+  for (const field of ["user", "merged_by"]) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      object(fixture.api[apiKey("repos/tailrocks/velnor-lab/pulls/11")])[field] = { login: "donbeave", type: "User" };
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("fresh PR author and merge bot");
+  }
+}, 120_000);
+
+test("negative-control checks reject a failed result or an unrelated command", () => {
+  for (const change of ["failure", "repository"]) {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const owned = fixture.read("owned.json");
+      const capture = object(object(object(owned.observed).negative_control).pr_checks);
+      if (typeof capture.stdout !== "string") throw new Error("Expected checks output");
+      if (change === "failure") capture.stdout = capture.stdout.replace("Other required\tpass\t", "Other required\tfail\t");
+      else capture.argv = ["gh", "pr", "checks", "16", "--repo", "unrelated/project"];
+      fixture.write("owned.json", owned);
+    });
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("negative control captured current checks for the measured pull request");
+  }
 }, 120_000);
 
 function exactProjection(fixture: Fixture): void {
