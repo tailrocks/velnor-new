@@ -166,6 +166,25 @@ async fn run_cli_deletes_the_jit_file_once_it_is_read() -> Result<()> {
 }
 
 #[tokio::test]
+async fn run_cli_refuses_a_jit_file_that_is_a_symlink() -> Result<()> {
+    let mock = MockGithub::start(fixture_job("hello", None)?, Behavior::default()).await?;
+    let scratch = Scratch::new()?;
+    std::fs::create_dir_all(scratch.work_dir())?;
+    let real = scratch.work_dir().join("real.jit");
+    let link = scratch.work_dir().join("link.jit");
+    std::fs::write(&real, mock.jit())?;
+    std::os::unix::fs::symlink(&real, &link)?;
+
+    let output = velnor_runner(&["run", "--jit", &format!("@{}", link.display())]).await?;
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("symbolic link"));
+    assert_eq!(std::fs::read_to_string(&real)?, mock.jit());
+    assert!(mock.server.requests()?.is_empty(), "the runner went on");
+    Ok(())
+}
+
+#[tokio::test]
 async fn run_cli_refuses_to_start_when_the_jit_file_cannot_be_deleted() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
