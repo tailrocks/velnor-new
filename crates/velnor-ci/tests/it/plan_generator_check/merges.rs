@@ -293,7 +293,7 @@ fn an_excluded_markdown_target_matters_only_when_a_modeled_package_reaches_it() 
                 repo.write(
                     "fixtures/demo/src/entry.md",
                     "pub fn demo() { let _ = include_str!(\"../../../docs/unrelated.md\"); }\n",
-                )
+                );
             });
             assert_eq!(
                 decision(&repo),
