@@ -255,7 +255,6 @@ impl HttpGitHub {
         self.open_download(path, "application/octet-stream")
     }
 
-    /// Actions artifact downloads use the GitHub API media type before redirecting to storage.
     pub(super) fn open_actions_artifact(
         &self,
         path: &str,
