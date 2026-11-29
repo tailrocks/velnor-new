@@ -16,6 +16,11 @@ use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
 use crate::select::{claims, relative};
 
 mod path_attributes;
+mod target_sources;
+
+use self::target_sources::manifest_sources;
+pub(crate) use self::target_sources::modeled_target_sources;
+pub use self::target_sources::target_source_files;
 
 use self::path_attributes::path_attributes;
 
@@ -42,13 +47,14 @@ pub(crate) fn embedded_inputs(
 
 pub(crate) fn unowned_reads(view: &RepoView, manifest: &RepoPath) -> BTreeSet<InputKey> {
     let directory = manifest.parent();
-    let pending = view
+    let mut pending: Vec<_> = view
         .tracked_paths
         .iter()
         .filter(|path| {
             is_rust_source(path) && claims(directory.as_ref(), directory.is_some(), path)
         })
         .collect();
+    pending.extend(manifest_sources(view, manifest));
     Scan {
         view,
         directory: directory.as_ref(),
@@ -115,7 +121,7 @@ impl<'a> Scan<'a> {
                 .filter(|source| relative(member.directory.as_ref(), source).is_none())
                 .map(RepoPath::parent),
         );
-        let pending = view
+        let mut pending: Vec<_> = view
             .tracked_paths
             .iter()
             .filter(|path| is_rust_source(path))
@@ -130,12 +136,28 @@ impl<'a> Scan<'a> {
                 })
             })
             .collect();
+        pending.extend(
+            member
+                .targets
+                .iter()
+                .filter_map(|target| target.source.as_ref())
+                .filter_map(|source| view.tracked_paths.get(source)),
+        );
+        let mut reads = BTreeSet::new();
+        if member
+            .targets
+            .iter()
+            .filter_map(|target| target.source.as_ref())
+            .any(|source| !is_rust_source(source) && resolve(view, &[], source.as_str()).is_none())
+        {
+            reads.insert(InputKey::Unresolved);
+        }
         Self {
             view,
             directory: member.directory.as_ref(),
             evidence,
             strict: false,
-            reads: BTreeSet::new(),
+            reads,
             seen: BTreeSet::new(),
             pending,
         }
@@ -148,7 +170,10 @@ impl<'a> Scan<'a> {
             }
             match self.view.files.get(file) {
                 Some(bytes) => self.scan(file, &String::from_utf8_lossy(bytes)),
-                None if self.strict || self.view.symlinks.contains(file) => {
+                None if self.strict
+                    || !is_rust_source(file)
+                    || self.view.symlinks.contains(file) =>
+                {
                     self.reads.insert(InputKey::Unresolved);
                 }
                 None => {}
@@ -218,11 +243,7 @@ impl<'a> Scan<'a> {
             .files
             .get_key_value(included)
             .map(|(path, _)| path);
-        let plain = self
-            .view
-            .tracked_paths
-            .get(included)
-            .filter(|path| is_rust_source(path));
+        let plain = self.view.tracked_paths.get(included);
         match held.or(plain) {
             Some(path) => self.pending.push(path),
             None => {

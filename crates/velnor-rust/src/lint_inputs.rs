@@ -244,7 +244,9 @@ fn in_generator_folder(path: &RepoPath) -> bool {
 }
 
 fn read_by_the_generator(facts: &RepoFacts, path: &RepoPath, tree: &Tree<'_>) -> bool {
-    in_generator_folder(path) || (names_a_lint_task(facts, path) && !tree.edited(path))
+    facts.target_sources.contains(path)
+        || in_generator_folder(path)
+        || (names_a_lint_task(facts, path) && !tree.edited(path))
 }
 
 fn is_markdown(path: &RepoPath) -> bool {
@@ -267,6 +269,7 @@ fn generated_check_reached(
         return from_source || !inert(facts, path, tree);
     };
     tree.unplain.contains(path)
+        || facts.target_sources.contains(path)
         || in_generator_folder(path)
         || names_a_lint_task(facts, path)
         || generator.reads(path)

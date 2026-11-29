@@ -128,6 +128,7 @@ pub struct RepoFacts {
     pub private_suggestion: Option<String>,
     pub local_patches: BTreeMap<RepoPath, LocalPatches>,
     pub patch_inputs: BTreeMap<RepoPath, BTreeSet<InputKey>>,
+    pub target_sources: BTreeSet<RepoPath>,
     pub unowned: BTreeMap<RepoPath, UnownedPackage>,
     pub policy: PolicyTools,
     pub deny_configs: BTreeMap<RepoPath, RepoPath>,

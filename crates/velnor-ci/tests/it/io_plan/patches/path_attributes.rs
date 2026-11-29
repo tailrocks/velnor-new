@@ -44,3 +44,30 @@ fn conditional_patch_path_and_unresolved_path_are_conservative() {
         "{output}"
     );
 }
+
+#[test]
+fn a_non_rs_patch_target_reads_shared_files() {
+    let repo = nested_patch_repo();
+    repo.write_all(&[
+        ("a/vendor/patched/Cargo.toml", "[package]\nname = \"patched\"\nversion = \"1.0.0\"\nedition = \"2024\"\n[lib]\npath = \"src/entry.txt\"\n"),
+        ("a/vendor/patched/src/entry.txt", "const DATA: &str = include_str!(\"../../../src/shared.txt\");"),
+        ("a/src/shared.txt", "data"),
+    ]);
+    let output = plan_values(&repo, plan_command(&repo), "a/src/shared.txt");
+    assert!(
+        output.contains("rust_root_package_args=-p a -p b\n"),
+        "{output}"
+    );
+    assert!(output.contains("rust_tools_mode=none\n"), "{output}");
+    let output = plan_values(&repo, plan_command(&repo), "c/src/lib.rs");
+    assert!(output.contains("rust_root_package_args=-p c\n"), "{output}");
+    repo.write(
+        "a/vendor/patched/src/entry.txt",
+        "const DATA: &str = include_str!(concat!(\"../../../src/\", \"shared.txt\"));",
+    );
+    let output = plan_values(&repo, plan_command(&repo), "c/src/lib.rs");
+    assert!(
+        output.contains("-p b") || output.contains("rust_root_mode=all\n"),
+        "{output}"
+    );
+}

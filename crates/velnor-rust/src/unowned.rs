@@ -137,6 +137,15 @@ fn external_target(view: &RepoView, manifest: &RepoPath, own: &Table) -> Option<
     let base: Vec<&str> = directory.as_ref().map_or_else(Vec::new, |directory| {
         directory.as_str().split('/').collect()
     });
+    target_paths(own)
+        .find(|path| {
+            resolve(view, &base, path)
+                .is_none_or(|source| !claims(directory.as_ref(), directory.is_some(), &source))
+        })
+        .map(|path| Unread::ExternalTarget(path.to_owned()))
+}
+
+pub(crate) fn target_paths(own: &Table) -> impl Iterator<Item = &str> {
     let build = own.get("package").and_then(|package| package.get("build"));
     let library = own.get("lib").and_then(|target| target.get("path"));
     let other = ["bin", "test", "bench", "example"]
@@ -153,11 +162,6 @@ fn external_target(view: &RepoView, manifest: &RepoPath, own: &Table) -> Option<
         .chain(library)
         .chain(other)
         .filter_map(Value::as_str)
-        .find(|path| {
-            resolve(view, &base, path)
-                .is_none_or(|source| !claims(directory.as_ref(), directory.is_some(), &source))
-        })
-        .map(|path| Unread::ExternalTarget(path.to_owned()))
 }
 
 fn sections(own: &Table) -> Vec<Section<'_>> {

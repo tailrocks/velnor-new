@@ -68,6 +68,12 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
     let mut recorded = velnor_gen::io::read_files(&tracked.top, &[METADATA_PATH]).map_err(ci)?;
     view.rust_metadata =
         recorded_metadata(&view, recorded.remove(&METADATA_PATH).as_deref()).map_err(ci)?;
+    let sources: Vec<_> = velnor_rust::target_source_files(&view)
+        .into_iter()
+        .filter(|path| !view.files.contains_key(path))
+        .collect();
+    view.files
+        .extend(velnor_gen::io::read_files(&tracked.top, &sources).map_err(ci)?);
     Ok(ReportCheckout {
         checkout: velnor_gen::io::Checkout {
             root: tracked.top,

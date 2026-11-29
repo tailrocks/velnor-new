@@ -123,3 +123,72 @@ fn an_ambiguous_inline_module_path_cannot_be_omitted_from_sparse_checkout() -> T
     assert!(unrelated.contains("sparse-checkout: |"), "{unrelated}");
     Ok(())
 }
+
+#[test]
+fn non_rs_patch_target_reads_are_kept_in_the_consumer_lane() -> TestResult {
+    let mut app = lib("app", "a/app/Cargo.toml")?;
+    app.dependencies.push(PackageDependency {
+        name: PackageName::new("wrapper")?,
+        kind: DependencyKind::Normal,
+        platform: None,
+        optional: false,
+        manifest: None,
+        features: Vec::new(),
+        rename: None,
+    });
+    let make = |source| {
+        workflow(&repo(
+            vec![
+                ("a/Cargo.toml", vec![app.clone()]),
+                ("b/Cargo.toml", vec![lib("base", "b/base/Cargo.toml")?]),
+            ],
+            &[
+                ("mise.toml", WITH_RUST),
+                (".velnor/rust-ci.toml", ON),
+                (
+                    "a/Cargo.toml",
+                    "[workspace]\n[patch.crates-io]\npatched = { path = \"../vendor/patched\" }\n",
+                ),
+                (
+                    "vendor/patched/Cargo.toml",
+                    "[package]\nname = \"patched\"\n[lib]\npath = \"src/entry.txt\"\n",
+                ),
+                ("vendor/patched/src/entry.txt", source),
+                ("shared.txt", "data"),
+            ],
+        )?)
+    };
+    for (source, bounded) in [
+        (
+            "const DATA: &str = include_str!(\"../../../shared.txt\");",
+            true,
+        ),
+        (
+            "const DATA: &str = include_str!(concat!(\"../../../\", \"shared.txt\"));",
+            false,
+        ),
+    ] {
+        let text = make(source)?;
+        let jobs = jobs_of(&text);
+        let a = jobs
+            .iter()
+            .find(|(id, _)| id == "rust-a")
+            .ok_or("missing consumer")?
+            .1
+            .as_str();
+        let b = jobs
+            .iter()
+            .find(|(id, _)| id == "rust-b")
+            .ok_or("missing unrelated")?
+            .1
+            .as_str();
+        assert_eq!(a.contains("sparse-checkout: |"), bounded, "{a}");
+        if bounded {
+            assert!(lane_listing(a).contains(&"/shared.txt"), "{a}");
+            assert!(lane_listing(a).contains(&"/vendor/patched/"), "{a}");
+        }
+        assert!(b.contains("sparse-checkout: |"), "{b}");
+        assert!(!lane_listing(b).contains(&"/shared.txt"), "{b}");
+    }
+    Ok(())
+}

@@ -200,6 +200,10 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let weakenings = weakenings(&view.files, &rust_roots);
     let private_sources = crate::config_cache::private_sources(view, &rust_roots, &config)?;
     let repository = repository_identity(view, &config)?;
+    let target_sources = crate::embedded::modeled_target_sources(view, &rust_roots, &unowned)
+        .into_iter()
+        .filter(|path| !is_rust_source(path))
+        .collect();
     Ok(RepoFacts {
         generator_unmodelled: crate::generator_sources::unmodelled(view, &rust_roots, &unowned),
         policy,
@@ -222,6 +226,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         inputs_lock_identified,
         local_patches,
         patch_inputs,
+        target_sources,
         unowned,
     })
 }
