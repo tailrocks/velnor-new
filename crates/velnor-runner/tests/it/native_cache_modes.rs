@@ -284,6 +284,14 @@ fn a_merged_pull_request_with_an_unqualified_ref_reads_the_branch_scope_and_save
     )?;
     assert!(later.succeeded(), "{}", later.ran.stdout);
     assert!(
+        later
+            .ran
+            .stdout
+            .contains("::warning::Failed to save: cache write denied: event without write access"),
+        "{}",
+        later.ran.stdout
+    );
+    assert!(
         !later.ran.stdout.contains("not supported by velnor-runner"),
         "{}",
         later.ran.stdout
