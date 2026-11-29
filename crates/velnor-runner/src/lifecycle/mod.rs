@@ -8,6 +8,7 @@ mod complete;
 mod logs;
 mod renew;
 mod report;
+mod seam;
 mod session;
 mod status;
 mod tail;
@@ -34,6 +35,7 @@ use cancel_poll::CancelGrace;
 use logs::{GithubSink, LogFiles};
 use renew::RenewTarget;
 use report::{ReportSummary, Reporter};
+pub use seam::{Stage, StageHook};
 use session::{Assignment, Session};
 use workdir::WorkDirs;
 
@@ -56,6 +58,7 @@ pub struct RunJitOptions {
     pub tool_cache: Option<PathBuf>,
     pub os: RunnerOs,
     pub adapters: AdapterRegistry,
+    pub stage_hook: StageHook,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,13 +141,13 @@ async fn serve(
         Assignment::Job(request) => request,
         Assignment::Shutdown => return Ok(LifecycleOutcome::NoJob),
     };
-    let prepared = tokio::select! {
-        biased;
-        () = options.shutdown.cancelled() => return Ok(LifecycleOutcome::NoJob),
-        prepared = dirs.prepare() => prepared,
-    };
-    let outcome = match prepared {
-        Ok(files) => acquire_and_run(options, session, &dirs.run, files, &request).await,
+    options.stage_hook.reached(Stage::Assigned);
+    let outcome = match dirs.prepare(options).await {
+        Ok(Some(files)) => acquire_and_run(options, session, &dirs.run, files, &request).await,
+        Ok(None) => {
+            dirs.remove_temp().await;
+            return Ok(LifecycleOutcome::NoJob);
+        }
         Err(error) => Err(error),
     };
     tokio::select! {

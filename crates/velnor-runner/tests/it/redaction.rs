@@ -12,7 +12,7 @@ use velnor_runner::context_value::ContextValue;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
 use velnor_runner::expr::{ExprEnv, RootContext, evaluate_expression};
 use velnor_runner::job_message::{AgentJobRequestMessage, ContainerResource};
-use velnor_runner::lifecycle::RunJitOptions;
+use velnor_runner::lifecycle::{RunJitOptions, StageHook};
 use velnor_runner::protocol::{
     BrokerClient, DecodedJitConfig, DecodedJitCredentials, DecodedJitRunnerSettings,
     FeedStreamClient, GitHubApiError, GithubHttpResponse, OAuthAccessToken, OAuthJwtCredentials,
@@ -350,6 +350,7 @@ fn run_jit_options_debug_output_hides_the_jit_configuration() {
         tool_cache: None,
         os: RunnerOs::Linux,
         adapters: AdapterRegistry::empty(),
+        stage_hook: StageHook::default(),
     };
 
     assert!(!format!("{options:?}").contains(JIT));

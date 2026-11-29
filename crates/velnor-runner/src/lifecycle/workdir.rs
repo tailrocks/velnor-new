@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use super::logs::LogFiles;
-use super::{LifecycleError, RunJitOptions};
+use super::{LifecycleError, RunJitOptions, Stage};
 use crate::exec::private::{PRIVATE_DIR_MODE, create_dir_with_mode};
 use crate::exec::{RunOptions, SHARED_DIR_MODE};
 
@@ -69,7 +69,10 @@ impl WorkDirs {
         })
     }
 
-    pub(super) async fn prepare(&mut self) -> Result<LogFiles, LifecycleError> {
+    pub(super) async fn prepare(
+        &mut self,
+        options: &RunJitOptions,
+    ) -> Result<Option<LogFiles>, LifecycleError> {
         let exists = tokio::fs::try_exists(&self.root)
             .await
             .map_err(|source| work_dir_error(&self.root, source))?;
@@ -82,15 +85,22 @@ impl WorkDirs {
                 .await
                 .map_err(|source| work_dir_error(&self.root, source))?;
         }
-        fresh_dir(&self.run.workspace, SHARED_DIR_MODE)
-            .await
-            .map_err(|source| work_dir_error(&self.run.workspace, source))?;
+        let workspace = tokio::select! {
+            biased;
+            () = options.shutdown.cancelled() => return Ok(None),
+            workspace = fresh_dir(&self.run.workspace, SHARED_DIR_MODE) => workspace,
+        };
+        workspace.map_err(|source| work_dir_error(&self.run.workspace, source))?;
+        options.stage_hook.reached(Stage::WorkspaceReady);
         for directory in [&self.run.temp, &self.logs] {
             fresh_dir(directory, PRIVATE_DIR_MODE)
                 .await
                 .map_err(|source| work_dir_error(directory, source))?;
+            if options.shutdown.is_cancelled() {
+                return Ok(None);
+            }
         }
-        Ok(LogFiles::at(self.logs.clone()))
+        Ok(Some(LogFiles::at(self.logs.clone())))
     }
 
     pub(super) async fn remove(&self) {
