@@ -8,7 +8,8 @@ use std::io::{Cursor, Write};
 use velnor_ci::error::CiError;
 use velnor_ci::github::GitHub;
 use velnor_ci::image_candidate::hashing::sha256_hex;
-use velnor_ci::image_deploy::verify_pinned::{ImageVerifyPinnedArgs, evidence, stage, verify};
+use velnor_ci::image_deploy::verify_pinned::{ImageVerifyPinnedArgs, binary, evidence, verify};
+use velnor_ci::io::image_deploy::pinned::stage;
 
 const SOURCE: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const CHECKOUT: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -112,7 +113,8 @@ fn pinned_evidence_and_artifact_stage_the_exact_binary() {
     let dir = fresh_dir("pinned-image", "verified");
     let archive = zip("app", b"verified binary");
     let (args, fake) = fixture(dir.join("out"), &archive);
-    verify(&fake, &args, |_| Ok(archive)).unwrap_or_else(|e| unreachable!("{e}"));
+    let bytes = verify(&fake, &args, |_| Ok(archive)).unwrap_or_else(|e| unreachable!("{e}"));
+    stage(&args.out, &args.binary, &bytes).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(
         std::fs::read(args.out.join("app")).unwrap_or_else(|e| unreachable!("{e}")),
         b"verified binary"
@@ -182,11 +184,11 @@ fn refuses_bad_archives_and_preserves_existing_destination() {
     let (mut args, _) = fixture(dir.join("out"), &archive);
     let mut corrupted = archive.clone();
     corrupted[0] ^= 1;
-    assert!(stage(&args, &corrupted, archive.len() as u64).is_err());
+    assert!(binary(&args, &corrupted, archive.len() as u64).is_err());
     assert!(!args.out.exists());
     let wrong_name = zip("../app", b"verified binary");
     args.archive_sha256 = digest(&wrong_name);
-    assert!(stage(&args, &wrong_name, wrong_name.len() as u64).is_err());
+    assert!(binary(&args, &wrong_name, wrong_name.len() as u64).is_err());
     assert!(!args.out.exists());
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     writer
@@ -201,7 +203,7 @@ fn refuses_bad_archives_and_preserves_existing_destination() {
         .unwrap_or_else(|e| unreachable!("{e}"))
         .into_inner();
     args.archive_sha256 = digest(&symlink);
-    assert!(stage(&args, &symlink, symlink.len() as u64).is_err());
+    assert!(binary(&args, &symlink, symlink.len() as u64).is_err());
     assert!(!args.out.exists());
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for name in ["app", "extra"] {
@@ -217,16 +219,16 @@ fn refuses_bad_archives_and_preserves_existing_destination() {
         .unwrap_or_else(|e| unreachable!("{e}"))
         .into_inner();
     args.archive_sha256 = digest(&multiple);
-    assert!(stage(&args, &multiple, multiple.len() as u64).is_err());
+    assert!(binary(&args, &multiple, multiple.len() as u64).is_err());
     assert!(!args.out.exists());
     args.archive_sha256 = digest(&archive);
     args.binary_sha256 = digest(b"other");
-    assert!(stage(&args, &archive, archive.len() as u64).is_err());
+    assert!(binary(&args, &archive, archive.len() as u64).is_err());
     assert!(!args.out.exists());
     args.binary_sha256 = digest(b"verified binary");
     std::fs::create_dir(&args.out).unwrap_or_else(|e| unreachable!("{e}"));
     std::fs::write(args.out.join("existing"), b"keep").unwrap_or_else(|e| unreachable!("{e}"));
-    assert!(stage(&args, &archive, archive.len() as u64).is_err());
+    assert!(stage(&args.out, &args.binary, b"verified binary").is_err());
     assert_eq!(
         std::fs::read(args.out.join("existing")).unwrap_or_else(|e| unreachable!("{e}")),
         b"keep"

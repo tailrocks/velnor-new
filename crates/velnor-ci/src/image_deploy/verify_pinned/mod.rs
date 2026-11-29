@@ -8,9 +8,7 @@ use crate::error::CiError;
 use crate::github::{GitHub, Repo, parse, repo_path};
 
 mod archive;
-mod stage;
 pub use archive::binary;
-pub use stage::stage;
 
 const MAX_ARCHIVE: u64 = 512 * 1024 * 1024;
 
@@ -18,10 +16,10 @@ pub fn verify(
     github: &dyn GitHub,
     args: &ImageVerifyPinnedArgs,
     download: impl FnOnce(u64) -> Result<Vec<u8>, CiError>,
-) -> Result<(), CiError> {
+) -> Result<Vec<u8>, CiError> {
     let size = evidence(github, args)?;
     let archive = download(size)?;
-    stage(args, &archive, size)
+    binary(args, &archive, size)
 }
 
 fn refuse(what: &str) -> CiError {
