@@ -99,25 +99,54 @@ pub(super) fn scalar_before_steps(
     scalar(token, env).map(Some)
 }
 
+fn reject_duplicates<'a>(names: impl IntoIterator<Item = &'a str>) -> Result<(), ExprError> {
+    let mut seen: Vec<&str> = Vec::new();
+    for name in names {
+        if seen.iter().any(|known| ordinal_ignore_case_eq(known, name)) {
+            return Err(ExprError::evaluation(format!(
+                "'{name}' is already defined"
+            )));
+        }
+        seen.push(name);
+    }
+    Ok(())
+}
+
 pub(super) fn declared(token: &Json) -> Result<DeclaredInputs, ExprError> {
     if expression_of(token)?.is_some() {
         return Ok(DeclaredInputs::Unknown);
     }
-    let mut folded: Vec<(String, InputValue)> = Vec::new();
+    let mut entries = Vec::new();
     for (key, value) in pairs(token)? {
         let InputValue::Literal(name) = declared_value(key)? else {
             return Ok(DeclaredInputs::Unknown);
         };
-        let value = declared_value(value)?;
-        match folded
-            .iter_mut()
-            .find(|(known, _)| ordinal_ignore_case_eq(known, &name))
-        {
-            Some(entry) => entry.1 = value,
-            None => folded.push((name, value)),
-        }
+        entries.push((name, declared_value(value)?));
     }
-    Ok(DeclaredInputs::Known(folded.into_iter().collect()))
+    Ok(DeclaredInputs::Known(entries.into_iter().collect()))
+}
+
+pub(super) type EffectiveInputs = Vec<(String, Option<String>)>;
+
+pub(super) fn effective_inputs(token: &Json, env: &ExprEnv) -> Result<EffectiveInputs, ExprError> {
+    let Ok(pairs) = pairs(token) else {
+        return Ok(Vec::new());
+    };
+    let entries: EffectiveInputs = pairs
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let name = scalar_before_steps(key, env).ok().flatten()?;
+            Some((name, scalar_before_steps(value, env).ok().flatten()))
+        })
+        .collect();
+    reject_duplicates(entries.iter().map(|(name, _)| name.as_str()))?;
+    Ok(entries)
+}
+
+pub(super) fn inputs(token: &Json, env: &ExprEnv) -> Result<Vec<(String, String)>, ExprError> {
+    let entries = mapping(token, env)?;
+    reject_duplicates(entries.iter().map(|(name, _)| name.as_str()))?;
+    Ok(entries)
 }
 
 fn tag(object: &Map<String, Json>) -> Result<i64, ExprError> {
