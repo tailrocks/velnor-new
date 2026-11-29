@@ -122,6 +122,35 @@ fn keep_library(
         && !closure_touches_outside(package.name, compilations, outside)
 }
 
+fn keep_binary_metadata(
+    artifact: &CargoArtifact,
+    compilations: &[crate::telemetry::Compilation],
+    outside: &BTreeSet<String>,
+) -> bool {
+    let Some(package) = PackageIdentity::parse(&artifact.package_id) else {
+        return false;
+    };
+    let extensions: Vec<_> = artifact
+        .filenames
+        .iter()
+        .map(|name| {
+            Path::new(name)
+                .extension()
+                .and_then(|extension| extension.to_str())
+        })
+        .collect();
+    is_path_source(&artifact.package_id)
+        && manifest_in_checkout(&artifact.manifest_path)
+        && !closure_touches_outside(package.name, compilations, outside)
+        && artifact.target.kind.iter().any(|kind| kind == "bin")
+        && !artifact.profile.test
+        && !artifact.filenames.is_empty()
+        && extensions.contains(&Some("rmeta"))
+        && extensions
+            .iter()
+            .all(|extension| matches!(extension, Some("rmeta" | "d")))
+}
+
 fn keep_build_script(package_id: &str, kept_path_ids: &BTreeSet<&str>) -> bool {
     match PackageIdentity::parse(package_id) {
         None => false,
@@ -184,20 +213,30 @@ impl UsedUnits {
                 .filter(|artifact| keep_library(artifact, &invocation.compilations, &outside))
                 .map(|artifact| artifact.package_id.as_str())
                 .collect();
+            let binary_ids: BTreeSet<&str> = invocation
+                .artifacts
+                .iter()
+                .filter(|artifact| {
+                    keep_binary_metadata(artifact, &invocation.compilations, &outside)
+                })
+                .map(|artifact| artifact.package_id.as_str())
+                .collect();
+            let script_ids: BTreeSet<&str> = kept_path_ids.union(&binary_ids).copied().collect();
             for artifact in invocation.artifacts.iter().filter(|artifact| {
                 !is_path_source(&artifact.package_id)
                     && PackageIdentity::parse(&artifact.package_id).is_some()
                     || kept_path_ids.contains(artifact.package_id.as_str())
+                    || keep_binary_metadata(artifact, &invocation.compilations, &outside)
                     || (is_path_source(&artifact.package_id)
                         && is_custom_build(&artifact.target)
-                        && kept_path_ids.contains(artifact.package_id.as_str()))
+                        && script_ids.contains(artifact.package_id.as_str()))
             }) {
                 used.insert_all(artifact.filenames.iter().map(String::as_str));
             }
             for script in invocation
                 .build_scripts
                 .iter()
-                .filter(|script| keep_build_script(&script.package_id, &kept_path_ids))
+                .filter(|script| keep_build_script(&script.package_id, &script_ids))
             {
                 let run = Path::new(&script.out_dir).parent();
                 used.insert_all(run.and_then(Path::to_str));
