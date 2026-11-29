@@ -49,7 +49,12 @@ fn render_one(
         jobs: workflow
             .jobs
             .iter()
-            .map(|job| rendered_job(workflow, job, helper))
+            .map(|job| {
+                crate::routed::routed(
+                    rendered_job(workflow, job, helper),
+                    workflow.routing.route(&job.id),
+                )
+            })
             .collect(),
     };
     check_rules(&rendered)?;

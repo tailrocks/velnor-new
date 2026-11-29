@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use velnor_model::{ADMITTED_EVENTS, Route, Routing, StepKind};
+
+use crate::rules::RenderedJob;
+
+const FROM_THIS_REPOSITORY: &str =
+    "github.event.pull_request.head.repo.full_name == github.repository";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Fence {
+    #[default]
+    SameRepository,
+    AdmittedEvents,
+}
+
+pub(crate) fn admitted() -> String {
+    let events: Vec<String> = ADMITTED_EVENTS
+        .iter()
+        .map(|event| match *event {
+            "pull_request" => {
+                format!("(github.event_name == 'pull_request' && {FROM_THIS_REPOSITORY})")
+            }
+            other => format!("github.event_name == '{other}'"),
+        })
+        .collect();
+    format!("({})", events.join(" || "))
+}
+
+pub(crate) fn routed(mut job: RenderedJob, route: Route) -> RenderedJob {
+    match route {
+        Route::Unchanged => {}
+        Route::Fenced => job.fence = Fence::AdmittedEvents,
+        Route::Hosted => {
+            if let Some(hosted) = job.fork_runner.take() {
+                job.runs_on = hosted;
+                job.runs_on_axis = None;
+                job.trusted_runner = None;
+            }
+        }
+    }
+    job
+}
+
+pub(crate) fn off_host(routing: &Routing, kind: &StepKind) -> Option<String> {
+    let (StepKind::CacheVerify { lane, .. } | StepKind::CacheTrim { lane, .. }) = kind else {
+        return None;
+    };
+    (routing.route(lane.as_str()) == Route::Fenced).then(|| format!("!{}", admitted()))
+}

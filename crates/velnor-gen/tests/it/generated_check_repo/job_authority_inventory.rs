@@ -28,6 +28,8 @@ const GATED_JOBS: &str = r#"
 [[workflow]]
 file = "gated"
 name = "Gated"
+runner = "velnor-mac"
+hosted = false
 
 [workflow.on.push]
 branches = ["main"]
@@ -74,7 +76,12 @@ pub(super) fn enabled(
         view.files.insert(path, text.as_bytes().to_vec());
         Ok(())
     };
-    put(".velnor/rust-ci.toml", rust_ci)?;
+    let runner = if rust_ci.lines().any(|line| line.starts_with("runner")) {
+        String::new()
+    } else {
+        "runner = 'velnor-mac'\nhosted = false\n".to_owned()
+    };
+    put(".velnor/rust-ci.toml", &format!("{runner}{rust_ci}"))?;
     if let Some(workflows) = workflows {
         put(".velnor/workflows.toml", workflows)?;
     }
@@ -100,14 +107,14 @@ pub(super) fn generated(view: &RepoView) -> Result<Generated, Box<dyn Error>> {
     Ok(expected_with_notes(view)?)
 }
 
-fn inventory(files: &BTreeMap<RepoPath, String>) -> Result<Value, Box<dyn Error>> {
+pub(super) fn inventory(files: &BTreeMap<RepoPath, String>) -> Result<Value, Box<dyn Error>> {
     let text = files
         .get(&JOB_AUTHORITY_INVENTORY_PATH)
         .ok_or("no inventory was written")?;
     Ok(serde_json::from_str(text)?)
 }
 
-fn job_keys<'a>(inventory: &'a Value, workflow: &str) -> Vec<&'a str> {
+pub(super) fn job_keys<'a>(inventory: &'a Value, workflow: &str) -> Vec<&'a str> {
     inventory["workflows"]
         .as_array()
         .into_iter()

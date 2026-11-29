@@ -52,22 +52,22 @@ mod steps_helpers;
 #[path = "steps_outputs.rs"]
 mod steps_outputs;
 use steps_helpers::{
-    after_setup, extra_conditions, leading_steps, report_env, root_key, rustup_add, trailing_steps,
-    variable,
+    after_setup, extra_conditions, fail_when_a_need_failed, leading_steps, report_env, root_key,
+    rustup_add, trailing_steps, variable,
 };
 use steps_outputs::{merge_group_output, test_outputs};
 pub(crate) const CACHE_RESTORE: &str =
     "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 pub(crate) const CACHE_SAVE: &str = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
-const A_NEED_FAILED: &str =
-    "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
 
 pub(crate) fn rendered_job(job: &Job, plan: &WorkflowPlan) -> RenderedJob {
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
-    let mut steps =
-        crate::helper_integrity::secure_steps(job, job_steps(job, restores, audit, &tests, lane));
+    let mut steps = crate::helper_integrity::secure_steps(
+        job,
+        job_steps(job, restores, audit, &tests, (lane, &plan.routing)),
+    );
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
     env.extend(crate::cargo_target::mbx_reports_env(job));
@@ -132,7 +132,7 @@ fn job_steps(
     restores: bool,
     audit: bool,
     tests: &Tests,
-    lane: CargoLane,
+    (lane, routing): (CargoLane, &velnor_model::Routing),
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -162,6 +162,7 @@ fn job_steps(
                         .find(|step| step.kind == StepKind::RepositoryPrivacy)
                         .and_then(|step| step.gate.as_ref().or(job.gate.as_ref())),
                     after_setup: after_setup(step, setups),
+                    off_host: crate::routed::off_host(routing, &step.kind),
                 };
                 let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
                 let tools_key = matches!(
@@ -199,6 +200,7 @@ pub(super) struct Around<'a> {
     machine: Option<&'a velnor_model::RunnerLabel>,
     privacy_gate: Option<&'a velnor_model::Gate>,
     after_setup: Vec<String>,
+    off_host: Option<String>,
 }
 
 fn rendered_steps(
@@ -237,7 +239,11 @@ fn rendered_steps(
         }
         report_env(step, body, around, setup);
         let extra = crate::verdict_steps::for_body(
-            extra_conditions(step, setup, &around.after_setup),
+            extra_conditions(
+                step,
+                setup,
+                (&around.after_setup, around.off_host.as_deref()),
+            ),
             body,
             setup == Setup::Replanned,
         );
@@ -387,12 +393,7 @@ fn step_body(step: &Step, audit: bool, tests: &Tests, lane: CargoLane) -> Render
             spec,
             needs_max_bytes,
         } => verdict_step(spec, *needs_max_bytes),
-        StepKind::FailWhenANeedFailed => RenderedStep {
-            name: "Fail when a Rust job failed or was cancelled".to_owned(),
-            condition: Some(A_NEED_FAILED.to_owned()),
-            run: Some("exit 1".to_owned()),
-            ..RenderedStep::default()
-        },
+        StepKind::FailWhenANeedFailed => fail_when_a_need_failed(),
         StepKind::Budget { last, selection } => budget_step(*last, selection.as_ref()),
     }
 }

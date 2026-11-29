@@ -115,8 +115,13 @@ fn any_gate(step: &Step, setup: Setup) -> Option<String> {
     Some(terms.join(" && "))
 }
 
-pub(super) fn extra_conditions(step: &Step, setup: Setup, after: &[String]) -> Vec<String> {
+pub(super) fn extra_conditions(
+    step: &Step,
+    setup: Setup,
+    (after, off_host): (&[String], Option<&str>),
+) -> Vec<String> {
     let mut extra = saved_unless_hit(&step.kind);
+    extra.extend(off_host.map(str::to_owned));
     extra.extend(crate::private_steps::repository_conditions(step));
     extra.extend(after.iter().map(String::as_str).map(setup_not_failed));
     extra.extend(
@@ -207,5 +212,17 @@ pub(super) fn report_env(
             "VELNOR_REPORT_PLAN_MODE".to_owned(),
             Value::Expr(plan_modes(gate, setup)),
         ));
+    }
+}
+
+pub(super) fn fail_when_a_need_failed() -> RenderedStep {
+    RenderedStep {
+        name: "Fail when a Rust job failed or was cancelled".to_owned(),
+        condition: Some(
+            "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}"
+                .to_owned(),
+        ),
+        run: Some("exit 1".to_owned()),
+        ..RenderedStep::default()
     }
 }

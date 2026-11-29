@@ -26,6 +26,7 @@ mod release_asset;
 mod repo;
 mod repo_config;
 mod reuse;
+mod routing;
 mod runner_protocol;
 mod sealed;
 mod selection;
@@ -101,6 +102,7 @@ pub use repo::{
     Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
+pub use routing::{ADMITTED_EVENTS, Route, Routing};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
 pub use sealed::{Owner, VELNOR_GEN_MARKER, lf_normalized, owner_of, seal, sha256_hex};
 pub use selection::{

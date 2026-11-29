@@ -65,6 +65,7 @@ mod release_steps;
 mod rendered_pins;
 mod reusable;
 mod reusable_on;
+mod routed;
 mod rule_messages;
 mod rules;
 mod save_condition;
@@ -97,6 +98,7 @@ pub use crate::pinned_actions::{
 pub use crate::release::{RELEASE_HEADER, render_release};
 pub use crate::rendered_pins::{RenderedPin, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};
+pub use crate::routed::Fence;
 pub use crate::rules::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, MAX_ENV_CHARACTERS, MAX_RUN_CHARACTERS, MAX_WORKFLOW_BYTES,
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
@@ -121,7 +123,7 @@ pub fn rendered_workflow(plan: &WorkflowPlan) -> RenderedWorkflow {
     let mut jobs: Vec<_> = plan
         .jobs
         .iter()
-        .map(|job| rendered_job(job, plan))
+        .map(|job| routed::routed(rendered_job(job, plan), plan.routing.route(job.id.as_str())))
         .collect();
     verdict_steps::fill_reusable(&plan.jobs, &mut jobs);
     RenderedWorkflow { jobs }

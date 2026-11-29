@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{CacheKey, RepoFacts, RepoPath, RepoView, StepKind, WorkflowPlan};
+use velnor_model::{
+    CacheKey, RepoFacts, RepoPath, RepoView, Route, Routing, RunnerLabel, StepKind, WORKFLOW_PATH,
+    WorkflowPlan,
+};
 use velnor_render::{MAX_WORKFLOW_BYTES, Rule, RuleViolation, render};
 use velnor_rust::{
     attach_ansible, check_required_check, check_reuse, finish_present, plan, plan_without_deltas,
@@ -11,6 +14,7 @@ use velnor_rust::{
 
 use crate::GenerateError;
 use crate::delta_cache;
+use crate::job_authority;
 
 pub(crate) type RenderedPlan = (WorkflowPlan, BTreeMap<RepoPath, String>, Vec<String>);
 
@@ -90,12 +94,34 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
     })
 }
 
-pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> velnor_model::RunnerLabel {
+pub(crate) fn routed(
+    plan: &mut WorkflowPlan,
+    files: &mut BTreeMap<RepoPath, String>,
+    listed: &[RepoPath],
+) -> Result<(), GenerateError> {
+    let Some(text) = files.get(&WORKFLOW_PATH) else {
+        return Ok(());
+    };
+    let routing = job_authority::routing(listed, &WORKFLOW_PATH, text);
+    if routing == Routing::Unchanged {
+        return Ok(());
+    }
+    plan.routing = routing;
+    files.extend(render(plan).map_err(GenerateError::Rules)?);
+    Ok(())
+}
+
+pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> RunnerLabel {
     plan.jobs
         .iter()
         .find(|job| job.id.as_str() == "rust-trim")
         .map_or_else(
-            || velnor_model::RunnerLabel::from_static("ubuntu-latest"),
-            |job| job.runs_on.clone(),
+            || RunnerLabel::from_static("ubuntu-latest"),
+            |job| match plan.routing.route(job.id.as_str()) {
+                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+                    plan.fork_runner.clone()
+                }
+                _ => job.runs_on.clone(),
+            },
         )
 }

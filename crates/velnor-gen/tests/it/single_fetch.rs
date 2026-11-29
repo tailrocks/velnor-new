@@ -229,6 +229,7 @@ fn render_fetch(manifests: Vec<RepoPath>) -> Result<String, Box<dyn std::error::
         fork_runner: RunnerLabel::new("ubuntu-latest")?,
         hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-latest")?]),
         trusted_runners: velnor_model::TrustedRunners::default(),
+        routing: velnor_model::Routing::default(),
         jobs: vec![Job {
             id: JobId::new("rust")?,
             name: None,

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     HelperRelease, JOB_AUTHORITY_CONFIG_PATH, JOB_AUTHORITY_INVENTORY_PATH, JobAuthorityLimit,
-    Platform, RepoFacts, RepoPath, RepoView,
+    Platform, RepoFacts, RepoPath, RepoView, Routing,
 };
 use velnor_render::lf_normalized;
 use velnor_rust::{LOCK_PATH, RunningGenerator, check_generator_binary, detect};
@@ -88,6 +88,13 @@ fn written_by(
 
 pub fn workflows(view: &RepoView) -> Result<Option<Vec<RepoPath>>, JobAuthorityError> {
     config::workflows(view)
+}
+
+pub(crate) fn routing(listed: &[RepoPath], path: &RepoPath, text: &str) -> Routing {
+    if !listed.contains(path) {
+        return Routing::Unchanged;
+    }
+    jobs::hosted_keys(text).map_or(Routing::Unchanged, |hosted| Routing::Admitted { hosted })
 }
 
 pub(crate) fn emit(

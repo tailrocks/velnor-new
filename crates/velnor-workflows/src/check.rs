@@ -123,6 +123,7 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
         hosted,
         fork_runner,
         trusted,
+        routing: velnor_model::Routing::default(),
         concurrency: workflow_concurrency,
         triggers,
         jobs,
