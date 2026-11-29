@@ -56,7 +56,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 
 pub(crate) use mirror::Lease;
-use mirror::Repair;
+use mirror::{Repair, RepairPlan};
 
 pub(crate) use facts::TrustedFacts;
 pub(crate) use git::{TREE_PROBE, git_args, isolate};
@@ -211,9 +211,11 @@ impl Broker {
             &self.layout.root,
             &self.facts,
             token,
-            window,
-            failed,
-            all_refs,
+            RepairPlan {
+                window,
+                failed,
+                all_refs,
+            },
             self.repair_cap,
             self.mirror_limits,
         )

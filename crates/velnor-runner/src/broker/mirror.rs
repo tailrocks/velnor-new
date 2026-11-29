@@ -279,17 +279,26 @@ async fn repair_locked(
     Ok(Repair::Repaired(notices))
 }
 
+pub(crate) struct RepairPlan {
+    pub(crate) window: Window,
+    pub(crate) failed: FailedStep,
+    pub(crate) all_refs: bool,
+}
+
 pub(crate) async fn repair(
     root: &Path,
     facts: &TrustedFacts,
     token: Option<&str>,
-    window: Window,
-    failed: FailedStep,
-    all_refs: bool,
+    plan: RepairPlan,
     cap: Duration,
     limits: Limits,
 ) -> Result<Repair> {
     let what = "repairing the mirror";
+    let RepairPlan {
+        window,
+        failed,
+        all_refs,
+    } = plan;
     locked(root, facts, cap, what, |mirror, held| async move {
         let repaired =
             repair_locked(&mirror, &held, facts, token, window, failed, all_refs).await?;

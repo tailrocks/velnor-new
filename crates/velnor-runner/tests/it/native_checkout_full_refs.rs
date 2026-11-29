@@ -5,6 +5,8 @@ use anyhow::Result;
 
 use crate::exec_support::Scratch;
 use crate::native_checkout::{Rig, commit, finish, git};
+use crate::native_checkout_env::wrapper_env;
+use crate::native_checkout_quarantine::quarantined;
 use crate::native_checkout_repair::{object_path, overwrite};
 
 fn publish(rig: &Rig, refs: &[&str]) -> Result<()> {
@@ -94,5 +96,39 @@ fn a_repair_started_by_a_full_checkout_also_restores_objects_only_a_tag_reaches(
     assert_eq!(rig.refetches(), 1);
     git(&mirror, &["rev-list", "--objects", "--quiet", "v1"])?;
     assert_eq!(git(&scratch.workspace(), &["tag"])?, "v1");
+    Ok(())
+}
+
+#[test]
+fn a_failed_fetch_of_a_full_checkout_still_quarantines_damage_on_another_branch() -> Result<()> {
+    let rig = Rig::new()?;
+    publish(&rig, &["feature"])?;
+    full_checkout(&rig, &rig.head)?;
+    let mirror = rig.mirror();
+    let blob = git(&mirror, &["rev-parse", "feature:feature"])?;
+    overwrite(&object_path(&mirror, &blob), b"")?;
+    wrapper_env(
+        &rig.root,
+        "case \" $* \" in\n\
+         *\" --refetch \"*) ;;\n\
+         *\" fetch \"*\"/up/tailrocks/\"*) echo transient >&2; exit 128;;\n\
+         esac\n",
+    )?;
+    full_checkout(&rig, &rig.head)?;
+    assert_eq!(rig.refetches(), 1);
+    assert_eq!(quarantined(&rig).len(), 1);
+    git(&mirror, &["rev-list", "--objects", "--quiet", "feature"])?;
+    Ok(())
+}
+
+#[test]
+fn a_warm_full_checkout_gets_a_tag_published_after_the_mirror_was_warmed() -> Result<()> {
+    let rig = Rig::new()?;
+    full_checkout(&rig, &rig.head)?;
+    git(&rig.root.join("work"), &["tag", "v2", &rig.head])?;
+    publish(&rig, &["v2"])?;
+    let scratch = full_checkout(&rig, &rig.head)?;
+    assert_eq!(git(&scratch.workspace(), &["tag"])?, "v2");
+    assert_eq!(rig.refetches(), 0);
     Ok(())
 }
