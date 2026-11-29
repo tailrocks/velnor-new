@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -62,13 +63,14 @@ pub(crate) enum Online {
     Idle,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) enum Cancel {
     #[default]
     Never,
     After(Duration),
     AfterACancelOfAnotherJob(Duration),
-    HostedShutdownAfter(Duration),
+    OnceStarted(PathBuf),
+    HostedShutdownOnceStarted(PathBuf),
     BusyPollFails(u16),
     BusyPollRunnerGone,
     BusyPollSessionExpiresOnce,
