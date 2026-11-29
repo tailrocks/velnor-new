@@ -188,6 +188,6 @@ fn pinned_report(registry: &ImageRegistry, pin: &PinnedImage) -> RenderedStep {
                 ("ARTIFACT".to_owned(), Value::Text(pin.artifact_id.to_string())),
             ],
             ..command(format!("Record the pinned digest pushed to {}", registry.host.name()),
-                "printf '%s@%s source=%s compile-checkout=%s tree=%s image-run=%s artifact=%s\\n' \"$IMAGE\" \"$DIGEST\" \"$SOURCE\" \"$CHECKOUT\" \"$TREE\" \"$RUN\" \"$ARTIFACT\" | tee -a \"$GITHUB_STEP_SUMMARY\"".to_owned())
+                "printf '%s@%s source=%s compile-checkout=%s tree=%s image-run=%s artifact=%s\\n' \"$IMAGE\" \"$DIGEST\" \"$SOURCE\" \"$CHECKOUT\" \"$TREE\" \"$RUN\" \"$ARTIFACT\" >> \"$GITHUB_STEP_SUMMARY\"".to_owned())
         }
 }
