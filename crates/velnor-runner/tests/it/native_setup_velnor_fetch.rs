@@ -205,7 +205,7 @@ fn an_impostor_pin_is_never_fetched_and_the_step_fails() -> Result<()> {
         );
         assert!(!ran.has_line(RAN), "{}", ran.stdout);
         assert!(!cold.mirror_has(&impostor), "{advertised}");
-        assert_eq!(rig.fetches(), 1, "{advertised}");
+        assert_eq!(rig.refetches(), 1, "{advertised}");
         assert_eq!(cold.trusted_refs()?, "", "{advertised}");
     }
     Ok(())

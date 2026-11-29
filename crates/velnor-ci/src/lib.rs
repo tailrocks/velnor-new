@@ -75,6 +75,7 @@ pub mod resolve_qualification;
 pub mod restored_units;
 pub mod rulesets;
 pub mod runner_drift;
+pub mod runner_drift_bug;
 pub mod scope;
 pub mod setup;
 pub mod sparse_hint;

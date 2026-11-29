@@ -43,3 +43,5 @@ pub fn segment_matches(pattern: &str, name: &str) -> Result<bool, String> {
         .map_err(|error| error.to_string())
 }
 pub(crate) use hash_files::hex_digest;
+#[cfg(feature = "test-support")]
+pub(crate) use seam::Seam;

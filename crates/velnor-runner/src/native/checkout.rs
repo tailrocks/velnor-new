@@ -4,12 +4,12 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 
 use crate::broker::{
-    FailedStep, Request, StoreWriter, TREE_PROBE, TrustedFacts, git_args, mirror_path,
+    FailedStep, Lease, Request, StoreWriter, TREE_PROBE, TrustedFacts, git_args, mirror_path,
 };
 use crate::exec::{
     DeclaredInputs, ExecError, InputValue, Inputs, JobCancel, ProcessOutcome, StepAdapter,
@@ -22,6 +22,7 @@ use super::git::ask;
 
 pub(super) struct Checkout {
     pub(super) store: Arc<StoreWriter>,
+    pub(super) lease: Mutex<Option<Lease>>,
 }
 
 impl StepAdapter for Checkout {
@@ -40,7 +41,7 @@ impl StepAdapter for Checkout {
     }
 
     fn run<'a>(&'a self, ctx: &'a mut StepContext<'_>) -> StepFuture<'a> {
-        Box::pin(checkout(&self.store, ctx))
+        Box::pin(checkout(&self.store, &self.lease, ctx))
     }
 }
 
@@ -156,8 +157,15 @@ async fn step(
     })
 }
 
+fn hold(lease: &Mutex<Option<Lease>>, next: Option<Lease>) {
+    *lease
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
+}
+
 async fn materialize(
     ctx: &mut StepContext<'_>,
+    lease: &Mutex<Option<Lease>>,
     mirror: &Path,
     facts: &TrustedFacts,
     dest_arg: &str,
@@ -170,11 +178,13 @@ async fn materialize(
         .with_context(|| format!("resolve {}", mirror.display()))
         .map_err(invalid)?;
     let objects = mirror_abs.join("objects");
+    let leased = Lease::shared(&mirror_abs).await.map_err(invalid)?;
     let alternates = Path::new(dest_arg).join(".git/objects/info/alternates");
     tokio::fs::write(&alternates, format!("{}\n", objects.display()))
         .await
         .with_context(|| format!("write {}", alternates.display()))
         .map_err(invalid)?;
+    hold(lease, Some(leased));
     let clone_url = facts.clone_url();
     let remote = ["-C", dest_arg, "remote", "add", "origin", &clone_url];
     if let Some(ended) = require(ctx, &remote).await? {
@@ -242,6 +252,7 @@ async fn materialize(
 
 async fn populate(
     store: &StoreWriter,
+    lease: &Mutex<Option<Lease>>,
     facts: &TrustedFacts,
     depth: Depth,
     ctx: &mut StepContext<'_>,
@@ -270,8 +281,9 @@ async fn populate(
     {
         return Ok(ended);
     }
-    let mut state = materialize(ctx, &mirror, facts, &dest, depth).await?;
+    let mut state = materialize(ctx, lease, &mirror, facts, &dest, depth).await?;
     if let Materialized::CheckoutFailed(failed) = state {
+        hold(lease, None);
         ask(store, ctx, |token| Request::RepairMirror {
             token,
             window: depth.window(),
@@ -284,7 +296,7 @@ async fn populate(
         {
             return Ok(ended);
         }
-        state = materialize(ctx, &mirror, facts, &dest, depth).await?;
+        state = materialize(ctx, lease, &mirror, facts, &dest, depth).await?;
     }
     match state {
         Materialized::Done => Ok(StepResult::Succeeded),
@@ -295,7 +307,11 @@ async fn populate(
     }
 }
 
-async fn checkout(store: &StoreWriter, ctx: &mut StepContext<'_>) -> Result<StepResult, ExecError> {
+async fn checkout(
+    store: &StoreWriter,
+    lease: &Mutex<Option<Lease>>,
+    ctx: &mut StepContext<'_>,
+) -> Result<StepResult, ExecError> {
     let evaluated = ctx
         .inputs
         .iter()
@@ -304,7 +320,7 @@ async fn checkout(store: &StoreWriter, ctx: &mut StepContext<'_>) -> Result<Step
     validate_inputs(&evaluated).map_err(ExecError::Unsupported)?;
     let depth = fetch_depth(&ctx.inputs)?;
     let facts = store.facts().map_err(ExecError::Invalid)?;
-    let result = populate(store, facts, depth, ctx).await;
+    let result = populate(store, lease, facts, depth, ctx).await;
     if matches!(result, Ok(StepResult::Succeeded)) {
         ctx.set_output("commit", facts.sha.as_str());
         ctx.set_output("ref", facts.git_ref());
