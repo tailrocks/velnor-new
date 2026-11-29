@@ -77,6 +77,7 @@ pub(crate) fn image_workflow(
         helper,
         repository,
         branch: &facts.config.default_branch,
+        required_check: &facts.config.required_check,
         runner: &facts.config.runner,
         control_runner: images
             .first()

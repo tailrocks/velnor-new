@@ -70,7 +70,7 @@ pub use ids::{
 };
 pub use image::{
     ImageConfig, ImageCredential, ImageHost, ImageOpenssl, ImagePrBuild, ImageRegistry,
-    ImageVisibility,
+    ImageVisibility, PinnedImage,
 };
 pub use job_authority_limit::JobAuthorityLimit;
 pub use lint::{LintCommand, LintJob, LintKind};

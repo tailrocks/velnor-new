@@ -16,7 +16,7 @@ use crate::image_changes::changes_job;
 use crate::image_check::check_job;
 use crate::image_gate::{EXEMPTIONS_JOB, admin_token, exemptions_job, gate_job};
 use crate::image_group::compile_groups;
-use crate::image_publish::publish_job;
+use crate::image_publish::{pinned_publish_job, pinned_verify_job, publish_job};
 use crate::image_release::{authority_job, promote_job};
 use crate::release::HOSTED_RUNNER;
 use crate::release_steps::revoke_app_token;
@@ -53,6 +53,7 @@ pub struct ImageWorkflow<'a> {
     pub helper: &'a HelperRelease,
     pub repository: &'a str,
     pub branch: &'a str,
+    pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
     pub private: Option<&'a PrivateSources>,
@@ -164,6 +165,16 @@ pub fn render_image(
         for build in &group.members {
             jobs.extend(check_job(workflow, build, &group.id(), &events));
             jobs.push(publish_job(workflow, build, &group.id(), &events));
+            if let Some(pin) = &build.image.pinned {
+                jobs.push(pinned_verify_job(
+                    workflow,
+                    build,
+                    pin,
+                    &group.id(),
+                    &events,
+                ));
+                jobs.push(pinned_publish_job(workflow, build, pin, &events));
+            }
             jobs.push(advance_job(workflow, build));
             jobs.push(authority_job(workflow, build, &events));
             jobs.push(promote_job(workflow, build));
