@@ -338,7 +338,7 @@ fn step_body(step: &Step, audit: bool, tests: &Tests, lane: CargoLane) -> Render
             lane,
             reports_tests(command).then(|| tests.id(step.reads.as_ref().map(|plan| &plan.slug))),
         ),
-        StepKind::InputsClippy => crate::steps_helpers::inputs_clippy(step, lane),
+        StepKind::InputsClippy => steps_helpers::inputs_clippy(step, lane),
         StepKind::Helper(command) => crate::helper_steps::helper_step(*command),
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),
