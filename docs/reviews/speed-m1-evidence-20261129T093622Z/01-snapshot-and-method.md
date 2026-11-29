@@ -75,4 +75,6 @@ The change is Markdown only under `docs/reviews/speed-m1-evidence-20261129T09362
 | Secret scanners, history | `gitleaks git` and `betterleaks git` with the workflow's arguments, run again on the committed branch | see the pull request body |
 | Not run (excluded: downloads) | the two scanner installers and "Test that the scanner pins ignore repository tool config" | n/a |
 
+Correction round 2 ([09](09-independent-review.md)): on the correction commit, on the tree rebased onto `a668a127a0`, `rumdl check` on this directory, `alint check --fail-on-warning .` and `bash scripts/secret-scan-worktree.sh` were run again and each exited 0 (the scan reported 0 findings). The other rows of the table were not re-run in that round, because the round changed Markdown only; their exit values come from the earlier rounds. The new figures were recomputed with GitHub REST and GraphQL reads (read-only) at about 12:30Z to 13:05Z, plus a read-only `git diff --cached` digest of two worktrees and one `sysctl vm.swapusage` read; no build, test, fetch or probe ran.
+
 The `velnor-ci plan` selection itself was not run (it needs a Rust build). Selection was read from the generated workflow conditions and `.velnor/rust-ci.toml`; if the plan selects a lane for these paths, that lane is an outstanding check for CI to confirm.

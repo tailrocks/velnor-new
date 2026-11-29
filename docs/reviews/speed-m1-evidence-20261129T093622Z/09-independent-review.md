@@ -38,4 +38,37 @@ Other review notes taken without a change: the benign pattern matches in the red
 - Collector note: the rebuilt verdict column assumes that the head in each row was the head at 10:20:00Z. For the 60 PRs, the `head_ref_force_pushed` events read at about 11:23Z show no force push between 10:20Z and 10:29Z, except that two rows ([#3324](https://github.com/tailrocks/velnor-new/pull/3324) and [#3325](https://github.com/tailrocks/velnor-new/pull/3325)) were opened at 10:18Z and had later commits at 10:23Z to 10:25Z. A plain push between 10:20Z and 10:25Z is not excluded.
 - The docs verification (rumdl, alint, jactionlint, helper gates, secret scanners) was not re-run by the reviewer. It was run again for this version; see [01](01-snapshot-and-method.md).
 
-Final-diff review: PASS. Checked on 2026-11-29 from about 11:35Z to 11:58Z, read-only, on commit 097f0d737c2bd00f960b394266e8b6caf5d60b11 (parent 7509a3b8eddde6986f02f59dc07178bf60c6095c; the diff holds only the ten Markdown files of this report). The 12 corrections above were verified. Re-run against REST: the verdict column reproduces for all 60 rows (PASS 2, FAIL 17, older only 18, none 23), the three cohort medians and the queue medians reproduce from the per-PR rows of 04, the redaction scan has no hit, no link points at an unpublished head, and the new review permalinks resolve. Not re-run by the reviewer: the docs verification suite. The final attestation (verdict, reviewed head SHA, time) is in the pull request body.
+Final-diff review of commit 097f0d737c2bd00f960b394266e8b6caf5d60b11 only: PASS. Checked on 2026-11-29 from about 11:35Z to 11:58Z, read-only, on commit 097f0d737c2bd00f960b394266e8b6caf5d60b11 (parent 7509a3b8eddde6986f02f59dc07178bf60c6095c; the diff holds only the ten Markdown files of this report). The 12 corrections above were verified. Re-run against REST: the verdict column reproduces for all 60 rows (PASS 2, FAIL 17, older only 18, none 23), the three cohort medians and the queue medians reproduce from the per-PR rows of 04, the redaction scan has no hit, no link points at an unpublished head, and the new review permalinks resolve. Not re-run by the reviewer: the docs verification suite. The final attestation (verdict, reviewed head SHA, time) is in the pull request body.
+
+## Correction round 2 (2026-11-29, about 12:30Z to 13:10Z)
+
+Eight corrections to dated figures and claims, applied after the final-diff review and recomputed from REST and GraphQL data, not copied from the owner's figures. The owner's figures for items 1 to 3 reproduce exactly. The tracked Markdown is the only change; no build or test ran.
+
+### Reviewed commit and published commit
+
+| Item | Reviewed | Published |
+| --- | --- | --- |
+| Commit | `097f0d737c2bd00f960b394266e8b6caf5d60b11` | `56e5251146e01e46e98cf385da54bf1b6a4e0fd9` |
+| Base | `7509a3b8eddde6986f02f59dc07178bf60c6095c` | `a668a127a09442e6bf3a06efecc4a02f23131359` (6 commits after the reviewed base; the branch was rebased without conflicts) |
+| Report blobs | 5 of 10 identical to the published blobs: 02, 05, 06, 08 and README | 5 differ: 01, 03, 04, 07 and 09 |
+
+`git diff 097f0d73 56e52511 -- docs/reviews/speed-m1-evidence-20261129T093622Z` shows 6 changed lines in those 5 files: the three optional wording changes of the final-diff review (the full prior-audit SHA in 01, and the "first draft" wording in 03, 04 and 07), the "Collector note:" prefix in the limits of this file, and the final-diff review line. The whole-tree diff of the two commits has 28 files because the base moved; the pull request still changes only the 10 report files.
+
+Comparison gap. The independent reviewer read `097f0d73`, not `56e52511`. The reviewer did not see the 5 changed files in their published form, and did not re-run the redaction scan, the link check or the docs checks on them. The 6 changed lines were inserted from the reviewer's own suggested text, which limits the gap, but no independent check confirms that. The correction commit that adds this section changed more files, and it has no independent review yet. Its attestation is in the pull request body and reads "pending fresh independent review".
+
+### Corrections
+
+| # | Correction | Old | New | Method |
+| --- | --- | --- | --- | --- |
+| 1 | `Required` at the 10:20:00Z cutoff, 60 heads | 50 success, 10 failure | 48 success, 11 failure, 1 with no completed run | Latest `Required` run per head completed at or before the cutoff ([07](07-ci-required-and-blockers.md)) |
+| 2 | Created to first green `Required` on the final head, median in minutes | 126, 173, 35 | 134.87 repo-wide, 193.83 initiative, 48.07 other | Mean of the two middle values for an even n; the old values were the lower middle value ([04](04-landings-and-timing.md)) |
+| 3 | Created to first PASS verdict at the final head, initiative median | 244 | 266.19 | Same rule; 8 PRs with more than 100 reviews read page by page |
+| 4 | Queue timing | admission inferred from the first `merge_group` run | direct `AddedToMergeQueueEvent` and `RemovedFromMergeQueueEvent` data; first and final admission | GraphQL `timelineItems` of the 76 merged PRs and the 60 open PRs ([04](04-landings-and-timing.md)) |
+| 5 | Missing reuse log | "No step logs a reuse of the queue's verdict" | step list and job log searched; text of a reuse unknown | Job log of the push run read about 12:40Z ([04](04-landings-and-timing.md)) |
+| 6 | Decayed process CPU | "a lower bound of instantaneous demand" | retrospective average, not a bound | macOS `ps` manual ([08](08-mac-host-and-runner.md)) |
+| 7 | Allocated swap | "swap 97 to 98 percent used" | allocated swap capacity in use, not evidence of paging | `sysctl vm.swapusage` total changed after the snapshot ([08](08-mac-host-and-runner.md)) |
+| 8 | Overbroad branch and local claims | heads "unpublished", 123 refs with "no PR found" | 2 of 19 heads are not on GitHub; 53 of 123 refs have a PR by commit lookup | REST `commits/<sha>` and `commits/<tip>/pulls` ([05](05-branches.md), [06](06-worktrees-and-staged-patches.md)) |
+
+Also carried forward and re-read: the holds on [#3207](https://github.com/tailrocks/velnor-new/issues/3207) and [#574](https://github.com/tailrocks/velnor-new/issues/574), and both staged indexes ([07](07-ci-required-and-blockers.md)). The `docs/reviews/` placement is kept; see the Publication note in the [README](README.md).
+
+Limits of this round. The queue and check data of the 76 merged PRs are post-snapshot reads of immutable history. The lookups for items 5 to 8 and the holds were made about 12:35Z to 13:05Z, after the snapshot, and each is labelled with its read time. The PASS columns of the repo-wide and other cohorts were not recomputed. The "Created to merge" medians were recomputed from the PR timestamps and reproduce (178.46, 272.75 and 93.53 minutes).
