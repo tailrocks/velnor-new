@@ -163,6 +163,9 @@ impl Live {
         self.admin = admin;
         self.session = session;
         self.admin_due = now + ADMIN_RENEWAL;
+        if self.session_failures >= 2 {
+            self.poll_retry_at = Some(now + crate::launch::steady::RETRY);
+        }
         Ok(())
     }
 }

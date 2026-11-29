@@ -253,6 +253,38 @@ fn rust_runner_controller_reports_repeated_401_polls_as_degraded() -> TestResult
 }
 
 #[test]
+fn rust_runner_controller_backs_off_between_repeated_401_polls() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T50", 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {
+            "statuses": [401],
+            "repeat_last": true,
+            "until": "seen/release-polls"
+        }
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_backs_off_between_repeated_401_polls",
+        &[],
+    )?;
+    wait_for("a refresh that succeeds", 60, || {
+        successful_refreshes(&world) >= 1
+    });
+    let before = successful_refreshes(&world);
+    std::thread::sleep(Duration::from_secs(12));
+    let during = successful_refreshes(&world) - before;
+    assert!(
+        during <= 5,
+        "{during} refreshes in 12 s of repeated 401 polls"
+    );
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    Ok(())
+}
+
+#[test]
 fn rust_runner_controller_reports_alternating_500_and_401_polls_as_degraded() -> TestResult<()> {
     if let Some(root) = super::child_root() {
         return super::child::run(&root);
