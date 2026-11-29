@@ -206,12 +206,12 @@ impl Job<'_> {
         out: &mut Output<'_>,
     ) -> StepRecord {
         out.enter(number);
-        if !step.enabled {
+        if !step.enabled || self.cancel.is_shutdown() {
             return self.skip(number, step, out).await;
         }
         let already_cancelled = self.cancel.is_cancelled();
         if already_cancelled {
-            self.status = JobStatus::Cancelled;
+            self.status = self.interrupted_status();
         }
         let prepared = self.ctx.begin_step(step).await;
         let step_env = match self.ctx.expr_env(self.status, &[]) {
@@ -304,11 +304,19 @@ impl Job<'_> {
         out: &mut Output<'_>,
     ) -> StepRecord {
         if self.cancel.is_cancelled() {
-            self.status = JobStatus::Cancelled;
+            self.status = self.interrupted_status();
         }
         out.sink.step_finished(record.number, record.outcome);
         self.settle(&record, outputs);
         record
+    }
+
+    fn interrupted_status(&self) -> JobStatus {
+        if self.cancel.is_shutdown() && self.status != JobStatus::Cancelled {
+            JobStatus::Failure
+        } else {
+            JobStatus::Cancelled
+        }
     }
 
     fn settle(&mut self, record: &StepRecord, outputs: Vec<(String, String)>) {
@@ -316,7 +324,7 @@ impl Job<'_> {
             StepResult::Failed if self.status == JobStatus::Success => {
                 self.status = JobStatus::Failure;
             }
-            StepResult::Cancelled => self.status = JobStatus::Cancelled,
+            StepResult::Cancelled => self.status = self.interrupted_status(),
             _ => {}
         }
         if let Some(id) = &record.context_id {

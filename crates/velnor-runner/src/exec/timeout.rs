@@ -120,11 +120,18 @@ pub(super) async fn stop_unless_surviving(
     halt: JobCancel,
     survival: Option<&Survival<'_>>,
 ) -> Infallible {
-    if let Some(survival) = survival {
-        job.cancelled().await;
-        if survival.abandons().await {
-            halt.cancel();
+    let abandoned = async {
+        match survival {
+            Some(survival) => {
+                job.cancelled().await;
+                survival.abandons().await
+            }
+            None => false,
         }
+    };
+    tokio::select! {
+        () = job.shut_down() => halt.cancel(),
+        true = abandoned => halt.cancel(),
     }
     std::future::pending().await
 }
