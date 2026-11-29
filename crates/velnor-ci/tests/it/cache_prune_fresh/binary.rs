@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use super::evidence::{dep_info_paths, fingerprint_path};
+use super::fixture::{binary_fixture, cargo_command, clippy_command};
 use super::*;
 use std::path::Path;
 
@@ -9,27 +11,6 @@ struct BinaryEvidence {
     records: String,
     products: Vec<String>,
 }
-
-fn binary_fixture() -> Repo {
-    let repo = Repo::new("prune-binary-check");
-    repo.write("Cargo.toml", "[package]\nname = 'leaf'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\ndep = '1.0.0'\n[workspace]\n");
-    repo.write(
-        "build.rs",
-        "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n",
-    );
-    repo.write("src/main.rs", "fn main() { assert_eq!(dep::dep(), 1); }\n#[test]\nfn works() { assert_eq!(dep::dep(), 1); }\n");
-    repo.write(
-        "vendor/dep/Cargo.toml",
-        "[package]\nname = 'dep'\nversion = '1.0.0'\nedition = '2021'\n",
-    );
-    repo.write("vendor/dep/src/lib.rs", "pub fn dep() -> u8 { 1 }\n");
-    repo.write(
-        "vendor/dep/.cargo-checksum.json",
-        "{\"files\":{},\"package\":null}\n",
-    );
-    repo
-}
-
 fn read_invocations(repo: &Repo) -> String {
     fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
         .unwrap_or_else(|error| unreachable!("{error}"))
@@ -37,8 +18,34 @@ fn read_invocations(repo: &Repo) -> String {
 
 fn collect_binary_evidence(repo: &Repo) -> BinaryEvidence {
     cargo_command(repo, &["check"]);
+    let mut records = read_invocations(repo);
+    cargo_command(repo, &["check"]);
     let check = read_invocations(repo);
-    let mut records = check.clone();
+    let invocation: Value =
+        serde_json::from_str(check.trim()).unwrap_or_else(|error| unreachable!("{error}"));
+    assert_eq!(invocation["capture_complete"], true);
+    assert_eq!(invocation["compilations"].as_array().map(Vec::len), Some(0));
+    assert!(
+        invocation["provenance"].is_object(),
+        "missing current proof"
+    );
+    assert!(
+        leaf_bin_artifacts(&check)
+            .iter()
+            .any(|artifact| artifact["fresh"] == true),
+        "warm binary artifact missing; recorded packages: {:?}",
+        invocation["artifacts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|artifact| (
+                artifact["package_id"].as_str().unwrap_or_default(),
+                artifact["target"]["kind"].clone(),
+                artifact["fresh"].as_bool(),
+            ))
+            .collect::<Vec<_>>()
+    );
+    records.push_str(&check);
     let mut products = Vec::new();
     for args in [
         &["check", "--tests"][..],
@@ -50,9 +57,6 @@ fn collect_binary_evidence(repo: &Repo) -> BinaryEvidence {
         records.push_str(&record);
         products.push(record);
     }
-    cargo_command(repo, &["check"]);
-    let before_prune = read_invocations(repo);
-    records.push_str(&before_prune);
     BinaryEvidence {
         check,
         records,
@@ -74,7 +78,10 @@ fn leaf_bin_artifacts(record: &str) -> Vec<Value> {
         .filter(|artifact| {
             artifact["package_id"]
                 .as_str()
-                .is_some_and(|id| id.contains("#leaf@"))
+                .is_some_and(|id| id.contains("/bin#"))
+                && artifact["manifest_path"]
+                    .as_str()
+                    .is_some_and(|path| path.ends_with("/bin/Cargo.toml"))
                 && artifact["target"]["kind"]
                     .as_array()
                     .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
@@ -108,8 +115,7 @@ fn has_extension(filename: &str, extension: &str) -> bool {
         .is_some_and(|actual| actual.eq_ignore_ascii_case(extension))
 }
 
-fn reported_metadata(record: &str) -> Vec<(String, String)> {
-    let artifacts = leaf_bin_artifacts(record);
+fn reported_metadata(artifacts: &[Value]) -> Vec<(String, String)> {
     assert_ne!(artifacts.len(), 0, "Cargo reported no binary artifacts");
     let mut metadata = Vec::new();
     for artifact in artifacts {
@@ -120,6 +126,12 @@ fn reported_metadata(record: &str) -> Vec<(String, String)> {
             .filter_map(Value::as_str)
             .collect::<Vec<_>>();
         assert_ne!(filenames.len(), 0, "Cargo artifact has no filenames");
+        assert!(filenames.iter().all(|filename| {
+            Path::new(filename)
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| matches!(extension, "rmeta" | "d"))
+        }));
         let metadata_names = filenames
             .iter()
             .filter(|filename| has_extension(filename, "rmeta"))
@@ -145,89 +157,84 @@ fn reported_metadata(record: &str) -> Vec<(String, String)> {
 fn excluded_hashes(repo: &Repo, products: &[String], kept: &[(String, String)]) -> Vec<String> {
     let test_hashes = artifact_hashes(&leaf_bin_artifacts(&products[0]));
     assert!(test_hashes.iter().any(|(_, test)| *test));
+    let test_binaries = artifact_hashes(&leaf_bin_artifacts(&products[2]));
+    assert!(!test_binaries.is_empty(), "Cargo reported no test binary");
+    assert!(
+        repo.root().join("owned-target/debug/bin").is_file(),
+        "Cargo did not link the ordinary binary"
+    );
     let mut excluded: Vec<_> = test_hashes
         .into_iter()
         .filter(|(_, test)| *test)
         .map(|(hash, _)| hash)
         .collect();
-    for record in &products[1..] {
-        excluded.extend(
-            artifact_hashes(&leaf_bin_artifacts(record))
-                .into_iter()
-                .map(|(hash, _)| hash),
-        );
-    }
-    let build = repo.root().join("target/debug/build/leaf");
-    excluded.extend(
-        fs::read_dir(&build)
-            .unwrap_or_else(|error| unreachable!("{error}"))
-            .filter_map(|entry| {
-                let path = entry.ok()?.path();
-                let fingerprint = fs::read_dir(path.join("fingerprint")).ok()?;
-                fingerprint
-                    .filter_map(Result::ok)
-                    .any(|entry| entry.file_name().to_string_lossy().contains("bin-leaf"))
-                    .then(|| path.file_name()?.to_str().map(str::to_owned))
-                    .flatten()
-            }),
-    );
+    excluded.extend(test_binaries.into_iter().map(|(hash, _)| hash));
     excluded.retain(|hash| !kept.iter().any(|(kept_hash, _)| kept_hash == hash));
     excluded.sort();
     excluded.dedup();
     assert!(
-        excluded.len() >= 3,
+        excluded.len() >= 2,
         "missing distinct test and linked units: {excluded:?}"
     );
-    for hash in &excluded {
-        let unit = build.join(hash);
+    for (hash, filename) in kept {
         assert!(
-            unit.join("fingerprint").is_dir(),
-            "missing fingerprint for {hash}"
+            fingerprint_path(repo, hash).is_some(),
+            "Cargo metadata unit has no matching fingerprint: {filename}"
+        );
+    }
+    for hash in &excluded {
+        assert!(
+            fingerprint_path(repo, hash).is_some(),
+            "missing fingerprint for {hash}: {:?}",
+            fs::read_dir(repo.root().join("owned-target/debug/build/bin"))
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .collect::<Vec<_>>()
         );
         assert!(
-            fs::read_dir(unit.join("out"))
-                .unwrap_or_else(|error| unreachable!("{error}"))
-                .filter_map(Result::ok)
-                .any(|entry| entry
-                    .path()
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("d"))),
+            !dep_info_paths(repo, hash).is_empty(),
             "missing dep-info for {hash}"
         );
     }
     excluded
 }
 
-fn prune_binary_fixture(repo: &Repo, records: &str) {
+pub(super) fn prune_binary_fixture(repo: &Repo, records: &str) {
+    prune_binary_fixture_for_target(repo, records, None);
+}
+
+fn prune_binary_fixture_for_target(repo: &Repo, records: &str, target: Option<&str>) {
     let unrelated = "deadbeefdeadbeef";
     repo.write_unstaged(
-        &format!("target/debug/build/unrelated/{unrelated}/out/unrelated.d"),
+        &format!("owned-target/debug/build/unrelated/{unrelated}/out/unrelated.d"),
         "stale",
     );
     repo.write_unstaged(
-        &format!("target/debug/build/unrelated/{unrelated}/fingerprint/marker"),
+        &format!("owned-target/debug/build/unrelated/{unrelated}/fingerprint/marker"),
         "stale",
     );
     assert!(
         repo.root()
             .join(format!(
-                "target/debug/build/unrelated/{unrelated}/out/unrelated.d"
+                "owned-target/debug/build/unrelated/{unrelated}/out/unrelated.d"
             ))
             .is_file()
     );
     repo.write_unstaged("temp/velnor-invocations.jsonl", records);
-    success(&helper(
+    success(&super::helper_with_target(
         repo,
-        &["cache", "decide", "--target-dir", "target"],
+        &["cache", "decide", "--target-dir", "owned-target"],
+        target,
     ));
 }
 
 fn verify_pruned_products(repo: &Repo, kept: &[(String, String)], excluded: &[String]) {
     let unrelated = "deadbeefdeadbeef";
-    let build = repo.root().join("target/debug/build/leaf");
     for (hash, filename) in kept {
         assert!(
-            build.join(hash).join("fingerprint").is_dir(),
+            fingerprint_path(repo, hash).is_some(),
             "missing fingerprint for {hash}"
         );
         assert!(
@@ -236,13 +243,24 @@ fn verify_pruned_products(repo: &Repo, kept: &[(String, String)], excluded: &[St
         );
     }
     for hash in excluded {
-        assert!(!build.join(hash).exists(), "unit retained for {hash}");
+        assert!(
+            fingerprint_path(repo, hash).is_none(),
+            "unit retained for {hash}"
+        );
+        assert!(
+            dep_info_paths(repo, hash).is_empty(),
+            "dep-info retained for {hash}"
+        );
     }
     assert!(
         !repo
             .root()
-            .join(format!("target/debug/build/unrelated/{unrelated}"))
+            .join(format!("owned-target/debug/build/unrelated/{unrelated}"))
             .exists()
+    );
+    assert!(
+        !repo.root().join("owned-target/debug/bin").exists(),
+        "linked binary was retained"
     );
 }
 
@@ -264,7 +282,7 @@ fn verify_binary_freshness(repo: &Repo) {
     assert!(
         unchanged
             .iter()
-            .any(|(package, fresh)| package.contains("#dep@") && *fresh),
+            .any(|(package, fresh)| package.contains("#local-lib@") && *fresh),
         "registry dependency must stay fresh: {unchanged:?}"
     );
 }
@@ -272,9 +290,85 @@ fn verify_binary_freshness(repo: &Repo) {
 pub(super) fn binary_check_metadata_and_build_script_remain_fresh() {
     let repo = binary_fixture();
     let evidence = collect_binary_evidence(&repo);
-    let kept = reported_metadata(&evidence.check);
+    let kept = reported_metadata(&leaf_bin_artifacts(&evidence.check));
     let excluded = excluded_hashes(&repo, &evidence.products, &kept);
     prune_binary_fixture(&repo, &evidence.records);
     verify_pruned_products(&repo, &kept, &excluded);
     verify_binary_freshness(&repo);
+}
+
+pub(super) fn clippy_binary_and_build_script_remain_fresh() {
+    let repo = binary_fixture();
+    clippy_command(&repo);
+    let initial = read_invocations(&repo);
+    let invocation: Value =
+        serde_json::from_str(initial.trim()).unwrap_or_else(|error| unreachable!("{error}"));
+    assert_eq!(invocation["capture_complete"], true);
+    assert!(
+        invocation["provenance"].is_object(),
+        "Clippy provenance missing"
+    );
+    assert!(invocation["argv"].as_array().is_some_and(|args| {
+        [
+            "--workspace",
+            "--all-targets",
+            "--locked",
+            "local-mode,test-support",
+        ]
+        .iter()
+        .all(|expected| args.iter().any(|arg| arg == expected))
+    }));
+    let (test_artifacts, ordinary_artifacts): (Vec<_>, Vec<_>) = leaf_bin_artifacts(&initial)
+        .into_iter()
+        .partition(|artifact| artifact["profile"]["test"] == true);
+    let kept = reported_metadata(&ordinary_artifacts);
+    let test_metadata = reported_metadata(&test_artifacts);
+    let excluded: Vec<_> = test_metadata.iter().map(|(hash, _)| hash.clone()).collect();
+    let script = super::negative::build_script(&invocation);
+    let script_hash = script
+        .0
+        .unwrap_or_else(|| unreachable!("Clippy reported no build-script artifact"));
+    let script_out = script
+        .1
+        .unwrap_or_else(|| unreachable!("Clippy reported no build-script output"));
+    assert!(
+        script_out.is_dir(),
+        "build-script output missing before prune"
+    );
+    prune_binary_fixture_for_target(&repo, &initial, Some("owned-target"));
+    verify_pruned_products(&repo, &kept, &excluded);
+    for (_, filename) in test_metadata {
+        assert!(!Path::new(&filename).exists());
+    }
+    assert!(fingerprint_path(&repo, &script_hash).is_some());
+    assert!(script_out.is_dir());
+    clippy_command(&repo);
+    let warm = read_invocations(&repo);
+    let warm_invocation: Value =
+        serde_json::from_str(warm.trim()).unwrap_or_else(|error| unreachable!("{error}"));
+    assert_eq!(warm_invocation["capture_complete"], true);
+    let warm_artifacts = leaf_bin_artifacts(&warm);
+    assert!(
+        warm_artifacts
+            .iter()
+            .any(|artifact| artifact["profile"]["test"] == false && artifact["fresh"] == true),
+        "Cargo did not report the ordinary binary fresh after pruning"
+    );
+    assert!(
+        warm_artifacts
+            .iter()
+            .any(|artifact| artifact["profile"]["test"] == true && artifact["fresh"] == false),
+        "Cargo did not rebuild the pruned test unit"
+    );
+    assert!(
+        warm_invocation["artifacts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|artifact| {
+                artifact["target"]["kind"] == serde_json::json!(["custom-build"])
+                    && artifact["fresh"] == true
+            }),
+        "Cargo did not report the build script fresh after pruning"
+    );
 }
