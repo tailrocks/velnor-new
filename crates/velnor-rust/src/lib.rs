@@ -49,6 +49,7 @@ mod config_trusted;
 mod config_workspace_features;
 mod credentials;
 mod delta_cache;
+mod dependency_closure;
 mod detect;
 mod detect_checks;
 mod doc_steps;
@@ -138,6 +139,8 @@ mod weaken;
 mod weaken_nextest;
 mod weaken_scope;
 mod weaken_targets;
+
+pub use dependency_closure::prove_local_dependency_closure;
 pub use generator_lock::externals_drift;
 pub use image_sources::image_sources_restore;
 pub use lock_scope::SCOPED_LOCKS_HELPER;
