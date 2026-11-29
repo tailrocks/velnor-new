@@ -159,6 +159,7 @@ impl Job<'_> {
             timeout: limits.timeout,
             groups: limits.groups,
             results: ResultsScope::from_message(self.message),
+            stuck: self.stuck.clone(),
         };
         invoke(adapter, call, out).await
     }

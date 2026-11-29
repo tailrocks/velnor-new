@@ -140,6 +140,14 @@ pub(crate) fn live_access(entry: BorrowedFd<'_>, now: u64) -> Option<u64> {
     last_access(entry).filter(|&at| !is_expired(Timestamp(at), Timestamp(now)))
 }
 
+pub(crate) fn is_whole(entry: BorrowedFd<'_>, now: u64) -> Option<u64> {
+    [KEY, VERSION, DATA, MARKER]
+        .iter()
+        .all(|name| regular(entry, name).is_some())
+        .then(|| live_access(entry, now))
+        .flatten()
+}
+
 pub(super) fn check_request(key: &str, version: &str) -> Result<()> {
     ensure!(
         !key.is_empty() && key_units(key) <= MAX_KEY_LENGTH,

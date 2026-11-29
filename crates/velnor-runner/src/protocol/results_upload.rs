@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::fs::File;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use url::Url;
 
 use super::error::sanitize_response_body;
@@ -50,10 +50,17 @@ impl LogBlocks {
     async fn next(&mut self) -> Result<Option<(Vec<u8>, bool)>> {
         let mut block = Vec::with_capacity(BLOCK_SIZE);
         while block.len() < BLOCK_SIZE {
-            if self.reader.read_until(b'\n', &mut block).await? == 0 {
+            let remaining = BLOCK_SIZE - block.len();
+            let read = (&mut self.reader)
+                .take(remaining as u64)
+                .read_until(b'\n', &mut block)
+                .await?;
+            if read == 0 {
                 break;
             }
-            self.lines += 1;
+            if block.last() == Some(&b'\n') || self.reader.fill_buf().await?.is_empty() {
+                self.lines += 1;
+            }
         }
         if block.is_empty() {
             return Ok(None);
