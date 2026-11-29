@@ -2527,7 +2527,7 @@
     "crates/velnor-runner-attestation/Cargo.toml": "343963d31cc676a04e9f3e86baf88e3ab8e5191204dbc6b8af69b0031086c753",
     "crates/velnor-runner-cli/Cargo.toml": "174d66b894b70a323dcc5ca28bf3df3dbe96178a81171d7dc23f7ea45b4e0352",
     "crates/velnor-runner-core/Cargo.toml": "840a5d400de507934a9977b52967e0e593e2e48ca5eadc248fae44cbca6f005e",
-    "crates/velnor-runner-github/Cargo.toml": "2554a74db1c7c02032fb7ec7fad8c8ec56534affaf7a873516ebf4f413ea8251",
+    "crates/velnor-runner-github/Cargo.toml": "27766d1ecf1673bf72bad78d8da083a730f8d700e27987847eae914b150f752b",
     "crates/velnor-runner-host/Cargo.toml": "caab91ce3fd2c5327969066591b97a5cbf3ae0045bdfa6715ff8f8ecc194e525",
     "crates/velnor-runner-image-manifest/Cargo.toml": "88138fa1bdeb8d4db2fbcf5f126cfb43aa182904d1e40ae8a09e848999d6da04",
     "crates/velnor-runner-qualification/Cargo.toml": "ec7d6d10f70bd284156c4f5849d6b3ca6c9fe90eb97f0ac93d79c9d9663ad731",
