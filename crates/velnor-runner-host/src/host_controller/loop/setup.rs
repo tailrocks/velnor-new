@@ -151,7 +151,7 @@ pub(super) async fn bind_connection(
 ) -> Result<(), HostError> {
     let selected = EngineContext {
         engine_id: selected_engine.engine_id().to_owned(),
-        endpoint: config.docker.endpoint.clone(),
+        endpoint: config.docker.endpoint()?.to_owned(),
         platform: config.docker.platform.clone(),
     };
     if !selected_engine.matches_selection(&selected) {
@@ -161,7 +161,7 @@ pub(super) async fn bind_connection(
     scoped
         .bind_engine_context(
             selected_engine.engine_id(),
-            &config.docker.endpoint,
+            config.docker.endpoint()?,
             &config.docker.platform,
         )
         .await?;

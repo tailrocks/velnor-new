@@ -7,7 +7,7 @@ use super::harness::World;
 
 pub(super) fn run(test: &str) -> TestResult<()> {
     let mut at_limit = World::new("T18a", 1, true)?;
-    let contents = padded(&host_toml(&at_limit.root, 1)?, HOST_TOML_LIMIT);
+    let contents = padded(&host_toml(1)?, HOST_TOML_LIMIT);
     assert_eq!(contents.len(), HOST_TOML_LIMIT);
     at_limit.write_host_toml_text(&contents)?;
     at_limit.spawn_controller(test, &[(PASSED_MAX_JOBS, "1")])?;
@@ -20,7 +20,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     assert_eq!(at_limit.finish(30)?, "Ok(Shutdown)");
 
     let mut over = World::new("T18b", 1, true)?;
-    let contents = padded(&host_toml(&over.root, 1)?, HOST_TOML_LIMIT + 1);
+    let contents = padded(&host_toml(1)?, HOST_TOML_LIMIT + 1);
     assert_eq!(contents.len(), HOST_TOML_LIMIT + 1);
     over.write_host_toml_text(&contents)?;
     over.spawn_controller(test, &[(PASSED_MAX_JOBS, "1")])?;
