@@ -21,6 +21,7 @@ use crate::native::Umask;
 use crate::protocol::{BLOCK_BUDGET, RetryDelays, RunnerOs};
 use crate::sandbox::{ApplyArgs, CleanupArgs, SandboxArgs};
 use crate::secret::Secret;
+use crate::started::Started;
 use crate::store::store_root;
 
 const USAGE_ERROR: u8 = 2;
@@ -283,6 +284,7 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
         tool_cache: tool_cache_from_env(),
         os,
         adapters: build_adapters(),
+        started: Started::from_environment(),
     };
     Ok(match run_jit(options).await {
         Ok(_) => ExitCode::SUCCESS,

@@ -27,6 +27,7 @@ pub(super) enum Admission {
 
 pub(super) enum JobExit {
     Exited(ExitStatus),
+    RanAndFailed(ExitStatus),
     Breached(JobBreach),
     Stopped,
     SpawnFailed,
@@ -37,6 +38,7 @@ impl JobExit {
     pub(super) fn describe(&self) -> String {
         match self {
             Self::Exited(status) => format!("exited({status})"),
+            Self::RanAndFailed(status) => format!("failed_after_start({status})"),
             Self::Breached(breach) => format!("breached({breach:?})"),
             Self::Stopped => "stopped".to_owned(),
             Self::SpawnFailed => "spawn_failed".to_owned(),

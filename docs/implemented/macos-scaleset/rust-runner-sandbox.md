@@ -21,7 +21,11 @@ With `--stdin-frames` the host streams two frames over `orb` standard input to t
 
 ## Resource breaches
 
-A breach (any of the kills below) ends the job with exit code 125 and the `velnor:` message on standard error. The parent then writes the typed record `{"breach":"<kind>"}` (`disk`, `foreign_device`, `machine_full`, `processes`, `memory` or `killed`) to `/run/velnor/jobs/<id>/breach.json`. `memory` is a process that the kernel killed at `memory.max`; `killed` is a command that ended with exit 137 without the parent having asked for it, which only a process of the job can cause because the command runs as pid 2 next to the job's own processes. The host reads it only after an exit 125 and treats the job as breached, which is a job failure and not a runner failure: the runner-health breaker (three consecutive failed exits close admission) counts only exits without a record.
+A breach (any of the kills below) ends the job with exit code 125 and the `velnor:` message on standard error. The parent then writes the typed record `{"breach":"<kind>"}` (`disk`, `foreign_device`, `machine_full`, `processes`, `memory` or `killed`) to `/run/velnor/jobs/<id>/breach.json`. `memory` is a process that the kernel killed at `memory.max`; `killed` is a command that ended with exit 137 without the parent having asked for it, which only a process of the job can cause because the command runs as pid 2 next to the job's own processes. The host reads it only after an exit 125 and treats the job as breached, which is a job failure and not a runner failure.
+
+## Runner failures and job failures
+
+A step runs as a process of the same user next to the runner, so it can end the runner with a signal (`kill -SEGV 2`) and the exit status cannot tell the two apart. The runner-health breaker (three consecutive failed exits close admission) therefore counts only a failure before job code runs. The parent gives the runner an inherited pipe and names its descriptor in `VELNOR_SANDBOX_STARTED_FD`; the runner writes one byte to it just before it executes the job, and the parent records `{"started":true}` in `/run/velnor/jobs/<id>/started.json` after the cleanup. The host reads that record after a failed exit that is not 125: no record is a runner failure and counts; a record is a failure of the job, which counts as a healthy runner and resets the count. A record that cannot be read counts as started. A step can forge the byte only after job code already runs.
 
 ## Network
 

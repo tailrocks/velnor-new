@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{BreachRecord, JobBreach};
+use super::{BreachRecord, JobBreach, started_from};
+use crate::error::RustRunnerFailure;
 
 #[test]
 fn every_kind_the_sandbox_records_is_a_breach_and_an_unknown_one_is_not() {
@@ -28,4 +29,12 @@ fn every_kind_the_sandbox_records_is_a_breach_and_an_unknown_one_is_not() {
             "{broken}"
         );
     }
+}
+
+#[test]
+fn only_a_missing_record_proves_the_runner_failed_before_the_job_started() {
+    assert!(!started_from(Ok(None)));
+    assert!(started_from(Ok(Some(br#"{"started":true}"#.to_vec()))));
+    assert!(started_from(Ok(Some(b"garbled".to_vec()))));
+    assert!(started_from(Err(RustRunnerFailure::OrbUnavailable)));
 }

@@ -13,5 +13,6 @@ pub mod protocol;
 pub mod runner_json;
 pub mod sandbox;
 pub mod secret;
+pub mod started;
 mod store;
 mod width;

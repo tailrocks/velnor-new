@@ -15,7 +15,7 @@ const FAILING: &str = "FAKE_RUNNER_EXIT=1\n";
 const HELD: &str = "FAKE_RUNNER_HOLD=1\n";
 const BREACHING: &str = "FAKE_RUNNER_EXIT=125\nFAKE_RUNNER_BREACH=disk\n";
 
-fn proven(world: &World, job: u64) {
+pub(super) fn proven(world: &World, job: u64) {
     world.wait_for_event("the proof of a job", 60, |events| {
         events.iter().any(|event| {
             event.label == "runner.delete"
@@ -25,7 +25,7 @@ fn proven(world: &World, job: u64) {
     });
 }
 
-fn held(world: &World, count: usize) -> u64 {
+pub(super) fn held(world: &World, count: usize) -> u64 {
     world.wait_for_event("a held job", 60, |events| {
         events.iter().filter(|event| event.label == "jit").count() >= count
     });
@@ -36,7 +36,7 @@ fn held(world: &World, count: usize) -> u64 {
     job
 }
 
-fn queue(world: &World, number: u64) -> TestResult<()> {
+pub(super) fn queue(world: &World, number: u64) -> TestResult<()> {
     world.queue_message(
         100 + number,
         &[push_offer(number, 10_000 + number, "main", WORKFLOW)],
@@ -51,7 +51,7 @@ fn replace_binary(world: &World) -> TestResult<()> {
     Ok(())
 }
 
-fn failed(world: &World, count: usize) -> u64 {
+pub(super) fn failed(world: &World, count: usize) -> u64 {
     world.wait_for_event("a failed job", 60, |events| {
         events.iter().filter(|event| event.label == "jit").count() >= count
     });

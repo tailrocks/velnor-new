@@ -121,7 +121,7 @@ The JIT and the trusted facts of the launch never go into a file, a share or an 
 
 The facts come from the launch grant, which the controller verified against GitHub: the repository, the commit, the run, the event and, for a pull request, its number, its base branch and the fact that its head is in the same repository. A grant that cannot give them (a pull request from another repository, an event ref of another kind) launches nothing: the reservation ends as a failed start and its cleanup proof runs.
 
-There is no launch gate and no switch that opens one: a launch is the sandbox or it does not happen. The sandbox exit status `125` plus a record in `/run/velnor/jobs/<n>/breach.json` means the sandbox killed the job for a breach (disk, a foreign device, a full machine, too many processes, memory or a kill from inside). The host reads that record with the same root command builder, only after an exit of 125, and counts it as a failed job and not as a failed runner.
+There is no launch gate and no switch that opens one: a launch is the sandbox or it does not happen. The sandbox exit status `125` plus a record in `/run/velnor/jobs/<n>/breach.json` means the sandbox killed the job for a breach (disk, a foreign device, a full machine, too many processes, memory or a kill from inside). The host reads that record with the same root command builder, only after an exit of 125, and counts it as a failed job and not as a failed runner. A failed exit of any other status counts toward the runner-health breaker only when `/run/velnor/jobs/<n>/started.json` does not exist (see [the sandbox](rust-runner-sandbox.md#runner-failures-and-job-failures)).
 
 ## Job directories
 

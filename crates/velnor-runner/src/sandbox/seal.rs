@@ -13,6 +13,7 @@ use rustix::thread::{CapabilitySet, capabilities, capability_is_in_bounding_set}
 use rustix::thread::{remove_capability_from_bounding_set, set_capabilities};
 
 use super::{JOB_WORK, Layout, seccomp};
+use crate::started::FD_ENV;
 
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const FILE_SIZE_LIMIT: u64 = 16 << 30;
@@ -82,7 +83,8 @@ fn start(layout: &Layout, command: &[String]) -> Result<Child> {
     let (program, arguments) = command
         .split_first()
         .context("the sandbox has no command")?;
-    Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(arguments)
         .env_clear()
         .env("PATH", PATH)
@@ -90,9 +92,11 @@ fn start(layout: &Layout, command: &[String]) -> Result<Child> {
         .env("TMPDIR", "/tmp")
         .current_dir(JOB_WORK)
         .gid(layout.gid)
-        .uid(layout.uid)
-        .spawn()
-        .with_context(|| format!("start {program}"))
+        .uid(layout.uid);
+    if let Some(descriptor) = std::env::var_os(FD_ENV) {
+        command.env(FD_ENV, descriptor);
+    }
+    command.spawn().with_context(|| format!("start {program}"))
 }
 
 fn reap(main: Pid) -> Result<i32> {

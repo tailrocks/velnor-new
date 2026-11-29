@@ -21,6 +21,7 @@ async fn supervise(
         status = job.wait() => if let Ok(status) = status {
             match job.breach(status).await {
                 Some(breach) => JobExit::Breached(breach),
+                None if !status.success() && job.started().await => JobExit::RanAndFailed(status),
                 None => JobExit::Exited(status),
             }
         } else {
@@ -76,10 +77,12 @@ impl Run<'_> {
     }
 
     pub(super) fn note_exit(&mut self, exit: &JobExit, binary: &str) {
-        let JobExit::Exited(status) = exit else {
-            return;
+        let healthy = match exit {
+            JobExit::Exited(status) => status.success(),
+            JobExit::RanAndFailed(_) => true,
+            _ => return,
         };
-        if let Some(failures) = self.runner.exited(status.success(), binary) {
+        if let Some(failures) = self.runner.exited(healthy, binary) {
             eprintln!(
                 "rust-runner closing admission after {failures} consecutive failed runner exits until the runner binary changes or the daemon restarts"
             );

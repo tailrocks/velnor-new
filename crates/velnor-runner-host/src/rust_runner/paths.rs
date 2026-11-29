@@ -32,6 +32,7 @@ impl fmt::Display for ReservationId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JobPaths {
     guest_breach_file: String,
+    guest_started_file: String,
     guest_work_dir: String,
 }
 
@@ -39,12 +40,17 @@ impl JobPaths {
     pub(crate) fn of(reservation: ReservationId) -> Self {
         Self {
             guest_breach_file: format!("{GUEST_JOBS}/{reservation}/breach.json"),
+            guest_started_file: format!("{GUEST_JOBS}/{reservation}/started.json"),
             guest_work_dir: format!("{GUEST_GEN}/work/{reservation}"),
         }
     }
 
     pub(crate) fn guest_breach_file(&self) -> &str {
         &self.guest_breach_file
+    }
+
+    pub(crate) fn guest_started_file(&self) -> &str {
+        &self.guest_started_file
     }
 
     pub(crate) fn guest_work_dir(&self) -> &str {

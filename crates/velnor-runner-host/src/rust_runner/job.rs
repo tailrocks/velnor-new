@@ -35,6 +35,11 @@ struct BreachRecord {
     breach: JobBreach,
 }
 
+#[derive(serde::Deserialize)]
+struct StartedRecord {
+    started: bool,
+}
+
 #[must_use]
 #[derive(Debug)]
 pub struct RunningJob {
@@ -126,6 +131,14 @@ impl RunningJob {
             .flatten()
     }
 
+    pub(crate) async fn started(&self) -> bool {
+        let launcher = self.launcher.clone();
+        let reservation = self.reservation;
+        tokio::task::spawn_blocking(move || launcher.read_started(reservation))
+            .await
+            .unwrap_or(true)
+    }
+
     pub async fn stop(mut self) -> Result<(), HostError> {
         if let Some(pid) = self.child.id().and_then(|id| i32::try_from(id).ok())
             && let Some(group) = Pid::from_raw(pid)
@@ -139,18 +152,34 @@ impl RunningJob {
     }
 }
 
-impl RustRunnerLauncher {
-    fn read_breach(&self, reservation: ReservationId) -> Option<JobBreach> {
-        let mut command = self.guest();
-        command
-            .arg("/usr/bin/cat")
-            .arg(JobPaths::of(reservation).guest_breach_file());
-        let finished = orb::run(command, self.deadline, true).ok()?;
-        if !finished.status.success() {
-            return None;
+fn started_from(read: Result<Option<Vec<u8>>, RustRunnerFailure>) -> bool {
+    match read {
+        Ok(None) => false,
+        Ok(Some(record)) => {
+            serde_json::from_slice::<StartedRecord>(&record).map_or(true, |record| record.started)
         }
-        serde_json::from_slice::<BreachRecord>(&finished.stdout)
+        Err(_) => true,
+    }
+}
+
+impl RustRunnerLauncher {
+    fn read_record(&self, guest_file: &str) -> Result<Option<Vec<u8>>, RustRunnerFailure> {
+        let mut command = self.guest();
+        command.arg("/usr/bin/cat").arg(guest_file);
+        let finished = orb::run(command, self.deadline, true)?;
+        Ok(finished.status.success().then_some(finished.stdout))
+    }
+
+    fn read_breach(&self, reservation: ReservationId) -> Option<JobBreach> {
+        let record = self
+            .read_record(JobPaths::of(reservation).guest_breach_file())
+            .ok()??;
+        serde_json::from_slice::<BreachRecord>(&record)
             .ok()
             .map(|record| record.breach)
+    }
+
+    fn read_started(&self, reservation: ReservationId) -> bool {
+        started_from(self.read_record(JobPaths::of(reservation).guest_started_file()))
     }
 }

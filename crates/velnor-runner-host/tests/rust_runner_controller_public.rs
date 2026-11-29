@@ -47,6 +47,8 @@ mod signals;
 mod slot;
 #[path = "rust_runner_controller_public/source.rs"]
 mod source;
+#[path = "rust_runner_controller_public/started.rs"]
+mod started;
 #[path = "rust_runner_controller_public/startup.rs"]
 mod startup;
 #[path = "rust_runner_controller_public/sweep.rs"]
@@ -135,6 +137,10 @@ public_test!(
 public_test!(
     rust_runner_controller_degrades_after_three_failed_runner_exits,
     runners::counts_failures_not_breaches
+);
+public_test!(
+    rust_runner_controller_stays_open_after_three_runner_failures_that_began_the_job,
+    started::failures_after_the_job_started_leave_admission_open
 );
 public_test!(
     rust_runner_controller_keeps_the_runner_health_across_a_config_reload,

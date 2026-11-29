@@ -16,6 +16,7 @@ use super::tree::directory_flags;
 
 pub(super) const TRUSTED_FILE: &str = "trusted.json";
 pub(super) const BREACH_FILE: &str = "breach.json";
+pub(super) const STARTED_FILE: &str = "started.json";
 
 const PRIVATE: u32 = 0o700;
 const GROUP_AND_OTHERS: u32 = 0o077;

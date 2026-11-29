@@ -244,6 +244,23 @@ pub(crate) fn breach_record(sandbox: &Sandbox) -> String {
     std::fs::read_to_string(run_dir(sandbox).join("breach.json")).unwrap_or_default()
 }
 
+pub(crate) fn started_record(sandbox: &Sandbox) -> String {
+    std::fs::read_to_string(run_dir(sandbox).join("started.json")).unwrap_or_default()
+}
+
+pub(crate) fn stopped_processes(sandbox: &Sandbox) -> usize {
+    std::fs::read_to_string(cgroup(sandbox).join("cgroup.procs"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|pid| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+                stat.rsplit_once(") ")
+                    .is_some_and(|(_, rest)| rest.starts_with('T'))
+            })
+        })
+        .count()
+}
+
 pub(crate) fn killed_with(sandbox: &Sandbox, script: &[&str], message: &str, kind: &str) {
     let output = sandbox.run(script);
     let log = text(&output);

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{ExitCode, ExitStatus, Stdio};
@@ -16,6 +17,7 @@ use super::jit::Jit;
 use super::trusted::Header;
 use super::watch::{Breach, Limits, WATCH_EVERY, Watch};
 use super::{Layout, cleanup, dirs, net, run_dir};
+use crate::started::{self, FD_ENV, Watch as StartedWatch};
 
 const SETPRIV: &str = "/usr/bin/setpriv";
 const NSENTER: &str = "/usr/bin/nsenter";
@@ -98,6 +100,7 @@ impl Interrupts {
 struct Finished {
     status: ExitStatus,
     breach: Option<Breach>,
+    started: StartedWatch,
 }
 
 async fn launch(
@@ -114,13 +117,16 @@ async fn launch(
     };
     let runner = std::env::current_exe().context("find the runner binary")?;
     let mut interrupts = Interrupts::listen()?;
+    let (announce, started) = started::pipe()?;
     let mut child = tokio::process::Command::new(SETPRIV)
         .args(chain(layout, &runner, &args.command)?)
         .env_clear()
+        .env(FD_ENV, announce.as_raw_fd().to_string())
         .stdin(stdin)
         .kill_on_drop(true)
         .spawn()
         .context("start the sandbox")?;
+    drop(announce);
     let limits = Limits {
         disk_gib: args.disk_limit_gib,
         floor_gib: args.machine_floor_gib,
@@ -143,7 +149,7 @@ async fn launch(
                         tokio::task::block_in_place(|| watch.settle(layout, cgroup, &limits))
                     };
                 }
-                return Ok(Finished { status, breach });
+                return Ok(Finished { status, breach, started });
             }
             () = interrupts.next() => {
                 if asked {
@@ -186,12 +192,22 @@ async fn supervise(args: &SandboxArgs, delivery: Option<Delivery>) -> Result<Fin
     launch(args, &layout, &cgroup, jit).await
 }
 
-fn record(reservation: u64, breach: Breach) {
-    let body = serde_json::json!({ "breach": breach.kind() }).to_string();
-    if let Err(error) = run_dir::create(reservation)
-        .and_then(|()| run_dir::write(reservation, run_dir::BREACH_FILE, body.as_bytes()))
-    {
-        eprintln!("velnor sandbox: could not record the breach: {error:#}");
+fn record(reservation: u64, breach: Option<Breach>, started: bool) {
+    if breach.is_none() && !started {
+        return;
+    }
+    let written = run_dir::create(reservation).and_then(|()| {
+        if let Some(breach) = breach {
+            let body = serde_json::json!({ "breach": breach.kind() }).to_string();
+            run_dir::write(reservation, run_dir::BREACH_FILE, body.as_bytes())?;
+        }
+        if started {
+            run_dir::write(reservation, run_dir::STARTED_FILE, b"{\"started\":true}")?;
+        }
+        Ok(())
+    });
+    if let Err(error) = written {
+        eprintln!("velnor sandbox: could not record the outcome: {error:#}");
     }
 }
 
@@ -204,9 +220,9 @@ pub async fn run(args: &SandboxArgs) -> Result<ExitCode> {
     let outcome = supervise(args, delivery).await;
     let cleaned = cleanup::reservation(args.reservation);
     let finished = outcome?;
+    record(args.reservation, finished.breach, finished.started.seen());
     if let Some(breach) = finished.breach {
         eprintln!("{}", breach.message(args.disk_limit_gib));
-        record(args.reservation, breach);
         return Ok(ExitCode::from(BREACH_EXIT));
     }
     cleaned?;
