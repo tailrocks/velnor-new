@@ -160,6 +160,7 @@ mod native_checkout_expression;
 mod native_checkout_facts;
 mod native_checkout_inputs;
 mod native_checkout_layout;
+mod native_checkout_lease;
 mod native_checkout_links;
 mod native_checkout_marker;
 mod native_checkout_mirror;
