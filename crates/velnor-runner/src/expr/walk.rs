@@ -194,7 +194,7 @@ impl<'a> Walk<'a> {
     }
 
     fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, GlobError> {
-        match fs::canonicalize(path) {
+        match self.seam.canonicalize(path) {
             Err(error) if error.raw_os_error() == Some(Errno::INVAL.raw_os_error()) => {
                 Err(GlobError::replaced(path))
             }
