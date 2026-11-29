@@ -16,7 +16,7 @@ use crate::exec::{
     AdapterRegistry, JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env,
 };
 use crate::job_message::AgentJobRequestMessage;
-use crate::lifecycle::{RunJitOptions, run_jit};
+use crate::lifecycle::{AdapterSource, RunJitOptions, run_jit};
 use crate::native::Umask;
 use crate::protocol::{BLOCK_BUDGET, RetryDelays, RunnerOs};
 use crate::secret::Secret;
@@ -99,18 +99,27 @@ pub struct ExecArgs {
     pub trusted: Option<PathBuf>,
 }
 
-fn store_writer(args: &ExecArgs, message: &AgentJobRequestMessage) -> Result<StoreWriter> {
-    let facts = match &args.trusted {
-        Some(path) => {
-            let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-            TrustedFacts::parse(&bytes)?
-        }
-        None => match TrustedFacts::from_job_message(message) {
-            Ok(facts) => facts,
-            Err(error) => return Ok(StoreWriter::Unavailable(error.to_string())),
-        },
+fn message_adapters(message: &AgentJobRequestMessage, umask: Umask) -> AdapterRegistry {
+    match TrustedFacts::from_job_message(message) {
+        Ok(facts) => crate::native::registry(
+            StoreWriter::InProcess(Broker::new(facts, store_root())),
+            umask,
+        ),
+        Err(error) => crate::native::registry(StoreWriter::Unavailable(error.to_string()), umask),
+    }
+}
+
+fn adapters_for(
+    message: &AgentJobRequestMessage,
+    trusted: Option<&Path>,
+    umask: Umask,
+) -> Result<AdapterRegistry> {
+    let Some(path) = trusted else {
+        return Ok(message_adapters(message, umask));
     };
-    Ok(StoreWriter::InProcess(Broker::new(facts, store_root())))
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let store = StoreWriter::InProcess(Broker::new(TrustedFacts::parse(&bytes)?, store_root()));
+    Ok(crate::native::registry(store, umask))
 }
 
 fn absolute(path: &Path) -> Result<PathBuf> {
@@ -203,8 +212,7 @@ async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
     let (options, _scratch) = options(args)?;
     let mut signals = Signals::listen()?;
     let cancel = JobCancel::new();
-    let store = store_writer(args, &message)?;
-    let adapters = crate::native::registry(store, umask);
+    let adapters = adapters_for(&message, args.trusted.as_deref(), umask)?;
     let mut sink = StdoutSink;
     let job = run_job(&message, &options, &adapters, &mut sink, cancel.clone());
     let escalation = async {
@@ -222,10 +230,6 @@ async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
             Ok(ExitCode::from(FORCED_EXIT))
         }
     }
-}
-
-fn build_adapters() -> AdapterRegistry {
-    AdapterRegistry::empty()
 }
 
 fn read_jit_file(path: &str) -> Result<String> {
@@ -269,7 +273,7 @@ fn jit_value(source: &str) -> Result<String> {
     Ok(text.trim().to_owned())
 }
 
-async fn run_command(args: &RunArgs) -> Result<ExitCode> {
+async fn run_command(args: &RunArgs, umask: Umask) -> Result<ExitCode> {
     let jit = Secret::new(jit_value(args.jit.expose())?);
     let os = RunnerOs::detect()?;
     let shutdown = cancel_on_signal()?;
@@ -290,7 +294,7 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
         retry_delays: RetryDelays::default(),
         tool_cache: tool_cache_from_env()?,
         os,
-        adapters: build_adapters(),
+        adapters: AdapterSource::new(move |message| message_adapters(message, umask)),
     };
     Ok(match run_jit(options).await {
         Ok(_) => ExitCode::SUCCESS,
@@ -310,7 +314,7 @@ fn run(cli: &Cli) -> Result<ExitCode> {
         .context("start the async runtime")?;
     let code = match &cli.command {
         Command::Exec(args) => runtime.block_on(exec(args, umask)),
-        Command::Run(args) => runtime.block_on(run_command(args)),
+        Command::Run(args) => runtime.block_on(run_command(args, umask)),
     };
     runtime.shutdown_background();
     code

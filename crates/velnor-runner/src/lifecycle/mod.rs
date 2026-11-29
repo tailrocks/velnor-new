@@ -55,7 +55,23 @@ pub struct RunJitOptions {
     pub retry_delays: RetryDelays,
     pub tool_cache: Option<PathBuf>,
     pub os: RunnerOs,
-    pub adapters: AdapterRegistry,
+    pub adapters: AdapterSource,
+}
+
+pub struct AdapterSource(Box<dyn Fn(&AgentJobRequestMessage) -> AdapterRegistry + Send + Sync>);
+
+impl AdapterSource {
+    pub fn new(
+        build: impl Fn(&AgentJobRequestMessage) -> AdapterRegistry + Send + Sync + 'static,
+    ) -> Self {
+        Self(Box::new(build))
+    }
+}
+
+impl std::fmt::Debug for AdapterSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdapterSource")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -280,9 +296,10 @@ async fn run_and_report(
         options.feed_flush_interval,
     )
     .spawn(events);
+    let adapters = (options.adapters.0)(message);
     let mut deadline = std::pin::pin!(cancel_deadline(&cancel, &grace));
     let run = tokio::select! {
-        run = run_job(message, run_options, &options.adapters, &mut sink, cancel.clone()) => Some(run),
+        run = run_job(message, run_options, &adapters, &mut sink, cancel.clone()) => Some(run),
         () = deadline.as_mut() => None,
     };
     drop(sink);
