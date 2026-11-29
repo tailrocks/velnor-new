@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_resource_probe::workflow_ref::split;
+
 use super::WorkflowRun;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +72,7 @@ pub(super) fn workflow_source<'a>(
 }
 
 fn parse(value: &str) -> Option<ParsedWorkflowRef<'_>> {
-    let (path, reference) = value.split_once('@')?;
+    let (path, reference) = split(value)?;
     if invalid_text(reference) || (!reference.starts_with("refs/") && !valid_commit_sha(reference))
     {
         return None;
@@ -101,9 +103,8 @@ fn workflow_path_matches(
     explicit_reference: Option<&str>,
     source_sha: Option<&str>,
 ) -> bool {
-    let (api_path, api_revision) = api_ref
-        .split_once('@')
-        .map_or((api_ref, None), |(path, revision)| (path, Some(revision)));
+    let (api_path, api_revision) =
+        split(api_ref).map_or((api_ref, None), |(path, revision)| (path, Some(revision)));
     let Some((api_owner, api_repository, api_workflow_path)) =
         api_identity(api_path, fallback_repository)
     else {

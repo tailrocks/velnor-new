@@ -7,6 +7,7 @@ use super::super::{
 };
 use super::{ComparedHookSourceFacts, HookSourceError, UntrustedHookSourceInput, compare_pull};
 use crate::{CompleteSourceMetadata, Transport};
+use velnor_resource_probe::workflow_ref::split;
 
 pub fn compare_hook_source<T>(
     transport: &mut T,
@@ -89,17 +90,12 @@ fn verify_root_ref(
     run: &WorkflowRun,
     expected: RepositoryTarget<'_>,
 ) -> Result<(), HookSourceError> {
-    let (path, reference) = input
-        .workflow_ref
-        .split_once('@')
-        .ok_or(HookSourceError::InvalidInput)?;
+    let (path, reference) = split(&input.workflow_ref).ok_or(HookSourceError::InvalidInput)?;
     let prefix = format!("{}/{}", expected.owner, expected.name);
     let workflow_path = path
         .strip_prefix(&format!("{prefix}/"))
         .ok_or(HookSourceError::Mismatch)?;
-    let (api_path, api_reference) = run
-        .path
-        .split_once('@')
+    let (api_path, api_reference) = split(&run.path)
         .map_or((run.path.as_str(), None), |(path, reference)| {
             (path, Some(reference))
         });
@@ -217,10 +213,10 @@ fn verify_job_workflow(
 }
 
 fn same_workflow_source(root: &str, job: &str) -> bool {
-    let Some((root_path, root_reference)) = root.split_once('@') else {
+    let Some((root_path, root_reference)) = split(root) else {
         return false;
     };
-    let Some((job_path, job_reference)) = job.split_once('@') else {
+    let Some((job_path, job_reference)) = split(job) else {
         return false;
     };
     let Some((root_owner, root_repository, root_file)) = workflow_identity(root_path) else {
