@@ -16,9 +16,10 @@ impl SourceFault {
 
     pub(crate) const fn lookup(error: WorkflowRunError) -> Self {
         match error {
-            WorkflowRunError::Uncertain | WorkflowRunError::HttpStatus(408 | 429) => {
-                Self::Retryable("source_api_unavailable")
-            }
+            WorkflowRunError::Uncertain
+            | WorkflowRunError::Malformed
+            | WorkflowRunError::ResponseTooLarge
+            | WorkflowRunError::HttpStatus(408 | 429) => Self::Retryable("source_api_unavailable"),
             _ => Self::Final(HostError::Identity),
         }
     }
@@ -43,3 +44,7 @@ impl From<HostError> for SourceFault {
         Self::Final(error)
     }
 }
+
+#[cfg(test)]
+#[path = "fault/tests.rs"]
+mod tests;

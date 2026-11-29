@@ -204,6 +204,49 @@ pub(super) fn merge_groups(test: &str) -> TestResult<()> {
 }
 
 #[test]
+fn an_unreadable_pull_request_answer_defers_the_offer_and_the_redelivery_is_admitted()
+-> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let test =
+        "source::an_unreadable_pull_request_answer_defers_the_offer_and_the_redelivery_is_admitted";
+    let mut world = World::new("T2d", 1, true)?;
+    world.write_host_toml_text(&repository_pull_request_host_toml()?)?;
+    world.script_refusals(
+        &json!({"pull.get": {"after_session": true, "replies": [{"raw": "not json"}]}}),
+    )?;
+    world.queue_message(41, &[pull_offer(1, 4001, 7, None)])?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event_unless(
+        "the pull request offer to be acquired after its redelivery",
+        60,
+        |_| acquire_ids(&world) == ["1"],
+        |events| {
+            let acquired = events.iter().any(|event| event.label == "acquire");
+            let deleted = events
+                .iter()
+                .any(|event| event.label == "message.delete" && event.field("id") == "41");
+            (deleted && !acquired)
+                .then(|| "message 41 was deleted although its check was unreadable".to_owned())
+        },
+    );
+    let reads = world.gh("pull.get");
+    assert!(reads.len() >= 2, "{reads:?}");
+    assert_eq!(reads[0].field("unreadable"), "true");
+    assert!(
+        world
+            .child_stderr()
+            .lines()
+            .any(|line| line == "source_admission=deferred reason=source_api_unavailable")
+    );
+    world.stop()?;
+    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    Ok(())
+}
+
+#[test]
 fn rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks() -> TestResult<()>
 {
     if let Some(root) = super::child_root() {
