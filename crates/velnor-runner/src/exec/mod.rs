@@ -7,7 +7,7 @@ mod commands;
 mod context;
 mod contexts;
 mod encode;
-mod env_files;
+pub(crate) mod env_files;
 mod evaluate;
 mod execute;
 mod facts;

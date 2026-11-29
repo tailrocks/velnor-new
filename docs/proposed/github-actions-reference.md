@@ -74,7 +74,7 @@ upstream mechanism the code copies.
 
 | Behavior | Upstream source |
 | --- | --- |
-| Every run-service call makes at most 5 attempts with a random 5 to 15 second back-off. The completion repeats that round up to 5 times, so a persistent failure sends 25 requests, as `JobRunner.CompleteJobAsync` loops 5 times around `RunServer.CompleteJobAsync`. Upstream waits a fixed 5 seconds between those rounds; Velnor waits its randomised retry delay of 5 to 15 seconds. Acquire does not retry a typed 404, 409 or 422. Completion does not retry a 401 or a typed 404. Renew does not retry a typed 404. Everything else is retried, including a 400 and a dropped connection. | `src/Runner.Common/RunServer.cs` lines 63-102, `src/Runner.Common/RunnerService.cs` lines 71-110, `src/Runner.Worker/JobRunner.cs` `CompleteJobAsync` (`IRunServer` overload) |
+| Every run-service call makes at most 5 attempts with a random 5 to 15 second back-off. The completion repeats that round up to 5 times, so a persistent failure sends 25 requests, as `JobRunner.CompleteJobAsync` loops 5 times around `RunServer.CompleteJobAsync`. Upstream waits a fixed 5 seconds between those rounds; Velnor waits its randomised retry delay of 5 to 15 seconds. Acquire does not retry a typed 404, 409 or 422, and Velnor also ends on a 400, a 403 and any other status but 401, 408, 429 and 5xx (deviation 13 below). Completion does not retry a 401 or a typed 404. Renew does not retry a typed 404. Everything else is retried, including a dropped connection. | `src/Runner.Common/RunServer.cs` lines 63-102, `src/Runner.Common/RunnerService.cs` lines 71-110, `src/Runner.Worker/JobRunner.cs` `CompleteJobAsync` (`IRunServer` overload) |
 | A run-service error is typed only when its body has `source` equal to `actions-run-service`. The body `statusCode`, not the HTTP status, decides. A completion that gets a typed 404 fails as job not found, as upstream records the job-not-found exception and fails; `RunServiceClient::complete_job` returns that error, and the lifecycle accepts it as a deliberate deviation (see below). A 404 with another or no `source` is an ordinary retried error. | `src/Sdk/RSWebApi/RunServiceHttpClient.cs` lines 100-112, 165-172, 212-219, 237-256 |
 | A broker error is typed only when its body has `source` equal to `actions-broker-listener`. Poll types `RunnerNotFound`, `RunnerVersionTooOld`, `HostedRunnerDeprovisioned` and `RunnerSessionInvalid`. Acknowledge types `AcknowledgeJobNotFound` and `RunnerNotFound`. Every other broker error is untyped. | `src/Sdk/WebApi/WebApi/BrokerHttpClient.cs` lines 116-133, 268-276, 285-304; `src/Sdk/RSWebApi/Contracts/BrokerErrorKind.cs` |
 | Session creation maps 403 to access denied and 409 to a session conflict, and does not retry. | `src/Sdk/WebApi/WebApi/BrokerHttpClient.cs` lines 157-167 |
@@ -84,11 +84,11 @@ upstream mechanism the code copies.
 
 Deliberate deviations:
 
-- The crate has no logger. A mask hint with an unsupported type parses to
+1. The crate has no logger. A mask hint with an unsupported type parses to
   `MaskKind::Unsupported` and carries the spelling from the wire. The worker
   that consumes the job message writes the "Unsupported mask type" line and
   skips the hint.
-- A mask `type` that is a float, boolean, null, object, array or an unknown
+2. A mask `type` that is a float, boolean, null, object, array or an unknown
   name fails the job message, as upstream's string-enum converter does
   (`VssJsonMediaTypeFormatter.cs` line 87, `StringUtil.cs` lines 12-18,
   35-38). A string that trims to an `i32` parses as that number. Any other
@@ -101,14 +101,14 @@ Deliberate deviations:
   integer parses to `MaskKind::Unsupported`, and a missing `type` parses to
   `Unsupported("0")`, the enum default. The names Variable and Regex match
   case-insensitively.
-- The parser maps `Variable` to `MaskKind::Variable`. The consumer decides
+3. The parser maps `Variable` to `MaskKind::Variable`. The consumer decides
   what to do with it.
-- A completion treats the first HTTP 401 as fatal. Upstream's HTTP handler
+4. A completion treats the first HTTP 401 as fatal. Upstream's HTTP handler
   first invalidates the token and repeats the request with a fresh one, and
   raises the unauthorized exception only when that fails
   (`src/Sdk/Common/Common/RawHttpMessageHandler.cs` lines 175-217). The crate
   has no token provider, so refreshing the token belongs to its caller.
-- The lifecycle treats a completion that gets a typed job-not-found answer as
+5. The lifecycle treats a completion that gets a typed job-not-found answer as
   success, after one stderr line (`the service already observed the job as
   terminal`). Upstream breaks the retry loop on
   `TaskOrchestrationJobNotFoundException` and then throws the collected
@@ -119,7 +119,7 @@ Deliberate deviations:
   protocol-level non-event, and the result of the job on GitHub does not depend
   on this exit. A wrong plan id or job id also yields job-not-found, so the
   same answer hides a malformed completion request.
-- An acquire whose 2xx response has no JSON object (an empty body, a
+6. An acquire whose 2xx response has no JSON object (an empty body, a
   non-JSON body, `null` or an array) or whose JSON object fails the typed
   `AgentJobRequestMessage` parse is a transient failure, and is retried under
   the acquire policy. Upstream's `ReadContentAsAsync` returns `null` for a
@@ -129,7 +129,7 @@ Deliberate deviations:
   parse error (`src/Sdk/WebApi/WebApi/RawHttpClientBase.cs` lines 261-285;
   `src/Runner.Common/RunServer.cs` lines 63-71; `src/Runner.Common/RunnerService.cs`
   lines 71-110; `src/Runner.Listener/JobDispatcher.cs` lines 89-91).
-- An OAuth token exchange yields a token only for HTTP 200. Upstream treats a
+7. An OAuth token exchange yields a token only for HTTP 200. Upstream treats a
   200, or a 400 with a JSON body, as a valid response and checks `access_token`
   first: a non-empty `access_token` issues a token even when the same response
   carries `error`, and only an empty one falls through to the `error` branch.
@@ -139,10 +139,10 @@ Deliberate deviations:
   lines 99-102, `IsValidTokenResponse`; `src/Sdk/WebApi/WebApi/OAuth/VssOAuthTokenProvider.cs`
   lines 138-170, `OnGetTokenAsync`). A 400 carrying `error` still maps to the
   token error, and `invalid_client` still means the registration is gone.
-- The acquire typed-parse error names the failure category, the line and the
+8. The acquire typed-parse error names the failure category, the line and the
   column, and the JSON path of the field. It never repeats the offending value,
   because serde's own message quotes it and the body can carry a secret.
-- The run-service, Distributed Task, feed and results clients accept only an
+9. The run-service, Distributed Task, feed and results clients accept only an
   HTTPS URL on `*.actions.githubusercontent.com` with no port, query or
   fragment. GitHub Enterprise Server hands the runner
   `https://[hostname]/_services/pipelines/` endpoints (`docs/checks/actions.md`)
@@ -150,7 +150,7 @@ Deliberate deviations:
   (`src/Runner.Worker/JobRunner.cs` lines 66-107). `velnor-runner` runs this
   repository's jobs on github.com (`docs/goals.md`), so those endpoints are
   refused by design.
-- `TimelineRecord` carries the record state and the three issue counters, not
+10. `TimelineRecord` carries the record state and the three issue counters, not
   `Issues` or `Variables`. Upstream sends those two collections only through
   the Distributed Task job server, and skips that update for a run-service job
   (`src/Runner.Worker/JobRunner.cs` lines 66-85 start the queue with
@@ -158,14 +158,27 @@ Deliberate deviations:
   696-698 guard `UpdateTimelineRecordsAsync` with `!_resultsServiceOnly`). A
   run-service job reports annotations, with `rawDetails`, and outputs in
   `completejob` (`src/Runner.Worker/JobRunner.cs` line 332).
-- `AgentJobRequestMessage.variables` is a case-sensitive map. Upstream's wire
-  message also deserializes into a plain dictionary; the case-insensitive
-  store is `Runner.Worker.Variables`, a `ConcurrentDictionary` with
-  `StringComparer.OrdinalIgnoreCase` (`src/Runner.Worker/Variables.cs` line
-  17). The step executor that builds that store owns the case folding.
-- Step-update and blob uploads to the results service make 3 attempts with a
+11. `AgentJobRequestMessage.variables` keeps the wire order of the job message
+  and resolves a name case-insensitively with the last entry winning.
+  Upstream's wire message deserializes into a plain dictionary, and the
+  case-insensitive store is `Runner.Worker.Variables`, a
+  `ConcurrentDictionary` with `StringComparer.OrdinalIgnoreCase`, filled in
+  wire order so a later case variant overwrites an earlier one
+  (`src/Runner.Worker/Variables.cs` lines 25-51 at v2.338.2). Every reader
+  here goes through `Variables`: lookups use `get`, the `secrets` context
+  uses `effective` (so a later non-secret variant hides an earlier secret,
+  as upstream's `ToSecretsContext` iterates the deduplicated store), and
+  masking uses `iter` so a shadowed secret value is still masked.
+12. Step-update and blob uploads to the results service make 3 attempts with a
   200 ms step between them. This is Velnor's policy; it is not copied from
   upstream.
+13. An acquire retries a 401, a 408, a 429, a 5xx, a dropped connection and a
+  malformed 2xx body, and ends on every other status, including a 400 and a
+  403. Upstream retries every status except the typed 404, 409 and 422
+  (`src/Runner.Common/RunServer.cs` lines 63-71), so it also retries a 400
+  and a 403. Velnor ends on those because the same request fails the same way
+  again. It keeps retrying a 401 because each attempt exchanges a fresh token
+  before it sends, so a later attempt can succeed.
 
 ### Scale-set message delivery assumed by the rust-runner controller tests
 
@@ -407,7 +420,7 @@ These facts hold for runner v2.338.2 ([`d1eb12d4`](https://github.com/actions/ru
 - **Job defaults.** Every `Defaults` entry is evaluated once at job setup with the job-level contexts, and an entry that has `run` replaces the whole run dictionary of the earlier entries, so a workflow `run.shell` is gone after a job entry that sets only `run.working-directory`; empty values are dropped ([`JobExtension.cs:279-294`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/JobExtension.cs#L279-L294)). An entry that does not evaluate fails the job before step 1.
 - **Admission and step conditions.** Admission looks at every enabled step without evaluating its `if`: a `uses` that no adapter handles or a literal shell that is not `bash` or `sh` fails the job before step 1 even when the step's condition would be false, where upstream skips such a step (it resolves the shell only when the step runs). This is deliberate: #2893 defines `unsupported: <feature>` as a failure before any step so that no partial run with side effects precedes the rejection, and a condition can read `steps` or `env` values that exist only later. Expression shells are the exception and are checked when their step runs.
 - **Shell.** A custom shell is split into arguments with the rules of .NET's `ProcessStartInfo.Arguments` (double quotes group, `\\"` escapes), and `{0}` is replaced in each argument afterwards, so a path with spaces stays one argument. Admission checks only a literal `shell` of a step and the evaluated `defaults.run.shell`, and rejects one that is not `bash` or `sh` or that has no `{0}` after the built-in expansion (upstream throws `Invalid shell option` when the step runs, [`ScriptHandler.cs:242-246`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/Handlers/ScriptHandler.cs#L242-L246)). A shell given as an expression is never evaluated at admission, because it can read the step environment, `steps` outputs or `GITHUB_ENV` writes that exist only later; it is checked when its step runs, and an unsupported one fails that step with `unsupported: shell …` before its script is written or started. An annotation message is cut at 4096 UTF-16 code units. A step with `background: true` is rejected at admission: the executor has no background coordination ([`BackgroundStepCoordinator.cs`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/BackgroundStepCoordinator.cs)).
-- **File commands.** On Linux and macOS only `\n` ends a line of `GITHUB_ENV` or `GITHUB_OUTPUT`; `\r\n` is a Windows rule ([`FileCommandManager.cs:470-505`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L470-L505)), so a trailing `\r` stays in the value. `GITHUB_PATH` entries are taken verbatim, empty lines apart, and a line ends at `\n`, `\r\n` or a lone `\r`, as `StreamReader.ReadLine` ends it; the executor splits a step's output lines the same way ([`FileCommandManager.cs:127-158`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L127-L158)). `GITHUB_ARTIFACTS` and `GITHUB_ARTIFACTS_LIST` are not provided: upstream processes them only when the `actions_runner_allow_artifacts_file` feature flag or `ACTIONS_RUNNER_ALLOW_ARTIFACTS_FILE` is set ([`CreateArtifactsFileCommand.cs:46-79`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/CreateArtifactsFileCommand.cs#L46-L79)). The summary is read at most 1 MiB plus one byte and dropped above 1 MiB, and a summary whose reported length is zero is skipped without an annotation, so a link to `/dev/zero` is skipped ([`FileCommandManager.cs:236-260`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L236-L260), [`:240`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L240)). Upstream reads `GITHUB_ENV`, `GITHUB_OUTPUT` and `GITHUB_PATH` without a bound; the executor opens every file-command file with `O_NONBLOCK`, reads it only if it is a regular file and at most 1 MiB, and fails the step with an error annotation for a FIFO, a device or a larger file. Step scripts, file-command files and `event.json` are created `0600`, and the temp directory, `_runner_file_commands`, `step_summary` and `_github_workflow` `0700`; upstream uses the default umask.
+- **File commands.** On Linux and macOS only `\n` ends a line of `GITHUB_ENV` or `GITHUB_OUTPUT`; `\r\n` is a Windows rule ([`FileCommandManager.cs:470-505`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L470-L505)), so a trailing `\r` stays in the value. `GITHUB_PATH` entries are taken verbatim, empty lines apart, and a line ends at `\n`, `\r\n` or a lone `\r`, as `StreamReader.ReadLine` ends it; the executor splits a step's output lines the same way ([`FileCommandManager.cs:127-158`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L127-L158)). `GITHUB_ARTIFACTS` and `GITHUB_ARTIFACTS_LIST` are not provided: upstream processes them only when the `actions_runner_allow_artifacts_file` feature flag or `ACTIONS_RUNNER_ALLOW_ARTIFACTS_FILE` is set ([`CreateArtifactsFileCommand.cs:46-79`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/CreateArtifactsFileCommand.cs#L46-L79)). The summary is read at most 1 MiB plus one byte and dropped above 1 MiB, and a summary whose reported length is zero is skipped without an annotation, so a link to `/dev/zero` is skipped ([`FileCommandManager.cs:236-260`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L236-L260), [`:240`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/FileCommandManager.cs#L240)). Upstream reads `GITHUB_ENV`, `GITHUB_OUTPUT` and `GITHUB_PATH` without a bound; the executor opens every file-command file with `O_NONBLOCK`, reads it only if it is a regular file and at most 1 MiB, and fails the step with an error annotation for a FIFO, a device or a larger file. Step scripts, file-command files and `event.json` are created `0600`, and the temp directory, `_runner_file_commands`, `step_summary` and `_github_workflow` `0700`; upstream uses the default umask. An embedded step of `setup-velnor` follows the composite rule: [`FileCommandManager.InitializeFiles`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/FileCommandManager.cs#L42-L71) gives every step, embedded ones included, its own `GITHUB_OUTPUT` and `GITHUB_STATE` files, while a `GITHUB_ENV` or `GITHUB_PATH` write reaches the job. `velnor-runner` gives each embedded step a throwaway `GITHUB_OUTPUT` and `GITHUB_STATE` in the step temp directory and keeps the job's `GITHUB_ENV` and `GITHUB_PATH`, so an embedded write to the first two neither fails nor reaches the caller.
 - **Native `actions/checkout`.** `velnor-runner` runs `actions/checkout@*` itself, from a bare mirror that its store broker keeps under the store root, and never starts the upstream action. Admission refuses the job before step 1 when the job message gives no usable trusted facts (for example a missing `repository_id`), when an input other than `fetch-depth` and `persist-credentials` is declared, when `persist-credentials` is not `false`, or when `fetch-depth` is `Infinity`. `fetch-depth` is read as [actions/checkout](https://github.com/actions/checkout/blob/v7.0.1/src/input-helper.ts#L122-L126) reads it, as `Math.floor(Number(value))` with an empty value meaning 1, so `2.9`, `1e2` and `0x2` are numbers, and a negative or non-numeric value means the whole history. Declared input names fold case as the case-insensitive names bullet above says, and the last declaration decides, so admission and the step read the same value. A `server_url` with credentials, a query or a fragment is refused, because the clone address is the URL plus `/<owner>/<repository>.git`. The workspace reads objects through `objects/info/alternates`, and its `.git/config` holds no token. A checkout that fails after the mirror looked complete asks the broker for one repair and then retries once, whatever the repair answers, because another job may have repaired the mirror first. The broker's 10-minute repair cap starts after it holds the mirror lock. A `Sound` answer is cached for 24 hours per commit and window, and a cached answer still has the commit's own objects verified; any refetch discards every cached answer. The cache is read and written only when the failed step was `read-tree` or `checkout-index`; a failure of any other step scans the whole window. A 64-character commit id (a SHA-256 repository) is refused at admission, because the mirror is a SHA-1 repository. A git step that is cancelled or dropped kills its whole process group, so no helper of it reaches a later step. The broker keeps in the mirror only what it owns. When it fetches or repairs, it removes whatever it does not own at the top of the mirror, in `objects/` and `objects/pack/`, and in `refs/`, never following a link: a pack counts only when both its `.idx` and its `.pack` are regular files, an `objects/pack` that is not a directory is replaced, and a file under `refs/` stays only when it holds a 40- or 64-digit object id or a `ref: refs/` line, while every lock, link, pipe and directory posing as a lock goes. The loose-object directories are listed only when the previous job did not end cleanly: the broker writes a `sweep-needed` marker when it takes the mirror lock and removes it after a job that succeeded, and a leftover marker makes the next job keep only regular files in them; a marker that is not a regular file is removed without following it before the broker writes a new one. A pipe or device planted inside the mirror is outside this: the step's own presence probe reads the mirror before the broker runs, and planting one needs write access to the mirror as the runner user, which #2911 contains. The broker's git processes inherit the mirror lock, so a git that outlives a killed runner keeps the lock until it exits, and a cleanup that runs on the blocking pool keeps the lock until it returns. Every broker fetch also gives up on a transfer slower than 1 byte per second for 600 seconds (`http.lowSpeedLimit` and `http.lowSpeedTime`), and the ref update of a repair inherits the lock too, so an orphaned git lives only as long as its transfer. A fetch that takes longer than 30 minutes is stopped with its process group and leaves the marker.
 
 ### GitHub job lifecycle (`velnor-runner run --jit`)
