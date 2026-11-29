@@ -9,7 +9,7 @@ use crate::io::Repo;
 
 mod path_attributes;
 
-fn plan_values(repo: &Repo, mut command: Command, changed: &str) -> String {
+pub(super) fn plan_values(repo: &Repo, mut command: Command, changed: &str) -> String {
     let outputs = repo.root().join("github-output");
     fs::write(&outputs, "").unwrap_or_else(|e| unreachable!("{e}"));
     let output = command

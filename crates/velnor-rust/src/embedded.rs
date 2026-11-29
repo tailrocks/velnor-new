@@ -15,12 +15,16 @@ use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
 use crate::select::{claims, relative};
 
+mod nested_modules;
 mod path_attributes;
 mod target_sources;
+mod unowned;
 
 use self::target_sources::manifest_sources;
 pub(crate) use self::target_sources::modeled_target_sources;
 pub use self::target_sources::target_source_files;
+pub(crate) use self::unowned::unowned_reads;
+pub use self::unowned::unowned_source_files;
 
 use self::path_attributes::path_attributes;
 
@@ -43,28 +47,6 @@ pub(crate) fn embedded_inputs(
         }
     }
     inputs
-}
-
-pub(crate) fn unowned_reads(view: &RepoView, manifest: &RepoPath) -> BTreeSet<InputKey> {
-    let directory = manifest.parent();
-    let mut pending: Vec<_> = view
-        .tracked_paths
-        .iter()
-        .filter(|path| {
-            is_rust_source(path) && claims(directory.as_ref(), directory.is_some(), path)
-        })
-        .collect();
-    pending.extend(manifest_sources(view, manifest));
-    Scan {
-        view,
-        directory: directory.as_ref(),
-        evidence: IncludeEvidence::SourceOnly,
-        strict: true,
-        reads: BTreeSet::new(),
-        seen: BTreeSet::new(),
-        pending,
-    }
-    .run()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -95,6 +77,8 @@ struct Scan<'a> {
     directory: Option<&'a RepoPath>,
     evidence: IncludeEvidence,
     strict: bool,
+    nested_owned: Vec<RepoPath>,
+    has_owned: bool,
     reads: BTreeSet<InputKey>,
     seen: BTreeSet<&'a RepoPath>,
     pending: Vec<&'a RepoPath>,
@@ -157,6 +141,8 @@ impl<'a> Scan<'a> {
             directory: member.directory.as_ref(),
             evidence,
             strict: false,
+            nested_owned: Vec::new(),
+            has_owned: false,
             reads,
             seen: BTreeSet::new(),
             pending,
@@ -184,6 +170,15 @@ impl<'a> Scan<'a> {
 
     fn scan(&mut self, file: &RepoPath, text: &str) {
         let tokens = tokens(text);
+        let (nested_reads, nested_unresolved) =
+            nested_modules::reads(self.view, &tokens, file, &self.nested_owned, self.has_owned);
+        if nested_unresolved {
+            self.reads.insert(InputKey::Unresolved);
+        }
+        for source in nested_reads {
+            self.follow(&source);
+            self.reads.insert(InputKey::Path(source));
+        }
         for (at, brace_depth) in path_attributes(&tokens) {
             let resolved = match (brace_depth, tokens.get(at + 1..at + 3)) {
                 (0, Some([Token::Punct('='), Token::Str(literal)])) => literal_path(literal)

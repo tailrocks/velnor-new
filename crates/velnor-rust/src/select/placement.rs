@@ -5,24 +5,29 @@ use velnor_model::{AllTrigger, InputKey, RepoPath, SelectionReason};
 
 use crate::config::rule_matches;
 
-use super::{Graph, Walk, claims};
+use super::{Graph, Walk, claims, contains, depth};
 
 impl<'a> Graph<'a> {
-    pub(super) fn place_patch(&self, path: &RepoPath, walk: &mut Walk<'a>) -> bool {
-        let mut patch_changed = false;
-        let patch_read = InputKey::Path(path.clone());
-        for (manifest, reads) in self.patch_inputs {
+    pub(super) fn place_local(&self, path: &RepoPath, walk: &mut Walk<'a>) -> bool {
+        let mut local_changed = false;
+        let local_read = InputKey::Path(path.clone());
+        for (manifest, reads) in self.local_inputs {
             let node = &self.nodes[manifest];
             let directory = node.directory.as_ref();
+            let nested_owner = self.nodes.values().any(|other| {
+                other.root.is_some()
+                    && depth(other.directory.as_ref()) > depth(directory)
+                    && contains(other.directory.as_ref(), path)
+            });
             if manifest == path
-                || claims(directory, node.whole && directory.is_some(), path)
-                || reads.contains(&patch_read)
+                || (!nested_owner && claims(directory, node.whole && directory.is_some(), path))
+                || reads.contains(&local_read)
             {
                 walk.seed(manifest, SelectionReason::Changed(path.clone()));
-                patch_changed = true;
+                local_changed = true;
             }
         }
-        patch_changed
+        local_changed
     }
 
     pub(super) fn place_check_configuration(

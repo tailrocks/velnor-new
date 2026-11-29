@@ -94,7 +94,7 @@ struct Graph<'a> {
     nodes: BTreeMap<&'a RepoPath, Node<'a>>,
     dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
     patch_dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
-    patch_inputs: &'a BTreeMap<RepoPath, BTreeSet<InputKey>>,
+    local_inputs: &'a BTreeMap<RepoPath, BTreeSet<InputKey>>,
     unread: BTreeSet<&'a RepoPath>,
 }
 
@@ -109,7 +109,7 @@ impl<'a> Graph<'a> {
             nodes: BTreeMap::new(),
             dependents: BTreeMap::new(),
             patch_dependents: BTreeMap::new(),
-            patch_inputs: &facts.patch_inputs,
+            local_inputs: &facts.local_inputs,
             unread: BTreeSet::new(),
         };
         for (index, root) in roots.iter().enumerate() {
@@ -186,7 +186,7 @@ impl<'a> Graph<'a> {
     }
 
     fn place(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
-        let patch_changed = self.place_patch(path, walk);
+        let local_changed = self.place_local(path, walk);
         let check_owned = self.place_check_configuration(path, walk);
         let text = path.as_str();
         let locked: Vec<&InputOwner> = text
@@ -270,7 +270,7 @@ impl<'a> Graph<'a> {
                 self.seed_where(&|name, _| names.contains(&name), &input, walk);
             }
             Class::Global(trigger) => walk.trigger(&trigger),
-            Class::Unknown if patch_changed || check_owned || !locked.is_empty() => {}
+            Class::Unknown if local_changed || check_owned || !locked.is_empty() => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
                 walk.trigger(&AllTrigger::UnknownPath(path.clone()));

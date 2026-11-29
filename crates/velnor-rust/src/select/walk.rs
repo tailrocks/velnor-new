@@ -42,7 +42,7 @@ pub(super) fn walk<'a>(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Walk<'a>
         graph.place(path, &mut walk);
     }
     if let Some(path) = changes.paths.first() {
-        for (manifest, reads) in graph.patch_inputs {
+        for (manifest, reads) in graph.local_inputs {
             if graph.unread.contains(manifest) || reads.contains(&InputKey::Unresolved) {
                 walk.seed(manifest, SelectionReason::Changed(path.clone()));
             }

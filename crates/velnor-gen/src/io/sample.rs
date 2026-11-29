@@ -50,9 +50,22 @@ pub fn recording_of(
         writeln!(out, "velnor-gen: {note}").ok();
     }
     let symlinks = view.symlinks.iter().cloned().collect();
+    let facts = velnor_rust::detect(&view).map_err(Error::Detect)?;
     let extra_sources: BTreeMap<_, _> = velnor_rust::target_source_files(&view)
         .into_iter()
         .filter(|path| !velnor_rust::is_rust_source(path))
+        .chain(
+            facts
+                .local_inputs
+                .values()
+                .flatten()
+                .filter_map(velnor_model::InputKey::path)
+                .filter(|path| velnor_rust::is_rust_source(path))
+                .cloned(),
+        )
+        .chain(facts.unowned.keys().flat_map(|manifest| {
+            velnor_rust::unowned_source_files(&view, manifest, &facts.rust_roots)
+        }))
         .filter_map(|path| {
             view.files
                 .get(&path)
@@ -60,12 +73,11 @@ pub fn recording_of(
         })
         .collect();
     let mut manifests = cargo_files(&view.tracked_paths);
-    let facts = velnor_rust::detect(&view).map_err(Error::Detect)?;
     manifests.extend(image_inputs(&facts, &view.tracked_paths));
     let reads: Vec<_> = facts
         .compile_inputs
         .keys()
-        .chain(facts.patch_inputs.values().flatten())
+        .chain(facts.local_inputs.values().flatten())
         .filter_map(velnor_model::InputKey::path)
         .collect();
     manifests.extend(

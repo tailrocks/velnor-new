@@ -131,8 +131,8 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         local_patches,
     } = rust_roots(view, &config)?;
     let unowned = unowned(view, &rust_roots, &targets, &local_patches);
-    let patch_inputs =
-        crate::patch_inputs::patch_inputs(view, &rust_roots, &unowned, &local_patches);
+    let local_inputs =
+        crate::local_inputs::local_inputs(view, &rust_roots, &unowned, &local_patches);
     check_root_slugs(&rust_roots)?;
     let compile_inputs = crate::embedded::locked_and_embedded(view, &rust_roots, &config)?;
     let inputs_lock_identified = view
@@ -218,7 +218,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         compile_inputs,
         inputs_lock_identified,
         local_patches,
-        patch_inputs,
+        local_inputs,
         target_sources,
         unowned,
     })

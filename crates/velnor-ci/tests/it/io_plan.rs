@@ -6,6 +6,7 @@ use std::process::{Command, Output};
 
 use crate::io::Repo;
 
+mod local_reads;
 mod patches;
 
 pub(crate) fn plan_repo(name: &str) -> Repo {

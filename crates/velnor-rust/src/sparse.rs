@@ -142,7 +142,7 @@ fn dependency_paths(facts: &RepoFacts, roots: &[RustRoot]) -> Option<Vec<String>
             return None;
         }
         directories.push(directory(manifest)?);
-        for read in facts.patch_inputs.get(manifest).into_iter().flatten() {
+        for read in facts.local_inputs.get(manifest).into_iter().flatten() {
             directories.push(format!("/{}", escaped(read.path()?.as_str())));
         }
         pending.extend(package.dependencies.iter().map(|edge| &edge.manifest));

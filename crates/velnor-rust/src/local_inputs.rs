@@ -7,15 +7,12 @@ use velnor_model::{InputKey, LocalPatches, RepoPath, RepoView, RustRoot, Unowned
 
 use crate::embedded::unowned_reads;
 
-pub(crate) fn patch_inputs(
+pub(crate) fn local_inputs(
     view: &RepoView,
     roots: &[RustRoot],
     unowned: &BTreeMap<RepoPath, UnownedPackage>,
     local_patches: &BTreeMap<RepoPath, LocalPatches>,
 ) -> BTreeMap<RepoPath, BTreeSet<InputKey>> {
-    if local_patches.is_empty() {
-        return BTreeMap::new();
-    }
     let members: BTreeMap<_, _> = roots
         .iter()
         .flat_map(|root| &root.members)
@@ -25,13 +22,14 @@ pub(crate) fn patch_inputs(
         .values()
         .flat_map(|patches| patches.targets.keys())
         .collect();
+    pending.extend(unowned.keys());
     let mut inputs = BTreeMap::new();
     while let Some(manifest) = pending.pop() {
         let Entry::Vacant(entry) = inputs.entry(manifest.clone()) else {
             continue;
         };
         let package = unowned.get(manifest);
-        entry.insert(package.map_or_else(BTreeSet::new, |_| unowned_reads(view, manifest)));
+        entry.insert(package.map_or_else(BTreeSet::new, |_| unowned_reads(view, manifest, roots)));
         let dependencies = members
             .get(manifest)
             .copied()
