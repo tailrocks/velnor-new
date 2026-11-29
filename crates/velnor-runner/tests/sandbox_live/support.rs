@@ -143,6 +143,10 @@ impl Sandbox {
         )
     }
 
+    pub(crate) fn bash(&self, script: &str) -> Output {
+        self.run(&["/bin/bash", "-c", script])
+    }
+
     pub(crate) fn shell(&self, script: &str) -> Output {
         self.run(&["/bin/sh", "-c", script])
     }

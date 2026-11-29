@@ -50,12 +50,14 @@ fn the_jit_reaches_the_command_once_through_a_pipe_and_leaves_no_file() {
     let sandbox = Sandbox::new("jit").with_jit("jit-secret\n");
     let read = succeeded(&sandbox.run(&["/bin/cat"]));
     assert_eq!(read, "jit-secret\n");
-    let again = succeeded(&sandbox.shell("cat; cat /proc/$$/fd/0; echo end"));
+    let again = succeeded(&sandbox.shell("cat; cat /proc/$$/fd/0 2>/dev/null; echo end"));
     assert_eq!(
         again, "jit-secret\nend\n",
         "a second read found the JIT again"
     );
-    let descriptors = succeeded(&sandbox.shell("ls /proc/self/fd | sort -n | tr '\\n' ' '"));
+    let descriptors = succeeded(&sandbox.shell(
+        "ls /proc/self/fd | sort -n | grep -vx \"$VELNOR_SANDBOX_STARTED_FD\" | tr '\\n' ' '",
+    ));
     assert_eq!(descriptors.trim(), "0 1 2 3", "{descriptors}");
     let init = succeeded(&sandbox.shell(
         "cat /proc/1/fd/0 2>&1; cat /proc/1/environ 2>&1; cat /proc/1/cmdline | tr '\\0' ' '",

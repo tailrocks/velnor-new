@@ -39,7 +39,7 @@ fn entries(peer: &str) -> usize {
 #[test]
 fn the_conntrack_entries_of_a_job_are_gone_before_its_slot_is_reused() {
     let sandbox = Sandbox::new("conntrack-reuse");
-    let script = format!("python3 -c \"{SEND}\"; sleep 600");
+    let script = format!("python3 -c \"{SEND}\"; until [ -e /work/go ]; do sleep 0.05; done");
     let child = sandbox.spawn(&["/bin/sh", "-c", &script]);
     assert!(joined(&sandbox), "the job never started");
     let peer = peer_of(&sandbox);
@@ -48,8 +48,13 @@ fn the_conntrack_entries_of_a_job_are_gone_before_its_slot_is_reused() {
         wait_until(|| entries(&peer) > 0),
         "the job left no conntrack entry to flush"
     );
-    assert!(cleanup(&sandbox).status.success());
+    assert!(std::fs::write(sandbox.work_dir().join("go"), b"").is_ok());
+    let finished = child.map(|child| child.wait_with_output());
+    assert!(
+        finished.is_some_and(|output| output.is_ok_and(|output| output.status.success())),
+        "the job did not end"
+    );
     assert_eq!(entries(&peer), 0, "an entry of the job outlived its slot");
     assert!(nothing_left(&sandbox));
-    drop(child);
+    assert!(cleanup(&sandbox).status.success());
 }
