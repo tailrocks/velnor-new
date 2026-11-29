@@ -133,7 +133,8 @@ const FAULTS: [(&str, &str); 4] = [
 #[test]
 fn a_batch_read_that_fails_or_answers_with_a_non_blob_runs_the_generated_check() {
     for (name, fault) in FAULTS {
-        let (decision, calls) = faulty(&format!("gc-fault-{name}"), 3, fault, |_| EDITED.to_owned());
+        let (decision, calls) =
+            faulty(&format!("gc-fault-{name}"), 3, fault, |_| EDITED.to_owned());
         assert_eq!(decision, "run", "{name}");
         assert_eq!(calls.show, 0, "{name}");
     }
