@@ -12,7 +12,7 @@ use velnor_runner::context_value::ContextValue;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
 use velnor_runner::expr::{ExprEnv, RootContext, evaluate_expression};
 use velnor_runner::job_message::{AgentJobRequestMessage, ContainerResource};
-use velnor_runner::lifecycle::RunJitOptions;
+use velnor_runner::lifecycle::{RunJitOptions, SessionTimeouts};
 use velnor_runner::protocol::{
     BrokerClient, DecodedJitConfig, DecodedJitCredentials, DecodedJitRunnerSettings,
     FeedStreamClient, GitHubApiError, GithubHttpResponse, OAuthAccessToken, OAuthJwtCredentials,
@@ -342,9 +342,7 @@ fn run_jit_options_debug_output_hides_the_jit_configuration() {
         upload_block_budget: Duration::from_secs(60),
         cancel_poll_error_delay: Duration::from_secs(2),
         session_retry_interval: Duration::from_secs(30),
-        session_create_grace: Duration::from_secs(5),
-        session_close_timeout: Duration::from_secs(30),
-        session_shutdown_close_timeout: Duration::from_secs(4),
+        session_timeouts: SessionTimeouts::PRODUCTION,
         report_budget: Duration::from_secs(10),
         upload_drain_budget: Duration::from_secs(600),
         feed_flush_interval: Duration::from_millis(250),

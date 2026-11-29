@@ -7,7 +7,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
-use velnor_runner::lifecycle::{LifecycleError, LifecycleOutcome, RunJitOptions, run_jit};
+use velnor_runner::lifecycle::{
+    LifecycleError, LifecycleOutcome, RunJitOptions, SessionTimeouts, run_jit,
+};
 use velnor_runner::protocol::{RetryDelays, RunnerOs, TokenBackoff};
 use velnor_runner::secret::Secret;
 
@@ -63,9 +65,7 @@ pub(crate) struct Settings {
     pub(crate) cancel_timeout_floor: Duration,
     pub(crate) upload_block_budget: Duration,
     pub(crate) session_retry_interval: Duration,
-    pub(crate) session_create_grace: Duration,
-    pub(crate) session_close_timeout: Duration,
-    pub(crate) session_shutdown_close_timeout: Duration,
+    pub(crate) session_timeouts: SessionTimeouts,
     pub(crate) tool_cache: Option<PathBuf>,
     pub(crate) poll_error_delay: Duration,
     pub(crate) report_budget: Duration,
@@ -85,9 +85,7 @@ impl Settings {
             cancel_timeout_floor: Duration::from_secs(60),
             upload_block_budget: Duration::from_secs(60),
             session_retry_interval: Duration::from_millis(50),
-            session_create_grace: Duration::from_secs(5),
-            session_close_timeout: Duration::from_secs(30),
-            session_shutdown_close_timeout: Duration::from_secs(4),
+            session_timeouts: SessionTimeouts::PRODUCTION,
             tool_cache: None,
             poll_error_delay: Duration::from_millis(50),
             report_budget: Duration::from_secs(10),
@@ -120,21 +118,8 @@ impl Settings {
         self
     }
 
-    pub(crate) fn abandoning_a_session_create_after(mut self, grace: Duration) -> Self {
-        self.session_create_grace = grace;
-        self
-    }
-
     pub(crate) fn closing_the_session_within(mut self, timeout: Duration) -> Self {
-        self.session_close_timeout = timeout;
-        self
-    }
-
-    pub(crate) fn closing_a_session_created_during_shutdown_within(
-        mut self,
-        timeout: Duration,
-    ) -> Self {
-        self.session_shutdown_close_timeout = timeout;
+        self.session_timeouts.close = timeout;
         self
     }
 
@@ -200,9 +185,7 @@ pub(crate) async fn run_in(
         upload_block_budget: settings.upload_block_budget,
         cancel_poll_error_delay: settings.poll_error_delay,
         session_retry_interval: settings.session_retry_interval,
-        session_create_grace: settings.session_create_grace,
-        session_close_timeout: settings.session_close_timeout,
-        session_shutdown_close_timeout: settings.session_shutdown_close_timeout,
+        session_timeouts: settings.session_timeouts,
         report_budget: settings.report_budget,
         upload_drain_budget: settings.upload_drain_budget,
         feed_flush_interval: settings.feed_flush_interval,

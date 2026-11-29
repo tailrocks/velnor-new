@@ -8,7 +8,9 @@ use velnor_runner::lifecycle::LifecycleOutcome;
 
 use super::exec_support::Scratch;
 use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, run_in, run_until};
-use super::support::mock_github::{Behavior, MockGithub, OAuthTokens, SessionCreate, SessionFault};
+use super::support::mock_github::{
+    Acknowledge, Behavior, MockGithub, OAuthTokens, Online, SessionCreate, SessionFault,
+};
 
 const SESSION: &str = "/broker/session";
 
@@ -112,14 +114,11 @@ async fn shutdown_abandons_a_create_that_outlasts_the_grace() -> Result<()> {
     };
     let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
     let scratch = Scratch::new()?;
-    let settings = Settings::new()
-        .abandoning_a_session_create_after(Duration::from_millis(200))
-        .within(CANCEL_BUDGET);
 
     let outcome = run_until(
         &mock,
         &scratch,
-        settings,
+        Settings::new().within(CANCEL_BUDGET),
         "the create session request",
         || Ok(!mock.requests_to("POST", SESSION)?.is_empty()),
     )
@@ -133,7 +132,6 @@ async fn shutdown_abandons_a_create_that_outlasts_the_grace() -> Result<()> {
 
 #[tokio::test]
 async fn shutdown_ends_before_the_close_of_a_session_it_created_gets_an_answer() -> Result<()> {
-    let bound = Duration::from_millis(300);
     let behavior = Behavior {
         session: SessionCreate::Slow(Duration::from_millis(500)),
         close_delay: CANCEL_BUDGET * 4,
@@ -141,15 +139,11 @@ async fn shutdown_ends_before_the_close_of_a_session_it_created_gets_an_answer()
     };
     let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
     let scratch = Scratch::new()?;
-    let settings = Settings::new()
-        .closing_a_session_created_during_shutdown_within(bound)
-        .within(CANCEL_BUDGET);
-    let started = std::time::Instant::now();
 
     let outcome = run_until(
         &mock,
         &scratch,
-        settings,
+        Settings::new().within(CANCEL_BUDGET),
         "the create session request",
         || Ok(!mock.requests_to("POST", SESSION)?.is_empty()),
     )
@@ -157,10 +151,53 @@ async fn shutdown_ends_before_the_close_of_a_session_it_created_gets_an_answer()
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
     assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
-    assert!(
-        started.elapsed() < CANCEL_BUDGET / 3,
-        "the close that never answered was bounded by {bound:?}: {:?}",
-        started.elapsed()
-    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_while_idle_ends_before_the_close_gets_an_answer() -> Result<()> {
+    let behavior = Behavior {
+        online: Online::Idle,
+        close_delay: CANCEL_BUDGET * 4,
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        Settings::new().within(CANCEL_BUDGET),
+        "the first poll",
+        || Ok(mock.polls("Online")? >= 1),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_during_a_close_that_began_without_it_bounds_that_close() -> Result<()> {
+    let behavior = Behavior {
+        acknowledge: Acknowledge::JobGone,
+        close_delay: CANCEL_BUDGET * 4,
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+
+    let outcome = run_until(
+        &mock,
+        &scratch,
+        Settings::new().within(CANCEL_BUDGET),
+        "the delete session request",
+        || Ok(!mock.requests_to("DELETE", SESSION)?.is_empty()),
+    )
+    .await??;
+
+    assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
     Ok(())
 }

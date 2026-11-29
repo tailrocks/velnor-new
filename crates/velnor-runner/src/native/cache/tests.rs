@@ -153,3 +153,36 @@ fn a_lookup_that_ends_after_the_job_was_cancelled_is_cancelled_not_a_miss() -> R
     assert!(error.is_some_and(|error| error.is::<archive::Cancelled>()));
     Ok(())
 }
+
+#[test]
+fn cancelled_find_stops_reading_scope() -> Result<()> {
+    let root = scratch_root();
+    let plan = plan(root.clone())?;
+    let dir = entry_dir(
+        &root,
+        &plan.owner,
+        &Scope::branch("main"),
+        &plan.version,
+        "k-1",
+    );
+    let locked = Locked::new(root.clone(), dir.clone())?;
+    fs::write(dir.join(MARKER), b"")?;
+    locked.lock()?;
+    let cancel = JobCancel::new();
+    cancel.cancel();
+    let found = store::find(
+        &root,
+        &plan.owner,
+        &plan.access.rules,
+        "k-1",
+        &[],
+        &plan.version,
+        Some(&cancel),
+    );
+    assert!(
+        found
+            .err()
+            .is_some_and(|error| error.is::<archive::Cancelled>())
+    );
+    Ok(())
+}

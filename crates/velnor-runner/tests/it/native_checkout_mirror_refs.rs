@@ -123,3 +123,123 @@ fn a_lock_of_any_type_is_removed_without_following_it() -> Result<()> {
     assert_eq!(std::fs::read(&outside)?, b"keep me");
     Ok(())
 }
+
+#[test]
+fn cyclic_symbolic_ref_is_replaced_before_fetch() -> Result<()> {
+    let rig = warmed()?;
+    let mirror = rig.mirror();
+    let extra = mirror.join("refs/extra");
+    let _ = std::fs::remove_file(mirror.join("packed-refs"));
+    plant(&mirror.join("refs/heads/main"), b"ref: refs/heads/main\n")?;
+    plant(&extra.join("ping"), b"ref: refs/extra/pong\n")?;
+    plant(&extra.join("pong"), b"ref: refs/extra/ping\n")?;
+    plant(&extra.join("dangling"), b"ref: refs/extra/nowhere\n")?;
+    follows_upstream(&rig, "next")?;
+    for name in ["ping", "pong", "dangling"] {
+        assert!(gone(&extra.join(name)), "{name} survived");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_symbolic_chain_that_ends_at_a_ref_is_kept() -> Result<()> {
+    let rig = warmed()?;
+    let mirror = rig.mirror();
+    let extra = mirror.join("refs/extra");
+    plant(&extra.join("outer"), b"ref: refs/extra/inner\n")?;
+    plant(&extra.join("inner"), b"ref: refs/heads/main\n")?;
+    follows_upstream(&rig, "next")?;
+    let tip = git(&mirror, &["rev-parse", "refs/heads/main"])?;
+    assert_eq!(git(&mirror, &["rev-parse", "refs/extra/outer"])?, tip);
+    Ok(())
+}
+
+#[test]
+fn a_ref_that_escapes_refs_is_removed_even_when_its_target_exists() -> Result<()> {
+    let rig = warmed()?;
+    let mirror = rig.mirror();
+    let extra = mirror.join("refs/extra");
+    let tip = git(&mirror, &["rev-parse", "refs/heads/main"])?;
+    plant(&mirror.join("HEAD"), tip.as_bytes())?;
+    let escapes = [
+        plant(&extra.join("up"), b"ref: refs/../HEAD\n")?,
+        plant(&extra.join("here"), b"ref: refs/./heads/main\n")?,
+    ];
+    follows_upstream(&rig, "next")?;
+    for escape in &escapes {
+        assert!(gone(escape), "{escape:?} survived");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_symbolic_ref_to_a_packed_ref_is_kept_when_packed_refs_is_large() -> Result<()> {
+    let rig = warmed()?;
+    let mirror = rig.mirror();
+    let tip = git(&mirror, &["rev-parse", "refs/heads/main"])?;
+    for index in 0..8 {
+        let name = format!("refs/extra/pad-{index:02}-with-a-longish-name");
+        git(&mirror, &["update-ref", &name, &tip])?;
+    }
+    git(&mirror, &["pack-refs", "--all", "--prune"])?;
+    assert!(std::fs::metadata(mirror.join("packed-refs"))?.len() > 256);
+    assert!(!mirror.join("refs/heads/main").exists(), "main is loose");
+    let alias = plant(&mirror.join("refs/extra/alias"), b"ref: refs/heads/main\n")?;
+    follows_upstream(&rig, "next")?;
+    assert!(alias.exists(), "a valid alias to a packed ref was removed");
+    Ok(())
+}
+
+#[test]
+fn a_chain_longer_than_the_depth_cap_is_removed_even_when_it_ends_at_a_ref() -> Result<()> {
+    let rig = warmed()?;
+    let extra = rig.mirror().join("refs/extra");
+    let last = 39;
+    for index in 0..last {
+        let target = format!("ref: refs/extra/link-{:02}\n", index + 1);
+        plant(&extra.join(format!("link-{index:02}")), target.as_bytes())?;
+    }
+    plant(
+        &extra.join(format!("link-{last}")),
+        b"ref: refs/heads/main\n",
+    )?;
+    follows_upstream(&rig, "next")?;
+    assert!(gone(&extra.join("link-00")), "the long chain survived");
+    assert!(extra.join(format!("link-{last}")).exists());
+    Ok(())
+}
+
+#[test]
+fn a_loop_of_two_symbolic_refs_is_removed() -> Result<()> {
+    let rig = warmed()?;
+    let extra = rig.mirror().join("refs/extra");
+    let first = plant(&extra.join("ping"), b"ref: refs/extra/pong\n")?;
+    let second = plant(&extra.join("pong"), b"ref: refs/extra/ping\n")?;
+    follows_upstream(&rig, "next")?;
+    assert!(gone(&first) && gone(&second), "the loop survived");
+    Ok(())
+}
+
+#[test]
+fn a_symbolic_ref_to_a_lock_is_removed_with_the_lock() -> Result<()> {
+    let rig = warmed()?;
+    let extra = rig.mirror().join("refs/extra");
+    let tip = git(&rig.mirror(), &["rev-parse", "refs/heads/main"])?;
+    plant(&extra.join("target.lock"), tip.as_bytes())?;
+    plant(&extra.join("dir.lock/inner"), tip.as_bytes())?;
+    let mut aliases = Vec::new();
+    for index in 0..20 {
+        let file = "ref: refs/extra/target.lock\n";
+        let inner = "ref: refs/extra/dir.lock/inner\n";
+        aliases.push(plant(&extra.join(format!("a{index:02}")), file.as_bytes())?);
+        aliases.push(plant(
+            &extra.join(format!("b{index:02}")),
+            inner.as_bytes(),
+        )?);
+    }
+    follows_upstream(&rig, "next")?;
+    assert!(gone(&extra.join("target.lock")) && gone(&extra.join("dir.lock")));
+    let dangling = aliases.iter().filter(|alias| alias.exists()).count();
+    assert_eq!(dangling, 0, "{dangling} aliases now point at nothing");
+    Ok(())
+}
