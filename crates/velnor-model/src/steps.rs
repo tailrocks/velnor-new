@@ -105,6 +105,7 @@ pub enum StepKind {
         into: Option<RepoPath>,
     },
     Cargo(CargoCommand),
+    InputsClippy,
     Helper(HelperCommand),
     Prepare(PrepareLocks),
     ToolsComponents,
@@ -207,7 +208,7 @@ impl StepKind {
     pub const fn runs_cargo(&self) -> bool {
         matches!(
             self,
-            Self::Cargo(_) | Self::GeneratorCheck { from_source: true }
+            Self::Cargo(_) | Self::InputsClippy | Self::GeneratorCheck { from_source: true }
         )
     }
 
@@ -225,9 +226,10 @@ impl StepKind {
     #[must_use]
     pub const fn is_check(&self) -> bool {
         match self {
-            Self::TestSetup { .. } | Self::AdvisoryFetch { .. } | Self::ReleaseAssets { .. } => {
-                true
-            }
+            Self::TestSetup { .. }
+            | Self::AdvisoryFetch { .. }
+            | Self::ReleaseAssets { .. }
+            | Self::InputsClippy => true,
             Self::Cargo(command) => !command.is_target_build(),
             Self::Checkout { .. }
             | Self::InstallTools { .. }

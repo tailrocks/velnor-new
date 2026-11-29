@@ -52,7 +52,8 @@ fn is_build(step: &Step) -> bool {
 }
 
 fn is_compile_check(step: &Step) -> bool {
-    matches!(&step.kind, StepKind::Cargo(command) if command.is_compile_check())
+    matches!(&step.kind, StepKind::InputsClippy)
+        || matches!(&step.kind, StepKind::Cargo(command) if command.is_compile_check())
 }
 
 fn is_test_run(job: &Job, step: &Step) -> bool {
