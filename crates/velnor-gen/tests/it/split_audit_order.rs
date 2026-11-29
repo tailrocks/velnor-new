@@ -61,3 +61,26 @@ fn a_helper_below_0_1_116_keeps_the_audit_after_the_saves_in_the_split_test_lane
     );
     Ok(())
 }
+
+#[test]
+fn the_split_audit_collects_clippy_inputs_in_its_own_job() -> TestResult {
+    let lane = test_lane("0.1.121")?;
+    let order = names(&lane);
+    let lint = step(&lane, "Lint").ok_or("missing Clippy inventory")?;
+    assert!(lint.contains("velnor-ci inputs build -- cargo-clippy clippy"), "{lint}");
+    assert!(position(&order, "Lint")? < position(&order, AUDIT)?, "{order:?}");
+    let save = step(&lane, "velnor-ci inputs save").ok_or("missing inputs save")?;
+    assert!(save.contains("steps.compile_1.outcome != ''failure''"), "{save}");
+    Ok(())
+}
+
+#[test]
+fn the_one_job_shape_does_not_repeat_clippy() -> TestResult {
+    let lane = jobs("0.1.121", "shape = \"one-job\"\n")?
+        .into_iter()
+        .find(|(id, _)| id == "rust")
+        .map(|(_, lane)| lane)
+        .ok_or("no rust job")?;
+    assert_eq!(names(&lane).iter().filter(|name| *name == "Lint").count(), 1);
+    Ok(())
+}
