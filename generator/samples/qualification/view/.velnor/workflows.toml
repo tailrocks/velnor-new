@@ -1050,3 +1050,35 @@ with = { persist-credentials = "false" }
 name = "Check tag immutability rulesets"
 run = "node scripts/tag-ruleset-drift.mjs"
 env = { TAG_RULESET_ADMIN_READ_TOKEN = "${{ secrets.TAG_RULESET_ADMIN_READ_TOKEN }}", GITHUB_REPOSITORY = "${{ github.repository }}" }
+
+[[workflow]]
+file = "runner-drift"
+name = "Runner drift"
+runner = "ubuntu-24.04"
+hosted = true
+
+[workflow.on]
+schedule = ["37 5 * * 1"]
+
+[workflow.on.workflow_dispatch]
+
+[[workflow.on.workflow_dispatch.input]]
+name = "latest"
+description = "The latest actions/runner release tag to compare with, for example v9.9.9; empty looks it up"
+type = "string"
+required = false
+default = ""
+
+[[workflow.job]]
+id = "runner-drift"
+name = "Runner drift"
+if = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+helper = true
+timeout_minutes = 5
+permissions = { issues = "write" }
+concurrency = { group = "runner-drift" }
+
+[[workflow.job.step]]
+name = "Compare the protocol with actions/runner and file the Bug"
+run = 'velnor-ci runner-drift --file-bug ${LATEST:+--latest "$LATEST"}'
+env = { LATEST = "${{ inputs.latest }}", GITHUB_TOKEN = "${{ github.token }}", GITHUB_REPOSITORY = "${{ github.repository }}" }
