@@ -41,6 +41,7 @@ pub enum GenerateError {
     InputsLockHelperTooOld(HelperVersion),
     BudgetModesHelperTooOld(HelperVersion),
     ApartLaneHelperTooOld(HelperVersion),
+    ApartWasteHelperTooOld(HelperVersion),
     MergeGroupHelperTooOld(HelperVersion),
     DocsHelperTooOld(HelperVersion),
     CheckAloneHelperTooOld(HelperVersion),
@@ -110,6 +111,11 @@ impl fmt::Display for GenerateError {
                 f,
                 // helper-gate: first in tools-v0.1.120 via a5bb4a8861
                 "velnor-ci {version} refuses an exclusive test_lane with its own runner that builds only with features workspace_features already turns on; pin velnor-ci 0.1.120 or later with `velnor-gen pin-helper 0.1.120`, or add a feature of its own to the lane"
+            ),
+            Self::ApartWasteHelperTooOld(version) => write!(
+                f,
+                // helper-gate: first in tools-v0.1.123 via c38770bc6f
+                "velnor-ci {version} counts a unit built on the runner of an exclusive test_lane and again in the root job as a repeated compilation; pin velnor-ci 0.1.123 or later with `velnor-gen pin-helper 0.1.123`"
             ),
             Self::MergeGroupHelperTooOld(version) => write!(
                 f,

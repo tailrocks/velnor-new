@@ -126,6 +126,7 @@ mod native_artifact_disposition;
 mod native_artifact_fs;
 mod native_artifact_inputs;
 mod native_artifact_limits;
+mod native_artifact_links;
 mod native_artifact_patterns;
 mod native_artifact_retry;
 mod native_artifact_review;
