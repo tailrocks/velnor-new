@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-pub(super) fn capture(cwd: &Path) -> Option<(String, PathBuf)> {
-    if !supported_overrides() {
+pub(super) fn capture(cwd: &Path, managed: bool) -> Option<(String, PathBuf)> {
+    if !supported_overrides(managed) {
         return None;
     }
     let mut projection = BTreeMap::new();
@@ -35,7 +35,7 @@ pub(super) fn capture(cwd: &Path) -> Option<(String, PathBuf)> {
     Some((super::hex(hasher.finalize().as_slice()), home))
 }
 
-fn supported_overrides() -> bool {
+fn supported_overrides(managed: bool) -> bool {
     if std::env::var_os("RUSTUP_AUTO_INSTALL").as_deref() != Some(std::ffi::OsStr::new("0")) {
         return false;
     }
@@ -43,7 +43,8 @@ fn supported_overrides() -> bool {
         let Some(key) = key.to_str() else {
             return false;
         };
-        supported_override(key, &value)
+        (managed && matches!(key, "VELNOR_CARGO_CONFIG" | "VELNOR_CARGO_WRAPPER"))
+            || supported_override(key, &value)
     })
 }
 

@@ -55,3 +55,7 @@ pub(super) fn parse_command(argv: &[String]) -> Option<SupportedCommand<'_>> {
     }
     Some(SupportedCommand { manifest, package })
 }
+
+pub(crate) fn direct_named_check(argv: &[String]) -> bool {
+    parse_command(argv).is_some_and(|command| command.package.is_some())
+}

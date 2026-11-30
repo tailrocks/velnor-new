@@ -29,3 +29,15 @@ pub(super) fn hash(hasher: &mut Sha256, identity: Option<&MirrorIdentity>) {
         }
     }
 }
+
+impl super::Pending {
+    pub(crate) fn managed_context(
+        &self,
+    ) -> Option<(&MirrorIdentity, &std::path::Path, &std::path::Path)> {
+        Some((
+            self.proof.mirror.as_ref()?,
+            std::path::Path::new(self.proof.launch_cwd.as_deref()?),
+            std::path::Path::new(self.proof.cargo_home.as_deref()?),
+        ))
+    }
+}
