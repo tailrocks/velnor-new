@@ -108,6 +108,11 @@ pub enum RustRunnerFailure {
     #[error("the host velnor-runner is not an owned, executable regular file closed to others")]
     BinaryUnsafe,
 
+    #[error(
+        "the orb named by VELNOR_ORB, or found on PATH, is not an owned executable closed to others"
+    )]
+    OrbUnsafe,
+
     #[error("the processes of the velnor machine could not be listed")]
     ProcessList,
 
@@ -376,23 +381,6 @@ impl HostError {
             Self::EmptySecret => "empty_secret",
             Self::RunnerExited => "runner_exited",
             Self::RustRunner(_) => "rust_runner",
-        }
-    }
-}
-
-impl From<velnor_runner_qualification::QualificationError> for HostError {
-    fn from(error: velnor_runner_qualification::QualificationError) -> Self {
-        use velnor_runner_qualification::QualificationError;
-        match error {
-            QualificationError::Docker => Self::Docker,
-            QualificationError::DockerTimeout => Self::DockerTimeout,
-            QualificationError::Identity => Self::Identity,
-            QualificationError::Ownership => Self::Ownership,
-            QualificationError::Cleanup => Self::Cleanup,
-            QualificationError::ContainerCreateUncertain => Self::ContainerCreateUncertain,
-            QualificationError::VolumeCreateUncertain => Self::VolumeCreateUncertain,
-            QualificationError::DindReadiness => Self::DindReadiness,
-            QualificationError::Frame => Self::Frame,
         }
     }
 }

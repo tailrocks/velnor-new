@@ -5,7 +5,6 @@ use std::fs::DirBuilder;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use rustix::fs::{AtFlags, FileType, FlockOperation, Mode, OFlags, flock, fstat, openat, unlinkat};
 use rustix::io::Errno;
@@ -125,29 +124,10 @@ fn require_directory(
 }
 
 pub(super) fn require_no_acl(path: &Path, refusal: RustRunnerFailure) -> Result<(), HostError> {
-    let mut command = Command::new("/bin/ls");
-    command.env_clear().arg(if cfg!(target_os = "macos") {
-        "-lde"
-    } else {
-        "-ld"
-    });
-    let output = command
-        .arg("--")
-        .arg(path)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| failure(refusal))?;
-    let text = String::from_utf8(output.stdout).map_err(|_| failure(refusal))?;
-    let mut lines = text.lines().filter(|line| !line.trim().is_empty());
-    let marker = lines
-        .next()
-        .and_then(|line| line.split_whitespace().next())
-        .and_then(|mode| mode.as_bytes().get(10).copied());
-    if output.status.success() && lines.next().is_none() && marker != Some(b'+') {
-        Ok(())
-    } else {
+    if crate::path_trust::acl::has_any_acl(path) {
         Err(failure(refusal))
+    } else {
+        Ok(())
     }
 }
 

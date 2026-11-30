@@ -48,7 +48,7 @@ impl RustRunnerLauncher {
                 let _ = writer.write_all(&bytes);
             })
             .map_err(|_| failure(RustRunnerFailure::JitDelivery))?;
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command
             .args(PID_NAMESPACE)
             .arg(GUEST_RUNNER)

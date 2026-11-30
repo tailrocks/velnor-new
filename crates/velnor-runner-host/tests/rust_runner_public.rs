@@ -19,6 +19,8 @@ mod machine;
 mod migration;
 #[path = "rust_runner_public/orb_calls.rs"]
 mod orb_calls;
+#[path = "rust_runner_public/orb_trust.rs"]
+mod orb_trust;
 #[path = "rust_runner_public/removal.rs"]
 mod removal;
 #[path = "rust_runner_public/runner_copy.rs"]

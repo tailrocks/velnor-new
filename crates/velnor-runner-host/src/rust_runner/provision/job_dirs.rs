@@ -49,7 +49,7 @@ impl RustRunnerLauncher {
     }
 
     fn job_dirs(&self, script: &str, dirs: &[&str]) -> Result<(), HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(["sh", "-c", script, "sh"]).args(dirs);
         let finished = orb::run(command, self.deadline, false).map_err(failure)?;
         removal_verdict(finished.status.code()).map_err(failure)
