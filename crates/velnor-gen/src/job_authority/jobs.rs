@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
-use velnor_model::RepoPath;
+use velnor_model::{JobAuthorityRouting, RepoPath};
 use velnor_workflows::reads_secret_in_value;
 
 use super::{JobAuthorityError, inventory::Job, limits, triggers};
@@ -14,6 +14,7 @@ pub(super) fn inventory_jobs(
     path: &RepoPath,
     text: &str,
     default_branch: &str,
+    routing: JobAuthorityRouting,
 ) -> Result<(Vec<Job>, Vec<String>), JobAuthorityError> {
     let fail = |reason: String| JobAuthorityError::Workflow(path.clone(), reason);
     let document = parse_workflow(text).ok_or_else(|| fail("is not readable YAML".to_owned()))?;
@@ -48,7 +49,7 @@ pub(super) fn inventory_jobs(
             ));
             continue;
         }
-        if plain_label(job) {
+        if routing == JobAuthorityRouting::On && plain_label(job) {
             omitted.push(format!(
                 "job-authority: {path} job {key} is left out of the inventory: it runs on a GitHub-hosted label, which the host is never offered"
             ));

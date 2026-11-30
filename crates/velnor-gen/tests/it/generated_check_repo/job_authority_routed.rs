@@ -7,7 +7,7 @@ use std::error::Error;
 use serde_json::{Map, Value};
 use velnor_model::{JOB_AUTHORITY_CONFIG_PATH, RepoPath, RepoView};
 
-use super::job_authority_inventory::{CI, enabled};
+use super::job_authority_inventory::{CI, enabled_at};
 use crate::private_sources::SECTION;
 use crate::trusted_events::{Event, FORK, REPOSITORY, runs_on};
 use crate::yaml_tree::document;
@@ -17,6 +17,7 @@ pub(super) const COVERED: &str = ".github/workflows/covered.yml";
 pub(super) const MAC: &str = "velnor-mac";
 pub(super) const HOSTED: &str = "ubuntu-latest";
 pub(super) const CONFIG: &str = "runner = 'velnor-mac'\nhosted = false\npr_ci = 'label'\n";
+pub(super) const HELPER: &str = "0.1.124";
 
 const EVERY_EVENT: &str = "[workflow.on]\nschedule = [\"23 4 * * 1\"]\nmerge_group = true\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n\n[workflow.on.workflow_dispatch]\n";
 const ADMITTED_ONLY: &str = "[workflow.on]\nmerge_group = true\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n";
@@ -69,9 +70,19 @@ pub(super) fn declared(file: &str, runner: &str, hosted: bool, every_event: bool
     )
 }
 
+pub(super) fn rust_ci(top: &str, opt_in: bool) -> String {
+    let key = if opt_in {
+        "\n[ci]\nroute_by_job_authority = true\n"
+    } else {
+        ""
+    };
+    format!("{CONFIG}{top}\n{SECTION}{key}")
+}
+
 pub(super) fn routed_view() -> Result<RepoView, Box<dyn Error>> {
-    enabled(
-        &format!("{CONFIG}\n{SECTION}"),
+    enabled_at(
+        HELPER,
+        &rust_ci("", true),
         Some(&declared("routed", MAC, false, true)),
         &[CI, ROUTED],
     )

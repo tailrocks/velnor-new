@@ -7,13 +7,12 @@ use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, RepoPath};
 use velnor_render::DELTA_CLEANUP_PATH;
 use velnor_rust::sha256_hex;
 
-use super::job_authority_inventory::{CI, enabled, generated, inventory, job_keys};
+use super::job_authority_inventory::{CI, enabled_at, generated, inventory, job_keys};
 use super::job_authority_routed::{
-    CONFIG, COVERED, HOSTED, MAC, ROUTED, cells, declared, jobs_of, route, routed_view,
+    COVERED, HELPER, HOSTED, MAC, ROUTED, cells, declared, jobs_of, route, routed_view, rust_ci,
     without_authority,
 };
 use crate::facts::TestResult;
-use crate::private_sources::SECTION;
 use crate::trusted_events::REPOSITORY;
 
 const OLD_FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
@@ -87,8 +86,9 @@ fn inventory_lists_exactly_the_jobs_the_fence_routes_to_the_self_hosted_runner()
             }
         }
     }
-    let hosted = enabled(
-        "runner = 'ubuntu-latest'\nhosted = true\npr_ci = 'label'\n",
+    let hosted = enabled_at(
+        HELPER,
+        "runner = 'ubuntu-latest'\nhosted = true\npr_ci = 'label'\n\n[ci]\nroute_by_job_authority = true\n",
         Some(&declared("routed", HOSTED, true, true)),
         &[CI, ROUTED],
     )?;
@@ -120,8 +120,12 @@ fn publication_jobs_and_the_cache_cleanup_workflow_run_on_a_plain_hosted_label()
     assert!(cleanup.contains("workflow_run"), "{cleanup}");
     let ci = jobs_of(&files, CI)?;
     assert_eq!(ci["rust-trim"]["runs-on"].as_str(), Some(HOSTED));
-    let config = format!("{CONFIG}fork_runner = 'ubuntu-24.04'\n\n{SECTION}");
-    let other = enabled(&config, None, &[CI])?;
+    let other = enabled_at(
+        HELPER,
+        &rust_ci("fork_runner = 'ubuntu-24.04'\n", true),
+        None,
+        &[CI],
+    )?;
     let (files, _) = generated(&other)?;
     let cleanup = files
         .get(&DELTA_CLEANUP_PATH)
@@ -169,8 +173,9 @@ fn without_inventory(
 }
 
 fn covered_view(extra: &str) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
-    enabled(
-        &format!("{CONFIG}\n{SECTION}"),
+    enabled_at(
+        HELPER,
+        &rust_ci("", true),
         Some(&format!(
             "{}\n{extra}",
             declared("covered", MAC, false, false)
@@ -209,5 +214,35 @@ fn byte_identical_for_a_workflow_the_job_authority_file_does_not_list() -> TestR
         assert_eq!(with.get(&path), without.get(&path), "{path}");
         assert!(with.contains_key(&path), "{path}");
     }
+    Ok(())
+}
+
+#[test]
+fn byte_identical_unless_the_repository_opts_in_to_routing() -> TestResult {
+    let view = enabled_at(
+        HELPER,
+        &rust_ci("", false),
+        Some(&declared("routed", MAC, false, true)),
+        &[CI, ROUTED],
+    )?;
+    let (with, notes) = generated(&view)?;
+    let (without, _) = generated(&without_authority(&view))?;
+    assert_eq!(without_inventory(with.clone()), without);
+    for (id, job) in jobs_of(&with, CI)? {
+        assert_eq!(
+            job["runs-on"].as_str(),
+            Some(old_fence(MAC).as_str()),
+            "{id}"
+        );
+    }
+    let inventory = inventory(&with)?;
+    let kept: BTreeSet<&str> = job_keys(&inventory, ROUTED).into_iter().collect();
+    assert_eq!(kept, BTreeSet::from(["plain", "docker"]));
+    assert!(
+        !notes
+            .iter()
+            .any(|note| note.contains("GitHub-hosted label")),
+        "{notes:?}"
+    );
     Ok(())
 }

@@ -43,7 +43,9 @@ fork_runner = "ubuntu-24.04"
 
 ## Routing for the job-authority inventory
 
-A workflow that `.velnor/job-authority.toml` lists, and that also triggers on `schedule` or `workflow_dispatch`, is routed by what the inventory admits. The host registers only `pull_request`, `push` and `merge_group`, so a self-hosted runner is never offered the other events. The generator then routes each job of that workflow, in `ci.yml` and in `.velnor/workflows.toml`, by one predicate:
+`[ci] route_by_job_authority = true` in `.velnor/rust-ci.toml` turns this routing on. It is off by default, and then the generated files are byte-for-byte what they were without the key, even when `.velnor/job-authority.toml` exists. The key needs `velnor-ci` 0.1.124 or later, and the generator refuses an older pin.
+
+With the key on, a workflow that `.velnor/job-authority.toml` lists, and that also triggers on `schedule` or `workflow_dispatch`, is routed by what the inventory admits. The host registers only `pull_request`, `push` and `merge_group`, so a self-hosted runner is never offered the other events. The generator then routes each job of that workflow, in `ci.yml` and in `.velnor/workflows.toml`, by one predicate:
 
 - A job that writes, reads a secret or names an environment runs on a plain GitHub-hosted label: `fork_runner`. The cache cleanup workflow `rust-cache-trim.yml` follows `rust-trim` to that label.
 - Every other job runs on `runner` for a push, a merge group and a pull request from this repository, and on `fork_runner` for everything else, including a pull request from a fork, `pull_request_target`, `schedule` and `workflow_dispatch`.

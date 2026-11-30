@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     HelperRelease, JOB_AUTHORITY_CONFIG_PATH, JOB_AUTHORITY_INVENTORY_PATH, JobAuthorityLimit,
-    Platform, RepoFacts, RepoPath, RepoView, Routing,
+    JobAuthorityRouting, Platform, RepoFacts, RepoPath, RepoView, Routing,
 };
 use velnor_render::lf_normalized;
 use velnor_rust::{LOCK_PATH, RunningGenerator, check_generator_binary, detect};
@@ -90,6 +90,16 @@ pub fn workflows(view: &RepoView) -> Result<Option<Vec<RepoPath>>, JobAuthorityE
     config::workflows(view)
 }
 
+pub(crate) fn routed_workflows(
+    view: &RepoView,
+    facts: &RepoFacts,
+) -> Result<Vec<RepoPath>, JobAuthorityError> {
+    if facts.config.job_authority_routing != JobAuthorityRouting::On {
+        return Ok(Vec::new());
+    }
+    Ok(config::workflows(view)?.unwrap_or_default())
+}
+
 pub(crate) fn routing(listed: &[RepoPath], path: &RepoPath, text: &str) -> Routing {
     if !listed.contains(path) {
         return Routing::Unchanged;
@@ -114,7 +124,12 @@ pub(crate) fn emit(
         let text = files
             .get(&path)
             .ok_or_else(|| JobAuthorityError::NotGenerated(path.clone()))?;
-        let (jobs, omitted) = jobs::inventory_jobs(&path, text, &facts.config.default_branch)?;
+        let (jobs, omitted) = jobs::inventory_jobs(
+            &path,
+            text,
+            &facts.config.default_branch,
+            facts.config.job_authority_routing,
+        )?;
         notes.extend(omitted);
         let committed = on_disk
             .get(&path)

@@ -40,7 +40,7 @@ fn view(specs: &[Spec]) -> Result<RepoView, Box<dyn Error>> {
         let file = &spec.file;
         write!(
             toml,
-            "\n[[workflow]]\nfile = \"{file}\"\nname = \"{file}\"\nrunner = \"velnor-mac\"\nhosted = false\n\n[workflow.on.push]\nbranches = {}\n",
+            "\n[[workflow]]\nfile = \"{file}\"\nname = \"{file}\"\n\n[workflow.on.push]\nbranches = {}\n",
             list(&spec.branches)
         )?;
         if !spec.pull_request_branches.is_empty() {

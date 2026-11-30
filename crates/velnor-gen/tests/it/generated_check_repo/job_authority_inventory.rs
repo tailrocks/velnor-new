@@ -28,8 +28,6 @@ const GATED_JOBS: &str = r#"
 [[workflow]]
 file = "gated"
 name = "Gated"
-runner = "velnor-mac"
-hosted = false
 
 [workflow.on.push]
 branches = ["main"]
@@ -69,6 +67,15 @@ pub(super) fn enabled(
     workflows: Option<&str>,
     listed: &[&str],
 ) -> Result<RepoView, Box<dyn Error>> {
+    enabled_at(HELPER, rust_ci, workflows, listed)
+}
+
+pub(super) fn enabled_at(
+    helper: &str,
+    rust_ci: &str,
+    workflows: Option<&str>,
+    listed: &[&str],
+) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[], None)?;
     let mut put = |path: &str, text: &str| -> TestResult {
         let path = RepoPath::new(path)?;
@@ -76,12 +83,7 @@ pub(super) fn enabled(
         view.files.insert(path, text.as_bytes().to_vec());
         Ok(())
     };
-    let runner = if rust_ci.lines().any(|line| line.starts_with("runner")) {
-        String::new()
-    } else {
-        "runner = 'velnor-mac'\nhosted = false\n".to_owned()
-    };
-    put(".velnor/rust-ci.toml", &format!("{runner}{rust_ci}"))?;
+    put(".velnor/rust-ci.toml", rust_ci)?;
     if let Some(workflows) = workflows {
         put(".velnor/workflows.toml", workflows)?;
     }
@@ -92,7 +94,7 @@ pub(super) fn enabled(
     )?;
     view.tracked_paths.insert(LOCK_PATH);
     view.files
-        .insert(LOCK_PATH, archive_lock_at(HELPER)?.into_bytes());
+        .insert(LOCK_PATH, archive_lock_at(helper)?.into_bytes());
     crate::facts::lock_pinned_tools(&mut view)?;
     Ok(view)
 }

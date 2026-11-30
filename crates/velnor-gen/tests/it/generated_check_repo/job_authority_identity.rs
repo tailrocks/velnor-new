@@ -149,7 +149,7 @@ fn more_workflows_than_the_host_accepts_are_refused_and_the_limit_itself_is_not(
 }
 
 fn jobs_listed(count: usize) -> Result<RepoView, Box<dyn Error>> {
-    let mut workflows = "[[workflow]]\nfile = \"gated\"\nname = \"Gated\"\nrunner = \"velnor-mac\"\nhosted = false\n\n[workflow.on.push]\nbranches = [\"main\"]\n".to_owned();
+    let mut workflows = "[[workflow]]\nfile = \"gated\"\nname = \"Gated\"\n\n[workflow.on.push]\nbranches = [\"main\"]\n".to_owned();
     for index in 0..count {
         write!(
             workflows,
