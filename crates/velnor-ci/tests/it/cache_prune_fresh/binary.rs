@@ -29,6 +29,34 @@ fn collect_binary_evidence(repo: &Repo) -> BinaryEvidence {
         invocation["provenance"].is_object(),
         "missing current proof"
     );
+    let proof = invocation["provenance"].to_string();
+    assert!(!proof.contains("--locked"));
+    assert!(!proof.contains("CARGO_TERM_COLOR"));
+    let report = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .arg("report")
+        .current_dir(repo.root())
+        .env("RUNNER_TEMP", repo.root().join("temp"))
+        .env("GITHUB_JOB", "rust")
+        .env_remove("GITHUB_TOKEN")
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_STEP_SUMMARY")
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    success(&report);
+    let public: Value = serde_json::from_slice(
+        &fs::read(repo.root().join("temp/ci-metrics.json"))
+            .unwrap_or_else(|error| unreachable!("{error}")),
+    )
+    .unwrap_or_else(|error| unreachable!("{error}"));
+    let invocations = public["invocations"]
+        .as_array()
+        .unwrap_or_else(|| unreachable!("report omitted invocations"));
+    assert_eq!(invocations.len(), 1);
+    assert!(
+        invocations
+            .iter()
+            .all(|entry| entry.get("provenance").is_none())
+    );
     assert!(
         leaf_bin_artifacts(&check)
             .iter()
@@ -287,7 +315,8 @@ fn verify_binary_freshness(repo: &Repo) {
     );
 }
 
-pub(super) fn binary_check_metadata_and_build_script_remain_fresh() {
+#[test]
+fn binary_check_metadata_remains_fresh() {
     let repo = binary_fixture();
     let evidence = collect_binary_evidence(&repo);
     let kept = reported_metadata(&leaf_bin_artifacts(&evidence.check));
@@ -297,7 +326,8 @@ pub(super) fn binary_check_metadata_and_build_script_remain_fresh() {
     verify_binary_freshness(&repo);
 }
 
-pub(super) fn clippy_binary_and_build_script_remain_fresh() {
+#[test]
+fn clippy_binary_metadata_remains_fresh() {
     let repo = binary_fixture();
     clippy_command(&repo);
     let initial = read_invocations(&repo);
@@ -324,24 +354,11 @@ pub(super) fn clippy_binary_and_build_script_remain_fresh() {
     let kept = reported_metadata(&ordinary_artifacts);
     let test_metadata = reported_metadata(&test_artifacts);
     let excluded: Vec<_> = test_metadata.iter().map(|(hash, _)| hash.clone()).collect();
-    let script = super::negative::build_script(&invocation);
-    let script_hash = script
-        .0
-        .unwrap_or_else(|| unreachable!("Clippy reported no build-script artifact"));
-    let script_out = script
-        .1
-        .unwrap_or_else(|| unreachable!("Clippy reported no build-script output"));
-    assert!(
-        script_out.is_dir(),
-        "build-script output missing before prune"
-    );
     prune_binary_fixture_for_target(&repo, &initial, Some("owned-target"));
     verify_pruned_products(&repo, &kept, &excluded);
     for (_, filename) in test_metadata {
         assert!(!Path::new(&filename).exists());
     }
-    assert!(fingerprint_path(&repo, &script_hash).is_some());
-    assert!(script_out.is_dir());
     clippy_command(&repo);
     let warm = read_invocations(&repo);
     let warm_invocation: Value =
@@ -359,16 +376,5 @@ pub(super) fn clippy_binary_and_build_script_remain_fresh() {
             .iter()
             .any(|artifact| artifact["profile"]["test"] == true && artifact["fresh"] == false),
         "Cargo did not rebuild the pruned test unit"
-    );
-    assert!(
-        warm_invocation["artifacts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|artifact| {
-                artifact["target"]["kind"] == serde_json::json!(["custom-build"])
-                    && artifact["fresh"] == true
-            }),
-        "Cargo did not report the build script fresh after pruning"
     );
 }

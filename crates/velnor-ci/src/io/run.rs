@@ -93,11 +93,9 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
     let mut invocation =
         super::recording::start_invocation(super::recording::cargo_command(&args.command))
             .map_err(|e| (2, e.to_string()))?;
-    let provenance = crate::provenance::Pending::start(
-        Path::new(&invocation.root),
-        &invocation.argv,
-        &invocation.execution,
-    );
+    let launch_cwd = super::current_dir().map_err(|e| (2, e.to_string()))?;
+    let provenance =
+        crate::provenance::Pending::start(&launch_cwd, &invocation.argv, &invocation.execution);
     let mut log =
         open_log(&path).map_err(|e| (2, format!("cannot open {}: {e}", path.display())))?;
     let write_error = |e: std::io::Error| (2, format!("cannot write {}: {e}", path.display()));
@@ -165,11 +163,7 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
     code = console_exit(code, console);
     if code == 0 && invocation.capture_complete {
         invocation.provenance = provenance.and_then(|pending| {
-            pending.finish(
-                Path::new(&invocation.root),
-                &invocation.argv,
-                &invocation.execution,
-            )
+            pending.finish(&launch_cwd, &invocation.argv, &invocation.execution)
         });
     }
     let mut log = log

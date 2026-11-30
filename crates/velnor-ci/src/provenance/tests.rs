@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Pending, RunProvenance, fingerprint, locked_check, proof_digest, same_capture};
+use super::{Pending, RunProvenance, fingerprint, parse_command, proof_digest, same_capture};
 use std::collections::BTreeMap;
 
 #[test]
@@ -14,21 +14,27 @@ fn invocation_fingerprint_binds_exact_arguments_and_environment_without_storing_
         "--locked".to_owned(),
     ];
     let env = BTreeMap::from([("RUSTFLAGS".to_owned(), "--cfg hidden=value".to_owned())]);
-    let first = fingerprint(&argv, &env);
+    let projection = "capture-digest";
+    let first = fingerprint(&argv, &env, projection);
     let mut changed = argv.clone();
     changed[3] = "other".to_owned();
-    assert_ne!(first, fingerprint(&changed, &env));
+    assert_ne!(first, fingerprint(&changed, &env, projection));
+    assert_ne!(first, fingerprint(&argv, &env, "changed-capture-digest"));
+    assert_ne!(first, fingerprint(&argv, &BTreeMap::new(), projection));
     assert!(!first.contains("hidden"));
-    assert!(locked_check(&argv));
-    assert!(!locked_check(&argv[..4]));
+    assert!(parse_command(&argv).is_some());
+    assert!(parse_command(&argv[..4]).is_none());
 }
 
 #[test]
 fn schema_and_every_input_digest_contribute_to_revalidation_identity() {
     let mut proof = RunProvenance {
-        schema: 1,
+        schema: super::SCHEMA,
+        launch_cwd: Some("/checkout".to_owned()),
         digest: String::new(),
         invocation: "a".to_owned(),
+        projection: Some("capture-digest".to_owned()),
+        cargo_home: Some("/cargo-home".to_owned()),
         config: "b".to_owned(),
         lock: "c".to_owned(),
         inventory: "d".to_owned(),
@@ -37,6 +43,9 @@ fn schema_and_every_input_digest_contribute_to_revalidation_identity() {
     };
     proof.digest = proof_digest(&proof);
     let initial = proof.digest.clone();
+    let mut moved_home = proof.clone();
+    moved_home.cargo_home = Some("/different-home".to_owned());
+    assert_ne!(initial, proof_digest(&moved_home));
     proof.lock = "changed".to_owned();
     assert_ne!(initial, proof_digest(&proof));
     let _ = Pending {
@@ -48,9 +57,12 @@ fn schema_and_every_input_digest_contribute_to_revalidation_identity() {
 #[test]
 fn any_boundary_input_change_suppresses_the_proof() {
     let proof = RunProvenance {
-        schema: 1,
+        schema: super::SCHEMA,
+        launch_cwd: Some("/checkout".to_owned()),
         digest: "proof".to_owned(),
         invocation: "argv-env".to_owned(),
+        projection: Some("capture-digest".to_owned()),
+        cargo_home: Some("/cargo-home".to_owned()),
         config: "supported-config".to_owned(),
         lock: "raw-lock".to_owned(),
         inventory: "inventory".to_owned(),
@@ -69,6 +81,9 @@ fn any_boundary_input_change_suppresses_the_proof() {
     assert!(!same_capture(&before, &after));
     after = before.clone();
     after.files[0].1 = "changed-lock".to_owned();
+    assert!(!same_capture(&before, &after));
+    after = before.clone();
+    after.proof.projection = Some("changed-capture-digest".to_owned());
     assert!(!same_capture(&before, &after));
     assert!(same_capture(&before, &before));
 }

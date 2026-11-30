@@ -7,22 +7,31 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 use serde_json::Value;
+use velnor_ci::setup::RUSTUP_AUTO_INSTALL;
 
 use super::Repo;
 use super::binary::prune_binary_fixture;
 use super::evidence::{dep_info_paths, fingerprint_path};
-use super::fixture::{binary_fixture, cargo_command, cargo_command_for};
+use super::fixture::{binary_fixture, cargo_command, cargo_command_for, scripted_binary_fixture};
 
 #[derive(Clone, Copy, Debug)]
 enum MissingProof {
+    OwnScript,
     Outside,
     Legacy,
     Stale,
     ChangedConfig,
+    ChangedCargoHome,
+    ForgedRoot,
+    ForgedArgv,
+    ForgedEnvironment,
+    Unsupported,
 }
 
-pub(super) fn unproven_binary_and_script_units_are_pruned_with_library_controls_fresh() {
+#[test]
+fn unproven_binary_and_script_units_are_pruned_with_library_controls_fresh() {
     for case in [
+        MissingProof::OwnScript,
         MissingProof::Outside,
         MissingProof::Legacy,
         MissingProof::Stale,
@@ -32,8 +41,47 @@ pub(super) fn unproven_binary_and_script_units_are_pruned_with_library_controls_
     }
 }
 
+#[test]
+fn changed_record_root_cannot_retain_metadata() {
+    verify_missing_proof(MissingProof::ForgedRoot);
+}
+
+#[test]
+fn changed_record_argv_cannot_retain_metadata() {
+    verify_missing_proof(MissingProof::ForgedArgv);
+}
+
+#[test]
+fn changed_record_environment_cannot_retain_metadata() {
+    verify_missing_proof(MissingProof::ForgedEnvironment);
+}
+
+#[test]
+fn unsupported_launch_cannot_retain_metadata() {
+    verify_missing_proof(MissingProof::Unsupported);
+}
+
+#[test]
+fn changed_captured_home_config_cannot_retain_metadata() {
+    verify_missing_proof(MissingProof::ChangedCargoHome);
+}
+
 fn verify_missing_proof(case: MissingProof) {
-    let repo = binary_fixture();
+    let scripted = matches!(
+        case,
+        MissingProof::OwnScript
+            | MissingProof::Outside
+            | MissingProof::Legacy
+            | MissingProof::Stale
+    );
+    let repo = if scripted {
+        scripted_binary_fixture()
+    } else {
+        binary_fixture()
+    };
+    if matches!(case, MissingProof::ChangedCargoHome) {
+        repo.write_unstaged("cargo-home/config.toml", "[term]\nverbose = false\n");
+    }
     let _sibling = if matches!(case, MissingProof::Outside) {
         let sibling = add_outside_sibling(&repo);
         assert!(matches!(
@@ -46,7 +94,9 @@ fn verify_missing_proof(case: MissingProof) {
     } else {
         None
     };
-    if matches!(case, MissingProof::ChangedConfig) {
+    if matches!(case, MissingProof::Unsupported) {
+        super::fixture::unsupported_launch(&repo);
+    } else if matches!(case, MissingProof::ChangedConfig) {
         cargo_command_with_config_change(&repo);
     } else {
         cargo_command(&repo, &["check"]);
@@ -62,29 +112,20 @@ fn verify_missing_proof(case: MissingProof) {
             .as_array()
             .is_some_and(|args| args.iter().any(|arg| arg == "--locked"))
     );
-    match case {
-        MissingProof::Outside | MissingProof::ChangedConfig => {
-            assert!(invocation["provenance"].is_null());
-        }
-        MissingProof::Legacy => {
-            invocation
-                .as_object_mut()
-                .unwrap_or_else(|| unreachable!("invocation is not an object"))
-                .remove("provenance");
-        }
-        MissingProof::Stale => invocation["provenance"]["digest"] = Value::String("0".repeat(64)),
-    }
+    alter_proof(case, &repo, &mut invocation);
     let bin_metadata = binary_metadata(&invocation);
     let build_script = build_script(&invocation);
     assert!(
         !bin_metadata.is_empty(),
         "Cargo reported no binary metadata"
     );
-    assert!(build_script.0.is_some(), "Cargo reported no build script");
-    assert!(
-        build_script.1.is_some(),
-        "Cargo reported no build-script run"
-    );
+    if scripted {
+        assert!(build_script.0.is_some(), "Cargo reported no build script");
+        assert!(
+            build_script.1.is_some(),
+            "Cargo reported no build-script run"
+        );
+    }
     for (_, path) in &bin_metadata {
         assert!(path.is_file(), "binary metadata missing before save");
     }
@@ -125,6 +166,48 @@ fn verify_missing_proof(case: MissingProof) {
         assert!(!out_dir.exists());
     }
     verify_library_control_is_fresh(&repo, case);
+}
+
+fn alter_proof(case: MissingProof, repo: &Repo, invocation: &mut Value) {
+    match case {
+        MissingProof::OwnScript => {
+            assert!(invocation["provenance"].is_object());
+        }
+        MissingProof::Outside | MissingProof::ChangedConfig | MissingProof::Unsupported => {
+            assert!(invocation["provenance"].is_null());
+        }
+        MissingProof::ChangedCargoHome => {
+            assert!(invocation["provenance"].is_object());
+            repo.write_unstaged("cargo-home/config.toml", "[term]\nverbose = true\n");
+        }
+        MissingProof::Legacy => {
+            invocation
+                .as_object_mut()
+                .unwrap_or_else(|| unreachable!("invocation is not an object"))
+                .remove("provenance");
+        }
+        MissingProof::Stale => invocation["provenance"]["digest"] = Value::String("0".repeat(64)),
+        MissingProof::ForgedRoot | MissingProof::ForgedArgv | MissingProof::ForgedEnvironment => {
+            assert!(invocation["provenance"].is_object());
+            let proof = invocation["provenance"].to_string();
+            assert!(!proof.contains("--locked"));
+            assert!(!proof.contains("CARGO_TERM_COLOR"));
+            match case {
+                MissingProof::ForgedRoot => {
+                    invocation["root"] =
+                        Value::String(repo.root().join("bin").display().to_string());
+                }
+                MissingProof::ForgedArgv => invocation["argv"]
+                    .as_array_mut()
+                    .unwrap_or_else(|| unreachable!())
+                    .push(Value::String("--all-targets".into())),
+                MissingProof::ForgedEnvironment => {
+                    invocation["execution"]["CARGO_TERM_COLOR"] = Value::String("never".into());
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
 }
 
 fn verify_library_control_is_fresh(repo: &Repo, case: MissingProof) {
@@ -271,23 +354,17 @@ fn cargo_command_with_config_change(repo: &Repo) {
     }
     let real_cargo = super::toolchain_binary("cargo");
     let rustc = super::toolchain_binary("rustc");
-    let mut args = vec![
+    let args = vec![
         wrapper
             .to_str()
             .unwrap_or_else(|| unreachable!("wrapper path is not UTF-8")),
         "check",
-        "--locked",
         "-p",
         "bin",
-        "--target-dir",
+        "--locked",
+        "--message-format=json-render-diagnostics",
     ];
     let target = repo.root().join("owned-target");
-    args.push(
-        target
-            .to_str()
-            .unwrap_or_else(|| unreachable!("target path is not UTF-8")),
-    );
-    args.push("--message-format=json-render-diagnostics");
     let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
     command
         .args(["run", "--"])
@@ -302,6 +379,8 @@ fn cargo_command_with_config_change(repo: &Repo) {
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
+        .env("CARGO_TARGET_DIR", target)
+        .env(RUSTUP_AUTO_INSTALL.0, RUSTUP_AUTO_INSTALL.1)
         .env("RUSTC", rustc)
         .env("REAL_TOOLCHAIN_CARGO", real_cargo)
         .env("CONFIG_ROOT", repo.root());
