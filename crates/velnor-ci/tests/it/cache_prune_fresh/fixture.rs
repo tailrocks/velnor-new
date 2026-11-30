@@ -148,6 +148,8 @@ fn cargo_command_for_with_auto_install(
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
+        .env("CARGO_INCREMENTAL", "0")
+        .env("CARGO_TERM_COLOR", "always")
         .env("RUSTUP_AUTO_INSTALL", auto_install)
         .env("RUSTC", rustc);
     if named_check {
@@ -236,6 +238,8 @@ pub(super) fn clippy_workspace(repo: &Repo, manifest: Option<&str>) {
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
+        .env("CARGO_INCREMENTAL", "0")
+        .env("CARGO_TERM_COLOR", "always")
         .env("CARGO_TARGET_DIR", repo.root().join("owned-target"))
         .env("RUSTUP_AUTO_INSTALL", "0")
         .env("RUSTC", rustc);

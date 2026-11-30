@@ -6,6 +6,25 @@ use std::collections::BTreeMap;
 
 #[test]
 fn invocation_fingerprint_binds_exact_arguments_and_environment_without_storing_them() {
+    use std::ffi::OsStr;
+
+    for (key, value) in velnor_rust::GENERATED_CARGO_ENV {
+        assert!(super::environment::supported_override(
+            key,
+            OsStr::new(value)
+        ));
+        assert!(!super::environment::supported_override(
+            key,
+            OsStr::new("unexpected")
+        ));
+    }
+    for key in ["VELNOR_CARGO_CONFIG", "VELNOR_CARGO_WRAPPER"] {
+        assert!(!super::environment::supported_override(
+            key,
+            OsStr::new("active")
+        ));
+        assert!(super::environment::supported_override(key, OsStr::new("")));
+    }
     let argv = vec![
         "cargo".to_owned(),
         "check".to_owned(),
