@@ -162,7 +162,7 @@ fn only_the_publish_job_can_write_contents_and_verification_precedes_it() -> Tes
     }
     for build in BUILDS.iter().copied() {
         let build_runs = runs(&jobs[build]);
-        let built = position(&build_runs, "cargo build --profile release-tools ")?;
+        let built = position(&build_runs, "cargo zigbuild --profile release-tools ")?;
         let smoke = build_runs
             .iter()
             .position(|run| run.ends_with(" check-tag \"$TAG\""))

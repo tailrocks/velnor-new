@@ -4,6 +4,8 @@
 min_version = "2026.11.10"
 
 [tools]
+zig = "0.17.1"
+"aqua:rust-cross/cargo-zigbuild" = "0.24.1"
 # Owner standard layout: `mr_boxington = true` plus `[wrappers.cargo]` run
 # every `cargo` through MBX. rust-toolchain.toml mirrors this rust entry
 # exactly (channel, components, targets): Mise ignores the file's options,
