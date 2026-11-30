@@ -20,6 +20,7 @@ use velnor_runner::protocol::{
     TaskAgentMessage, TaskAgentSession, TwirpResultsClient, acquire_job, github_json_http_response,
 };
 use velnor_runner::secret::Secret;
+use velnor_runner::started::Started;
 
 use super::support::{Reply, TOKEN, TestServer, complete_job};
 
@@ -351,6 +352,7 @@ fn run_jit_options_debug_output_hides_the_jit_configuration() {
         os: RunnerOs::Linux,
         adapters: AdapterRegistry::empty(),
         stage_hook: StageHook::default(),
+        started: Started::none(),
     };
 
     assert!(!format!("{options:?}").contains(JIT));

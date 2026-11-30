@@ -12,6 +12,7 @@ use velnor_runner::lifecycle::{
 };
 use velnor_runner::protocol::{RetryDelays, RunnerOs, TokenBackoff};
 use velnor_runner::secret::Secret;
+use velnor_runner::started::Started;
 
 use super::exec_support::{Scratch, fixture_path};
 use super::run_cli::until;
@@ -76,6 +77,7 @@ pub(crate) struct Settings {
     pub(crate) budget: Duration,
     pub(crate) shutdown: JobCancel,
     pub(crate) stage_hook: StageHook,
+    pub(crate) started: Started,
 }
 
 impl Settings {
@@ -97,6 +99,7 @@ impl Settings {
             budget: RUN_BUDGET,
             shutdown: JobCancel::new(),
             stage_hook: StageHook::default(),
+            started: Started::none(),
         }
     }
 
@@ -165,6 +168,11 @@ impl Settings {
         self
     }
 
+    pub(crate) fn announcing_the_start_to(mut self, started: Started) -> Self {
+        self.started = started;
+        self
+    }
+
     pub(crate) fn within(mut self, budget: Duration) -> Self {
         self.budget = budget;
         self
@@ -204,6 +212,7 @@ pub(crate) async fn run_in(
         os: settings.os,
         stage_hook: settings.stage_hook,
         adapters: AdapterRegistry::empty(),
+        started: settings.started,
     };
     tokio::time::timeout(budget, run_jit(options))
         .await

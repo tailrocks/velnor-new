@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::Platform;
+use velnor_release::ReleaseTarget;
 use velnor_release::{BinaryFormat, BinaryPlan};
 
 use crate::release_assets::{STAGE, STAGE_SHELL, stem, versioned, word};
@@ -19,12 +19,12 @@ const SIDECAR_PATTERN: &str =
 
 pub(crate) fn raw_packaging(
     binary: &BinaryPlan,
-    platform: Platform,
+    platform: ReleaseTarget,
     triple: &str,
     release_dir: &str,
     tag: &str,
 ) -> Vec<RenderedStep> {
-    let checksum = if platform == Platform::MacosArm64 {
+    let checksum = if platform == ReleaseTarget::MacosArm64 {
         "shasum -a 256"
     } else {
         "sha256sum"
@@ -91,7 +91,7 @@ pub(crate) fn raw_packaging(
 
 pub(crate) fn smoke_steps(
     binary: &BinaryPlan,
-    platform: Platform,
+    platform: ReleaseTarget,
     release_dir: &str,
     tag: &str,
 ) -> Vec<RenderedStep> {
