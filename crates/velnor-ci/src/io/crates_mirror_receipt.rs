@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use super::crates_mirror_mode::{self as mode, Proof};
 
+#[allow(dead_code)]
+pub(super) mod audit;
+
 const ENV: &str = "VELNOR_CARGO_RECEIPT";
 const LIMIT: u64 = 32768;
 
@@ -42,36 +45,44 @@ impl Slot {
     }
 
     pub(super) fn authorize(&self, command: &mut Command) {
-        command.env(ENV, &self.0);
+        authorize_path(command, &self.0);
     }
 
     pub(super) fn finish(self) -> Option<Observation> {
-        let entries = std::fs::read_dir(&self.0)
-            .ok()?
-            .map(|entry| entry.ok()?.file_name().into_string().ok())
-            .collect::<Option<std::collections::BTreeSet<_>>>()?;
-        if entries
-            != ["claim".to_owned(), "result".to_owned()]
-                .into_iter()
-                .collect()
-            || !std::fs::symlink_metadata(self.0.join("result"))
-                .ok()?
-                .file_type()
-                .is_file()
-        {
-            return None;
-        }
-        let mut data = Vec::new();
-        std::fs::File::open(self.0.join("result"))
-            .ok()?
-            .take(LIMIT + 1)
-            .read_to_end(&mut data)
-            .ok()?;
-        if data.len() as u64 > LIMIT {
-            return None;
-        }
-        serde_json::from_slice(&data).ok()
+        finish_path(&self.0)
     }
+}
+
+fn authorize_path(command: &mut Command, path: &Path) {
+    command.env(ENV, path);
+}
+
+fn finish_path(path: &Path) -> Option<Observation> {
+    let entries = std::fs::read_dir(path)
+        .ok()?
+        .map(|entry| entry.ok()?.file_name().into_string().ok())
+        .collect::<Option<std::collections::BTreeSet<_>>>()?;
+    if entries
+        != ["claim".to_owned(), "result".to_owned()]
+            .into_iter()
+            .collect()
+        || !std::fs::symlink_metadata(path.join("result"))
+            .ok()?
+            .file_type()
+            .is_file()
+    {
+        return None;
+    }
+    let mut data = Vec::new();
+    std::fs::File::open(path.join("result"))
+        .ok()?
+        .take(LIMIT + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    if data.len() as u64 > LIMIT {
+        return None;
+    }
+    serde_json::from_slice(&data).ok()
 }
 
 impl Drop for Slot {
