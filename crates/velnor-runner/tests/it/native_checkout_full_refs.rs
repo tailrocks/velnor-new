@@ -132,3 +132,28 @@ fn a_warm_full_checkout_gets_a_tag_published_after_the_mirror_was_warmed() -> Re
     assert_eq!(rig.refetches(), 0);
     Ok(())
 }
+
+#[test]
+fn a_cold_full_checkout_fails_when_the_tags_cannot_be_fetched_even_if_the_commit_can() -> Result<()>
+{
+    let rig = Rig::new()?;
+    git(&rig.root.join("work"), &["tag", "v1", &rig.head])?;
+    publish(&rig, &["v1"])?;
+    wrapper_env(
+        &rig.root,
+        "case \" $* \" in\n\
+         *\" fetch \"*\"+refs/tags/*:refs/tags/*\"*) echo tags-unavailable >&2; exit 128;;\n\
+         esac\n",
+    )?;
+    let job = rig.job_edit(
+        "checkout_depth1",
+        &rig.head,
+        &rig.server_url(),
+        &[("\"lit\": \"1\"", "\"lit\": \"0\"")],
+    )?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_ne!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(!scratch.workspace().join(".git").exists());
+    Ok(())
+}

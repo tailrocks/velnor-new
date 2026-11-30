@@ -57,7 +57,6 @@ impl FailedStep {
 pub(crate) enum Request {
     FetchMirror {
         token: Option<Token>,
-        #[serde(default)]
         all_refs: bool,
     },
     VerifyPin {
@@ -69,7 +68,6 @@ pub(crate) enum Request {
         token: Option<Token>,
         window: Window,
         failed: FailedStep,
-        #[serde(default)]
         all_refs: bool,
     },
     BeginCache {

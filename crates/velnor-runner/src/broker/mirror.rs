@@ -16,7 +16,7 @@ use super::git::{HELD_LOCK, fetch_env, git, git_args, has_commit, has_tree};
 use super::location::mirror_path;
 use super::proto::{FailedStep, Window};
 use super::repair::{Scan, drop_broken_refs, holds_commit, quarantine_corrupt};
-use super::transfer::{Transfer, fetch_wanted};
+use super::transfer::{Fetched, Transfer, fetch_wanted};
 use super::within;
 
 mod dirty;
@@ -210,7 +210,8 @@ async fn fetch_locked(
         all_refs,
     )
     .await;
-    if fetched.is_err() || !has_tree(mirror, sha).await {
+    let strict = |fetched: &Result<Fetched>| all_refs && fetched.is_err();
+    if strict(&fetched) || !has_tree(mirror, sha).await {
         let window = if all_refs {
             Window::All
         } else {
@@ -227,7 +228,7 @@ async fn fetch_locked(
             fetched = refetch(mirror, &clone_url, Refetch::Job(facts, all_refs), &env).await;
         }
     }
-    if fetched.is_ok() && has_tree(mirror, sha).await {
+    if !strict(&fetched) && has_tree(mirror, sha).await {
         return Ok(notices);
     }
     fetched?;

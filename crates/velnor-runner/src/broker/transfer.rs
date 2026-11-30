@@ -17,6 +17,12 @@ pub(super) enum Transfer {
     Refetch,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Fetched {
+    Refs,
+    ShaOnly,
+}
+
 pub(super) async fn fetch_wanted(
     mirror: &Path,
     clone_url: &str,
@@ -24,15 +30,30 @@ pub(super) async fn fetch_wanted(
     env: &[(OsString, OsString)],
     transfer: Transfer,
     all_refs: bool,
-) -> Result<()> {
+) -> Result<Fetched> {
     let specs = facts.refspecs(all_refs);
-    let mut fetched = fetch_refs(mirror, clone_url, specs, None, env, transfer).await;
-    if !has_tree(mirror, facts.sha.as_str()).await
-        && let Some(spec) = facts.sha_refspec()
-    {
-        fetched = fetch_refs(mirror, clone_url, vec![spec], None, env, transfer).await;
+    let mut primary = fetch_refs(mirror, clone_url, specs.clone(), None, env, transfer).await;
+    if all_refs && primary.is_err() {
+        primary = fetch_refs(mirror, clone_url, specs, None, env, transfer).await;
     }
-    fetched
+    let primary = match primary {
+        Err(error) if all_refs && false => return Err(error),
+        other => other,
+    };
+    let landed = primary.is_ok();
+    let fetched = match facts.sha_refspec() {
+        Some(spec) if !has_tree(mirror, facts.sha.as_str()).await => {
+            fetch_refs(mirror, clone_url, vec![spec], None, env, transfer).await
+        }
+        _ => primary,
+    };
+    fetched.map(|()| {
+        if landed {
+            Fetched::Refs
+        } else {
+            Fetched::ShaOnly
+        }
+    })
 }
 
 pub(super) async fn fetch_trusted(
