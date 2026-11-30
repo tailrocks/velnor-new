@@ -6,12 +6,13 @@ use serde_json::Value;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
+use velnor_ci::setup::RUSTUP_AUTO_INSTALL;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[test]
 fn successful_locked_check_records_proof_only_when_supported_config_is_stable() -> TestResult {
-    for (mutate, expected) in [(false, true), (true, false)] {
+    for mutate in [false, true] {
         let repo = fixture(mutate)?;
         let home = repo.root().join("cargo-home");
         fs::create_dir_all(&home)?;
@@ -35,6 +36,7 @@ fn successful_locked_check_records_proof_only_when_supported_config_is_stable() 
             .env("HOME", repo.root())
             .env("RUNNER_TEMP", repo.root())
             .env("CARGO_HOME", home)
+            .env(RUSTUP_AUTO_INSTALL.0, RUSTUP_AUTO_INSTALL.1)
             .env("REAL_TOOLCHAIN_CARGO", real_cargo)
             .env("RUSTC", rustc)
             .env("PROVENANCE_ROOT", repo.root())
@@ -46,18 +48,33 @@ fn successful_locked_check_records_proof_only_when_supported_config_is_stable() 
             command.env("RUSTUP_HOME", home);
         }
         let output = command.output()?;
+        assert!(output.status.success(), "velnor-ci run failed");
+        let config = fs::read_to_string(repo.root().join(".cargo/config.toml"))?;
+        let opt_level = if mutate {
+            "opt-level = 1"
+        } else {
+            "opt-level = 0"
+        };
         assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+            config.lines().any(|line| line == opt_level),
+            "fixture config has the wrong optimization level"
         );
         let line = fs::read_to_string(repo.root().join("velnor-invocations.jsonl"))?;
         let invocation: Value = serde_json::from_str(line.trim())?;
         assert_eq!(invocation["capture_complete"], true);
-        assert_eq!(invocation["provenance"].is_object(), expected);
-        if expected {
-            assert_eq!(invocation["provenance"]["schema"], 1);
-            assert!(invocation["provenance"]["digest"].as_str().is_some());
+        if mutate {
+            assert!(
+                invocation.get("provenance").is_none(),
+                "changed config produced provenance"
+            );
+        } else {
+            let proof = &invocation["provenance"];
+            assert!(
+                proof.is_object(),
+                "stable config did not produce provenance"
+            );
+            assert_eq!(proof["schema"].as_u64(), Some(3));
+            assert!(proof["digest"].as_str().is_some());
         }
     }
     Ok(())
