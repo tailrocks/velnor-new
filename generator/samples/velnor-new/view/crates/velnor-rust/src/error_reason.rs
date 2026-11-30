@@ -3,116 +3,7 @@
 
 use std::fmt;
 
-use velnor_model::{PathGlob, RepoPath};
-
-use crate::config::CONFIG_PATH;
-use crate::lock::LockError;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DetectError {
-    Invalid { path: RepoPath, reason: Reason },
-    MissingLockfile { path: RepoPath, manifest: RepoPath },
-    MiseRequired { path: RepoPath },
-    MiseLockRequired { path: RepoPath },
-    ToolNotPrebuilt { tool: String, platform: String },
-    NextestRequired { path: RepoPath },
-    RustPinRequired { channel: String, path: RepoPath },
-    SameSlug { first: RepoPath, second: RepoPath },
-    ToolchainConflict { file: String, mise: String },
-    NestedToolchain { file: RepoPath },
-    NoRustRoot,
-    JobIdTaken(String),
-    UnhostedOrigin,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Reason {
-    NotUtf8,
-    Syntax(String),
-    UnknownKey(String),
-    MissingTable(&'static str),
-    MissingKey(&'static str),
-    InvalidValue {
-        key: &'static str,
-        value: String,
-    },
-    OutOfRange {
-        key: &'static str,
-        value: u16,
-        min: u16,
-        max: u16,
-    },
-    UnmatchedExclude(PathGlob),
-    HelperLock(LockError),
-    InvalidPatch(String),
-    OverlappingRules {
-        non_input: PathGlob,
-        input: PathGlob,
-    },
-    UnknownInputPackage(String),
-    UnknownNextestHarness(String),
-    AmbiguousNextestHarness(String),
-    UntrackedManifest,
-    LockLine(usize),
-    UnknownLockedPackage(String),
-    UnknownRoot(RepoPath),
-    UnknownTestSetupRoot(String),
-    Hosting(crate::config_hosting::HostingError),
-    DuplicateGroup(String),
-    GroupRootTwice {
-        name: String,
-        root: RepoPath,
-    },
-    UnknownGroupRoot(RepoPath),
-    GroupNameTaken(String),
-    GroupShape,
-    GroupHelper,
-    GroupTestGroups(RepoPath),
-    UnknownTestLaneRoot(String),
-    TestLaneWithoutNextest(String),
-    UnknownTestLanePackage(String),
-    Lint(crate::lint_error::LintFault),
-    LintDuplicate(String),
-    LintKeyForeign {
-        kind: String,
-        key: &'static str,
-    },
-    UnknownTestGroupRoot(String),
-    TestGroupWithoutNextest(String),
-    TestGroupFilter(String),
-    PrCiWithSkipDraft,
-    RustdocflagsString,
-    CargoConfigInclude,
-    MiseOverridesFlags(String),
-    MiseTemplate,
-    OtherMiseConfig,
-    CapLints,
-    CargoEnv(String),
-    UndeclaredTarget(String),
-    HostTupleVersion(String),
-    BuildExecutable,
-    UnpinnedTool(&'static str),
-    HelperBox(RepoPath),
-    MbxRemotePrivate(String),
-    CargoCredentialProvider(String),
-    LockedUrlCredentials(String),
-    TargetDirOutside(String),
-    TargetDirOverlap(String),
-    BuildDirKey(&'static str),
-    RuntimeTargetDir {
-        used: RepoPath,
-        rendered: RepoPath,
-    },
-}
-
-impl DetectError {
-    pub(crate) fn invalid(path: &RepoPath, reason: Reason) -> Self {
-        Self::Invalid {
-            path: path.clone(),
-            reason,
-        }
-    }
-}
+use crate::error::Reason;
 
 impl Reason {
     fn fmt_build_target(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -139,6 +30,14 @@ impl Reason {
                 f,
                 "inputs names {package}, which is not a package of this repository"
             ),
+            Self::GeneratorHostTuple(version) => write!(
+                f,
+                "from_source builds velnor-gen with --target host-tuple, which Cargo does not support in Rust {version}; use Rust 1.91.0 or newer"
+            ),
+            Self::GeneratorPackage { found } => write!(
+                f,
+                "from_source builds velnor-gen from this repository, so exactly one Cargo workspace member must be named velnor-gen; found {found}"
+            ),
             Self::AmbiguousNextestHarness(entry) => write!(
                 f,
                 "nextest_harnesses names {entry}, which more than one test target declares"
@@ -157,29 +56,7 @@ impl Reason {
             ),
             Self::UnknownRoot(root) => write!(
                 f,
-                "has times for {root}, which is not a Cargo root of this repository; run `velnor-ci timings` again"
-            ),
-            _ => Ok(()),
-        }
-    }
-
-    fn fmt_test_groups(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownTestGroupRoot(root) => write!(
-                f,
-                "test_groups names the root {root}, which is not a Cargo root of this repository; name the folder of a root's Cargo.toml, or . for the repository root"
-            ),
-            Self::TestGroupWithoutNextest(name) => write!(
-                f,
-                "test group {name} belongs to a root with no nextest tests; a group runs a nextest filter from the root's archive"
-            ),
-            Self::TestGroupFilter(filter) => write!(
-                f,
-                "test_groups.filter {filter:?} is empty or has a character a generated one-command step cannot carry (a control character, a quote, $, a backtick, a backslash, |, &, ; or <); write nextest's and, or and not instead of &, | and !"
-            ),
-            Self::UnknownTestSetupRoot(root) => write!(
-                f,
-                "test_setup names the root {root}, which is not a Cargo root of this repository; name the folder of a root's Cargo.toml, or . for the repository root"
+                "has times for {root}, which is not a Cargo root of this repository; run `velnor-ci timings --repo owner/name` again"
             ),
             _ => Ok(()),
         }
@@ -187,6 +64,12 @@ impl Reason {
 
     fn fmt_setup(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::PolicyDenyWithoutConfig => f.write_str(
+                "[policy] deny = true needs a cargo-deny config (deny.toml, .deny.toml, .cargo/deny.toml or .config/deny.toml) that the lane can read; add one, or remove deny = true",
+            ),
+            Self::PolicyGateWithoutLane => f.write_str(
+                "[policy] gate_on_plan = true needs a policy lane to plan for: a cargo-deny config with cargo-deny pinned, or cargo-machete pinned in mise.toml; enable one, or remove gate_on_plan",
+            ),
             Self::UnpinnedTool(tool) => write!(
                 f,
                 "is present but {tool} is not pinned in mise.toml, so the policy lane could not run it; pin it there"
@@ -201,6 +84,18 @@ impl Reason {
             Self::MbxRemotePrivate(cause) => write!(
                 f,
                 "cache.mbx_remote is refused: fork pull requests can restore that cache and this repository has private dependencies ({cause}); remove cache.mbx_remote"
+            ),
+            Self::MbxOffConflict(key) => write!(
+                f,
+                "cache.mbx = false turns mbx off, but {key} needs it; remove one of them"
+            ),
+            Self::PublicSourceOverlap(repository) => write!(
+                f,
+                "{repository} is listed in both [private_sources] and [public_sources]; a repository is private or public, so remove it from one of them"
+            ),
+            Self::PublicSourcesUnused(repositories) => write!(
+                f,
+                "[public_sources].git lists {repositories}, which no Cargo.lock locks as a git dependency pinned to a full commit on github.com; remove it"
             ),
             _ => Ok(()),
         }
@@ -271,6 +166,13 @@ impl fmt::Display for Reason {
             Self::MissingTable(table) => write!(f, "missing table [{table}]"),
             Self::MissingKey(key) => write!(f, "missing key {key}"),
             Self::InvalidValue { key, value } => write!(f, "invalid value {value:?} for {key}"),
+            Self::ReuseWithoutPlanJob => f.write_str(
+                "ci.reuse_pr_verdict needs a workflow with a plan job (more than one job): the queue run reads the verdict in the plan job",
+            ),
+            Self::UnsupportedGlob { key, value } => write!(
+                f,
+                "{key} entry {value:?} uses ?, [ or ]; only * and ** are supported in a glob"
+            ),
             Self::Hosting(error) => error.fmt(f),
             Self::OutOfRange {
                 key,
@@ -289,17 +191,28 @@ impl fmt::Display for Reason {
             | Self::UntrackedManifest
             | Self::LockLine(_)
             | Self::UnknownLockedPackage(_)
-            | Self::UnknownRoot(_) => self.fmt_inputs(f),
+            | Self::UnknownRoot(_) | Self::GeneratorPackage { .. } | Self::GeneratorHostTuple(_) => self.fmt_inputs(f),
             Self::UnknownTestGroupRoot(_)
             | Self::TestGroupWithoutNextest(_)
-            | Self::TestGroupFilter(_) => self.fmt_test_groups(f),
+            | Self::TestGroupFilter(_)
+            | Self::PartitionsWithoutNextest(_)
+            | Self::TestGroupArtifact { .. }
+            | Self::ArtifactNameTaken(_)
+            | Self::TestGroupRestoreWithoutCargo(_)
+            | Self::TestGroupsWithPrivateSources => self.fmt_test_groups(f),
             Self::UnknownTestLaneRoot(_)
             | Self::TestLaneWithoutNextest(_)
-            | Self::UnknownTestLanePackage(_) => self.fmt_test_lane(f),
-            Self::UnknownTestSetupRoot(root) => write!(
-                f,
-                "test_setup names the root {root}, which is not a Cargo root of this repository; name the folder of a root's Cargo.toml, or . for the repository root"
-            ),
+            | Self::UnknownTestLanePackage(_)
+            | Self::TestLaneFeatureConflict { .. }
+            | Self::ExclusiveLane(_)
+            | Self::UnknownWorkspaceFeature { .. }
+            | Self::TestLaneDuplicatesWorkspaceFeatures { .. }
+            | Self::GatedHarnessWithWorkspaceFeatures { .. } => self.fmt_test_lane(f),
+            Self::UnknownRootTimeoutRoot(root) => unknown_root(f, "root_timeouts", root),
+            Self::UnknownCheckConfigurationsRoot(root) => {
+                unknown_root(f, "check_configurations", root)
+            }
+            Self::UnknownTestSetupRoot(root) => unknown_root(f, "test_setup", root),
             Self::RustdocflagsString => f.write_str(
                 "rustdoc flags must be set as an array in build.rustdocflags, not as a string and not per target: the generated documentation step adds -D warnings there with --config",
             ),
@@ -312,8 +225,13 @@ impl fmt::Display for Reason {
                 "[env] sets {name}: cargo passes it to the compilers and clippy the checks run, and with force = true it replaces what the step sets, so a check could pass without checking; remove it, or set it without force and with a name that does not start with CLIPPY, RUST or CARGO"
             ),
             Self::UnpinnedTool(_)
+            | Self::PolicyDenyWithoutConfig
+            | Self::PolicyGateWithoutLane
             | Self::HelperBox(_)
             | Self::MbxRemotePrivate(_)
+            | Self::MbxOffConflict(_)
+            | Self::PublicSourceOverlap(_)
+            | Self::PublicSourcesUnused(_)
             | Self::PrCiWithSkipDraft => self.fmt_setup(f),
             Self::BuildExecutable
             | Self::CargoCredentialProvider(_)
@@ -344,56 +262,9 @@ impl fmt::Display for Reason {
     }
 }
 
-impl fmt::Display for DetectError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Invalid { path, reason } => write!(f, "{path}: {reason}"),
-            Self::MissingLockfile { path, manifest } => write!(
-                f,
-                "{path} is not committed; commit it, or add the directory of {manifest} to exclude in {CONFIG_PATH}"
-            ),
-            Self::MiseRequired { path } => write!(
-                f,
-                "a mise configuration is required; commit {path} with the tool versions the project uses"
-            ),
-            Self::MiseLockRequired { path } => write!(
-                f,
-                "{path} is required: the tools cache key is the hash of it, so a changed tool version could not change the key; run `mise lock` and commit it"
-            ),
-            Self::ToolNotPrebuilt { tool, platform } => write!(
-                f,
-                "mise.lock has no prebuilt binary of {tool} for {platform}; the tools cache holds prebuilt binaries only, so pin a tool that publishes one (or run `mise lock`) instead of building it from source"
-            ),
-            Self::NextestRequired { path } => write!(
-                f,
-                "the generated job runs the tests with cargo-nextest; pin it in {path}, for example \"aqua:nextest-rs/nextest/cargo-nextest\" = \"<version>\""
-            ),
-            Self::RustPinRequired { channel, path } => write!(
-                f,
-                "the Rust toolchain file names {channel}, and the generated jobs never let rustup install a toolchain on its own; pin rust = \"{channel}\" in {path}"
-            ),
-            Self::SameSlug { first, second } => write!(
-                f,
-                "the Cargo roots {first} and {second} get the same job and output names; rename one of their folders or add one to exclude in {CONFIG_PATH}"
-            ),
-            Self::ToolchainConflict { file, mise } => write!(
-                f,
-                "the Rust toolchain file names {file} and mise pins rust {mise}; mise's pin wins in the generated job, so make them the same"
-            ),
-            Self::NestedToolchain { file } => write!(
-                f,
-                "{file} sets up tools for one Cargo root; the generated jobs set up one toolchain and one mise configuration for the repository, so move it to the repository root"
-            ),
-            Self::NoRustRoot => f.write_str("no Cargo workspace found outside the excluded paths"),
-            Self::UnhostedOrigin => f.write_str(
-                "origin must identify a hosted repository to place a hashed full_run schedule; point origin at a hosted URL, or set full_run to \"off\" or a cron expression",
-            ),
-            Self::JobIdTaken(id) => write!(
-                f,
-                "two generated jobs get the id {id}; rename the folder of a Cargo root or add it to exclude in {CONFIG_PATH}"
-            ),
-        }
-    }
+fn unknown_root(f: &mut fmt::Formatter<'_>, key: &str, root: &str) -> fmt::Result {
+    write!(
+        f,
+        "{key} names the root {root}, which is not a Cargo root of this repository; name the folder of a root's Cargo.toml, or . for the repository root"
+    )
 }
-
-impl std::error::Error for DetectError {}

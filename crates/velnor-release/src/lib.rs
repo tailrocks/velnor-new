@@ -34,6 +34,7 @@ mod target;
 mod timeout;
 mod velnor_config;
 mod versions;
+mod zigbuild_tools;
 
 pub use asset_name::{asset_name_uses_version, expand_asset_name};
 pub use bundle::ExtraBin;
@@ -57,7 +58,8 @@ pub use ruleset::{
 };
 pub use shipped::ShippedError;
 pub use tag::{TagPattern, is_tag_name};
-pub use target::ReleaseTarget;
+pub use target::{BuildPath, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc};
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};
+pub use zigbuild_tools::{CARGO_ZIGBUILD_TOOL, ZIG_TOOL, ZigbuildToolsTask};

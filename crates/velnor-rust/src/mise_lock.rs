@@ -19,7 +19,7 @@ pub(crate) fn locked_tools(bytes: &[u8]) -> Result<BTreeMap<String, Vec<ToolLock
         Some(Value::Table(tools)) => tools
             .iter()
             .map(|(name, value)| {
-                locked_rows(value)
+                parse_mise_lock_rows(value)
                     .map(|rows| (name.clone(), rows))
                     .ok_or_else(|| Reason::InvalidValue {
                         key: "tools",
@@ -45,7 +45,8 @@ fn strings(value: &Value) -> Option<Vec<String>> {
     }
 }
 
-fn locked_rows(value: &Value) -> Option<Vec<ToolLock>> {
+#[must_use]
+pub fn parse_mise_lock_rows(value: &Value) -> Option<Vec<ToolLock>> {
     match value {
         Value::String(version) => Some(vec![ToolLock {
             version: version.clone(),
@@ -53,7 +54,7 @@ fn locked_rows(value: &Value) -> Option<Vec<ToolLock>> {
         }]),
         Value::Array(items) => items
             .iter()
-            .map(locked_rows)
+            .map(parse_mise_lock_rows)
             .collect::<Option<Vec<_>>>()
             .map(|rows| rows.concat()),
         Value::Table(entry) => {
@@ -86,7 +87,41 @@ fn locked_rows(value: &Value) -> Option<Vec<ToolLock>> {
                         .as_table()?
                         .get("url")?
                         .as_str()
+                        .filter(|url| !url.is_empty())
                         .map(|_| platform.to_owned())
+                })
+                .collect();
+            let checksummed = entry
+                .iter()
+                .filter_map(|(key, value)| {
+                    let platform = key.strip_prefix(PLATFORM_PREFIX)?;
+                    let row = value.as_table()?;
+                    let valid = |value: &Value| {
+                        value.as_str().and_then(|s| s.split_once(':')).is_some_and(
+                            |(algorithm, digest)| {
+                                [
+                                    "blake3", "sha512", "sha256", "sha224", "sha384", "sha1", "md5",
+                                ]
+                                .contains(&algorithm)
+                                    && !digest.is_empty()
+                            },
+                        )
+                    };
+                    let primary = row.get("checksum").is_some_and(valid);
+                    let additional = row.get("additional_artifacts").is_none_or(|v| {
+                        v.as_array().is_some_and(|items| {
+                            items.iter().all(|item| {
+                                item.as_table().is_some_and(|artifact| {
+                                    artifact.get("checksum").is_some_and(valid)
+                                        && artifact
+                                            .get("url")
+                                            .and_then(Value::as_str)
+                                            .is_some_and(|url| !url.is_empty())
+                                })
+                            })
+                        })
+                    });
+                    (primary && additional).then(|| platform.to_owned())
                 })
                 .collect();
             Some(vec![ToolLock {
@@ -96,6 +131,7 @@ fn locked_rows(value: &Value) -> Option<Vec<ToolLock>> {
                 os,
                 options,
                 prebuilt,
+                checksummed,
             }])
         }
         _ => None,
