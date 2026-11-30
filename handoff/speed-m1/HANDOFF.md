@@ -210,3 +210,18 @@ Nothing about the host registration (#2884) was created, so nothing about it nee
 - **Two stash entries** in the shared checkout (`stash@{0}`, issue 3337; `stash@{1}`, issue 3177) belong to the other work stream. They are not part of this task, and the manager did not touch them.
 - **Successor access:** reading and pushing to tailrocks/velnor-new. Admin is needed only for the merge queue and labels.
 - **Not verified:** whether a successor without the owner's Mac can do #2884, the live sandbox lane, or the host acceptance. They cannot; those need the Mac.
+
+## 8. Merge attempt at handoff (revision 3)
+
+Nothing could be merged at handoff. Every open PR of this initiative fails at least one part of the merge gate. The gate is Required success on the exact head, 0 unresolved threads, an independent `VERDICT: PASS head=<exact sha>`, and a base of `main`, plus the owner's holds. The blockers:
+
+- **#3322:** PASS at `885ec1133c`, but the PR conflicts with main. The resolved merge is `checkpoint/3322-20261130` (`4ddee5d3212506c6c900579fcd1e7b65fb0c1b92`), a fast-forward of the PR branch. It has not been gated. It needs a gate run, a push to `feat/issue-2998`, and an exact-head re-verdict on the conflict resolution.
+- **#3311 and #3301:** PASS at their exact heads, and clean. But they are stacked on #3280 and #3295, not on `main`, so their bases must merge first.
+- **#3295, #3281 and #2975:** PASS on old heads, and now conflicting with main.
+  - #2975's restack is `checkpoint/2975-20261130`, not yet gated.
+  - #3295 and #3281 need a merge of main, then a re-verdict.
+- **#3335:** PASS, but the owner said to keep it open and out of the queue.
+- **#3265, #3285, #3278, #3298, #3330 and #3332:** no PASS verdict on their current heads yet. The review steps are in §3 and the scripts are in `scripts/`.
+- **All other PRs:** they have the fix rounds in §4 still pending.
+
+**Successor's first step on merges:** gate the #3322 checkpoint (`scripts/3322-merge/batch.sh`), fast-forward `feat/issue-2998`, get a re-verdict, then merge with `land.sh 3322`.
