@@ -8,7 +8,14 @@ pub fn split(workflow_ref_tail: &str) -> Option<(&str, &str)> {
     let marker_end = workflow_ref_tail.find(MARKER)? + MARKER.len();
     let rest = &workflow_ref_tail[marker_end..];
     let file_name_part = rest.find('/').map_or(rest, |slash| &rest[..slash]);
-    let end = marker_end + file_name_part.rfind('@')?;
+    let at = file_name_part
+        .match_indices('@')
+        .map(|(at, _)| at)
+        .find(|&at| {
+            let stem = &file_name_part[..at];
+            stem.ends_with(".yml") || stem.ends_with(".yaml")
+        })?;
+    let end = marker_end + at;
     let (path, reference) = (&workflow_ref_tail[..end], &workflow_ref_tail[end + 1..]);
     (!path.is_empty() && !reference.is_empty()).then_some((path, reference))
 }
@@ -22,6 +29,18 @@ mod tests {
         assert_eq!(
             split(".github/workflows/ci.yml@refs/heads/release@2"),
             Some((".github/workflows/ci.yml", "refs/heads/release@2"))
+        );
+    }
+
+    #[test]
+    fn the_path_ends_at_the_first_at_sign_after_the_file_extension() {
+        assert_eq!(
+            split(".github/workflows/ci.yml@release@2"),
+            Some((".github/workflows/ci.yml", "release@2"))
+        );
+        assert_eq!(
+            split(".github/workflows/ci.yaml@release@2"),
+            Some((".github/workflows/ci.yaml", "release@2"))
         );
     }
 

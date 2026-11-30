@@ -25,6 +25,8 @@ fn an_at_sign_in_the_file_name_is_not_the_ref_separator() {
 fn the_ref_is_dropped_whatever_it_contains() {
     for path in [
         ".github/workflows/ci.yml@refs/heads/main",
+        ".github/workflows/ci.yml@main",
+        ".github/workflows/ci.yml@release@2",
         "./.github/workflows/ci.yml@refs/heads/feature@2",
         "owner/repo/.github/workflows/ci.yml@refs/tags/v1.yml@x",
         ".github/workflows/ci.yml",
@@ -42,7 +44,7 @@ fn the_ref_is_dropped_whatever_it_contains() {
 }
 
 #[test]
-fn the_file_name_ends_at_the_last_at_sign_before_the_first_slash_of_the_ref() {
+fn the_file_name_ends_at_the_first_at_sign_after_its_extension() {
     for (path, expected) in [
         (
             "owner/repo/.github/workflows/a.yml@refs/heads/x.yaml@y",
@@ -50,7 +52,7 @@ fn the_file_name_ends_at_the_last_at_sign_before_the_first_slash_of_the_ref() {
         ),
         (
             ".github/workflows/a.yaml@b.yml@refs/heads/x.yml@y",
-            ".github/workflows/a.yaml@b.yml",
+            ".github/workflows/a.yaml",
         ),
         (
             ".github/workflows/a@b.yml@refs/tags/v1.yml@x",

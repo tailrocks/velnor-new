@@ -324,10 +324,13 @@ fn compare_hook_source_matches_unqualified_branch_run_paths_and_rejects_ambiguou
         ("refs/tags/v1.2.3", "v1.2.3", false),
         ("refs/heads/main", "other", false),
         ("refs/heads/main", "refs/tags/main", false),
+        ("refs/heads/release@2", "release@2", true),
     ] {
         let (event_name, head_branch) = event_ref
             .strip_prefix("refs/tags/")
-            .map_or(("push", "main"), |tag| ("release", tag));
+            .map_or(("push", event_ref.trim_start_matches("refs/heads/")), |tag| {
+                ("release", tag)
+            });
         let run_path = format!(".github/workflows/ci.yml@{run_suffix}");
         let workflow_ref = format!("donbeave/essential-mise/.github/workflows/ci.yml@{event_ref}");
         let job_workflow_ref =

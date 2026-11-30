@@ -311,9 +311,7 @@ fn root_workflow_path(path: &str, repository: &str) -> Result<String, HostError>
     const DIRECTORY: &str = ".github/workflows/";
     let path = path.strip_prefix("./").unwrap_or(path);
     let path = path.strip_prefix(&format!("{repository}/")).unwrap_or(path);
-    let path = velnor_resource_probe::workflow_ref::split(path)
-        .filter(|(_, reference)| reference.contains('/'))
-        .map_or(path, |(path, _)| path);
+    let path = velnor_resource_probe::workflow_ref::split(path).map_or(path, |(path, _)| path);
     path.strip_prefix(DIRECTORY).ok_or(HostError::Identity)?;
     Ok(path.to_owned())
 }
