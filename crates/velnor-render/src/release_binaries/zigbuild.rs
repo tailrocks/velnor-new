@@ -22,7 +22,34 @@ version() {
 }
 zig=$(version "$VELNOR_ZIGBUILD_ZIG")
 cargo_zigbuild=$(version "$VELNOR_ZIGBUILD_CARGO")
-exec mise --locked exec --no-deps "$VELNOR_ZIGBUILD_ZIG@$zig" "$VELNOR_ZIGBUILD_CARGO@$cargo_zigbuild" -- cargo zigbuild "$@""#;
+scope_config="$GITHUB_WORKSPACE/mise.velnor-zigbuild.toml"
+scope_lock="$GITHUB_WORKSPACE/mise.velnor-zigbuild.lock"
+lock="$GITHUB_WORKSPACE/mise.lock"
+test -f "$lock"
+test ! -L "$lock"
+tracked=$(git -C "$GITHUB_WORKSPACE" ls-files -- mise.velnor-zigbuild.toml mise.velnor-zigbuild.lock)
+test -z "$tracked"
+test ! -e "$scope_config"
+test ! -L "$scope_config"
+test ! -e "$scope_lock"
+test ! -L "$scope_lock"
+config_owned=false
+lock_owned=false
+cleanup() {
+  if "$lock_owned"; then rm -f -- "$scope_lock"; fi
+  if "$config_owned"; then rm -f -- "$scope_config"; fi
+}
+trap cleanup EXIT
+set -o noclobber
+exec 3> "$scope_config"
+config_owned=true
+exec 4> "$scope_lock"
+lock_owned=true
+printf '[tools]\nzig = "%s"\n"aqua:rust-cross/cargo-zigbuild" = "%s"\n' "$zig" "$cargo_zigbuild" >&3
+cat "$lock" >&4
+exec 3>&- 4>&-
+export MISE_ENV=velnor-zigbuild
+mise --locked exec --no-deps -- cargo zigbuild "$@""#;
 
 pub(super) fn scoped_command(
     task: &ZigbuildToolsTask,
