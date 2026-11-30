@@ -24,6 +24,8 @@ fn successful_locked_check_records_proof_only_when_supported_config_is_stable() 
         )?;
         fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755))?;
         let path = format!("{}:{}", bin.display(), std::env::var("PATH")?);
+        let real_cargo = toolchain_binary("cargo")?;
+        let rustc = toolchain_binary("rustc")?;
         let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
         command
             .args(["run", "--", "cargo", "check", "-p", "demo", "--locked"])
@@ -33,7 +35,8 @@ fn successful_locked_check_records_proof_only_when_supported_config_is_stable() 
             .env("HOME", repo.root())
             .env("RUNNER_TEMP", repo.root())
             .env("CARGO_HOME", home)
-            .env("REAL_TOOLCHAIN_CARGO", std::env::var("CARGO")?)
+            .env("REAL_TOOLCHAIN_CARGO", real_cargo)
+            .env("RUSTC", rustc)
             .env("PROVENANCE_ROOT", repo.root())
             .env("PROVENANCE_MUTATE", if mutate { "1" } else { "0" });
         if let Ok(toolchain) = std::env::var("RUSTUP_TOOLCHAIN") {
@@ -58,6 +61,15 @@ fn successful_locked_check_records_proof_only_when_supported_config_is_stable() 
         }
     }
     Ok(())
+}
+
+fn toolchain_binary(name: &str) -> TestResult<String> {
+    let output = Command::new("rustup").args(["which", name]).output()?;
+    assert!(
+        output.status.success(),
+        "could not resolve pinned {name} from rustup"
+    );
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
 }
 
 fn fixture(mutate: bool) -> TestResult<Repo> {
