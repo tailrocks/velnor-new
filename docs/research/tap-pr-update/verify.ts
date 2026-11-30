@@ -61,14 +61,37 @@ function workflowRunPages(value: Json): RecordJson[] {
   return list(value).flatMap((page) => list(record(page).workflow_runs)).map(record);
 }
 
+function validItems(value: Json, key: "workflow_runs" | "check_runs" | "jobs"): boolean {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  const pages = value.map(record);
+  if (!pages.every((page) => Number.isSafeInteger(page.total_count) && num(page.total_count) !== undefined &&
+    (num(page.total_count) ?? -1) >= 0 && Array.isArray(page[key]) &&
+    list(page[key]).every((item) => typeof item === "object" && item !== null && !Array.isArray(item)))) return false;
+  const total = num(pages[0]?.total_count);
+  return total !== undefined && pages.every((page) => page.total_count === total) &&
+    pages.flatMap((page) => list(page[key])).length === total &&
+    (total === 0 ? pages.length === 1 : pages.every((page) => list(page[key]).length > 0));
+}
+
 function validWorkflowRunPages(value: Json): boolean {
-  return Array.isArray(value) && value.length > 0 && value.every((page) =>
-    !Array.isArray(page) && typeof page === "object" && page !== null && Array.isArray(record(page).workflow_runs));
+  return validItems(value, "workflow_runs") && workflowRunPages(value).every((run) =>
+    Number.isSafeInteger(run.id) && str(run.path) !== "" && fullSha(run.head_sha) && str(run.event) !== "" && str(run.status) !== "");
 }
 
 function validCheckRunPages(value: Json): boolean {
-  return Array.isArray(value) && value.length > 0 && value.every((page) =>
-    !Array.isArray(page) && typeof page === "object" && page !== null && Array.isArray(record(page).check_runs));
+  return validItems(value, "check_runs") && checkRunsOf(value).every((run) =>
+    Number.isSafeInteger(run.id) && str(run.name) !== "" && fullSha(run.head_sha) &&
+    Number.isSafeInteger(record(run.app).id) && str(run.status) !== "");
+}
+
+function jobsOf(value: Json): RecordJson[] {
+  return list(value).flatMap((page) => list(record(page).jobs)).map(record);
+}
+
+function validJobPages(value: Json): boolean {
+  return validItems(value, "jobs") &&
+    jobsOf(value).every((job) => Number.isSafeInteger(job.id) && Number.isSafeInteger(job.run_id) &&
+      fullSha(job.head_sha) && str(job.status) !== "" && str(job.name) !== "");
 }
 
 function apiObject(value: Json | undefined): RecordJson {
@@ -84,14 +107,53 @@ function fullSha(value: Json | undefined): boolean {
   return /^[a-f0-9]{40}$/.test(str(value));
 }
 
+function workflowPanelRevision(html: string, expectedPath: string): string | undefined {
+  const divs: { start: number; contentStart: number; end: number }[] = [];
+  const stack: { start: number; contentStart: number; panel: boolean }[] = [];
+  for (const match of html.matchAll(/<div\b([^>]*)>|<\/div\s*>/gi)) {
+    const token = match[0] ?? "";
+    const offset = match.index ?? 0;
+    if (/^<div\b/i.test(token)) {
+      const classes = token.match(/\bclass\s*=\s*["']([^"']*)["']/i)?.[1]?.split(/\s+/) ?? [];
+      stack.push({ start: offset, contentStart: offset + token.length, panel: classes.includes("Box") });
+    } else {
+      const opened = stack.pop();
+      if (opened?.panel) divs.push({ start: opened.start, contentStart: opened.contentStart, end: offset });
+    }
+  }
+  const headings = [...html.matchAll(/<h4\b[^>]*>\s*Workflow file for this run\s*<\/h4>/gi)];
+  if (headings.length !== 1) return undefined;
+  const headingOffset = headings[0]!.index ?? 0;
+  const panels = divs.filter(({ start, end }) => start < headingOffset && end > headingOffset);
+  panels.sort((left, right) => left.end - left.start - (right.end - right.start));
+  if (panels.length === 0) return undefined;
+  const panel = html.slice(panels[0]!.contentStart, panels[0]!.end);
+  const hrefs = [...panel.matchAll(/<a\b([^>]*)>/gi)].map((match) => {
+    const attrs = match[1] ?? "";
+    const found = [...attrs.matchAll(/\bhref\s*=\s*(["'])(.*?)\1/gi)];
+    return found.length === 1 ? found[0]![2] ?? "" : "";
+  });
+  const canonical = (href: string, kind: "blob" | "commit"): string | undefined => {
+    const path = kind === "blob" ? `/blob/([a-f0-9]{40})/${expectedPath.replaceAll(".", "\\.")}` : `/commit/([a-f0-9]{40})`;
+    const match = href.match(new RegExp(`^(?:https://github\\.com)?/tailrocks/velnor-lab${path}$`));
+    return match?.[1];
+  };
+  const blobLinks = hrefs.filter((href) => href.includes("/tailrocks/velnor-lab/blob/"));
+  const commitLinks = hrefs.filter((href) => href.includes("/tailrocks/velnor-lab/commit/"));
+  if (blobLinks.length !== 1 || commitLinks.length !== 1) return undefined;
+  const blob = canonical(blobLinks[0] ?? "", "blob");
+  const commit = canonical(commitLinks[0] ?? "", "commit");
+  return blob !== undefined && blob === commit ? commit : undefined;
+}
+
 function gh(args: string[]): Json {
-  const result = Bun.spawnSync({ cmd: ["gh", ...args], stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) throw new Error("GitHub state could not be read");
   return JSON.parse(result.stdout.toString()) as Json;
 }
 
 function ghMaybe(args: string[]): Json | null {
-  const result = Bun.spawnSync({ cmd: ["gh", ...args], stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) return null;
   try {
     return JSON.parse(result.stdout.toString()) as Json;
@@ -100,8 +162,83 @@ function ghMaybe(args: string[]): Json | null {
   }
 }
 
+const expectedWorkflowBlobs: Record<string, string> = {
+  ".github/workflows/tap-experiment.yml": "c7b0dce52b6ec54b4144e17e5ffe231c4be390f0",
+  ".github/workflows/tap-experiment-check.yml": "843325810b33e2cd0609f6f0b3766386f820f734",
+  ".github/workflows/tap-experiment-other.yml": "dbe603f161899faf4ab3269b5e360b53efa1dcfc",
+};
+
+function immutableWorkflowContent(run: RecordJson, expectedPath: string, expectedBlob?: string | null): string | undefined {
+  const runId = num(run.id);
+  if (runId === undefined || !Number.isSafeInteger(runId) || runId <= 0 || str(run.path).split("@")[0] !== expectedPath || run.run_attempt !== 1) return undefined;
+  const before = apiObject(ghMaybe(["api", `repos/tailrocks/velnor-lab/actions/runs/${runId}`]) ?? null);
+  const attributable = (candidate: RecordJson): boolean => candidate.id === runId && candidate.path === run.path && candidate.run_attempt === 1 &&
+    candidate.head_sha === run.head_sha && candidate.event === run.event && (run.check_suite_id === null ? candidate.check_suite_id === undefined : candidate.check_suite_id === run.check_suite_id) &&
+    equal(list(candidate.pull_requests), list(run.pull_requests));
+  if (!attributable(before)) return undefined;
+  const endpoint = `https://github.com/tailrocks/velnor-lab/actions/runs/${runId}/workflow`;
+  const response = Bun.spawnSync({ cmd: ["curl", "--silent", "--show-error", "--max-redirs", "0", "--dump-header", "-", endpoint], env: { ...process.env }, stdout: "pipe", stderr: "pipe" });
+  if (response.exitCode !== 0) return undefined;
+  const output = response.stdout.toString();
+  const separator = output.indexOf("\r\n\r\n");
+  if (separator < 0) return undefined;
+  const headers = output.slice(0, separator);
+  if (!/^HTTP\/\d(?:\.\d)? 200\b/m.test(headers) || /^location:/im.test(headers)) return undefined;
+  const html = output.slice(separator + 4);
+  const revision = workflowPanelRevision(html, expectedPath);
+  if (revision === undefined) return undefined;
+  const content = apiObject(ghMaybe(["api", `repos/tailrocks/velnor-lab/contents/${expectedPath}?ref=${revision}`]) ?? null);
+  const after = apiObject(ghMaybe(["api", `repos/tailrocks/velnor-lab/actions/runs/${runId}`]) ?? null);
+  if (!attributable(after) || before.run_attempt !== after.run_attempt || before.head_sha !== after.head_sha || before.path !== after.path ||
+    before.event !== after.event || before.check_suite_id !== after.check_suite_id || !equal(list(before.pull_requests), list(after.pull_requests)) ||
+    content.path !== expectedPath || content.encoding !== "base64" ||
+    expectedBlob !== null && content.sha !== (expectedBlob ?? expectedWorkflowBlobs[expectedPath]) || typeof content.content !== "string") return undefined;
+  try {
+    const encoded = str(content.content).replace(/\s/g, "");
+    if (encoded.length === 0) return undefined;
+    return atob(encoded);
+  } catch {
+    return undefined;
+  }
+}
+
+function immutableWorkflowRevision(run: RecordJson, expectedPath: string): boolean {
+  return immutableWorkflowContent(run, expectedPath) !== undefined;
+}
+
+function isUnknownRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function negativeFormulaSemantics(source: string): boolean {
+  try {
+    const parsed: unknown = Bun.YAML.parse(source);
+    if (!isUnknownRecord(parsed)) return false;
+    const workflow = parsed;
+    const events = workflow.on;
+    const jobs = workflow.jobs;
+    if (typeof workflow.name !== "string" || Object.keys(workflow).sort().join(",") !== "jobs,name,on" ||
+      !isUnknownRecord(events) || Object.keys(events).join(",") !== "pull_request") return false;
+    const pullRequest = events.pull_request;
+    if (!isUnknownRecord(pullRequest) || Object.keys(pullRequest).join(",") !== "branches" || !Array.isArray(pullRequest.branches) ||
+      pullRequest.branches.length !== 1 || pullRequest.branches[0] !== "tap-experiment" ||
+      !isUnknownRecord(jobs)) return false;
+    const jobEntries = Object.entries(jobs);
+    if (jobEntries.length !== 1 || !isUnknownRecord(jobEntries[0]?.[1])) return false;
+    const job = jobEntries[0][1];
+    if (job.name !== "Formula checks" || typeof job["runs-on"] !== "string" || job["runs-on"].length === 0 ||
+      Object.keys(job).sort().join(",") !== "name,runs-on,steps" || !Array.isArray(job.steps) || job.steps.length !== 1) return false;
+    const step = job.steps[0];
+    return isUnknownRecord(step) &&
+      Object.keys(step).sort().join(",") === "name,run" && step.name === "Negative control verifier ran" &&
+      step.run === "echo negative-control-verifier-ran";
+  } catch {
+    return false;
+  }
+}
+
 function ghText(args: string[]): string | null {
-  const result = Bun.spawnSync({ cmd: ["gh", ...args], stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync({ cmd: ["gh", ...args], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0) return null;
   return result.stdout.toString();
 }
@@ -249,13 +386,47 @@ function enabledBeforeChecks(time: Json | undefined, checks: Json | undefined, h
   const enabledAt = captureTimestamp(time);
   const required = requiredChecks.map(({ name, app }) =>
     checkRunsOf(checks).filter((item) => item.name === name && record(item.app).id === app && item.head_sha === head));
-  const runs = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${str(head)}&per_page=100`]));
+  const runPages = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${str(head)}&per_page=100`]);
+  if (!validWorkflowRunPages(runPages)) return false;
+  const runs = workflowRunPages(runPages);
   const other = runs.filter((run) => str(run.path).split("@")[0] === ".github/workflows/tap-experiment-other.yml" && run.head_sha === head && run.event === "pull_request" && list(run.pull_requests).map(record).some((pr) => pr.number === number))
     .sort((a, b) => str(b.created_at).localeCompare(str(a.created_at)) || (num(b.id) ?? 0) - (num(a.id) ?? 0))[0];
   const designated = required[1]?.filter((item) => record(item.check_suite).id === other?.check_suite_id).sort((a, b) => (num(b.id) ?? 0) - (num(a.id) ?? 0))[0];
   return enabledAt !== undefined && required.every((matching) =>
     matching.length > 0 && matching.every((item) => item.status === "completed" && captureTimestamp(item.completed_at) !== undefined)) &&
     typeof other?.check_suite_id === "number" && designated !== undefined && (captureTimestamp(designated.completed_at) ?? Number.NEGATIVE_INFINITY) > enabledAt;
+}
+
+function selectedWorkflowRun(
+  runs: Json | undefined,
+  path: string,
+  head: Json | undefined,
+  number: Json | undefined,
+): RecordJson | undefined {
+  const runEvidence = runs ?? gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${str(head)}&per_page=100`]);
+  const runList = Array.isArray(runEvidence) && list(runEvidence).every((item) => str(record(item).path) !== "") ?
+    list(runEvidence).map(record) : validWorkflowRunPages(runEvidence) ? workflowRunPages(runEvidence) : [];
+  const candidates = runList.filter((run) =>
+    str(run.path).split("@")[0] === path && run.event === "pull_request" && run.head_sha === head &&
+    list(run.pull_requests).map(record).some((pr) => pr.number === number) && Number.isSafeInteger(run.check_suite_id));
+  if (candidates.length === 0) return undefined;
+  return candidates.sort((left, right) =>
+    str(right.created_at).localeCompare(str(left.created_at)) || (num(right.id) ?? 0) - (num(left.id) ?? 0))[0];
+}
+
+function selectedWorkflowCheck(
+  checks: Json | undefined,
+  runs: Json | undefined,
+  path: string,
+  name: string,
+  head: Json | undefined,
+  number: Json | undefined,
+): RecordJson | undefined {
+  const selected = selectedWorkflowRun(runs, path, head, number);
+  if (selected === undefined) return undefined;
+  const matching = checkRunsOf(checks).filter((item) => item.name === name && record(item.app).id === 15368 &&
+    item.head_sha === head && record(item.check_suite).id === selected?.check_suite_id);
+  return matching.length === 1 ? matching[0] : undefined;
 }
 
 function enableEvent(pr: RecordJson): Json | undefined {
@@ -300,7 +471,12 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePull
     { name: "Other required", app: 15368 },
     { name: "DCO", app: 974774 },
   ];
-  const namedChecks = required.map((wanted) => checks.find((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === expectedHead && item.conclusion === "success"));
+  const namedChecks = [
+    selectedWorkflowCheck(fresh.check_runs, fresh.workflow_runs, checkWorkflowPaths[0]!, required[0]!.name, expectedHead, ids.FRESH_PR),
+    selectedWorkflowCheck(fresh.check_runs, fresh.workflow_runs, checkWorkflowPaths[1]!, required[1]!.name, expectedHead, ids.FRESH_PR),
+    checks.filter((item) => item.name === required[2]!.name && record(item.app).id === required[2]!.app && item.head_sha === expectedHead).length === 1 ?
+      checks.find((item) => item.name === required[2]!.name && record(item.app).id === required[2]!.app && item.head_sha === expectedHead) : undefined,
+  ];
   const completionTimes = namedChecks.map((item) => captureTimestamp(item?.completed_at) ?? Number.NaN);
   const mergedAt = captureTimestamp(pr.mergedAt) ?? Number.NaN;
   const lastCheck = Math.max(...completionTimes);
@@ -336,13 +512,24 @@ function checkFresh(files: Record<string, RecordJson>, ids: RecordJson, livePull
   const timelineReviews = timeline.map(record).filter((item) => item.__typename === "PullRequestReview");
   const liveReviews = flattenPages(reviews).map(record);
   const matchesReview = (event: RecordJson, review: RecordJson): boolean =>
+    str(record(event.author).login).length > 0 && ["APPROVED", "CHANGES_REQUESTED", "COMMENTED", "DISMISSED"].includes(str(event.state)) &&
     record(event.author).login === record(review.user).login && event.state === review.state &&
     captureTimestamp(event.submittedAt) !== undefined && captureTimestamp(event.submittedAt) === captureTimestamp(review.submitted_at) && review.commit_id === expectedHead;
-  check("fresh has no human review", timelineReviews.every((event) => {
-    const matching = liveReviews.filter((review) => record(review.user).type === "Bot" && typeof review.id === "number" && matchesReview(event, review));
-    const identicalEvents = timelineReviews.filter((other) => record(event.author).login === record(other.author).login && event.state === other.state && event.submittedAt === other.submittedAt);
-    return matching.length === identicalEvents.length && new Set(matching.map((review) => review.id)).size === matching.length;
-  }));
+  const reviewGroups = timelineReviews.reduce((groups, event) => {
+    const key = JSON.stringify([record(event.author).login, event.state, captureTimestamp(event.submittedAt)]);
+    const group = groups.get(key) ?? [];
+    group.push(event);
+    groups.set(key, group);
+    return groups;
+  }, new Map<string, RecordJson[]>());
+  const allocatedReviewIds = [...reviewGroups.values()].flatMap((events) => {
+    const matching = liveReviews.filter((review) => record(review.user).type === "Bot" &&
+      Number.isSafeInteger(review.id) && events.some((event) => matchesReview(event, review)));
+    return matching.length === events.length && new Set(matching.map((review) => review.id)).size === matching.length ?
+      matching.map((review) => review.id) : [];
+  });
+  check("fresh has no human review", allocatedReviewIds.length === timelineReviews.length &&
+    new Set(allocatedReviewIds).size === allocatedReviewIds.length);
   check("fresh live reviews contain no human review before merge", Array.isArray(reviews) && reviews.length > 0 && reviews.every(Array.isArray) &&
     liveReviews.every((review) => record(review.user).type === "Bot" && typeof review.id === "number" && timelineReviews.some((event) => matchesReview(event, review)) ||
       (captureTimestamp(review.submitted_at) ?? Number.NEGATIVE_INFINITY) > mergedAt));
@@ -372,7 +559,18 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
   const pushIndex = cEvents.findIndex((event) => event.type === "push");
   const cChecks = checkRunsOf(c.check_runs);
   const aChecks = checkRunsOf(a.check_runs);
-  const heldCheckFailed = aChecks.some((item) => item.name === "Other required" && record(item.app).id === 15368 && item.head_sha === aRecord.resultingHead && item.conclusion === "failure");
+  const heldOtherRun = selectedWorkflowRun(a.workflow_runs, checkWorkflowPaths[1]!, aRecord.resultingHead, ids.RERUN_PR);
+  const heldOther = selectedWorkflowCheck(a.check_runs, a.workflow_runs, checkWorkflowPaths[1]!, "Other required", aRecord.resultingHead, ids.RERUN_PR);
+  const heldCompletion = captureTimestamp(heldOther?.completed_at);
+  const heldDispatches = list(record(files["dispatch.json"]?.observed).dispatches).map(record);
+  const heldAcceptedAt = captureTimestamp(heldDispatches[0]?.accepted_at);
+  const heldReleaseAt = captureTimestamp(heldDispatches[1]?.accepted_at);
+  const heldEnabledAt = captureTimestamp(record(aPr.autoMergeRequest).enabledAt);
+  const heldCheckFailed = heldOther?.status === "completed" && heldOther.conclusion === "failure" && heldCompletion !== undefined &&
+    heldOtherRun?.status === "completed" && heldOtherRun.conclusion === "failure" &&
+    within(heldOtherRun.created_at, heldAcceptedAt ?? Number.NaN, heldReleaseAt ?? Number.NaN) &&
+    heldEnabledAt !== undefined && heldAcceptedAt !== undefined && heldReleaseAt !== undefined &&
+    heldAcceptedAt <= heldEnabledAt && heldEnabledAt <= heldCompletion && heldCompletion <= heldReleaseAt;
   const disableResponse = record(record(record(cEvents[disableIndex]?.response).data).disablePullRequestAutoMerge);
   const disabledRead = pullRequest(cEvents[disabledReadIndex]?.read);
   const cRequired = [
@@ -410,8 +608,16 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
     { name: "Other required", app: 15368 },
     { name: "DCO", app: 974774 },
   ];
-  const strictAClean = strictAPreChecks.length > 0 && strictRequired.every((wanted) => strictAPreChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === strictAPr.headRefOid && item.conclusion === "success"));
-  const strictBClean = strictBPreChecks.length > 0 && strictRequired.every((wanted) => strictBPreChecks.some((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === strictBPr.headRefOid && item.conclusion === "success"));
+  const strictAClean = strictAPreChecks.length > 0 && [
+    selectedWorkflowCheck(strictA.check_runs, strictA.workflow_runs, checkWorkflowPaths[0]!, "Formula checks", strictAPr.headRefOid, ids.STRICT_A_PR),
+    selectedWorkflowCheck(strictA.check_runs, strictA.workflow_runs, checkWorkflowPaths[1]!, "Other required", strictAPr.headRefOid, ids.STRICT_A_PR),
+  ].every((item) => item?.status === "completed" && item.conclusion === "success") &&
+    strictAPreChecks.filter((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === strictAPr.headRefOid && item.conclusion === "success").length === 1;
+  const strictBClean = strictBPreChecks.length > 0 && [
+    selectedWorkflowCheck(strictB.check_runs_before_merge, strictB.workflow_runs_before_merge, checkWorkflowPaths[0]!, "Formula checks", strictBPr.headRefOid, ids.STRICT_B_PR),
+    selectedWorkflowCheck(strictB.check_runs_before_merge, strictB.workflow_runs_before_merge, checkWorkflowPaths[1]!, "Other required", strictBPr.headRefOid, ids.STRICT_B_PR),
+  ].every((item) => item?.status === "completed" && item.conclusion === "success") &&
+    strictBPreChecks.filter((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === strictBPr.headRefOid && item.conclusion === "success").length === 1;
   const strictARecord = evidenceRecord(strictA.record);
   const strictAMergeResponse = record(record(list(strictARecord.events).map(record).find((item) => item.type === "merge_directly")).response);
   const strictAMergedPr = record(record(strictAMergeResponse.data).mergePullRequest).pullRequest;
@@ -456,8 +662,12 @@ function checkPassEvidence(files: Record<string, RecordJson>, ids: RecordJson, l
     { name: "Other required", app: 15368 },
     { name: "DCO", app: 974774 },
   ];
-  const ownedRequiredChecks = ownedRequired.map((wanted) => ownedFirstChecks.filter((item) => item.name === wanted.name && record(item.app).id === wanted.app && item.head_sha === ownedFirstPr.headRefOid));
-  const ownedCurrentChecks = ownedRequiredChecks.map((matching) => matching.length === 1 ? matching[0] : undefined);
+  const ownedCurrentChecks = [
+    selectedWorkflowCheck(ownedFirst.check_runs, ownedFirst.workflow_runs, checkWorkflowPaths[0]!, "Formula checks", ownedFirstPr.headRefOid, ids.OWNED_PR),
+    selectedWorkflowCheck(ownedFirst.check_runs, ownedFirst.workflow_runs, checkWorkflowPaths[1]!, "Other required", ownedFirstPr.headRefOid, ids.OWNED_PR),
+    ownedFirstChecks.filter((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === ownedFirstPr.headRefOid).length === 1 ?
+      ownedFirstChecks.find((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === ownedFirstPr.headRefOid) : undefined,
+  ];
   const ownedRequiredGreen = ownedCurrentChecks.every((item) => item !== undefined && item.status === "completed" && item.conclusion === "success");
   const ownedApprovedPr = pullRequest(ownedApproved.pull_request);
   const ownedStalePr = pullRequest(ownedStale.pull_request);
@@ -596,10 +806,15 @@ function captureTimestamp(value: Json | undefined): number | undefined {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/.exec(timestamp);
   if (match === null) return undefined;
   const parsed = Date.parse(timestamp);
+  const local = new Date(`${match[1]}.${(match[2] ?? "").padEnd(3, "0")}Z`);
   const zone = match[3];
-  const offset = zone === "Z" ? 0 : (zone.startsWith("-") ? -1 : 1) * (Number(zone.slice(1, 3)) * 60 + Number(zone.slice(4)));
-  const canonical = `${match[1]}.${(match[2] ?? "").padEnd(3, "0")}Z`;
-  return Number.isFinite(parsed) && new Date(parsed + offset * 60_000).toISOString() === canonical ? parsed : undefined;
+  const hours = zone === "Z" ? 0 : Number(zone.slice(1, 3));
+  const minutes = zone === "Z" ? 0 : Number(zone.slice(4));
+  const offset = zone === "Z" ? 0 : (zone.startsWith("-") ? -1 : 1) * (hours * 60 + minutes);
+  return Number.isFinite(parsed) && Number.isFinite(local.getTime()) &&
+    new Date(local.getTime()).toISOString().startsWith(`${match[1]}.${(match[2] ?? "").padEnd(3, "0")}`) &&
+    minutes < 60 && hours <= 23 &&
+    parsed === local.getTime() - offset * 60_000 ? parsed : undefined;
 }
 
 type DispatchCapture =
@@ -668,6 +883,7 @@ function describesMissingRun(reason: string): boolean {
 }
 
 type DispatchRun = {
+  raw: RecordJson;
   status: string;
   createdAt: number;
   startedAt: number | undefined;
@@ -699,11 +915,11 @@ function parseDispatchRun(run: unknown, id: number, now: number): DispatchRun | 
   if (!("head_sha" in run) || typeof run.head_sha !== "string" || !fullSha(run.head_sha)) return undefined;
   const conclusion = "conclusion" in run && typeof run.conclusion === "string" ? run.conclusion : "";
   if (run.status === "completed" && conclusion === "") return undefined;
-  return { status: run.status, createdAt, startedAt, updatedAt, attempt, conclusion, headSha: run.head_sha };
+  return { raw: { id, path: run.path, run_attempt: attempt ?? null, head_sha: run.head_sha, event: run.event, check_suite_id: null, pull_requests: [] }, status: run.status, createdAt, startedAt, updatedAt, attempt, conclusion, headSha: run.head_sha };
 }
 
 function lookupDispatchRun(id: number, now: number): DispatchRunLookup {
-  const result = Bun.spawnSync({ cmd: ["gh", ...dispatchRunLookupArgs(id)], stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync({ cmd: ["gh", ...dispatchRunLookupArgs(id)], env: { ...process.env, GH_HOST: "github.com" }, stdout: "pipe", stderr: "pipe" });
   const stdout = result.stdout.toString();
   if (result.exitCode !== 0) {
     return capturedHttpError(404, stdout, result.stderr.toString()) === "Not Found" ?
@@ -794,6 +1010,7 @@ function checkDispatchReadbacks(
     const run = lookup.kind === "found" ? lookup.run : undefined;
     const runBound = run !== undefined && setupMergedAt !== undefined && setupMergedAt < run.createdAt &&
       dispatchRunMatchesListing(run, listed) && dispatchRunMatchesCapture(evidence, run, timely(capture) && run.conclusion === "success");
+    const workflowRevisionBound = run === undefined || !runBound || immutableWorkflowRevision(run.raw, ".github/workflows/tap-experiment.yml");
     const actualWaitIsTimely = run === undefined || capture.kind !== "terminal" || !timely(capture) ||
       capture.terminalAt - Math.min(capture.acceptedAt, run.createdAt + 999) <= dispatchWaitMs;
     const observationBound = capture.kind === "terminal" ?
@@ -802,9 +1019,9 @@ function checkDispatchReadbacks(
         (timely(capture) || run.updatedAt === undefined || run.updatedAt > capture.acceptedAt + dispatchWaitMs) :
       lookup.kind === "missing" ?
         !listedIds.includes(capture.id) && !runsCancelled.includes(capture.id) :
-        runBound && (run.updatedAt ?? run.startedAt ?? run.createdAt) > capture.checkedAt;
+        runBound && run.createdAt > capture.checkedAt;
     check("recorded dispatch matches its live run, attempt and bounded observation",
-      setupMergedAt !== undefined && setupMergedAt < capture.acceptedAt && actualWaitIsTimely && observationBound);
+      setupMergedAt !== undefined && setupMergedAt < capture.acceptedAt && actualWaitIsTimely && observationBound && workflowRevisionBound);
     if (capture.kind === "terminal" && run !== undefined && observationBound) completed.push({ slot, evidence, capture, run });
   }
   return completed;
@@ -907,6 +1124,7 @@ function checkPullReadback(snapshot: RecordJson, live: RecordJson | undefined, n
   check("pull-request observation belongs to the measured pull request and time",
     live !== undefined && live.number === number &&
     record(live.base).ref === "tap-experiment" &&
+    (snapshot.baseRefOid === undefined || fullSha(snapshot.baseRefOid) && record(live.base).sha === snapshot.baseRefOid) &&
     (snapshot.id === undefined || snapshot.id === live.node_id) &&
     (snapshot.baseRefName === undefined || snapshot.baseRefName === record(live.base).ref) &&
     (snapshot.headRefName === undefined || snapshot.headRefName === record(live.head).ref) &&
@@ -915,6 +1133,27 @@ function checkPullReadback(snapshot: RecordJson, live: RecordJson | undefined, n
         mergedAt !== undefined && mergedAt <= now && mergedAt === liveMergedAt :
       (snapshot.mergedAt === undefined || snapshot.mergedAt === null) && (!final || live.merged_at === null)) &&
     (!final || record(live.head).sha === snapshot.headRefOid && live.state === "closed"));
+}
+
+function effectiveOwnedCodeowners(snapshot: RecordJson, live: RecordJson | undefined): boolean {
+  const baseSha = snapshot.baseRefOid;
+  if (!fullSha(baseSha) || record(live?.base).sha !== baseSha) return false;
+  const commit = apiObject(ghMaybe(["api", `repos/tailrocks/velnor-lab/commits/${str(baseSha)}`]) ?? null);
+  const treeSha = record(commit.commit).tree;
+  if (commit.sha !== baseSha || !fullSha(record(treeSha).sha)) return false;
+  const tree = apiObject(ghMaybe(["api", `repos/tailrocks/velnor-lab/git/trees/${str(record(treeSha).sha)}?recursive=1`]) ?? null);
+  if (tree.sha !== record(treeSha).sha || tree.truncated !== false || !Array.isArray(tree.tree) ||
+    !list(tree.tree).every((item) => typeof item === "object" && item !== null && !Array.isArray(item) && str(record(item).path) !== "" && ["blob", "tree", "commit"].includes(str(record(item).type)) && fullSha(record(item).sha))) return false;
+  const entries = list(tree.tree).map(record);
+  const ownersPaths = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
+  const matching = entries.filter((entry) => ownersPaths.includes(str(entry.path)));
+  if (new Set(matching.map((entry) => entry.path)).size !== matching.length) return false;
+  const selected = ownersPaths.map((path) => matching.find((entry) => entry.path === path && entry.type === "blob")).find((entry) => entry !== undefined);
+  if (selected === undefined) return false;
+  const effective = apiObject(ghMaybe(["api", `repos/tailrocks/velnor-lab/contents/${str(selected.path)}?ref=${str(baseSha)}`]) ?? null);
+  return effective.path === ".github/CODEOWNERS" && effective.sha === "a99189f09e77f34503d6a3f81cb14f4da1cfaf97" &&
+    effective.encoding === "base64" && effective.sha === selected.sha &&
+    str(effective.content).replace(/\s/g, "") === "Ly5naXRodWIvIEBkb25iZWF2ZQovQ09ERU9XTkVSUyBAZG9uYmVhdmUK";
 }
 
 function completedChecks(value: Json | undefined, head: Json | undefined, firstAt: number, lastAt: number): boolean {
@@ -933,6 +1172,7 @@ function checkChecksReadback(
   window: { start: number; end: number },
   needsGreen: boolean,
   needsWorkflows = false,
+  workflowProofPaths: string[] = needsWorkflows ? checkWorkflowPaths : [],
 ): void {
   if (!fullSha(head)) {
     check("required check evidence names the measured head", !needsGreen && observed.check_runs === undefined && observed.workflow_runs === undefined);
@@ -940,10 +1180,20 @@ function checkChecksReadback(
   }
   if (needsGreen || observed.check_runs !== undefined) {
     const live = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${str(head)}/check-runs?per_page=100`]);
+    const liveValid = validCheckRunPages(live);
     const measured = checkRunsOf(observed.check_runs).filter((entry) =>
       requiredChecks.some(({ name, app }) => entry.name === name && record(entry.app).id === app));
     const current = checkRunsOf(live);
+    const measuredValid = observed.check_runs === undefined || Array.isArray(observed.check_runs) ||
+      Array.isArray(record(observed.check_runs).check_runs) && list(record(observed.check_runs).check_runs).every((item) =>
+        typeof item === "object" && item !== null && !Array.isArray(item));
+    const measuredComplete = !needsGreen || [
+      selectedWorkflowCheck(observed.check_runs, observed.workflow_runs, checkWorkflowPaths[0]!, "Formula checks", head, number),
+      selectedWorkflowCheck(observed.check_runs, observed.workflow_runs, checkWorkflowPaths[1]!, "Other required", head, number),
+    ].every((item) => item !== undefined && item.status === "completed" && item.conclusion === "success") &&
+      measured.filter((item) => item.name === "DCO" && record(item.app).id === 974774 && item.head_sha === head).length === 1;
     check("live check runs agree with measured IDs, heads and timestamps",
+      liveValid && measuredValid && measuredComplete &&
       measured.every((entry) => entry.head_sha === head &&
         (entry.status !== "completed" || within(entry.completed_at, window.start, window.end)) && current.some((item) =>
         typeof entry.id === "number" && item.id === entry.id && item.head_sha === entry.head_sha &&
@@ -954,7 +1204,9 @@ function checkChecksReadback(
       (!needsGreen || completedChecks(live, head, window.start, window.end) && completedChecks(observed.check_runs, head, window.start, window.end)));
   }
   if (needsWorkflows || observed.workflow_runs !== undefined) {
-    const live = workflowRunPages(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${str(head)}&per_page=100`]));
+    const livePages = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${str(head)}&per_page=100`]);
+    const liveValid = validWorkflowRunPages(livePages);
+    const live = workflowRunPages(livePages);
     const relevant = (entry: RecordJson): boolean => checkWorkflowPaths.includes(str(entry.path).split("@")[0]);
     const attributable = (entry: RecordJson): boolean => {
       const createdAt = captureTimestamp(entry.created_at);
@@ -964,7 +1216,12 @@ function checkChecksReadback(
     };
     const measured = list(observed.workflow_runs).map(record).filter(relevant);
     const current = live.filter((entry) => relevant(entry) && attributable(entry));
-    const currentChecks = needsWorkflows ? checkRunsOf(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${str(head)}/check-runs?per_page=100`])) : [];
+    const measuredValid = Array.isArray(observed.workflow_runs) && list(observed.workflow_runs).every((item) =>
+      typeof item === "object" && item !== null && !Array.isArray(item) && Number.isSafeInteger(record(item).id) &&
+      str(record(item).path) !== "" && fullSha(record(item).head_sha));
+    const currentCheckPages = needsWorkflows ? gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${str(head)}/check-runs?per_page=100`]) : null;
+    const currentChecksValid = !needsWorkflows || validCheckRunPages(currentCheckPages);
+    const currentChecks = needsWorkflows ? checkRunsOf(currentCheckPages) : [];
     const pairedSuites = checkWorkflowPaths.map((path, index) => measured.filter((run) =>
       str(run.path).split("@")[0] === path && typeof run.check_suite_id === "number" &&
       current.some((item) => item.id === run.id && item.check_suite_id === run.check_suite_id) &&
@@ -973,15 +1230,23 @@ function checkChecksReadback(
         item.status === "completed" && item.conclusion === "success" &&
         currentChecks.some((liveCheck) =>
           liveCheck.id === item.id && record(liveCheck.check_suite).id === run.check_suite_id))));
+    const immutableRevisions = workflowProofPaths.every((path) => {
+      const selected = selectedWorkflowRun(observed.workflow_runs, path, head, number);
+      const index = checkWorkflowPaths.indexOf(path);
+      const selectedCheck = index < 0 ? undefined : selectedWorkflowCheck(observed.check_runs, observed.workflow_runs, path, requiredChecks[index]?.name ?? "", head, number);
+      return selected !== undefined && selectedCheck !== undefined && selectedCheck.status === "completed" &&
+        selectedCheck.conclusion === selected.conclusion && record(selectedCheck.check_suite).id === selected.check_suite_id &&
+        immutableWorkflowRevision(selected, path);
+    });
     check("live workflow runs agree with measured IDs, heads and timestamps",
-      measured.every((entry) => attributable(entry) && current.some((item) =>
+      liveValid && currentChecksValid && measuredValid && immutableRevisions && measured.length === current.length && measured.every((entry) => attributable(entry) && current.some((item) =>
         typeof entry.id === "number" && entry.id === item.id && entry.path === item.path && entry.check_suite_id === item.check_suite_id &&
         entry.status === item.status && entry.conclusion === item.conclusion &&
         captureTimestamp(entry.created_at) === captureTimestamp(item.created_at))) &&
       (!needsWorkflows || checkWorkflowPaths.every((path) =>
         measured.some((entry) => str(entry.path).split("@")[0] === path) && current.some((entry) => str(entry.path).split("@")[0] === path)) &&
-        current.every((entry) => entry.status === "completed" && entry.conclusion === "success") &&
-        pairedSuites[0]?.some((first) => pairedSuites[1]?.some((second) => first.check_suite_id !== second.check_suite_id)) === true));
+        (!needsGreen || current.every((entry) => entry.status === "completed" && entry.conclusion === "success") &&
+          pairedSuites[0]?.some((first) => pairedSuites[1]?.some((second) => first.check_suite_id !== second.check_suite_id)) === true)));
   }
 }
 
@@ -1047,7 +1312,7 @@ function checkMeasurementReadbacks(
     const lastAt = acceptedAt(captures("rerun.json")[index + 1]) ?? endedByNext("rerun.json");
     verifyPull({ snapshot, number: ids.RERUN_PR, head, start: firstAt, end: lastAt, final: key === "c" && passed("rerun.json") });
     verifyRecord(observation.record, ids.RERUN_PR, head);
-    checkChecksReadback(observation, head, ids.RERUN_PR, { start: firstAt, end: captureTimestamp(snapshot.mergedAt) ?? lastAt }, key === "c" && passed("rerun.json"), key === "c" && passed("rerun.json"));
+    checkChecksReadback(observation, head, ids.RERUN_PR, { start: firstAt, end: captureTimestamp(snapshot.mergedAt) ?? lastAt }, key === "c" && passed("rerun.json"), key === "c" && passed("rerun.json"), key === "a" ? [checkWorkflowPaths[1]!] : undefined);
     if (!passed("rerun.json") && observation.merge_commit !== undefined) check("recorded rerun merge metadata is corroborated",
       Object.keys(measuredCommit(observation.merge_commit, record(snapshot.mergeCommit).oid)).length > 0);
   }
@@ -1069,8 +1334,8 @@ function checkMeasurementReadbacks(
     verifyRecord(observation.record, number, newHead);
     const preChecks = index === 0 ? observation.check_runs : observation.check_runs_before_merge;
     const preEvidence = index === 0 ? observation : { check_runs: preChecks };
-    checkChecksReadback(preEvidence, initialHead, number,
-      { start: initialTime, end: cleanBy }, passed("strict.json"));
+    checkChecksReadback({ ...preEvidence, workflow_runs: observation.workflow_runs_before_merge }, initialHead, number,
+      { start: initialTime, end: cleanBy }, passed("strict.json"), passed("strict.json"));
     if (index === 0) {
       const line = evidenceRecord(observation.record);
       const response = record(list(line.events).map(record).find((item) => item.type === "merge_directly")?.response);
@@ -1122,8 +1387,11 @@ function checkMeasurementReadbacks(
           before[0]?.head_sha === after[0]?.head_sha && before[0]?.completed_at === after[0]?.completed_at;
       }));
     }
-    checkChecksReadback(observation, head, ids.OWNED_PR, { start: checksStart, end: checksEnd }, key === "owned_first" && passed("owned.json"));
-    if (key === "owned_first") checkOwnedWait(observation, { number: ids.OWNED_PR, head, start: start(ownedRuns[index]), end: lastAt }, passed("owned.json"));
+    checkChecksReadback(observation, head, ids.OWNED_PR, { start: checksStart, end: checksEnd }, key === "owned_first" && passed("owned.json"), key === "owned_first" && passed("owned.json"));
+    if (key === "owned_first") {
+      checkOwnedWait(observation, { number: ids.OWNED_PR, head, start: start(ownedRuns[index]), end: lastAt }, passed("owned.json"));
+      if (passed("owned.json")) check("owned proposal uses the effective immutable-base CODEOWNERS blob", effectiveOwnedCodeowners(snapshot, livePulls.get(15)));
+    }
   }
   const negative = record(owned.negative_control);
   if (Object.keys(negative).length > 0) {
@@ -1207,7 +1475,6 @@ function checkOwnedReviews(
 }
 
 function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: { start: number; end: number }, needsGreen: boolean): void {
-  if (!needsGreen && negative.workflow_runs === undefined && negative.jobs_by_run === undefined && negative.pr_checks === undefined) return;
   const head = str(ids.NEG_HEAD);
   const number = ids.NEG_PR;
   const liveRunPages = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${head}&per_page=100`]);
@@ -1224,9 +1491,25 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
   const liveCheckPagesValid = validCheckRunPages(liveCheckPages);
   check("live negative control workflow pages have the expected shape", liveRunPagesValid);
   check("live negative control filter-all check pages have the expected shape", liveCheckPagesValid);
+  check("negative control workflow and check evidence records complete typed listings",
+    Array.isArray(negative.workflow_runs) && Array.isArray(negative.jobs_by_run) &&
+    Number.isSafeInteger(record(negative.check_runs).total_count) &&
+    num(record(negative.check_runs).total_count) === recordedChecks.length &&
+    validItems([{ total_count: recordedRuns.length, workflow_runs: negative.workflow_runs }], "workflow_runs") &&
+    recordedRuns.every((run) => Number.isSafeInteger(run.id) && str(run.path) !== "" && fullSha(run.head_sha) && str(run.event) !== "" && str(run.status) !== ""));
+  const recordedRunsValid = Array.isArray(negative.workflow_runs) && negative.workflow_runs.every((item) =>
+    typeof item === "object" && item !== null && !Array.isArray(item) && Number.isSafeInteger(record(item).id) &&
+    str(record(item).path) !== "" && fullSha(record(item).head_sha) && str(record(item).event) !== "" && str(record(item).status) !== "");
+  const recordedChecksValid = Array.isArray(record(negative.check_runs).check_runs) && recordedChecks.every((item) =>
+    Number.isSafeInteger(item.id) && str(item.name) !== "" && fullSha(item.head_sha) &&
+    Number.isSafeInteger(record(item.app).id) && str(item.status) !== "");
+  check("negative control workflow and check evidence is complete",
+    recordedRunsValid && recordedChecksValid && liveRunPagesValid && liveCheckPagesValid &&
+    recordedRuns.length === liveRuns.length && recordedRuns.every((item) => liveRuns.some((live) => live.id === item.id)) &&
+    recordedChecks.length === liveChecks.length && recordedChecks.every((item) => liveChecks.some((live) => live.id === item.id)));
   if (!needsGreen && recordedRuns.length === 0 && recordedChecks.length === 0) {
-    check("empty negative control activity is corroborated", Array.isArray(negative.workflow_runs) &&
-      Array.isArray(record(negative.check_runs).check_runs) && liveRunPagesValid && liveCheckPagesValid &&
+    check("empty negative control activity is corroborated", recordedRunsValid && recordedChecksValid &&
+      num(record(list(liveRunPages)[0]).total_count) === 0 && num(record(list(liveCheckPages)[0]).total_count) === 0 &&
       liveRuns.length === 0 && liveChecks.length === 0);
   }
   const setupAt = captureTimestamp(record(gh(["api", `repos/tailrocks/velnor-lab/pulls/${ids.SETUP_PR}`])).merged_at);
@@ -1240,15 +1523,34 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
   ].filter((time): time is number => time !== undefined).sort((left, right) => left - right)[0];
   const recordedCreation = captureTimestamp(livePull.created_at);
   const exactMerge = captureTimestamp(pullRequest(negative.final_pull_request).mergedAt);
+  const observedPull = pullRequest(negative.pull_request);
+  const ownerAuthor = str(record(observedPull.author).login);
+  const liveOwner = str(record(livePull.user).login);
   const claimedMerge = needsGreen || pullRequest(negative.final_pull_request).state === "MERGED" ||
     pullRequest(negative.final_pull_request).mergedAt !== null && pullRequest(negative.final_pull_request).mergedAt !== undefined ||
     livePull.merged_at !== null && livePull.merged_at !== undefined;
   check("negative control creation follows setup and precedes required activity and its exact merge",
-    setupAt !== undefined && recordedCreation !== undefined && (!needsGreen || firstActivity !== undefined) &&
-      recordedCreation >= setupAt && (firstActivity === undefined || recordedCreation <= firstActivity) &&
+    ownerAuthor === "donbeave" && liveOwner === "donbeave" &&
+      setupAt !== undefined && recordedCreation !== undefined && recordedCreation >= setupAt &&
+      recordedCreation >= window.start && recordedCreation <= window.end && (!needsGreen || firstActivity !== undefined) &&
+      (firstActivity === undefined || recordedCreation <= firstActivity) &&
       (!claimedMerge || exactMerge !== undefined && recordedCreation <= exactMerge));
+  if (claimedMerge) {
+    const finalPull = pullRequest(negative.final_pull_request);
+    check("negative control merger matches the observed Owner action",
+      finalPull.state === "MERGED" && captureTimestamp(finalPull.mergedAt) !== undefined &&
+      str(record(finalPull.mergedBy).login) === "donbeave" && str(record(livePull.merged_by).login) === "donbeave");
+  }
   const jobGroups = list(negative.jobs_by_run).map(record);
   const seenIds = new Set<Json>();
+  const formulaRun = latest(recordedRuns, checkWorkflowPaths[0]!);
+  if (formulaRun !== undefined) {
+    const formulaCheck = recordedChecks.filter((item) => item.name === "Formula checks" && record(item.app).id === 15368 &&
+      item.head_sha === head && record(item.check_suite).id === formulaRun.check_suite_id);
+    const source = immutableWorkflowContent(formulaRun, checkWorkflowPaths[0]!, null);
+    check("negative control Formula run uses the immutable planned replacement workflow",
+      formulaCheck.length === 1 && source !== undefined && negativeFormulaSemantics(source));
+  }
   for (const [index, path] of checkWorkflowPaths.entries()) {
     const recorded = latest(recordedRuns, path);
     const live = latest(liveRuns, path);
@@ -1262,7 +1564,9 @@ function checkNegativeReadbacks(negative: RecordJson, ids: RecordJson, window: {
     const capture = jobGroups.find((entry) => entry.run_id === runId);
     const jobs = list(capture?.jobs).map(record);
     if (capture !== undefined || needsGreen) {
-      const liveJobs = list(gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${runId}/jobs?per_page=100`])).flatMap((page) => list(record(page).jobs)).map(record);
+      const liveJobPages = gh(["api", "--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs/${runId}/jobs?per_page=100`]);
+      const liveJobs = jobsOf(liveJobPages);
+      check("negative control live jobs listing has an exhaustive typed envelope", validJobPages(liveJobPages));
       const isBound = (job: RecordJson): boolean => job.run_id === runId && job.head_sha === head &&
         (job.run_attempt === undefined || job.run_attempt === live.run_attempt) &&
         within(job.started_at, window.start, window.end) &&
@@ -1489,7 +1793,13 @@ function runInventory(values: Json[], now: number): RecordJson | undefined {
 async function main(): Promise<void> {
   const required = ["dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json", "cleanup.json", "ruleset.json", "lab-before.json", "lab-after.json", "setup.json", "preflight.json"];
   const files: Record<string, RecordJson> = {};
-  for (const name of required) files[name] = record(JSON.parse(await Bun.file(new URL(name, rawDir)).text()) as Json);
+  for (const name of required) {
+    try {
+      files[name] = record(JSON.parse(await Bun.file(new URL(name, rawDir)).text()) as Json);
+    } catch {
+      throw new Error("Archived evidence could not be parsed");
+    }
+  }
 
   const allowedIds = new Set(["PLAN_PR", "SETUP_PR", "SETUP_SHA", "RULESET_ID", "FIRST_RUN", "FRESH_RUN", "FRESH_PR", "FRESH_HEAD", "FRESH_MERGE", "RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "OWNED_RUN_STALE", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"]);
   const ids: RecordJson = {};
@@ -1741,8 +2051,7 @@ async function main(): Promise<void> {
     setup.merge_commit_sha === ids.SETUP_SHA);
   const workflowPages = gh(["api", "--paginate", "--slurp", "repos/tailrocks/velnor-lab/actions/workflows/tap-experiment.yml/runs?per_page=100"]);
   const workflowRuns = workflowRunPages(workflowPages);
-  check("experiment workflow runs were listed successfully", Array.isArray(workflowPages) && workflowPages.length > 0 &&
-    workflowPages.every((page) => Array.isArray(record(page).workflow_runs) && record(page).total_count === workflowRuns.length));
+  check("experiment workflow runs were listed successfully", validWorkflowRunPages(workflowPages));
   let completedDispatches: CompletedDispatch[] = [];
   if (recordedDispatches.some(({ capture }) => capture.kind !== "rejected")) {
     completedDispatches = checkDispatchReadbacks(recordedDispatches, workflowRuns, createdRuns, setupMergedAt, now, runsCancelled);
