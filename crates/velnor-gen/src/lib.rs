@@ -136,3 +136,5 @@ pub fn plan_generate(
         external::legacy_bypass(drifts, engine_configured, out),
     ))
 }
+
+mod zigbuild;

@@ -11,6 +11,7 @@ type Case<'a> = (&'a [&'a str], &'a [&'a str], &'a [(&'a str, bool)], bool);
 
 fn pins(requested: &[&str], locked: &[&str]) -> ToolPins {
     ToolPins {
+        lockfile_disabled: Vec::new(),
         configs: Vec::new(),
         locked_file: true,
         tools: BTreeMap::from([(

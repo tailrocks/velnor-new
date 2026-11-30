@@ -174,6 +174,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let toolchain = toolchain(&view.files)?;
     let tools = if rust_roots.is_empty() && config.lint.is_empty() {
         ToolPins {
+            lockfile_disabled: Vec::new(),
             configs: Vec::new(),
             locked_file: false,
             tools: BTreeMap::new(),

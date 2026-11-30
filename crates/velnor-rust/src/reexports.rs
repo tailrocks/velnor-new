@@ -45,7 +45,8 @@ pub use crate::metadata_file::{
     recorded_roots, recorded_target_dirs,
 };
 pub use crate::mise::{
-    MISE_CONFIGS, MISE_LOCK, check_lint_tools, check_tools, mise_files, tool_pins, tool_requests,
+    MISE_CONFIGS, MISE_LOCK, check_lint_tools, check_prebuilt_on, check_tools, mise_files,
+    tool_pins, tool_requests,
 };
 pub use crate::owners::{Owner, Owners, add_reads};
 pub use crate::plan::{plan, plan_without_deltas};
