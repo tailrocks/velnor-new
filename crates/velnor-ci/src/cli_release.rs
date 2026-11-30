@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use clap::{Args, Subcommand};
 
 use crate::error::CiError;
+use crate::macho::{MachoArch, Minos, parse_minos};
 use crate::release::PlainName;
 
 #[derive(Debug, Args)]
@@ -24,6 +25,8 @@ pub struct ReleaseGateArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum ReleaseCommand {
+    #[command(about = "Check a macOS Mach-O executable without running it")]
+    CheckMacho(CheckMachoArgs),
     #[command(
         about = "Read what release-plz release -o json printed, one file per Cargo root, and print and write to $GITHUB_OUTPUT one line <package>=<tag> for each package it released (with --repo and --verified-commit, also one line <package>_commit=<sha> for the commit its tag is on, which must be the verified commit itself); exit 1 when a package or a tag appears twice, a package holds anything but ASCII letters, digits, '.', '_' and '-', or a tag holds anything but those and '+' (build metadata)"
     )]
@@ -52,6 +55,17 @@ pub enum ReleaseCommand {
         about = "Run the command after -- only when SHA256SUMS in the directory lists the file, as for an optional release asset: SHA256SUMS, not the success of a download, decides whether the file is released. Exit 1 when SHA256SUMS lists the file and it is not in the directory, or when the command fails; skip, with a notice and exit 0, a file SHA256SUMS does not list"
     )]
     VerifyListed(VerifyListedArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct CheckMachoArgs {
+    pub file: PathBuf,
+    #[arg(long, value_enum)]
+    pub arch: MachoArch,
+    #[arg(long, value_name = "MAJOR.MINOR", value_parser = parse_minos)]
+    pub deployment_target: Minos,
+    #[arg(long)]
+    pub report_host_runnable: bool,
 }
 
 #[derive(Debug, Args)]
