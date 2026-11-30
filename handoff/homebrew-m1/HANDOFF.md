@@ -88,3 +88,11 @@ four files only. The difference is two duplicate Zigbuild assertions and the
 earlier tap verifier and tests. The successor can resume Homebrew work from the
 published refs without that worktree. The local owner can inspect the mixed merge
 before removing it.
+
+A separately published snapshot also preserves that mixed staged tree exactly.
+The ref is `refs/heads/checkpoint/homebrew-m1/velnor-3166-round2-proof`, commit
+`ba1eb9c61ce1c287576e88f86932bc4e60ffd338` in the same repository. Its parent is
+the original HEAD `b6e77f6dab06c7b11da8b13b124f28cc7dd57092`. The interrupted
+merge's other input was `3e82579df312094e06860ccc2f7058ae069e853a`. GitHub
+returned the exact staged tree `6e4a89dd7c99ab59e36982857d15098e416c98b0`.
+Use the explicit-tools ref for the standalone prototype.
