@@ -70,3 +70,21 @@ All four exact builds and separate same-store replays succeeded on the **histori
 The successor needs ordinary GitHub read access to the repositories and project. Further CI, PR, or lab changes require the corresponding owner permissions. The checkpoint writer verified remote receipts with current org access; the successor account was not tested.
 
 `trial3-preflight.sh` is the preserved partial startup and cleanup launcher from the interrupted third attempt. It is an administrative lab script that can change settings and dispatch a workflow. Inspect it against the current issue and preregistration before any future authorized execution. It does not implement the full trial and was not run as part of this handoff. The three local paths are parameters.
+
+## Additional prototype found during cleanup
+
+The explicit tool-argument activation prototype is available at
+`refs/heads/wip/homebrew-m1-20261130-zig-explicit-tools`, commit
+`bb000e7ede88822a2df4a2e7b01b53e013ad51c3`. Its tree exactly matches the staged
+`velnor-3166-round2-record-fix` worktree. It uses the published nested prototype as
+its parent and preserves the earlier renderer, assertions and generated workflow.
+The primary checkpoint still uses the named mise environment. No tests were rerun
+on this prototype.
+
+The old mixed merge at `.goals/homebrew-m1-work/velnor-3166-round2-proof`
+was retained for the local owner because its merge includes runner ZIP work of
+uncertain ownership. Its staged tree differs from the explicit-tools checkpoint in
+four files only. The difference is two duplicate Zigbuild assertions and the
+earlier tap verifier and tests. The successor can resume Homebrew work from the
+published refs without that worktree. The local owner can inspect the mixed merge
+before removing it.
