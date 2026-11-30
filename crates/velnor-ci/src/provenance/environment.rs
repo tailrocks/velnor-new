@@ -43,40 +43,53 @@ fn supported_overrides() -> bool {
         let Some(key) = key.to_str() else {
             return false;
         };
-        if key.starts_with("CARGO_") {
-            return matches!(
-                key,
-                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_CACHE_AUTO_CLEAN_FREQUENCY"
-            ) || key.starts_with("CARGO_PROFILE_")
-                || key.starts_with("CARGO_TARGET_")
-                || matches!(
-                    key,
-                    "CARGO_BUILD_RUSTC"
-                        | "CARGO_BUILD_RUSTC_WRAPPER"
-                        | "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"
-                )
-                || matches!(
-                    key,
-                    "CARGO_BUILD_TARGET" | "CARGO_ENCODED_RUSTFLAGS" | "CARGO_TERM_QUIET"
-                );
-        }
-        if key == "RUSTUP_AUTO_INSTALL" {
-            return value == "0";
-        }
-        if key.starts_with("RUST") {
-            return matches!(
-                key,
-                "RUSTUP_TOOLCHAIN"
-                    | "RUSTFLAGS"
-                    | "RUSTDOCFLAGS"
-                    | "RUSTC"
-                    | "RUSTDOC"
-                    | "RUSTC_WRAPPER"
-                    | "RUSTC_WORKSPACE_WRAPPER"
-                    | "RUSTC_BOOTSTRAP"
-                    | "RUSTUP_HOME"
-            ) || key.starts_with("RUSTC_");
-        }
-        true
+        supported_override(key, &value)
     })
+}
+
+pub(super) fn supported_override(key: &str, value: &std::ffi::OsStr) -> bool {
+    if matches!(key, "VELNOR_CARGO_CONFIG" | "VELNOR_CARGO_WRAPPER") {
+        return value.is_empty();
+    }
+    if key.starts_with("CARGO_") {
+        if let Some((_, expected)) = velnor_rust::GENERATED_CARGO_ENV
+            .iter()
+            .find(|(name, _)| *name == key)
+        {
+            return value == *expected;
+        }
+        return matches!(
+            key,
+            "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_CACHE_AUTO_CLEAN_FREQUENCY"
+        ) || key.starts_with("CARGO_PROFILE_")
+            || key.starts_with("CARGO_TARGET_")
+            || matches!(
+                key,
+                "CARGO_BUILD_RUSTC"
+                    | "CARGO_BUILD_RUSTC_WRAPPER"
+                    | "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"
+            )
+            || matches!(
+                key,
+                "CARGO_BUILD_TARGET" | "CARGO_ENCODED_RUSTFLAGS" | "CARGO_TERM_QUIET"
+            );
+    }
+    if key == "RUSTUP_AUTO_INSTALL" {
+        return value == "0";
+    }
+    if key.starts_with("RUST") {
+        return matches!(
+            key,
+            "RUSTUP_TOOLCHAIN"
+                | "RUSTFLAGS"
+                | "RUSTDOCFLAGS"
+                | "RUSTC"
+                | "RUSTDOC"
+                | "RUSTC_WRAPPER"
+                | "RUSTC_WORKSPACE_WRAPPER"
+                | "RUSTC_BOOTSTRAP"
+                | "RUSTUP_HOME"
+        ) || key.starts_with("RUSTC_");
+    }
+    true
 }

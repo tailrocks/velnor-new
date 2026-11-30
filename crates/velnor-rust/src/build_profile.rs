@@ -4,6 +4,8 @@
 use velnor_model::CiDebugInfo;
 
 const FIRST_STRING_DEBUG: (u32, u32) = (1, 71);
+pub const GENERATED_CARGO_ENV: [(&str, &str); 2] =
+    [("CARGO_INCREMENTAL", "0"), ("CARGO_TERM_COLOR", "always")];
 const NO_DEPENDENCY_DEBUG_NUMERIC: &str =
     "[profile.dev.package.\"*\"]\ndebug = 0\n\n[profile.test.package.\"*\"]\ndebug = 0\n";
 const NO_DEPENDENCY_DEBUG: &str = "[profile.dev.package.\"*\"]\ndebug = \"none\"\n\n[profile.test.package.\"*\"]\ndebug = \"none\"\n";
@@ -42,8 +44,8 @@ pub fn build_profile(debuginfo: CiDebugInfo, rustc: (u32, u32)) -> BuildProfile 
     };
     BuildProfile {
         env: vec![
-            ("CARGO_INCREMENTAL", "0"),
-            ("CARGO_TERM_COLOR", "always"),
+            GENERATED_CARGO_ENV[0],
+            GENERATED_CARGO_ENV[1],
             ("SOURCE_DATE_EPOCH", "0"),
             ("CARGO_PROFILE_DEV_DEBUG", workspace),
             ("CARGO_PROFILE_TEST_DEBUG", workspace),
