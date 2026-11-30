@@ -30,6 +30,7 @@ mod crates_mirror_dispatch;
 mod crates_mirror_mbx;
 mod crates_mirror_mise;
 mod crates_mirror_mode;
+mod crates_mirror_receipt;
 mod delta;
 mod delta_freshness;
 mod delta_paths;
