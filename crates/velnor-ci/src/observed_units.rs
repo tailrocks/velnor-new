@@ -136,15 +136,20 @@ pub fn repeats(lanes: &[LaneMetrics]) -> Vec<String> {
         groups.push(within);
     }
     for kind in [CommandKind::Lint, CommandKind::Build] {
-        let mut across = BTreeMap::new();
-        for invocation in lanes
-            .iter()
-            .flat_map(|lane| &lane.invocations)
-            .filter(|invocation| command_kind(invocation) == kind)
-        {
-            collect(invocation, &mut across);
+        let mut across: BTreeMap<Option<&str>, BTreeMap<String, (String, u64)>> = BTreeMap::new();
+        for lane in lanes {
+            for invocation in lane
+                .invocations
+                .iter()
+                .filter(|invocation| command_kind(invocation) == kind)
+            {
+                collect(
+                    invocation,
+                    across.entry(lane.machine.as_deref()).or_default(),
+                );
+            }
         }
-        groups.push(across);
+        groups.extend(across.into_values());
     }
     groups.into_iter().flat_map(repeated).collect()
 }
