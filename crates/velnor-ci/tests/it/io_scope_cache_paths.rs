@@ -59,36 +59,68 @@ fn protected(root: &Path, operation: &str, cache: &Path) {
     }
 }
 
-#[test]
-fn scope_cache_operations_refuse_tracked_files_git_metadata_and_symlink_aliases() {
+#[derive(Clone, Copy)]
+enum ProtectedDestination {
+    TrackedFile,
+    GitConfig,
+    SymlinkToTrackedFile,
+    SymlinkedSourceParent,
+    SymlinkedGitParent,
+}
+
+fn refuse_protected_destination(destination: ProtectedDestination) {
     for operation in ["restore-all", "save"] {
-        for kind in ["source", "git", "link", "source-parent", "git-parent"] {
-            let (repo, _) = prepared();
-            let outside = Repo::empty("protected-cache-alias");
-            let cache = match kind {
-                "source" => repo.root().join("src/lib.rs"),
-                "git" => repo.root().join(".git/config"),
-                "link" => {
-                    let path = outside.root().join("scopes.json");
-                    std::os::unix::fs::symlink(repo.root().join("src/lib.rs"), &path)
-                        .unwrap_or_else(|error| unreachable!("{error}"));
-                    path
-                }
-                _ => {
-                    let parent = outside.root().join("parent");
-                    let (directory, file) = if kind == "source-parent" {
-                        ("src", "lib.rs")
-                    } else {
-                        (".git", "config")
-                    };
-                    std::os::unix::fs::symlink(repo.root().join(directory), &parent)
-                        .unwrap_or_else(|error| unreachable!("{error}"));
-                    parent.join(file)
-                }
-            };
-            protected(repo.root(), operation, &cache);
-        }
+        let (repo, _) = prepared();
+        let outside = Repo::empty("protected-cache-alias");
+        let cache = match destination {
+            ProtectedDestination::TrackedFile => repo.root().join("src/lib.rs"),
+            ProtectedDestination::GitConfig => repo.root().join(".git/config"),
+            ProtectedDestination::SymlinkToTrackedFile => {
+                let path = outside.root().join("scopes.json");
+                std::os::unix::fs::symlink(repo.root().join("src/lib.rs"), &path)
+                    .unwrap_or_else(|error| unreachable!("{error}"));
+                path
+            }
+            ProtectedDestination::SymlinkedSourceParent
+            | ProtectedDestination::SymlinkedGitParent => {
+                let parent = outside.root().join("parent");
+                let (directory, file) = match destination {
+                    ProtectedDestination::SymlinkedSourceParent => ("src", "lib.rs"),
+                    ProtectedDestination::SymlinkedGitParent => (".git", "config"),
+                    _ => unreachable!(),
+                };
+                std::os::unix::fs::symlink(repo.root().join(directory), &parent)
+                    .unwrap_or_else(|error| unreachable!("{error}"));
+                parent.join(file)
+            }
+        };
+        protected(repo.root(), operation, &cache);
     }
+}
+
+#[test]
+fn scope_cache_operations_refuse_protected_tracked_file() {
+    refuse_protected_destination(ProtectedDestination::TrackedFile);
+}
+
+#[test]
+fn scope_cache_operations_refuse_protected_git_config() {
+    refuse_protected_destination(ProtectedDestination::GitConfig);
+}
+
+#[test]
+fn scope_cache_operations_refuse_protected_symlink_to_tracked_file() {
+    refuse_protected_destination(ProtectedDestination::SymlinkToTrackedFile);
+}
+
+#[test]
+fn scope_cache_operations_refuse_protected_symlinked_source_parent() {
+    refuse_protected_destination(ProtectedDestination::SymlinkedSourceParent);
+}
+
+#[test]
+fn scope_cache_operations_refuse_protected_symlinked_git_parent() {
+    refuse_protected_destination(ProtectedDestination::SymlinkedGitParent);
 }
 
 #[test]
