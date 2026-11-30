@@ -9,7 +9,6 @@ use velnor_release::ReleaseError;
 
 use super::{BOTH, CARGO_ZIG, TestResult, ZIG, build, change, fixture, planned_files};
 
-mod activation;
 mod alternate;
 
 const SELECTOR: &str = "zigbuild_tools_task = \"release:cross\"\n";
@@ -99,7 +98,7 @@ fn scoped_musl_reads_only_the_exact_pair_after_the_standard_setup() -> TestResul
         assert!(script.contains("mise --no-config --no-env --no-hooks config get --file \"$config\" \"tasks.\\\"$VELNOR_ZIGBUILD_TASK\\\".tools.\\\"$1\\\"\""));
         assert!(script.contains("zig=$(version \"$VELNOR_ZIGBUILD_ZIG\")"));
         assert!(script.contains("cargo_zigbuild=$(version \"$VELNOR_ZIGBUILD_CARGO\")"));
-        activation::assert_locked_scope(script)?;
+        assert!(script.contains("exec mise --locked exec --no-deps \"$VELNOR_ZIGBUILD_ZIG@$zig\" \"$VELNOR_ZIGBUILD_CARGO@$cargo_zigbuild\" -- cargo zigbuild \"$@\""));
         assert_eq!(
             compile.get("run").and_then(Node::text),
             Some(format!("{BUILD}--release --locked --manifest-path Cargo.toml --package app --bin app --target {triple} --target-dir target").as_str()),
