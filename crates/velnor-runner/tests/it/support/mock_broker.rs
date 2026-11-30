@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -133,6 +134,8 @@ fn mount_acknowledge(server: &TestServer, acknowledge: Acknowledge) -> Result<()
 fn mount_session(server: &TestServer, create: SessionCreate, close_delay: Duration) -> Result<()> {
     let attempts = AtomicUsize::new(0);
     let created = AtomicUsize::new(0);
+    let held = Arc::new(Mutex::new(HashSet::new()));
+    let holder = Arc::clone(&held);
     server.respond("POST", "/broker/session", move |_| {
         let attempt = attempts.fetch_add(1, Ordering::SeqCst);
         let conflict = || {
@@ -178,6 +181,7 @@ fn mount_session(server: &TestServer, create: SessionCreate, close_delay: Durati
         } else {
             RECREATED_SESSION_ID
         };
+        holder.lock().unwrap_or_else(PoisonError::into_inner).insert(created);
         Reply::json(
             200,
             &json!({
@@ -189,7 +193,18 @@ fn mount_session(server: &TestServer, create: SessionCreate, close_delay: Durati
         .after(delay)
     })?;
     server.respond("DELETE", "/broker/session", move |seen| {
-        Reply::status(if is_stale(seen) { 401 } else { 204 }).after(close_delay)
+        let status = if is_stale(seen) {
+            401
+        } else if seen.query("sessionId").is_some_and(|id| {
+            held.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(id)
+        }) {
+            204
+        } else {
+            404
+        };
+        Reply::status(status).after(close_delay)
     })
 }
 
