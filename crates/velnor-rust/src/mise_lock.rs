@@ -19,7 +19,7 @@ pub(crate) fn locked_tools(bytes: &[u8]) -> Result<BTreeMap<String, Vec<ToolLock
         Some(Value::Table(tools)) => tools
             .iter()
             .map(|(name, value)| {
-                locked_rows(value)
+                parse_mise_lock_rows(value)
                     .map(|rows| (name.clone(), rows))
                     .ok_or_else(|| Reason::InvalidValue {
                         key: "tools",
@@ -45,7 +45,8 @@ fn strings(value: &Value) -> Option<Vec<String>> {
     }
 }
 
-fn locked_rows(value: &Value) -> Option<Vec<ToolLock>> {
+#[must_use]
+pub fn parse_mise_lock_rows(value: &Value) -> Option<Vec<ToolLock>> {
     match value {
         Value::String(version) => Some(vec![ToolLock {
             version: version.clone(),
@@ -53,7 +54,7 @@ fn locked_rows(value: &Value) -> Option<Vec<ToolLock>> {
         }]),
         Value::Array(items) => items
             .iter()
-            .map(locked_rows)
+            .map(parse_mise_lock_rows)
             .collect::<Option<Vec<_>>>()
             .map(|rows| rows.concat()),
         Value::Table(entry) => {

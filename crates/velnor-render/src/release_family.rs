@@ -43,7 +43,7 @@ pub(crate) fn family_jobs(
         binary
             .platforms
             .iter()
-            .map(|platform| build(binary, *platform, helper, private, &source, plan.mbx))
+            .map(|platform| build(binary, *platform, helper, private, &source, plan))
     }));
     jobs.push(sums(plan, family, &source));
     if family.attest {
@@ -218,7 +218,7 @@ fn build(
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
     source: &Source,
-    mbx: bool,
+    plan: &ReleasePlan,
 ) -> RenderedJob {
     let (runner, _) = target(platform, binary);
     let reference = format!("refs/tags/${{{{ {TAG_OUTPUT} }}}}");
@@ -248,7 +248,8 @@ fn build(
                 same_commit: check,
                 tag: &tag,
                 private: private.map(|sources| Private { helper, sources }),
-                mbx,
+                mbx: plan.mbx,
+                zigbuild_tools_task: plan.zigbuild_tools_task.as_ref(),
             },
         ),
         ..after_the_family(
