@@ -366,6 +366,7 @@ function syntheticPass(fixture: Fixture, ownedNumber = 15): void {
   };
   const pullEvidence = (number: number, head: string, start: number, checkFailure = false): { checks: ObjectJson; runs: (ObjectJson & { id: number })[] } => {
     const runs = checkPaths.map((path, index) => ({ id: 2000 + number * 20 + index + start, path, head_sha: head, event: "pull_request", pull_requests: [{ number }], created_at: timestamp(start + 5), check_suite_id: 5000 + number * 20 + index + start, status: "completed", conclusion: checkFailure && index === 1 ? "failure" : "success", run_attempt: 1 }));
+    if (checkFailure) for (const run of runs) Object.assign(run, { run_started_at: timestamp(start + 10), updated_at: timestamp(start + 35) });
     for (const run of runs) {
       const revision = sha(run.id);
       fixture.api[JSON.stringify(["curl", `https://github.com/tailrocks/velnor-lab/actions/runs/${run.id}/workflow`])] = `HTTP/2 200 OK\r\ncontent-type: text/html\r\n\r\n${workflowPanel(revision, run.path)}`;
@@ -613,6 +614,41 @@ test("owned historical base accepts a later REST base after the measured strict-
   const result = replay((fixture) => { syntheticPass(fixture); historicalOwnedBase(fixture); });
   expect(result.exit).toBe(0);
   expect(result.stderr).toBe("");
+});
+
+test.each(["matching", "conflicting", "wrong head", "stale head"])("owned historical witness binds approved and stale snapshots: %s", (variant) => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    historicalOwnedBase(fixture);
+    const owned = fixture.read("owned.json");
+    const observed = object(owned.observed);
+    const approved = object(object(observed.owned_approved).pull_request);
+    approved.baseRefOid = variant === "conflicting" ? sha(99) : sha(10);
+    if (variant === "wrong head") approved.headRefOid = sha(99);
+    if (variant === "stale head") object(object(observed.owned_stale).pull_request).baseRefOid = sha(10);
+    fixture.write("owned.json", owned);
+  });
+  if (variant === "matching") {
+    expect(result.exit).toBe(0);
+  } else {
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain(variant === "wrong head" ? "captured pull request has the measured PR, head and observation interval" : "pull-request observation belongs to the measured pull request and time");
+  }
+});
+
+test("negative control rejects a selected Other archived attempt that differs from live", () => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const owned = fixture.read("owned.json");
+    const runs = object(object(owned.observed).negative_control).workflow_runs;
+    if (!Array.isArray(runs)) throw new Error("Expected workflow runs");
+    const other = runs.find((item) => object(item).path === checkPaths[1]);
+    if (other === undefined) throw new Error("Expected Other run");
+    object(other).run_attempt = 2;
+    fixture.write("owned.json", owned);
+  });
+  expect(result.exit).not.toBe(0);
+  expect(result.stderr).toContain("negative control selected run identity and attempt match live evidence");
 });
 
 test.each(["capture", "parent", "merge", "missing compare", "invalid compare"])("owned historical base rejects contradictory or missing proof: %s", (variant) => {
@@ -1004,6 +1040,69 @@ test("held PASS requires an archived failure check for the selected workflow", (
   expect(result.stderr).toContain("rerun stable blocked proposal");
 });
 
+for (const variant of ["omitted lifecycle", "missing run", "live start", "archive start mismatch", "late live update"] as const) {
+  test(`held archived pair corroborates ${variant}`, () => {
+    const result = replay((fixture) => {
+      syntheticPass(fixture);
+      const rerun = fixture.read("rerun.json");
+      const held = object(object(rerun.observed).a);
+      const runs = held.workflow_runs as Json[];
+      const selected = object(runs.find((entry) => object(entry).path === checkPaths[1]));
+      const livePages = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(3)}&per_page=100`)] as Json[];
+      const listing = object((object(livePages[0]).workflow_runs as Json[]).find((entry) => object(entry).id === selected.id));
+      const detail = object(fixture.api[apiKey(`repos/tailrocks/velnor-lab/actions/runs/${selected.id}`)]);
+      if (variant === "missing run") delete held.workflow_runs;
+      else if (variant === "archive start mismatch") selected.run_started_at = timestamp(311);
+      else {
+        delete selected.run_started_at;
+        delete selected.updated_at;
+        if (variant === "live start") listing.run_started_at = detail.run_started_at = timestamp(335);
+        if (variant === "late live update") listing.updated_at = detail.updated_at = timestamp(601);
+      }
+      fixture.write("rerun.json", rerun);
+    });
+    expect(result.exit === 0).toBe(variant === "omitted lifecycle");
+    if (variant === "omitted lifecycle") expect(result.stdout.trim()).toBe("evidence ok PASS");
+  });
+}
+
+for (const extra of [false, true]) {
+  test(`partial held FAIL accepts Formula-only runs with ${extra ? "extra Other live run" : "only Formula live run"}`, () => {
+    const result = replay((fixture) => {
+      partialHeldFailure(fixture);
+      const rerun = fixture.read("rerun.json");
+      const held = object(object(rerun.observed).a);
+      held.workflow_runs = (held.workflow_runs as Json[]).filter((run) => object(run).path === checkPaths[0]);
+      if (!extra) {
+        const pages = fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(3)}&per_page=100`)] as Json[];
+        object(pages[0]).workflow_runs = structuredClone(held.workflow_runs);
+        object(pages[0]).total_count = 1;
+      }
+      fixture.write("rerun.json", rerun);
+    });
+    expect(result.stderr).toBe("");
+    expect(result.stdout.trim()).toBe("evidence ok FAIL");
+    expect(result.exit).toBe(0);
+  });
+}
+
+test("partial held FAIL accepts Formula-only archived checks with both runs observed", () => {
+  const result = replay((fixture) => {
+    partialHeldFailure(fixture);
+    const rerun = fixture.read("rerun.json");
+    const held = object(object(rerun.observed).a);
+    const run = object((held.workflow_runs as Json[]).find((entry) => object(entry).path === checkPaths[0]));
+    if (typeof run.check_suite_id !== "number") throw new Error("Expected Formula workflow suite");
+    const formula = { id: 4540, name: "Formula checks", app: { id: 15368 }, head_sha: sha(3), status: "completed", conclusion: "success", completed_at: timestamp(330), check_suite: { id: run.check_suite_id } };
+    held.check_runs = { check_runs: [formula] };
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(3)}/check-runs?per_page=100`)] = [{ total_count: 1, check_runs: [formula] }];
+    fixture.write("rerun.json", rerun);
+  });
+  expect(result.stderr).toBe("");
+  expect(result.stdout.trim()).toBe("evidence ok FAIL");
+  expect(result.exit).toBe(0);
+});
+
 test("partial held FAIL rejects a workflow capture that disagrees with readback", () => {
   const result = replay((fixture) => {
     partialHeldFailure(fixture);
@@ -1018,6 +1117,34 @@ test("partial held FAIL rejects a workflow capture that disagrees with readback"
   });
   expect(result.exit).not.toBe(0);
   expect(result.stderr).toContain("live workflow runs agree with measured IDs, heads and timestamps");
+});
+
+test.each(["after merge", "in window missing archive", "in window missing pairing"])("strict-b historical selection handles %s", (variant) => {
+  const result = replay((fixture) => {
+    syntheticPass(fixture);
+    const strict = fixture.read("strict.json");
+    const rebuilt = object(object(strict.observed).strict_b);
+    const runs = rebuilt.workflow_runs as Json[];
+    const selected = object(runs.find((entry) => object(entry).path === checkPaths[1]));
+    const checks = requiredEntries(rebuilt.check_runs_after_rebuild);
+    const other = checks.find((entry) => entry.name === "Other required");
+    if (other === undefined) throw new Error("Expected Other check");
+    const later = { ...selected, id: 999982, check_suite_id: 999981, created_at: timestamp(variant === "after merge" ? 1850 : 1810) };
+    const laterCheck = { ...other, id: 999983, check_suite: { id: 999981 }, completed_at: timestamp(variant === "after merge" ? 1870 : 1835) };
+    const liveRuns = [...structuredClone(runs), later];
+    const liveChecks = [...structuredClone(checks), laterCheck];
+    if (variant === "in window missing pairing") runs.push(later);
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=${sha(9)}&per_page=100`)] = [{ total_count: liveRuns.length, workflow_runs: liveRuns }];
+    fixture.api[apiKey("--paginate", "--slurp", `repos/tailrocks/velnor-lab/commits/${sha(9)}/check-runs?per_page=100`)] = [{ total_count: liveChecks.length, check_runs: liveChecks }];
+    fixture.write("strict.json", strict);
+  });
+  if (variant === "after merge") {
+    expect(result.exit).toBe(0);
+    expect(result.stdout.trim()).toBe("evidence ok PASS");
+  } else {
+    expect(result.exit).not.toBe(0);
+    expect(result.stderr).toContain("live workflow runs agree with measured IDs, heads and timestamps");
+  }
 });
 
 for (const sharesSuite of [false, true]) {
