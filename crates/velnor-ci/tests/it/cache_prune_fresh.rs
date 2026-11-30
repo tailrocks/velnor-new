@@ -11,6 +11,7 @@ use crate::io::Repo;
 mod binary;
 mod evidence;
 mod fixture;
+mod grouped;
 mod negative;
 
 fn helper(repo: &Repo, args: &[&str]) -> Output {
@@ -167,7 +168,4 @@ fn a_pruned_build_directory_leaves_every_dependency_fresh_for_the_next_build() {
         "the build script and the library: {units:?}"
     );
     assert!(dependencies.iter().all(|(_, fresh)| *fresh), "{units:?}");
-    binary::binary_check_metadata_and_build_script_remain_fresh();
-    binary::clippy_binary_and_build_script_remain_fresh();
-    negative::unproven_binary_and_script_units_are_pruned_with_library_controls_fresh();
 }

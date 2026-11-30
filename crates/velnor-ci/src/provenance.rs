@@ -7,14 +7,25 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-const SCHEMA: u32 = 1;
+mod command;
+mod environment;
+
+use command::parse_command;
+
+const SCHEMA: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RunProvenance {
     pub schema: u32,
     pub digest: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_cwd: Option<String>,
     pub invocation: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projection: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cargo_home: Option<String>,
     pub config: String,
     pub lock: String,
     pub inventory: String,
@@ -31,23 +42,29 @@ pub(super) struct Pending {
 
 impl RunProvenance {
     #[must_use]
-    pub fn revalidate(
+    pub fn revalidate_checkout(
         &self,
-        root: &Path,
+        checkout: &velnor_gen::io::Checkout,
         argv: &[String],
         environment: &BTreeMap<String, String>,
     ) -> bool {
-        let Some(current) = snapshot(root, argv, environment) else {
+        let Some(cwd) = self.launch_cwd.as_deref() else {
+            return false;
+        };
+        let (Some(projection), Some(home)) = (&self.projection, &self.cargo_home) else {
             return false;
         };
         self.schema == SCHEMA
-            && self.invocation == current.proof.invocation
-            && self.config == current.proof.config
-            && self.lock == current.proof.lock
-            && self.inventory == current.proof.inventory
-            && self.manifests == current.proof.manifests
-            && self.binary_manifests == current.proof.binary_manifests
-            && self.digest == current.proof.digest
+            && self.invocation == fingerprint(argv, environment, projection)
+            && snapshot_checkout(
+                checkout,
+                Path::new(cwd),
+                argv,
+                environment,
+                projection,
+                Path::new(home),
+            )
+            .is_some_and(|current| self.schema == SCHEMA && *self == current.proof)
     }
 }
 
@@ -57,9 +74,8 @@ impl Pending {
         argv: &[String],
         environment: &BTreeMap<String, String>,
     ) -> Option<Self> {
-        supported_overrides()
-            .then(|| snapshot(root, argv, environment))
-            .flatten()
+        let (projection, home) = environment::capture(root)?;
+        snapshot(root, argv, environment, &projection, &home)
     }
 
     pub(super) fn finish(
@@ -68,10 +84,8 @@ impl Pending {
         argv: &[String],
         environment: &BTreeMap<String, String>,
     ) -> Option<RunProvenance> {
-        if !supported_overrides() {
-            return None;
-        }
-        let after = snapshot(root, argv, environment)?;
+        let (projection, home) = environment::capture(root)?;
+        let after = snapshot(root, argv, environment, &projection, &home)?;
         same_capture(&self, &after).then_some(self.proof)
     }
 }
@@ -80,74 +94,45 @@ fn same_capture(before: &Pending, after: &Pending) -> bool {
     before == after
 }
 
-fn supported_overrides() -> bool {
-    std::env::vars_os().all(|(key, _)| {
-        let Some(key) = key.to_str() else {
-            return false;
-        };
-        if key.starts_with("CARGO_") {
-            return matches!(
-                key,
-                "CARGO_HOME" | "CARGO_TARGET_DIR" | "CARGO_CACHE_AUTO_CLEAN_FREQUENCY"
-            ) || key.starts_with("CARGO_PROFILE_")
-                || key.starts_with("CARGO_TARGET_")
-                || matches!(
-                    key,
-                    "CARGO_BUILD_RUSTC"
-                        | "CARGO_BUILD_RUSTC_WRAPPER"
-                        | "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"
-                )
-                || matches!(
-                    key,
-                    "CARGO_BUILD_TARGET" | "CARGO_ENCODED_RUSTFLAGS" | "CARGO_TERM_QUIET"
-                );
-        }
-        if key.starts_with("RUST") {
-            return matches!(
-                key,
-                "RUSTUP_TOOLCHAIN"
-                    | "RUSTFLAGS"
-                    | "RUSTDOCFLAGS"
-                    | "RUSTC"
-                    | "RUSTDOC"
-                    | "RUSTC_WRAPPER"
-                    | "RUSTC_WORKSPACE_WRAPPER"
-                    | "RUSTC_BOOTSTRAP"
-                    | "RUSTUP_HOME"
-            ) || key.starts_with("RUSTC_");
-        }
-        true
-    })
-}
-
 fn snapshot(
     root: &Path,
     argv: &[String],
     environment: &BTreeMap<String, String>,
+    projection: &str,
+    home: &Path,
 ) -> Option<Pending> {
-    let workspace = workspace_clippy(argv);
-    if !workspace && !locked_check(argv) {
+    let checkout = velnor_gen::io::read_recorded_checkout(root).ok()?;
+    crate::io::build_inputs::repository_profile(&checkout.root).ok()?;
+    snapshot_checkout(&checkout, root, argv, environment, projection, home)
+}
+
+fn snapshot_checkout(
+    checkout: &velnor_gen::io::Checkout,
+    cwd: &Path,
+    argv: &[String],
+    environment: &BTreeMap<String, String>,
+    projection: &str,
+    home: &Path,
+) -> Option<Pending> {
+    let command = parse_command(argv)?;
+    let cwd = cwd.canonicalize().ok()?;
+    if !cwd.starts_with(&checkout.root) {
         return None;
     }
-    let checkout = velnor_gen::io::read_recorded_checkout(root).ok()?;
-    let metadata = if workspace {
-        checkout
-            .view
-            .rust_metadata
-            .get(&velnor_model::RepoPath::new("Cargo.toml").ok()?)?
-    } else {
-        checkout.view.rust_metadata.values().next()?
-    };
-    let cargo_lock = velnor_model::RepoPath::new("Cargo.lock").ok()?;
+    let (manifest, manifest_path, metadata) = workspace(checkout, &cwd, command.manifest)?;
+    let lock = manifest.parent()?.join("Cargo.lock");
+    let lock_relative = lock.strip_prefix(&checkout.root).ok()?.to_str()?;
+    let cargo_lock = velnor_model::RepoPath::new(lock_relative).ok()?;
+    if !checkout.view.tracked_paths.contains(&cargo_lock) {
+        return None;
+    }
     let lock_bytes = checkout.view.files.get(&cargo_lock)?;
     let lock_text = std::str::from_utf8(lock_bytes).ok()?;
-    let selected = if workspace {
-        None
-    } else {
-        Some(package_argument(argv)?)
-    };
-    let (closure, binary_manifests) =
+    let workspace = command.package.is_none();
+    let selected = command.package;
+    let (mut closure, binary_manifests) =
         binary_manifests(&checkout.view, metadata, workspace, selected, lock_text)?;
+    closure.insert(manifest_path);
     let inventory_bytes = checkout.view.files.get(&velnor_rust::METADATA_PATH)?;
     let mut manifests = Vec::new();
     for manifest in closure {
@@ -155,17 +140,12 @@ fn snapshot(
         manifests.push((manifest.as_str().to_owned(), digest(bytes)));
     }
     manifests.sort();
-    let config = crate::io::build_inputs::repository_profile(&checkout.root).ok()?;
-    let config = digest(config.as_bytes());
+    crate::io::build_inputs::repository_profile_with_home(&checkout.root, Some(home), false)
+        .ok()?;
+    let config = cargo_config_digest(&cwd, home)?;
     let inventory = digest(inventory_bytes);
     let lock = digest(lock_bytes);
-    let mut resolved = environment.clone();
-    for key in ["CARGO_HOME", "CARGO_TARGET_DIR", "RUSTUP_HOME"] {
-        if let Some(value) = std::env::var_os(key) {
-            resolved.insert(key.to_owned(), value.into_string().ok()?);
-        }
-    }
-    let invocation = fingerprint(argv, &resolved);
+    let invocation = fingerprint(argv, environment, projection);
     let files = std::iter::once((cargo_lock.as_str().to_owned(), lock.clone()))
         .chain(std::iter::once((
             velnor_rust::METADATA_PATH.as_str().to_owned(),
@@ -176,7 +156,10 @@ fn snapshot(
     let mut proof = RunProvenance {
         schema: SCHEMA,
         digest: String::new(),
+        launch_cwd: Some(cwd.to_str()?.to_owned()),
         invocation,
+        projection: Some(projection.to_owned()),
+        cargo_home: Some(home.to_str()?.to_owned()),
         config,
         lock,
         inventory,
@@ -185,6 +168,53 @@ fn snapshot(
     };
     proof.digest = proof_digest(&proof);
     Some(Pending { proof, files })
+}
+
+pub(super) fn verified_workspace<'a>(
+    proof: &RunProvenance,
+    checkout: &'a velnor_gen::io::Checkout,
+    argv: &[String],
+    environment: &BTreeMap<String, String>,
+    recorded_root: &Path,
+) -> Option<&'a velnor_model::RustMetadata> {
+    if !proof.revalidate_checkout(checkout, argv, environment) {
+        return None;
+    }
+    let cwd = Path::new(proof.launch_cwd.as_deref()?)
+        .canonicalize()
+        .ok()?;
+    let command = parse_command(argv)?;
+    let (manifest, _, metadata) = workspace(checkout, &cwd, command.manifest)?;
+    let root = recorded_root.canonicalize().ok()?;
+    (Some(root.as_path()) == manifest.parent()).then_some(metadata)
+}
+
+fn workspace<'a>(
+    checkout: &'a velnor_gen::io::Checkout,
+    cwd: &Path,
+    requested: Option<&str>,
+) -> Option<(
+    std::path::PathBuf,
+    velnor_model::RepoPath,
+    &'a velnor_model::RustMetadata,
+)> {
+    let manifest = if let Some(path) = requested {
+        cwd.join(path).canonicalize().ok()?
+    } else {
+        cwd.ancestors()
+            .take_while(|path| path.starts_with(&checkout.root))
+            .map(|path| path.join("Cargo.toml"))
+            .find(|path| path.is_file())?
+            .canonicalize()
+            .ok()?
+    };
+    let relative = manifest.strip_prefix(&checkout.root).ok()?.to_str()?;
+    let manifest_path = velnor_model::RepoPath::new(relative).ok()?;
+    if !checkout.view.tracked_paths.contains(&manifest_path) {
+        return None;
+    }
+    let metadata = checkout.view.rust_metadata.get(&manifest_path)?;
+    Some((manifest, manifest_path, metadata))
 }
 
 fn binary_manifests(
@@ -241,66 +271,46 @@ fn binary_manifests(
     Some((closure, binary_manifests))
 }
 
-pub(super) fn workspace_clippy(argv: &[String]) -> bool {
-    let program = argv
-        .first()
-        .and_then(|value| Path::new(value).file_name())
-        .and_then(|value| value.to_str());
-    if program != Some("cargo-clippy") {
-        return false;
-    }
-    let words: Vec<&str> = argv.iter().skip(1).map(String::as_str).collect();
-    let Some(mut tail) =
-        words.strip_prefix(&["clippy", "--workspace", "--all-targets", "--locked"])
-    else {
-        return false;
-    };
-    if tail.first() == Some(&"--message-format=json-render-diagnostics") {
-        tail = &tail[1..];
-    }
-    if let ["--features", value, rest @ ..] = tail {
-        if value.is_empty() || value.starts_with('-') {
-            return false;
-        }
-        tail = rest;
-    }
-    tail == ["--", "-D", "warnings"]
-}
-
-fn locked_check(argv: &[String]) -> bool {
-    let program = argv
-        .first()
-        .and_then(|value| Path::new(value).file_name())
-        .and_then(|value| value.to_str());
-    program.is_some_and(|value| value == "cargo" || value.starts_with("cargo-"))
-        && argv.iter().any(|value| value == "check")
-        && argv
-            .iter()
-            .any(|value| value == "--locked" || value == "--frozen")
-}
-
-fn package_argument(argv: &[String]) -> Option<&str> {
-    let mut arguments = argv
-        .iter()
-        .skip(1)
-        .take_while(|value| value.as_str() != "--");
-    while let Some(value) = arguments.next() {
-        if let Some(name) = value
-            .strip_prefix("--package=")
-            .or_else(|| value.strip_prefix("-p="))
-        {
-            return Some(name);
-        }
-        if value == "--package" || value == "-p" {
-            return arguments.next().map(String::as_str);
+fn cargo_config_digest(cwd: &Path, home: &Path) -> Option<String> {
+    let mut folders: Vec<_> = cwd.ancestors().map(|path| path.join(".cargo")).collect();
+    {
+        let home = home.to_path_buf();
+        if !folders.contains(&home) {
+            folders.push(home);
         }
     }
-    None
-}
-
-fn fingerprint(argv: &[String], environment: &BTreeMap<String, String>) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(b"velnor-cargo-invocation-v1\0");
+    hasher.update(b"velnor-cargo-config-v2\0");
+    for folder in folders {
+        for name in ["config", "config.toml"] {
+            let path = folder.join(name);
+            match std::fs::read(&path) {
+                Ok(bytes) => {
+                    let key = velnor_model::RepoPath::new(".cargo/config").ok()?;
+                    velnor_rust::repo_profile(&BTreeMap::from([(key, bytes.clone())])).ok()?;
+                    if !velnor_rust::cacheable_config(std::str::from_utf8(&bytes).ok()?).ok()? {
+                        return None;
+                    }
+                    field(&mut hasher, path.to_str()?.as_bytes());
+                    field(&mut hasher, &bytes);
+                    break;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return None,
+            }
+        }
+    }
+    Some(hex(hasher.finalize().as_slice()))
+}
+
+fn fingerprint(
+    argv: &[String],
+    environment: &BTreeMap<String, String>,
+    projection: &str,
+) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"velnor-cargo-invocation-v2\0");
+    field(&mut hasher, projection.as_bytes());
     for value in argv {
         field(&mut hasher, value.as_bytes());
     }
@@ -315,6 +325,18 @@ fn proof_digest(proof: &RunProvenance) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"velnor-run-provenance-v1\0");
     hasher.update(proof.schema.to_be_bytes());
+    field(
+        &mut hasher,
+        proof.launch_cwd.as_deref().unwrap_or("").as_bytes(),
+    );
+    field(
+        &mut hasher,
+        proof.projection.as_deref().unwrap_or("").as_bytes(),
+    );
+    field(
+        &mut hasher,
+        proof.cargo_home.as_deref().unwrap_or("").as_bytes(),
+    );
     for value in [
         &proof.invocation,
         &proof.config,
