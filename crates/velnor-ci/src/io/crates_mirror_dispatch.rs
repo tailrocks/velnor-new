@@ -12,6 +12,7 @@ use super::crates_mirror_depth::wrapper_ancestors;
 use super::crates_mirror_mbx as mbx;
 use super::crates_mirror_mise::{self as mise, LaunchPhase};
 use super::crates_mirror_mode as mode;
+use super::crates_mirror_receipt as receipt;
 
 const RUSTUP_ENV: &str = "VELNOR_CARGO_RUSTUP";
 const DEPTH_ENV: &str = "VELNOR_CARGO_DEPTH";
@@ -99,7 +100,10 @@ pub(super) fn forward() -> Result<ExitStatus, CiError> {
     )
     .map_err(|error| CiError::new(format!("cannot configure Cargo PATH: {error}")))?;
     let config = mode::require_config(mirror_off, config)?;
+    let args: Vec<_> = args.collect();
+    let pending = receipt::begin(&wrapper, config.as_deref(), mirror_off, &args);
     let mut command = Command::new(directory.join(SAVED));
+    receipt::strip(&mut command);
     if let Some(toolchain) = cargo.toolchain {
         command.env("RUSTUP_TOOLCHAIN", toolchain);
     }
@@ -109,17 +113,26 @@ pub(super) fn forward() -> Result<ExitStatus, CiError> {
         command.env_remove(RUSTUP_ENV);
     }
     mise::native_environment(&mut command);
-    command
+    let status = command
         .args(match &config {
-            Some(config) => with_mirror_config(config, args.collect()),
-            None => args.collect(),
+            Some(config) => with_mirror_config(config, args),
+            None => args,
         })
         .env("PATH", path)
         .env(REAL_ENV, cargo.executable)
         .env(DEPTH_ENV, (depth + 1).to_string())
         .env("CARGO", directory.join("cargo"))
         .status()
-        .map_err(|error| failed(&error))
+        .map_err(|error| failed(&error));
+    if let Some(pending) = pending {
+        pending.complete(
+            &wrapper,
+            config.as_deref(),
+            mirror_off,
+            status.as_ref().is_ok_and(ExitStatus::success),
+        );
+    }
+    status
 }
 
 fn find_cargo(paths: &[PathBuf], wrapper: &Path, phase: &LaunchPhase) -> Result<PathBuf, CiError> {
