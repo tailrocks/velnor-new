@@ -102,6 +102,16 @@ function dispatch(fixture: Fixture, change: (observed: ObjectJson) => void): voi
 }
 
 test("A1 accepts the frozen FAIL archive", () => withFixture(accepted));
+test("accepts a complete modern FAIL capture", () => withFixture((fixture) => { fixture.modern(); accepted(fixture); }));
+for (const name of ["fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json"]) {
+  test(`rejects a modern FAIL capture missing ${name}`, () => withFixture((fixture) => {
+    fixture.modern();
+    rmSync(fixture.path(name));
+    const result = fixture.run();
+    expect(result.exit).toBe(1);
+    expect(result.stdout).toBe("");
+  }));
+}
 test("A2a rejects an unrelated successful dispatch and an unrelated argv", () => {
   for (const success of [true, false]) mutation((fixture) => dispatch(fixture, (observed) => {
     observed.argv = ["gh", "api", "repos/unrelated/project"];
