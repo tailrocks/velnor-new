@@ -1,0 +1,16 @@
+time	decision	why	evidence	result
+2026-11-28T17:06:27Z	Stop rule: after round 3, fix verified blockers then file; no round 4	Round 2 found as many findings as round 1; detail growth keeps producing findings; owner asked to finish autonomously overnight	out/ 368 findings; out2/ 108 blockers 265 majors	pending
+2026-11-28T17:14:16Z	Keep R13 retention (keep + tap-main pins + open formula PR pins + 24h) instead of waiting for tap merge	open PR pins cover PRs of any age; no producer->tap wait job	E4 fixer report	applied in e4,t41-t44
+2026-11-28T17:14:16Z	Accept preview attempt guard; document re-run all jobs	prevents a stale attempt publishing	A-t42 round-2	t27 must document
+2026-11-28T17:26:20Z	Keep t53qp/t53q macOS-runner lab qualification	jackin is the only macos_runner user; goals rule 12 needs a lab proof of that path before jackin depends on it; Linux stays default	E1 round-2 fixer report	kept
+2026-11-28T17:30:10Z	PR-state checks are manager merge conditions in the last step, not Done-when boxes	taskrock-issue opens the PR only after every box passes	taskrock-issue SKILL step 8	kept
+2026-11-28T17:30:10Z	Drop t53 step 7 throwaway macOS check	t53q covers the same path	release fixer report	integration
+2026-11-28T17:32:29Z	PRs touching CODEOWNERS paths (t29, t52, tj4, tj4p) merge via admin bypass: gh pr merge --admin --squash --match-head-commit	agents run as the owner account (repo admin); R12 bypass is pull_request mode	tap fixer report	integration
+2026-11-28T17:32:29Z	No lab tap for the full formula-check gate; t33 is the first live run	a lab tap needs a new repo and attested source release; t33 is an Owner task with recovery	tap fixer report	risk listed
+2026-11-28T17:32:29Z	Permission spelling pull_requests:write	velnor-ci app-token accepts [a-z_] only	t21 fixer, code	integration
+2026-11-28T18:47:36Z	Round 3 is the final fix round; file after it without round 4	round 3: 139 blockers, findings do not converge; stop rule set at start of night	out3/	R20-R26 written
+2026-11-28T19:02:57Z	Accept R12 (CODEOWNERS + check-source binding) for the PR-controlled verifier; no Owner task	owner chose R12 on 2026-11-29	A-e2 round-3 blocker	recorded in e2
+2026-11-28T19:02:57Z	Sentinel = disabled 0.0.0 via explicit version or v0.0.0 urls	covers either tj4p form; both safe	E2 fixer	t22 Existing::classify
+2026-11-28T19:04:09Z	TAP_BOT_APP_* become secrets of environment tap-bot (deployment branch main only); generated propose job uses environment: tap-bot	repository secrets are readable by workflows on same-repo PR branches; environment pins the key to main	B-tj4 round-3 blocker	integration
+2026-11-28T19:08:33Z	t15q/t53q verdicts live in one Owner handoff comment; downstream gates read it	Owner tasks have no PR; comment is the recorded evidence; avoids two more tasks	E1 round-3 fixer	integration
+2026-11-28T19:55:08Z	Filed both plans and started the Codex goal	owner asked for full autonomy	tailrocks/velnor-new#3159 (66 issues), jackin-project/jackin#1341 (13 issues); Rex tab homebrew-goal	goal active

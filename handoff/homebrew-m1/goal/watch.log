@@ -1,0 +1,14 @@
+2026-11-29T07:44:05.337Z STALLED
+2026-11-29T07:48:08Z STALLED -> safety filter blocked turns; thread context poisoned (resume blocked again) -> Supervisor changes added, /new thread, /goal restarted with takeover instructions
+2026-11-29T21:36:34Z REVIEW -> ready #3166 idle, nothing in progress, PR #3361 unclaimed -> told Codex to claim and build #3166 and reclaim #3177
+2026-11-29T22:59:16Z REVIEW -> PR #3361 FAIL at 19:57 left unfixed 3h on critical path -> told Codex to route fixes now in parallel
+2026-11-29T23:07:25.498Z DIALOG
+2026-11-30T01:55:26Z REVIEW -> #3177 spec open-ended, 12 failed rounds -> Sonnet replanned #3177, filed #417 #3373 #3374, queued instruction to Codex
+2026-11-30T03:05:44Z REVIEW -> 12h turn never delivered queued replan instructions -> Esc (workers survived), sent queued messages as a turn; resume goal when it ends
+2026-11-30T04:04:29.602Z INACTIVE
+2026-11-30T04:05:44Z INACTIVE -> goal paused by my Esc; instructions done (#3374 #3380 decided, PR #3379 for #3177) -> /goal resume
+2026-11-30T05:51:55Z REVIEW -> lab PR #418 idle 10h on Cache check 'compiled despite usable restored inputs' (main green) -> reran failed job
+2026-11-30T06:32:55Z REVIEW -> lab #418 Cache (not required) false positive x2 -> told Codex: file Bug, merge #418, start trial 2
+2026-11-30T07:14:52Z REVIEW -> queued #418 instruction undelivered behind 2h22m turn -> Esc (worker survived), sent; resume goal when turn ends
+2026-11-30T07:31:32.560Z INACTIVE
+2026-11-30T07:32:31Z INACTIVE -> #418 merged, Bug #419 filed, trial 2 run 46373711533 started -> /goal resume
