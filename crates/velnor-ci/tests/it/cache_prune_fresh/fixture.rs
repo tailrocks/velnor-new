@@ -292,11 +292,12 @@ pub(super) fn managed_mirror(repo: &Repo) -> ManagedMirror {
     let config = root.join("velnor-cargo/config.toml");
     let wrapper = fs::canonicalize(root.join("velnor-cargo/cargo"))
         .unwrap_or_else(|error| unreachable!("{error}"));
-    repo.write("bin/Cargo.toml", "[package]\nname = 'bin'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\nlocal-lib = { path = '../lib' }\ncontrol-lib = { path = '../control' }\nprobe = '=1.0.0'\n");
-    repo.write(
+    repo.write_unstaged("bin/Cargo.toml", "[package]\nname = 'bin'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\nlocal-lib = { path = '../lib' }\ncontrol-lib = { path = '../control' }\nprobe = '=1.0.0'\n");
+    repo.write_unstaged(
         "bin/src/main.rs",
         "fn main() { assert_eq!(local_lib::leaf(), probe::value()); }\n",
     );
+    repo.git(&["add", "--", "bin/Cargo.toml", "bin/src/main.rs"]);
     let home = root.join("cargo-home");
     assert!(!home.join("registry").exists());
     let output = Command::new(super::toolchain_binary("cargo"))
