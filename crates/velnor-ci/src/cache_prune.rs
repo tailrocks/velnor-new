@@ -125,91 +125,62 @@ fn keep_library(
         && !closure_touches_outside(package.name, compilations, outside)
 }
 
-fn keep_binary_metadata(artifact: &CargoArtifact, invocation: &Invocation) -> bool {
+fn keep_binary_metadata(
+    artifact: &CargoArtifact,
+    invocation: &Invocation,
+    checkout: &velnor_gen::io::Checkout,
+    metadata: &velnor_model::RustMetadata,
+    script_ids: &BTreeSet<&str>,
+) -> bool {
     let Some(package) = PackageIdentity::parse(&artifact.package_id) else {
         return false;
     };
-    let Some(provenance) = invocation.provenance.as_ref() else {
+    let Some(proof) = invocation.provenance.as_ref() else {
         return false;
     };
-    let root = Path::new(&invocation.root);
-    let manifest = Path::new(&artifact.manifest_path);
-    let Ok(manifest) = manifest.canonicalize() else {
-        return false;
-    };
-    let selected = package_argument(&invocation.argv);
-    let selected_matches = if crate::provenance::workspace_clippy(&invocation.argv) {
-        workspace_binary(root, artifact, &manifest, &package)
-            && provenance.binary_manifests.iter().any(|path| {
-                root.join(path)
-                    .canonicalize()
-                    .is_ok_and(|candidate| candidate == manifest)
-            })
-    } else {
-        selected.is_some_and(|name| {
-            package.name == name
-                && selected_manifest(root, name).is_some_and(|candidate| candidate == manifest)
-        })
-    };
-    if !selected_matches
-        || !provenance.manifests.iter().any(|(path, _)| {
-            root.join(path)
-                .canonicalize()
-                .is_ok_and(|candidate| candidate == manifest)
-        })
-    {
-        return false;
-    }
-    is_path_source(&artifact.package_id)
-        && artifact.target.kind.iter().any(|kind| kind == "bin")
-        && !artifact.profile.test
-        && !artifact.filenames.is_empty()
-        && artifact.filenames.iter().all(|name| {
-            matches!(
-                Path::new(name)
-                    .extension()
-                    .and_then(|extension| extension.to_str()),
-                Some("rmeta" | "d")
-            )
-        })
-        && provenance.revalidate(root, &invocation.argv, &invocation.execution)
-}
-
-fn workspace_binary(
-    root: &Path,
-    artifact: &CargoArtifact,
-    manifest: &Path,
-    identity: &PackageIdentity<'_>,
-) -> bool {
-    if artifact.target.kind != ["bin"] || artifact.target.crate_types != ["bin"] {
-        return false;
-    }
-    let Some(source) = identity
+    let Some(source) = package
         .source
         .and_then(|source| source.strip_prefix("path+file://"))
     else {
         return false;
     };
-    if !Path::new(source)
-        .canonicalize()
-        .is_ok_and(|source| manifest.parent() == Some(source.as_path()))
+    let Ok(manifest) = Path::new(&artifact.manifest_path).canonicalize() else {
+        return false;
+    };
+    if artifact.target.kind != ["bin"]
+        || artifact.target.crate_types != ["bin"]
+        || artifact.profile.test
+        || !Path::new(source)
+            .canonicalize()
+            .is_ok_and(|source| manifest.parent() == Some(source.as_path()))
+        || !proof.binary_manifests.iter().any(|path| {
+            checkout
+                .root
+                .join(path)
+                .canonicalize()
+                .is_ok_and(|path| path == manifest)
+        })
+        || !artifact.filenames.iter().any(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == "rmeta")
+                && artifact_hash(name).is_some()
+        })
+        || !artifact.filenames.iter().all(|name| {
+            matches!(
+                Path::new(name).extension().and_then(|ext| ext.to_str()),
+                Some("rmeta" | "d")
+            )
+        })
+        || script_ids.contains(artifact.package_id.as_str())
     {
         return false;
     }
-    let Ok(checkout) = velnor_gen::io::read_recorded_checkout(root) else {
-        return false;
-    };
-    let Some(metadata) = checkout
-        .view
-        .rust_metadata
-        .get(&velnor_model::RepoPath::from_static("Cargo.toml"))
-    else {
-        return false;
-    };
     let mut members = metadata.members.iter().filter(|member| {
-        member.name.as_str() == identity.name
-            && member.version.as_deref() == Some(identity.version)
-            && root
+        member.name.as_str() == package.name
+            && member.version.as_deref() == Some(package.version)
+            && checkout
+                .root
                 .join(member.manifest.as_str())
                 .canonicalize()
                 .is_ok_and(|path| path == manifest)
@@ -217,14 +188,22 @@ fn workspace_binary(
     let Some(member) = members.next() else {
         return false;
     };
-    if members.next().is_some() {
+    if members.next().is_some()
+        || member.targets.iter().any(|target| {
+            target
+                .kinds
+                .contains(&velnor_model::TargetKind::BuildScript)
+        })
+    {
         return false;
     }
     let mut targets = member.targets.iter().filter(|target| {
         target.name.as_str() == artifact.target.name
             && target.kinds.contains(&velnor_model::TargetKind::Bin)
             && target.source.as_ref().is_some_and(|source| {
-                root.join(source.as_str())
+                checkout
+                    .root
+                    .join(source.as_str())
                     .canonicalize()
                     .is_ok_and(|expected| {
                         Path::new(&artifact.target.src_path)
@@ -234,40 +213,6 @@ fn workspace_binary(
             })
     });
     targets.next().is_some() && targets.next().is_none()
-}
-
-fn selected_manifest(root: &Path, name: &str) -> Option<std::path::PathBuf> {
-    let checkout = velnor_gen::io::read_recorded_checkout(root).ok()?;
-    let metadata = checkout.view.rust_metadata.values().next()?;
-    let mut packages = metadata
-        .members
-        .iter()
-        .filter(|package| package.name.as_str() == name);
-    let package = packages.next()?;
-    packages
-        .next()
-        .is_none()
-        .then(|| root.join(package.manifest.as_str()).canonicalize().ok())
-        .flatten()
-}
-
-fn package_argument(argv: &[String]) -> Option<&str> {
-    let mut arguments = argv
-        .iter()
-        .skip(1)
-        .take_while(|value| value.as_str() != "--");
-    while let Some(value) = arguments.next() {
-        if let Some(package) = value
-            .strip_prefix("--package=")
-            .or_else(|| value.strip_prefix("-p="))
-        {
-            return Some(package);
-        }
-        if value == "--package" || value == "-p" {
-            return arguments.next().map(String::as_str);
-        }
-    }
-    None
 }
 
 fn keep_build_script(package_id: &str, kept_path_ids: &BTreeSet<&str>) -> bool {
@@ -324,6 +269,7 @@ impl UsedUnits {
             return None;
         }
         let mut used = Self::default();
+        let checkout = std::sync::OnceLock::new();
         for invocation in invocations {
             let outside = outside_path_names(&invocation.artifacts);
             let kept_path_ids: BTreeSet<&str> = invocation
@@ -332,29 +278,79 @@ impl UsedUnits {
                 .filter(|artifact| keep_library(artifact, &invocation.compilations, &outside))
                 .map(|artifact| artifact.package_id.as_str())
                 .collect();
-            let binary_ids: BTreeSet<&str> = invocation
+            let script_ids: BTreeSet<&str> = invocation
                 .artifacts
                 .iter()
-                .filter(|artifact| keep_binary_metadata(artifact, invocation))
+                .filter(|artifact| is_custom_build(&artifact.target))
                 .map(|artifact| artifact.package_id.as_str())
+                .chain(
+                    invocation
+                        .build_scripts
+                        .iter()
+                        .map(|script| script.package_id.as_str()),
+                )
                 .collect();
-            let script_ids: BTreeSet<&str> = kept_path_ids.union(&binary_ids).copied().collect();
-            for artifact in invocation.artifacts.iter().filter(|artifact| {
-                !is_path_source(&artifact.package_id)
-                    && PackageIdentity::parse(&artifact.package_id).is_some()
-                    || kept_path_ids.contains(artifact.package_id.as_str())
-                    || (binary_ids.contains(artifact.package_id.as_str())
-                        && keep_binary_metadata(artifact, invocation))
-                    || (is_path_source(&artifact.package_id)
-                        && is_custom_build(&artifact.target)
-                        && script_ids.contains(artifact.package_id.as_str()))
-            }) {
+            let binary_artifacts: Vec<&CargoArtifact> = invocation
+                .provenance
+                .as_ref()
+                .and_then(|proof| {
+                    if !invocation.artifacts.iter().any(|artifact| {
+                        is_path_source(&artifact.package_id)
+                            && artifact.target.kind == ["bin"]
+                            && !artifact.profile.test
+                    }) {
+                        return None;
+                    }
+                    let checkout = checkout
+                        .get_or_init(|| {
+                            velnor_gen::io::read_recorded_checkout(Path::new(&invocation.root)).ok()
+                        })
+                        .as_ref()?;
+                    if !Path::new(&invocation.root)
+                        .canonicalize()
+                        .is_ok_and(|root| root == checkout.root)
+                    {
+                        return None;
+                    }
+                    let metadata = crate::provenance::verified_workspace(
+                        proof,
+                        checkout,
+                        &invocation.argv,
+                        &invocation.execution,
+                    )?;
+                    Some(
+                        invocation
+                            .artifacts
+                            .iter()
+                            .filter(|artifact| {
+                                keep_binary_metadata(
+                                    artifact,
+                                    invocation,
+                                    checkout,
+                                    metadata,
+                                    &script_ids,
+                                )
+                            })
+                            .collect(),
+                    )
+                })
+                .unwrap_or_default();
+            for artifact in invocation
+                .artifacts
+                .iter()
+                .filter(|artifact| {
+                    (!is_path_source(&artifact.package_id)
+                        && PackageIdentity::parse(&artifact.package_id).is_some())
+                        || kept_path_ids.contains(artifact.package_id.as_str())
+                })
+                .chain(binary_artifacts)
+            {
                 used.insert_all(artifact.filenames.iter().map(String::as_str));
             }
             for script in invocation
                 .build_scripts
                 .iter()
-                .filter(|script| keep_build_script(&script.package_id, &script_ids))
+                .filter(|script| keep_build_script(&script.package_id, &kept_path_ids))
             {
                 let run = Path::new(&script.out_dir).parent();
                 used.insert_all(run.and_then(Path::to_str));

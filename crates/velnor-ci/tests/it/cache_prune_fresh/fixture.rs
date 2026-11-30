@@ -7,12 +7,19 @@ use std::process::Command;
 use super::Repo;
 
 pub(super) fn binary_fixture() -> Repo {
+    fixture(false)
+}
+
+pub(super) fn scripted_binary_fixture() -> Repo {
+    fixture(true)
+}
+
+fn fixture(scripted: bool) -> Repo {
     let repo = Repo::new("prune-binary-check");
     repo.write_all(&[
         ("Cargo.toml", "[workspace]\nmembers = ['bin', 'lib', 'leaf', 'control']\nresolver = '2'\n"),
         (".cargo/config.toml", "[net]\noffline = true\n"),
-        ("bin/Cargo.toml", "[package]\nname = 'bin'\nversion = '0.1.0'\nedition = '2024'\nbuild = 'build.rs'\n[features]\nlocal-mode = []\ntest-support = []\n[dependencies]\nlocal-lib = { path = '../lib' }\ncontrol-lib = { path = '../control' }\n"),
-        ("bin/build.rs", "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n"),
+        ("bin/Cargo.toml", "[package]\nname = 'bin'\nversion = '0.1.0'\nedition = '2024'\n[features]\nlocal-mode = []\ntest-support = []\n[dependencies]\nlocal-lib = { path = '../lib' }\ncontrol-lib = { path = '../control' }\n"),
         ("bin/src/main.rs", "fn main() { assert_eq!(local_lib::leaf(), 1); }\n#[test]\nfn works() { assert_eq!(local_lib::leaf(), 1); }\n"),
         ("lib/Cargo.toml", "[package]\nname = 'local-lib'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\nleaf = { path = '../leaf' }\n"),
         ("lib/src/lib.rs", "pub fn leaf() -> u8 { leaf::leaf() }\n"),
@@ -21,6 +28,12 @@ pub(super) fn binary_fixture() -> Repo {
         ("control/Cargo.toml", "[package]\nname = 'control-lib'\nversion = '0.1.0'\nedition = '2024'\n"),
         ("control/src/lib.rs", "pub fn control() -> u8 { 0 }\n"),
     ]);
+    if scripted {
+        repo.write(
+            "bin/build.rs",
+            "fn main() { println!(\"cargo:rerun-if-changed=build.rs\"); }\n",
+        );
+    }
     let output = Command::new(super::toolchain_binary("cargo"))
         .args(["generate-lockfile", "--offline"])
         .current_dir(repo.root())
@@ -96,11 +109,18 @@ pub(super) fn cargo_command_for(repo: &Repo, package: &str, args: &[&str]) {
     }
     let cargo = super::toolchain_binary("cargo");
     let rustc = super::toolchain_binary("rustc");
+    let named_check = args == ["check"];
     let mut command = vec!["run", "--", cargo.as_str()];
     command.extend_from_slice(args);
-    command.extend_from_slice(&["--locked", "-p", package, "--target-dir"]);
+    if named_check {
+        command.extend_from_slice(&["-p", package, "--locked"]);
+    } else {
+        command.extend_from_slice(&["--locked", "-p", package, "--target-dir"]);
+    }
     let target = repo.root().join("owned-target");
-    command.push(target.to_str().unwrap_or_else(|| unreachable!()));
+    if !named_check {
+        command.push(target.to_str().unwrap_or_else(|| unreachable!()));
+    }
     command.push("--message-format=json-render-diagnostics");
     let mut process = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
     process
@@ -115,7 +135,11 @@ pub(super) fn cargo_command_for(repo: &Repo, package: &str, args: &[&str]) {
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
+        .env("RUSTUP_AUTO_INSTALL", "0")
         .env("RUSTC", rustc);
+    if named_check {
+        process.env("CARGO_TARGET_DIR", target);
+    }
     for key in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {
         if let Some(value) = std::env::var_os(key) {
             process.env(key, value);
@@ -191,6 +215,7 @@ pub(super) fn clippy_command(repo: &Repo) {
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
         .env("CARGO_TARGET_DIR", repo.root().join("owned-target"))
+        .env("RUSTUP_AUTO_INSTALL", "0")
         .env("RUSTC", rustc);
     for key in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {
         if let Some(value) = std::env::var_os(key) {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Pending, RunProvenance, fingerprint, locked_check, proof_digest, same_capture};
+use super::{Pending, RunProvenance, fingerprint, parse_command, proof_digest, same_capture};
 use std::collections::BTreeMap;
 
 #[test]
@@ -19,14 +19,15 @@ fn invocation_fingerprint_binds_exact_arguments_and_environment_without_storing_
     changed[3] = "other".to_owned();
     assert_ne!(first, fingerprint(&changed, &env));
     assert!(!first.contains("hidden"));
-    assert!(locked_check(&argv));
-    assert!(!locked_check(&argv[..4]));
+    assert!(parse_command(&argv).is_some());
+    assert!(parse_command(&argv[..4]).is_none());
 }
 
 #[test]
 fn schema_and_every_input_digest_contribute_to_revalidation_identity() {
     let mut proof = RunProvenance {
         schema: 1,
+        launch_cwd: None,
         digest: String::new(),
         invocation: "a".to_owned(),
         config: "b".to_owned(),
@@ -49,6 +50,7 @@ fn schema_and_every_input_digest_contribute_to_revalidation_identity() {
 fn any_boundary_input_change_suppresses_the_proof() {
     let proof = RunProvenance {
         schema: 1,
+        launch_cwd: None,
         digest: "proof".to_owned(),
         invocation: "argv-env".to_owned(),
         config: "supported-config".to_owned(),
