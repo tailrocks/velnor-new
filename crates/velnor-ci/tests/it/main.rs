@@ -136,6 +136,8 @@ mod lane_guard;
 mod lane_guard_exclusive;
 mod lane_guard_generated;
 mod logscan;
+mod macho;
+
 mod mbx_out_dirs;
 mod mbx_store;
 mod mbx_store_env;
