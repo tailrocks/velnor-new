@@ -207,9 +207,7 @@ impl Audit<'_> {
             "root-output file",
         )?;
         let path = normalize(Path::new(text.trim()));
-        own_out(output, &path)
-            .then(|| resolved(&path))
-            .transpose()
+        own_out(output, &path).then(|| resolved(&path)).transpose()
     }
 
     fn reads_unseen_output(
