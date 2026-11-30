@@ -19,7 +19,7 @@ const BUILD_DIRECTORY_VARIABLE: &str = "CARGO_BUILD_BUILD_DIR";
 const OS_RELEASE: &str = "/etc/os-release";
 const OS_RELEASE_OVERRIDE: &str = "VELNOR_OS_RELEASE";
 
-pub(super) fn repository_profile(root: &Path) -> Result<String, CiError> {
+pub(crate) fn repository_profile(root: &Path) -> Result<String, CiError> {
     let recorded = read_files(root, &[METADATA_PATH]).map_err(|e| CiError::new(e.to_string()))?;
     let roots = recorded_roots(recorded.get(&METADATA_PATH).map(Vec::as_slice))
         .map_err(|e| CiError::new(e.to_string()))?;
