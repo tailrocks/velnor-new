@@ -9,7 +9,7 @@ use crate::io::{Repo, hang_up};
 
 mod cargo_directory;
 mod fetch_config;
-mod fixture;
+pub(crate) mod fixture;
 mod mbx;
 mod mise;
 mod mode_marker;

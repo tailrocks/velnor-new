@@ -256,3 +256,112 @@ pub(super) fn clippy_workspace(repo: &Repo, manifest: Option<&str>) {
         clippy_failure_kind(&output)
     );
 }
+
+pub(super) struct ManagedMirror {
+    pub(super) config: std::path::PathBuf,
+    pub(super) wrapper: std::path::PathBuf,
+}
+
+pub(super) fn managed_mirror(repo: &Repo) -> ManagedMirror {
+    let root = repo.root();
+    repo.write_unstaged("ca.pem", "local HTTP registry");
+    repo.write_unstaged(
+        "package/probe-1.0.0/Cargo.toml",
+        "[package]\nname='probe'\nversion='1.0.0'\nedition='2024'\n",
+    );
+    repo.write_unstaged(
+        "package/probe-1.0.0/src/lib.rs",
+        "pub fn value() -> u8 { 1 }\n",
+    );
+    let archive = root.join("probe.crate");
+    let status = Command::new("tar")
+        .env("COPYFILE_DISABLE", "1")
+        .arg("-czf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(root.join("package"))
+        .arg("probe-1.0.0")
+        .status()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(status.success());
+    let bytes = fs::read(archive).unwrap_or_else(|error| unreachable!("{error}"));
+    let registry =
+        crate::crates_mirror::fixture::serve(bytes.clone(), &velnor_rust::sha256_hex(&bytes))
+            .unwrap_or_else(|error| unreachable!("{error}"));
+    super::success(&crate::crates_mirror::fixture::setup(root, &registry.url));
+    let config = root.join("velnor-cargo/config.toml");
+    let wrapper = fs::canonicalize(root.join("velnor-cargo/cargo"))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    repo.write("bin/Cargo.toml", "[package]\nname = 'bin'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\nlocal-lib = { path = '../lib' }\ncontrol-lib = { path = '../control' }\nprobe = '=1.0.0'\n");
+    repo.write(
+        "bin/src/main.rs",
+        "fn main() { assert_eq!(local_lib::leaf(), probe::value()); }\n",
+    );
+    let home = root.join("cargo-home");
+    assert!(!home.join("registry").exists());
+    let output = Command::new(super::toolchain_binary("cargo"))
+        .args(["fetch", "--config"])
+        .arg(&config)
+        .args(["--config", "net.offline=false"])
+        .current_dir(root)
+        .env("CARGO_HOME", &home)
+        .env("CARGO_HTTP_PROXY", crate::io::hang_up())
+        .env("NO_PROXY", "127.0.0.1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    super::success(&output);
+    let requests = registry
+        .requests
+        .lock()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(
+        requests
+            .iter()
+            .any(|path| path == "/crates/probe/1.0.0/download")
+    );
+    drop(requests);
+    assert!(home.join("registry/src").is_dir());
+    repo.write_unstaged("cargo-home/config.toml", "[net]\noffline = true\n");
+    velnor_gen::io::write_metadata(root).unwrap_or_else(|error| unreachable!("{error}"));
+    repo.git(&["add", "Cargo.lock", ".velnor"]);
+    ManagedMirror { config, wrapper }
+}
+
+pub(super) fn managed_named_check(repo: &Repo, mirror: &ManagedMirror) {
+    for file in ["velnor-run.log", "velnor-invocations.jsonl"] {
+        repo.write_unstaged(&format!("temp/{file}"), "");
+    }
+    let rustc = super::toolchain_binary("rustc");
+    let toolchain_bin = std::path::Path::new(&rustc)
+        .parent()
+        .unwrap_or_else(|| unreachable!());
+    let path = std::env::join_paths([
+        mirror.wrapper.parent().unwrap_or_else(|| unreachable!()),
+        toolchain_bin,
+        std::path::Path::new("/usr/bin"),
+        std::path::Path::new("/bin"),
+    ])
+    .unwrap_or_else(|error| unreachable!("{error}"));
+    let helper = env!("CARGO_BIN_EXE_velnor-ci");
+    let output = Command::new(helper)
+        .args([
+            "run", "--", helper, "inputs", "build", "--", "cargo", "check", "-p", "bin", "--locked",
+        ])
+        .current_dir(repo.root())
+        .env_clear()
+        .env("PATH", path)
+        .env("HOME", repo.root())
+        .env("RUNNER_TEMP", repo.root().join("temp"))
+        .env("GITHUB_OUTPUT", repo.root().join("outputs"))
+        .env("CARGO_HOME", repo.root().join("cargo-home"))
+        .env("CARGO_TARGET_DIR", repo.root().join("owned-target"))
+        .env("VELNOR_CARGO_CONFIG", &mirror.config)
+        .env("VELNOR_CARGO_WRAPPER", &mirror.wrapper)
+        .envs(velnor_rust::GENERATED_CARGO_ENV)
+        .env("RUSTUP_AUTO_INSTALL", "0")
+        .env("RUSTC", rustc)
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    super::success(&output);
+}

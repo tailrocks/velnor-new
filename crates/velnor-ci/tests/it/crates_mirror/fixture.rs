@@ -18,9 +18,9 @@ type Requests = Arc<Mutex<Vec<String>>>;
 
 pub(super) type TestResult = Result<(), Box<dyn Error>>;
 
-struct Registry {
-    url: String,
-    requests: Requests,
+pub(crate) struct Registry {
+    pub(crate) url: String,
+    pub(crate) requests: Requests,
     address: SocketAddr,
     stopping: Arc<AtomicBool>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -49,7 +49,7 @@ pub(super) fn setup_command(root: &Path, registry: &str) -> Command {
     command
 }
 
-pub(super) fn setup(root: &Path, registry: &str) -> std::process::Output {
+pub(crate) fn setup(root: &Path, registry: &str) -> std::process::Output {
     setup_command(root, registry)
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"))
@@ -133,7 +133,7 @@ fn mirror_fixture_with_setup_count(
     Ok(())
 }
 
-fn serve(archive: Vec<u8>, checksum: &str) -> Result<Registry, Box<dyn Error>> {
+pub(crate) fn serve(archive: Vec<u8>, checksum: &str) -> Result<Registry, Box<dyn Error>> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
     let registry = format!("sparse+http://{address}/index/");
