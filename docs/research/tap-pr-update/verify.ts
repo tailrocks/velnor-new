@@ -201,7 +201,7 @@ async function main(): Promise<void> {
     if (path.endsWith(".json")) files[path] = record(parseArchivedJson(text));
   }
   check("raw evidence contains no credentials", clean);
-  const required = ["lab-before.json", "ruleset.json", "dispatch.json", "lab-after.json", "cleanup.json"];
+  const required = ["lab-before.json", "ruleset.json", "dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json", "lab-after.json", "cleanup.json"];
   check("required evidence exists", required.every((name) => Object.hasOwn(files, name)));
   const order: Record<string, number> = { "preflight.json": 1, "lab-before.json": 1, "setup.json": 1, "ruleset.json": 1, "dispatch.json": 2, "fresh.json": 3, "rerun.json": 4, "strict.json": 5, "owned.json": 6, "direct.json": 7, "lab-after.json": 8, "cleanup.json": 8 };
   for (const [name, value] of Object.entries(files)) {
