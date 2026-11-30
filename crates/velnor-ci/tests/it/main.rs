@@ -135,6 +135,7 @@ mod io_target_link_roots;
 mod lane_guard;
 mod lane_guard_exclusive;
 mod lane_guard_generated;
+mod lane_scope_spike;
 mod logscan;
 mod mbx_out_dirs;
 mod mbx_store;
