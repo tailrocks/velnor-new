@@ -17,11 +17,11 @@ impl RunnerHealth {
         matches!(self, Self::Failing { .. })
     }
 
-    pub(super) fn exited(&mut self, success: bool, binary: &str) -> Option<u32> {
+    pub(super) fn exited(&mut self, healthy: bool, binary: &str) -> Option<u32> {
         let Self::Working { failures } = self else {
             return None;
         };
-        if success {
+        if healthy {
             *failures = 0;
             return None;
         }
