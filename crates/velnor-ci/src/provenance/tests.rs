@@ -6,6 +6,25 @@ use std::collections::BTreeMap;
 
 #[test]
 fn invocation_fingerprint_binds_exact_arguments_and_environment_without_storing_them() {
+    use std::ffi::OsStr;
+
+    for (key, value) in velnor_rust::GENERATED_CARGO_ENV {
+        assert!(super::environment::supported_override(
+            key,
+            OsStr::new(value)
+        ));
+        assert!(!super::environment::supported_override(
+            key,
+            OsStr::new("unexpected")
+        ));
+    }
+    for key in ["VELNOR_CARGO_CONFIG", "VELNOR_CARGO_WRAPPER"] {
+        assert!(!super::environment::supported_override(
+            key,
+            OsStr::new("active")
+        ));
+        assert!(super::environment::supported_override(key, OsStr::new("")));
+    }
     let argv = vec![
         "cargo".to_owned(),
         "check".to_owned(),
@@ -35,6 +54,7 @@ fn schema_and_every_input_digest_contribute_to_revalidation_identity() {
         invocation: "a".to_owned(),
         projection: Some("capture-digest".to_owned()),
         cargo_home: Some("/cargo-home".to_owned()),
+        mirror: None,
         config: "b".to_owned(),
         lock: "c".to_owned(),
         inventory: "d".to_owned(),
@@ -63,6 +83,7 @@ fn any_boundary_input_change_suppresses_the_proof() {
         invocation: "argv-env".to_owned(),
         projection: Some("capture-digest".to_owned()),
         cargo_home: Some("/cargo-home".to_owned()),
+        mirror: None,
         config: "supported-config".to_owned(),
         lock: "raw-lock".to_owned(),
         inventory: "inventory".to_owned(),

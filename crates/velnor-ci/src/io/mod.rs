@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
-
 mod activity;
 mod app_token;
 mod archive_witness;
@@ -30,6 +29,7 @@ mod crates_mirror_dispatch;
 mod crates_mirror_mbx;
 mod crates_mirror_mise;
 mod crates_mirror_mode;
+mod crates_mirror_receipt;
 mod delta;
 mod delta_freshness;
 mod delta_paths;
@@ -61,6 +61,7 @@ mod input_target;
 mod inputs;
 mod inputs_batch;
 mod inputs_git;
+pub(crate) mod managed_provenance;
 mod manifests;
 mod mbx_reports;
 pub(crate) use mbx_reports::assign as assign_mbx_report;
@@ -104,7 +105,6 @@ mod units;
 mod verdict;
 mod version;
 mod write_request;
-
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;

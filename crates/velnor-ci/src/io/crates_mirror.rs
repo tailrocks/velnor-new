@@ -84,6 +84,7 @@ pub(super) fn setup(args: &CratesMirrorArgs) -> Result<String, CiError> {
         &Mode {
             mirror: Mirror::On(config.clone()),
             mbx,
+            evidence: mode::setup_evidence(&config, text.as_bytes(), &wrapper),
         },
     )?;
     super::append_to("GITHUB_PATH", &format!("{}\n", directory.display()))?;
@@ -117,6 +118,7 @@ fn retire_earlier_wrapper() -> Result<(), CiError> {
         &Mode {
             mirror: Mirror::Off,
             mbx: false,
+            evidence: None,
         },
     )
 }
@@ -130,6 +132,7 @@ fn install_mbx_forwarder(clear: &str) -> Result<(), CiError> {
         &Mode {
             mirror: Mirror::Off,
             mbx: true,
+            evidence: None,
         },
     )?;
     super::append_to("GITHUB_PATH", &format!("{}\n", directory.display()))?;
@@ -177,7 +180,7 @@ pub(super) fn runner_config() -> Result<Option<PathBuf>, CiError> {
     }
 }
 
-fn is_written_by_setup(text: &str) -> bool {
+pub(super) fn is_written_by_setup(text: &str) -> bool {
     let lines: Vec<&str> = text.lines().collect();
     let quoted = |line: &str, key: &str| {
         line.strip_prefix(key)

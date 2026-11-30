@@ -378,3 +378,5 @@ fn clippy_binary_metadata_remains_fresh() {
         "Cargo did not rebuild the pruned test unit"
     );
 }
+
+include!("binary/managed_mirror.rs");
