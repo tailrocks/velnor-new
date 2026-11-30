@@ -375,6 +375,7 @@ fn cargo_command_with_config_change(repo: &Repo) {
             "PATH",
             std::env::var_os("PATH").unwrap_or_else(|| unreachable!("PATH is unset")),
         )
+        .envs(velnor_rust::GENERATED_CARGO_ENV)
         .env("HOME", repo.root())
         .env("RUNNER_TEMP", repo.root().join("temp"))
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))

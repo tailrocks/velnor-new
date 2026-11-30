@@ -83,4 +83,23 @@ fn nested_workspace_records_retain_both_binary_units() {
     super::binary::prune_binary_fixture(&repo, &records);
     assert!(fingerprints.iter().all(|path| path.is_dir()));
     assert!(!target.join("unrelated/deadbeefdeadbeef").exists());
+    clippy_workspace(&repo, Some(manifest));
+    let repeated = fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    let repeated: Invocation =
+        serde_json::from_str(repeated.trim()).unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(repeated.capture_complete && repeated.rejected == 0);
+    for (name, hash) in units {
+        assert!(
+            repeated.artifacts.iter().any(|artifact| {
+                artifact.target.name == name
+                    && !artifact.profile.test
+                    && artifact.fresh
+                    && artifact.filenames.iter().any(|filename| {
+                        velnor_ci::cache_prune::artifact_hash(filename) == Some(hash)
+                    })
+            }),
+            "grouped binary {name} was not fresh with hash {hash}"
+        );
+    }
 }
