@@ -11,6 +11,7 @@ mod command;
 mod environment;
 mod mirror;
 
+pub(crate) use command::direct_named_check;
 use command::parse_command;
 pub use mirror::MirrorIdentity;
 
@@ -58,7 +59,10 @@ impl RunProvenance {
         let (Some(projection), Some(home)) = (&self.projection, &self.cargo_home) else {
             return false;
         };
-        self.schema == SCHEMA
+        self.mirror
+            .as_ref()
+            .is_none_or(|_| crate::io::managed_provenance::resolve().as_ref() == Some(&self.mirror))
+            && self.schema == SCHEMA
             && self.invocation == fingerprint(argv, environment, projection)
             && snapshot_checkout(
                 checkout,
@@ -67,6 +71,7 @@ impl RunProvenance {
                 environment,
                 projection,
                 Path::new(home),
+                self.mirror.as_ref(),
             )
             .is_some_and(|current| self.schema == SCHEMA && *self == current.proof)
     }
@@ -78,8 +83,9 @@ impl Pending {
         argv: &[String],
         environment: &BTreeMap<String, String>,
     ) -> Option<Self> {
-        let (projection, home) = environment::capture(root)?;
-        snapshot(root, argv, environment, &projection, &home)
+        let mirror = crate::io::managed_provenance::resolve()?;
+        let (projection, home) = environment::capture(root, mirror.is_some())?;
+        snapshot(root, argv, environment, &projection, &home, mirror.as_ref())
     }
 
     pub(super) fn finish(
@@ -88,8 +94,9 @@ impl Pending {
         argv: &[String],
         environment: &BTreeMap<String, String>,
     ) -> Option<RunProvenance> {
-        let (projection, home) = environment::capture(root)?;
-        let after = snapshot(root, argv, environment, &projection, &home)?;
+        let mirror = crate::io::managed_provenance::resolve()?;
+        let (projection, home) = environment::capture(root, mirror.is_some())?;
+        let after = snapshot(root, argv, environment, &projection, &home, mirror.as_ref())?;
         same_capture(&self, &after).then_some(self.proof)
     }
 }
@@ -104,10 +111,11 @@ fn snapshot(
     environment: &BTreeMap<String, String>,
     projection: &str,
     home: &Path,
+    mirror: Option<&MirrorIdentity>,
 ) -> Option<Pending> {
     let checkout = velnor_gen::io::read_recorded_checkout(root).ok()?;
     crate::io::build_inputs::repository_profile(&checkout.root).ok()?;
-    snapshot_checkout(&checkout, root, argv, environment, projection, home)
+    snapshot_checkout(&checkout, root, argv, environment, projection, home, mirror)
 }
 
 fn snapshot_checkout(
@@ -117,6 +125,7 @@ fn snapshot_checkout(
     environment: &BTreeMap<String, String>,
     projection: &str,
     home: &Path,
+    mirror: Option<&MirrorIdentity>,
 ) -> Option<Pending> {
     let command = parse_command(argv)?;
     let cwd = cwd.canonicalize().ok()?;
@@ -164,7 +173,7 @@ fn snapshot_checkout(
         invocation,
         projection: Some(projection.to_owned()),
         cargo_home: Some(home.to_str()?.to_owned()),
-        mirror: None,
+        mirror: mirror.cloned(),
         config,
         lock,
         inventory,

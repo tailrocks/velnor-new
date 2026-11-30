@@ -3,9 +3,8 @@
 
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -23,8 +22,10 @@ use super::run_signals::{forward, wait_for_exit};
 use crate::cli::RunArgs;
 use crate::escape::stderr_line;
 use crate::setup::DoctestCount;
-use crate::stream::separate_group;
 use crate::tests_run::{TestCounts, apply_runnable, built, output_lines, runs_nextest};
+
+#[path = "run_child.rs"]
+mod child;
 
 const TEMP_VARIABLE: &str = "RUNNER_TEMP";
 const LOG_FILE: &str = "velnor-run.log";
@@ -112,7 +113,13 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
         .map_err(|e| (2, format!("cannot watch for SIGINT and SIGTERM: {e}")))?;
     let archives = super::archive_witness::ArchiveWitness::start(&args.command);
     let git = super::git_witness::GitWitness::start(&args.command);
-    let (mut child, own_group) = spawn_child(&args.command)?;
+    let receipt = provenance.as_ref().and_then(|pending| {
+        (pending.managed_context().is_some()
+            && args.command == invocation.argv
+            && crate::provenance::direct_named_check(&args.command))
+        .then(|| super::crates_mirror_receipt::Slot::start(path.parent()?))?
+    });
+    let (mut child, own_group) = child::spawn_child(&args.command, receipt.as_ref())?;
     let pid = i32::try_from(child.id()).map(Pid::from_raw).ok();
     let log = Arc::new(Mutex::new(log));
     let doctests = Arc::new(Mutex::new(DoctestCount::default()));
@@ -163,6 +170,18 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
     code = console_exit(code, console);
     if code == 0 && invocation.capture_complete {
         invocation.provenance = provenance.and_then(|pending| {
+            if let Some((identity, cwd, home)) = pending.managed_context() {
+                let observation = receipt?.finish()?;
+                if !super::managed_provenance::matches(
+                    observation,
+                    identity,
+                    cwd,
+                    home,
+                    &invocation.argv,
+                ) {
+                    return None;
+                }
+            }
             pending.finish(&launch_cwd, &invocation.argv, &invocation.execution)
         });
     }
@@ -221,55 +240,6 @@ fn console_exit(code: i32, console: Option<std::io::Error>) -> i32 {
         }
     }
     code
-}
-
-fn has_terminal() -> bool {
-    match std::env::var(TERMINAL_VARIABLE).as_deref() {
-        Ok("1") => true,
-        Ok("0") => false,
-        _ => OpenOptions::new()
-            .read(true)
-            .open(CONTROLLING_TERMINAL)
-            .is_ok(),
-    }
-}
-
-fn spawn_child(argv: &[String]) -> Result<(std::process::Child, bool), (u8, String)> {
-    let cargo = Path::new(&argv[0])
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "cargo" || name.starts_with("cargo-"));
-    if cargo && argv.iter().any(|arg| arg == "--quiet" || arg == "-q") {
-        return Err((
-            2,
-            "quiet commands cannot provide cache compilation evidence".to_owned(),
-        ));
-    }
-    let own_group = separate_group(has_terminal());
-    let mut command = Command::new(&argv[0]);
-    command
-        .args(&argv[1..])
-        .env("CARGO_TERM_QUIET", "false")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    super::mbx_reports::assign(&mut command, argv);
-    if runs_nextest(argv) {
-        for name in STEP_FILE_VARIABLES.iter().copied() {
-            command.env_remove(name);
-        }
-    }
-    if own_group {
-        command.process_group(0);
-    }
-    let child = command.spawn().map_err(|e| {
-        let code = if e.kind() == std::io::ErrorKind::NotFound {
-            NOT_FOUND
-        } else {
-            NOT_RUNNABLE
-        };
-        (code, format!("cannot run {}: {e}", argv[0]))
-    })?;
-    Ok((child, own_group))
 }
 
 fn collect(
