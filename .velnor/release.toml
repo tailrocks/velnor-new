@@ -3,6 +3,7 @@
 
 roots = ["."]
 after = ["CI", "Qualification", "Repository checks"]
+zigbuild_tools_task = "velnor-runner:install"
 family_tag = "tools-v{{ version }}"
 family_trigger = "tag_push"
 checksums_file = "BINARY-SHA256SUMS"

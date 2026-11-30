@@ -39,7 +39,7 @@ pub struct KeyGate {
     pub file: ConfigFile,
     pub key: &'static str,
     pub value: Option<&'static str>,
-    pub first: (u64, u64, u64),
+    pub first: Option<(u64, u64, u64)>,
     pub filled: bool,
 }
 
@@ -48,7 +48,7 @@ const fn gate(file: ConfigFile, key: &'static str, first: (u64, u64, u64)) -> Ke
         file,
         key,
         value: None,
-        first,
+        first: Some(first),
         filled: false,
     }
 }
@@ -58,7 +58,7 @@ const fn gate_filled(file: ConfigFile, key: &'static str, first: (u64, u64, u64)
         file,
         key,
         value: None,
-        first,
+        first: Some(first),
         filled: true,
     }
 }
@@ -77,7 +77,17 @@ const fn gate_value(
         file,
         key,
         value: Some(value),
-        first,
+        first: Some(first),
+        filled: false,
+    }
+}
+
+const fn generator_only(file: ConfigFile, key: &'static str) -> KeyGate {
+    KeyGate {
+        file,
+        key,
+        value: None,
+        first: None,
         filled: false,
     }
 }
@@ -115,8 +125,11 @@ fn written(value: &toml::Value, segments: &[&str], expected: Option<&str>) -> bo
 /// rows `skip` accepts.
 ///
 /// Presence decides, not the value: an old `velnor-ci` rejects `sparse_checkout = false` too.
-fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static KeyGate> {
-    let mut newest: Option<&KeyGate> = None;
+fn newest(
+    view: &RepoView,
+    skip: impl Fn((u64, u64, u64)) -> bool,
+) -> Option<(&'static KeyGate, (u64, u64, u64))> {
+    let mut newest = None;
     for file in [ConfigFile::RustCi, ConfigFile::Release] {
         let Some(bytes) = view.files.get(&file.path()) else {
             continue;
@@ -128,13 +141,16 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
             continue;
         };
         let root = toml::Value::Table(table);
-        for row in key_gates().filter(|row| row.file == file && !skip(row)) {
+        for row in key_gates().filter(|row| row.file == file) {
+            let Some(first) = row.first.filter(|first| !skip(*first)) else {
+                continue;
+            };
             let segments: Vec<&str> = row.key.split('.').collect();
             if written(&root, &segments, row.value)
                 && (!row.filled || filled(&root, &segments))
-                && newest.is_none_or(|best| row.first > best.first)
+                && newest.is_none_or(|(_, best)| first > best)
             {
-                newest = Some(row);
+                newest = Some((row, first));
             }
         }
     }
@@ -144,17 +160,17 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
 /// The first `velnor-ci` that parses every key the repository's config writes.
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
-    newest(view, |_| false).map(|row| row.first)
+    newest(view, |_| false).map(|(_, first)| first)
 }
 
 /// Refuses a pin older than the newest key the repository's config writes.
 pub fn check_config_keys(view: &RepoView, pinned: &HelperVersion) -> Result<(), GenerateError> {
-    match newest(view, |row| pinned.at_least(row.first)) {
-        Some(row) => Err(GenerateError::ConfigKeyHelperTooOld {
+    match newest(view, |first| pinned.at_least(first)) {
+        Some((row, first)) => Err(GenerateError::ConfigKeyHelperTooOld {
             file: row.file.path().to_string(),
             key: row.key,
             value: row.value,
-            first: row.first,
+            first,
             pinned: pinned.clone(),
         }),
         None => Ok(()),
