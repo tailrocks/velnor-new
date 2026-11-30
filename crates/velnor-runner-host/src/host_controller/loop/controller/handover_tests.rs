@@ -5,10 +5,8 @@ use std::{fs, path::Path, process::Command};
 
 use super::ControllerLoop;
 use crate::{
-    config::RepositoryConnection,
-    daemon_lock::DaemonLock,
-    host_controller::retirement::removed_fixture,
-    rust_runner::Handover,
+    config::RepositoryConnection, daemon_lock::DaemonLock,
+    host_controller::retirement::removed_fixture, rust_runner::Handover,
 };
 use fixture::{TestResult, binding, config_text, controller};
 
@@ -77,7 +75,10 @@ async fn a_handover_retires_a_removed_connection_before_it_goes_ahead() -> TestR
         controller.journal.is_retired_and_drained(&removed).await?,
         "the removed connection must be retired in the journal before the handover"
     );
-    assert!(controller.pending_retirements.is_empty());
+    assert_eq!(
+        controller.pending_retirements,
+        Vec::<RepositoryConnection>::new()
+    );
     Ok(())
 }
 
