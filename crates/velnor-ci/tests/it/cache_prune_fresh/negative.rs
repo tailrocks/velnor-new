@@ -11,10 +11,11 @@ use serde_json::Value;
 use super::Repo;
 use super::binary::prune_binary_fixture;
 use super::evidence::{dep_info_paths, fingerprint_path};
-use super::fixture::{binary_fixture, cargo_command, cargo_command_for};
+use super::fixture::{cargo_command, cargo_command_for, scripted_binary_fixture};
 
 #[derive(Clone, Copy, Debug)]
 enum MissingProof {
+    OwnScript,
     Outside,
     Legacy,
     Stale,
@@ -23,6 +24,7 @@ enum MissingProof {
 
 pub(super) fn unproven_binary_and_script_units_are_pruned_with_library_controls_fresh() {
     for case in [
+        MissingProof::OwnScript,
         MissingProof::Outside,
         MissingProof::Legacy,
         MissingProof::Stale,
@@ -33,7 +35,7 @@ pub(super) fn unproven_binary_and_script_units_are_pruned_with_library_controls_
 }
 
 fn verify_missing_proof(case: MissingProof) {
-    let repo = binary_fixture();
+    let repo = scripted_binary_fixture();
     let _sibling = if matches!(case, MissingProof::Outside) {
         let sibling = add_outside_sibling(&repo);
         assert!(matches!(
@@ -63,6 +65,9 @@ fn verify_missing_proof(case: MissingProof) {
             .is_some_and(|args| args.iter().any(|arg| arg == "--locked"))
     );
     match case {
+        MissingProof::OwnScript => {
+            assert!(invocation["provenance"].is_object());
+        }
         MissingProof::Outside | MissingProof::ChangedConfig => {
             assert!(invocation["provenance"].is_null());
         }

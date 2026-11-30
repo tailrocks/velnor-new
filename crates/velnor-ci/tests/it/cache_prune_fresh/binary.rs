@@ -287,7 +287,7 @@ fn verify_binary_freshness(repo: &Repo) {
     );
 }
 
-pub(super) fn binary_check_metadata_and_build_script_remain_fresh() {
+pub(super) fn binary_check_metadata_remains_fresh() {
     let repo = binary_fixture();
     let evidence = collect_binary_evidence(&repo);
     let kept = reported_metadata(&leaf_bin_artifacts(&evidence.check));
@@ -297,7 +297,7 @@ pub(super) fn binary_check_metadata_and_build_script_remain_fresh() {
     verify_binary_freshness(&repo);
 }
 
-pub(super) fn clippy_binary_and_build_script_remain_fresh() {
+pub(super) fn clippy_binary_metadata_remains_fresh() {
     let repo = binary_fixture();
     clippy_command(&repo);
     let initial = read_invocations(&repo);
@@ -324,24 +324,11 @@ pub(super) fn clippy_binary_and_build_script_remain_fresh() {
     let kept = reported_metadata(&ordinary_artifacts);
     let test_metadata = reported_metadata(&test_artifacts);
     let excluded: Vec<_> = test_metadata.iter().map(|(hash, _)| hash.clone()).collect();
-    let script = super::negative::build_script(&invocation);
-    let script_hash = script
-        .0
-        .unwrap_or_else(|| unreachable!("Clippy reported no build-script artifact"));
-    let script_out = script
-        .1
-        .unwrap_or_else(|| unreachable!("Clippy reported no build-script output"));
-    assert!(
-        script_out.is_dir(),
-        "build-script output missing before prune"
-    );
     prune_binary_fixture_for_target(&repo, &initial, Some("owned-target"));
     verify_pruned_products(&repo, &kept, &excluded);
     for (_, filename) in test_metadata {
         assert!(!Path::new(&filename).exists());
     }
-    assert!(fingerprint_path(&repo, &script_hash).is_some());
-    assert!(script_out.is_dir());
     clippy_command(&repo);
     let warm = read_invocations(&repo);
     let warm_invocation: Value =
@@ -359,16 +346,5 @@ pub(super) fn clippy_binary_and_build_script_remain_fresh() {
             .iter()
             .any(|artifact| artifact["profile"]["test"] == true && artifact["fresh"] == false),
         "Cargo did not rebuild the pruned test unit"
-    );
-    assert!(
-        warm_invocation["artifacts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|artifact| {
-                artifact["target"]["kind"] == serde_json::json!(["custom-build"])
-                    && artifact["fresh"] == true
-            }),
-        "Cargo did not report the build script fresh after pruning"
     );
 }
