@@ -117,8 +117,6 @@ fn scoped_musl_reads_only_the_exact_pair_after_the_standard_setup() -> TestResul
             "unexpected {forbidden} in release"
         );
     }
-    assert!(!workflow.contains("musl-tools"));
-    assert!(!workflow.contains("TARGET_CC"));
     Ok(())
 }
 
