@@ -227,11 +227,11 @@ filter = 'package(=velnor-ci) and (test(=audit::freshness::distinct_declared_tre
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(=velnor-ci) and binary(=it) and test(/^cache_prune_fresh::/)'
+filter = 'package(=velnor-ci) and (test(=cache_prune_fresh::a_pruned_build_directory_leaves_every_dependency_fresh_for_the_next_build) | test(/^cache_prune_fresh::b[i]nary::b[i]nary_check_metadata_remains_fresh$/) | test(/^cache_prune_fresh::b[i]nary::clippy_b[i]nary_metadata_remains_fresh$/) | test(/^cache_prune_fresh::grouped::nested_workspace_records_retain_both_b[i]nary_units$/) | test(/^cache_prune_fresh::negative::unproven_b[i]nary_and_script_units_are_pruned_with_library_controls_fresh$/) | test(=cache_prune_fresh::negative::changed_record_root_cannot_retain_metadata) | test(=cache_prune_fresh::negative::changed_record_argv_cannot_retain_metadata) | test(=cache_prune_fresh::negative::changed_record_environment_cannot_retain_metadata) | test(=cache_prune_fresh::negative::unsupported_launch_cannot_retain_metadata) | test(=cache_prune_fresh::negative::changed_captured_home_config_cannot_retain_metadata))'
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.ci.overrides]]
-filter = 'package(=velnor-ci) and binary(=it) and test(/^cache_prune_fresh::/)'
+filter = 'package(=velnor-ci) and (test(=cache_prune_fresh::a_pruned_build_directory_leaves_every_dependency_fresh_for_the_next_build) | test(/^cache_prune_fresh::b[i]nary::b[i]nary_check_metadata_remains_fresh$/) | test(/^cache_prune_fresh::b[i]nary::clippy_b[i]nary_metadata_remains_fresh$/) | test(/^cache_prune_fresh::grouped::nested_workspace_records_retain_both_b[i]nary_units$/) | test(/^cache_prune_fresh::negative::unproven_b[i]nary_and_script_units_are_pruned_with_library_controls_fresh$/) | test(=cache_prune_fresh::negative::changed_record_root_cannot_retain_metadata) | test(=cache_prune_fresh::negative::changed_record_argv_cannot_retain_metadata) | test(=cache_prune_fresh::negative::changed_record_environment_cannot_retain_metadata) | test(=cache_prune_fresh::negative::unsupported_launch_cannot_retain_metadata) | test(=cache_prune_fresh::negative::changed_captured_home_config_cannot_retain_metadata))'
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
