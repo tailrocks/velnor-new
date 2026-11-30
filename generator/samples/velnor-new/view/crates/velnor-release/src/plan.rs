@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{BuildPath, ReleaseTarget};
+use crate::{BuildPath, ReleaseTarget, ZigbuildToolsTask};
 use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
@@ -92,6 +92,7 @@ pub struct ReleasePlan {
     pub binaries: Vec<BinaryPlan>,
     pub checks: Vec<CheckPlan>,
     pub family: Option<FamilyPlan>,
+    pub zigbuild_tools_task: Option<ZigbuildToolsTask>,
     pub release_plz_version: String,
     pub release_plz_url: String,
     pub release_plz_sha256: String,
@@ -270,6 +271,7 @@ impl ReleasePlan {
             binaries,
             checks,
             family,
+            zigbuild_tools_task: config.zigbuild_tools_task,
             release_plz_version: release_plz.version,
             release_plz_url: release_plz.url,
             release_plz_sha256: release_plz.sha256,
