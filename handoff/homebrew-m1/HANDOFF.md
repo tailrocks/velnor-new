@@ -68,3 +68,5 @@ All four exact builds and separate same-store replays succeeded on the **histori
 | velnor-gen Linux x64 | 233501738 | 114 | 114/114/114 | `24f0ab1fecda16164f7071ab8f7a04024904d76fb09aca5575a5cf6df5fa9bf7` |
 
 The successor needs ordinary GitHub read access to the repositories and project. Further CI, PR, or lab changes require the corresponding owner permissions. The checkpoint writer verified remote receipts with current org access; the successor account was not tested.
+
+`trial3-preflight.sh` is the preserved partial startup and cleanup launcher from the interrupted third attempt. It is an administrative lab script that can change settings and dispatch a workflow. Inspect it against the current issue and preregistration before any future authorized execution. It does not implement the full trial and was not run as part of this handoff. The three local paths are parameters.
