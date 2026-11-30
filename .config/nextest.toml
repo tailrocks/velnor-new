@@ -227,11 +227,11 @@ filter = 'package(=velnor-ci) and (test(=audit::freshness::distinct_declared_tre
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(=velnor-ci) and test(=cache_prune_fresh::a_pruned_build_directory_leaves_every_dependency_fresh_for_the_next_build)'
+filter = 'package(=velnor-ci) and binary(=it) and test(/^cache_prune_fresh::/)'
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.ci.overrides]]
-filter = 'package(=velnor-ci) and test(=cache_prune_fresh::a_pruned_build_directory_leaves_every_dependency_fresh_for_the_next_build)'
+filter = 'package(=velnor-ci) and binary(=it) and test(/^cache_prune_fresh::/)'
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
