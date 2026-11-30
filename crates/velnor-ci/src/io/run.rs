@@ -26,6 +26,8 @@ use crate::tests_run::{TestCounts, apply_runnable, built, output_lines, runs_nex
 
 #[path = "run_child.rs"]
 mod child;
+#[path = "run_receipt.rs"]
+mod receipt;
 
 const TEMP_VARIABLE: &str = "RUNNER_TEMP";
 const LOG_FILE: &str = "velnor-run.log";
@@ -113,13 +115,18 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
         .map_err(|e| (2, format!("cannot watch for SIGINT and SIGTERM: {e}")))?;
     let archives = super::archive_witness::ArchiveWitness::start(&args.command);
     let git = super::git_witness::GitWitness::start(&args.command);
-    let receipt = provenance.as_ref().and_then(|pending| {
-        (pending.managed_context().is_some()
-            && args.command == invocation.argv
-            && crate::provenance::direct_named_check(&args.command))
-        .then(|| super::crates_mirror_receipt::Slot::start(path.parent()?))?
-    });
-    let (mut child, own_group) = child::spawn_child(&args.command, receipt.as_ref())?;
+    let receipt = receipt::start(
+        provenance.as_ref(),
+        &args.command,
+        &invocation.argv,
+        &launch_cwd,
+        path.parent(),
+    );
+    let (mut child, own_group) = child::spawn_child(
+        &args.command,
+        receipt.as_ref().and_then(receipt::Receipt::direct),
+    )?;
+    let child_id = child.id();
     let pid = i32::try_from(child.id()).map(Pid::from_raw).ok();
     let log = Arc::new(Mutex::new(log));
     let doctests = Arc::new(Mutex::new(DoctestCount::default()));
@@ -171,16 +178,7 @@ pub(super) fn execute(args: &RunArgs) -> Result<u8, (u8, String)> {
     if code == 0 && invocation.capture_complete {
         invocation.provenance = provenance.and_then(|pending| {
             if let Some((identity, cwd, home)) = pending.managed_context() {
-                let observation = receipt?.finish()?;
-                if !super::managed_provenance::matches(
-                    observation,
-                    identity,
-                    cwd,
-                    home,
-                    &invocation.argv,
-                ) {
-                    return None;
-                }
+                receipt?.verify(child_id, identity, cwd, home, &invocation.argv)?;
             }
             pending.finish(&launch_cwd, &invocation.argv, &invocation.execution)
         });

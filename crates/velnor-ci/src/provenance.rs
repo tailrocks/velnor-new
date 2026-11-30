@@ -11,8 +11,8 @@ mod command;
 mod environment;
 mod mirror;
 
-pub(crate) use command::direct_named_check;
 use command::parse_command;
+pub(crate) use command::{direct_named_check, native_argv};
 pub use mirror::MirrorIdentity;
 
 const SCHEMA: u32 = 3;
