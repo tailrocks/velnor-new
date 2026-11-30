@@ -96,3 +96,52 @@ the original HEAD `b6e77f6dab06c7b11da8b13b124f28cc7dd57092`. The interrupted
 merge's other input was `3e82579df312094e06860ccc2f7058ae069e853a`. GitHub
 returned the exact staged tree `6e4a89dd7c99ab59e36982857d15098e416c98b0`.
 Use the explicit-tools ref for the standalone prototype.
+
+## Integration status after the delivery pass
+
+Implementation remains stopped. GitHub advertised Velnor `refs/heads/main` at
+`bd1ca8c95c4b0390c8e7399bb131a6517e6984dd`, the existing merge of the Trial 2
+archive. [Lab run 46373711533](https://github.com/tailrocks/velnor-lab/actions/runs/46373711533)
+is complete with conclusion `failure` at workflow SHA
+`3eb7869bbaf0a273cae5567fa989ea9769bcf708`. The archive is under
+`docs/research/tap-pr-update/trial-2/` on Velnor main. Trial 3 remains pending.
+Lab main and Taskrock main retain the existing deliveries above. No new feature
+merge, release or dispatch occurred in this delivery pass.
+
+- **Zigbuild #3166.** [PR #3371](https://github.com/tailrocks/velnor-new/pull/3371)
+  is a draft at `6b4d00aae89eac19c54cf74f0b51e922aaa00944`. The most recent
+  Required result on that head failed and Rust was skipped. The blocking review
+  on that head flagged the generator test checkout helper. The newer Zigbuild
+  checkpoint diverges from the feature head and still needs the local gate and
+  the issue's exact-head proof before a PR branch update. Preserve both histories
+  and use a new, clearly named integration branch if updating the existing branch
+  would require a force push.
+  [Required run](https://github.com/tailrocks/velnor-new/actions/runs/46363467751/job/141663639329) ·
+  [Review thread](https://github.com/tailrocks/velnor-new/pull/3371#discussion_r4734629833)
+- **Cache retention #3337.** [PR #3356](https://github.com/tailrocks/velnor-new/pull/3356)
+  is blocked at `85b602f1019a1702a7ed089f9510d2c20ffa0424`. DCO passed. Rust
+  and Required failed. The Rust job reported failures in the Nextest-config
+  tests for the two-second default and macOS ARM64 tier. The checkpoint can
+  fast-forward the PR head after source verification. Its final managed-mirror
+  fixture changes did not reach test execution, and the patched-helper
+  same-lock cache proof is still outstanding.
+  [Rust job](https://github.com/tailrocks/velnor-new/actions/runs/46356700815/job/141642494877) ·
+  [Required job](https://github.com/tailrocks/velnor-new/actions/runs/46356700815/job/141644478021)
+- **Stack.** Mach-O #3168 is recoverable from the published checkpoint.
+  Its existing feature branch diverges from the checkpoint. Verify it on the
+  approved Zigbuild base before opening the stacked PR. #3171 requires the
+  actual #3166 merge SHA for its preregistration.
+
+Velnor main requires the normal squash merge queue, a successful Required check,
+and resolved review threads. The repository currently enables automatic
+source-branch deletion. Before queueing an eligible PR, confirm the normal merge
+path will preserve its source branch. No merge was queued and no repository
+setting was changed. The successor should fetch the cache and Zigbuild refs and
+start with the pending proofs in **Resume** before moving either PR head.
+
+The separate supervisor handoff is also retrievable at
+`refs/heads/checkpoint/homebrew-m1/supervisor-handoff`, commit
+`910879ade32b21bc43473a8a01e982d76961d0fc` in Velnor. Use its snapshot index
+for historical worktree recovery. Both previously retained handoff worktrees
+were gone when this pass rechecked them. The remaining runner review worktree
+is outside the Homebrew task scope.
