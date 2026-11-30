@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -27,7 +27,7 @@ function key(...args: string[]): string {
 }
 
 class Fixture {
-  readonly dir = mkdtempSync(join(tmpdir(), "tap-verifier-"));
+  readonly dir = mkdtempSync(resolve(tmpdir(), "tap-verifier-"));
   readonly api: Record<string, Json> = {};
 
   constructor() {
@@ -38,6 +38,8 @@ class Fixture {
     const shim = `#!${process.execPath}\nimport { readFileSync, appendFileSync } from "node:fs";\nconst args = process.argv.slice(2);\nappendFileSync(process.env.CALLS, "call\\n");\nif (args[0] !== "api" || args.includes("--method") || args.includes("-X") || args.includes("--input") || args.includes("-f") || args.includes("-F")) process.exit(64);\nconst entries = JSON.parse(readFileSync(process.env.FIXTURE_API, "utf8"));\nconst key = JSON.stringify(args);\nif (!Object.hasOwn(entries, key)) process.exit(65);\nprocess.stdout.write(JSON.stringify(entries[key]));\n`;
     writeFileSync(join(this.dir, "bin", "gh"), shim);
     chmodSync(join(this.dir, "bin", "gh"), 0o700);
+    writeFileSync(join(this.dir, "bin", "touch"), `#!${process.execPath}\nimport { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "");\n`);
+    chmodSync(join(this.dir, "bin", "touch"), 0o700);
     this.api[key("--paginate", "--slurp", "repos/tailrocks/velnor-lab/rulesets?per_page=100")] = [rulesets];
     this.api[key("repos/tailrocks/velnor-lab")] = { allow_auto_merge: false, default_branch: "main", delete_branch_on_merge: true, visibility: "public" };
     this.api[key("repos/tailrocks/velnor-lab/actions/permissions")] = { enabled: true, allowed_actions: "all", sha_pinning_required: false };
@@ -66,7 +68,7 @@ class Fixture {
   run(): { exit: number; stdout: string; stderr: string } {
     const api = join(this.dir, "api.json");
     writeFileSync(api, JSON.stringify(this.api));
-    const result = Bun.spawnSync({ cmd: [process.execPath, join(this.dir, "verify.ts")], env: { PATH: join(this.dir, "bin"), FIXTURE_API: api, CALLS: join(this.dir, "calls") }, stdout: "pipe", stderr: "pipe" });
+    const result = Bun.spawnSync({ cmd: [process.execPath, join(this.dir, "verify.ts")], cwd: this.dir, env: { PATH: join(this.dir, "bin"), FIXTURE_API: api, CALLS: join(this.dir, "calls") }, stdout: "pipe", stderr: "pipe" });
     return { exit: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
   }
 
@@ -139,10 +141,15 @@ test("A5a rejects no verdict line", () => mutation((fixture) => fixture.writeRes
 test("A5b rejects two verdict lines", () => mutation((fixture) => fixture.writeResult(`${fixture.result()}\nVerdict: FAIL\n`)));
 test("A6a rejects shell syntax without executing it", () => withFixture((fixture) => {
   fixture.modern(); accepted(fixture);
-  const marker = join(fixture.dir, "marker");
+  const marker = "marker";
+  const markerPath = join(fixture.dir, marker);
+  const control = Bun.spawnSync({ cmd: [join(fixture.dir, "bin", "touch"), marker], cwd: fixture.dir, stdout: "pipe", stderr: "pipe" });
+  expect(control.exitCode).toBe(0);
+  expect(existsSync(markerPath)).toBe(true);
+  rmSync(markerPath);
   writeFileSync(fixture.path("ids.env"), `${readFileSync(fixture.path("ids.env"), "utf8")}\nFIRST_RUN=$(touch ${marker})\n`);
   expect(fixture.run().exit).not.toBe(0);
-  expect(existsSync(marker)).toBe(false);
+  expect(existsSync(markerPath)).toBe(false);
 }));
 test("A6b rejects an unknown key", () => mutation((fixture) => { const path = fixture.path("ids.env"); writeFileSync(path, `${readFileSync(path, "utf8")}\nUNKNOWN=1\n`); }));
 test("A6c rejects a duplicate key", () => mutation((fixture) => { const path = fixture.path("ids.env"); const text = readFileSync(path, "utf8"); writeFileSync(path, `${text}\n${text.split(/\r?\n/).find((line) => line.startsWith("RULESET_ID="))}\n`); }));
