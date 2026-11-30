@@ -9,8 +9,10 @@ use sha2::{Digest, Sha256};
 
 mod command;
 mod environment;
+mod mirror;
 
 use command::parse_command;
+pub use mirror::MirrorIdentity;
 
 const SCHEMA: u32 = 3;
 
@@ -26,6 +28,8 @@ pub struct RunProvenance {
     pub projection: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cargo_home: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<MirrorIdentity>,
     pub config: String,
     pub lock: String,
     pub inventory: String,
@@ -160,6 +164,7 @@ fn snapshot_checkout(
         invocation,
         projection: Some(projection.to_owned()),
         cargo_home: Some(home.to_str()?.to_owned()),
+        mirror: None,
         config,
         lock,
         inventory,
@@ -352,6 +357,7 @@ fn proof_digest(proof: &RunProvenance) -> String {
     for path in &proof.binary_manifests {
         field(&mut hasher, path.as_bytes());
     }
+    mirror::hash(&mut hasher, proof.mirror.as_ref());
     hex(hasher.finalize().as_slice())
 }
 
