@@ -76,12 +76,18 @@ fn a_quarantine_of_an_earlier_boot_frees_its_slot_because_the_stuck_tool_is_gone
 #[test]
 fn a_quarantine_that_cannot_be_recorded_is_reported_with_the_stuck_tool() {
     let quarantine = Quarantine::at(directory("missing").join("absent"), "boot-a");
-    let error = quarantine.on_stuck::<()>(4, Err(stuck()));
-    let text = error
-        .err()
-        .map_or_else(String::new, |error| format!("{error:#}"));
-    assert!(text.contains("did not exit"), "{text}");
-    assert!(text.contains("quarantine network slot 4"), "{text}");
+    let error = quarantine.on_stuck::<()>(4, Err(stuck())).err();
+    assert!(
+        error.as_ref().is_some_and(|error| matches!(
+            error.downcast_ref::<NetError>(),
+            Some(NetError::ToolStuck { .. })
+        )),
+        "the stuck tool is not in the error: {error:?}"
+    );
+    assert!(
+        error.is_some_and(|error| format!("{error:#}").contains("quarantine network slot 4")),
+        "the record that failed is not named"
+    );
 }
 
 #[test]

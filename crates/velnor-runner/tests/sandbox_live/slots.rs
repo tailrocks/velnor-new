@@ -15,6 +15,7 @@ use super::support::{
 use super::wrapper::Wrapped;
 
 const LOCK: &str = "/var/lib/velnor/locks/net.lock";
+const BOOT_ID: &str = "/proc/sys/kernel/random/boot_id";
 const SLOTS: u32 = 1 << 15;
 
 fn ip(arguments: &[&str]) -> bool {
@@ -55,6 +56,43 @@ fn holds_the_lock(pid: u32) -> bool {
         .flatten()
         .flatten()
         .any(|entry| std::fs::read_link(entry.path()).is_ok_and(|target| target == Path::new(LOCK)))
+}
+
+struct Recorded(PathBuf);
+
+impl Recorded {
+    fn plant(slot: &str, boot: &str) -> Self {
+        if let Some(directory) = Path::new(LOCK).parent() {
+            let _ = std::fs::create_dir_all(directory);
+        }
+        let path = Path::new(LOCK).with_file_name(format!("net-stuck-{slot}"));
+        assert!(
+            std::fs::write(&path, boot).is_ok(),
+            "the test could not record the quarantine"
+        );
+        Self(path)
+    }
+}
+
+impl Drop for Recorded {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn the_slot_a_job_is_given_over_a_quarantine_of(boot: &str, name: &str) -> (String, String) {
+    let job = Sandbox::new(name);
+    let planted = lowest_free_slot();
+    let _record = Recorded::plant(&planted, boot);
+    let _cleaned = Cleaned(&job);
+    let waiting = job.spawn(&["/bin/sh", "-c", WAITING]);
+    assert!(joined(&job), "the job never started");
+    let taken = slot_of(&job);
+    assert!(std::fs::write(job.work_dir().join("go"), b"").is_ok());
+    assert!(ended(waiting), "the job did not end");
+    assert!(cleanup(&job).status.success());
+    assert!(nothing_left(&job));
+    (planted, taken)
 }
 
 #[test]
@@ -244,4 +282,33 @@ fn a_flush_that_overruns_its_deadline_keeps_the_record_although_its_stderr_reads
     let repeated = cleanup(&job);
     assert!(repeated.status.success(), "{}", text(&repeated));
     assert!(nothing_left(&job));
+}
+
+#[test]
+fn a_slot_quarantined_in_this_boot_is_not_the_slot_of_the_next_job() {
+    let boot = std::fs::read_to_string(BOOT_ID).unwrap_or_default();
+    assert!(
+        !boot.trim().is_empty(),
+        "the test could not read the boot id"
+    );
+    let (planted, taken) =
+        the_slot_a_job_is_given_over_a_quarantine_of(boot.trim(), "quarantine-this-boot");
+    assert!(!taken.is_empty(), "the job has no slot");
+    assert_ne!(
+        taken, planted,
+        "the job was handed the slot whose tool did not exit"
+    );
+}
+
+#[test]
+fn a_slot_quarantined_in_an_earlier_boot_is_the_slot_of_the_next_job() {
+    let (planted, taken) = the_slot_a_job_is_given_over_a_quarantine_of(
+        "00000000-0000-0000-0000-000000000000",
+        "quarantine-earlier-boot",
+    );
+    assert!(!taken.is_empty(), "the job has no slot");
+    assert_eq!(
+        taken, planted,
+        "a quarantine of an earlier boot still holds its slot"
+    );
 }

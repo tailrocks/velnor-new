@@ -55,10 +55,10 @@ impl Quarantine {
 
     pub(in crate::sandbox) fn on_stuck<T>(&self, slot: u32, result: Result<T>) -> Result<T> {
         match result {
-            Err(error) if stuck(&error) => {
-                self.mark(slot).with_context(|| format!("{error:#}"))?;
-                Err(error)
-            }
+            Err(error) if stuck(&error) => match self.mark(slot) {
+                Ok(()) => Err(error),
+                Err(unrecorded) => Err(error.context(format!("{unrecorded:#}"))),
+            },
             other => other,
         }
     }
