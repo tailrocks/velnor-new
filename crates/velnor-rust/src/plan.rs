@@ -358,6 +358,7 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
         anchor_key_output: false,
         mbx_stats: velnor_model::MbxStats::Summary,
         selection_name: None,
+        machine: None,
         steps: Vec::new(),
     }
 }

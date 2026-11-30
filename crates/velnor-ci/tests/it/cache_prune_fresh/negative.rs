@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 use serde_json::Value;
+use velnor_ci::setup::RUSTUP_AUTO_INSTALL;
 
 use super::Repo;
 use super::binary::prune_binary_fixture;
@@ -379,6 +380,7 @@ fn cargo_command_with_config_change(repo: &Repo) {
         .env("GITHUB_OUTPUT", repo.root().join("outputs"))
         .env("CARGO_HOME", repo.root().join("cargo-home"))
         .env("CARGO_TARGET_DIR", target)
+        .env(RUSTUP_AUTO_INSTALL.0, RUSTUP_AUTO_INSTALL.1)
         .env("RUSTC", rustc)
         .env("REAL_TOOLCHAIN_CARGO", real_cargo)
         .env("CONFIG_ROOT", repo.root());
