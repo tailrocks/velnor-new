@@ -1,0 +1,12 @@
+diff --git a/crates/velnor-runner/src/expr/walk.rs b/crates/velnor-runner/src/expr/walk.rs
+index 247c250f16..0291dc11b2 100644
+--- a/crates/velnor-runner/src/expr/walk.rs
++++ b/crates/velnor-runner/src/expr/walk.rs
+@@ -184,7 +184,6 @@ impl<'a> Walk<'a> {
+     fn below_error(&self, error: Errno, walked: &Path) -> GlobError {
+         let path = self.workspace.join(walked);
+         match error {
+-            Errno::NOTDIR | Errno::LOOP => GlobError::replaced(&path),
+             error => GlobError::io(operation::OPENAT, &path, error.into()),
+         }
+     }

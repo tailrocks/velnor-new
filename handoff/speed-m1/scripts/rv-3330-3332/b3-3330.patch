@@ -1,0 +1,14 @@
+diff --git a/crates/velnor-runner/src/exec/private.rs b/crates/velnor-runner/src/exec/private.rs
+index 5600d02d53..a480ad623c 100644
+--- a/crates/velnor-runner/src/exec/private.rs
++++ b/crates/velnor-runner/src/exec/private.rs
+@@ -59,7 +59,8 @@ pub(crate) async fn write_replacing(path: &Path, contents: &[u8]) -> Result<(),
+         .create(true)
+         .truncate(true)
+         .mode(PRIVATE_FILE_MODE);
+-    write_private(options, path, contents).await
++    let file = open(options, path).await?;
++    write(file, path, contents).await
+ }
+ 
+ pub(crate) async fn append(path: &Path, contents: &[u8]) -> Result<(), ExecError> {

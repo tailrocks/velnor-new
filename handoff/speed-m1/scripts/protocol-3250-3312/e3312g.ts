@@ -1,0 +1,10 @@
+const f = "crates/velnor-runner-host/tests/rust_runner_controller_public/deferral.rs";
+let t = await Bun.file(f).text();
+const old = "assert!(acquire_ids(&world).is_empty());";
+if (t.split(old).length - 1 !== 1) throw new Error("old");
+await Bun.write(f, t.replace(old, "assert_eq!(acquire_ids(&world), Vec::<String>::new());"));
+const g = process.argv[2]!;
+let s = await Bun.file(g).text();
+const o2 = "--no-fail-fast -E 'binary(rust_runner_controller_public) | test(source)'";
+if (s.split(o2).length - 1 !== 1) throw new Error("o2");
+await Bun.write(g, s.replace(o2, "--no-fail-fast --test-threads 4 -E 'binary(rust_runner_controller_public) | test(source)'"));

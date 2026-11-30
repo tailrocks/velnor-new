@@ -1,0 +1,14 @@
+diff --git a/crates/velnor-runner/src/expr/walk.rs b/crates/velnor-runner/src/expr/walk.rs
+index 247c250f16..74b63ae6da 100644
+--- a/crates/velnor-runner/src/expr/walk.rs
++++ b/crates/velnor-runner/src/expr/walk.rs
+@@ -195,9 +195,6 @@ impl<'a> Walk<'a> {
+ 
+     fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, GlobError> {
+         match self.seam.canonicalize(path) {
+-            Err(error) if error.raw_os_error() == Some(Errno::INVAL.raw_os_error()) => {
+-                Err(GlobError::replaced(path))
+-            }
+             result if self.lenient() => skip_missing(operation::CANONICALIZE, result, path),
+             result => result
+                 .map(Some)

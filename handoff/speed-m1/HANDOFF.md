@@ -176,7 +176,22 @@ nohup env HEAVY_LABEL=<stable label> heavy.sh bash <batch.sh> > <log> 2>&1 &
 
 The merge gate: Required success on the exact head, 0 unresolved threads, and an independent `VERDICT: PASS head=<exact sha>`. Then use `land.sh <PR>`.
 
-## 6. Verification and gaps
+## 6. Gate scripts and local cleanup (revision 2)
+
+The agents' gate and batch scripts, test-break patches and drafted PR bodies are now under `handoff/speed-m1/scripts/<item>/`. The machine paths given in §3 and §4 no longer exist; use these copies instead.
+
+- **Paths inside the scripts** are absolute paths from the old machine: worktrees, scratch folders and the location of `heavy.sh`. Point them at your own checkout before running.
+- **Every script needs the heavy lock:** run it through `heavy.sh` with a stable label, and do a dry run first.
+
+**Removed from the owner's Mac** once the checkpoints were confirmed on the remote:
+
+- the task's worktrees, local branches and scratch folders;
+- the heavy-lock state;
+- the two binaries built for #2884, `~/.local/share/velnor/bin/velnor-runner` and `~/.local/bin/velnor-host`. Rebuild them from main with `mise run velnor-runner:install`, plus a release build of `-p velnor-runner-cli --bin velnor-host`.
+
+Nothing about the host registration (#2884) was created, so nothing about it needed removing.
+
+## 7. Verification and gaps
 
 - **Verified remotely at handoff:** every `checkpoint/*` ref in the table above, with `git ls-remote https://github.com/tailrocks/velnor-new.git 'refs/heads/checkpoint/*'`. This handoff branch as well.
 - **Still only on the owner's Mac:**

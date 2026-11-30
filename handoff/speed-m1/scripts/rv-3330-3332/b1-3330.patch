@@ -1,0 +1,14 @@
+diff --git a/crates/velnor-runner/src/exec/private.rs b/crates/velnor-runner/src/exec/private.rs
+index 5600d02d53..50cc0b4065 100644
+--- a/crates/velnor-runner/src/exec/private.rs
++++ b/crates/velnor-runner/src/exec/private.rs
+@@ -75,9 +75,6 @@ async fn write_private(
+     contents: &[u8],
+ ) -> Result<(), ExecError> {
+     let file = open(options, path).await?;
+-    file.set_permissions(Permissions::from_mode(PRIVATE_FILE_MODE))
+-        .await
+-        .map_err(|source| ExecError::io(format!("write {}", path.display()), source))?;
+     write(file, path, contents).await
+ }
+ 

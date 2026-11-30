@@ -1,0 +1,14 @@
+diff --git a/crates/velnor-runner/src/expr/walk.rs b/crates/velnor-runner/src/expr/walk.rs
+index 247c250f16..fbc838fb20 100644
+--- a/crates/velnor-runner/src/expr/walk.rs
++++ b/crates/velnor-runner/src/expr/walk.rs
+@@ -258,9 +258,6 @@ impl<'a> Walk<'a> {
+             Err(Errno::NXIO | Errno::OPNOTSUPP) if visit.matched => {
+                 return self.not_regular_file(&visit.path);
+             }
+-            Err(Errno::NOTDIR | Errno::LOOP) if visit.hint == Hint::Directory => {
+-                return Err(GlobError::replaced(&visit.path));
+-            }
+             Err(error) => return Err(GlobError::io(operation::OPENAT, &visit.path, error.into())),
+         };
+         match kind_of(&fd, &visit.path)? {

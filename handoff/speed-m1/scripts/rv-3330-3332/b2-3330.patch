@@ -1,0 +1,15 @@
+diff --git a/crates/velnor-runner/src/exec/private.rs b/crates/velnor-runner/src/exec/private.rs
+index 5600d02d53..70a5920485 100644
+--- a/crates/velnor-runner/src/exec/private.rs
++++ b/crates/velnor-runner/src/exec/private.rs
+@@ -31,7 +31,9 @@ pub(crate) async fn create_dir_with_mode(path: &Path, mode: u32) -> std::io::Res
+     for directory in missing.into_iter().rev() {
+         match DirBuilder::new().mode(mode).create(directory).await {
+             Ok(()) => {
+-                tokio::fs::set_permissions(directory, Permissions::from_mode(mode)).await?;
++                if directory == path {
++                    tokio::fs::set_permissions(directory, Permissions::from_mode(mode)).await?;
++                }
+             }
+             Err(error) if error.kind() == ErrorKind::AlreadyExists && is_dir(directory).await => {}
+             Err(error) => return Err(error),
