@@ -76,7 +76,6 @@ fn resolve_orb(orb: &Path) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|directory| directory.join(orb))
         .find(|candidate| is_executable_file(candidate))
-        .and_then(|candidate| candidate.canonicalize().ok())
 }
 
 fn is_executable_file(path: &Path) -> bool {

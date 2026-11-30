@@ -146,7 +146,9 @@ mod tests {
     fn a_plus_after_the_mode_bits_marks_an_acl_and_only_there() {
         let plain = "drwxr-xr-x  5 user  staff  160 Nov 29 10:00 /x\n";
         let marked = "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /x\n";
+        let plus_in_name = "drwxr-xr-x  5 user  staff  160 Nov 29 10:00 /a+b\n";
         assert!(!has_plus_marker(plain));
+        assert!(!has_plus_marker(plus_in_name));
         assert!(has_plus_marker(marked));
         assert!(has_plus_marker(&format!("{plain}{plain}")));
     }

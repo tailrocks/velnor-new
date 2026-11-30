@@ -108,6 +108,11 @@ fn an_orb_this_user_cannot_execute_is_skipped_for_the_next_path_entry() -> Check
         );
         return Ok(());
     }
+    assert_ne!(
+        rustix::process::geteuid().as_raw(),
+        0,
+        "this test needs an unprivileged user: root can execute a mode 0o001 file"
+    );
     let (first, second) = (tempfile::tempdir()?, tempfile::tempdir()?);
     let (first, second) = (first.path().canonicalize()?, second.path().canonicalize()?);
     let skipped = install_orb_with_mode(&first, 0o755, 0o001)?;
@@ -118,6 +123,33 @@ fn an_orb_this_user_cannot_execute_is_skipped_for_the_next_path_entry() -> Check
     assert!(
         used.exists(),
         "the next executable orb on PATH was not used"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_symlinked_orb_in_an_untrusted_directory_is_refused_even_when_its_target_is_trusted() -> Check {
+    let name = "orb_trust::a_symlinked_orb_in_an_untrusted_directory_is_refused_even_when_its_target_is_trusted";
+    if std::env::var_os(CHILD).is_some() {
+        let outcome = ensure_machine_with_unset_orb()?;
+        assert_eq!(
+            outcome,
+            Some(HostError::RustRunner(RustRunnerFailure::OrbUnsafe))
+        );
+        return Ok(());
+    }
+    let (trusted, untrusted) = (tempfile::tempdir()?, tempfile::tempdir()?);
+    let (trusted, untrusted) = (
+        trusted.path().canonicalize()?,
+        untrusted.path().canonicalize()?,
+    );
+    let marker = install_orb(&trusted, 0o755)?;
+    std::fs::set_permissions(&untrusted, std::fs::Permissions::from_mode(0o777))?;
+    std::os::unix::fs::symlink(trusted.join("orb"), untrusted.join("orb"))?;
+    in_child(name, untrusted.as_os_str())?;
+    assert!(
+        !marker.exists(),
+        "the trusted target behind the planted symlink was executed"
     );
     Ok(())
 }
