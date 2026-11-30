@@ -59,3 +59,16 @@ pub(super) fn parse_command(argv: &[String]) -> Option<SupportedCommand<'_>> {
 pub(crate) fn direct_named_check(argv: &[String]) -> bool {
     parse_command(argv).is_some_and(|command| command.package.is_some())
 }
+
+pub(crate) fn native_argv(argv: &[String]) -> Option<Vec<String>> {
+    let command = parse_command(argv)?;
+    if command.package.is_some() {
+        Some(argv[1..].to_vec())
+    } else {
+        Some(
+            std::iter::once("check".to_owned())
+                .chain(argv[2..argv.len() - 3].iter().cloned())
+                .collect(),
+        )
+    }
+}

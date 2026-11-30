@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 
 use super::crates_mirror_mode::{self as mode, Proof};
 
-#[allow(dead_code)]
 pub(super) mod audit;
 
 const ENV: &str = "VELNOR_CARGO_RECEIPT";
@@ -27,10 +26,8 @@ pub(super) struct Observation {
     pub(super) args: Vec<String>,
 }
 
-#[allow(dead_code)]
 pub(super) struct Slot(PathBuf);
 
-#[allow(dead_code)]
 impl Slot {
     pub(super) fn start(parent: &Path) -> Option<Self> {
         for sequence in 0..128 {

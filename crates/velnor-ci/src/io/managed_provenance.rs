@@ -36,7 +36,7 @@ pub(crate) fn resolve() -> Option<Option<MirrorIdentity>> {
     }
 }
 
-pub(super) fn matches(
+pub(super) fn matches_native(
     observation: Observation,
     identity: &MirrorIdentity,
     cwd: &Path,
@@ -54,6 +54,6 @@ pub(super) fn matches(
         && observation.helper_digest == *helper_digest
         && observation.cwd == cwd
         && observation.cargo_home == home
-        && observation.args == argv.get(1..).unwrap_or_default()
+        && observation.args == argv
         && resolve().as_ref() == Some(&Some(identity.clone()))
 }

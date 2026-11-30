@@ -7,15 +7,16 @@ mod failure;
 mod generated;
 mod invocation;
 mod outputs;
+mod record;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 use std::time::SystemTime;
 
 use velnor_model::{RepoFacts, RustRoot};
-use velnor_rust::{detect, sha256_hex};
+use velnor_rust::detect;
 
 use super::super::units::{Roots, Workspace, apart, outside_tracked};
 use super::groups::{
@@ -27,6 +28,7 @@ use super::outside::outside_selection;
 use super::timing;
 use crate::cli::InputsBuildArgs;
 use crate::error::CiError;
+use crate::io::crates_mirror_receipt::audit::{AuditChild, Pass};
 use invocation::{Invocation, invoked_root, root_directory};
 use outputs::{identity, output};
 
@@ -49,7 +51,13 @@ struct Builder<'a> {
 type Identities = BTreeMap<PathBuf, (String, SystemTime)>;
 
 pub(crate) fn build(directory: &Path, args: &InputsBuildArgs) -> Result<String, CiError> {
-    let invocation = Invocation::new(&invocation::resolve(&args.command, directory)?);
+    let resolved = invocation::resolve(&args.command, directory)?;
+    let invocation = Invocation::new(&resolved);
+    let audit = invocation
+        .preflight
+        .is_none()
+        .then(|| AuditChild::attach(directory, &args.command, &resolved))
+        .flatten();
     let checkout = invocation.checkout(directory)?;
     let facts = detect(&checkout.view).map_err(|e| CiError::new(e.to_string()))?;
     let standalone = standalone(&facts);
@@ -91,8 +99,11 @@ pub(crate) fn build(directory: &Path, args: &InputsBuildArgs) -> Result<String, 
         location,
     };
     let marker = builder.marker_directories();
-    match builder.audit(&invocation) {
-        Ok(()) => {
+    match builder.audit(&invocation, audit.as_ref()) {
+        Ok(pass) => {
+            if let Some(audit) = audit {
+                audit.complete(pass);
+            }
             if let Err(error) = failure::clear_failure(&marker) {
                 eprintln!("velnor-ci: {error}");
             }
@@ -122,14 +133,15 @@ impl From<CiError> for Stop {
 }
 
 impl Builder<'_> {
-    fn audit(&mut self, invocation: &Invocation) -> Result<(), Stop> {
+    fn audit(&mut self, invocation: &Invocation, audit: Option<&AuditChild>) -> Result<Pass, Stop> {
         if let Some(preflight) = &invocation.preflight {
-            self.stabilize(preflight, true, true)?;
+            self.stabilize(preflight, true, true, None)?;
         }
         self.stabilize(
             &invocation.command,
             invocation.compiler,
             invocation.cargo && invocation.preflight.is_none(),
+            audit,
         )
     }
 
@@ -177,11 +189,15 @@ impl Builder<'_> {
         command: &[String],
         replayable: bool,
         invalidate: bool,
-    ) -> Result<(), Stop> {
+        audit: Option<&AuditChild>,
+    ) -> Result<Pass, Stop> {
         self.targets.extend(timing::phase("proven", || {
             generated::proven(&self.workspaces)
         })?);
-        for _ in 0..if replayable { 2 } else { 1 } {
+        for pass in [Pass::One, Pass::Two]
+            .into_iter()
+            .take(if replayable { 2 } else { 1 })
+        {
             let declared = timing::phase("declared", || self.declared())?;
             let before = timing::phase("identities", || self.identities())?;
             self.targets.extend(
@@ -218,13 +234,15 @@ impl Builder<'_> {
                 declarations::invalidate(&declared)?;
             }
             let (entries, complete) = timing::phase("capture", || self.capture())?;
-            timing::phase("run", || self.run(command, &entries, complete, &before))?;
+            timing::phase("run", || {
+                self.run(command, &entries, complete, &before, audit, pass)
+            })?;
             if !replayable
                 || timing::phase("declared-after", || self.declared())?
                     .iter()
                     .all(|unit| unit.trusted)
             {
-                return Ok(());
+                return Ok(pass);
             }
         }
         Err(Stop::Failed(CiError::new(
@@ -299,6 +317,8 @@ impl Builder<'_> {
         entries: &Evidence,
         complete: bool,
         before: &Identities,
+        audit: Option<&AuditChild>,
+        pass: Pass,
     ) -> Result<(), CiError> {
         let started = self
             .directories
@@ -319,6 +339,10 @@ impl Builder<'_> {
                 build.env(TARGET_VARIABLE, target);
             }
         }
+        super::super::crates_mirror_receipt::strip(&mut build);
+        if let Some(audit) = audit {
+            audit.arm(&mut build, pass);
+        }
         let status = build
             .status()
             .map_err(|e| CiError::new(format!("cannot run build command: {e}")))?;
@@ -332,67 +356,6 @@ impl Builder<'_> {
         )?;
         if !status.success() {
             return Err(CiError::new(format!("build command failed: {status}")));
-        }
-        Ok(())
-    }
-
-    fn record(
-        &self,
-        entries: &Evidence,
-        complete: bool,
-        before: &Identities,
-        started: &[clock::Clock],
-        status: ExitStatus,
-        compiler: bool,
-    ) -> Result<(), CiError> {
-        let mut evidence = entries.clone();
-        if compiler && status.success() {
-            evidence
-                .targets
-                .extend(generated::targets(&self.workspaces, entries, before)?);
-        }
-        let bytes = serde_json::to_vec(&evidence).map_err(|e| CiError::new(e.to_string()))?;
-        let digest = sha256_hex(&bytes);
-        let roots = Roots::new(&self.workspaces);
-        let scanned = self
-            .directories
-            .iter()
-            .map(|directory| roots.scan(directory, status.success()))
-            .collect::<Result<Vec<_>, _>>()?;
-        for ((directory, started), units) in self.directories.iter().zip(started).zip(scanned) {
-            let store = directory.join(inventory::STORE);
-            let saved = store.join(format!("{digest}.json"));
-            if complete && status.success() {
-                fs::create_dir_all(&store)
-                    .and_then(|()| fs::write(&saved, &bytes))
-                    .map_err(|e| CiError::new(format!("cannot save input inventory: {e}")))?;
-            }
-            for (unit, file) in units {
-                if !output(&unit) {
-                    continue;
-                }
-                let current = identity(&file)?;
-                let previous = before.get(&file);
-                if previous == Some(&current) {
-                    continue;
-                }
-                let receipt = inventory::receipt_path(&file);
-                let newer = current.1 > started.modified
-                    || previous.is_some() && current.1 == started.modified;
-                if complete && status.success() && newer {
-                    let record = inventory::receipt(&file, saved.clone(), digest.clone())
-                        .map_err(|e| CiError::new(e.to_string()))?;
-                    let text =
-                        serde_json::to_vec(&record).map_err(|e| CiError::new(e.to_string()))?;
-                    fs::write(&receipt, text).map_err(|e| {
-                        CiError::new(format!("cannot save {}: {e}", receipt.display()))
-                    })?;
-                } else if receipt.exists() {
-                    fs::remove_file(&receipt).map_err(|e| {
-                        CiError::new(format!("cannot invalidate {}: {e}", receipt.display()))
-                    })?;
-                }
-            }
         }
         Ok(())
     }
