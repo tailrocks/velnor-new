@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     HelperRelease, ImageConfig, ImageHost, ImageOpenssl, MbxStore, MisePlatform, RepoFacts,
-    RepoPath, RepoView, RepositoryIdentity, RustRoot, ToolPin,
+    RepoPath, RepoView, RepositoryIdentity, RustRoot,
 };
 use velnor_render::{IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image};
 
@@ -181,18 +181,7 @@ fn check_tools(facts: &RepoFacts, image: &ImageConfig) -> Result<(), ImageError>
     let platform = MisePlatform::runner(facts.config.runner.as_str())
         .unwrap_or_else(|| MisePlatform::new("linux", "x64"));
     for tool in ["zig", "cargo-zigbuild"] {
-        let named = |key: &String| key.rsplit(['/', ':']).next() == Some(tool);
-        let applies = |pin: &ToolPin| {
-            pin.requested
-                .iter()
-                .any(|request| request.applies_on(platform))
-        };
-        if !facts
-            .tools
-            .tools
-            .iter()
-            .any(|(key, pin)| named(key) && applies(pin))
-        {
+        if crate::zigbuild::pins(facts, tool, platform).is_empty() {
             return Err(ImageError::ToolMissing {
                 image: image.name.clone(),
                 tool,

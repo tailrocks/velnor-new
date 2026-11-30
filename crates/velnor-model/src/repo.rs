@@ -344,6 +344,7 @@ pub struct Toolchain {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolPins {
+    pub lockfile_disabled: Vec<RepoPath>,
     pub configs: Vec<RepoPath>,
     pub locked_file: bool,
     pub tools: BTreeMap<String, ToolPin>,
@@ -370,6 +371,7 @@ pub struct ToolLock {
     pub os: Option<Vec<String>>,
     pub options: BTreeMap<String, String>,
     pub prebuilt: BTreeSet<String>,
+    pub checksummed: BTreeSet<String>,
 }
 
 pub use crate::policy_table::{DenyCheck, DenyLane, PolicyTable};
