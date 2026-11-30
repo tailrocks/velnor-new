@@ -384,3 +384,65 @@ fn compare_hook_source_matches_unqualified_branch_run_paths_and_rejects_ambiguou
         }
     }
 }
+
+#[test]
+fn zz_review_an_unqualified_branch_with_an_at_sign_matches_the_run_path() {
+    let sha = "1".repeat(40);
+    let commit_body =
+        json!({"sha": sha, "message": "c", "tree": {"sha": "2".repeat(40)}, "parents": []})
+            .to_string();
+    let target = RepositoryTarget {
+        id: 1_438_742_200,
+        owner: "donbeave",
+        name: "essential-mise",
+    };
+    let event_ref = "refs/heads/release@2";
+    let run_path = ".github/workflows/ci.yml@release@2";
+    let workflow_ref = format!("donbeave/essential-mise/.github/workflows/ci.yml@{event_ref}");
+    let input_bytes = serde_json::to_vec(&json!({
+        "repository_id": 1_438_742_200_i64,
+        "repository": "donbeave/essential-mise",
+        "run_id": 9001_i64,
+        "run_attempt": 1_i64,
+        "event_name": "push",
+        "event_ref": event_ref,
+        "workflow_ref": workflow_ref,
+        "workflow_sha": sha,
+        "tested_sha": sha,
+        "job_workflow_ref": "donbeave/essential-mise/.github/workflows/reusable.yml@refs/heads/main"
+    }))
+    .expect("input bytes");
+    let input = UntrustedHookSourceInput::decode(&input_bytes).expect("decode hook input");
+    let run_body = json!({
+        "id": 9001,
+        "event": "push",
+        "path": run_path,
+        "head_branch": "release@2",
+        "head_sha": sha,
+        "workflow_id": 77,
+        "run_attempt": 1,
+        "referenced_workflows": [
+            {
+                "path": "donbeave/essential-mise/.github/workflows/reusable.yml@main",
+                "sha": sha,
+                "ref": "refs/heads/main"
+            }
+        ],
+        "repository": {
+            "id": 1_438_742_200,
+            "name": "essential-mise",
+            "full_name": "donbeave/essential-mise",
+            "owner": { "login": "donbeave" },
+            "private": true
+        }
+    })
+    .to_string();
+    let mut script = Script::replies(vec![
+        Ok(exchange(200, &run_body)),
+        Ok(exchange(200, &commit_body)),
+        Ok(exchange(200, &commit_body)),
+    ]);
+    let outcome = compare_hook_source(&mut script, &input, target, "token-1");
+    let facts = outcome.expect(run_path);
+    assert_eq!(facts.workflow_source().0, workflow_ref);
+}
