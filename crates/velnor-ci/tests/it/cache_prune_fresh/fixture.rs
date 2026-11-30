@@ -289,9 +289,17 @@ pub(super) fn managed_mirror(repo: &Repo) -> ManagedMirror {
         crate::crates_mirror::fixture::serve(bytes.clone(), &velnor_rust::sha256_hex(&bytes))
             .unwrap_or_else(|error| unreachable!("{error}"));
     super::success(&crate::crates_mirror::fixture::setup(root, &registry.url));
-    let config = root.join("velnor-cargo/config.toml");
-    let wrapper = fs::canonicalize(root.join("velnor-cargo/cargo"))
-        .unwrap_or_else(|error| unreachable!("{error}"));
+    let exports =
+        fs::read_to_string(root.join("env")).unwrap_or_else(|error| unreachable!("{error}"));
+    let exported_path = |prefix| {
+        exports
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| unreachable!("missing mirror setup export {prefix}"))
+    };
+    let config = exported_path("VELNOR_CARGO_CONFIG=");
+    let wrapper = exported_path("VELNOR_CARGO_WRAPPER=");
     repo.write_unstaged("bin/Cargo.toml", "[package]\nname = 'bin'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\nlocal-lib = { path = '../lib' }\ncontrol-lib = { path = '../control' }\nprobe = '=1.0.0'\n");
     repo.write_unstaged(
         "bin/src/main.rs",
@@ -333,6 +341,31 @@ pub(super) fn managed_named_check(repo: &Repo, mirror: &ManagedMirror) {
     for file in ["velnor-run.log", "velnor-invocations.jsonl"] {
         repo.write_unstaged(&format!("temp/{file}"), "");
     }
+    super::success(&managed_command(
+        repo,
+        mirror,
+        &[
+            "run",
+            "--",
+            env!("CARGO_BIN_EXE_velnor-ci"),
+            "inputs",
+            "build",
+            "--",
+            "cargo",
+            "check",
+            "-p",
+            "bin",
+            "--locked",
+            "--message-format=json-render-diagnostics",
+        ],
+    ));
+}
+
+pub(super) fn managed_command(
+    repo: &Repo,
+    mirror: &ManagedMirror,
+    args: &[&str],
+) -> std::process::Output {
     let rustc = super::toolchain_binary("rustc");
     let toolchain_bin = std::path::Path::new(&rustc)
         .parent()
@@ -344,11 +377,8 @@ pub(super) fn managed_named_check(repo: &Repo, mirror: &ManagedMirror) {
         std::path::Path::new("/bin"),
     ])
     .unwrap_or_else(|error| unreachable!("{error}"));
-    let helper = env!("CARGO_BIN_EXE_velnor-ci");
-    let output = Command::new(helper)
-        .args([
-            "run", "--", helper, "inputs", "build", "--", "cargo", "check", "-p", "bin", "--locked",
-        ])
+    Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .args(args)
         .current_dir(repo.root())
         .env_clear()
         .env("PATH", path)
@@ -363,6 +393,5 @@ pub(super) fn managed_named_check(repo: &Repo, mirror: &ManagedMirror) {
         .env("RUSTUP_AUTO_INSTALL", "0")
         .env("RUSTC", rustc)
         .output()
-        .unwrap_or_else(|error| unreachable!("{error}"));
-    super::success(&output);
+        .unwrap_or_else(|error| unreachable!("{error}"))
 }

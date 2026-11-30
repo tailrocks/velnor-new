@@ -234,6 +234,12 @@ pub(super) fn prune_binary_fixture(repo: &Repo, records: &str) {
 }
 
 fn prune_binary_fixture_for_target(repo: &Repo, records: &str, target: Option<&str>) {
+    prune_binary_fixture_with(repo, records, |args| {
+        super::helper_with_target(repo, args, target)
+    });
+}
+
+fn prune_binary_fixture_with(repo: &Repo, records: &str, decide: impl FnOnce(&[&str]) -> Output) {
     let unrelated = "deadbeefdeadbeef";
     repo.write_unstaged(
         &format!("owned-target/debug/build/unrelated/{unrelated}/out/unrelated.d"),
@@ -251,11 +257,12 @@ fn prune_binary_fixture_for_target(repo: &Repo, records: &str, target: Option<&s
             .is_file()
     );
     repo.write_unstaged("temp/velnor-invocations.jsonl", records);
-    success(&super::helper_with_target(
-        repo,
-        &["cache", "decide", "--target-dir", "owned-target"],
-        target,
-    ));
+    success(&decide(&[
+        "cache",
+        "decide",
+        "--target-dir",
+        "owned-target",
+    ]));
 }
 
 fn verify_pruned_products(repo: &Repo, kept: &[(String, String)], excluded: &[String]) {
