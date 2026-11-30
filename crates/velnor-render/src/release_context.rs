@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources};
-use velnor_release::BinaryPlan;
+use velnor_release::{BinaryPlan, ZigbuildToolsTask};
 
 use crate::rules::RenderedStep;
 
@@ -17,6 +17,7 @@ pub(crate) struct BuildContext<'a> {
     pub(crate) tag: &'a str,
     pub(crate) private: Option<Private<'a>>,
     pub(crate) mbx: bool,
+    pub(crate) zigbuild_tools_task: Option<&'a ZigbuildToolsTask>,
 }
 
 pub(crate) fn package_tag(binary: &BinaryPlan) -> String {

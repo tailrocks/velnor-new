@@ -12,6 +12,7 @@ use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::family_options::{FamilyOptions, FamilyTrigger, family_options};
 use crate::release_plz::valid_package_name;
+use crate::zigbuild_tools::ZigbuildToolsTask;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -61,6 +62,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) family_tag: Option<String>,
     pub(crate) family: FamilyOptions,
     pub(crate) checks: Vec<RawCheck>,
+    pub(crate) zigbuild_tools_task: Option<ZigbuildToolsTask>,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +96,7 @@ struct RawBinary {
 struct Raw {
     roots: Option<Vec<String>>,
     after: Option<Vec<String>>,
+    zigbuild_tools_task: Option<ZigbuildToolsTask>,
     #[serde(default)]
     pr_only_checks: Vec<String>,
     #[serde(default)]
@@ -129,6 +132,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         None => Raw {
             roots: None,
             after: None,
+            zigbuild_tools_task: None,
             pr_only_checks: Vec::new(),
             binaries: Vec::new(),
             family_tag: None,
@@ -213,6 +217,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         family_tag: raw.family_tag,
         family,
         checks: raw.checks,
+        zigbuild_tools_task: raw.zigbuild_tools_task,
     })
 }
 

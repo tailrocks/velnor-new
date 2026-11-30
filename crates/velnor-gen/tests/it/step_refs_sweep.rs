@@ -69,7 +69,8 @@ pub(crate) fn gate_patches() -> Result<BTreeSet<u64>, Box<dyn Error>> {
 pub(crate) fn gate_patch(key: &str) -> Result<u64, Box<dyn Error>> {
     velnor_gen::key_gates()
         .find(|gate| gate.key == key && gate.value.is_none())
-        .map(|gate| gate.first.2)
+        .and_then(|gate| gate.first)
+        .map(|(_, _, patch)| patch)
         .ok_or_else(|| format!("the {key} gate is missing").into())
 }
 
