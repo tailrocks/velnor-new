@@ -7,8 +7,11 @@ use crate::rules::Value;
 
 const SCRIPT: &str = r#"set -euo pipefail
 config="$GITHUB_WORKSPACE/mise.toml"
+lock="$GITHUB_WORKSPACE/mise.lock"
 test -f "$config"
 test ! -L "$config"
+test -f "$lock"
+test ! -L "$lock"
 version() {
   local raw value exact
   raw=$(mise --no-config --no-env --no-hooks config get --file "$config" "tasks.\"$VELNOR_ZIGBUILD_TASK\".tools.\"$1\"" && printf '.') || return 1
@@ -22,7 +25,13 @@ version() {
 }
 zig=$(version "$VELNOR_ZIGBUILD_ZIG")
 cargo_zigbuild=$(version "$VELNOR_ZIGBUILD_CARGO")
-exec mise --locked exec --no-deps "$VELNOR_ZIGBUILD_ZIG@$zig" "$VELNOR_ZIGBUILD_CARGO@$cargo_zigbuild" -- cargo zigbuild "$@""#;
+scope="$GITHUB_WORKSPACE/.velnor-zigbuild"
+test "${scope#*:}" = "$scope"
+mkdir -m 700 -- "$scope"
+trap 'rm -rf -- "$scope"' EXIT
+printf '[tools]\n"%s" = "%s"\n"%s" = "%s"\n' "$VELNOR_ZIGBUILD_ZIG" "$zig" "$VELNOR_ZIGBUILD_CARGO" "$cargo_zigbuild" > "$scope/mise.toml"
+cp -- "$lock" "$scope/mise.lock"
+MISE_TRUSTED_CONFIG_PATHS="${MISE_TRUSTED_CONFIG_PATHS:+$MISE_TRUSTED_CONFIG_PATHS:}$scope" mise --cd "$scope" --locked exec --no-deps -- bash -eu -c 'cd -- "$GITHUB_WORKSPACE"; exec cargo zigbuild "$@"' -- "$@""#;
 
 pub(super) fn scoped_command(
     task: &ZigbuildToolsTask,
