@@ -11,6 +11,7 @@ autotests = false
 
 [features]
 local-mode = ["tokio/signal"]
+test-support = []
 
 [[test]]
 name = "resource_probe_release_public"
@@ -19,6 +20,10 @@ path = "tests/resource_probe_release_public.rs"
 [[test]]
 name = "runner_image_qualification_public"
 path = "tests/runner_image_qualification_public.rs"
+
+[[test]]
+name = "launch_agent_plist_public"
+path = "tests/launch_agent_plist_public.rs"
 
 [[test]]
 name = "docker_socket_path_public"
@@ -63,6 +68,14 @@ path = "tests/daemon_lock_public.rs"
 [[test]]
 name = "release_lock_public"
 path = "tests/release_lock_public.rs"
+
+[[test]]
+name = "rust_runner_public"
+path = "tests/rust_runner_public.rs"
+
+[[test]]
+name = "rust_runner_controller_public"
+path = "tests/rust_runner_controller_public.rs"
 
 [[test]]
 name = "local_pair_public"
@@ -122,12 +135,14 @@ velnor-runner-core = { version = "=0.1.0", path = "../velnor-runner-core" }
 velnor-runner-qualification = { version = "=0.1.0", path = "../velnor-runner-qualification" }
 velnor-runner-github = { version = "=0.1.0", path = "../velnor-runner-github" }
 velnor-resource-probe = { version = "=0.1.0", path = "../velnor-resource-probe" }
+velnor-model = { workspace = true }
 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "=3.7.0" }
 
 [dev-dependencies]
+velnor-runner-host = { path = ".", features = ["test-support"] }
 bollard = { workspace = true, features = ["http"] }
 tokio = { workspace = true, features = ["test-util"] }
 

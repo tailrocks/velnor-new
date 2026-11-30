@@ -172,15 +172,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     crate::config_root_timeouts::check(&config, &rust_roots)?;
     crate::config_check_configurations::check(view, &config, &rust_roots, helper.as_ref())?;
     let toolchain = toolchain(&view.files)?;
-    let tools = if rust_roots.is_empty() && config.lint.is_empty() {
-        ToolPins {
-            configs: Vec::new(),
-            locked_file: false,
-            tools: BTreeMap::new(),
-        }
-    } else {
-        crate::config_lint::pinned_tools(view, &config)?
-    };
+    let tools = pinned_tools(view, &config, &rust_roots)?;
     check_setup_files(view, &rust_roots)?;
     check_build_targets(view, &config, &rust_roots, toolchain.as_ref(), &tools)?;
     crate::groups::check_helper(&config, helper.as_ref())?;
@@ -224,6 +216,23 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         inputs_lock_identified,
         unowned,
     })
+}
+
+fn pinned_tools(
+    view: &RepoView,
+    config: &RustCiConfig,
+    rust_roots: &[RustRoot],
+) -> Result<ToolPins, DetectError> {
+    if rust_roots.is_empty() && config.lint.is_empty() {
+        Ok(ToolPins {
+            lockfile_disabled: Vec::new(),
+            configs: Vec::new(),
+            locked_file: false,
+            tools: BTreeMap::new(),
+        })
+    } else {
+        crate::config_lint::pinned_tools(view, config)
+    }
 }
 
 fn refuse_gate_without_lane(config: &RustCiConfig, policy: PolicyTools) -> Result<(), DetectError> {

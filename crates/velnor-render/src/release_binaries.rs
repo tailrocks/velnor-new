@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources, TokenMint};
-use velnor_release::{BinaryFormat, BinaryPlan, ReleasePlan, ReleaseTarget};
+use velnor_release::{BinaryFormat, BinaryPlan, BuildPath, ReleasePlan, ReleaseTarget};
 
 use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
@@ -140,7 +140,7 @@ pub(crate) fn build_steps(
         || "--release".to_owned(),
         |name| format!("--profile {name}"),
     );
-    let linux = triple.ends_with("linux-musl");
+    let zigbuild = binary.build_path(platform) == BuildPath::Zigbuild;
     let packaging = match binary.format {
         BinaryFormat::Archive => {
             let mut steps = smoke_steps(binary, platform, &release_dir, tag);
@@ -167,14 +167,8 @@ pub(crate) fn build_steps(
     if let Some(private) = private.as_ref().filter(|_| minted) {
         steps.extend(private_steps(binary, private));
     }
-    if linux {
-        steps.push(command(
-            "Install the musl C compiler".to_owned(),
-            "sudo apt-get install --yes musl-tools".to_owned(),
-        ));
-    }
     steps.extend([
-        if mbx {
+        if mbx || zigbuild {
             install_tools(None)
         } else {
             install_tool("rust")
@@ -191,16 +185,12 @@ pub(crate) fn build_steps(
     steps.extend([
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
-            env: linux
-                .then(|| ("TARGET_CC".to_owned(), Value::Text("musl-gcc".to_owned())))
-                .into_iter()
-                .chain(variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]))
-                .collect(),
+            env: variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]),
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
-                    "cargo build {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
-                    selection(binary)
+                    "cargo {} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
+                    if zigbuild { "zigbuild" } else { "build" }, selection(binary)
                 ),
             )
         },

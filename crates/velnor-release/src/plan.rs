@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ReleaseTarget;
+use crate::{BuildPath, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
@@ -170,7 +170,32 @@ fn plan_roots(
         .collect()
 }
 
+impl BinaryPlan {
+    #[must_use]
+    pub fn build_path(&self, target: ReleaseTarget) -> BuildPath {
+        if target.is_linux() && self.libc == Libc::Musl {
+            BuildPath::Zigbuild
+        } else {
+            BuildPath::Native
+        }
+    }
+}
+
 impl ReleasePlan {
+    #[must_use]
+    pub fn zigbuild_runners(&self) -> Vec<&'static str> {
+        let mut runners = Vec::new();
+        for binary in &self.binaries {
+            for target in &binary.platforms {
+                let runner = target.runner();
+                if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
+                    runners.push(runner);
+                }
+            }
+        }
+        runners
+    }
+
     pub fn read(files: &ReleaseFiles) -> Result<ReleasePlan, ReleaseError> {
         let config = parse(files.release_toml.as_deref())?;
         check_reality(&config, files)?;

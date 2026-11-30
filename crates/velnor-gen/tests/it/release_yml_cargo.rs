@@ -22,8 +22,7 @@ fn runs(job: &Node) -> Vec<&str> {
 }
 
 #[test]
-fn release_yml_runs_cargo_from_the_release_root_with_a_fixed_target_directory_and_the_musl_compiler()
--> TestResult {
+fn release_yml_runs_zigbuild_from_the_release_root_with_a_fixed_target_directory() -> TestResult {
     let (_, tree) = two_binaries()?;
     let build = job(&tree, "build-tools-linux-x64")?;
     let cargo = steps(build)
@@ -31,17 +30,14 @@ fn release_yml_runs_cargo_from_the_release_root_with_a_fixed_target_directory_an
         .find(|step| {
             step.get("run")
                 .and_then(Node::text)
-                .is_some_and(|run| run.starts_with("cargo "))
+                .is_some_and(|run| run.starts_with("cargo zigbuild "))
         })
         .ok_or("no cargo step")?;
     assert_eq!(
         cargo.get("working-directory").and_then(Node::text),
         Some("tools")
     );
-    assert_eq!(
-        cargo.at(&["env", "TARGET_CC"]).and_then(Node::text),
-        Some("musl-gcc")
-    );
+    assert_eq!(cargo.at(&["env", "TARGET_CC"]).and_then(Node::text), None);
     let mac = job(&tree, "build-tools-macos-arm64")?;
     assert!(!runs(mac).iter().any(|run| run.contains("apt-get")),);
     let (_, root) = two_binaries()?;
@@ -70,9 +66,8 @@ fn release_yml_quotes_a_root_with_a_space_in_the_build_commands() -> TestResult 
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
-            "sudo apt-get install --yes musl-tools",
             "rustup target add x86_64-unknown-linux-musl",
-            "cargo build --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target",
+            "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target",
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-x86_64-unknown-linux-musl.tar.gz -C 'my tools/target/x86_64-unknown-linux-musl/release' tools",
         ]
     );
