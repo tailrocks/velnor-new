@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
-
 mod activity;
 mod app_token;
 mod archive_witness;
@@ -106,7 +105,6 @@ mod units;
 mod verdict;
 mod version;
 mod write_request;
-
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;

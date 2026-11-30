@@ -101,7 +101,10 @@ pub(super) fn forward() -> Result<ExitStatus, CiError> {
     .map_err(|error| CiError::new(format!("cannot configure Cargo PATH: {error}")))?;
     let config = mode::require_config(mirror_off, config)?;
     let args: Vec<_> = args.collect();
-    let pending = receipt::begin(&wrapper, config.as_deref(), mirror_off, &args);
+    let pending = selected
+        .is_none()
+        .then(|| receipt::begin(&wrapper, config.as_deref(), mirror_off, &args))
+        .flatten();
     let mut command = Command::new(directory.join(SAVED));
     receipt::strip(&mut command);
     if let Some(toolchain) = cargo.toolchain {
