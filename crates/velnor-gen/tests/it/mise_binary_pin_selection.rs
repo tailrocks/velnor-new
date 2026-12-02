@@ -35,7 +35,7 @@ fn a_tracked_mise_version_selects_a_reviewed_binary_and_its_cache_keys() -> Test
     let ci = rendered.get(&WORKFLOW_PATH).ok_or("no CI workflow")?;
     assert!(ci.contains("-mise2026.12.0-") && !ci.contains("-mise2026.11.10-"));
     let installations = mise_steps(ci)?;
-    assert!(!installations.is_empty());
+    assert_ne!(installations.len(), 0);
     for (_, with) in installations {
         assert_eq!(with["version"], new);
         assert_eq!(with["sha256"], linux_x64);
@@ -47,7 +47,7 @@ fn a_tracked_mise_version_selects_a_reviewed_binary_and_its_cache_keys() -> Test
         .files
         .insert(MISE_VERSION_PATH, new.as_bytes().to_vec());
     let installations = mise_steps(&workflow(&abstract_runner)?)?;
-    assert!(!installations.is_empty());
+    assert_ne!(installations.len(), 0);
     for (_, with) in installations {
         assert_eq!(with["version"], new);
         let digest = with["sha256"].as_str().ok_or("missing SHA-256 selection")?;
