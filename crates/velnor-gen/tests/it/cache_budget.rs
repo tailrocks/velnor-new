@@ -136,7 +136,7 @@ fn ages_are_inclusive_and_only_pr_merge_scopes_are_delta_candidates() {
 fn anchored_tools(id: u64, age: i64) -> CacheEntry {
     CacheEntry {
         key: format!(
-            "velnor-tools-Linux-X64-mise2026.11.10-{}-{id:064x}",
+            "velnor-tools-Linux-X64-mise2026.12.0-{}-{id:064x}",
             "a".repeat(64)
         ),
         ..entry(id, "other", age)

@@ -10,7 +10,7 @@ const MAIN: &str = "refs/heads/main";
 
 fn anchor_key(host: &str, lock: char, run: u64) -> String {
     format!(
-        "velnor-tools-anchor-{host}-mise2026.11.10-{}-{run}-rust-plan",
+        "velnor-tools-anchor-{host}-mise2026.12.0-{}-{run}-rust-plan",
         lock.to_string().repeat(64)
     )
 }
@@ -37,25 +37,25 @@ fn per_run_anchor_keys_have_their_own_family() {
         CacheFamily::ToolsAnchor
     );
     let before_run_suffix = format!(
-        "velnor-tools-anchor-macOS-ARM64-mise2026.11.10-{}",
+        "velnor-tools-anchor-macOS-ARM64-mise2026.12.0-{}",
         "a".repeat(64)
     );
     assert_eq!(cache_family(&before_run_suffix), CacheFamily::ToolsAnchor);
     for malformed in [
         format!(
-            "velnor-tools-anchor-Linux-X64-mise2026.11.10-{}",
+            "velnor-tools-anchor-Linux-X64-mise2026.12.0-{}",
             "a".repeat(63)
         ),
         format!(
-            "velnor-tools-anchor-Plan9-X64-mise2026.11.10-{}-7-j",
+            "velnor-tools-anchor-Plan9-X64-mise2026.12.0-{}-7-j",
             "a".repeat(64)
         ),
         format!(
-            "velnor-tools-anchor-Linux-X64-mise2026.11.10-{}-x-j",
+            "velnor-tools-anchor-Linux-X64-mise2026.12.0-{}-x-j",
             "a".repeat(64)
         ),
         format!(
-            "velnor-tools-anchor-Linux-X64-mise2026.11.10-{}-7",
+            "velnor-tools-anchor-Linux-X64-mise2026.12.0-{}-7",
             "a".repeat(64)
         ),
         "velnor-tools-anchor-Linux-X64-mise-".to_owned(),
@@ -84,7 +84,7 @@ fn anchors_of_older_lock_hashes_and_older_key_shapes_age_out_with_the_rest() {
             id,
             MAIN,
             format!(
-                "velnor-tools-anchor-Linux-X64-mise2026.11.10-{}",
+                "velnor-tools-anchor-Linux-X64-mise2026.12.0-{}",
                 lock.to_string().repeat(64)
             ),
         )
@@ -121,7 +121,7 @@ fn anchor_generations_are_counted_per_host_and_per_ref() {
 fn anchors_do_not_displace_or_count_as_tools_entries() {
     let tools = |id: u64| CacheEntry {
         key: format!(
-            "velnor-tools-Linux-X64-mise2026.11.10-{}-{id:064x}",
+            "velnor-tools-Linux-X64-mise2026.12.0-{}-{id:064x}",
             "a".repeat(64)
         ),
         last_accessed_at: NOW - 10 * DAY,
@@ -175,7 +175,7 @@ fn newest_by_created_at_wins_even_when_last_accessed_orders_differently() {
 fn run_attempt_anchor_keys_are_classified_and_age_out_with_the_per_run_keys() {
     let attempt_key = |run: u64, attempt: u64| {
         format!(
-            "velnor-tools-anchor-Linux-X64-mise2026.11.10-{}-{run}-{attempt}-rust-plan",
+            "velnor-tools-anchor-Linux-X64-mise2026.12.0-{}-{run}-{attempt}-rust-plan",
             "a".repeat(64)
         )
     };
@@ -193,7 +193,7 @@ fn run_attempt_anchor_keys_are_classified_and_age_out_with_the_per_run_keys() {
 fn only_canonical_anchor_suffixes_are_classified() {
     let lock = "a".repeat(64);
     let key = |lock: &str, suffix: &str| {
-        format!("velnor-tools-anchor-Linux-X64-mise2026.11.10-{lock}{suffix}")
+        format!("velnor-tools-anchor-Linux-X64-mise2026.12.0-{lock}{suffix}")
     };
     for canonical in ["-7-x", "-7-2-x", "-7-rust-plan", "-7-2-_job-1"] {
         assert_eq!(
