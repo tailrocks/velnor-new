@@ -12,8 +12,8 @@ const PLAN_ANCHOR: &str = "${{ needs.rust-plan.outputs.tools_anchor }}";
 pub(crate) const READ_ANCHOR: &str = "${{ steps.toolsread.outputs.anchor }}";
 const RECORDED: &str = "${{ steps.toolsrecord.outputs.digest }}";
 pub(crate) const STORES: &[&str] = &["mbx_shared_store = true\n", "mbx_shared_store = false\n"];
-pub(crate) const PREFIX: &str = "velnor-tools-anchor-${{ runner.os }}-${{ runner.arch }}-mise2026.12.0-${{ hashFiles('mise.lock') }}-";
-const TOOLS_KEY: &str = "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.12.0-${{ hashFiles('mise.lock') }}-";
+pub(crate) const PREFIX: &str = "velnor-tools-anchor-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-";
+const TOOLS_KEY: &str = "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}-";
 
 pub(crate) fn render(
     manifests: &[&str],

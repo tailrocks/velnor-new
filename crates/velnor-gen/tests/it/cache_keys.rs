@@ -51,7 +51,7 @@ fn each_family_renders_its_key_and_ordered_fallbacks() -> TestResult {
     assert_eq!(
         tools,
         RenderedKey {
-            key: format!("velnor-tools-{HOST}-mise2026.12.0-${{{{ hashFiles('mise.lock') }}}}"),
+            key: format!("velnor-tools-{HOST}-mise2026.11.10-${{{{ hashFiles('mise.lock') }}}}"),
             restore_keys: vec![],
         }
     );
