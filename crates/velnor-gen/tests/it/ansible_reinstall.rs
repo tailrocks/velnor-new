@@ -30,6 +30,46 @@ fn position(steps: &[String], marker: &str) -> Result<usize, Box<dyn Error>> {
 }
 
 #[test]
+fn pip_comes_from_a_hash_checked_wheel_so_the_runner_needs_no_pip() -> TestResult {
+    let files = expected_with_notes(&ansible_repository(
+        "---\n- hosts: all\n  tasks: []\n",
+        "ansible-configs/site.yml",
+    )?)?
+    .0;
+    let workflow = files
+        .get(&WORKFLOW_PATH)
+        .ok_or("generate did not write .github/workflows/ci.yml")?;
+    let steps = runs(workflow)?;
+    let fetch = position(&steps, "pip.whl\", \"wb\")")?;
+    let fetched = &steps[fetch];
+    assert!(
+        fetched.contains("https://files.pythonhosted.org/packages/"),
+        "{fetched}"
+    );
+    assert!(
+        fetched.contains("sha256(data).hexdigest() == \""),
+        "{fetched}"
+    );
+    assert!(fetched.contains("pip wheel hash mismatch"), "{fetched}");
+    let installs: Vec<_> = steps
+        .iter()
+        .enumerate()
+        .filter(|(_, run)| run.contains("pip install"))
+        .collect();
+    assert_eq!(installs.len(), 2, "{steps:?}");
+    for (index, run) in installs {
+        assert!(index > fetch, "{steps:?}");
+        assert!(
+            run.starts_with("PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install "),
+            "{run}"
+        );
+    }
+    let galaxy = position(&steps, "ansible.cli.galaxy")?;
+    assert!(!steps[galaxy].contains("pip.whl"), "{}", steps[galaxy]);
+    Ok(())
+}
+
+#[test]
 fn each_tool_is_installed_once_into_its_own_directory_that_the_imports_put_first() -> TestResult {
     let files = expected_with_notes(&ansible_repository(
         "---\n- hosts: all\n  tasks: []\n",
