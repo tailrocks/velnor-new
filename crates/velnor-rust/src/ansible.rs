@@ -20,8 +20,10 @@ pub(super) const LAYOUT: &str = "ansible-configs/";
 const REQUIREMENTS_TXT: RepoPath = RepoPath::from_static("ansible-configs/requirements.txt");
 const REQUIREMENTS_YAML: RepoPath = RepoPath::from_static("ansible-configs/requirements.yaml");
 const OTHER_PINS: &str = "python3 -c 'open(__import__(\"os\").environ[\"RUNNER_TEMP\"] + \"/ansible-requirements.txt\", \"w\").write(__import__(\"re\").sub(r\"(?m)^[ \\t]*ansible-core==[^\\n]*\\n?\", \"\", __import__(\"re\").sub(r\"(?m)^[ \\t]*ansible-lint==[^\\n]*\\n?\", \"\", __import__(\"re\").sub(r\"\\\\[ \\t]*\\r?\\n\", \" \", open(\"ansible-configs/requirements.txt\").read()))))'";
-const INSTALL_OTHERS: &str = "python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible\" -r \"$RUNNER_TEMP/ansible-requirements.txt\"";
-const INSTALL_TOOLS: &str = "python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible-tools\" -r \"$RUNNER_TEMP/ansible-tools.txt\"";
+const PIP_WHEEL: &str = "https://files.pythonhosted.org/packages/62/36/a3aed958d60531cb442b7ab4596cda7b3621cfb916f8ae1d6769795c7dc1/pip-26.2-py3-none-any.whl";
+const PIP_SHA256: &str = "931c303696af6fa3417112103b1cad26890e5a07eccb5b99783700e33f2b8aad";
+const INSTALL_OTHERS: &str = "PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible\" -r \"$RUNNER_TEMP/ansible-requirements.txt\"";
+const INSTALL_TOOLS: &str = "PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible-tools\" -r \"$RUNNER_TEMP/ansible-tools.txt\"";
 const HOOKS: &str = "python3 -c '(lambda d: (d.mkdir(parents=True, exist_ok=True), (d/\"sitecustomize.py\").write_text(\"\"), (d/\"usercustomize.py\").write_text(\"\")))(__import__(\"pathlib\").Path(__import__(\"os\").environ[\"RUNNER_TEMP\"])/\"ansible-clean\")'";
 const PREFIX: &str = "PYTHONPATH=\"$RUNNER_TEMP/ansible-clean:$RUNNER_TEMP/ansible-tools:$RUNNER_TEMP/ansible\" PATH=\"$PATH:$RUNNER_TEMP/ansible-tools/bin:$RUNNER_TEMP/ansible/bin\"";
 const RUN_LIMIT: usize = 2000;
@@ -79,6 +81,10 @@ fn ansible_job(facts: &RepoFacts, playbooks: &[RepoPath], tool_pins: &str) -> Jo
         run: OTHER_PINS.to_owned(),
     }));
     ansible.steps.push(step(StepKind::Ansible {
+        name: "Fetch pinned pip".to_owned(),
+        run: fetch_pip(),
+    }));
+    ansible.steps.push(step(StepKind::Ansible {
         name: "Install Ansible requirements".to_owned(),
         run: INSTALL_OTHERS.to_owned(),
     }));
@@ -107,6 +113,12 @@ fn ansible_job(facts: &RepoFacts, playbooks: &[RepoPath], tool_pins: &str) -> Jo
         run: prefixed("python3 -m ansiblelint ansible-configs"),
     }));
     ansible
+}
+
+fn fetch_pip() -> String {
+    format!(
+        "python3 -c '(lambda data: (__import__(\"hashlib\").sha256(data).hexdigest() == \"{PIP_SHA256}\" or __import__(\"sys\").exit(\"pip wheel hash mismatch\"), open(__import__(\"os\").environ[\"RUNNER_TEMP\"] + \"/pip.whl\", \"wb\").write(data)))(__import__(\"urllib.request\").request.urlopen(\"{PIP_WHEEL}\", timeout=60).read())'"
+    )
 }
 
 fn prefixed(command: &str) -> String {
