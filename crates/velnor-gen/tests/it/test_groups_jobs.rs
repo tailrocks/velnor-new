@@ -27,7 +27,7 @@ fn a_group_renders_as_a_test_job_with_its_own_limits_and_steps() -> TestResult {
     let group = job(&workflow, "rust-test-database")?;
     let runs_on = group["runs-on"].as_str().unwrap_or_default();
     assert!(
-        runs_on.contains("head.repo.full_name == github.repository")
+        runs_on.contains("!startsWith(github.event_name, 'pull_request')")
             && runs_on.contains("'velnor-box'")
             && runs_on.contains("'ubuntu-latest'"),
         "{runs_on}"

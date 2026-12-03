@@ -19,11 +19,20 @@ const RELEASE_HELPER_MINT: (u64, u64, u64) = (0, 1, 112);
 mod fetch_step;
 pub(crate) mod release_asset_steps;
 
-/// The condition for creating an App token: a merge queue entry that `check` allowed, or a run
-/// that is not a fork pull request and not a bot's.
-pub(crate) fn token_allowed(check: &str) -> String {
+/// The condition for restoring a private cache: a merge queue entry that `check` allowed, or a
+/// run that is not a fork pull request and not a bot's.
+pub(crate) fn restore_allowed(check: &str) -> String {
     format!(
         "(github.event_name == 'merge_group' && steps.{check}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))"
+    )
+}
+
+/// The condition for creating an App token: a merge queue entry that `check` allowed, or an event
+/// that is not a pull request. No pull request event reaches the App private key, because the
+/// workflow file it runs is the one of the pull request.
+pub(crate) fn token_allowed(check: &str) -> String {
+    format!(
+        "(github.event_name == 'merge_group' && steps.{check}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && !startsWith(github.event_name, 'pull_request'))"
     )
 }
 
@@ -56,7 +65,7 @@ pub(crate) fn repository_conditions(step: &Step) -> Vec<String> {
     }
     let mut conditions = vec![PRIVATE_REPOSITORY.to_owned()];
     if matches!(step.kind, StepKind::CacheRestore(_)) {
-        conditions.push(format!("({})", token_allowed(CHECK_STEP)));
+        conditions.push(format!("({})", restore_allowed(CHECK_STEP)));
     }
     conditions
 }

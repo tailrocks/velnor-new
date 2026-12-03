@@ -9,7 +9,7 @@ use crate::declared_fixture::{TestResult, job, refusal, rendered, workflow};
 use crate::yaml_tree::Node;
 
 const ON_PULL_REQUEST: &str = "[workflow.on.pull_request]\ntypes = [\"opened\"]\n";
-const FENCE: &str = "github.event.pull_request.head.repo.full_name == github.repository";
+const FENCE: &str = "!startsWith(github.event_name, 'pull_request')";
 
 fn build(header: &str, matrix: &str) -> String {
     workflow(

@@ -250,6 +250,36 @@ fn fence(file: &str, label: &str, raw: &RawWorkflow) -> Result<(), WorkflowsErro
     Ok(())
 }
 
+pub(crate) fn pr_runner(
+    file: &str,
+    label: &str,
+    runner: &str,
+    raw: &RawWorkflow,
+) -> Result<String, WorkflowsError> {
+    let label = runner_label_of(file, label).or_else(|_| {
+        refuse(format!(
+            "the pr_runner {label:?} of {file} must be a label of letters, digits, dashes, underscores and dots"
+        ))
+    })?;
+    let pools = [Some(runner), raw.scale_set_runner.as_deref()];
+    let same_pool = pools
+        .into_iter()
+        .flatten()
+        .any(|pool| pool.eq_ignore_ascii_case(&label));
+    let compatible =
+        lock_platform(&label).is_some() && lock_platform(&label) == lock_platform(runner);
+    let trusted = raw
+        .trusted_runner
+        .as_deref()
+        .is_some_and(|trusted| trusted.eq_ignore_ascii_case(&label));
+    if trusted || !(same_pool || compatible) {
+        return refuse(format!(
+            "the pr_runner {label} of {file} must be the runner or scale_set_runner of the workflow, or a label with the platform of the runner, and cannot be the trusted_runner"
+        ));
+    }
+    Ok(label)
+}
+
 pub(crate) fn pool(
     file: &str,
     runner: &str,

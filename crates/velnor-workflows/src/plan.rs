@@ -27,6 +27,7 @@ pub struct Workflow {
     /// True only when `hosted = true` was declared for `runner`.
     pub hosted: bool,
     pub fork_runner: String,
+    pub pr_runner: Option<String>,
     pub trusted: Option<TrustedPool>,
     pub condition: Option<String>,
     pub concurrency: Option<Concurrency>,

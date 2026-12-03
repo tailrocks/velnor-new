@@ -16,12 +16,12 @@ fn is_phase(step: &serde_json::Value) -> bool {
     step["id"] == "private-token" || step["id"] == "private-check" || is_fetch(step)
 }
 
-/// A PR run on a same-repository branch by a person, after the setup steps passed and the
-/// sources cache missed (the action leaves `cache-hit` empty on a miss).
-fn pull_request(path: &str) -> Value {
+/// A push by a person, after the setup steps passed and the sources cache missed (the action
+/// leaves `cache-hit` empty on a miss).
+fn push(path: &str) -> Value {
     let text = |value: &str| Value::Str(value.to_owned());
     match path {
-        "github.event_name" => text("pull_request"),
+        "github.event_name" => text("push"),
         "github.repository" | "github.event.pull_request.head.repo.full_name" => text("o/r"),
         "github.actor" | "github.event.pull_request.user.login" => text("alice"),
         "steps.plan.outputs.rust_root_mode" => text("all"),
@@ -58,10 +58,7 @@ fn a_failed_format_step_does_not_skip_the_private_token_and_the_fetch() -> TestR
                 "a failed earlier step (Format) would skip this one while the compile steps still run offline: {guard}"
             );
             if step["id"] != "private-check" {
-                assert!(
-                    evaluate(guard, &|path| Ok(pull_request(path)))?.truthy(),
-                    "{guard}"
-                );
+                assert!(evaluate(guard, &|path| Ok(push(path)))?.truthy(), "{guard}");
             }
         }
     }

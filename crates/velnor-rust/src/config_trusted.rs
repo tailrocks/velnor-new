@@ -24,6 +24,7 @@ pub(crate) struct Declared<'a> {
     pub(crate) explicit_runner: bool,
     pub(crate) hosted: Option<bool>,
     pub(crate) fork_runner: Option<String>,
+    pub(crate) pr_runner: Option<String>,
     pub(crate) trusted_runner: Option<String>,
     pub(crate) crates_mirror: Option<RawCratesMirror>,
     pub(crate) test_groups: &'a [TestGroup],
@@ -34,6 +35,7 @@ pub(crate) struct Runners {
     pub(crate) crates_mirror: Option<CratesMirror>,
     pub(crate) hosted: HostedRunners,
     pub(crate) fork: RunnerLabel,
+    pub(crate) pr: Option<RunnerLabel>,
     pub(crate) trusted: TrustedRunners,
 }
 
@@ -62,16 +64,27 @@ impl Declared<'_> {
             (self.test_groups, self.test_lanes),
         )?;
         let fork_runner = crate::config_fork::fork_runner(self.fork_runner, self.runner)?;
+        let pr_runner = crate::config_fork::pr_runner(self.pr_runner.clone(), self.runner)?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
             (self.runner, &fork_runner, &hosted_runners),
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
         )?;
+        if pr_runner
+            .as_ref()
+            .is_some_and(|pr| trusted_runners.labels().any(|trusted| same(trusted, pr)))
+        {
+            return Err(Reason::InvalidValue {
+                key: "pr_runner",
+                value: self.pr_runner.unwrap_or_default(),
+            });
+        }
         Ok(Runners {
             crates_mirror,
             hosted: hosted_runners.with_key_written(hosted_key),
             fork: fork_runner,
+            pr: pr_runner,
             trusted: trusted_runners,
         })
     }

@@ -91,6 +91,7 @@ pub(crate) fn rendered_job(
             )),
             runs_on: job.runs_on.as_str().to_owned(),
             fork_runner: crate::workflow::fork_runner(job, plan),
+            pr_runner: crate::workflow::pr_runner(job, plan),
             trusted_runner: crate::workflow::trusted_runner(job, plan),
             permissions: permission_pairs(&job.permissions),
             timeout_minutes: job.timeout_minutes,

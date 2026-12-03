@@ -23,7 +23,7 @@ use crate::steps::{
     ATTEST_BUILD_PROVENANCE, CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE,
     UPLOAD_ARTIFACT, install_helper,
 };
-use crate::workflow::{SAME_REPOSITORY, ShellcheckMarks, yaml_concurrency, yaml_job};
+use crate::workflow::{NOT_PULL_REQUEST, ShellcheckMarks, yaml_concurrency, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 
 const SELF_REPOSITORY_IGNORE: &str = "zizmor: ignore[self-repository]";
@@ -134,7 +134,15 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
             .flat_map(|call| call_values(&call.with))
             .collect(),
         runs_on_axis: job.matrix_runner.as_ref().map(|runner| runner.axis.clone()),
+        hosted_axis_values: job
+            .matrix_runner
+            .iter()
+            .flat_map(|runner| runner.labels.iter())
+            .filter(|(_, hosted)| *hosted)
+            .map(|(label, _)| label.clone())
+            .collect(),
         fork_runner: (!job.hosted).then(|| workflow.fork_runner.clone()),
+        pr_runner: workflow.pr_runner.clone(),
         trusted_runner: trusted_runner(workflow, job),
         permissions: job.permissions.clone(),
         no_permissions: job.permissions.is_empty(),
@@ -227,13 +235,13 @@ fn matrix_output_guard(job: &Job, condition: Option<String>) -> Option<String> {
     )
 }
 
-/// A call job has no `runs-on` to put the fork fallback on, and the callee may run on a
-/// self-hosted runner, so a pull request from a fork skips the call.
+/// A call job has no `runs-on` to put the hosted fallback on, and the callee may run on a
+/// self-hosted runner, so every pull request skips the call.
 fn call_fence(job: &Job, condition: Option<String>) -> Option<String> {
     if job.call.is_none() {
         return condition;
     }
-    all_conditions(Some(format!("${{{{ {SAME_REPOSITORY} }}}}")), condition)
+    all_conditions(Some(format!("${{{{ {NOT_PULL_REQUEST} }}}}")), condition)
 }
 
 fn call_path(target: &CallTarget) -> String {

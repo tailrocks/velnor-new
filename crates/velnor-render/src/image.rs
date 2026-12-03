@@ -58,6 +58,8 @@ pub struct ImageWorkflow<'a> {
     pub branch: &'a str,
     pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
+    pub pull_request_runner: Option<&'a RunnerLabel>,
+    pub pr_runner: Option<&'a RunnerLabel>,
     pub control_runner: Option<&'a RunnerLabel>,
     pub private: Option<&'a PrivateSources>,
     pub mirror: Option<&'a CratesMirror>,
@@ -70,6 +72,14 @@ impl ImageWorkflow<'_> {
     pub(crate) fn control_runner(&self) -> String {
         self.control_runner
             .map_or_else(|| HOSTED_RUNNER.to_owned(), ToString::to_string)
+    }
+
+    pub(crate) fn pull_request_runner(&self) -> Option<String> {
+        self.pull_request_runner.map(ToString::to_string)
+    }
+
+    pub(crate) fn pr_runner(&self) -> Option<String> {
+        self.pr_runner.map(ToString::to_string)
     }
 
     pub(crate) fn publish_runner(&self, build: &ImageBuild<'_>) -> String {

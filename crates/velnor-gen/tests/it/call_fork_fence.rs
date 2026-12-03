@@ -4,7 +4,7 @@
 use crate::declared_fixture::{TestResult, job, rendered_file};
 use crate::yaml_tree::Node;
 
-pub(crate) const FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+pub(crate) const FENCE: &str = "!startsWith(github.event_name, 'pull_request')";
 
 const LOCAL: &str = "./.github/workflows/hand-written.yml";
 const PINNED: &str =
@@ -15,27 +15,12 @@ pub(crate) fn fence_expression() -> String {
     format!("${{{{ {FENCE} }}}}")
 }
 
-/// Evaluates the fence for an event: the same condition GitHub evaluates for the job.
-fn fence_allows(event_name: &str, head_repository: &str, repository: &str) -> bool {
+fn fence_allows(event_name: &str) -> bool {
     let is_pull_request = event_name.starts_with("pull_request");
-    let same = head_repository == repository;
-    let substituted = FENCE
-        .replace(
-            "startsWith(github.event_name, 'pull_request')",
-            &is_pull_request.to_string(),
-        )
-        .replace(
-            "github.event.pull_request.head.repo.full_name == github.repository",
-            &same.to_string(),
-        );
-    substituted
-        .trim_matches(|c| c == '(' || c == ')')
-        .split("||")
-        .any(|term| match term.trim() {
-            "true" | "!false" => true,
-            "false" | "!true" => false,
-            other => unreachable!("{other}"),
-        })
+    FENCE.replace(
+        "startsWith(github.event_name, 'pull_request')",
+        &is_pull_request.to_string(),
+    ) == "!false"
 }
 
 /// A callable workflow with one call job of each callee kind, one with an `if`, and a declared leaf.
@@ -46,22 +31,18 @@ fn config(on: &str) -> String {
 }
 
 #[test]
-fn the_fence_lets_a_same_repository_event_through_and_stops_a_fork_pull_request() {
+fn the_fence_lets_an_event_that_is_not_a_pull_request_through_and_stops_every_pull_request() {
     for event in ["push", "workflow_dispatch", "schedule", "merge_group"] {
-        assert!(fence_allows(event, "", "a/b"), "{event}");
+        assert!(fence_allows(event), "{event}");
     }
     for event in ["pull_request", "pull_request_target"] {
-        assert!(fence_allows(event, "a/b", "a/b"), "{event}");
-        assert!(!fence_allows(event, "fork/b", "a/b"), "{event}");
-        assert!(
-            !fence_allows(event, "", "a/b"),
-            "{event} from a deleted fork"
-        );
+        assert!(!fence_allows(event), "{event}");
     }
 }
 
 #[test]
-fn a_call_job_of_every_callee_kind_in_a_callable_workflow_is_skipped_for_a_fork() -> TestResult {
+fn a_call_job_of_every_callee_kind_in_a_callable_workflow_is_skipped_for_a_pull_request()
+-> TestResult {
     let tree = rendered_file(&config("[workflow.on]\nworkflow_call = true"), "caller")?;
     for id in ["local", "pinned", "declared"] {
         let condition = job(&tree, id)?
@@ -74,7 +55,7 @@ fn a_call_job_of_every_callee_kind_in_a_callable_workflow_is_skipped_for_a_fork(
 }
 
 #[test]
-fn a_declared_call_from_a_pull_request_workflow_is_skipped_for_a_fork() -> TestResult {
+fn a_declared_call_from_a_pull_request_workflow_is_skipped() -> TestResult {
     let config = config("[workflow.on.pull_request]\ntypes = [\"opened\"]");
     let config = config
         .split("[[workflow.job]]\nid = \"local\"")

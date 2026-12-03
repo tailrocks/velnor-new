@@ -74,12 +74,12 @@ pub(crate) fn events() -> Vec<(Event, &'static str)> {
         (event("workflow_dispatch", "refs/heads/feature"), NORMAL),
         (
             pull("pull_request", "refs/pull/7/merge", REPOSITORY),
-            NORMAL,
+            FORK_RUNNER,
         ),
         (pull("pull_request", "refs/pull/7/merge", FORK), FORK_RUNNER),
         (
             pull("pull_request_target", "refs/heads/main", REPOSITORY),
-            NORMAL,
+            FORK_RUNNER,
         ),
         (
             pull("pull_request_target", "refs/heads/main", FORK),
@@ -87,7 +87,7 @@ pub(crate) fn events() -> Vec<(Event, &'static str)> {
         ),
         (
             pull("pull_request_review", "refs/pull/7/merge", REPOSITORY),
-            NORMAL,
+            FORK_RUNNER,
         ),
         (
             event("merge_group", "refs/heads/gh-readonly-queue/main/pr-7"),

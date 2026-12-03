@@ -135,8 +135,7 @@ fn the_token_is_read_only_scoped_to_the_listed_repositories_fork_fenced_and_skip
         assert!(token["with"].get("skip-token-revoke").is_none(), "{token}");
         let guard = token["if"].as_str().unwrap_or_default();
         for needle in [
-            "github.event.pull_request.head.repo.full_name == github.repository",
-            "!endsWith(github.actor, '[bot]')",
+            "!startsWith(github.event_name, 'pull_request')",
             "steps.release-assets-check.outputs.allowed == 'true'",
             "steps.release-asset-0.outputs.cache-hit != 'true' || steps.release-asset-1.outputs.cache-hit != 'true'",
         ] {

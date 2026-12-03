@@ -32,7 +32,7 @@ fn refused(config: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 fn is_fenced(runs_on: &str) -> bool {
-    runs_on.contains("github.event.pull_request.head.repo.full_name == github.repository")
+    runs_on.contains("!startsWith(github.event_name, 'pull_request') && ")
 }
 
 #[test]

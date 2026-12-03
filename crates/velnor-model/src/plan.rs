@@ -49,6 +49,7 @@ pub struct WorkflowPlan {
     pub concurrency: Concurrency,
     pub permissions: Permissions,
     pub fork_runner: RunnerLabel,
+    pub pr_runner: Option<RunnerLabel>,
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
     pub jobs: Vec<Job>,
