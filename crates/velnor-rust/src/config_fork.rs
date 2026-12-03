@@ -37,6 +37,30 @@ pub(crate) fn fork_runner(
     }
 }
 
+pub(crate) fn pr_runner(
+    configured: Option<String>,
+    runner: &RunnerLabel,
+) -> Result<Option<RunnerLabel>, Reason> {
+    let Some(label) = configured else {
+        return Ok(None);
+    };
+    let invalid = || Reason::InvalidValue {
+        key: "pr_runner",
+        value: label.clone(),
+    };
+    let pr = RunnerLabel::new(label.clone()).map_err(|_| invalid())?;
+    let same_pool = pr.as_str().eq_ignore_ascii_case(runner.as_str());
+    let compatible = match lock_platform(runner) {
+        Some(primary) => lock_platform(&pr).as_ref() == Some(&primary),
+        None => false,
+    };
+    if expression_safe(&pr) && (same_pool || compatible) {
+        Ok(Some(pr))
+    } else {
+        Err(invalid())
+    }
+}
+
 pub(crate) fn expression_safe(runner: &RunnerLabel) -> bool {
     runner
         .as_str()

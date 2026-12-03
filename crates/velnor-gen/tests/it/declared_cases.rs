@@ -160,7 +160,7 @@ fn the_scale_set_job_keeps_the_fork_fence_and_the_hosted_job_has_none() -> TestR
             .and_then(Node::text)
             .ok_or("no runs-on")?;
         assert!(
-            runs_on.contains("github.event.pull_request.head.repo.full_name == github.repository")
+            runs_on.contains("!startsWith(github.event_name, 'pull_request') && ")
                 && runs_on.contains("'ubuntu-26.04-scale-set'")
                 && runs_on.contains("'ubuntu-24.04'"),
             "{runs_on}"

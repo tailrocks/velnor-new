@@ -159,8 +159,48 @@ fn a_hosted_runner_has_no_fork_fence_and_a_self_hosted_one_has() -> TestResult {
         .get("runs-on")
         .and_then(Node::text)
         .ok_or("no runs-on")?;
-    assert!(runs_on.contains("github.event.pull_request.head.repo.full_name == github.repository"));
+    assert!(runs_on.contains("!startsWith(github.event_name, 'pull_request')"));
     assert!(runs_on.contains("'velnor-linux'") && runs_on.contains("'ubuntu-24.04'"));
+    Ok(())
+}
+
+#[test]
+fn pr_runner_admits_same_repository_pull_requests_to_a_declared_pool_and_is_checked() -> TestResult
+{
+    let on = "[workflow.on.pull_request]\ntypes = [\"opened\"]\n";
+    for (pr_runner, expected) in [
+        (
+            "velnor-linux",
+            "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'velnor-linux' || 'ubuntu-24.04'",
+        ),
+        (
+            "velnor-linux-pr",
+            "!startsWith(github.event_name, 'pull_request') && 'velnor-linux' || github.event.pull_request.head.repo.full_name == github.repository && 'velnor-linux-pr' || 'ubuntu-24.04'",
+        ),
+    ] {
+        let tree = rendered(&workflow(
+            &format!(
+                "runner = \"velnor-linux\"\nfork_runner = \"ubuntu-24.04\"\npr_runner = \"{pr_runner}\""
+            ),
+            on,
+            JOB,
+        ))?;
+        let runs_on = job(&tree, "check")?
+            .get("runs-on")
+            .and_then(Node::text)
+            .ok_or("no runs-on")?;
+        assert_eq!(runs_on, format!("${{{{ {expected} }}}}"), "{pr_runner}");
+    }
+    for pr_runner in ["macos-15", "x'y", "velnor-trusted"] {
+        let message = refusal(&workflow(
+            &format!(
+                "runner = \"velnor-linux\"\ntrusted_runner = \"velnor-trusted\"\npr_runner = \"{pr_runner}\""
+            ),
+            on,
+            JOB,
+        ))?;
+        assert!(message.contains("pr_runner"), "{pr_runner}: {message}");
+    }
     Ok(())
 }
 

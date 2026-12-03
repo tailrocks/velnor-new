@@ -79,6 +79,8 @@ pub(crate) fn check_job(
         })),
         permissions: permissions(&[("contents", "read")]),
         runs_on: workflow.runner.to_string(),
+        fork_runner: workflow.pull_request_runner(),
+        pr_runner: workflow.pr_runner(),
         timeout_minutes: CHECK_TIMEOUT_MINUTES,
         steps,
         ..RenderedJob::default()

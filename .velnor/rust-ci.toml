@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 runner = "ubuntu-26.04-scale-set"
+pr_runner = "ubuntu-26.04-scale-set"
 required_check = "Required"
 mbx_shared_store = true
 docs = "always"

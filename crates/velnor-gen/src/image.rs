@@ -82,6 +82,9 @@ pub(crate) fn image_workflow(
         branch: &facts.config.default_branch,
         required_check: &facts.config.required_check,
         runner: &facts.config.runner,
+        pull_request_runner: (!facts.config.hosted_runners.contains(&facts.config.runner))
+            .then_some(&facts.config.fork_runner),
+        pr_runner: facts.config.pr_runner.as_ref(),
         control_runner: images
             .first()
             .and_then(|image| image.control_runner.as_ref()),

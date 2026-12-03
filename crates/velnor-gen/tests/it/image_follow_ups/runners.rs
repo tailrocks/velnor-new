@@ -63,9 +63,37 @@ fn registry_jobs_run_on_the_publish_pool_and_pull_request_code_on_the_payload_po
                 assert_eq!(job["runs-on"], PUBLISH_POOL, "{name} {id}");
             }
             if payload {
-                assert_eq!(job["runs-on"], POOL, "{name} {id}");
+                assert_eq!(
+                    job["runs-on"],
+                    format!(
+                        "${{{{ !startsWith(github.event_name, 'pull_request') && '{POOL}' || 'ubuntu-latest' }}}}"
+                    ),
+                    "{name} {id}"
+                );
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn pr_runner_lets_same_repository_pull_requests_build_images_on_the_pool() -> TestResult {
+    let view = edited("image-plain", |text| {
+        text.replace(
+            "hosted = false\n",
+            "hosted = false\npr_runner = \"ubuntu-26.04-scale-set\"\n",
+        )
+    })?;
+    let workflow = image(&view)?;
+    let expected = format!(
+        "${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{POOL}' || 'ubuntu-latest' }}}}"
+    );
+    for part in ["build", "check"] {
+        assert_eq!(
+            workflow["jobs"][format!("image-{}-{part}", name_of("image-plain"))]["runs-on"],
+            expected,
+            "{part}"
+        );
     }
     Ok(())
 }

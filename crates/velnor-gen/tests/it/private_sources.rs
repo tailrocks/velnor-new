@@ -108,11 +108,10 @@ fn assert_phase(
         }),
         "{job}"
     );
-    assert!(
-        create["if"]
-            .as_str()
-            .is_some_and(|guard| guard.contains("head.repo.full_name == github.repository"))
-    );
+    assert!(create["if"].as_str().is_some_and(|guard| {
+        guard.contains("!startsWith(github.event_name, 'pull_request')")
+            && !guard.contains("head.repo.full_name")
+    }));
     Ok(())
 }
 
@@ -252,7 +251,7 @@ fn an_exact_sources_hit_skips_the_token_and_the_fetch_and_a_partial_hit_fetches(
             }
             assert!(misses(guard, &[])?, "{guard}");
         }
-        assert!(guards[0].contains("head.repo.full_name == github.repository"));
+        assert!(guards[0].contains("!startsWith(github.event_name, 'pull_request')"));
         assert_eq!(steps[token - 1]["id"], "private-check", "{job}");
     }
     assert!(checked > 0, "{text}");
@@ -339,7 +338,7 @@ fn a_merge_queue_entry_gets_the_token_only_when_the_check_before_it_allows_it() 
             "{guard}"
         );
         assert!(
-            guard.contains("github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')))"),
+            guard.contains("github.event_name != 'merge_group' && !startsWith(github.event_name, 'pull_request')"),
             "{guard}"
         );
         assert_eq!(job["permissions"]["pull-requests"], "read", "{job}");

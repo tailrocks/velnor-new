@@ -93,7 +93,9 @@ pub struct RenderedJob {
     pub runs_on: String,
     /// When set, `runs-on` is `matrix.<axis>` and `runs_on` is unused.
     pub runs_on_axis: Option<String>,
+    pub hosted_axis_values: Vec<String>,
     pub fork_runner: Option<String>,
+    pub pr_runner: Option<String>,
     pub trusted_runner: Option<RenderedTrusted>,
     pub timeout_minutes: u16,
     pub continue_on_error: bool,

@@ -13,6 +13,7 @@ impl Default for RustCiConfig {
         Self {
             runner: RunnerLabel::from_static("ubuntu-latest"),
             fork_runner: RunnerLabel::from_static("ubuntu-latest"),
+            pr_runner: None,
             hosted_runners: HostedRunners::new(vec![RunnerLabel::from_static("ubuntu-latest")]),
             trusted_runners: TrustedRunners::default(),
             crates_mirror: None,

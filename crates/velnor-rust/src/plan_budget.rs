@@ -155,6 +155,7 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
         },
         permissions: Permissions(BTreeMap::from([(PermissionScope::Contents, Access::Read)])),
         fork_runner: facts.config.fork_runner.clone(),
+        pr_runner: facts.config.pr_runner.clone(),
         hosted_runners: facts.config.hosted_runners.clone(),
         trusted_runners: facts.config.trusted_runners.clone(),
         jobs,

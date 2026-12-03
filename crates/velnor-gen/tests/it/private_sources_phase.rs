@@ -109,8 +109,33 @@ fn the_phase_runs_when_any_direct_harness_runs_not_only_the_first_one() -> TestR
     Ok(())
 }
 
+fn token_guard_allows(
+    guard: &str,
+    event: &str,
+    head: Option<&str>,
+    actor: &str,
+) -> Result<bool, String> {
+    let text = |value: &str| Ok(velnor_test_support::gh_expr::Value::Str(value.to_owned()));
+    let resolve = |name: &str| -> Result<velnor_test_support::gh_expr::Value, String> {
+        match name {
+            "github.event_name" => text(event),
+            "github.actor" | "github.event.pull_request.user.login" => text(actor),
+            "github.repository" => text("owner/repo"),
+            "github.event.pull_request.head.repo.full_name" => text(head.unwrap_or_default()),
+            "steps.private-check.outputs.allowed" => text("true"),
+            "steps.plan.outputs.rust_root_mode" => text("all"),
+            other if other.ends_with(".outcome") => text("success"),
+            other if other.starts_with("steps.") || other.starts_with("needs.") => {
+                Ok(velnor_test_support::gh_expr::Value::Null)
+            }
+            other => Err(format!("unknown context {other}")),
+        }
+    };
+    Ok(velnor_test_support::gh_expr::evaluate(guard, &resolve)?.truthy())
+}
+
 #[test]
-fn bot_pull_requests_get_no_token_and_the_fetch_learns_the_server() -> TestResult {
+fn no_pull_request_event_mints_the_app_token_and_the_fetch_learns_the_server() -> TestResult {
     let repo = private_repo(&["Cargo.toml"], SECTION, "0.1.88")?;
     let mut checked = 0;
     for job in jobs(&workflow(&repo)?)? {
@@ -118,11 +143,24 @@ fn bot_pull_requests_get_no_token_and_the_fetch_learns_the_server() -> TestResul
             if step["id"] == "private-token" {
                 checked += 1;
                 let guard = step["if"].as_str().unwrap_or_default();
-                for bot in [
-                    "!endsWith(github.actor, '[bot]')",
-                    "!endsWith(github.event.pull_request.user.login, '[bot]')",
-                ] {
-                    assert!(guard.contains(bot), "{guard}");
+                for event in ["push", "schedule", "workflow_dispatch", "merge_group"] {
+                    assert!(
+                        token_guard_allows(guard, event, None, "alice")?,
+                        "{event}: {guard}"
+                    );
+                }
+                for event in ["pull_request", "pull_request_target", "pull_request_review"] {
+                    for (head, actor) in [
+                        (Some("owner/repo"), "alice"),
+                        (Some("owner/repo"), "dependabot[bot]"),
+                        (Some("fork/repo"), "alice"),
+                        (None, "alice"),
+                    ] {
+                        assert!(
+                            !token_guard_allows(guard, event, head, actor)?,
+                            "{event} {head:?} {actor}: {guard}"
+                        );
+                    }
                 }
             }
             if step["run"]

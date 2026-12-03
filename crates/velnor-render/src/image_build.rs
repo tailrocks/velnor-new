@@ -215,6 +215,8 @@ pub(crate) fn build_job(
         },
         permissions: permissions(&build_scopes(workflow)),
         runs_on: workflow.runner.to_string(),
+        fork_runner: workflow.pull_request_runner(),
+        pr_runner: workflow.pr_runner(),
         timeout_minutes: group
             .members
             .iter()

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-//! A job that a fork pull request can reach must not run on a self-hosted runner.
+//! A job that a pull request can reach must not run on a self-hosted runner.
 //! This walks every rendered job instead of naming the renderer paths, so a path that is
 //! added later and forgets the fence fails here.
 
@@ -18,7 +18,7 @@ use crate::release_fixture::release_view;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const RUNS_ON_FENCE: &str = "github.event.pull_request.head.repo.full_name == github.repository";
+const RUNS_ON_FENCE: &str = "!startsWith(github.event_name, 'pull_request')";
 const EVENTS: &[&str] = &["pull_request", "pull_request_target", "workflow_call"];
 
 fn github_hosted(label: &str) -> bool {
@@ -29,7 +29,7 @@ fn github_hosted(label: &str) -> bool {
     })
 }
 
-/// Whether a fork pull request that reaches `job` is kept off a self-hosted runner.
+/// Whether a pull request that reaches `job` is kept off a self-hosted runner.
 fn fenced(job: &serde_json::Value) -> bool {
     let condition = job["if"].as_str().unwrap_or_default();
     if job.get("uses").is_some() {
@@ -137,7 +137,7 @@ fn every_job_of_every_sample_that_a_pull_request_reaches_is_fenced() -> TestResu
     }
     assert!(
         found.is_empty(),
-        "jobs a fork pull request reaches without the fence: {found:#?}"
+        "jobs a pull request reaches without the fence: {found:#?}"
     );
     Ok(())
 }

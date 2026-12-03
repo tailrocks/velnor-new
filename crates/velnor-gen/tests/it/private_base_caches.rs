@@ -127,7 +127,11 @@ fn the_helpers_verdict_gates_every_restore_and_every_save_of_the_base_caches() -
         "Create a read-only token for the private repositories",
     )
     .ok_or("no token step")?;
-    assert!(token.contains(TRUSTED_PULL_REQUEST), "{token}");
+    assert!(
+        token.contains("!startsWith(github.event_name, ''pull_request'')")
+            && !token.contains(TRUSTED_PULL_REQUEST),
+        "{token}"
+    );
     for gated_save in [
         "velnor-ci inputs save",
         "Decide whether to save the build directory",

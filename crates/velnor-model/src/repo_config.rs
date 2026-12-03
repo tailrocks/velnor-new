@@ -24,6 +24,7 @@ use crate::trusted::TrustedRunners;
 pub struct RustCiConfig {
     pub runner: RunnerLabel,
     pub fork_runner: RunnerLabel,
+    pub pr_runner: Option<RunnerLabel>,
     /// Labels declared `hosted = true`; every other runner is self-hosted and fenced.
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,

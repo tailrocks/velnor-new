@@ -5,12 +5,13 @@ use velnor_model::looks_github_hosted;
 
 use crate::facts::TestResult;
 use crate::pipeline::{view, workflow};
+use crate::trusted_events::{Event, REPOSITORY, events, runs_on};
 
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
 
 fn fenced(scale_set: &str, fork: &str) -> String {
     format!(
-        "${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{scale_set}' || '{fork}' }}}}"
+        "${{{{ !startsWith(github.event_name, 'pull_request') && '{scale_set}' || '{fork}' }}}}"
     )
 }
 
@@ -23,7 +24,7 @@ fn jobs(
 }
 
 #[test]
-fn every_self_hosted_job_runs_on_a_hosted_runner_for_fork_pull_requests() -> TestResult {
+fn every_self_hosted_job_runs_on_a_hosted_runner_for_every_pull_request() -> TestResult {
     for shape in [
         "",
         "shape = 'one-job'\n",
@@ -104,6 +105,94 @@ fn unknown_primary_platform_accepts_only_a_linux_x64_fork_runner() -> TestResult
             .ok_or_else(|| format!("fork_runner {fork_runner} accepted"))?
             .to_string();
         assert!(error.contains("fork_runner"), "{error}");
+    }
+    Ok(())
+}
+
+fn runs_on_each_event(config: &str, expected: impl Fn(&Event) -> &'static str) -> TestResult {
+    let jobs = jobs(config)?;
+    assert!(jobs.len() > 1, "{jobs:?}");
+    for (id, job) in &jobs {
+        let expression = job["runs-on"].as_str().ok_or("runs-on missing")?;
+        for (event, _) in events() {
+            assert_eq!(
+                runs_on(expression, &event, &[])?,
+                expected(&event),
+                "{id}: {} {:?}: {expression}",
+                event.name,
+                event.head_repository
+            );
+        }
+    }
+    Ok(())
+}
+
+fn pull_request(event: &Event) -> bool {
+    event.name.starts_with("pull_request")
+}
+
+#[test]
+fn a_self_hosted_runner_never_runs_a_pull_request_unless_pr_runner_says_so() -> TestResult {
+    runs_on_each_event(&format!("runner = '{SCALE_SET}'\n"), |event| {
+        if pull_request(event) {
+            "ubuntu-latest"
+        } else {
+            SCALE_SET
+        }
+    })
+}
+
+#[test]
+fn pr_runner_equal_to_the_runner_admits_only_same_repository_pull_requests() -> TestResult {
+    runs_on_each_event(
+        &format!("runner = '{SCALE_SET}'\npr_runner = '{SCALE_SET}'\n"),
+        |event| {
+            if pull_request(event) && event.head_repository != Some(REPOSITORY) {
+                "ubuntu-latest"
+            } else {
+                SCALE_SET
+            }
+        },
+    )
+}
+
+#[test]
+fn a_separate_pr_runner_takes_same_repository_pull_requests_and_nothing_else() -> TestResult {
+    let pool = "ubuntu-26.04-scale-set-pr";
+    runs_on_each_event(
+        &format!("runner = '{SCALE_SET}'\npr_runner = '{pool}'\n"),
+        |event| match (pull_request(event), event.head_repository) {
+            (false, _) => SCALE_SET,
+            (true, Some(head)) if head == REPOSITORY => pool,
+            (true, _) => "ubuntu-latest",
+        },
+    )
+}
+
+#[test]
+fn pr_runner_must_be_the_runner_or_share_its_platform_and_never_be_the_trusted_pool() -> TestResult
+{
+    for (config, why) in [
+        ("pr_runner = 'macos-15'\n", "another platform"),
+        ("pr_runner = 'x'\n", "an unknown label"),
+        (
+            "pr_runner = 'a b'\n",
+            "a label that is not safe in an expression",
+        ),
+        (
+            "trusted_runner = 'velnor-trusted'\npr_runner = 'velnor-trusted'\n",
+            "the trusted pool",
+        ),
+    ] {
+        let repo = view(
+            &["Cargo.toml"],
+            Some(format!("runner = '{SCALE_SET}'\n{config}").as_bytes()),
+        )?;
+        let error = workflow(&repo)
+            .err()
+            .ok_or_else(|| format!("{why} accepted"))?
+            .to_string();
+        assert!(error.contains("pr_runner"), "{why}: {error}");
     }
     Ok(())
 }

@@ -11,8 +11,10 @@ use velnor_model::{
     TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, TRUSTED_EVENT, WorkflowPlan,
 };
 
-/// True for every event except a pull request from a fork.
-pub(crate) const SAME_REPOSITORY: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
+pub(crate) const SAME_REPOSITORY_PULL_REQUEST: &str =
+    "github.event.pull_request.head.repo.full_name == github.repository";
+
+pub(crate) const NOT_PULL_REQUEST: &str = "!startsWith(github.event_name, 'pull_request')";
 
 /// Where the generated workflow tells jactionlint that `ShellCheck` cannot follow
 /// the launcher: on each launcher step, or, when that would push the file past
@@ -233,6 +235,10 @@ pub(crate) fn fork_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {
     (!plan.hosted_runners.contains(&job.runs_on)).then(|| plan.fork_runner.to_string())
 }
 
+pub(crate) fn pr_runner(job: &Job, plan: &WorkflowPlan) -> Option<String> {
+    fork_runner(job, plan).and(plan.pr_runner.as_ref().map(ToString::to_string))
+}
+
 pub(crate) fn trusted_runner(job: &Job, plan: &WorkflowPlan) -> Option<RenderedTrusted> {
     plan.trusted_runners
         .for_runner(&job.runs_on)
@@ -248,7 +254,7 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         None => literal(&job.runs_on),
     };
     let fenced = match &job.fork_runner {
-        Some(fork) => format!("{SAME_REPOSITORY} && {primary} || {}", literal(fork)),
+        Some(fork) => fenced_runner(job, &primary, fork),
         None => primary.clone(),
     };
     match (&job.trusted_runner, &job.fork_runner, &job.runs_on_axis) {
@@ -272,6 +278,33 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         (None, None, Some(_)) => Yaml::Expr(format!("${{{{ {primary} }}}}")),
         (None, None, None) => text(&job.runs_on),
     }
+}
+
+fn fenced_runner(job: &RenderedJob, primary: &str, fork: &str) -> String {
+    let pull_request_runner = job.pr_runner.as_deref();
+    let shares_pool = job.runs_on_axis.is_none()
+        && pull_request_runner.is_some_and(|label| label.eq_ignore_ascii_case(&job.runs_on));
+    let mut terms = vec![if shares_pool {
+        format!("({NOT_PULL_REQUEST} || {SAME_REPOSITORY_PULL_REQUEST}) && {primary}")
+    } else {
+        format!("{NOT_PULL_REQUEST} && {primary}")
+    }];
+    if !job.hosted_axis_values.is_empty() {
+        let values: Vec<String> = job
+            .hosted_axis_values
+            .iter()
+            .map(|label| format!("{primary} == {}", literal(label)))
+            .collect();
+        terms.push(format!("({}) && {primary}", values.join(" || ")));
+    }
+    if let Some(label) = pull_request_runner.filter(|_| !shares_pool) {
+        terms.push(format!(
+            "{SAME_REPOSITORY_PULL_REQUEST} && {}",
+            literal(label)
+        ));
+    }
+    terms.push(literal(fork));
+    terms.join(" || ")
 }
 
 fn literal(value: &str) -> String {

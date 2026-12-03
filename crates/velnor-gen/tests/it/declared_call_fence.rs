@@ -132,7 +132,7 @@ fn a_ubuntu_label_without_a_version_is_not_github_hosted_and_gets_the_fork_fence
             .and_then(Node::text)
             .ok_or("no runs-on")?;
         assert!(
-            runs_on.contains("github.event.pull_request.head.repo.full_name"),
+            runs_on.contains("!startsWith(github.event_name, 'pull_request')"),
             "{label}: {runs_on}"
         );
         let message = refusal(&workflow(

@@ -63,6 +63,11 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
             "the fork_runner {fork_runner} of {file} must be a GitHub-hosted runner, because it runs code of pull requests from forks"
         ));
     }
+    let pr_runner = raw
+        .pr_runner
+        .as_deref()
+        .map(|label| crate::trusted::pr_runner(&file, label, &runner, &raw))
+        .transpose()?;
     let hosted = crate::hosting::resolve(
         &format!("the workflow {file}"),
         &runner,
@@ -122,6 +127,7 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
         runner,
         hosted,
         fork_runner,
+        pr_runner,
         trusted,
         concurrency: workflow_concurrency,
         triggers,
