@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
@@ -93,14 +94,51 @@ fn version_of(binary: &Path, world: &World) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+fn pinned_install_under(data: &Path) -> PathBuf {
+    data.join("installs/aqua-jdx-mise")
+        .join(VERSION)
+        .join("mise/bin/mise")
+}
+
+fn pinned_install_in(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let data = var("MISE_DATA_DIR")
+        .map(PathBuf::from)
+        .or_else(|| var("XDG_DATA_HOME").map(|xdg| PathBuf::from(xdg).join("mise")))
+        .or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".local/share/mise")))?;
+    Some(pinned_install_under(&data))
+}
+
+fn pinned_install() -> Option<PathBuf> {
+    pinned_install_in(|name| std::env::var_os(name))
+}
+
+#[test]
+fn pinned_install_is_found_under_xdg_data_home() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new()?;
+    let xdg = world.root.join("xdg");
+    let binary = pinned_install_under(&xdg.join("mise"));
+    std::fs::create_dir_all(binary.parent().context("binary directory")?)?;
+    std::fs::write(&binary, "#!/bin/sh\n")?;
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))?;
+    let found = pinned_install_in(|name| (name == "XDG_DATA_HOME").then(|| xdg.clone().into()));
+    ensure!(
+        found.as_deref().is_some_and(is_executable) && found.as_deref() == Some(binary.as_path()),
+        "lookup found {found:?}, wanted {}",
+        binary.display()
+    );
+    Ok(())
+}
+
 pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::fs::create_dir_all(world.home()).context("create the home directory")?;
     let mut seen = Vec::new();
-    for candidate in std::env::split_paths(&path)
+    let candidates = std::env::split_paths(&path)
         .map(|directory| directory.join("mise"))
-        .filter(|candidate| is_executable(candidate))
-    {
+        .chain(pinned_install())
+        .filter(|candidate| is_executable(candidate));
+    for candidate in candidates {
         let binary = std::fs::canonicalize(&candidate).context("resolve the real mise binary")?;
         let version = version_of(&binary, world)?;
         if version.split(' ').next() == Some(VERSION) {
@@ -109,7 +147,7 @@ pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
         seen.push(format!("{} is {version}", binary.display()));
     }
     bail!(
-        "{MISSING} at the version {VERSION} pinned in .velnor/version-policy.toml; found {seen:?}"
+        "{MISSING} at the version {VERSION} pinned in .velnor/version-policy.toml; found {seen:?}; install it with: mise install aqua:jdx/mise@{VERSION}"
     )
 }
 
