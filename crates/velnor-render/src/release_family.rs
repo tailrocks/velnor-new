@@ -214,7 +214,7 @@ fn tag_job(
 
 fn build(
     binary: &BinaryPlan,
-    platform: velnor_model::Platform,
+    platform: velnor_release::ReleaseTarget,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
     source: &Source,

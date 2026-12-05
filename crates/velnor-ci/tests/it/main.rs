@@ -82,6 +82,8 @@ mod fetch_server;
 mod fetch_unpinned;
 mod fresh_dir_sweep;
 mod gate;
+mod pinned_image;
+
 mod group_runs;
 mod helper_commands;
 mod http_errors;
@@ -194,6 +196,7 @@ mod release_tag_patterns;
 mod release_verify_listed;
 mod report;
 mod report_accounting;
+mod report_apart_machines;
 mod report_relative_doc;
 mod report_split_host_units;
 mod report_waste_categories;

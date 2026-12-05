@@ -207,6 +207,12 @@ pub(super) fn host_toml(max_jobs: u32) -> TestResult<String> {
     host_toml_for(max_jobs, KEYCHAIN_REFERENCE)
 }
 
+pub(super) fn host_toml_with_runtime(max_jobs: u32, seconds: u64) -> TestResult<String> {
+    let mut config = HostConfig::parse(&host_toml(max_jobs)?)?;
+    config.host.max_job_runtime_secs = seconds;
+    Ok(config.to_toml()?)
+}
+
 pub(super) fn host_toml_for(max_jobs: u32, credential_ref: &str) -> TestResult<String> {
     host_toml_with(max_jobs, credential_ref, "", BRANCH_POLICY)
 }

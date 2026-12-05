@@ -16,17 +16,20 @@ pub(crate) fn evaluate_format(
     node: &Node,
     args: &[Node],
     env: &ExprEnv,
+    evaluation: &mut MemoryCounter<'_>,
+    depth: usize,
 ) -> Result<Value, ExprError> {
     let [format, rest @ ..] = args else {
         return Err(ExprError::evaluation(
             "Invalid number of function arguments",
         ));
     };
-    let format = evaluate_node(format, env)?.convert_to_string();
+    let child = depth + 1;
+    let format = evaluate_node(format, env, evaluation, child)?.convert_to_string();
     let mut memory = MemoryCounter::new(Subject::Node(node));
     format_template(&format, rest.len(), &mut memory, |index| {
         match rest.get(index) {
-            Some(arg) => evaluate_node(arg, env),
+            Some(arg) => evaluate_node(arg, env, evaluation, child),
             None => Ok(Value::Null),
         }
     })

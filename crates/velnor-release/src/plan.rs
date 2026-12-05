@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use velnor_model::{Platform, RepoPath, RustMetadata};
+use crate::ReleaseTarget;
+use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
 use crate::check::{CheckPlan, plan_checks};
@@ -67,8 +68,8 @@ pub struct BinaryPlan {
     pub package: String,
     pub bin: String,
     pub root: String,
-    pub platforms: Vec<Platform>,
-    pub optional_platforms: Vec<Platform>,
+    pub platforms: Vec<ReleaseTarget>,
+    pub optional_platforms: Vec<ReleaseTarget>,
     pub extra_bins: Vec<ExtraBin>,
     pub include: Vec<String>,
     pub format: BinaryFormat,

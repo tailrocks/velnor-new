@@ -139,3 +139,6 @@ impl Tools {
         current.ok_or(Errno::INVAL)
     }
 }
+
+#[cfg(test)]
+mod tests;
