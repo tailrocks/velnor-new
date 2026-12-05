@@ -99,6 +99,7 @@ mod lifecycle;
 mod lifecycle_abandon;
 mod lifecycle_busy;
 mod lifecycle_cancel;
+mod lifecycle_cancel_then_shutdown;
 mod lifecycle_cancel_timeout;
 mod lifecycle_dropped_logs;
 mod lifecycle_logs;
@@ -243,6 +244,7 @@ mod run_cli_dirs;
 mod run_cli_jit;
 mod run_cli_memory;
 mod run_cli_shutdown;
+mod run_cli_stuck_shutdown;
 #[path = "exec_semantics.rs"]
 mod semantics;
 #[path = "exec_shells.rs"]
