@@ -61,6 +61,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) family_tag: Option<String>,
     pub(crate) family: FamilyOptions,
     pub(crate) checks: Vec<RawCheck>,
+    pub(crate) zigbuild_tools_task: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -89,7 +90,7 @@ struct RawBinary {
     include: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Raw {
     roots: Option<Vec<String>>,
@@ -108,6 +109,7 @@ struct Raw {
     family_required_checks: Option<bool>,
     #[serde(default)]
     checks: Vec<RawCheck>,
+    zigbuild_tools_task: Option<String>,
 }
 
 pub(crate) fn refuse_expressions(key: &str, values: &[&str]) -> Result<(), ReleaseError> {
@@ -126,19 +128,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             file: ".velnor/release.toml".to_owned(),
             message: error.to_string(),
         })?,
-        None => Raw {
-            roots: None,
-            after: None,
-            pr_only_checks: Vec::new(),
-            binaries: Vec::new(),
-            family_tag: None,
-            family_trigger: None,
-            checksums_file: None,
-            commit_file: false,
-            attest: false,
-            family_required_checks: None,
-            checks: Vec::new(),
-        },
+        None => Raw::default(),
     };
     let after = raw.after.unwrap_or_else(|| vec![WORKFLOW_NAME.to_owned()]);
     refuse_expressions("pr_only_checks", &text_refs(&raw.pr_only_checks))?;
@@ -172,6 +162,13 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     }) {
         return Err(ReleaseError::UnsafeRoot { root: root.clone() });
     }
+    refuse_expressions(
+        "zigbuild_tools_task",
+        &raw.zigbuild_tools_task
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    )?;
     refuse_expressions(
         "family_tag",
         &raw.family_tag
@@ -213,6 +210,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         family_tag: raw.family_tag,
         family,
         checks: raw.checks,
+        zigbuild_tools_task: raw.zigbuild_tools_task,
     })
 }
 

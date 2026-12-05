@@ -156,7 +156,7 @@ fn musl_raw_builds_the_musl_triple_and_installs_musl_tools() -> TestResult {
     }
     let linux = job(&tree, "build-app-linux-x64")?;
     let commands = runs(linux);
-    assert!(commands.contains(&"sudo apt-get install --yes musl-tools"));
+    assert!(commands.iter().any(|run| run.starts_with("cargo zigbuild ")));
     assert!(commands.contains(&"rustup target add x86_64-unknown-linux-musl"));
     assert!(commands.contains(&"cp target/x86_64-unknown-linux-musl/release/rg rg-linux-x64"));
     let build_step = steps(linux)
@@ -164,12 +164,12 @@ fn musl_raw_builds_the_musl_triple_and_installs_musl_tools() -> TestResult {
         .find(|step| {
             step.get("run")
                 .and_then(Node::text)
-                .is_some_and(|run| run.starts_with("cargo build"))
+                .is_some_and(|run| run.starts_with("cargo "))
         })
         .ok_or("no build step")?;
     assert_eq!(
         build_step.at(&["env", "TARGET_CC"]).and_then(Node::text),
-        Some("musl-gcc")
+        None
     );
     assert!(
         runs(job(&tree, "build-app-linux-arm64")?)

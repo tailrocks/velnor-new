@@ -22,6 +22,14 @@ pub enum GenerateError {
     ReleaseFileNotUtf8(RepoPath),
     NoReleaseConfig,
     ReleaseToolchainPath,
+    ReleaseToolMissing {
+        tool: &'static str,
+        runner: &'static str,
+    },
+    ReleaseLockfileDisabled {
+        path: RepoPath,
+    },
+    ZigbuildTaskWithImages,
     HelperNotPinned,
     GeneratorNotLocked(HelperVersion),
     GeneratorLockLacksMacos {
@@ -78,6 +86,9 @@ impl fmt::Display for GenerateError {
             Self::Release(error) => error.fmt(f),
             Self::ReleaseFileNotUtf8(path) => write!(f, "{path} is not UTF-8 text"),
             Self::NoReleaseConfig => write!(f, "{RELEASE_CONFIG_PATH} does not exist; there is no release to describe"),
+            Self::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
+            Self::ZigbuildTaskWithImages => f.write_str("`zigbuild_tools_task` of .velnor/release.toml cannot be used with `[[image]]`: images compile with the zig and cargo-zigbuild of the top-level mise tools, so pinning them does not help; remove `zigbuild_tools_task`"),
+            Self::ReleaseLockfileDisabled { path } => write!(f, "{path}: release builds with cargo zigbuild require mise lockfiles to be enabled"),
             Self::ReleaseToolchainPath => f.write_str(
                 "rust-toolchain.toml names a toolchain path, so rustup would run a cargo from the repository with the release App token in scope; name a channel instead",
             ),
