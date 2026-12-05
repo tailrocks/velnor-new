@@ -179,6 +179,35 @@ Deliberate deviations:
   and a 403. Velnor ends on those because the same request fails the same way
   again. It keeps retrying a 401 because each attempt exchanges a fresh token
   before it sends, so a later attempt can succeed.
+14. A session whose create request is in flight when shutdown arrives is not
+  abandoned at once: `Session::open` waits for the reply for a short grace and
+  closes the session it created, and abandons the request when the grace runs
+  out. Upstream passes `RunnerShutdownToken` to `CreateSessionAsync`
+  (`src/Runner.Listener/Runner.cs` lines 454 and 477), which cancels the
+  request (`src/Runner.Listener/MessageListener.cs` lines 115-118 and
+  136-140) and leaves `_session` unset. `Runner.cs` line 860 guards the
+  delete behind `!skipSessionDeletion`, and line 865 calls
+  `DeleteSessionAsync`, which deletes only when `_session` was set
+  (`MessageListener.cs` lines 195-215), so upstream loses a session whose
+  create request was cancelled in flight. The create and delete requests are
+  unchanged. `Session::close` takes its limit from why the session ends, not
+  from its caller: 30 s when no shutdown is pending, and 4 s counted from the
+  moment shutdown arrives when one is pending or arrives during the close, so
+  a close that began normally is cut to 4 s after the signal. The create
+  grace is 5 s. A shutdown before a job runs ends within 9 s at most: a
+  sign-in, a retry wait, an idle poll, the work directory preparation and the
+  job acquire are left at once, and the in-flight create waits the 5 s grace
+  and then closes within 4 s. A shutdown during a running job first waits
+  for the cancel and completion budgets of the job, then closes within 4 s.
+  The host controller stops `velnor-runner` with SIGKILL
+  and no grace (`stop` in `crates/velnor-runner-host/src/rust_runner/job.rs`),
+  so the runner never reaches its close on that path: the controller waits
+  `JOB_STOP_WAIT` 15 s for the jobs (the constant in `controller/stop.rs`) and
+  closes its own scale-set sessions within `CLOSE_WAIT` 10 s
+  (the constant in `controller/sessions.rs`), and the broker session of the runner
+  expires on its own. The Docker path stops the runner container with Docker
+  `t: 10` (the `StopContainerOptions` call in `owned_deletion/runner_logs.rs`), which exceeds the
+  9 s above.
 
 ### Scale-set message delivery assumed by the rust-runner controller tests
 
