@@ -218,6 +218,96 @@ fn an_in_place_edit_inside_a_vendored_source_runs_the_generated_check() {
 }
 
 #[test]
+fn a_markdown_cargo_target_runs_the_generated_check_but_ordinary_markdown_does_not() {
+    for from_source in [true, false] {
+        for target in [true, false] {
+            let repo = world_over(
+                &format!("gc-markdown-target-{from_source}-{target}"),
+                FLAT,
+                PINNED,
+                |repo| {
+                    repo.write_unstaged("crates/other/Cargo.toml", "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\npath = \"src/entry.md\"\n");
+                    repo.write_unstaged("crates/other/src/entry.md", "pub fn other() {}\n");
+                    repo.write_unstaged("docs/unrelated.md", "before\n");
+                    if !from_source {
+                        repo.write_unstaged(
+                            ".velnor/rust-ci.toml",
+                            &super::CONFIG.replace("from_source = true", "from_source = false"),
+                        );
+                    }
+                },
+            );
+            merge(&repo, |repo| {
+                if target {
+                    repo.write(
+                        "crates/other/src/entry.md",
+                        "pub const DATA: &str = include_str!(\"../../../docs/unrelated.md\");\n",
+                    );
+                } else {
+                    repo.write("docs/unrelated.md", "after\n");
+                }
+            });
+            assert_eq!(decision(&repo), if target { "run" } else { "skip" });
+        }
+    }
+}
+
+#[test]
+fn an_excluded_markdown_target_matters_only_when_a_modeled_package_reaches_it() {
+    for from_source in [true, false] {
+        for scenario in ["unrelated", "reachable", "unknown"] {
+            let repo = world_over(
+                &format!("gc-excluded-target-{from_source}-{scenario}"),
+                FLAT,
+                PINNED,
+                |repo| {
+                    let excludes = if scenario == "unknown" {
+                        "'fixtures/demo/Cargo.toml', 'fixtures/bridge/Cargo.toml'"
+                    } else {
+                        "'fixtures/demo/Cargo.toml'"
+                    };
+                    let config = format!(
+                        "exclude = [{excludes}]\n{}",
+                        super::CONFIG.replace(
+                            "from_source = true",
+                            &format!("from_source = {from_source}")
+                        )
+                    );
+                    repo.write_unstaged(".velnor/rust-ci.toml", &config);
+                    repo.write_unstaged("Cargo.toml", "[workspace]\nmembers = [\"crates/velnor-gen\", \"crates/engine\", \"crates/other\"]\nexclude = [\"fixtures/demo\", \"fixtures/bridge\"]\nresolver = \"3\"\n");
+                    repo.write_unstaged("fixtures/demo/Cargo.toml", "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[lib]\npath = \"src/entry.md\"\n");
+                    repo.write_unstaged("fixtures/demo/src/entry.md", "pub fn demo() {}\n");
+                    repo.write_unstaged("docs/unrelated.md", "data\n");
+                    if scenario == "reachable" {
+                        repo.write_unstaged("crates/other/Cargo.toml", "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\ndemo = { path = \"../../fixtures/demo\" }\n");
+                        repo.write_unstaged("Cargo.lock", "version = 4\n\n[[package]]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"engine\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"other\"\nversion = \"0.1.0\"\ndependencies = [\"demo\"]\n\n[[package]]\nname = \"velnor-gen\"\nversion = \"0.1.0\"\ndependencies = [\"engine\"]\n");
+                    }
+                    if scenario == "unknown" {
+                        repo.write_unstaged("crates/other/Cargo.toml", "[package]\nname = \"other\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nbridge = { path = \"../../fixtures/bridge\" }\n");
+                        repo.write_unstaged("fixtures/bridge/Cargo.toml", "[package]\nname = \"bridge\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nmystery = { git = \"https://example.invalid/mystery\" }\n");
+                        repo.write_unstaged("fixtures/bridge/src/lib.rs", "");
+                    }
+                },
+            );
+            merge(&repo, |repo| {
+                repo.write(
+                    "fixtures/demo/src/entry.md",
+                    "pub fn demo() { let _ = include_str!(\"../../../docs/unrelated.md\"); }\n",
+                );
+            });
+            assert_eq!(
+                decision(&repo),
+                if scenario == "unrelated" {
+                    "skip"
+                } else {
+                    "run"
+                }
+            );
+        }
+    }
+}
+
+#[test]
 fn an_in_place_edit_of_a_program_the_cargo_config_names_runs_the_generated_check() {
     let configs = [
         ("wrapper", "[build]\nrustc-wrapper = \"tools/wrap.rs\"\n"),

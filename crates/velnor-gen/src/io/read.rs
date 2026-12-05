@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 
 use velnor_model::{RepoPath, RepoView};
 use velnor_rust::{
-    build_script_sources, is_rust_source, manifests, metadata_roots, reduce_metadata, wanted_files,
+    build_script_sources, is_rust_source, manifests, metadata_roots, reduce_metadata,
+    target_source_files, wanted_files,
 };
 
 use super::check::{Cargo, cargo_metadata};
@@ -91,7 +92,17 @@ pub fn view_of(
             .extend(read_files(root, std::slice::from_ref(&source))?);
     }
     add_manifests(&mut view, |paths| read_files(root, paths))?;
+    add_target_sources(root, &mut view)?;
     Ok((view, recorded))
+}
+
+pub(super) fn add_target_sources(root: &Path, view: &mut RepoView) -> Result<(), Error> {
+    let wanted: Vec<_> = target_source_files(view)
+        .into_iter()
+        .filter(|path| !view.files.contains_key(path))
+        .collect();
+    view.files.extend(read_files(root, &wanted)?);
+    Ok(())
 }
 
 pub fn add_manifests(

@@ -74,6 +74,7 @@ mod lint_inputs;
 mod lint_jobs;
 mod lint_tasks;
 mod lint_tools;
+mod local_inputs;
 mod lock;
 mod lock_affected;
 mod lock_check;

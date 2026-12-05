@@ -18,7 +18,7 @@ use crate::mise::{MISE_CONFIGS, MISE_LOCK};
 use crate::policy::{deny_configs, policy_tools};
 use crate::private_sources::{private_suggestion, refuse_locked_credentials};
 use crate::reads::INPUTS_LOCK;
-use crate::roots::{CARGO_LOCK, is_cargo_config, is_cargo_lock, rust_roots};
+use crate::roots::{CARGO_LOCK, RootDiscovery, is_cargo_config, is_cargo_lock, rust_roots};
 use crate::timings::{TIMINGS_PATH, usable_timings};
 use crate::toolchain::{TOOLCHAIN_PLAIN, TOOLCHAIN_TOML, toolchain};
 use crate::unowned::unowned;
@@ -126,17 +126,15 @@ pub fn metadata_roots(view: &RepoView) -> Result<Vec<RepoPath>, DetectError> {
 
 pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let config = config(view)?;
-    let (rust_roots, targets) = rust_roots(view, &config)?;
-    let unowned = unowned(view, &rust_roots, &targets);
-    let mut slugs = BTreeMap::new();
-    for root in &rust_roots {
-        if let Some(first) = slugs.insert(RootSlug::of(&root.manifest), &root.manifest) {
-            return Err(DetectError::SameSlug {
-                first: first.clone(),
-                second: root.manifest.clone(),
-            });
-        }
-    }
+    let RootDiscovery {
+        roots: rust_roots,
+        targets,
+        local_patches,
+    } = rust_roots(view, &config)?;
+    let unowned = unowned(view, &rust_roots, &targets, &local_patches);
+    let local_inputs =
+        crate::local_inputs::local_inputs(view, &rust_roots, &unowned, &local_patches);
+    check_root_slugs(&rust_roots)?;
     let compile_inputs = crate::embedded::locked_and_embedded(view, &rust_roots, &config)?;
     let inputs_lock_identified = view
         .files
@@ -160,14 +158,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     crate::config_test_groups::check_tests(&config, &rust_roots)?;
     crate::groups::check(view, &config, &rust_roots)?;
     crate::groups::check_shape(&config)?;
-    let helper = view
-        .files
-        .get(&LOCK_PATH)
-        .map(|bytes| {
-            parse_lock(bytes)
-                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
-        })
-        .transpose()?;
+    let helper = helper_release(view)?;
     crate::config_test_lane::check(&config, &rust_roots)?;
     crate::config_workspace_features::check(view, &config, &rust_roots)?;
     crate::config_root_timeouts::check(&config, &rust_roots)?;
@@ -203,6 +194,10 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let weakenings = weakenings(&view.files, &rust_roots);
     let private_sources = crate::config_cache::private_sources(view, &rust_roots, &config)?;
     let repository = repository_identity(view, &config)?;
+    let target_sources = crate::embedded::modeled_target_sources(view, &rust_roots, &unowned)
+        .into_iter()
+        .filter(|path| !is_rust_source(path))
+        .collect();
     Ok(RepoFacts {
         generator_unmodelled: crate::generator_sources::unmodelled(view, &rust_roots, &unowned),
         policy,
@@ -223,8 +218,34 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         helper,
         compile_inputs,
         inputs_lock_identified,
+        local_patches,
+        local_inputs,
+        target_sources,
         unowned,
     })
+}
+
+fn helper_release(view: &RepoView) -> Result<Option<velnor_model::HelperRelease>, DetectError> {
+    view.files
+        .get(&LOCK_PATH)
+        .map(|bytes| {
+            parse_lock(bytes)
+                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
+        })
+        .transpose()
+}
+
+fn check_root_slugs(roots: &[RustRoot]) -> Result<(), DetectError> {
+    let mut slugs = BTreeMap::new();
+    for root in roots {
+        if let Some(first) = slugs.insert(RootSlug::of(&root.manifest), &root.manifest) {
+            return Err(DetectError::SameSlug {
+                first: first.clone(),
+                second: root.manifest.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn refuse_gate_without_lane(config: &RustCiConfig, policy: PolicyTools) -> Result<(), DetectError> {

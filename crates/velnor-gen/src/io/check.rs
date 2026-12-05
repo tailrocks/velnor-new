@@ -41,6 +41,7 @@ pub fn check_metadata(directory: &Path) -> Result<(), Error> {
     let output = cargo_metadata(&root, &manifest, None)?;
     let (workspace, fresh) = reduce_metadata(&root, &output).map_err(Error::Metadata)?;
     view.rust_metadata.insert(workspace, fresh);
+    super::read::add_target_sources(&root, &mut view)?;
     let roots = metadata_roots(&view).map_err(Error::Detect)?;
     view.rust_metadata
         .retain(|workspace, _| roots.contains(workspace));

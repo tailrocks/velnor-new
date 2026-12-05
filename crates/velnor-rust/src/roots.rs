@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    DependencyKind, MemberDependency, PackageName, RepoPath, RepoView, RustCiConfig, RustMember,
-    RustMetadata, RustPackage, RustRoot,
+    DependencyKind, LocalPatches, MemberDependency, PackageName, RepoPath, RepoView, RustCiConfig,
+    RustMember, RustMetadata, RustPackage, RustRoot,
 };
 
 use crate::cargo_flags::flag_tokens;
@@ -21,18 +21,21 @@ const NEXTEST_CONFIG: RepoPath = RepoPath::from_static(".config/nextest.toml");
 type Candidate<'a> = (&'a RepoPath, &'a RustMetadata);
 pub(crate) type Targets = BTreeMap<PackageName, BTreeSet<RepoPath>>;
 
+pub(crate) struct RootDiscovery {
+    pub(crate) roots: Vec<RustRoot>,
+    pub(crate) targets: Targets,
+    pub(crate) local_patches: BTreeMap<RepoPath, LocalPatches>,
+}
+
 pub(crate) fn rust_roots(
     view: &RepoView,
     config: &RustCiConfig,
-) -> Result<(Vec<RustRoot>, Targets), DetectError> {
+) -> Result<RootDiscovery, DetectError> {
     let candidates: Vec<Candidate<'_>> = view
         .rust_metadata
         .iter()
         .filter(|(manifest, metadata)| !metadata.members.is_empty() && !excluded(config, manifest))
         .collect();
-    if candidates.is_empty() {
-        return Ok((Vec::new(), BTreeMap::new()));
-    }
     let owner: BTreeMap<&RepoPath, &RepoPath> = candidates
         .iter()
         .flat_map(|(root, metadata)| metadata.members.iter().map(|m| (&m.manifest, *root)))
@@ -48,6 +51,7 @@ pub(crate) fn rust_roots(
             .insert(package.manifest.clone());
     }
     let mut every = named.clone();
+    let mut local_patches = BTreeMap::new();
     let roots = candidates
         .iter()
         .map(|(manifest, metadata)| {
@@ -59,6 +63,7 @@ pub(crate) fn rust_roots(
                 });
             }
             let mut targets = named.clone();
+            let mut patch_targets = BTreeMap::new();
             for (file, bytes, base) in patch_files(view, manifest) {
                 if file != *manifest {
                     rustdocflags_list(bytes, file)?;
@@ -68,13 +73,40 @@ pub(crate) fn rust_roots(
                         .entry(name.clone())
                         .or_default()
                         .insert(target.clone());
+                    patch_targets.insert(target.clone(), name.clone());
                     targets.entry(name).or_default().insert(target);
                 }
+            }
+            if !patch_targets.is_empty() {
+                local_patches.insert(
+                    (*manifest).clone(),
+                    LocalPatches {
+                        targets: patch_targets,
+                        possible_consumers: metadata
+                            .members
+                            .iter()
+                            .filter(|package| {
+                                package.dependencies.iter().any(|dependency| {
+                                    dependency
+                                        .manifest
+                                        .as_ref()
+                                        .and_then(|path| owner.get(path))
+                                        != Some(manifest)
+                                })
+                            })
+                            .map(|package| package.manifest.clone())
+                            .collect(),
+                    },
+                );
             }
             root(manifest, metadata, &owner, &targets, view)
         })
         .collect::<Result<_, _>>()?;
-    Ok((roots, every))
+    Ok(RootDiscovery {
+        roots,
+        targets: every,
+        local_patches,
+    })
 }
 
 fn root(

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
     AllTrigger, ChangeSet, DenyChecks, DependencyKind, MemberDependency, PackageName, PathGlob,
@@ -88,6 +88,9 @@ pub(crate) fn facts(roots: Vec<(&str, Vec<RustMember>)>) -> RepoFacts {
         private_sources: None,
         private_base_caches: false,
         private_suggestion: None,
+        local_patches: BTreeMap::new(),
+        local_inputs: BTreeMap::new(),
+        target_sources: BTreeSet::new(),
         unowned,
         policy: PolicyTools {
             deny: false,

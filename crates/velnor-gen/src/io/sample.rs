@@ -50,13 +50,58 @@ pub fn recording_of(
         writeln!(out, "velnor-gen: {note}").ok();
     }
     let symlinks = view.symlinks.iter().cloned().collect();
+    let facts = velnor_rust::detect(&view).map_err(Error::Detect)?;
+    let extra_sources: BTreeMap<_, _> = velnor_rust::target_source_files(&view)
+        .into_iter()
+        .filter(|path| !velnor_rust::is_rust_source(path))
+        .chain(
+            facts
+                .local_inputs
+                .values()
+                .flatten()
+                .filter_map(velnor_model::InputKey::path)
+                .filter(|path| velnor_rust::is_rust_source(path))
+                .cloned(),
+        )
+        .chain(facts.unowned.keys().flat_map(|manifest| {
+            velnor_rust::unowned_source_files(&view, manifest, &facts.rust_roots)
+        }))
+        .filter_map(|path| {
+            view.files
+                .get(&path)
+                .map(|bytes| (path.clone(), bytes.clone()))
+        })
+        .collect();
     let mut manifests = cargo_files(&view.tracked_paths);
-    manifests.extend(image_inputs(&view)?);
+    manifests.extend(image_inputs(&facts, &view.tracked_paths));
+    let reads: Vec<_> = facts
+        .compile_inputs
+        .keys()
+        .chain(facts.local_inputs.values().flatten())
+        .filter_map(velnor_model::InputKey::path)
+        .collect();
+    manifests.extend(
+        view.tracked_paths
+            .iter()
+            .filter(|path| {
+                reads.iter().any(|read| {
+                    *path == *read
+                        || path
+                            .as_str()
+                            .strip_prefix(read.as_str())
+                            .is_some_and(|suffix| suffix.starts_with('/'))
+                })
+            })
+            .cloned(),
+    );
     manifests.sort();
     manifests.dedup();
     Ok(Recording {
         symlinks,
-        view: recorded_files(view.files, &view.tracked_paths),
+        view: recorded_files(view.files, &view.tracked_paths)
+            .into_iter()
+            .chain(extra_sources)
+            .collect(),
         manifests,
         metadata: metadata
             .into_iter()
@@ -65,16 +110,14 @@ pub fn recording_of(
     })
 }
 
-fn image_inputs(view: &RepoView) -> Result<Vec<RepoPath>, Error> {
-    let facts = velnor_rust::detect(view).map_err(Error::Detect)?;
+fn image_inputs(facts: &velnor_model::RepoFacts, tracked: &BTreeSet<RepoPath>) -> Vec<RepoPath> {
     let inputs: Vec<&str> = facts
         .config
         .images
         .iter()
         .flat_map(|image| image.inputs.iter().map(String::as_str))
         .collect();
-    Ok(view
-        .tracked_paths
+    tracked
         .iter()
         .filter(|path| {
             inputs.iter().any(|input| {
@@ -84,7 +127,7 @@ fn image_inputs(view: &RepoView) -> Result<Vec<RepoPath>, Error> {
             })
         })
         .cloned()
-        .collect())
+        .collect()
 }
 
 #[must_use]
@@ -94,7 +137,13 @@ pub fn recorded_files(
 ) -> BTreeMap<RepoPath, Vec<u8>> {
     let mut wanted = wanted_files(tracked);
     wanted.extend(manifests(tracked));
-    files
+    let view = velnor_model::RepoView {
+        tracked_paths: tracked.clone(),
+        files,
+        ..Default::default()
+    };
+    wanted.extend(velnor_rust::target_source_files(&view));
+    view.files
         .into_iter()
         .filter(|(path, bytes)| wanted.contains(path) && !is_plain_source(path, bytes))
         .collect()

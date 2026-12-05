@@ -24,5 +24,6 @@ pub fn read_recorded_checkout(path: &Path) -> Result<Checkout, Error> {
     view.rust_metadata = recorded_metadata(&view, recorded.get(&METADATA_PATH).map(Vec::as_slice))
         .map_err(Error::MetadataFile)?;
     view.files.extend(recorded);
+    super::read::add_target_sources(&root, &mut view)?;
     Ok(Checkout { root, view })
 }
