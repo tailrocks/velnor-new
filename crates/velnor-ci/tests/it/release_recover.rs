@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_ci::github::{release_by_tag_path, tag_ref_path};
 use velnor_ci::release::PlainName;
-use velnor_ci::release_recover::recover;
+use velnor_ci::release_recover::{DraftListing, recover};
 
 use crate::support::{FakeGitHub, repo};
 
@@ -47,6 +47,14 @@ fn unpublished(fake: &mut FakeGitHub, tag: &str, releases: &[String]) {
 }
 
 fn run(fake: &FakeGitHub, recorded: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
+    run_listing(fake, DraftListing::Complete, recorded)
+}
+
+fn run_listing(
+    fake: &FakeGitHub,
+    listing: DraftListing,
+    recorded: &[(&str, &str)],
+) -> Result<Vec<(String, String)>, String> {
     let recorded = recorded
         .iter()
         .map(|(package, tag_name)| (name(package), tag(tag_name)))
@@ -54,6 +62,7 @@ fn run(fake: &FakeGitHub, recorded: &[(&str, &str)]) -> Result<Vec<(String, Stri
     recover(
         fake,
         fake,
+        listing,
         &repo(),
         &name("velnor-release"),
         &expected(),
@@ -119,10 +128,20 @@ fn a_tag_that_does_not_exist_or_a_release_already_published_recovers_nothing() {
 }
 
 #[test]
-fn a_tag_with_no_release_at_all_recovers_nothing() {
+fn a_tag_with_no_release_at_all_is_refused_when_the_listing_is_complete() {
     let mut fake = FakeGitHub::default();
     unpublished(&mut fake, "app-v1.0.0", &[]);
-    assert_eq!(run(&fake, &[("tools", "tools-v2.0.0")]), Ok(Vec::new()));
+    assert!(run(&fake, &[("tools", "tools-v2.0.0")]).is_err());
+}
+
+#[test]
+fn a_tag_with_no_visible_release_is_skipped_when_the_listing_is_partial() {
+    let mut fake = FakeGitHub::default();
+    unpublished(&mut fake, "app-v1.0.0", &[]);
+    assert_eq!(
+        run_listing(&fake, DraftListing::Partial, &[("tools", "tools-v2.0.0")]),
+        Ok(Vec::new())
+    );
 }
 
 #[test]

@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread;
 
+use super::super::artifact_api::{ArtifactApi, Bound};
 use super::*;
 
 fn api_answering(status: u16) -> HttpGitHub {
@@ -175,4 +176,26 @@ fn release_assets_keep_the_binary_media_type() {
         .expect("body");
     assert_eq!(body, "x");
     server.join().expect("server");
+}
+
+#[test]
+fn release_record_clients_do_not_print_their_token_in_debug_output() {
+    let client = HttpGitHub::new(
+        "http://127.0.0.1:9".to_owned(),
+        "ghs_canary".to_owned(),
+        Duration::from_secs(5),
+    );
+    let artifacts = ArtifactApi::new(
+        "http://127.0.0.1:9".to_owned(),
+        "ghs_canary".to_owned(),
+        Bound::DEFAULT,
+    );
+    for shown in [
+        format!("{client:?}"),
+        format!("{client:#?}"),
+        format!("{artifacts:?}"),
+        format!("{artifacts:#?}"),
+    ] {
+        assert!(!shown.contains("ghs_canary"), "{shown}");
+    }
 }
