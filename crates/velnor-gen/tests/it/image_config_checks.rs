@@ -6,6 +6,7 @@ use velnor_model::{RepoPath, RepoView};
 
 use crate::facts::TestResult;
 use crate::image_workflow::{edited, sample};
+use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 
 fn plain_with(
     change: impl FnOnce(String) -> String,
@@ -111,7 +112,7 @@ fn a_tool_pinned_only_for_another_operating_system_does_not_count() -> TestResul
     Ok(())
 }
 
-fn with_zig_pin(replacement: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
+fn with_zig_pin(replacement: &str, rekey: bool) -> Result<RepoView, Box<dyn std::error::Error>> {
     let mut view = sample("image-plain")?;
     let path = RepoPath::new("mise.toml")?;
     let text = String::from_utf8(view.files.remove(&path).ok_or("no mise.toml")?)?;
@@ -119,13 +120,16 @@ fn with_zig_pin(replacement: &str) -> Result<RepoView, Box<dyn std::error::Error
         path,
         text.replace("zig = \"0.17.1\"", replacement).into_bytes(),
     );
+    if rekey {
+        rekey_lock(&mut view, "tools.zig", "tools.\"github:acme/zig\"")?;
+    }
     Ok(view)
 }
 
 #[test]
 fn a_key_that_only_ends_in_the_tool_name_is_not_the_tool_of_an_image() -> TestResult {
     assert!(matches!(
-        expected_files(&with_zig_pin("\"github:acme/zig\" = \"0.17.1\"")?),
+        expected_files(&with_zig_pin("\"github:acme/zig\" = \"0.17.1\"", true)?),
         Err(GenerateError::Image(ImageError::ToolMissing {
             tool: "zig",
             ..
@@ -136,10 +140,10 @@ fn a_key_that_only_ends_in_the_tool_name_is_not_the_tool_of_an_image() -> TestRe
 
 #[test]
 fn two_keys_naming_the_tool_of_an_image_are_refused() -> TestResult {
+    let mut view = with_zig_pin("zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\"", false)?;
+    append_lock_rows(&mut view, "core:zig", "0.17.1")?;
     assert!(matches!(
-        expected_files(&with_zig_pin(
-            "zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\""
-        )?),
+        expected_files(&view),
         Err(GenerateError::Image(ImageError::ToolRepeated {
             tool: "zig",
             ..

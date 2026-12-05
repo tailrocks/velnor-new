@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{
-    BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ARM, append_lock_rows, build, change, fixture,
-    rekey_lock, workflow, zig_arm_refused,
-};
+use super::{BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ARM, build, change, fixture, workflow, zig_arm_refused};
+use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 use crate::release_fixture::steps;
 use crate::yaml_tree::Node;
 use std::error::Error;
