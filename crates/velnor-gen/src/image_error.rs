@@ -69,6 +69,10 @@ pub enum ImageError {
         image: String,
         tool: &'static str,
     },
+    ToolRepeated {
+        image: String,
+        tool: &'static str,
+    },
     GhcrNamespace {
         image: String,
         repository: String,
@@ -165,6 +169,10 @@ impl fmt::Display for ImageError {
             Self::ToolMissing { image, tool } => write!(
                 f,
                 "image {image}: mise.toml and mise.lock must pin `{tool}` for the zigbuild compile"
+            ),
+            Self::ToolRepeated { image, tool } => write!(
+                f,
+                "image {image}: mise.toml lists `{tool}` under more than one key"
             ),
             Self::RegistryShared {
                 first,

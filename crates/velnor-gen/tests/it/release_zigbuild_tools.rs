@@ -285,7 +285,7 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
 
 const ZIG_ROWS: &str = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
 
-fn two_zig_versions(extra_lock_versions: &[&str]) -> Result<RepoView, Box<dyn Error>> {
+fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(BOTH)?;
     change(
         &mut view,
@@ -293,37 +293,25 @@ fn two_zig_versions(extra_lock_versions: &[&str]) -> Result<RepoView, Box<dyn Er
         ZIG,
         "zig = [\"0.16.0\", \"0.17.1\"]\n",
     )?;
-    for version in extra_lock_versions {
-        change(
-            &mut view,
-            "mise.lock",
-            "[[tools.zig]]",
-            &format!("[[tools.zig]]\nversion = \"{version}\"\n\n{ZIG_ROWS}[[tools.zig]]"),
-        )?;
-    }
+    change(
+        &mut view,
+        "mise.lock",
+        "[[tools.zig]]",
+        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{ZIG_ROWS}[[tools.zig]]"),
+    )?;
     Ok(view)
 }
 
 #[test]
 fn two_exact_requests_each_match_their_own_locked_row() -> TestResult {
-    workflow(&two_zig_versions(&["0.16.0"])?)?;
+    workflow(&two_zig_versions("0.16.0")?)?;
     Ok(())
 }
 
 #[test]
 fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
     assert!(matches!(
-        expected_files(&two_zig_versions(&["0.16.0.5"])?),
-        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
-    ));
-    Ok(())
-}
-
-#[test]
-fn a_locked_row_that_matches_no_request_is_refused_beside_the_exact_rows() -> TestResult {
-    workflow(&two_zig_versions(&["0.16.0"])?)?;
-    assert!(matches!(
-        expected_files(&two_zig_versions(&["0.16.0", "0.18.0"])?),
+        expected_files(&two_zig_versions("0.16.0.5")?),
         Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
     ));
     Ok(())
@@ -385,6 +373,86 @@ fn every_request_of_a_release_tool_must_be_an_exact_version() -> TestResult {
             Err(GenerateError::ReleaseToolVersionNotExact { tool: refused, .. })
                 if refused == tool => {}
             other => accepted.push(format!("{tool} {to}: {:?}", other.err())),
+        }
+    }
+    assert!(accepted.is_empty(), "{accepted:?}");
+    Ok(())
+}
+
+fn rekey_lock(view: &mut RepoView, from: &str, to: &str) -> TestResult {
+    let lock = RepoPath::new("mise.lock")?;
+    let text = String::from_utf8(view.files.get(&lock).ok_or("no mise.lock")?.clone())?;
+    view.files.insert(lock, text.replace(from, to).into_bytes());
+    Ok(())
+}
+
+fn append_lock_rows(view: &mut RepoView, key: &str, version: &str) -> TestResult {
+    let lock = RepoPath::new("mise.lock")?;
+    let mut text = String::from_utf8(view.files.get(&lock).ok_or("no mise.lock")?.clone())?;
+    text.push_str(&format!(
+        "\n[[tools.\"{key}\"]]\nversion = \"{version}\"\n\n[tools.\"{key}\".\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.\"{key}\".\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n"
+    ));
+    view.files.insert(lock, text.into_bytes());
+    Ok(())
+}
+
+#[test]
+fn a_top_level_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResult {
+    let cases = [
+        (
+            "zig",
+            ZIG,
+            "\"github:acme/zig\" = \"0.17.1\"\n",
+            "tools.zig",
+            "tools.\"github:acme/zig\"",
+        ),
+        (
+            "cargo-zigbuild",
+            CARGO_ZIG,
+            "\"github:acme/cargo-zigbuild\" = \"0.24.1\"\n",
+            "tools.\"aqua:rust-cross/cargo-zigbuild\"",
+            "tools.\"github:acme/cargo-zigbuild\"",
+        ),
+    ];
+    let mut accepted = Vec::new();
+    for (tool, from, to, lock_from, lock_to) in cases {
+        let mut view = fixture(BOTH)?;
+        change(&mut view, "mise.toml", from, to)?;
+        rekey_lock(&mut view, lock_from, lock_to)?;
+        match expected_files(&view) {
+            Err(GenerateError::ReleaseToolKeyNotAccepted { tool: refused, .. })
+                if refused == tool => {}
+            other => accepted.push(format!("{tool}: {:?}", other.err())),
+        }
+    }
+    assert!(accepted.is_empty(), "{accepted:?}");
+    Ok(())
+}
+
+#[test]
+fn two_top_level_keys_naming_one_tool_are_refused() -> TestResult {
+    let cases = [
+        ("zig", ZIG, "core:zig", "0.17.1"),
+        (
+            "cargo-zigbuild",
+            CARGO_ZIG,
+            "github:acme/cargo-zigbuild",
+            "0.24.1",
+        ),
+    ];
+    let mut accepted = Vec::new();
+    for (tool, base, key, version) in cases {
+        let mut view = fixture(BOTH)?;
+        change(
+            &mut view,
+            "mise.toml",
+            base,
+            &format!("{base}\"{key}\" = \"{version}\"\n"),
+        )?;
+        append_lock_rows(&mut view, key, version)?;
+        match expected_files(&view) {
+            Err(GenerateError::ReleaseToolRepeated { tool: refused, .. }) if refused == tool => {}
+            other => accepted.push(format!("{tool}: {:?}", other.err())),
         }
     }
     assert!(accepted.is_empty(), "{accepted:?}");

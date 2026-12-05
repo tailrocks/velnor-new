@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ARM, build, change, fixture, workflow, zig_arm_refused,
+    BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ARM, append_lock_rows, build, change, fixture,
+    rekey_lock, workflow, zig_arm_refused,
 };
 use crate::release_fixture::steps;
 use crate::yaml_tree::Node;
@@ -225,57 +226,35 @@ fn install_step(view: &RepoView, id: &str) -> Result<Option<String>, Box<dyn Err
 }
 
 #[test]
-fn the_tools_of_a_task_defined_in_both_mise_configs_are_merged_per_key() -> TestResult {
-    let cargo_only =
-        "[tasks.zigbuild-tools]\ntools = { \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\n";
-    let mut view = selected(BOTH)?;
-    with_dot_mise(&mut view, cargo_only)?;
-    assert_eq!(
-        install_step(&view, "build-app-linux-x64")?.as_deref(),
-        Some(INSTALL)
-    );
-    let mut view = selected(BOTH)?;
-    change(
-        &mut view,
-        "mise.toml",
-        ", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun",
-        " }\nrun",
-    )?;
-    with_dot_mise(&mut view, cargo_only)?;
-    assert_eq!(
-        install_step(&view, "build-app-linux-x64")?.as_deref(),
-        Some(INSTALL)
-    );
+fn a_task_defined_in_two_mise_configs_is_refused() -> TestResult {
+    for second in [
+        "[tasks.zigbuild-tools]\ntools = { zig = \"0.17.1\" }\nrun = \"true\"\n",
+        "[tasks.zigbuild-tools]\ntools = { zig = \"0.17.1\" }\n",
+    ] {
+        let mut view = selected(BOTH)?;
+        with_dot_mise(&mut view, second)?;
+        assert!(
+            matches!(
+                expected_files(&view),
+                Err(GenerateError::Release(ReleaseError::Zigbuild(
+                    ZigbuildToolsError::TaskDefinedTwice { .. }
+                )))
+            ),
+            "{second}"
+        );
+    }
     Ok(())
 }
 
 #[test]
-fn a_key_of_the_later_mise_config_replaces_the_same_key_of_the_earlier_one() -> TestResult {
+fn a_task_defined_in_the_second_mise_config_alone_is_used() -> TestResult {
     let mut view = selected(BOTH)?;
-    with_dot_mise(
-        &mut view,
-        "[tasks.zigbuild-tools]\ntools = { zig = \"0.17.2\" }\n",
-    )?;
-    assert!(matches!(
-        expected_files(&view),
-        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
-    ));
-    Ok(())
-}
-
-#[test]
-fn a_second_key_naming_a_tool_in_the_other_mise_config_is_repeated() -> TestResult {
-    let mut view = selected(BOTH)?;
-    with_dot_mise(
-        &mut view,
-        "[tasks.zigbuild-tools]\ntools = { \"core:zig\" = \"0.17.1\" }\n",
-    )?;
-    assert!(matches!(
-        expected_files(&view),
-        Err(GenerateError::Release(ReleaseError::Zigbuild(
-            ZigbuildToolsError::ToolRepeated { tool: "zig", .. }
-        )))
-    ));
+    change(&mut view, "mise.toml", TASK, "")?;
+    with_dot_mise(&mut view, TASK)?;
+    assert_eq!(
+        install_step(&view, "build-app-linux-x64")?.as_deref(),
+        Some(INSTALL)
+    );
     Ok(())
 }
 
@@ -300,10 +279,7 @@ fn a_backend_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResult
     for (tool, from, to, lock_from, lock_to) in cases {
         let mut view = selected(BOTH)?;
         change(&mut view, "mise.toml", from, to)?;
-        let lock = RepoPath::new("mise.lock")?;
-        let text = String::from_utf8(view.files.get(&lock).ok_or("no mise.lock")?.clone())?
-            .replace(lock_from, lock_to);
-        view.files.insert(lock, text.into_bytes());
+        rekey_lock(&mut view, lock_from, lock_to)?;
         assert!(
             matches!(
                 expected_files(&view),
@@ -314,5 +290,34 @@ fn a_backend_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResult
             "{tool}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn a_top_level_pin_of_a_selected_tool_is_gated_like_the_task_pins() -> TestResult {
+    let top_level = |line: &str| -> Result<RepoView, Box<dyn Error>> {
+        let mut view = selected(BOTH)?;
+        change(&mut view, "mise.toml", "[tools]\n", &format!("[tools]\n{line}"))?;
+        Ok(view)
+    };
+    workflow(&top_level(ZIG)?)?;
+    let mut accepted = Vec::new();
+    match expected_files(&top_level("zig = \"0.17\"\n")?) {
+        Err(GenerateError::ReleaseToolVersionNotExact { tool: "zig", .. }) => {}
+        other => accepted.push(format!("inexact: {:?}", other.err())),
+    }
+    let mut view = top_level("\"github:acme/zig\" = \"0.17.1\"\n")?;
+    append_lock_rows(&mut view, "github:acme/zig", "0.17.1")?;
+    match expected_files(&view) {
+        Err(GenerateError::ReleaseToolKeyNotAccepted { tool: "zig", .. }) => {}
+        other => accepted.push(format!("key: {:?}", other.err())),
+    }
+    let mut view = top_level("zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\"\n")?;
+    append_lock_rows(&mut view, "core:zig", "0.17.1")?;
+    match expected_files(&view) {
+        Err(GenerateError::ReleaseToolRepeated { tool: "zig", .. }) => {}
+        other => accepted.push(format!("repeated: {:?}", other.err())),
+    }
+    assert!(accepted.is_empty(), "{accepted:?}");
     Ok(())
 }

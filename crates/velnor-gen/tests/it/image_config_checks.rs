@@ -111,6 +111,43 @@ fn a_tool_pinned_only_for_another_operating_system_does_not_count() -> TestResul
     Ok(())
 }
 
+fn with_zig_pin(replacement: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
+    let mut view = sample("image-plain")?;
+    let path = RepoPath::new("mise.toml")?;
+    let text = String::from_utf8(view.files.remove(&path).ok_or("no mise.toml")?)?;
+    view.files.insert(
+        path,
+        text.replace("zig = \"0.17.1\"", replacement).into_bytes(),
+    );
+    Ok(view)
+}
+
+#[test]
+fn a_key_that_only_ends_in_the_tool_name_is_not_the_tool_of_an_image() -> TestResult {
+    assert!(matches!(
+        expected_files(&with_zig_pin("\"github:acme/zig\" = \"0.17.1\"")?),
+        Err(GenerateError::Image(ImageError::ToolMissing {
+            tool: "zig",
+            ..
+        }))
+    ));
+    Ok(())
+}
+
+#[test]
+fn two_keys_naming_the_tool_of_an_image_are_refused() -> TestResult {
+    assert!(matches!(
+        expected_files(&with_zig_pin(
+            "zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\""
+        )?),
+        Err(GenerateError::Image(ImageError::ToolRepeated {
+            tool: "zig",
+            ..
+        }))
+    ));
+    Ok(())
+}
+
 #[test]
 fn the_dockerfile_must_be_tracked_and_the_runner_must_be_linux() -> TestResult {
     let mut view = sample("image-plain")?;
