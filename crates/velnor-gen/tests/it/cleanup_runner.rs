@@ -204,3 +204,46 @@ fn a_velnor_mac_runner_is_accepted_when_no_cleanup_workflow_is_generated() -> Te
     }
     Ok(())
 }
+
+const SCALE_SET: &str = "ubuntu-26.04-scale-set";
+const POOL: &str = "ubuntu-26.04-scale-set-trusted";
+
+fn pooled(cleanup: &str) -> String {
+    format!(
+        "runner = '{SCALE_SET}'\ntrusted_runner = '{POOL}'\ncleanup_runner = {}\n",
+        quoted(cleanup)
+    )
+}
+
+fn refused_key(config: &str) -> Result<&'static str, Box<dyn Error>> {
+    let error = run(GATE, config)?.err().ok_or("accepted")?;
+    match error {
+        GenerateError::Detect(DetectError::Invalid {
+            reason: Reason::InvalidValue { key, .. },
+            ..
+        }) => Ok(key),
+        other => Err(format!("unexpected error: {other}").into()),
+    }
+}
+
+#[test]
+fn a_cleanup_runner_equal_to_the_trusted_pool_is_refused() -> TestResult {
+    assert_eq!(refused_key(&pooled(POOL))?, "trusted_runner");
+    Ok(())
+}
+
+#[test]
+fn a_cleanup_runner_equal_to_the_trusted_pool_in_another_case_is_refused() -> TestResult {
+    assert_eq!(
+        refused_key(&pooled("Ubuntu-26.04-Scale-Set-Trusted"))?,
+        "trusted_runner"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_cleanup_runner_that_differs_from_the_trusted_pool_is_accepted() -> TestResult {
+    let cleanup = trim(GATE, &pooled("ubuntu-26.04"))?;
+    assert!(cleanup.contains("    runs-on: ubuntu-26.04\n"), "{cleanup}");
+    Ok(())
+}
