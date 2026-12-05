@@ -31,16 +31,21 @@ fn single_job(permissions: &str, body: &str) -> String {
 #[test]
 fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> TestResult {
     let code = [
-        run("cargo build --locked"),
-        run("env CI=1 cargo build"),
-        run("./scripts/build.sh"),
-        COMPOSITE.to_owned(),
-        MISE.to_owned(),
+        ("", run("cargo build --locked")),
+        ("", run("env CI=1 cargo build")),
+        ("", run("./scripts/build.sh")),
+        ("", COMPOSITE.to_owned()),
+        ("", MISE.to_owned()),
+        ("helper = true\n", run("velnor-ci run -- cargo build --locked")),
+        (
+            "helper = true\n",
+            "[[workflow.job.step]]\nhelper = \"validate-artifact-id\"\n".to_owned(),
+        ),
     ];
     for scope in ["id-token", "attestations"] {
         let permissions = format!("{{ contents = \"read\", {scope} = \"write\" }}");
-        for step in &code {
-            let body = format!("{CHECKOUT}{step}");
+        for (keys, step) in &code {
+            let body = format!("{keys}{CHECKOUT}{step}");
             refusal(&single_job(&permissions, &body))?;
             rendered(&single_job(READ, &body))?;
         }
