@@ -1,0 +1,5 @@
+{
+  "status": "not_run",
+  "reason": "Fresh proposal failed its enabled-path predicate; subsequent measurements were not run.",
+  "observed": null
+}

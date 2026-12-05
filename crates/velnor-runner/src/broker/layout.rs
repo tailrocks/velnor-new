@@ -33,6 +33,7 @@ pub(super) fn settle(directory: &OwnedFd, mode: RawMode) -> Result<()> {
     if stat.st_uid == geteuid().as_raw() && stat.st_mode & 0o7777 != mode {
         fchmod(directory, Mode::from_bits_truncate(mode))
             .context("set the mode of the directory")?;
+        sync_fd(directory, "a repaired cache directory")?;
     }
     Ok(())
 }
