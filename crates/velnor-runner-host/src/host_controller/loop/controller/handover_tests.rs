@@ -3,6 +3,8 @@
 
 use std::{fs, path::Path, process::Command};
 
+use tempfile::TempDir;
+
 use super::ControllerLoop;
 use crate::{
     config::RepositoryConnection, daemon_lock::DaemonLock,
@@ -16,15 +18,28 @@ mod fixture;
 const CHILD: &str = "VELNOR_HANDOVER_BOUND_CHILD";
 const HELD_LINE: &str = "host controller handover: connection conn-held is not retired yet";
 
+async fn refresh(controller: &mut ControllerLoop<'_>) -> TestResult<Option<Handover>> {
+    Ok(controller.refresh_config_and_retire().await?)
+}
+
 async fn settled(controller: &mut ControllerLoop<'_>) -> TestResult<bool> {
     Ok(matches!(
-        controller.refresh_config_and_retire().await?,
+        refresh(controller).await?,
         Some(Handover::RustRunner)
     ))
 }
 
-async fn scope_is_active(controller: &ControllerLoop<'_>, binding: &RepositoryConnection) -> bool {
-    controller.journal.connection_scope(binding).await.is_ok()
+async fn switch_to_rust_runner(
+    dir: &TempDir,
+    controller: &mut ControllerLoop<'_>,
+    connection_id: &str,
+) -> TestResult<()> {
+    fixture::switch_to_rust_runner(dir, connection_id)?;
+    assert!(
+        refresh(controller).await?.is_none(),
+        "the reload that selects rust-runner only starts the drain"
+    );
+    Ok(())
 }
 
 fn drain_proof_without_the_drained_record(state: &Path, binding: &RepositoryConnection) {
@@ -44,15 +59,14 @@ async fn a_launch_mode_handover_hands_over_at_once_and_keeps_a_configured_connec
     let mut controller = controller(&dir, &lock, &config_text("conn-kept")).await?;
     controller.journal.connection_scope(&kept).await?;
 
-    fixture::begin(&mut controller).await;
+    switch_to_rust_runner(&dir, &mut controller, "conn-kept").await?;
 
-    assert!(controller.handover.is_some());
     assert!(
         settled(&mut controller).await?,
         "a connection that host.toml still lists must not hold the handover"
     );
     assert!(
-        scope_is_active(&controller, &kept).await,
+        !controller.journal.is_retired_and_drained(&kept).await?,
         "a mode switch must not retire a connection the next launch mode still serves"
     );
     Ok(())
@@ -68,7 +82,7 @@ async fn a_handover_retires_a_removed_connection_before_it_goes_ahead() -> TestR
     removed_fixture(&controller.state, &removed);
     controller.pending_retirements.push(removed.clone());
 
-    fixture::begin(&mut controller).await;
+    switch_to_rust_runner(&dir, &mut controller, "conn-kept").await?;
 
     assert!(settled(&mut controller).await?);
     assert!(
@@ -80,6 +94,38 @@ async fn a_handover_retires_a_removed_connection_before_it_goes_ahead() -> TestR
         Vec::<RepositoryConnection>::new()
     );
     Ok(())
+}
+
+#[tokio::test]
+async fn a_handover_waits_for_a_running_session_and_goes_ahead_once_it_is_gone() -> TestResult<()> {
+    let dir = tempfile::tempdir()?;
+    let kept = binding("conn-kept")?;
+    let lock = DaemonLock::try_acquire_daemon(&fixture::state_path(&dir)?)?;
+    let mut controller = controller(&dir, &lock, &config_text("conn-kept")).await?;
+    let session = fixture::session(&controller, &kept).await?;
+    controller.connection_sessions.push(session);
+
+    switch_to_rust_runner(&dir, &mut controller, "conn-kept").await?;
+
+    assert!(
+        !settled(&mut controller).await?,
+        "the handover must not start while a session is still running"
+    );
+    controller.connection_sessions.clear();
+    assert!(
+        settled(&mut controller).await?,
+        "the handover must go ahead once the sessions are gone"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_handover_is_bounded_to_twenty_iterations() {
+    assert_eq!(
+        super::super::transitions::HANDOVER_RETIREMENT_ATTEMPTS,
+        20,
+        "issue #3051: a retirement that cannot finish holds the handover for about 20 iterations"
+    );
 }
 
 #[test]
@@ -121,7 +167,7 @@ async fn held_connection() -> TestResult<()> {
     drain_proof_without_the_drained_record(&controller.state, &held);
     controller.pending_retirements.push(held.clone());
 
-    fixture::begin(&mut controller).await;
+    switch_to_rust_runner(&dir, &mut controller, "conn-kept").await?;
 
     for call in 1..super::super::transitions::HANDOVER_RETIREMENT_ATTEMPTS {
         assert!(

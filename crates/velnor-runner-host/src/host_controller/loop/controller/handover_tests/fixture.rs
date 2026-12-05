@@ -1,30 +1,41 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Instant};
 
 use bollard::models::SystemInfo;
 use tempfile::TempDir;
 
 use super::super::{ControllerLoop, readiness, startup};
 use crate::{
-    config::{HostConfig, RepositoryConnection},
+    config::{HostConfig, RepositoryConnection, build_job_authority_policy_json},
+    connect::SetOwnership,
     controller_ipc::ControlServer,
     docker_client::connect_unix,
     host_controller::loop_driver::{
+        state::{AdminRefreshSchedule, PreparedConnection, PreparedSetup},
         supervision::LocalWorkerHealthSupervisor,
-        transitions::{JournalEffects, begin_handover},
     },
     journal::{EngineContext, Journal},
-    launch::{ImageAuthority, SelectedEngineContext, VerifiedWorkerImages},
+    launch::{
+        ImageAuthority, SelectedEngineContext, VerifiedWorkerImages,
+        scoped_runtime::RunnerReadyRegistry,
+    },
+    scale_set::EnsuredSet,
+    worker::guest_image::write_guest_image,
 };
+
+#[path = "fixture/inventory.rs"]
+mod inventory;
 
 pub(super) type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 const ENGINE_ID: &str = "engine-handover-test";
 const IMAGE: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-pub(super) fn config_text(connection_id: &str) -> String {
+const SOURCE_POLICY: &str = "mode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = [{ base_repository_id = 42, base_branch = \"main\", head_repository_id = 42, head_branch = \"feature\" }, { base_repository_id = 42, base_branch = \"main\", head_repository_id = 43, head_branch = \"feature\" }]\n";
+
+fn connection_lines(connection_id: &str) -> String {
     format!(
         "schema = 2\n\
          [[connections]]\n\
@@ -36,12 +47,13 @@ pub(super) fn config_text(connection_id: &str) -> String {
          name = \"ubuntu-26.04-arm-scale-set\"\n\
          labels = [\"velnor\", \"ubuntu-26.04-arm-scale-set\"]\n\
          [connections.source_policy]\n\
-         mode = \"branch_restricted\"\n\
-         branches = [\"main\"]\n\
-         tag_prefixes = []\n\
-         events = [\"push\"]\n\
-         pull_request_rules = []\n\
-         [developer_images]\n\
+         {SOURCE_POLICY}"
+    )
+}
+
+pub(super) fn config_text(connection_id: &str) -> String {
+    format!(
+        "{}[developer_images]\n\
          runner = \"{IMAGE}\"\n\
          dind = \"sha256:{}\"\n\
          resource_probe = \"sha256:{}\"\n\
@@ -57,9 +69,36 @@ pub(super) fn config_text(connection_id: &str) -> String {
          context = \"orbstack\"\n\
          platform = \"linux/arm64\"\n\
          endpoint = \"unix:///var/run/docker.sock\"\n",
+        connection_lines(connection_id),
         "b".repeat(64),
         "c".repeat(64),
     )
+}
+
+pub(super) fn rust_runner_text(connection_id: &str) -> TestResult<String> {
+    let draft = HostConfig::parse_draft(&format!(
+        "{}[host]\nlaunch_mode = \"rust-runner\"\nmax_jobs = 1\n[docker]\nplatform = \"linux/arm64\"\n",
+        connection_lines(connection_id)
+    ))?;
+    let connection = draft.connections().first().ok_or("connection")?;
+    let policy = build_job_authority_policy_json(
+        connection,
+        &inventory::json()?,
+        inventory::SOURCE_SHA,
+        &"d".repeat(64),
+        1,
+    )?;
+    Ok(draft
+        .with_job_authority_policy_json(&connection.connection_id, &policy)?
+        .to_toml()?)
+}
+
+pub(super) fn switch_to_rust_runner(dir: &TempDir, connection_id: &str) -> TestResult<()> {
+    std::fs::write(
+        state_path(dir)?.join("host.toml"),
+        rust_runner_text(connection_id)?,
+    )?;
+    Ok(())
 }
 
 pub(super) fn binding(connection_id: &str) -> TestResult<RepositoryConnection> {
@@ -77,8 +116,14 @@ pub(super) async fn controller<'a>(
     host_toml: &str,
 ) -> TestResult<ControllerLoop<'a>> {
     let state = state_path(dir)?;
-    std::fs::write(state.join("host.toml"), host_toml)?;
-    let current = HostConfig::parse(host_toml)?;
+    let socket = state.join("docker.sock");
+    drop(std::os::unix::net::UnixListener::bind(&socket)?);
+    let host_toml = host_toml.replace(
+        "unix:///var/run/docker.sock",
+        &format!("unix://{}", socket.display()),
+    );
+    std::fs::write(state.join("host.toml"), &host_toml)?;
+    let current = HostConfig::parse(&host_toml)?;
     let docker = connect_unix(current.docker.endpoint()?)?;
     let info = SystemInfo {
         id: Some(ENGINE_ID.to_owned()),
@@ -137,21 +182,47 @@ pub(super) async fn controller<'a>(
     })
 }
 
-pub(super) async fn begin(controller: &mut ControllerLoop<'_>) {
-    let mut effects = JournalEffects {
-        state: &controller.state,
-        journal: &controller.journal,
-        control_state: &controller.control_state,
-        selected_engine: &controller.selected_engine,
-        worker_images: &controller.worker_images,
-        image_authority: &controller.image_authority,
-        docker: &controller.docker,
-        connection_sessions: &mut controller.connection_sessions,
+pub(super) async fn session(
+    controller: &ControllerLoop<'_>,
+    binding: &RepositoryConnection,
+) -> TestResult<PreparedConnection> {
+    let guest_image = write_guest_image(&controller.state, binding, &controller.worker_images)?;
+    let set = EnsuredSet {
+        id: 7,
+        ownership: SetOwnership::Created,
+        name: binding.scale_set.name().to_owned(),
+        runner_group_id: 1,
+        disable_update: false,
+        labels: binding.scale_set.labels().to_vec(),
     };
-    controller.handover = begin_handover(
-        &mut controller.current,
-        &mut controller.pending_retirements,
-        &mut effects,
-    )
-    .await;
+    Ok(PreparedConnection {
+        binding: binding.clone(),
+        scope: controller.journal.connection_scope(binding).await?,
+        set_id: 7,
+        setup: PreparedSetup {
+            set,
+            groups: Vec::new(),
+            captured_at_unix_ms: 0,
+        },
+        session_intent: 0,
+        assigned_total: None,
+        poll_cursor: 0,
+        poll_retry_at: None,
+        restore_retry_at: None,
+        guest_image,
+        completion: None,
+        credentials: None,
+        runner_ready: RunnerReadyRegistry::new(),
+        ready_intents: BTreeMap::new(),
+        authorizing: BTreeMap::new(),
+        pending_bootstrap: BTreeMap::new(),
+        unkeyed_bootstrap: Vec::new(),
+        authorized: BTreeMap::new(),
+        pending_authorization: BTreeMap::new(),
+        unkeyed_authorization: Vec::new(),
+        pending_acquired_recovery: BTreeMap::new(),
+        unkeyed_acquired_recovery: Vec::new(),
+        admin_refresh: AdminRefreshSchedule::due_at(Instant::now()),
+        recovery_pass: 0,
+    })
 }
