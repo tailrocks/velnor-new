@@ -8,6 +8,7 @@ use toml::Value;
 use crate::cargo_allowlist::unknown_key;
 use crate::error::ReleaseError;
 use crate::settings::executable_key;
+use crate::tag_push_cargo::{env_control, refused_alias};
 
 const BUILTIN_PROVIDER: &str = "cargo:token";
 
@@ -131,6 +132,20 @@ pub(crate) fn cargo_config(
             file: file.to_owned(),
             key: key.to_owned(),
         });
+    }
+    if !release_plz_token {
+        if let Some(name) = env_control(&document) {
+            return Err(ReleaseError::CargoEnvControl {
+                file: file.to_owned(),
+                name,
+            });
+        }
+        if let Some(alias) = refused_alias(&document) {
+            return Err(ReleaseError::CargoAliasNotAllowed {
+                file: file.to_owned(),
+                alias,
+            });
+        }
     }
     if credential_provider(&document) {
         return Err(ReleaseError::CargoCredentialProvider {
