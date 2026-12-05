@@ -188,3 +188,29 @@ fn images_and_a_zigbuild_tools_task_cannot_be_combined() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn top_level_pins_do_not_let_a_zigbuild_tools_task_share_a_repository_with_images() -> TestResult {
+    let mut view = fixture(&format!(
+        "zigbuild_tools_task = \"zigbuild-tools\"\n{BOTH}"
+    ))?;
+    crate::pipeline::pin_helper(&mut view, "0.1.116")?;
+    let mise = RepoPath::new("mise.toml")?;
+    let mut text = String::from_utf8(view.files.get(&mise).ok_or("no mise.toml")?.clone())?;
+    assert!(text.contains(ZIG) && text.contains(CARGO_ZIG));
+    text.push_str(TASK);
+    view.files.insert(mise, text.into_bytes());
+    let config = RepoPath::new(".velnor/rust-ci.toml")?;
+    let mut text = String::from_utf8(view.files.get(&config).ok_or("no rust-ci.toml")?.clone())?;
+    text.push_str("\n[[image]]\nname = \"app\"\nbins = [\"app\"]\n\n[[image.registry]]\nhost = \"docker.io\"\nrepository = \"acme/app\"\nusername = \"secrets.U\"\ntoken = \"secrets.T\"\n");
+    view.files.insert(config, text.into_bytes());
+    let error = expected_files(&view)
+        .err()
+        .ok_or("the combination was accepted")?;
+    assert!(matches!(error, GenerateError::ZigbuildTaskWithImages), "{error}");
+    let message = error.to_string();
+    assert!(message.contains("remove `zigbuild_tools_task`"), "{message}");
+    assert!(message.contains("pinning them does not help"), "{message}");
+    assert!(!message.contains("pin both"), "{message}");
+    Ok(())
+}
