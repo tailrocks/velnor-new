@@ -95,14 +95,19 @@ pub enum ToolKeyRefusal {
     Repeated,
 }
 
+#[must_use]
+pub fn accepted_keys(tool: &str) -> &'static [&'static str] {
+    ZIGBUILD_TOOLS
+        .iter()
+        .position(|name| *name == tool)
+        .map_or(&[][..], |index| ACCEPTED_KEYS[index])
+}
+
 pub fn accepted_tool_key<'a>(
     tool: &str,
     keys: impl IntoIterator<Item = &'a str>,
 ) -> Result<&'a str, ToolKeyRefusal> {
-    let accepted = ZIGBUILD_TOOLS
-        .iter()
-        .position(|name| *name == tool)
-        .map_or(&[][..], |index| ACCEPTED_KEYS[index]);
+    let accepted = accepted_keys(tool);
     let mut named = keys
         .into_iter()
         .filter(|key| key.rsplit(['/', ':']).next() == Some(tool));
