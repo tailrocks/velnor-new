@@ -213,6 +213,10 @@ pub enum VerdictCommand {
         about = "On a merge_group run, write the step outputs reuse, reuse_run and reused to $GITHUB_OUTPUT. reuse=true only when the queue entry's pull request (VELNOR_MERGE_GROUP_HEAD_REF) is from this repository, its head commit is not behind VELNOR_MERGE_GROUP_BASE_SHA and has this checkout's tree, the branch the queue entry targets has an active non_fast_forward rule, a pull_request run of this workflow on that head passed the job named by VELNOR_REQUIRED_CHECK, and that run's velnor-verdict artifact names the run's latest attempt, this tree, and these plan outputs (PLAN_JSON). reused lists, space-delimited, the ids of VELNOR_REUSABLE (a JSON list of id, job and optional step) whose job, or step of that job, concluded success in that run, unless that run's job has more than one step of that name, which refuses the reuse. Fails safe: every error or refusal writes reuse=false and exits 0, printing the first reason. Reads GITHUB_TOKEN, which needs actions: read, contents: read and pull-requests: read"
     )]
     Reuse,
+    #[command(
+        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the Required job of the newest real run of this workflow on the commit VELNOR_HEAD_SHA succeeded. A real run is a run of this workflow file (GITHUB_WORKFLOW_REF) and the pull_request event, other than GITHUB_RUN_ID itself, whose Required job is not itself a carry (its carry step did not conclude, and some other job did not skip); real runs are ordered by the start of their latest attempt (run_started_at, newest first, ties by run id and attempt). Waits, after VELNOR_CARRY_POLL_SECONDS (default 15, doubled up to four times that) for at most VELNOR_CARRY_MAX_POLLS polls (default 21), while the newest real run is not completed or has no start time. Fails when no real run exists, when it has no Required job or no conclusion, when more than 30 runs only carried a verdict, when a listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs actions: read"
+    )]
+    Carry,
 }
 
 #[derive(Debug, Subcommand)]
