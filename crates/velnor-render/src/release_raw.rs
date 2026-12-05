@@ -99,7 +99,7 @@ pub(crate) fn smoke_steps(
     let version = if platform.is_linux() {
         binary.smoke
     } else {
-        runs_natively(binary, platform) && binary.checks_macho(platform)
+        runs_natively(binary, platform) && (binary.format == BinaryFormat::Archive || binary.smoke)
     };
     if !version {
         return Vec::new();
