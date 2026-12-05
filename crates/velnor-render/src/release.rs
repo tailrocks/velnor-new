@@ -207,6 +207,7 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         concurrency: Some(RenderedConcurrency {
             group: "release-pr".to_owned(),
             cancel_in_progress: false,
+            queue: None,
         }),
         steps,
         ..after_the_gate("release-pr", plan.runners)
@@ -256,6 +257,7 @@ fn tag(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         concurrency: Some(RenderedConcurrency {
             group: "release-tag".to_owned(),
             cancel_in_progress: false,
+            queue: None,
         }),
         permissions: permissions(&scopes),
         outputs: plan
