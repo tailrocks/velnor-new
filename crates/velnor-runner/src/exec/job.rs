@@ -138,7 +138,7 @@ impl Job<'_> {
 
     async fn abandon(&mut self, from: usize, out: &mut Output<'_>, run: &mut JobRun) {
         out.message(STUCK_LINE);
-        self.status = JobStatus::Cancelled;
+        self.status = self.interrupted_status();
         for (index, step) in self.message.steps.iter().enumerate().skip(from) {
             let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
             out.enter(number);
