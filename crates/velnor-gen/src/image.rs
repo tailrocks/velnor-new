@@ -192,7 +192,13 @@ fn check_tools(facts: &RepoFacts, image: &ImageConfig) -> Result<(), ImageError>
                     tool,
                 });
             }
-            Err(_) => {
+            Err(velnor_release::ToolKeyRefusal::NotAccepted) => {
+                return Err(ImageError::ToolKeyNotAccepted {
+                    image: image.name.clone(),
+                    tool,
+                });
+            }
+            Err(velnor_release::ToolKeyRefusal::Missing) => {
                 return Err(ImageError::ToolMissing {
                     image: image.name.clone(),
                     tool,

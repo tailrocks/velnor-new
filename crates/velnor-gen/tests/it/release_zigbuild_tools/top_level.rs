@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{BOTH, CARGO_ZIG, TestResult, ZIG, change, fixture};
+use super::{BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ROWS, change, fixture, workflow};
 use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 use velnor_gen::{GenerateError, expected_files};
 
@@ -35,6 +35,28 @@ fn a_top_level_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResu
         }
     }
     assert!(accepted.is_empty(), "{accepted:?}");
+    Ok(())
+}
+
+#[test]
+fn a_lone_core_zig_key_is_the_zig_of_a_release() -> TestResult {
+    let mut view = fixture(BOTH)?;
+    change(&mut view, "mise.toml", ZIG, "\"core:zig\" = \"0.17.1\"\n")?;
+    rekey_lock(&mut view, "tools.zig", "tools.\"core:zig\"")?;
+    workflow(&view)?;
+    Ok(())
+}
+
+#[test]
+fn a_stale_locked_row_beside_the_pinned_version_is_accepted() -> TestResult {
+    let mut view = fixture(BOTH)?;
+    change(
+        &mut view,
+        "mise.lock",
+        "[[tools.zig]]",
+        &format!("[[tools.zig]]\nversion = \"0.16.0\"\n\n{ZIG_ROWS}[[tools.zig]]"),
+    )?;
+    workflow(&view)?;
     Ok(())
 }
 

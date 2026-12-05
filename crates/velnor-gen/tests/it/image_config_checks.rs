@@ -112,7 +112,10 @@ fn a_tool_pinned_only_for_another_operating_system_does_not_count() -> TestResul
     Ok(())
 }
 
-fn with_zig_pin(replacement: &str, rekey: bool) -> Result<RepoView, Box<dyn std::error::Error>> {
+fn with_zig_pin(
+    replacement: &str,
+    rekey: Option<&str>,
+) -> Result<RepoView, Box<dyn std::error::Error>> {
     let mut view = sample("image-plain")?;
     let path = RepoPath::new("mise.toml")?;
     let text = String::from_utf8(view.files.remove(&path).ok_or("no mise.toml")?)?;
@@ -120,8 +123,8 @@ fn with_zig_pin(replacement: &str, rekey: bool) -> Result<RepoView, Box<dyn std:
         path,
         text.replace("zig = \"0.17.1\"", replacement).into_bytes(),
     );
-    if rekey {
-        rekey_lock(&mut view, "tools.zig", "tools.\"github:acme/zig\"")?;
+    if let Some(key) = rekey {
+        rekey_lock(&mut view, "tools.zig", &format!("tools.\"{key}\""))?;
     }
     Ok(view)
 }
@@ -129,8 +132,11 @@ fn with_zig_pin(replacement: &str, rekey: bool) -> Result<RepoView, Box<dyn std:
 #[test]
 fn a_key_that_only_ends_in_the_tool_name_is_not_the_tool_of_an_image() -> TestResult {
     assert!(matches!(
-        expected_files(&with_zig_pin("\"github:acme/zig\" = \"0.17.1\"", true)?),
-        Err(GenerateError::Image(ImageError::ToolMissing {
+        expected_files(&with_zig_pin(
+            "\"github:acme/zig\" = \"0.17.1\"",
+            Some("github:acme/zig")
+        )?),
+        Err(GenerateError::Image(ImageError::ToolKeyNotAccepted {
             tool: "zig",
             ..
         }))
@@ -139,8 +145,15 @@ fn a_key_that_only_ends_in_the_tool_name_is_not_the_tool_of_an_image() -> TestRe
 }
 
 #[test]
+fn a_lone_core_zig_key_is_the_zig_of_an_image() -> TestResult {
+    let view = with_zig_pin("\"core:zig\" = \"0.17.1\"", Some("core:zig"))?;
+    assert!(expected_files(&view).is_ok());
+    Ok(())
+}
+
+#[test]
 fn two_keys_naming_the_tool_of_an_image_are_refused() -> TestResult {
-    let mut view = with_zig_pin("zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\"", false)?;
+    let mut view = with_zig_pin("zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\"", None)?;
     append_lock_rows(&mut view, "core:zig", "0.17.1")?;
     assert!(matches!(
         expected_files(&view),

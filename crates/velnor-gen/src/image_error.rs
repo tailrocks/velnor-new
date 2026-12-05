@@ -73,6 +73,10 @@ pub enum ImageError {
         image: String,
         tool: &'static str,
     },
+    ToolKeyNotAccepted {
+        image: String,
+        tool: &'static str,
+    },
     GhcrNamespace {
         image: String,
         repository: String,
@@ -169,6 +173,10 @@ impl fmt::Display for ImageError {
             Self::ToolMissing { image, tool } => write!(
                 f,
                 "image {image}: mise.toml and mise.lock must pin `{tool}` for the zigbuild compile"
+            ),
+            Self::ToolKeyNotAccepted { image, tool } => write!(
+                f,
+                "image {image}: mise.toml pins `{tool}` under a key other than the accepted ones; use `zig`, `core:zig` or `aqua:rust-cross/cargo-zigbuild`"
             ),
             Self::ToolRepeated { image, tool } => write!(
                 f,

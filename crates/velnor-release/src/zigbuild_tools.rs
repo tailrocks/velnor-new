@@ -8,7 +8,7 @@ use toml::{Table, Value};
 use crate::error::ReleaseError;
 
 pub const ZIGBUILD_TOOLS: [&str; 2] = ["zig", "cargo-zigbuild"];
-const ACCEPTED_KEYS: [&str; 2] = ["zig", "aqua:rust-cross/cargo-zigbuild"];
+const ACCEPTED_KEYS: [&[&str]; 2] = [&["zig", "core:zig"], &["aqua:rust-cross/cargo-zigbuild"]];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZigbuildTool {
@@ -102,7 +102,7 @@ pub fn accepted_tool_key<'a>(
     let accepted = ZIGBUILD_TOOLS
         .iter()
         .position(|name| *name == tool)
-        .map(|index| ACCEPTED_KEYS[index]);
+        .map_or(&[][..], |index| ACCEPTED_KEYS[index]);
     let mut named = keys
         .into_iter()
         .filter(|key| key.rsplit(['/', ':']).next() == Some(tool));
@@ -110,7 +110,7 @@ pub fn accepted_tool_key<'a>(
     if named.next().is_some() {
         return Err(ToolKeyRefusal::Repeated);
     }
-    if Some(key) == accepted {
+    if accepted.contains(&key) {
         Ok(key)
     } else {
         Err(ToolKeyRefusal::NotAccepted)

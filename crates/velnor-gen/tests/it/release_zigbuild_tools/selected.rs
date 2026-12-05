@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ARM, build, change, fixture, workflow, zig_arm_refused};
+use super::{
+    BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ARM, ZIG_ROWS, build, change, fixture, workflow,
+    zig_arm_refused,
+};
 use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 use crate::release_fixture::steps;
 use crate::yaml_tree::Node;
@@ -221,6 +224,33 @@ fn install_step(view: &RepoView, id: &str) -> Result<Option<String>, Box<dyn Err
         .into_iter()
         .find(|(step, _)| step == "Install the zigbuild tools")
         .and_then(|(_, run)| run))
+}
+
+#[test]
+fn a_lone_core_zig_key_is_the_zig_of_a_task() -> TestResult {
+    let mut view = selected(BOTH)?;
+    change(
+        &mut view,
+        "mise.toml",
+        "zig = \"0.17.1\"",
+        "\"core:zig\" = \"0.17.1\"",
+    )?;
+    rekey_lock(&mut view, "tools.zig", "tools.\"core:zig\"")?;
+    workflow(&view)?;
+    Ok(())
+}
+
+#[test]
+fn a_stale_locked_row_beside_the_selected_version_is_accepted() -> TestResult {
+    let mut view = selected(BOTH)?;
+    change(
+        &mut view,
+        "mise.lock",
+        "[[tools.zig]]",
+        &format!("[[tools.zig]]\nversion = \"0.16.0\"\n\n{ZIG_ROWS}[[tools.zig]]"),
+    )?;
+    workflow(&view)?;
+    Ok(())
 }
 
 #[test]
