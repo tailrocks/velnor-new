@@ -15,6 +15,7 @@ use crate::release_fixture::{APP, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
 use crate::yaml_tree::Node;
 
+mod io_release_tag_push_cargo_config;
 mod release_tag_push_cargo_config;
 
 type TestResult = Result<(), Box<dyn Error>>;
