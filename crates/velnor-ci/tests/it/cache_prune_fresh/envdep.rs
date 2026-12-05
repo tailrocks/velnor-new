@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::fs;
+use std::path::Path;
+
+use serde_json::Value;
+
+use super::binary::prune_binary_fixture;
+use super::evidence::fingerprint_path;
+use super::fixture::{SECRET, binary_fixture, cargo_command};
+
+fn tree_contains(directory: &Path, needle: &str) -> bool {
+    fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .any(|path| {
+            if path.is_dir() {
+                tree_contains(&path, needle)
+            } else {
+                fs::read(&path).is_ok_and(|bytes| {
+                    bytes
+                        .windows(needle.len())
+                        .any(|window| window == needle.as_bytes())
+                })
+            }
+        })
+}
+
+#[test]
+fn a_binary_that_read_a_variable_at_compile_time_leaves_no_value_in_the_saved_target() {
+    let repo = binary_fixture();
+    repo.write(
+        "bin/src/main.rs",
+        &format!(
+            "fn main() {{ assert_eq!(local_lib::leaf(), 1); let _ = env!(\"{}\"); }}\n",
+            SECRET.0
+        ),
+    );
+    cargo_command(&repo, &["check"]);
+    let records = fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    let invocation: Value =
+        serde_json::from_str(records.trim()).unwrap_or_else(|error| unreachable!("{error}"));
+    assert_eq!(invocation["capture_complete"], true);
+    assert!(
+        invocation["provenance"].is_object(),
+        "the run must be provable so that only the variable refuses retention"
+    );
+    let hashes: Vec<_> = invocation["artifacts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|artifact| {
+            artifact["manifest_path"]
+                .as_str()
+                .is_some_and(|path| path.ends_with("/bin/Cargo.toml"))
+                && artifact["profile"]["test"] != true
+        })
+        .flat_map(|artifact| artifact["filenames"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .filter(|name| {
+            Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext == "rmeta")
+        })
+        .filter_map(velnor_ci::cache_prune::artifact_hash)
+        .map(str::to_owned)
+        .collect();
+    assert!(!hashes.is_empty(), "Cargo reported no binary metadata");
+    for hash in &hashes {
+        assert!(fingerprint_path(&repo, hash).is_some());
+    }
+    assert!(tree_contains(&repo.root().join("owned-target"), SECRET.1));
+    prune_binary_fixture(&repo, &records);
+    for hash in &hashes {
+        assert!(fingerprint_path(&repo, hash).is_none(), "unit kept: {hash}");
+    }
+    assert!(
+        !tree_contains(&repo.root().join("owned-target"), SECRET.1),
+        "the saved target still holds the variable's value"
+    );
+}

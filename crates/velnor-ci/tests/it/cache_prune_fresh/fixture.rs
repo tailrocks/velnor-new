@@ -20,7 +20,7 @@ fn fixture(scripted: bool) -> Repo {
         ("Cargo.toml", "[workspace]\nmembers = ['bin', 'lib', 'leaf', 'control']\nresolver = '2'\n"),
         (".cargo/config.toml", "[net]\noffline = true\n"),
         ("bin/Cargo.toml", "[package]\nname = 'bin'\nversion = '0.1.0'\nedition = '2024'\n[features]\nlocal-mode = []\ntest-support = []\n[dependencies]\nlocal-lib = { path = '../lib' }\ncontrol-lib = { path = '../control' }\n"),
-        ("bin/src/main.rs", "fn main() { assert_eq!(local_lib::leaf(), 1); }\n#[test]\nfn works() { assert_eq!(local_lib::leaf(), 1); }\n"),
+        ("bin/src/main.rs", "fn main() { assert_eq!(local_lib::leaf(), 1); let _ = env!(\"CARGO_PKG_VERSION\"); }\n#[test]\nfn works() { assert_eq!(local_lib::leaf(), 1); }\n"),
         ("lib/Cargo.toml", "[package]\nname = 'local-lib'\nversion = '0.1.0'\nedition = '2024'\n[dependencies]\nleaf = { path = '../leaf' }\n"),
         ("lib/src/lib.rs", "pub fn leaf() -> u8 { leaf::leaf() }\n"),
         ("leaf/Cargo.toml", "[package]\nname = 'leaf'\nversion = '0.1.0'\nedition = '2024'\n"),
@@ -150,6 +150,7 @@ fn cargo_command_for_with_auto_install(
         .env("CARGO_HOME", repo.root().join("cargo-home"))
         .env("RUSTUP_AUTO_INSTALL", auto_install)
         .env("RUSTC", rustc);
+    job_environment(&mut process);
     if named_check {
         process.env("CARGO_TARGET_DIR", target);
     }
@@ -162,6 +163,16 @@ fn cargo_command_for_with_auto_install(
         .output()
         .unwrap_or_else(|error| unreachable!("{error}"));
     super::success(&output);
+}
+
+pub(super) const SECRET: (&str, &str) = ("VELNOR_FIXTURE_TOKEN", "fixture-secret-value");
+
+pub(super) fn job_environment(process: &mut Command) {
+    process
+        .env("CARGO_INCREMENTAL", "0")
+        .env("CARGO_TERM_COLOR", "always")
+        .env("CARGO_LOG", "")
+        .env(SECRET.0, SECRET.1);
 }
 
 fn clippy_failure_kind(output: &std::process::Output) -> &'static str {
@@ -239,6 +250,7 @@ pub(super) fn clippy_workspace(repo: &Repo, manifest: Option<&str>) {
         .env("CARGO_TARGET_DIR", repo.root().join("owned-target"))
         .env("RUSTUP_AUTO_INSTALL", "0")
         .env("RUSTC", rustc);
+    job_environment(&mut process);
     for key in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {
         if let Some(value) = std::env::var_os(key) {
             process.env(key, value);

@@ -74,6 +74,7 @@ impl Pending {
         argv: &[String],
         environment: &BTreeMap<String, String>,
     ) -> Option<Self> {
+        parse_command(argv)?;
         let (projection, home) = environment::capture(root)?;
         snapshot(root, argv, environment, &projection, &home)
     }

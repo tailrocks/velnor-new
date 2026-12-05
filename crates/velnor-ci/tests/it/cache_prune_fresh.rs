@@ -9,6 +9,7 @@ use serde_json::Value;
 use crate::io::Repo;
 
 mod binary;
+mod envdep;
 mod evidence;
 mod fixture;
 mod grouped;

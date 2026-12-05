@@ -9,6 +9,7 @@ use crate::cargo_package::PackageIdentity;
 use crate::telemetry::Invocation;
 
 mod category;
+mod dep_info;
 pub use category::Category;
 
 const HASH_LENGTH: usize = 16;
@@ -173,6 +174,7 @@ fn keep_binary_metadata(
             )
         })
         || script_ids.contains(artifact.package_id.as_str())
+        || !dep_info::reads_only_cargo_identity(artifact)
     {
         return false;
     }

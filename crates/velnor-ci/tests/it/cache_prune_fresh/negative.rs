@@ -384,6 +384,7 @@ fn cargo_command_with_config_change(repo: &Repo) {
         .env("RUSTC", rustc)
         .env("REAL_TOOLCHAIN_CARGO", real_cargo)
         .env("CONFIG_ROOT", repo.root());
+    super::fixture::job_environment(&mut command);
     for key in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);

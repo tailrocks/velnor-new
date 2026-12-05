@@ -57,7 +57,12 @@ fn supported_overrides() -> bool {
                 )
                 || matches!(
                     key,
-                    "CARGO_BUILD_TARGET" | "CARGO_ENCODED_RUSTFLAGS" | "CARGO_TERM_QUIET"
+                    "CARGO_BUILD_TARGET"
+                        | "CARGO_ENCODED_RUSTFLAGS"
+                        | "CARGO_INCREMENTAL"
+                        | "CARGO_LOG"
+                        | "CARGO_TERM_COLOR"
+                        | "CARGO_TERM_QUIET"
                 );
         }
         if key == "RUSTUP_AUTO_INSTALL" {
