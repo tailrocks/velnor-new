@@ -279,7 +279,7 @@ fn valid_label(value: &str) -> bool {
         })
 }
 
-pub(crate) fn is_hosted_label(label: &str) -> bool {
+fn is_hosted_label(label: &str) -> bool {
     HOSTED_LABELS.contains(&label) || velnor_model::refused_runner_label(label).is_some()
 }
 

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_local::cli::{EnvironmentArgs, RunnerMode};
+use clap::Parser;
+use velnor_local::cli::{Cli, EnvironmentArgs, RunnerMode};
 use velnor_local::io::env::Environment;
 
 use crate::fake_docker::FakeDocker;
@@ -32,8 +33,78 @@ fn extra_labels_follow_the_built_in_ones_without_duplicates() {
         extra(&["ubuntu-26.04-scale-set", "ci-fast"]),
         format!("{built_in},ubuntu-26.04-scale-set,ci-fast")
     );
-    assert_eq!(extra(&["ubuntu-latest"]), built_in);
-    assert_eq!(extra(&["a", "a", "ubuntu-24.04"]), format!("{built_in},a"));
+    assert_eq!(extra(&["ubuntu-26.04"]), built_in);
+    assert_eq!(extra(&["a", "a", "ubuntu-26.04"]), format!("{built_in},a"));
+}
+
+#[test]
+fn the_built_in_labels_are_the_26_04_pair() {
+    assert_eq!(velnor_local::jit::labels(&[]), "ubuntu-26.04,ubuntu-26.04-arm");
+}
+
+fn retired() -> Vec<String> {
+    ["latest", "24.04", "22.04-arm", "20.04", "18.04"]
+        .map(|suffix| format!("ubuntu-{suffix}"))
+        .to_vec()
+}
+
+fn recommendation(label: &str) -> &'static str {
+    if label.to_ascii_lowercase().ends_with("-arm") {
+        "use \"ubuntu-26.04-arm\""
+    } else {
+        "use \"ubuntu-26.04\""
+    }
+}
+
+fn refusal(argv: &[&str]) -> Result<String, String> {
+    match Cli::try_parse_from(argv) {
+        Ok(parsed) => Err(format!("accepted: {parsed:?}")),
+        Err(error) => Ok(error.to_string()),
+    }
+}
+
+#[test]
+fn up_refuses_a_retired_label_naming_the_exact_recommendation() -> Result<(), String> {
+    for label in retired() {
+        let message = refusal(&["velnor-local", "up", "--dir", "s", "--repo", "r", "--label", &label])?;
+        assert!(message.contains(&label), "{message}");
+        assert!(message.contains(recommendation(&label)), "{message}");
+        let other = if label.ends_with("-arm") { "use \"ubuntu-26.04\"" } else { "use \"ubuntu-26.04-arm\"" };
+        assert!(!message.contains(other), "{message}");
+    }
+    Ok(())
+}
+
+#[test]
+fn up_refuses_a_retired_label_inside_a_comma_list() -> Result<(), String> {
+    let list = format!("ci-fast,ubuntu-{}-arm", "22.04");
+    let message = refusal(&["velnor-local", "up", "--dir", "s", "--repo", "r", "--label", &list])?;
+    assert!(message.contains(&format!("ubuntu-{}-arm", "22.04")), "{message}");
+    assert!(message.contains("use \"ubuntu-26.04-arm\""), "{message}");
+    Ok(())
+}
+
+#[test]
+fn supervise_refuses_a_retired_label_naming_the_exact_recommendation() -> Result<(), String> {
+    for label in retired() {
+        let message = refusal(&["velnor-local", "supervise", "--dir", "s", "--label", &label])?;
+        assert!(message.contains(&label), "{message}");
+        assert!(message.contains(recommendation(&label)), "{message}");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_same_argv_parses_with_an_ordinary_or_a_26_04_scale_set_label() {
+    for label in ["ci-fast", "ubuntu-26.04-scale-set", "ci-fast,ubuntu-26.04-scale-set"] {
+        for argv in [
+            vec!["velnor-local", "up", "--dir", "s", "--repo", "r", "--label", label],
+            vec!["velnor-local", "supervise", "--dir", "s", "--label", label],
+        ] {
+            let parsed = Cli::try_parse_from(&argv);
+            assert!(parsed.is_ok(), "{argv:?}: {parsed:?}");
+        }
+    }
 }
 
 #[tokio::test]

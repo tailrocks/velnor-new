@@ -3,7 +3,7 @@
 
 use super::{EnsureError, EnsuredSet, GITHUB_API, ensured_from_record, observed_scale_set};
 use crate::{
-    config::{RepositoryConnection, ScaleSetSelector, VerifiedRepository, is_hosted_label},
+    config::{RepositoryConnection, ScaleSetSelector, VerifiedRepository},
     error::HostError,
     https::HttpsTransport,
     journal::{
@@ -365,9 +365,9 @@ pub(super) fn selector_valid(selector: &ScaleSetSelector) -> bool {
         && labels.len() >= 2
         && labels.first().is_some_and(|label| label == "velnor")
         && labels.get(1).is_some_and(|label| label == selector.name())
-        && !labels.iter().any(|label| {
-            label.is_empty() || is_hosted_label(label) || label.chars().any(char::is_control)
-        })
+        && !labels
+            .iter()
+            .any(|label| label.is_empty() || label.chars().any(char::is_control))
         && labels
             .iter()
             .enumerate()
