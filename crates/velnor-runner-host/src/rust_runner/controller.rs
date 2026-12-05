@@ -36,7 +36,7 @@ mod source;
 mod startup;
 mod stop;
 
-use admission::{Admission, Closed, JobExit, Slots};
+use admission::{JobExit, Slots};
 use cleanup::CleanupProof;
 use connection::Live;
 use github::Acquisition;
