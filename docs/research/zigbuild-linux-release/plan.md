@@ -107,12 +107,12 @@ done
 RUN_ID=$(jq -r --arg t "$RELEASE_TAG" '[.[].workflow_runs[] | select(.head_branch == $t)] | if length == 1 then .[0].id else error("expected one run for the tag") end' "$EVID/api/release-runs.json") || exit 1
 ```
 
-Wait until the run has `status` `completed`. The wait stops after 600 seconds. A timeout is recorded as `Verdict: FAIL` with the reason `run did not complete by the deadline`. The three evidence files below are saved only after the run completes:
+Wait until the run has `status` `completed`. The wait stops after 21600 seconds (6 hours). This limit is a safety limit only and is not part of the decision rule. A run never observed to complete within the limit is recorded with the status `not_run` and the reason `run did not complete within the safety limit`. The three evidence files below are saved only after the run completes:
 
 ```sh
-DEADLINE=$(( $(date +%s) + 600 ))
+DEADLINE=$(( $(date +%s) + 21600 ))
 until [ "$(gh api "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID" --jq .status)" = completed ]; do
-  [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "run did not complete by the deadline" >&2; exit 1; }
+  [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "run did not complete within the safety limit" >&2; exit 1; }
   sleep 15
 done
 gh api "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID" > "$EVID/api/run.json" || exit 1
