@@ -36,6 +36,10 @@ pub enum Libc {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 pub(crate) struct Binary {
     pub(crate) package: String,
     pub(crate) bin: String,
@@ -69,6 +73,10 @@ pub(crate) struct VelnorConfig {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 struct RawBinary {
     package: String,
     bin: Option<String>,

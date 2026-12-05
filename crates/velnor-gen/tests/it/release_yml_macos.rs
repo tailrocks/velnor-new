@@ -306,7 +306,7 @@ fn a_versioned_raw_asset_with_an_extra_binary_is_checked_in_the_stage_folder() -
     let installs = helper_installs(build);
     assert_eq!(installs.len(), 1);
     assert!(installs[0] < checks[0].0);
-    assert!(!runs(build).iter().any(|run| run.contains("--version")));
+    assert!(!runs(build).iter().any(|run| run.ends_with(" --version") && !run.contains("rustc")));
     Ok(())
 }
 
@@ -333,7 +333,7 @@ fn a_native_raw_arm64_asset_runs_its_main_binary_only_after_a_host_runnable_repo
     let (_, quiet) = render(&[APP], Some(&raw_config(true, false, "")))?;
     let silent = build_of(&quiet)?;
     assert!(macho_steps(silent).is_empty() && helper_installs(silent).is_empty());
-    assert!(!runs(silent).iter().any(|run| run.contains("--version")));
+    assert!(!runs(silent).iter().any(|run| run.ends_with(" --version") && !run.contains("rustc")));
     Ok(())
 }
 

@@ -65,6 +65,10 @@ pub struct RootPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 pub struct BinaryPlan {
     pub package: String,
     pub bin: String,

@@ -127,7 +127,9 @@ pub(crate) fn release_view(
         view.files
             .insert(RELEASE_CONFIG_PATH, text.as_bytes().to_vec());
         crate::pipeline::pin_for_keys(&mut view)?;
-        pin_at_least(&mut view, &macho_pin())?;
+        if builds_for_macos(text) {
+            pin_at_least(&mut view, &macho_pin())?;
+        }
     }
     for root in roots {
         let manifest = RepoPath::new(if root.dir == "." {
@@ -166,6 +168,11 @@ pub(crate) fn render(
         .ok_or("release.yml was not rendered")?;
     let tree = parse(&text)?;
     Ok((text, tree))
+}
+
+fn builds_for_macos(release_toml: &str) -> bool {
+    release_toml.contains("[[binaries]]")
+        && (!release_toml.contains("platforms") || release_toml.contains("macos"))
 }
 
 pub(crate) fn macho_pin() -> String {

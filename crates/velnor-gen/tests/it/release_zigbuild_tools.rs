@@ -233,13 +233,9 @@ fn zig_row(platform: &str) -> String {
 fn a_macos_target_built_on_ubuntu_needs_the_x64_zig_row() -> TestResult {
     let mut view = macos_fixture(MACOS)?;
     change(&mut view, "mise.lock", &zig_row("linux-x64"), "")?;
-    assert!(matches!(
-        expected_files(&view),
-        Err(GenerateError::ReleaseToolMissing {
-            tool: "zig",
-            runner: "ubuntu-24.04"
-        })
-    ));
+    assert!(
+        matches!(expected_files(&view), Err(GenerateError::Detect(DetectError::ToolNotPrebuilt { ref tool, ref platform })) if tool == "zig" && platform == "linux-x64")
+    );
     let mut view = macos_fixture(MACOS)?;
     change(&mut view, "mise.lock", &zig_row("linux-arm64"), "")?;
     let tree = workflow(&view)?;
