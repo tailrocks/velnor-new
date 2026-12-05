@@ -208,6 +208,9 @@ pub enum ReleaseError {
         key: String,
         value: String,
     },
+    InvalidAppSlug {
+        value: String,
+    },
     InvalidPrBranchPrefix {
         root: String,
         prefix: String,

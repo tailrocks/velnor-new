@@ -28,6 +28,8 @@ use crate::release_recover::recover;
 use crate::rulesets::check_tag_rulesets;
 use velnor_release::expected_releases;
 
+pub(super) const RECOVERY_TOKEN_VARIABLE: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
+
 pub(super) fn run_preflight(args: &PreflightArgs) -> Result<String, CiError> {
     let github = HttpGitHub::new(super::api_url(), super::token()?, DEFAULT_TIMEOUT);
     check_release_source(
@@ -83,8 +85,9 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
         let github = HttpGitHub::new(super::api_url(), super::token()?, DEFAULT_TIMEOUT);
         let repo = Repo::parse(repo)?;
         if let Some(app) = &args.app {
+            let recovery = HttpGitHub::new(super::api_url(), recovery_token()?, DEFAULT_TIMEOUT);
             tags.extend(recover(
-                &github,
+                &recovery,
                 &repo,
                 app,
                 &expected_tags(&args.config)?,
@@ -101,6 +104,13 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
     }
     super::append_outputs(&lines)?;
     Ok(lines)
+}
+
+fn recovery_token() -> Result<String, CiError> {
+    match std::env::var(RECOVERY_TOKEN_VARIABLE) {
+        Ok(token) if !token.is_empty() => Ok(token),
+        _ => super::token(),
+    }
 }
 
 fn read_version_groups(

@@ -75,6 +75,7 @@ pub(super) fn read(top: &Path, roots: &[String]) -> Result<Workspaces, CiError> 
         for variable in PROGRAM_VARIABLES.iter().copied() {
             command.env_remove(variable);
         }
+        command.env_remove(super::release::RECOVERY_TOKEN_VARIABLE);
         let output = command
             .output()
             .map_err(|e| CiError::new(format!("cannot run cargo metadata for {manifest}: {e}")))?;
