@@ -1,0 +1,32 @@
+{
+  "status": "pass",
+  "observed": {
+    "ruleset_named_tap_experiment_absent": true,
+    "branches": [
+      "tap-experiment",
+      "velnor/formula/fresh",
+      "velnor/formula/rerun",
+      "velnor/formula/strict-a",
+      "velnor/formula/strict-b",
+      "velnor/formula/owned",
+      "velnor/formula/negative-control"
+    ],
+    "experiment_open_pull_requests": 0,
+    "experiment_workflow_runs": 0,
+    "collisions": [],
+    "initial_open_experiment_pull_requests": 0,
+    "initial_experiment_workflow_runs": 0,
+    "rulesets": [
+      "lab-zigbuild-tags",
+      "protect-main",
+      "protect-tags",
+      "release-tags-probe"
+    ],
+    "branch_refs": {
+      "tap-experiment": [],
+      "velnor/formula": []
+    },
+    "open_experiment_pull_requests": [],
+    "workflow_dispatch_runs": []
+  }
+}
