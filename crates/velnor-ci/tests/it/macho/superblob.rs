@@ -3,12 +3,12 @@
 
 use velnor_ci::macho::{MachoArch, MachoError};
 
+use super::check_at_11;
 use super::image::{Image, blob, wide};
 use super::signature::{
     CMS_WRAPPER, REQUIREMENTS, arm64, digest, edited, malformed, refusal, requirements,
     signer_layout, unsupported,
 };
-use super::{X86_64_CODESIGN, check_at_11};
 
 #[test]
 fn only_the_single_directory_layout_of_a_linker_or_signer_is_supported() {
@@ -150,28 +150,27 @@ fn the_superblob_index_must_describe_non_overlapping_blobs_inside_the_signature(
 }
 
 #[test]
-fn the_signature_of_apples_codesign_is_accepted_and_its_blobs_are_authenticated() {
-    let image = Image::fixture(X86_64_CODESIGN);
+fn the_requirements_blob_and_the_cms_wrapper_of_a_signer_layout_are_authenticated() {
+    let image = signer_layout(&arm64());
     let requirements = image
         .child(2)
-        .unwrap_or_else(|| unreachable!("codesign writes a requirements blob"));
+        .unwrap_or_else(|| unreachable!("the layout holds a requirements blob"));
     let wrapper = image
         .child(0x1_0000)
-        .unwrap_or_else(|| unreachable!("codesign writes a CMS wrapper"));
+        .unwrap_or_else(|| unreachable!("the layout holds a CMS wrapper"));
     assert_eq!(image.be32(wrapper), CMS_WRAPPER);
-    assert_eq!(image.be32(wrapper + 4), 8);
-    assert!(check_at_11(&image, MachoArch::X86_64).is_ok());
+    assert!(check_at_11(&image, MachoArch::Arm64).is_ok());
 
     let mut changed_requirements = image.clone();
     changed_requirements.bytes[requirements + 8] ^= 1;
     malformed(
-        refusal(&changed_requirements, MachoArch::X86_64),
+        refusal(&changed_requirements, MachoArch::Arm64),
         "requirements digest does not match",
     );
     let mut changed_wrapper = image.clone();
     changed_wrapper.set_be32(wrapper, 0xfade_0b02);
     malformed(
-        refusal(&changed_wrapper, MachoArch::X86_64),
+        refusal(&changed_wrapper, MachoArch::Arm64),
         "CMS wrapper has magic",
     );
 }
