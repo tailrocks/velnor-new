@@ -139,21 +139,10 @@ impl Job<'_> {
     async fn abandon(&mut self, from: usize, out: &mut Output<'_>, run: &mut JobRun) {
         out.message(STUCK_LINE);
         self.status = JobStatus::Cancelled;
-        let env = self.ctx.base_env();
         for (index, step) in self.message.steps.iter().enumerate().skip(from) {
             let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
             out.enter(number);
-            let name = out.masker.mask(&step_name(step, &env).await).into_owned();
-            out.sink.step_finished(number, StepResult::Skipped);
-            let record = StepRecord {
-                number,
-                context_id: context_id(step).map(str::to_owned),
-                name,
-                outcome: StepResult::Skipped,
-                conclusion: StepResult::Skipped,
-                summary_path: None,
-            };
-            self.settle(&record, Vec::new());
+            let record = self.skip(number, step, out).await;
             run.steps.push(record);
         }
     }
@@ -218,7 +207,7 @@ impl Job<'_> {
     ) -> StepRecord {
         out.enter(number);
         if !step.enabled {
-            return self.skip_disabled(number, step, out);
+            return self.skip(number, step, out).await;
         }
         let already_cancelled = self.cancel.is_cancelled();
         if already_cancelled {
@@ -291,16 +280,16 @@ impl Job<'_> {
         self.finish_step(record, outputs, out)
     }
 
-    fn skip_disabled(
-        &mut self,
-        number: u32,
-        step: &ActionStep,
-        out: &mut Output<'_>,
-    ) -> StepRecord {
+    async fn skip(&mut self, number: u32, step: &ActionStep, out: &mut Output<'_>) -> StepRecord {
+        let name = if step.enabled {
+            step_name(step, &self.ctx.base_env()).await
+        } else {
+            skipped_name(step)
+        };
         let record = StepRecord {
             number,
             context_id: context_id(step).map(str::to_owned),
-            name: out.masker.mask(&skipped_name(step)).into_owned(),
+            name: out.masker.mask(&name).into_owned(),
             outcome: StepResult::Skipped,
             conclusion: StepResult::Skipped,
             summary_path: None,
