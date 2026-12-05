@@ -359,3 +359,6 @@ fn a_mise_only_job_below_the_case_insensitive_helper_selects_the_digest_by_runne
     }
     Ok(())
 }
+
+#[path = "mise_binary_pin_selection.rs"]
+mod selection;

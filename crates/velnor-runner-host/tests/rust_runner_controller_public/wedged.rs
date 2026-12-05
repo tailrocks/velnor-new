@@ -11,7 +11,7 @@ use super::harness::World;
 const TEST: &str =
     "wedged::rust_runner_controller_quarantines_a_slot_whose_job_dirs_cannot_be_removed";
 const HOLD: &str = "FAKE_RUNNER_HOLD=1\n";
-const WEDGED: &str = "FAKE_RUNNER_HOLD=1\nFAKE_GUEST_WEDGE=1\n";
+const WEDGED: &str = "FAKE_RUNNER_HOLD=1\nFAKE_CLEANUP_WEDGE=1\n";
 const MOUNTED_TEST: &str =
     "wedged::rust_runner_controller_quarantines_a_slot_whose_job_dir_holds_a_mount";
 const MOUNTED: &str = "FAKE_RUNNER_HOLD=1\nFAKE_GUEST_MOUNTS=/srv/velnor/gen/work/1/tools btrfs\n";
@@ -36,7 +36,7 @@ fn removals(world: &World) -> usize {
     world
         .events()
         .iter()
-        .filter(|event| event.is_orb("exit 71"))
+        .filter(|event| event.is_orb("sandbox-cleanup --reservation"))
         .count()
 }
 
@@ -83,7 +83,7 @@ fn run(test: &str, failing: &str) -> TestResult<()> {
     );
     let stopped = Instant::now();
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert!(stopped.elapsed() < Duration::from_secs(20));
     assert!(
         world.child_stderr().contains("quarantined reservation"),
@@ -147,7 +147,7 @@ fn run_startup() -> TestResult<()> {
         "the quarantined slot was reused"
     );
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -165,7 +165,7 @@ fn rust_runner_controller_follows_a_config_change_with_a_quarantined_slot() -> T
 fn run_config_change() -> TestResult<()> {
     let mut world = World::new("T23", 2, true)?;
     std::fs::create_dir_all(world.work().join("99/data"))?;
-    world.configure_orb("FAKE_GUEST_WEDGE=1\n")?;
+    world.configure_orb("FAKE_CLEANUP_WEDGE=1\n")?;
     world.queue_message(81, &[push_offer(1, 8001, "main", WORKFLOW)])?;
     world.spawn_controller(CONFIG_TEST, &[])?;
     world.wait_for_event("the first jit", 60, |events| {
@@ -180,7 +180,7 @@ fn run_config_change() -> TestResult<()> {
     });
     world.write_host_toml(1)?;
     assert_eq!(
-        world.finish(40)?,
+        world.finish()?,
         "Ok(ConfigChanged)",
         "a quarantined slot held the daemon on a stale host.toml"
     );
