@@ -133,6 +133,7 @@ function negativeReceipts(): CommandRecord[] {
   const negRuns = (extra: Json[] = []): Json => [{ workflow_runs: [workflowRun(7, "Tap experiment check", HEAD, "success"), workflowRun(8, "Tap experiment other", HEAD, "success"), ...extra] }];
   return [
     cmd("neg.pr", { head: { sha: HEAD } }),
+    cmd("neg.commit-sha", null, { raw: `${HEAD}\n` }),
     cmd("neg.check-runs", requiredChecks()),
     cmd("neg.runs", negRuns()),
     cmd("neg.jobs-check", [{ jobs: [{ run_id: 7, name: "Formula checks", conclusion: "success", steps: [{ name: "Negative control verifier ran", conclusion: "success" }] }] }]),
@@ -162,6 +163,16 @@ describe("negative-control evaluator", () => {
     expect(failed).toContain("neg_required_checks_success");
   });
 
+  test("a pull request head that is not the local commit is refused", () => {
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") } }));
+    expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_local_commit");
+  });
+
+  test("a missing local commit read is refused", () => {
+    const broken = negativeReceipts().filter((entry) => entry.tag !== "neg.commit-sha");
+    expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_local_commit");
+  });
+
   test("a pull request that is already clean is not blocked", () => {
     const broken = replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "CLEAN", state: "OPEN", headRefOid: sha("c") })));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
@@ -178,8 +189,8 @@ describe("negative-control evaluator", () => {
     expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded", "neg_pull_request_created"]);
   });
 
-  test("a created pull request after five successful git steps passes the creation predicates", () => {
-    const git = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.push"].map((tag) => cmd(tag, null));
+  test("a created pull request after six successful git steps passes the creation predicates", () => {
+    const git = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"].map((tag) => cmd(tag, null));
     expect(failedNames(evalNegativeCreation([...git, cmd("neg.create-pr", { number: 12 })]))).toEqual([]);
   });
 });

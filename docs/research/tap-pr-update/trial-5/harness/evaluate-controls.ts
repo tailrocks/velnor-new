@@ -76,7 +76,7 @@ export function evalStrict(cmds: CommandRecord[]): Predicates {
   return out;
 }
 
-export const NEG_GIT_TAGS = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.push"];
+export const NEG_GIT_TAGS = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"];
 
 export function evalNegativeCreation(cmds: CommandRecord[]): Predicates {
   const at = now();
@@ -112,6 +112,8 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.neg_required_checks_success = pred("Formula checks and Other required (app 15368) and DCO (app 974774) each succeeded on the head, each Actions check matched to the latest workflow run of its workflow on that head through the check-suite association", src(cmds, "neg.check-runs", "neg.runs"), green.success, at);
   out.neg_no_newer_pending_or_failed = pred("every pull_request workflow run of both required workflows on that head is completed and succeeded, so no newer run is pending, cancelled or failed", src(cmds, "neg.runs"), checkRuns.length >= 1 && otherRuns.length >= 1 && [...checkRuns, ...otherRuns].every((run) => run.status === "completed" && run.conclusion === "success"), at);
   out.neg_blocked_no_approval = pred("before the admin merge the timeline read has headRefOid equal to the observed head, state OPEN and mergeStateStatus BLOCKED, and the reviews API lists no APPROVED review", src(cmds, "neg.graphql", "neg.reviews"), isSha(head) && gql.mergeStateStatus === "BLOCKED" && gql.state === "OPEN" && gql.headRefOid === head && latest(cmds, "neg.reviews")?.exit_code === 0 && !reviews.some((review) => review.state === "APPROVED"), at);
+  const localCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
+  out.neg_head_is_local_commit = pred("the pull request head read just before the admin merge equals the commit that git rev-parse reported for the local negative-control commit", src(cmds, "neg.commit-sha", "neg.pr"), isSha(localCommit) && head === localCommit, at);
   out.neg_based_on_tip = pred("the negative-control head has one parent, the tap-experiment tip", src(cmds, "neg.head-commit"), isSha(baseTip) && headCommit.sha === head && parentOf(headCommit) === baseTip, at);
   out.neg_admin_merged = pred("the owner's admin squash merge with --match-head-commit merged the pull request on the observed head", src(cmds, "neg.admin-merge", "neg.after-merge.pr"), latest(cmds, "neg.admin-merge")?.exit_code === 0 && merged.merged === true && obj(merged.head).sha === head, at);
   return out;

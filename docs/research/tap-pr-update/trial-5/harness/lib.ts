@@ -343,14 +343,16 @@ export function appendRecord(log: string, entry: CommandRecord): void {
 export type Clock = { now: () => number; sleep: (ms: number) => Promise<void> };
 const REAL_CLOCK: Clock = { now: () => Date.now(), sleep };
 
-export async function waitFor<T>(o: {
+export type WaitOptions<T> = {
   name: string;
   measures: string;
   intervalMs: number;
   bound: WaitBound;
   probe: () => Promise<{ done: boolean; value: T; ended_by?: string; expired?: WaitBound }>;
   clock?: Clock;
-}): Promise<{ wait: WaitRecord; value: T }> {
+};
+
+export async function waitFor<T>(o: WaitOptions<T>): Promise<{ wait: WaitRecord; value: T }> {
   const clock = o.clock ?? REAL_CLOCK;
   const boundSeconds = WAIT_BOUNDS[o.bound].seconds;
   const start = clock.now();
