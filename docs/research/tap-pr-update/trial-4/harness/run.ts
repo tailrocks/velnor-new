@@ -741,7 +741,7 @@ permissions: {}
 jobs:
   formula-checks:
     name: Formula checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -998,6 +998,8 @@ async function trial(): Promise<void> {
     });
     const results: Record<number, MResult | { status: "not_run"; reason: string; observed: null }> = {};
     let failedAt: number | null = null;
+    const failures: number[] = [];
+    const continuedPast = arr(L.intents.continue_past) as number[];
     if (pre.status !== "pass") {
       failedAt = 1;
       writeMeasurement("ruleset.json", { status: "not_run", reason: `A prerequisite failed (${(pre.reasons as string[]).join("; ")}); nothing was written.`, observed: null });
@@ -1039,7 +1041,10 @@ async function trial(): Promise<void> {
       }
       results[entry.n] = result;
       writeMeasurement(entry.file, result);
-      if (result.status === "fail") failedAt = entry.n;
+      if (result.status === "fail") {
+        failures.push(entry.n);
+        if (!continuedPast.includes(entry.n)) failedAt = entry.n;
+      }
     }
     const wrote = L.created.branches.length > 0 || L.created.auto_merge_intent;
     const ds = dispatchStatus();
@@ -1059,9 +1064,12 @@ async function trial(): Promise<void> {
       writeJson(join(RAW, "lab-after.json"), { status: "not_run", reason, observed: null });
     }
     writeAtomic(join(RAW, "ids.env"), idsEnv());
-    const verdict = failedAt === null ? "PASS" : "FAIL";
+    const verdict = failedAt === null && failures.length === 0 ? "PASS" : "FAIL";
     writeJson(join(RAW, "summary.json"), {
       verdict,
+      measurement_failures: failures,
+      continued_past: continuedPast,
+      deviations: arr(L.intents.deviations),
       failed_measurement: failedAt,
       failed_measurement_name: failedAt === null ? null : MEASUREMENT_NAMES[failedAt],
       measurements: Object.fromEntries(Object.entries(results).map(([n, value]) => [n, { status: value.status, reason: (value as MResult).reason ?? null, failed_predicates: (value as MResult).failed_predicates ?? null }])),
