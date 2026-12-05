@@ -38,6 +38,7 @@ struct RawConfig {
     hosted: Option<bool>,
     fork_runner: Option<String>,
     trusted_runner: Option<String>,
+    cleanup_runner: Option<String>,
     crates_mirror: Option<crate::config_mirror::RawCratesMirror>,
     private_sources: Option<crate::config_private::RawPrivateSources>,
     public_sources: Option<crate::config_public::RawPublicSources>,
@@ -197,6 +198,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         inputs,
         default_ignores: raw.default_ignores.unwrap_or(defaults.default_ignores),
         runner,
+        cleanup_runner: crate::config_runner::cleanup(raw.cleanup_runner).map_err(invalid)?,
         fork_runner: runners.fork,
         timeout_minutes,
         root_timeouts: crate::config_root_timeouts::parse(raw.root_timeouts).map_err(invalid)?,
@@ -242,27 +244,7 @@ pub(crate) fn runner(
     let Some(label) = configured else {
         return Ok(default);
     };
-    RunnerLabel::new(label.clone())
-        .ok()
-        .filter(|runner| !without_helper_build(runner.as_str()))
-        .filter(crate::config_fork::expression_safe)
-        .ok_or(Reason::InvalidValue {
-            key: "runner",
-            value: label,
-        })
-}
-
-fn without_helper_build(label: &str) -> bool {
-    let label = label.to_ascii_lowercase();
-    let Some(version) = label.strip_prefix("macos-") else {
-        return label.starts_with("windows");
-    };
-    let major: u32 = version
-        .split(|c: char| !c.is_ascii_digit())
-        .next()
-        .and_then(|digits| digits.parse().ok())
-        .unwrap_or(u32::MAX);
-    major <= 13 || version.ends_with("-large") || version.ends_with("-intel")
+    crate::config_runner::label("runner", label)
 }
 
 pub(crate) fn excluded(config: &RustCiConfig, manifest: &RepoPath) -> bool {

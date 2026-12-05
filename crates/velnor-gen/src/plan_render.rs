@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{CacheKey, RepoFacts, RepoPath, RepoView, StepKind, WorkflowPlan};
+use velnor_model::{
+    CacheKey, HelperRelease, RepoFacts, RepoPath, RepoView, RunnerLabel, StepKind, WorkflowPlan,
+};
 use velnor_render::{MAX_WORKFLOW_BYTES, MiseBinary, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
     attach_ansible, check_required_check, check_reuse, finish_present, plan, plan_without_deltas,
@@ -91,9 +93,29 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
     })
 }
 
-pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<velnor_model::RunnerLabel> {
-    plan.jobs
-        .iter()
-        .find(|job| job.id.as_str() == "rust-trim")
-        .map(|job| job.runs_on.clone())
+pub(crate) fn cleanup_runner(
+    plan: &WorkflowPlan,
+    helper: &HelperRelease,
+    configured: Option<&RunnerLabel>,
+) -> Result<Option<RunnerLabel>, GenerateError> {
+    let gated = helper.version().at_least(crate::CLEANUP_RUNNER_HELPER);
+    let runner = configured.filter(|_| gated).cloned().or_else(|| {
+        plan.jobs
+            .iter()
+            .find(|job| job.id.as_str() == "rust-trim")
+            .map(|job| job.runs_on.clone())
+    });
+    match runner {
+        Some(runner) if gated && never_admits_workflow_run(&runner) => {
+            Err(GenerateError::CleanupRunnerNeverAdmitsWorkflowRun {
+                runner: runner.as_str().to_owned(),
+            })
+        }
+        other => Ok(other),
+    }
+}
+
+fn never_admits_workflow_run(runner: &RunnerLabel) -> bool {
+    let label = runner.as_str().to_ascii_lowercase();
+    label == "velnor-mac" || label.starts_with("velnor-mac-")
 }
