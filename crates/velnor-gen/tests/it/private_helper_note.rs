@@ -11,7 +11,7 @@ use crate::facts::TestResult;
 use crate::private_sources::{SECTION, private_repo};
 
 const ROOTS: &[&str] = &["Cargo.toml", "tools/Cargo.toml"];
-const RENDERED_DIGEST: &str = "64c66d98c0eff0d5944f949b8339eb5afffc09280eaaede6312c641b3113ccc7";
+const RENDERED_DIGEST: &str = "0e7a987f4532617556ecd4db8892b86c429c759c4b9f82c328c173cfe9e7dd70";
 const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 fn assets() -> String {

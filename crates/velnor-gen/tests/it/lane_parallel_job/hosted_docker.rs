@@ -177,7 +177,7 @@ fn a_lane_that_cannot_hold_its_keys_is_refused_naming_the_key() -> TestResult {
             "test_lane.needs",
         ),
         (format!("{BASE}hosted = true\n"), "test_lane.hosted"),
-        (format!("{BASE}runner = 'ubuntu-26.04'\n"), "ubuntu-26.04"),
+        (format!("{BASE}runner = 'ubuntu-slim'\n"), "ubuntu-slim"),
     ] {
         let repo = lane_view(HELPER, &config)?;
         let error = workflow(&repo)
