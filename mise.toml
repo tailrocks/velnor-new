@@ -28,8 +28,8 @@ cargo-binstall = "1.28.0"
 jactionlint = "2.6.0"
 shellcheck = "0.11.0"
 minisign = { version = "0.12", os = ["linux", "windows", "macos/arm64"] }
-# Repository policy (.alint.yml): the generated Alint job installs this pin.
-"github:asamarts/alint" = "v0.23.0"
+# Repository policy (.alint.yml): the generated Alint job installs this pin from the tailrocks/alint mirror of the v0.23.0 release (upstream removed its GitHub releases on 2026-12-04).
+"github:tailrocks/alint" = "v0.23.0"
 # jactionlint checks the script of every actions/github-script step with node on PATH.
 node = "26.13.1"
 # Python for the unittest lint (lint-hosted-phase-measurement): CI installs this pin.
