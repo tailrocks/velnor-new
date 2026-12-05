@@ -48,10 +48,23 @@ fn replaces_a_tag_by_another(old: &str, new: &str) -> Result<()> {
     )?;
     assert_eq!(git(&mirror, &["tag"])?, old);
 
+    let (_, fallback) = tag_job(&rig, new, &next)?;
+    assert_eq!(
+        fallback.code,
+        Some(0),
+        "{}\n{}",
+        fallback.stdout,
+        fallback.stderr
+    );
+    assert_eq!(git(&mirror, &["tag"])?, old);
+
+    let id = git(&mirror, &["rev-parse", &format!("{next}:first")])?;
+    std::fs::remove_file(mirror.join("objects").join(&id[..2]).join(&id[2..]))?;
     let (scratch, ran) = tag_job(&rig, new, &next)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, next);
     assert_eq!(git(&mirror, &["tag"])?, new);
+    assert_eq!(rig.refetches(), 1);
     Ok(())
 }
 
