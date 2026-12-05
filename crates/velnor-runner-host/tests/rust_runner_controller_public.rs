@@ -350,6 +350,7 @@ public_tests! {
         => startup::close_refuses_a_repository_with_another_id,
     rust_runner_serving_renewal_keeps_the_visibility_check => renewal::serving_keeps_the_visibility_check,
     rust_runner_startup_close_holds_a_404_without_renewing => renewal::startup_404,
+    rust_runner_retired_close_renews_an_expired_bearer => renewal::retired_close,
     rust_runner_swept_census_waits_for_the_clear_of_a_connection => swept_clear::run,
     rust_runner_swept_census_does_not_list_a_connection_whose_set_step_failed_transiently
         => swept_clear::transient_set_failure,

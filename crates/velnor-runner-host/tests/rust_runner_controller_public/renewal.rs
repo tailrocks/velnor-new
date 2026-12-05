@@ -126,3 +126,23 @@ pub(super) fn startup_404(test: &str) -> TestResult<()> {
     let _ = world.finish();
     Ok(())
 }
+
+pub(super) fn retired_close(test: &str) -> TestResult<()> {
+    let mut world = World::new("R10", 1, true)?;
+    let empty = host_toml_of(1, &[])?;
+    world.spawn_controller(test, &[])?;
+    wait_for("the controller ready", 60, || {
+        world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    std::fs::write(world.seen.join("expire-admin"), "")?;
+    world.write_host_toml_text(&empty)?;
+    wait_for("the close of the retired connection", 15, || {
+        world
+            .gh("session.delete")
+            .iter()
+            .any(|event| event.field("status") == "204")
+    });
+    world.stop()?;
+    let _ = world.finish();
+    Ok(())
+}

@@ -197,7 +197,7 @@ fn a_census_of_the_most_connections_with_the_longest_fields_fits_the_read_limit(
         occupied: u32::MAX,
         connections: (0..crate::config::MAX_CONNECTIONS).map(tally).collect(),
     };
-    let size = serde_json::to_vec(&census)?.len() as u64;
+    let size = u64::try_from(serde_json::to_vec(&census)?.len()).unwrap_or(u64::MAX);
     assert!(
         size < MAX_BYTES,
         "{size} bytes against a limit of {MAX_BYTES}"

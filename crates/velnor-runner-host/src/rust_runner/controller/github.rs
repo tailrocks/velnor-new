@@ -10,12 +10,11 @@ use velnor_runner_github::{
     RunnerReference, ScaleSetById, ScaleSetByName, ScaleSetCreate, ScaleSetFound, SessionClose,
     SessionError, WireError, ack, acquire, create_runner_scale_set, create_session, delete_session,
     get_runner_scale_set, get_runner_scale_set_by_id, jit, jit_request, list_runner_groups,
-    list_scale_set_runners, refresh_session, remove_runner, sole_grant,
+    list_scale_set_runners, remove_runner, sole_grant,
 };
 
 use zeroize::Zeroizing;
 
-use super::connection::Service;
 use super::owned;
 use super::sessions::{Cause, Close, CloseHistory};
 use crate::config::RepositoryConnection;
@@ -25,9 +24,7 @@ use crate::launch_blocking::ListenFault;
 use crate::listen::{
     OWNER_NAME, PollPathResult, absolute_https, map_listen, poll_path_with, queue_path,
 };
-use crate::scale_set::{
-    EnsureError, create_labels, map_session, open_binding_admin, open_removed_binding_admin,
-};
+use crate::scale_set::{EnsureError, create_labels, map_session, open_binding_admin};
 
 mod adopt;
 mod renewal;

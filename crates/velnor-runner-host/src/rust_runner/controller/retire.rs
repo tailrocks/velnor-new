@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::{Duration, Instant};
+
 use super::connection::Service;
-use super::sessions::Close;
-use super::{Event, Run, blocking, github};
+use super::sessions::{Cause, Closing, Unclosed, close_renewing};
+use super::{Event, Run};
 use crate::config::{ConnectionId, HostConfig};
-use crate::launch_blocking::ListenFault;
 use crate::readiness_scan::controller_config;
+
+const CLOSE_RETRY: Duration = Duration::from_secs(5);
 
 impl Run<'_> {
     pub(super) fn retire_removed(&mut self) {
@@ -47,43 +50,51 @@ impl Run<'_> {
     }
 
     pub(super) fn close_retired(&mut self) {
+        let now = Instant::now();
         for (index, live) in self.connections.iter_mut().enumerate() {
             if live.service != Service::Retired
                 || live.closing
                 || live.batch.is_some()
                 || live.refreshing
+                || now < live.close_due
                 || self.slots.held_by(index) > 0
             {
                 continue;
             }
             live.closing = true;
-            let admin = live.admin.clone();
-            let (id, session_id) = (live.scale_set_id, live.session.session_id.clone());
-            let history = live.close_history;
+            let closing = Closing::new(
+                (
+                    live.admin.clone(),
+                    live.scale_set_id,
+                    live.session.session_id.clone(),
+                    live.close_history,
+                ),
+                live.pat.clone(),
+                live.binding.clone(),
+            );
             self.tasks.spawn(async move {
-                let result =
-                    blocking(move || Ok(github::close_session(&admin, id, &session_id, history)))
-                        .await;
                 Event::Closed {
                     connection: index,
-                    result,
+                    result: close_renewing(closing).await,
                 }
             });
         }
     }
 
-    pub(super) fn on_closed(&mut self, connection: usize, result: Result<Close, ListenFault>) {
+    pub(super) fn on_closed(&mut self, connection: usize, result: Option<Unclosed>) {
         let Some(live) = self.connections.get_mut(connection) else {
             return;
         };
         live.closing = false;
-        match result {
-            Ok(Close::Closed) => live.service = Service::Closed,
-            Ok(Close::Held { history, fault }) => {
-                live.close_history = history;
-                eprintln!("rust-runner session close held: {fault}");
-            }
-            Err(error) => eprintln!("rust-runner session close held: {error}"),
+        let Some(unclosed) = result else {
+            live.service = Service::Closed;
+            return;
+        };
+        let (admin, _, _, history) = unclosed.closing.session;
+        live.admin = admin;
+        live.close_history = history;
+        if unclosed.cause == Cause::Failed {
+            live.close_due = Instant::now() + CLOSE_RETRY;
         }
     }
 }

@@ -121,7 +121,7 @@ enum Event {
     },
     Closed {
         connection: usize,
-        result: Result<sessions::Close, ListenFault>,
+        result: Option<sessions::Unclosed>,
     },
     Machine(Result<GuestUser, ListenFault>),
     RunnerBinary(Result<String, ListenFault>),
