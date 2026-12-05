@@ -123,6 +123,7 @@ fn only_a_passed_run_is_a_sample_of_the_history() {
             (12, 100, "action_required"),
             (11, 100, "neutral"),
             (10, 100, "skipped"),
+            (8, 100, "failure"),
             (7, 100, "failure"),
             (6, 100, "success"),
             (5, 100, "success"),
@@ -136,6 +137,10 @@ fn only_a_passed_run_is_a_sample_of_the_history() {
     for id in [12, 11, 10, 1, 0] {
         fake.required_success(&repo(), id);
     }
+    fake.respond(
+        run_jobs_path(&repo(), 8, 1),
+        &required_jobs(&[("Required", "success"), ("Speed budget (other)", "failure")]),
+    );
     fake.respond(
         run_jobs_path(&repo(), 7, 1),
         &required_jobs(&[("Required", "success"), ("Speed budget", "failure")]),

@@ -145,6 +145,10 @@ fn a_failed_speed_budget_job_is_a_breach_and_an_advisory_failure_is_not() {
         ),
         (
             vec![("Required", "success"), ("Speed budget (other)", "failure")],
+            true,
+        ),
+        (
+            vec![("Required", "success"), ("Speed budget (full) ", "failure")],
             false,
         ),
         (vec![("Required", "success")], false),

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BUDGET_JOB_NAME, Selection};
+use velnor_model::BUDGET_JOB_NAME;
 
 use crate::github::{ApiJob, ApiJobs, GitHub, Repo, parse, run_jobs_path};
 
@@ -37,7 +37,7 @@ pub fn latest_jobs(github: &dyn GitHub, repo: &Repo, run: u64) -> Option<Vec<Api
         let listed = parse::<ApiJobs>(&body, "jobs").ok()?;
         let short = listed.jobs.len() < JOBS_PER_PAGE;
         all.extend(listed.jobs);
-        if short || all.len() >= listed.total_count {
+        if short || (page == JOB_PAGES && all.len() == listed.total_count) {
             return Some(all);
         }
     }
@@ -57,11 +57,15 @@ pub fn required_passed(jobs: &[ApiJob], required: &RequiredCheck) -> bool {
 }
 
 #[must_use]
+pub fn is_budget_job(name: &str) -> bool {
+    name.strip_prefix(BUDGET_JOB_NAME)
+        .is_some_and(|rest| rest.is_empty() || (rest.starts_with(" (") && rest.ends_with(')')))
+}
+
+#[must_use]
 pub fn budget_job_breached(jobs: &[ApiJob]) -> bool {
-    jobs.iter().any(|job| {
-        (job.name == BUDGET_JOB_NAME || Selection::of_job_title(&job.name).is_some())
-            && job.conclusion.as_deref() == Some("failure")
-    })
+    jobs.iter()
+        .any(|job| is_budget_job(&job.name) && job.conclusion.as_deref() == Some("failure"))
 }
 
 #[must_use]

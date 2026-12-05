@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BUDGET_JOB_NAME, Selection, WORKFLOW_PATH};
+use velnor_model::{Selection, WORKFLOW_PATH};
 
 use crate::budget::{History, Population, Sample};
 use crate::collect::{all_jobs, setup_seconds};
@@ -10,7 +10,7 @@ use crate::github::{
     ApiJob, ApiListedRun, ApiPage, ApiRun, GitHub, Repo, event_runs_path, jobs_path, parse,
     run_jobs_path, run_path,
 };
-use crate::run_verdict::{RequiredCheck, measurable_conclusion, run_sampleable};
+use crate::run_verdict::{RequiredCheck, is_budget_job, measurable_conclusion, run_sampleable};
 use crate::time::{parse_utc, seconds_between};
 
 const PAGE_SIZE: usize = 100;
@@ -99,18 +99,20 @@ fn newest_runs(
         if walk.ids.len() >= last || last_page {
             break;
         }
-        if lookups >= MAX_LOOKUPS {
-            walk.stopped = true;
-            break;
-        }
     }
     Ok(walk)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stopped {
+    pub population: Population,
+    pub passed: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gathered {
     pub histories: Vec<History>,
-    pub stopped: Vec<Population>,
+    pub stopped: Vec<Stopped>,
 }
 
 /// The newest finished, passed runs of each population, newest first. The
@@ -145,7 +147,10 @@ pub fn gather(
             required,
         )?;
         if walk.stopped {
-            stopped.push(population);
+            stopped.push(Stopped {
+                population,
+                passed: walk.ids.len(),
+            });
         }
         let ids = walk.ids;
         histories.extend(match running {
@@ -215,7 +220,7 @@ fn by_selection(
 fn selection_of(jobs: &[ApiJob]) -> Option<Selection> {
     jobs.iter()
         .filter(|job| job.conclusion.as_deref() != Some("skipped"))
-        .filter(|job| job.name.starts_with(BUDGET_JOB_NAME))
+        .filter(|job| is_budget_job(&job.name))
         .find_map(|job| {
             job.steps
                 .iter()

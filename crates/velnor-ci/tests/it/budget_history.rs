@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use velnor_ci::budget::{Population, evaluate};
-use velnor_ci::budget_history::{Current, current, gather, sample};
+use velnor_ci::budget_history::{Current, Stopped, current, gather, sample};
 use velnor_ci::github::{Repo, event_runs_path, jobs_path, run_jobs_path, run_path};
 use velnor_ci::run_verdict::RequiredCheck;
 use velnor_model::WORKFLOW_PATH;

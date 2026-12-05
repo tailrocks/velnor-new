@@ -45,10 +45,35 @@ fn every_page_of_jobs_is_read_before_the_verdict() {
 }
 
 #[test]
-fn a_listing_that_ends_on_a_full_page_is_complete_and_needs_no_next_page() {
-    let exact = pages(&[filled("only", &[("Required", "success")], 100)]);
+fn a_full_page_is_always_followed_by_the_next_page() {
+    let exact = pages(&[
+        filled("only", &[("Required", "success")], 100),
+        required_jobs_total(&[], 100),
+    ]);
     assert!(passed(&exact));
-    assert_eq!(exact.verdict_lookups(), 1);
+    assert_eq!(exact.verdict_lookups(), 2);
+}
+
+fn lying_total(total: usize, first: &[(&str, &str)], second: &[(&str, &str)]) -> FakeGitHub {
+    pages(&[
+        filled("p", first, total),
+        required_jobs_total(second, total),
+    ])
+}
+
+#[test]
+fn a_total_count_that_is_too_low_never_hides_the_later_pages() {
+    for total in [100, 0, 1] {
+        let hidden_failure = lying_total(
+            total,
+            &[("Required", "success")],
+            &[("Required", "failure")],
+        );
+        assert!(!passed(&hidden_failure), "total {total}");
+        assert_eq!(hidden_failure.verdict_lookups(), 2, "total {total}");
+        let later_success = lying_total(total, &[], &[("Required", "success")]);
+        assert!(passed(&later_success), "total {total}");
+    }
 }
 
 #[test]

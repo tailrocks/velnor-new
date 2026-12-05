@@ -262,6 +262,17 @@ fn the_budget_command_says_when_its_history_stopped_at_the_lookup_cap() {
             serde_json::json!({"total_count": 1000, "workflow_runs": listed}).to_string(),
         ),
     );
+    responses.insert(
+        format!("{REPO}/actions/workflows/ci.yml/runs?status=completed&event=pull_request&per_page=100&page=2"),
+        (
+            200,
+            serde_json::json!({"total_count": 1000, "workflow_runs": [{
+                "id": 9999, "event": "pull_request", "run_attempt": 1, "head_branch": "feature",
+                "status": "completed", "conclusion": "success", "pull_requests": []
+            }]})
+            .to_string(),
+        ),
+    );
     let (api, log) = serve_recording(responses);
     let dir = fresh_dir("velnor-ci-required", "cap");
     std::fs::create_dir_all(dir.join(".velnor")).unwrap_or_else(|e| unreachable!("{e}"));
@@ -278,13 +289,12 @@ fn the_budget_command_says_when_its_history_stopped_at_the_lookup_cap() {
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        stdout.contains("the pull request history stopped at the lookup cap after 100 lookups"),
+        stdout.contains("the pull request history stopped at the lookup cap after 100 lookups before any passed run"),
         "{stdout}"
     );
     let seen = log.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert!(
-        seen.iter()
-            .all(|path| !path.contains("event=pull_request&per_page=100&page=2")),
+        seen.iter().all(|path| !path.contains("runs/9999")),
         "{seen:?}"
     );
     let lookups = seen

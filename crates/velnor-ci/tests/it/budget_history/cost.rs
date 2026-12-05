@@ -19,7 +19,7 @@ fn run_of(id: u64, conclusion: &str, attempt: u32) -> Value {
     })
 }
 
-fn walk(fake: &FakeGitHub, last: usize) -> (Vec<u64>, Vec<Population>) {
+fn walk(fake: &FakeGitHub, last: usize) -> (Vec<u64>, Vec<Stopped>) {
     let gathered = gather(fake, &repo(), "main", last, None, &required())
         .unwrap_or_else(|e| unreachable!("{e}"));
     let ids = gathered
@@ -82,7 +82,7 @@ fn the_walk_measures_the_newest_passing_runs_and_never_skips_to_an_older_page() 
     let expected: Vec<u64> = (971..981).rev().collect();
     let (ids, stopped) = walk(&fake, 10);
     assert_eq!(ids, expected);
-    assert_eq!(stopped, Vec::<Population>::new());
+    assert_eq!(stopped, Vec::<Stopped>::new());
     assert_eq!(fake.verdict_lookups(), 30);
     assert!(!requested(&fake, 2));
 }
@@ -97,9 +97,15 @@ fn a_walk_that_reaches_the_cap_stops_and_says_so() {
     own_listing(&mut fake, 2, &older);
     let (ids, stopped) = walk(&fake, 5);
     assert!(ids.is_empty(), "{ids:?}");
-    assert_eq!(stopped, [Population::PullRequest]);
+    assert_eq!(
+        stopped,
+        [Stopped {
+            population: Population::PullRequest,
+            passed: 0
+        }]
+    );
     assert_eq!(fake.verdict_lookups(), 100);
-    assert!(!requested(&fake, 2));
+    assert!(requested(&fake, 2));
 }
 
 #[test]
@@ -112,7 +118,13 @@ fn a_walk_that_reaches_the_cap_still_judges_the_running_run_on_its_own() {
     let running = executing(&mut fake, REVERT, "push", 93);
     let gathered = gather(&fake, &repo(), "main", 10, Some(&running), &required())
         .unwrap_or_else(|e| unreachable!("{e}"));
-    assert_eq!(gathered.stopped, [Population::MainPush]);
+    assert_eq!(
+        gathered.stopped,
+        [Stopped {
+            population: Population::MainPush,
+            passed: 0
+        }]
+    );
     let ids: Vec<u64> = gathered.histories[0]
         .samples
         .iter()
@@ -132,9 +144,15 @@ fn a_walk_that_reaches_the_cap_keeps_the_runs_it_found() {
     own_listing(&mut fake, 2, &older);
     let (ids, stopped) = walk(&fake, 10);
     assert_eq!(ids, [5000]);
-    assert_eq!(stopped, [Population::PullRequest]);
+    assert_eq!(
+        stopped,
+        [Stopped {
+            population: Population::PullRequest,
+            passed: 1
+        }]
+    );
     assert_eq!(fake.verdict_lookups(), 100);
-    assert!(!requested(&fake, 2));
+    assert!(requested(&fake, 2));
 }
 
 #[test]
@@ -153,7 +171,13 @@ fn the_cap_can_end_in_the_middle_of_a_page() {
     own_listing(&mut fake, 3, &third);
     let (ids, stopped) = walk(&fake, 10);
     assert!(ids.is_empty(), "{ids:?}");
-    assert_eq!(stopped, [Population::PullRequest]);
+    assert_eq!(
+        stopped,
+        [Stopped {
+            population: Population::PullRequest,
+            passed: 0
+        }]
+    );
     assert_eq!(fake.verdict_lookups(), 100);
     assert!(requested(&fake, 2));
     assert!(!requested(&fake, 3));
@@ -179,7 +203,7 @@ fn entries_that_need_no_lookup_do_not_use_the_cap() {
     let expected: Vec<u64> = (4000..4070).collect();
     let (ids, stopped) = walk(&fake, 100);
     assert_eq!(ids, expected);
-    assert_eq!(stopped, Vec::<Population>::new());
+    assert_eq!(stopped, Vec::<Stopped>::new());
     assert_eq!(fake.verdict_lookups(), 70);
     assert!(requested(&fake, 2));
 }
@@ -194,4 +218,17 @@ fn passing_runs_after_a_few_failures_fill_the_window() {
     let expected: Vec<u64> = (2000..2010).collect();
     assert_eq!(walk(&fake, 10).0, expected);
     assert_eq!(fake.verdict_lookups(), 15);
+}
+
+#[test]
+fn a_cap_used_up_by_the_last_checked_entry_leaves_no_note_when_nothing_follows() {
+    let mut fake = FakeGitHub::default();
+    quiet_populations(&mut fake);
+    let page = failing(&mut fake, 1000..1100);
+    own_listing(&mut fake, 1, &page);
+    own_listing(&mut fake, 2, &[]);
+    let (ids, stopped) = walk(&fake, 5);
+    assert!(ids.is_empty(), "{ids:?}");
+    assert_eq!(stopped, Vec::<Stopped>::new());
+    assert_eq!(fake.verdict_lookups(), 100);
 }

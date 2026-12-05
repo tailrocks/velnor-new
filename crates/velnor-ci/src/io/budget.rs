@@ -36,10 +36,15 @@ pub(super) fn run_budget(args: &BudgetArgs) -> Result<String, CiError> {
     )?;
     let evaluation = budget::evaluate(&budget, &gathered.histories);
     let mut report = budget::report(&budget, &evaluation);
-    report.extend(gathered.stopped.iter().map(|population| {
+    report.extend(gathered.stopped.iter().map(|stopped| {
+        let after = if stopped.passed == 0 {
+            "before any passed run".to_owned()
+        } else {
+            format!("with {} passed runs", stopped.passed)
+        };
         format!(
-            "note: the {} history stopped at the lookup cap after {MAX_LOOKUPS} lookups\n",
-            population.name()
+            "note: the {} history stopped at the lookup cap after {MAX_LOOKUPS} lookups {after}\n",
+            stopped.population.name()
         )
     }));
     print!("{report}");
