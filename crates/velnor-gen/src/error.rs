@@ -110,10 +110,7 @@ impl fmt::Display for GenerateError {
             Self::Image(error) => error.fmt(f),
             Self::JobAuthority(error) => error.fmt(f),
             Self::Homebrew(error) => error.fmt(f),
-            Self::HomebrewHelperTooOld(version) => write!(
-                f,
-                "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
-            ),
+            Self::HomebrewHelperTooOld(version) => fmt_homebrew_floor(f, version),
             Self::DeltaStagingCollision(path) => write!(f, "tracked path {path} collides with delta cache staging"),
             Self::Detect(error) => error.fmt(f),
             Self::ExcludedLockRun(finding) => f.write_str(&finding.message()),
@@ -202,15 +199,24 @@ impl fmt::Display for GenerateError {
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),
-            Self::Rules(violations) => {
-                f.write_str("the generated workflow breaks the YAML rules:")?;
-                for violation in violations {
-                    write!(f, "\n  {violation}")?;
-                }
-                Ok(())
-            }
+            Self::Rules(violations) => fmt_rules(f, violations),
         }
     }
+}
+
+fn fmt_rules(f: &mut fmt::Formatter<'_>, violations: &[RuleViolation]) -> fmt::Result {
+    f.write_str("the generated workflow breaks the YAML rules:")?;
+    for violation in violations {
+        write!(f, "\n  {violation}")?;
+    }
+    Ok(())
+}
+
+fn fmt_homebrew_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
+    write!(
+        f,
+        "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+    )
 }
 
 impl std::error::Error for GenerateError {}
