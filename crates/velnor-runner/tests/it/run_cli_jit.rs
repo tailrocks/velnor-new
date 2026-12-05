@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -10,7 +11,8 @@ use tokio::process::Command;
 
 use super::exec_support::Scratch;
 use super::lifecycle_support::fixture_job;
-use super::run_cli::{start_runner, velnor_runner};
+use super::native_checkout::Rig;
+use super::run_cli::{start_runner, start_runner_with, velnor_runner};
 use super::support::mock_github::{Behavior, Complete, MockGithub};
 
 const EXIT_BUDGET: Duration = Duration::from_secs(20);
@@ -80,5 +82,41 @@ async fn run_cli_exits_zero_and_says_so_when_the_service_already_observed_the_jo
         stderr.contains("the service already observed the job as terminal"),
         "{stderr}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn run_jit_runs_an_actions_checkout_step_with_the_native_adapter() -> Result<()> {
+    let rig = Rig::new()?;
+    let job_file = rig.job("checkout_depth1", &rig.head, &rig.server_url())?;
+    let job = serde_json::from_str(&std::fs::read_to_string(job_file)?)?;
+    let mock = MockGithub::start(job, Behavior::default()).await?;
+    let scratch = Scratch::new()?;
+    let store = rig.store();
+    let path = rig.path();
+
+    let started = start_runner_with(
+        &mock,
+        &scratch,
+        None,
+        &[
+            ("VELNOR_STORE_ROOT", store.as_path()),
+            ("PATH", Path::new(&path)),
+            ("GIT_CONFIG_GLOBAL", Path::new("/dev/null")),
+            ("GIT_CONFIG_NOSYSTEM", Path::new("1")),
+        ],
+    )?;
+    let output = tokio::time::timeout(EXIT_BUDGET, started.child.wait_with_output())
+        .await
+        .context("the runner exited")??;
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(mock.complete_request()?["conclusion"], "succeeded");
+    assert_eq!(rig.fetches(), 1);
     Ok(())
 }

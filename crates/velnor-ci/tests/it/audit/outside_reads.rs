@@ -198,6 +198,54 @@ fn a_package_reading_the_output_directory_of_another_package_refuses_the_audit()
 }
 
 #[test]
+fn a_package_reading_the_output_directory_of_another_package_through_an_in_repository_path_refuses_the_audit()
+ {
+    let repo = units();
+    let root = fs::canonicalize(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
+    let out = format!("{}/{LIB_OUTPUT}/out", root.display());
+    recorded(&repo, &format!("{out}\n"));
+    unit(&repo, &format!("{LIB_OUTPUT}/out/o.txt"), "payload");
+    unit(
+        &repo,
+        APP_DEPS,
+        &format!("out.d: app/src/lib.rs {out}/o.txt\n"),
+    );
+    let refused = audit(&repo, &["--write"]);
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{message}");
+    assert!(message.contains("o.txt"), "{message}");
+    assert!(
+        message.contains("output directory of another package"),
+        "{message}"
+    );
+    assert!(lock(&repo).is_none());
+}
+
+#[test]
+fn a_package_reading_the_output_directory_of_another_package_through_a_repository_symlink_refuses_the_audit()
+ {
+    let repo = units();
+    let root = fs::canonicalize(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
+    let out = format!("{}/{LIB_OUTPUT}/out", root.display());
+    recorded(&repo, &format!("{out}\n"));
+    unit(&repo, &format!("{LIB_OUTPUT}/out/o.txt"), "payload");
+    std::os::unix::fs::symlink(&out, root.join("rust/hop")).unwrap_or_else(|e| unreachable!("{e}"));
+    unit(
+        &repo,
+        APP_DEPS,
+        &format!("out.d: app/src/lib.rs {}/rust/hop/o.txt\n", root.display()),
+    );
+    let refused = audit(&repo, &["--write"]);
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{message}");
+    assert!(
+        message.contains("output directory of another package"),
+        "{message}"
+    );
+    assert!(lock(&repo).is_none());
+}
+
+#[test]
 fn a_root_output_outside_the_unit_own_output_directory_is_missing_and_never_disables_the_refusal() {
     let own = |repo: &Fixture| repo.lib_output("other");
     let recordings: [&dyn Fn(&Fixture) -> String; 6] = [
@@ -332,4 +380,18 @@ fn a_sysroot_naming_a_parent_directory_never_makes_a_read_explained() {
     assert_eq!(refused.status.code(), Some(1), "{message}");
     assert!(message.contains("outside the repository"), "{message}");
     assert!(lock(&repo).is_none());
+}
+
+#[test]
+fn a_read_of_a_missing_file_under_a_symlinked_own_output_directory_keeps_the_dot_line() {
+    let repo = units();
+    let out = repo.lib_output("out");
+    recorded(&repo, &format!("{out}\n"));
+    unit(&repo, &format!("{LIB_OUTPUT}/out/present.txt"), "payload");
+    unit(
+        &repo,
+        LIB_DEPS,
+        &format!("out.d: lib/src/lib.rs {out}/missing.txt\n"),
+    );
+    assert_eq!(written(&repo), ".\tlib\n");
 }
