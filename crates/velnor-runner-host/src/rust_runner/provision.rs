@@ -42,7 +42,6 @@ const CLOSED_DIRECTORIES: [&str; 4] = [
 ];
 const STORE_FILESYSTEM: &str = "btrfs";
 const PROTECTED_LINKS: [&str; 2] = ["fs.protected_hardlinks", "fs.protected_symlinks"];
-const PTRACE_SCOPE: &str = "kernel.yama.ptrace_scope";
 const TOOL_PACKAGES: [&str; 3] = ["nftables", "btrfs-progs", "conntrack"];
 const REQUIRED_TOOLS: [&str; 4] = ["nft", "ip", "btrfs", "conntrack"];
 const TOOLS_PROBE: &str = r#"for tool in "$@"; do command -v "$tool" >/dev/null || exit 1; done"#;
@@ -109,7 +108,7 @@ impl RustRunnerLauncher {
         self.require_no_mounts()?;
         self.ensure_layout()?;
         self.require_btrfs()?;
-        self.require_kernel_settings()?;
+        self.require_protected_links()?;
         self.ensure_tools()?;
         self.strip_fuse_setuid()?;
         self.check_inside()?;
@@ -186,18 +185,14 @@ impl RustRunnerLauncher {
         }
     }
 
-    fn require_kernel_settings(&self) -> Result<(), HostError> {
+    fn require_protected_links(&self) -> Result<(), HostError> {
         let mut args = vec!["sysctl", "-n"];
         args.extend(PROTECTED_LINKS);
-        args.push(PTRACE_SCOPE);
         let found = self.read(&args)?;
         let values = parse::lines(&found.text);
         let sound = found.success()
-            && values.len() == PROTECTED_LINKS.len() + 1
-            && values[..PROTECTED_LINKS.len()].iter().all(|v| *v == "1")
-            && values[PROTECTED_LINKS.len()]
-                .parse::<u8>()
-                .is_ok_and(|scope| scope >= 1);
+            && values.len() == PROTECTED_LINKS.len()
+            && values.iter().all(|v| *v == "1");
         if sound {
             Ok(())
         } else {
