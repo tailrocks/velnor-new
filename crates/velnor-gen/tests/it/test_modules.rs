@@ -141,6 +141,7 @@ mod io_mise_trust;
 mod io_record;
 mod io_record_boundaries;
 mod io_release_cargo_include;
+mod io_release_cargo_subcommands;
 mod io_release_nested_toolchain;
 mod io_release_ruleset_lock_version;
 mod io_release_symlink;
