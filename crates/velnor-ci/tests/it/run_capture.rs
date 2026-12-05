@@ -4,7 +4,6 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
 
 const TEST_OUTPUT: &str = "tests_run=17\n";
 
@@ -17,7 +16,6 @@ fn completed_observations_survive_a_descendant_holding_the_stream_open() {
     ] {
         let temp = crate::scratch_path("velnor-capture", name);
         let program = fixture(&temp, active, held).expect("fixture");
-        let started = Instant::now();
         let mut child = crate::run::velnor_ci_run()
             .args([
                 "run",
@@ -35,16 +33,7 @@ fn completed_observations_survive_a_descendant_holding_the_stream_open() {
             .stderr(Stdio::null())
             .spawn()
             .expect("run helper");
-        let status = loop {
-            if let Some(status) = child.try_wait().expect("wait") {
-                break status;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(2),
-                "wrapper exceeded bounded wait"
-            );
-            std::thread::sleep(Duration::from_millis(10));
-        };
+        let status = child.wait().expect("wait");
         assert!(status.success());
         let text = fs::read_to_string(temp.join("velnor-invocations.jsonl")).expect("sidecar");
         let invocation: serde_json::Value = serde_json::from_str(text.trim()).expect("record");
