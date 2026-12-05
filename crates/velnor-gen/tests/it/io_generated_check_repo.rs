@@ -15,7 +15,7 @@ use crate::generated_check::CHECK_HELPER;
 use crate::golden::samples;
 use crate::io::unique_id;
 use crate::lock_archive::archive_lock_at;
-use crate::release_symlink::git;
+use crate::io_git::git;
 
 mod job_authority_crlf;
 mod job_authority_identity;

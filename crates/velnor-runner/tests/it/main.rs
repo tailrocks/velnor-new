@@ -177,6 +177,7 @@ mod native_checkout_mirror_files;
 mod native_checkout_mirror_owned;
 mod native_checkout_mirror_refs;
 mod native_checkout_packed;
+mod native_checkout_packed_repair;
 mod native_checkout_preflight;
 mod native_checkout_quarantine;
 mod native_checkout_redirect;

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
+use velnor_release::SHARED_BOT_SLUGS;
 
 use crate::error::CiError;
 use crate::macho::{MachoArch, Minos, parse_minos};
@@ -338,6 +339,11 @@ fn tag(text: &str) -> Result<PlainName, CiError> {
 }
 
 fn app(text: &str) -> Result<PlainName, CiError> {
+    if SHARED_BOT_SLUGS.contains(&text) {
+        return Err(CiError::new(format!(
+            "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
+        )));
+    }
     PlainName::new("App slug", text)
 }
 

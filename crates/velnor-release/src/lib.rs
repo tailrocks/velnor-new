@@ -71,7 +71,7 @@ pub use tag::{TagPattern, is_tag_name};
 pub use tag_push_cargo::ReleaseCargo;
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
-pub use velnor_config::{BinaryFormat, Checksum, Libc};
+pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS};
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};
 pub use zigbuild_tools::{
     ToolKeyRefusal, ZIGBUILD_TOOLS, ZigbuildTool, ZigbuildTools, ZigbuildToolsError, accepted_keys,

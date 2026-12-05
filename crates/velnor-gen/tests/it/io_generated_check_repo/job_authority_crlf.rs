@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::Write as _;
-use std::process::Command;
 
 use serde_json::Value;
 use velnor_gen::expected_over;
@@ -16,9 +15,8 @@ use super::{Fixture, WORKFLOW, fixture, git, text};
 use crate::facts::TestResult;
 
 fn blob(fixture: &Fixture) -> Result<Vec<u8>, Box<dyn Error>> {
-    let output = Command::new(crate::setup_action::program("git"))
+    let output = crate::io_git::command(&fixture.repo())
         .args(["cat-file", "blob", &format!(":{WORKFLOW}")])
-        .current_dir(fixture.repo())
         .output()?;
     assert!(output.status.success(), "{}", text(&output.stderr));
     Ok(output.stdout)
@@ -66,9 +64,8 @@ fn crlf_bytes_that_git_does_not_store_are_refused_naming_the_file() -> TestResul
 }
 
 fn stage_exactly(fixture: &Fixture, mode: &str, bytes: &[u8]) -> TestResult {
-    let mut hash = Command::new(crate::setup_action::program("git"))
+    let mut hash = crate::io_git::command(&fixture.repo())
         .args(["hash-object", "-w", "--no-filters", "--stdin"])
-        .current_dir(fixture.repo())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .spawn()?;
@@ -140,11 +137,9 @@ fn an_unstaged_workflow_edit_is_refused_with_a_hint_that_stages_it() -> TestResu
 }
 
 fn replace_stage_zero_with_conflict(fixture: &Fixture) -> TestResult {
-    let program = crate::setup_action::program("git");
     let spec = format!(":{WORKFLOW}");
-    let rev = Command::new(&program)
+    let rev = crate::io_git::command(&fixture.repo())
         .args(["rev-parse", &spec])
-        .current_dir(fixture.repo())
         .output()?;
     let object = text(&rev.stdout);
     let object = object.trim();
@@ -153,9 +148,8 @@ fn replace_stage_zero_with_conflict(fixture: &Fixture) -> TestResult {
          100644 {object} 2\t{WORKFLOW}\n\
          100644 {object} 3\t{WORKFLOW}\n"
     );
-    let mut update = Command::new(&program)
+    let mut update = crate::io_git::command(&fixture.repo())
         .args(["update-index", "--index-info"])
-        .current_dir(fixture.repo())
         .stdin(std::process::Stdio::piped())
         .spawn()?;
     update

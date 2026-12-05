@@ -69,7 +69,7 @@ impl ReleaseError {
             ),
             Self::InvalidAppSlug { value } => write!(
                 f,
-                ".velnor/release.toml: release_app_slug {value:?} must be a GitHub App slug: lowercase letters, digits and single hyphens, at most 64 characters"
+                ".velnor/release.toml: release_app_slug {value:?} must be the slug of a GitHub App of the repository: lowercase letters, digits and single hyphens, at most 64 characters, and not the shared bot github-actions or dependabot"
             ),
             Self::InvalidPrBranchPrefix { root, prefix } => write!(
                 f,
