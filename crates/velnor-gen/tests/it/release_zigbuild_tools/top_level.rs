@@ -7,13 +7,14 @@ use velnor_gen::{GenerateError, expected_files};
 
 #[test]
 fn a_top_level_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResult {
-    let cases = [
+    let cases: [(&str, &str, &str, &str, &str, &[&str]); 2] = [
         (
             "zig",
             ZIG,
             "\"github:acme/zig\" = \"0.17.1\"\n",
             "tools.zig",
             "tools.\"github:acme/zig\"",
+            &["zig", "core:zig"],
         ),
         (
             "cargo-zigbuild",
@@ -21,16 +22,20 @@ fn a_top_level_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResu
             "\"github:acme/cargo-zigbuild\" = \"0.24.1\"\n",
             "tools.\"aqua:rust-cross/cargo-zigbuild\"",
             "tools.\"github:acme/cargo-zigbuild\"",
+            &["aqua:rust-cross/cargo-zigbuild"],
         ),
     ];
     let mut accepted = Vec::new();
-    for (tool, from, to, lock_from, lock_to) in cases {
+    for (tool, from, to, lock_from, lock_to, keys) in cases {
         let mut view = fixture(BOTH)?;
         change(&mut view, "mise.toml", from, to)?;
         rekey_lock(&mut view, lock_from, lock_to)?;
         match expected_files(&view) {
-            Err(GenerateError::ReleaseToolKeyNotAccepted { tool: refused, .. })
-                if refused == tool => {}
+            Err(GenerateError::ReleaseToolKeyNotAccepted {
+                tool: refused,
+                keys: named,
+                ..
+            }) if refused == tool && named == keys => {}
             other => accepted.push(format!("{tool}: {:?}", other.err())),
         }
     }
