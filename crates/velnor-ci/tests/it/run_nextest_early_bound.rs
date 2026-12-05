@@ -15,6 +15,8 @@ use std::path::Path;
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
+mod late;
+
 const RECORD_LIST_PID: &str = "echo $$ > \"$RUNNER_TEMP/list-pid\"\n";
 const RECORD_RUN_PID: &str = "echo $$ > \"$RUNNER_TEMP/run-pid\"\n";
 pub(crate) const RUN_START: &str = "echo '    Starting 1 tests across 1 binary' >&2\n";
