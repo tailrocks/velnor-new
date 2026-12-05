@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { J, latest, requiredGreen } from "./evaluate.ts";
+import { J, latest, pred, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation } from "./evaluate-controls.ts";
 import { approvalRequest, approvedPhaseProbe, phaseWindowProbe, refInventory, suiteProbe } from "./decisions.ts";
@@ -174,6 +174,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     const head = str(obj(created.head).sha);
     setId("NEG_HEAD", head);
     record("heads", head);
+    if (head !== localCommit) return { predicates: { ...evalNegativeCreation(readLog(log)), neg_head_is_local_commit: pred("the pull request head returned by the creation equals the commit that git rev-parse reported for the local negative-control commit", ["neg.commit-sha", "neg.create-pr"], false) }, complete: false };
     waits.push((await waitChecks("neg", head, null)).wait);
     await api("neg.pr", repoPath(`pulls/${pr}`));
     await graphql("neg.graphql", pr);

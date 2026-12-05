@@ -98,40 +98,57 @@ describe("waitFor call sites", () => {
   });
 });
 
-describe("run.ts only builds real I/O and calls the modules", () => {
+describe("run.ts has only imports and one call of the trial entry", () => {
   const transpiler = new Bun.Transpiler({ loader: "ts" });
-  const scan = transpiler.scan(runSource);
-  const decisionModules = ["./decisions.ts", "./evaluate.ts", "./evaluate-controls.ts", "./evaluate-owned.ts", "./report.ts", "./owned.ts", "./dispatch.ts", "./lab.ts", "./measurements.ts", "./controls.ts"];
-  const ioPrimitives = ["RAW", "STATE", "api", "appendRecord", "ghToken", "gitAuthEnv", "graphql", "list", "loadLedger", "readLog", "record", "requireEnv", "run", "saveLedger", "sleep", "startHeartbeat", "step", "useLog", "writeAtomic", "writeJson"];
+  const ENTRY = "await makeTrial(buildRealEnv()).main(process.argv.slice(2));";
 
-  function importedNames(path: string): string[] {
-    const match = new RegExp(`import (?:type )?\\{([^}]*)\\} from "${path.replace(/[./]/g, "\\$&")}"`).exec(runSource);
-    return match === null ? [] : match[1]!.split(",").map((name) => name.trim()).filter((name) => name !== "");
+  function topLevelProgram(source: string): string {
+    return transpiler
+      .transformSync(source)
+      .split("\n")
+      .filter((line) => !/^import\b/.test(line))
+      .join("\n")
+      .trim();
   }
 
-  test("it exports nothing and imports no decision module", () => {
+  test("everything after the imports is exactly one call of the trial entry with the built Env", () => {
+    expect(topLevelProgram(runSource)).toBe(ENTRY);
+  });
+
+  test("it exports nothing and imports only the Env builder and the trial entry", () => {
+    const scan = transpiler.scan(runSource);
     expect(scan.exports).toEqual([]);
-    const paths = scan.imports.map((entry) => entry.path);
-    for (const path of decisionModules) expect(paths).not.toContain(path);
-    expect([...paths].sort()).toEqual(["./env.ts", "./lib.ts", "./trial.ts", "node:fs"]);
+    expect(scan.imports.map((entry) => entry.path).sort()).toEqual(["./real-env.ts", "./trial.ts"]);
   });
 
-  test("it takes only I/O primitives from lib.ts and only the trial entry from trial.ts", () => {
-    expect(importedNames("./lib.ts").sort()).toEqual([...ioPrimitives].sort());
-    expect(importedNames("./trial.ts")).toEqual(["makeTrial"]);
-    expect(importedNames("./env.ts")).toEqual(["idRecorder"]);
+  test("a constant that decides, such as one built from some(), is detected", () => {
+    const bad = `${runSource}\nconst bad = [1, 2].some((value) => value > 1);\n`;
+    expect(topLevelProgram(bad)).not.toBe(ENTRY);
   });
 
-  test("the transpiled program has no branching, looping or boolean operators", () => {
-    const program = transpiler.transformSync(runSource);
-    expect(program).not.toMatch(/\b(?:if|for|while|switch|catch|do|try)\b/);
-    expect(program).not.toMatch(/&&|\|\||\?\?|\?[^.]/);
+  test("a branch, a loop, a second call and an extra declaration are each detected", () => {
+    for (const extra of ['if (process.argv.length > 2) throw new Error("x");', "for (const value of [1]) void value;", "makeTrial(buildRealEnv());", "const env = buildRealEnv();", "export const value = 1;"]) {
+      expect(topLevelProgram(`${runSource}\n${extra}\n`)).not.toBe(ENTRY);
+    }
   });
 
-  test("a decision added to run.ts is detected", () => {
-    const mutated = `${runSource}\nif (ledger.created.branches.length > 0) throw new Error("x");\n`;
-    expect(transpiler.transformSync(mutated)).toMatch(/\bif\b/);
+  test("an import of a decision module added to run.ts is detected", () => {
     const imported = `import { evalOwned } from "./evaluate-owned.ts";\n${runSource}`;
     expect(transpiler.scan(imported).imports.map((entry) => entry.path)).toContain("./evaluate-owned.ts");
+  });
+});
+
+describe("real-env.ts only wires I/O primitives", () => {
+  const source = read("real-env.ts");
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+
+  test("it imports only node:fs, env.ts and lib.ts", () => {
+    expect(transpiler.scan(source).imports.map((entry) => entry.path).sort()).toEqual(["./env.ts", "./lib.ts", "node:fs"]);
+  });
+
+  test("it has no branching, looping or boolean operators", () => {
+    const program = transpiler.transformSync(source);
+    expect(program).not.toMatch(/\b(?:if|for|while|switch|catch|do|try)\b/);
+    expect(program).not.toMatch(/&&|\|\||\?\?|\?[^.]/);
   });
 });
