@@ -149,7 +149,7 @@ pub(crate) fn cargo_config(
             file: file.to_owned(),
         });
     }
-    if release_plz_token && let Some(key) = unknown_key(&document) {
+    if let Some(key) = unknown_key(&document, release_plz_token) {
         return Err(ReleaseError::CargoConfigKeyNotAllowed {
             file: file.to_owned(),
             key,

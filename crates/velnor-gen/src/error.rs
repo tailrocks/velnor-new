@@ -6,7 +6,7 @@ use std::fmt;
 use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath};
 use velnor_release::ReleaseError;
 use velnor_render::RuleViolation;
-use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
+use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError, TOKEN_FIRST_HELPER};
 use velnor_workflows::WorkflowsError;
 
 use crate::helper_gate::REQUIRED_CHECK_HELPER;
@@ -75,6 +75,14 @@ pub enum GenerateError {
     ExcludedLockRun(velnor_rust::ExcludedLockFinding),
     Image(crate::ImageError),
     JobAuthority(crate::JobAuthorityError),
+}
+
+fn fmt_tag_push_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let (major, minor, patch) = TOKEN_FIRST_HELPER;
+    write!(
+        f,
+        "release: tag-push with [private_sources] requires velnor-ci {major}.{minor}.{patch} or later because older helpers read checkout Cargo configuration during authenticated fetch"
+    )
 }
 
 impl fmt::Display for GenerateError {
@@ -163,10 +171,7 @@ impl fmt::Display for GenerateError {
                 f,
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
-            Self::TagPushPrivateFetchHelperTooOld(_) => write!(
-                f,
-                "release: tag-push with [private_sources] requires velnor-ci 0.1.111 or later because older helpers read checkout Cargo configuration during authenticated fetch"
-            ),
+            Self::TagPushPrivateFetchHelperTooOld(_) => fmt_tag_push_floor(f),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

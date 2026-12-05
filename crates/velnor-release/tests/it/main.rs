@@ -33,6 +33,7 @@ mod release_versions;
 mod shipped_crates;
 mod sources;
 mod symlinks;
+mod tag_push_cargo_config;
 mod tags;
 mod target;
 mod token_hardening;

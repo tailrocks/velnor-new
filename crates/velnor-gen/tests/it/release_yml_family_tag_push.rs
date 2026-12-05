@@ -4,13 +4,18 @@
 use std::collections::BTreeSet;
 use std::error::Error;
 
-use velnor_gen::GenerateError;
+use velnor_gen::{GenerateError, expected_files};
+use velnor_model::{HelperVersion, RepoPath};
 use velnor_release::{FamilyError, ReleaseError};
+use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
+use crate::private_sources::SECTION;
 use crate::release_family_fixture::{HELPER, generate, refused_releasing, tools_like};
-use crate::release_fixture::{jobs, steps};
+use crate::release_fixture::{APP, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
 use crate::yaml_tree::Node;
+
+mod release_tag_push_cargo_config;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -130,4 +135,34 @@ fn tag_push_is_refused_when_release_plz_still_releases_a_package() -> TestResult
         "{error}"
     );
     Ok(())
+}
+
+fn tag_push_with_private_sources(helper: &str, private: bool) -> Result<(), GenerateError> {
+    let config = "family_tag = \"family-v{{ version }}\"\nfamily_trigger = \"tag_push\"\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
+    let mut view =
+        release_view(&[APP], Some(config)).map_err(|_| GenerateError::HelperNotPinned)?;
+    view.files.insert(
+        RepoPath::new("release-plz.toml").unwrap_or_else(|e| unreachable!("{e}")),
+        format!("{}release = false\n", release_plz(&APP)).into_bytes(),
+    );
+    let section = if private { SECTION } else { "" };
+    view.files.insert(
+        CONFIG_PATH,
+        format!("full_run = \"off\"\n{section}").into_bytes(),
+    );
+    view.files
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+    expected_files(&view).map(|_| ())
+}
+
+#[test]
+fn tag_push_with_private_sources_needs_a_helper_that_isolates_the_authenticated_fetch() {
+    assert_eq!(
+        tag_push_with_private_sources("0.1.110", true),
+        Err(GenerateError::TagPushPrivateFetchHelperTooOld(
+            HelperVersion::new("0.1.110").unwrap_or_else(|e| unreachable!("{e}"))
+        ))
+    );
+    assert_eq!(tag_push_with_private_sources("0.1.111", true), Ok(()));
+    assert_eq!(tag_push_with_private_sources("0.1.110", false), Ok(()));
 }
