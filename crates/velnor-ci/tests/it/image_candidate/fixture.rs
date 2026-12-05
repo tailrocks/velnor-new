@@ -18,9 +18,13 @@ pub(crate) fn digest(data: &[u8]) -> String {
 }
 
 pub(crate) fn header(name: &str, size: usize, kind: u8) -> Vec<u8> {
+    header_mode(name, size, kind, 0o644)
+}
+
+pub(crate) fn header_mode(name: &str, size: usize, kind: u8, mode: u32) -> Vec<u8> {
     let mut block = vec![0u8; 512];
     block[..name.len()].copy_from_slice(name.as_bytes());
-    block[100..107].copy_from_slice(b"0000644");
+    block[100..107].copy_from_slice(format!("{mode:07o}").as_bytes());
     block[108..115].copy_from_slice(b"0000000");
     block[116..123].copy_from_slice(b"0000000");
     block[124..136].copy_from_slice(format!("{size:011o}\0").as_bytes());
@@ -35,17 +39,27 @@ pub(crate) fn header(name: &str, size: usize, kind: u8) -> Vec<u8> {
 }
 
 pub(crate) fn member(name: &str, data: &[u8], kind: u8) -> Vec<u8> {
-    let mut out = header(name, data.len(), kind);
+    member_mode(name, data, kind, 0o644)
+}
+
+pub(crate) fn member_mode(name: &str, data: &[u8], kind: u8, mode: u32) -> Vec<u8> {
+    let mut out = header_mode(name, data.len(), kind, mode);
     out.extend_from_slice(data);
     out.resize(out.len().div_ceil(512) * 512, 0);
     out
 }
 
 pub(crate) fn tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut out: Vec<u8> = entries
-        .iter()
-        .flat_map(|(name, data)| member(name, data, b'0'))
-        .collect();
+    tar_members(
+        entries
+            .iter()
+            .map(|(name, data)| member(name, data, b'0'))
+            .collect(),
+    )
+}
+
+pub(crate) fn tar_members(members: Vec<Vec<u8>>) -> Vec<u8> {
+    let mut out: Vec<u8> = members.into_iter().flatten().collect();
     out.extend_from_slice(&[0u8; 1024]);
     out
 }

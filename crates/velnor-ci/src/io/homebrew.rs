@@ -1,0 +1,212 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+mod candidate;
+mod source;
+mod verifier;
+
+use std::fmt::Write;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::Path;
+
+use velnor_model::HOMEBREW_CONFIG_PATH;
+use velnor_release::homebrew::{Existing, MAX_FORMULA_BYTES};
+use velnor_release::{FormulaConfig, HomebrewConfig, TapRepo, parse_config};
+
+use self::candidate::{Candidate, resolve};
+use self::source::GitHubTapSource;
+use self::verifier::GhVerifier;
+use super::http::{DEFAULT_TIMEOUT, HttpGitHub, trusted_api};
+use super::{api_url, append_outputs, current_dir, open_regular, read_limited, token};
+use crate::cli::{HomebrewCommand, UpdateArgs};
+use crate::error::CiError;
+use crate::homebrew::{Limits, Outcome, UpdateError, UpdateMode, update_formula};
+
+const REPOSITORY_VARIABLE: &str = "GITHUB_REPOSITORY";
+const GH_VERSION_VARIABLE: &str = "VELNOR_GH_VERSION";
+const FORMULA_DIRECTORY: &str = "Formula";
+const CONFIG_LIMIT: u64 = 1 << 20;
+
+pub(super) fn run(command: HomebrewCommand) -> Result<String, CiError> {
+    match command {
+        HomebrewCommand::Update(args) => update(&args),
+    }
+}
+
+fn nonempty(value: Option<&String>) -> Option<&str> {
+    value.map(String::as_str).filter(|text| !text.is_empty())
+}
+
+fn read_text(path: &Path, limit: u64) -> Result<Option<String>, CiError> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(CiError::new(format!("cannot read {}: {e}", path.display()))),
+        Ok(_) => {}
+    }
+    let file = open_regular(path)
+        .ok_or_else(|| CiError::new(format!("{} is not a regular file", path.display())))?;
+    let bytes = read_limited(file, limit)
+        .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| CiError::new(format!("{} is not UTF-8", path.display())))
+}
+
+fn read_config(checkout: &Path) -> Result<HomebrewConfig, CiError> {
+    let path = checkout.join(HOMEBREW_CONFIG_PATH.as_str());
+    let text = read_text(&path, CONFIG_LIMIT)?
+        .ok_or_else(|| CiError::new(format!("{HOMEBREW_CONFIG_PATH} does not exist")))?;
+    parse_config(&text).map_err(|e| CiError::new(e.to_string()))
+}
+
+fn existing(checkout: &Path, formula: &FormulaConfig) -> Result<Existing, UpdateError> {
+    let path = checkout
+        .join(FORMULA_DIRECTORY)
+        .join(format!("{}.rb", formula.name));
+    match read_text(&path, MAX_FORMULA_BYTES as u64)? {
+        None => Ok(Existing::Absent),
+        Some(text) => Ok(Existing::classify(&text, formula)?),
+    }
+}
+
+struct Environment {
+    tap: TapRepo,
+    token: String,
+    api: String,
+    gh_version: String,
+}
+
+fn environment() -> Result<Environment, CiError> {
+    let token = token()?;
+    let repository = std::env::var(REPOSITORY_VARIABLE)
+        .map_err(|_| CiError::new(format!("set {REPOSITORY_VARIABLE} to the tap repository")))?;
+    let tap = TapRepo::parse(&repository).ok_or_else(|| {
+        CiError::new("this repository is not a tap: its name must start with homebrew-")
+    })?;
+    let api = api_url();
+    if !trusted_api(&api) {
+        return Err(CiError::new(
+            "GITHUB_API_URL must use HTTPS or loopback HTTP",
+        ));
+    }
+    let gh_version = std::env::var(GH_VERSION_VARIABLE)
+        .ok()
+        .filter(|version| !version.is_empty())
+        .ok_or_else(|| {
+            CiError::new(format!(
+                "set {GH_VERSION_VARIABLE} to the pinned gh version"
+            ))
+        })?;
+    Ok(Environment {
+        tap,
+        token,
+        api,
+        gh_version,
+    })
+}
+
+fn select<'a>(
+    config: &'a HomebrewConfig,
+    name: Option<&str>,
+) -> Result<Vec<&'a FormulaConfig>, CiError> {
+    let Some(name) = name else {
+        return Ok(config.formulas.iter().collect());
+    };
+    config
+        .formulas
+        .iter()
+        .find(|formula| formula.name.as_str() == name)
+        .map(|formula| vec![formula])
+        .ok_or_else(|| {
+            CiError::new(format!(
+                "formula {name} is not listed in {HOMEBREW_CONFIG_PATH}"
+            ))
+        })
+}
+
+fn update(args: &UpdateArgs) -> Result<String, CiError> {
+    let name = nonempty(args.formula.as_ref());
+    let tag = nonempty(args.tag.as_ref());
+    if tag.is_some() && name.is_none() {
+        return Err(CiError::new("--tag needs --formula"));
+    }
+    let checkout = current_dir()?;
+    let config = read_config(&checkout)?;
+    let formulas = select(&config, name)?;
+    let environment = environment()?;
+    let requested = args
+        .candidate_dir
+        .as_deref()
+        .filter(|path| !path.as_os_str().is_empty());
+    let candidate = resolve(requested, &checkout)?;
+    let source = GitHubTapSource::new(HttpGitHub::new(
+        environment.api.clone(),
+        environment.token.clone(),
+        DEFAULT_TIMEOUT,
+    ));
+    let verifier = GhVerifier::new(environment.gh_version.clone(), environment.token.clone());
+    let mode = tag.map_or(UpdateMode::Schedule, UpdateMode::Dispatch);
+    let mut report = String::new();
+    let mut failures = Vec::new();
+    let mut changed = false;
+    for formula in formulas {
+        let outcome = existing(&checkout, formula).and_then(|existing| {
+            update_formula(
+                formula,
+                &environment.tap,
+                mode,
+                &existing,
+                &source,
+                &verifier,
+                &Limits::RELEASE,
+            )
+        });
+        match outcome.and_then(|done| publish(&candidate, formula, done, &mut report)) {
+            Ok(wrote) => changed |= wrote,
+            Err(error) => failures.push(format!("{}: {error}", formula.name)),
+        }
+    }
+    append_outputs(&format!("any_changed={changed}\n"))?;
+    print!("{report}");
+    if failures.is_empty() {
+        Ok(String::new())
+    } else {
+        Err(CiError::new(failures.join("\n")))
+    }
+}
+
+fn publish(
+    candidate: &Candidate,
+    formula: &FormulaConfig,
+    done: crate::homebrew::UpdateReport,
+    report: &mut String,
+) -> Result<bool, UpdateError> {
+    for skip in &done.skips {
+        let _ = writeln!(report, "{skip}");
+    }
+    let name = &formula.name;
+    match done.outcome {
+        Outcome::Updated(updated) => {
+            candidate.write(name.as_str(), &updated.text)?;
+            let _ = writeln!(report, "{name}: {}", updated.version);
+            Ok(true)
+        }
+        Outcome::Unchanged => {
+            let _ = writeln!(report, "{name}: unchanged");
+            Ok(false)
+        }
+        Outcome::NoMatchingRelease => {
+            let _ = writeln!(
+                report,
+                "{name}: no release of {} matches its tag form",
+                formula.source
+            );
+            Ok(false)
+        }
+        Outcome::SkippedMissingAsset { tag, asset } => {
+            let _ = writeln!(report, "skip {name} {tag}: missing {asset}");
+            Ok(false)
+        }
+    }
+}

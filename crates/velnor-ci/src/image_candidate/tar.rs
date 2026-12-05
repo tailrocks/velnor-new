@@ -21,6 +21,7 @@ pub struct Entry {
     pub kind: Kind,
     pub size: u64,
     pub offset: u64,
+    pub mode: u64,
 }
 
 #[derive(Debug)]
@@ -221,6 +222,7 @@ fn entry(block: &[u8; BLOCK], kind: u8, size: u64, name: Option<Vec<u8>>, offset
         kind,
         size,
         offset,
+        mode: parse_octal(&block[100..108]).unwrap_or(0),
     }
 }
 

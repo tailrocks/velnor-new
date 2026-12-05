@@ -52,6 +52,7 @@ mod fetch_run;
 mod fetch_toolchain;
 mod git;
 mod git_witness;
+mod homebrew;
 mod http;
 mod image_candidate;
 pub mod image_deploy;
@@ -196,6 +197,7 @@ pub fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<String, CiError> {
     match cli.command {
         Command::Delta(command) => delta::run(command),
+        Command::Homebrew(command) => homebrew::run(command),
         Command::Report(args) => report::run_report(&args),
         Command::Bench(BenchCommand::Collect(args)) => bench::run_collect(&args),
         Command::Bench(BenchCommand::Compare(args)) => bench::run_compare(&args),
