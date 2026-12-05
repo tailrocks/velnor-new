@@ -155,6 +155,20 @@ impl ExprEnv {
         self.walk_seam = Seam::new(hook);
     }
 
+    #[cfg(feature = "test-support")]
+    pub fn set_walk_canonicalize_seam(
+        &mut self,
+        hook: impl Fn(
+            &std::path::Path,
+            std::io::Result<std::path::PathBuf>,
+        ) -> std::io::Result<std::path::PathBuf>
+        + Send
+        + Sync
+        + 'static,
+    ) {
+        self.walk_seam = std::mem::take(&mut self.walk_seam).with_canonicalized(hook);
+    }
+
     pub fn set_job_contexts(
         &mut self,
         contexts: &BTreeMap<String, ContextValue>,

@@ -36,6 +36,26 @@ impl ReleaseError {
                 f,
                 ".velnor/release.toml: binary {package} sets target = \"musl\", which needs a linux platform"
             ),
+            Self::InvalidDeploymentTarget { package, value } => write!(
+                f,
+                ".velnor/release.toml: binary {package} has macos_deployment_target {value:?}, which must look like \"11.0\""
+            ),
+            Self::DeploymentTargetBelowMinimum {
+                package,
+                value,
+                minimum,
+            } => write!(
+                f,
+                ".velnor/release.toml: binary {package} has macos_deployment_target {value:?}, which must be at least {minimum} for its selected macOS platforms"
+            ),
+            Self::DeploymentTargetNeedsMacos { package } => write!(
+                f,
+                ".velnor/release.toml: binary {package} sets macos_deployment_target, which needs a macos platform"
+            ),
+            Self::MacosRunnerNeedsMacos { package } => write!(
+                f,
+                ".velnor/release.toml: binary {package} sets macos_runner, which needs a macos platform"
+            ),
             Self::InvalidBundle {
                 package,
                 entry,

@@ -165,6 +165,7 @@ mod tools_anchor;
 mod tools_anchor_attempt;
 mod tools_anchor_gate;
 mod tools_anchor_key;
+mod tool_lock_edit;
 mod tools_anchor_size;
 mod tools_cache;
 mod tools_clear;

@@ -98,6 +98,7 @@ mod lifecycle_abandon;
 mod lifecycle_busy;
 mod lifecycle_cancel;
 mod lifecycle_cancel_timeout;
+mod lifecycle_dropped_logs;
 mod lifecycle_logs;
 mod lifecycle_refresh;
 mod lifecycle_renew;
@@ -249,6 +250,7 @@ mod strict;
 mod support;
 #[path = "exec_threads.rs"]
 mod threads;
+mod tls_handshake;
 #[path = "exec_tracking.rs"]
 mod tracking;
 #[path = "exec_triage.rs"]
