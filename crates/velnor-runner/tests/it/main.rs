@@ -162,6 +162,7 @@ mod native_checkout_depth;
 mod native_checkout_env;
 mod native_checkout_expression;
 mod native_checkout_facts;
+mod native_checkout_hangup;
 mod native_checkout_inputs;
 mod native_checkout_layout;
 mod native_checkout_lease;
