@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 
 use super::connection::Service;
 use super::owned;
-use super::sessions::{Close, CloseHistory};
+use super::sessions::{Cause, Close, CloseHistory};
 use crate::config::RepositoryConnection;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::https::HttpsTransport;
@@ -30,8 +30,10 @@ use crate::scale_set::{
 };
 
 mod adopt;
+mod renewal;
 
 use adopt::{adopt, recorded_set_held, refused};
+pub(super) use renewal::{Renewal, close_deadline, refresh, renew_admin};
 
 pub(super) const ACQUIRE_BUDGET: Duration = Duration::from_secs(30);
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
@@ -164,18 +166,6 @@ fn admin_of(connection: &velnor_runner_github::AdminConnection) -> Admin {
     }
 }
 
-pub(super) fn renew_admin(
-    pat: &str,
-    binding: &RepositoryConnection,
-    service: Service,
-) -> Result<Admin, ListenFault> {
-    let (_, connection) = match service {
-        Service::Serving => open_binding_admin(pat, binding)?,
-        Service::Retired | Service::Closed => open_removed_binding_admin(pat, binding, None)?,
-    };
-    Ok(admin_of(&connection))
-}
-
 pub(super) fn open_session(admin: &Admin, scale_set_id: i64) -> Result<QueueSession, ListenFault> {
     let mut transport = HttpsTransport::new(&admin.base)?;
     Ok(
@@ -184,49 +174,35 @@ pub(super) fn open_session(admin: &Admin, scale_set_id: i64) -> Result<QueueSess
     )
 }
 
-pub(super) fn refresh(
-    pat: &str,
-    binding: &RepositoryConnection,
-    admin: &Admin,
-    scale_set_id: i64,
-    session_id: &str,
-    service: Service,
-) -> Result<(Admin, QueueSession), ListenFault> {
-    let mut transport = HttpsTransport::new(&admin.base)?;
-    if let Ok(session) = refresh_session(&mut transport, scale_set_id, session_id, &admin.token) {
-        return Ok((admin.clone(), session));
-    }
-    let renewed = renew_admin(pat, binding, service)?;
-    let mut transport = HttpsTransport::new(&renewed.base)?;
-    let session = refresh_session(&mut transport, scale_set_id, session_id, &renewed.token)
-        .map_err(map_listen)?;
-    Ok((renewed, session))
-}
-
 pub(super) fn close_session(
     admin: &Admin,
     scale_set_id: i64,
     session_id: &str,
     history: CloseHistory,
 ) -> Close {
-    let held = |history, fault| Close::Held { history, fault };
-    let mut transport =
-        match HttpsTransport::with_deadline(&admin.base, Instant::now() + CLOSE_WAIT) {
-            Ok(transport) => transport,
-            Err(error) => return held(history, error.into()),
-        };
+    let held = |history, cause, fault| Close::Held {
+        history,
+        cause,
+        fault,
+    };
+    let mut transport = match HttpsTransport::with_deadline(&admin.base, close_deadline()) {
+        Ok(transport) => transport,
+        Err(error) => return held(history, Cause::Failed, error.into()),
+    };
     match delete_session(&mut transport, scale_set_id, session_id, &admin.token) {
         Ok(SessionClose::Closed) => Close::Closed,
         Ok(SessionClose::Gone) if history == CloseHistory::MaybeApplied => Close::Closed,
         Ok(SessionClose::Gone) => held(
             history,
+            Cause::NotFound,
             HostError::RustRunner(RustRunnerFailure::SessionNotClosed).into(),
         ),
         Err(SessionError::Uncertain) => held(
             CloseHistory::MaybeApplied,
+            Cause::Failed,
             map_listen(SessionError::Uncertain).into(),
         ),
-        Err(error) => held(history, map_listen(error).into()),
+        Err(error) => held(history, Cause::Failed, map_listen(error).into()),
     }
 }
 

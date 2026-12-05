@@ -9,10 +9,10 @@ use velnor_runner_github::QueueSession;
 use zeroize::Zeroizing;
 
 use super::connection::{ADMIN_RENEWAL, Live, Pending, Service};
-use super::github::{self, Admin};
+use super::github::{self, Admin, Renewal};
 use super::pats::ConnectionPats;
 use super::readiness::Phase;
-use super::sessions::{CloseHistory, OpenSession, close_all, renew_admins};
+use super::sessions::{CloseHistory, OpenSession, close_each, renew_failed};
 use super::{Context, Shutdown, TICK, blocking, host_toml_sha256};
 use crate::config::HostConfig;
 use crate::error::{HostError, RustRunnerFailure};
@@ -300,7 +300,7 @@ fn prepare(
             let connection = pending.get(index).ok_or(HostError::Config)?;
             let (pat, binding) = (connection.pat.clone(), connection.binding.clone());
             Box::new(move || {
-                github::renew_admin(&pat, &binding, Service::Serving)
+                github::renew_admin(&pat, &binding, Renewal::Visible, None)
                     .map(|admin| Done::Renewed(index, admin))
             })
         }
@@ -335,7 +335,7 @@ fn open_sessions(pending: &[Pending]) -> Vec<OpenSession> {
 }
 
 pub(super) async fn close_pending(pending: &[Pending]) {
-    close_all(open_sessions(pending)).await;
+    close_each(open_sessions(pending)).await;
 }
 
 async fn close_until_closed(
@@ -346,11 +346,11 @@ async fn close_until_closed(
     let mut remaining = open_sessions(pending);
     let mut backoff = TICK;
     loop {
-        remaining = close_all(remaining).await;
-        if remaining.is_empty() {
+        let held = close_each(remaining).await;
+        if held.is_empty() {
             return Started::ConfigChanged;
         }
-        remaining = renew_admins(remaining, |session_id| {
+        remaining = renew_failed(held, |session_id| {
             pending
                 .iter()
                 .find(|connection| {
@@ -361,7 +361,10 @@ async fn close_until_closed(
                 })
                 .map(|connection| (connection.pat.clone(), connection.binding.clone()))
         })
-        .await;
+        .await
+        .into_iter()
+        .map(|unclosed| unclosed.session)
+        .collect();
         let retry_at = Instant::now() + backoff;
         backoff = (backoff * 2).min(STARTUP_RETRY);
         while Instant::now() < retry_at {

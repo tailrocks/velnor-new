@@ -7,9 +7,9 @@ use velnor_runner_github::QueueSession;
 use zeroize::Zeroizing;
 
 use super::connection::Service;
+use super::github::Renewal;
 use super::{Event, Run, blocking, github};
 use crate::config::RepositoryConnection;
-use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,6 +22,7 @@ pub(super) enum Close {
     Closed,
     Held {
         history: CloseHistory,
+        cause: Cause,
         fault: ListenFault,
     },
 }
@@ -44,16 +45,12 @@ pub(super) async fn close_each(sessions: Vec<OpenSession>) -> Vec<Unclosed> {
         let (admin, id, session_id, history) = session.clone();
         match blocking(move || Ok(github::close_session(&admin, id, &session_id, history))).await {
             Ok(Close::Closed) => None,
-            Ok(Close::Held { history, fault }) => {
+            Ok(Close::Held {
+                history,
+                cause,
+                fault,
+            }) => {
                 eprintln!("rust-runner session close held: {fault}");
-                let cause = if matches!(
-                    fault,
-                    ListenFault::Host(HostError::RustRunner(RustRunnerFailure::SessionNotClosed))
-                ) {
-                    Cause::NotFound
-                } else {
-                    Cause::Failed
-                };
                 Some(Unclosed {
                     session: (session.0, session.1, session.2, history),
                     cause,
@@ -75,28 +72,38 @@ pub(super) async fn close_each(sessions: Vec<OpenSession>) -> Vec<Unclosed> {
         .collect()
 }
 
-pub(super) async fn close_all(sessions: Vec<OpenSession>) -> Vec<OpenSession> {
-    close_each(sessions)
-        .await
-        .into_iter()
-        .map(|unclosed| unclosed.session)
-        .collect()
-}
-
-pub(super) async fn renew_admins<F>(sessions: Vec<OpenSession>, owner: F) -> Vec<OpenSession>
+pub(super) async fn renew_failed<F>(held: Vec<Unclosed>, owner: F) -> Vec<Unclosed>
 where
     F: Fn(&str) -> Option<(Zeroizing<String>, RepositoryConnection)>,
 {
     let owner = &owner;
-    let renewals = sessions.into_iter().map(|session| async move {
+    let deadline = github::close_deadline();
+    let renewals = held.into_iter().map(|unclosed| async move {
+        if unclosed.cause != Cause::Failed {
+            return unclosed;
+        }
+        let session = unclosed.session;
         let Some((pat, binding)) = owner(&session.2) else {
-            return session;
+            return Unclosed {
+                session,
+                ..unclosed
+            };
         };
-        match blocking(move || github::renew_admin(&pat, &binding, Service::Retired)).await {
-            Ok(admin) => (admin, session.1, session.2, session.3),
+        let renewed = blocking(move || {
+            github::renew_admin(&pat, &binding, Renewal::Identity, Some(deadline))
+        })
+        .await;
+        match renewed {
+            Ok(admin) => Unclosed {
+                session: (admin, session.1, session.2, session.3),
+                cause: unclosed.cause,
+            },
             Err(error) => {
                 eprintln!("rust-runner admin renewal held: {error}");
-                session
+                Unclosed {
+                    session,
+                    ..unclosed
+                }
             }
         }
     });
@@ -118,21 +125,21 @@ impl Run<'_> {
                 )
             })
             .collect();
-        let failed = close_each(sessions)
-            .await
-            .into_iter()
-            .filter(|unclosed| unclosed.cause == Cause::Failed)
-            .map(|unclosed| unclosed.session)
-            .collect();
+        let held = close_each(sessions).await;
         let connections = &self.connections;
-        let renewed = renew_admins(failed, |session_id| {
+        let renewed = renew_failed(held, |session_id| {
             connections
                 .iter()
                 .find(|live| live.session.session_id == session_id)
                 .map(|live| (live.pat.clone(), live.binding.clone()))
         })
         .await;
-        close_all(renewed).await;
+        let retry = renewed
+            .into_iter()
+            .filter(|unclosed| unclosed.cause == Cause::Failed)
+            .map(|unclosed| unclosed.session)
+            .collect();
+        close_each(retry).await;
     }
 
     pub(super) fn spawn_due_renewals(&mut self) {
@@ -142,9 +149,14 @@ impl Run<'_> {
                 continue;
             }
             live.refreshing = true;
-            let (pat, binding, service) = (live.pat.clone(), live.binding.clone(), live.service);
+            let (pat, binding, renewal) = (
+                live.pat.clone(),
+                live.binding.clone(),
+                Renewal::from(live.service),
+            );
             self.tasks.spawn(async move {
-                let result = blocking(move || github::renew_admin(&pat, &binding, service)).await;
+                let result =
+                    blocking(move || github::renew_admin(&pat, &binding, renewal, None)).await;
                 Event::Renewed {
                     connection: index,
                     result,
@@ -163,10 +175,10 @@ impl Run<'_> {
         live.refreshing = true;
         let (pat, binding, admin) = (live.pat.clone(), live.binding.clone(), live.admin.clone());
         let (id, session_id) = (live.scale_set_id, live.session.session_id.clone());
-        let service = live.service;
+        let renewal = Renewal::from(live.service);
         self.tasks.spawn(async move {
             let result =
-                blocking(move || github::refresh(&pat, &binding, &admin, id, &session_id, service))
+                blocking(move || github::refresh(&pat, &binding, &admin, id, &session_id, renewal))
                     .await;
             Event::Refreshed { connection, result }
         });

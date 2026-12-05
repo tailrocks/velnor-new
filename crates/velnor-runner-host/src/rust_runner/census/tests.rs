@@ -6,7 +6,7 @@ use std::time::Duration;
 use std::path::Path;
 
 use super::{
-    Held, marker_absent, publish, publish_idle, publish_swept,
+    Census, Held, MAX_BYTES, Progress, Tally, marker_absent, publish, publish_idle, publish_swept,
     wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
 };
 use crate::config::ConnectionId;
@@ -176,5 +176,31 @@ fn a_starting_census_that_lists_a_connection_proves_no_drain()
         &ConnectionId::parse("lab")?,
         WAIT
     )?);
+    Ok(())
+}
+
+#[test]
+fn a_census_of_the_most_connections_with_the_longest_fields_fits_the_read_limit()
+-> Result<(), serde_json::Error> {
+    let tally = |index: usize| Tally {
+        id: format!("{index:0>64}"),
+        slots: u32::MAX,
+        drain: Some(TOKEN.to_owned()),
+        request: Some(TOKEN.to_owned()),
+        admitting: true,
+    };
+    let census = Census {
+        config_sha256: "f".repeat(64),
+        updated_unix_ms: u64::MAX,
+        drain: Some(TOKEN.to_owned()),
+        progress: Progress::Reconciled,
+        occupied: u32::MAX,
+        connections: (0..crate::config::MAX_CONNECTIONS).map(tally).collect(),
+    };
+    let size = serde_json::to_vec(&census)?.len() as u64;
+    assert!(
+        size < MAX_BYTES,
+        "{size} bytes against a limit of {MAX_BYTES}"
+    );
     Ok(())
 }

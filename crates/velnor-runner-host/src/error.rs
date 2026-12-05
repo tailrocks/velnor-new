@@ -182,7 +182,10 @@ pub enum HostError {
     )]
     PublicRepositoryNotAdmitted,
 
-    #[error("the host config has more connections than the controller supports (at most 64)")]
+    #[error(
+        "the host config has more connections than the controller supports (at most {})",
+        crate::config::MAX_CONNECTIONS
+    )]
     TooManyConnections,
 
     #[error(

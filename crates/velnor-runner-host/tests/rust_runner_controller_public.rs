@@ -61,16 +61,14 @@ mod organization;
 mod output;
 #[path = "rust_runner_controller_public/public_repository.rs"]
 mod public_repository;
+#[path = "rust_runner_controller_public/renewal.rs"]
+mod renewal;
 #[path = "rust_runner_controller_public/retire.rs"]
 mod retire;
-#[path = "rust_runner_controller_public/retired_renewal.rs"]
-mod retired_renewal;
 #[path = "rust_runner_controller_public/runners.rs"]
 mod runners;
 #[path = "rust_runner_controller_public/scope.rs"]
 mod scope;
-#[path = "rust_runner_controller_public/serving_renewal.rs"]
-mod serving_renewal;
 #[path = "rust_runner_controller_public/session_401.rs"]
 mod session_401;
 #[path = "rust_runner_controller_public/session_failing.rs"]
@@ -337,8 +335,8 @@ macro_rules! public_tests {
 }
 
 public_tests! {
-    rust_runner_retired_connection_renews_its_bearer => retired_renewal::run,
-    rust_runner_restart_closes_a_session_whose_bearer_expired => retired_renewal::serving_close,
+    rust_runner_retired_connection_renews_its_bearer => renewal::run,
+    rust_runner_restart_closes_a_session_whose_bearer_expired => renewal::serving_close,
     rust_runner_detach_of_a_replaced_connection_does_not_wait_for_the_held_replacement
         => claimant::held_replacement,
     rust_runner_detach_of_a_connection_that_is_still_configured_never_deletes
@@ -350,7 +348,8 @@ public_tests! {
         => startup::close_renews_the_admin_token_after_a_visibility_change,
     rust_runner_startup_close_refuses_a_repository_with_another_id
         => startup::close_refuses_a_repository_with_another_id,
-    rust_runner_serving_renewal_keeps_the_visibility_check => serving_renewal::run,
+    rust_runner_serving_renewal_keeps_the_visibility_check => renewal::serving_keeps_the_visibility_check,
+    rust_runner_startup_close_holds_a_404_without_renewing => renewal::startup_404,
     rust_runner_swept_census_waits_for_the_clear_of_a_connection => swept_clear::run,
     rust_runner_swept_census_does_not_list_a_connection_whose_set_step_failed_transiently
         => swept_clear::transient_set_failure,
