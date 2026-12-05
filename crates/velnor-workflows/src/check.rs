@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::looks_github_hosted;
 
+use crate::attestation::provenance_job_runs_no_repository_code;
 use crate::call::call;
 use crate::cases::cases;
 use crate::check_jobs::{
@@ -247,6 +248,7 @@ fn fill_steps(
     }
     require_permissions(&job.id, &steps, &job.permissions)?;
     job_limits::write_token(&job.id, &steps, &job.permissions)?;
+    provenance_job_runs_no_repository_code(&job.id, &steps, &job.permissions)?;
     let saving_job = scope
         .events
         .iter()

@@ -1,105 +1,103 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::error::Error;
+use crate::declared_fixture::{TestResult, job, refusal, rendered, workflow};
+use crate::release_fixture::{steps, uses};
+use crate::yaml_tree::Node;
 
-use velnor_gen::expected_with_notes;
-use velnor_model::RepoPath;
+const PROVENANCE: &str = "{ contents = \"read\", id-token = \"write\", attestations = \"write\" }";
+const READ: &str = "{ contents = \"read\" }";
 
-use crate::release_fixture::release_view;
+const CHECKOUT: &str = "[[workflow.job.step]]\nuses = \"checkout\"\n";
+const MISE: &str = "[[workflow.job.step]]\nuses = \"mise\"\n";
+const COMPOSITE: &str = "[[workflow.job.step]]\nuses = \"./qualification/actions/composite\"\n";
+const DOWNLOAD: &str = "[[workflow.job.step]]\nuses = \"download-artifact\"\nwith = { name = \"assets\", path = \"target/release\" }\n";
+const UPLOAD: &str = "[[workflow.job.step]]\nid = \"upload\"\nuses = \"upload-artifact\"\nwith = { name = \"assets\", path = \"target/release/app\" }\n";
+const ATTEST: &str =
+    "[[workflow.job.step]]\nuses = \"attest\"\nwith = { subject-path = \"target/release/app\" }\n";
 
-type TestResult = Result<(), Box<dyn Error>>;
+fn run(command: &str) -> String {
+    format!("[[workflow.job.step]]\nname = \"Build\"\nrun = \"{command}\"\n")
+}
 
-const BUILD_AND_ATTEST: &str = r#"
-[[workflow]]
-file = "build-assets"
-name = "Build assets"
+fn job_with(id: &str, permissions: &str, body: &str) -> String {
+    format!("\n[[workflow.job]]\nid = \"{id}\"\npermissions = {permissions}\n{body}")
+}
 
-[[workflow.job]]
-id = "build"
-permissions = { contents = "read", id-token = "write", attestations = "write" }
-
-[[workflow.job.step]]
-uses = "checkout"
-
-[[workflow.job.step]]
-name = "Build"
-run = "cargo build --release --locked"
-
-[[workflow.job.step]]
-id = "upload"
-uses = "upload-artifact"
-with = { name = "assets", path = "target/release/app" }
-
-[[workflow.job.step]]
-uses = "attest"
-with = { subject-path = "target/release/app" }
-"#;
-
-const SPLIT_BUILD_AND_ATTEST: &str = r#"
-[[workflow]]
-file = "build-assets"
-name = "Build assets"
-
-[[workflow.job]]
-id = "build"
-permissions = { contents = "read" }
-
-[[workflow.job.step]]
-uses = "checkout"
-
-[[workflow.job.step]]
-name = "Build"
-run = "cargo build --release --locked"
-
-[[workflow.job.step]]
-id = "upload"
-uses = "upload-artifact"
-with = { name = "assets", path = "target/release/app" }
-
-[[workflow.job]]
-id = "attest"
-needs = ["build"]
-permissions = { contents = "read", id-token = "write", attestations = "write" }
-
-[[workflow.job.step]]
-uses = "download-artifact"
-with = { name = "assets", path = "target/release" }
-
-[[workflow.job.step]]
-uses = "attest"
-with = { subject-path = "target/release/app" }
-"#;
-
-fn notes(config: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let mut view = release_view(&[], None)?;
-    view.files.insert(
-        RepoPath::new(".velnor/workflows.toml")?,
-        config.as_bytes().to_vec(),
-    );
-    Ok(expected_with_notes(&view)?.1)
+fn single_job(permissions: &str, body: &str) -> String {
+    workflow("", "", &job_with("build", permissions, body))
 }
 
 #[test]
-fn a_job_that_builds_and_attests_with_id_token_write_warns_with_the_split() -> TestResult {
-    let notes = notes(BUILD_AND_ATTEST)?;
-    let warning = notes
-        .iter()
-        .find(|note| note.contains("build-assets"))
-        .ok_or("no warning names the workflow")?;
-    assert!(
-        warning.contains("job build") && warning.contains("split"),
-        "{warning}"
-    );
+fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> TestResult {
+    let code = [
+        run("cargo build --locked"),
+        run("env CI=1 cargo build"),
+        run("./scripts/build.sh"),
+        COMPOSITE.to_owned(),
+        MISE.to_owned(),
+    ];
+    for scope in ["id-token", "attestations"] {
+        let permissions = format!("{{ contents = \"read\", {scope} = \"write\" }}");
+        for step in &code {
+            let body = format!("{CHECKOUT}{step}");
+            refusal(&single_job(&permissions, &body))?;
+            rendered(&single_job(READ, &body))?;
+        }
+    }
+    let build = run("cargo build --locked");
+    for body in [
+        format!("{CHECKOUT}{build}{ATTEST}"),
+        format!("{CHECKOUT}{ATTEST}{build}"),
+    ] {
+        refusal(&single_job(PROVENANCE, &body))?;
+    }
     Ok(())
 }
 
 #[test]
-fn a_split_build_and_attest_has_no_attestation_warning() -> TestResult {
-    let notes = notes(SPLIT_BUILD_AND_ATTEST)?;
+fn a_job_that_attests_without_running_repository_code_is_accepted() -> TestResult {
+    rendered(&single_job(PROVENANCE, &format!("{DOWNLOAD}{ATTEST}")))?;
+    Ok(())
+}
+
+#[test]
+fn a_build_job_and_an_attest_job_render_with_the_scopes_only_on_the_attest_job() -> TestResult {
+    let build = format!(
+        "{CHECKOUT}{}{UPLOAD}",
+        run("cargo build --release --locked")
+    );
+    let attest = job_with(
+        "attest",
+        PROVENANCE,
+        &format!("needs = [\"build\"]\n{DOWNLOAD}{ATTEST}"),
+    );
+    let config = workflow(
+        "",
+        "",
+        &format!("{}{attest}", job_with("build", READ, &build)),
+    );
+    let tree = rendered(&config)?;
+    let build = job(&tree, "build")?;
+    let attest = job(&tree, "attest")?;
+    assert!(build.at(&["permissions", "id-token"]).is_none());
+    assert!(build.at(&["permissions", "attestations"]).is_none());
+    assert_eq!(
+        attest.at(&["permissions", "id-token"]).and_then(Node::text),
+        Some("write")
+    );
+    assert_eq!(
+        attest
+            .at(&["permissions", "attestations"])
+            .and_then(Node::text),
+        Some("write")
+    );
+    assert!(steps(attest).iter().all(|step| step.get("run").is_none()));
     assert!(
-        notes.iter().all(|note| !note.contains("warning")),
-        "{notes:?}"
+        steps(attest)
+            .iter()
+            .filter_map(uses)
+            .any(|name| name.starts_with("actions/attest-build-provenance@"))
     );
     Ok(())
 }

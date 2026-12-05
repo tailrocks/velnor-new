@@ -27,6 +27,12 @@ workflow or job `env` the step inherits. A verdict is `velnor-ci gate` or
 repository code when it runs `cargo`, `"$VELNOR_EXEC" run `, `mise run`, or a
 local action.
 
+A job that holds `id-token: write` or `attestations: write` is also a token
+marker: it must run no repository code at all, before or after its attest step,
+because a build script can use the OIDC request variables to mint a token that
+the attest step then signs an artifact for. `velnor-gen` refuses a declared job
+that combines them, and the test fails on any generated job that does.
+
 ## Where the generated workflows put the boundary
 
 | Concern | Job |
