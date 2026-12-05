@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::cargo_artifacts::CargoArtifact;
 
-const TOOL_VARIABLES: [&str; 20] = [
+const TOOL_VARIABLES: [&str; 18] = [
     "CARGO_PKG_AUTHORS",
     "CARGO_PKG_DESCRIPTION",
     "CARGO_PKG_HOMEPAGE",
@@ -20,23 +20,44 @@ const TOOL_VARIABLES: [&str; 20] = [
     "CARGO_PKG_VERSION_MINOR",
     "CARGO_PKG_VERSION_PATCH",
     "CARGO_PKG_VERSION_PRE",
-    "CLIPPY_ARGS",
-    "CLIPPY_CONF_DIR",
     "CARGO_MANIFEST_DIR",
     "CARGO_CRATE_NAME",
     "CARGO_BIN_NAME",
     "CARGO_PRIMARY_PACKAGE",
 ];
 
-fn public_variable(line: &str) -> bool {
+fn public_variable(line: &str, clippy: bool) -> bool {
     let Some(variable) = line.strip_prefix("# env-dep:") else {
         return true;
     };
-    let name = variable.split('=').next().unwrap_or(variable);
-    TOOL_VARIABLES.contains(&name)
+    let (name, value) = variable.split_once('=').unwrap_or((variable, ""));
+    value.is_empty() || TOOL_VARIABLES.contains(&name) || (clippy && name == "CLIPPY_ARGS")
 }
 
-fn dep_info_is_public(rmeta: &str) -> bool {
+fn no_cached_diagnostics(rmeta: &str) -> bool {
+    let Some(fingerprint) = Path::new(rmeta)
+        .parent()
+        .and_then(Path::parent)
+        .map(|unit| unit.join("fingerprint"))
+    else {
+        return false;
+    };
+    let Ok(entries) = std::fs::read_dir(fingerprint) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("output-"))
+        .all(|entry| {
+            std::fs::read_to_string(entry.path()).is_ok_and(|text| {
+                text.lines().all(|line| {
+                    line.is_empty() || line.contains(r#""$message_type":"unused_extern""#)
+                })
+            })
+        })
+}
+
+fn dep_info_is_public(rmeta: &str, clippy: bool) -> bool {
     let Some(hash) = super::artifact_hash(rmeta) else {
         return false;
     };
@@ -56,7 +77,7 @@ fn dep_info_is_public(rmeta: &str) -> bool {
         let Ok(text) = std::fs::read_to_string(&path) else {
             return false;
         };
-        if !text.lines().all(public_variable) {
+        if !text.lines().all(|line| public_variable(line, clippy)) {
             return false;
         }
         seen = true;
@@ -64,7 +85,7 @@ fn dep_info_is_public(rmeta: &str) -> bool {
     seen
 }
 
-pub(super) fn reads_only_cargo_identity(artifact: &CargoArtifact) -> bool {
+pub(super) fn is_public(artifact: &CargoArtifact, clippy: bool) -> bool {
     artifact
         .filenames
         .iter()
@@ -73,5 +94,5 @@ pub(super) fn reads_only_cargo_identity(artifact: &CargoArtifact) -> bool {
                 .extension()
                 .is_some_and(|ext| ext == "rmeta")
         })
-        .all(|name| dep_info_is_public(name))
+        .all(|name| dep_info_is_public(name, clippy) && no_cached_diagnostics(name))
 }

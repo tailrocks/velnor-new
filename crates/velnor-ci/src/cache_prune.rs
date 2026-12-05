@@ -140,6 +140,11 @@ fn keep_binary_metadata(
     let Some(proof) = invocation.provenance.as_ref() else {
         return false;
     };
+    let clippy = invocation
+        .argv
+        .first()
+        .and_then(|program| Path::new(program).file_name())
+        .is_some_and(|name| name == "cargo-clippy");
     let Some(source) = package
         .source
         .and_then(|source| source.strip_prefix("path+file://"))
@@ -175,7 +180,7 @@ fn keep_binary_metadata(
             )
         })
         || script_ids.contains(artifact.package_id.as_str())
-        || !dep_info::reads_only_cargo_identity(artifact)
+        || !dep_info::is_public(artifact, clippy)
     {
         return false;
     }

@@ -31,27 +31,44 @@ fn tree_contains(directory: &Path, needle: &str) -> bool {
 
 #[test]
 fn a_binary_that_read_a_variable_at_compile_time_leaves_no_value_in_the_saved_target() {
-    refuses_the_variable(SECRET.0, None);
+    refuses_the_source(
+        &format!("let _ = env!(\"{}\");", SECRET.0),
+        None,
+        Some(SECRET.1),
+    );
+}
+
+#[test]
+fn a_cargo_configured_clippy_variable_outside_a_clippy_run_leaves_no_value_in_the_saved_target() {
+    refuses_the_source(
+        "let _ = env!(\"CLIPPY_ARGS\");",
+        Some(&format!("[env]\nCLIPPY_ARGS = \"{}\"\n", SECRET.1)),
+        Some(SECRET.1),
+    );
+}
+
+#[test]
+fn a_binary_with_cached_diagnostics_is_not_retained() {
+    refuses_the_source("let unused = 1;", None, None);
 }
 
 #[test]
 fn a_cargo_configured_package_lookalike_variable_leaves_no_value_in_the_saved_target() {
-    refuses_the_variable(
-        "CARGO_PKG_TOKEN",
+    refuses_the_source(
+        "let _ = env!(\"CARGO_PKG_TOKEN\");",
         Some(&format!("[env]\nCARGO_PKG_TOKEN = \"{}\"\n", SECRET.1)),
+        Some(SECRET.1),
     );
 }
 
-fn refuses_the_variable(variable: &str, cargo_home_config: Option<&str>) {
+fn refuses_the_source(statement: &str, cargo_home_config: Option<&str>, secret: Option<&str>) {
     let repo = binary_fixture();
     if let Some(config) = cargo_home_config {
         repo.write_unstaged("cargo-home/config.toml", config);
     }
     repo.write(
         "bin/src/main.rs",
-        &format!(
-            "fn main() {{ assert_eq!(local_lib::leaf(), 1); let _ = env!(\"{variable}\"); }}\n"
-        ),
+        &format!("fn main() {{ assert_eq!(local_lib::leaf(), 1); {statement} }}\n"),
     );
     cargo_command(&repo, &["check"]);
     let records = fs::read_to_string(repo.root().join("temp/velnor-invocations.jsonl"))
@@ -87,13 +104,17 @@ fn refuses_the_variable(variable: &str, cargo_home_config: Option<&str>) {
     for hash in &hashes {
         assert!(fingerprint_path(&repo, hash).is_some());
     }
-    assert!(tree_contains(&repo.root().join("owned-target"), SECRET.1));
+    if let Some(value) = secret {
+        assert!(tree_contains(&repo.root().join("owned-target"), value));
+    }
     prune_binary_fixture(&repo, &records);
     for hash in &hashes {
         assert!(fingerprint_path(&repo, hash).is_none(), "unit kept: {hash}");
     }
-    assert!(
-        !tree_contains(&repo.root().join("owned-target"), SECRET.1),
-        "the saved target still holds the variable's value"
-    );
+    if let Some(value) = secret {
+        assert!(
+            !tree_contains(&repo.root().join("owned-target"), value),
+            "the saved target still holds the variable's value"
+        );
+    }
 }
