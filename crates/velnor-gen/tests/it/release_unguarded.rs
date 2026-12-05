@@ -78,11 +78,7 @@ pub(crate) fn expected_release_nested(
     }
     velnor_gen::check_config_keys(view, helper.version())?;
     let mut plan = plan;
-    plan.runners = if helper.version().at_least(velnor_gen::UBUNTU_2604_HELPER) {
-        velnor_model::ReleaseRunners::Ubuntu2604
-    } else {
-        velnor_model::ReleaseRunners::BelowHelperGate
-    };
+    plan.runners = velnor_rust::release_runners_for(&helper);
     let mut files = render_release(&plan, &helper, "main", None).map_err(GenerateError::Rules)?;
     files.retain(|path, _| *path == RELEASE_WORKFLOW_PATH);
     Ok(files)

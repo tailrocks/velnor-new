@@ -18,11 +18,7 @@ use crate::GenerateError;
 
 pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
 pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
-    if helper.version().at_least(velnor_rust::UBUNTU_2604_HELPER) {
-        ReleaseRunners::Ubuntu2604
-    } else {
-        ReleaseRunners::BelowHelperGate
-    }
+    velnor_rust::release_runners_for(helper)
 }
 
 fn check_macho_helper(

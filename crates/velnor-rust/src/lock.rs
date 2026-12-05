@@ -353,15 +353,20 @@ fn digest(found: &BTreeMap<String, String>, platform: Platform) -> Result<Sha256
 pub const UBUNTU_2604_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 #[must_use]
+pub fn release_runners_for(release: &HelperRelease) -> velnor_model::ReleaseRunners {
+    if release.version().at_least(UBUNTU_2604_HELPER) {
+        velnor_model::ReleaseRunners::Ubuntu2604
+    } else {
+        velnor_model::ReleaseRunners::BelowHelperGate
+    }
+}
+
+#[must_use]
 pub fn release_runners_of(view: &velnor_model::RepoView) -> velnor_model::ReleaseRunners {
-    match view
-        .files
+    view.files
         .get(&LOCK_PATH)
         .and_then(|bytes| parse_lock(bytes).ok())
-    {
-        Some(release) if !release.version().at_least(UBUNTU_2604_HELPER) => {
-            velnor_model::ReleaseRunners::BelowHelperGate
-        }
-        _ => velnor_model::ReleaseRunners::Ubuntu2604,
-    }
+        .map_or(velnor_model::ReleaseRunners::Ubuntu2604, |release| {
+            release_runners_for(&release)
+        })
 }
