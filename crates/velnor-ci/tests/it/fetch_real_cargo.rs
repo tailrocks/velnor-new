@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
 
-use super::fetch::{Fixture, TOKEN, TestResult, script, serve};
+use super::fetch::{CREDENTIAL, Fixture, TOKEN, TestResult, script, serve};
 
 /// Lays out what a repository's `[wrappers.cargo]` leaves on the runner: a command wrapper
 /// and a shim for every name, each a copy of or link to `mise`, which refuses an untrusted
@@ -101,7 +101,7 @@ fn a_mise_shim_for_git_is_skipped_and_the_real_git_gets_the_token() -> TestResul
     let output = fixture.run_with(&api, Some(TOKEN), None, &["Cargo.toml"], &[("PATH", &path)]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fixture.log("mise.ran"), "");
-    assert!(fixture.log("git.env").contains(TOKEN));
+    assert!(fixture.log("git.env").contains(CREDENTIAL));
     Ok(())
 }
 
@@ -297,7 +297,7 @@ fn a_hard_linked_or_copied_rustup_proxy_never_runs_and_the_toolchain_cargo_does(
         );
         assert_eq!(fixture.log("proxy.ran"), "", "{label}: the proxy ran");
         let environment = fixture.log("cargo.env");
-        assert!(environment.contains(TOKEN), "{label}: {environment}");
+        assert!(environment.contains(CREDENTIAL), "{label}: {environment}");
         assert!(
             environment
                 .lines()
