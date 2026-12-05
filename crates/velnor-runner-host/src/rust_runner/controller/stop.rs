@@ -14,6 +14,13 @@ const ACQUIRE_STOP_SLACK: Duration = Duration::from_secs(2);
 const PROOF_WAIT: Duration = Duration::from_secs(30);
 const PROOF_RETRY: Duration = Duration::from_secs(1);
 
+pub const CONTROLLER_STOP_BUDGET: Duration = Duration::from_secs(
+    JOB_STOP_WAIT.as_secs()
+        + ACQUIRE_BUDGET.as_secs()
+        + ACQUIRE_STOP_SLACK.as_secs()
+        + PROOF_WAIT.as_secs(),
+);
+
 impl Run<'_> {
     pub(super) async fn stop(&mut self) -> Result<(), ListenFault> {
         self.stopping = true;
