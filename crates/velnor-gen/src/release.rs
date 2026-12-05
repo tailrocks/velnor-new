@@ -268,6 +268,8 @@ fn release_files(
         cargo_configs,
         toolchain_files,
         symlinks: view.symlinks.iter().map(ToString::to_string).collect(),
+        gitlinks: view.gitlinks.iter().map(ToString::to_string).collect(),
+        git_tracked_paths: Some(view.tracked_paths.iter().map(ToString::to_string).collect()),
         rust_metadata: (!view.rust_metadata.is_empty()).then(|| view.rust_metadata.clone()),
         bin_targets: reality.map(|known| bin_targets(known.facts)),
         tracked_paths: reality.map(|_| {
