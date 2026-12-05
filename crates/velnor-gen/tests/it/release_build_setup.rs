@@ -61,6 +61,10 @@ fn named<'a>(job: &'a Node, name: &str) -> Vec<(usize, &'a Node)> {
         .collect()
 }
 
+fn count(job: &Node, name: &str) -> usize {
+    named(job, name).len()
+}
+
 fn run_of(step: &Node) -> &str {
     step.get("run").and_then(Node::text).unwrap_or_default()
 }
@@ -132,7 +136,7 @@ fn a_macos_target_of_the_same_entry_builds_with_zigbuild_and_gets_no_script() ->
     )?;
     let macos = job(&tree, "build-app-macos-arm64")?;
     assert_eq!(macos.get("runs-on").and_then(Node::text), Some("ubuntu-24.04"));
-    assert!(named(macos, SETUP).first().is_none());
+    assert_eq!(count(macos, SETUP), 0);
     let build = named(macos, "Build app for macos-arm64");
     assert!(run_of(build[0].1).starts_with("cargo zigbuild "));
     Ok(())
@@ -225,11 +229,7 @@ fn only_the_entry_that_names_a_script_gets_the_step() -> TestResult {
     let view = tracked(release_view(&[APP, TOOLS], Some(&config))?, SCRIPT)?;
     let tree = workflow(&view)?;
     assert_both_linux_jobs(&tree)?;
-    assert!(
-        named(job(&tree, "build-tools-linux-x64")?, SETUP)
-            .first()
-            .is_none()
-    );
+    assert_eq!(count(job(&tree, "build-tools-linux-x64")?, SETUP), 0);
     Ok(())
 }
 
