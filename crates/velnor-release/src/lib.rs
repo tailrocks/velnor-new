@@ -19,6 +19,7 @@ mod family_options;
 mod git_ref;
 mod groups;
 mod hazards;
+pub mod homebrew;
 mod lock_version;
 mod macos_keys;
 mod macos_version;
@@ -52,6 +53,11 @@ pub use family_options::FamilyTrigger;
 pub use groups::GroupError;
 pub use hazards::{
     refuse_cargo_config, refuse_external_commands, shadowed_by_extensionless_config,
+};
+pub use homebrew::{
+    BotApp, Channel, ContentProblem, FormulaConfig, FormulaName, FormulaTest, HomebrewConfig,
+    HomebrewError, IdentityProblem, PREVIEW_TAG_PREFIX, PlatformProblem, SourceRepo, TagForm,
+    parse_config, valid_asset_template,
 };
 pub use macos_version::{
     MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target,

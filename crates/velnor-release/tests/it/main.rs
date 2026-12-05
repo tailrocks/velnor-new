@@ -15,6 +15,7 @@ mod family_assets;
 mod fixture;
 mod group_tags;
 mod hardening;
+mod homebrew_config;
 mod inheritance;
 mod inventory;
 mod lock_version;
