@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::legacy_label::legacy;
 use velnor_model::looks_github_hosted;
 
 use crate::facts::TestResult;
@@ -35,7 +36,7 @@ fn every_self_hosted_job_runs_on_a_hosted_runner_for_fork_pull_requests() -> Tes
         for (id, job) in &jobs {
             assert_eq!(
                 job["runs-on"].as_str(),
-                Some(fenced(SCALE_SET, "ubuntu-26.04").as_str()),
+                Some(fenced(SCALE_SET, &legacy("ubuntu-26.04")).as_str()),
                 "{shape}: {id}"
             );
         }
@@ -86,7 +87,7 @@ fn unknown_primary_platform_accepts_only_a_linux_x64_fork_runner() -> TestResult
     for (id, job) in &default {
         assert_eq!(
             job["runs-on"].as_str(),
-            Some(fenced("velnor-box", "ubuntu-26.04").as_str()),
+            Some(fenced("velnor-box", &legacy("ubuntu-26.04")).as_str()),
             "{id}"
         );
     }
@@ -198,7 +199,7 @@ fn the_gate_fails_closed_for_forks() -> TestResult {
         let gate = jobs.get("required").ok_or("gate missing")?;
         assert_eq!(
             gate["runs-on"].as_str(),
-            Some(fenced(SCALE_SET, "ubuntu-26.04").as_str()),
+            Some(fenced(SCALE_SET, &legacy("ubuntu-26.04")).as_str()),
             "{shape}"
         );
         assert!(

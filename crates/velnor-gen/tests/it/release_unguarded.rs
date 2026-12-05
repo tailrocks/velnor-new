@@ -77,6 +77,12 @@ pub(crate) fn expected_release_nested(
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;
+    let mut plan = plan;
+    plan.runners = if helper.version().at_least(velnor_gen::UBUNTU_2604_HELPER) {
+        velnor_model::ReleaseRunners::Ubuntu2604
+    } else {
+        velnor_model::ReleaseRunners::BelowHelperGate
+    };
     let mut files = render_release(&plan, &helper, "main", None).map_err(GenerateError::Rules)?;
     files.retain(|path, _| *path == RELEASE_WORKFLOW_PATH);
     Ok(files)
