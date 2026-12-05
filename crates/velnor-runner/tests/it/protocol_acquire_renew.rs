@@ -76,9 +76,10 @@ async fn acquire_job_stops_between_attempts_when_stopped() -> Result<()> {
         max: Duration::from_secs(60),
         ..RetryDelays::IMMEDIATE
     };
+    let url = run_service_url(&server);
     let acquiring = acquire_job(
         delays,
-        &run_service_url(&server),
+        &url,
         "broker-message",
         "Linux",
         None,
