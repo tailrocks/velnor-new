@@ -20,8 +20,8 @@ const RECORD_RUN_PID: &str = "echo $$ > \"$RUNNER_TEMP/run-pid\"\n";
 pub(crate) const RUN_START: &str = "echo '    Starting 1 tests across 1 binary' >&2\n";
 pub(crate) const RUN_END: &str = "echo '        PASS [   0.012s] (1/1) kept alpha' >&2\necho '     Summary [   0.012s] 1 test run: 1 passed, 0 skipped' >&2\n";
 const WAIT_FOR_LIST_PID: &str = "i=0\nwhile [ ! -s \"$RUNNER_TEMP/list-pid\" ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done\n";
-const MARK_RUN_END: &str = ": > \"$RUNNER_TEMP/run-ended\"\n";
-const WAIT_FOR_RUN_END: &str = "while [ ! -e \"$RUNNER_TEMP/run-ended\" ]; do sleep 0.05; done\n";
+const WAIT_FOR_RUN_OBSERVED: &str =
+    "until grep -q '^built=' \"$RUNNER_TEMP/github-output\"; do sleep 0.05; done\n";
 const WITHHELD: &[&str] = &["tests_listed=", "tests_ignored=", "tests_by_package="];
 pub(crate) const PATIENT: &str = "60000";
 pub(crate) const GRACE_VARIABLE: &str = "VELNOR_CI_EARLY_LIST_GRACE_MS";
@@ -347,8 +347,10 @@ fn the_grace_counts_from_the_run_ending_not_from_the_end_of_the_capture() {
     let json = listed(&[("kept", &["alpha"])]);
     let mut run = launch(
         "early-bound-anchor",
-        &format!("{RECORD_LIST_PID}{WAIT_FOR_RUN_END}sleep 4\nprintf '%s\\n' '{json}'\nexit 0"),
-        &format!("{RUN_START}{WAIT_FOR_LIST_PID}{RUN_END}sleep 2.5 &\n{MARK_RUN_END}"),
+        &format!(
+            "{RECORD_LIST_PID}{WAIT_FOR_RUN_OBSERVED}sleep 4\nprintf '%s\\n' '{json}'\nexit 0"
+        ),
+        &format!("{RUN_START}{WAIT_FOR_LIST_PID}{RUN_END}sleep 2.5 &\n"),
         &[
             (GRACE_VARIABLE, "3000"),
             ("VELNOR_CI_RUN_PUMP_GRACE_MS", "10000"),

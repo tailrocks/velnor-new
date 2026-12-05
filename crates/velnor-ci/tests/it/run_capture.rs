@@ -4,7 +4,9 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
+const HANG_GUARD: Duration = Duration::from_secs(50);
 const TEST_OUTPUT: &str = "tests_run=17\n";
 
 #[test]
@@ -33,7 +35,18 @@ fn completed_observations_survive_a_descendant_holding_the_stream_open() {
             .stderr(Stdio::null())
             .spawn()
             .expect("run helper");
-        let status = child.wait().expect("wait");
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("wait") {
+                break status;
+            }
+            if started.elapsed() >= HANG_GUARD {
+                child.kill().ok();
+                child.wait().ok();
+                unreachable!("{name}: velnor-ci run is still running after {HANG_GUARD:?}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
         assert!(
             status.success(),
             "{name}: velnor-ci run exited with {status}"
