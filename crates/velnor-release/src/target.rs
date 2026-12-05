@@ -73,8 +73,14 @@ impl ReleaseTarget {
     #[must_use]
     pub fn macos_minimum(self) -> Option<MacosVersion> {
         match self {
-            Self::MacosArm64 => Some(MacosVersion { major: 11, minor: 0 }),
-            Self::MacosX64 => Some(MacosVersion { major: 10, minor: 12 }),
+            Self::MacosArm64 => Some(MacosVersion {
+                major: 11,
+                minor: 0,
+            }),
+            Self::MacosX64 => Some(MacosVersion {
+                major: 10,
+                minor: 12,
+            }),
             Self::LinuxX64 | Self::LinuxArm64 => None,
         }
     }

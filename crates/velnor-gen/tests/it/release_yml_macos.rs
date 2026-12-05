@@ -239,8 +239,8 @@ fn a_linux_job_beside_a_native_macos_entry_still_builds_with_zigbuild() -> TestR
             .iter()
             .any(|run| run.starts_with("cargo zigbuild ") && run.contains("x86_64-unknown-linux-musl"))
     );
-    assert!(macho_steps(linux).is_empty());
-    assert!(helper_installs(linux).is_empty());
+    assert_eq!(macho_steps(linux).len(), 0);
+    assert_eq!(helper_installs(linux).len(), 0);
     Ok(())
 }
 

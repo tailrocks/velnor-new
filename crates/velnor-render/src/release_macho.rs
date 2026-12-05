@@ -23,8 +23,11 @@ pub(crate) fn runs_natively(binary: &BinaryPlan, platform: ReleaseTarget) -> boo
 }
 
 pub(crate) fn host_runnable(binary: &BinaryPlan, platform: ReleaseTarget) -> Option<String> {
-    runs_natively(binary, platform)
-        .then(|| expression(&format!("steps.{MACHO_STEP}.outputs.host_runnable == 'true'")))
+    runs_natively(binary, platform).then(|| {
+        expression(&format!(
+            "steps.{MACHO_STEP}.outputs.host_runnable == 'true'"
+        ))
+    })
 }
 
 pub(crate) fn macho_steps(

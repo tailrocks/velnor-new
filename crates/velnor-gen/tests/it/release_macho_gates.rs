@@ -206,7 +206,7 @@ fn installs(tree: &Node) -> Result<Vec<usize>, Box<dyn Error>> {
 #[test]
 fn a_native_raw_job_without_smoke_or_private_sources_installs_no_helper() -> TestResult {
     let tree = release_tree(&native_raw(false, false)?)?;
-    assert!(installs(&tree)?.is_empty());
+    assert_eq!(installs(&tree)?.len(), 0);
     let build = tree.at(&["jobs", "build-app-macos-arm64"]).ok_or("no build job")?;
     assert!(!runs(build).iter().any(|run| run.contains("velnor-ci")));
     Ok(())

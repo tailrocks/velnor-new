@@ -46,7 +46,11 @@ pub fn validate_macos_deployment_target(
     targets: impl IntoIterator<Item = ReleaseTarget>,
 ) -> Result<MacosVersion, MacosDeploymentTargetError> {
     let version = MacosVersion::parse(value).ok_or(MacosDeploymentTargetError::Invalid)?;
-    match targets.into_iter().filter_map(ReleaseTarget::macos_minimum).max() {
+    match targets
+        .into_iter()
+        .filter_map(ReleaseTarget::macos_minimum)
+        .max()
+    {
         Some(minimum) if version < minimum => {
             Err(MacosDeploymentTargetError::BelowMinimum { minimum })
         }

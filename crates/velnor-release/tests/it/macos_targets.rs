@@ -153,7 +153,14 @@ fn the_shared_check_orders_versions_numerically_and_ignores_linux_targets() {
         })
     );
     assert_eq!(
-        validate_macos_deployment_target("10.15", [ReleaseTarget::LinuxX64, ReleaseTarget::MacosArm64, ReleaseTarget::MacosX64]),
+        validate_macos_deployment_target(
+            "10.15",
+            [
+                ReleaseTarget::LinuxX64,
+                ReleaseTarget::MacosArm64,
+                ReleaseTarget::MacosX64
+            ]
+        ),
         Err(MacosDeploymentTargetError::BelowMinimum {
             minimum: version(11, 0)
         })
@@ -200,7 +207,9 @@ fn the_macos_keys_need_a_macos_platform() {
     );
     assert_eq!(
         error.map(|error| error.to_string()).as_deref(),
-        Some(".velnor/release.toml: binary app sets macos_deployment_target, which needs a macos platform")
+        Some(
+            ".velnor/release.toml: binary app sets macos_deployment_target, which needs a macos platform"
+        )
     );
     let error = refused(&format!("{linux}macos_runner = true\n"));
     assert!(
@@ -237,7 +246,10 @@ fn the_runner_and_the_build_path_follow_macos_runner() -> TestResult {
         assert!(!binary.on_macos_runner(ReleaseTarget::LinuxX64));
         assert_eq!(binary.runner(ReleaseTarget::LinuxX64), "ubuntu-24.04");
         assert_eq!(binary.runner(ReleaseTarget::LinuxArm64), "ubuntu-24.04-arm");
-        assert_eq!(binary.build_path(ReleaseTarget::LinuxX64), BuildPath::Zigbuild);
+        assert_eq!(
+            binary.build_path(ReleaseTarget::LinuxX64),
+            BuildPath::Zigbuild
+        );
     }
     Ok(())
 }
@@ -255,7 +267,11 @@ fn only_archives_and_smoke_checked_raw_assets_check_the_macho() -> TestResult {
         ))?;
         for target in [ReleaseTarget::MacosArm64, ReleaseTarget::MacosX64] {
             assert_eq!(binary.checks_macho(target), checked, "{format} {smoke}");
-            assert_eq!(binary.needs_macos_helper(target), checked, "{format} {smoke}");
+            assert_eq!(
+                binary.needs_macos_helper(target),
+                checked,
+                "{format} {smoke}"
+            );
         }
         assert!(!binary.checks_macho(ReleaseTarget::LinuxX64));
         assert!(!binary.needs_macos_helper(ReleaseTarget::LinuxX64));

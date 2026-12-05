@@ -48,7 +48,9 @@ pub use groups::GroupError;
 pub use hazards::{
     refuse_cargo_config, refuse_external_commands, shadowed_by_extensionless_config,
 };
-pub use macos_version::{MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target};
+pub use macos_version::{
+    MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target,
+};
 pub use members::{check_release_manifests, root_publishes_to_crates_io};
 pub use plan::{
     BinaryPlan, ReleaseFiles, ReleasePlan, RootPlan, check_publish_budget,

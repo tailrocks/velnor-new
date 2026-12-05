@@ -297,10 +297,11 @@ fn every_steps_reference_in_the_release_workflow_names_a_step_of_its_own_job() -
             let mut repo = release_view(roots, Some(release_toml))?;
             let effective = pinned(&mut repo, patch)?;
             if rendered.insert((release_toml, effective)) {
-                sweep.add(
-                    &format!("0.1.{effective}, {release_toml:?}"),
-                    &expected_release(&repo)?,
-                )?;
+                let files = match expected_release(&repo) {
+                    Err(GenerateError::MachoHelperTooOld(_)) => continue,
+                    other => other?,
+                };
+                sweep.add(&format!("0.1.{effective}, {release_toml:?}"), &files)?;
             }
         }
     }

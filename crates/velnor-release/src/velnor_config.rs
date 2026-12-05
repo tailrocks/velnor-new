@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::ReleaseTarget;
 use crate::macos_version::{MacosDeploymentTargetError, validate_macos_deployment_target};
 use crate::target::DEFAULT_MACOS_DEPLOYMENT_TARGET;
-use crate::ReleaseTarget;
 use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
 
@@ -336,11 +336,8 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
     }
     let platforms = platforms(&raw.package, raw.platforms)?;
     let optional_platforms = optional_platforms(&raw.package, raw.optional_platforms, &platforms)?;
-    let macos_deployment_target = macos_deployment_target(
-        &raw.package,
-        raw.macos_deployment_target,
-        &platforms,
-    )?;
+    let macos_deployment_target =
+        macos_deployment_target(&raw.package, raw.macos_deployment_target, &platforms)?;
     if raw.macos_runner && platforms.iter().all(|platform| !platform.is_macos()) {
         return Err(ReleaseError::MacosRunnerNeedsMacos {
             package: raw.package,

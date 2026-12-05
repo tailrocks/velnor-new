@@ -149,7 +149,6 @@ pub(crate) fn build_steps(
     } = context;
     let (_, triple) = target(platform, binary);
     let suffix = platform.file_suffix();
-    let file = asset(binary, platform);
     let profile = binary.profile.as_deref();
     let release_dir = shell_word(&format!(
         "{}/{triple}/{}",
@@ -161,22 +160,14 @@ pub(crate) fn build_steps(
         |name| format!("--profile {name}"),
     );
     let zigbuild = binary.build_path(platform) == BuildPath::Zigbuild;
-    let mut packaging = Vec::new();
-    if binary.needs_macos_helper(platform) && private.is_none() {
-        packaging.push(install_helper(helper));
-    }
-    match binary.format {
-        BinaryFormat::Archive => {
-            packaging.extend(macho_steps(binary, platform, &release_dir));
-            packaging.extend(smoke_steps(binary, platform, &release_dir, tag));
-            packaging.extend(archive_packaging(binary, platform, &file, &release_dir));
-        }
-        BinaryFormat::Raw => {
-            packaging.extend(raw_packaging(binary, platform, triple, &release_dir, tag));
-            packaging.extend(macho_steps(binary, platform, &release_dir));
-            packaging.extend(smoke_steps(binary, platform, &release_dir, tag));
-        }
-    }
+    let packaging = packaging_steps(
+        binary,
+        platform,
+        &release_dir,
+        tag,
+        helper,
+        private.is_some(),
+    );
     let mut steps = vec![RenderedStep {
         id: Some("source".to_owned()),
         ..checkout(source, 1)
@@ -239,6 +230,39 @@ pub(crate) fn build_steps(
         uploaded(binary, platform),
     ));
     bind_version(&mut steps);
+    steps
+}
+
+fn packaging_steps(
+    binary: &BinaryPlan,
+    platform: ReleaseTarget,
+    release_dir: &str,
+    tag: &str,
+    helper: &HelperRelease,
+    helper_installed: bool,
+) -> Vec<RenderedStep> {
+    let mut steps = Vec::new();
+    if binary.needs_macos_helper(platform) && !helper_installed {
+        steps.push(install_helper(helper));
+    }
+    match binary.format {
+        BinaryFormat::Archive => {
+            steps.extend(macho_steps(binary, platform, release_dir));
+            steps.extend(smoke_steps(binary, platform, release_dir, tag));
+            steps.extend(archive_packaging(
+                binary,
+                platform,
+                &asset(binary, platform),
+                release_dir,
+            ));
+        }
+        BinaryFormat::Raw => {
+            let (_, triple) = target(platform, binary);
+            steps.extend(raw_packaging(binary, platform, triple, release_dir, tag));
+            steps.extend(macho_steps(binary, platform, release_dir));
+            steps.extend(smoke_steps(binary, platform, release_dir, tag));
+        }
+    }
     steps
 }
 
