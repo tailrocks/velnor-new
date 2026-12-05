@@ -6,7 +6,7 @@ use serde_json::json;
 use super::checks::runner_name;
 use super::child::SUPERVISED;
 use super::events::wait_for;
-use super::fixtures::{KEYCHAIN_REFERENCE, Spec, TestResult, host_toml_of};
+use super::fixtures::{KEYCHAIN_REFERENCE, Spec, TestResult, hex_sha256, host_toml_of};
 use super::harness::World;
 use super::world_files::{CENSUS, TOKEN_A, now_unix_ms};
 
@@ -154,11 +154,12 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     world.configure_orb("FAKE_ORB_FAIL=1\n")?;
     let blocked = host_toml_of(3, &[second])?;
     world.write_host_toml_text(&blocked)?;
-    world.wait_census(
-        "the census of a config whose startup is held",
-        &blocked,
-        &[],
-    );
+    let blocked_hash = hex_sha256(blocked.as_bytes());
+    wait_for("the census of a config whose startup is held", 90, || {
+        world.census().is_some_and(|census| {
+            census["config_sha256"] == blocked_hash.as_str() && census["progress"] == "starting"
+        })
+    });
     world.age(CENSUS, 31_000)?;
     wait_for("a census republished while startup is held", 30, || {
         world

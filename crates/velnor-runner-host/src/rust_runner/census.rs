@@ -46,10 +46,6 @@ pub(crate) enum Progress {
 }
 
 impl Progress {
-    const fn swept(self) -> bool {
-        !matches!(self, Self::Starting)
-    }
-
     const fn reconciled(self) -> bool {
         matches!(self, Self::Reconciled)
     }
@@ -157,10 +153,6 @@ fn read_reconciled(state: &Path) -> Option<Census> {
     read(state).filter(|census| census.progress.reconciled())
 }
 
-fn read_swept(state: &Path) -> Option<Census> {
-    read(state).filter(|census| census.progress.swept())
-}
-
 fn wait_until(timeout: Duration, mut proven: impl FnMut() -> Option<bool>) -> bool {
     let deadline = Instant::now() + timeout;
     loop {
@@ -207,7 +199,7 @@ pub fn wait_for_rust_runner_connection_drain(
         if marker_token(&marker).as_deref() != Some(token.as_str()) {
             return None;
         }
-        let drained = read_swept(state).is_some_and(|census| {
+        let drained = read(state).is_some_and(|census| {
             census.connections.iter().any(|tally| {
                 tally.id == connection_id.as_str()
                     && tally.slots == 0
