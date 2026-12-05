@@ -298,6 +298,7 @@ pub(crate) fn publish_job(
         concurrency: Some(RenderedConcurrency {
             group: format!("{}-${{{{ github.sha }}}}", job_id(image, "publish")),
             cancel_in_progress: false,
+            queue: None,
         }),
         id: job_id(image, "publish"),
         outputs: vec![(

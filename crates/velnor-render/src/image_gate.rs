@@ -163,6 +163,7 @@ pub(crate) fn gate_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) -> Ren
         concurrency: Some(RenderedConcurrency {
             group: format!("{GATE_JOB}-{}", sha_scope()),
             cancel_in_progress: true,
+            queue: None,
         }),
         id: GATE_JOB.to_owned(),
         condition: Some(expression(&events.branch_push())),

@@ -4,7 +4,7 @@
 use std::fmt;
 
 use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath};
-use velnor_release::ReleaseError;
+use velnor_release::{HomebrewError, ReleaseError};
 use velnor_render::RuleViolation;
 use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError, TOKEN_FIRST_HELPER};
 use velnor_workflows::WorkflowsError;
@@ -89,6 +89,8 @@ pub enum GenerateError {
     ExcludedLockRun(velnor_rust::ExcludedLockFinding),
     Image(crate::ImageError),
     JobAuthority(crate::JobAuthorityError),
+    Homebrew(HomebrewError),
+    HomebrewHelperTooOld(HelperVersion),
 }
 
 fn fmt_tag_push_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -107,6 +109,11 @@ impl fmt::Display for GenerateError {
             Self::ExternalWorkflow(error) => error.fmt(f),
             Self::Image(error) => error.fmt(f),
             Self::JobAuthority(error) => error.fmt(f),
+            Self::Homebrew(error) => error.fmt(f),
+            Self::HomebrewHelperTooOld(version) => write!(
+                f,
+                "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+            ),
             Self::DeltaStagingCollision(path) => write!(f, "tracked path {path} collides with delta cache staging"),
             Self::Detect(error) => error.fmt(f),
             Self::ExcludedLockRun(finding) => f.write_str(&finding.message()),
@@ -271,6 +278,12 @@ impl fmt::Display for ExternalWorkflowError {
                 "external_workflows names {path}, which velnor-gen writes; a generated file cannot be external"
             ),
         }
+    }
+}
+
+impl From<HomebrewError> for GenerateError {
+    fn from(error: HomebrewError) -> Self {
+        Self::Homebrew(error)
     }
 }
 

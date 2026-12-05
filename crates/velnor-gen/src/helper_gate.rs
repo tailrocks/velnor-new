@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HelperRelease,
-    HelperVersion, LintKind, MisePlatform, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH,
-    RepoFacts, RepoView, TestLane, WORKFLOWS_CONFIG_PATH,
+    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
+    HelperRelease, HelperVersion, LintKind, MisePlatform, Platform, PushAfterMergeGroup,
+    RELEASE_CONFIG_PATH, RepoFacts, RepoView, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
@@ -190,6 +190,7 @@ pub(crate) fn check_stack_tools(view: &RepoView, facts: &RepoFacts) -> Result<()
 fn needs_pinned_helper(view: &RepoView, facts: &RepoFacts) -> bool {
     view.files.contains_key(&WORKFLOWS_CONFIG_PATH)
         || view.files.contains_key(&RELEASE_CONFIG_PATH)
+        || view.files.contains_key(&HOMEBREW_CONFIG_PATH)
         || facts
             .config
             .lint

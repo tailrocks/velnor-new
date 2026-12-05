@@ -9,6 +9,7 @@ mod entry;
 mod error;
 mod external;
 mod helper_gate;
+mod homebrew;
 mod image;
 mod image_error;
 pub mod io;
@@ -28,6 +29,7 @@ pub use entry::{build_commit, expected_files, generated_files, generated_with_no
 pub use error::{ExternalWorkflowError, GenerateError};
 pub use external::external_skips;
 pub use helper_gate::require_compatible;
+pub use homebrew::TAP_HELPER;
 pub use image_error::ImageError;
 pub use job_authority::{
     Identity as JobAuthorityIdentity, JobAuthorityError, identity_of as job_authority_identity,
@@ -98,6 +100,9 @@ pub fn expected_over(
         let (release, release_notes) =
             release::release_workflow(view, &facts, helper, &files, mise)?;
         files.extend(release);
+        files.extend(homebrew::homebrew_workflow(
+            view, helper, &files, on_disk, mise,
+        )?);
         files.extend(image::image_workflow(view, &facts, helper, &files, mise)?);
         (reusable_notes, release_notes)
     } else {
