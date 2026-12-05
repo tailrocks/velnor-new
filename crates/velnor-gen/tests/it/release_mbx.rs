@@ -3,8 +3,9 @@
 
 use std::error::Error;
 
+use velnor_gen::GenerateError;
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
-use velnor_rust::LOCK_PATH;
+use velnor_rust::{DetectError, LOCK_PATH};
 
 use crate::release_fixture::{APP, LOCK, TOOLS, jobs, release_view, steps, uses};
 use crate::release_unguarded::expected_release;
@@ -111,26 +112,20 @@ fn undeclared_build_keeps_the_rust_only_install() -> TestResult {
 }
 
 #[test]
-fn a_wrapper_that_is_not_the_exact_mbx_command_never_selects_the_full_install_under_the_opt_out()
--> TestResult {
+fn a_wrapper_that_is_not_the_exact_mbx_command_is_refused_under_the_opt_out() -> TestResult {
     for command in ["./bin/mbx", "/tmp/evil/mbx", "mbx --x", "mbx"] {
         let mise = format!("{UNDECLARED_MISE}\n[wrappers.cargo]\ncommand = \"{command}\"\n");
-        let tree = release_yml(Some(&mise), Some(b"[cache]\nmbx = false\n"))?;
-        let mut builds = 0;
-        for (id, job) in jobs(&tree)? {
-            for step in steps(job) {
-                assert_ne!(
-                    step.get("name").and_then(Node::text),
-                    Some("Install tools"),
-                    "{command}: {id}"
-                );
-                if is_mise(step) {
-                    assert_eq!(install_args(step), Some("rust"), "{command}: {id}");
-                    builds += 1;
-                }
-            }
-        }
-        assert_ne!(builds, 0, "{command}");
+        let error = release_yml(Some(&mise), Some(b"[cache]\nmbx = false\n"))
+            .err()
+            .ok_or_else(|| format!("{command}: rendered"))?;
+        assert!(
+            matches!(
+                error.downcast_ref::<GenerateError>(),
+                Some(GenerateError::Detect(DetectError::Invalid { path, .. }))
+                    if path.as_str() == "mise.toml"
+            ),
+            "{command}: {error}"
+        );
     }
     Ok(())
 }

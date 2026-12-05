@@ -177,6 +177,8 @@ pub(crate) fn check_setup_files(
 
 const MISE_FOLDERS: &[&str] = &[".config/", ".mise/", "mise/", "rtx/", ".rtx/"];
 
+const MISE_SETTING_FILES: &[&str] = &[".miserc.toml", ".miserc.local.toml", ".config/miserc.toml"];
+
 fn other_mise_config(path: &RepoPath) -> bool {
     let text = path.as_str();
     let toml = std::path::Path::new(text)
@@ -194,6 +196,7 @@ fn other_mise_config(path: &RepoPath) -> bool {
             .is_some_and(|rest| toml && (*folder != ".config/" || named(rest)))
     });
     text == ".tool-versions"
+        || MISE_SETTING_FILES.contains(&text)
         || (at_root && !MISE_CONFIGS.iter().any(|config| config == path))
         || in_folder
 }

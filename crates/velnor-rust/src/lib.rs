@@ -109,6 +109,7 @@ mod public_git;
 mod reads;
 mod reexports;
 mod release_assets;
+mod release_mise;
 mod repo_profile;
 mod report;
 mod required_features;

@@ -12,7 +12,9 @@ use velnor_release::{
     ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
 };
 use velnor_render::{MiseBinary, Owner, RELEASE_HELPER_MINT, owner_of, render_release_with_mise};
-use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
+use velnor_rust::{
+    MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks, reject_release_mise_wrappers,
+};
 
 use crate::GenerateError;
 
@@ -92,6 +94,7 @@ pub(crate) fn release_workflow(
         ));
     }
     check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
+    reject_release_mise_wrappers(view)?;
     for root in &plan.roots {
         let manifest = if root.root == "." {
             "Cargo.toml".to_owned()
