@@ -2,15 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
 
-use velnor_ci::github::{release_by_tag_path, tag_ref_path};
+use serde_json::{Value, json};
+use velnor_ci::error::CiError;
+use velnor_ci::github::{GitHub, release_by_tag_path, tag_ref_path};
 use velnor_ci::release::PlainName;
-use velnor_ci::release_recover::{DraftListing, recover};
+use velnor_ci::release_family::GitHubPost;
+use velnor_ci::release_notes::ReleaseDraft;
+use velnor_ci::release_recover::{DraftListing, Expected, recover};
 
 use crate::support::{FakeGitHub, repo};
 
 const SHA: &str = "2222222222222222222222222222222222222222";
 const RELEASES: &str = "/repos/tailrocks/velnor-new/releases?per_page=100&page=1";
+const APP: &str = "velnor-release[bot]";
+
+type Found = Result<Vec<(String, String)>, String>;
+type Posted = Vec<(String, Value)>;
 
 fn name(text: &str) -> PlainName {
     PlainName::new("package", text).unwrap_or_else(|e| unreachable!("{e}"))
@@ -20,10 +29,30 @@ fn tag(text: &str) -> PlainName {
     PlainName::tag(text).unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-fn expected() -> BTreeMap<String, String> {
+fn wanted(tag: &str, draft: Result<ReleaseDraft, String>) -> Expected {
+    Expected {
+        tag: tag.to_owned(),
+        draft,
+    }
+}
+
+fn notes(body: &str) -> ReleaseDraft {
+    ReleaseDraft {
+        body: body.to_owned(),
+        prerelease: false,
+    }
+}
+
+fn expected() -> BTreeMap<String, Expected> {
     BTreeMap::from([
-        ("app".to_owned(), "app-v1.0.0".to_owned()),
-        ("tools".to_owned(), "tools-v2.0.0".to_owned()),
+        (
+            "app".to_owned(),
+            wanted("app-v1.0.0", Ok(notes("app notes"))),
+        ),
+        (
+            "tools".to_owned(),
+            wanted("tools-v2.0.0", Ok(notes("tools notes"))),
+        ),
     ])
 }
 
@@ -31,6 +60,30 @@ fn release(tag: &str, draft: bool, login: &str, kind: &str) -> String {
     format!(
         r#"{{"id":7,"tag_name":"{tag}","draft":{draft},"author":{{"login":"{login}","type":"{kind}"}},"upload_url":"https://uploads.github.com/repos/tailrocks/velnor-new/releases/7/assets{{?name,label}}"}}"#
     )
+}
+
+struct Drafts<'a> {
+    reads: &'a FakeGitHub,
+    creator: &'a str,
+    posted: Mutex<Posted>,
+}
+
+impl GitHub for Drafts<'_> {
+    fn get(&self, path: &str) -> Result<String, CiError> {
+        self.reads.get(path)
+    }
+}
+
+impl GitHubPost for Drafts<'_> {
+    fn post(&self, path: &str, json: &str) -> Result<String, CiError> {
+        let sent: Value = serde_json::from_str(json).unwrap_or_else(|e| unreachable!("{e}"));
+        let tag = sent["tag_name"].as_str().unwrap_or_default().to_owned();
+        self.posted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((path.to_owned(), sent));
+        Ok(release(&tag, true, self.creator, "Bot"))
+    }
 }
 
 fn tagged(fake: &mut FakeGitHub, tag: &str) {
@@ -46,26 +99,33 @@ fn unpublished(fake: &mut FakeGitHub, tag: &str, releases: &[String]) {
     fake.respond(RELEASES.to_owned(), &format!("[{}]", releases.join(",")));
 }
 
-fn run(fake: &FakeGitHub, recorded: &[(&str, &str)]) -> Result<Vec<(String, String)>, String> {
-    run_listing(fake, DraftListing::Complete, recorded)
+fn run(fake: &FakeGitHub, recorded: &[(&str, &str)]) -> Found {
+    run_with(fake, DraftListing::Complete, recorded, &expected(), APP).0
 }
 
-fn run_listing(
+fn run_with(
     fake: &FakeGitHub,
     listing: DraftListing,
     recorded: &[(&str, &str)],
-) -> Result<Vec<(String, String)>, String> {
+    expected: &BTreeMap<String, Expected>,
+    creator: &str,
+) -> (Found, Posted) {
     let recorded = recorded
         .iter()
         .map(|(package, tag_name)| (name(package), tag(tag_name)))
         .collect();
-    recover(
+    let drafts = Drafts {
+        reads: fake,
+        creator,
+        posted: Mutex::new(Vec::new()),
+    };
+    let found = recover(
         fake,
-        fake,
+        &drafts,
         listing,
         &repo(),
         &name("velnor-release"),
-        &expected(),
+        expected,
         &recorded,
     )
     .map(|found| {
@@ -74,11 +134,16 @@ fn run_listing(
             .map(|(package, tag)| (package.to_string(), tag.to_string()))
             .collect()
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string());
+    let posted = drafts
+        .posted
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner);
+    (found, posted)
 }
 
 fn app_draft(tag: &str) -> String {
-    release(tag, true, "velnor-release[bot]", "Bot")
+    release(tag, true, APP, "Bot")
 }
 
 #[test]
@@ -122,26 +187,104 @@ fn a_tag_that_does_not_exist_or_a_release_already_published_recovers_nothing() {
     tagged(&mut fake, "tools-v2.0.0");
     fake.respond(
         release_by_tag_path(&repo(), "tools-v2.0.0"),
-        &release("tools-v2.0.0", false, "velnor-release[bot]", "Bot"),
+        &release("tools-v2.0.0", false, APP, "Bot"),
     );
     assert_eq!(run(&fake, &[]), Ok(Vec::new()));
 }
 
 #[test]
-fn a_tag_with_no_release_at_all_is_refused_when_the_listing_is_complete() {
+fn a_tag_with_no_release_at_all_gets_a_draft_the_app_creates_when_the_listing_is_complete() {
     let mut fake = FakeGitHub::default();
     unpublished(&mut fake, "app-v1.0.0", &[]);
-    assert!(run(&fake, &[("tools", "tools-v2.0.0")]).is_err());
+    let wanted_app = BTreeMap::from([(
+        "app".to_owned(),
+        wanted(
+            "app-v1.0.0",
+            Ok(ReleaseDraft {
+                body: "app notes".to_owned(),
+                prerelease: true,
+            }),
+        ),
+    )]);
+    let (found, posted) = run_with(&fake, DraftListing::Complete, &[], &wanted_app, APP);
+    assert_eq!(found, Ok(vec![("app".to_owned(), "app-v1.0.0".to_owned())]));
+    assert_eq!(
+        posted,
+        [(
+            "/repos/tailrocks/velnor-new/releases".to_owned(),
+            json!({
+                "tag_name": "app-v1.0.0",
+                "name": "app-v1.0.0",
+                "body": "app notes",
+                "draft": true,
+                "prerelease": true,
+            })
+        )]
+    );
+}
+
+#[test]
+fn an_orphan_tag_whose_notes_cannot_be_derived_is_refused_with_the_manual_remedy() {
+    let mut fake = FakeGitHub::default();
+    unpublished(&mut fake, "app-v1.0.0", &[]);
+    let mut unreadable = expected();
+    unreadable.insert(
+        "app".to_owned(),
+        wanted(
+            "app-v1.0.0",
+            Err("CHANGELOG.md has no section for 1.0.0".to_owned()),
+        ),
+    );
+    let (found, posted) = run_with(
+        &fake,
+        DraftListing::Complete,
+        &[("tools", "tools-v2.0.0")],
+        &unreadable,
+        APP,
+    );
+    let said = found.err().unwrap_or_default();
+    assert!(
+        said.contains("CHANGELOG.md has no section for 1.0.0"),
+        "{said}"
+    );
+    assert!(
+        said.contains("gh release create app-v1.0.0 --draft"),
+        "{said}"
+    );
+    assert_eq!(posted, []);
+}
+
+#[test]
+fn a_release_somebody_else_created_for_an_orphan_tag_is_refused() {
+    let mut fake = FakeGitHub::default();
+    unpublished(&mut fake, "app-v1.0.0", &[]);
+    let (found, _) = run_with(
+        &fake,
+        DraftListing::Complete,
+        &[("tools", "tools-v2.0.0")],
+        &expected(),
+        "tailrocks-reviewer",
+    );
+    let said = found.err().unwrap_or_default();
+    assert!(
+        said.contains("did not create a draft release app-v1.0.0 by velnor-release[bot]"),
+        "{said}"
+    );
 }
 
 #[test]
 fn a_tag_with_no_visible_release_is_skipped_when_the_listing_is_partial() {
     let mut fake = FakeGitHub::default();
     unpublished(&mut fake, "app-v1.0.0", &[]);
-    assert_eq!(
-        run_listing(&fake, DraftListing::Partial, &[("tools", "tools-v2.0.0")]),
-        Ok(Vec::new())
+    let (found, posted) = run_with(
+        &fake,
+        DraftListing::Partial,
+        &[("tools", "tools-v2.0.0")],
+        &expected(),
+        APP,
     );
+    assert_eq!(found, Ok(Vec::new()));
+    assert_eq!(posted, []);
 }
 
 #[test]

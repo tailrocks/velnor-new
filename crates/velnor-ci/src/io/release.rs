@@ -8,6 +8,7 @@ use std::path::{Component, Path};
 
 use super::http::{DEFAULT_TIMEOUT, HttpGitHub};
 use super::registry::CratesIo;
+use super::release_recovery::{expected, recovery_token};
 use crate::cli::{
     CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs, VerifyListedArgs,
 };
@@ -24,11 +25,9 @@ use crate::release_family::{family_tag, lines, require_pushed, tag_of, version_o
 use crate::release_listed::{Listing, listing};
 use crate::release_preflight::check_release_source;
 use crate::release_published::check_published_tagged;
-use crate::release_recover::{DraftListing, recover};
+use crate::release_recover::recover;
 use crate::rulesets::check_tag_rulesets;
-use velnor_release::{DEFAULT_RELEASE_APP_SLUG, expected_releases};
-
-const RECOVERY_TOKEN_VARIABLE: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
+use velnor_release::expected_releases;
 
 pub(super) fn run_preflight(args: &PreflightArgs) -> Result<String, CiError> {
     let github = HttpGitHub::new(super::api_url(), super::token()?, DEFAULT_TIMEOUT);
@@ -93,7 +92,7 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
                 listing,
                 &repo,
                 app,
-                &expected_tags(&args.config)?,
+                &expected(&args.config)?,
                 &tags,
             )?);
         }
@@ -107,21 +106,6 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
     }
     super::append_outputs(&lines)?;
     Ok(lines)
-}
-
-fn recovery_token(app: &PlainName) -> Result<(String, DraftListing), CiError> {
-    if app.as_str() == DEFAULT_RELEASE_APP_SLUG {
-        return Ok((super::token()?, DraftListing::Partial));
-    }
-    std::env::var(RECOVERY_TOKEN_VARIABLE)
-        .ok()
-        .filter(|token| !token.is_empty())
-        .map(|token| (token, DraftListing::Complete))
-        .ok_or_else(|| {
-            CiError::new(format!(
-                "set {RECOVERY_TOKEN_VARIABLE} to a token of {app} with push access, because GitHub lists draft releases only for such a caller"
-            ))
-        })
 }
 
 fn read_version_groups(
@@ -138,31 +122,6 @@ fn read_version_groups(
         })
         .collect::<Result<Vec<_>, CiError>>()?;
     version_groups(&files)
-}
-
-fn expected_tags(configs: &[std::path::PathBuf]) -> Result<BTreeMap<String, String>, CiError> {
-    let top = std::env::current_dir()
-        .map_err(|e| CiError::new(format!("cannot read the working folder: {e}")))?;
-    let mut files = Vec::new();
-    for path in configs {
-        let text = fs::read_to_string(path)
-            .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
-        files.push((relative_to(&top, path), text));
-    }
-    let roots: Vec<String> = configs.iter().map(|path| root_of(&top, path)).collect();
-    let known = super::manifests::read(&top, &roots)?;
-    let mut tags = BTreeMap::new();
-    for release in
-        expected_releases(&files, &known.metadata, &known.versions).map_err(CiError::new)?
-    {
-        if let Some(other) = tags.insert(release.package.clone(), release.tag.clone()) {
-            return Err(CiError::new(format!(
-                "package {} is released as {other} and as {}",
-                release.package, release.tag
-            )));
-        }
-    }
-    Ok(tags)
 }
 
 fn check_published(
@@ -260,7 +219,7 @@ pub(super) fn run_check_config(args: &CheckConfigArgs) -> Result<String, CiError
     Ok(output)
 }
 
-fn relative_to(top: &Path, file: &Path) -> String {
+pub(super) fn relative_to(top: &Path, file: &Path) -> String {
     file.strip_prefix(top)
         .unwrap_or(file)
         .components()
@@ -270,7 +229,7 @@ fn relative_to(top: &Path, file: &Path) -> String {
         .to_string()
 }
 
-fn root_of(top: &Path, file: &Path) -> String {
+pub(super) fn root_of(top: &Path, file: &Path) -> String {
     Path::new(&relative_to(top, file))
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
