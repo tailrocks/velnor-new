@@ -9,7 +9,7 @@ mod artifact_unzip;
 mod audit;
 mod bench;
 mod budget;
-mod build_inputs;
+pub(crate) mod build_inputs;
 mod cache;
 pub mod cache_api;
 mod cache_credentials;
