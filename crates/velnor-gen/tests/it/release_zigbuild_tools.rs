@@ -214,3 +214,106 @@ fn unrelated_tool_requires_arm_lock_unless_restricted_to_x64() -> TestResult {
     workflow(&view)?;
     Ok(())
 }
+
+const ZIG_ARM: &str = "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n";
+const EXTRA: &str = "additional_artifacts = [{ url = \"https://example.invalid/extra\" }]\n";
+
+fn zig_arm_refused(view: &RepoView) -> bool {
+    matches!(
+        expected_files(view),
+        Err(GenerateError::ReleaseToolMissing {
+            tool: "zig",
+            runner: "ubuntu-24.04-arm"
+        })
+    )
+}
+
+#[test]
+fn a_defective_arm_lock_row_is_refused_until_repaired() -> TestResult {
+    let defects = [
+        (
+            "no url",
+            "[tools.zig.\"platforms.linux-arm64\"]\nchecksum = \"sha256:abcd\"\n".to_owned(),
+        ),
+        (
+            "no checksum",
+            "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\n"
+                .to_owned(),
+        ),
+        (
+            "malformed checksum",
+            ZIG_ARM.replace("sha256:abcd", "invalid"),
+        ),
+        ("unchecked additional artifact", format!("{ZIG_ARM}{EXTRA}")),
+    ];
+    for (name, defect) in defects {
+        let mut view = fixture(BOTH)?;
+        change(&mut view, "mise.lock", ZIG_ARM, &defect)?;
+        assert!(zig_arm_refused(&view), "{name} was accepted");
+        change(&mut view, "mise.lock", &defect, ZIG_ARM)?;
+        workflow(&view)?;
+    }
+    let mut view = fixture(BOTH)?;
+    let checked = EXTRA.replace('}', ", checksum = \"sha256:abcd\" }");
+    change(&mut view, "mise.lock", ZIG_ARM, &format!("{ZIG_ARM}{checked}"))?;
+    workflow(&view)?;
+    Ok(())
+}
+
+#[test]
+fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
+    let mut view = fixture(BOTH)?;
+    change(
+        &mut view,
+        "mise.toml",
+        "[tools]",
+        "[settings]\nlockfile = false\n\n[tools]",
+    )?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::ReleaseLockfileDisabled { ref path }) if path.as_str() == "mise.toml"
+    ));
+    change(
+        &mut view,
+        "mise.toml",
+        "[settings]\nlockfile = false\n\n",
+        "",
+    )?;
+    workflow(&view)?;
+    Ok(())
+}
+
+fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>> {
+    let mut view = fixture(BOTH)?;
+    change(
+        &mut view,
+        "mise.toml",
+        ZIG,
+        "zig = [\"0.16.0\", \"0.17.1\"]\n",
+    )?;
+    let rows = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
+    change(
+        &mut view,
+        "mise.lock",
+        "[[tools.zig]]",
+        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{rows}[[tools.zig]]"),
+    )?;
+    Ok(view)
+}
+
+#[test]
+fn two_exact_requests_each_match_their_own_locked_row() -> TestResult {
+    workflow(&two_zig_versions("0.16.0")?)?;
+    Ok(())
+}
+
+#[test]
+fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
+    assert!(matches!(
+        expected_files(&two_zig_versions("0.16.0.5")?),
+        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
+    ));
+    Ok(())
+}
+
+mod selected;

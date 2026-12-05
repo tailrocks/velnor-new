@@ -84,7 +84,6 @@ mod release_yml_raw;
 mod release_yml_raw_bundle;
 mod release_yml_security;
 mod release_yml_smoke;
-mod release_zigbuild_cli;
 mod release_zigbuild_tools;
 mod render_empty_key;
 mod rendered_expressions;

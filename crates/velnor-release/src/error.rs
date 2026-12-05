@@ -225,6 +225,7 @@ pub enum ReleaseError {
     },
     Family(crate::error_family::FamilyError),
     Group(crate::groups::GroupError),
+    Zigbuild(crate::zigbuild_tools::ZigbuildToolsError),
     UnknownWorkflow {
         name: String,
     },

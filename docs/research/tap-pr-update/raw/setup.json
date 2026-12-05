@@ -1,0 +1,18 @@
+{
+  "status": "pass",
+  "observed": {
+    "setup_sha": "5225112d5038a4b896c9d3d20deca59fd3c4fa20",
+    "workflow_files": {
+      ".github/workflows/tap-experiment-check.yml": "843325810b33e2cd0609f6f0b3766386f820f734",
+      ".github/workflows/tap-experiment-other.yml": "dbe603f161899faf4ab3269b5e360b53efa1dcfc"
+    },
+    "codeowners_commit": "48af9e9870beea1a74e55865af15df8cb836c15b",
+    "codeowners_blob": "a99189f09e77f34503d6a3f81cb14f4da1cfaf97",
+    "workflow_file": ".github/workflows/tap-experiment.yml",
+    "workflow_ref": "main",
+    "automerge_options": [
+      "yes",
+      "no"
+    ]
+  }
+}

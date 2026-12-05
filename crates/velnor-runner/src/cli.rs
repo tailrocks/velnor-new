@@ -16,10 +16,12 @@ use crate::exec::{
     AdapterRegistry, JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env,
 };
 use crate::job_message::AgentJobRequestMessage;
-use crate::lifecycle::{RunJitOptions, run_jit};
+use crate::lifecycle::{AdapterSource, RunJitOptions, run_jit};
 use crate::native::Umask;
 use crate::protocol::{BLOCK_BUDGET, RetryDelays, RunnerOs};
+use crate::sandbox::{ApplyArgs, CleanupArgs, SandboxArgs};
 use crate::secret::Secret;
+use crate::started::Started;
 use crate::store::store_root;
 
 const USAGE_ERROR: u8 = 2;
@@ -56,6 +58,19 @@ pub enum Command {
     Exec(ExecArgs),
     #[command(about = "Wait for one job from GitHub with a JIT configuration, run it and exit")]
     Run(RunArgs),
+    #[command(
+        about = "Run a command in the job sandbox: a constructed root, its own mount and pid namespaces, a cgroup and a disk limit",
+        after_help = "Linux only, as root. The exit code is the one of the command.\n\nExit codes:\n  2    the sandbox could not start the command"
+    )]
+    Sandbox(SandboxArgs),
+    #[command(
+        name = "sandbox-cleanup",
+        about = "Remove the cgroup and the directories of one job, or of every job, after killing what still runs in them",
+        after_help = "Linux only, as root. Exit code 0 means nothing of the job is left."
+    )]
+    SandboxCleanup(CleanupArgs),
+    #[command(name = "sandbox-apply", hide = true)]
+    SandboxApply(ApplyArgs),
 }
 
 #[derive(Debug, Args)]
@@ -99,18 +114,27 @@ pub struct ExecArgs {
     pub trusted: Option<PathBuf>,
 }
 
-fn store_writer(args: &ExecArgs, message: &AgentJobRequestMessage) -> Result<StoreWriter> {
-    let facts = match &args.trusted {
-        Some(path) => {
-            let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-            TrustedFacts::parse(&bytes)?
-        }
-        None => match TrustedFacts::from_job_message(message) {
-            Ok(facts) => facts,
-            Err(error) => return Ok(StoreWriter::Unavailable(error.to_string())),
-        },
+fn message_adapters(message: &AgentJobRequestMessage, umask: Umask) -> AdapterRegistry {
+    match TrustedFacts::from_job_message(message) {
+        Ok(facts) => crate::native::registry(
+            StoreWriter::InProcess(Broker::new(facts, store_root())),
+            umask,
+        ),
+        Err(error) => crate::native::registry(StoreWriter::Unavailable(error.to_string()), umask),
+    }
+}
+
+fn adapters_for(
+    message: &AgentJobRequestMessage,
+    trusted: Option<&Path>,
+    umask: Umask,
+) -> Result<AdapterRegistry> {
+    let Some(path) = trusted else {
+        return Ok(message_adapters(message, umask));
     };
-    Ok(StoreWriter::InProcess(Broker::new(facts, store_root())))
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let store = StoreWriter::InProcess(Broker::new(TrustedFacts::parse(&bytes)?, store_root()));
+    Ok(crate::native::registry(store, umask))
 }
 
 fn absolute(path: &Path) -> Result<PathBuf> {
@@ -190,7 +214,7 @@ fn cancel_on_signal() -> Result<JobCancel> {
     Ok(cancel)
 }
 
-async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
+async fn exec(args: &ExecArgs, umask: Umask, started: Started) -> Result<ExitCode> {
     let body = std::fs::read_to_string(&args.job)
         .with_context(|| format!("read {}", args.job.display()))?;
     let message = AgentJobRequestMessage::parse_json(&body)?;
@@ -203,9 +227,9 @@ async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
     let (options, _scratch) = options(args)?;
     let mut signals = Signals::listen()?;
     let cancel = JobCancel::new();
-    let store = store_writer(args, &message)?;
-    let adapters = crate::native::registry(store, umask);
+    let adapters = adapters_for(&message, args.trusted.as_deref(), umask)?;
     let mut sink = StdoutSink;
+    started.announce();
     let job = run_job(&message, &options, &adapters, &mut sink, cancel.clone());
     let escalation = async {
         signals.next().await;
@@ -222,10 +246,6 @@ async fn exec(args: &ExecArgs, umask: Umask) -> Result<ExitCode> {
             Ok(ExitCode::from(FORCED_EXIT))
         }
     }
-}
-
-fn build_adapters() -> AdapterRegistry {
-    AdapterRegistry::empty()
 }
 
 fn read_jit_file(path: &str) -> Result<String> {
@@ -255,8 +275,11 @@ fn read_jit_file(path: &str) -> Result<String> {
 
 fn jit_value(source: &str) -> Result<String> {
     let text = if source == "-" {
-        std::io::read_to_string(std::io::stdin())
-            .context("read the JIT configuration from standard input")?
+        let text = std::io::read_to_string(std::io::stdin())
+            .context("read the JIT configuration from standard input")?;
+        let null = std::fs::File::open("/dev/null").context("open /dev/null")?;
+        rustix::stdio::dup2_stdin(&null).context("close the standard input after the read")?;
+        text
     } else if let Some(path) = source.strip_prefix('@') {
         let text = read_jit_file(path)?;
         std::fs::remove_file(path).with_context(|| format!("remove the JIT file {path}"))?;
@@ -269,7 +292,7 @@ fn jit_value(source: &str) -> Result<String> {
     Ok(text.trim().to_owned())
 }
 
-async fn run_command(args: &RunArgs) -> Result<ExitCode> {
+async fn run_command(args: &RunArgs, umask: Umask, started: Started) -> Result<ExitCode> {
     let jit = Secret::new(jit_value(args.jit.expose())?);
     let os = RunnerOs::detect()?;
     let shutdown = cancel_on_signal()?;
@@ -290,7 +313,8 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
         retry_delays: RetryDelays::default(),
         tool_cache: tool_cache_from_env()?,
         os,
-        adapters: build_adapters(),
+        adapters: AdapterSource::new(move |message| message_adapters(message, umask)),
+        started,
     };
     Ok(match run_jit(options).await {
         Ok(_) => ExitCode::SUCCESS,
@@ -301,22 +325,53 @@ async fn run_command(args: &RunArgs) -> Result<ExitCode> {
     })
 }
 
-fn run(cli: &Cli) -> Result<ExitCode> {
-    let umask = Umask::read();
+fn with_runtime(task: impl Future<Output = Result<ExitCode>>) -> Result<ExitCode> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
         .context("start the async runtime")?;
-    let code = match &cli.command {
-        Command::Exec(args) => runtime.block_on(exec(args, umask)),
-        Command::Run(args) => runtime.block_on(run_command(args)),
-    };
+    let code = runtime.block_on(task);
     runtime.shutdown_background();
     code
 }
 
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the descriptor sweep exists on Linux only, where it can fail"
+    )
+)]
+fn adopt_started() -> Result<Started> {
+    #[cfg(target_os = "linux")]
+    crate::hardening::close_inherited_files(crate::started::inherited_descriptor())?;
+    Ok(Started::from_environment())
+}
+
+fn run(cli: &Cli) -> Result<ExitCode> {
+    let umask = Umask::read();
+    match &cli.command {
+        Command::Exec(args) => {
+            let started = adopt_started()?;
+            with_runtime(exec(args, umask, started))
+        }
+        Command::Run(args) => {
+            let started = adopt_started()?;
+            with_runtime(run_command(args, umask, started))
+        }
+        Command::Sandbox(args) => with_runtime(crate::sandbox::run(args)),
+        Command::SandboxCleanup(args) => crate::sandbox::cleanup(args),
+        Command::SandboxApply(args) => crate::sandbox::apply(args),
+    }
+}
+
 pub fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Err(error) = crate::hardening::make_non_dumpable() {
+        eprintln!("error: {error:#}");
+        return ExitCode::from(USAGE_ERROR);
+    }
     let cli = Cli::parse();
     match run(&cli) {
         Ok(code) => code,
