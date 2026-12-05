@@ -210,7 +210,7 @@ async fn fetch_locked(
         all_refs,
     )
     .await;
-    if fetched.is_err() || !has_tree(mirror, sha).await {
+    if (all_refs && fetched.is_err()) || !has_tree(mirror, sha).await {
         let window = if all_refs {
             Window::All
         } else {
@@ -227,7 +227,7 @@ async fn fetch_locked(
             fetched = refetch(mirror, &clone_url, Refetch::Job(facts, all_refs), &env).await;
         }
     }
-    if fetched.is_ok() && has_tree(mirror, sha).await {
+    if (!all_refs || fetched.is_ok()) && has_tree(mirror, sha).await {
         return Ok(notices);
     }
     fetched?;

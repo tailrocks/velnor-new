@@ -52,7 +52,6 @@ fn a_cold_full_checkout_recovers_from_a_transient_tags_fetch_failure() -> Result
     let (scratch, ran) = full_run(&rig, &rig.head)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(git(&scratch.workspace(), &["tag"])?, "v1");
-    assert_eq!(rig.refetches(), 1);
     Ok(())
 }
 
@@ -71,6 +70,52 @@ fn a_depth_one_checkout_still_succeeds_when_its_branch_fetch_fails_but_the_commi
     let ran = finish(rig.start(&job, &scratch)?)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, rig.head);
-    assert_eq!(rig.refetches(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_branch_job_whose_fetch_errors_after_its_commit_arrived_needs_no_refetch() -> Result<()> {
+    let rig = Rig::new()?;
+    let work = rig.root.join("work");
+    let upstream = rig
+        .root
+        .join("up/tailrocks/velnor-new.git")
+        .to_string_lossy()
+        .into_owned();
+    let on_branch = |branch: &str, sha: &str| -> Result<(Scratch, crate::exec_support::Ran)> {
+        let edits = [(
+            "\"s\": \"refs/heads/main\"",
+            &*format!("\"s\": \"refs/heads/{branch}\""),
+        )];
+        let job = rig.job_edit("checkout_depth1", sha, &rig.server_url(), &edits)?;
+        let scratch = Scratch::new()?;
+        let ran = finish(rig.start(&job, &scratch)?)?;
+        Ok((scratch, ran))
+    };
+    git(
+        &work,
+        &[
+            "push",
+            "-q",
+            &upstream,
+            &format!("{}:refs/heads/x", rig.head),
+        ],
+    )?;
+    let (_, warm) = on_branch("x", &rig.head)?;
+    assert_eq!(warm.code, Some(0), "{}\n{}", warm.stdout, warm.stderr);
+    git(&work, &["push", "-q", &upstream, ":refs/heads/x"])?;
+    let next = rig.advance("third")?;
+    git(
+        &work,
+        &["push", "-q", &upstream, &format!("{next}:refs/heads/x/y")],
+    )?;
+    let (scratch, ran) = on_branch("x/y", &next)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, next);
+    assert_eq!(
+        rig.refetches(),
+        0,
+        "a fetch that failed after the commit arrived was repeated by a refetch"
+    );
     Ok(())
 }

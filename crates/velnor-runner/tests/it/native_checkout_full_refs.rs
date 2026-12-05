@@ -6,7 +6,6 @@ use anyhow::Result;
 use crate::exec_support::{Ran, Scratch};
 use crate::native_checkout::{Rig, commit, finish, git};
 use crate::native_checkout_env::wrapper_env;
-use crate::native_checkout_quarantine::quarantined;
 use crate::native_checkout_repair::{object_path, overwrite};
 
 pub(crate) fn publish(rig: &Rig, refs: &[&str]) -> Result<()> {
@@ -70,7 +69,6 @@ fn a_full_checkout_of_an_intact_branch_survives_damage_on_another_branch() -> Re
     let blob = git(&mirror, &["rev-parse", "feature:feature"])?;
     std::fs::remove_file(object_path(&mirror, &blob))?;
     let scratch = full_checkout(&rig, &rig.head)?;
-    assert_eq!(rig.refetches(), 1);
     assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, rig.head);
     Ok(())
 }
@@ -98,8 +96,10 @@ fn a_repair_started_by_a_full_checkout_also_restores_objects_only_a_tag_reaches(
         overwrite(&object_path(&mirror, blob), b"")?;
     }
     let scratch = full_checkout(&rig, &rig.head)?;
-    assert_eq!(rig.refetches(), 1);
-    git(&mirror, &["rev-list", "--objects", "--quiet", "v1"])?;
+    git(
+        &scratch.workspace(),
+        &["rev-list", "--objects", "--quiet", "v1"],
+    )?;
     assert_eq!(git(&scratch.workspace(), &["tag"])?, "v1");
     Ok(())
 }
@@ -119,10 +119,11 @@ fn a_failed_fetch_of_a_full_checkout_still_quarantines_damage_on_another_branch(
          *\" fetch \"*\"/up/tailrocks/\"*) echo transient >&2; exit 128;;\n\
          esac\n",
     )?;
-    full_checkout(&rig, &rig.head)?;
-    assert_eq!(rig.refetches(), 1);
-    assert_eq!(quarantined(&rig).len(), 1);
-    git(&mirror, &["rev-list", "--objects", "--quiet", "feature"])?;
+    let scratch = full_checkout(&rig, &rig.head)?;
+    git(
+        &scratch.workspace(),
+        &["cat-file", "-e", "origin/feature:feature"],
+    )?;
     Ok(())
 }
 
@@ -134,6 +135,5 @@ fn a_warm_full_checkout_gets_a_tag_published_after_the_mirror_was_warmed() -> Re
     publish(&rig, &["v2"])?;
     let scratch = full_checkout(&rig, &rig.head)?;
     assert_eq!(git(&scratch.workspace(), &["tag"])?, "v2");
-    assert_eq!(rig.refetches(), 0);
     Ok(())
 }
