@@ -283,6 +283,8 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
     Ok(())
 }
 
+const ZIG_ROWS: &str = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
+
 fn two_zig_versions(extra_lock_versions: &[&str]) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(BOTH)?;
     change(
@@ -291,13 +293,12 @@ fn two_zig_versions(extra_lock_versions: &[&str]) -> Result<RepoView, Box<dyn Er
         ZIG,
         "zig = [\"0.16.0\", \"0.17.1\"]\n",
     )?;
-    let rows = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
     for version in extra_lock_versions {
         change(
             &mut view,
             "mise.lock",
             "[[tools.zig]]",
-            &format!("[[tools.zig]]\nversion = \"{version}\"\n\n{rows}[[tools.zig]]"),
+            &format!("[[tools.zig]]\nversion = \"{version}\"\n\n{ZIG_ROWS}[[tools.zig]]"),
         )?;
     }
     Ok(view)
@@ -328,28 +329,58 @@ fn a_locked_row_that_matches_no_request_is_refused_beside_the_exact_rows() -> Te
     Ok(())
 }
 
+type Case = (&'static str, &'static str, &'static str, Option<(&'static str, String)>);
+
 #[test]
 fn every_request_of_a_release_tool_must_be_an_exact_version() -> TestResult {
-    let cases = [
-        ("zig", ZIG, "zig = [\"0.17.1\", \"latest\"]\n"),
-        ("zig", ZIG, "zig = [\"0.16.0\", \"latest\"]\n"),
-        ("zig", ZIG, "zig = \"0.17\"\n"),
-        ("zig", ZIG, "zig = \"latest\"\n"),
+    let zig_row = "[[tools.zig]]\nversion = \"0.17.1\"";
+    let cargo_row = "[[tools.\"aqua:rust-cross/cargo-zigbuild\"]]\nversion = \"0.24.1\"";
+    let cases: [Case; 6] = [
+        ("zig", ZIG, "zig = \"0.17\"\n", None),
+        ("zig", ZIG, "zig = \"latest\"\n", None),
         (
-            "cargo-zigbuild",
-            CARGO_ZIG,
-            "\"aqua:rust-cross/cargo-zigbuild\" = [\"0.24.1\", \"latest\"]\n",
+            "zig",
+            ZIG,
+            "zig = [\"0.17.1\", \"latest\"]\n",
+            Some((
+                zig_row,
+                format!("{zig_row}\nspecifiers = [\"0.17.1\", \"latest\"]"),
+            )),
+        ),
+        (
+            "zig",
+            ZIG,
+            "zig = [\"0.16.0\", \"latest\"]\n",
+            Some((
+                zig_row,
+                format!(
+                    "[[tools.zig]]\nversion = \"0.16.0\"\nspecifiers = [\"0.16.0\"]\n\n{ZIG_ROWS}{zig_row}\nspecifiers = [\"latest\"]"
+                ),
+            )),
         ),
         (
             "cargo-zigbuild",
             CARGO_ZIG,
             "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24\"\n",
+            None,
+        ),
+        (
+            "cargo-zigbuild",
+            CARGO_ZIG,
+            "\"aqua:rust-cross/cargo-zigbuild\" = [\"0.24.1\", \"latest\"]\n",
+            Some((
+                cargo_row,
+                format!("{cargo_row}\nspecifiers = [\"0.24.1\", \"latest\"]"),
+            )),
         ),
     ];
     let mut accepted = Vec::new();
-    for (tool, from, to) in cases {
+    for (tool, from, to, lock) in cases {
         let mut view = fixture(BOTH)?;
         change(&mut view, "mise.toml", from, to)?;
+        if let Some((lock_from, lock_to)) = lock {
+            change(&mut view, "mise.lock", lock_from, &lock_to)?;
+        }
         match expected_files(&view) {
             Err(GenerateError::ReleaseToolVersionNotExact { tool: refused, .. })
                 if refused == tool => {}
