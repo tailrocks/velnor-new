@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::homebrew::{MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string};
+use velnor_release::homebrew::{
+    ContentProblem, MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string,
+};
 use velnor_release::{FormulaConfig, HomebrewError, ReleaseTarget};
 
 use super::{config, facts, render_taskrock, tap, taskrock, taskrock_expected, taskrock_metadata};
@@ -129,9 +131,11 @@ fn a_test_argument_outside_the_safe_set_is_refused() {
     }
     assert_eq!(
         render(&formula, &release),
-        Err(HomebrewError::InvalidTestArgument {
+        Err(HomebrewError::Content {
             formula: "taskrock".to_owned(),
-            value: "$(id)".to_owned(),
+            problem: ContentProblem::InvalidTestArgument {
+                value: "$(id)".to_owned(),
+            },
         })
     );
 }

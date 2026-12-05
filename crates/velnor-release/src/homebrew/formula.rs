@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use super::{CrateMetadata, FormulaConfig, HomebrewError, TagForm, Version};
+use super::{ContentProblem, CrateMetadata, FormulaConfig, HomebrewError, TagForm, Version};
 use crate::{ReleaseTarget, TapRepo};
 
 pub const MAX_FORMULA_BYTES: usize = 1 << 20;
@@ -135,10 +135,12 @@ fn test_block(formula: &FormulaConfig) -> Result<String, HomebrewError> {
     );
     if let Some(test) = &formula.test {
         if let Some(argument) = test.args.iter().find(|argument| !valid_argument(argument)) {
-            return Err(HomebrewError::InvalidTestArgument {
-                formula: name.to_owned(),
-                value: argument.clone(),
-            });
+            return Err(HomebrewError::content(
+                name,
+                ContentProblem::InvalidTestArgument {
+                    value: argument.clone(),
+                },
+            ));
         }
         let command = std::iter::once(bin.as_str())
             .chain(test.args.iter().map(String::as_str))

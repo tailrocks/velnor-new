@@ -24,85 +24,6 @@ pub enum HomebrewError {
     InvalidFormulaName {
         name: String,
     },
-    InvalidSource {
-        formula: String,
-        value: String,
-    },
-    InvalidSigner {
-        formula: String,
-        value: String,
-    },
-    UnsupportedTag {
-        formula: String,
-        value: String,
-    },
-    PreviewTagNeedsPreviewChannel {
-        formula: String,
-    },
-    PreviewChannelNeedsPreviewTag {
-        formula: String,
-    },
-    UnknownPlatform {
-        formula: String,
-        platform: String,
-    },
-    NoPlatforms {
-        formula: String,
-    },
-    MissingLinuxX64 {
-        formula: String,
-    },
-    InvalidAsset {
-        formula: String,
-        platform: String,
-        asset: String,
-    },
-    DuplicateAsset {
-        formula: String,
-        asset: String,
-    },
-    InvalidLinuxPackage {
-        formula: String,
-        value: String,
-    },
-    DuplicateLinuxPackage {
-        formula: String,
-        value: String,
-    },
-    TooManyLinuxPackages {
-        formula: String,
-    },
-    InvalidBin {
-        formula: String,
-        bin: String,
-    },
-    InvalidManifest {
-        formula: String,
-        path: String,
-    },
-    InvalidDependency {
-        formula: String,
-        dependency: String,
-    },
-    InvalidTestArgument {
-        formula: String,
-        value: String,
-    },
-    InvalidTestExpectation {
-        formula: String,
-    },
-    InvalidDeploymentTarget {
-        formula: String,
-        value: String,
-    },
-    DeploymentTargetBelowMinimum {
-        formula: String,
-        value: String,
-        minimum: MacosVersion,
-    },
-    DeploymentTargetNeedsMacos {
-        formula: String,
-    },
     ExpressionInValue {
         key: String,
         value: String,
@@ -110,6 +31,18 @@ pub enum HomebrewError {
     MissingTrackedConfig,
     WorkflowTaken {
         path: String,
+    },
+    Identity {
+        formula: String,
+        problem: IdentityProblem,
+    },
+    Platform {
+        formula: String,
+        problem: PlatformProblem,
+    },
+    Content {
+        formula: String,
+        problem: ContentProblem,
     },
     MissingMetadata {
         field: &'static str,
@@ -146,13 +79,77 @@ pub enum HomebrewError {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdentityProblem {
+    Source { value: String },
+    Signer { value: String },
+    Tag { value: String },
+    PreviewTagNeedsPreviewChannel,
+    PreviewChannelNeedsPreviewTag,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatformProblem {
+    Unknown {
+        platform: String,
+    },
+    NoneNamed,
+    MissingLinuxX64,
+    InvalidAsset {
+        platform: String,
+        asset: String,
+    },
+    DuplicateAsset {
+        asset: String,
+    },
+    InvalidDeploymentTarget {
+        value: String,
+    },
+    DeploymentTargetBelowMinimum {
+        value: String,
+        minimum: MacosVersion,
+    },
+    DeploymentTargetNeedsMacos,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContentProblem {
+    InvalidLinuxPackage { value: String },
+    DuplicateLinuxPackage { value: String },
+    TooManyLinuxPackages,
+    InvalidBin { bin: String },
+    InvalidManifest { path: String },
+    InvalidDependency { dependency: String },
+    InvalidTestArgument { value: String },
+    InvalidTestExpectation,
+}
+
+impl HomebrewError {
+    pub(crate) fn identity(formula: &str, problem: IdentityProblem) -> Self {
+        Self::Identity {
+            formula: formula.to_owned(),
+            problem,
+        }
+    }
+
+    pub(crate) fn platform(formula: &str, problem: PlatformProblem) -> Self {
+        Self::Platform {
+            formula: formula.to_owned(),
+            problem,
+        }
+    }
+
+    pub(crate) fn content(formula: &str, problem: ContentProblem) -> Self {
+        Self::Content {
+            formula: formula.to_owned(),
+            problem,
+        }
+    }
+}
+
 const PREFIX: &str = ".velnor/homebrew.toml: ";
 
 impl fmt::Display for HomebrewError {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one arm per refusal, each a single message; splitting the match would need arms that cannot be reached"
-    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(result) = self.fmt_formula(f) {
             return result;
@@ -173,98 +170,6 @@ impl fmt::Display for HomebrewError {
                 f,
                 "formula name {name:?} must match [a-z][a-z0-9]*(-[a-z0-9]+)* and be at most 64 characters"
             ),
-            Self::InvalidSource { formula, value } => write!(
-                f,
-                "formula {formula} has source {value:?}, which must look like owner/name"
-            ),
-            Self::InvalidSigner { formula, value } => write!(
-                f,
-                "formula {formula} has signer {value:?}, which must be a workflow file directly under .github/workflows/"
-            ),
-            Self::UnsupportedTag { formula, value } => write!(
-                f,
-                "formula {formula} has tag {value:?}; only \"v{{{{ version }}}}\", \"{{{{ version }}}}\", \"<prefix>v{{{{ version }}}}\" with a prefix such as \"tools-\" and \"preview-{{{{ commit }}}}\" are supported"
-            ),
-            Self::PreviewTagNeedsPreviewChannel { formula } => write!(
-                f,
-                "formula {formula} has tag \"preview-{{{{ commit }}}}\", which needs channel = \"preview\""
-            ),
-            Self::PreviewChannelNeedsPreviewTag { formula } => write!(
-                f,
-                "formula {formula} has channel \"preview\", which needs tag = \"preview-{{{{ commit }}}}\""
-            ),
-            Self::UnknownPlatform { formula, platform } => {
-                write!(f, "formula {formula} names unknown platform {platform:?}")
-            }
-            Self::NoPlatforms { formula } => {
-                write!(f, "formula {formula} must name at least one platform")
-            }
-            Self::MissingLinuxX64 { formula } => write!(
-                f,
-                "formula {formula} needs linux-x64 for the generated Homebrew install and test gate"
-            ),
-            Self::InvalidAsset {
-                formula,
-                platform,
-                asset,
-            } => write!(
-                f,
-                "formula {formula} has asset {asset:?} for {platform}, which must be a .tar.gz file name of letters, digits, '.', '_', '-' and {{{{ version }}}}"
-            ),
-            Self::DuplicateAsset { formula, asset } => write!(
-                f,
-                "formula {formula} gives two platforms the asset template {asset:?}"
-            ),
-            Self::InvalidLinuxPackage { formula, value } => write!(
-                f,
-                "formula {formula} has linux_packages entry {value:?}, which is not an Ubuntu package name"
-            ),
-            Self::DuplicateLinuxPackage { formula, value } => write!(
-                f,
-                "formula {formula} lists linux_packages entry {value:?} twice"
-            ),
-            Self::TooManyLinuxPackages { formula } => {
-                write!(f, "formula {formula} lists more than 32 linux_packages")
-            }
-            Self::InvalidBin { formula, bin } => write!(
-                f,
-                "formula {formula} has bin {bin:?}, which is not a valid binary name"
-            ),
-            Self::InvalidManifest { formula, path } => write!(
-                f,
-                "formula {formula} has manifest {path:?}, which must be a relative path ending in Cargo.toml without .."
-            ),
-            Self::InvalidDependency {
-                formula,
-                dependency,
-            } => write!(
-                f,
-                "formula {formula} depends on {dependency:?}, which is not a valid Homebrew formula name"
-            ),
-            Self::InvalidTestArgument { formula, value } => write!(
-                f,
-                "formula {formula} has test argument {value:?}, which must match [A-Za-z0-9._=:/@%+-]+"
-            ),
-            Self::InvalidTestExpectation { formula } => write!(
-                f,
-                "formula {formula} has an empty test expectation or one with a control character"
-            ),
-            Self::InvalidDeploymentTarget { formula, value } => write!(
-                f,
-                "formula {formula} has macos_deployment_target {value:?}, which must look like \"11.0\""
-            ),
-            Self::DeploymentTargetBelowMinimum {
-                formula,
-                value,
-                minimum,
-            } => write!(
-                f,
-                "formula {formula} has macos_deployment_target {value:?}, which must be at least {minimum} for its macOS platforms"
-            ),
-            Self::DeploymentTargetNeedsMacos { formula } => write!(
-                f,
-                "formula {formula} sets macos_deployment_target, which needs a macos platform"
-            ),
             Self::ExpressionInValue { key, value } => {
                 write!(f, "value {value:?} of {key} holds an expression")
             }
@@ -274,6 +179,9 @@ impl fmt::Display for HomebrewError {
             Self::WorkflowTaken { path } => {
                 write!(f, "{path} is taken by another generated workflow")
             }
+            Self::Identity { formula, problem } => write!(f, "formula {formula} {problem}"),
+            Self::Platform { formula, problem } => write!(f, "formula {formula} {problem}"),
+            Self::Content { formula, problem } => write!(f, "formula {formula} {problem}"),
             Self::MissingMetadata { .. }
             | Self::MalformedManifest { .. }
             | Self::UnsupportedLicense { .. }
@@ -284,6 +192,93 @@ impl fmt::Display for HomebrewError {
             | Self::Downgrade { .. }
             | Self::SameVersionChanged { .. }
             | Self::ChannelNotSupported { .. } => Ok(()),
+        }
+    }
+}
+
+impl fmt::Display for IdentityProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Source { value } => {
+                write!(f, "has source {value:?}, which must look like owner/name")
+            }
+            Self::Signer { value } => write!(
+                f,
+                "has signer {value:?}, which must be a workflow file directly under .github/workflows/"
+            ),
+            Self::Tag { value } => write!(
+                f,
+                "has tag {value:?}; only \"v{{{{ version }}}}\", \"{{{{ version }}}}\", \"<prefix>v{{{{ version }}}}\" with a prefix such as \"tools-\" and \"preview-{{{{ commit }}}}\" are supported"
+            ),
+            Self::PreviewTagNeedsPreviewChannel => {
+                f.write_str("has tag \"preview-{{ commit }}\", which needs channel = \"preview\"")
+            }
+            Self::PreviewChannelNeedsPreviewTag => {
+                f.write_str("has channel \"preview\", which needs tag = \"preview-{{ commit }}\"")
+            }
+        }
+    }
+}
+
+impl fmt::Display for PlatformProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unknown { platform } => write!(f, "names unknown platform {platform:?}"),
+            Self::NoneNamed => f.write_str("must name at least one platform"),
+            Self::MissingLinuxX64 => {
+                f.write_str("needs linux-x64 for the generated Homebrew install and test gate")
+            }
+            Self::InvalidAsset { platform, asset } => write!(
+                f,
+                "has asset {asset:?} for {platform}, which must be a .tar.gz file name of letters, digits, '.', '_', '-' and {{{{ version }}}}"
+            ),
+            Self::DuplicateAsset { asset } => {
+                write!(f, "gives two platforms the asset template {asset:?}")
+            }
+            Self::InvalidDeploymentTarget { value } => write!(
+                f,
+                "has macos_deployment_target {value:?}, which must look like \"11.0\""
+            ),
+            Self::DeploymentTargetBelowMinimum { value, minimum } => write!(
+                f,
+                "has macos_deployment_target {value:?}, which must be at least {minimum} for its macOS platforms"
+            ),
+            Self::DeploymentTargetNeedsMacos => {
+                f.write_str("sets macos_deployment_target, which needs a macos platform")
+            }
+        }
+    }
+}
+
+impl fmt::Display for ContentProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidLinuxPackage { value } => write!(
+                f,
+                "has linux_packages entry {value:?}, which is not an Ubuntu package name"
+            ),
+            Self::DuplicateLinuxPackage { value } => {
+                write!(f, "lists linux_packages entry {value:?} twice")
+            }
+            Self::TooManyLinuxPackages => f.write_str("lists more than 32 linux_packages"),
+            Self::InvalidBin { bin } => {
+                write!(f, "has bin {bin:?}, which is not a valid binary name")
+            }
+            Self::InvalidManifest { path } => write!(
+                f,
+                "has manifest {path:?}, which must be a relative path ending in Cargo.toml without .."
+            ),
+            Self::InvalidDependency { dependency } => write!(
+                f,
+                "depends on {dependency:?}, which is not a valid Homebrew formula name"
+            ),
+            Self::InvalidTestArgument { value } => write!(
+                f,
+                "has test argument {value:?}, which must match [A-Za-z0-9._=:/@%+-]+"
+            ),
+            Self::InvalidTestExpectation => {
+                f.write_str("has an empty test expectation or one with a control character")
+            }
         }
     }
 }

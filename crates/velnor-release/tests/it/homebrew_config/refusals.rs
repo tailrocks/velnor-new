@@ -1,31 +1,28 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::HomebrewError;
+use velnor_release::{HomebrewError, IdentityProblem};
 
-use super::{HEADER, IDENTITY, LINUX, formula, keys, tweaked, widget};
+use super::{HEADER, IDENTITY, LINUX, formula, identity, keys, tweaked, widget};
 
 pub(super) type Refusal = (&'static str, String, HomebrewError);
 
 fn source(value: &str) -> HomebrewError {
-    HomebrewError::InvalidSource {
-        formula: widget(),
+    identity(IdentityProblem::Source {
         value: value.to_owned(),
-    }
+    })
 }
 
 fn signer(value: &str) -> HomebrewError {
-    HomebrewError::InvalidSigner {
-        formula: widget(),
+    identity(IdentityProblem::Signer {
         value: value.to_owned(),
-    }
+    })
 }
 
 fn tag(value: &str) -> HomebrewError {
-    HomebrewError::UnsupportedTag {
-        formula: widget(),
+    identity(IdentityProblem::Tag {
         value: value.to_owned(),
-    }
+    })
 }
 
 fn name(value: &str) -> HomebrewError {
@@ -139,12 +136,12 @@ pub(super) fn tag_refusals() -> Vec<Refusal> {
         (
             "a preview tag on the stable channel",
             preview,
-            HomebrewError::PreviewTagNeedsPreviewChannel { formula: widget() },
+            identity(IdentityProblem::PreviewTagNeedsPreviewChannel),
         ),
         (
             "the preview channel on a stable tag",
             keys("channel = \"preview\"\n"),
-            HomebrewError::PreviewChannelNeedsPreviewTag { formula: widget() },
+            identity(IdentityProblem::PreviewChannelNeedsPreviewTag),
         ),
     ]
 }

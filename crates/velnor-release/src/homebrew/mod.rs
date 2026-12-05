@@ -17,7 +17,7 @@ use serde::Deserialize;
 use crate::ReleaseTarget;
 
 pub use config::parse_config;
-pub use error::HomebrewError;
+pub use error::{ContentProblem, HomebrewError, IdentityProblem, PlatformProblem};
 pub use existing::{Decision, Existing, ReleaseIdentity, decide, parse_release_urls};
 pub use formula::{Archive, MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string};
 pub use metadata::{CrateMetadata, ManifestShape, inspect_manifest};
