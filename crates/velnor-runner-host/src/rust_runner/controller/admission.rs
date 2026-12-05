@@ -6,9 +6,10 @@ use std::process::ExitStatus;
 
 use tokio::sync::oneshot;
 
+use super::Run;
 use super::cleanup::CleanupProof;
 use super::source::LaunchGrant;
-use crate::rust_runner::{JobBreach, ReservationId, TrustedFacts};
+use crate::rust_runner::{JobBreach, ReservationId, TrustedFacts, census};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Closed {
@@ -33,6 +34,26 @@ pub(super) enum JobExit {
     TimedOut,
     SpawnFailed,
     AcquireFailed,
+}
+
+impl Run<'_> {
+    pub(super) fn admission(&self) -> Admission {
+        if self.stopping {
+            Admission::Closed(Closed::Stopping)
+        } else if !self.machine_ok {
+            Admission::Closed(Closed::MachineUnavailable)
+        } else if self.runner.is_failing() {
+            Admission::Closed(Closed::RunnerFailing)
+        } else if !census::marker_absent(&self.cx.state.join("drain")) {
+            Admission::Closed(Closed::Draining)
+        } else if self.config_changed() {
+            Admission::Closed(Closed::ConfigChanged)
+        } else {
+            Admission::Open {
+                free: self.slots.free(),
+            }
+        }
+    }
 }
 
 impl JobExit {

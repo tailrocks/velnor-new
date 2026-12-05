@@ -109,9 +109,9 @@ pub use reconcile::{
     IntentRow, LaunchPhase, Reconcile, ReleaseFact, before_advertise, occupies, release_permitted,
 };
 pub use rust_runner::{
-    CONTROLLER_STOP_BUDGET, ConnectionPats, GuestUser, Handover, HostHold, MachineProcess, PatSource,
-    ReservationId, RunningJob, RustRunnerExit, RustRunnerLauncher, ShutdownSignal, TrustedFacts,
-    detach_rust_runner_connection, host_toml_sha256, install_rust_runner_launcher,
+    CONTROLLER_STOP_BUDGET, ConnectionPats, GuestUser, Handover, HostHold, MachineProcess,
+    PatSource, ReservationId, RunningJob, RustRunnerExit, RustRunnerLauncher, ShutdownSignal,
+    TrustedFacts, detach_rust_runner_connection, host_toml_sha256, install_rust_runner_launcher,
     load_connection_pat, parse_marker_token, run_rust_runner_doctor_probe, run_rust_runner_host,
     supervise_rust_runner_host, wait_for_rust_runner_connection_admitted,
     wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,

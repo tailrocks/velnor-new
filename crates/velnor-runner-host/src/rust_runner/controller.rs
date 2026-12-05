@@ -390,22 +390,4 @@ impl Run<'_> {
     fn config_changed(&self) -> bool {
         host_toml_sha256(&self.cx.state).as_deref() != Some(self.cx.config_sha256.as_str())
     }
-
-    fn admission(&self) -> Admission {
-        if self.stopping {
-            Admission::Closed(Closed::Stopping)
-        } else if !self.machine_ok {
-            Admission::Closed(Closed::MachineUnavailable)
-        } else if self.runner.is_failing() {
-            Admission::Closed(Closed::RunnerFailing)
-        } else if !census::marker_absent(&self.cx.state.join("drain")) {
-            Admission::Closed(Closed::Draining)
-        } else if self.config_changed() {
-            Admission::Closed(Closed::ConfigChanged)
-        } else {
-            Admission::Open {
-                free: self.slots.free(),
-            }
-        }
-    }
 }

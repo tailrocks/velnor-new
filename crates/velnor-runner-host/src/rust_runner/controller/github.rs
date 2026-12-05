@@ -26,6 +26,10 @@ use crate::listen::{
 };
 use crate::scale_set::{EnsureError, create_labels, map_session, open_binding_admin};
 
+mod adopt;
+
+use adopt::{adopt, recorded_set_held, refused};
+
 pub(super) const ACQUIRE_BUDGET: Duration = Duration::from_secs(30);
 const CLOSE_WAIT: Duration = Duration::from_secs(10);
 const JIT_ATTEMPTS: u32 = 3;
@@ -148,47 +152,6 @@ pub(super) fn open_scale_set(
         }
     };
     Ok((admin, id))
-}
-
-fn recorded_set_held(recorded: i64) -> ListenFault {
-    eprintln!(
-        "rust-runner startup held: the ownership record holds scale set {recorded}, which GitHub does not list under this name; run `velnor-host disconnect`, then connect again"
-    );
-    EnsureError::Uncertain.into()
-}
-
-fn other_set_listed(recorded: i64, listed: i64) -> ListenFault {
-    eprintln!(
-        "rust-runner startup held: the ownership record holds scale set {recorded}, but GitHub lists this name under scale set {listed}; delete scale set {listed} by its id in the runner settings of the repository or organization, run `velnor-host disconnect`, then connect again"
-    );
-    EnsureError::Uncertain.into()
-}
-
-fn refused(error: &EnsureError) -> bool {
-    matches!(error, EnsureError::Unexpected { status, .. } if (400..500).contains(status))
-}
-
-fn adopt(
-    state: &Path,
-    binding: &RepositoryConnection,
-    intent: &owned::Owned,
-    scale_set_id: i64,
-) -> Result<(), ListenFault> {
-    let connection = &binding.connection_id;
-    let recorded = owned::bound(state, connection)?;
-    if recorded == Some(scale_set_id) {
-        return Ok(());
-    }
-    if let Some(recorded) = recorded {
-        return Err(other_set_listed(recorded, scale_set_id));
-    }
-    if owned::adoptable(state, connection, intent)? {
-        return Ok(owned::bind(state, connection, intent, scale_set_id)?);
-    }
-    if binding.organization.is_some() {
-        return Err(EnsureError::Uncertain.into());
-    }
-    Ok(())
 }
 
 pub(super) fn renew_admin(pat: &str, binding: &RepositoryConnection) -> Result<Admin, ListenFault> {
