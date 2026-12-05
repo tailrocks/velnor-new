@@ -53,7 +53,9 @@ fn mentions_the_default_app(workflow: &Node) -> bool {
         .any(|text| text.contains("--app=velnor-release"))
 }
 
-fn token_holders(workflow: &Node) -> Result<Vec<(String, String, String)>, Box<dyn Error>> {
+type Holder = (String, String, String);
+
+fn token_holders(workflow: &Node) -> Result<Vec<Holder>, Box<dyn Error>> {
     let mut holders = Vec::new();
     for (id, job) in jobs(workflow)? {
         for step in steps(job) {
@@ -121,7 +123,7 @@ fn the_recovery_token_is_held_by_the_record_step_of_a_custom_app_and_by_no_step_
         app_arguments(job(&default, "tag")?, "release record"),
         ["--app=velnor-release"]
     );
-    assert!(token_holders(&default)?.is_empty());
+    assert_eq!(token_holders(&default)?, Vec::<Holder>::new());
     Ok(())
 }
 

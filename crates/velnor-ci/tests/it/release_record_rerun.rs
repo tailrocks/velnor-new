@@ -71,7 +71,7 @@ fn join(folder: &str, file: &str) -> String {
 }
 
 const LISTING: &str = "/repos/tailrocks/velnor-new/releases?per_page=100&page=1";
-const RECORDED: &str = "app=app-v0.1.0\ntools=tools-v0.1.0\n";
+const RECORDED: [&str; 2] = ["app=app-v0.1.0", "tools=tools-v0.1.0"];
 
 struct Api {
     url: String,
@@ -82,8 +82,7 @@ impl Api {
     fn requests(&self) -> Vec<(String, String)> {
         self.seen
             .lock()
-            .map(|seen| seen.clone())
-            .unwrap_or_default()
+            .map_or_else(|_| Vec::new(), |seen| seen.clone())
     }
 
     fn authorizations(&self, listing: bool) -> Vec<String> {
@@ -209,12 +208,12 @@ fn rerun(
     command.output().unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-fn recorded_tags(output: &Path) -> String {
+fn recorded_tags(output: &Path) -> Vec<String> {
     fs::read_to_string(output)
         .unwrap_or_default()
         .lines()
         .filter(|line| !line.contains("_commit="))
-        .map(|line| format!("{line}\n"))
+        .map(str::to_owned)
         .collect()
 }
 
@@ -229,7 +228,7 @@ fn a_rerun_after_a_failed_second_root_records_the_draft_the_first_root_created()
         fs::read_to_string(&output).unwrap_or_default(),
         format!("app=app-v0.1.0\ntools=tools-v0.1.0\napp_commit={MERGE}\ntools_commit={MERGE}\n")
     );
-    assert!(!api.authorizations(true).is_empty());
+    assert_ne!(api.authorizations(true), Vec::<String>::new());
     for authorization in api
         .authorizations(true)
         .iter()
@@ -247,11 +246,11 @@ fn recovers_a_custom_app_draft_when_release_plz_reports_no_releases() {
     let result = rerun(&checkout, &api, &output, "jackin-release", Some("recovery"));
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(recorded_tags(&output), RECORDED);
-    assert!(!api.authorizations(true).is_empty());
+    assert_ne!(api.authorizations(true), Vec::<String>::new());
     for authorization in api.authorizations(true) {
         assert_eq!(authorization, "Bearer recovery");
     }
-    assert!(!api.authorizations(false).is_empty());
+    assert_ne!(api.authorizations(false), Vec::<String>::new());
     for authorization in api.authorizations(false) {
         assert_eq!(authorization, "Bearer recorded");
     }
