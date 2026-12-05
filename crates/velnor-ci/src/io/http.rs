@@ -19,12 +19,20 @@ const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
 
-#[derive(Debug)]
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,
     graphql: String,
     token: String,
+}
+
+impl std::fmt::Debug for HttpGitHub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpGitHub")
+            .field("api", &self.api)
+            .field("graphql", &self.graphql)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpGitHub {

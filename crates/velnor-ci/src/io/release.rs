@@ -24,7 +24,7 @@ use crate::release_family::{family_tag, lines, require_pushed, tag_of, version_o
 use crate::release_listed::{Listing, listing};
 use crate::release_preflight::check_release_source;
 use crate::release_published::check_published_tagged;
-use crate::release_recover::recover;
+use crate::release_recover::{DraftListing, recover};
 use crate::rulesets::check_tag_rulesets;
 use velnor_release::{DEFAULT_RELEASE_APP_SLUG, expected_releases};
 
@@ -85,10 +85,12 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
         let github = HttpGitHub::new(super::api_url(), super::token()?, DEFAULT_TIMEOUT);
         let repo = Repo::parse(repo)?;
         if let Some(app) = &args.app {
-            let drafts = HttpGitHub::new(super::api_url(), recovery_token(app)?, DEFAULT_TIMEOUT);
+            let (token, listing) = recovery_token(app)?;
+            let drafts = HttpGitHub::new(super::api_url(), token, DEFAULT_TIMEOUT);
             tags.extend(recover(
                 &github,
                 &drafts,
+                listing,
                 &repo,
                 app,
                 &expected_tags(&args.config)?,
@@ -107,13 +109,14 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
     Ok(lines)
 }
 
-fn recovery_token(app: &PlainName) -> Result<String, CiError> {
+fn recovery_token(app: &PlainName) -> Result<(String, DraftListing), CiError> {
     if app.as_str() == DEFAULT_RELEASE_APP_SLUG {
-        return super::token();
+        return Ok((super::token()?, DraftListing::Partial));
     }
     std::env::var(RECOVERY_TOKEN_VARIABLE)
         .ok()
         .filter(|token| !token.is_empty())
+        .map(|token| (token, DraftListing::Complete))
         .ok_or_else(|| {
             CiError::new(format!(
                 "set {RECOVERY_TOKEN_VARIABLE} to a token of {app} with push access, because GitHub lists draft releases only for such a caller"

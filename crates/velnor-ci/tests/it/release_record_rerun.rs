@@ -72,6 +72,7 @@ fn join(folder: &str, file: &str) -> String {
 
 const LISTING: &str = "/repos/tailrocks/velnor-new/releases?per_page=100&page=1";
 const RECORDED: [&str; 2] = ["app=app-v0.1.0", "tools=tools-v0.1.0"];
+const PUSH_ACCESS: &str = "recovery";
 
 struct Api {
     url: String,
@@ -218,15 +219,15 @@ fn recorded_tags(output: &Path) -> Vec<String> {
 }
 
 #[test]
-fn a_rerun_after_a_failed_second_root_records_the_draft_the_first_root_created() {
+fn a_default_app_rerun_skips_the_draft_its_token_cannot_see_and_records_the_others() {
     let checkout = Checkout::new();
     let output = checkout.0.join("github-output");
-    let api = api("velnor-release[bot]", "Bot", "recorded");
-    let result = rerun(&checkout, &api, &output, "velnor-release", Some("recovery"));
+    let api = api("velnor-release[bot]", "Bot", PUSH_ACCESS);
+    let result = rerun(&checkout, &api, &output, "velnor-release", None);
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(
         fs::read_to_string(&output).unwrap_or_default(),
-        format!("app=app-v0.1.0\ntools=tools-v0.1.0\napp_commit={MERGE}\ntools_commit={MERGE}\n")
+        format!("tools=tools-v0.1.0\ntools_commit={MERGE}\n")
     );
     assert_ne!(api.authorizations(true), Vec::<String>::new());
     for authorization in api
@@ -242,8 +243,14 @@ fn a_rerun_after_a_failed_second_root_records_the_draft_the_first_root_created()
 fn recovers_a_custom_app_draft_when_release_plz_reports_no_releases() {
     let checkout = Checkout::new();
     let output = checkout.0.join("github-output");
-    let api = api("jackin-release[bot]", "Bot", "recovery");
-    let result = rerun(&checkout, &api, &output, "jackin-release", Some("recovery"));
+    let api = api("jackin-release[bot]", "Bot", PUSH_ACCESS);
+    let result = rerun(
+        &checkout,
+        &api,
+        &output,
+        "jackin-release",
+        Some(PUSH_ACCESS),
+    );
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(recorded_tags(&output), RECORDED);
     assert_ne!(api.authorizations(true), Vec::<String>::new());
@@ -260,7 +267,7 @@ fn recovers_a_custom_app_draft_when_release_plz_reports_no_releases() {
 fn a_custom_app_without_the_recovery_token_lists_no_drafts_and_records_nothing() {
     let checkout = Checkout::new();
     let output = checkout.0.join("github-output");
-    let api = api("jackin-release[bot]", "Bot", "recorded");
+    let api = api("jackin-release[bot]", "Bot", PUSH_ACCESS);
     let result = rerun(&checkout, &api, &output, "jackin-release", None);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert_eq!(api.requests(), Vec::new());
@@ -268,17 +275,53 @@ fn a_custom_app_without_the_recovery_token_lists_no_drafts_and_records_nothing()
 }
 
 #[test]
+fn a_recovery_token_that_cannot_see_the_drafts_fails_instead_of_recording_the_rest() {
+    let checkout = Checkout::new();
+    let output = checkout.0.join("github-output");
+    let api = api("jackin-release[bot]", "Bot", PUSH_ACCESS);
+    let result = rerun(
+        &checkout,
+        &api,
+        &output,
+        "jackin-release",
+        Some("without-push"),
+    );
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert_eq!(api.authorizations(true), ["Bearer without-push"]);
+    assert_eq!(fs::read_to_string(&output).unwrap_or_default(), "");
+}
+
+#[test]
 fn a_rerun_records_nothing_when_the_draft_belongs_to_someone_else() {
     let checkout = Checkout::new();
     let output = checkout.0.join("github-output");
-    let api = api("tailrocks-reviewer", "User", "recorded");
-    let result = rerun(&checkout, &api, &output, "velnor-release", None);
+    let api = api("tailrocks-reviewer", "User", PUSH_ACCESS);
+    let result = rerun(
+        &checkout,
+        &api,
+        &output,
+        "jackin-release",
+        Some(PUSH_ACCESS),
+    );
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     assert!(
         String::from_utf8_lossy(&result.stderr)
-            .contains("was created by tailrocks-reviewer (User), not by velnor-release[bot]")
+            .contains("was created by tailrocks-reviewer (User), not by jackin-release[bot]")
     );
     assert_eq!(fs::read_to_string(&output).unwrap_or_default(), "");
+}
+
+#[test]
+fn a_shared_bot_is_refused_as_the_app_before_any_request() {
+    for slug in ["github-actions", "dependabot"] {
+        let checkout = Checkout::new();
+        let api = api("velnor-release[bot]", "Bot", PUSH_ACCESS);
+        let output = checkout.0.join("github-output");
+        let result = rerun(&checkout, &api, &output, slug, Some(PUSH_ACCESS));
+        assert_eq!(result.status.code(), Some(2), "{slug}: {result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains("shared bot"));
+        assert_eq!(api.requests(), Vec::new());
+    }
 }
 
 #[test]
@@ -303,6 +346,17 @@ fn cargo_metadata_runs_with_only_the_allowlisted_environment() {
         .env("GITHUB_OUTPUT", &output)
         .env("RUSTC_WRAPPER", "wrapper")
         .env("CANARY_SECRET", "canary")
+        .env("MISE_DATA_DIR", &checkout.0)
+        .env("MISE_GLOBAL_CONFIG_FILE", "global")
+        .env("MISE_TRUSTED_CONFIG_PATHS", "trusted")
+        .env("MISE_CONFIG_DIR", "config")
+        .env("MISE_CACHE_DIR", "cache")
+        .env("RUSTUP_DIST_SERVER", "server")
+        .env("__MISE_ACTIVE_WRAPPERS", "wrappers")
+        .env("MISE_CANARY_SECRET", "canary")
+        .env("MISE_GITHUB_TOKEN", "canary")
+        .env("RUSTUP_CANARY_SECRET", "canary")
+        .env("MBX_CANARY_SECRET", "canary")
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(result.status.code(), Some(1), "{result:?}");
@@ -311,7 +365,18 @@ fn cargo_metadata_runs_with_only_the_allowlisted_environment() {
         .lines()
         .filter_map(|line| line.split_once('=').map(|(name, _)| name))
         .collect();
-    for kept in ["PATH", "HOME", "RUSTUP_TOOLCHAIN"] {
+    for kept in [
+        "PATH",
+        "HOME",
+        "RUSTUP_TOOLCHAIN",
+        "MISE_DATA_DIR",
+        "MISE_GLOBAL_CONFIG_FILE",
+        "MISE_TRUSTED_CONFIG_PATHS",
+        "MISE_CONFIG_DIR",
+        "MISE_CACHE_DIR",
+        "RUSTUP_DIST_SERVER",
+        "__MISE_ACTIVE_WRAPPERS",
+    ] {
         assert!(names.contains(&kept), "{kept} missing from {names:?}");
     }
     for dropped in [
@@ -319,6 +384,10 @@ fn cargo_metadata_runs_with_only_the_allowlisted_environment() {
         "VELNOR_RELEASE_RECOVERY_TOKEN",
         "RUSTC_WRAPPER",
         "CANARY_SECRET",
+        "MISE_CANARY_SECRET",
+        "MISE_GITHUB_TOKEN",
+        "RUSTUP_CANARY_SECRET",
+        "MBX_CANARY_SECRET",
     ] {
         assert!(!names.contains(&dropped), "{dropped} reached cargo");
     }

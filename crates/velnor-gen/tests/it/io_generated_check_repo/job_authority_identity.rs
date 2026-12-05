@@ -185,9 +185,8 @@ fn more_jobs_than_the_host_accepts_are_refused_and_the_limit_itself_outgrows_the
 }
 
 fn tracked(fixture: &Fixture) -> Result<BTreeSet<RepoPath>, Box<dyn Error>> {
-    let output = std::process::Command::new(crate::setup_action::program("git"))
+    let output = crate::io_git::command(&fixture.repo())
         .args(["ls-files"])
-        .current_dir(fixture.repo())
         .output()?;
     text(&output.stdout)
         .lines()
