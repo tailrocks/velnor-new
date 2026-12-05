@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::io::{Seek, SeekFrom, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Context, Result};
 
@@ -13,53 +14,95 @@ use crate::native_checkout::{Rig, git};
 use crate::native_checkout_env::wrapper_env;
 use crate::native_checkout_repair::assert_workspace_intact;
 
-fn pack_of(mirror: &Path) -> Result<PathBuf> {
+pub(crate) struct Damaged {
+    pub(crate) id: String,
+    pub(crate) packs: Vec<String>,
+}
+
+fn copies_of(mirror: &Path, id: &str) -> Result<Vec<(PathBuf, u64)>> {
+    let mut found = Vec::new();
     for entry in std::fs::read_dir(mirror.join("objects/pack"))? {
-        let path = entry?.path();
-        if path
-            .extension()
-            .is_some_and(|extension| extension == "pack")
-        {
-            return Ok(path);
+        let index = entry?.path();
+        if index.extension().is_none_or(|extension| extension != "idx") {
+            continue;
+        }
+        let shown = Command::new("git")
+            .arg("-C")
+            .arg(mirror)
+            .arg("show-index")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(std::fs::File::open(&index)?)
+            .output()
+            .context("run git show-index")?;
+        for line in String::from_utf8_lossy(&shown.stdout).lines() {
+            let mut words = line.split_whitespace();
+            let offset = words.next().context("the offset")?;
+            if words.next() == Some(id) {
+                found.push((index.with_extension("pack"), offset.parse()?));
+            }
         }
     }
-    anyhow::bail!("no pack in {}", mirror.display())
+    Ok(found)
 }
 
-struct Damaged {
-    id: String,
-    pack: String,
+pub(crate) fn damage_packed(mirror: &Path, spec: &str, delta: u64) -> Result<Damaged> {
+    let id = git(mirror, &["rev-parse", spec])?;
+    let copies = copies_of(mirror, &id)?;
+    anyhow::ensure!(!copies.is_empty(), "{id} is in no pack");
+    let mut packs = Vec::new();
+    for (pack, offset) in copies {
+        std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o644))?;
+        let mut file = std::fs::OpenOptions::new().write(true).open(&pack)?;
+        file.seek(SeekFrom::Start(offset + delta))?;
+        file.write_all(&[0xff; 4])?;
+        let name = pack.file_name().context("the pack name")?;
+        packs.push(name.to_string_lossy().into_owned());
+    }
+    Ok(Damaged { id, packs })
 }
 
-fn corrupt_packed(mirror: &Path, spec: &str) -> Result<Damaged> {
+pub(crate) fn corrupt_packed(mirror: &Path, spec: &str, delta: u64) -> Result<Damaged> {
     git(mirror, &["repack", "-adq"])?;
     git(mirror, &["prune-packed"])?;
-    let id = git(mirror, &["rev-parse", spec])?;
-    let pack = pack_of(mirror)?;
-    let listing = git(mirror, &["verify-pack", "-v", &pack.to_string_lossy()])?;
-    let offset: u64 = listing
-        .lines()
-        .find(|line| line.starts_with(&id))
-        .and_then(|line| line.split_whitespace().nth(4))
-        .context("the object's offset in the pack")?
-        .parse()?;
-    std::fs::set_permissions(&pack, std::fs::Permissions::from_mode(0o644))?;
-    let mut file = std::fs::OpenOptions::new().write(true).open(&pack)?;
-    file.seek(SeekFrom::Start(offset + 3))?;
-    file.write_all(&[0xff; 4])?;
-    let pack = pack
-        .file_name()
-        .context("the pack name")?
-        .to_string_lossy()
-        .into_owned();
-    Ok(Damaged { id, pack })
+    damage_packed(mirror, spec, delta)
 }
 
-fn warm(rig: &Rig, sha: &str) -> Result<Scratch> {
+pub(crate) fn commit_binary(rig: &Rig) -> Result<(String, Vec<u8>)> {
+    let work = rig.root.join("work");
+    let bytes: Vec<u8> = (0..=255u8).chain(0..=255u8).collect();
+    std::fs::write(work.join("blob.bin"), &bytes)?;
+    git(&work, &["add", "blob.bin"])?;
+    git(&work, &["commit", "-q", "-m", "blob.bin"])?;
+    let sha = git(&work, &["rev-parse", "HEAD"])?;
+    let upstream = rig.root.join("up/tailrocks/velnor-new.git");
+    git(&work, &["push", "-q", &upstream.to_string_lossy(), "main"])?;
+    Ok((sha, bytes))
+}
+
+pub(crate) fn warm(rig: &Rig, sha: &str) -> Result<Scratch> {
     let live = Scratch::new()?;
     let ran = rig.run("checkout_depth1", sha, &live)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     Ok(live)
+}
+
+pub(crate) fn run_checked_out(rig: &Rig, sha: &str, file: &str, expected: &[u8]) -> Result<()> {
+    let scratch = Scratch::new()?;
+    let ran = rig.run("checkout_depth1", sha, &scratch)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert_checked_out(&scratch.workspace(), sha, file, expected)
+}
+
+pub(crate) fn loose_of(mirror: &Path, id: &str) -> PathBuf {
+    mirror.join("objects").join(&id[..2]).join(&id[2..])
+}
+
+pub(crate) fn assert_mirror_verifies(mirror: &Path, sha: &str) -> Result<()> {
+    git(
+        mirror,
+        &["rev-list", "--objects", "--verify-objects", "--quiet", sha],
+    )
+    .map(drop)
 }
 
 fn pack_dir(mirror: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
@@ -72,37 +115,48 @@ fn pack_dir(mirror: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     Ok(files)
 }
 
-fn assert_checked_out(workspace: &Path, sha: &str, file: &str, expected: &[u8]) -> Result<()> {
+pub(crate) fn assert_checked_out(
+    workspace: &Path,
+    sha: &str,
+    file: &str,
+    expected: &[u8],
+) -> Result<()> {
     assert_eq!(git(workspace, &["rev-parse", "HEAD"])?, sha);
     assert_eq!(std::fs::read(workspace.join(file))?, expected);
     Ok(())
 }
 
-fn repairs_with_a_loose_copy(
+pub(crate) fn repairs_with_loose_copies(
     rig: &Rig,
     live: &Scratch,
     sha: &str,
-    spec: &str,
+    specs: &[String],
+    delta: u64,
     file: &str,
     expected: &[u8],
 ) -> Result<()> {
     let mirror = rig.mirror();
-    let damaged = corrupt_packed(&mirror, spec)?;
-    assert_eq!(
-        damaged.id,
-        git(&rig.root.join("work"), &["rev-parse", spec])?
-    );
-    let before = pack_dir(&mirror)?;
-    assert!(
-        before.contains_key(&damaged.pack),
-        "the damaged pack is listed"
-    );
-    for _ in 0..2 {
-        let scratch = Scratch::new()?;
-        let ran = rig.run("checkout_depth1", sha, &scratch)?;
-        assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
-        assert_checked_out(&scratch.workspace(), sha, file, expected)?;
+    let work = rig.root.join("work");
+    let (first, rest) = specs.split_first().context("a spec to damage")?;
+    let mut damaged = vec![corrupt_packed(&mirror, first, delta)?];
+    for spec in rest {
+        damaged.push(damage_packed(&mirror, spec, delta)?);
     }
+    for (found, spec) in damaged.iter().zip(specs) {
+        assert_eq!(found.id, git(&work, &["rev-parse", spec])?);
+    }
+    let before = pack_dir(&mirror)?;
+    for name in damaged.iter().flat_map(|found| &found.packs) {
+        assert!(before.contains_key(name), "{name} is not listed");
+    }
+    run_checked_out(rig, sha, file, expected)?;
+    let refetched = rig.refetches();
+    run_checked_out(rig, sha, file, expected)?;
+    assert_eq!(
+        rig.refetches(),
+        refetched,
+        "a repaired mirror was refetched"
+    );
     let after = pack_dir(&mirror)?;
     for (name, bytes) in &before {
         assert_eq!(
@@ -114,17 +168,13 @@ fn repairs_with_a_loose_copy(
     for name in after.keys() {
         assert!(!name.starts_with("tmp_"), "{name} leaked");
     }
-    let loose = mirror
-        .join("objects")
-        .join(&damaged.id[..2])
-        .join(&damaged.id[2..]);
-    assert!(loose.is_file(), "no loose copy at {}", loose.display());
-    git(
-        &mirror,
-        &["rev-list", "--objects", "--verify-objects", "--quiet", sha],
-    )?;
+    assert_mirror_verifies(&mirror, sha)?;
     assert_workspace_intact(live)?;
-    git(&live.workspace(), &["cat-file", "-p", &damaged.id])?;
+    for found in &damaged {
+        let loose = loose_of(&mirror, &found.id);
+        assert!(loose.is_file(), "no loose copy at {}", loose.display());
+        git(&live.workspace(), &["cat-file", "-p", &found.id])?;
+    }
     assert_checked_out(&live.workspace(), sha, file, expected)
 }
 
@@ -133,7 +183,7 @@ fn a_corrupt_packed_blob_is_repaired_with_a_loose_copy() -> Result<()> {
     let rig = Rig::new()?;
     let live = warm(&rig, &rig.head)?;
     let spec = format!("{}:second", rig.head);
-    repairs_with_a_loose_copy(&rig, &live, &rig.head, &spec, "second", b"second")
+    repairs_with_loose_copies(&rig, &live, &rig.head, &[spec], 3, "second", b"second")
 }
 
 #[test]
@@ -141,24 +191,16 @@ fn a_corrupt_packed_tree_is_repaired_with_a_loose_copy() -> Result<()> {
     let rig = Rig::new()?;
     let live = warm(&rig, &rig.head)?;
     let spec = format!("{}^{{tree}}", rig.head);
-    repairs_with_a_loose_copy(&rig, &live, &rig.head, &spec, "second", b"second")
+    repairs_with_loose_copies(&rig, &live, &rig.head, &[spec], 3, "second", b"second")
 }
 
 #[test]
 fn a_corrupt_packed_binary_blob_is_repaired_byte_for_byte() -> Result<()> {
     let rig = Rig::new()?;
-    let work = rig.root.join("work");
-    let bytes: Vec<u8> = (0..=255u8).chain(0..=255u8).collect();
-    std::fs::write(work.join("blob.bin"), &bytes)?;
-    git(&work, &["add", "blob.bin"])?;
-    git(&work, &["commit", "-q", "-m", "blob.bin"])?;
-    let sha = git(&work, &["rev-parse", "HEAD"])?;
-    let upstream = rig.root.join("up/tailrocks/velnor-new.git");
-    git(&work, &["push", "-q", &upstream.to_string_lossy(), "main"])?;
+    let (sha, bytes) = commit_binary(&rig)?;
     let live = warm(&rig, &sha)?;
-    assert_checked_out(&live.workspace(), &sha, "blob.bin", &bytes)?;
     let spec = format!("{sha}:blob.bin");
-    repairs_with_a_loose_copy(&rig, &live, &sha, &spec, "blob.bin", &bytes)
+    repairs_with_loose_copies(&rig, &live, &sha, &[spec], 3, "blob.bin", &bytes)
 }
 
 #[test]

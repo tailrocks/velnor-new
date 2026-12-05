@@ -191,3 +191,65 @@ async fn a_pipe_where_an_object_belongs_is_cut_off_by_the_cap_and_swept_by_the_n
     );
     assert!(swept, "the pipe is still where the object belongs");
 }
+
+fn git_output(args: &[&str], dir: &std::path::Path, input: &[u8]) -> std::process::Output {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start git");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input)
+        .expect("feed git");
+    child.wait_with_output().expect("wait for git")
+}
+
+fn plain_git(args: &[&str], dir: &std::path::Path, input: &[u8]) -> Vec<u8> {
+    let done = git_output(args, dir, input);
+    assert!(done.status.success(), "git {args:?}: {done:?}");
+    done.stdout
+}
+
+#[tokio::test]
+async fn a_repair_replaces_a_wrong_loose_file_and_a_stale_temporary() {
+    let root = std::env::temp_dir().join(format!("velnor-patch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (stage, mirror) = (root.join("stage"), root.join("mirror"));
+    for dir in [&stage, &mirror] {
+        std::fs::create_dir_all(dir).expect("create");
+        plain_git(&["init", "-q", "--bare", "."], dir, b"");
+    }
+    let id = String::from_utf8(plain_git(
+        &["hash-object", "-w", "-t", "blob", "--stdin"],
+        &stage,
+        b"repaired",
+    ))
+    .expect("id")
+    .trim()
+    .to_owned();
+    let fan_out = mirror.join("objects").join(&id[..2]);
+    std::fs::create_dir_all(&fan_out).expect("fan-out");
+    let target = fan_out.join(&id[2..]);
+    let stale = fan_out.join(format!("tmp_obj_{}", &id[2..]));
+    std::fs::write(&target, b"a wrong loose file").expect("wrong target");
+    std::fs::write(&stale, b"crash residue").expect("stale temporary");
+    for _ in 0..2 {
+        super::repair::patch_packed(&stage, &mirror, std::slice::from_ref(&id))
+            .await
+            .expect("patch");
+        let read = git_output(&["cat-file", "blob", &id], &mirror, b"");
+        assert_eq!(read.stdout, b"repaired", "the wrong loose file was kept");
+        assert!(!stale.exists(), "the stale temporary was kept");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
