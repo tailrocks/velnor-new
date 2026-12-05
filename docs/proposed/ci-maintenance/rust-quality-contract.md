@@ -343,15 +343,16 @@ MSRV, behavior, and build cost; do not hand-write a regex parser for HCL.
 Velnor's own `.velnor/config.toml` MUST set
 `workflow.policy = "velnor-repository-v1"`, which emits a dedicated
 `alint` job. The job MUST install Alint through mise from the pin in
-`mise.toml`, `"github:asamarts/alint" = "v0.23.0"`, whose release assets are
-digest-locked in `mise.lock`. The tag `v0.23.0` resolves to commit
-`465e70c48ec13774c8cb3bb58856b58b71e3a93d`. The job then runs Alint as
+`mise.toml`, `"github:tailrocks/alint" = "v0.23.0"`, whose release assets are
+digest-locked in `mise.lock`. The `tailrocks/alint` mirror (upstream removed
+its GitHub releases on 2026-12-04) tags `v0.23.0` at commit
+`4ba214ae0c4d36aa1a11f9de954ef8f68cb71bee`. The job then runs Alint as
 repository-structure checking, distinct from workflow-syntax jactionlint:
 
 ```yaml
 - uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
   with:
-    install_args: 'github:asamarts/alint'
+    install_args: 'github:tailrocks/alint'
 - run: alint --format github --config .alint.yml --fail-on-warning check .
 ```
 
