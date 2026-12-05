@@ -275,6 +275,7 @@ exec "{real}" "$@"
 """
 
 MV_COMPAT = """#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = -T ]; then echo "mv: missing file operand" >&2; exit 1; fi
 case "$1 $2" in
   "-f -T" | "-n -T")
     mode=$1
@@ -1657,6 +1658,32 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertTrue(cached.is_file() and not cached.is_symlink(), "the symlink at the store entry path was not replaced")
         self.assertEqual(cached.read_bytes(), self.archive)
         self.assertEqual(self.installed_binary().read_bytes(), PAYLOAD)
+
+    def bsd_host_shim(self, host_mv_body):
+        host_mv = self.root / "bsd-host-mv"
+        host_mv.write_text(host_mv_body)
+        host_mv.chmod(0o755)
+        shim = self.root / "bsd-host-shim"
+        shim.write_text(MV_COMPAT.replace("{real}", str(host_mv)).replace("{rm}", shutil.which("rm")))
+        shim.chmod(0o755)
+        return shim
+
+    def test_the_mv_shim_answers_the_gnu_probe_on_a_bsd_host(self):
+        shim = self.bsd_host_shim("#!/bin/sh\necho 'mv: illegal option -- T' >&2\nexit 64\n")
+        result = subprocess.run([str(shim), "-T"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("missing file operand", result.stderr)
+        self.assertNotIn("illegal option", result.stderr)
+
+    def test_the_mv_shim_passes_no_target_directory_moves_through_to_the_host_mv(self):
+        record = self.root / "host-mv-args"
+        shim = self.bsd_host_shim(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{record}'\nexit 0\n")
+        for arguments, delegated in ((["-T", "source", "target"], "-T source target"), (["-f", "-T", "source", "target"], "-f source target")):
+            record.unlink(missing_ok=True)
+            result = subprocess.run([str(shim), *arguments], capture_output=True, text=True, cwd=self.root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("missing file operand", result.stderr)
+            self.assertEqual(record.read_text().splitlines(), [delegated])
 
 
 if __name__ == "__main__":
