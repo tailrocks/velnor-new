@@ -10,6 +10,8 @@ mod commands;
 mod conditions;
 #[path = "exec_defaults.rs"]
 mod defaults;
+#[path = "exec_disabled.rs"]
+mod disabled;
 #[path = "exec_drain.rs"]
 mod drain;
 #[path = "exec_builder.rs"]
@@ -97,13 +99,16 @@ mod lifecycle;
 mod lifecycle_abandon;
 mod lifecycle_busy;
 mod lifecycle_cancel;
+mod lifecycle_cancel_then_shutdown;
 mod lifecycle_cancel_timeout;
+mod lifecycle_dropped_logs;
 mod lifecycle_logs;
 mod lifecycle_refresh;
 mod lifecycle_renew;
 mod lifecycle_report;
 mod lifecycle_session;
 mod lifecycle_session_create;
+mod lifecycle_session_shutdown;
 mod lifecycle_started;
 mod lifecycle_support;
 mod lifecycle_timespan;
@@ -124,6 +129,7 @@ mod native_artifact_blobs;
 mod native_artifact_cases;
 mod native_artifact_disposition;
 mod native_artifact_fs;
+mod native_artifact_header_wait;
 mod native_artifact_inputs;
 mod native_artifact_limits;
 mod native_artifact_links;
@@ -162,6 +168,8 @@ mod native_checkout_depth;
 mod native_checkout_env;
 mod native_checkout_expression;
 mod native_checkout_facts;
+mod native_checkout_full_refs;
+mod native_checkout_full_refs_fetch;
 mod native_checkout_inputs;
 mod native_checkout_layout;
 mod native_checkout_lease;
@@ -172,8 +180,10 @@ mod native_checkout_mirror_files;
 mod native_checkout_mirror_owned;
 mod native_checkout_mirror_refs;
 mod native_checkout_packed;
+mod native_checkout_packed_repair;
 mod native_checkout_preflight;
 mod native_checkout_quarantine;
+mod native_checkout_redirect;
 mod native_checkout_refetch;
 mod native_checkout_repair;
 mod native_checkout_sink;
@@ -236,6 +246,7 @@ mod run_cli_dirs;
 mod run_cli_jit;
 mod run_cli_memory;
 mod run_cli_shutdown;
+mod run_cli_stuck_shutdown;
 #[path = "exec_semantics.rs"]
 mod semantics;
 #[path = "exec_shells.rs"]
@@ -247,6 +258,7 @@ mod strict;
 mod support;
 #[path = "exec_threads.rs"]
 mod threads;
+mod tls_handshake;
 #[path = "exec_tracking.rs"]
 mod tracking;
 #[path = "exec_triage.rs"]

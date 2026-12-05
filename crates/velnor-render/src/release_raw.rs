@@ -6,6 +6,7 @@ use velnor_release::{BinaryFormat, BinaryPlan};
 
 use crate::release_assets::{STAGE, STAGE_SHELL, stem, versioned, word};
 use crate::release_binaries::command;
+use crate::release_macho::{host_runnable, runs_natively};
 use crate::release_steps::variables;
 use crate::rules::RenderedStep;
 
@@ -24,7 +25,7 @@ pub(crate) fn raw_packaging(
     release_dir: &str,
     tag: &str,
 ) -> Vec<RenderedStep> {
-    let checksum = if platform == ReleaseTarget::MacosArm64 {
+    let checksum = if binary.on_macos_runner(platform) {
         "shasum -a 256"
     } else {
         "sha256sum"
@@ -95,9 +96,15 @@ pub(crate) fn smoke_steps(
     release_dir: &str,
     tag: &str,
 ) -> Vec<RenderedStep> {
-    if !binary.smoke {
+    let version = if platform.is_linux() {
+        binary.smoke
+    } else {
+        runs_natively(binary, platform) && (binary.format == BinaryFormat::Archive || binary.smoke)
+    };
+    if !version {
         return Vec::new();
     }
+    let guard = host_runnable(binary, platform);
     let raw = binary.format == BinaryFormat::Raw;
     let name = if raw {
         stem(binary, &binary.bin, platform)
@@ -113,17 +120,22 @@ pub(crate) fn smoke_steps(
         working_directory: (raw && versioned(binary)).then(|| STAGE.to_owned()),
         ..step
     };
-    vec![
-        in_folder(command(
+    let mut steps = vec![RenderedStep {
+        condition: guard.clone(),
+        ..in_folder(command(
             format!("Run {name}"),
             format!("{executable} --version"),
-        )),
-        RenderedStep {
+        ))
+    }];
+    if binary.smoke {
+        steps.push(RenderedStep {
+            condition: guard,
             env: variables(&[("TAG", tag)]),
             ..in_folder(command(
                 format!("Check the tag against the version of {name}"),
                 format!("{executable} check-tag \"$TAG\""),
             ))
-        },
-    ]
+        });
+    }
+    steps
 }

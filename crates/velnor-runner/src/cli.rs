@@ -16,7 +16,7 @@ use crate::exec::{
     AdapterRegistry, JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env,
 };
 use crate::job_message::AgentJobRequestMessage;
-use crate::lifecycle::{AdapterSource, RunJitOptions, run_jit};
+use crate::lifecycle::{AdapterSource, RunJitOptions, SessionTimeouts, run_jit};
 use crate::native::Umask;
 use crate::protocol::{BLOCK_BUDGET, RetryDelays, RunnerOs};
 use crate::sandbox::{ApplyArgs, CleanupArgs, SandboxArgs};
@@ -33,7 +33,6 @@ const RENEW_LOCK_GRACE: Duration = Duration::from_secs(300);
 const CANCEL_TIMEOUT_FLOOR: Duration = Duration::from_secs(60);
 const CANCEL_POLL_ERROR_DELAY: Duration = Duration::from_secs(2);
 const SESSION_RETRY_INTERVAL: Duration = Duration::from_secs(30);
-const SESSION_CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
 const REPORT_BUDGET: Duration = Duration::from_secs(10);
 const UPLOAD_DRAIN_BUDGET: Duration = Duration::from_secs(600);
 const FEED_FLUSH_INTERVAL: Duration = Duration::from_millis(250);
@@ -56,7 +55,10 @@ pub enum Command {
         after_help = "A SIGTERM, SIGINT or SIGHUP cancels the job; a second signal ends the runner.\n\nExit codes:\n  0    the job succeeded\n  1    the job failed or was cancelled\n  2    usage error or an unreadable job message\n  130  a second signal ended the runner"
     )]
     Exec(ExecArgs),
-    #[command(about = "Wait for one job from GitHub with a JIT configuration, run it and exit")]
+    #[command(
+        about = "Wait for one job from GitHub with a JIT configuration, run it and exit",
+        after_help = "A SIGTERM or SIGINT shuts the runner down: the running step is cancelled, the job is completed as failed and every later step is skipped."
+    )]
     Run(RunArgs),
     #[command(
         about = "Run a command in the job sandbox: a constructed root, its own mount and pid namespaces, a cgroup and a disk limit",
@@ -209,7 +211,7 @@ fn cancel_on_signal() -> Result<JobCancel> {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
         }
-        trigger.cancel();
+        trigger.shutdown();
     });
     Ok(cancel)
 }
@@ -306,7 +308,7 @@ async fn run_command(args: &RunArgs, umask: Umask, started: Started) -> Result<E
         upload_block_budget: BLOCK_BUDGET,
         cancel_poll_error_delay: CANCEL_POLL_ERROR_DELAY,
         session_retry_interval: SESSION_RETRY_INTERVAL,
-        session_close_timeout: SESSION_CLOSE_TIMEOUT,
+        session_timeouts: SessionTimeouts::PRODUCTION,
         report_budget: REPORT_BUDGET,
         upload_drain_budget: UPLOAD_DRAIN_BUDGET,
         feed_flush_interval: FEED_FLUSH_INTERVAL,

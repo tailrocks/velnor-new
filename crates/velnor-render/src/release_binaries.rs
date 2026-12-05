@@ -8,7 +8,7 @@ use velnor_release::{
 
 use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
-use crate::release::{FROM_A_PASSED_PUSH, GATE_IS_READY};
+use crate::release::{FROM_A_PUSH, GATE_IS_READY};
 use crate::release_assets::{
     STAGE_SHELL, archive_packaging, asset, bind_version, read_version, selection, uploaded,
     versioned,
@@ -18,6 +18,7 @@ use crate::release_context::{
     BuildContext, Private, install_zigbuild_tools, package_tag, private_mbx_store,
     zigbuild_requests,
 };
+use crate::release_macho::macho_steps;
 use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
@@ -73,7 +74,7 @@ pub(crate) fn binary_jobs(
 }
 
 pub(crate) fn target(platform: ReleaseTarget, binary: &BinaryPlan) -> (&'static str, &'static str) {
-    (platform.runner(), platform.triple(binary.libc))
+    (binary.runner(platform), platform.triple(binary.libc))
 }
 
 pub(crate) fn artifact(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
@@ -95,7 +96,7 @@ pub(crate) fn behind_the_gate(id: String, binary: &BinaryPlan, needs: Vec<String
         id,
         needs: all,
         condition: Some(expression(&format!(
-            "{GATE_IS_READY} && {FROM_A_PASSED_PUSH} && needs.tag.outputs.{} != ''",
+            "{GATE_IS_READY} && {FROM_A_PUSH} && needs.tag.outputs.{} != ''",
             binary.package
         ))),
         ..RenderedJob::default()
@@ -123,6 +124,7 @@ fn build(
                 same_commit: same_commit(binary),
                 tag: &package_tag(binary),
                 private: private.map(|sources| Private { helper, sources }),
+                helper,
                 mbx,
                 zigbuild_tools,
             },
@@ -141,12 +143,12 @@ pub(crate) fn build_steps(
         same_commit,
         tag,
         private,
+        helper,
         mbx,
         zigbuild_tools,
     } = context;
     let (_, triple) = target(platform, binary);
     let suffix = platform.file_suffix();
-    let file = asset(binary, platform);
     let profile = binary.profile.as_deref();
     let release_dir = shell_word(&format!(
         "{}/{triple}/{}",
@@ -158,18 +160,14 @@ pub(crate) fn build_steps(
         |name| format!("--profile {name}"),
     );
     let zigbuild = binary.build_path(platform) == BuildPath::Zigbuild;
-    let packaging = match binary.format {
-        BinaryFormat::Archive => {
-            let mut steps = smoke_steps(binary, platform, &release_dir, tag);
-            steps.extend(archive_packaging(binary, platform, &file, &release_dir));
-            steps
-        }
-        BinaryFormat::Raw => {
-            let mut steps = raw_packaging(binary, platform, triple, &release_dir, tag);
-            steps.extend(smoke_steps(binary, platform, &release_dir, tag));
-            steps
-        }
-    };
+    let packaging = packaging_steps(
+        binary,
+        platform,
+        &release_dir,
+        tag,
+        helper,
+        private.is_some(),
+    );
     let mut steps = vec![RenderedStep {
         id: Some("source".to_owned()),
         ..checkout(source, 1)
@@ -205,11 +203,18 @@ pub(crate) fn build_steps(
     if let Some(private) = private.as_ref().filter(|_| !minted) {
         steps.extend(private_steps(binary, private));
     }
+    if let Some(script) = binary
+        .build_setup
+        .as_deref()
+        .filter(|_| platform.is_linux())
+    {
+        steps.push(setup_step(script));
+    }
     let offline = if private.is_some() { " --offline" } else { "" };
     steps.extend([
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
-            env: variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]),
+            env: build_env(binary, platform),
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
@@ -233,6 +238,64 @@ pub(crate) fn build_steps(
     ));
     bind_version(&mut steps);
     steps
+}
+
+fn setup_step(script: &str) -> RenderedStep {
+    let script = if script.contains('/') {
+        script.to_owned()
+    } else {
+        format!("./{script}")
+    };
+    command(
+        "Install build dependencies".to_owned(),
+        format!("bash {}", shell_word(&script)),
+    )
+}
+
+fn packaging_steps(
+    binary: &BinaryPlan,
+    platform: ReleaseTarget,
+    release_dir: &str,
+    tag: &str,
+    helper: &HelperRelease,
+    helper_installed: bool,
+) -> Vec<RenderedStep> {
+    let mut steps = Vec::new();
+    if binary.needs_macos_helper(platform) && !helper_installed {
+        steps.push(install_helper(helper));
+    }
+    match binary.format {
+        BinaryFormat::Archive => {
+            steps.extend(macho_steps(binary, platform, release_dir));
+            steps.extend(smoke_steps(binary, platform, release_dir, tag));
+            steps.extend(archive_packaging(
+                binary,
+                platform,
+                &asset(binary, platform),
+                release_dir,
+            ));
+        }
+        BinaryFormat::Raw => {
+            let (_, triple) = target(platform, binary);
+            steps.extend(raw_packaging(binary, platform, triple, release_dir, tag));
+            steps.extend(macho_steps(binary, platform, release_dir));
+            steps.extend(smoke_steps(binary, platform, release_dir, tag));
+        }
+    }
+    steps
+}
+
+fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value)> {
+    let deployment = platform.is_macos().then(|| {
+        (
+            "MACOSX_DEPLOYMENT_TARGET".to_owned(),
+            Value::Text(binary.macos_deployment_target.clone()),
+        )
+    });
+    deployment
+        .into_iter()
+        .chain(variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]))
+        .collect()
 }
 
 fn private_steps(binary: &BinaryPlan, private: &Private<'_>) -> Vec<RenderedStep> {

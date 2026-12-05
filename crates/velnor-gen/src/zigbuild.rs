@@ -3,47 +3,39 @@
 
 use crate::GenerateError;
 use velnor_model::{MisePlatform, RepoFacts, ToolPin, ToolRequest};
-use velnor_release::{ReleasePlan, ZIGBUILD_TOOLS, is_exact_version};
+use velnor_release::{
+    ReleasePlan, ToolKeyRefusal, ZIGBUILD_TOOLS, accepted_keys, accepted_tool_key, is_exact_version,
+};
 use velnor_rust::{check_prebuilt_on, selected_pin};
 
-pub(crate) fn pins<'a>(
+fn applicable<'a>(
+    pin: &'a ToolPin,
+    platform: MisePlatform<'a>,
+) -> impl Iterator<Item = &'a ToolRequest> {
+    pin.requested
+        .iter()
+        .filter(move |request| request.applies_on(platform))
+}
+
+pub(crate) fn pin<'a>(
     facts: &'a RepoFacts,
     tool: &str,
     platform: MisePlatform<'_>,
-) -> Vec<&'a ToolPin> {
-    facts
-        .tools
-        .tools
-        .iter()
-        .filter(|(key, pin)| {
-            key.rsplit(['/', ':']).next() == Some(tool)
-                && pin
-                    .requested
-                    .iter()
-                    .any(|request| request.applies_on(platform))
-        })
-        .map(|(_, pin)| pin)
-        .collect()
+) -> Result<&'a ToolPin, ToolKeyRefusal> {
+    let tools = &facts.tools.tools;
+    let key = accepted_tool_key(
+        tool,
+        tools
+            .iter()
+            .filter(|(_, pin)| applicable(pin, platform).next().is_some())
+            .map(|(key, _)| key.as_str()),
+    )?;
+    tools.get(key).ok_or(ToolKeyRefusal::Missing)
 }
 
 fn locked_with_checksum(pin: &ToolPin, platform: MisePlatform<'_>) -> bool {
     let key = platform.lock_key();
-    let requests: Vec<_> = pin
-        .requested
-        .iter()
-        .filter(|request| request.applies_on(platform))
-        .collect();
-    let satisfies = |request: &ToolRequest, version: &str| {
-        if is_exact_version(&request.version) {
-            request.version == version
-        } else {
-            request.version == "latest"
-                || request.version == version
-                || version
-                    .strip_prefix(request.version.as_str())
-                    .is_some_and(|rest| rest.starts_with('.'))
-        }
-    };
+    let requests: Vec<_> = applicable(pin, platform).collect();
     pin.locked_on(platform).is_ok_and(|rows| {
         !rows.is_empty()
             && rows.iter().all(|row| {
@@ -51,13 +43,40 @@ fn locked_with_checksum(pin: &ToolPin, platform: MisePlatform<'_>) -> bool {
                     && row.checksummed.contains(&key)
                     && requests
                         .iter()
-                        .any(|request| satisfies(request, &row.version))
+                        .any(|request| request.version == row.version)
             })
             && requests
                 .iter()
-                .filter(|request| is_exact_version(&request.version))
                 .all(|request| rows.iter().any(|row| row.version == request.version))
     })
+}
+
+fn ensure_exact(
+    pin: &ToolPin,
+    platform: MisePlatform<'_>,
+    tool: &'static str,
+    runner: &'static str,
+) -> Result<(), GenerateError> {
+    match applicable(pin, platform).find(|request| !is_exact_version(&request.version)) {
+        Some(request) => Err(GenerateError::ReleaseToolVersionNotExact {
+            tool,
+            runner,
+            version: request.version.clone(),
+        }),
+        None => Ok(()),
+    }
+}
+
+fn refused(tool: &'static str, runner: &'static str, refusal: ToolKeyRefusal) -> GenerateError {
+    match refusal {
+        ToolKeyRefusal::Missing => GenerateError::ReleaseToolMissing { tool, runner },
+        ToolKeyRefusal::NotAccepted => GenerateError::ReleaseToolKeyNotAccepted {
+            tool,
+            runner,
+            keys: accepted_keys(tool),
+        },
+        ToolKeyRefusal::Repeated => GenerateError::ReleaseToolRepeated { tool, runner },
+    }
 }
 
 pub(crate) fn check_release_tools(
@@ -83,10 +102,17 @@ pub(crate) fn check_release_tools(
             let Some(platform) = MisePlatform::runner(runner) else {
                 continue;
             };
-            let found = selected
-                .get(index)
-                .map_or_else(|| pins(facts, tool, platform), |pin| vec![pin]);
-            if found.is_empty() || !found.iter().all(|pin| locked_with_checksum(pin, platform)) {
+            let found = match (selected.get(index), pin(facts, tool, platform)) {
+                (Some(selected), Ok(top_level)) => {
+                    ensure_exact(top_level, platform, tool, runner)?;
+                    selected
+                }
+                (Some(selected), Err(ToolKeyRefusal::Missing)) => selected,
+                (None, Ok(top_level)) => top_level,
+                (_, Err(refusal)) => return Err(refused(tool, runner, refusal)),
+            };
+            ensure_exact(found, platform, tool, runner)?;
+            if !locked_with_checksum(found, platform) {
                 return Err(GenerateError::ReleaseToolMissing { tool, runner });
             }
         }
