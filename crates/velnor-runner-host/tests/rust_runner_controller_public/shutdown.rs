@@ -178,9 +178,7 @@ pub(super) fn proves_a_job_that_will_not_stop(test: &str) -> TestResult<()> {
 const STALLED: &str = "FAKE_RUNNER_HOLD=1\nFAKE_RUNNER_ESCAPE=1\n";
 const STALLED_CLEANUP: &str = "FAKE_RUNNER_HOLD=1\nFAKE_RUNNER_ESCAPE=1\nFAKE_CLEANUP_WEDGE=1\n";
 
-pub(super) fn stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall(
-    test: &str,
-) -> TestResult<()> {
+pub(super) fn stop_gives_up_on_each_stalled_reservation(test: &str) -> TestResult<()> {
     let mut world = World::new("T5e", 2, true)?;
     world.configure_orb(STALLED)?;
     world.queue_message(57, &[push_offer(1, 5701, "main", WORKFLOW)])?;
