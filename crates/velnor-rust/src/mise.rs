@@ -95,6 +95,7 @@ fn validate_config(config: &RepoPath, bytes: &[u8]) -> Result<(), DetectError> {
             "task_templates",
             "vars",
             "wrappers",
+            "env",
         ]
         .contains(&key.as_str())
     });
