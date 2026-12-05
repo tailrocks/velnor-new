@@ -5,11 +5,11 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use velnor_ci::tools_verify::{Anchor, Discard, Verdict, digest, read, record};
+use velnor_ci::tools_verify::{Discard, Verdict, read, record};
 
 use crate::tools_verify::{Job, checked, discarded, job, recorded, recording};
 
-const OLD_HELPER_ANCHOR: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+const OLD_HELPER_ANCHOR: &str = "212d25899d7d7010bac3ecaa200e94d78edfd4c875e5c9d8901617fff2c70329";
 
 fn proxy(job: &Job) -> std::path::PathBuf {
     job.home.join(".cargo/bin/cargo")
@@ -109,12 +109,4 @@ fn an_anchor_of_the_two_directory_digest_is_discarded_once_and_then_replaced() {
     assert_ne!(new, OLD_HELPER_ANCHOR);
     assert_eq!(read(&job.anchor, true), Verdict::Anchored(new.clone()));
     assert_eq!(checked(&job, &new), Verdict::Verified);
-}
-
-#[test]
-fn probe_old_digest() {
-    let job = job("tools-verify-proxies-probe");
-    reinstalled(&job);
-    println!("OLD_DIGEST={}", digest(&job.home).unwrap_or_default());
-    let _ = Anchor("");
 }
