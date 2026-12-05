@@ -111,7 +111,7 @@ async fn cancel_during_the_last_step_cancels_the_job() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_shutdown_stops_a_step_that_survives_a_cancel_skips_the_rest_and_fails_the_job()
+async fn a_shutdown_stops_a_step_that_would_survive_a_cancel_skips_the_rest_and_fails_the_job()
 -> Result<()> {
     let scratch = Scratch::new()?;
     let steps = vec![
@@ -177,5 +177,27 @@ async fn a_shutdown_after_a_cancel_stops_the_step_that_survived_it_and_keeps_the
     let run = run_with_beats(&scratch, steps, beats).await?;
     assert_eq!(run.result, JobResult::Cancelled);
     assert_eq!(outcomes(&run), [StepResult::Cancelled, StepResult::Skipped]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_shutdown_does_not_evaluate_the_condition_of_the_step_it_stops() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let step = with(
+        first_step(&scratch, "a"),
+        "Condition",
+        json!("success() || fromJSON('not json')"),
+    );
+    let beats = vec![started(&scratch), Beat::Shutdown];
+    let run = run_with_beats(&scratch, vec![step], beats).await?;
+    assert_eq!(run.result, JobResult::Failed);
+    assert_eq!(outcomes(&run), [StepResult::Cancelled]);
+    assert!(
+        run.annotations.iter().all(|note| !note
+            .message
+            .contains("failed to evaluate the step condition")),
+        "{:?}",
+        run.annotations
+    );
     Ok(())
 }
