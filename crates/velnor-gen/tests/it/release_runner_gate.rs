@@ -6,7 +6,8 @@ use std::error::Error;
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoView};
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, LOCK, Root, TOOLS, jobs, release_view};
+use crate::release_family_fixture::{TOOLS_LIKE, generate};
+use crate::release_fixture::{APP, LOCK, Root, jobs, release_view};
 use crate::release_unguarded::expected_release;
 use crate::yaml_tree::{Node, parse};
 
@@ -129,12 +130,10 @@ fn a_package_without_a_binary_finalizes_on_the_gated_runner() -> TestResult {
 #[test]
 fn the_family_jobs_follow_the_gate_at_every_pin() -> TestResult {
     let listed = ["gate", "sums-family", "verify-family", "publish-family"];
+    let attested = TOOLS_LIKE.replace("smoke = true", "smoke = true\nattest = true");
     for required_checks in ["", "family_required_checks = false\n"] {
-        for pin in BELOW.into_iter().chain(AT_OR_ABOVE) {
-            let config = format!(
-                "{required_checks}roots = [\".\", \"tools\"]\nfamily_tag = \"tools-v{{{{ version }}}}\"\n[[binaries]]\npackage = \"app\"\nattest = true\n{LINUX}[[binaries]]\npackage = \"tools\"\nattest = true\n{LINUX}"
-            );
-            let tree = render(pin, &[APP, TOOLS], &config)?;
+        for pin in ["0.1.99", "0.1.124", "0.1.125", "0.1.200"] {
+            let (_, tree) = generate(pin, &format!("{required_checks}{attested}"))?;
             assert_gate(&tree, pin, false, &listed)?;
         }
     }
