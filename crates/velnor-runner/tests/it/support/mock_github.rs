@@ -43,6 +43,8 @@ pub(crate) enum Renew {
     #[default]
     Renewed,
     RenewedAfter(Duration),
+    InvalidDeadline,
+    InvalidDeadlineThenRenewedAfter(Duration),
     ExpiringThenFailing,
     RenewedThenJobGone,
     JobGone,
@@ -177,6 +179,7 @@ pub(crate) struct Behavior {
     pub(crate) cancel_timeout_text: Option<&'static str>,
     pub(crate) unusable_job: bool,
     pub(crate) blob_status: u16,
+    pub(crate) failing_blob: Option<&'static str>,
     pub(crate) seal_status: Option<u16>,
     pub(crate) blob_delay: Duration,
     pub(crate) feed: bool,
@@ -202,6 +205,7 @@ impl Default for Behavior {
             cancel_timeout_text: None,
             unusable_job: false,
             blob_status: 201,
+            failing_blob: None,
             seal_status: None,
             blob_delay: Duration::ZERO,
             feed: false,
@@ -312,7 +316,13 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
     let renewals = AtomicUsize::new(0);
     server.respond("POST", "/run/renewjob", move |_| match renew {
         Renew::Renewed => Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})),
-        Renew::RenewedAfter(delay) => {
+        Renew::InvalidDeadline => Reply::json(200, &json!({"lockedUntil": "tomorrow"})),
+        Renew::InvalidDeadlineThenRenewedAfter(_)
+            if renewals.fetch_add(1, Ordering::SeqCst) == 0 =>
+        {
+            Reply::json(200, &json!({"lockedUntil": "tomorrow"}))
+        }
+        Renew::InvalidDeadlineThenRenewedAfter(delay) | Renew::RenewedAfter(delay) => {
             Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})).after(delay)
         }
         Renew::RenewedThenJobGone if renewals.fetch_add(1, Ordering::SeqCst) == 0 => {

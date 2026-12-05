@@ -260,3 +260,50 @@ async fn lifecycle_gives_up_when_renew_fails_past_the_lock_grace() -> Result<()>
     assert!(started.elapsed() < CANCEL_BUDGET);
     cancelled_with_cleanup(&mock.complete_request()?)
 }
+
+#[tokio::test]
+async fn lifecycle_does_not_run_the_job_while_every_renewal_answers_an_invalid_deadline()
+-> Result<()> {
+    let mock = first_renew_ends_with(
+        Renew::InvalidDeadline,
+        "parse renew run-service job response",
+    )
+    .await?;
+
+    assert!(
+        mock.requests_to("POST", "/run/renewjob")?.len() > 1,
+        "an invalid deadline is retried like any other renew failure"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn lifecycle_runs_the_job_once_a_renewal_follows_an_invalid_deadline() -> Result<()> {
+    let behavior = Behavior {
+        renew: Renew::InvalidDeadlineThenRenewedAfter(Duration::from_millis(1500)),
+        ..Behavior::default()
+    };
+    let scratch = Scratch::new()?;
+    let marker = scratch.work_dir().with_file_name("started");
+    let script = format!("touch {}", marker.display());
+    let mock = MockGithub::start(
+        super::lifecycle_support::job_replacing("hello", Some(("echo hello", &script)))?,
+        behavior,
+    )
+    .await?;
+    let started = std::time::SystemTime::now();
+
+    let outcome = run_in(&mock, &scratch, Settings::new().within(CANCEL_BUDGET)).await??;
+
+    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Succeeded));
+    assert!(
+        mock.requests_to("POST", "/run/renewjob")?.len() >= 2,
+        "the renewal was retried after the invalid deadline"
+    );
+    let touched = std::fs::metadata(&marker)?.modified()?;
+    assert!(
+        touched.duration_since(started)? >= Duration::from_millis(1400),
+        "the step started before a valid renewal answered"
+    );
+    Ok(())
+}
