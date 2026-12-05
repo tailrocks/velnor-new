@@ -4,9 +4,10 @@
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
+use super::connection::Pending;
 use super::readiness::{self, Phase};
-use crate::rust_runner::RustRunnerLauncher;
 use crate::rust_runner::census::{self, Held};
+use crate::rust_runner::{ReservationId, RustRunnerLauncher};
 
 pub(super) struct Context {
     pub(super) state: PathBuf,
@@ -16,7 +17,9 @@ pub(super) struct Context {
 }
 
 impl Context {
-    pub(super) fn settle(&self, held: Vec<Held>, occupied: u32) {
+    pub(super) fn settle(&self, pending: &[Pending], wedged: &[ReservationId]) {
+        let held = super::publish::swept_tallies(pending, wedged);
+        let occupied = u32::try_from(wedged.len()).unwrap_or(u32::MAX);
         *self.swept.lock().unwrap_or_else(PoisonError::into_inner) = Some((held, occupied));
     }
 

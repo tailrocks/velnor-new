@@ -156,10 +156,7 @@ pub(super) async fn start(
             return Ok(Started::Shutdown);
         }
         if let Some(wedged) = &swept {
-            cx.settle(
-                super::publish::swept_tallies(&pending, wedged),
-                u32::try_from(wedged.len()).unwrap_or(u32::MAX),
-            );
+            cx.settle(&pending, wedged);
         }
         if held && let Some(exit) = retry_pause(cx, shutdown, &pending).await {
             return Ok(exit);
