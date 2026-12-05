@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::process::{Command, Stdio};
+
+use crate::cli::CheckMachoArgs;
+use crate::error::CiError;
+use crate::escape::inert;
+use crate::macho::{Expectation, MachoError, check, host_runnable};
+
+const FILE_LIMIT: u64 = 512 * 1024 * 1024;
+const SW_VERS: &str = "/usr/bin/sw_vers";
+const UNAME: &str = "/usr/bin/uname";
+
+fn host_tool(program: &str, argument: &str) -> Result<String, MachoError> {
+    let output = Command::new(program)
+        .arg(argument)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .ok_or(MachoError::HostVersion)?;
+    let text = String::from_utf8(output.stdout).map_err(|_| MachoError::HostVersion)?;
+    Ok(text.strip_suffix('\n').unwrap_or(&text).to_owned())
+}
+
+pub(super) fn run_check_macho(args: &CheckMachoArgs) -> Result<String, CiError> {
+    let shown = inert(&args.file.to_string_lossy());
+    let file = super::open_regular(&args.file)
+        .ok_or_else(|| CiError::new(format!("cannot read {shown}: not a regular file")))?;
+    let bytes = super::read_limited(file, FILE_LIMIT)?;
+    let report = check(
+        &bytes,
+        &Expectation {
+            arch: args.arch,
+            max_minos: args.deployment_target,
+        },
+    )?;
+    if args.report_host_runnable {
+        let runnable = host_runnable(
+            report.arch,
+            report.minos,
+            &host_tool(UNAME, "-m")?,
+            &host_tool(SW_VERS, "-productVersion")?,
+        )?;
+        super::append_outputs(&format!("host_runnable={runnable}\n"))?;
+    }
+    let signed = report.signed_pages.map_or_else(
+        || "unsigned".to_owned(),
+        |pages| format!("signed pages {pages}"),
+    );
+    Ok(format!(
+        "ok: {shown}: {}, minos {}, {signed}\n",
+        report.arch, report.minos
+    ))
+}
