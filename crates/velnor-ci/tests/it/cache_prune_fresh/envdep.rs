@@ -31,12 +31,26 @@ fn tree_contains(directory: &Path, needle: &str) -> bool {
 
 #[test]
 fn a_binary_that_read_a_variable_at_compile_time_leaves_no_value_in_the_saved_target() {
+    refuses_the_variable(SECRET.0, None);
+}
+
+#[test]
+fn a_cargo_configured_package_lookalike_variable_leaves_no_value_in_the_saved_target() {
+    refuses_the_variable(
+        "CARGO_PKG_TOKEN",
+        Some(&format!("[env]\nCARGO_PKG_TOKEN = \"{}\"\n", SECRET.1)),
+    );
+}
+
+fn refuses_the_variable(variable: &str, cargo_home_config: Option<&str>) {
     let repo = binary_fixture();
+    if let Some(config) = cargo_home_config {
+        repo.write_unstaged("cargo-home/config.toml", config);
+    }
     repo.write(
         "bin/src/main.rs",
         &format!(
-            "fn main() {{ assert_eq!(local_lib::leaf(), 1); let _ = env!(\"{}\"); }}\n",
-            SECRET.0
+            "fn main() {{ assert_eq!(local_lib::leaf(), 1); let _ = env!(\"{variable}\"); }}\n"
         ),
     );
     cargo_command(&repo, &["check"]);

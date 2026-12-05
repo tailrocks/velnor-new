@@ -5,7 +5,21 @@ use std::path::Path;
 
 use crate::cargo_artifacts::CargoArtifact;
 
-const TOOL_VARIABLES: [&str; 6] = [
+const TOOL_VARIABLES: [&str; 20] = [
+    "CARGO_PKG_AUTHORS",
+    "CARGO_PKG_DESCRIPTION",
+    "CARGO_PKG_HOMEPAGE",
+    "CARGO_PKG_LICENSE",
+    "CARGO_PKG_LICENSE_FILE",
+    "CARGO_PKG_NAME",
+    "CARGO_PKG_README",
+    "CARGO_PKG_REPOSITORY",
+    "CARGO_PKG_RUST_VERSION",
+    "CARGO_PKG_VERSION",
+    "CARGO_PKG_VERSION_MAJOR",
+    "CARGO_PKG_VERSION_MINOR",
+    "CARGO_PKG_VERSION_PATCH",
+    "CARGO_PKG_VERSION_PRE",
     "CLIPPY_ARGS",
     "CLIPPY_CONF_DIR",
     "CARGO_MANIFEST_DIR",
@@ -19,7 +33,7 @@ fn public_variable(line: &str) -> bool {
         return true;
     };
     let name = variable.split('=').next().unwrap_or(variable);
-    name.starts_with("CARGO_PKG_") || TOOL_VARIABLES.contains(&name)
+    TOOL_VARIABLES.contains(&name)
 }
 
 fn dep_info_is_public(rmeta: &str) -> bool {
