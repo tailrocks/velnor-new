@@ -188,6 +188,7 @@ mod native_checkout_redirect;
 mod native_checkout_refetch;
 mod native_checkout_repair;
 mod native_checkout_sink;
+mod native_checkout_tag_job;
 mod native_checkout_torn;
 mod native_checkout_unsound;
 mod native_checkout_upkeep;

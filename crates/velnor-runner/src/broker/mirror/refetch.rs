@@ -66,13 +66,20 @@ async fn update_refs(mirror: &Path, script: &str) -> Result<()> {
     Ok(())
 }
 
+fn blocks_a_staged_ref(name: &str, fresh: &[(String, String)]) -> bool {
+    fresh.iter().any(|(_, staged)| {
+        staged.starts_with(&format!("{name}/")) || name.starts_with(&format!("{staged}/"))
+    })
+}
+
 async fn adopt_refs(stage: &Path, mirror: &Path, tags_fetched: bool) -> Result<()> {
     let fresh = refs(stage).await?;
     let kept: BTreeSet<&str> = fresh.iter().map(|(_, name)| name.as_str()).collect();
     let mut deletions = String::new();
     for (_, name) in refs(mirror).await? {
-        let retirable =
-            name.starts_with("refs/heads/") || (tags_fetched && name.starts_with("refs/tags/"));
+        let retirable = name.starts_with("refs/heads/")
+            || (name.starts_with("refs/tags/")
+                && (tags_fetched || blocks_a_staged_ref(&name, &fresh)));
         if retirable && !kept.contains(name.as_str()) {
             deletions.extend(["delete ", &name, "\n"]);
         }
