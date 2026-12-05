@@ -3,6 +3,7 @@
 
 use std::error::Error;
 use std::fs;
+use std::path::Path;
 
 use serde_json::Value;
 use velnor_model::RELEASE_WORKFLOW_PATH;
@@ -18,7 +19,6 @@ const SECRET: &str = "${{ secrets.";
 const CHECKOUT: &str = "actions/checkout";
 const MISE_ACTION: &str = "jdx/mise-action";
 const SETUP_HELPER: &str = "tailrocks/velnor-new/actions/setup-velnor";
-const PIN_LOCK: &str = include_str!("../../../../../.velnor/rust-ci.lock");
 
 fn jobs(workflow: &Value) -> Result<&serde_json::Map<String, Value>, Box<dyn Error>> {
     Ok(workflow["jobs"].as_object().ok_or("no jobs")?)
@@ -104,10 +104,11 @@ fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools()
     Ok(())
 }
 
-fn pin() -> Result<&'static str, Box<dyn Error>> {
-    PIN_LOCK
-        .lines()
+fn pin() -> Result<String, Box<dyn Error>> {
+    let lock = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/rust-ci.lock"))?;
+    lock.lines()
         .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
+        .map(str::to_owned)
         .ok_or_else(|| "no version in the helper lock".into())
 }
 
@@ -169,5 +170,5 @@ fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_
 -> TestResult {
     let (major, minor, patch) = RELEASE_HELPER_MINT;
     token_comes_before_untrusted_steps(&format!("{major}.{minor}.{patch}"))?;
-    token_comes_before_untrusted_steps(pin()?)
+    token_comes_before_untrusted_steps(&pin()?)
 }
