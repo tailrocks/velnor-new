@@ -14,7 +14,7 @@ use velnor_model::{
 use velnor_release::{ReleaseFiles, build_setup_paths};
 use velnor_rust::CONFIG_PATH;
 
-use super::{Error, program};
+use super::{Error, Process, program};
 
 const SYMLINK_MODE: &[u8] = b"120000";
 const GITLINK_MODE: &[u8] = b"160000";
@@ -98,16 +98,37 @@ pub(super) fn build_setup_of(files: &BTreeMap<RepoPath, Vec<u8>>) -> Vec<String>
     })
 }
 
+fn has_commit(root: &Path) -> Result<bool, Error> {
+    let label = "git rev-parse".to_owned();
+    let output = Process::new("git")
+        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| Error::Program(label.clone(), error.to_string()))?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(Error::Program(
+            label,
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )),
+    }
+}
+
 pub(super) fn uncommitted(root: &Path, paths: &[String]) -> Result<BTreeSet<RepoPath>, Error> {
     if paths.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let mut args: Vec<&OsStr> = ["ls-tree", "-z", "HEAD", "--"]
-        .into_iter()
-        .map(OsStr::new)
-        .collect();
-    args.extend(paths.iter().map(OsStr::new));
-    let listing = program(root, "git", &args)?;
+    let listing = if has_commit(root)? {
+        let mut args: Vec<&OsStr> = ["ls-tree", "-z", "HEAD", "--"]
+            .into_iter()
+            .map(OsStr::new)
+            .collect();
+        args.extend(paths.iter().map(OsStr::new));
+        program(root, "git", &args)?
+    } else {
+        Vec::new()
+    };
     let committed: BTreeSet<&[u8]> = listing
         .split(|byte| *byte == 0)
         .filter_map(|entry| {

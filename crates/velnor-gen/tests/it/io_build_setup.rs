@@ -3,7 +3,7 @@
 
 use std::error::Error;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use crate::golden::samples;
@@ -30,12 +30,6 @@ fn assert_refused(repo: &Path, what: &str) -> TestResult {
     Ok(())
 }
 
-fn assert_stopped(repo: &Path, what: &str) -> TestResult {
-    let (code, stderr) = ruleset_of(repo)?;
-    assert_eq!(code, Some(2), "{what}: {stderr}");
-    Ok(())
-}
-
 fn commit(repo: &Path) -> TestResult {
     git(
         repo,
@@ -54,7 +48,7 @@ fn commit(repo: &Path) -> TestResult {
     )
 }
 
-fn repository(name: &str) -> Result<(Scratch, PathBuf), Box<dyn Error>> {
+fn staged(name: &str) -> Result<(Scratch, PathBuf), Box<dyn Error>> {
     let repo = Scratch(std::env::temp_dir().join(format!(
         "velnor-gen-{name}-{}",
         std::process::id()
@@ -68,6 +62,11 @@ fn repository(name: &str) -> Result<(Scratch, PathBuf), Box<dyn Error>> {
     fs::write(&script, BODY)?;
     git(&repo.0, &["init", "--quiet"])?;
     git(&repo.0, &["add", "--all"])?;
+    Ok((repo, script))
+}
+
+fn repository(name: &str) -> Result<(Scratch, PathBuf), Box<dyn Error>> {
+    let (repo, script) = staged(name)?;
     git(&repo.0, &["rm", "--quiet", "--cached", SCRIPT])?;
     commit(&repo.0)?;
     Ok((repo, script))
@@ -108,7 +107,24 @@ fn release_build_setup_that_git_does_not_commit_as_a_regular_file_is_refused_in_
 fn release_build_setup_staged_but_not_committed_is_refused_in_a_real_repository() -> TestResult {
     let (repo, _) = repository("build-setup-staged")?;
     git(&repo.0, &["add", SCRIPT])?;
-    assert_stopped(&repo.0, "staged but not committed")
+    assert_refused(&repo.0, "staged but not committed")
+}
+
+#[test]
+fn release_build_setup_in_a_repository_without_commits_is_refused() -> TestResult {
+    let (repo, _) = staged("build-setup-unborn")?;
+    assert_refused(&repo.0, "staged in a repository without commits")
+}
+
+#[test]
+fn release_build_setup_committed_as_an_executable_file_is_accepted() -> TestResult {
+    let (repo, script) = repository("build-setup-executable")?;
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
+    git(&repo.0, &["add", SCRIPT])?;
+    commit(&repo.0)?;
+    let (code, stderr) = ruleset_of(&repo.0)?;
+    assert_eq!(code, Some(0), "executable: {stderr}");
+    Ok(())
 }
 
 #[test]
@@ -122,5 +138,5 @@ fn release_build_setup_regular_in_the_index_but_a_symlink_in_head_is_refused_in_
     fs::remove_file(&script)?;
     fs::write(&script, BODY)?;
     git(&repo.0, &["add", SCRIPT])?;
-    assert_stopped(&repo.0, "regular in the index, symlink in HEAD")
+    assert_refused(&repo.0, "regular in the index, symlink in HEAD")
 }
