@@ -3,6 +3,11 @@
 
 mod config;
 mod error;
+mod error_formula;
+mod existing;
+mod formula;
+mod metadata;
+mod version;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -13,6 +18,10 @@ use crate::ReleaseTarget;
 
 pub use config::parse_config;
 pub use error::HomebrewError;
+pub use existing::{Decision, Existing, ReleaseIdentity, decide, parse_release_urls};
+pub use formula::{Archive, MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string};
+pub use metadata::{CrateMetadata, ManifestShape, inspect_manifest};
+pub use version::{Version, expand_asset_template, looks_like_date_version};
 
 pub const PREVIEW_TAG_PREFIX: &str = "preview-";
 

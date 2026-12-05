@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use super::Version;
 use crate::MacosVersion;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +111,39 @@ pub enum HomebrewError {
     WorkflowTaken {
         path: String,
     },
+    MissingMetadata {
+        field: &'static str,
+        manifest: String,
+    },
+    MalformedManifest {
+        manifest: String,
+    },
+    UnsupportedLicense {
+        license: String,
+    },
+    InvalidDescription {
+        formula: String,
+    },
+    ControlCharacter,
+    FormulaTooLarge {
+        formula: String,
+    },
+    NoConsistentVersion {
+        formula: String,
+        source: String,
+    },
+    Downgrade {
+        formula: String,
+        existing: Version,
+        requested: Version,
+    },
+    SameVersionChanged {
+        formula: String,
+        version: Version,
+    },
+    ChannelNotSupported {
+        formula: String,
+    },
 }
 
 const PREFIX: &str = ".velnor/homebrew.toml: ";
@@ -118,6 +152,9 @@ impl fmt::Display for HomebrewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Self::WorkflowTaken { path } = self {
             return write!(f, "{path} is taken by another generated workflow");
+        }
+        if let Some(result) = self.fmt_formula(f) {
+            return result;
         }
         f.write_str(PREFIX)?;
         match self {
@@ -264,7 +301,17 @@ impl HomebrewError {
             | Self::DuplicateAsset { .. }
             | Self::ExpressionInValue { .. }
             | Self::MissingTrackedConfig
-            | Self::WorkflowTaken { .. } => Ok(()),
+            | Self::WorkflowTaken { .. }
+            | Self::MissingMetadata { .. }
+            | Self::MalformedManifest { .. }
+            | Self::UnsupportedLicense { .. }
+            | Self::InvalidDescription { .. }
+            | Self::ControlCharacter
+            | Self::FormulaTooLarge { .. }
+            | Self::NoConsistentVersion { .. }
+            | Self::Downgrade { .. }
+            | Self::SameVersionChanged { .. }
+            | Self::ChannelNotSupported { .. } => Ok(()),
         }
     }
 }
