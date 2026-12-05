@@ -171,7 +171,7 @@ pub(super) async fn start(
     }
     let mut live = Vec::with_capacity(pending.len());
     for connection in pending {
-        live.push(connection.into_live()?);
+        live.push(connection.into_live(cx.launcher.redelivery_interval())?);
     }
     let store_lock = store_lock.ok_or(HostError::Config)?;
     Ok(Started::Ready(live, store_lock, swept.unwrap_or_default()))

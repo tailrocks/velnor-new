@@ -18,7 +18,8 @@ export function api(path: string): never {
   const run = /^\/repos\/[^/]+\/[^/]+\/actions\/runs\/(\d+)(?:\/attempts\/\d+)?$/.exec(path);
   if (method === "GET" && run?.[1]) {
     const scripted = scriptedReply("run.get");
-    record("run.get", { run: run[1], status: scripted?.status ?? 200 });
+    record("run.get", { run: run[1], status: scripted?.status ?? 200, unreadable: scripted?.raw !== undefined });
+    if (scripted?.raw !== undefined) reply(200, scripted.raw);
     if (scripted?.status && scripted.status !== 200) reply(scripted.status, { message: "unavailable" }, scripted.headers);
     const offer = offers().find((candidate) => candidate.run_id === Number(run[1]));
     if (offer) reply(200, runJson(config, offer, path.includes("/attempts/")));
