@@ -24,6 +24,9 @@ fn invocation_fingerprint_binds_exact_arguments_and_environment_without_storing_
     assert!(!first.contains("hidden"));
     assert!(parse_command(&argv).is_some());
     assert!(parse_command(&argv[..4]).is_none());
+    let mut offline = argv.clone();
+    offline.push("--offline".to_owned());
+    assert!(parse_command(&offline).is_some());
 }
 
 #[test]

@@ -15,7 +15,7 @@ pub(super) fn scripted_binary_fixture() -> Repo {
 }
 
 fn fixture(scripted: bool) -> Repo {
-    let repo = Repo::new("prune-binary-check");
+    let repo = Repo::new("prune binary check");
     repo.write_all(&[
         ("Cargo.toml", "[workspace]\nmembers = ['bin', 'lib', 'leaf', 'control']\nresolver = '2'\n"),
         (".cargo/config.toml", "[net]\noffline = true\n"),
@@ -231,6 +231,7 @@ pub(super) fn clippy_workspace(repo: &Repo, manifest: Option<&str>) {
         "--workspace",
         "--all-targets",
         "--locked",
+        "--offline",
         "--message-format=json-render-diagnostics",
     ]);
     if manifest.is_none() {
@@ -249,6 +250,7 @@ pub(super) fn clippy_workspace(repo: &Repo, manifest: Option<&str>) {
         .env("CARGO_HOME", repo.root().join("cargo-home"))
         .env("CARGO_TARGET_DIR", repo.root().join("owned-target"))
         .env("RUSTUP_AUTO_INSTALL", "0")
+        .env("CARGO_NET_OFFLINE", "true")
         .env("RUSTC", rustc);
     job_environment(&mut process);
     for key in ["RUSTUP_HOME", "RUSTUP_TOOLCHAIN"] {

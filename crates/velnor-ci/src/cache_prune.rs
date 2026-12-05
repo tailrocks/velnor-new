@@ -10,6 +10,7 @@ use crate::telemetry::Invocation;
 
 mod category;
 mod dep_info;
+mod file_url;
 pub use category::Category;
 
 const HASH_LENGTH: usize = 16;
@@ -151,9 +152,9 @@ fn keep_binary_metadata(
     if artifact.target.kind != ["bin"]
         || artifact.target.crate_types != ["bin"]
         || artifact.profile.test
-        || !Path::new(source)
-            .canonicalize()
-            .is_ok_and(|source| manifest.parent() == Some(source.as_path()))
+        || file_url::decoded_path(source)
+            .and_then(|source| source.canonicalize().ok())
+            .is_none_or(|source| manifest.parent() != Some(source.as_path()))
         || !proof.binary_manifests.iter().any(|path| {
             checkout
                 .root

@@ -43,6 +43,9 @@ fn supported_overrides() -> bool {
         let Some(key) = key.to_str() else {
             return false;
         };
+        if key == "CARGO_NET_OFFLINE" {
+            return value == "true";
+        }
         if key.starts_with("CARGO_") {
             return matches!(
                 key,

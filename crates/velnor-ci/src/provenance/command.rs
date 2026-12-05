@@ -37,6 +37,9 @@ pub(super) fn parse_command(argv: &[String]) -> Option<SupportedCommand<'_>> {
         tail = rest;
         Some(*name)
     };
+    if tail.first() == Some(&"--offline") {
+        tail = &tail[1..];
+    }
     if tail.first() == Some(&"--message-format=json-render-diagnostics") {
         tail = &tail[1..];
     }
