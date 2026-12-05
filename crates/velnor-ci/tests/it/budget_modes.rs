@@ -65,6 +65,9 @@ fn run_listing(fake: &mut FakeGitHub, ids: &[u64]) {
         .next()
         .unwrap_or_default()
         .to_owned();
+    for id in ids {
+        fake.required_success(&repo(), *id);
+    }
     let listed: Vec<Value> = ids
         .iter()
         .map(|id| {

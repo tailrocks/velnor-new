@@ -76,6 +76,7 @@ fn a_job_cancelled_before_it_started_is_not_a_job_run() {
     assert_ne!(cancelled, JOBS);
     let mut fake = FakeGitHub::default();
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), RUN);
+    fake.required_success(&repo(), RUN_ID);
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &cancelled);
     fake.respond(job_log_path(&repo(), CLI_ID), CLI_LOG);
     fake.respond(job_log_path(&repo(), CORE_ID), CORE_LOG);
@@ -116,6 +117,7 @@ fn more_jobs_than_the_advertised_count_are_refused() {
 fn a_missing_job_log_fails_the_collection_and_names_the_job() {
     let mut fake = FakeGitHub::default();
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), RUN);
+    fake.required_success(&repo(), RUN_ID);
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), JOBS);
     let message = error_text(collect(&fake, &repo(), RUN_ID, false));
     assert!(message.contains("Cargo Machete"), "{message}");

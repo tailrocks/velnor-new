@@ -60,6 +60,7 @@ fn skipped_jobs_cost_nothing_and_have_no_log_fetched() {
     assert_ne!(skipped, JOBS);
     let mut fake = FakeGitHub::default();
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), RUN);
+    fake.required_success(&repo(), RUN_ID);
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &skipped);
     fake.respond(job_log_path(&repo(), CLI_ID), CLI_LOG);
     fake.respond(job_log_path(&repo(), CORE_ID), CORE_LOG);

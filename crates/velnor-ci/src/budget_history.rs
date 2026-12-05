@@ -10,11 +10,12 @@ use crate::github::{
     ApiJob, ApiListedRun, ApiPage, ApiRun, GitHub, Repo, event_runs_path, jobs_path, parse,
     run_jobs_path, run_path,
 };
-use crate::run_verdict::{required_check_name, run_passed};
+use crate::run_verdict::{measurable_conclusion, required_check_name, run_passed};
 use crate::time::{parse_utc, seconds_between};
 
 const PAGE_SIZE: usize = 100;
-/// Runs come newest first, so a window older than this many pages of successful
+const LOOKUPS_PER_PAGE: usize = 20;
+/// Runs come newest first, so a window older than this many pages of listed
 /// runs is not a recent measurement.
 const MAX_PAGES: u32 = 10;
 /// Runs of another selection are skipped, not measured; a window of one
@@ -67,32 +68,30 @@ fn newest_runs(
         ))?;
         let runs: ApiPage<ApiListedRun> = parse(&body, "workflow runs")?;
         let last_page = runs.items.len() < PAGE_SIZE;
-        ids.extend(
-            runs.items
-                .into_iter()
-                .filter(|run| {
-                    run.run_attempt == 1
-                        && Some(run.id) != running
-                        && run_passed(
-                            github,
-                            repo,
-                            run.id,
-                            run.status.as_deref(),
-                            run.conclusion.as_deref(),
-                            &required,
-                        )
-                })
-                .map(|run| run.id),
-        );
+        let mut lookups = 0;
+        for run in runs.items {
+            if ids.len() >= last || lookups >= LOOKUPS_PER_PAGE {
+                break;
+            }
+            if run.run_attempt != 1
+                || Some(run.id) == running
+                || !measurable_conclusion(run.conclusion.as_deref())
+            {
+                continue;
+            }
+            lookups += 1;
+            if run_passed(github, repo, run.id, run.status.as_deref(), &required) {
+                ids.push(run.id);
+            }
+        }
         if ids.len() >= last || last_page {
             break;
         }
     }
-    ids.truncate(last);
     Ok(ids)
 }
 
-/// The newest finished, successful runs of each population, newest first. The
+/// The newest finished, passed runs of each population, newest first. The
 /// running run, when it has a population, leads its window: it is judged by its
 /// own figures against the runs before it of the same selection, which never
 /// include a run that failed or a run that selected something else. Without a

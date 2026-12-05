@@ -15,7 +15,7 @@ use nix::sys::signal::kill;
 use nix::unistd::Pid;
 use velnor_ci::collect::collect;
 use velnor_ci::error::CiError;
-use velnor_ci::github::{GitHub, Repo, job_log_path, jobs_path, run_path};
+use velnor_ci::github::{GitHub, Repo, job_log_path, jobs_path, run_jobs_path, run_path};
 use velnor_ci::metrics::RunMetrics;
 
 pub(crate) fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
@@ -61,6 +61,7 @@ pub(crate) const CORE_ID: u64 = 131_068_183_788;
 pub(crate) struct FakeGitHub {
     responses: BTreeMap<String, String>,
     absent: BTreeSet<String>,
+    requested: Mutex<Vec<String>>,
 }
 
 impl FakeGitHub {
@@ -72,7 +73,29 @@ impl FakeGitHub {
         fake.respond(job_log_path(&repo, MACHETE_ID), MACHETE_LOG);
         fake.respond(job_log_path(&repo, CLI_ID), CLI_LOG);
         fake.respond(job_log_path(&repo, CORE_ID), CORE_LOG);
+        fake.required_success(&repo, RUN_ID);
         fake
+    }
+
+    pub(crate) fn required_success(&mut self, repo: &Repo, run: u64) {
+        self.respond(
+            run_jobs_path(repo, run, 1),
+            &required_jobs(&[("Required", "success")]),
+        );
+    }
+
+    pub(crate) fn requests(&self) -> Vec<String> {
+        self.requested
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    pub(crate) fn verdict_lookups(&self) -> usize {
+        self.requests()
+            .iter()
+            .filter(|path| path.contains("jobs?filter=latest"))
+            .count()
     }
 
     pub(crate) fn get_text(&self, path: &str) -> String {
@@ -90,6 +113,10 @@ impl FakeGitHub {
 
 impl GitHub for FakeGitHub {
     fn get(&self, path: &str) -> Result<String, CiError> {
+        self.requested
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path.to_owned());
         if self.absent.contains(path) {
             return Err(CiError::missing(format!("GET {path}: http status: 404")));
         }

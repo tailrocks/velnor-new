@@ -9,7 +9,7 @@ use crate::github::{
 };
 use crate::logscan;
 use crate::metrics::{JobMetrics, METRICS_SCHEMA_VERSION, RunMetrics, StepMetrics};
-use crate::run_verdict::{required_check_name, run_passed};
+use crate::run_verdict::{measurable_conclusion, required_check_name, run_passed};
 use crate::time::{parse_utc, seconds_between};
 
 pub fn collect(
@@ -25,15 +25,14 @@ pub fn collect(
             run.status
         )));
     }
+    if !measurable_conclusion(run.conclusion.as_deref()) {
+        return Err(CiError::new(format!(
+            "run {run_id} concluded {}; only runs that concluded success or failure are measured",
+            run.conclusion.as_deref().unwrap_or("without a conclusion")
+        )));
+    }
     let required = required_check_name();
-    if !run_passed(
-        github,
-        repo,
-        run_id,
-        Some(&run.status),
-        run.conclusion.as_deref(),
-        &required,
-    ) {
+    if !run_passed(github, repo, run_id, Some(&run.status), &required) {
         return Err(CiError::new(format!(
             "run {run_id} concluded {} and its {required} job did not succeed; only passed runs are measured",
             run.conclusion.as_deref().unwrap_or("without a conclusion")

@@ -90,6 +90,7 @@ pub(crate) fn recorded(list: &str) -> FakeGitHub {
     fake.respond(workflow_runs_path(&repo, "ci.yml", 1), list);
     for &(id, run, jobs) in RUNS {
         fake.respond(run_path(&repo, id), run);
+        fake.required_success(&repo, id);
         fake.respond(jobs_path(&repo, id, 1, 1), jobs);
     }
     for &(id, log) in LOGS {

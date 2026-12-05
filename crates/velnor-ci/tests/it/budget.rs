@@ -262,6 +262,12 @@ fn the_command_measures_the_successful_first_attempts_and_names_the_slow_job() {
             .to_owned(),
         crate::support::required_jobs(&[("Required", "failure")]),
     );
+    for id in [2, 3, 4] {
+        responses.insert(
+            format!("/repos/tailrocks/velnor-new/actions/runs/{id}/jobs?filter=latest&per_page=100&page=1"),
+            crate::support::required_jobs(&[("Required", "success")]),
+        );
+    }
     responses.insert(
         "/repos/tailrocks/velnor-new/actions/runs/2".to_owned(),
         run("2026-11-01T00:00:10Z", "2026-11-01T00:10:10Z"),

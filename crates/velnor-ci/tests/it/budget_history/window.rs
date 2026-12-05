@@ -113,24 +113,45 @@ fn only_a_passed_run_is_a_sample_of_the_history() {
     pushes(
         &mut fake,
         &[
+            (12, 100, "action_required"),
+            (11, 100, "neutral"),
+            (10, 100, "skipped"),
+            (6, 100, "success"),
+            (5, 100, "success"),
             (4, 100, "success"),
             (3, 100, "failure"),
             (2, 100, "failure"),
             (1, 100, "cancelled"),
+            (0, 100, "timed_out"),
         ],
     );
-    for id in [3, 1] {
-        fake.respond(
-            run_jobs_path(&repo(), id, 1),
-            &required_jobs(&[("Cache", "failure"), ("Required", "success")]),
-        );
+    for id in [12, 11, 10, 3, 1, 0] {
+        fake.required_success(&repo(), id);
     }
-    let histories = gather(&fake, &repo(), "main", 4, None).unwrap_or_else(|e| unreachable!("{e}"));
+    fake.respond(
+        run_jobs_path(&repo(), 5, 1),
+        &required_jobs(&[("Required", "skipped"), ("rust", "success")]),
+    );
+    fake.respond(
+        run_jobs_path(&repo(), 4, 1),
+        &required_jobs(&[("Required (ignored event)", "success")]),
+    );
+    let histories =
+        gather(&fake, &repo(), "main", 10, None).unwrap_or_else(|e| unreachable!("{e}"));
     let pushes = histories
         .iter()
         .find(|history| history.population == Population::MainPush)
         .map(|history| history.samples.iter().map(|s| s.run_id).collect::<Vec<_>>());
-    assert_eq!(pushes, Some(vec![4, 3]));
+    assert_eq!(pushes, Some(vec![6, 3]));
+    let requests = fake.requests();
+    for id in [12, 11, 10, 1, 0] {
+        assert!(
+            requests
+                .iter()
+                .all(|path| !path.contains(&format!("runs/{id}/jobs"))),
+            "{id}: {requests:?}"
+        );
+    }
 }
 
 #[test]

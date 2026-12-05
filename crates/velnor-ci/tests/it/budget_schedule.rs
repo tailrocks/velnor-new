@@ -33,6 +33,9 @@ fn at(seconds: u64) -> String {
 fn listing(fake: &mut FakeGitHub, event: &str, branch: Option<&str>, ids: &[u64]) {
     let path = WORKFLOW_PATH;
     let workflow = path.as_str().rsplit('/').next().unwrap_or_default();
+    for id in ids {
+        fake.required_success(&repo(), *id);
+    }
     let runs: Vec<Value> = ids
         .iter()
         .map(|id| {

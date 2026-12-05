@@ -2,42 +2,75 @@ use super::*;
 use crate::support::required_jobs;
 use velnor_ci::github::run_jobs_path;
 
-fn concluded(conclusion: &str, required: &[(&str, &str)]) -> FakeGitHub {
+fn concluded(conclusion: &str, latest: &[(&str, &str)]) -> FakeGitHub {
     let run = RUN.replace(
         "\"conclusion\": \"success\"",
         &format!("\"conclusion\": \"{conclusion}\""),
     );
-    assert_ne!(run, RUN);
     let mut fake = FakeGitHub::recorded();
     fake.respond(run_path(&repo(), RUN_ID), &run);
-    fake.respond(run_jobs_path(&repo(), RUN_ID, 1), &required_jobs(required));
+    fake.respond(run_jobs_path(&repo(), RUN_ID, 1), &required_jobs(latest));
     fake
 }
 
 #[test]
-fn a_failed_run_whose_required_job_passed_is_measured() {
-    let fake = concluded("failure", &[("Cache", "failure"), ("Required", "success")]);
-    let metrics = collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
-    assert_eq!(metrics.run_id, RUN_ID);
-    assert_eq!(metrics.jobs.len(), 3);
+fn a_run_whose_required_jobs_all_succeeded_is_measured() {
+    for (conclusion, latest) in [
+        ("success", vec![("Required", "success")]),
+        (
+            "failure",
+            vec![("Cache", "failure"), ("Required", "success")],
+        ),
+    ] {
+        let fake = concluded(conclusion, &latest);
+        let metrics =
+            collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_eq!(metrics.run_id, RUN_ID, "{conclusion}");
+        assert_eq!(metrics.jobs.len(), 3, "{conclusion}");
+    }
 }
 
 #[test]
-fn a_failed_run_whose_required_job_failed_is_refused() {
-    let fake = concluded("failure", &[("Required", "failure")]);
-    let message = error_text(collect(&fake, &repo(), RUN_ID, false));
-    assert!(
-        message.contains("failure") && message.contains("Required"),
-        "{message}"
-    );
+fn a_run_without_a_succeeded_required_job_is_refused_whatever_its_conclusion() {
+    for (conclusion, latest) in [
+        ("failure", vec![("Required", "failure")]),
+        (
+            "failure",
+            vec![("Required", "success"), ("Required", "failure")],
+        ),
+        ("success", vec![("Required (ignored event)", "success")]),
+        (
+            "success",
+            vec![("Required", "skipped"), ("rust-root", "success")],
+        ),
+        ("success", vec![("Required", "failure")]),
+        ("success", vec![]),
+    ] {
+        let fake = concluded(conclusion, &latest);
+        let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+        assert!(
+            message.contains(conclusion) && message.contains("Required"),
+            "{conclusion} {latest:?}: {message}"
+        );
+    }
 }
 
 #[test]
-fn a_cancelled_run_is_refused_even_when_its_required_job_passed() {
-    let fake = concluded("cancelled", &[("Required", "success")]);
-    let message = error_text(collect(&fake, &repo(), RUN_ID, false));
-    assert!(
-        message.contains("cancelled") && message.contains("Required"),
-        "{message}"
-    );
+fn a_run_that_did_not_conclude_success_or_failure_is_refused_without_a_jobs_request() {
+    for conclusion in [
+        "cancelled",
+        "timed_out",
+        "skipped",
+        "neutral",
+        "action_required",
+    ] {
+        let fake = concluded(conclusion, &[("Required", "success")]);
+        let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+        assert!(message.contains(conclusion), "{conclusion}: {message}");
+        let requests = fake.requests();
+        assert!(
+            requests.iter().all(|path| !path.contains("/jobs")),
+            "{conclusion}: {requests:?}"
+        );
+    }
 }

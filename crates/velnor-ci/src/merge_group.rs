@@ -12,7 +12,7 @@ pub struct Context {
     pub repository: String,
     pub sha: String,
     pub workflow_ref: String,
-    pub required: Option<String>,
+    pub required: String,
     pub before: String,
 }
 
@@ -71,10 +71,8 @@ pub fn skip_push(github: &impl GitHub, context: &Context) -> SkipPush {
         .iter()
         .filter(|run| run.event == "merge_group" && run.head_sha == context.sha)
         .max_by_key(|run| run.id);
-    let passed = latest.is_some_and(|run| match context.required.as_deref() {
-        Some(name) => required_job_passed(github, &repo, run.id, name),
-        None => run.status == "completed" && run.conclusion.as_deref() == Some("success"),
-    });
+    let passed =
+        latest.is_some_and(|run| required_job_passed(github, &repo, run.id, &context.required));
     if !passed {
         return run_everything(format!(
             "no passed merge_group run of {file} on {}",

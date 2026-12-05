@@ -227,6 +227,7 @@ fn a_run_whose_logs_were_deleted_is_skipped() {
         fake.missing(job_log_path(&lab(), id));
     }
     fake.respond(run_path(&lab(), extra), &run);
+    fake.required_success(&lab(), extra);
     fake.respond(jobs_path(&lab(), extra, 1, 1), &jobs.to_string());
     let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.timings.len(), 2);
@@ -238,6 +239,7 @@ fn a_failure_that_is_not_a_missing_log_still_stops_the_command() {
     let mut fake = recorded(&list(&ordinary(&[extra, NEWEST[0], NEWEST[1], NEWEST[2]])));
     let run = fake.get_text(&run_path(&lab(), NEWEST[0]));
     fake.respond(run_path(&lab(), extra), &run);
+    fake.required_success(&lab(), extra);
     assert!(gather(&fake, &lab(), &roots(), &runner()).is_err());
 }
 
@@ -258,6 +260,7 @@ fn on_slow_runner(fake: &mut FakeGitHub) {
     let run = fake.get_text(&run_path(&repo, NEWEST[0]));
     for id in SLOW_RUNS.iter().copied() {
         fake.respond(run_path(&repo, id), &run);
+        fake.required_success(&repo, id);
         fake.respond(jobs_path(&repo, id, 1, 1), &value.to_string());
     }
 }

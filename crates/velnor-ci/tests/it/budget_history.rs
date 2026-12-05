@@ -62,12 +62,16 @@ fn listed(id: u64, event: &str, branch: &str) -> Value {
 }
 
 fn listing(fake: &mut FakeGitHub, event: &str, branch: Option<&str>, page: u32, runs: &[Value]) {
+    for run in runs.iter().filter(|run| run["conclusion"] == "success") {
+        fake.required_success(&repo(), run["id"].as_u64().unwrap_or_default());
+    }
     fake.respond(
         event_runs_path(&repo(), &workflow_file(), event, branch, page),
         &json!({ "total_count": 1000, "workflow_runs": runs }).to_string(),
     );
 }
 
+mod cost;
 mod paging;
 mod window;
 

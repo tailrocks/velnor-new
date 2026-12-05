@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::{EVENT_VARIABLE, api_url, append_outputs, http};
 use crate::merge_group::{Context, skip_push};
+use crate::run_verdict::required_check_name;
 
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -26,7 +27,7 @@ pub(super) fn run() -> String {
         repository: variable("GITHUB_REPOSITORY"),
         sha: variable("GITHUB_SHA"),
         workflow_ref: variable("GITHUB_WORKFLOW_REF"),
-        required: Some(variable("VELNOR_REQUIRED_CHECK")).filter(|name| !name.is_empty()),
+        required: required_check_name(),
         before: before(),
     };
     let github = http::HttpGitHub::new(api_url(), variable("GITHUB_TOKEN"), LOOKUP_TIMEOUT);
