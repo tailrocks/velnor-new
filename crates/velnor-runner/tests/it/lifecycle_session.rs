@@ -14,7 +14,7 @@ use super::lifecycle_support::{
 };
 use super::support::RecordedRequest;
 use super::support::mock_github::{
-    Acknowledge, Behavior, MockGithub, OAUTH_TOKEN, OAuthTokens, Online, SESSION_ID,
+    Acknowledge, Behavior, JOB_ID, MockGithub, OAUTH_TOKEN, OAuthTokens, Online, SESSION_ID,
     STALE_OAUTH_TOKEN,
 };
 
@@ -202,9 +202,9 @@ async fn lifecycle_signs_in_again_when_the_acknowledgement_finds_the_token_expir
 }
 
 #[tokio::test]
-async fn lifecycle_stops_acquiring_when_shutdown_arrives() -> Result<()> {
+async fn shutdown_during_the_acquire_request_completes_the_claimed_job() -> Result<()> {
     let behavior = Behavior {
-        acquire_delay: Duration::from_secs(30),
+        acquire_delay: Duration::from_secs(2),
         ..Behavior::default()
     };
     let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
@@ -216,7 +216,36 @@ async fn lifecycle_stops_acquiring_when_shutdown_arrives() -> Result<()> {
     })
     .await??;
 
+    assert!(
+        matches!(outcome, LifecycleOutcome::Completed(_)),
+        "{outcome:?}"
+    );
+    assert_eq!(mock.requests_to("POST", "/run/acquirejob")?.len(), 1);
+    assert_eq!(mock.requests_to("POST", "/run/completejob")?.len(), 1);
+    assert_eq!(mock.complete_request()?["jobId"], JOB_ID);
+    mock.server.only_request("DELETE", "/broker/session")?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn shutdown_during_the_acquire_retry_wait_ends_with_no_job() -> Result<()> {
+    let behavior = Behavior {
+        unusable_job: true,
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let settings = Settings::new()
+        .within(CANCEL_BUDGET)
+        .retrying_acquires_every(Duration::from_secs(60));
+
+    let scratch = Scratch::new()?;
+    let outcome = run_until(&mock, &scratch, settings, "the acquire request", || {
+        Ok(!mock.requests_to("POST", "/run/acquirejob")?.is_empty())
+    })
+    .await??;
+
     assert_eq!(outcome, LifecycleOutcome::NoJob);
+    assert_eq!(mock.requests_to("POST", "/run/acquirejob")?.len(), 1);
     assert!(mock.requests_to("POST", "/run/completejob")?.is_empty());
     mock.server.only_request("DELETE", "/broker/session")?;
     Ok(())

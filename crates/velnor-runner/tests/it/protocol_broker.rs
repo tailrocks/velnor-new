@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use serde_json::json;
 use velnor_model::RUNNER_PROTOCOL_VERSION;
+use velnor_runner::exec::JobCancel;
 use velnor_runner::protocol::{
     AcquireJobOutcome, BrokerClient, BrokerPoll, RUNNER_JOB_REQUEST, RetryDelays, RunServiceClient,
     RunnerOs, RunnerStatus, TaskAgentMessage, TaskAgentSession, acquire_job,
@@ -155,6 +156,7 @@ async fn broker_run_service_happy_path_acquires_and_completes_job() -> Result<()
         "broker-message",
         "Linux",
         Some("42"),
+        &JobCancel::new(),
         fresh_token,
     )
     .await?;
