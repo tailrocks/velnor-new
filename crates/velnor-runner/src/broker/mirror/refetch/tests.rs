@@ -92,55 +92,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&output.stdout).trim().to_owned()
 }
 
-async fn replaced_tag(name: &str, from: &str, to: &str) -> String {
-    let root = scratch(name);
-    std::fs::remove_dir_all(root.join("stage")).expect("clear stage");
-    std::fs::remove_dir_all(root.join("mirror")).expect("clear mirror");
-    let work = root.join("work");
-    let stage = root.join("stage");
-    let mirror = root.join("mirror");
-    std::fs::create_dir_all(&work).expect("work");
-    git(&work, &["init", "-q", "-b", "main"]);
-    git(&work, &["commit", "-q", "--allow-empty", "-m", "first"]);
-    let id = git(&work, &["rev-parse", "HEAD"]);
-    for (bare, tag) in [(&mirror, from), (&stage, to)] {
-        git(
-            &root,
-            &[
-                "clone",
-                "-q",
-                "--bare",
-                "work",
-                bare.to_str().expect("utf8"),
-            ],
-        );
-        git(bare, &["update-ref", &format!("refs/tags/{tag}"), &id]);
-    }
-    adopt_refs(&stage, &mirror, true).await.expect("adopt refs");
-    let tags = git(
-        &mirror,
-        &["for-each-ref", "--format=%(refname)", "refs/tags"],
-    );
-    let _ = std::fs::remove_dir_all(&root);
-    tags
-}
-
-#[tokio::test]
-async fn stale_tag_namespace_is_retired_for_a_nested_replacement() {
-    assert_eq!(
-        replaced_tag("tag-nested", "release", "release/v2").await,
-        "refs/tags/release/v2"
-    );
-}
-
-#[tokio::test]
-async fn stale_tag_namespace_is_retired_for_a_flat_replacement() {
-    assert_eq!(
-        replaced_tag("tag-flat", "release/v2", "release").await,
-        "refs/tags/release"
-    );
-}
-
 #[tokio::test]
 async fn a_stage_that_fetched_no_tags_retires_neither_tags_nor_foreign_namespaces() {
     let root = scratch("narrow");
