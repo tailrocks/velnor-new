@@ -6,7 +6,7 @@ use std::fmt;
 
 use crate::ReleaseTarget;
 use serde::Deserialize;
-use velnor_model::{token_permission_accesses, token_permission_accesses_prose};
+use velnor_model::{ReleaseRunners, token_permission_accesses, token_permission_accesses_prose};
 
 use crate::error::ReleaseError;
 use crate::plan::BinaryPlan;
@@ -146,6 +146,7 @@ fn artifacts_of(
 pub(crate) fn plan_checks(
     raw: Vec<RawCheck>,
     binaries: &[BinaryPlan],
+    runners: ReleaseRunners,
 ) -> Result<Vec<CheckPlan>, ReleaseError> {
     let mut planned: Vec<CheckPlan> = Vec::new();
     for check in raw {
@@ -195,6 +196,17 @@ pub(crate) fn plan_checks(
             if runner.trim().is_empty() {
                 return Err(invalid(CheckProblem::Empty("runs_on")));
             }
+            if !runner
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            {
+                return Err(invalid(CheckProblem::RunnerCharacters(runner.clone())));
+            }
+            if runners == ReleaseRunners::Ubuntu2604
+                && let Some(refusal) = velnor_model::refused_runner_label(runner)
+            {
+                return Err(invalid(CheckProblem::RunnerRefused(refusal)));
+            }
         }
         let timeout_minutes = check
             .timeout_minutes
@@ -232,6 +244,8 @@ pub enum CheckProblem {
     InvalidAccess { scope: String, access: String },
     NeedsALaterStage(String),
     Empty(&'static str),
+    RunnerRefused(String),
+    RunnerCharacters(String),
     TimeoutOutOfRange,
 }
 
@@ -274,6 +288,11 @@ impl fmt::Display for CheckProblem {
                 "runs before the tag but needs {name:?}, which runs before publish"
             ),
             Self::Empty(key) => write!(f, "has an empty {key}"),
+            Self::RunnerRefused(refusal) => write!(f, "runs_on: {refusal}"),
+            Self::RunnerCharacters(label) => write!(
+                f,
+                "runs_on {label:?} must be a label of letters, digits, dashes, underscores and dots"
+            ),
             Self::TimeoutOutOfRange => {
                 write!(f, "timeout_minutes must be from 1 to {MAX_TIMEOUT_MINUTES}")
             }

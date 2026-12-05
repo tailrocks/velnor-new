@@ -55,7 +55,7 @@ timeout_minutes = 10
 fail_fast = false
 
 [workflow.job.matrix.axes]
-os = ["ubuntu-24.04", "macos-15"]
+os = ["ubuntu-26.04", "macos-15"]
 profile = ["debug", "release"]
 
 [[workflow.job.step]]
@@ -67,7 +67,7 @@ env = { OS = "${{ matrix.os }}", PROFILE = "${{ matrix.profile }}" }
 file = "release-checks"
 name = "Release checks"
 runner = "velnor-linux-x64"
-fork_runner = "ubuntu-latest"
+fork_runner = "ubuntu-26.04"
 
 [workflow.concurrency]
 group = "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
@@ -162,7 +162,7 @@ env = { REPOSITORY = "${{ github.repository }}" }
 [[workflow]]
 file = "tools-build"
 name = "Tools build"
-runner = "ubuntu-24.04"
+runner = "ubuntu-26.04"
 hosted = true
 
 [workflow.on.pull_request]
@@ -175,15 +175,15 @@ cancel_in_progress = true
 [[workflow.job]]
 id = "build"
 runner = "${{ matrix.runner }}"
-runner_labels = { "ubuntu-24.04" = true, "ubuntu-24.04-arm" = true }
+runner_labels = { "ubuntu-26.04" = true, "ubuntu-26.04-arm" = true }
 timeout_minutes = 30
 permissions = { contents = "read" }
 
 [workflow.job.matrix]
 fail_fast = false
 include = [
-  { target = "x86_64-unknown-linux-musl", runner = "ubuntu-24.04", suffix = "x64" },
-  { target = "aarch64-unknown-linux-musl", runner = "ubuntu-24.04-arm", suffix = "arm64" },
+  { target = "x86_64-unknown-linux-musl", runner = "ubuntu-26.04", suffix = "x64" },
+  { target = "aarch64-unknown-linux-musl", runner = "ubuntu-26.04-arm", suffix = "arm64" },
 ]
 
 [[workflow.job.step]]
