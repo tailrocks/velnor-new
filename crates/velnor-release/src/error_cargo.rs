@@ -114,6 +114,14 @@ impl ReleaseError {
                 f,
                 "{file}: cargo config key {key} is not on the list known to be harmless while release-plz holds the release App token"
             ),
+            Self::CargoEnvControl { file, name } => write!(
+                f,
+                "{file}: [env] {name} controls the loader, the toolchain or cargo itself, so it can make the build run a program"
+            ),
+            Self::CargoAliasNotAllowed { file, alias } => write!(
+                f,
+                "{file}: alias {alias} shadows a cargo subcommand the release workflow runs or sets --config, -Z or --target-dir, so it can bring back a refused setting"
+            ),
             Self::InvalidPublishTimeout { root, value } => write!(
                 f,
                 "{root}/release-plz.toml: publish_timeout {value:?} is not a duration such as \"10m\" or \"1h 30m\""
