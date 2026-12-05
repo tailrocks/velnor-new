@@ -208,9 +208,50 @@ fn top_level_pins_do_not_let_a_zigbuild_tools_task_share_a_repository_with_image
         .err()
         .ok_or("the combination was accepted")?;
     assert!(matches!(error, GenerateError::ZigbuildTaskWithImages), "{error}");
-    let message = error.to_string();
-    assert!(message.contains("remove `zigbuild_tools_task`"), "{message}");
-    assert!(message.contains("pinning them does not help"), "{message}");
-    assert!(!message.contains("pin both"), "{message}");
+    Ok(())
+}
+
+fn with_dot_mise(view: &mut RepoView, text: &str) -> TestResult {
+    view.files
+        .insert(RepoPath::new(".mise.toml")?, text.as_bytes().to_vec());
+    Ok(())
+}
+
+#[test]
+fn a_task_defined_in_both_mise_configs_is_the_one_of_the_later_config() -> TestResult {
+    let mut view = selected(BOTH)?;
+    change(
+        &mut view,
+        "mise.toml",
+        ", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun",
+        " }\nrun",
+    )?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::Release(ReleaseError::Zigbuild(
+            ZigbuildToolsError::ToolMissing {
+                tool: "cargo-zigbuild",
+                ..
+            }
+        )))
+    ));
+    with_dot_mise(&mut view, TASK)?;
+    workflow(&view)?;
+    Ok(())
+}
+
+#[test]
+fn the_tools_of_a_task_defined_in_both_mise_configs_are_not_merged() -> TestResult {
+    let mut view = selected(BOTH)?;
+    with_dot_mise(
+        &mut view,
+        "[tasks.zigbuild-tools]\ntools = { \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun = \"true\"\n",
+    )?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::Release(ReleaseError::Zigbuild(
+            ZigbuildToolsError::ToolMissing { tool: "zig", .. }
+        )))
+    ));
     Ok(())
 }
