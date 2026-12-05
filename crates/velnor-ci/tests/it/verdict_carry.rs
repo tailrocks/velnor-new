@@ -4,7 +4,8 @@
 use serde_json::json;
 
 use crate::verdict_carry_world::{
-    CARRY, HEAD, TOKEN, alone, carry, job, jobs, one, real, run, runs, runs_route, scene, with,
+    CARRY, HEAD, TOKEN, alone, carry, job, jobs, one, real, run, runs, runs_route, scene,
+    started_at, with,
 };
 use crate::verdict_carry_world::{Carried, carry_with, status};
 
@@ -113,44 +114,57 @@ fn the_newest_real_run_decides() {
     assert_eq!(two("failure", "success").code, Some(0));
 }
 
-#[test]
-fn timestamps_never_order_runs() {
-    let stamped = |id: u64, stamp: &str| {
-        with(
-            with(run(id, "completed"), "updated_at", json!(stamp)),
-            "created_at",
-            json!(stamp),
-        )
-    };
-    let run_ids = |first: &str, second: &str, older: &str, newer: &str| {
-        scene(
-            vec![runs(&[stamped(10, first), stamped(11, second)])],
-            vec![one(10, real(Some(older))), one(11, real(Some(newer)))],
-        )
-    };
-    let same = "2026-12-05T10:00:00Z";
-    assert!(run_ids(same, same, "success", "failure").failed());
-    let later = "2026-12-05T12:00:00Z";
-    assert_eq!(
-        run_ids(later, same, "failure", "success").code,
-        Some(0),
-        "the older run id carries the later timestamps"
-    );
+fn started(id: u64, minute: u64) -> serde_json::Value {
+    with(
+        run(id, "completed"),
+        "run_started_at",
+        json!(started_at(minute)),
+    )
+}
+
+fn pair(first: (u64, u64, &str), second: (u64, u64, &str)) -> Carried {
+    scene(
+        vec![runs(&[
+            started(first.0, first.1),
+            started(second.0, second.1),
+        ])],
+        vec![
+            one(first.0, real(Some(first.2))),
+            one(second.0, real(Some(second.2))),
+        ],
+    )
 }
 
 #[test]
-fn the_run_id_orders_before_the_run_attempt() {
+fn a_later_start_wins_whatever_the_ids() {
+    assert!(pair((10, 5, "failure"), (11, 3, "success")).failed());
+    assert!(pair((10, 3, "success"), (11, 5, "failure")).failed());
+    assert_eq!(pair((10, 5, "success"), (11, 3, "failure")).code, Some(0));
+}
+
+#[test]
+fn equal_starts_are_broken_by_the_run_id() {
+    assert!(pair((10, 4, "success"), (11, 4, "failure")).failed());
+    assert_eq!(pair((10, 4, "failure"), (11, 4, "success")).code, Some(0));
+}
+
+#[test]
+fn a_later_re_run_of_an_older_real_run_wins() {
     let carried = scene(
         vec![runs(&[
-            with(run(10, "completed"), "run_attempt", json!(2)),
-            run(11, "completed"),
+            with(
+                with(run(10, "completed"), "run_attempt", json!(2)),
+                "run_started_at",
+                json!(started_at(5)),
+            ),
+            started(30, 3),
         ])],
         vec![
             one(10, real(Some("failure"))),
-            one(11, real(Some("success"))),
+            one(30, real(Some("success"))),
         ],
     );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
 }
 
 #[test]

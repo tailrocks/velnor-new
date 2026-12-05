@@ -22,6 +22,8 @@ struct Run {
     head_sha: String,
     #[serde(default, rename = "run_attempt")]
     attempt: u32,
+    #[serde(rename = "run_started_at")]
+    started: Option<String>,
     html_url: Option<String>,
 }
 
@@ -145,7 +147,7 @@ impl<'a> Carrier<'a> {
                     }),
             )
         };
-        if run.status == "completed" {
+        if matches!(kind, Kind::Carry) || run.status == "completed" {
             self.classified.insert(run.id, kind.clone());
         }
         Ok(kind)
@@ -167,24 +169,31 @@ impl<'a> Carrier<'a> {
             .items
             .iter()
             .filter(|run| {
-                run.event == "pull_request" && run.head_sha == self.head && run.id < self.own
+                run.event == "pull_request" && run.head_sha == self.head && run.id != self.own
             })
             .collect();
-        runs.sort_by_key(|run| Reverse((run.id, run.attempt)));
+        runs.sort_by_key(|run| {
+            Reverse((
+                run.started.is_none(),
+                run.started.clone(),
+                run.id,
+                run.attempt,
+            ))
+        });
         let mut skipped = 0;
         for run in runs {
             let Kind::Real(verdict) = self.kind(run)? else {
                 skipped += 1;
                 if skipped > MAX_CARRIED_RUNS {
                     return Err(CiError::new(format!(
-                        "more than {MAX_CARRIED_RUNS} newer runs of this commit only carried a verdict, so no real {} run is reached; push a new commit",
+                        "more than {MAX_CARRIED_RUNS} runs of this commit only carried a verdict, so no real {} run is reached; push a new commit",
                         self.check
                     )));
                 }
                 continue;
             };
             let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
-            if run.status != "completed" {
+            if run.status != "completed" || run.started.is_none() {
                 return Ok(Carry::Running(url));
             }
             return match verdict {

@@ -163,6 +163,10 @@ pub(crate) fn jobs_route(run: u64) -> String {
     format!("/repos/owner/repo/actions/runs/{run}/jobs")
 }
 
+pub(crate) fn started_at(minute: u64) -> String {
+    format!("2026-12-05T10:{:02}:{:02}Z", minute / 60, minute % 60)
+}
+
 pub(crate) fn run(id: u64, status: &str) -> Value {
     json!({
         "id": id,
@@ -170,6 +174,7 @@ pub(crate) fn run(id: u64, status: &str) -> Value {
         "event": "pull_request",
         "head_sha": HEAD,
         "run_attempt": 1,
+        "run_started_at": started_at(id),
         "html_url": format!("https://github.com/owner/repo/actions/runs/{id}"),
         "pull_requests": [{"number": 7}],
     })

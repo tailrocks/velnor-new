@@ -221,4 +221,10 @@ fn a_workflow_that_is_not_of_this_repository_is_refused_before_any_request() {
         "other/repo/.github/workflows/ci.yml@refs/pull/7/merge",
     )]);
     refused_before_any_request(&[("GITHUB_RUN_ID", "abc")]);
+    for file in [".", ".."] {
+        refused_before_any_request(&[(
+            "GITHUB_WORKFLOW_REF",
+            &format!("owner/repo/.github/workflows/{file}@refs/pull/7/merge"),
+        )]);
+    }
 }
