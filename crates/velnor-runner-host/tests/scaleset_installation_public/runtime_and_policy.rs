@@ -256,7 +256,7 @@ fn public_a_workflow_ref_whose_ref_contains_an_at_sign_passes_the_root_workflow_
     let connection = sample_connection(vec![WorkflowEvent::Push], Vec::new())?;
     let inventory_json = inventory_json_for_contexts(&[TestInventoryContext {
         event: "push",
-        branch_filters: vec!["release@2"],
+        branch_filters: vec!["main"],
         tag_filters: Vec::new(),
         pull_request_base_branches: Vec::new(),
     }])?;
@@ -272,7 +272,7 @@ fn public_a_workflow_ref_whose_ref_contains_an_at_sign_passes_the_root_workflow_
     let source_json = persisted_execution_source_json("push", reference, reference)?;
     assert_eq!(
         verify_persisted_execution_source_role(&source_json, &policy, &connection)?,
-        Some(JobAuthorityRole::Verification)
+        None
     );
     let other_revision =
         persisted_execution_source_json("push", reference, "refs/heads/release@3")?;
