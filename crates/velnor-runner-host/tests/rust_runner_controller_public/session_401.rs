@@ -210,7 +210,7 @@ fn a_401_received_while_stopping_does_not_refresh_the_session() -> TestResult<()
     });
     stop_observed(&world)?;
     release(&world, "acquire")?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_eq!(world.gh("acquire")[0].field("status"), "401");
     assert!(world.gh("session.refresh").is_empty());
     assert!(world.gh("jit").is_empty());
@@ -243,7 +243,7 @@ fn a_401_on_acknowledge_while_stopping_does_not_refresh_the_session() -> TestRes
     release(&world, "delete")?;
     released(&world, "delete");
     release(&world, "runner")?;
-    assert_eq!(world.finish(60)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_eq!(world.gh("message.delete").len(), 1);
     assert_eq!(world.gh("jit").len(), 1);
     assert!(world.gh("session.refresh").is_empty());
@@ -280,7 +280,7 @@ fn a_401_poll_while_stopping_does_not_refresh_the_session() -> TestResult<()> {
     release(&world, "poll")?;
     released(&world, "poll");
     release(&world, "runner")?;
-    assert_eq!(world.finish(60)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert!(world.gh("session.refresh").is_empty());
     assert!(!world.gh("session.delete").is_empty());
     assert_clean(&world, "1");
