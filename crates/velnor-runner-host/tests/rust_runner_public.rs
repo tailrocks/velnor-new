@@ -37,6 +37,7 @@ mod support;
 mod user;
 
 use std::error::Error;
+use std::fmt::Write;
 
 use velnor_runner_host::{HostConfig, HostError, LaunchMode, RustRunnerFailure};
 
@@ -283,14 +284,14 @@ fn many_connections(count: usize) -> String {
         &["velnor"],
     );
     let tail = &base[base.find("[host]").unwrap_or_default()..];
-    let connections: String = (0..count)
-        .map(|index| {
-            format!(
-                "[[connections]]\nconnection_id = \"c{index}\"\nrepository_id = {id}\nrepository = \"tailrocks/r{index}\"\ncredential_ref = \"keychain:com.tailrocks.velnor.host/c{index}\"\n[connections.scale_set]\nname = \"s{index}\"\nlabels = [\"velnor\", \"s{index}\"]\n[connections.source_policy]\nmode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\"]\npull_request_rules = []\n",
-                id = index + 1
-            )
-        })
-        .collect();
+    let mut connections = String::new();
+    for index in 0..count {
+        let id = index + 1;
+        let _ = write!(
+            connections,
+            "[[connections]]\nconnection_id = \"c{index}\"\nrepository_id = {id}\nrepository = \"tailrocks/r{index}\"\ncredential_ref = \"keychain:com.tailrocks.velnor.host/c{index}\"\n[connections.scale_set]\nname = \"s{index}\"\nlabels = [\"velnor\", \"s{index}\"]\n[connections.source_policy]\nmode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\"]\npull_request_rules = []\n"
+        );
+    }
     format!("schema = 2\n{connections}{tail}")
 }
 

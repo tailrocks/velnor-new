@@ -75,17 +75,24 @@ impl Run<'_> {
             .filter(|live| live.service != Service::Closed)
             .map(|live| {
                 (
-                    live.admin.clone(),
-                    live.scale_set_id,
-                    live.session.session_id.clone(),
-                    live.close_history,
+                    live.renewal_failed(),
+                    (
+                        live.admin.clone(),
+                        live.scale_set_id,
+                        live.session.session_id.clone(),
+                        live.close_history,
+                    ),
                 )
-            })
-            .collect();
-        let held = close_all(sessions).await;
-        if !held.is_empty() {
-            close_all(renewed_for_close(&self.connections, held).await).await;
-        }
+            });
+        let (stale, mut sessions): (Vec<_>, Vec<_>) = sessions.partition(|(failed, _)| *failed);
+        let stale = stale.into_iter().map(|(_, session)| session).collect();
+        sessions.extend(
+            renewed_for_close(&self.connections, stale)
+                .await
+                .into_iter()
+                .map(|session| (false, session)),
+        );
+        close_all(sessions.into_iter().map(|(_, session)| session).collect()).await;
     }
 
     pub(super) fn spawn_due_renewals(&mut self) {

@@ -70,6 +70,7 @@ pub(super) struct Live {
     pub(super) close_history: CloseHistory,
     pub(super) admin_due: Instant,
     renewal: Duration,
+    renewal_failed: bool,
 }
 
 impl Pending {
@@ -106,6 +107,7 @@ impl Pending {
             close_history: CloseHistory::Untried,
             admin_due: self.admin_at + renewal,
             renewal,
+            renewal_failed: false,
         })
     }
 
@@ -154,6 +156,10 @@ impl Live {
         self.ack_refusals = self.ack_refusals.saturating_add(1);
     }
 
+    pub(super) const fn renewal_failed(&self) -> bool {
+        self.renewal_failed
+    }
+
     pub(super) fn pollable(&self) -> bool {
         self.service == Service::Serving && !self.polling && !self.refreshing
     }
@@ -164,6 +170,7 @@ impl Live {
 
     pub(super) fn renewed(&mut self, now: Instant, admin: Option<Admin>) {
         self.refreshing = false;
+        self.renewal_failed = admin.is_none();
         match admin {
             Some(admin) => {
                 self.admin = admin;

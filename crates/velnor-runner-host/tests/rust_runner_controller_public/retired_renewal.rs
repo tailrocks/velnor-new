@@ -45,12 +45,16 @@ pub(super) fn run(test: &str) -> TestResult<()> {
 
 pub(super) fn serving_close(test: &str) -> TestResult<()> {
     let mut world = World::new("R8", 1, true)?;
-    world.spawn_controller(test, &[])?;
+    world.spawn_controller(test, &[(RENEWAL_MS, "3000")])?;
     wait_for("the controller ready", 60, || {
         world.heartbeat_phase().as_deref() == Some("ready")
     });
     std::fs::write(world.seen.join("expire-admin"), "")?;
     std::fs::write(world.seen.join("repository-turned-public"), "")?;
+    let failed = world.gh("repo.get").len();
+    wait_for("a renewal that the visibility check refuses", 30, || {
+        world.gh("repo.get").len() > failed
+    });
     world.write_host_toml(2)?;
     assert_eq!(world.finish()?, "Ok(ConfigChanged)");
     assert!(
