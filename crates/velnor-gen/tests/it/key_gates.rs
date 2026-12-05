@@ -19,6 +19,9 @@ use velnor_rust::{BUDGET_KEYS, KEYS, LOCK_PATH, detect};
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::release_fixture::{APP, LOCK, release_view};
 
+#[path = "release_macho_gates.rs"]
+mod release_macho_gates;
+
 type Probe = dyn Fn(&toml::Table) -> String;
 
 const PROBE: &str = "__probe__";

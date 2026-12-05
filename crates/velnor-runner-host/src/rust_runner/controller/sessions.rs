@@ -84,6 +84,9 @@ impl Run<'_> {
     }
 
     pub(super) fn spawn_refresh(&mut self, connection: usize) {
+        if self.stopping {
+            return;
+        }
         let Some(live) = self.connections.get_mut(connection) else {
             return;
         };

@@ -67,6 +67,10 @@ impl ReleaseError {
                 f,
                 ".velnor/release.toml: {key} {value:?} contains \"${{{{\", which GitHub Actions would evaluate as an expression"
             ),
+            Self::InvalidAppSlug { value } => write!(
+                f,
+                ".velnor/release.toml: release_app_slug {value:?} must be a GitHub App slug: lowercase letters, digits and single hyphens, at most 64 characters"
+            ),
             Self::InvalidPrBranchPrefix { root, prefix } => write!(
                 f,
                 "{root}/release-plz.toml: pr_branch_prefix {prefix:?} cannot start a Git branch name"
@@ -153,6 +157,7 @@ impl ReleaseError {
             ),
             Self::Family(error) => write!(f, "{error}"),
             Self::Group(error) => write!(f, "{error}"),
+            Self::Zigbuild(error) => write!(f, "{error}"),
             Self::Shipped(error) => write!(f, "{error}"),
             Self::InvalidCheck(check, problem) => {
                 write!(f, ".velnor/release.toml: check {check:?} {problem}")

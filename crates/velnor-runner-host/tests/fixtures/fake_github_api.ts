@@ -26,7 +26,8 @@ export function api(path: string): never {
   const run = /^\/repos\/[^/]+\/[^/]+\/actions\/runs\/(\d+)(?:\/attempts\/\d+)?$/.exec(path);
   if (method === "GET" && run?.[1]) {
     const scripted = scriptedReply("run.get");
-    record("run.get", { run: run[1], status: scripted?.status ?? 200 });
+    record("run.get", { run: run[1], status: scripted?.status ?? 200, unreadable: scripted?.raw !== undefined });
+    if (scripted?.raw !== undefined) reply(200, scripted.raw);
     if (scripted?.status && scripted.status !== 200) reply(scripted.status, { message: "unavailable" }, scripted.headers);
     const offer = offers().find((candidate) => candidate.run_id === Number(run[1]));
     if (offer) reply(200, runJson(config, offer, path.includes("/attempts/")));
@@ -34,7 +35,12 @@ export function api(path: string): never {
   const pull = /^\/repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(path);
   if (method === "GET" && pull?.[1]) {
     const offer = offers().find((candidate) => candidate.pr?.number === Number(pull[1]));
-    if (offer?.pr) reply(200, pullJson(config, offer.pr, offer));
+    if (offer?.pr) {
+      const scripted = scriptedReply("pull.get");
+      record("pull.get", { number: pull[1], unreadable: scripted?.raw !== undefined });
+      if (scripted?.raw !== undefined) reply(200, scripted.raw);
+      reply(200, pullJson(config, offer.pr, offer));
+    }
   }
   const commit = /^\/repos\/[^/]+\/[^/]+\/git\/commits\/([0-9a-f]{40})$/.exec(path);
   if (method === "GET" && commit?.[1]) {

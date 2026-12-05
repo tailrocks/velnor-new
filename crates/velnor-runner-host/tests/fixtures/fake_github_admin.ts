@@ -13,6 +13,9 @@ import {
   held,
   method,
   mutate,
+  bearer,
+  queueAuthorized,
+  queueToken,
   offers,
   readState,
   record,
@@ -119,10 +122,11 @@ function sessions(id: number, owned: RegExpExecArray): void {
     const created = mutate((state) => {
       const next = `session-${state.next_session++}`;
       state.sessions.push(next);
+      state.queue_tokens = { ...state.queue_tokens, [next]: 1 };
       return next;
     });
     record("session.create", { id: created, set: id });
-    reply(200, { sessionId: created, messageQueueUrl: `${config.queue_url}/${connectionOfSet(id)?.repo}`, messageQueueAccessToken: `queue-token-${created}` });
+    reply(200, { sessionId: created, messageQueueUrl: `${config.queue_url}/${connectionOfSet(id)?.repo}`, messageQueueAccessToken: queueToken(created, 1) });
   }
   if (method === "PATCH" && owned[2] === "sessions" && session) {
     const refused = refusal("session.refresh");
@@ -130,7 +134,12 @@ function sessions(id: number, owned: RegExpExecArray): void {
     record("session.refresh", { id: session, status: refused?.status ?? 200 });
     held("refresh");
     if (refused) reply(refused.status, { message: "refresh refused" });
-    reply(200, { sessionId: session, messageQueueUrl: `${config.queue_url}/${connectionOfSet(id)?.repo}`, messageQueueAccessToken: `queue-token-${session}-refreshed`, ...scripted?.patch });
+    const generation = mutate((state) => {
+      const next = (state.queue_tokens?.[session] ?? 1) + 1;
+      state.queue_tokens = { ...state.queue_tokens, [session]: next };
+      return next;
+    });
+    reply(200, { sessionId: session, messageQueueUrl: `${config.queue_url}/${connectionOfSet(id)?.repo}`, messageQueueAccessToken: queueToken(session, generation), ...scripted?.patch });
   }
   if (method === "DELETE" && owned[2] === "sessions" && session) {
     const stall = refusal("session.stall");
@@ -152,8 +161,8 @@ function jitAttempt(requestId: number): number {
 function jobs(id: number, owned: RegExpExecArray): void {
   if (method === "POST" && owned[2] === "acquirejobs") {
     const requested = JSON.parse(body) as number[];
-    const expired = refusal("acquire.expired");
-    snapshot(record("acquire", { set: id, ids: requested.join(","), status: expired?.status ?? 200 }));
+    const expired = queueAuthorized() ? refusal("acquire.expired") : { status: 401 };
+    snapshot(record("acquire", { set: id, ids: requested.join(","), status: expired?.status ?? 200, token: bearer() }));
     held("acquire");
     if (expired) reply(expired.status, { message: "expired" });
     const returned = (request: number): number[] => {

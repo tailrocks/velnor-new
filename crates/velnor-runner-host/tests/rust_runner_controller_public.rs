@@ -19,6 +19,8 @@ mod connection_drain;
 mod credentials;
 #[path = "rust_runner_controller_public/deadline.rs"]
 mod deadline;
+#[path = "rust_runner_controller_public/deferral.rs"]
+mod deferral;
 #[path = "rust_runner_controller_public/detach_scope.rs"]
 mod detach_scope;
 #[path = "rust_runner_controller_public/detach_visibility.rs"]
@@ -89,6 +91,8 @@ mod unavailable;
 mod wedged;
 #[path = "rust_runner_controller_public/world_files.rs"]
 mod world_files;
+#[path = "rust_runner_controller_public/world_heartbeat.rs"]
+mod world_heartbeat;
 
 use fixtures::TestResult;
 
