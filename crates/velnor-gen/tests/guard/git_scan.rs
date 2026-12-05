@@ -46,13 +46,46 @@ fn is_io_module(path: &Path) -> bool {
     })
 }
 
-fn names_git(text: &str) -> bool {
-    text.contains("\"git\"")
+fn declares_io_module(line: &str) -> bool {
+    line.strip_prefix("mod io_")
+        .is_some_and(|rest| rest.ends_with(';'))
+}
+
+fn joins_to_git(text: &str) -> bool {
+    text.match_indices("concat!(").any(|(at, marker)| {
+        let mut depth = 1_usize;
+        let mut joined = String::new();
+        let mut characters = text[at + marker.len()..].chars();
+        while let Some(character) = characters.next() {
+            match character {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                '"' => joined.extend(characters.by_ref().take_while(|inside| *inside != '"')),
+                _ => {}
+            }
+        }
+        joined == "git" || joined.ends_with("/git")
+    })
+}
+
+fn names_git(source: &str) -> bool {
+    let text = source
+        .lines()
+        .filter(|line| !declares_io_module(line))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.contains("io_git")
+        || text.contains("\"git\"")
         || text.contains("/git\"")
-        || text.contains("io_git::")
         || text.match_indices("git(").any(|(at, _)| {
             !text[..at].ends_with(|before: char| before.is_alphanumeric() || before == '_')
         })
+        || joins_to_git(&text)
 }
 
 fn sources(directory: &Path, found: &mut Vec<PathBuf>) -> std::io::Result<()> {
