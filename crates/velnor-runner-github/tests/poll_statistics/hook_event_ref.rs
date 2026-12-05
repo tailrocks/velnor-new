@@ -55,6 +55,22 @@ fn compare_with(
     referenced_path: &str,
     head_branch: Option<&str>,
 ) -> Result<ComparedHookSourceFacts, HookSourceError> {
+    compare_referencing(
+        bytes,
+        event_name,
+        run_path,
+        (referenced_path, "refs/heads/main"),
+        head_branch,
+    )
+}
+
+fn compare_referencing(
+    bytes: &[u8],
+    event_name: &str,
+    run_path: &str,
+    (referenced_path, referenced_ref): (&str, &str),
+    head_branch: Option<&str>,
+) -> Result<ComparedHookSourceFacts, HookSourceError> {
     let input = UntrustedHookSourceInput::decode(bytes)?;
     let run_body = json!({
         "id": 9001,
@@ -68,7 +84,7 @@ fn compare_with(
             {
                 "path": referenced_path,
                 "sha": DEPLOY_SHA,
-                "ref": "refs/heads/main"
+                "ref": referenced_ref
             }
         ],
         "repository": {
@@ -179,4 +195,57 @@ fn a_job_workflow_file_name_with_an_at_sign_is_matched_to_the_run() {
     )
     .unwrap_or_else(|error| panic!("{error:?}"));
     assert_eq!(facts.job_workflow().0, job);
+}
+
+const RELEASE_ROOT: &str = "owner/repo/.github/workflows/ci.yml@refs/heads/release@2";
+const RELEASE_DEPLOY: &str = "owner/repo/.github/workflows/deploy.yml@refs/heads/release@2";
+
+#[test]
+fn a_root_job_on_a_branch_whose_name_contains_an_at_sign_is_matched_to_the_unqualified_run_path() {
+    let bytes = input_for("push", "refs/heads/release@2", "ci.yml", RELEASE_ROOT);
+    let facts = compare_with(
+        &bytes,
+        "push",
+        ".github/workflows/ci.yml@release@2",
+        "owner/repo/.github/workflows/deploy.yml",
+        Some("release@2"),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(facts.job_workflow(), (RELEASE_ROOT, None));
+    let other_revision = compare_with(
+        &bytes,
+        "push",
+        ".github/workflows/ci.yml@release@3",
+        "owner/repo/.github/workflows/deploy.yml",
+        Some("release@2"),
+    );
+    assert_eq!(other_revision, Err(HookSourceError::Mismatch));
+}
+
+#[test]
+fn a_reusable_workflow_on_a_branch_whose_name_contains_an_at_sign_is_matched_to_the_run() {
+    let bytes = input_for("push", "refs/heads/release@2", "ci.yml", RELEASE_DEPLOY);
+    let facts = compare_referencing(
+        &bytes,
+        "push",
+        ".github/workflows/ci.yml@refs/heads/release@2",
+        (
+            "owner/repo/.github/workflows/deploy.yml@release@2",
+            "refs/heads/release@2",
+        ),
+        Some("release@2"),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(facts.job_workflow(), (RELEASE_DEPLOY, Some(DEPLOY_SHA)));
+    let other_revision = compare_referencing(
+        &bytes,
+        "push",
+        ".github/workflows/ci.yml@refs/heads/release@2",
+        (
+            "owner/repo/.github/workflows/deploy.yml@release@3",
+            "refs/heads/release@3",
+        ),
+        Some("release@2"),
+    );
+    assert_eq!(other_revision, Err(HookSourceError::Mismatch));
 }

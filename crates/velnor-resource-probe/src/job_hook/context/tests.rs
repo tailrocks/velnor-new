@@ -45,9 +45,24 @@ fn another_repository_is_a_repository_error() {
 fn a_path_problem_or_an_empty_ref_is_a_path_error() {
     for value in [
         "owner/repo/.github/workflows/../ci.yml@refs/heads/main",
+        "owner/repo/.github/workflows/a..b.yml@refs/heads/main",
         "owner/repo/other/ci.yml@refs/heads/main",
         "owner/repo/.github/workflows/ci.yml@",
     ] {
         assert_eq!(code(value), "job_hook_workflow_path", "{value}");
+    }
+}
+
+#[test]
+fn the_checks_run_in_the_order_ref_then_repository_then_path() {
+    assert_eq!(
+        code("other/repo/.github/workflows/ci.yml"),
+        "job_hook_workflow_ref"
+    );
+    for value in [
+        "other/repo/.github/workflows/../ci.yml@refs/heads/main",
+        "other/repo/.github/workflows/ci.yml@",
+    ] {
+        assert_eq!(code(value), "job_hook_workflow_repository", "{value}");
     }
 }

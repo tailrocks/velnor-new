@@ -8,16 +8,20 @@ pub fn split(workflow_ref_tail: &str) -> Option<(&str, &str)> {
     let marker_end = workflow_ref_tail.find(MARKER)? + MARKER.len();
     let rest = &workflow_ref_tail[marker_end..];
     let file_name_part = rest.find('/').map_or(rest, |slash| &rest[..slash]);
-    let at = file_name_part
-        .match_indices('@')
-        .map(|(at, _)| at)
-        .find(|&at| {
-            let stem = &file_name_part[..at];
-            stem.ends_with(".yml") || stem.ends_with(".yaml")
-        })?;
+    let at = if rest.contains('/') {
+        file_name_part.rfind('@')?
+    } else {
+        file_name_part
+            .match_indices('@')
+            .map(|(at, _)| at)
+            .find(|&at| {
+                let stem = &file_name_part[..at];
+                stem.ends_with(".yml") || stem.ends_with(".yaml")
+            })?
+    };
     let end = marker_end + at;
     let (path, reference) = (&workflow_ref_tail[..end], &workflow_ref_tail[end + 1..]);
-    (!path.is_empty() && !reference.is_empty()).then_some((path, reference))
+    (!reference.is_empty()).then_some((path, reference))
 }
 
 #[cfg(test)]
@@ -41,6 +45,14 @@ mod tests {
         assert_eq!(
             split(".github/workflows/ci.yaml@release@2"),
             Some((".github/workflows/ci.yaml", "release@2"))
+        );
+    }
+
+    #[test]
+    fn a_qualified_ref_ends_the_path_at_the_last_at_sign_before_its_first_slash() {
+        assert_eq!(
+            split(".github/workflows/a.yaml@b.yml@refs/heads/x.yml@y"),
+            Some((".github/workflows/a.yaml@b.yml", "refs/heads/x.yml@y"))
         );
     }
 

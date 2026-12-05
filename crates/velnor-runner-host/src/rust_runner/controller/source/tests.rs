@@ -44,7 +44,7 @@ fn the_ref_is_dropped_whatever_it_contains() {
 }
 
 #[test]
-fn the_file_name_ends_at_the_first_at_sign_after_its_extension() {
+fn the_file_name_ends_at_the_last_at_sign_before_the_first_slash_of_the_ref() {
     for (path, expected) in [
         (
             "owner/repo/.github/workflows/a.yml@refs/heads/x.yaml@y",
@@ -52,7 +52,7 @@ fn the_file_name_ends_at_the_first_at_sign_after_its_extension() {
         ),
         (
             ".github/workflows/a.yaml@b.yml@refs/heads/x.yml@y",
-            ".github/workflows/a.yaml",
+            ".github/workflows/a.yaml@b.yml",
         ),
         (
             ".github/workflows/a@b.yml@refs/tags/v1.yml@x",
