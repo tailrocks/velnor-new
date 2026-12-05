@@ -13,7 +13,9 @@ use velnor_runner_host::{
 };
 
 use super::connect::{ConnectError, ConnectRequest};
-use super::connect_tests::{FakeKeychain, INVENTORY, SOURCE_SHA, connect, request};
+use super::connect_tests::{
+    FakeKeychain, INVENTORY, SOURCE_SHA, connect, request, without_docker_options,
+};
 use super::connection_state::connection_drain_marker;
 use super::rust_mode::{self, Reconnect};
 
@@ -64,7 +66,7 @@ fn request_within(
 }
 
 fn rust_request<'a>(state: &'a Path, inventory: &'a Path, artifact: &'a str) -> ConnectRequest<'a> {
-    ConnectRequest {
+    without_docker_options(ConnectRequest {
         scale_set: "velnor-mac",
         scale_set_labels: vec!["velnor".to_owned(), "velnor-mac".to_owned()],
         platform: "linux/arm64",
@@ -74,7 +76,7 @@ fn rust_request<'a>(state: &'a Path, inventory: &'a Path, artifact: &'a str) -> 
         job_authority_generator_artifact_sha256: Some(artifact),
         job_authority_generation: Some(1),
         ..request(state, None)
-    }
+    })
 }
 
 #[test]

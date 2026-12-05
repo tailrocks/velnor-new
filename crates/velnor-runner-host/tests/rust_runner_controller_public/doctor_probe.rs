@@ -11,7 +11,7 @@ use velnor_runner_host::{
 use super::child::SUPERVISED;
 use super::events::wait_for;
 use super::fixtures::TestResult;
-use super::harness::World;
+use super::harness::{CAP_GIB, World};
 
 const BUDGET: Duration = Duration::from_secs(5);
 
@@ -26,6 +26,7 @@ fn launcher(world: &World) -> RustRunnerLauncher {
         world.store.clone(),
         world.root.join("host-runner"),
     )
+    .with_machine_disk(CAP_GIB, 72)
 }
 
 fn refused(world: &World, failure: RustRunnerFailure) {

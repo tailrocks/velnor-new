@@ -71,7 +71,7 @@ pub(super) fn request<'a>(state: &'a Path, policy: Option<&'a Path>) -> ConnectR
     }
 }
 
-fn without_docker_options(request: ConnectRequest<'_>) -> ConnectRequest<'_> {
+pub(super) fn without_docker_options(request: ConnectRequest<'_>) -> ConnectRequest<'_> {
     ConnectRequest {
         docker_context: None,
         endpoint: None,
