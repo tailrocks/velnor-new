@@ -135,3 +135,52 @@ pub(super) fn counts_a_404_after_a_timed_out_close_as_closed(test: &str) -> Test
     );
     Ok(())
 }
+
+fn held_startup_with_an_open_session(test: &str, tag: &'static str) -> TestResult<World> {
+    let mut world = World::new(tag, 1, true)?;
+    world.script_refusals(&json!({"runner.list": {"statuses": [500], "repeat_last": true}}))?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event("the session of a held startup", 60, |events| {
+        events.iter().any(|event| event.label == "session.create")
+    });
+    std::fs::write(world.seen.join("expire-admin"), "")?;
+    Ok(world)
+}
+
+pub(super) fn close_renews_the_admin_token_after_a_visibility_change(test: &str) -> TestResult<()> {
+    let mut world = held_startup_with_an_open_session(test, "T13f")?;
+    std::fs::write(world.seen.join("repository-turned-public"), "")?;
+    world.write_host_toml(2)?;
+    wait_for("the close with a renewed bearer", 90, || {
+        world
+            .gh("session.delete")
+            .iter()
+            .any(|event| event.field("status") == "204")
+    });
+    assert!(!world.gh("admin.expired").is_empty());
+    assert_eq!(world.finish()?, "Ok(ConfigChanged)");
+    Ok(())
+}
+
+pub(super) fn close_refuses_a_repository_with_another_id(test: &str) -> TestResult<()> {
+    let mut world = held_startup_with_an_open_session(test, "T13g")?;
+    let issued = world.fake_state()?["admin_issued"].clone();
+    std::fs::write(world.seen.join("repository-id-changed"), "")?;
+    world.write_host_toml(2)?;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    while std::time::Instant::now() < until {
+        assert!(
+            world
+                .gh("session.delete")
+                .iter()
+                .all(|event| event.field("status") != "204"),
+            "a close succeeded for a repository with another id"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    assert_eq!(world.fake_state()?["admin_issued"], issued);
+    assert!(!world.gh("admin.expired").is_empty());
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    Ok(())
+}

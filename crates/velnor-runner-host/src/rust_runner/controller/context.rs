@@ -12,12 +12,12 @@ pub(super) struct Context {
     pub(super) state: PathBuf,
     pub(super) config_sha256: String,
     pub(super) launcher: RustRunnerLauncher,
-    pub(super) swept: Mutex<Option<Vec<Held>>>,
+    pub(super) swept: Mutex<Option<(Vec<Held>, u32)>>,
 }
 
 impl Context {
-    pub(super) fn settle(&self, held: Vec<Held>) {
-        *self.swept.lock().unwrap_or_else(PoisonError::into_inner) = Some(held);
+    pub(super) fn settle(&self, held: Vec<Held>, occupied: u32) {
+        *self.swept.lock().unwrap_or_else(PoisonError::into_inner) = Some((held, occupied));
     }
 
     pub(super) fn beat(&self, phase: Phase) {
@@ -35,7 +35,9 @@ impl Context {
             .clone();
         let published = match swept {
             None => census::publish_idle(&self.state, &self.config_sha256),
-            Some(held) => census::publish_swept(&self.state, &self.config_sha256, held),
+            Some((held, occupied)) => {
+                census::publish_swept(&self.state, &self.config_sha256, held, occupied)
+            }
         };
         if let Err(error) = published {
             eprintln!("rust-runner census held: {error}");

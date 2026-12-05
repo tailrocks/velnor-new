@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::HostError;
 
@@ -100,6 +100,7 @@ pub struct RustRunnerLauncher {
     max_jobs: u32,
     deadline: Duration,
     redelivery: Duration,
+    until: Option<Instant>,
     launch_open: bool,
 }
 
@@ -116,6 +117,7 @@ impl RustRunnerLauncher {
             max_jobs: 1,
             deadline: ORB_DEADLINE,
             redelivery: crate::launch::steady::RETRY,
+            until: None,
             launch_open: false,
         }
     }
@@ -164,6 +166,18 @@ impl RustRunnerLauncher {
     #[must_use]
     pub const fn job_limit_gib(&self) -> u64 {
         self.job_limit_gib
+    }
+
+    #[must_use]
+    pub(crate) const fn with_orb_until(mut self, until: Instant) -> Self {
+        self.until = Some(until);
+        self
+    }
+
+    pub(super) fn budget(&self) -> Duration {
+        self.until.map_or(self.deadline, |until| {
+            until.saturating_duration_since(Instant::now())
+        })
     }
 
     #[must_use]

@@ -27,7 +27,8 @@ fn a_marker_is_absent_only_when_the_path_does_not_exist() -> Result<(), std::io:
 }
 
 fn drained(
-    publish: impl FnOnce(&Path, Vec<Held>) -> Result<(), HostError>,
+    publish: impl FnOnce(&Path, Vec<Held>, u32) -> Result<(), HostError>,
+    occupied: u32,
 ) -> Result<(bool, bool), Box<dyn std::error::Error>> {
     let state = tempfile::tempdir()?;
     std::fs::create_dir(state.path().join("connection-drain"))?;
@@ -38,7 +39,7 @@ fn drained(
         slots: 0,
         admitting: false,
     }];
-    publish(state.path(), held)?;
+    publish(state.path(), held, occupied)?;
     Ok((
         wait_for_rust_runner_drain(state.path(), WAIT)?,
         wait_for_rust_runner_connection_drain(state.path(), &ConnectionId::parse("lab")?, WAIT)?,
@@ -48,7 +49,7 @@ fn drained(
 #[test]
 fn the_idle_census_proves_no_drain() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
-        drained(|state, _| publish_idle(state, "hash"))?,
+        drained(|state, _, _| publish_idle(state, "hash"), 0)?,
         (false, false)
     );
     Ok(())
@@ -58,7 +59,10 @@ fn the_idle_census_proves_no_drain() -> Result<(), Box<dyn std::error::Error>> {
 fn a_swept_census_proves_only_the_drain_of_a_connection() -> Result<(), Box<dyn std::error::Error>>
 {
     assert_eq!(
-        drained(|state, held| publish_swept(state, "hash", held))?,
+        drained(
+            |state, held, occupied| publish_swept(state, "hash", held, occupied),
+            0
+        )?,
         (false, true)
     );
     Ok(())
@@ -67,9 +71,66 @@ fn a_swept_census_proves_only_the_drain_of_a_connection() -> Result<(), Box<dyn 
 #[test]
 fn a_reconciled_census_proves_both_drains() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
-        drained(|state, held| publish(state, "hash", held))?,
+        drained(
+            |state, held, occupied| publish(state, "hash", held, occupied),
+            0
+        )?,
         (true, true)
     );
+    Ok(())
+}
+
+#[test]
+fn an_occupied_host_proves_no_host_drain_whatever_its_tallies_say()
+-> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(
+        drained(
+            |state, held, occupied| publish(state, "hash", held, occupied),
+            1
+        )?,
+        (false, true)
+    );
+    Ok(())
+}
+
+fn census_of(
+    publish: impl FnOnce(&Path, Vec<Held>, u32) -> Result<(), HostError>,
+    listed: &[&str],
+) -> Result<super::Census, Box<dyn std::error::Error>> {
+    let state = tempfile::tempdir()?;
+    let held = listed
+        .iter()
+        .map(|id| Held {
+            id: (*id).to_owned(),
+            slots: 0,
+            admitting: false,
+        })
+        .collect();
+    publish(state.path(), held, 0)?;
+    Ok(super::read(state.path()).ok_or("census")?)
+}
+
+#[test]
+fn a_connection_is_released_by_a_census_of_the_current_config_that_does_not_list_it()
+-> Result<(), Box<dyn std::error::Error>> {
+    let idle = census_of(|state, _, _| publish_idle(state, "hash"), &[])?;
+    let swept = |listed: &[&str]| {
+        census_of(
+            |state, held, occupied| publish_swept(state, "hash", held, occupied),
+            listed,
+        )
+    };
+    let reconciled = census_of(
+        |state, held, occupied| publish(state, "hash", held, occupied),
+        &[],
+    )?;
+    assert!(!super::released(&idle, "hash", "lab", true));
+    assert!(super::released(&swept(&[])?, "hash", "lab", true));
+    assert!(super::released(&swept(&["other"])?, "hash", "lab", true));
+    assert!(!super::released(&swept(&[])?, "hash", "lab", false));
+    assert!(!super::released(&swept(&[])?, "another", "lab", true));
+    assert!(!super::released(&swept(&["lab"])?, "hash", "lab", true));
+    assert!(super::released(&reconciled, "hash", "lab", false));
     Ok(())
 }
 
@@ -81,7 +142,7 @@ fn a_swept_census_never_admits_a_connection() -> Result<(), Box<dyn std::error::
         slots: 0,
         admitting: false,
     }];
-    publish_swept(state.path(), "hash", held)?;
+    publish_swept(state.path(), "hash", held, 0)?;
     let text = std::fs::read_to_string(state.path().join("rust-runner-census.json"))?;
     let census: serde_json::Value = serde_json::from_str(&text)?;
     assert_eq!(census["progress"], "swept");
@@ -101,6 +162,7 @@ fn a_starting_census_that_lists_a_connection_proves_no_drain()
         "updated_unix_ms": super::now_unix_ms(),
         "drain": null,
         "progress": "starting",
+        "occupied": 0,
         "connections": [{
             "id": "lab", "slots": 0, "drain": TOKEN, "request": null, "admitting": false,
         }],

@@ -11,19 +11,13 @@ use crate::readiness_scan::controller_config;
 
 impl RustRunnerLauncher {
     pub fn probe(&self, timeout: Duration) -> Result<(), HostError> {
-        let deadline = Instant::now() + timeout;
-        let within = |limit: Instant| limit.saturating_duration_since(Instant::now());
-        if !self
-            .clone()
-            .with_orb_deadline(within(deadline))
-            .machine_exists()?
-        {
+        let probing = self.clone().with_orb_until(Instant::now() + timeout);
+        if !probing.machine_exists()? {
             return Err(HostError::RustRunner(RustRunnerFailure::MachineMissing));
         }
-        self.clone()
-            .with_orb_deadline(within(deadline))
-            .installed_runner_digest()?;
-        super::runner_binary::open(&self.runner_binary, &self.lister, within(deadline)).map(drop)
+        probing.installed_runner_digest()?;
+        super::runner_binary::open(&probing.runner_binary, &probing.lister, probing.budget())
+            .map(drop)
     }
 }
 

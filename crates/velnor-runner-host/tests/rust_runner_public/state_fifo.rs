@@ -37,6 +37,7 @@ fn write_census(state: &Path) -> Check {
         "updated_unix_ms": now_ms(),
         "drain": TOKEN,
         "progress": "reconciled",
+        "occupied": 0,
         "connections": [{
             "id": "lab", "slots": 0, "drain": TOKEN, "request": null, "admitting": false,
         }],

@@ -24,7 +24,9 @@ use crate::launch_blocking::ListenFault;
 use crate::listen::{
     OWNER_NAME, PollPathResult, absolute_https, map_listen, poll_path_with, queue_path,
 };
-use crate::scale_set::{EnsureError, create_labels, map_session, open_binding_admin};
+use crate::scale_set::{
+    EnsureError, create_labels, map_session, open_binding_admin, open_removed_binding_admin,
+};
 
 mod adopt;
 
@@ -154,12 +156,24 @@ pub(super) fn open_scale_set(
     Ok((admin, id))
 }
 
-pub(super) fn renew_admin(pat: &str, binding: &RepositoryConnection) -> Result<Admin, ListenFault> {
-    let (_, connection) = open_binding_admin(pat, binding)?;
-    Ok(Admin {
+fn admin_of(connection: &velnor_runner_github::AdminConnection) -> Admin {
+    Admin {
         token: Zeroizing::new(connection.expose_token().to_owned()),
         base: connection.expose_url().to_owned(),
-    })
+    }
+}
+
+pub(super) fn renew_admin(pat: &str, binding: &RepositoryConnection) -> Result<Admin, ListenFault> {
+    let (_, connection) = open_binding_admin(pat, binding)?;
+    Ok(admin_of(&connection))
+}
+
+pub(super) fn renew_closing_admin(
+    pat: &str,
+    binding: &RepositoryConnection,
+) -> Result<Admin, ListenFault> {
+    let (_, connection) = open_removed_binding_admin(pat, binding, None)?;
+    Ok(admin_of(&connection))
 }
 
 pub(super) fn open_session(admin: &Admin, scale_set_id: i64) -> Result<QueueSession, ListenFault> {

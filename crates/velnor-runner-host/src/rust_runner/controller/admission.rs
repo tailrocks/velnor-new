@@ -120,6 +120,10 @@ impl Slots {
         u32::try_from(held).unwrap_or(u32::MAX)
     }
 
+    pub(super) fn occupied(&self) -> u32 {
+        u32::try_from(self.entries.len()).unwrap_or(u32::MAX)
+    }
+
     pub(super) fn only_quarantined(&self) -> bool {
         self.entries
             .values()

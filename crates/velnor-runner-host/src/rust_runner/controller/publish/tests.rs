@@ -21,7 +21,7 @@ fn drained_after_a_swept_startup(
     for (name, _) in listing {
         std::fs::write(state.path().join("connection-drain").join(name), TOKEN)?;
     }
-    publish_swept(state.path(), "hash", tallies(listing, wedged))?;
+    publish_swept(state.path(), "hash", tallies(listing, wedged), 0)?;
     Ok(wait_for_rust_runner_connection_drain(
         state.path(),
         &ConnectionId::parse(id)?,

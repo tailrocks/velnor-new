@@ -234,6 +234,7 @@ impl World {
             "updated_unix_ms": now_unix_ms(),
             "drain": null,
             "progress": progress,
+            "occupied": 0,
             "connections": [],
         });
         self.write_marker(CENSUS, &census.to_string())

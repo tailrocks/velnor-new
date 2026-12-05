@@ -333,6 +333,7 @@ switch (args[0]) {
     writeSync(1, `Version: ${setting("FAKE_ORB_VERSION") || "2.2.5 (2020500)"}\nCommit: fake\n`);
     finish(0);
   case "-m":
+    if (Number(setting("FAKE_ORB_SLOW_GUEST_MS")) > 0) Bun.sleepSync(Number(setting("FAKE_ORB_SLOW_GUEST_MS")));
     inGuest(args);
   default:
     finish(64);

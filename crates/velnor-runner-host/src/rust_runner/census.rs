@@ -13,6 +13,7 @@ use super::host_toml_sha256;
 use super::state_file::read_bounded;
 use crate::config::{ConnectionId, RepositoryConnection};
 use crate::error::HostError;
+use crate::readiness_scan::controller_config;
 
 const FILE: &str = "rust-runner-census.json";
 const MAX_BYTES: u64 = 65_536;
@@ -46,6 +47,10 @@ pub(crate) enum Progress {
 }
 
 impl Progress {
+    const fn swept(self) -> bool {
+        !matches!(self, Self::Starting)
+    }
+
     const fn reconciled(self) -> bool {
         matches!(self, Self::Reconciled)
     }
@@ -58,6 +63,7 @@ pub(crate) struct Census {
     pub(crate) updated_unix_ms: u64,
     pub(crate) drain: Option<String>,
     pub(crate) progress: Progress,
+    pub(crate) occupied: u32,
     pub(crate) connections: Vec<Tally>,
 }
 
@@ -91,19 +97,25 @@ pub(crate) fn marker_absent(path: &Path) -> bool {
 }
 
 pub(crate) fn publish_idle(state: &Path, config_sha256: &str) -> Result<(), HostError> {
-    write(state, config_sha256, Vec::new(), Progress::Starting)
+    write(state, config_sha256, Vec::new(), Progress::Starting, 0)
 }
 
 pub(crate) fn publish_swept(
     state: &Path,
     config_sha256: &str,
     held: Vec<Held>,
+    occupied: u32,
 ) -> Result<(), HostError> {
-    write(state, config_sha256, held, Progress::Swept)
+    write(state, config_sha256, held, Progress::Swept, occupied)
 }
 
-pub(crate) fn publish(state: &Path, config_sha256: &str, held: Vec<Held>) -> Result<(), HostError> {
-    write(state, config_sha256, held, Progress::Reconciled)
+pub(crate) fn publish(
+    state: &Path,
+    config_sha256: &str,
+    held: Vec<Held>,
+    occupied: u32,
+) -> Result<(), HostError> {
+    write(state, config_sha256, held, Progress::Reconciled, occupied)
 }
 
 fn write(
@@ -111,12 +123,14 @@ fn write(
     config_sha256: &str,
     held: Vec<Held>,
     progress: Progress,
+    occupied: u32,
 ) -> Result<(), HostError> {
     let census = Census {
         config_sha256: config_sha256.to_owned(),
         updated_unix_ms: now_unix_ms(),
         drain: marker_token(&state.join("drain")),
         progress,
+        occupied,
         connections: held
             .into_iter()
             .map(|held| Tally {
@@ -171,6 +185,7 @@ pub fn wait_for_rust_runner_drain(state: &Path, timeout: Duration) -> Result<boo
         }
         let drained = read_reconciled(state).is_some_and(|census| {
             census.drain.as_deref() == Some(token.as_str())
+                && census.occupied == 0
                 && census.connections.iter().all(|tally| tally.slots == 0)
         });
         Some(drained)
@@ -201,6 +216,12 @@ pub fn wait_for_rust_runner_connection_drain(
     }))
 }
 
+fn released(census: &Census, current: &str, id: &str, absent: bool) -> bool {
+    census.config_sha256 == current
+        && census.connections.iter().all(|tally| tally.id != id)
+        && (census.progress.reconciled() || (census.progress.swept() && absent))
+}
+
 pub(super) fn wait_until_unserved(
     state: &Path,
     binding: &RepositoryConnection,
@@ -214,18 +235,12 @@ pub(super) fn wait_until_unserved(
         if marker_token(&marker).as_deref() != Some(token.as_str()) {
             return None;
         }
-        let Some(current) = host_toml_sha256(state) else {
+        let Some((config, current)) = controller_config(state) else {
             return Some(false);
         };
-        let released = read(state).is_some_and(|census| {
-            census.progress.reconciled()
-                && census.config_sha256 == current
-                && census
-                    .connections
-                    .iter()
-                    .all(|tally| tally.id != binding.connection_id.as_str())
-        });
-        Some(released)
+        let absent = config.connection(&binding.connection_id).is_none();
+        let id = binding.connection_id.as_str();
+        Some(read(state).is_some_and(|census| released(&census, &current, id, absent)))
     })
 }
 

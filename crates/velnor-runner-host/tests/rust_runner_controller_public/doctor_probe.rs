@@ -28,6 +28,14 @@ fn launcher(world: &World) -> RustRunnerLauncher {
     )
 }
 
+fn guest_calls(world: &World) -> usize {
+    world
+        .events()
+        .iter()
+        .filter(|event| event.label == "orb" && event.text.contains("-m velnor"))
+        .count()
+}
+
 fn refused(world: &World, failure: RustRunnerFailure) {
     assert!(
         matches!(probe(world), Err(HostError::RustRunner(found)) if found == failure),
@@ -51,6 +59,18 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     world.list_machine_with_disk(CAP_GIB - 100)?;
     refused(&world, RustRunnerFailure::MachineShape);
     world.list_machine_with_disk(CAP_GIB)?;
+
+    world.configure_orb("FAKE_ORB_SLOW_GUEST_MS=3000\n")?;
+    let before = guest_calls(&world);
+    let started = Instant::now();
+    refused(&world, RustRunnerFailure::OrbTimeout);
+    assert!(started.elapsed() < BUDGET + Duration::from_millis(1500));
+    assert_eq!(guest_calls(&world) - before, 2);
+    world.configure_orb("FAKE_ORB_SLOW_GUEST_MS=500\n")?;
+    let before = guest_calls(&world);
+    assert!(probe(&world).is_ok());
+    assert_eq!(guest_calls(&world) - before, 2);
+    world.configure_orb("")?;
 
     let listing = world.root.join("list.json");
     let machines = std::fs::read_to_string(&listing)?;

@@ -156,7 +156,10 @@ pub(super) async fn start(
             return Ok(Started::Shutdown);
         }
         if let Some(wedged) = &swept {
-            cx.settle(super::publish::swept_tallies(&pending, wedged));
+            cx.settle(
+                super::publish::swept_tallies(&pending, wedged),
+                u32::try_from(wedged.len()).unwrap_or(u32::MAX),
+            );
         }
         if held && let Some(exit) = retry_pause(cx, shutdown, &pending).await {
             return Ok(exit);
@@ -345,7 +348,7 @@ async fn renew_admins(pending: &[Pending], sessions: Vec<OpenSession>) -> Vec<Op
             return session;
         };
         let (pat, binding) = (connection.pat.clone(), connection.binding.clone());
-        match blocking(move || github::renew_admin(&pat, &binding)).await {
+        match blocking(move || github::renew_closing_admin(&pat, &binding)).await {
             Ok(admin) => (admin, session.1, session.2, session.3),
             Err(error) => {
                 eprintln!("rust-runner admin renewal held: {error}");

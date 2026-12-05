@@ -33,6 +33,7 @@ fn write_census(state: &Path, updated: u64, admitting: bool, request: Option<&st
         "updated_unix_ms": updated,
         "drain": null,
         "progress": "reconciled",
+        "occupied": 0,
         "connections": [{
             "id": "conn-test-1", "slots": 0, "drain": null,
             "request": request, "admitting": admitting,

@@ -41,6 +41,8 @@ mod failure;
 mod faults;
 #[path = "rust_runner_controller_public/fixtures.rs"]
 mod fixtures;
+#[path = "rust_runner_controller_public/global_drain.rs"]
+mod global_drain;
 #[path = "rust_runner_controller_public/harness.rs"]
 mod harness;
 #[path = "rust_runner_controller_public/heartbeat.rs"]
@@ -65,6 +67,8 @@ mod retire;
 mod runners;
 #[path = "rust_runner_controller_public/scope.rs"]
 mod scope;
+#[path = "rust_runner_controller_public/serving_renewal.rs"]
+mod serving_renewal;
 #[path = "rust_runner_controller_public/session_401.rs"]
 mod session_401;
 #[path = "rust_runner_controller_public/session_failing.rs"]
@@ -331,6 +335,18 @@ macro_rules! public_tests {
 }
 
 public_tests! {
+    rust_runner_detach_of_a_replaced_connection_does_not_wait_for_the_held_replacement
+        => claimant::held_replacement,
+    rust_runner_detach_of_a_connection_that_is_still_configured_never_deletes
+        => claimant::still_configured,
+    rust_runner_global_drain_counts_a_wedged_job_dir_when_no_connection_is_listed
+        => global_drain::wedged,
+    rust_runner_global_drain_proves_a_clean_host_without_connections => global_drain::clean,
+    rust_runner_startup_close_renews_the_admin_token_after_a_visibility_change
+        => startup::close_renews_the_admin_token_after_a_visibility_change,
+    rust_runner_startup_close_refuses_a_repository_with_another_id
+        => startup::close_refuses_a_repository_with_another_id,
+    rust_runner_serving_renewal_keeps_the_visibility_check => serving_renewal::run,
     rust_runner_swept_census_waits_for_the_clear_of_a_connection => swept_clear::run,
     rust_runner_swept_census_does_not_list_a_connection_whose_set_step_failed_transiently
         => swept_clear::transient_set_failure,

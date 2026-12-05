@@ -57,7 +57,12 @@ impl Run<'_> {
                 admitting: self.connection_open(index),
             })
             .collect();
-        if let Err(error) = census::publish(&self.cx.state, &self.cx.config_sha256, held) {
+        if let Err(error) = census::publish(
+            &self.cx.state,
+            &self.cx.config_sha256,
+            held,
+            self.slots.occupied(),
+        ) {
             eprintln!("rust-runner census held: {error}");
         }
     }
