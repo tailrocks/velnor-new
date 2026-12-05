@@ -14,7 +14,11 @@ pub(super) fn staging(path: &Path) -> Result<(), CiError> {
 
 pub(super) fn untracked(path: &Path, role: &str) -> Result<(), CiError> {
     let root = std::env::current_dir().map_err(|error| CiError::new(error.to_string()))?;
-    let tracked = super::inputs::tracked_paths(&root)?;
+    untracked_at(&root, path, role)
+}
+
+pub(super) fn untracked_at(root: &Path, path: &Path, role: &str) -> Result<(), CiError> {
+    let tracked = super::inputs::tracked_paths(root)?;
     let destination = resolve(path)?;
     for path in tracked.paths {
         let full = tracked.top.join(path);

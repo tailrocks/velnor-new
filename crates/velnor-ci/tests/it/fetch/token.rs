@@ -41,6 +41,25 @@ fn the_token_reaches_only_the_real_cargo_and_git_and_is_revoked_after_the_fetch(
 }
 
 #[test]
+fn git_under_the_token_never_follows_a_redirect() -> TestResult {
+    let fixture = Fixture::new("fetch-redirects", 0)?;
+    let root = fs::canonicalize(fixture.repo.root())?;
+    let out = root.join("log/redirects.out");
+    script(
+        &root.join("trusted/bin/cargo"),
+        &format!(
+            "/usr/bin/git config --get http.followRedirects > {out} 2>&1; echo \"status=$?\" >> {out}",
+            out = out.display()
+        ),
+    )?;
+    let api = serve(204)?;
+    let output = fixture.run(&api, Some(TOKEN), None);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fixture.log("redirects.out"), "false\nstatus=0\n");
+    Ok(())
+}
+
+#[test]
 fn a_malformed_api_url_still_runs_the_fetch_and_reports_the_missing_revocation() -> TestResult {
     let fixture = Fixture::new("fetch-bad-api", 0)?;
     let api = serve(204)?;

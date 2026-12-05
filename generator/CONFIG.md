@@ -815,7 +815,7 @@ bins = [{ package = "velnor-runner-attestation", bin = "velnor-runner-attestatio
 include = ["LICENSE", "NOTICE"]
 ```
 
-`bins` lists further binaries of the same release root. Each entry names a `bin` and optionally its `package`, which defaults to the entry's package. They are built by the same `cargo build` command as the main binary. `include` lists tracked files, as paths relative to the repository root, that are copied into the asset.
+`bins` lists further binaries of the same release root. Each entry names a `bin` and optionally its `package`, which defaults to the entry's package. The same build command builds these and the main binary. `include` lists tracked files, as paths relative to the repository root, that are copied into the asset.
 
 Every entry lands at the top level of the asset, flat and by its file name: the main binary, then `bins` in the order written, then `include` in the order written. This is the layout of the old engine's `velnor-host` release. A `bin` or file name that appears twice, an `include` path that is absolute, starts with `-`, contains `..` or a character other than letters, digits, `.`, `_`, `-` and `/`, a `bin` that no package of the root builds, and an expression in any value are refused at generation. A listed file that is missing from the checkout fails the build job, not generation.
 
@@ -833,6 +833,8 @@ Both keys are absent by default, and then the generated workflow is byte-identic
 ## Release binary asset format
 
 `format` in a `[[binaries]]` table of `.velnor/release.toml` selects what the release job uploads for that binary. It is `"archive"` by default: one `<bin>-<target-triple>.tar.gz` for each platform plus the `SHA256SUMS` file.
+
+A musl Linux target builds with cargo-zigbuild, so mise.toml and mise.lock must pin `zig` and `cargo-zigbuild` for each runner that builds one, and generation refuses a release without them; a gnu Linux target builds with `cargo build` on the runner of its architecture and needs no pins.
 
 | Platform | Archive asset (default, musl) | Runner |
 |---|---|---|
@@ -892,7 +894,7 @@ smoke = true
 commit_file = true
 ```
 
-- `target = "musl"` builds `<arch>-unknown-linux-musl` for the linux platforms of a raw binary, with the musl C compiler installed, so the executable is static. `macos-arm64` keeps `aarch64-apple-darwin`. The default for raw stays `"gnu"`. `target = "musl"` is refused without a linux platform. The archive format accepts `target` too and defaults to musl.
+- `target = "musl"` builds `<arch>-unknown-linux-musl` for the linux platforms of a raw binary, with cargo-zigbuild, so the executable is static. `macos-arm64` keeps `aarch64-apple-darwin`. The default for raw stays `"gnu"`. `target = "musl"` is refused without a linux platform. The archive format accepts `target` too and defaults to musl.
 - `smoke = true` adds two steps to each build job after packing, for the main binary of each platform: `./<asset> --version`, then `./<asset> check-tag "$TAG"`, where `TAG` is the tag the release records for the package. The binary must implement `check-tag <tag>`, which fails when the tag does not name the version of the binary. With the archive format the same two steps run the built binary from the Cargo target folder before it is packed. The build job holds `contents: read` and no secret.
 - `commit_file = true` adds a `COMMIT` asset holding the commit the tag is on. The `sums-<package>` job writes it before `SHA256SUMS`, so `SHA256SUMS` lists it, an attested release attests and verifies it, and `velnor-ci release publish` uploads it.
 
@@ -1125,6 +1127,7 @@ The `release-pr` job's `permissions:` shows `contents: read`, but it mints a Git
 - `roots` is the list of Cargo root folders that the release reads. It is `["."]` by default. Each root is a relative folder with no leading `/` or `-` and no empty, `.` or `..` part. `"."` alone is the repository root. An expression is refused.
 - `after` is the list of workflow names that the release follows with `workflow_run`. It is `["CI"]` by default. The list may not be empty or hold a blank name, and a name that no workflow has is an error.
 - `pr_only_checks` is a list of required checks that run only on pull requests. The release gate does not wait for them on the tagged commit. Each name must be a required check of the default branch, and each name is listed once; blank and repeated names are refused. It is refused together with `family_required_checks = false`.
+- `zigbuild_tools_task` names a mise task of `mise.toml` whose `tools` table pins `zig` and `cargo-zigbuild` to exact versions. Without it, the musl build jobs take both tools from the top-level `[tools]` of `mise.toml`, which every job installs with the other pinned tools. With it, the top-level `[tools]` stays free of both. Each musl build job runs the ordinary locked tool install, then `mise install --locked` for only the two selected versions, and runs the compile as `mise exec` of those two versions around `cargo zigbuild`, because the `cargo` wrapper of mbx drops a tool that mise does not know from the configuration. Generation requires a `mise.lock` entry of each selected version, with a URL and a checksum, for every runner that builds a musl target. The task never runs, and its other tools are ignored. A task that `mise.toml` does not define, a missing tool and a version that is not exact are refused. In both routes, generation refuses `settings.lockfile = false`, because the locked install needs the lockfile.
 
 ## Release binaries and their Cargo profile
 
@@ -1138,7 +1141,7 @@ platforms = ["linux-x64", "linux-arm64", "macos-arm64"]
 profile = "release-tools"
 ```
 
-`profile` is optional and per binary. When it is unset, the build step runs `cargo build --release` and the pack step reads `target/<triple>/release/`. When it is set, the build step runs `cargo build --profile <profile>` instead of `--release`, and the pack step reads `target/<triple>/<profile>/` (under the root's own `target` folder for a root other than `.`). The checksum and publish jobs read only the packed archives, so they do not depend on the profile. A binary that sets no `profile` keeps `--release` even when another binary in the same file sets one.
+`profile` is optional and per binary. When it is unset, the build step runs the selected build command (`cargo zigbuild` or `cargo build`) with `--release` and the pack step reads `target/<triple>/release/`. When it is set, the build step passes `--profile <profile>` to that command instead of `--release`, and the pack step reads `target/<triple>/<profile>/` (under the root's own `target` folder for a root other than `.`). The checksum and publish jobs read only the packed archives, so they do not depend on the profile. A binary that sets no `profile` keeps `--release` even when another binary in the same file sets one.
 
 Use it when a binary needs settings that `[profile.release]` must not carry, such as a size-tuned `opt-level`, thin LTO, `strip` and `panic = "abort"` kept for a few tools in a workspace whose other members stay at the release defaults. Declare the profile in the workspace root `Cargo.toml` with `inherits = "release"`.
 
