@@ -9,7 +9,7 @@ use velnor_model::{
     TargetKind,
 };
 use velnor_release::{
-    ReleaseFiles, ReleasePlan, check_publish_budget, ruleset_drift, ruleset_json,
+    ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
 };
 use velnor_render::{MiseBinary, Owner, owner_of, render_release_with_mise};
 use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
@@ -17,6 +17,15 @@ use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
 use crate::GenerateError;
 
 pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
+pub const UBUNTU_2604_HELPER: (u64, u64, u64) = (0, 1, 125);
+
+pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
+    if helper.version().at_least(UBUNTU_2604_HELPER) {
+        ReleaseRunners::Ubuntu2604
+    } else {
+        ReleaseRunners::BelowHelperGate
+    }
+}
 
 fn check_macho_helper(
     plan: &ReleasePlan,
@@ -60,7 +69,8 @@ pub(crate) fn release_workflow(
         return Err(GenerateError::ReleaseToolchainPath);
     }
     let reality = Reality { facts, generated };
-    let plan = read_plan(&release_files(view, Some(&reality))?)?;
+    let mut plan = read_plan(&release_files(view, Some(&reality))?)?;
+    plan.runners = release_runners(helper);
     if plan.zigbuild_tools.is_some() && !facts.config.images.is_empty() {
         return Err(GenerateError::ZigbuildTaskWithImages);
     }

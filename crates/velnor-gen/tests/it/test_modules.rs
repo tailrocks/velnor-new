@@ -122,6 +122,7 @@ mod image_config;
 mod image_config_checks;
 mod image_follow_ups;
 mod image_publish_flow;
+mod image_runner_gate;
 mod image_workflow;
 mod inputs;
 mod inputs_audit_pin;

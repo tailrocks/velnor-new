@@ -7,7 +7,7 @@ use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan, TAG_JOB_BASE_MINUTES, 
 use crate::install_steps::install_tools;
 use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
 use crate::release_binaries::{
-    BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, target, upload,
+    BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, runner_of, upload,
 };
 use crate::release_checks::tag_needs;
 use crate::release_context::{BuildContext, Private, private_mbx_store};
@@ -142,7 +142,7 @@ fn versions_job(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) -> 
         timeout_minutes: TAG_JOB_BASE_MINUTES,
         steps,
         environment: None,
-        ..after_the_gate_with(VERSIONS_JOB, source.passed)
+        ..after_the_gate_with(VERSIONS_JOB, source.passed, source.runners)
     }
 }
 
@@ -215,7 +215,7 @@ fn tag_job(
                 format_args!("{before}*{after}")
             )
         }),
-        ..after_the_gate_with("family", source.passed)
+        ..after_the_gate_with("family", source.passed, source.runners)
     }
 }
 
@@ -228,7 +228,7 @@ fn build(
     mbx: bool,
     zigbuild_tools: Option<&ZigbuildTools>,
 ) -> RenderedJob {
-    let (runner, _) = target(platform, binary);
+    let runner = runner_of(platform, binary, source.runners);
     let reference = format!("refs/tags/${{{{ {TAG_OUTPUT} }}}}");
     let tag = format!("${{{{ {TAG_OUTPUT} }}}}");
     let check = RenderedStep {

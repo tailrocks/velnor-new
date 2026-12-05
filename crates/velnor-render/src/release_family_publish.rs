@@ -4,7 +4,6 @@
 use velnor_model::HelperRelease;
 use velnor_release::{BinaryPlan, FamilyPlan, RELEASE_APP_SLUG, ReleasePlan};
 
-use crate::release::HOSTED_RUNNER;
 use crate::release_assets::{COMMIT_FILE, bind_version, published_files, read_version, word};
 use crate::release_attest::{listed_verification_step, provenance, verification_steps};
 use crate::release_binaries::{
@@ -151,7 +150,7 @@ pub(crate) fn sums(plan: &ReleasePlan, family: &FamilyPlan, source: &Source) -> 
         } else {
             Vec::new()
         },
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_builds("sums-family", plan, builds(plan), source)
@@ -187,7 +186,7 @@ pub(crate) fn verify(
     bind_version(&mut steps);
     RenderedJob {
         permissions: permissions(&[("attestations", "read")]),
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_family("verify-family", vec!["sums-family".to_owned()], source)
@@ -236,7 +235,7 @@ pub(crate) fn publish(
     };
     RenderedJob {
         permissions: permissions(&[("contents", "write")]),
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_family(

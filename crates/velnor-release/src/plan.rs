@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::target::MACOS_RUNNER;
-use crate::{BuildPath, ReleaseTarget};
+use crate::{BuildPath, ReleaseRunners, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
@@ -110,6 +110,7 @@ pub struct ReleasePlan {
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
     pub zigbuild_tools: Option<ZigbuildTools>,
+    pub runners: ReleaseRunners,
 }
 
 pub(crate) fn read_all(files: &[(String, String)]) -> Result<Vec<RootConfig>, String> {
@@ -203,11 +204,11 @@ impl BinaryPlan {
     }
 
     #[must_use]
-    pub fn runner(&self, target: ReleaseTarget) -> &'static str {
+    pub fn runner(&self, target: ReleaseTarget, runners: ReleaseRunners) -> &'static str {
         if self.on_macos_runner(target) {
             MACOS_RUNNER
         } else {
-            target.runner()
+            target.runner(runners)
         }
     }
 
@@ -228,7 +229,7 @@ impl ReleasePlan {
         let mut runners = Vec::new();
         for binary in &self.binaries {
             for target in &binary.platforms {
-                let runner = binary.runner(*target);
+                let runner = binary.runner(*target, self.runners);
                 if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
                     runners.push(runner);
                 }
@@ -321,6 +322,7 @@ impl ReleasePlan {
             release_plz_sha256: release_plz.sha256,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
             zigbuild_tools,
+            runners: ReleaseRunners::Ubuntu2604,
         })
     }
 }

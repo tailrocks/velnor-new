@@ -6,7 +6,7 @@ use velnor_release::{
     BinaryFormat, BinaryPlan, Checksum, asset_name_uses_version, expand_asset_name,
 };
 
-use crate::release_binaries::{command, target};
+use crate::release_binaries::{command, triple_of};
 use crate::release_binary_sums::BINARY_SUMS_FILE;
 use crate::release_raw::bin_names;
 use crate::release_steps::{shell_word, variables};
@@ -27,14 +27,14 @@ pub(crate) fn versioned(binary: &BinaryPlan) -> bool {
 pub(crate) fn stem(binary: &BinaryPlan, bin: &str, platform: ReleaseTarget) -> String {
     match &binary.asset_name {
         None => match binary.format {
-            BinaryFormat::Archive => format!("{bin}-{}", target(platform, binary).1),
+            BinaryFormat::Archive => format!("{bin}-{}", triple_of(platform, binary)),
             BinaryFormat::Raw => format!("{bin}-{}", platform.file_suffix()),
         },
         Some(template) => expand_asset_name(
             template,
             bin,
             platform.file_suffix(),
-            target(platform, binary).1,
+            triple_of(platform, binary),
             VERSION_REFERENCE,
         ),
     }
