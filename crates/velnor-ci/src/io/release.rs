@@ -25,7 +25,7 @@ use crate::release_family::{family_tag, lines, require_pushed, tag_of, version_o
 use crate::release_listed::{Listing, listing};
 use crate::release_preflight::check_release_source;
 use crate::release_published::check_published_tagged;
-use crate::release_recover::recover;
+use crate::release_recover::Recovery;
 use crate::rulesets::check_tag_rulesets;
 use velnor_release::expected_releases;
 
@@ -86,15 +86,15 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
         if let Some(app) = &args.app {
             let (token, listing) = recovery_token(app)?;
             let drafts = HttpGitHub::new(super::api_url(), token, DEFAULT_TIMEOUT);
-            tags.extend(recover(
-                &github,
-                &drafts,
+            let recovery = Recovery {
+                github: &github,
+                drafts: &drafts,
                 listing,
-                &repo,
+                repo: &repo,
                 app,
-                &expected(&args.config)?,
-                &tags,
-            )?);
+                verified,
+            };
+            tags.extend(recovery.recover(&expected(&args.config)?, &tags)?);
         }
         lines.push_str(&tag_lines(&tags));
         lines.push_str(&tagged_commits(&github, &repo, verified, &tags)?);

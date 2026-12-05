@@ -9,8 +9,8 @@ use velnor_ci::error::CiError;
 use velnor_ci::github::{GitHub, release_by_tag_path, tag_ref_path};
 use velnor_ci::release::PlainName;
 use velnor_ci::release_family::GitHubPost;
-use velnor_ci::release_notes::ReleaseDraft;
-use velnor_ci::release_recover::{DraftListing, Expected, recover};
+use velnor_ci::release_notes::{ReleaseDraft, Underivable};
+use velnor_ci::release_recover::{DraftListing, Expected, Recovery};
 
 use crate::support::{FakeGitHub, repo};
 
@@ -29,10 +29,18 @@ fn tag(text: &str) -> PlainName {
     PlainName::tag(text).unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-fn wanted(tag: &str, draft: Result<ReleaseDraft, String>) -> Expected {
+fn wanted(tag: &str, draft: Result<ReleaseDraft, Underivable>) -> Expected {
     Expected {
         tag: tag.to_owned(),
+        lead: true,
         draft,
+    }
+}
+
+fn cannot(reason: &str, prerelease: bool) -> Underivable {
+    Underivable {
+        reason: reason.to_owned(),
+        prerelease,
     }
 }
 
@@ -110,6 +118,17 @@ fn run_with(
     expected: &BTreeMap<String, Expected>,
     creator: &str,
 ) -> (Found, Posted) {
+    run_verified(fake, listing, recorded, expected, creator, SHA)
+}
+
+fn run_verified(
+    fake: &FakeGitHub,
+    listing: DraftListing,
+    recorded: &[(&str, &str)],
+    expected: &BTreeMap<String, Expected>,
+    creator: &str,
+    verified: &str,
+) -> (Found, Posted) {
     let recorded = recorded
         .iter()
         .map(|(package, tag_name)| (name(package), tag(tag_name)))
@@ -119,15 +138,15 @@ fn run_with(
         creator,
         posted: Mutex::new(Vec::new()),
     };
-    let found = recover(
-        fake,
-        &drafts,
+    let found = Recovery {
+        github: fake,
+        drafts: &drafts,
         listing,
-        &repo(),
-        &name("velnor-release"),
-        expected,
-        &recorded,
-    )
+        repo: &repo(),
+        app: &name("velnor-release"),
+        verified,
+    }
+    .recover(expected, &recorded)
     .map(|found| {
         found
             .iter()
@@ -214,6 +233,7 @@ fn a_tag_with_no_release_at_all_gets_a_draft_the_app_creates_when_the_listing_is
             "/repos/tailrocks/velnor-new/releases".to_owned(),
             json!({
                 "tag_name": "app-v1.0.0",
+                "target_commitish": SHA,
                 "name": "app-v1.0.0",
                 "body": "app notes",
                 "draft": true,
@@ -221,6 +241,53 @@ fn a_tag_with_no_release_at_all_gets_a_draft_the_app_creates_when_the_listing_is
             })
         )]
     );
+}
+
+#[test]
+fn two_packages_sharing_one_orphan_tag_get_one_draft_with_the_lead_notes_and_both_are_recorded() {
+    let mut fake = FakeGitHub::default();
+    unpublished(&mut fake, "app-v1.0.0", &[]);
+    let mut follower = wanted("app-v1.0.0", Ok(notes("follower notes")));
+    follower.lead = false;
+    let shared = BTreeMap::from([
+        ("app".to_owned(), follower),
+        (
+            "tools".to_owned(),
+            wanted("app-v1.0.0", Ok(notes("lead notes"))),
+        ),
+    ]);
+    let (found, posted) = run_with(&fake, DraftListing::Complete, &[], &shared, APP);
+    assert_eq!(
+        found,
+        Ok(vec![
+            ("app".to_owned(), "app-v1.0.0".to_owned()),
+            ("tools".to_owned(), "app-v1.0.0".to_owned()),
+        ])
+    );
+    let bodies: Vec<&Value> = posted.iter().map(|(_, sent)| &sent["body"]).collect();
+    assert_eq!(bodies, [&json!("lead notes")]);
+}
+
+#[test]
+fn an_orphan_tag_on_another_commit_creates_no_draft_and_halts() {
+    let mut fake = FakeGitHub::default();
+    unpublished(&mut fake, "app-v1.0.0", &[]);
+    let elsewhere = "3333333333333333333333333333333333333333";
+    let (found, posted) = run_verified(
+        &fake,
+        DraftListing::Complete,
+        &[("tools", "tools-v2.0.0")],
+        &expected(),
+        APP,
+        elsewhere,
+    );
+    assert_eq!(
+        found,
+        Err(format!(
+            "tag app-v1.0.0 is on {SHA}, not on the verified commit {elsewhere}; release pull requests must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit"
+        ))
+    );
+    assert_eq!(posted, []);
 }
 
 #[test]
@@ -232,7 +299,7 @@ fn an_orphan_tag_whose_notes_cannot_be_derived_is_refused_with_the_manual_remedy
         "app".to_owned(),
         wanted(
             "app-v1.0.0",
-            Err("CHANGELOG.md has no section for 1.0.0".to_owned()),
+            Err(cannot("CHANGELOG.md has no section for 1.0.0", true)),
         ),
     );
     let (found, posted) = run_with(
@@ -248,7 +315,7 @@ fn an_orphan_tag_whose_notes_cannot_be_derived_is_refused_with_the_manual_remedy
         "{said}"
     );
     assert!(
-        said.contains("gh release create app-v1.0.0 --draft"),
+        said.contains("gh release create app-v1.0.0 --draft --prerelease --title app-v1.0.0"),
         "{said}"
     );
     assert_eq!(posted, []);

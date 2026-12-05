@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 
 use crate::error::CiError;
 use crate::release::PlainName;
-use crate::release_notes::release_draft;
+use crate::release_notes::{release_draft, releases};
 use crate::release_recover::{DraftListing, Expected};
+use velnor_model::{RepoPath, RustMetadata};
 use velnor_release::{DEFAULT_RELEASE_APP_SLUG, ExpectedRelease, expected_releases};
 
 const RECOVERY_TOKEN_VARIABLE: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
@@ -49,31 +50,7 @@ pub(super) fn expected(configs: &[PathBuf]) -> Result<BTreeMap<String, Expected>
     for release in
         expected_releases(&files, &known.metadata, &known.versions).map_err(CiError::new)?
     {
-        let folders: Vec<&str> = known
-            .metadata
-            .values()
-            .flat_map(|workspace| &workspace.members)
-            .filter(|member| member.name.as_str() == release.package)
-            .map(|member| {
-                member
-                    .manifest
-                    .as_str()
-                    .rsplit_once('/')
-                    .map_or(".", |(dir, _)| dir)
-            })
-            .collect();
-        let draft = match folders.as_slice() {
-            [folder] => draft(&top, &files, &release, folder),
-            _ => Err(format!(
-                "{} workspace members are named {}",
-                folders.len(),
-                release.package
-            )),
-        };
-        let wanted = Expected {
-            tag: release.tag.clone(),
-            draft,
-        };
+        let wanted = wanted(&top, &files, &known.metadata, &release);
         if let Some(other) = tags.insert(release.package.clone(), wanted) {
             return Err(CiError::new(format!(
                 "package {} is released as {} and as {}",
@@ -84,23 +61,61 @@ pub(super) fn expected(configs: &[PathBuf]) -> Result<BTreeMap<String, Expected>
     Ok(tags)
 }
 
-fn draft(
+fn wanted(
     top: &Path,
     files: &[(String, String)],
+    metadata: &BTreeMap<RepoPath, RustMetadata>,
     release: &ExpectedRelease,
-    folder: &str,
-) -> Result<crate::release_notes::ReleaseDraft, String> {
-    let (_, config) = files
+) -> Expected {
+    let folders: Vec<&str> = metadata
+        .values()
+        .flat_map(|workspace| &workspace.members)
+        .filter(|member| member.name.as_str() == release.package)
+        .map(|member| {
+            member
+                .manifest
+                .as_str()
+                .rsplit_once('/')
+                .map_or(".", |(dir, _)| dir)
+        })
+        .collect();
+    let folder = match folders.as_slice() {
+        [folder] => Ok(*folder),
+        _ => Err(format!(
+            "{} workspace members are named {}",
+            folders.len(),
+            release.package
+        )),
+    };
+    let config = folder
+        .as_ref()
+        .ok()
+        .and_then(|folder| config_covering(files, folder));
+    let draft = match (&folder, config) {
+        (Ok(folder), Some(config)) => {
+            release_draft(config, &release.package, &release.version, || {
+                read_changelog(top, folder)
+            })
+        }
+        (Ok(folder), None) => Err(format!("no release-plz.toml covers {folder}").into()),
+        (Err(reason), _) => Err(reason.clone().into()),
+    };
+    Expected {
+        tag: release.tag.clone(),
+        lead: config.is_none_or(|config| releases(config, &release.package)),
+        draft,
+    }
+}
+
+fn config_covering<'a>(files: &'a [(String, String)], folder: &str) -> Option<&'a str> {
+    files
         .iter()
         .filter(|(file, _)| {
             let root = file.rsplit_once('/').map_or(".", |(root, _)| root);
             root == "." || folder == root || folder.starts_with(&format!("{root}/"))
         })
         .max_by_key(|(file, _)| file.len())
-        .ok_or_else(|| format!("no release-plz.toml covers {folder}"))?;
-    release_draft(config, &release.package, &release.version, || {
-        read_changelog(top, folder)
-    })
+        .map(|(_, config)| config.as_str())
 }
 
 fn read_changelog(top: &Path, folder: &str) -> Result<String, String> {

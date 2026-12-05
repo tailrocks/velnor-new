@@ -26,7 +26,7 @@ struct Api {
     posts: Arc<Mutex<Vec<(String, String, Value)>>>,
 }
 
-fn serve() -> Api {
+fn serve(app_commit: &str) -> Api {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
     let url = format!(
         "http://{}",
@@ -37,7 +37,14 @@ fn serve() -> Api {
     let repo = repo();
     let refs: BTreeMap<String, String> = ["app-v0.1.0", "tools-v0.1.0"]
         .iter()
-        .map(|tag| (tag_ref_path(&repo, tag), commit(MERGE)))
+        .map(|tag| {
+            let sha = if tag.starts_with("app") {
+                app_commit
+            } else {
+                MERGE
+            };
+            (tag_ref_path(&repo, tag), commit(sha))
+        })
         .collect();
     let posts = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&posts);
@@ -136,7 +143,7 @@ fn changelog(version: &str) -> String {
 fn an_orphan_tag_under_a_custom_app_gets_a_draft_that_the_record_step_outputs() {
     let checkout = checkout(&changelog("0.1.0"));
     let output = checkout.0.join("github-output");
-    let api = serve();
+    let api = serve(MERGE);
     let result = record(&checkout, &api, &output);
     assert_eq!(result.status.code(), Some(0), "{result:?}");
     assert_eq!(
@@ -151,6 +158,7 @@ fn an_orphan_tag_under_a_custom_app_gets_a_draft_that_the_record_step_outputs() 
             format!("Bearer {TOKEN}"),
             json!({
                 "tag_name": "app-v0.1.0",
+                "target_commitish": MERGE,
                 "name": "app-v0.1.0",
                 "body": NOTES,
                 "draft": true,
@@ -171,7 +179,7 @@ fn an_orphan_tag_under_a_custom_app_gets_a_draft_that_the_record_step_outputs() 
 fn a_rerun_records_the_draft_it_created_instead_of_creating_another() {
     let checkout = checkout(&changelog("0.1.0"));
     let output = checkout.0.join("github-output");
-    let api = serve();
+    let api = serve(MERGE);
     assert_eq!(record(&checkout, &api, &output).status.code(), Some(0));
     fs::remove_file(&output).ok();
     let again = record(&checkout, &api, &output);
@@ -185,10 +193,29 @@ fn a_rerun_records_the_draft_it_created_instead_of_creating_another() {
 }
 
 #[test]
+fn an_orphan_tag_on_another_commit_creates_no_draft_and_records_nothing() {
+    let elsewhere = "3333333333333333333333333333333333333333";
+    let checkout = checkout(&changelog("0.1.0"));
+    let output = checkout.0.join("github-output");
+    let api = serve(elsewhere);
+    let result = record(&checkout, &api, &output);
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let said = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        said.contains(&format!(
+            "tag app-v0.1.0 is on {elsewhere}, not on the verified commit {MERGE}"
+        )),
+        "{said}"
+    );
+    assert_eq!(api.posts.lock().map_or(1, |posts| posts.len()), 0);
+    assert_eq!(fs::read_to_string(&output).unwrap_or_default(), "");
+}
+
+#[test]
 fn an_orphan_tag_without_a_changelog_section_halts_and_names_the_manual_remedy() {
     let checkout = checkout(&changelog("0.2.0"));
     let output = checkout.0.join("github-output");
-    let api = serve();
+    let api = serve(MERGE);
     let result = record(&checkout, &api, &output);
     assert_eq!(result.status.code(), Some(1), "{result:?}");
     let said = String::from_utf8_lossy(&result.stderr);
