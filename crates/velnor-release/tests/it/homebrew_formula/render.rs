@@ -4,7 +4,7 @@
 use velnor_release::homebrew::{MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string};
 use velnor_release::{FormulaConfig, HomebrewError, ReleaseTarget};
 
-use super::{TASKROCK_EXPECTED, config, facts, render_taskrock, tap, taskrock, taskrock_metadata};
+use super::{config, facts, render_taskrock, tap, taskrock, taskrock_expected, taskrock_metadata};
 use crate::fixture::TestResult;
 
 fn render(formula: &FormulaConfig, release: &ReleaseFacts) -> Result<String, HomebrewError> {
@@ -204,7 +204,7 @@ fn a_platform_missing_from_the_release_facts_is_left_out_not_invented() -> TestR
     let mut release = facts(&formula, "v0.4.1", "0.4.1");
     release.archives.remove(&ReleaseTarget::MacosX64);
     let rendered = render(&formula, &release)?;
-    assert_ne!(rendered, TASKROCK_EXPECTED);
+    assert_ne!(rendered, taskrock_expected());
     assert!(!rendered.contains("x86_64-apple-darwin"));
     Ok(())
 }

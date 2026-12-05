@@ -5,7 +5,7 @@ use velnor_release::homebrew::{Decision, Existing, decide};
 use velnor_release::{FormulaConfig, HomebrewError};
 
 use super::{
-    TASKROCK_EXPECTED, VELNOR_GEN_EXPECTED, identity, no_version, taskrock, velnor_gen, version,
+    identity, no_version, taskrock, taskrock_expected, velnor_gen, velnor_gen_expected, version,
 };
 
 fn sentinel_text(tag: &str) -> String {
@@ -20,17 +20,17 @@ fn sentinel_text(tag: &str) -> String {
 fn the_documented_formulas_are_classified_with_the_release_they_name() {
     let (taskrock, velnor_gen) = (taskrock(), velnor_gen());
     assert_eq!(
-        Existing::classify(TASKROCK_EXPECTED, &taskrock),
+        Existing::classify(&taskrock_expected(), &taskrock),
         Ok(Existing::Present(
             identity("v0.4.1", "0.4.1"),
-            TASKROCK_EXPECTED.to_owned()
+            taskrock_expected()
         ))
     );
     assert_eq!(
-        Existing::classify(VELNOR_GEN_EXPECTED, &velnor_gen),
+        Existing::classify(&velnor_gen_expected(), &velnor_gen),
         Ok(Existing::Present(
             identity("tools-v0.1.118", "0.1.118"),
-            VELNOR_GEN_EXPECTED.to_owned()
+            velnor_gen_expected()
         ))
     );
 }
@@ -38,8 +38,10 @@ fn the_documented_formulas_are_classified_with_the_release_they_name() {
 #[test]
 fn a_formula_text_that_is_not_one_consistent_release_is_refused() {
     let (taskrock, velnor_gen) = (taskrock(), velnor_gen());
-    let stable = TASKROCK_EXPECTED;
-    let prefixed = VELNOR_GEN_EXPECTED;
+    let stable = taskrock_expected();
+    let stable = stable.as_str();
+    let prefixed = velnor_gen_expected();
+    let prefixed = prefixed.as_str();
     let first_url = "url \"https://github.com/tailrocks/taskrock/releases/download/v0.4.1/taskrock-aarch64-apple-darwin.tar.gz\"";
     let table: Vec<(&str, &FormulaConfig, String)> = vec![
         (

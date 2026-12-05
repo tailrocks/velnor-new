@@ -15,10 +15,22 @@ mod decide;
 mod identity;
 mod render;
 
-pub(super) const TASKROCK_EXPECTED: &str =
-    include_str!("../../../../velnor-ci/tests/it/data/homebrew/Formula/taskrock.rb");
-pub(super) const VELNOR_GEN_EXPECTED: &str =
-    include_str!("../../../../velnor-ci/tests/it/data/homebrew/Formula/velnor-gen.rb");
+fn formula_text(name: &str) -> String {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../velnor-ci/tests/it/data/homebrew/Formula/"
+    );
+    std::fs::read_to_string(format!("{path}{name}.rb"))
+        .unwrap_or_else(|e| unreachable!("expected formula {name}: {e}"))
+}
+
+pub(super) fn taskrock_expected() -> String {
+    formula_text("taskrock")
+}
+
+pub(super) fn velnor_gen_expected() -> String {
+    formula_text("velnor-gen")
+}
 
 const PLATFORMS: &str = "[formula.platforms]\nmacos-arm64 = \"{name}-aarch64-apple-darwin.tar.gz\"\nmacos-x64 = \"{name}-x86_64-apple-darwin.tar.gz\"\nlinux-arm64 = \"{name}-aarch64-unknown-linux-musl.tar.gz\"\nlinux-x64 = \"{name}-x86_64-unknown-linux-musl.tar.gz\"\n";
 
@@ -137,7 +149,7 @@ fn both_documented_formulas_render_byte_for_byte() -> TestResult {
         &facts(&taskrock, "v0.4.1", "0.4.1"),
         &taskrock_metadata(),
     )?;
-    assert_eq!(rendered, TASKROCK_EXPECTED);
+    assert_eq!(rendered, taskrock_expected());
     let velnor_gen = velnor_gen();
     let rendered = render_formula(
         &velnor_gen,
@@ -145,7 +157,7 @@ fn both_documented_formulas_render_byte_for_byte() -> TestResult {
         &facts(&velnor_gen, "tools-v0.1.118", "0.1.118"),
         &velnor_gen_metadata(),
     )?;
-    assert_eq!(rendered, VELNOR_GEN_EXPECTED);
+    assert_eq!(rendered, velnor_gen_expected());
     Ok(())
 }
 
