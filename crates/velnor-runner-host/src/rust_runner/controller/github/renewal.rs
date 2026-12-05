@@ -13,7 +13,7 @@ use crate::listen::map_listen;
 use crate::rust_runner::controller::connection::Service;
 use crate::scale_set::{open_binding_admin, open_removed_binding_admin};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::rust_runner::controller) enum Renewal {
     Visible,
     Identity,
@@ -62,4 +62,16 @@ pub(in crate::rust_runner::controller) fn refresh(
     let session = refresh_session(&mut transport, scale_set_id, session_id, &renewed.token)
         .map_err(map_listen)?;
     Ok((renewed, session))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Renewal, Service};
+
+    #[test]
+    fn only_a_serving_connection_renews_with_the_visibility_check() {
+        assert_eq!(Renewal::from(Service::Serving), Renewal::Visible);
+        assert_eq!(Renewal::from(Service::Retired), Renewal::Identity);
+        assert_eq!(Renewal::from(Service::Closed), Renewal::Identity);
+    }
 }
