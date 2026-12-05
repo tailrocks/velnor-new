@@ -18,6 +18,7 @@ fn assert_session_released(mock: &MockGithub) -> Result<()> {
     let deletes = mock.requests_to("DELETE", SESSION)?;
     assert_eq!(deletes.len(), 1);
     assert_eq!(deletes[0].query("sessionId"), Some(SESSION_ID));
+    assert!(mock.held_sessions().is_empty());
     Ok(())
 }
 

@@ -1363,11 +1363,14 @@ names `.` and `..` match only an alternative made of literal characters, and
 `*`, `?` and classes never match `/`. A `?` matches one UTF-16 code unit, as in
 JavaScript. Extraction does not restore the file modes recorded in the zip, so
 files are `0644` and directories `0755` under the usual `022` umask, as the
-pinned actions document. A regular file that already exists is opened and
-truncated in place, as the toolkit's write stream does, so it keeps its mode,
-owner and hard links, and a file the step may not write fails the step (EACCES).
-A symbolic link or another kind of file is replaced by a new file instead,
-where the toolkit would write through a link. A blob download follows up to 50 redirects (status 301, 302, 303, 307 or 308
+pinned actions document. A file that already exists is removed and created again, and a regular
+file keeps its mode. The toolkit's write stream truncates the file in place, so
+it keeps its owner and hard links; Velnor deliberately differs, because writing in
+place would write through a hard link to a file outside the destination. A regular
+file without owner-write permission fails the download with "refusing to replace a
+read-only file", as the toolkit's write stream fails on it (EACCES) for every user but root, which
+Velnor refuses too. A symbolic link is replaced by a new file too, where the toolkit
+would write through a link. A blob download follows up to 50 redirects (status 301, 302, 303, 307 or 308
 with a `Location`), as @actions/http-client 4.0.1 `lib/index.js:281-312` does,
 and a status outside that list is the final answer. A relative or unparsable
 `Location`, or one that is not HTTPS or carries credentials, fails the attempt,
@@ -1724,14 +1727,71 @@ and names the node's expression in the error
 ([MemoryCounter.cs:28](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Sdk/DTExpressions2/Expressions2/Sdk/MemoryCounter.cs#L28)).
 Velnor's counters for `format`, `toJSON` and wildcard projections use the same
 sizes and the same 10 MiB limit, and print the same
-`ConvertToExpression` text. Four behaviours differ:
+`ConvertToExpression` text. Velnor also keeps the expression-wide total, whose
+rules follow, and three behaviours differ:
 
-- **There is no expression-wide total.** The runner also adds every
-  intermediate result of an expression to one `EvaluationMemory`, which fails
-  against the same limit
-  ([EvaluationMemory.cs:82](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L82)).
-  Velnor checks each call on its own, so an expression whose calls each stay
-  under the limit but exceed it together succeeds.
+- **Every node's value is charged to one expression-wide total.** Velnor
+  creates one counter per `evaluate_expression`, `evaluate_condition` and
+  `evaluate_template`, as the runner creates one `EvaluationContext` per
+  [`Evaluate`](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L41-L77), and ports these rules at
+  `v2.338.2`:
+  - A node's level is 0 for the root and its container's level plus one
+    ([ExpressionNode.cs:86](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L86)). A node evaluates its
+    parameters before its own result is charged, so a result is charged after
+    its operands and a function's arguments sit one level below it.
+  - A node's core bytes are its result memory, else the size of the raw value,
+    else the size of the canonical value
+    ([ExpressionNode.cs:103](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L103)). A string is 26 plus
+    2 per UTF-16 unit and every other value is 24
+    ([EvaluationMemory.cs:86-102](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L86-L102)).
+  - A node whose result is a primitive with no raw wrapper trims the deeper
+    levels first ([ExpressionNode.cs:100](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L100)). The trim
+    subtracts and zeroes every level below the node's own
+    ([EvaluationMemory.cs:29-55](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L29-L55)), so a finished
+    subtree is released when its parent has a primitive result, while a sibling
+    at the same level is kept until a parent above it trims.
+  - A value read from a context or returned by `fromJSON` is a context-data
+    wrapper, which the runner keeps as `raw`
+    ([ExpressionUtility.cs:40-63](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L40-L63)). A primitive
+    wrapper is charged 24 for the wrapper without a trim, then the size of its
+    value
+    ([ExpressionNode.cs:104-111](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L104-L111)). So a 6,000,000-character
+    string read from `env.J` costs 24 plus 26 plus 12,000,000 at that node
+    alone. `fromJSON` returns a null result memory
+    ([FromJson.cs:15](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/FromJson.cs#L15)), so the string it reads is
+    charged at the node that produced its argument and its own result is
+    charged as a wrapper. Objects and arrays are charged 24 and are not trimmed
+    ([ExpressionUtility.cs:64-73](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L64-L73)).
+  - `And` and `Or` return the canonical `Value` of the operand that stopped
+    them, so that result loses its wrapper and is charged and trimmed as a
+    plain primitive
+    ([And.cs:33-48](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/And.cs#L33-L48)).
+  - A wildcard projection reports the bytes of its own counter, 24 for the
+    object plus 8 per element, as its result memory and does not trim
+    ([Index.cs:144](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L144),
+    [Index.cs:159-168](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L159-L168),
+    [Index.cs:194-203](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L194-L203)). A projection of a
+    filtered array reports 8 per element without the 24. Indexing a value that
+    is not a collection returns an empty filtered array or null with no result
+    memory ([Index.cs:55-62](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L55-L62)).
+  - The index operand is evaluated after the target and only when the target
+    is a collection, and a `*` operand is evaluated as the string `*` and
+    charged 28
+    ([Index.cs:245](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L245),
+    [Wildcard.cs:23-29](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Wildcard.cs#L23-L29)).
+  - A `format` call evaluates its format string first and each argument when
+    its placeholder is reached, all one level below the call
+    ([Format.cs:17](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/Format.cs#L17),
+    [Format.cs:246](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/Format.cs#L246)). A template with several
+    spans is that call, so its spans sit at level 1 and the format string is
+    charged as a literal at level 1 before them.
+  - The error names the expression of the root node, not of the node that
+    crossed the limit, because the total is created with the root
+    ([EvaluationContext.cs:33](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationContext.cs#L33),
+    [EvaluationMemory.cs:82](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L82)). The function-local
+    counters still name their own call.
+  - The 10 MiB limit and the check `total > max` are unchanged
+    ([EvaluationMemory.cs:80](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L80)).
 - **A wildcard projection charges the strings it copies.** The runner's
   projection shares the string objects and counts only the pointers. Velnor's
   `Value` owns its strings, so a projection copies each string it keeps, and

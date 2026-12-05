@@ -17,6 +17,8 @@ use super::{Reply, TestServer};
 
 const POLL_STALL: Duration = Duration::from_secs(30);
 
+pub(super) type HeldSessions = Arc<Mutex<HashSet<&'static str>>>;
+
 fn timespan(timeout: Duration) -> String {
     let seconds = timeout.as_secs();
     format!(
@@ -131,11 +133,16 @@ fn mount_acknowledge(server: &TestServer, acknowledge: Acknowledge) -> Result<()
     })
 }
 
-fn mount_session(server: &TestServer, create: SessionCreate, close_delay: Duration) -> Result<()> {
+fn mount_session(
+    server: &TestServer,
+    create: SessionCreate,
+    close_delay: Duration,
+) -> Result<HeldSessions> {
     let attempts = AtomicUsize::new(0);
     let created = AtomicUsize::new(0);
-    let held = Arc::new(Mutex::new(HashSet::new()));
+    let held = HeldSessions::default();
     let holder = Arc::clone(&held);
+    let ledger = Arc::clone(&held);
     server.respond("POST", "/broker/session", move |_| {
         let attempt = attempts.fetch_add(1, Ordering::SeqCst);
         let conflict = || {
@@ -205,7 +212,8 @@ fn mount_session(server: &TestServer, create: SessionCreate, close_delay: Durati
             404
         };
         Reply::status(status).after(close_delay)
-    })
+    })?;
+    Ok(ledger)
 }
 
 fn busy_script(
@@ -225,8 +233,12 @@ fn busy_script(
     }
 }
 
-pub(super) fn mount_broker(server: &TestServer, base: &str, behavior: &Behavior) -> Result<()> {
-    mount_session(server, behavior.session, behavior.close_delay)?;
+pub(super) fn mount_broker(
+    server: &TestServer,
+    base: &str,
+    behavior: &Behavior,
+) -> Result<HeldSessions> {
+    let held = mount_session(server, behavior.session, behavior.close_delay)?;
     mount_acknowledge(server, behavior.acknowledge)?;
     let kind = |name: &str| match behavior.message_types {
         MessageTypes::Lowercase => name.to_lowercase(),
@@ -299,5 +311,6 @@ pub(super) fn mount_broker(server: &TestServer, base: &str, behavior: &Behavior)
             }
             _ => Reply::status(400),
         }
-    })
+    })?;
+    Ok(held)
 }
