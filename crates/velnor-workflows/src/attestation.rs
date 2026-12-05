@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::error::{WorkflowsError, refuse};
+use crate::helper_call::calls_velnor_ci;
 use crate::job_limits::runs_script;
 use crate::plan::{Action, Body, Step};
 use crate::wrappers::{Invoked, invoked};
@@ -33,9 +34,9 @@ pub(crate) fn provenance_job_runs_no_repository_code(
 
 fn runs_repository_code(step: &Step) -> bool {
     match &step.body {
-        Body::Run(run) => runs_script(run) || runs_cargo(run),
-        Body::Local(_) | Body::Uses(Action::Mise) => true,
-        Body::Uses(_) | Body::Helper(_) => false,
+        Body::Run(run) => runs_script(run) || runs_cargo(run) || calls_velnor_ci(run),
+        Body::Local(_) | Body::Helper(_) | Body::Uses(Action::Mise) => true,
+        Body::Uses(_) => false,
     }
 }
 
