@@ -114,7 +114,7 @@ fn release_shapes() -> Vec<Release> {
                 "checks.timeout_minutes",
                 "checks.permissions",
             ],
-            "[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"ubuntu-24.04\"\ntimeout_minutes = 10\n[checks.permissions]\nactions = \"read\"\n",
+            "[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"ubuntu-26.04\"\ntimeout_minutes = 10\n[checks.permissions]\nactions = \"read\"\n",
         ),
         release(
             "check consuming an artifact",

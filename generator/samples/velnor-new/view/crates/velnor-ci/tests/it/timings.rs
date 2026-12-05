@@ -74,7 +74,7 @@ pub(crate) fn lab() -> Repo {
 }
 
 pub(crate) fn runner() -> RunnerLabel {
-    RunnerLabel::from_static("ubuntu-latest")
+    RunnerLabel::from_static("ubuntu-26.04")
 }
 
 pub(crate) fn roots() -> Vec<RepoPath> {

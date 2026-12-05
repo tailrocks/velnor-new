@@ -358,7 +358,7 @@ fn relabel(fake: &mut FakeGitHub, labels: Option<&Value>) {
 #[test]
 fn a_label_differing_only_in_case_counts_for_the_runner() {
     let mut fake = recorded(LIST);
-    relabel(&mut fake, Some(&json!(["Ubuntu-Latest"])));
+    relabel(&mut fake, Some(&json!(["Ubuntu-26.04"])));
     let report = gather(&fake, &lab(), &roots(), &runner(), &required())
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.notes, Vec::<String>::new());
@@ -375,7 +375,7 @@ fn a_job_with_no_labels_counts_for_no_runner() {
         assert!(report.timings.is_empty());
         assert_eq!(report.notes.len(), 2);
         assert!(
-            report.notes[0].contains("0 of 3 runs on `ubuntu-latest`"),
+            report.notes[0].contains("0 of 3 runs on `ubuntu-26.04`"),
             "{:?}",
             report.notes
         );

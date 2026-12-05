@@ -12,14 +12,7 @@ use super::{KeychainReference, SourcePolicy};
 use crate::error::HostError;
 
 const VELNOR_LABEL: &str = "velnor";
-const HOSTED_LABELS: &[&str] = &[
-    "ubuntu-22.04",
-    "ubuntu-24.04",
-    "ubuntu-26.04",
-    "ubuntu-22.04-arm",
-    "ubuntu-24.04-arm",
-    "ubuntu-26.04-arm",
-];
+const HOSTED_LABELS: &[&str] = &[velnor_model::RUNNER_X64, velnor_model::RUNNER_ARM64];
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConnectionId(String);
@@ -287,7 +280,7 @@ fn valid_label(value: &str) -> bool {
 }
 
 fn is_hosted_label(label: &str) -> bool {
-    HOSTED_LABELS.contains(&label)
+    HOSTED_LABELS.contains(&label) || velnor_model::refused_runner_label(label).is_some()
 }
 
 #[cfg(test)]
