@@ -18,6 +18,7 @@ mod git_ref;
 mod groups;
 mod hazards;
 mod lock_version;
+mod macos_keys;
 mod macos_version;
 mod members;
 mod mise;
