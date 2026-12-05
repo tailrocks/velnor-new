@@ -7,13 +7,13 @@ use super::{audit, own_units, unit, velnor_ci, workspace_below_the_root};
 use crate::io::Repo;
 
 const TARGET: &str = "rust/target/debug";
-const APP_DEPS: &str = "rust/target/debug/deps/app-f000000000000001.d";
+pub(super) const APP_DEPS: &str = "rust/target/debug/deps/app-f000000000000001.d";
 const LIB_DEPS: &str = "rust/target/debug/deps/lib-f000000000000005.d";
 const LIB_OUTPUT: &str = "rust/target/debug/build/lib-f000000000000008";
 const APP_OUTPUT: &str = "rust/target/debug/build/app-f000000000000004/output";
-const SOMEWHERE: &str = "/velnor-test-elsewhere";
+pub(super) const SOMEWHERE: &str = "/velnor-test-elsewhere";
 
-struct Fixture {
+pub(super) struct Fixture {
     repo: Repo,
     alias: Repo,
 }
@@ -32,7 +32,7 @@ impl Fixture {
     }
 }
 
-fn units() -> Fixture {
+pub(super) fn units() -> Fixture {
     let repo = workspace_below_the_root();
     own_units(&repo, TARGET, &[]);
     unit(&repo, APP_OUTPUT, "cargo:rerun-if-changed=build.rs\n");
@@ -57,18 +57,25 @@ fn recorded(repo: &Repo, root_output: &str) {
     unit(repo, &format!("{LIB_OUTPUT}/root-output"), root_output);
 }
 
-fn fake_compiler(repo: &Repo, prints: &str) -> std::path::PathBuf {
-    let compiler = repo.root().join("compiler.sh");
-    fs::write(&compiler, format!("#!/bin/sh\n{prints}\n")).unwrap_or_else(|e| unreachable!("{e}"));
-    fs::set_permissions(
-        &compiler,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap_or_else(|e| unreachable!("{e}"));
-    compiler
+fn fake_script(repo: &Repo, name: &str, body: &str) -> std::path::PathBuf {
+    let script = repo.root().join(name);
+    fs::write(&script, format!("#!/bin/sh\n{body}\n")).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    script
 }
 
-fn lock(repo: &Repo) -> Option<String> {
+fn fake_compiler(repo: &Repo, prints: &str) -> std::path::PathBuf {
+    fake_script(repo, "compiler.sh", prints)
+}
+
+pub(super) fn fake_cargo(repo: &Repo, body: &str) -> std::path::PathBuf {
+    fake_script(repo, "cargo.sh", body)
+}
+
+const NO_PACKAGES: &str = "echo '{\"packages\":[]}'";
+
+pub(super) fn lock(repo: &Repo) -> Option<String> {
     fs::read_to_string(repo.root().join(".velnor/rust-inputs.lock")).ok()
 }
 
@@ -157,19 +164,6 @@ fn a_unit_that_depends_on_two_build_script_runs_refuses_the_audit() {
         "{message}"
     );
     assert!(lock(&repo).is_none());
-}
-
-#[test]
-fn a_dep_info_read_under_the_cargo_home_registry_is_audited() {
-    let repo = units();
-    unit(
-        &repo,
-        APP_DEPS,
-        &format!(
-            "out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/index/dep-1.0.0/src/lib.rs\n"
-        ),
-    );
-    assert!(!written(&repo).contains("dep-1.0.0"));
 }
 
 #[test]
@@ -303,6 +297,7 @@ fn a_sysroot_the_compiler_does_not_print_never_makes_a_read_explained() {
             .current_dir(repo.root())
             .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
             .env("RUSTC", &compiler)
+            .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
             .args(["inputs", "audit", "--write"])
             .output()
             .unwrap_or_else(|e| unreachable!("{e}"));
@@ -328,7 +323,7 @@ fn a_root_output_above_its_bound_refuses_the_audit() {
 }
 
 #[test]
-fn the_read_only_roots_are_computed_once_per_audit() {
+fn the_sysroot_is_computed_once_per_audit() {
     let repo = units();
     let log = repo.root().join("compiler.log");
     let compiler = fake_compiler(
@@ -340,7 +335,7 @@ fn the_read_only_roots_are_computed_once_per_audit() {
             &repo,
             file,
             &format!(
-                "out.d: {source}/src/lib.rs {SOMEWHERE}/cargo-home/registry/a/{source}.rs {SOMEWHERE}/cargo-home/registry/b/{source}.rs\n"
+                "out.d: {source}/src/lib.rs /velnor-test-sysroot/a/{source}.rs /velnor-test-sysroot/b/{source}.rs\n"
             ),
         );
     }
@@ -348,6 +343,7 @@ fn the_read_only_roots_are_computed_once_per_audit() {
         .current_dir(repo.root())
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("RUSTC", &compiler)
+        .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
         .args(["inputs", "audit", "--write"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -373,6 +369,7 @@ fn a_sysroot_naming_a_parent_directory_never_makes_a_read_explained() {
         .current_dir(repo.root())
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("RUSTC", &compiler)
+        .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
         .args(["inputs", "audit", "--write"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
