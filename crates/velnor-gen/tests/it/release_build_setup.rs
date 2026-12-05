@@ -132,7 +132,7 @@ fn a_macos_target_of_the_same_entry_builds_with_zigbuild_and_gets_no_script() ->
     )?;
     let macos = job(&tree, "build-app-macos-arm64")?;
     assert_eq!(macos.get("runs-on").and_then(Node::text), Some("ubuntu-24.04"));
-    assert!(named(macos, SETUP).is_empty());
+    assert!(named(macos, SETUP).first().is_none());
     let build = named(macos, "Build app for macos-arm64");
     assert!(run_of(build[0].1).starts_with("cargo zigbuild "));
     Ok(())
@@ -177,6 +177,37 @@ fn the_key_is_refused_below_the_helper_release_that_parses_it_and_accepted_at_it
     Ok(())
 }
 
+fn assert_not_tracked(result: Result<impl Sized, GenerateError>, what: &str) -> TestResult {
+    match result {
+        Err(GenerateError::Release(ReleaseError::BuildSetupNotTracked { value, .. })) => {
+            assert_eq!(value, SCRIPT, "{what}");
+            Ok(())
+        }
+        other => Err(format!("{what}: {:?}", other.err()).into()),
+    }
+}
+
+#[test]
+fn a_script_that_cargo_discovered_but_git_does_not_track_is_refused() -> TestResult {
+    let mut package = release_view(&[APP], Some(GNU))?;
+    package
+        .files
+        .insert(RepoPath::new(SCRIPT)?, b"#!/usr/bin/env bash\n".to_vec());
+    assert_not_tracked(expected_release(&package), "package release")?;
+    let config = format!(
+        "roots = [\".\", \"tools\"]\nfamily_tag = \"tools-v{{{{ version }}}}\"\n{GNU}"
+    );
+    let mut family = family_view("0.1.81", &config, false)?;
+    pin_for_keys(&mut family)?;
+    family
+        .files
+        .insert(RepoPath::new(SCRIPT)?, b"#!/usr/bin/env bash\n".to_vec());
+    assert_not_tracked(expected_release(&family), "family release")?;
+    family.tracked_paths.insert(RepoPath::new(SCRIPT)?);
+    assert!(expected_release(&family).is_ok());
+    Ok(())
+}
+
 #[test]
 fn a_script_at_the_repository_root_runs_through_a_path_bash_does_not_search() -> TestResult {
     let config = GNU.replace(SCRIPT, "setup.sh");
@@ -194,7 +225,11 @@ fn only_the_entry_that_names_a_script_gets_the_step() -> TestResult {
     let view = tracked(release_view(&[APP, TOOLS], Some(&config))?, SCRIPT)?;
     let tree = workflow(&view)?;
     assert_both_linux_jobs(&tree)?;
-    assert!(named(job(&tree, "build-tools-linux-x64")?, SETUP).is_empty());
+    assert!(
+        named(job(&tree, "build-tools-linux-x64")?, SETUP)
+            .first()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -287,6 +322,8 @@ fn a_setup_script_that_git_does_not_stage_as_a_regular_file_is_refused_in_a_real
     )));
     fs::remove_dir_all(&repo.0).ok();
     copy_tree(&samples().join(SAMPLE).join("view"), &repo.0)?;
+    fs::remove_file(repo.0.join("Cargo.toml"))?;
+    fs::remove_file(repo.0.join("Cargo.lock"))?;
     fs::create_dir_all(repo.0.join("ci"))?;
     let script = repo.0.join(SCRIPT);
     fs::write(&script, "#!/usr/bin/env bash\n")?;
