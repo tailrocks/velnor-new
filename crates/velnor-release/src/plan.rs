@@ -11,6 +11,7 @@ use crate::bundle::ExtraBin;
 use crate::check::{CheckPlan, plan_checks};
 use crate::error::ReleaseError;
 use crate::family::{FamilyPlan, check_trigger, plan_binaries_and_family};
+use crate::family_options::runs_release_plz;
 use crate::hazards::{
     cargo_config, nightly_manifest, shadowed_by_extensionless_config, symlink_on_config_path,
     toolchain_path,
@@ -247,6 +248,11 @@ impl ReleasePlan {
         runners
     }
 
+    #[must_use]
+    pub fn runs_release_plz(&self) -> bool {
+        runs_release_plz(self.family.as_ref().map(|family| family.trigger))
+    }
+
     pub fn read(files: &ReleaseFiles) -> Result<ReleasePlan, ReleaseError> {
         let config = parse(files.release_toml.as_deref())?;
         check_reality(&config, files)?;
@@ -294,6 +300,7 @@ impl ReleasePlan {
                     shadowed_by_extensionless_config(file, |other| {
                         files.cargo_configs.contains_key(other)
                     }),
+                    runs_release_plz(config.family.trigger),
                 )?;
             }
         }

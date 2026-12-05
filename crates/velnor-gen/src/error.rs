@@ -65,6 +65,7 @@ pub enum GenerateError {
     },
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
+    TagPushPrivateFetchHelperTooOld(HelperVersion),
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -161,6 +162,10 @@ impl fmt::Display for GenerateError {
             Self::MachoHelperTooOld(version) => write!(
                 f,
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+            ),
+            Self::TagPushPrivateFetchHelperTooOld(_) => write!(
+                f,
+                "release: tag-push with [private_sources] requires velnor-ci 0.1.111 or later because older helpers read checkout Cargo configuration during authenticated fetch"
             ),
             Self::MacosRunnerHelperMissing => write!(
                 f,

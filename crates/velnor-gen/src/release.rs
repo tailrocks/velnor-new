@@ -12,7 +12,7 @@ use velnor_release::{
     ReleaseFiles, ReleasePlan, check_publish_budget, ruleset_drift, ruleset_json,
 };
 use velnor_render::{MiseBinary, Owner, owner_of, render_release_with_mise};
-use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
+use velnor_rust::{MISE_CONFIGS, MISE_LOCK, TOKEN_FIRST_HELPER, reject_release_credential_hooks};
 
 use crate::GenerateError;
 
@@ -61,6 +61,14 @@ pub(crate) fn release_workflow(
     }
     let reality = Reality { facts, generated };
     let plan = read_plan(&release_files(view, Some(&reality))?)?;
+    if !plan.runs_release_plz()
+        && facts.config.private_sources.is_some()
+        && !helper.version().at_least(TOKEN_FIRST_HELPER)
+    {
+        return Err(GenerateError::TagPushPrivateFetchHelperTooOld(
+            helper.version().clone(),
+        ));
+    }
     if plan.zigbuild_tools.is_some() && !facts.config.images.is_empty() {
         return Err(GenerateError::ZigbuildTaskWithImages);
     }
