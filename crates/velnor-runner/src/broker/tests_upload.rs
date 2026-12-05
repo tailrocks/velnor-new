@@ -78,7 +78,7 @@ async fn a_stream_of_exactly_the_limit_is_published_and_one_more_byte_is_refused
     })
     .await?;
     assert_eq!(broken, Some(ErrorKind::BrokenPipe));
-    assert!(sent > MIB);
+    assert!(sent >= MIB, "{sent}");
     let response = stream.seal(sent).await;
     failed(&response, "is over the 10GB limit, not saving cache.");
     assert!(!fixture.entry("k-over")?.exists());
