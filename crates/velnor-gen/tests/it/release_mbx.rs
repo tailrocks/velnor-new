@@ -18,7 +18,11 @@ const MBX_MISE: &str = "[tools]\nzig = \"0.17.1\"\n\"aqua:rust-cross/cargo-zigbu
 const UNDECLARED_MISE: &str = "[tools]\nrust = \"1.99.1\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n\"aqua:release-plz/release-plz\" = \"0.4.3\"\n";
 
 fn release_yml(mise: Option<&str>, config: Option<&[u8]>) -> Result<Node, Box<dyn Error>> {
-    let target = if config.is_some() { "target = \"gnu\"\n" } else { "" };
+    let target = if config.is_some() {
+        "target = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n"
+    } else {
+        ""
+    };
     let mut view = release_view(&[APP], Some(&format!("[[binaries]]\npackage = \"app\"\n{target}")))?;
     if let Some(text) = mise {
         view.files

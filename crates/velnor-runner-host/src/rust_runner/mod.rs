@@ -84,6 +84,7 @@ pub struct RustRunnerLauncher {
     job_limit_gib: u64,
     max_jobs: u32,
     deadline: Duration,
+    redelivery: Duration,
     launch_open: bool,
 }
 
@@ -98,6 +99,7 @@ impl RustRunnerLauncher {
             job_limit_gib: crate::config::DEFAULT_JOB_LIMIT_GIB,
             max_jobs: 1,
             deadline: ORB_DEADLINE,
+            redelivery: crate::launch::steady::RETRY,
             launch_open: false,
         }
     }
@@ -107,6 +109,17 @@ impl RustRunnerLauncher {
     pub const fn with_open_launch_for_tests(mut self) -> Self {
         self.launch_open = true;
         self
+    }
+
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn with_redelivery_interval_for_tests(mut self, interval: Duration) -> Self {
+        self.redelivery = interval;
+        self
+    }
+
+    pub(crate) const fn redelivery_interval(&self) -> Duration {
+        self.redelivery
     }
 
     #[must_use]

@@ -192,15 +192,16 @@ pub(crate) fn archive_packaging(
     file: &str,
     release_dir: &str,
 ) -> Vec<RenderedStep> {
-    let mut steps = match platform {
-        ReleaseTarget::MacosArm64 => macos_pack(binary, file, release_dir),
-        ReleaseTarget::LinuxX64 | ReleaseTarget::LinuxArm64 => vec![command(
+    let mut steps = if binary.on_macos_runner(platform) {
+        macos_pack(binary, file, release_dir)
+    } else {
+        vec![command(
             format!("Pack {file}"),
             linux_pack(binary, file, release_dir),
-        )],
+        )]
     };
     steps.extend(binary.checksum_files.map(|Checksum::Sha256| {
-        let checksum = if platform == ReleaseTarget::MacosArm64 {
+        let checksum = if binary.on_macos_runner(platform) {
             "shasum -a 256"
         } else {
             "sha256sum"

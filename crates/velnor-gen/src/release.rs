@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::workflow_triggers::{WorkflowFacts, workflow_facts};
 use velnor_model::{
-    HelperRelease, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, TargetKind,
+    HelperRelease, Platform, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView,
+    TargetKind,
 };
 use velnor_release::{
     ReleaseFiles, ReleasePlan, check_publish_budget, ruleset_drift, ruleset_json,
@@ -14,6 +15,32 @@ use velnor_render::{MiseBinary, Owner, owner_of, render_release_with_mise};
 use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
 
 use crate::GenerateError;
+
+pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
+
+fn check_macho_helper(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    private_sources: bool,
+) -> Result<(), GenerateError> {
+    let targets = || {
+        plan.binaries
+            .iter()
+            .flat_map(|binary| binary.platforms.iter().map(move |target| (binary, *target)))
+    };
+    if targets().any(|(binary, target)| binary.needs_macos_helper(target))
+        && !helper.version().at_least(MACHO_HELPER)
+    {
+        return Err(GenerateError::MachoHelperTooOld(helper.version().clone()));
+    }
+    if targets().any(|(binary, target)| {
+        binary.on_macos_runner(target) && (binary.needs_macos_helper(target) || private_sources)
+    }) && !helper.digests().contains_key(&Platform::MacosArm64)
+    {
+        return Err(GenerateError::MacosRunnerHelperMissing);
+    }
+    Ok(())
+}
 
 pub(crate) fn release_workflow(
     view: &RepoView,
@@ -49,6 +76,7 @@ pub(crate) fn release_workflow(
             helper.version().clone(),
         ));
     }
+    check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
     for root in &plan.roots {
         let manifest = if root.root == "." {
             "Cargo.toml".to_owned()
