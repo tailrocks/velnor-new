@@ -59,7 +59,7 @@ fn a_process_that_left_the_script_session_is_stopped_before_the_build_runs() {
     assert!(run.ok, "{}", run.stderr);
     let text = source.text("detached.pid");
     let Ok(pid) = text.trim().parse::<u32>() else {
-        panic!("the detached process never published its process id: {text:?}");
+        panic!("detached.pid could not be read as a process id: {text:?}");
     };
     assert!(
         !std::path::Path::new(&format!("/proc/{pid}")).exists(),
