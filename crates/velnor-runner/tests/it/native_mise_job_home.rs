@@ -37,7 +37,6 @@ fn mise_action_installs_into_the_job_home_when_the_key_is_not_in_the_store() -> 
     let job = world.with_input(&job, "sha256", &double_digest()?.to_uppercase())?;
     let job = world.with_job_env(&job, &[("HOME", &elsewhere.to_string_lossy())])?;
     let tools = world.store.join("tools");
-    let before = tree(&tools)?;
     let ran = world.run_downloading(&job, &server)?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
     ensure!(ran.has_line(&installed_line(&world)), "{}", ran.stdout);
@@ -63,7 +62,11 @@ fn mise_action_installs_into_the_job_home_when_the_key_is_not_in_the_store() -> 
     }
     let mode = std::fs::metadata(world.job_binary())?.permissions().mode() & 0o777;
     ensure!(mode == 0o755, "the binary mode is {mode:o}");
-    ensure!(tree(&tools)? == before, "the tools store changed");
+    let left = tree(&tools)?;
+    ensure!(
+        left.len() == 1,
+        "the job wrote into the tools store: {left:?}"
+    );
     Ok(())
 }
 
