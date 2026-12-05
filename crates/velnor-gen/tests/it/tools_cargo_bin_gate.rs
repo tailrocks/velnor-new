@@ -41,12 +41,11 @@ struct Rendered {
 fn rendered(shape: &str, pin: Option<&str>) -> Result<Rendered, Box<dyn std::error::Error>> {
     let config = (!shape.is_empty()).then_some(shape.as_bytes());
     let mut repo = view(&["Cargo.toml", "tools/Cargo.toml"], config)?;
-    match pin {
-        Some(pin) => pin_helper(&mut repo, pin)?,
-        None => {
-            repo.files.remove(&LOCK_PATH);
-            repo.tracked_paths.remove(&LOCK_PATH);
-        }
+    if let Some(pin) = pin {
+        pin_helper(&mut repo, pin)?;
+    } else {
+        repo.files.remove(&LOCK_PATH);
+        repo.tracked_paths.remove(&LOCK_PATH);
     }
     let text = workflow(&repo)?;
     let yaml = crate::yaml_tree::document(&text)?;
