@@ -34,7 +34,10 @@ fn completed_observations_survive_a_descendant_holding_the_stream_open() {
             .spawn()
             .expect("run helper");
         let status = child.wait().expect("wait");
-        assert!(status.success());
+        assert!(
+            status.success(),
+            "{name}: velnor-ci run exited with {status}"
+        );
         let text = fs::read_to_string(temp.join("velnor-invocations.jsonl")).expect("sidecar");
         let invocation: serde_json::Value = serde_json::from_str(text.trim()).expect("record");
         assert_eq!(
