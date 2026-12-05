@@ -150,9 +150,9 @@ fn the_superblob_index_must_describe_non_overlapping_blobs_inside_the_signature(
 }
 
 #[test]
-fn the_requirements_blob_and_the_cms_wrapper_of_a_signer_layout_are_authenticated() {
+fn the_requirements_digest_is_authenticated_and_the_cms_wrapper_magic_and_emptiness_are_checked() {
     let image = signer_layout(&arm64());
-    let requirements = image
+    let requirements_at = image
         .child(2)
         .unwrap_or_else(|| unreachable!("the layout holds a requirements blob"));
     let wrapper = image
@@ -162,7 +162,7 @@ fn the_requirements_blob_and_the_cms_wrapper_of_a_signer_layout_are_authenticate
     assert!(check_at_11(&image, MachoArch::Arm64).is_ok());
 
     let mut changed_requirements = image.clone();
-    changed_requirements.bytes[requirements + 8] ^= 1;
+    changed_requirements.bytes[requirements_at + 8] ^= 1;
     malformed(
         refusal(&changed_requirements, MachoArch::Arm64),
         "requirements digest does not match",
@@ -173,4 +173,14 @@ fn the_requirements_blob_and_the_cms_wrapper_of_a_signer_layout_are_authenticate
         refusal(&changed_wrapper, MachoArch::Arm64),
         "CMS wrapper has magic",
     );
+    let filled_wrapper = edited(&arm64(), |parts| {
+        parts.with_special_slots(2);
+        parts.set_special(2, digest(&requirements()));
+        parts.children.push((2, requirements()));
+        parts
+            .children
+            .push((0x1_0000, blob(CMS_WRAPPER, 12, &[0; 4])));
+        parts.rehash_on_assemble = true;
+    });
+    malformed(refusal(&filled_wrapper, MachoArch::Arm64), "not empty");
 }

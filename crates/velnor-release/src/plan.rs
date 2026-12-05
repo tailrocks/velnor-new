@@ -215,10 +215,6 @@ impl BinaryPlan {
     #[must_use]
     pub fn checks_macho(&self, target: ReleaseTarget) -> bool {
         target.is_macos()
-            && match self.format {
-                BinaryFormat::Archive => true,
-                BinaryFormat::Raw => self.smoke,
-            }
     }
 
     #[must_use]

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 # SPDX-License-Identifier: Apache-2.0
 
-# cargo-deny policy for the pinned cargo-deny 0.20.2 schema.
+# cargo-deny policy for the pinned cargo-deny 0.22.1 schema.
 # Intent: fail on yanked/unsound/vulnerable/unmaintained advisories,
 # unknown registries/git sources, wildcard versions, and any license
 # outside the reviewed allowlist below.
@@ -38,7 +38,7 @@ allow = [
 ]
 confidence-threshold = 0.8
 
-# CDLA-Permissive-2.0 is accepted for webpki-roots only (the Mozilla CA data it ships).
+# CDLA-Permissive-2.0 is accepted for `webpki-roots` and `webpki-root-certs` only (the Mozilla CA data they ship).
 # It is a per-crate exception on purpose: do not add it to the global `allow` list above.
 [[licenses.exceptions]]
 allow = ["CDLA-Permissive-2.0"]
