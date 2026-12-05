@@ -283,4 +283,37 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
     Ok(())
 }
 
+fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>> {
+    let mut view = fixture(BOTH)?;
+    change(
+        &mut view,
+        "mise.toml",
+        ZIG,
+        "zig = [\"0.16.0\", \"0.17.1\"]\n",
+    )?;
+    let rows = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
+    change(
+        &mut view,
+        "mise.lock",
+        "[[tools.zig]]",
+        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{rows}[[tools.zig]]"),
+    )?;
+    Ok(view)
+}
+
+#[test]
+fn two_exact_requests_each_match_their_own_locked_row() -> TestResult {
+    workflow(&two_zig_versions("0.16.0")?)?;
+    Ok(())
+}
+
+#[test]
+fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
+    assert!(matches!(
+        expected_files(&two_zig_versions("0.16.0.5")?),
+        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
+    ));
+    Ok(())
+}
+
 mod selected;
