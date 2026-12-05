@@ -3,6 +3,12 @@
 
 use crate::velnor_config::Libc;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildPath {
+    Zigbuild,
+    Native,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ReleaseTarget {
     LinuxX64,

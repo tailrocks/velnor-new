@@ -42,3 +42,29 @@ fn release_target_names_runners_and_triples() {
         assert_eq!(ReleaseTarget::parse(name), None);
     }
 }
+
+#[test]
+fn build_path_matches_target_and_libc() -> Result<(), Box<dyn std::error::Error>> {
+    use velnor_release::{BuildPath, ReleasePlan};
+
+    for (libc, expected_linux) in [
+        (Libc::Musl, BuildPath::Zigbuild),
+        (Libc::Gnu, BuildPath::Native),
+    ] {
+        let mut files = crate::fixture::files();
+        let target = if libc == Libc::Musl { "musl" } else { "gnu" };
+        files.release_toml = Some(format!(
+            "[[binaries]]\npackage = \"app\"\ntarget = \"{target}\"\n"
+        ));
+        let plan = ReleasePlan::read(&files)?;
+        let binary = &plan.binaries[0];
+        for target in [ReleaseTarget::LinuxX64, ReleaseTarget::LinuxArm64] {
+            assert_eq!(binary.build_path(target), expected_linux);
+        }
+        assert_eq!(
+            binary.build_path(ReleaseTarget::MacosArm64),
+            BuildPath::Native
+        );
+    }
+    Ok(())
+}
