@@ -237,7 +237,8 @@ fn every_sample_job_that_installs_tools_sets_the_mbx_cache_dir_at_0_1_112() -> T
         let files = match expected_files(&repo) {
             Err(
                 GenerateError::ConfigKeyHelperTooOld { .. }
-                | GenerateError::ApartWasteHelperTooOld(_),
+                | GenerateError::ApartWasteHelperTooOld(_)
+                | GenerateError::MachoHelperTooOld(_),
             ) => continue,
             other => other?,
         };

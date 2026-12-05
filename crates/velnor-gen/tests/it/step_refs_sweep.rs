@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use velnor_gen::GenerateError;
 use velnor_model::{RepoPath, RepoView, WORKFLOWS_CONFIG_PATH};
 
 use crate::facts::{TestResult, lock_pinned_tools};
@@ -91,7 +92,18 @@ fn sweep_job(
     {
         return Ok((0, Vec::new()));
     }
-    let files = generated(&mut repo)?;
+    let files = match generated(&mut repo) {
+        Ok(files) => files,
+        Err(error)
+            if matches!(
+                error.downcast_ref::<GenerateError>(),
+                Some(GenerateError::MachoHelperTooOld(_))
+            ) =>
+        {
+            return Ok((0, Vec::new()));
+        }
+        Err(error) => return Err(error),
+    };
     let callees = callees_of(&files)?;
     let mut scan = Scan::default();
     for (_, text) in files.iter().filter(|(path, _)| is_workflow(path)) {

@@ -230,6 +230,8 @@ pub(crate) fn two_roots() -> Result<(String, Node), Box<dyn Error>> {
 
 pub(crate) const TWO_BINARIES: &str = "roots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"app\"\n[[binaries]]\npackage = \"tools\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\n";
 
+pub(crate) const LINUX_BINARIES: &str = "roots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[[binaries]]\npackage = \"tools\"\nplatforms = [\"linux-x64\"]\n";
+
 pub(crate) fn two_binaries() -> Result<(String, Node), Box<dyn Error>> {
     render(&[APP, TOOLS], Some(TWO_BINARIES))
 }
