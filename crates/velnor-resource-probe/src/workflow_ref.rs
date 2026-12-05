@@ -15,8 +15,12 @@ pub fn split(workflow_ref_tail: &str) -> Option<(&str, &str)> {
             .match_indices('@')
             .map(|(at, _)| at)
             .find(|&at| {
-                let stem = &file_name_part[..at];
-                stem.ends_with(".yml") || stem.ends_with(".yaml")
+                matches!(
+                    std::path::Path::new(&file_name_part[..at])
+                        .extension()
+                        .and_then(std::ffi::OsStr::to_str),
+                    Some("yml" | "yaml")
+                )
             })?
     };
     let end = marker_end + at;
