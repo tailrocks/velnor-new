@@ -15,7 +15,7 @@ use super::readiness::Phase;
 use super::sessions::{CloseHistory, OpenSession, close_all};
 use super::{Context, Shutdown, TICK, blocking, host_toml_sha256};
 use crate::config::HostConfig;
-use crate::error::HostError;
+use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 use crate::rust_runner::{GuestUser, HostHold, ReservationId, RustRunnerLauncher};
 
@@ -139,7 +139,7 @@ pub(super) async fn start(
                 eprintln!("rust-runner startup held: {error}");
                 held = true;
                 if let Step::Set(index) = step {
-                    pending[index].set_held = true;
+                    pending[index].set_held = definitively_held(&error);
                 }
                 let age = step
                     .held_renewal()
@@ -200,6 +200,13 @@ async fn retry_pause(
         }
     }
     None
+}
+
+fn definitively_held(error: &ListenFault) -> bool {
+    matches!(
+        error,
+        ListenFault::Host(HostError::RustRunner(RustRunnerFailure::SetHeld))
+    )
 }
 
 fn config_changed(cx: &Context) -> bool {

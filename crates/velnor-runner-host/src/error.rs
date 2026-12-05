@@ -160,6 +160,9 @@ pub enum RustRunnerFailure {
     #[error("a blocking task of the rust-runner controller did not finish")]
     TaskFailed,
 
+    #[error("the ownership record holds the scale set of the connection")]
+    SetHeld,
+
     #[error("the runtime that loads the credential could not be built")]
     RuntimeUnavailable,
 }

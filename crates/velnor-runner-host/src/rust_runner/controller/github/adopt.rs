@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::owned;
 use crate::config::RepositoryConnection;
+use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 use crate::scale_set::EnsureError;
 
@@ -12,14 +13,14 @@ pub(super) fn recorded_set_held(recorded: i64) -> ListenFault {
     eprintln!(
         "rust-runner startup held: the ownership record holds scale set {recorded}, which GitHub does not list under this name; run `velnor-host disconnect`, then connect again"
     );
-    EnsureError::Uncertain.into()
+    HostError::RustRunner(RustRunnerFailure::SetHeld).into()
 }
 
 fn other_set_listed(recorded: i64, listed: i64) -> ListenFault {
     eprintln!(
         "rust-runner startup held: the ownership record holds scale set {recorded}, but GitHub lists this name under scale set {listed}; delete scale set {listed} by its id in the runner settings of the repository or organization, run `velnor-host disconnect`, then connect again"
     );
-    EnsureError::Uncertain.into()
+    HostError::RustRunner(RustRunnerFailure::SetHeld).into()
 }
 
 pub(super) fn refused(error: &EnsureError) -> bool {

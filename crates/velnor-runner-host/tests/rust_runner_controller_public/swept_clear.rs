@@ -67,3 +67,29 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }
+
+pub(super) fn transient_set_failure(test: &str) -> TestResult<()> {
+    let mut world = World::new("S4", 1, false)?;
+    world.script_refusals(&json!({
+        "scaleset.create": {"statuses": [500], "repeat_last": true}
+    }))?;
+    world.write_marker("connection-drain/lab", TOKEN_A)?;
+    world.spawn_controller(test, &[])?;
+    world.wait_for_event("the failed create of the scale set", 90, |events| {
+        events
+            .iter()
+            .any(|event| event.label == "scaleset.create" && event.field("status") == "500")
+    });
+    wait_for("a swept census that lists no connection", 60, || {
+        world.census().is_some_and(|census| {
+            census["progress"] == "swept" && census["connections"] == json!([])
+        })
+    });
+    assert!(
+        !drained(&world, "lab", Duration::from_secs(3))?,
+        "a transient failure of the set step listed the connection"
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    Ok(())
+}

@@ -328,6 +328,8 @@ macro_rules! public_tests {
 
 public_tests! {
     rust_runner_swept_census_waits_for_the_clear_of_a_connection => swept_clear::run,
+    rust_runner_swept_census_does_not_list_a_connection_whose_set_step_failed_transiently
+        => swept_clear::transient_set_failure,
     rust_runner_detach_deletes_the_set_when_the_repository_changed_visibility
         => detach_visibility::run,
     rust_runner_removed_failing_connection_stops_degrading_the_host => session_failing::run,
