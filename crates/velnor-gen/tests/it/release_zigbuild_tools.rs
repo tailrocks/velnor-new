@@ -283,6 +283,8 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
     Ok(())
 }
 
+const ZIG_ROWS: &str = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
+
 const MACOS: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\"]\n";
 
 fn macos_fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
@@ -333,12 +335,11 @@ fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>
         ZIG,
         "zig = [\"0.16.0\", \"0.17.1\"]\n",
     )?;
-    let rows = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
     change(
         &mut view,
         "mise.lock",
         "[[tools.zig]]",
-        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{rows}[[tools.zig]]"),
+        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{ZIG_ROWS}[[tools.zig]]"),
     )?;
     Ok(view)
 }
@@ -358,4 +359,6 @@ fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
     Ok(())
 }
 
+mod exact;
 mod selected;
+mod top_level;

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -12,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use velnor_runner::protocol::SessionRecovery;
 
 use super::jit::jit_config;
-use super::mock_broker::{is_stale, mount_broker, mount_identity};
+use super::mock_broker::{HeldSessions, is_stale, mount_broker, mount_identity};
 use super::mock_feed::MockFeed;
 use super::mock_results::mount_results;
 use super::{RecordedRequest, Reply, TestServer};
@@ -81,6 +82,7 @@ pub(crate) enum OAuthTokens {
     StaleFirst,
     StaleThenFails(u16),
     HangsUpAfterSignIn,
+    Slow(Duration),
     UnavailableAfterSignIn(usize),
     UnavailableFirst(usize),
     Fails {
@@ -117,6 +119,7 @@ pub(crate) enum SessionCreate {
     Created,
     ConflictsFirst(usize),
     ConflictsAlways,
+    Slow(Duration),
     Answers(&'static [u16]),
     Fails {
         fault: SessionFault,
@@ -187,6 +190,7 @@ pub(crate) struct Behavior {
     pub(crate) recovery: SessionRecovery,
     pub(crate) oauth: OAuthTokens,
     pub(crate) acquire_delay: Duration,
+    pub(crate) close_delay: Duration,
     pub(crate) complete_delay: Duration,
     pub(crate) complete: Complete,
     pub(crate) status: StepStatus,
@@ -213,6 +217,7 @@ impl Default for Behavior {
             recovery: SessionRecovery::Recreate,
             oauth: OAuthTokens::Fresh,
             acquire_delay: Duration::ZERO,
+            close_delay: Duration::ZERO,
             complete_delay: Duration::ZERO,
             complete: Complete::Accepted,
             status: StepStatus::Accepted,
@@ -223,6 +228,7 @@ impl Default for Behavior {
 pub(crate) struct MockGithub {
     pub(crate) server: TestServer,
     pub(crate) feed: Option<MockFeed>,
+    held: HeldSessions,
     jit: String,
 }
 
@@ -268,14 +274,26 @@ impl MockGithub {
             None
         };
         mount_identity(&server, behavior.oauth)?;
-        mount_broker(&server, &base, &behavior)?;
+        let held = mount_broker(&server, &base, &behavior)?;
         mount_run_service(&server, job_message(&base, job, feed.as_ref())?, &behavior)?;
         mount_results(&server, &base, &behavior)?;
-        Ok(Self { server, feed, jit })
+        Ok(Self {
+            server,
+            feed,
+            held,
+            jit,
+        })
     }
 
     pub(crate) fn jit(&self) -> &str {
         &self.jit
+    }
+
+    pub(crate) fn held_sessions(&self) -> Vec<&'static str> {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut ids: Vec<_> = held.iter().copied().collect();
+        ids.sort_unstable();
+        ids
     }
 
     pub(crate) fn requests_to(&self, method: &str, path: &str) -> Result<Vec<RecordedRequest>> {

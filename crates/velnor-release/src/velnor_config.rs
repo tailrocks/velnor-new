@@ -7,6 +7,8 @@ use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
 
 use crate::asset_name;
+use crate::binary_platforms::{optional_platforms, platforms};
+use crate::build_setup::build_setup;
 use crate::bundle::{ExtraBin, RawExtraBin, parse as bundle};
 use crate::check::RawCheck;
 use crate::error::ReleaseError;
@@ -57,6 +59,7 @@ pub(crate) struct Binary {
     pub(crate) asset_name: Option<String>,
     pub(crate) macos_deployment_target: String,
     pub(crate) macos_runner: bool,
+    pub(crate) build_setup: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +105,7 @@ struct RawBinary {
     bins: Vec<RawExtraBin>,
     #[serde(default)]
     include: Vec<String>,
+    build_setup: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -260,60 +264,6 @@ fn profile(package: &str, name: Option<String>) -> Result<Option<String>, Releas
     Ok(Some(name))
 }
 
-fn platforms(
-    package: &str,
-    names: Option<Vec<String>>,
-) -> Result<Vec<ReleaseTarget>, ReleaseError> {
-    match names {
-        None => Ok(ReleaseTarget::DEFAULT.to_vec()),
-        Some(names) if names.is_empty() => Err(ReleaseError::EmptyPlatforms {
-            package: package.to_owned(),
-        }),
-        Some(names) => {
-            let mut platforms = Vec::new();
-            for name in names {
-                let platform =
-                    ReleaseTarget::parse(&name).ok_or_else(|| ReleaseError::UnknownPlatform {
-                        package: package.to_owned(),
-                        platform: name,
-                    })?;
-                if !platforms.contains(&platform) {
-                    platforms.push(platform);
-                }
-            }
-            Ok(platforms)
-        }
-    }
-}
-
-fn optional_platforms(
-    package: &str,
-    names: Vec<String>,
-    platforms: &[ReleaseTarget],
-) -> Result<Vec<ReleaseTarget>, ReleaseError> {
-    if names.is_empty() {
-        return Ok(Vec::new());
-    }
-    let optional = self::platforms(package, Some(names))?;
-    if let Some(platform) = optional
-        .iter()
-        .find(|platform| !platforms.contains(platform))
-    {
-        return Err(FamilyError::OptionalPlatformNotBuilt {
-            package: package.to_owned(),
-            platform: platform.file_suffix(),
-        }
-        .into());
-    }
-    if platforms.iter().all(|platform| optional.contains(platform)) {
-        return Err(FamilyError::EveryPlatformOptional {
-            package: package.to_owned(),
-        }
-        .into());
-    }
-    Ok(optional)
-}
-
 fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
     refuse_expressions("binaries.package", &[&raw.package])?;
     let bin = raw.bin.unwrap_or_else(|| raw.package.clone());
@@ -347,6 +297,7 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         BinaryFormat::Archive => Libc::Musl,
         BinaryFormat::Raw => Libc::Gnu,
     });
+    let build_setup = build_setup(&raw.package, raw.build_setup, &platforms, libc)?;
     if raw.target == Some(Libc::Musl) && platforms.iter().all(|platform| !platform.is_linux()) {
         return Err(ReleaseError::MuslNeedsLinux {
             package: raw.package,
@@ -394,5 +345,6 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         asset_name: raw.asset_name,
         macos_deployment_target,
         macos_runner: raw.macos_runner,
+        build_setup,
     })
 }

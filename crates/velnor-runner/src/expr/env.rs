@@ -133,7 +133,7 @@ impl ExprEnv {
             home: home_var.map(PathBuf::from).or_else(std::env::home_dir),
             status: JobStatus::Success,
             hash_files_timeout: HASH_FILES_TIMEOUT,
-            walk_seam: Seam::default(),
+            walk_seam: Seam::recording(),
             contexts,
         }
     }

@@ -26,6 +26,20 @@ pub enum GenerateError {
         tool: &'static str,
         runner: &'static str,
     },
+    ReleaseToolRepeated {
+        tool: &'static str,
+        runner: &'static str,
+    },
+    ReleaseToolKeyNotAccepted {
+        tool: &'static str,
+        runner: &'static str,
+        keys: &'static [&'static str],
+    },
+    ReleaseToolVersionNotExact {
+        tool: &'static str,
+        runner: &'static str,
+        version: String,
+    },
     ReleaseLockfileDisabled {
         path: RepoPath,
     },
@@ -89,6 +103,9 @@ impl fmt::Display for GenerateError {
             Self::ReleaseFileNotUtf8(path) => write!(f, "{path} is not UTF-8 text"),
             Self::NoReleaseConfig => write!(f, "{RELEASE_CONFIG_PATH} does not exist; there is no release to describe"),
             Self::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
+            Self::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
+            Self::ReleaseToolKeyNotAccepted { tool, runner, keys } => write!(f, "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use {}", one_of(keys)),
+            Self::ReleaseToolVersionNotExact { tool, runner, version } => write!(f, "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"),
             Self::ZigbuildTaskWithImages => f.write_str("`zigbuild_tools_task` of .velnor/release.toml cannot be used with `[[image]]`: images compile with the zig and cargo-zigbuild of the top-level mise tools, so pinning them does not help; remove `zigbuild_tools_task`"),
             Self::ReleaseLockfileDisabled { path } => write!(f, "{path}: release builds with cargo zigbuild require mise lockfiles to be enabled"),
             Self::ReleaseToolchainPath => f.write_str(
@@ -246,5 +263,18 @@ impl fmt::Display for ExternalWorkflowError {
 impl From<crate::ImageError> for GenerateError {
     fn from(error: crate::ImageError) -> Self {
         Self::Image(error)
+    }
+}
+
+pub(crate) fn one_of(keys: &[&str]) -> String {
+    let quoted = |key: &&str| format!("`{key}`");
+    match keys.split_last() {
+        Some((last, [])) => quoted(last),
+        Some((last, rest)) => format!(
+            "{} or {}",
+            rest.iter().map(quoted).collect::<Vec<_>>().join(", "),
+            quoted(last)
+        ),
+        None => String::new(),
     }
 }
