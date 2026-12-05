@@ -141,13 +141,17 @@ impl Image {
         (wide(self.le32(at + 8)), wide(self.le32(at + 12)))
     }
 
-    pub(super) fn directory(&self) -> usize {
+    pub(super) fn child(&self, slot: u32) -> Option<usize> {
         let (start, _) = self.signature();
-        let index = (0..wide(self.be32(start + 8)))
+        (0..wide(self.be32(start + 8)))
             .map(|i| start + 12 + 8 * i)
-            .find(|at| self.be32(*at) == 0)
-            .unwrap_or_else(|| unreachable!("no CodeDirectory"));
-        start + wide(self.be32(index + 4))
+            .find(|at| self.be32(*at) == slot)
+            .map(|at| start + wide(self.be32(at + 4)))
+    }
+
+    pub(super) fn directory(&self) -> usize {
+        self.child(0)
+            .unwrap_or_else(|| unreachable!("no CodeDirectory"))
     }
 
     pub(super) fn write(&self, dir: &Path, name: &str) -> PathBuf {

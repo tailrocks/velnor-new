@@ -17,6 +17,7 @@ pub(super) const ARM64_ZIG: &str = "hello-aarch64-apple-darwin";
 pub(super) const X86_64_ZIG: &str = "hello-x86_64-apple-darwin";
 pub(super) const ARM64_LD64: &str = "hello-aarch64-apple-darwin-ld64";
 pub(super) const X86_64_LD64: &str = "hello-x86_64-apple-darwin-ld64";
+pub(super) const X86_64_CODESIGN: &str = "hello-x86_64-apple-darwin-codesign";
 
 pub(super) fn target(text: &str) -> Minos {
     parse_minos(text).unwrap_or_else(|e| unreachable!("{e}"))
@@ -46,6 +47,7 @@ fn every_real_fixture_passes_and_only_zigs_intel_output_is_unsigned() {
         (ARM64_ZIG, MachoArch::Arm64, true),
         (ARM64_LD64, MachoArch::Arm64, true),
         (X86_64_LD64, MachoArch::X86_64, true),
+        (X86_64_CODESIGN, MachoArch::X86_64, true),
         (X86_64_ZIG, MachoArch::X86_64, false),
     ] {
         let image = Image::fixture(name);
