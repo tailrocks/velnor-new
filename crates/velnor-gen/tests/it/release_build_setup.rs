@@ -4,20 +4,22 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use velnor_gen::GenerateError;
 use velnor_gen::io::{Error as IoError, Recording, SAMPLE_REPOSITORY, recording_of, write_sample};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_release::ReleaseError;
-use velnor_rust::CONFIG_PATH;
+use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::golden::{check_sample, load, samples};
 use crate::golden_modes::copy;
 use crate::pipeline::pin_for_keys;
 use crate::private_sources::SECTION;
 use crate::release_family_fixture::family_view;
-use crate::release_fixture::{APP, TOOLS, release_view, steps};
+use crate::release_symlink::{Scratch, copy_tree, git, run};
+use crate::release_fixture::{APP, LOCK, TOOLS, release_view, steps};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_binaries::job;
 use crate::yaml_tree::{Node, parse};
@@ -157,6 +159,25 @@ fn a_private_source_token_is_dropped_before_the_repository_script_runs() -> Test
 }
 
 #[test]
+fn the_key_is_refused_below_the_helper_release_that_parses_it_and_accepted_at_it() -> TestResult {
+    let view = tracked(release_view(&[APP], Some(GNU))?, SCRIPT)?;
+    for (version, accepted) in [("0.1.124", false), ("0.1.125", true)] {
+        let mut pinned = view.clone();
+        pinned
+            .files
+            .insert(LOCK_PATH, LOCK.replace("0.1.81", version).into_bytes());
+        match (expected_release(&pinned), accepted) {
+            (Ok(_), true) => {}
+            (Err(GenerateError::ConfigKeyHelperTooOld { key, first, .. }), false) => {
+                assert_eq!((key, first), ("binaries.build_setup", (0, 1, 125)));
+            }
+            (other, _) => return Err(format!("{version}: {:?}", other.err()).into()),
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_script_at_the_repository_root_runs_through_a_path_bash_does_not_search() -> TestResult {
     let config = GNU.replace(SCRIPT, "setup.sh");
     let tree = package_release(&config, "setup.sh")?;
@@ -239,5 +260,61 @@ fn recording_refuses_a_setup_script_that_is_a_symlink_or_a_submodule() -> TestRe
             "{error}"
         );
     }
+    Ok(())
+}
+
+fn ruleset_of(repo: &Path) -> Result<(Option<i32>, String), Box<dyn Error>> {
+    let output = run(repo)?;
+    Ok((
+        output.status.code(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    ))
+}
+
+fn assert_refused(repo: &Path, what: &str) -> TestResult {
+    let (code, stderr) = ruleset_of(repo)?;
+    assert_eq!(code, Some(2), "{what}: {stderr}");
+    assert!(stderr.contains("which is not a tracked regular file"), "{what}: {stderr}");
+    Ok(())
+}
+
+#[test]
+fn a_setup_script_that_git_does_not_stage_as_a_regular_file_is_refused_in_a_real_repository()
+-> TestResult {
+    let repo = Scratch(std::env::temp_dir().join(format!(
+        "velnor-gen-build-setup-repo-{}",
+        std::process::id()
+    )));
+    fs::remove_dir_all(&repo.0).ok();
+    copy_tree(&samples().join(SAMPLE).join("view"), &repo.0)?;
+    fs::create_dir_all(repo.0.join("ci"))?;
+    let script = repo.0.join(SCRIPT);
+    fs::write(&script, "#!/usr/bin/env bash\n")?;
+    git(&repo.0, &["init", "--quiet"])?;
+    git(&repo.0, &["add", "--all"])?;
+    git(&repo.0, &["rm", "--quiet", "--cached", SCRIPT])?;
+    assert_refused(&repo.0, "untracked")?;
+    git(&repo.0, &["add", "--intent-to-add", SCRIPT])?;
+    assert_refused(&repo.0, "intent to add")?;
+    git(&repo.0, &["add", SCRIPT])?;
+    let (code, stderr) = ruleset_of(&repo.0)?;
+    assert_eq!(code, Some(0), "staged: {stderr}");
+    git(&repo.0, &["rm", "--quiet", "--cached", "--force", SCRIPT])?;
+    fs::remove_file(&script)?;
+    symlink("../Cargo.toml", &script)?;
+    git(&repo.0, &["add", SCRIPT])?;
+    assert_refused(&repo.0, "symlink")?;
+    git(&repo.0, &["rm", "--quiet", "--cached", "--force", SCRIPT])?;
+    fs::remove_file(&script)?;
+    git(
+        &repo.0,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{},{SCRIPT}", "1".repeat(40)),
+        ],
+    )?;
+    assert_refused(&repo.0, "gitlink")?;
     Ok(())
 }
