@@ -10,8 +10,6 @@ use super::RepositoryConnection;
 use super::connection::{valid_group_name, valid_repo_part};
 use crate::error::HostError;
 
-/// The repository a GitHub lookup verified: the admission-grade scope, or the identity that
-/// carries no admission meaning (used where only id, owner and name matter).
 pub(crate) trait VerifiedRepository {
     fn id(&self) -> i64;
     fn owner(&self) -> &str;

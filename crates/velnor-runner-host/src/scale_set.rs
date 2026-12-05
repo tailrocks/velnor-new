@@ -256,8 +256,6 @@ fn repository_parts(repository: &str) -> Result<(&str, &str), EnsureError> {
     Ok((owner, repo))
 }
 
-/// The verified scope of `binding`'s repository for a configured connection: id, owner, name and
-/// the visibility saved at connect must all match what GitHub reports.
 pub(crate) fn binding_scope<T: Transport + ?Sized>(
     transport: &mut T,
     binding: &RepositoryConnection,
@@ -267,9 +265,6 @@ pub(crate) fn binding_scope<T: Transport + ?Sized>(
     get_repository_scope(transport, target, pat).map_err(map_repository)
 }
 
-/// The verified identity of a removed connection's repository. A binding restored from the drain
-/// snapshot never knew its visibility (the snapshot drops it), so only id, owner and name are
-/// checked; removal runs no job, so visibility is not a trust input here. Removal only.
 pub(crate) fn removed_binding_identity<T: Transport + ?Sized>(
     transport: &mut T,
     binding: &RepositoryConnection,
@@ -287,8 +282,6 @@ fn admin_preconditions(pat: &str, binding: &RepositoryConnection) -> Result<(), 
     Ok(())
 }
 
-/// Opens the admin session of `binding`'s repository: the verified scope, then an admin
-/// connection. Shared by every observation that acts for one configured connection.
 pub(crate) fn open_binding_admin(
     pat: &str,
     binding: &RepositoryConnection,
@@ -299,8 +292,6 @@ pub(crate) fn open_binding_admin(
     open_admin(pat, &scope, binding)
 }
 
-/// [`open_binding_admin`] for a binding restored from the drain snapshot. Removal only: its one
-/// caller is `RemovedRunnerProver::open`.
 pub(crate) fn open_removed_binding_admin(
     pat: &str,
     binding: &RepositoryConnection,

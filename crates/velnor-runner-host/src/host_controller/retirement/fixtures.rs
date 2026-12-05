@@ -97,14 +97,12 @@ store_budget_gib = 228
 platform = "linux/arm64"
 "#;
 
-/// The host config holding one public-repository connection `id`, as `connect` saves it.
 pub(crate) fn public_fixture_config(id: &str) -> Result<HostConfig, Box<dyn std::error::Error>> {
     Ok(HostConfig::parse_draft(
         &PUBLIC_CONNECTION.replace("conn-test-1", id),
     )?)
 }
 
-/// A GitHub that answers every request with one canned reply.
 pub(crate) struct RepositoryReply {
     status: u16,
     body: String,
