@@ -28,6 +28,7 @@ pub struct Workflow {
     pub hosted: bool,
     pub fork_runner: String,
     pub trusted: Option<TrustedPool>,
+    pub routing: velnor_model::Routing,
     pub condition: Option<String>,
     pub concurrency: Option<Concurrency>,
     pub triggers: Triggers,
