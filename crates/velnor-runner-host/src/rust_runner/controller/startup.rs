@@ -119,15 +119,9 @@ pub(super) async fn start(
             Some(Ok(done)) => match done {
                 Done::Held(acquired) => store_lock = Some(acquired),
                 Done::Machine(user) => guest = Some(user),
-                Done::Swept(wedged) => {
-                    let ids: Vec<&str> = pending
-                        .iter()
-                        .map(|connection| connection.binding.connection_id.as_str())
-                        .collect();
-                    cx.settle(super::publish::swept_tallies(&ids, &wedged));
-                    swept = Some(wedged);
-                }
+                Done::Swept(wedged) => swept = Some(wedged),
                 Done::Set(index, admin, id) => {
+                    pending[index].set_held = false;
                     pending[index].set = Some((admin, id));
                     pending[index].admin_at = Instant::now();
                 }
@@ -144,6 +138,9 @@ pub(super) async fn start(
             Some(Err(error)) => {
                 eprintln!("rust-runner startup held: {error}");
                 held = true;
+                if let Step::Set(index) = step {
+                    pending[index].set_held = true;
+                }
                 let age = step
                     .held_renewal()
                     .and_then(|index| pending.get(index))
@@ -157,6 +154,9 @@ pub(super) async fn start(
         if outcome.stopped {
             close_pending(&pending).await;
             return Ok(Started::Shutdown);
+        }
+        if let Some(wedged) = &swept {
+            cx.settle(super::publish::swept_tallies(&pending, wedged));
         }
         if held && let Some(exit) = retry_pause(cx, shutdown, &pending).await {
             return Ok(exit);
@@ -228,6 +228,7 @@ fn pending_connections(
             renew: false,
             session: None,
             cleared: false,
+            set_held: false,
         });
     }
     Ok(pending)

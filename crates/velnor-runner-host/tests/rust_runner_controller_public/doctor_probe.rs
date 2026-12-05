@@ -26,7 +26,6 @@ fn launcher(world: &World) -> RustRunnerLauncher {
         world.store.clone(),
         world.root.join("host-runner"),
     )
-    .with_machine_disk(CAP_GIB, 72)
 }
 
 fn refused(world: &World, failure: RustRunnerFailure) {
@@ -48,6 +47,10 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     let report = probe(&world)?;
     assert_eq!(report["state"], "completed");
     assert_eq!(report["report"]["heartbeat"], "fresh");
+
+    world.list_machine_with_disk(CAP_GIB - 100)?;
+    refused(&world, RustRunnerFailure::MachineShape);
+    world.list_machine_with_disk(CAP_GIB)?;
 
     let listing = world.root.join("list.json");
     let machines = std::fs::read_to_string(&listing)?;

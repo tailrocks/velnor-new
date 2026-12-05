@@ -21,6 +21,8 @@ mod credentials;
 mod deadline;
 #[path = "rust_runner_controller_public/detach_scope.rs"]
 mod detach_scope;
+#[path = "rust_runner_controller_public/detach_visibility.rs"]
+mod detach_visibility;
 #[path = "rust_runner_controller_public/disconnect.rs"]
 mod disconnect;
 #[path = "rust_runner_controller_public/disconnect_set.rs"]
@@ -63,6 +65,8 @@ mod runners;
 mod scope;
 #[path = "rust_runner_controller_public/session_401.rs"]
 mod session_401;
+#[path = "rust_runner_controller_public/session_failing.rs"]
+mod session_failing;
 #[path = "rust_runner_controller_public/shutdown.rs"]
 mod shutdown;
 #[path = "rust_runner_controller_public/signals.rs"]
@@ -77,6 +81,8 @@ mod started;
 mod startup;
 #[path = "rust_runner_controller_public/sweep.rs"]
 mod sweep;
+#[path = "rust_runner_controller_public/swept_clear.rs"]
+mod swept_clear;
 #[path = "rust_runner_controller_public/unavailable.rs"]
 mod unavailable;
 #[path = "rust_runner_controller_public/wedged.rs"]
@@ -321,6 +327,10 @@ macro_rules! public_tests {
 }
 
 public_tests! {
+    rust_runner_swept_census_waits_for_the_clear_of_a_connection => swept_clear::run,
+    rust_runner_detach_deletes_the_set_when_the_repository_changed_visibility
+        => detach_visibility::run,
+    rust_runner_removed_failing_connection_stops_degrading_the_host => session_failing::run,
     rust_runner_drain_wait_proves_every_slot_cleaned_by_a_fresh_census => drain_wait::run,
     rust_runner_disconnect_drains_one_connection_and_removes_its_set => disconnect::run,
     rust_runner_disconnect_deletes_only_an_unclaimed_set_it_created => disconnect_set::run,

@@ -22,7 +22,7 @@ use crate::journal::ScaleSetDeleteTarget;
 use crate::launch_blocking::ListenFault;
 use crate::listen::map_listen;
 use crate::scale_set::delete::{Observation, absence, observe};
-use crate::scale_set::{EnsureError, Recording, map_session, open_binding_admin_until};
+use crate::scale_set::{EnsureError, Recording, map_session, open_removed_binding_admin};
 
 const LOCK_RETRY: Duration = Duration::from_millis(50);
 
@@ -93,7 +93,7 @@ fn remove_scale_set(
     pat: &str,
     deadline: Instant,
 ) -> Result<CreatedSetDeletion, ListenFault> {
-    let (mut transport, connection) = open_binding_admin_until(pat, binding, Some(deadline))?;
+    let (mut transport, connection) = open_removed_binding_admin(pat, binding, Some(deadline))?;
     let token = Zeroizing::new(connection.expose_token().to_owned());
     let Some(record) = owned::read(state, &binding.connection_id)? else {
         let groups = list_runner_groups(&mut transport, &token)

@@ -3,18 +3,37 @@
 
 use super::Run;
 use super::admission::{Admission, Slots};
-use super::connection::Service;
+use super::connection::{Pending, Service};
 use crate::rust_runner::ReservationId;
 use crate::rust_runner::census::{self, Held, connection_marker, marker_absent};
 
-pub(super) fn swept_tallies(ids: &[&str], wedged: &[ReservationId]) -> Vec<Held> {
+pub(super) const fn listed_at_startup(cleared: bool, set_held: bool) -> bool {
+    cleared || set_held
+}
+
+pub(super) fn swept_tallies(pending: &[Pending], wedged: &[ReservationId]) -> Vec<Held> {
+    let listing: Vec<(&str, bool)> = pending
+        .iter()
+        .map(|connection| {
+            (
+                connection.binding.connection_id.as_str(),
+                listed_at_startup(connection.cleared, connection.set_held),
+            )
+        })
+        .collect();
+    tallies(&listing, wedged)
+}
+
+fn tallies(listing: &[(&str, bool)], wedged: &[ReservationId]) -> Vec<Held> {
     let mut slots = Slots::new(u32::MAX);
     for reservation in wedged {
         slots.quarantine_at_startup(*reservation);
     }
-    ids.iter()
+    listing
+        .iter()
         .enumerate()
-        .map(|(index, id)| Held {
+        .filter(|(_, (_, listed))| *listed)
+        .map(|(index, (id, _))| Held {
             id: (*id).to_owned(),
             slots: slots.held_by(index),
             admitting: false,

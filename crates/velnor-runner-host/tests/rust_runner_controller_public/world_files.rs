@@ -130,6 +130,17 @@ impl World {
         toml: &str,
         milliseconds: u64,
     ) -> TestResult<String> {
+        self.detach_with(test, id, toml, milliseconds, &[])
+    }
+
+    pub(super) fn detach_with(
+        &self,
+        test: &str,
+        id: &str,
+        toml: &str,
+        milliseconds: u64,
+        environment: &[(&str, &str)],
+    ) -> TestResult<String> {
         std::fs::write(self.root.join("detach.toml"), toml)?;
         let path = format!(
             "{}:{}",
@@ -143,6 +154,7 @@ impl World {
             .env("VELNOR_FAKE_DIR", &self.root)
             .env(DETACH, id)
             .env(DETACH_MS, milliseconds.to_string())
+            .envs(environment.iter().copied())
             .output()?;
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         assert!(output.status.success(), "{stdout}");

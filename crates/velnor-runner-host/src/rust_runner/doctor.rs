@@ -4,9 +4,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use super::{RustRunnerLauncher, heartbeat_readiness, host_toml_sha256};
+use super::{RustRunnerLauncher, heartbeat_readiness};
 use crate::error::{HostError, RustRunnerFailure};
 use crate::readiness::Readiness;
+use crate::readiness_scan::controller_config;
 
 impl RustRunnerLauncher {
     pub fn probe(&self, timeout: Duration) -> Result<(), HostError> {
@@ -31,9 +32,14 @@ pub fn run_rust_runner_doctor_probe(
     launcher: &RustRunnerLauncher,
     timeout: Duration,
 ) -> Result<serde_json::Value, HostError> {
+    let configured = controller_config(state);
+    let launcher = match &configured {
+        Some((config, _)) => launcher.clone().for_config(config)?,
+        None => launcher.clone(),
+    };
     launcher.probe(timeout)?;
-    let fresh = host_toml_sha256(state)
-        .map(|sha256| heartbeat_readiness(state, &sha256))
+    let fresh = configured
+        .map(|(_, sha256)| heartbeat_readiness(state, &sha256))
         .filter(|readiness| *readiness == Readiness::Ready);
     let Some(readiness) = fresh else {
         return Err(HostError::RustRunner(RustRunnerFailure::HeartbeatNotFresh));

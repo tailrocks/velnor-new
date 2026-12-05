@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io::Read;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -9,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::HostError;
 use crate::readiness::Readiness;
+use crate::rust_runner::state_file::read_bounded;
 
 const FILE: &str = "rust-runner-controller.json";
 const MAX_BYTES: u64 = 4096;
@@ -55,9 +55,7 @@ pub(crate) fn write(state: &Path, config_sha256: &str, phase: Phase) -> Result<(
 }
 
 fn read(state: &Path) -> Option<Record> {
-    let file = std::fs::File::open(state.join(FILE)).ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    let bytes = read_bounded(&state.join(FILE), MAX_BYTES).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 

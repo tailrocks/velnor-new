@@ -21,6 +21,7 @@ mod processes;
 mod provision;
 mod runner_binary;
 mod shape;
+mod state_file;
 mod store;
 mod sweep;
 mod teardown;
@@ -122,6 +123,16 @@ impl RustRunnerLauncher {
     pub const fn with_open_launch_for_tests(mut self) -> Self {
         self.launch_open = true;
         self
+    }
+
+    pub(crate) fn for_config(self, config: &crate::config::HostConfig) -> Result<Self, HostError> {
+        let cap = config
+            .host
+            .machine_disk_cap_gib()
+            .ok_or(HostError::Config)?;
+        Ok(self
+            .with_machine_disk(cap, config.host.machine_disk.job_limit_gib)
+            .with_max_jobs(config.host.max_jobs))
     }
 
     #[must_use]

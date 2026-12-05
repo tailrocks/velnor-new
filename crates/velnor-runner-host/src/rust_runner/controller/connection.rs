@@ -39,6 +39,7 @@ pub(super) struct Pending {
     pub(super) renew: bool,
     pub(super) session: Option<QueueSession>,
     pub(super) cleared: bool,
+    pub(super) set_held: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

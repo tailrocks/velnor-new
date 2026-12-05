@@ -113,6 +113,11 @@ impl World {
         self.root.join("guest/srv/velnor/gen/stage")
     }
 
+    pub(super) fn list_machine_with_disk(&self, gib: u64) -> TestResult<()> {
+        std::fs::write(self.root.join("list.json"), guest::machines(gib, |_| {}))?;
+        Ok(())
+    }
+
     pub(super) fn use_organization(&self) -> TestResult<()> {
         let path = self.github.join("config.json");
         let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;

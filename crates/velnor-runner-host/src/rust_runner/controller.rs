@@ -41,7 +41,7 @@ mod stop;
 
 use admission::{JobExit, Slots};
 use cleanup::CleanupProof;
-use connection::Live;
+use connection::{Live, Service};
 use context::Context;
 use github::Acquisition;
 use readiness::Phase;
@@ -200,16 +200,10 @@ async fn run_with_health(
     if file_config != config {
         return Ok(RustRunnerExit::ConfigChanged);
     }
-    let cap = config
-        .host
-        .machine_disk_cap_gib()
-        .ok_or(HostError::Config)?;
     let cx = Context {
         state,
         config_sha256,
-        launcher: launcher
-            .with_machine_disk(cap, config.host.machine_disk.job_limit_gib)
-            .with_max_jobs(config.host.max_jobs),
+        launcher: launcher.for_config(&config)?,
         swept: Mutex::default(),
     };
     let (connections, _hold, wedged, guest) =
@@ -358,7 +352,11 @@ impl Run<'_> {
             Phase::MachineUnavailable
         } else if self.runner.is_failing() {
             Phase::RunnerFailing
-        } else if self.connections.iter().any(Live::session_failing) {
+        } else if self
+            .connections
+            .iter()
+            .any(|live| live.service != Service::Closed && live.session_failing())
+        {
             Phase::SessionFailing
         } else {
             Phase::Ready

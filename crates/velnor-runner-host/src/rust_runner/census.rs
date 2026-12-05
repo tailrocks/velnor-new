@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io::{ErrorKind, Read};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::controller::{fresh, now_unix_ms};
 use super::host_toml_sha256;
+use super::state_file::read_bounded;
 use crate::config::{ConnectionId, RepositoryConnection};
 use crate::error::HostError;
 
@@ -74,16 +74,7 @@ pub fn parse_marker_token(bytes: &[u8]) -> Option<&str> {
 }
 
 pub(crate) fn marker_token(path: &Path) -> Option<String> {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(TOKEN_READ).read_to_end(&mut bytes).ok()?;
+    let bytes = read_bounded(path, TOKEN_READ).ok()?;
     parse_marker_token(&bytes).map(str::to_owned)
 }
 
@@ -142,9 +133,7 @@ fn write(
 }
 
 fn read(state: &Path) -> Option<Census> {
-    let file = std::fs::File::open(state.join(FILE)).ok()?;
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
+    let bytes = read_bounded(&state.join(FILE), MAX_BYTES).ok()?;
     let census: Census = serde_json::from_slice(&bytes).ok()?;
     let carries_only_what_it_may =
         census.progress != Progress::Starting || census.connections.is_empty();

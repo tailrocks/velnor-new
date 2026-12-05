@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ConnectionId, RepositoryConnection};
 use crate::error::HostError;
+use crate::rust_runner::state_file::read_bounded;
 
 const DIRECTORY: &str = "rust-runner-scale-sets";
 const MAX_BYTES: u64 = 4096;
@@ -79,15 +80,11 @@ pub(in crate::rust_runner) fn read(
     state: &Path,
     connection: &ConnectionId,
 ) -> Result<Option<Owned>, HostError> {
-    let file = match std::fs::File::open(record(state, connection)) {
-        Ok(file) => file,
+    let bytes = match read_bounded(&record(state, connection), MAX_BYTES) {
+        Ok(bytes) => bytes,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(HostError::Config),
     };
-    let mut bytes = Vec::new();
-    file.take(MAX_BYTES)
-        .read_to_end(&mut bytes)
-        .map_err(|_| HostError::Config)?;
     serde_json::from_slice(&bytes)
         .map(Some)
         .map_err(|_| HostError::Config)

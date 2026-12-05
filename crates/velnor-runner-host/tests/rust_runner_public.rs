@@ -27,6 +27,8 @@ mod orb_calls;
 mod removal;
 #[path = "rust_runner_public/runner_copy.rs"]
 mod runner_copy;
+#[path = "rust_runner_public/state_fifo.rs"]
+mod state_fifo;
 #[path = "rust_runner_public/store.rs"]
 mod store;
 #[path = "rust_runner_public/support.rs"]
