@@ -2,18 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::error::Error;
-use std::fs;
-use std::path::Path;
 
 use serde_json::Value;
 use velnor_model::RELEASE_WORKFLOW_PATH;
-use velnor_render::RELEASE_HELPER_MINT;
 
 use super::tag_push_with_private_sources;
-use crate::golden::{sample_dirs, samples};
 use crate::yaml_tree::document;
-
-type TestResult = Result<(), Box<dyn Error>>;
 
 const SECRET: &str = "${{ secrets.";
 const CHECKOUT: &str = "actions/checkout";
@@ -78,38 +72,20 @@ fn violations(workflow: &Value, skip_builds: bool) -> Result<Vec<String>, Box<dy
     Ok(found)
 }
 
-#[test]
-fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools() -> TestResult {
-    let mut checked = 0;
-    let mut holders = 0;
-    for sample in sample_dirs(&samples())? {
-        let path = sample
-            .join("expected")
-            .join(RELEASE_WORKFLOW_PATH.as_str());
-        let Ok(text) = fs::read_to_string(&path) else {
-            continue;
-        };
-        let workflow = document(&text)?;
-        if runs_release_plz(&workflow) {
-            continue;
-        }
-        checked += 1;
-        holders += jobs(&workflow)?
+pub(super) fn holders_without_release_plz(
+    workflow_text: &str,
+) -> Result<Option<usize>, Box<dyn Error>> {
+    let workflow = document(workflow_text)?;
+    if runs_release_plz(&workflow) {
+        return Ok(None);
+    }
+    assert_eq!(violations(&workflow, false)?, Vec::<String>::new());
+    Ok(Some(
+        jobs(&workflow)?
             .values()
             .filter(|job| holds_authority(&workflow, job))
-            .count();
-        assert_eq!(violations(&workflow, false)?, Vec::<String>::new(), "{path:?}");
-    }
-    assert!(checked >= 2 && holders >= checked);
-    Ok(())
-}
-
-fn pin() -> Result<String, Box<dyn Error>> {
-    let lock = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/rust-ci.lock"))?;
-    lock.lines()
-        .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
-        .map(str::to_owned)
-        .ok_or_else(|| "no version in the helper lock".into())
+            .count(),
+    ))
 }
 
 fn run_starts_with(step: &Value, prefix: &str) -> bool {
@@ -127,7 +103,7 @@ fn trusted(step: &Value) -> bool {
         || run_starts_with(step, "velnor-ci fetch ")
 }
 
-fn token_comes_before_untrusted_steps(helper: &str) -> TestResult {
+pub(super) fn token_comes_before_untrusted_steps(helper: &str) -> Result<(), Box<dyn Error>> {
     let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     let workflow = document(text)?;
@@ -163,12 +139,4 @@ fn token_comes_before_untrusted_steps(helper: &str) -> TestResult {
     }
     assert!(builds > 0);
     Ok(())
-}
-
-#[test]
-fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
--> TestResult {
-    let (major, minor, patch) = RELEASE_HELPER_MINT;
-    token_comes_before_untrusted_steps(&format!("{major}.{minor}.{patch}"))?;
-    token_comes_before_untrusted_steps(&pin()?)
 }
