@@ -30,7 +30,6 @@ fn words(script: &str) -> Vec<String> {
                 }
                 _ => word.push('\\'),
             },
-            (Some(_), character) => word.push(character),
             (None, '\'' | '"') => quote = Some(character),
             (None, '\\') => {
                 if let Some(escaped) = chars.next().filter(|escaped| *escaped != '\n') {
@@ -46,7 +45,7 @@ fn words(script: &str) -> Vec<String> {
                     words.push(take(&mut word));
                 }
             }
-            (None, character) => word.push(character),
+            (_, character) => word.push(character),
         }
     }
     if !word.is_empty() {
