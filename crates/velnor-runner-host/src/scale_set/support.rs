@@ -66,6 +66,7 @@ pub(super) fn revalidate_repository_scope(
             id: expected.id(),
             owner: expected.owner(),
             name: expected.name(),
+            visibility: expected.visibility(),
         },
         pat,
     )
@@ -82,6 +83,7 @@ pub(super) fn map_repository(error: WorkflowRunError) -> EnsureError {
         WorkflowRunError::InvalidRequest | WorkflowRunError::RepositoryMismatch => {
             EnsureError::Rejected
         }
+        WorkflowRunError::VisibilityMismatch => EnsureError::VisibilityChanged,
         WorkflowRunError::Uncertain => EnsureError::Uncertain,
         WorkflowRunError::HttpStatus(403) => EnsureError::Forbidden,
         WorkflowRunError::Malformed | WorkflowRunError::ResponseTooLarge => EnsureError::Malformed,

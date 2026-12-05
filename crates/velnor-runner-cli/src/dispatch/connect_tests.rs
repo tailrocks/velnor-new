@@ -94,6 +94,7 @@ fn connect(
         SERVICE,
         request,
         |service, account, secret| store_secret(keychain, service, account, secret),
+        |_, _| Ok(velnor_runner_host::RepositoryVisibility::Private),
     )
 }
 

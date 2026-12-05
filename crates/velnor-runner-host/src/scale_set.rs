@@ -4,7 +4,7 @@
 use velnor_runner_github::{
     RunnerGroup, ScaleSetById, ScaleSetByName, ScaleSetFound, Transport, get_runner_scale_set,
     get_runner_scale_set_by_id, list_runner_groups, list_scale_set_runners,
-    workflow_run::{RepositoryTarget, VerifiedRepositoryScope, get_repository_scope},
+    workflow_run::{VerifiedRepositoryScope, get_repository_scope},
 };
 
 use crate::config::RepositoryConnection;
@@ -66,6 +66,11 @@ pub enum EnsureError {
     #[error("registration rejected")]
     Rejected,
 
+    #[error(
+        "the repository visibility differs from the one saved at connect; run velnor-host connect again to refresh it"
+    )]
+    VisibilityChanged,
+
     #[error("forbidden")]
     Forbidden,
 
@@ -103,18 +108,14 @@ pub(crate) async fn ensure_connection_scale_set(
     journal: &Journal,
 ) -> Result<ConnectionSetup, EnsureError> {
     let scoped = journal.connection_scope(binding).await.map_err(map_host)?;
-    let (owner, repo) = repository_parts(&binding.repository)?;
+    repository_parts(&binding.repository)?;
     if pat.is_empty() || !selector_valid(&binding.scale_set) {
         return Err(EnsureError::Rejected);
     }
     let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
     let scope = get_repository_scope(
         &mut identity_transport,
-        RepositoryTarget {
-            id: binding.repository_id,
-            owner,
-            name: repo,
-        },
+        binding.repository_target().map_err(map_host)?,
         pat,
     )
     .map_err(map_repository)?;
@@ -263,18 +264,14 @@ pub(crate) fn open_binding_admin(
     pat: &str,
     binding: &RepositoryConnection,
 ) -> Result<(support::Recording, velnor_runner_github::AdminConnection), EnsureError> {
-    let (repo_owner, repo_name) = repository_parts(&binding.repository)?;
+    repository_parts(&binding.repository)?;
     if pat.is_empty() || !selector_valid(&binding.scale_set) {
         return Err(EnsureError::Rejected);
     }
     let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
     let scope = get_repository_scope(
         &mut identity_transport,
-        RepositoryTarget {
-            id: binding.repository_id,
-            owner: repo_owner,
-            name: repo_name,
-        },
+        binding.repository_target().map_err(map_host)?,
         pat,
     )
     .map_err(map_repository)?;
