@@ -10,6 +10,8 @@ mod commands;
 mod conditions;
 #[path = "exec_defaults.rs"]
 mod defaults;
+#[path = "exec_disabled.rs"]
+mod disabled;
 #[path = "exec_drain.rs"]
 mod drain;
 #[path = "exec_builder.rs"]
