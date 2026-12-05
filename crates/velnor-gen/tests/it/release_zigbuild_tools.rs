@@ -346,17 +346,17 @@ fn every_request_of_a_release_tool_must_be_an_exact_version() -> TestResult {
             "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24\"\n",
         ),
     ];
+    let mut accepted = Vec::new();
     for (tool, from, to) in cases {
         let mut view = fixture(BOTH)?;
         change(&mut view, "mise.toml", from, to)?;
-        assert!(
-            matches!(
-                expected_files(&view),
-                Err(GenerateError::ReleaseToolVersionNotExact { tool: refused, .. }) if refused == tool
-            ),
-            "{tool}: {to}"
-        );
+        match expected_files(&view) {
+            Err(GenerateError::ReleaseToolVersionNotExact { tool: refused, .. })
+                if refused == tool => {}
+            other => accepted.push(format!("{tool} {to}: {:?}", other.err())),
+        }
     }
+    assert!(accepted.is_empty(), "{accepted:?}");
     Ok(())
 }
 

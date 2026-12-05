@@ -35,19 +35,27 @@ pub(crate) fn pins<'a>(
 fn locked_with_checksum(pin: &ToolPin, platform: MisePlatform<'_>) -> bool {
     let key = platform.lock_key();
     let requests: Vec<_> = applicable(pin, platform).collect();
-    pin.locked_on(platform).is_ok_and(|rows| {
-        !rows.is_empty()
-            && rows.iter().all(|row| {
-                row.prebuilt.contains(&key)
-                    && row.checksummed.contains(&key)
-                    && requests
-                        .iter()
-                        .any(|request| request.version == row.version)
-            })
-            && requests
+    pin.locked
+        .iter()
+        .filter(|row| {
+            row.os
+                .as_ref()
+                .is_none_or(|filters| filters.iter().any(|filter| platform.matches(filter)))
+        })
+        .all(|row| {
+            requests
                 .iter()
-                .all(|request| rows.iter().any(|row| row.version == request.version))
-    })
+                .any(|request| request.version == row.version)
+        })
+        && pin.locked_on(platform).is_ok_and(|rows| {
+            !rows.is_empty()
+                && rows
+                    .iter()
+                    .all(|row| row.prebuilt.contains(&key) && row.checksummed.contains(&key))
+                && requests
+                    .iter()
+                    .all(|request| rows.iter().any(|row| row.version == request.version))
+        })
 }
 
 pub(crate) fn check_release_tools(
