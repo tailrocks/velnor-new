@@ -269,6 +269,7 @@ impl<'a> ControllerLoop<'a> {
             );
             self.handover = begin_handover(
                 &mut self.current,
+                next,
                 &mut self.pending_retirements,
                 &mut effects,
             )

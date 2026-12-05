@@ -10,7 +10,7 @@ use crate::{
     config::RepositoryConnection, daemon_lock::DaemonLock,
     host_controller::retirement::removed_fixture, rust_runner::Handover,
 };
-use fixture::{TestResult, binding, config_text, controller};
+use fixture::{TestResult, binding, config_text, config_text_for, controller};
 
 #[path = "handover_tests/fixture.rs"]
 mod fixture;
@@ -128,18 +128,8 @@ fn the_handover_is_bounded_to_twenty_iterations() {
     );
 }
 
-#[test]
-fn a_handover_goes_ahead_after_the_bound_and_names_the_held_connection() -> TestResult<()> {
-    if std::env::var_os(CHILD).is_some() {
-        return tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?
-            .block_on(held_connection());
-    }
-    let name = concat!(
-        module_path!(),
-        "::a_handover_goes_ahead_after_the_bound_and_names_the_held_connection"
-    );
+fn held_in_child(test: &str) -> TestResult<()> {
+    let name = format!("{}::{test}", module_path!());
     let (_, name) = name.split_once("::").ok_or("test module")?;
     let output = Command::new(std::env::current_exe()?)
         .args(["--exact", name, "--nocapture"])
@@ -158,14 +148,44 @@ fn a_handover_goes_ahead_after_the_bound_and_names_the_held_connection() -> Test
     Ok(())
 }
 
-async fn held_connection() -> TestResult<()> {
+fn block_on_in_child(held: impl Future<Output = TestResult<()>>) -> TestResult<()> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(held)
+}
+
+#[test]
+fn a_handover_goes_ahead_after_the_bound_and_names_the_held_connection() -> TestResult<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return block_on_in_child(held_connection(false));
+    }
+    held_in_child("a_handover_goes_ahead_after_the_bound_and_names_the_held_connection")
+}
+
+#[test]
+fn a_connection_removed_by_the_same_edit_stays_pending_and_is_bounded() -> TestResult<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return block_on_in_child(held_connection(true));
+    }
+    held_in_child("a_connection_removed_by_the_same_edit_stays_pending_and_is_bounded")
+}
+
+async fn held_connection(removed_by_the_switch: bool) -> TestResult<()> {
     let dir = tempfile::tempdir()?;
     let held = binding("conn-held")?;
     let lock = DaemonLock::try_acquire_daemon(&fixture::state_path(&dir)?)?;
-    let mut controller = controller(&dir, &lock, &config_text("conn-kept")).await?;
+    let listed: &[&str] = if removed_by_the_switch {
+        &["conn-kept", "conn-held"]
+    } else {
+        &["conn-kept"]
+    };
+    let mut controller = controller(&dir, &lock, &config_text_for(listed)).await?;
     controller.journal.connection_scope(&held).await?;
     drain_proof_without_the_drained_record(&controller.state, &held);
-    controller.pending_retirements.push(held.clone());
+    if !removed_by_the_switch {
+        controller.pending_retirements.push(held.clone());
+    }
 
     switch_to_rust_runner(&dir, &mut controller, "conn-kept").await?;
 

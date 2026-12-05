@@ -6,7 +6,7 @@ use std::{path::Path, sync::Arc};
 use bollard::Docker;
 
 use crate::{
-    config::{HostConfig, LaunchMode, RepositoryConnection},
+    config::{ConnectionId, HostConfig, LaunchMode, RepositoryConnection},
     controller_ipc::ControlState,
     error::HostError,
     journal::Journal,
@@ -90,16 +90,21 @@ pub(super) async fn apply_config(
 pub(super) const HANDOVER_RETIREMENT_ATTEMPTS: u32 = 20;
 
 pub(super) struct HandoverDrain {
-    retained: Vec<RepositoryConnection>,
+    retained: Vec<ConnectionId>,
     held_iterations: u32,
 }
 
 pub(super) async fn begin_handover(
     current: &mut HostConfig,
+    destination: &HostConfig,
     pending_retirements: &mut Vec<RepositoryConnection>,
     effects: &mut JournalEffects<'_>,
 ) -> Option<HandoverDrain> {
-    let retained = current.connections().to_vec();
+    let retained = destination
+        .connections()
+        .iter()
+        .map(|binding| binding.connection_id.clone())
+        .collect();
     let drained = current.without_connections();
     apply_config(current, pending_retirements, drained, effects)
         .await
@@ -122,7 +127,7 @@ impl HandoverDrain {
         if !sessions_empty {
             return false;
         }
-        pending.retain(|binding| !self.retained.contains(binding));
+        pending.retain(|binding| !self.retained.contains(&binding.connection_id));
         if pending.is_empty() {
             return true;
         }

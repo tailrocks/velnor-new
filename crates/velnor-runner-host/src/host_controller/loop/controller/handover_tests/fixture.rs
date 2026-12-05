@@ -33,25 +33,65 @@ pub(super) type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 const ENGINE_ID: &str = "engine-handover-test";
 const IMAGE: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-const SOURCE_POLICY: &str = "mode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = [{ base_repository_id = 42, base_branch = \"main\", head_repository_id = 42, head_branch = \"feature\" }, { base_repository_id = 42, base_branch = \"main\", head_repository_id = 43, head_branch = \"feature\" }]\n";
+struct Profile {
+    repository_id: i64,
+    repository: &'static str,
+    scale_set: &'static str,
+}
+
+fn profile(connection_id: &str) -> Profile {
+    match connection_id {
+        "conn-held" | "conn-removed" => Profile {
+            repository_id: 43,
+            repository: "tailrocks/velnor-other",
+            scale_set: "ubuntu-26.10-arm-scale-set",
+        },
+        _ => Profile {
+            repository_id: 42,
+            repository: "tailrocks/velnor-lab",
+            scale_set: "ubuntu-26.04-arm-scale-set",
+        },
+    }
+}
 
 fn connection_lines(connection_id: &str) -> String {
+    let Profile {
+        repository_id,
+        repository,
+        scale_set,
+    } = profile(connection_id);
+    let head = repository_id + 1;
     format!(
-        "schema = 2\n\
-         [[connections]]\n\
+        "[[connections]]\n\
          connection_id = \"{connection_id}\"\n\
-         repository_id = 42\n\
-         repository = \"tailrocks/velnor-lab\"\n\
+         repository_id = {repository_id}\n\
+         repository = \"{repository}\"\n\
          credential_ref = \"keychain:com.tailrocks.velnor.host/{connection_id}\"\n\
          [connections.scale_set]\n\
-         name = \"ubuntu-26.04-arm-scale-set\"\n\
-         labels = [\"velnor\", \"ubuntu-26.04-arm-scale-set\"]\n\
+         name = \"{scale_set}\"\n\
+         labels = [\"velnor\", \"{scale_set}\"]\n\
          [connections.source_policy]\n\
-         {SOURCE_POLICY}"
+         mode = \"branch_restricted\"\n\
+         branches = [\"main\"]\n\
+         tag_prefixes = []\n\
+         events = [\"push\", \"pull_request\"]\n\
+         pull_request_rules = [{{ base_repository_id = {repository_id}, base_branch = \"main\", head_repository_id = {repository_id}, head_branch = \"feature\" }}, {{ base_repository_id = {repository_id}, base_branch = \"main\", head_repository_id = {head}, head_branch = \"feature\" }}]\n"
     )
 }
 
+fn connections_text(connection_ids: &[&str]) -> String {
+    let connections: String = connection_ids
+        .iter()
+        .map(|id| connection_lines(id))
+        .collect();
+    format!("schema = 2\n{connections}")
+}
+
 pub(super) fn config_text(connection_id: &str) -> String {
+    config_text_for(&[connection_id])
+}
+
+pub(super) fn config_text_for(connection_ids: &[&str]) -> String {
     format!(
         "{}[developer_images]\n\
          runner = \"{IMAGE}\"\n\
@@ -69,7 +109,7 @@ pub(super) fn config_text(connection_id: &str) -> String {
          context = \"orbstack\"\n\
          platform = \"linux/arm64\"\n\
          endpoint = \"unix:///var/run/docker.sock\"\n",
-        connection_lines(connection_id),
+        connections_text(connection_ids),
         "b".repeat(64),
         "c".repeat(64),
     )
@@ -78,7 +118,7 @@ pub(super) fn config_text(connection_id: &str) -> String {
 pub(super) fn rust_runner_text(connection_id: &str) -> TestResult<String> {
     let draft = HostConfig::parse_draft(&format!(
         "{}[host]\nlaunch_mode = \"rust-runner\"\nmax_jobs = 1\n[docker]\nplatform = \"linux/arm64\"\n",
-        connection_lines(connection_id)
+        connections_text(&[connection_id])
     ))?;
     let connection = draft.connections().first().ok_or("connection")?;
     let policy = build_job_authority_policy_json(
