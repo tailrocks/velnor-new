@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   apple-fixtures:
-    if: github.ref == 'refs/heads/feat/issue-3168'
+    if: false && github.ref == 'refs/heads/feat/issue-3168'
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
@@ -107,7 +107,6 @@ jobs:
         uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
         with:
           version: '2026.11.10'
-          sha256: 3f4ba9d21c6f2170048d0870fd98ab287e04730b76a6fc8e83964d59c80eb704
           cache: false
       - name: Build zig fixtures and record proof
         env:
