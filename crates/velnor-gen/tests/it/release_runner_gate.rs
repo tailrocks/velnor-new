@@ -173,9 +173,14 @@ fn an_explicit_check_runner_follows_the_gate() -> TestResult {
                 .err()
                 .ok_or_else(|| format!("{pin} {label}: accepted"))?
                 .to_string();
-            let wanted = "use \"ubuntu-26.04\"";
+            let (wanted, other) = if label.ends_with("-arm") {
+                ("use \"ubuntu-26.04-arm\"", "use \"ubuntu-26.04\"")
+            } else {
+                ("use \"ubuntu-26.04\"", "use \"ubuntu-26.04-arm\"")
+            };
             assert!(message.contains(label.as_str()), "{pin} {label}: {message}");
             assert!(message.contains(wanted), "{pin} {label}: {message}");
+            assert!(!message.contains(other), "{pin} {label}: {message}");
         }
     }
     Ok(())
