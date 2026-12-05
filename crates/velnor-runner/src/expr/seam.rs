@@ -77,7 +77,13 @@ impl Seam {
         }
     }
 
-    #[cfg_attr(not(feature = "test-support"), expect(clippy::unused_self, reason = "self is read only by the test-support canonicalize hook"))]
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(
+            clippy::unused_self,
+            reason = "self is read only by the test-support canonicalize hook"
+        )
+    )]
     pub(crate) fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         let result = std::fs::canonicalize(path);
         #[cfg(feature = "test-support")]
