@@ -67,6 +67,10 @@ impl ReleaseError {
                 f,
                 ".velnor/release.toml: {key} {value:?} contains \"${{{{\", which GitHub Actions would evaluate as an expression"
             ),
+            Self::InvalidAppSlug { value } => write!(
+                f,
+                ".velnor/release.toml: release_app_slug {value:?} must be the slug of a GitHub App of the repository: lowercase letters, digits and single hyphens, at most 64 characters, and not the shared bot github-actions or dependabot"
+            ),
             Self::InvalidPrBranchPrefix { root, prefix } => write!(
                 f,
                 "{root}/release-plz.toml: pr_branch_prefix {prefix:?} cannot start a Git branch name"

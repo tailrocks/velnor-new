@@ -111,6 +111,7 @@ pub struct ReleasePlan {
     pub mbx: bool,
     pub zigbuild_tools: Option<ZigbuildTools>,
     pub runners: ReleaseRunners,
+    app_slug: String,
 }
 
 pub(crate) fn read_all(files: &[(String, String)]) -> Result<Vec<RootConfig>, String> {
@@ -225,6 +226,11 @@ impl BinaryPlan {
 
 impl ReleasePlan {
     #[must_use]
+    pub fn app_slug(&self) -> &str {
+        &self.app_slug
+    }
+
+    #[must_use]
     pub fn zigbuild_runners(&self) -> Vec<&'static str> {
         let mut runners = Vec::new();
         for binary in &self.binaries {
@@ -323,6 +329,7 @@ impl ReleasePlan {
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
             zigbuild_tools,
             runners: ReleaseRunners::Ubuntu2604,
+            app_slug: config.app_slug,
         })
     }
 }

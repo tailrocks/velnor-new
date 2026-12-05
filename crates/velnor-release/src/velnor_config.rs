@@ -15,6 +15,7 @@ use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::family_options::{FamilyOptions, FamilyTrigger, family_options};
 use crate::release_plz::valid_package_name;
+use crate::ruleset::DEFAULT_RELEASE_APP_SLUG;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -72,6 +73,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) family: FamilyOptions,
     pub(crate) checks: Vec<RawCheck>,
     pub(crate) zigbuild_tools_task: Option<String>,
+    pub(crate) app_slug: String,
 }
 
 #[derive(Deserialize)]
@@ -128,6 +130,30 @@ struct Raw {
     #[serde(default)]
     checks: Vec<RawCheck>,
     zigbuild_tools_task: Option<String>,
+    release_app_slug: Option<String>,
+}
+
+const MAX_APP_SLUG_LENGTH: usize = 64;
+pub const SHARED_BOT_SLUGS: &[&str] = &["github-actions", "dependabot"];
+
+fn app_slug(value: Option<String>) -> Result<String, ReleaseError> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_RELEASE_APP_SLUG.to_owned());
+    };
+    refuse_expressions("release_app_slug", &[&value])?;
+    let valid = value.len() <= MAX_APP_SLUG_LENGTH
+        && !SHARED_BOT_SLUGS.contains(&value.as_str())
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        });
+    if valid {
+        Ok(value)
+    } else {
+        Err(ReleaseError::InvalidAppSlug { value })
+    }
 }
 
 pub(crate) fn refuse_expressions(key: &str, values: &[&str]) -> Result<(), ReleaseError> {
@@ -194,6 +220,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             .map(String::as_str)
             .collect::<Vec<_>>(),
     )?;
+    let app_slug = app_slug(raw.release_app_slug)?;
     let family = family_options(
         raw.family_tag.is_some(),
         raw.family_trigger,
@@ -229,6 +256,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         family,
         checks: raw.checks,
         zigbuild_tools_task: raw.zigbuild_tools_task,
+        app_slug,
     })
 }
 
