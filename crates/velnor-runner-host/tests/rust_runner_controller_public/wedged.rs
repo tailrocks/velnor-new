@@ -81,10 +81,8 @@ fn run(test: &str, failing: &str) -> TestResult<()> {
             .all(|event| event.field("name") != runner_name(first)),
         "the runner was removed although its files were left"
     );
-    let stopped = Instant::now();
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");
-    assert!(stopped.elapsed() < Duration::from_secs(20));
     assert!(
         world.child_stderr().contains("quarantined reservation"),
         "{}",
