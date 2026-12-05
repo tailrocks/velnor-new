@@ -156,6 +156,7 @@ async fn response_and_acquired_job_debug_output_contains_no_secret_value() -> Re
         "message",
         "Linux",
         None,
+        &JobCancel::new(),
         || async { Ok(BEARER.to_owned()) },
     )
     .await?;

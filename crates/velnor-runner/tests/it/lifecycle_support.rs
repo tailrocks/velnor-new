@@ -71,6 +71,7 @@ pub(crate) struct Settings {
     pub(crate) upload_drain_budget: Duration,
     pub(crate) feed_flush_interval: Duration,
     pub(crate) token_backoff: TokenBackoff,
+    pub(crate) acquire_retry_wait: Duration,
     pub(crate) os: RunnerOs,
     pub(crate) budget: Duration,
     pub(crate) shutdown: JobCancel,
@@ -92,6 +93,7 @@ impl Settings {
             upload_drain_budget: Duration::from_secs(600),
             feed_flush_interval: Duration::from_millis(250),
             token_backoff: TokenBackoff::IMMEDIATE,
+            acquire_retry_wait: Duration::ZERO,
             os: RunnerOs::Linux,
             budget: RUN_BUDGET,
             shutdown: JobCancel::new(),
@@ -121,6 +123,11 @@ impl Settings {
 
     pub(crate) fn closing_the_session_within(mut self, timeout: Duration) -> Self {
         self.session_close_timeout = timeout;
+        self
+    }
+
+    pub(crate) fn retrying_acquires_every(mut self, wait: Duration) -> Self {
+        self.acquire_retry_wait = wait;
         self
     }
 
@@ -196,6 +203,8 @@ pub(crate) async fn run_in(
         upload_drain_budget: settings.upload_drain_budget,
         feed_flush_interval: settings.feed_flush_interval,
         retry_delays: RetryDelays {
+            min: settings.acquire_retry_wait,
+            max: settings.acquire_retry_wait,
             token: settings.token_backoff,
             ..RetryDelays::IMMEDIATE
         },

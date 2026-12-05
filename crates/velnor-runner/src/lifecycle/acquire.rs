@@ -8,10 +8,11 @@ use anyhow::{Context, anyhow};
 
 use super::LifecycleError;
 use super::session::Session;
+use crate::exec::JobCancel;
 use crate::job_message::AgentJobRequestMessage;
 use crate::protocol::{
     Acknowledgement, AcquireJobOutcome, FeedStreamClient, RetryDelays, RunServiceClient,
-    RunnerJobRequestRef, RunnerOs, TwirpResultsClient, acquire_job,
+    RunnerJobRequestRef, RunnerOs, TwirpResultsClient, acquire_job, is_acquire_stopped,
 };
 
 const ACKNOWLEDGE_BUDGET: Duration = Duration::from_secs(5);
@@ -46,6 +47,7 @@ pub(super) async fn acquire(
     request: &RunnerJobRequestRef,
     os: RunnerOs,
     delays: RetryDelays,
+    stop: &JobCancel,
 ) -> Result<Option<AgentJobRequestMessage>, LifecycleError> {
     if request.should_acknowledge
         && acknowledge(session, &request.runner_request_id).await == Acknowledgement::JobNotFound
@@ -63,10 +65,14 @@ pub(super) async fn acquire(
         &request.runner_request_id,
         os.as_str(),
         request.billing_owner_id.as_deref(),
+        stop,
         || session.fresh_access_token(),
     )
-    .await
-    .map_err(LifecycleError::Acquire)?;
+    .await;
+    let outcome = match outcome {
+        Err(error) if is_acquire_stopped(&error) => return Ok(None),
+        other => other.map_err(LifecycleError::Acquire)?,
+    };
     match outcome {
         AcquireJobOutcome::Acquired(payload) => Ok(Some(payload.message)),
         AcquireJobOutcome::Skipped { status, reason, .. } => {

@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use reqwest::Method;
 use url::Url;
+use velnor_runner::exec::JobCancel;
 use velnor_runner::protocol::{
     BrokerClient, RetryDelays, RunnerOs, TwirpResultsClient, acquire_job, github_json_http_response,
 };
@@ -92,6 +93,7 @@ async fn service_endpoints_accept_only_approved_hosts_on_the_default_port() -> R
             "broker-message",
             "Linux",
             None,
+            &JobCancel::new(),
             || async { Ok(TOKEN.to_owned()) },
         )
         .await

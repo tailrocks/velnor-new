@@ -10,6 +10,7 @@ use url::Url;
 
 use super::http::{slash_url, validate_known_service_url};
 use super::token_backoff::{TokenBackoff, random_between};
+use crate::exec::JobCancel;
 use crate::secret::Secret;
 
 mod acquire;
@@ -17,8 +18,8 @@ mod complete;
 mod renew;
 
 pub use acquire::{
-    AcquireJobOutcome, AcquireJobSkipReason, AcquireRetriesExhausted, AcquiredJobPayload,
-    acquire_job, is_transient_acquire_error,
+    AcquireJobOutcome, AcquireJobSkipReason, AcquireRetriesExhausted, AcquireStopped,
+    AcquiredJobPayload, acquire_job, is_acquire_stopped, is_transient_acquire_error,
 };
 pub use complete::{
     CompletionAcknowledgement, RunServiceAnnotation, RunServiceAnnotationLevel,
@@ -68,17 +69,30 @@ enum Failure {
 enum RetryEnd {
     Fatal(anyhow::Error),
     Exhausted(anyhow::Error),
+    Stopped(anyhow::Error),
 }
 
 impl RetryEnd {
     fn into_error(self) -> anyhow::Error {
         match self {
-            Self::Fatal(error) | Self::Exhausted(error) => error,
+            Self::Fatal(error) | Self::Exhausted(error) | Self::Stopped(error) => error,
         }
     }
 }
 
-async fn retry<T, F, Fut>(delays: RetryDelays, mut once: F) -> Result<T, RetryEnd>
+async fn retry<T, F, Fut>(delays: RetryDelays, once: F) -> Result<T, RetryEnd>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, Failure>>,
+{
+    retry_until(delays, &JobCancel::new(), once).await
+}
+
+async fn retry_until<T, F, Fut>(
+    delays: RetryDelays,
+    stop: &JobCancel,
+    mut once: F,
+) -> Result<T, RetryEnd>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, Failure>>,
@@ -91,9 +105,14 @@ where
             Err(Failure::Retry(error)) if attempt >= MAX_ATTEMPTS => {
                 return Err(RetryEnd::Exhausted(error));
             }
-            Err(Failure::Retry(_)) => {}
+            Err(Failure::Retry(error)) => {
+                tokio::select! {
+                    biased;
+                    () = stop.cancelled() => return Err(RetryEnd::Stopped(error)),
+                    () = tokio::time::sleep(delays.delay()) => {}
+                }
+            }
         }
-        tokio::time::sleep(delays.delay()).await;
         attempt += 1;
     }
 }

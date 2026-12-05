@@ -164,11 +164,14 @@ async fn acquire_and_run(
     files: LogFiles,
     request: &RunnerJobRequestRef,
 ) -> Result<LifecycleOutcome, LifecycleError> {
-    let acquired = tokio::select! {
-        biased;
-        () = options.shutdown.cancelled() => return Ok(LifecycleOutcome::NoJob),
-        acquired = acquire::acquire(session, request, run_options.os, options.retry_delays) => acquired?,
-    };
+    let acquired = acquire::acquire(
+        session,
+        request,
+        run_options.os,
+        options.retry_delays,
+        &options.shutdown,
+    )
+    .await?;
     let Some(message) = acquired else {
         return Ok(LifecycleOutcome::NoJob);
     };

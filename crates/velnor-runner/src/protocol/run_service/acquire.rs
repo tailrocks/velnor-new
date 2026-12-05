@@ -12,9 +12,10 @@ use serde_json::Value;
 use super::super::error::{BrokerErrorCategory, github_api_error_categorized};
 use super::super::http::{GithubHttpResponse, github_json_http_response};
 use super::{
-    Failure, REQUEST_TIMEOUT, RetryDelays, RetryEnd, RunServiceClient, retry,
+    Failure, REQUEST_TIMEOUT, RetryDelays, RetryEnd, RunServiceClient, retry_until,
     run_service_error_code,
 };
+use crate::exec::JobCancel;
 use crate::job_message::AgentJobRequestMessage;
 use crate::secret::Secret;
 
@@ -73,6 +74,17 @@ pub fn is_transient_acquire_error(error: &anyhow::Error) -> bool {
         .any(|cause| cause.downcast_ref::<AcquireRetriesExhausted>().is_some())
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("acquire stopped by shutdown after a failed attempt: {0:#}")]
+pub struct AcquireStopped(#[source] anyhow::Error);
+
+#[must_use]
+pub fn is_acquire_stopped(error: &anyhow::Error) -> bool {
+    error
+        .chain()
+        .any(|cause| cause.downcast_ref::<AcquireStopped>().is_some())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AcquireJobRequest<'a> {
@@ -89,6 +101,7 @@ pub async fn acquire_job<F, Fut>(
     job_message_id: &str,
     runner_os: &str,
     billing_owner_id: Option<&str>,
+    stop: &JobCancel,
     fresh_token: F,
 ) -> Result<AcquireJobOutcome>
 where
@@ -102,7 +115,7 @@ where
         billing_owner_id,
     })
     .context("serialize acquire job request")?;
-    retry(delays, || async {
+    retry_until(delays, stop, || async {
         let token = fresh_token()
             .await
             .context("sign in before the acquire")
@@ -113,6 +126,7 @@ where
     .map_err(|end| match end {
         RetryEnd::Fatal(error) => error,
         RetryEnd::Exhausted(error) => AcquireRetriesExhausted(error).into(),
+        RetryEnd::Stopped(error) => AcquireStopped(error).into(),
     })
 }
 
