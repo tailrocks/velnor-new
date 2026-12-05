@@ -11,6 +11,7 @@ use super::{TestResult, document, repo};
 use crate::golden::{sample_dirs, samples};
 
 const STDIN_HEADER: &str = "--header @-";
+const AUTHORIZATION_IN_ARGUMENTS: &str = "authorization in the arguments";
 
 fn word_length(text: &str) -> usize {
     let mut chars = text.char_indices();
@@ -66,17 +67,15 @@ fn token_names(arguments: &str) -> Vec<String> {
         .collect()
 }
 
-fn curl_commands(line: &str) -> Vec<&str> {
-    line.match_indices("curl")
+fn invocations<'a>(line: &'a str, program: &str) -> Vec<&'a str> {
+    line.match_indices(program)
         .filter(|(at, _)| {
-            line[..*at]
+            line[..*at].chars().next_back().is_none_or(|before| {
+                before.is_whitespace() || matches!(before, '(' | '"' | '`' | ';' | '&' | '|' | '/')
+            }) && line[at + program.len()..]
                 .chars()
-                .next_back()
-                .is_none_or(|before| before.is_whitespace() || matches!(before, '(' | '"' | '`'))
-                && line[at + 4..]
-                    .chars()
-                    .next()
-                    .is_some_and(char::is_whitespace)
+                .next()
+                .is_some_and(char::is_whitespace)
         })
         .map(|(at, _)| &line[at..])
         .collect()
@@ -87,14 +86,23 @@ fn leaks(command: &str) -> Vec<String> {
     for line in command.replace("\\\n", " ").lines() {
         let (arguments, _) = split_here_string(line);
         found.extend(token_names(&arguments).into_iter().map(|name| format!("token {name}")));
-        for curl in curl_commands(line) {
+        for curl in invocations(line, "curl") {
             let (arguments, here_string) = split_here_string(curl);
             if arguments.to_ascii_lowercase().contains("authorization") {
-                found.push("authorization in the arguments".to_owned());
+                found.push(AUTHORIZATION_IN_ARGUMENTS.to_owned());
             } else if here_string.to_ascii_lowercase().contains("authorization")
                 && !arguments.contains(STDIN_HEADER)
             {
                 found.push("stdin header missing".to_owned());
+            }
+        }
+        for api in invocations(line, "gh api") {
+            if split_here_string(api)
+                .0
+                .to_ascii_lowercase()
+                .contains("authorization")
+            {
+                found.push(AUTHORIZATION_IN_ARGUMENTS.to_owned());
             }
         }
     }
@@ -133,7 +141,7 @@ fn files_with(directory: &Path, extension: &str) -> Result<Vec<PathBuf>, Box<dyn
 
 #[test]
 fn the_scanner_flags_a_token_or_a_header_in_an_argument_and_passes_the_stdin_form() {
-    let cases: [(&str, usize); 17] = [
+    let cases: [(&str, usize); 28] = [
         (
             "curl --fail --header @- --header \"Accept: x\" \"$URL\" <<<\"Authorization: Bearer $GH_TOKEN\"",
             0,
@@ -175,6 +183,32 @@ fn the_scanner_flags_a_token_or_a_header_in_an_argument_and_passes_the_stdin_for
             "curl --header @- \"$URL\" <<<\"Authorization: x\"\ncurl --header \"Authorization: y\" \"$URL\"",
             1,
         ),
+        (
+            "true;curl --header \"Authorization: Bearer x\" \"$URL\"",
+            1,
+        ),
+        (
+            "true&&curl --header \"Authorization: Bearer x\" \"$URL\"",
+            1,
+        ),
+        (
+            "true||curl --header \"Authorization: Bearer x\" \"$URL\"",
+            1,
+        ),
+        (
+            "true|curl --header \"Authorization: Bearer x\" \"$URL\"",
+            1,
+        ),
+        ("/usr/bin/curl -H \"Authorization: Bearer x\" \"$URL\"", 1),
+        (
+            "true;curl --header @- \"$URL\" <<<\"Authorization: Bearer $GH_TOKEN\"",
+            0,
+        ),
+        ("/usr/bin/curl --fail --output file \"$URL\"", 0),
+        ("gh api -H \"Authorization: token $GH_PAT\" /user", 1),
+        ("gh api --header \"Authorization: token $GH_PAT\" /user", 1),
+        ("true;/usr/bin/gh api -H \"Authorization: x\" /user", 1),
+        ("gh api repos/x/y --jq .name", 0),
     ];
     for (command, expected) in cases {
         assert_eq!(leaks(command).len(), expected, "{command}");
