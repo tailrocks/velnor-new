@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::ProbeError;
-use crate::workflow_ref::split;
+use crate::workflow_ref::split_qualified;
 
 use super::{Challenge, EVENT_LIMIT, SourceRequest, channel};
 
@@ -132,7 +132,7 @@ pub(super) fn workflow_path(workflow_ref: &str, repository: &str) -> Result<Stri
     let tail = workflow_ref
         .strip_prefix(&prefix)
         .ok_or(ProbeError::Invalid("job_hook_workflow_repository"))?;
-    let (path, _) = split(tail).ok_or(ProbeError::Invalid("job_hook_workflow_path"))?;
+    let (path, _) = split_qualified(tail).ok_or(ProbeError::Invalid("job_hook_workflow_path"))?;
     if !path.starts_with(".github/workflows/")
         || path.len() > 512
         || path.contains("..")

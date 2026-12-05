@@ -7,7 +7,7 @@ use super::super::{
 };
 use super::{ComparedHookSourceFacts, HookSourceError, UntrustedHookSourceInput, compare_pull};
 use crate::{CompleteSourceMetadata, Transport};
-use velnor_resource_probe::workflow_ref::split;
+use velnor_resource_probe::workflow_ref::{split_qualified, trim_revision};
 
 pub fn compare_hook_source<T>(
     transport: &mut T,
@@ -90,15 +90,19 @@ fn verify_root_ref(
     run: &WorkflowRun,
     expected: RepositoryTarget<'_>,
 ) -> Result<(), HookSourceError> {
-    let (path, reference) = split(&input.workflow_ref).ok_or(HookSourceError::InvalidInput)?;
+    let (path, reference) =
+        split_qualified(&input.workflow_ref).ok_or(HookSourceError::InvalidInput)?;
     let prefix = format!("{}/{}", expected.owner, expected.name);
     let workflow_path = path
         .strip_prefix(&format!("{prefix}/"))
         .ok_or(HookSourceError::Mismatch)?;
-    let (api_path, api_reference) = split(&run.path)
-        .map_or((run.path.as_str(), None), |(path, reference)| {
-            (path, Some(reference))
-        });
+    let api_path = trim_revision(
+        &run.path,
+        &[
+            reference,
+            reference.strip_prefix("refs/heads/").unwrap_or_default(),
+        ],
+    );
     let run_path = api_path.strip_prefix("./").unwrap_or(api_path);
     let run_path = run_path
         .strip_prefix(&format!("{prefix}/"))
@@ -109,22 +113,12 @@ fn verify_root_ref(
         reference == input.event_ref
     };
     if !expected_workflow_ref
-        || api_reference.is_some_and(|value| !api_reference_matches(reference, value))
         || workflow_path != run_path
         || !workflow_path.starts_with(".github/workflows/")
     {
         return Err(HookSourceError::Mismatch);
     }
     Ok(())
-}
-
-fn api_reference_matches(workflow_reference: &str, api_reference: &str) -> bool {
-    if api_reference.starts_with("refs/") {
-        return workflow_reference == api_reference;
-    }
-    workflow_reference
-        .strip_prefix("refs/heads/")
-        .is_some_and(|name| name == api_reference)
 }
 
 fn verify_commits<T>(
@@ -213,10 +207,10 @@ fn verify_job_workflow(
 }
 
 fn same_workflow_source(root: &str, job: &str) -> bool {
-    let Some((root_path, root_reference)) = split(root) else {
+    let Some((root_path, root_reference)) = split_qualified(root) else {
         return false;
     };
-    let Some((job_path, job_reference)) = split(job) else {
+    let Some((job_path, job_reference)) = split_qualified(job) else {
         return false;
     };
     let Some((root_owner, root_repository, root_file)) = workflow_identity(root_path) else {

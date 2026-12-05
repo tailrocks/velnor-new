@@ -249,3 +249,63 @@ fn a_reusable_workflow_on_a_branch_whose_name_contains_an_at_sign_is_matched_to_
     );
     assert_eq!(other_revision, Err(HookSourceError::Mismatch));
 }
+
+#[test]
+fn a_run_path_that_only_ends_in_a_revision_like_name_is_not_the_approved_root() {
+    let root = "owner/repo/.github/workflows/approved.yml@refs/heads/main";
+    for file in [
+        "approved.yml@x",
+        "approved.yml@x.yml",
+        "approved.yml@release.yml",
+    ] {
+        let bytes = input_for("push", "refs/heads/main", "approved.yml", root);
+        let result = compare_with(
+            &bytes,
+            "push",
+            &format!(".github/workflows/{file}"),
+            "owner/repo/.github/workflows/deploy.yml",
+            Some("main"),
+        );
+        assert_eq!(result, Err(HookSourceError::Mismatch), "{file}");
+    }
+    let bytes = input_for("push", "refs/heads/main", "approved.yml", root);
+    let accepted = compare_with(
+        &bytes,
+        "push",
+        ".github/workflows/approved.yml@main",
+        "owner/repo/.github/workflows/deploy.yml",
+        Some("main"),
+    );
+    assert!(accepted.is_ok(), "{accepted:?}");
+}
+
+#[test]
+fn a_reusable_workflow_whose_file_name_ends_in_a_revision_like_name_is_matched_whole() {
+    let job = "owner/repo/.github/workflows/deploy.yml@x.yml@refs/heads/main";
+    let bytes = input_for("push", "refs/heads/main", "ci.yml", job);
+    let facts = compare_referencing(
+        &bytes,
+        "push",
+        ".github/workflows/ci.yml@refs/heads/main",
+        (
+            "owner/repo/.github/workflows/deploy.yml@x.yml",
+            "refs/heads/main",
+        ),
+        Some("main"),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(facts.job_workflow(), (job, Some(DEPLOY_SHA)));
+    let approved = "owner/repo/.github/workflows/deploy.yml@refs/heads/main";
+    let bytes = input_for("push", "refs/heads/main", "ci.yml", approved);
+    let result = compare_referencing(
+        &bytes,
+        "push",
+        ".github/workflows/ci.yml@refs/heads/main",
+        (
+            "owner/repo/.github/workflows/deploy.yml@x.yml",
+            "refs/heads/main",
+        ),
+        Some("main"),
+    );
+    assert_eq!(result, Err(HookSourceError::Mismatch));
+}

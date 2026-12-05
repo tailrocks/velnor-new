@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_resource_probe::workflow_ref::split;
+use velnor_resource_probe::workflow_ref::{split_qualified, trim_revision};
 
 use super::WorkflowRun;
 
@@ -72,7 +72,7 @@ pub(super) fn workflow_source<'a>(
 }
 
 fn parse(value: &str) -> Option<ParsedWorkflowRef<'_>> {
-    let (path, reference) = split(value)?;
+    let (path, reference) = split_qualified(value)?;
     if invalid_text(reference) || (!reference.starts_with("refs/") && !valid_commit_sha(reference))
     {
         return None;
@@ -103,8 +103,10 @@ fn workflow_path_matches(
     explicit_reference: Option<&str>,
     source_sha: Option<&str>,
 ) -> bool {
-    let (api_path, api_revision) =
-        split(api_ref).map_or((api_ref, None), |(path, revision)| (path, Some(revision)));
+    let api_path = trim_revision(api_ref, &known_revisions(job_ref, explicit_reference));
+    let api_revision = api_ref
+        .get(api_path.len() + 1..)
+        .filter(|_| api_path.len() < api_ref.len());
     let Some((api_owner, api_repository, api_workflow_path)) =
         api_identity(api_path, fallback_repository)
     else {
@@ -121,6 +123,21 @@ fn workflow_path_matches(
             source_sha,
             fallback_repository.is_some(),
         )
+}
+
+fn known_revisions<'a>(
+    job_ref: &ParsedWorkflowRef<'a>,
+    explicit_reference: Option<&'a str>,
+) -> Vec<&'a str> {
+    let mut revisions = vec![job_ref.reference];
+    if let Some(reference) = explicit_reference {
+        revisions.push(reference);
+        revisions.extend(ref_name(reference));
+    }
+    if matches!(job_ref.kind, WorkflowRefKind::Branch) {
+        revisions.extend(job_ref.reference.strip_prefix("refs/heads/"));
+    }
+    revisions
 }
 
 fn ref_matches_api_path(

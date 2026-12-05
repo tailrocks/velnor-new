@@ -139,7 +139,7 @@ fn workflow_sources(
     let mut sources = BTreeMap::new();
     insert_source_ref(&mut sources, root_path.to_owned(), root_sha.to_owned())?;
     for referenced in &run.referenced_workflows {
-        let path = workflow_path(&referenced.path, owner, repository)?;
+        let path = referenced_workflow_path(referenced, owner, repository)?;
         insert_source_ref(&mut sources, path, referenced.sha.clone())?;
     }
     Ok(sources)
@@ -162,7 +162,32 @@ pub(super) fn root_source_commit_matches(claim: &SourceClaim) -> bool {
 }
 
 fn workflow_path(value: &str, owner: &str, repository: &str) -> Result<String, HostError> {
-    let path = velnor_resource_probe::workflow_ref::split(value).map_or(value, |(path, _)| path);
+    let path =
+        velnor_resource_probe::workflow_ref::split_qualified(value).map_or(value, |(path, _)| path);
+    checked_workflow_path(path, owner, repository)
+}
+
+fn referenced_workflow_path(
+    referenced: &velnor_runner_github::workflow_run::ReferencedWorkflow,
+    owner: &str,
+    repository: &str,
+) -> Result<String, HostError> {
+    let reference = referenced.reference.as_deref().unwrap_or_default();
+    let path = velnor_resource_probe::workflow_ref::trim_revision(
+        &referenced.path,
+        &[
+            reference,
+            reference
+                .strip_prefix("refs/heads/")
+                .or_else(|| reference.strip_prefix("refs/tags/"))
+                .unwrap_or_default(),
+            referenced.sha.as_str(),
+        ],
+    );
+    checked_workflow_path(path, owner, repository)
+}
+
+fn checked_workflow_path(path: &str, owner: &str, repository: &str) -> Result<String, HostError> {
     let path = path.strip_prefix("./").unwrap_or(path);
     let prefix = format!("{owner}/{repository}/");
     let path = path.strip_prefix(&prefix).unwrap_or(path);

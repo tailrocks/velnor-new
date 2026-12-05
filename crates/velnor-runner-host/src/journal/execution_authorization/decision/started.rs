@@ -206,7 +206,8 @@ impl<'a> StoredWorkflowRef<'a> {
     fn parse(full_ref: &'a str) -> Option<Self> {
         let (owner, remainder) = full_ref.split_once('/')?;
         let (repository, path_and_reference) = remainder.split_once('/')?;
-        let (path, reference) = velnor_resource_probe::workflow_ref::split(path_and_reference)?;
+        let (path, reference) =
+            velnor_resource_probe::workflow_ref::split_qualified(path_and_reference)?;
         if owner.is_empty() || repository.is_empty() || path.is_empty() || reference.is_empty() {
             return None;
         }

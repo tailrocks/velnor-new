@@ -140,7 +140,7 @@ fn describes(request: &ExecutionSourceRequest, answer: &RunAnswer) -> bool {
 
 pub(super) fn workflow_path<'a>(workflow_ref: &'a str, repository: &str) -> Option<&'a str> {
     let path = workflow_ref.strip_prefix(repository)?.strip_prefix('/')?;
-    velnor_resource_probe::workflow_ref::split(path).map(|(path, _)| path)
+    velnor_resource_probe::workflow_ref::split_qualified(path).map(|(path, _)| path)
 }
 
 fn refused(challenge: &Challenge, bytes: &[u8], facts: Option<Facts>, reason: Reason) -> Verdict {

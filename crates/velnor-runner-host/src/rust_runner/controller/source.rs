@@ -18,6 +18,10 @@ use crate::launch::execution_authorization::{
 use crate::launch::steps::source::{SourceBlock, authorize_source};
 use crate::rust_runner::{PullRequestHead, TrustedEvent, TrustedFacts, Verified};
 
+mod root_path;
+
+use root_path::root_workflow_path;
+
 const GITHUB_API: &str = "https://api.github.com";
 const GITHUB_SERVER_URL: &str = "https://github.com";
 const CROSS_REPOSITORY: &str = "cross_repository";
@@ -275,7 +279,7 @@ fn base_claim(
         workflow_ref: format!(
             "{}/{}@{event_ref}",
             connection.repository,
-            root_workflow_path(&run.path, &connection.repository)?
+            root_workflow_path(run, &connection.repository, &event_ref)?
         ),
         event_ref,
         workflow_sha: tested_sha.clone(),
@@ -347,15 +351,6 @@ fn pull_claim(
     Ok((claim, Some(granted)))
 }
 
-fn root_workflow_path(path: &str, repository: &str) -> Result<String, HostError> {
-    const DIRECTORY: &str = ".github/workflows/";
-    let path = path.strip_prefix("./").unwrap_or(path);
-    let path = path.strip_prefix(&format!("{repository}/")).unwrap_or(path);
-    let path = velnor_resource_probe::workflow_ref::split(path).map_or(path, |(path, _)| path);
-    path.strip_prefix(DIRECTORY).ok_or(HostError::Identity)?;
-    Ok(path.to_owned())
-}
-
 #[cfg(test)]
 pub(super) fn grant_for_tests(
     event: &str,
@@ -385,3 +380,6 @@ pub(super) fn grant_for_tests(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod root_path_tests;

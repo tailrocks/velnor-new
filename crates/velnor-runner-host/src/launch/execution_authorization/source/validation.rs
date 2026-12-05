@@ -243,7 +243,8 @@ impl PersistedExecutionSource {
         {
             return false;
         }
-        let Some((path, reference)) = velnor_resource_probe::workflow_ref::split(path_and_ref)
+        let Some((path, reference)) =
+            velnor_resource_probe::workflow_ref::split_qualified(path_and_ref)
         else {
             return false;
         };
@@ -252,7 +253,7 @@ impl PersistedExecutionSource {
 
     fn workflow_ref_event_ref(&self) -> Option<&str> {
         let tail = self.request.workflow_ref().splitn(3, '/').nth(2)?;
-        velnor_resource_probe::workflow_ref::split(tail).map(|(_, reference)| reference)
+        velnor_resource_probe::workflow_ref::split_qualified(tail).map(|(_, reference)| reference)
     }
 
     fn workflow_ref_matches_event_ref(&self) -> bool {
