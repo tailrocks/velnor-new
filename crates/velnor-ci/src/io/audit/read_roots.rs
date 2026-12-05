@@ -31,32 +31,35 @@ pub(super) fn read_only_source_roots(workspace: &Path) -> Result<Vec<PathBuf>, C
 }
 
 fn package_directories(workspace: &Path) -> Result<Vec<PathBuf>, CiError> {
-    let failed = |error: &dyn std::fmt::Display| {
+    let mut directories = listed_directories(workspace, &[]).map_err(|error| {
         CiError::new(format!(
             "cannot list the dependency source directories: {error}"
         ))
-    };
+    })?;
+    if let Ok(more) = listed_directories(workspace, &["--all-features"]) {
+        directories.extend(more);
+    }
+    Ok(directories)
+}
+
+fn listed_directories(workspace: &Path, features: &[&str]) -> Result<Vec<PathBuf>, String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
-        .args([
-            "metadata",
-            "--locked",
-            "--all-features",
-            "--format-version",
-            "1",
-        ])
+        .args(["metadata", "--locked"])
+        .args(features)
+        .args(["--format-version", "1"])
         .current_dir(workspace)
         .output()
-        .map_err(|e| failed(&e))?;
+        .map_err(|e| e.to_string())?;
     if !output.status.success() {
-        return Err(failed(&String::from_utf8_lossy(&output.stderr).trim()));
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
     let metadata: serde_json::Value =
-        serde_json::from_slice(&output.stdout).map_err(|e| failed(&e))?;
+        serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
     let packages = metadata
         .get("packages")
         .and_then(serde_json::Value::as_array)
-        .ok_or_else(|| failed(&"the metadata lists no packages"))?;
+        .ok_or("the metadata lists no packages")?;
     Ok(packages
         .iter()
         .filter(|package| {

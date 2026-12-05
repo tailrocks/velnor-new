@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::outside_reads::{APP_DEPS, SOMEWHERE, fake_cargo, lock, units};
+use super::outside_reads::{APP_DEPS, Fixture, SOMEWHERE, fake_cargo, lock, units};
 use super::{unit, velnor_ci};
 use crate::io::Repo;
 
@@ -15,19 +15,40 @@ fn with_cargo(repo: &Repo, cargo: &std::path::Path) -> std::process::Output {
         .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-const LOCKED: &str = "echo '{\"packages\":[{\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/velnor-test-elsewhere/cargo-home/registry/src/index/dep-1.0.0/Cargo.toml\"},{\"source\":null,\"manifest_path\":\"/velnor-test-elsewhere/own/Cargo.toml\"}]}'";
+const DEP: &str = "{\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/velnor-test-elsewhere/cargo-home/registry/src/index/dep-1.0.0/Cargo.toml\"}";
+const OWN: &str = "{\"source\":null,\"manifest_path\":\"/velnor-test-elsewhere/own/Cargo.toml\"}";
 
-#[test]
-fn a_read_of_a_locked_registry_package_is_still_accepted() {
+fn lists(packages: &[&str]) -> String {
+    format!("echo '{{\"packages\":[{}]}}'", packages.join(","))
+}
+
+fn fails(message: &str) -> String {
+    format!("echo '{message}' >&2\nexit 1")
+}
+
+fn listing(base: &str, all_features: &str) -> String {
+    format!(
+        "case \" $* \" in\n*\" --locked \"*) ;;\n*) echo unlocked >&2; exit 1;;\nesac\ncase \" $* \" in\n*\" --all-features \"*) {all_features};;\n*) {base};;\nesac"
+    )
+}
+
+fn reading(registry_directory: &str) -> Fixture {
     let repo = units();
     unit(
         &repo,
         APP_DEPS,
         &format!(
-            "out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/index/dep-1.0.0/src/lib.rs\n"
+            "out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/index/{registry_directory}/src/lib.rs\n"
         ),
     );
-    let cargo = fake_cargo(&repo, LOCKED);
+    repo
+}
+
+#[test]
+fn a_read_of_a_locked_registry_package_is_still_accepted() {
+    let repo = reading("dep-1.0.0");
+    let both = lists(&[DEP, OWN]);
+    let cargo = fake_cargo(&repo, &listing(&both, &both));
     let result = with_cargo(&repo, &cargo);
     assert!(result.status.success(), "{result:?}");
     assert!(!lock(&repo).unwrap_or_default().contains("dep-1.0.0"));
@@ -41,7 +62,8 @@ fn a_file_linked_into_the_registry_outside_a_locked_package_refuses_the_audit() 
         APP_DEPS,
         &format!("out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/x/payload.txt\n"),
     );
-    let cargo = fake_cargo(&repo, LOCKED);
+    let both = lists(&[DEP, OWN]);
+    let cargo = fake_cargo(&repo, &listing(&both, &both));
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");
@@ -51,15 +73,9 @@ fn a_file_linked_into_the_registry_outside_a_locked_package_refuses_the_audit() 
 
 #[test]
 fn a_failing_metadata_listing_refuses_an_outside_read() {
-    let repo = units();
-    unit(
-        &repo,
-        APP_DEPS,
-        &format!(
-            "out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/index/dep-1.0.0/src/lib.rs\n"
-        ),
-    );
-    let cargo = fake_cargo(&repo, "echo broken >&2\nexit 1");
+    let repo = reading("dep-1.0.0");
+    let broken = fails("broken");
+    let cargo = fake_cargo(&repo, &listing(&broken, &broken));
     let refused = with_cargo(&repo, &cargo);
     let message = String::from_utf8_lossy(&refused.stderr);
     assert_eq!(refused.status.code(), Some(1), "{message}");
@@ -72,18 +88,42 @@ fn a_failing_metadata_listing_refuses_an_outside_read() {
 
 #[test]
 fn a_read_of_an_optional_dependency_enabled_by_the_build_is_accepted() {
-    let repo = units();
-    unit(
-        &repo,
-        APP_DEPS,
-        &format!(
-            "out.d: app/src/lib.rs {SOMEWHERE}/cargo-home/registry/src/index/dep-1.0.0/src/lib.rs\n"
-        ),
-    );
-    let body = format!(
-        "case \" $* \" in\n*\" --all-features \"*) {LOCKED};;\n*) echo '{{\"packages\":[]}}';;\nesac"
-    );
-    let cargo = fake_cargo(&repo, &body);
+    let repo = reading("dep-1.0.0");
+    let cargo = fake_cargo(&repo, &listing(&lists(&[]), &lists(&[DEP])));
     let result = with_cargo(&repo, &cargo);
     assert!(result.status.success(), "{result:?}");
+}
+
+#[test]
+fn a_read_of_a_locked_package_is_accepted_when_the_all_features_listing_fails() {
+    let repo = reading("dep-1.0.0");
+    let cargo = fake_cargo(&repo, &listing(&lists(&[DEP]), &fails("offline")));
+    let result = with_cargo(&repo, &cargo);
+    assert!(result.status.success(), "{result:?}");
+    assert!(!lock(&repo).unwrap_or_default().contains("dep-1.0.0"));
+}
+
+#[test]
+fn a_failing_default_listing_refuses_an_outside_read_even_when_the_all_features_listing_works() {
+    let repo = reading("dep-1.0.0");
+    let cargo = fake_cargo(&repo, &listing(&fails("lock out of date"), &lists(&[DEP])));
+    let refused = with_cargo(&repo, &cargo);
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{message}");
+    assert!(
+        message.contains("cannot list the dependency source directories: lock out of date"),
+        "{message}"
+    );
+    assert!(lock(&repo).is_none());
+}
+
+#[test]
+fn a_read_that_only_the_failed_all_features_listing_would_name_is_refused() {
+    let repo = reading("optional-2.0.0");
+    let cargo = fake_cargo(&repo, &listing(&lists(&[DEP]), &fails("offline")));
+    let refused = with_cargo(&repo, &cargo);
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{message}");
+    assert!(message.contains("optional-2.0.0"), "{message}");
+    assert!(lock(&repo).is_none());
 }
