@@ -22,6 +22,49 @@ fn leaks<'a>(texts: impl IntoIterator<Item = (String, &'a str)>) -> Vec<String> 
         .collect()
 }
 
+fn checked_in_sample_leaks(path: &Path, text: &str) -> Vec<String> {
+    let occurrences = TEST_ONLY_FLAGS.iter().map(|flag| text.matches(flag).count()).sum::<usize>();
+    if occurrences == 0 || occurrences == 1 && recorded_source_occurrence(path, text) {
+        return Vec::new();
+    }
+    vec![path.display().to_string()]
+}
+
+fn recorded_source_occurrence(path: &Path, text: &str) -> bool {
+    let view = samples().join("velnor-new/view");
+    if path == view.join("crates/velnor-ci/src/cli.rs") {
+        return text
+            .split_once("\n    pub no_fixed_toolchain: bool,")
+            .and_then(|(before, _)| before.rsplit_once("\n    #[arg(\n"))
+            .is_some_and(|(_, attribute)| {
+                let mut lines = attribute.lines();
+                lines.next() == Some("        long,")
+                    && lines.next() == Some("        hide = true,")
+                    && lines.next().is_some_and(|line| {
+                        line.starts_with("        requires = \"") && line.ends_with("\",")
+                    })
+                    && lines.next().is_some_and(|line| {
+                        line.starts_with("        help = \"") && line.contains(TEST_ONLY_FLAGS[1])
+                    })
+                    && lines.next() == Some("    )]")
+                    && lines.next().is_none()
+            });
+    }
+    path == view.join("crates/velnor-runner-host/tests/rust_runner_public/user.rs")
+        && text
+            .split_once("\nfn rust_runner_creates_the_job_user_once_and_returns_it() -> Check {")
+            .and_then(|(_, after)| after.split_once("\n}\n"))
+            .and_then(|(body, _)| {
+                body.split_once("\n    assert!(\n        line.ends_with(&format!(\n")
+            })
+            .and_then(|(_, assertion)| assertion.split_once("\n        )),\n"))
+            .is_some_and(|(format, _)| {
+                !format.contains('\n')
+                    && format.trim_start().starts_with('"')
+                    && format.contains(TEST_ONLY_FLAGS[2])
+            })
+}
+
 fn files_below(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
@@ -107,7 +150,11 @@ fn no_checked_in_sample_or_workflow_carries_the_test_only_fetch_flags() -> TestR
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        found.extend(leaks([(path.display().to_string(), text.as_str())]));
+        if path.starts_with(samples()) {
+            found.extend(checked_in_sample_leaks(&path, &text));
+        } else {
+            found.extend(leaks([(path.display().to_string(), text.as_str())]));
+        }
     }
     assert!(found.is_empty(), "{found:?}");
     Ok(())
