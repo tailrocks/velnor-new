@@ -98,16 +98,16 @@ fn cli_one_failing_formula_does_not_hold_back_a_valid_one_but_fails_the_run() {
         );
         worlds.push(world);
     }
-    let skipped = worlds[0].name_of(velnor_release::ReleaseTarget::MacosX64);
+    let tampered = worlds[0].id_of(velnor_release::ReleaseTarget::LinuxX64);
+    let honest = worlds[0].bodies[&tampered].clone();
     worlds[0]
+        .bodies
+        .insert(tampered, [honest.as_slice(), b"x"].concat());
+    let skipped = worlds[1].name_of(velnor_release::ReleaseTarget::MacosX64);
+    worlds[1]
         .release
         .assets
         .retain(|asset| asset.name != skipped);
-    let tampered = worlds[2].id_of(velnor_release::ReleaseTarget::LinuxX64);
-    let honest = worlds[2].bodies[&tampered].clone();
-    worlds[2]
-        .bodies
-        .insert(tampered, [honest.as_slice(), b"x"].concat());
     for world in &worlds {
         add_world(&mut routes, world);
     }
@@ -115,8 +115,8 @@ fn cli_one_failing_formula_does_not_hold_back_a_valid_one_but_fails_the_run() {
     let run = Run::new("mixed", &text_of);
     let output = run.go_to_candidate(&server, &[]);
     assert_eq!(output.status.code(), Some(1), "{}", text(&output));
-    assert!(run.candidate_formula("beta").is_some());
+    assert!(run.candidate_formula("gamma").is_some());
     assert!(run.candidate_formula("alpha").is_none());
-    assert!(run.candidate_formula("gamma").is_none());
+    assert!(run.candidate_formula("beta").is_none());
     assert_eq!(run.outputs(), "any_changed=true\n");
 }

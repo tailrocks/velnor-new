@@ -13,6 +13,7 @@ mod cli_workspace;
 mod fakes;
 mod limits;
 mod refusals;
+mod refusals_assets;
 mod world;
 
 use self::fakes::{Call, FakeVerifier, none};

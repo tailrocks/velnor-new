@@ -34,6 +34,10 @@ pub(super) struct Server {
 }
 
 impl Server {
+    pub(super) fn api_on_another_loopback_address(&self) -> String {
+        self.api.replace("127.0.0.1", "127.0.0.2")
+    }
+
     pub(super) fn requests(&self) -> Vec<String> {
         self.requests
             .lock()
@@ -99,7 +103,7 @@ fn answer(stream: &TcpStream, routes: &Routes, log: &Mutex<Vec<String>>) {
 }
 
 pub(super) fn start(routes: Routes) -> Server {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+    let listener = TcpListener::bind("0.0.0.0:0").unwrap_or_else(|e| unreachable!("{e}"));
     let address = listener
         .local_addr()
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -111,7 +115,7 @@ pub(super) fn start(routes: Routes) -> Server {
         }
     });
     Server {
-        api: format!("http://{address}"),
+        api: format!("http://127.0.0.1:{}", address.port()),
         requests,
     }
 }

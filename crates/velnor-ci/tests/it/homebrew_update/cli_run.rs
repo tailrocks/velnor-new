@@ -152,32 +152,39 @@ fn cli_a_failed_verification_writes_no_candidate_keeps_the_formula_and_never_pri
 
 #[test]
 fn cli_a_refused_invocation_makes_no_request_and_creates_nothing() {
-    type Tweak = fn(&mut std::process::Command);
+    type Tweak = fn(&mut std::process::Command, &Server);
     let table: Vec<(&str, &[&str], Tweak)> = vec![
-        ("a tag without a formula", &["--tag", "v0.4.1"], |_| {}),
+        ("a tag without a formula", &["--tag", "v0.4.1"], |_, _| {}),
         (
             "an empty formula with a tag",
             &["--formula", "", "--tag", "v0.4.1"],
-            |_| {},
+            |_, _| {},
         ),
         (
             "a formula the config does not list",
             &["--formula", "nope"],
-            |_| {},
+            |_, _| {},
         ),
-        ("a plain-http API", &[], |command| {
+        ("a plain-http API", &[], |command, _| {
             command.env("GITHUB_API_URL", "http://example.com");
         }),
-        ("a repository that is not a tap", &[], |command| {
+        (
+            "a plain-http API that reaches the server",
+            &[],
+            |command, server| {
+                command.env("GITHUB_API_URL", server.api_on_another_loopback_address());
+            },
+        ),
+        ("a repository that is not a tap", &[], |command, _| {
             command.env("GITHUB_REPOSITORY", "tailrocks/tools");
         }),
-        ("no repository", &[], |command| {
+        ("no repository", &[], |command, _| {
             command.env_remove("GITHUB_REPOSITORY");
         }),
-        ("no token", &[], |command| {
+        ("no token", &[], |command, _| {
             command.env_remove("GITHUB_TOKEN");
         }),
-        ("no pinned gh version", &[], |command| {
+        ("no pinned gh version", &[], |command, _| {
             command.env_remove("VELNOR_GH_VERSION");
         }),
     ];
@@ -185,7 +192,7 @@ fn cli_a_refused_invocation_makes_no_request_and_creates_nothing() {
         let (run, server, _) = setup("refused");
         let mut command = run.command(&server, args);
         command.args(["--candidate-dir", &run.candidate.to_string_lossy()]);
-        tweak(&mut command);
+        tweak(&mut command, &server);
         let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(output.status.code(), Some(1), "{case}: {}", text(&output));
         assert!(server.requests().is_empty(), "{case}");

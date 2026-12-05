@@ -12,10 +12,10 @@ use super::world::{COMMIT, SUMS_ID, World, archive_of, config, platforms};
 type Change = fn(&mut World);
 type Expect = fn(&UpdateError) -> bool;
 
-struct Failure {
-    error: UpdateError,
-    source: FakeSource,
-    verifier: FakeVerifier,
+pub(super) struct Failure {
+    pub(super) error: UpdateError,
+    pub(super) source: FakeSource,
+    pub(super) verifier: FakeVerifier,
 }
 
 fn fail(world: &World, source: FakeSource, verifier: FakeVerifier, existing: &Existing) -> Failure {
@@ -34,7 +34,7 @@ fn fail(world: &World, source: FakeSource, verifier: FakeVerifier, existing: &Ex
     }
 }
 
-fn refused(world: &World) -> Failure {
+pub(super) fn refused(world: &World) -> Failure {
     fail(
         world,
         world.source(),
@@ -43,7 +43,7 @@ fn refused(world: &World) -> Failure {
     )
 }
 
-fn without_calls(failure: &Failure) {
+pub(super) fn without_calls(failure: &Failure) {
     assert_eq!(failure.source.tag_requests(), 0);
     none(failure.source.asset_requests());
     none(failure.verifier.names());
