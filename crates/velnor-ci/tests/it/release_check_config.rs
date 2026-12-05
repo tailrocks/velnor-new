@@ -83,6 +83,8 @@ fn a_setting_the_generator_refuses_is_refused_at_runtime_too() {
         ("release_always = false", "release_always = true"),
         ("git_release_draft = true", "git_release_draft = false"),
         ("semver_check = false", "semver_check = true"),
+        ("publish_no_verify = true", "publish_no_verify = false"),
+        ("publish_no_verify = true", ""),
         ("git_tag_name = \"v{{ version }}\"", "git_tag_name = \"\""),
         (
             "git_tag_name = \"v{{ version }}\"",

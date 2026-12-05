@@ -25,7 +25,12 @@ workflow or job `env` the step inherits. A verdict is `velnor-ci gate` or
 `velnor-ci cache check` (as `"$VELNOR_EXEC" gate` and
 `"$VELNOR_EXEC" cache check`), or `velnor-ci verify`. A step counts as
 repository code when it runs `cargo`, `"$VELNOR_EXEC" run `, `mise run`, or a
-local action.
+local action. A step whose command is `release-plz` counts as repository code
+too, because release-plz runs `cargo`, and `cargo publish` without
+`--no-verify` compiles the packaged crate. It stops counting once an earlier step of
+the same job runs `velnor-ci release check-config`, which refuses every
+`release-plz.toml` that would let release-plz build (see
+[repo-verification.md](ci-maintenance/repo-verification.md#everything-goes-through-mbx)).
 
 ## Where the generated workflows put the boundary
 
@@ -33,7 +38,7 @@ local action.
 |---|---|
 | Required verdict | `required`, which runs no repository code |
 | Upload verification, cache waste check (token) | `rust-trim` and `cache`, which run no repository code |
-| Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts |
+| Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts; the `release-pr` and `tag` jobs run release-plz only after `velnor-ci release check-config` |
 
 ## Remaining same-job gaps
 
