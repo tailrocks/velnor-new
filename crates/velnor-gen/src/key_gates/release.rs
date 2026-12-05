@@ -23,6 +23,7 @@ pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "binaries.bins.bin", (0, 1, 90)),
     // helper-gate: first in tools-v0.1.90 via 995c8bed14
     gate(Release, "binaries.bins.package", (0, 1, 90)),
+    gate(Release, "binaries.build_setup", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.92 via 3cd39fe1cf
     gate(Release, "binaries.checksum_files", (0, 1, 92)),
     // helper-gate: first in tools-v0.1.92 via 3cd39fe1cf

@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use crate::error::one_of;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageError {
     Unhosted,
@@ -76,6 +78,7 @@ pub enum ImageError {
     ToolKeyNotAccepted {
         image: String,
         tool: &'static str,
+        keys: &'static [&'static str],
     },
     GhcrNamespace {
         image: String,
@@ -174,9 +177,10 @@ impl fmt::Display for ImageError {
                 f,
                 "image {image}: mise.toml and mise.lock must pin `{tool}` for the zigbuild compile"
             ),
-            Self::ToolKeyNotAccepted { image, tool } => write!(
+            Self::ToolKeyNotAccepted { image, tool, keys } => write!(
                 f,
-                "image {image}: mise.toml pins `{tool}` under a key other than the accepted ones; use `zig`, `core:zig` or `aqua:rust-cross/cargo-zigbuild`"
+                "image {image}: mise.toml pins `{tool}` under a key other than the accepted ones; use {}",
+                one_of(keys)
             ),
             Self::ToolRepeated { image, tool } => write!(
                 f,

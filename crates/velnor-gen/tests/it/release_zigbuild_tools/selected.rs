@@ -337,7 +337,11 @@ fn a_top_level_pin_of_a_selected_tool_is_gated_like_the_task_pins() -> TestResul
     let mut view = top_level("\"github:acme/zig\" = \"0.17.1\"\n")?;
     append_lock_rows(&mut view, "github:acme/zig", "0.17.1")?;
     match expected_files(&view) {
-        Err(GenerateError::ReleaseToolKeyNotAccepted { tool: "zig", .. }) => {}
+        Err(GenerateError::ReleaseToolKeyNotAccepted {
+            tool: "zig",
+            keys: &["zig", "core:zig"],
+            ..
+        }) => {}
         other => accepted.push(format!("key: {:?}", other.err())),
     }
     let mut view = top_level("zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\"\n")?;

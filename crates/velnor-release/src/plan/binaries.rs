@@ -62,6 +62,7 @@ pub(crate) fn plan_binaries(
             asset_name: crate::asset_name::checked(binary, &tag_pattern)?,
             macos_deployment_target: binary.macos_deployment_target.clone(),
             macos_runner: binary.macos_runner,
+            build_setup: binary.build_setup.clone(),
             tag_pattern,
         });
     }

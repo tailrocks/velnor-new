@@ -11,6 +11,7 @@ use velnor_model::{
     JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, RELEASE_CONFIG_PATH, RepoPath, RepoView,
     WORKFLOWS_CONFIG_PATH,
 };
+use velnor_release::{ReleaseFiles, build_setup_paths};
 use velnor_rust::CONFIG_PATH;
 
 use super::{Error, program};
@@ -84,6 +85,56 @@ fn listed(root: &Path) -> Result<Listing, Error> {
         paths.insert(path);
     }
     Ok((paths, symlinks, gitlinks))
+}
+
+pub(super) fn build_setup_of(files: &BTreeMap<RepoPath, Vec<u8>>) -> Vec<String> {
+    build_setup_paths(&ReleaseFiles {
+        release_toml: files
+            .get(&RELEASE_CONFIG_PATH)
+            .and_then(|bytes| String::from_utf8(bytes.clone()).ok()),
+        ..ReleaseFiles::default()
+    })
+}
+
+pub(super) fn intent_to_add(root: &Path, paths: &[String]) -> Result<BTreeSet<RepoPath>, Error> {
+    if paths.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let added = |visibility: &str| -> Result<BTreeSet<Vec<u8>>, Error> {
+        let mut args: Vec<&OsStr> = [
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--diff-filter=A",
+            "--name-only",
+            "-z",
+            visibility,
+            "--",
+        ]
+        .into_iter()
+        .map(OsStr::new)
+        .collect();
+        args.extend(paths.iter().map(OsStr::new));
+        Ok(program(root, "git", &args)?
+            .split(|byte| *byte == 0)
+            .filter(|entry| !entry.is_empty())
+            .map(<[u8]>::to_vec)
+            .collect())
+    };
+    let visible = added("--ita-visible-in-index")?;
+    let invisible = added("--ita-invisible-in-index")?;
+    visible
+        .difference(&invisible)
+        .map(|entry| {
+            let text = std::str::from_utf8(entry).map_err(|_| {
+                Error::Repository(format!(
+                    "tracked path {:?} is not UTF-8",
+                    String::from_utf8_lossy(entry)
+                ))
+            })?;
+            RepoPath::new(text).map_err(|e| Error::Repository(e.to_string()))
+        })
+        .collect()
 }
 
 pub(super) fn tracked_sizes(root: &Path, view: &RepoView) -> BTreeMap<RepoPath, u64> {

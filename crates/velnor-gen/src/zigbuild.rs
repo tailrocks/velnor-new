@@ -4,7 +4,7 @@
 use crate::GenerateError;
 use velnor_model::{MisePlatform, RepoFacts, ToolPin, ToolRequest};
 use velnor_release::{
-    ReleasePlan, ToolKeyRefusal, ZIGBUILD_TOOLS, accepted_tool_key, is_exact_version,
+    ReleasePlan, ToolKeyRefusal, ZIGBUILD_TOOLS, accepted_keys, accepted_tool_key, is_exact_version,
 };
 use velnor_rust::{check_prebuilt_on, selected_pin};
 
@@ -70,7 +70,11 @@ fn ensure_exact(
 fn refused(tool: &'static str, runner: &'static str, refusal: ToolKeyRefusal) -> GenerateError {
     match refusal {
         ToolKeyRefusal::Missing => GenerateError::ReleaseToolMissing { tool, runner },
-        ToolKeyRefusal::NotAccepted => GenerateError::ReleaseToolKeyNotAccepted { tool, runner },
+        ToolKeyRefusal::NotAccepted => GenerateError::ReleaseToolKeyNotAccepted {
+            tool,
+            runner,
+            keys: accepted_keys(tool),
+        },
         ToolKeyRefusal::Repeated => GenerateError::ReleaseToolRepeated { tool, runner },
     }
 }

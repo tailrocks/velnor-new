@@ -203,6 +203,13 @@ pub(crate) fn build_steps(
     if let Some(private) = private.as_ref().filter(|_| !minted) {
         steps.extend(private_steps(binary, private));
     }
+    if let Some(script) = binary
+        .build_setup
+        .as_deref()
+        .filter(|_| platform.is_linux())
+    {
+        steps.push(setup_step(script));
+    }
     let offline = if private.is_some() { " --offline" } else { "" };
     steps.extend([
         RenderedStep {
@@ -231,6 +238,18 @@ pub(crate) fn build_steps(
     ));
     bind_version(&mut steps);
     steps
+}
+
+fn setup_step(script: &str) -> RenderedStep {
+    let script = if script.contains('/') {
+        script.to_owned()
+    } else {
+        format!("./{script}")
+    };
+    command(
+        "Install build dependencies".to_owned(),
+        format!("bash {}", shell_word(&script)),
+    )
 }
 
 fn packaging_steps(
