@@ -227,7 +227,10 @@ fn split_sentinel(output: &[u8]) -> Result<(usize, u8), RustRunnerFailure> {
     let at = found(output).ok_or(RustRunnerFailure::OrbOutputIncomplete)?;
     let status = output[at + MARKER.len()..]
         .strip_suffix(b"\n")
-        .filter(|digits| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit))
+        .filter(|digits| {
+            digits.iter().all(u8::is_ascii_digit)
+                && (digits == b"0" || digits.first() != Some(&b'0'))
+        })
         .and_then(|digits| std::str::from_utf8(digits).ok()?.parse::<u8>().ok());
     let body = &output[..at];
     match status {
