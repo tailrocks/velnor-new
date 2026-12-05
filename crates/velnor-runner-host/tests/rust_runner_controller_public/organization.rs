@@ -232,7 +232,7 @@ pub(super) fn holds_a_recorded_set_the_listing_does_not_show(test: &str) -> Test
             .contains("run `velnor-host disconnect`, then connect again")
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -254,7 +254,7 @@ pub(super) fn holds_a_repository_set_listed_under_another_id_than_its_record(
             .contains("holds scale set 9, but GitHub lists this name under scale set 7; delete scale set 7 by its id in the runner settings of the repository or organization, run `velnor-host disconnect`, then connect again")
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -290,6 +290,6 @@ pub(super) fn serves_again_after_the_full_recovery_of_a_set_listed_under_another
     );
     assert_eq!(recorded(&world)?["scale_set_id"], 7);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }

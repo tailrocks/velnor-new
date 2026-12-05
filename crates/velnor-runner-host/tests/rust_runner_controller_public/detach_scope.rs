@@ -37,7 +37,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
             .is_some_and(|url| url.starts_with("https://"))
     );
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
 
     world.write_marker("connection-drain/lab", TOKEN_A)?;
     world.write_host_toml_text(&none)?;

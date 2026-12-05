@@ -45,7 +45,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     assert!(!world.state.join(RECORD).exists());
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     assert!(!world.seen.join("unexpected").exists());
     Ok(())
 }

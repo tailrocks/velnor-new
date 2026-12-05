@@ -42,7 +42,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
         world.heartbeat_phase().as_deref() == Some("ready")
     });
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
 
     let report = probe(&world)?;
     assert_eq!(report["state"], "completed");

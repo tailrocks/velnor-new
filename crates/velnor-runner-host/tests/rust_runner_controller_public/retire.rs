@@ -107,7 +107,7 @@ pub(super) fn removal(test: &str) -> TestResult<()> {
     assert_eq!(session_deletes(&world, "8"), Vec::<String>::new());
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }
 
@@ -143,7 +143,7 @@ pub(super) fn restart(test: &str) -> TestResult<()> {
     );
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }
 
@@ -178,7 +178,7 @@ pub(super) fn revert(test: &str) -> TestResult<()> {
     assert_eq!(session_deletes(&world, "7")[..2], ["500", "204"]);
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }
 
@@ -198,7 +198,7 @@ fn retired_alone(test: &str, tag: &'static str, script: &Value) -> TestResult<Ve
     world.wait_census("the census without lab", &without, &[]);
     let closes = session_deletes(&world, "7");
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(closes)
 }
 
@@ -243,7 +243,7 @@ fn stopped_after_retiring(test: &str, tag: &'static str, script: &Value) -> Test
             >= 2
     });
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(world)
 }
 
@@ -273,7 +273,7 @@ pub(super) fn stop_holds_a_first_attempt_404(test: &str) -> TestResult<()> {
     world.wait_census("lab serving", &with_lab, &["lab"]);
     world.script_phase(&json!({"session.delete": {"statuses": [404], "repeat_last": false}}))?;
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     assert_eq!(session_deletes(&world, "7"), ["404"]);
     assert_eq!(
         world.child_stderr().matches("session close held").count(),

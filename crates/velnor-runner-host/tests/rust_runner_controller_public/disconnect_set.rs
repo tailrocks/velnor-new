@@ -181,7 +181,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     assert_eq!(world.detach(test, "lab", &both)?, "Ok(Deleted)");
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     assert!(!world.seen.join("unexpected").exists());
     Ok(())
 }

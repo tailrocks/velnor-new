@@ -35,6 +35,6 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     assert_eq!(world.fake_state()?["scale_sets"]["velnor-lab"], 7);
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }

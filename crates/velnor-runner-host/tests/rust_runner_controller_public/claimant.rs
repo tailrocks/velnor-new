@@ -27,7 +27,7 @@ fn serve_then_stop(world: &mut World, test: &str, toml: &str, id: &str) -> TestR
     world.spawn_controller(test, &[(SUPERVISED, "1")])?;
     world.wait_census("the connection serving", toml, &[id]);
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }
 

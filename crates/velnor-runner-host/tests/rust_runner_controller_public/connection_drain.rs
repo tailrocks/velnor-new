@@ -69,7 +69,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
                 .is_some_and(|t| t["drain"] == TOKEN_A)
     });
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     assert!(wait_for_rust_runner_connection_drain(
         &world.state,
         &id,

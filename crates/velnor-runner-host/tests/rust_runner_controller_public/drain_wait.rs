@@ -93,7 +93,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     )?);
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     assert!(wait_for_rust_runner_drain(
         &world.state,
         Duration::from_secs(2)

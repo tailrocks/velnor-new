@@ -144,6 +144,6 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     proven(&world, reservation(&world.gh("jit")[2]));
 
     world.stop()?;
-    assert_eq!(world.finish(20)?, "Ok(Stopped)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }

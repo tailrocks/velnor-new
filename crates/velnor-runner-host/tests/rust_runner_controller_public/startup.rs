@@ -64,7 +64,7 @@ pub(super) fn holds_a_changed_config_until_the_session_is_closed(test: &str) -> 
         events.iter().any(|event| event.label == "session.create")
     });
     world.write_host_toml(2)?;
-    assert_eq!(world.finish(90)?, "Ok(ConfigChanged)");
+    assert_eq!(world.finish()?, "Ok(ConfigChanged)");
     let closes: Vec<String> = world
         .gh("session.delete")
         .iter()
@@ -92,7 +92,7 @@ pub(super) fn renews_the_admin_token_while_it_retries_a_close(test: &str) -> Tes
     });
     std::fs::write(world.seen.join("expire-admin"), "")?;
     world.write_host_toml(2)?;
-    assert_eq!(world.finish(90)?, "Ok(ConfigChanged)");
+    assert_eq!(world.finish()?, "Ok(ConfigChanged)");
     assert!(
         !world.gh("admin.expired").is_empty(),
         "the admin token never expired"
@@ -122,7 +122,7 @@ pub(super) fn counts_a_404_after_a_timed_out_close_as_closed(test: &str) -> Test
         events.iter().any(|event| event.label == "session.create")
     });
     world.write_host_toml(2)?;
-    assert_eq!(world.finish(90)?, "Ok(ConfigChanged)");
+    assert_eq!(world.finish()?, "Ok(ConfigChanged)");
     let closes: Vec<String> = world
         .gh("session.delete")
         .iter()
