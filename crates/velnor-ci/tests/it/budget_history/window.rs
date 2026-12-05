@@ -108,6 +108,32 @@ fn a_run_that_failed_the_budget_is_not_a_sample_for_the_next_run() {
 }
 
 #[test]
+fn only_a_passed_run_is_a_sample_of_the_history() {
+    let mut fake = FakeGitHub::default();
+    pushes(
+        &mut fake,
+        &[
+            (4, 100, "success"),
+            (3, 100, "failure"),
+            (2, 100, "failure"),
+            (1, 100, "cancelled"),
+        ],
+    );
+    for id in [3, 1] {
+        fake.respond(
+            run_jobs_path(&repo(), id, 1),
+            &required_jobs(&[("Cache", "failure"), ("Required", "success")]),
+        );
+    }
+    let histories = gather(&fake, &repo(), "main", 4, None).unwrap_or_else(|e| unreachable!("{e}"));
+    let pushes = histories
+        .iter()
+        .find(|history| history.population == Population::MainPush)
+        .map(|history| history.samples.iter().map(|s| s.run_id).collect::<Vec<_>>());
+    assert_eq!(pushes, Some(vec![4, 3]));
+}
+
+#[test]
 fn a_manual_run_has_no_population_so_only_the_recorded_runs_are_judged() {
     let mut fake = FakeGitHub::default();
     pushes(

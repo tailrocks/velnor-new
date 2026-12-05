@@ -8,7 +8,7 @@ use velnor_ci::github::{Repo, event_runs_path, jobs_path, run_jobs_path, run_pat
 use velnor_model::WORKFLOW_PATH;
 
 use crate::budget::budget;
-use crate::support::FakeGitHub;
+use crate::support::{FakeGitHub, required_jobs};
 
 fn repo() -> Repo {
     Repo::parse("owner/repo").unwrap_or_else(|e| unreachable!("{e}"))
@@ -108,8 +108,14 @@ fn pushes(fake: &mut FakeGitHub, runs: &[(u64, u64, &str)]) {
     listing(fake, "push", Some("main"), 1, &listed);
     listing(fake, "pull_request", None, 1, &[]);
     listing(fake, "schedule", None, 1, &[]);
-    for (id, wall, _) in runs {
+    for (id, wall, conclusion) in runs {
         recorded_run(fake, *id, *wall);
+        if *conclusion == "failure" {
+            fake.respond(
+                run_jobs_path(&repo(), *id, 1),
+                &required_jobs(&[("Required", "failure")]),
+            );
+        }
     }
 }
 

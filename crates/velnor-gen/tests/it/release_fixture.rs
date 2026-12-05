@@ -20,7 +20,6 @@ pub(crate) const READY: &str = "needs.gate.outputs.ready == 'true'";
 pub(crate) const PUSH: &str = "github.event.workflow_run.event == 'push'";
 pub(crate) const DEFAULT_BRANCH: &str =
     "github.event.workflow_run.head_branch == github.event.repository.default_branch";
-pub(crate) const GREEN: &str = "github.event.workflow_run.conclusion == 'success'";
 pub(crate) const APP_TOKEN: &str = "actions/create-github-app-token";
 
 pub(crate) struct Root {

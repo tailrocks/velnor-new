@@ -10,6 +10,7 @@ use crate::github::{
     ApiJob, ApiListedRun, ApiPage, ApiRun, GitHub, Repo, event_runs_path, jobs_path, parse,
     run_jobs_path, run_path,
 };
+use crate::run_verdict::{required_check_name, run_passed};
 use crate::time::{parse_utc, seconds_between};
 
 const PAGE_SIZE: usize = 100;
@@ -54,6 +55,7 @@ fn newest_runs(
     let path = WORKFLOW_PATH;
     let workflow = path.as_str().rsplit('/').next().unwrap_or_default();
     let (event, branch) = listing(population, default_branch);
+    let required = required_check_name();
     let mut ids = Vec::new();
     for page in 1..=MAX_PAGES {
         let body = github.get(&event_runs_path(
@@ -68,7 +70,18 @@ fn newest_runs(
         ids.extend(
             runs.items
                 .into_iter()
-                .filter(|run| run.run_attempt == 1 && run.succeeded() && Some(run.id) != running)
+                .filter(|run| {
+                    run.run_attempt == 1
+                        && Some(run.id) != running
+                        && run_passed(
+                            github,
+                            repo,
+                            run.id,
+                            run.status.as_deref(),
+                            run.conclusion.as_deref(),
+                            &required,
+                        )
+                })
                 .map(|run| run.id),
         );
         if ids.len() >= last || last_page {
