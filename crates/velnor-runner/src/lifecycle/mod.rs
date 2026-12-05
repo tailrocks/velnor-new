@@ -233,14 +233,9 @@ async fn acquire_and_run(
 
 fn job_cancel(shutdown: &JobCancel) -> (JobCancel, BackgroundTask) {
     let cancel = JobCancel::new();
-    if shutdown.is_cancelled() {
-        cancel.cancel();
-    }
+    cancel.adopt(shutdown);
     let (shutdown, forwarded) = (shutdown.clone(), cancel.clone());
-    let task = BackgroundTask::spawn(async move {
-        shutdown.cancelled().await;
-        forwarded.cancel();
-    });
+    let task = BackgroundTask::spawn(async move { shutdown.forward_to(&forwarded).await });
     (cancel, task)
 }
 

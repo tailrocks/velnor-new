@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -15,6 +16,7 @@ use super::mock_github::{
 use super::{Reply, TestServer};
 
 const POLL_STALL: Duration = Duration::from_secs(30);
+const SHORT_POLL: Duration = Duration::from_millis(50);
 
 fn timespan(timeout: Duration) -> String {
     let seconds = timeout.as_secs();
@@ -105,9 +107,13 @@ fn broker_error(kind: &str, message: &str) -> Reply {
     )
 }
 
-fn busy_failure(cancel: Cancel) -> Option<Reply> {
+fn waiting(file: Option<&Path>) -> bool {
+    file.is_some_and(|file| !file.exists())
+}
+
+fn busy_failure(cancel: &Cancel) -> Option<Reply> {
     match cancel {
-        Cancel::BusyPollFails(status) => Some(Reply::status(status)),
+        Cancel::BusyPollFails(status) => Some(Reply::status(*status)),
         Cancel::BusyPollRunnerGone => {
             Some(broker_error("RunnerNotFound", "the runner was not found"))
         }
@@ -186,20 +192,36 @@ fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
     })
 }
 
-fn busy_script(
-    cancel: Cancel,
-    decoy: &Value,
-    refresh: &Value,
-) -> (Option<Duration>, Option<Value>, bool) {
+#[derive(Default)]
+struct BusyScript {
+    after: Option<Duration>,
+    first: Option<Value>,
+    hosted_shutdown: bool,
+    started: Option<PathBuf>,
+}
+
+fn busy_script(cancel: &Cancel, decoy: &Value, refresh: &Value) -> BusyScript {
+    let timed = |after: Duration, first: Option<&Value>| BusyScript {
+        after: Some(after),
+        first: first.cloned(),
+        ..BusyScript::default()
+    };
+    let gated = |started: &PathBuf, hosted_shutdown: bool| BusyScript {
+        after: Some(Duration::ZERO),
+        hosted_shutdown,
+        started: Some(started.clone()),
+        ..BusyScript::default()
+    };
     match cancel {
         Cancel::Never
         | Cancel::BusyPollFails(_)
         | Cancel::BusyPollRunnerGone
-        | Cancel::BusyPollSessionExpiresOnce => (None, None, false),
-        Cancel::After(after) => (Some(after), None, false),
-        Cancel::AfterACancelOfAnotherJob(after) => (Some(after), Some(decoy.clone()), false),
-        Cancel::AfterAForcedTokenRefresh(after) => (Some(after), Some(refresh.clone()), false),
-        Cancel::HostedShutdownAfter(after) => (Some(after), None, true),
+        | Cancel::BusyPollSessionExpiresOnce => BusyScript::default(),
+        Cancel::After(after) => timed(*after, None),
+        Cancel::AfterACancelOfAnotherJob(after) => timed(*after, Some(decoy)),
+        Cancel::AfterAForcedTokenRefresh(after) => timed(*after, Some(refresh)),
+        Cancel::OnceStarted(started) => gated(started, false),
+        Cancel::HostedShutdownOnceStarted(started) => gated(started, true),
     }
 }
 
@@ -235,9 +257,13 @@ pub(super) fn mount_broker(server: &TestServer, base: &str, behavior: &Behavior)
     );
     let (cancel, decoy) = (cancel_of(JOB_ID), cancel_of(OTHER_JOB_ID));
     let refresh = message(&kind("ForceTokenRefresh"), &json!({}));
-    let (cancel_after, first_busy, hosted_shutdown) =
-        busy_script(behavior.cancel, &decoy, &refresh);
-    let busy_failure = busy_failure(behavior.cancel);
+    let BusyScript {
+        after: cancel_after,
+        first: first_busy,
+        hosted_shutdown,
+        started,
+    } = busy_script(&behavior.cancel, &decoy, &refresh);
+    let busy_failure = busy_failure(&behavior.cancel);
     let session_invalid = broker_error("RunnerSessionInvalid", "the session is no longer valid");
     let expires_session = matches!(behavior.cancel, Cancel::BusyPollSessionExpiresOnce);
     let online = behavior.online;
@@ -268,6 +294,7 @@ pub(super) fn mount_broker(server: &TestServer, base: &str, behavior: &Behavior)
                     _ if number == 0 && first_busy.is_some() => {
                         Reply::json(200, first_busy.as_ref().unwrap_or(&Value::Null))
                     }
+                    Some(_) if waiting(started.as_deref()) => Reply::status(204).after(SHORT_POLL),
                     Some(after) if !delivered.swap(true, Ordering::SeqCst) => {
                         let delivery = if hosted_shutdown { &shutdown } else { &cancel };
                         Reply::json(200, delivery).after(after)
