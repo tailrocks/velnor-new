@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::error::Error;
+use std::fs;
 
 use velnor_gen::{GenerateError, expected_files, release_ruleset, release_ruleset_drift};
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::LOCK_PATH;
 
+use crate::golden::samples;
 use crate::release_family_fixture::{generate, tools_like};
 use crate::release_fixture::{APP, LOCK, jobs, release_view, steps};
 use crate::release_unguarded::expected_release;
@@ -18,9 +20,6 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 const CUSTOM: &str = "release_app_slug = \"jackin-release\"\n";
 const RECOVERY_TOKEN: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
-const SAMPLE: &str = include_str!(
-    "../../../../generator/samples/release-bin-app-slug/expected/.github/workflows/release.yml"
-);
 
 fn pin() -> Result<String, Box<dyn Error>> {
     Ok(format!("0.1.{}", gate_patch("release_app_slug")?))
@@ -187,7 +186,10 @@ fn the_tag_rulesets_of_a_custom_app_are_left_to_the_repository() -> TestResult {
 
 #[test]
 fn recorded_sample_uses_custom_app_for_attested_tag_push() -> TestResult {
-    let workflow = parse(SAMPLE)?;
+    let recorded = fs::read_to_string(
+        samples().join("release-bin-app-slug/expected/.github/workflows/release.yml"),
+    )?;
+    let workflow = parse(&recorded)?;
     let publish = job(&workflow, "publish-family")?;
     assert_eq!(
         app_arguments(publish, "release publish"),
