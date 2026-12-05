@@ -137,9 +137,11 @@ use crate::escape::stderr_line;
 use crate::gate::{check_tag, release_gate};
 use crate::github::Repo;
 use crate::metrics::{METRICS_SCHEMA_VERSION, RunMetrics};
+use crate::run_verdict::RequiredCheck;
 use crate::{lane_guard, test_groups};
 
 const TOKEN_VARIABLE: &str = "GITHUB_TOKEN";
+const REQUIRED_CHECK_VARIABLE: &str = "VELNOR_REQUIRED_CHECK";
 const API_VARIABLE: &str = "GITHUB_API_URL";
 const OUTPUT_VARIABLE: &str = "GITHUB_OUTPUT";
 const SUMMARY_VARIABLE: &str = "GITHUB_STEP_SUMMARY";
@@ -295,6 +297,10 @@ fn current_dir() -> Result<std::path::PathBuf, CiError> {
 fn token() -> Result<String, CiError> {
     std::env::var(TOKEN_VARIABLE)
         .map_err(|_| CiError::new(format!("set {TOKEN_VARIABLE} to a GitHub token")))
+}
+
+fn required_check() -> RequiredCheck {
+    RequiredCheck::named(std::env::var(REQUIRED_CHECK_VARIABLE).ok().as_deref())
 }
 
 fn api_url() -> String {

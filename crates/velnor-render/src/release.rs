@@ -38,7 +38,7 @@ pub(crate) const HOSTED_RUNNER: &str = "ubuntu-latest";
 const DEFAULT_BRANCH: &str = "${{ github.event.repository.default_branch }}";
 const RECOVERY_TOKEN_VARIABLE: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
 
-pub(crate) const FROM_A_PASSED_PUSH: &str = "github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == github.event.repository.default_branch";
+pub(crate) const FROM_A_PUSH: &str = "github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch";
 pub(crate) const GATE_IS_READY: &str = "needs.gate.outputs.ready == 'true'";
 const STILL_NEWEST: &str = "github.event.workflow_run.head_sha == github.sha";
 const NEWEST_OUTPUT: &str = "steps.newest.outputs.newest == 'true'";
@@ -166,7 +166,7 @@ fn escape_filter(name: &str) -> String {
 }
 
 pub(crate) fn after_the_gate(id: &str) -> RenderedJob {
-    after_the_gate_with(id, FROM_A_PASSED_PUSH)
+    after_the_gate_with(id, FROM_A_PUSH)
 }
 
 pub(crate) fn after_the_gate_with(id: &str, passed: &str) -> RenderedJob {
@@ -201,7 +201,7 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
     only_while_newest(&mut steps);
     RenderedJob {
         condition: Some(expression(&format!(
-            "{GATE_IS_READY} && {FROM_A_PASSED_PUSH} && {STILL_NEWEST}"
+            "{GATE_IS_READY} && {FROM_A_PUSH} && {STILL_NEWEST}"
         ))),
         permissions: permissions(&[("contents", "read")]),
         concurrency: Some(RenderedConcurrency {
