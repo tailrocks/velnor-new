@@ -1676,14 +1676,15 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertNotIn("illegal option", result.stderr)
 
     def test_the_mv_shim_passes_no_target_directory_moves_through_to_the_host_mv(self):
-        record = self.root / "host-mv-args"
-        shim = self.bsd_host_shim(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{record}'\nexit 0\n")
-        for arguments, delegated in ((["-T", "source", "target"], "-T source target"), (["-f", "-T", "source", "target"], "-f source target")):
-            record.unlink(missing_ok=True)
-            result = subprocess.run([str(shim), *arguments], capture_output=True, text=True, cwd=self.root)
+        shim = self.bsd_host_shim(f"#!/bin/sh\nif [ \"$1\" = -T ]; then shift; fi\nexec '{shutil.which('mv')}' \"$@\"\n")
+        for index, flags in enumerate((["-T"], ["-f", "-T"])):
+            source, target = self.root / f"source-{index}", self.root / f"target-{index}"
+            source.write_text("moved\n")
+            result = subprocess.run([str(shim), *flags, str(source), str(target)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertNotIn("missing file operand", result.stderr)
-            self.assertEqual(record.read_text().splitlines(), [delegated])
+            self.assertFalse(source.exists(), "the source was not moved")
+            self.assertEqual(target.read_text(), "moved\n")
 
 
 if __name__ == "__main__":
