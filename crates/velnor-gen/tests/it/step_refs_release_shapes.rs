@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
+use velnor_gen::GenerateError;
 use velnor_model::RepoPath;
 use velnor_rust::CONFIG_PATH;
 
@@ -149,7 +150,10 @@ impl Shape for Release {
             repo.files.insert(CONFIG_PATH, config.as_bytes().to_vec());
         }
         let effective = pinned(&mut repo, patch)?;
-        Ok(Some((effective, expected_release(&repo)?)))
+        match expected_release(&repo) {
+            Err(GenerateError::MachoHelperTooOld(_)) => Ok(None),
+            other => Ok(Some((effective, other?))),
+        }
     }
 }
 

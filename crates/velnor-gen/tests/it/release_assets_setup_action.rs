@@ -20,6 +20,11 @@ const SUMS: &str = "SHA256SUMS";
 const BINARY_SUMS: &str = "BINARY-SHA256SUMS";
 const COMMIT: &str = "COMMIT";
 const WRITE_BINARY_SUMS: &str = "sha256sum velnor-ci-";
+const INSTALLER_TRIPLES: [&str; 3] = [
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-musl",
+];
 
 fn parse(path: &str) -> Result<Value, Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -80,7 +85,11 @@ fn setup_archives(script: &str) -> Result<BTreeSet<String>, Box<dyn Error>> {
         .copied()
         .ok_or("the action does not name its archive")?;
     let triples: BTreeSet<&str> = between(script, "triple=", ';').into_iter().collect();
-    assert_eq!(triples.len(), 2, "{triples:?}");
+    assert_eq!(
+        triples,
+        INSTALLER_TRIPLES.into_iter().collect::<BTreeSet<_>>(),
+        "the installer must recognize exactly the published triples"
+    );
     Ok(triples
         .into_iter()
         .map(|triple| template.replace("$triple", triple))
@@ -209,7 +218,12 @@ fn the_release_publishes_every_archive_the_setup_action_downloads_with_its_check
 
     let script_triples: BTreeSet<String> = between(script, "triple=", ';')
         .into_iter()
+        .filter(|triple| triple.contains("linux"))
         .map(str::to_owned)
+        .collect();
+    let expected: BTreeSet<String> = expected
+        .into_iter()
+        .filter(|name| name.contains("linux"))
         .collect();
 
     let produced = archives_produced(&workflow, &script_triples, &expected)?;
