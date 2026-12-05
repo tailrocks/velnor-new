@@ -177,7 +177,9 @@ impl World {
                 .filter_map(|tally| tally["id"].as_str().map(str::to_owned))
                 .collect();
             ids.sort();
-            census["config_sha256"] == hash.as_str() && ids == wanted
+            census["progress"] == "reconciled"
+                && census["config_sha256"] == hash.as_str()
+                && ids == wanted
         });
     }
 
