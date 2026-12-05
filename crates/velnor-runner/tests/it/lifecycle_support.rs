@@ -7,7 +7,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::Value;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
-use velnor_runner::lifecycle::{LifecycleError, LifecycleOutcome, RunJitOptions, run_jit};
+use velnor_runner::lifecycle::{
+    AdapterSource, LifecycleError, LifecycleOutcome, RunJitOptions, run_jit,
+};
 use velnor_runner::protocol::{RetryDelays, RunnerOs, TokenBackoff};
 use velnor_runner::secret::Secret;
 use velnor_runner::started::Started;
@@ -201,7 +203,7 @@ pub(crate) async fn run_in(
         },
         tool_cache: settings.tool_cache,
         os: settings.os,
-        adapters: AdapterRegistry::empty(),
+        adapters: AdapterSource::new(|_| AdapterRegistry::empty()),
         started: settings.started,
     };
     tokio::time::timeout(budget, run_jit(options))

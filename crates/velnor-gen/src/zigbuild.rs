@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::GenerateError;
-use velnor_model::{MisePlatform, RepoFacts, ToolPin};
-use velnor_release::{ReleasePlan, ZIGBUILD_TOOLS};
+use velnor_model::{MisePlatform, RepoFacts, ToolPin, ToolRequest};
+use velnor_release::{ReleasePlan, ZIGBUILD_TOOLS, is_exact_version};
 use velnor_rust::{check_prebuilt_on, selected_pin};
 
 pub(crate) fn pins<'a>(
@@ -28,11 +28,35 @@ pub(crate) fn pins<'a>(
 
 fn locked_with_checksum(pin: &ToolPin, platform: MisePlatform<'_>) -> bool {
     let key = platform.lock_key();
+    let requests: Vec<_> = pin
+        .requested
+        .iter()
+        .filter(|request| request.applies_on(platform))
+        .collect();
+    let satisfies = |request: &ToolRequest, version: &str| {
+        if is_exact_version(&request.version) {
+            request.version == version
+        } else {
+            request.version == "latest"
+                || request.version == version
+                || version
+                    .strip_prefix(request.version.as_str())
+                    .is_some_and(|rest| rest.starts_with('.'))
+        }
+    };
     pin.locked_on(platform).is_ok_and(|rows| {
         !rows.is_empty()
-            && rows
+            && rows.iter().all(|row| {
+                row.prebuilt.contains(&key)
+                    && row.checksummed.contains(&key)
+                    && requests
+                        .iter()
+                        .any(|request| satisfies(request, &row.version))
+            })
+            && requests
                 .iter()
-                .all(|row| row.prebuilt.contains(&key) && row.checksummed.contains(&key))
+                .filter(|request| is_exact_version(&request.version))
+                .all(|request| rows.iter().any(|row| row.version == request.version))
     })
 }
 

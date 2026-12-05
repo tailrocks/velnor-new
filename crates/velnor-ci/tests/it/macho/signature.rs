@@ -117,6 +117,25 @@ fn the_signature_must_be_the_last_part_of_the_file() {
 }
 
 #[test]
+fn a_present_x86_64_signature_is_verified_like_an_arm64_one_including_the_adhoc_flag() {
+    let image = intel();
+    assert!(check_at_11(&image, MachoArch::X86_64).is_ok());
+    let not_adhoc = edited(&image, |parts| parts.set_cd32(FLAGS, 0x2_0000));
+    unsupported(refusal(&not_adhoc, MachoArch::X86_64), "not ad-hoc signed");
+    let mut changed = image.clone();
+    changed.bytes[image.signature().0 - 1] ^= 1;
+    assert!(matches!(
+        refusal(&changed, MachoArch::X86_64),
+        MachoError::PageHash { .. }
+    ));
+    let wrong_hash = edited(&image, |parts| parts.directory[HASH_TYPE] = 1);
+    assert_eq!(
+        refusal(&wrong_hash, MachoArch::X86_64),
+        MachoError::HashType { hash_type: 1 }
+    );
+}
+
+#[test]
 fn an_unsigned_file_is_refused_for_arm64_and_accepted_for_x86_64() {
     let mut unsigned = arm64();
     unsigned.retag(LC_CODE_SIGNATURE, LC_SOURCE_VERSION);

@@ -4550,6 +4550,20 @@
           "kind": [
             "test"
           ],
+          "name": "repository_scope",
+          "src_path": "/repo/crates/velnor-runner-github/tests/repository_scope.rs",
+          "test": true
+        },
+        {
+          "crate_types": [
+            "bin"
+          ],
+          "doc": false,
+          "doctest": false,
+          "edition": "2024",
+          "kind": [
+            "test"
+          ],
           "name": "zero_assign_time",
           "src_path": "/repo/crates/velnor-runner-github/tests/zero_assign_time.rs",
           "test": true
