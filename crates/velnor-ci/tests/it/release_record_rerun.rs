@@ -16,18 +16,18 @@ use velnor_ci::github::tag_ref_path;
 
 use crate::support::repo;
 
-const MERGE: &str = "1111111111111111111111111111111111111111";
+pub(crate) const MERGE: &str = "1111111111111111111111111111111111111111";
 const PLZ: &str = "[workspace]\ngit_tag_name = \"{{ package }}-v{{ version }}\"\ngit_release_draft = true\nrelease_always = false\nsemver_check = false\npublish_no_verify = true\n";
-const ONLY_TOOLS: &str =
+pub(crate) const ONLY_TOOLS: &str =
     r#"{"releases":[{"package_name":"tools","prs":[],"tag":"tools-v0.1.0","version":"0.1.0"}]}"#;
-const NOTHING: &str = r#"{"releases":[]}"#;
+pub(crate) const NOTHING: &str = r#"{"releases":[]}"#;
 
 static CHECKOUTS: AtomicUsize = AtomicUsize::new(0);
 
-struct Checkout(PathBuf);
+pub(crate) struct Checkout(pub(crate) PathBuf);
 
 impl Checkout {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = std::env::temp_dir().join(format!(
             "velnor-ci-rerun-{}-{}",
             std::process::id(),
@@ -47,7 +47,7 @@ impl Checkout {
         checkout
     }
 
-    fn write(&self, path: &str, text: &str) -> PathBuf {
+    pub(crate) fn write(&self, path: &str, text: &str) -> PathBuf {
         let file = self.0.join(path);
         fs::create_dir_all(file.parent().unwrap_or(Path::new("")))
             .unwrap_or_else(|e| unreachable!("{e}"));
@@ -149,7 +149,7 @@ fn serve(responses: BTreeMap<String, String>, drafts_visible_to: &str) -> Api {
     Api { url, seen }
 }
 
-fn commit(sha: &str) -> String {
+pub(crate) fn commit(sha: &str) -> String {
     format!(r#"{{"object":{{"type":"commit","sha":"{sha}"}}}}"#)
 }
 
@@ -169,7 +169,7 @@ fn api(author: &str, kind: &str, drafts_visible_to: &str) -> Api {
     serve(responses, drafts_visible_to)
 }
 
-fn record_command(checkout: &Checkout, app: &str) -> Command {
+pub(crate) fn record_command(checkout: &Checkout, app: &str) -> Command {
     let first = checkout.write("release-0.json", NOTHING);
     let second = checkout.write("release-1.json", ONLY_TOOLS);
     let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
