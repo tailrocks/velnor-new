@@ -59,6 +59,7 @@ export interface Reply {
   status?: number;
   patch?: Record<string, unknown>;
   headers?: Record<string, string>;
+  raw?: string;
 }
 
 const configured = process.env.VELNOR_FAKE_DIR;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::ReleaseTarget;
+use crate::macos_keys::macos_deployment_target;
 use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
 
@@ -34,6 +35,10 @@ pub enum Libc {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 pub(crate) struct Binary {
     pub(crate) package: String,
     pub(crate) bin: String,
@@ -50,6 +55,8 @@ pub(crate) struct Binary {
     pub(crate) member_digests: Option<Checksum>,
     pub(crate) profile: Option<String>,
     pub(crate) asset_name: Option<String>,
+    pub(crate) macos_deployment_target: String,
+    pub(crate) macos_runner: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +73,10 @@ pub(crate) struct VelnorConfig {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 struct RawBinary {
     package: String,
     bin: Option<String>,
@@ -84,6 +95,9 @@ struct RawBinary {
     member_digests: Option<Checksum>,
     profile: Option<String>,
     asset_name: Option<String>,
+    macos_deployment_target: Option<String>,
+    #[serde(default)]
+    macos_runner: bool,
     #[serde(default)]
     bins: Vec<RawExtraBin>,
     #[serde(default)]
@@ -321,6 +335,13 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
     }
     let platforms = platforms(&raw.package, raw.platforms)?;
     let optional_platforms = optional_platforms(&raw.package, raw.optional_platforms, &platforms)?;
+    let macos_deployment_target =
+        macos_deployment_target(&raw.package, raw.macos_deployment_target, &platforms)?;
+    if raw.macos_runner && platforms.iter().all(|platform| !platform.is_macos()) {
+        return Err(ReleaseError::MacosRunnerNeedsMacos {
+            package: raw.package,
+        });
+    }
     let format = raw.format.unwrap_or(BinaryFormat::Archive);
     let libc = raw.target.unwrap_or(match format {
         BinaryFormat::Archive => Libc::Musl,
@@ -371,5 +392,7 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         member_digests: raw.member_digests,
         profile,
         asset_name: raw.asset_name,
+        macos_deployment_target,
+        macos_runner: raw.macos_runner,
     })
 }

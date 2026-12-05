@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::target::MACOS_RUNNER;
 use crate::{BuildPath, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
@@ -65,6 +66,10 @@ pub struct RootPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 pub struct BinaryPlan {
     pub package: String,
     pub bin: String,
@@ -82,6 +87,8 @@ pub struct BinaryPlan {
     pub member_digests: Option<Checksum>,
     pub profile: Option<String>,
     pub asset_name: Option<String>,
+    pub macos_deployment_target: String,
+    pub macos_runner: bool,
     pub tag_pattern: TagPattern,
 }
 
@@ -175,11 +182,40 @@ fn plan_roots(
 impl BinaryPlan {
     #[must_use]
     pub fn build_path(&self, target: ReleaseTarget) -> BuildPath {
-        if target.is_linux() && self.libc == Libc::Musl {
+        let zigbuild = if target.is_macos() {
+            !self.on_macos_runner(target)
+        } else {
+            self.libc == Libc::Musl
+        };
+        if zigbuild {
             BuildPath::Zigbuild
         } else {
             BuildPath::Native
         }
+    }
+
+    #[must_use]
+    pub fn on_macos_runner(&self, target: ReleaseTarget) -> bool {
+        self.macos_runner && target.is_macos()
+    }
+
+    #[must_use]
+    pub fn runner(&self, target: ReleaseTarget) -> &'static str {
+        if self.on_macos_runner(target) {
+            MACOS_RUNNER
+        } else {
+            target.runner()
+        }
+    }
+
+    #[must_use]
+    pub fn checks_macho(&self, target: ReleaseTarget) -> bool {
+        target.is_macos()
+    }
+
+    #[must_use]
+    pub fn needs_macos_helper(&self, target: ReleaseTarget) -> bool {
+        self.checks_macho(target)
     }
 }
 
@@ -189,7 +225,7 @@ impl ReleasePlan {
         let mut runners = Vec::new();
         for binary in &self.binaries {
             for target in &binary.platforms {
-                let runner = target.runner();
+                let runner = binary.runner(*target);
                 if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
                     runners.push(runner);
                 }

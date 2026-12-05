@@ -184,11 +184,26 @@ fn check_tools(facts: &RepoFacts, image: &ImageConfig) -> Result<(), ImageError>
     let platform = MisePlatform::runner(facts.config.runner.as_str())
         .unwrap_or_else(|| MisePlatform::new("linux", "x64"));
     for tool in velnor_release::ZIGBUILD_TOOLS {
-        if crate::zigbuild::pins(facts, tool, platform).is_empty() {
-            return Err(ImageError::ToolMissing {
-                image: image.name.clone(),
-                tool,
-            });
+        match crate::zigbuild::pin(facts, tool, platform) {
+            Ok(_) => {}
+            Err(velnor_release::ToolKeyRefusal::Repeated) => {
+                return Err(ImageError::ToolRepeated {
+                    image: image.name.clone(),
+                    tool,
+                });
+            }
+            Err(velnor_release::ToolKeyRefusal::NotAccepted) => {
+                return Err(ImageError::ToolKeyNotAccepted {
+                    image: image.name.clone(),
+                    tool,
+                });
+            }
+            Err(velnor_release::ToolKeyRefusal::Missing) => {
+                return Err(ImageError::ToolMissing {
+                    image: image.name.clone(),
+                    tool,
+                });
+            }
         }
     }
     Ok(())

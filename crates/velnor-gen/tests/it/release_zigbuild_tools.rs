@@ -283,6 +283,50 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
     Ok(())
 }
 
+const ZIG_ROWS: &str = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
+
+const MACOS: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\"]\n";
+
+fn macos_fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
+    let mut view = fixture(config)?;
+    crate::pipeline::pin_helper(&mut view, &crate::release_fixture::macho_pin())?;
+    Ok(view)
+}
+
+fn zig_row(platform: &str) -> String {
+    format!(
+        "[tools.zig.\"platforms.{platform}\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n"
+    )
+}
+
+#[test]
+fn a_macos_target_built_on_ubuntu_needs_the_x64_zig_row() -> TestResult {
+    let mut view = macos_fixture(MACOS)?;
+    change(&mut view, "mise.lock", &zig_row("linux-x64"), "")?;
+    assert!(
+        matches!(expected_files(&view), Err(GenerateError::Detect(DetectError::ToolNotPrebuilt { ref tool, ref platform })) if tool == "zig" && platform == "linux-x64")
+    );
+    let mut view = macos_fixture(MACOS)?;
+    change(&mut view, "mise.lock", &zig_row("linux-arm64"), "")?;
+    let tree = workflow(&view)?;
+    build(&tree, "build-app-macos-arm64", "cargo zigbuild ", None)?;
+    Ok(())
+}
+
+#[test]
+fn a_native_macos_entry_with_a_gnu_linux_platform_needs_no_zig_pins() -> TestResult {
+    let mut view = macos_fixture(
+        "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\ntarget = \"gnu\"\nmacos_runner = true\n",
+    )?;
+    change(&mut view, "mise.toml", ZIG, "")?;
+    change(&mut view, "mise.toml", CARGO_ZIG, "")?;
+    let tree = workflow(&view)?;
+    build(&tree, "build-app-macos-arm64", "cargo build ", Some("rust"))?;
+    build(&tree, "build-app-linux-x64", "cargo build ", Some("rust"))?;
+    assert!(!format!("{tree:?}").contains("cargo zigbuild"));
+    Ok(())
+}
+
 fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(BOTH)?;
     change(
@@ -291,12 +335,11 @@ fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>
         ZIG,
         "zig = [\"0.16.0\", \"0.17.1\"]\n",
     )?;
-    let rows = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
     change(
         &mut view,
         "mise.lock",
         "[[tools.zig]]",
-        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{rows}[[tools.zig]]"),
+        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{ZIG_ROWS}[[tools.zig]]"),
     )?;
     Ok(view)
 }
@@ -316,4 +359,6 @@ fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
     Ok(())
 }
 
+mod exact;
 mod selected;
+mod top_level;

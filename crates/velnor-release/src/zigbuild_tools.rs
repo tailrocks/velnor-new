@@ -8,6 +8,7 @@ use toml::{Table, Value};
 use crate::error::ReleaseError;
 
 pub const ZIGBUILD_TOOLS: [&str; 2] = ["zig", "cargo-zigbuild"];
+const ACCEPTED_KEYS: [&[&str]; 2] = [&["zig", "core:zig"], &["aqua:rust-cross/cargo-zigbuild"]];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZigbuildTool {
@@ -25,6 +26,9 @@ pub struct ZigbuildTools {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ZigbuildToolsError {
     TaskMissing {
+        task: String,
+    },
+    TaskDefinedTwice {
         task: String,
     },
     ToolMissing {
@@ -48,6 +52,10 @@ impl fmt::Display for ZigbuildToolsError {
             Self::TaskMissing { task } => write!(
                 f,
                 ".velnor/release.toml: zigbuild_tools_task names `{task}`, which mise.toml does not define as a task"
+            ),
+            Self::TaskDefinedTwice { task } => write!(
+                f,
+                ".velnor/release.toml: zigbuild_tools_task names `{task}`, which more than one mise config file defines; define it in one file"
             ),
             Self::ToolMissing { task, tool } => {
                 write!(
@@ -80,8 +88,37 @@ pub fn is_exact_version(version: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-fn task_tools(task: &str, mise_tomls: &[String]) -> Option<Table> {
-    mise_tomls
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolKeyRefusal {
+    Missing,
+    NotAccepted,
+    Repeated,
+}
+
+pub fn accepted_tool_key<'a>(
+    tool: &str,
+    keys: impl IntoIterator<Item = &'a str>,
+) -> Result<&'a str, ToolKeyRefusal> {
+    let accepted = ZIGBUILD_TOOLS
+        .iter()
+        .position(|name| *name == tool)
+        .map_or(&[][..], |index| ACCEPTED_KEYS[index]);
+    let mut named = keys
+        .into_iter()
+        .filter(|key| key.rsplit(['/', ':']).next() == Some(tool));
+    let key = named.next().ok_or(ToolKeyRefusal::Missing)?;
+    if named.next().is_some() {
+        return Err(ToolKeyRefusal::Repeated);
+    }
+    if accepted.contains(&key) {
+        Ok(key)
+    } else {
+        Err(ToolKeyRefusal::NotAccepted)
+    }
+}
+
+fn task_tools(task: &str, mise_tomls: &[String]) -> Result<Table, ZigbuildToolsError> {
+    let mut defined = mise_tomls
         .iter()
         .filter_map(|text| text.parse::<Table>().ok())
         .filter_map(|table| {
@@ -93,8 +130,18 @@ fn task_tools(task: &str, mise_tomls: &[String]) -> Option<Table> {
                     .cloned()
                     .unwrap_or_default(),
             )
-        })
-        .next_back()
+        });
+    let first = defined
+        .next()
+        .ok_or_else(|| ZigbuildToolsError::TaskMissing {
+            task: task.to_owned(),
+        })?;
+    if defined.next().is_some() {
+        return Err(ZigbuildToolsError::TaskDefinedTwice {
+            task: task.to_owned(),
+        });
+    }
+    Ok(first)
 }
 
 fn select(
@@ -102,21 +149,22 @@ fn select(
     listed: &Table,
     name: &'static str,
 ) -> Result<ZigbuildTool, ZigbuildToolsError> {
-    let mut named = listed
-        .iter()
-        .filter(|(key, _)| key.rsplit(['/', ':']).next() == Some(name));
-    let (key, value) = named
-        .next()
-        .ok_or_else(|| ZigbuildToolsError::ToolMissing {
-            task: task.to_owned(),
-            tool: name,
-        })?;
-    if named.next().is_some() {
-        return Err(ZigbuildToolsError::ToolRepeated {
-            task: task.to_owned(),
-            tool: name,
-        });
-    }
+    let key =
+        accepted_tool_key(name, listed.keys().map(String::as_str)).map_err(
+            |refusal| match refusal {
+                ToolKeyRefusal::Missing | ToolKeyRefusal::NotAccepted => {
+                    ZigbuildToolsError::ToolMissing {
+                        task: task.to_owned(),
+                        tool: name,
+                    }
+                }
+                ToolKeyRefusal::Repeated => ZigbuildToolsError::ToolRepeated {
+                    task: task.to_owned(),
+                    tool: name,
+                },
+            },
+        )?;
+    let value = &listed[key];
     let version = value
         .as_str()
         .filter(|version| is_exact_version(version))
@@ -127,17 +175,14 @@ fn select(
         })?;
     Ok(ZigbuildTool {
         name,
-        key: key.clone(),
+        key: key.to_owned(),
         version: version.to_owned(),
     })
 }
 
 impl ZigbuildTools {
     pub(crate) fn read(task: &str, mise_tomls: &[String]) -> Result<Self, ReleaseError> {
-        let listed =
-            task_tools(task, mise_tomls).ok_or_else(|| ZigbuildToolsError::TaskMissing {
-                task: task.to_owned(),
-            })?;
+        let listed = task_tools(task, mise_tomls)?;
         Ok(Self {
             task: task.to_owned(),
             tools: [
