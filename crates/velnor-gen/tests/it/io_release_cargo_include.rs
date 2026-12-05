@@ -5,7 +5,9 @@ use std::error::Error;
 use std::fs;
 
 use crate::golden::samples;
-use crate::release_symlink::{Scratch, copy_tree, git, run};
+use crate::io_git::git;
+use crate::io_release_symlink::run;
+use crate::release_symlink::{Scratch, copy_tree};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

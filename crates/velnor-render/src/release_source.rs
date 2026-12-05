@@ -3,7 +3,7 @@
 
 use velnor_release::{FamilyTrigger, ReleasePlan};
 
-use crate::release::{FROM_A_PASSED_PUSH, VERIFIED_COMMIT};
+use crate::release::{FROM_A_PUSH, VERIFIED_COMMIT};
 
 const PUSHED_TAG: &str = "github.ref_type == 'tag'";
 pub(crate) const PUSHED_COMMIT: &str = "${{ github.sha }}";
@@ -29,7 +29,7 @@ pub(crate) fn source_of(plan: &ReleasePlan) -> Source {
     } else {
         Source {
             verified: VERIFIED_COMMIT,
-            passed: FROM_A_PASSED_PUSH,
+            passed: FROM_A_PUSH,
             tag_push,
         }
     }

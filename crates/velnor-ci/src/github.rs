@@ -208,13 +208,6 @@ pub struct ApiListedRun {
     pub pull_requests: Vec<ApiListedPullRequest>,
 }
 
-impl ApiListedRun {
-    #[must_use]
-    pub fn succeeded(&self) -> bool {
-        self.status.as_deref() == Some("completed") && self.conclusion.as_deref() == Some("success")
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub struct ApiListedPullRequest {
     pub base: ApiBase,
@@ -360,7 +353,7 @@ pub fn event_runs_path(
 ) -> String {
     let branch = branch.map_or_else(String::new, |branch| format!("&branch={}", encode(branch)));
     format!(
-        "/repos/{repo}/actions/workflows/{}/runs?status=success&event={}{branch}&per_page=100&page={page}",
+        "/repos/{repo}/actions/workflows/{}/runs?status=completed&event={}{branch}&per_page=100&page={page}",
         encode(workflow_file),
         encode(event)
     )

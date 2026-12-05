@@ -56,7 +56,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 
 pub(crate) use mirror::Lease;
-use mirror::Repair;
+use mirror::{Repair, RepairPlan};
 
 pub(crate) use facts::TrustedFacts;
 pub(crate) use git::{TREE_PROBE, git_args, isolate};
@@ -187,12 +187,13 @@ impl Broker {
         }
     }
 
-    async fn fetch_mirror(&self, token: Option<&str>) -> Reply {
+    async fn fetch_mirror(&self, token: Option<&str>, all_refs: bool) -> Reply {
         let fetched = mirror::fetch(
             &self.layout.root,
             &self.facts,
             token,
             self.fetch_cap,
+            all_refs,
             self.mirror_limits,
         )
         .await;
@@ -204,13 +205,17 @@ impl Broker {
         token: Option<&str>,
         window: Window,
         failed: FailedStep,
+        all_refs: bool,
     ) -> Reply {
         let repaired = mirror::repair(
             &self.layout.root,
             &self.facts,
             token,
-            window,
-            failed,
+            RepairPlan {
+                window,
+                failed,
+                all_refs,
+            },
             self.repair_cap,
             self.mirror_limits,
         )
@@ -223,8 +228,9 @@ impl Broker {
 
     pub(crate) async fn handle(&self, slot: &mut Option<Session>, request: Request) -> Reply {
         match request {
-            Request::FetchMirror { token } => {
-                self.fetch_mirror(token.as_ref().map(Token::expose)).await
+            Request::FetchMirror { token, all_refs } => {
+                self.fetch_mirror(token.as_ref().map(Token::expose), all_refs)
+                    .await
             }
             Request::VerifyPin { token, pin, path } => {
                 let token = token.as_ref().map(Token::expose);
@@ -245,8 +251,9 @@ impl Broker {
                 token,
                 window,
                 failed,
+                all_refs,
             } => {
-                self.repair_mirror(token.as_ref().map(Token::expose), window, failed)
+                self.repair_mirror(token.as_ref().map(Token::expose), window, failed, all_refs)
                     .await
             }
             Request::BeginCache { key, version } => {

@@ -9,7 +9,8 @@ use std::process::Command;
 use velnor_release::ReleaseError;
 
 use crate::io::write;
-use crate::release_symlink::{Scratch, git};
+use crate::io_git::git;
+use crate::release_symlink::Scratch;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

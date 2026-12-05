@@ -8,7 +8,7 @@ use velnor_release::{
 
 use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
-use crate::release::{FROM_A_PASSED_PUSH, GATE_IS_READY};
+use crate::release::{FROM_A_PUSH, GATE_IS_READY};
 use crate::release_assets::{
     STAGE_SHELL, archive_packaging, asset, bind_version, read_version, selection, uploaded,
     versioned,
@@ -96,7 +96,7 @@ pub(crate) fn behind_the_gate(id: String, binary: &BinaryPlan, needs: Vec<String
         id,
         needs: all,
         condition: Some(expression(&format!(
-            "{GATE_IS_READY} && {FROM_A_PASSED_PUSH} && needs.tag.outputs.{} != ''",
+            "{GATE_IS_READY} && {FROM_A_PUSH} && needs.tag.outputs.{} != ''",
             binary.package
         ))),
         ..RenderedJob::default()
