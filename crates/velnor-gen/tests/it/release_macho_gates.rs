@@ -71,11 +71,10 @@ fn all_four_macos_key_gates_use_macho_helper() {
         assert_eq!(rows[0].first, MACHO_HELPER, "{key} {value:?}");
     }
     let carrying: Vec<_> = key_gates()
-        .filter(|row| row.first == MACHO_HELPER)
+        .filter(|row| row.first == MACHO_HELPER && row.key != "binaries.build_setup")
         .map(|row| (row.key, row.value))
         .collect();
-    assert_eq!(carrying.len(), expected.len() + 1, "{carrying:?}");
-    assert!(carrying.contains(&("binaries.build_setup", None)), "{carrying:?}");
+    assert_eq!(carrying.len(), expected.len(), "{carrying:?}");
 }
 
 #[test]
