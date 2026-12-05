@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::{FamilyTrigger, ReleasePlan, ReleaseRunners};
+use velnor_release::{ReleasePlan, ReleaseRunners};
 
 use crate::release::{FROM_A_PUSH, VERIFIED_COMMIT};
 
@@ -17,10 +17,7 @@ pub(crate) struct Source {
 }
 
 pub(crate) fn source_of(plan: &ReleasePlan) -> Source {
-    let tag_push = plan
-        .family
-        .as_ref()
-        .is_some_and(|family| family.trigger == FamilyTrigger::TagPush);
+    let tag_push = !plan.runs_release_plz();
     if tag_push {
         Source {
             verified: PUSHED_COMMIT,

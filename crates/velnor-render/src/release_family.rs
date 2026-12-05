@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources};
-use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan, TAG_JOB_BASE_MINUTES, ZigbuildTools};
+use velnor_release::{
+    BinaryPlan, FamilyPlan, ReleaseCargo, ReleasePlan, TAG_JOB_BASE_MINUTES, ZigbuildTools,
+};
 
 use crate::install_steps::install_tools;
 use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
@@ -122,7 +124,8 @@ fn versions_job(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) -> 
             ..command(
                 format!("Read the versions of the binaries of {root}"),
                 format!(
-                    "cargo metadata --no-deps --locked --format-version 1 --manifest-path {} > {file}",
+                    "cargo {} --no-deps --locked --format-version 1 --manifest-path {} > {file}",
+                    ReleaseCargo::Metadata.subcommand(),
                     shell_word(&join(root, "Cargo.toml"))
                 ),
             )

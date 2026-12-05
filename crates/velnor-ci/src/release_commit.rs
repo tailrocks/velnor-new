@@ -38,15 +38,27 @@ pub fn tagged_commits(
                 "the commit output of {package} would be named {output}, which is also a released package"
             )));
         }
-        let commit = tagged_commit(github, repo, tag)?;
-        if commit != verified {
-            return Err(CiError::new(format!(
-                "tag {tag} is on {commit}, not on the verified commit {verified}; release pull requests must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit"
-            )));
-        }
+        let commit = tag_on_verified(github, repo, tag, &verified)?;
         lines.push_str(&[output.as_str(), "=", commit.as_str(), "\n"].concat());
     }
     Ok(lines)
+}
+
+pub(crate) fn tag_on_verified(
+    github: &dyn GitHub,
+    repo: &Repo,
+    tag: &PlainName,
+    verified: &str,
+) -> Result<String, CiError> {
+    let verified = full_sha("the verified commit", verified)?;
+    let commit = tagged_commit(github, repo, tag)?;
+    if commit == verified {
+        Ok(commit)
+    } else {
+        Err(CiError::new(format!(
+            "tag {tag} is on {commit}, not on the verified commit {verified}; release pull requests must be squash-merged (or merged through a merge queue with squash) so the tag names the verified commit"
+        )))
+    }
 }
 
 pub(crate) fn tagged_commit(

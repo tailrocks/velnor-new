@@ -3,7 +3,8 @@
 
 use velnor_model::{HelperRelease, PrivateSources, TokenMint};
 use velnor_release::{
-    BinaryFormat, BinaryPlan, BuildPath, ReleasePlan, ReleaseRunners, ReleaseTarget, ZigbuildTools,
+    BinaryFormat, BinaryPlan, BuildPath, ReleaseCargo, ReleasePlan, ReleaseRunners, ReleaseTarget,
+    ZigbuildTools,
 };
 
 use crate::install_steps::install_tools;
@@ -131,6 +132,19 @@ fn build(
     }
 }
 
+fn build_command(requests: Option<&str>, zigbuild: bool) -> String {
+    let subcommand = if zigbuild {
+        ReleaseCargo::Zigbuild
+    } else {
+        ReleaseCargo::Build
+    }
+    .subcommand();
+    match requests {
+        Some(requests) => format!("mise exec {requests} -- cargo {subcommand}"),
+        None => format!("cargo {subcommand}"),
+    }
+}
+
 pub(crate) fn build_steps(
     binary: &BinaryPlan,
     platform: ReleaseTarget,
@@ -189,11 +203,7 @@ pub(crate) fn build_steps(
     if let Some(requests) = &selected {
         steps.push(install_zigbuild_tools(requests));
     }
-    let cargo = match (&selected, zigbuild) {
-        (Some(requests), _) => format!("mise exec {requests} -- cargo zigbuild"),
-        (None, true) => "cargo zigbuild".to_owned(),
-        (None, false) => "cargo build".to_owned(),
-    };
+    let cargo = build_command(selected.as_deref(), zigbuild);
     steps.push(command(
         format!("Add the {triple} target"),
         format!("rustup target add {triple}"),

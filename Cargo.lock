@@ -4735,11 +4735,13 @@ name = "velnor-gen"
 version = "0.1.124"
 dependencies = [
  "clap",
+ "proc-macro2",
  "serde",
  "serde-saphyr",
  "serde_json",
  "sha2",
  "similar",
+ "syn 2.0.119",
  "toml",
  "velnor-model",
  "velnor-release",
