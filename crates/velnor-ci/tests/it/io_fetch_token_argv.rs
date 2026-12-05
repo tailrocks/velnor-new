@@ -21,7 +21,7 @@ fn a_git_trace_of_the_authenticated_fetch_shows_no_token_in_any_process_argument
     script(
         &root.join("trusted/bin/cargo"),
         &format!(
-            "echo \"$*\" > {log}/cargo.args\nfor url in $(cat {root}/urls); do GIT_TRACE=1 /usr/bin/git ls-remote \"$url\" >/dev/null 2>>{log}/git.trace; done",
+            "echo \"$*\" > {log}/cargo.args\nfor url in $(cat {root}/urls); do GIT_TRACE=1 /usr/bin/git ls-remote \"$url\" >/dev/null 2>>{log}/git.trace; done\nexit 0",
             log = root.join("log").display(),
             root = root.display()
         ),

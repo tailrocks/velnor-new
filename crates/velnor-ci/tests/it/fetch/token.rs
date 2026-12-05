@@ -16,7 +16,8 @@ fn the_token_reaches_only_the_real_cargo_and_git_and_is_revoked_after_the_fetch(
     );
     let cargo_env = fixture.log("cargo.env");
     let git_env = fixture.log("git.env");
-    assert!(cargo_env.contains(TOKEN) && git_env.contains(TOKEN));
+    assert!(cargo_env.contains(&credential()) && git_env.contains(&credential()));
+    assert!(!cargo_env.contains(TOKEN) && !git_env.contains(TOKEN));
     for environment in [&cargo_env, &git_env] {
         assert!(!environment.contains("hostile"), "{environment}");
         assert!(!environment.contains("CARGO_NET_OFFLINE"), "{environment}");
