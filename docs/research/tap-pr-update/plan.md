@@ -35,7 +35,9 @@ Save the lab repository settings and rulesets before changing them. Leave the la
 
 There is no owner line for `/Formula/`. The branch-only `CODEOWNERS` commit is made before the ruleset exists.
 
-Create an active branch ruleset with this exact payload. Before the first probe run, read the ruleset back and compare it to the payload using the `NORM` normalization from `o29`. Any difference is FAIL.
+Create an active branch ruleset with this exact payload. Before the first probe run, read the ruleset back and compare it to the payload using `NORM`. Any difference is FAIL.
+
+`NORM` is the projection every ruleset comparison uses, including the before and after comparison of each lab ruleset such as `protect-main`: keep `name`, `target`, `enforcement`, `conditions`, `rules` and `bypass_actors`, keep every rule parameter, and sort object keys and arrays. No parameter is removed from a readback. Only the payload is completed before the comparison, because GitHub adds three defaults to the `pull_request` rule that the payload leaves out: `required_reviewers: []`, `dismissal_restriction: {"enabled": false, "allowed_actors": []}` and `require_extra_approval_for_unattributed_changes: true`. A readback that differs from the completed payload in any parameter, or carries another parameter, is a mismatch.
 
 ```json
 {"name":"tap-experiment","target":"branch","enforcement":"active","bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}],"conditions":{"ref_name":{"include":["refs/heads/tap-experiment"],"exclude":[]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"required_linear_history"},{"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":true,"require_code_owner_review":true,"require_last_push_approval":false,"required_review_thread_resolution":false,"allowed_merge_methods":["squash"]}},{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"Formula checks","integration_id":15368},{"context":"Other required","integration_id":15368},{"context":"DCO","integration_id":974774}]}}]}
@@ -79,6 +81,23 @@ Nothing is dispatched and no approval is given to any workflow run.
 ## Evidence and record format
 
 Save each measurement as one JSON file under `docs/research/tap-pr-update/raw/`. The commands below are the required API and Git observations; paginate list endpoints with `gh api --paginate --slurp`. Save textual command output as JSON with `argv`, `exit_code`, `stdout`, and `stderr`. Do not save a token or other credential. Every evidence file has `status` (`pass`, `fail`, or `not_run`) and `observed`; each `fail` or `not_run` also has `reason`. A `not_run` reason names the earlier failed measurement. A first-dispatch timeout or missing check is a `fail` naming the expired wait. Every queue-dependent wait, which is a wait for a dispatched run to complete or for required checks to complete, has a bound of 21600 seconds, because it includes hosted-runner queueing; an expired queue bound is FAIL.
+
+### Wait bounds
+
+Every wait the harness makes has one of these bounds, and an expired bound is FAIL. The harness refuses a wait without a bound from this table, and its `summary.json` lists the table.
+
+| Name | Seconds | Applies to |
+| --- | --- | --- |
+| queue | 21600 | a dispatched run completing, required checks completing on a head, a pull request merging after its checks, both strict pull requests reading `CLEAN` |
+| reporting | 900 | GitHub reporting a state it already holds: a review or its dismissal visible in the reviews API, `mergeStateStatus` recomputed after either, a merge or a rule suite becoming visible |
+| window | 1500 | a 600 second phase window plus the 900 second reporting bound for reads that report `UNKNOWN` |
+| merge_observation | 660 | the 600 second merge window of measurement 3 plus 60 seconds of observation margin after the last required check completed |
+| cancel_confirm | 120 | a cancelled or force-cancelled run reaching a terminal status during cleanup |
+| log_retrieval | 75 | the job log of a completed dispatched run showing its `RECORD` line |
+| watchdog_stale | 7200 | the harness heartbeat going stale before the watchdog starts cleanup |
+| watchdog_recheck | 120 | the second heartbeat check before the watchdog starts cleanup |
+
+Every wait record is saved once, in the evidence file of the measurement that owns it: a dispatch wait in `dispatch.json`, every other wait in its measurement's file.
 
 Every workflow dispatch uses:
 
@@ -167,7 +186,7 @@ Each measurement is recorded in the named evidence file. Check API state against
 
 ### 1. Lab state and ruleset — `lab-before.json`, `ruleset.json`, `branch-rules.json`
 
-Record lab settings and rulesets before changes in `lab-before.json`. After setup, save the ruleset creation response and readback in `ruleset.json`; compare the normalized readback with the exact payload above using `NORM` from `o29`. After the readback and before the first probe dispatch, save `gh api repos/tailrocks/velnor-lab/rules/branches/tap-experiment` and `gh api --include repos/tailrocks/velnor-lab/branches/tap-experiment/protection` in `branch-rules.json`. Pass only when the ruleset is active, its ref and rule parameter assertions above match, and the complete normalized payload matches; when the set of rule types returned for the branch is exactly `{deletion, non_fast_forward, required_linear_history, pull_request, required_status_checks}`, each type once, with every `ruleset_id` equal to `RULESET_ID`, and the `pull_request` rule has `require_code_owner_review` `true` and `required_approving_review_count` `0`; and when the protection read returns HTTP 404 `Branch not protected`, which shows no classic branch protection also applies. The rules endpoint returns only ruleset rules, so the protection read covers that gap. A mismatch stops later measurements, which become `not_run`.
+Record lab settings and rulesets before changes in `lab-before.json`. After setup, save the ruleset creation response and readback in `ruleset.json`; compare the normalized readback with the exact payload above using `NORM`. After the readback and before the first probe dispatch, save `gh api repos/tailrocks/velnor-lab/rules/branches/tap-experiment` and `gh api --include repos/tailrocks/velnor-lab/branches/tap-experiment/protection` in `branch-rules.json`. Pass only when the ruleset is active, its ref and rule parameter assertions above match, and the complete normalized payload matches; when the set of rule types returned for the branch is exactly `{deletion, non_fast_forward, required_linear_history, pull_request, required_status_checks}`, each type once, with every `ruleset_id` equal to `RULESET_ID`, and the `pull_request` rule has `require_code_owner_review` `true` and `required_approving_review_count` `0`; and when the protection read returns HTTP 404 `Branch not protected`, which shows no classic branch protection also applies. The rules endpoint returns only ruleset rules, so the protection read covers that gap. A mismatch stops later measurements, which become `not_run`.
 
 ### 2. Dispatch contract — `dispatch.json`
 
@@ -190,7 +209,7 @@ Dispatch `case=rerun`, `payload=hold`, `automerge=yes` (observation a). The pull
 
 ### 5. Strict queue — `strict.json`
 
-Dispatch `strict-a` and `strict-b`, each with `payload=one`, `automerge=no`, from the same base. Both pull requests wait for required checks and become `CLEAN`. Dispatch `strict-a` again with `automerge=yes`: since it is already `CLEAN`, require direct merge with `path=merged_directly`. This makes `strict-b` stale. Dispatch `strict-b` again with `automerge=yes` and the same bytes. Require it to be rebuilt on the new tip using the lease, required checks to run again, and auto-merge to be enabled while checks are pending (`path=enabled`); `Other required` holds the check until then. Pass only when the rebuilt head's parent is the `strict-a` merge commit (and `Formula/strict-a.txt` exists in that parent), fresh required checks pass, and it merges without a person updating either branch. Record both base SHAs, both pull-request numbers, both `RECORD` lines, and old and new `strict-b` heads. A stranded pull request is FAIL.
+Dispatch `strict-a` and `strict-b`, each with `payload=one`, `automerge=no`, from the same base: the `tap-experiment` tip read before each opening dispatch is the same, and the only parent of each opening commit is that tip. Both pull requests wait for required checks and become `CLEAN`: the harness polls both, and only a poll that reads both `CLEAN` ends the wait and is recorded; non-required checks that are still running read `UNSTABLE` and the wait continues up to the queue bound. The strict-a merge dispatch starts after those reads. Dispatch `strict-a` again with `automerge=yes`: since it is already `CLEAN`, require direct merge with `path=merged_directly`. This makes `strict-b` stale. Dispatch `strict-b` again with `automerge=yes` and the same bytes. Require it to be rebuilt on the new tip using the lease, required checks to run again, and auto-merge to be enabled while checks are pending (`path=enabled`); `Other required` holds the check until then. Pass only when the rebuilt head's parent is the `strict-a` merge commit (and `Formula/strict-a.txt` exists in that parent), fresh required checks pass, and it merges without a person updating either branch. Record both base SHAs, both pull-request numbers, both `RECORD` lines, and old and new `strict-b` heads. A stranded pull request is FAIL.
 
 ### 6. Code-owner controls and stale approval — `owned.json`
 

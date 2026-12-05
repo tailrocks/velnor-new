@@ -1,0 +1,93 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { GIT_FLAGS, PR_QUERY, WAIT_BOUNDS, gitAuthEnv, runUntilFailure, waitFor } from "./lib.ts";
+import type { CommandRecord, GitStep } from "./lib.ts";
+
+const plan = readFileSync(new URL("../../plan.md", import.meta.url), "utf8");
+
+function record(step: GitStep, exit: number): CommandRecord {
+  return { tag: step.tag, at: "t", finished_at: "t", argv: step.argv, exit_code: exit, stdout: "", stderr: "" };
+}
+
+describe("git steps", () => {
+  const steps: GitStep[] = ["fetch", "checkout", "add", "commit", "push"].map((tag) => ({ tag, argv: ["git", tag] }));
+
+  test("stop at the first failed step and run nothing after it", async () => {
+    const ran: string[] = [];
+    const result = await runUntilFailure(steps, async (step) => {
+      ran.push(step.tag);
+      return record(step, step.tag === "commit" ? 1 : 0);
+    });
+    expect(ran).toEqual(["fetch", "checkout", "add", "commit"]);
+    expect(result.failed?.tag).toBe("commit");
+    expect(result.records.length).toBe(4);
+  });
+
+  test("stop at a failed push, the last step", async () => {
+    const result = await runUntilFailure(steps, async (step) => record(step, step.tag === "push" ? 128 : 0));
+    expect(result.failed?.tag).toBe("push");
+    expect(result.records.length).toBe(5);
+  });
+
+  test("report no failure when every step exits zero", async () => {
+    const result = await runUntilFailure(steps, async (step) => record(step, 0));
+    expect(result.failed).toBeNull();
+  });
+
+  test("authenticate through an environment header, with no credential helper and no token in the arguments", () => {
+    const env = gitAuthEnv("example-token-value");
+    expect(env.GIT_CONFIG_KEY_0).toBe("http.https://github.com/.extraheader");
+    expect(env.GIT_CONFIG_VALUE_0).toBe(`Authorization: basic ${Buffer.from("x-access-token:example-token-value").toString("base64")}`);
+    expect(GIT_FLAGS).toContain("credential.helper=");
+    expect(GIT_FLAGS.join(" ")).not.toContain("gh auth");
+    expect(GIT_FLAGS.join(" ")).not.toContain("example-token-value");
+  });
+});
+
+describe("wait bounds", () => {
+  test("every bound of the harness is listed in the plan with the same number of seconds", () => {
+    for (const [name, bound] of Object.entries(WAIT_BOUNDS)) expect(plan).toContain(`| ${name} | ${bound.seconds} |`);
+  });
+
+  test("the queue, reporting and window bounds are the plan's 21600, 900 and 1500 seconds", () => {
+    expect([WAIT_BOUNDS.queue.seconds, WAIT_BOUNDS.reporting.seconds, WAIT_BOUNDS.window.seconds]).toEqual([21600, 900, 1500]);
+  });
+
+  test("a wait record carries its bound name and seconds and no unregistered status", async () => {
+    const { wait } = await waitFor({ name: "w", measures: "m", intervalMs: 1, bound: "reporting", probe: async () => ({ done: true, value: null }) });
+    expect(wait.bound).toBe("reporting");
+    expect(wait.bound_seconds).toBe(900);
+    expect("bound_status" in wait).toBe(false);
+  });
+
+  test("polls start one interval after the previous poll started, whatever the poll duration", async () => {
+    const starts: number[] = [];
+    await waitFor({
+      name: "w",
+      measures: "m",
+      intervalMs: 200,
+      bound: "reporting",
+      probe: async () => {
+        starts.push(Date.now());
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return { done: starts.length === 3, value: null };
+      },
+    });
+    const gaps = [starts[1]! - starts[0]!, starts[2]! - starts[1]!];
+    for (const gap of gaps) {
+      expect(gap).toBeGreaterThanOrEqual(190);
+      expect(gap).toBeLessThan(260);
+    }
+  });
+});
+
+describe("timeline query", () => {
+  test("equals the plan's query without whitespace, and asks for review requests instead of reviewDecision", () => {
+    const start = plan.indexOf("-f query='\n") + "-f query='\n".length;
+    const end = plan.indexOf("\n}'", start) + 2;
+    const strip = (text: string): string => text.replace(/\s+/g, "");
+    expect(strip(PR_QUERY)).toBe(strip(plan.slice(start, end)));
+    expect(PR_QUERY).not.toContain("reviewDecision");
+    expect(PR_QUERY).toContain("reviewRequests(first:20)");
+  });
+});

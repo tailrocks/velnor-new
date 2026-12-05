@@ -1,0 +1,138 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { continuePast, dispatchEntries, dispatchFile, dispatchStatus, duplicateWaits, finish, stripWait, summarize } from "./report.ts";
+import type { MeasurementFile } from "./report.ts";
+import { WAIT_BOUNDS } from "./lib.ts";
+import type { Json, Ledger, Obj, WaitRecord } from "./lib.ts";
+
+const trial4 = new URL("../../trial-4/raw/", import.meta.url);
+
+function raw(name: string): MeasurementFile {
+  return JSON.parse(readFileSync(new URL(name, trial4), "utf8")) as MeasurementFile;
+}
+
+function wait(name: string, outcome: WaitRecord["outcome"] = "satisfied", seconds = 12): WaitRecord {
+  return { name, measures: "m", started_at: "2026-12-06T00:00:00.000Z", ended_at: "2026-12-06T00:00:12.000Z", waited_seconds: seconds, outcome, bound: "reporting", bound_seconds: 900, polls: 2, ended_by: "x" };
+}
+
+const predicate = (value: boolean): { value: boolean; evaluated_at: string; rule: string; inputs: string[] } => ({ value, evaluated_at: "2026-12-06T00:00:00.000Z", rule: "r", inputs: [] });
+
+describe("summary over the trial-4 raw files", () => {
+  const summary = summarize(
+    { 1: [raw("ruleset.json")], 2: [raw("dispatch.json")], 3: [raw("fresh.json")], 4: [raw("rerun.json")], 5: [raw("strict.json")], 6: [raw("owned.json")], 7: [raw("direct.json")], 8: [raw("cleanup.json"), raw("lab-after.json")] },
+    { continued_past: [5], deviations: [], summarized_at: "2026-12-06T00:00:00.000Z" },
+  ) as { verdict: string; first_failed_measurement: number; failed_measurements: number[]; not_run_measurements: number[]; measurements: Record<string, { status: string; failed_predicates: string[]; expired_waits: Obj[]; cause: string | null }> };
+
+  test("lists all eight measurements, including measurements 2 and 8", () => {
+    expect(Object.keys(summary.measurements)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
+    expect(summary.measurements["2"]!.status).toBe("pass");
+    expect(summary.measurements["8"]!.status).toBe("pass");
+  });
+
+  test("names measurement 5 as the first failure and lists measurements 5 and 6 as failed", () => {
+    expect(summary.verdict).toBe("FAIL");
+    expect(summary.first_failed_measurement).toBe(5);
+    expect(summary.failed_measurements).toEqual([5, 6]);
+    expect(summary.not_run_measurements).toEqual([7]);
+  });
+
+  test("lists each failed predicate of each failed measurement", () => {
+    expect(summary.measurements["5"]!.failed_predicates).toEqual(["same_base", "both_clean"]);
+    expect(summary.measurements["6"]!.failed_predicates).toEqual(["owned_blocked_for_window", "owned_approved", "owned_stale_dismissed", "neg_pull_request_created"]);
+  });
+
+  test("gives the actual cause of measurement 6: its failed predicates and its expired waits side by side", () => {
+    const cause = summary.measurements["6"]!.cause!;
+    expect(cause).toContain("failed predicates: owned_blocked_for_window, owned_approved, owned_stale_dismissed, neg_pull_request_created");
+    expect(cause).toContain("expired waits: owned:approval-visible (900 seconds), owned:dismissal-visible (900 seconds)");
+    expect(summary.measurements["6"]!.expired_waits.length).toBe(2);
+    expect(summary.measurements["5"]!.cause).toBe("failed predicates: same_base, both_clean");
+  });
+
+  test("lists every wait bound of the plan", () => {
+    expect(Object.keys((summary as unknown as { bounds: Obj }).bounds)).toEqual(Object.keys(WAIT_BOUNDS));
+  });
+
+  test("passes only when every measurement passes", () => {
+    const passing: MeasurementFile = { status: "pass", observed: {} };
+    const all = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [n, [passing]]));
+    expect(summarize(all, { continued_past: [], deviations: [], summarized_at: "t" }).verdict).toBe("PASS");
+    expect(summarize({ ...all, 7: [{ status: "not_run", reason: "r", observed: null }] }, { continued_past: [], deviations: [], summarized_at: "t" }).verdict).toBe("FAIL");
+  });
+
+  test("a failed ruleset assertion and a failed branch-rules predicate are listed under measurement 1", () => {
+    const ruleset: MeasurementFile = { status: "fail", reason: "ruleset readback does not match the payload: norm_equal", observed: { assertions: { active: true, norm_equal: false } } };
+    const rules: MeasurementFile = { status: "fail", reason: "branch rules predicate failed: no_classic_protection", observed: { predicates: { no_classic_protection: predicate(false) } } };
+    const result = summarize({ 1: [ruleset, rules] }, { continued_past: [], deviations: [], summarized_at: "t" }) as { measurements: Record<string, { failed_predicates: string[] }> };
+    expect(result.measurements["1"]!.failed_predicates).toEqual(["norm_equal", "no_classic_protection"]);
+  });
+});
+
+describe("failed measurement reporting", () => {
+  test("a predicate failure and an expired wait are both reported as causes", () => {
+    const result = finish("code-owner predicate failed", { a: predicate(false), b: predicate(true) }, [wait("owned:approval-visible", "expired", 901)], {}, null);
+    expect(result.status).toBe("fail");
+    expect(result.reason).toBe("code-owner predicate failed: a; expired waits: owned:approval-visible (900 seconds)");
+    expect(result.failed_predicates).toEqual(["a"]);
+  });
+
+  test("an expired wait alone fails the measurement", () => {
+    const result = finish("x", { a: predicate(true) }, [wait("w", "expired", 901)], {}, null);
+    expect(result.status).toBe("fail");
+    expect(result.reason).toBe("expired waits: w (900 seconds)");
+  });
+
+  test("satisfied waits and true predicates pass", () => {
+    expect(finish("x", { a: predicate(true) }, [wait("w")], {}, null).status).toBe("pass");
+  });
+});
+
+describe("wait records are not duplicated", () => {
+  test("the trial-4 evidence files repeat dispatch waits", () => {
+    const files = ["dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json"].filter((name) => existsSync(new URL(name, trial4))).map((name) => raw(name) as unknown as Json);
+    expect(duplicateWaits(files).length).toBeGreaterThan(0);
+  });
+
+  test("a dispatch wait is saved only in dispatch.json and a measurement file keeps the rest", () => {
+    const steps: Record<string, Json> = {
+      "post:fresh": { accepted: true, http_status: 200 },
+      "done:fresh": { run_id: 1, status: "completed", wait: wait("dispatch-run:fresh") as unknown as Json, record: null },
+      "post:strict-a-open": { accepted: true, http_status: 200 },
+      "done:strict-a-open": { run_id: 2, status: "completed", wait: wait("dispatch-run:strict-a-open") as unknown as Json, record: null },
+    };
+    const entries = dispatchEntries(steps, () => ({ argv: [], exit_code: 0, stdout: "", stderr: "", body: {} }));
+    const dispatch = dispatchFile(entries, null);
+    const done = steps["done:fresh"] as Obj;
+    const measurement = finish("x", {}, [wait("fresh:merge")], { dispatch: stripWait(done) }, null).observed;
+    expect(duplicateWaits([dispatch, measurement as unknown as Json])).toEqual([]);
+    expect(JSON.stringify(dispatch).split('"dispatch-run:fresh"').length - 1).toBe(1);
+  });
+
+  test("the dispatch contract fails on an expired dispatch wait", () => {
+    const steps: Record<string, Json> = { "post:a": { accepted: true, http_status: 200 }, "done:a": { status: "completed", wait: wait("w", "expired", 99999) as unknown as Json } };
+    expect(dispatchStatus(steps).status).toBe("fail");
+    expect(dispatchStatus({}).status).toBe("not_run");
+  });
+});
+
+describe("recorded intent to continue past a failed measurement", () => {
+  const ledger = (): Ledger => ({ version: 1, started_at: "t", created: { ruleset: null, ruleset_intent: false, auto_merge_intent: false, branches: [], prs: [], runs: [], heads: [] }, original: { allow_auto_merge: null, projection: null }, intents: {}, steps: { m5: { status: "fail" }, "queue-times": {}, cleanup: {} } });
+
+  test("records the measurement and a deviation once, and drops the steps derived from the whole run", () => {
+    const first = continuePast(ledger(), 5, "harness defect: same_base and both_clean", "2026-12-06T00:00:00.000Z");
+    expect(first.intents.continue_past).toEqual([5]);
+    expect(first.intents.deviations).toEqual([{ kind: "continue_past", measurement: 5, reason: "harness defect: same_base and both_clean", at: "2026-12-06T00:00:00.000Z" }]);
+    expect(Object.keys(first.steps)).toEqual(["m5"]);
+    const again = continuePast(first, 5, "harness defect: same_base and both_clean", "2026-12-06T00:05:00.000Z");
+    expect(again.intents.continue_past).toEqual([5]);
+    expect((again.intents.deviations as Json[]).length).toBe(1);
+  });
+
+  test("accepts several measurements and refuses a measurement it cannot continue past", () => {
+    const both = continuePast(continuePast(ledger(), 5, "a", "t"), 6, "b", "t");
+    expect(both.intents.continue_past).toEqual([5, 6]);
+    expect(() => continuePast(ledger(), 2, "a", "t")).toThrow();
+    expect(() => continuePast(ledger(), 7, "a", "t")).toThrow();
+    expect(() => continuePast(ledger(), 5, "  ", "t")).toThrow();
+  });
+});
