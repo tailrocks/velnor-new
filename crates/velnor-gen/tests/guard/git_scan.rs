@@ -62,6 +62,19 @@ fn declares_io_module(line: &str) -> bool {
         .is_some_and(|rest| rest.ends_with(';'))
 }
 
+fn loads_io_module_from_a_path(text: &str) -> bool {
+    let mut previous = "";
+    for line in text.lines() {
+        if line.contains("mod io_")
+            && (line.contains("#[path") || previous.trim_start().starts_with("#[path"))
+        {
+            return true;
+        }
+        previous = line;
+    }
+    false
+}
+
 fn joins_to_git(text: &str) -> bool {
     text.match_indices("concat!(").any(|(at, marker)| {
         let mut depth = 1_usize;
@@ -85,6 +98,9 @@ fn joins_to_git(text: &str) -> bool {
 }
 
 fn names_git(source: &str) -> bool {
+    if loads_io_module_from_a_path(source) {
+        return true;
+    }
     let text = source
         .lines()
         .filter(|line| !declares_io_module(line))
