@@ -29,6 +29,7 @@ use crate::protocol::{
     AcquireJobSkipReason, RetryDelays, RunnerJobRequestRef, RunnerOs, decode_jit_config,
 };
 use crate::secret::Secret;
+use crate::started::Started;
 use acquire::JobConnection;
 use cancel_poll::CancelGrace;
 use logs::{GithubSink, LogFiles};
@@ -56,6 +57,7 @@ pub struct RunJitOptions {
     pub tool_cache: Option<PathBuf>,
     pub os: RunnerOs,
     pub adapters: AdapterRegistry,
+    pub started: Started,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -281,6 +283,7 @@ async fn run_and_report(
     )
     .spawn(events);
     let mut deadline = std::pin::pin!(cancel_deadline(&cancel, &grace));
+    options.started.announce();
     let run = tokio::select! {
         run = run_job(message, run_options, &options.adapters, &mut sink, cancel.clone()) => Some(run),
         () = deadline.as_mut() => None,

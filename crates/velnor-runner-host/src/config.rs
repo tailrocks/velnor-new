@@ -12,6 +12,7 @@ mod connection;
 mod developer_images;
 mod docker;
 mod job_authority;
+mod job_runtime;
 mod keychain_reference;
 mod launch_mode;
 mod machine_disk;
@@ -75,6 +76,9 @@ pub struct HostLimits {
     #[serde(default)]
     pub machine_disk: MachineDisk,
 
+    #[serde(default = "job_runtime::default_secs")]
+    pub max_job_runtime_secs: u64,
+
     #[serde(default)]
     pub(crate) resources: Option<ResourceBudgetConfig>,
 }
@@ -131,7 +135,11 @@ impl HostConfig {
     pub(crate) fn validate(&self) -> Result<(), HostError> {
         let disk_unsound = self.host.launch_mode == LaunchMode::RustRunner
             && self.host.machine_disk_cap_gib().is_none();
-        if self.schema != 2 || self.host.max_jobs == 0 || disk_unsound {
+        if self.schema != 2
+            || self.host.max_jobs == 0
+            || !job_runtime::is_valid(self.host.max_job_runtime_secs)
+            || disk_unsound
+        {
             return Err(HostError::Config);
         }
         validate_connections(&self.connections)?;
@@ -264,6 +272,9 @@ impl HostConfig {
                 max_jobs: self.host.max_jobs,
                 launch_mode: self.host.launch_mode,
                 machine_disk: self.host.machine_disk,
+                max_job_runtime_secs: (self.host.max_job_runtime_secs
+                    != job_runtime::DEFAULT_MAX_JOB_RUNTIME_SECS)
+                    .then_some(self.host.max_job_runtime_secs),
                 resources: self
                     .host
                     .resources
@@ -302,6 +313,8 @@ struct HostTomlLimits {
     launch_mode: LaunchMode,
     #[serde(skip_serializing_if = "MachineDisk::is_default")]
     machine_disk: MachineDisk,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_job_runtime_secs: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     resources: Option<HostTomlResources>,
 }
