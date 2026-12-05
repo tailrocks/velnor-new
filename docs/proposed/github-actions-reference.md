@@ -1287,7 +1287,7 @@ claimed to match.
     archive and does not take the no-files branch, as upstream. An entry that
     vanishes after the search is a recorded difference. Velnor skips one that
     vanishes between the listing and the open silently, and fails the step
-    before `CreateArtifact` for one that vanishes after the search: with
+    before `CreateArtifact` (item 20) for one that vanishes after the search: with
     `stat <path>` when the file is gone before the zip starts, and with
     `open <path>` when it vanishes while earlier files are being
     compressed. Upstream drops it silently at the glob stat
@@ -1296,6 +1296,24 @@ claimed to match.
     the `archiver` `lstat`, and fails at `realpath` for a vanished link
     target. `hashFiles` keeps failing with `<path>: not a regular file` and
     keeps its guarded opens.
+
+20. Velnor builds the whole ZIP in the step's temporary directory
+    before `CreateArtifact` is called. The toolkit (`@actions/artifact` 6.3.1, [toolkit
+    commit `3e145bf7`](https://github.com/actions/toolkit/blob/3e145bf7757797499b3ff168c99984389f117322/packages/artifact/src/internal/upload/upload-artifact.ts#L93-L114))
+    calls `CreateArtifact` first (`upload-artifact.ts:93`), then creates the ZIP
+    stream (`upload-artifact.ts:107`, `zip.ts:38-58`) and sends it
+    (`upload-artifact.ts:114`). When a selected source is unreadable, the
+    toolkit's archiver raises an error (`zip.ts:24`, `zip.ts:64-69`) after
+    `CreateArtifact` has run, so the toolkit fails the step with the artifact
+    name already created and no content, where Velnor fails it with no
+    artifact created remotely. A regular file that vanishes is not
+    this case: the archiver's `lstat` reports ENOENT as a warning and the
+    toolkit goes on (`zip.ts:72-78`), as item 19 records. A symbolic link whose
+    target vanishes is this case: `realpath` (`zip.ts:34`) rejects inside the
+    ZIP stream creation (`upload-artifact.ts:107`), after `CreateArtifact`
+    (`upload-artifact.ts:93`), as item 19 also records. A
+    failure after `CreateArtifact` (the blob PUT or `FinalizeArtifact`) behaves
+    as in the toolkit. This is a deliberate departure.
 
 The native steps claim only the pinned revisions: `actions/upload-artifact` at
 `cf430e030ddbb5b0abf93d22962f4752f3646cd9`, `v7` or `v7.0.2`, and
