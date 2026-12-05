@@ -9,10 +9,17 @@ use velnor_runner::lifecycle::LifecycleOutcome;
 use super::exec_support::Scratch;
 use super::lifecycle_support::{CANCEL_BUDGET, Settings, fixture_job, run_in, run_until};
 use super::support::mock_github::{
-    Acknowledge, Behavior, MockGithub, OAuthTokens, Online, SessionCreate, SessionFault,
+    Acknowledge, Behavior, MockGithub, OAuthTokens, Online, SESSION_ID, SessionCreate, SessionFault,
 };
 
 const SESSION: &str = "/broker/session";
+
+fn assert_session_released(mock: &MockGithub) -> Result<()> {
+    let deletes = mock.requests_to("DELETE", SESSION)?;
+    assert_eq!(deletes.len(), 1);
+    assert_eq!(deletes[0].query("sessionId"), Some(SESSION_ID));
+    Ok(())
+}
 
 #[tokio::test]
 async fn shutdown_during_session_creation_closes_the_created_session() -> Result<()> {
@@ -34,7 +41,7 @@ async fn shutdown_during_session_creation_closes_the_created_session() -> Result
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
     assert_eq!(mock.requests_to("POST", SESSION)?.len(), 1);
-    assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
+    assert_session_released(&mock)?;
     assert!(mock.requests_to("POST", "/run/acquirejob")?.is_empty());
     Ok(())
 }
@@ -150,7 +157,7 @@ async fn shutdown_ends_before_the_close_of_a_session_it_created_gets_an_answer()
     .await??;
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
-    assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
+    assert_session_released(&mock)?;
     Ok(())
 }
 
@@ -174,7 +181,7 @@ async fn shutdown_while_idle_ends_before_the_close_gets_an_answer() -> Result<()
     .await??;
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
-    assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
+    assert_session_released(&mock)?;
     Ok(())
 }
 
@@ -198,6 +205,6 @@ async fn shutdown_during_a_close_that_began_without_it_bounds_that_close() -> Re
     .await??;
 
     assert_eq!(outcome, LifecycleOutcome::NoJob);
-    assert_eq!(mock.requests_to("DELETE", SESSION)?.len(), 1);
+    assert_session_released(&mock)?;
     Ok(())
 }

@@ -101,6 +101,11 @@ async fn read_text(path: &Path, kind: Kind) -> Result<String, ExecError> {
     read_raw(path, kind).await.map(|bytes| decode(&bytes))
 }
 
+pub(crate) async fn reject_malformed(path: &Path) -> Result<(), ExecError> {
+    let text = read_text(path, Kind::Command).await?;
+    parse(&text).1.map_or(Ok(()), Err)
+}
+
 pub(super) fn failure(context: &str, error: &ExecError) -> [String; 2] {
     [
         format!("Unable to process file command '{context}' successfully."),
