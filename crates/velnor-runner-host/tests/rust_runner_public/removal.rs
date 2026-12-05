@@ -5,7 +5,7 @@ use std::error::Error;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use velnor_runner_host::{HostError, RustRunnerFailure, RustRunnerLauncher};
+use velnor_runner_host::{HostError, ReservationId, RustRunnerFailure, RustRunnerLauncher};
 
 use super::support::Fixture;
 
@@ -76,6 +76,71 @@ pub(super) fn ignores_a_store_override_in_the_environment(test: &str) -> Check {
             .lines()
             .any(|line| line == format!("STORE={}", production.display())),
         "the production store followed an environment override: {reported}"
+    );
+    Ok(())
+}
+
+const RUNNER_ENTRY: &str = "7001 /var/lib/velnor/bin/velnor-runner run\n";
+
+#[test]
+fn rust_runner_orb_output_incomplete_hides_no_process() -> Check {
+    let pids = |fixture: &Fixture| -> Result<Vec<u32>, HostError> {
+        Ok(fixture
+            .launcher()
+            .list_processes()?
+            .iter()
+            .map(|process| process.pid)
+            .collect())
+    };
+    let listed = prepared()?;
+    std::fs::write(listed.root.join("ps.table"), RUNNER_ENTRY)?;
+    assert_eq!(pids(&listed), Ok(vec![1, 7001]));
+    let cut = prepared()?;
+    std::fs::write(cut.root.join("ps.table"), RUNNER_ENTRY)?;
+    cut.configure("FAKE_ORB_PS_TRUNCATE=1\n")?;
+    assert_eq!(
+        pids(&cut),
+        Err(HostError::RustRunner(
+            RustRunnerFailure::OrbOutputIncomplete
+        )),
+        "a listing cut after PID 1 must not pass for a listing without the runner"
+    );
+    Ok(())
+}
+
+#[test]
+fn rust_runner_orb_output_incomplete_hides_no_survivor() -> Check {
+    let survivors = "FAKE_GUEST_MOUNTS=/srv/velnor/gen/work/12/tools btrfs;/srv/velnor/gen/work/13/tools btrfs\n";
+    let plant = |fixture: &Fixture| -> Check {
+        for reservation in [12, 13] {
+            let file = fixture.guest(&format!("srv/velnor/gen/work/{reservation}/tools/data"));
+            std::fs::create_dir_all(file.parent().ok_or("no parent")?)?;
+            std::fs::write(file, "x")?;
+        }
+        std::fs::write(fixture.root.join("ps.table"), "")?;
+        Ok(())
+    };
+    let listed = prepared()?;
+    plant(&listed)?;
+    listed.configure(survivors)?;
+    let left: Vec<u64> = listed
+        .launcher()
+        .sweep()?
+        .into_iter()
+        .map(ReservationId::get)
+        .collect();
+    assert_eq!(left, [12, 13]);
+    let cut = prepared()?;
+    plant(&cut)?;
+    cut.configure(&format!(
+        "{survivors}FAKE_ORB_CUT=/var/lib/velnor/bin/velnor-runner\n"
+    ))?;
+    assert_eq!(
+        cut.launcher().sweep().err(),
+        Some(HostError::RustRunner(
+            RustRunnerFailure::OrbOutputIncomplete
+        )),
+        "a survivor listing cut after its first line must not read as a shorter listing"
     );
     Ok(())
 }

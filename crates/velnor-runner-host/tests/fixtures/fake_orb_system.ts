@@ -167,10 +167,12 @@ export function systemCommand(guest: Guest, rest: string[]): number | undefined 
   }
 }
 
+export const ORB_FAILED = -1;
+
 function macRefusal(guest: Guest): number {
   if (guest.setting("FAKE_GUEST_MAC_TRANSPORT") !== "") {
     complain("orb: machine is not running\n");
-    return 1;
+    return ORB_FAILED;
   }
   if (guest.setting("FAKE_GUEST_MAC_WORKS") !== "") return 1;
   if (guest.setting("FAKE_GUEST_MAC_SILENT") === "") say("velnor-mac-refused\n");

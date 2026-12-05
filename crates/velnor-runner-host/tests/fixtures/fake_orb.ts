@@ -17,7 +17,10 @@ import { FFIType, dlopen } from "bun:ffi";
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
 import { guestCommand, listing, sandboxCleanup } from "./fake_orb_guest.ts";
+import { say, truncateOutput } from "./fake_orb_base.ts";
+import { ORB_FAILED } from "./fake_orb_system.ts";
 
+const WRAPPER = '"$@"; status=$?; printf "\\n%s %s\\n" velnor-orb-end "$status"; exit "$status"';
 const RUNNER = "/var/lib/velnor/bin/velnor-runner";
 const GUEST_JOBS = "/run/velnor/jobs";
 const FRAME_LIMIT = 64 * 1024;
@@ -157,12 +160,33 @@ const GUEST_PREFIX = [
   "LC_ALL=C",
 ];
 
+let sentinel = false;
+
+function exitGuest(code: number): never {
+  if (sentinel) writeSync(1, `\nvelnor-orb-end ${code}\n`);
+  return finish(code);
+}
+
+function wrapped(inner: string[]): never {
+  const program = text(inner[0]);
+  const named = setting("FAKE_ORB_CUT") !== "" && setting("FAKE_ORB_CUT") === program;
+  const cut = named || (program === "ps" && setting("FAKE_ORB_PS_TRUNCATE") !== "");
+  if (cut) truncateOutput();
+  sentinel = !cut;
+  return dispatch(inner);
+}
+
 function inGuest(args: string[]): never {
   if (GUEST_PREFIX.some((word, at) => args[at] !== word)) {
     writeFileSync(`${seen}/unbuilt`, `${args.join(" ")}\n`);
     finish(64);
   }
   const rest = args.slice(GUEST_PREFIX.length);
+  if (rest[0] === "sh" && rest[1] === "-c" && rest[2] === WRAPPER && rest[3] === "sh") return wrapped(rest.slice(4));
+  return dispatch(rest);
+}
+
+function dispatch(rest: string[]): never {
   switch (rest[0]) {
     case "ps":
       return listProcesses();
@@ -177,7 +201,7 @@ function inGuest(args: string[]): never {
     default: {
       const guest = { root: `${root}/guest`, setting };
       const code = guestCommand(guest, rest);
-      return finish(code ?? 64);
+      return code === ORB_FAILED ? finish(1) : exitGuest(code ?? 64);
     }
   }
 }
@@ -189,7 +213,7 @@ function listProcesses(): never {
     const failed = existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
     if (failed < failures) {
       writeFileSync(file, `${failed + 1}\n`);
-      finish(1);
+      exitGuest(1);
     }
   }
   if (setting("FAKE_ORB_PS_ENDLESS") !== "") {
@@ -208,8 +232,8 @@ function listProcesses(): never {
     ...(existsSync(table) ? [readFileSync(table, "utf8")] : []),
   ].join("");
   writeFileSync(`${seen}/calls/${call}.out`, lines);
-  writeSync(1, lines);
-  return finish(0);
+  say(lines);
+  return exitGuest(0);
 }
 
 function escapeGroup(): void {
@@ -258,7 +282,7 @@ function option(rest: string[], flag: string): string {
 }
 
 function runner(rest: string[]): never {
-  if (rest[1] === "sandbox-cleanup") return finish(sandboxCleanup({ root: `${root}/guest`, setting }, rest));
+  if (rest[1] === "sandbox-cleanup") return exitGuest(sandboxCleanup({ root: `${root}/guest`, setting }, rest));
   if (rest[1] !== "sandbox") finish(64);
   if (setting("FAKE_RUNNER_ESCAPE") !== "") escapeGroup();
   const work = `${root}/guest${option(rest, "--work-dir")}`;

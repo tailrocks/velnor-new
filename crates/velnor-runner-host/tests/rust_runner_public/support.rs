@@ -18,6 +18,10 @@ const CAP_GIB: u64 = 172;
 const FAKE_ORB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake_orb.ts");
 pub(super) const GUEST: &str =
     "-m velnor -u root /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C";
+pub(super) const GUEST_COMPLETE: &str = concat!(
+    "-m velnor -u root /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C ",
+    "sh -c \"$@\"; status=$?; printf \"\\n%s %s\\n\" velnor-orb-end \"$status\"; exit \"$status\" sh"
+);
 pub(super) const SECRET_JIT: &str = "eyJ2ZWxub3IiOiJzZWNyZXQtaml0LWNvbmZpZyJ9";
 
 pub(super) struct Fixture {
