@@ -95,6 +95,11 @@ pub(super) const FLAGGED: &[Case] = &[
         &[("guard/y.rs", "")],
     ),
     (
+        "a nested path under an inline module with an outer path",
+        "#[path = \"../guard\"]\nmod a { #[path = \"x.rs\"] mod x; }",
+        &[("guard/x.rs", "")],
+    ),
+    (
         "a nested path outside the tree",
         "mod a { #[path = \"../../guard/x.rs\"] mod x; }",
         &[("guard/x.rs", "")],
@@ -349,6 +354,11 @@ pub(super) const CLEAN: &[Case] = &[
             ("guard/git_scan.rs", "#[path = \"other/walk.rs\"]\nmod walk;"),
             ("guard/other/walk.rs", ""),
         ],
+    ),
+    (
+        "a nested path climbing out of an inline module's folder inside the tree",
+        "mod a { #[path = \"../x.rs\"] mod x; }",
+        &[("it/x.rs", "")],
     ),
     (
         "an inline module with a path inside the tree",
