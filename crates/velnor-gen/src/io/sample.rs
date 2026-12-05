@@ -51,18 +51,13 @@ pub fn recording_of(
     }
     let symlinks = view.symlinks.iter().cloned().collect();
     let facts = velnor_rust::detect(&view).map_err(Error::Detect)?;
-    let extra_sources: BTreeMap<_, _> = velnor_rust::target_source_files(&view)
-        .into_iter()
-        .filter(|path| !velnor_rust::is_rust_source(path))
-        .chain(
-            facts
-                .local_inputs
-                .values()
-                .flatten()
-                .filter_map(velnor_model::InputKey::path)
-                .filter(|path| velnor_rust::is_rust_source(path))
-                .cloned(),
-        )
+    let extra_sources: BTreeMap<_, _> = facts
+        .local_inputs
+        .values()
+        .flatten()
+        .filter_map(velnor_model::InputKey::path)
+        .filter(|path| velnor_rust::is_rust_source(path))
+        .cloned()
         .chain(facts.unowned.keys().flat_map(|manifest| {
             velnor_rust::unowned_source_files(&view, manifest, &facts.rust_roots)
         }))
