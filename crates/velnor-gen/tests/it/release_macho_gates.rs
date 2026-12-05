@@ -74,7 +74,8 @@ fn all_four_macos_key_gates_use_macho_helper() {
         .filter(|row| row.first == MACHO_HELPER)
         .map(|row| (row.key, row.value))
         .collect();
-    assert_eq!(carrying.len(), expected.len(), "{carrying:?}");
+    assert_eq!(carrying.len(), expected.len() + 1, "{carrying:?}");
+    assert!(carrying.contains(&("binaries.build_setup", None)), "{carrying:?}");
 }
 
 #[test]
