@@ -124,11 +124,7 @@ fn supervise_refuses_a_retired_label_naming_the_exact_recommendation() -> Result
 
 #[test]
 fn the_same_argv_parses_with_an_ordinary_or_a_26_04_scale_set_label() {
-    for label in [
-        "ci-fast",
-        "ubuntu-26.04-scale-set",
-        "ci-fast,ubuntu-26.04-scale-set",
-    ] {
+    for label in ["ci-fast", "ubuntu-26.04-scale-set"] {
         for argv in [
             vec![
                 "velnor-local",
@@ -146,6 +142,9 @@ fn the_same_argv_parses_with_an_ordinary_or_a_26_04_scale_set_label() {
             assert!(parsed.is_ok(), "{argv:?}: {parsed:?}");
         }
     }
+    let list = ["velnor-local", "up", "--dir", "s", "--repo", "r", "--label"];
+    let parsed = Cli::try_parse_from(list.into_iter().chain(["ci-fast,ubuntu-26.04-scale-set"]));
+    assert!(parsed.is_ok(), "{parsed:?}");
 }
 
 #[tokio::test]

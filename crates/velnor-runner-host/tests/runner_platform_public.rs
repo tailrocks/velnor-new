@@ -59,7 +59,7 @@ fn arm64_host_is_accepted_with_an_arm_selector() -> Result<(), HostError> {
         &[
             "velnor",
             "ubuntu-26.04-arm-scale-set",
-            "ubuntu-26.04-arm-extra-scale-set",
+            "ubuntu-26.04-extra-arm-scale-set",
         ],
     );
     let parsed = HostConfig::parse(&text)?;

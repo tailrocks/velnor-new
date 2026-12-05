@@ -16,9 +16,9 @@ pub(crate) fn fork_runner(
     let platform = lock_platform(runner);
     let Some(label) = configured else {
         return Ok(RunnerLabel::from_static(match platform.as_deref() {
-            Some("linux-arm64") => "ubuntu-24.04-arm",
+            Some("linux-arm64") => velnor_model::RUNNER_ARM64,
             Some("macos-arm64") => "macos-15",
-            _ => "ubuntu-latest",
+            _ => velnor_model::RUNNER_X64,
         }));
     };
     let invalid = || Reason::InvalidValue {
