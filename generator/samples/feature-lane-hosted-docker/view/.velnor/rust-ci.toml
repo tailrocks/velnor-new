@@ -7,6 +7,6 @@ exclusive = true
 lint = true
 doc = true
 job = "parallel"
-runner = "ubuntu-latest"
+runner = "ubuntu-26.04"
 hosted = true
 needs = ["docker"]

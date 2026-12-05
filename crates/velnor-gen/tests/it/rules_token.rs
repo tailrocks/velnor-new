@@ -7,7 +7,7 @@ fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "format".to_owned(),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             steps: vec![step],
             ..RenderedJob::default()
@@ -74,7 +74,7 @@ fn a_job_with_the_release_app_token_may_not_use_mise_action_or_run_mise_with_the
         Vec::<Rule>::new()
     );
     for token in mints() {
-        let job = |steps| token_job(steps, "ubuntu-latest", token.clone());
+        let job = |steps| token_job(steps, "ubuntu-26.04", token.clone());
         assert_eq!(
             rules_of(&job(vec![uses(action)])),
             [Rule::MiseActionInTokenJob],
@@ -103,7 +103,7 @@ fn a_job_with_the_release_app_token_may_not_use_mise_action_or_run_mise_with_the
 #[test]
 fn a_job_with_the_release_app_token_runs_only_on_a_linux_x64_runner() {
     for token in mints() {
-        for runner in ["ubuntu-latest", "ubuntu-22.04", "ubuntu-24.04"] {
+        for runner in ["ubuntu-26.04", "ubuntu-slim"] {
             assert_eq!(
                 rules_of(&token_job(Vec::new(), runner, token.clone())),
                 Vec::<Rule>::new(),
@@ -111,7 +111,7 @@ fn a_job_with_the_release_app_token_runs_only_on_a_linux_x64_runner() {
             );
         }
         for runner in [
-            "ubuntu-24.04-arm",
+            "ubuntu-26.04-arm",
             "macos-15",
             "windows-latest",
             "self-hosted",

@@ -9,7 +9,7 @@ use velnor_model::{
     TargetKind,
 };
 use velnor_release::{
-    ReleaseFiles, ReleasePlan, check_publish_budget, ruleset_drift, ruleset_json,
+    ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
 };
 use velnor_render::{MiseBinary, Owner, RELEASE_HELPER_MINT, owner_of, render_release_with_mise};
 use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
@@ -17,6 +17,9 @@ use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
 use crate::GenerateError;
 
 pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
+pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
+    velnor_rust::release_runners_for(helper)
+}
 
 fn check_macho_helper(
     plan: &ReleasePlan,
@@ -60,7 +63,11 @@ pub(crate) fn release_workflow(
         return Err(GenerateError::ReleaseToolchainPath);
     }
     let reality = Reality { facts, generated };
-    let plan = read_plan(&release_files(view, Some(&reality))?)?;
+    let plan = read_plan(&release_files(
+        view,
+        Some(&reality),
+        release_runners(helper),
+    )?)?;
     if !plan.runs_release_plz()
         && facts.config.private_sources.is_some()
         && !helper.version().at_least(RELEASE_HELPER_MINT)
@@ -121,7 +128,11 @@ pub fn release_ruleset(view: &RepoView) -> Result<String, GenerateError> {
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
         return Err(GenerateError::NoReleaseConfig);
     }
-    let plan = read_plan(&release_files(view, None)?)?;
+    let plan = read_plan(&release_files(
+        view,
+        None,
+        velnor_rust::release_runners_of(view),
+    )?)?;
     ruleset_json(&plan).map_err(|error| GenerateError::RulesetNeedsDefaultApp { slug: error.slug })
 }
 
@@ -129,7 +140,11 @@ pub fn release_ruleset_drift(view: &RepoView, live: &str) -> Result<Vec<String>,
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
         return Err(GenerateError::NoReleaseConfig);
     }
-    let plan = read_plan(&release_files(view, None)?)?;
+    let plan = read_plan(&release_files(
+        view,
+        None,
+        velnor_rust::release_runners_of(view),
+    )?)?;
     ruleset_drift(&plan, live)
         .map_err(|error| GenerateError::RulesetNeedsDefaultApp { slug: error.slug })
 }
@@ -219,6 +234,7 @@ fn push_workflows(workflows: &[WorkflowFacts]) -> BTreeSet<String> {
 fn release_files(
     view: &RepoView,
     reality: Option<&Reality<'_>>,
+    runners: ReleaseRunners,
 ) -> Result<ReleaseFiles, GenerateError> {
     let text = |path: &RepoPath| -> Result<Option<String>, GenerateError> {
         view.files
@@ -271,6 +287,7 @@ fn release_files(
     }
     let workflows = reality.map(|known| all_workflows(view, known.generated));
     Ok(ReleaseFiles {
+        runners,
         release_toml: text(&RELEASE_CONFIG_PATH)?,
         release_plz_toml,
         mise_tomls,

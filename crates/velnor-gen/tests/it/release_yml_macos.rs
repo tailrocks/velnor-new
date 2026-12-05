@@ -95,7 +95,7 @@ fn a_default_macos_archive_builds_on_ubuntu_with_zigbuild_checks_the_macho_and_r
             let build = build(&tree, case)?;
             assert_eq!(
                 build.get("runs-on").and_then(Node::text),
-                Some("ubuntu-24.04"),
+                Some("ubuntu-26.04"),
                 "{id}"
             );
             let release_dir = RELEASE_DIR.replace("{triple}", case.triple);
@@ -243,7 +243,7 @@ fn a_native_macos_archive_builds_on_macos_15_packs_with_the_macos_tools_and_guar
 fn a_linux_job_beside_a_native_macos_entry_still_builds_with_zigbuild() -> TestResult {
     let (_, tree) = render(&[APP], Some(&archive_config(true, false)))?;
     let linux = job(&tree, "build-app-linux-x64")?;
-    assert_eq!(linux.get("runs-on").and_then(Node::text), Some("ubuntu-24.04"));
+    assert_eq!(linux.get("runs-on").and_then(Node::text), Some("ubuntu-26.04"));
     assert!(
         runs(linux)
             .iter()

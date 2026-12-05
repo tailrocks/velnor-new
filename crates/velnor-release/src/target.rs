@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::{ReleaseRunners, RunnerArch};
+
 use crate::macos_version::MacosVersion;
 use crate::velnor_config::Libc;
 
@@ -41,10 +43,10 @@ impl ReleaseTarget {
     }
 
     #[must_use]
-    pub const fn runner(self) -> &'static str {
+    pub const fn runner(self, runners: ReleaseRunners) -> &'static str {
         match self {
-            Self::LinuxX64 | Self::MacosArm64 | Self::MacosX64 => "ubuntu-24.04",
-            Self::LinuxArm64 => "ubuntu-24.04-arm",
+            Self::LinuxArm64 => runners.build(RunnerArch::Arm64),
+            Self::LinuxX64 | Self::MacosArm64 | Self::MacosX64 => runners.build(RunnerArch::X64),
         }
     }
 

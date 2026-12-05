@@ -63,7 +63,7 @@ fn privileged_release_jobs_run_on_a_github_hosted_runner_whatever_the_ci_runner_
         }
         assert_eq!(
             job.get("runs-on").and_then(Node::text),
-            Some("ubuntu-latest"),
+            Some("ubuntu-26.04"),
             "{id}"
         );
     }
