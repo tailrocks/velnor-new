@@ -58,7 +58,14 @@ fn the_recorded_repository_sample_has_a_root_per_workspace_with_the_members_carg
     );
     assert_eq!(
         facts.toolchain.and_then(|toolchain| toolchain.channel),
-        Some("1.99.1".to_owned())
+        Some(
+            toml::from_str::<toml::Value>(&fs::read_to_string(
+                sample.join("view/rust-toolchain.toml"),
+            )?)?["toolchain"]["channel"]
+                .as_str()
+                .ok_or("no recorded toolchain channel")?
+                .to_owned(),
+        )
     );
     assert!(
         facts

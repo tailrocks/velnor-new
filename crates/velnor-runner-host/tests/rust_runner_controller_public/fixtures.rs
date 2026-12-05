@@ -234,6 +234,15 @@ pub(super) fn repository_pull_request_host_toml() -> TestResult<String> {
     host_toml_with(1, KEYCHAIN_REFERENCE, "", REPOSITORY_PULL_REQUEST_POLICY)
 }
 
+pub(super) fn public_repository_pull_request_host_toml() -> TestResult<String> {
+    host_toml_with(
+        1,
+        KEYCHAIN_REFERENCE,
+        "repository_visibility = \"public\"\n",
+        REPOSITORY_PULL_REQUEST_POLICY,
+    )
+}
+
 pub(super) fn with_head_ref(mut offer: Value, branch: &str) -> Value {
     offer["branch"] = json!(branch);
     offer["pr"]["head_ref"] = json!(branch);

@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ReleaseTarget;
+use crate::{BuildPath, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
@@ -24,6 +24,7 @@ use crate::shipped::check_shipped;
 use crate::tag::TagPattern;
 use crate::timeout::publish_budget;
 use crate::velnor_config::{BinaryFormat, Checksum, Libc, parse};
+use crate::zigbuild_tools::ZigbuildTools;
 
 mod binaries;
 mod checks;
@@ -98,6 +99,7 @@ pub struct ReleasePlan {
     /// The repository declares MBX as its cargo wrapper, so every release
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
+    pub zigbuild_tools: Option<ZigbuildTools>,
 }
 
 pub(crate) fn read_all(files: &[(String, String)]) -> Result<Vec<RootConfig>, String> {
@@ -170,7 +172,32 @@ fn plan_roots(
         .collect()
 }
 
+impl BinaryPlan {
+    #[must_use]
+    pub fn build_path(&self, target: ReleaseTarget) -> BuildPath {
+        if target.is_linux() && self.libc == Libc::Musl {
+            BuildPath::Zigbuild
+        } else {
+            BuildPath::Native
+        }
+    }
+}
+
 impl ReleasePlan {
+    #[must_use]
+    pub fn zigbuild_runners(&self) -> Vec<&'static str> {
+        let mut runners = Vec::new();
+        for binary in &self.binaries {
+            for target in &binary.platforms {
+                let runner = target.runner();
+                if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
+                    runners.push(runner);
+                }
+            }
+        }
+        runners
+    }
+
     pub fn read(files: &ReleaseFiles) -> Result<ReleasePlan, ReleaseError> {
         let config = parse(files.release_toml.as_deref())?;
         check_reality(&config, files)?;
@@ -189,6 +216,11 @@ impl ReleasePlan {
         }
         check_versions(&configs, files)?;
         let release_plz = mise::check(&files.mise_tomls, &files.mise_lock)?;
+        let zigbuild_tools = config
+            .zigbuild_tools_task
+            .as_deref()
+            .map(|task| ZigbuildTools::read(task, &files.mise_tomls))
+            .transpose()?;
         for root in &config.roots {
             symlink_on_config_path(root, &files.symlinks)?;
         }
@@ -249,6 +281,7 @@ impl ReleasePlan {
             release_plz_url: release_plz.url,
             release_plz_sha256: release_plz.sha256,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
+            zigbuild_tools,
         })
     }
 }
