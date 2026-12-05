@@ -135,6 +135,7 @@ impl<'ast> Visit<'ast> for Names {
     }
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
+        self.visit_path(&mac.path);
         if let Ok(parsed) = arguments(mac) {
             if is_macro(mac, CONCAT) {
                 self.names(names_program(&joined(&parsed)));

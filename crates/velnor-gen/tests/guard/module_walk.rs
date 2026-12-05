@@ -56,7 +56,7 @@ pub(super) fn walk(root: &Path, read: &dyn Fn(&Path) -> Option<String>) -> Walk 
         relative: None,
         module: Vec::new(),
     };
-    if !walker.walk_file(root.to_path_buf(), scope) {
+    if !walker.walk_file(root.to_path_buf(), scope, false) {
         walker.problem(format!("{} is missing", root.display()));
     }
     walker.walk
@@ -77,6 +77,17 @@ fn normalize(path: &Path) -> Option<PathBuf> {
         }
     }
     Some(normal)
+}
+
+fn parse(source: &str, expression_allowed: bool) -> syn::Result<syn::File> {
+    syn::parse_file(source).or_else(|error| {
+        if expression_allowed {
+            syn::parse_file(&format!("fn included_expression() {{ let _ = {source}; }}"))
+                .map_err(|_| error)
+        } else {
+            Err(error)
+        }
+    })
 }
 
 fn named(path: &syn::Path, name: &str) -> bool {
@@ -179,7 +190,7 @@ impl Walker<'_> {
         self.walk.problems.push(text);
     }
 
-    fn walk_file(&mut self, path: PathBuf, scope: Scope) -> bool {
+    fn walk_file(&mut self, path: PathBuf, scope: Scope, expression_allowed: bool) -> bool {
         if scope.module.len() > DEPTH_LIMIT {
             self.problem(format!("{} nests modules too deeply", path.display()));
             return true;
@@ -190,7 +201,7 @@ impl Walker<'_> {
         let Some(source) = (self.read)(&path) else {
             return false;
         };
-        match syn::parse_file(&source) {
+        match parse(&source, expression_allowed) {
             Err(error) => self.problem(format!("{} does not parse: {error}", path.display())),
             Ok(file) => {
                 let module = scope.module.clone();
@@ -216,7 +227,7 @@ impl Walker<'_> {
             relative,
             module: base.module.clone(),
         };
-        self.walk_file(path, scope)
+        self.walk_file(path, scope, false)
     }
 
     fn include(&mut self, target: &Path, base: &Scope) {
@@ -226,9 +237,11 @@ impl Walker<'_> {
         };
         let scope = Scope {
             file: path.clone(),
-            ..base.clone()
+            dir: path.parent().map_or_default(Path::to_path_buf),
+            relative: None,
+            module: base.module.clone(),
         };
-        if !self.walk_file(path, scope) {
+        if !self.walk_file(path, scope, true) {
             self.problem(format!("{} is missing", target.display()));
         }
     }

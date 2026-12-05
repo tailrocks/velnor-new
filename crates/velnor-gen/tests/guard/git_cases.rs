@@ -231,6 +231,21 @@ pub(super) const FLAGGED: &[Case] = &[
         &[("it/a.rs", "")],
     ),
     (
+        "a macro called through the helper module path",
+        "fn f() { crate::io_git::run!(dir); }",
+        &[],
+    ),
+    (
+        "an included expression that starts git",
+        "fn f() { let n = include!(\"value.rs\"); }",
+        &[("it/value.rs", "{ Command::new(\"git\"); 1 }")],
+    ),
+    (
+        "a module in an included file in a folder",
+        "include!(\"sub/list.rs\");",
+        &[("it/sub/list.rs", "mod child;"), ("it/sub/child.rs", SPAWN)],
+    ),
+    (
         "a macro that declares a file module",
         "macro_rules! load { ($n:ident) => { mod $n; }; }",
         &[],
@@ -344,6 +359,20 @@ pub(super) const CLEAN: &[Case] = &[
         "macro calls that use a variable named path",
         "fn f() { assert!(path.exists(), \"{}\", path.display()); assert!(path == other); }",
         &[],
+    ),
+    (
+        "an included expression",
+        "fn f() { let n = include!(\"value.rs\"); }",
+        &[("it/value.rs", "1 + 2")],
+    ),
+    (
+        "a module in an included file resolves in the included file's folder",
+        "include!(\"sub/list.rs\");",
+        &[
+            ("it/sub/list.rs", "mod child;"),
+            ("it/sub/child.rs", ""),
+            ("it/child.rs", SPAWN),
+        ],
     ),
     (
         "a raw identifier io module",
