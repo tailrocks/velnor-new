@@ -12,8 +12,22 @@ export function real(guest: Guest, path: string): string {
   return `${guest.root}${path}`;
 }
 
+let truncated = false;
+let spoken = false;
+
+export function truncateOutput(): void {
+  truncated = true;
+}
+
 export function say(text: string): void {
-  writeSync(1, text);
+  if (!truncated) {
+    writeSync(1, text);
+    return;
+  }
+  if (spoken) return;
+  const end = text.indexOf("\n");
+  writeSync(1, end < 0 ? text : text.slice(0, end + 1));
+  spoken = end >= 0;
 }
 
 export function complain(text: string): void {

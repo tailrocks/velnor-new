@@ -240,3 +240,8 @@ fn split_sentinel(output: &[u8]) -> Result<(usize, u8), RustRunnerFailure> {
         _ => Err(RustRunnerFailure::OrbOutputIncomplete),
     }
 }
+
+#[cfg(test)]
+mod sentinel_tests;
+#[cfg(test)]
+mod shell_tests;

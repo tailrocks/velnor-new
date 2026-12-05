@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use velnor_runner_host::{HostError, RustRunnerFailure};
 
-use super::support::{Fixture, GUEST, SECRET_JIT, facts, jit, reservation};
+use super::support::{Fixture, GUEST, GUEST_COMPLETE, SECRET_JIT, facts, jit, reservation};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -38,7 +38,9 @@ fn rust_runner_streams_its_own_runner_into_a_root_stage_and_renames_it() -> Chec
     let rename =
         format!("{GUEST} mv -fT -- /var/lib/velnor/bin/.stage /var/lib/velnor/bin/velnor-runner");
     let at = |wanted: &str| log.iter().position(|line| line.starts_with(wanted));
-    let hashed = at(&format!("{GUEST} sha256sum /var/lib/velnor/bin/.stage"));
+    let hashed = at(&format!(
+        "{GUEST_COMPLETE} sha256sum /var/lib/velnor/bin/.stage"
+    ));
     assert!(hashed < at(&stage) && at(&stage) < at(&rename), "{log:?}");
     assert!(hashed.is_some());
 

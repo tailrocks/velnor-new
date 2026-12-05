@@ -81,7 +81,7 @@ fn rust_runner_refuses_a_machine_without_nft_ip_btrfs_or_conntrack() -> Check {
 
 #[test]
 fn rust_runner_refuses_a_machine_that_still_reaches_the_mac() -> Check {
-    let rows: [Row; 14] = [
+    let rows: [Row; 13] = [
         ("a /mnt/mac directory", |f| {
             std::fs::create_dir(f.guest("mnt/mac"))?;
             Ok(())
@@ -117,9 +117,6 @@ fn rust_runner_refuses_a_machine_that_still_reaches_the_mac() -> Check {
                 plant(f, "FAKE_GUEST_SOCKETS=/opt/orbstack-guest/run/hcontrol")
             },
         ),
-        ("an orb failure instead of the mac refusal", |f| {
-            plant(f, "FAKE_GUEST_MAC_TRANSPORT=1")
-        }),
         ("a mac probe that prints no marker", |f| {
             plant(f, "FAKE_GUEST_MAC_SILENT=1")
         }),
@@ -184,5 +181,25 @@ fn rust_runner_accepts_the_mounts_and_quota_of_a_confined_machine() -> Check {
         "FAKE_GUEST_MOUNTS=/sys/fs/fuse/connections fusectl;/dev/fuse devtmpfs;/srv/velnor/gen/work/12/tools btrfs;/srv/velnor/gen/stage/12 btrfs",
     )?;
     fixture.launcher().ensure_machine()?;
+    Ok(())
+}
+
+#[test]
+fn rust_runner_orb_output_incomplete_hides_no_mount() -> Check {
+    let hostile = "FAKE_GUEST_MOUNTS=/mnt/home virtiofs\n";
+    let seen = Fixture::ready()?;
+    seen.configure(hostile)?;
+    seen.ensure_refused(RustRunnerFailure::MachineShape);
+    let cut = Fixture::ready()?;
+    cut.configure(&format!("{hostile}FAKE_ORB_CUT=findmnt\n"))?;
+    cut.ensure_refused(RustRunnerFailure::OrbOutputIncomplete);
+    Ok(())
+}
+
+#[test]
+fn rust_runner_an_orb_failure_before_the_guest_ran_is_orb_output_incomplete() -> Check {
+    let fixture = Fixture::ready()?;
+    plant(&fixture, "FAKE_GUEST_MAC_TRANSPORT=1")?;
+    fixture.ensure_refused(RustRunnerFailure::OrbOutputIncomplete);
     Ok(())
 }

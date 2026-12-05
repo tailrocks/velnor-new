@@ -288,11 +288,11 @@ impl RustRunnerLauncher {
         Ok(command)
     }
 
-    fn guest_complete(&self, args: &[&str]) -> Command {
-        let mut command = self.guest();
+    fn guest_complete(&self, args: &[&str]) -> Result<Command, HostError> {
+        let mut command = self.guest()?;
         command
             .args(["sh", "-c", COMPLETE_WRAPPER, "sh"])
             .args(args);
-        command
+        Ok(command)
     }
 }
