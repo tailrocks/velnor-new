@@ -115,11 +115,14 @@ pub enum HomebrewError {
 const PREFIX: &str = ".velnor/homebrew.toml: ";
 
 impl fmt::Display for HomebrewError {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one arm per refusal, each a single message; splitting the match would need arms that cannot be reached"
+    )]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if let Self::WorkflowTaken { path } = self {
-            return write!(f, "{path} is taken by another generated workflow");
+        if !matches!(self, Self::WorkflowTaken { .. }) {
+            f.write_str(PREFIX)?;
         }
-        f.write_str(PREFIX)?;
         match self {
             Self::InvalidToml { message } => write!(f, "invalid TOML ({message})"),
             Self::WrongSchema { found } => write!(f, "schema must be 1, found {found}"),
@@ -133,21 +136,6 @@ impl fmt::Display for HomebrewError {
                 f,
                 "formula name {name:?} must match [a-z][a-z0-9]*(-[a-z0-9]+)* and be at most 64 characters"
             ),
-            Self::ExpressionInValue { key, value } => {
-                write!(f, "value {value:?} of {key} holds an expression")
-            }
-            Self::MissingTrackedConfig => {
-                f.write_str("tracked config is missing from the checkout")
-            }
-            Self::WorkflowTaken { .. } => Ok(()),
-            other => other.fmt_identity(f),
-        }
-    }
-}
-
-impl HomebrewError {
-    fn fmt_identity(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
             Self::InvalidSource { formula, value } => write!(
                 f,
                 "formula {formula} has source {value:?}, which must look like owner/name"
@@ -190,12 +178,6 @@ impl HomebrewError {
                 f,
                 "formula {formula} gives two platforms the asset template {asset:?}"
             ),
-            other => other.fmt_contents(f),
-        }
-    }
-
-    fn fmt_contents(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
             Self::InvalidLinuxPackage { formula, value } => write!(
                 f,
                 "formula {formula} has linux_packages entry {value:?}, which is not an Ubuntu package name"
@@ -246,25 +228,15 @@ impl HomebrewError {
                 f,
                 "formula {formula} sets macos_deployment_target, which needs a macos platform"
             ),
-            Self::InvalidToml { .. }
-            | Self::WrongSchema { .. }
-            | Self::NoFormulas
-            | Self::InvalidBotApp { .. }
-            | Self::DuplicateFormula { .. }
-            | Self::InvalidFormulaName { .. }
-            | Self::InvalidSource { .. }
-            | Self::InvalidSigner { .. }
-            | Self::UnsupportedTag { .. }
-            | Self::PreviewTagNeedsPreviewChannel { .. }
-            | Self::PreviewChannelNeedsPreviewTag { .. }
-            | Self::UnknownPlatform { .. }
-            | Self::NoPlatforms { .. }
-            | Self::MissingLinuxX64 { .. }
-            | Self::InvalidAsset { .. }
-            | Self::DuplicateAsset { .. }
-            | Self::ExpressionInValue { .. }
-            | Self::MissingTrackedConfig
-            | Self::WorkflowTaken { .. } => Ok(()),
+            Self::ExpressionInValue { key, value } => {
+                write!(f, "value {value:?} of {key} holds an expression")
+            }
+            Self::MissingTrackedConfig => {
+                f.write_str("tracked config is missing from the checkout")
+            }
+            Self::WorkflowTaken { path } => {
+                write!(f, "{path} is taken by another generated workflow")
+            }
         }
     }
 }

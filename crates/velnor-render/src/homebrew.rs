@@ -105,7 +105,7 @@ fn update_job(helper: &HelperRelease) -> RenderedJob {
         condition: Some(expression(
             "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)",
         )),
-        permissions: permissions(&[("contents", "read"), ("attestations", "read")]),
+        permissions: permissions(&[("contents", "read")]),
         runs_on: RUNNER.to_owned(),
         timeout_minutes: TIMEOUT_MINUTES,
         steps: vec![

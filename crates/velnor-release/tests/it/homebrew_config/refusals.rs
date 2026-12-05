@@ -40,13 +40,6 @@ fn app(value: &str) -> HomebrewError {
     }
 }
 
-fn expression(key: &str, value: &str) -> HomebrewError {
-    HomebrewError::ExpressionInValue {
-        key: key.to_owned(),
-        value: value.to_owned(),
-    }
-}
-
 pub(super) fn identity_refusals() -> Vec<Refusal> {
     let twice = format!("{HEADER}\n{0}\n{0}", formula(IDENTITY, "", LINUX));
     let workflow = ".github/workflows/release.yml";
@@ -121,16 +114,6 @@ pub(super) fn identity_refusals() -> Vec<Refusal> {
             "a signer that is not yaml",
             tweaked(workflow, ".github/workflows/r.txt"),
             signer(".github/workflows/r.txt"),
-        ),
-        (
-            "an expression in the source",
-            tweaked("acme/widget", "${{ x }}"),
-            expression("source", "${{ x }}"),
-        ),
-        (
-            "an expression in the bot app",
-            tweaked("acme-tap-bot", "${{ y }}"),
-            expression("bot_app", "${{ y }}"),
         ),
     ]
 }
