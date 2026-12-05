@@ -126,7 +126,7 @@ async fn verify(mirror: &Path, sha: &str, scope: &Scope) -> Result<Verified> {
             (Some(line_per(intact.map(String::as_str))), Some(walk))
         }
         Scope::History => {
-            words.push(sha);
+            words.extend([sha, "--branches", "--tags"]);
             (None, None)
         }
     };

@@ -122,7 +122,11 @@ pub(super) fn step_body(
             needs_max_bytes,
         } => verdict_step(spec, *needs_max_bytes),
         StepKind::FailWhenANeedFailed => fail_when_a_need_failed(),
-        StepKind::Budget { last, selection } => budget_step(*last, selection.as_ref()),
+        StepKind::Budget {
+            last,
+            selection,
+            required_check,
+        } => budget_step(*last, selection.as_ref(), required_check.as_deref()),
     }
 }
 

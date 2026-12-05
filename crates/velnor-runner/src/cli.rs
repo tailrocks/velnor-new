@@ -55,7 +55,10 @@ pub enum Command {
         after_help = "A SIGTERM, SIGINT or SIGHUP cancels the job; a second signal ends the runner.\n\nExit codes:\n  0    the job succeeded\n  1    the job failed or was cancelled\n  2    usage error or an unreadable job message\n  130  a second signal ended the runner"
     )]
     Exec(ExecArgs),
-    #[command(about = "Wait for one job from GitHub with a JIT configuration, run it and exit")]
+    #[command(
+        about = "Wait for one job from GitHub with a JIT configuration, run it and exit",
+        after_help = "A SIGTERM or SIGINT shuts the runner down: the running step is cancelled, the job is completed as failed and every later step is skipped."
+    )]
     Run(RunArgs),
     #[command(
         about = "Run a command in the job sandbox: a constructed root, its own mount and pid namespaces, a cgroup and a disk limit",
@@ -208,7 +211,7 @@ fn cancel_on_signal() -> Result<JobCancel> {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
         }
-        trigger.cancel();
+        trigger.shutdown();
     });
     Ok(cancel)
 }

@@ -95,6 +95,7 @@ pub(in crate::broker) enum Refetch<'a> {
     Job {
         facts: &'a TrustedFacts,
         packed: &'a [String],
+        all_refs: bool,
     },
     Pin(&'a TrustedRef),
 }
@@ -111,9 +112,13 @@ async fn adopt(
         .with_context(|| format!("path {} is not UTF-8", stage.display()))?;
     git(&git_args(None, &["init", "-q", "--bare", stage_arg]), &[]).await?;
     match what {
-        Refetch::Job { facts, packed } => {
+        Refetch::Job {
+            facts,
+            packed,
+            all_refs,
+        } => {
             let sha = facts.sha.as_str();
-            fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch)
+            fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch, *all_refs)
                 .await
                 .map_err(hinted)?;
             if !has_tree(stage, sha).await {
@@ -153,6 +158,7 @@ pub(in crate::broker) async fn refetch_job(
     facts: &TrustedFacts,
     window: Window,
     first: Scanned,
+    all_refs: bool,
     env: &[(OsString, OsString)],
 ) -> Result<()> {
     let mut patched = BTreeSet::new();
@@ -162,6 +168,7 @@ pub(in crate::broker) async fn refetch_job(
         let job = Refetch::Job {
             facts,
             packed: &ids,
+            all_refs,
         };
         refetch(mirror, clone_url, job, env).await?;
         if ids.is_empty() {
