@@ -101,14 +101,6 @@ fn fmt_tag_push_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
     )
 }
 
-fn fmt_tag_push_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    let (major, minor, patch) = RELEASE_HELPER_MINT;
-    write!(
-        f,
-        "release: tag-push with [private_sources] requires velnor-ci {major}.{minor}.{patch} or later because older helpers run repository code before the private App key is used"
-    )
-}
-
 impl fmt::Display for GenerateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
