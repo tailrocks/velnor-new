@@ -31,6 +31,8 @@ fn the_release_app_slug_is_a_github_app_slug_and_defaults_to_the_velnor_app() ->
         "jackin-",
         "jackin--release",
         "jackin-release[bot]",
+        "github-actions",
+        "dependabot",
         "",
         too_long.as_str(),
     ] {

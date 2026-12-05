@@ -369,25 +369,25 @@ impl TrustedFacts {
         }
     }
 
-    pub(crate) fn refspecs(&self) -> Vec<String> {
+    pub(crate) fn refspecs(&self, all_refs: bool) -> Vec<String> {
         let branch = |name: &str| format!("+refs/heads/{name}:refs/heads/{name}");
-        match &self.event {
+        let mut specs = match &self.event {
+            _ if all_refs => vec![
+                "+refs/heads/*:refs/heads/*".to_owned(),
+                "+refs/tags/*:refs/tags/*".to_owned(),
+            ],
             TrustedEvent::Branch { branch: name }
             | TrustedEvent::MergeGroup { queue_branch: name } => vec![branch(name)],
-            TrustedEvent::PullRequest {
-                number,
-                base_branch,
-                ..
-            } => {
-                let mut specs = Vec::new();
-                if !base_branch.is_empty() {
-                    specs.push(branch(base_branch));
-                }
-                specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
-                specs
-            }
+            TrustedEvent::PullRequest { base_branch, .. } => (!base_branch.is_empty())
+                .then(|| branch(base_branch))
+                .into_iter()
+                .collect(),
             TrustedEvent::Tag { name } => vec![format!("+refs/tags/{name}:refs/tags/{name}")],
+        };
+        if let TrustedEvent::PullRequest { number, .. } = &self.event {
+            specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
         }
+        specs
     }
 }
 

@@ -5,7 +5,8 @@ use std::error::Error;
 use std::fs;
 use std::process::{Command, Output};
 
-use crate::release_symlink::{Scratch, git};
+use crate::io_git::git;
+use crate::release_symlink::Scratch;
 
 type TestResult = Result<(), Box<dyn Error>>;
 

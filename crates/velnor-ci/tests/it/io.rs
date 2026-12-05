@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::SystemTime;
 
@@ -312,6 +313,14 @@ pub(crate) fn serve(responses: BTreeMap<String, String>) -> String {
 }
 
 pub(crate) fn serve_with_status(responses: BTreeMap<String, (u16, String)>) -> String {
+    serve_recording(responses).0
+}
+
+pub(crate) fn serve_recording(
+    responses: BTreeMap<String, (u16, String)>,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&log);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
     let address = listener
         .local_addr()
@@ -325,6 +334,9 @@ pub(crate) fn serve_with_status(responses: BTreeMap<String, (u16, String)>) -> S
             }
             let text = String::from_utf8_lossy(&request).into_owned();
             let path = text.split_whitespace().nth(1).unwrap_or_default();
+            seen.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(path.to_owned());
             let (code, body) = responses
                 .get(path)
                 .map_or((404, String::new()), |(code, body)| (*code, body.clone()));
@@ -340,5 +352,5 @@ pub(crate) fn serve_with_status(responses: BTreeMap<String, (u16, String)>) -> S
             stream.write_all(reply.as_bytes()).ok();
         }
     });
-    format!("http://{address}")
+    (format!("http://{address}"), log)
 }
