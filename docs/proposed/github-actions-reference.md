@@ -200,13 +200,13 @@ Deliberate deviations:
   and then closes within 4 s. A shutdown during a running job first waits
   for the cancel and completion budgets of the job, then closes within 4 s.
   The host controller stops `velnor-runner` with SIGKILL
-  and no grace (`crates/velnor-runner-host/src/rust_runner/job.rs` line 81),
+  and no grace (`stop` in `crates/velnor-runner-host/src/rust_runner/job.rs`),
   so the runner never reaches its close on that path: the controller waits
-  `JOB_STOP_WAIT` 15 s for the jobs (`controller/stop.rs` line 12) and
+  `JOB_STOP_WAIT` 15 s for the jobs (the constant in `controller/stop.rs`) and
   closes its own scale-set sessions within `CLOSE_WAIT` 10 s
-  (`controller/sessions.rs` line 11), and the broker session of the runner
+  (the constant in `controller/sessions.rs`), and the broker session of the runner
   expires on its own. The Docker path stops the runner container with Docker
-  `t: 10` (`owned_deletion/runner_logs.rs` line 362), which exceeds the
+  `t: 10` (the `StopContainerOptions` call in `owned_deletion/runner_logs.rs`), which exceeds the
   9 s above.
 
 ### Scale-set message delivery assumed by the rust-runner controller tests
