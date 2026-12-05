@@ -159,6 +159,7 @@ mod native_checkout_env;
 mod native_checkout_expression;
 mod native_checkout_facts;
 mod native_checkout_full_refs;
+mod native_checkout_full_refs_fetch;
 mod native_checkout_inputs;
 mod native_checkout_layout;
 mod native_checkout_lease;
