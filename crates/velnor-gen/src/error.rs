@@ -79,7 +79,7 @@ pub enum GenerateError {
     },
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
-    TagPushPrivateSourcesHelperTooOld(HelperVersion),
+    ReleasePrivateSourcesHelperTooOld(HelperVersion),
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -91,11 +91,11 @@ pub enum GenerateError {
     JobAuthority(crate::JobAuthorityError),
 }
 
-fn fmt_tag_push_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
+fn fmt_release_mint_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
     let (major, minor, patch) = RELEASE_HELPER_MINT;
     write!(
         f,
-        "release: tag-push with [private_sources] requires velnor-ci {major}.{minor}.{patch} or later because older helpers run repository code before the private App key is used"
+        "release: [private_sources] requires velnor-ci {major}.{minor}.{patch} or later because older helpers run repository code before the private App key is used"
     )
 }
 
@@ -188,7 +188,7 @@ impl fmt::Display for GenerateError {
                 f,
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
-            Self::TagPushPrivateSourcesHelperTooOld(_) => fmt_tag_push_floor(f),
+            Self::ReleasePrivateSourcesHelperTooOld(_) => fmt_release_mint_floor(f),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

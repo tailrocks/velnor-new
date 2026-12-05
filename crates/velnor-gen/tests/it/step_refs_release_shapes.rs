@@ -151,7 +151,10 @@ impl Shape for Release {
         }
         let effective = pinned(&mut repo, patch)?;
         match expected_release(&repo) {
-            Err(GenerateError::MachoHelperTooOld(_)) => Ok(None),
+            Err(
+                GenerateError::MachoHelperTooOld(_)
+                | GenerateError::ReleasePrivateSourcesHelperTooOld(_),
+            ) => Ok(None),
             other => Ok(Some((effective, other?))),
         }
     }
