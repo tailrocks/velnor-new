@@ -66,6 +66,24 @@ impl Seam {
         Self::unhooked()
     }
 
+    pub(super) fn recording() -> Self {
+        #[cfg(feature = "test-support")]
+        if let Some(log) = std::env::var_os("VELNOR_TEST_RECORD_OPENS") {
+            let log = std::path::PathBuf::from(log);
+            return Self::new(move |path| {
+                use std::io::Write;
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&log)
+                {
+                    writeln!(file, "{}", path.display()).ok();
+                }
+            });
+        }
+        Self::unhooked()
+    }
+
     #[cfg(feature = "test-support")]
     pub(crate) fn hold_before_open(path: &Path) {
         Self::following().before_open(path);
