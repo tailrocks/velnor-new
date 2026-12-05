@@ -188,6 +188,7 @@ pub(crate) fn build_job(
         concurrency: Some(RenderedConcurrency {
             group: format!("{id}-{}", sha_scope()),
             cancel_in_progress: true,
+            queue: None,
         }),
         outputs: [(
             LIVE_OUTPUT.to_owned(),

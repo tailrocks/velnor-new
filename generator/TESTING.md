@@ -75,6 +75,7 @@ Timeouts are set in `.config/nextest.toml` (at the repository root), not in this
 | 16k | velnor-ci: `cache_credential_scrub_cargo::a_restored_git_database_without_hooks_fetch_head_or_logs_still_serves_real_cargo` | 60 s | 1 | yes | yes |
 | 16l | velnor-ci: `io::early_list_dir::tests::the_real_probe_is_not_defeated_by_processes_spawned_concurrently` | 60 s | 1 | yes | yes |
 | 16m | velnor-ci: every other test of `binary(=it)` | 60 s | 1 | yes | yes |
+| 16n | velnor-gen, `binary(=it)`: every test of the `io_homebrew_workflow` module (each copies a sample into a temporary Git repository and runs the real binary one to three times) | 60 s | 1 | yes | yes |
 | 17 | catch-all for the velnor-ci, velnor-gen, velnor-model, velnor-release, velnor-render and velnor-rust packages | 60 s | 1 | yes | yes |
 | 18 | velnor-runner-host: every test | 60 s | 3 | yes | yes |
 
