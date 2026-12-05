@@ -5,8 +5,7 @@ use velnor_release::{ContentProblem, HomebrewError, MacosVersion, PlatformProble
 
 use super::refusals::{Refusal, identity_refusals, tag_refusals};
 use super::{
-    ARM, HEADER, IDENTITY, INTEL, LINUX, content, document, keys, platform, platforms, widget,
-    with_test,
+    ARM, HEADER, IDENTITY, INTEL, LINUX, content, document, keys, platform, platforms, with_test,
 };
 
 fn asset(value: &str) -> HomebrewError {
