@@ -4,7 +4,7 @@
 use crate::escape::inert;
 use crate::github::{ApiMergeGroupRun, ApiPage, GitHub, Repo, merge_group_runs_path, parse};
 use crate::merge_group_lock::{LockChange, lock_change};
-use crate::run_verdict::required_job_passed;
+use crate::run_verdict::{RequiredCheck, required_job_passed};
 
 #[derive(Debug)]
 pub struct Context {
@@ -12,7 +12,7 @@ pub struct Context {
     pub repository: String,
     pub sha: String,
     pub workflow_ref: String,
-    pub required: String,
+    pub required: RequiredCheck,
     pub before: String,
 }
 

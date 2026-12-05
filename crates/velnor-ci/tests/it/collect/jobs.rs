@@ -26,7 +26,7 @@ fn a_run_that_did_not_succeed_is_refused() {
             velnor_ci::github::run_jobs_path(&repo(), RUN_ID, 1),
             &crate::support::required_jobs(&[("Required", "failure")]),
         );
-        let message = error_text(collect(&fake, &repo(), RUN_ID, true));
+        let message = error_text(collect(&fake, &repo(), RUN_ID, true, &required()));
         assert!(message.contains(conclusion), "{message}");
     }
 }
@@ -37,7 +37,7 @@ fn a_run_that_has_not_completed_is_refused() {
     let running = RUN.replace("\"status\": \"completed\"", "\"status\": \"in_progress\"");
     assert_ne!(running, RUN);
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), &running);
-    let message = error_text(collect(&fake, &repo(), RUN_ID, true));
+    let message = error_text(collect(&fake, &repo(), RUN_ID, true, &required()));
     assert!(message.contains("in_progress"), "{message}");
 }
 
@@ -50,7 +50,8 @@ fn wall_time_starts_at_run_started_at_not_created_at() {
     );
     assert_ne!(early, RUN);
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), &early);
-    let metrics = collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+    let metrics =
+        collect(&fake, &repo(), RUN_ID, false, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(metrics.wall_seconds, Some(963));
 }
 
@@ -69,7 +70,8 @@ fn skipped_jobs_cost_nothing_and_have_no_log_fetched() {
     fake.respond(job_log_path(&repo(), CLI_ID), CLI_LOG);
     fake.respond(job_log_path(&repo(), CORE_ID), CORE_LOG);
 
-    let metrics = collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+    let metrics =
+        collect(&fake, &repo(), RUN_ID, false, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(metrics.jobs_skipped(), 1);
     assert_eq!(metrics.jobs_run(), 2);
     assert_eq!(metrics.runner_seconds, Some(854 + 70));
@@ -86,7 +88,8 @@ fn jobs_on_later_pages_are_collected() {
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 2), second);
     fake.respond(job_log_path(&repo(), 7), "");
 
-    let metrics = collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+    let metrics =
+        collect(&fake, &repo(), RUN_ID, false, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(metrics.jobs.len(), 4);
     assert_eq!(metrics.jobs[3].name, "Late");
     assert_eq!(metrics.jobs[3].queue_seconds, Some(10));
@@ -98,7 +101,7 @@ fn jobs_missing_from_the_advertised_count_are_refused() {
     let advertised = r#"{"total_count": 1, "jobs": []}"#;
     let mut fake = FakeGitHub::recorded();
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), advertised);
-    let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+    let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
     assert!(message.contains("incomplete"), "{message}");
 }
 
@@ -112,7 +115,7 @@ fn a_count_that_changes_between_pages_is_refused() {
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &first);
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 2), second);
     fake.respond(job_log_path(&repo(), 7), "");
-    let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+    let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
     assert!(message.contains("changed during pagination"), "{message}");
 }
 
@@ -121,7 +124,8 @@ fn an_advertised_count_of_zero_is_complete() {
     let none = r#"{"total_count": 0, "jobs": []}"#;
     let mut fake = FakeGitHub::recorded();
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), none);
-    let metrics = collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+    let metrics =
+        collect(&fake, &repo(), RUN_ID, false, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(metrics.jobs.len(), 0);
     assert_eq!(metrics.runner_seconds, Some(0));
 }

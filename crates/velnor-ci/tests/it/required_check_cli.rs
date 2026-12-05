@@ -43,11 +43,7 @@ fn velnor_ci(dir: &Path, api: &str, required: Option<&str>, args: &[&str]) -> Ou
     command.output().unwrap_or_else(|e| unreachable!("{e}"))
 }
 
-fn serve_run(
-    conclusion: &str,
-    attempt_jobs: String,
-    verdict_jobs: &[(&str, &str)],
-) -> (String, Log) {
+fn serve_run(conclusion: &str, attempt_jobs: String, verdict_pages: Vec<String>) -> (String, Log) {
     let mut responses = BTreeMap::new();
     responses.insert(
         REPO.to_owned(),
@@ -85,10 +81,15 @@ fn serve_run(
         format!("{REPO}/actions/runs/9/attempts/1/jobs?per_page=100&page=1"),
         (200, attempt_jobs),
     );
-    responses.insert(
-        format!("{REPO}/actions/runs/9/jobs?filter=latest&per_page=100&page=1"),
-        (200, required_jobs(verdict_jobs)),
-    );
+    for (index, body) in verdict_pages.into_iter().enumerate() {
+        responses.insert(
+            format!(
+                "{REPO}/actions/runs/9/jobs?filter=latest&per_page=100&page={}",
+                index + 1
+            ),
+            (200, body),
+        );
+    }
     serve_recording(responses)
 }
 
@@ -108,7 +109,11 @@ fn measured_by_budget(verdict_jobs: &[(&str, &str)], required: Option<&str>) -> 
         "[budget]\npr_wall_seconds = 500\n",
     )
     .unwrap_or_else(|e| unreachable!("{e}"));
-    let (api, _log) = serve_run("failure", measured_jobs(), verdict_jobs);
+    let (api, _log) = serve_run(
+        "failure",
+        measured_jobs(),
+        vec![required_jobs(verdict_jobs)],
+    );
     let output = velnor_ci(
         &dir,
         &api,
@@ -142,7 +147,7 @@ fn collect_exit(
     let (api, log) = serve_run(
         conclusion,
         required_jobs(&[("rust-root", "skipped")]),
-        verdict_jobs,
+        vec![required_jobs(verdict_jobs)],
     );
     let args = ["collect", "9", "--repo", "tailrocks/velnor-new"];
     (velnor_ci(&dir, &api, required, &args), log)
@@ -183,4 +188,108 @@ fn the_collect_command_refuses_a_cancelled_run_without_asking_for_its_jobs() {
     assert!(stderr.contains("cancelled"), "{stderr}");
     let seen = log.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert!(seen.iter().all(|path| !path.contains("/jobs")), "{seen:?}");
+}
+
+fn five_hundred_jobs(required_on_first_page: &str) -> Vec<String> {
+    (0..5)
+        .map(|page| {
+            let names: Vec<String> = (0..100).map(|n| format!("filler-{page}-{n}")).collect();
+            let mut entries: Vec<(&str, &str)> =
+                names.iter().map(|n| (n.as_str(), "success")).collect();
+            if page == 0 {
+                entries[0] = ("Required", required_on_first_page);
+            }
+            crate::support::required_jobs_total(&entries, 500)
+        })
+        .collect()
+}
+
+#[test]
+fn the_collect_command_accepts_a_run_with_exactly_five_hundred_jobs() {
+    let dir = fresh_dir("velnor-ci-required", "five-hundred");
+    let (api, log) = serve_run(
+        "success",
+        required_jobs(&[("rust-root", "skipped")]),
+        five_hundred_jobs("success"),
+    );
+    let args = ["collect", "9", "--repo", "tailrocks/velnor-new"];
+    let output = velnor_ci(&dir, &api, None, &args);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let seen = log.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let pages = seen
+        .iter()
+        .filter(|path| path.contains("jobs?filter=latest"))
+        .count();
+    assert_eq!(pages, 5, "{seen:?}");
+}
+
+#[test]
+fn the_budget_command_says_when_its_history_stopped_at_the_lookup_cap() {
+    let mut responses = BTreeMap::new();
+    responses.insert(
+        REPO.to_owned(),
+        (
+            200,
+            serde_json::json!({"id": 1, "default_branch": "main"}).to_string(),
+        ),
+    );
+    let empty = serde_json::json!({"total_count": 0, "workflow_runs": []}).to_string();
+    for query in ["event=push&branch=main", "event=schedule"] {
+        responses.insert(
+            format!(
+                "{REPO}/actions/workflows/ci.yml/runs?status=completed&{query}&per_page=100&page=1"
+            ),
+            (200, empty.clone()),
+        );
+    }
+    let listed: Vec<_> = (1000..1100)
+        .map(|id| {
+            responses.insert(
+                format!("{REPO}/actions/runs/{id}/jobs?filter=latest&per_page=100&page=1"),
+                (200, required_jobs(&[("Required", "failure")])),
+            );
+            serde_json::json!({
+                "id": id, "event": "pull_request", "run_attempt": 1, "head_branch": "feature",
+                "status": "completed", "conclusion": "failure", "pull_requests": []
+            })
+        })
+        .collect();
+    responses.insert(
+        format!("{REPO}/actions/workflows/ci.yml/runs?status=completed&event=pull_request&per_page=100&page=1"),
+        (
+            200,
+            serde_json::json!({"total_count": 1000, "workflow_runs": listed}).to_string(),
+        ),
+    );
+    let (api, log) = serve_recording(responses);
+    let dir = fresh_dir("velnor-ci-required", "cap");
+    std::fs::create_dir_all(dir.join(".velnor")).unwrap_or_else(|e| unreachable!("{e}"));
+    std::fs::write(
+        dir.join(".velnor/rust-ci.toml"),
+        "[budget]\npr_wall_seconds = 500\n",
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let output = velnor_ci(
+        &dir,
+        &api,
+        None,
+        &["budget", "--repo", "tailrocks/velnor-new"],
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("the pull request history stopped at the lookup cap after 100 lookups"),
+        "{stdout}"
+    );
+    let seen = log.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    assert!(
+        seen.iter()
+            .all(|path| !path.contains("event=pull_request&per_page=100&page=2")),
+        "{seen:?}"
+    );
+    let lookups = seen
+        .iter()
+        .filter(|path| path.contains("jobs?filter=latest"))
+        .count();
+    assert_eq!(lookups, 100);
 }

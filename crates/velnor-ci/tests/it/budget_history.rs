@@ -5,10 +5,11 @@ use serde_json::{Value, json};
 use velnor_ci::budget::{Population, evaluate};
 use velnor_ci::budget_history::{Current, current, gather, sample};
 use velnor_ci::github::{Repo, event_runs_path, jobs_path, run_jobs_path, run_path};
+use velnor_ci::run_verdict::RequiredCheck;
 use velnor_model::WORKFLOW_PATH;
 
 use crate::budget::budget;
-use crate::support::{FakeGitHub, required_jobs};
+use crate::support::{FakeGitHub, required, required_jobs};
 
 fn repo() -> Repo {
     Repo::parse("owner/repo").unwrap_or_else(|e| unreachable!("{e}"))
@@ -148,7 +149,8 @@ fn executing(fake: &mut FakeGitHub, id: u64, event: &str, wall: u64) -> Current 
 }
 
 fn judged(fake: &FakeGitHub, running: &Current) -> velnor_ci::budget::Evaluation {
-    let histories =
-        gather(fake, &repo(), "main", 10, Some(running)).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(fake, &repo(), "main", 10, Some(running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     evaluate(&budget(0, 125, 0, 0), &histories)
 }

@@ -17,6 +17,7 @@ use velnor_ci::collect::collect;
 use velnor_ci::error::CiError;
 use velnor_ci::github::{GitHub, Repo, job_log_path, jobs_path, run_jobs_path, run_path};
 use velnor_ci::metrics::RunMetrics;
+use velnor_ci::run_verdict::RequiredCheck;
 
 pub(crate) fn output_within(command: &mut Command, limit: Duration) -> Option<Output> {
     let mut child = command
@@ -127,6 +128,10 @@ impl GitHub for FakeGitHub {
     }
 }
 
+pub(crate) fn required() -> RequiredCheck {
+    RequiredCheck::named(None)
+}
+
 pub(crate) fn repo() -> Repo {
     Repo::parse("tailrocks/velnor-new").unwrap_or_else(|e| unreachable!("{e}"))
 }
@@ -139,7 +144,8 @@ pub(crate) fn error_text(result: Result<RunMetrics, CiError>) -> String {
 }
 
 pub(crate) fn recorded_metrics() -> RunMetrics {
-    collect(&FakeGitHub::recorded(), &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"))
+    collect(&FakeGitHub::recorded(), &repo(), RUN_ID, false, &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
 pub(crate) const DEAD_PID: i32 = 2_000_000_000;
@@ -218,6 +224,10 @@ fn is_running(pid: i32) -> bool {
 }
 
 pub(crate) fn required_jobs(entries: &[(&str, &str)]) -> String {
+    required_jobs_total(entries, entries.len())
+}
+
+pub(crate) fn required_jobs_total(entries: &[(&str, &str)], total: usize) -> String {
     let jobs: Vec<_> = entries
         .iter()
         .enumerate()
@@ -228,5 +238,5 @@ pub(crate) fn required_jobs(entries: &[(&str, &str)]) -> String {
             })
         })
         .collect();
-    serde_json::json!({ "total_count": jobs.len(), "jobs": jobs }).to_string()
+    serde_json::json!({ "total_count": total, "jobs": jobs }).to_string()
 }

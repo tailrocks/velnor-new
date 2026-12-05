@@ -4,6 +4,7 @@
 use serde_json::json;
 use velnor_ci::github::{compare_path, merge_group_runs_path, run_jobs_path};
 use velnor_ci::merge_group::{Context, skip_push};
+use velnor_ci::run_verdict::RequiredCheck;
 
 use crate::support::{FakeGitHub, repo};
 
@@ -17,7 +18,7 @@ fn context() -> Context {
         repository: "tailrocks/velnor-new".to_owned(),
         sha: SHA.to_owned(),
         workflow_ref: WORKFLOW_REF.to_owned(),
-        required: "Required".to_owned(),
+        required: RequiredCheck::named(None),
         before: BEFORE.to_owned(),
     }
 }
@@ -127,7 +128,7 @@ fn the_conclusion_of_the_run_never_decides_only_its_required_job_does() {
 fn the_required_check_name_comes_from_the_context() {
     let named = jobs(&[("Gate", "success"), ("Required", "failure")]);
     let mut gate = context();
-    gate.required = "Gate".to_owned();
+    gate.required = RequiredCheck::named(Some("Gate"));
     assert!(skip_push(&run_with("failure", &named), &gate).skip);
     assert!(!skip_push(&run_with("failure", &named), &context()).skip);
 }

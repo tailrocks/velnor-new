@@ -11,7 +11,7 @@ use velnor_ci::budget_history::{Current, current, gather};
 use velnor_ci::github::{Repo, event_runs_path, jobs_path, run_jobs_path, run_path};
 use velnor_model::{ModeBudget, Selection, SpeedBudget, WORKFLOW_PATH};
 
-use crate::support::FakeGitHub;
+use crate::support::{FakeGitHub, required};
 
 const STARTED: i64 = 1_793_527_200;
 const NIGHTLY: u64 = 900;
@@ -145,8 +145,9 @@ fn a_nightly_full_run_is_judged_against_earlier_nightly_runs_not_full_pushes() {
     let mut fake = lab();
     let running = executing(&mut fake, NIGHTLY, "schedule", 1250, "Speed budget (full)");
     assert_eq!(running.population, Some(Population::Schedule));
-    let histories =
-        gather(&fake, &repo(), "main", 10, Some(&running)).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(&fake, &repo(), "main", 10, Some(&running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     assert_eq!(
         ids(&histories, Population::Schedule, Selection::Full),
         [NIGHTLY, 4, 5]
@@ -163,8 +164,9 @@ fn a_push_is_judged_against_earlier_pushes_of_its_selection_not_nightly_runs() {
     let mut fake = lab();
     let running = executing(&mut fake, PUSH, "push", 80, "Speed budget (affected)");
     assert_eq!(running.population, Some(Population::MainPush));
-    let histories =
-        gather(&fake, &repo(), "main", 10, Some(&running)).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(&fake, &repo(), "main", 10, Some(&running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     assert_eq!(
         ids(&histories, Population::MainPush, Selection::Affected),
         [PUSH, 3]

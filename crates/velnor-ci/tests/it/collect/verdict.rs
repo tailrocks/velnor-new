@@ -1,6 +1,7 @@
 use super::*;
 use crate::support::required_jobs;
 use velnor_ci::github::run_jobs_path;
+use velnor_ci::run_verdict::RequiredCheck;
 
 fn concluded(conclusion: &str, latest: &[(&str, &str)]) -> FakeGitHub {
     let run = RUN.replace(
@@ -23,8 +24,8 @@ fn a_run_whose_required_jobs_all_succeeded_is_measured() {
         ),
     ] {
         let fake = concluded(conclusion, &latest);
-        let metrics =
-            collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+        let metrics = collect(&fake, &repo(), RUN_ID, false, &required())
+            .unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(metrics.run_id, RUN_ID, "{conclusion}");
         assert_eq!(metrics.jobs.len(), 3, "{conclusion}");
     }
@@ -47,7 +48,7 @@ fn a_run_without_a_succeeded_required_job_is_refused_whatever_its_conclusion() {
         ("success", vec![]),
     ] {
         let fake = concluded(conclusion, &latest);
-        let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+        let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
         assert!(
             message.contains(conclusion) && message.contains("Required"),
             "{conclusion} {latest:?}: {message}"
@@ -65,7 +66,7 @@ fn a_run_that_did_not_conclude_success_or_failure_is_refused_without_a_jobs_requ
         "action_required",
     ] {
         let fake = concluded(conclusion, &[("Required", "success")]);
-        let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+        let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
         assert!(message.contains(conclusion), "{conclusion}: {message}");
         let requests = fake.requests();
         assert!(
@@ -73,4 +74,15 @@ fn a_run_that_did_not_conclude_success_or_failure_is_refused_without_a_jobs_requ
             "{conclusion}: {requests:?}"
         );
     }
+}
+
+#[test]
+fn the_required_check_it_is_given_decides_which_runs_are_measured() {
+    let fake = concluded("failure", &[("Gate", "success"), ("Required", "failure")]);
+    let gate = RequiredCheck::named(Some("Gate"));
+    let metrics =
+        collect(&fake, &repo(), RUN_ID, false, &gate).unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(metrics.run_id, RUN_ID);
+    let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
+    assert!(message.contains("Required"), "{message}");
 }
