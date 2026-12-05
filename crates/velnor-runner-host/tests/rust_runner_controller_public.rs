@@ -35,6 +35,8 @@ mod once;
 mod organization;
 #[path = "rust_runner_controller_public/output.rs"]
 mod output;
+#[path = "rust_runner_controller_public/public_repository.rs"]
+mod public_repository;
 #[path = "rust_runner_controller_public/runners.rs"]
 mod runners;
 #[path = "rust_runner_controller_public/scope.rs"]

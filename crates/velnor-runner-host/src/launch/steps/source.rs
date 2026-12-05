@@ -3,9 +3,8 @@
 
 use velnor_runner_github::SourceMetadata;
 use velnor_runner_github::workflow_run::{
-    RepositoryTarget, VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind,
-    WorkflowRunError, get_pull_request, get_workflow_run, verify_pull_request,
-    verify_workflow_source,
+    VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind, WorkflowRunError,
+    get_pull_request, get_workflow_run, verify_pull_request, verify_workflow_source,
 };
 
 use crate::config::{
@@ -155,11 +154,9 @@ pub(crate) fn authorize_source<T: Transport + ?Sized>(
     let verified = verify_workflow_source(
         complete,
         &run,
-        RepositoryTarget {
-            id: connection.repository_id,
-            owner,
-            name: repository,
-        },
+        connection
+            .repository_target()
+            .map_err(|_| SourceBlock::SourceMismatch)?,
     )
     .map_err(|_| SourceBlock::SourceMismatch)?;
     authorize_policy(&connection.source_policy, &verified)?;
