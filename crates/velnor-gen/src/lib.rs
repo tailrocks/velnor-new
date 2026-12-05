@@ -34,8 +34,9 @@ pub use job_authority::{
     workflows as job_authority_workflows,
 };
 pub use key_gates::{ConfigFile, KeyGate, check_config_keys, key_gates, required_helper};
-pub use release::{MACHO_HELPER, UBUNTU_2604_HELPER};
+pub use release::MACHO_HELPER;
 pub use tag::check_tag;
+pub use velnor_rust::UBUNTU_2604_HELPER;
 pub use velnor_workflows::HELPER_COMMANDS;
 
 use std::collections::BTreeMap;
@@ -90,7 +91,7 @@ pub fn expected_over(
             && let Some(cleanup) = velnor_render::delta_cleanup(
                 helper,
                 &plan.name,
-                &plan_render::cleanup_runner(&plan),
+                &plan_render::cleanup_runner(&plan, release::release_runners(helper)),
             )
         {
             files.insert(velnor_render::DELTA_CLEANUP_PATH, cleanup);

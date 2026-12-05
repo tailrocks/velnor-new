@@ -17,10 +17,8 @@ use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
 use crate::GenerateError;
 
 pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
-pub const UBUNTU_2604_HELPER: (u64, u64, u64) = (0, 1, 125);
-
 pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
-    if helper.version().at_least(UBUNTU_2604_HELPER) {
+    if helper.version().at_least(velnor_rust::UBUNTU_2604_HELPER) {
         ReleaseRunners::Ubuntu2604
     } else {
         ReleaseRunners::BelowHelperGate

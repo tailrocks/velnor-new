@@ -23,6 +23,7 @@ mod plan_gate;
 mod policy_table;
 mod public_sources;
 mod release_asset;
+mod release_runners;
 mod repo;
 mod repo_config;
 mod reuse;
@@ -91,6 +92,7 @@ pub use plan::{
 };
 pub use plan_gate::{FetchedManifest, Gate, GateNeed, PlanFrom, group_output_name, mode_env};
 pub use release_asset::{ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
+pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,

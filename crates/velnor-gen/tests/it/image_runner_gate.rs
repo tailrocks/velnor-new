@@ -8,18 +8,7 @@ use velnor_rust::LOCK_PATH;
 use crate::facts::TestResult;
 use crate::image_workflow::{SAMPLES, edited, image};
 
-const BELOW: [&str; 2] = ["0.1.123", "0.1.124"];
-const AT_OR_ABOVE: [&str; 2] = ["0.1.125", "0.1.200"];
-
-fn hosted(pin: &str) -> String {
-    if AT_OR_ABOVE.contains(&pin) {
-        "ubuntu-26.04".to_owned()
-    } else {
-        format!("ubuntu-{}", "latest")
-    }
-}
-
-fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult {
+pub(crate) fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult {
     let lock = String::from_utf8(view.files.get(&LOCK_PATH).ok_or("no helper lock")?.clone())?;
     let current = lock
         .lines()
@@ -32,6 +21,17 @@ fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult {
             .into_bytes(),
     );
     Ok(())
+}
+
+const BELOW: [&str; 2] = ["0.1.123", "0.1.124"];
+const AT_OR_ABOVE: [&str; 2] = ["0.1.125", "0.1.200"];
+
+fn hosted(pin: &str) -> String {
+    if AT_OR_ABOVE.contains(&pin) {
+        "ubuntu-26.04".to_owned()
+    } else {
+        format!("ubuntu-{}", "latest")
+    }
 }
 
 #[test]

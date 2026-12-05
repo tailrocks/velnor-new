@@ -74,18 +74,6 @@ pub(crate) fn binary_jobs(
         .collect()
 }
 
-pub(crate) fn runner_of(
-    platform: ReleaseTarget,
-    binary: &BinaryPlan,
-    runners: ReleaseRunners,
-) -> &'static str {
-    binary.runner(platform, runners)
-}
-
-pub(crate) fn triple_of(platform: ReleaseTarget, binary: &BinaryPlan) -> &'static str {
-    platform.triple(binary.libc)
-}
-
 pub(crate) fn artifact(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
     artifact_name(&binary.package, platform)
 }
@@ -121,7 +109,7 @@ fn build(
     zigbuild_tools: Option<&ZigbuildTools>,
     runners: ReleaseRunners,
 ) -> RenderedJob {
-    let runner = runner_of(platform, binary, runners);
+    let runner = binary.runner(platform, runners);
     RenderedJob {
         permissions: permissions(&[("contents", "read")]),
         runs_on: runner.to_owned(),
@@ -157,7 +145,7 @@ pub(crate) fn build_steps(
         mbx,
         zigbuild_tools,
     } = context;
-    let triple = triple_of(platform, binary);
+    let triple = platform.triple(binary.libc);
     let suffix = platform.file_suffix();
     let profile = binary.profile.as_deref();
     let release_dir = shell_word(&format!(
@@ -286,7 +274,7 @@ fn packaging_steps(
             ));
         }
         BinaryFormat::Raw => {
-            let triple = triple_of(platform, binary);
+            let triple = platform.triple(binary.libc);
             steps.extend(raw_packaging(binary, platform, triple, release_dir, tag));
             steps.extend(macho_steps(binary, platform, release_dir));
             steps.extend(smoke_steps(binary, platform, release_dir, tag));

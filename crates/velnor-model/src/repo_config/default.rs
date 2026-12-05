@@ -7,14 +7,22 @@ use super::{
 use crate::hosted::HostedRunners;
 use crate::ids::RunnerLabel;
 use crate::mbx::MbxMode;
-use crate::runner_refusal::RUNNER_X64;
+use crate::release_runners::{ReleaseRunners, RunnerArch};
 use crate::trusted::TrustedRunners;
 impl Default for RustCiConfig {
     fn default() -> Self {
+        Self::default_for(ReleaseRunners::Ubuntu2604)
+    }
+}
+
+impl RustCiConfig {
+    #[must_use]
+    pub fn default_for(runners: ReleaseRunners) -> Self {
+        let hosted = RunnerLabel::fallback(runners, RunnerArch::X64);
         Self {
-            runner: RunnerLabel::from_static(RUNNER_X64),
-            fork_runner: RunnerLabel::from_static(RUNNER_X64),
-            hosted_runners: HostedRunners::new(vec![RunnerLabel::from_static(RUNNER_X64)]),
+            runner: hosted.clone(),
+            fork_runner: hosted.clone(),
+            hosted_runners: HostedRunners::new(vec![hosted]),
             trusted_runners: TrustedRunners::default(),
             crates_mirror: None,
             private_sources: None,

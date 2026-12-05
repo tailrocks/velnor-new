@@ -125,7 +125,6 @@ pub(crate) fn exemptions_job(workflow: &ImageWorkflow<'_>, events: &Events<'_>) 
         id: EXEMPTIONS_JOB.to_owned(),
         condition: Some(expression(&events.branch_push())),
         permissions: gate_scopes(&pr_only),
-        runs_on: workflow.runners.hosted().to_owned(),
         timeout_minutes: EXEMPTIONS_TIMEOUT_MINUTES,
         steps: vec![
             install_helper(workflow.helper),

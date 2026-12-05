@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::release_runners::{ReleaseRunners, RunnerArch};
 use crate::runner_refusal::{refused, refused_runner_label};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,7 +109,14 @@ const GITHUB_HOSTED: &[&str] = &[
 /// label. See "Fork pull requests" in `generator/CONFIG.md`.
 #[must_use]
 pub fn looks_github_hosted(label: &str) -> bool {
-    GITHUB_HOSTED.contains(&label.to_ascii_lowercase().as_str())
+    GITHUB_HOSTED.contains(&label.to_ascii_lowercase().as_str()) || refused(label.as_bytes())
+}
+
+impl RunnerLabel {
+    #[must_use]
+    pub const fn fallback(runners: ReleaseRunners, arch: RunnerArch) -> Self {
+        Self(Cow::Borrowed(runners.fallback(arch)))
+    }
 }
 
 impl RepoPath {

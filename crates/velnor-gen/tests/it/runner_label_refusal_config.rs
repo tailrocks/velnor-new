@@ -2,14 +2,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_gen::expected_files;
+use velnor_model::{RepoPath, RepoView};
+use velnor_rust::LOCK_PATH;
 
-use crate::declared_fixture::{JOB, refusal, rendered, workflow as declared};
+use crate::declared_fixture::JOB;
 use crate::facts::TestResult;
+use crate::image_runner_gate::repin;
 use crate::image_workflow::edited;
 use crate::pipeline::{pin_helper, view, workflow};
+use crate::release_fixture::{LOCK, release_view};
 
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
-const HELPER: &str = "0.1.123";
+const BELOW: &str = "0.1.123";
+const AT: &str = "0.1.125";
 const MIRROR: &str = "[crates_mirror]\nrunner = '{label}'\nregistry = 'sparse+https://m.example/index/'\ncainfo = '/ca.pem'\n";
 const DISPATCH: &str = "[workflow.on.workflow_dispatch]\n";
 const PULL_REQUEST: &str = "[workflow.on.pull_request]\ntypes = [\"opened\"]\n";
@@ -71,44 +76,15 @@ fn rust_ci(key: &str, label: &str) -> String {
     }
 }
 
-fn generate(config: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let mut repo = view(
-        &["Cargo.toml", "tools/Cargo.toml"],
-        Some(config.as_bytes()),
-    )?;
-    pin_helper(&mut repo, HELPER)?;
-    Ok(workflow(&repo)?)
+fn generate(pin: &str, config: &str) -> Result<String, String> {
+    let mut repo: RepoView = view(&["Cargo.toml", "tools/Cargo.toml"], Some(config.as_bytes()))
+        .map_err(|error| error.to_string())?;
+    pin_helper(&mut repo, pin).map_err(|error| error.to_string())?;
+    workflow(&repo).map_err(|error| error.to_string())
 }
 
-fn generate_refused(config: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let mut repo = view(
-        &["Cargo.toml", "tools/Cargo.toml"],
-        Some(config.as_bytes()),
-    )?;
-    pin_helper(&mut repo, HELPER)?;
-    Ok(workflow(&repo)
-        .err()
-        .ok_or_else(|| format!("accepted: {config}"))?
-        .to_string())
-}
-
-#[test]
-fn a_current_label_generates_at_every_rust_ci_key() -> TestResult {
-    for (key, positive) in RUST_CI_KEYS {
-        generate(&rust_ci(key, positive)).map_err(|error| format!("{key}: {error}"))?;
-    }
-    Ok(())
-}
-
-#[test]
-fn a_retired_label_is_refused_at_every_rust_ci_key_with_the_exact_recommendation() -> TestResult {
-    for (key, _) in RUST_CI_KEYS {
-        for label in retired() {
-            let message = generate_refused(&rust_ci(key, &label))?;
-            assert_refusal(&message, &label, key);
-        }
-    }
-    Ok(())
+fn declared_workflow(header: &str, on: &str, jobs: &str) -> String {
+    format!("[[workflow]]\nfile = \"checks\"\nname = \"CI\"\n{header}\n{on}\n{jobs}\n")
 }
 
 fn declared_config(key: &str, label: &str) -> String {
@@ -118,18 +94,22 @@ fn declared_config(key: &str, label: &str) -> String {
         )
     };
     match key {
-        "runner" => declared(&format!("runner = \"{label}\"\nhosted = true"), DISPATCH, JOB),
-        "fork_runner" => declared(
+        "runner" => declared_workflow(
+            &format!("runner = \"{label}\"\nhosted = true"),
+            DISPATCH,
+            JOB,
+        ),
+        "fork_runner" => declared_workflow(
             &format!("runner = \"velnor-box\"\nfork_runner = \"{label}\""),
             PULL_REQUEST,
             JOB,
         ),
-        "trusted_runner" => declared(
+        "trusted_runner" => declared_workflow(
             &format!("runner = \"velnor-box\"\ntrusted_runner = \"{label}\""),
             DISPATCH,
             JOB,
         ),
-        "job runner" => declared(
+        "job runner" => declared_workflow(
             "",
             DISPATCH,
             &format!(
@@ -138,7 +118,7 @@ fn declared_config(key: &str, label: &str) -> String {
         ),
         "hosted_runner" => pair(label, "velnor-box"),
         "scale_set_runner" => pair("ubuntu-26.04", label),
-        _ => declared(
+        _ => declared_workflow(
             "",
             PULL_REQUEST,
             &format!(
@@ -148,28 +128,21 @@ fn declared_config(key: &str, label: &str) -> String {
     }
 }
 
-#[test]
-fn a_current_label_renders_at_every_workflows_toml_key() -> TestResult {
-    for (key, positive) in WORKFLOW_KEYS {
-        rendered(&declared_config(key, positive)).map_err(|error| format!("{key}: {error}"))?;
-    }
-    Ok(())
+fn render_declared(pin: &str, config: &str) -> Result<String, String> {
+    let mut repo = release_view(&[], None).map_err(|error| error.to_string())?;
+    repo.files
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", pin).into_bytes());
+    repo.files.insert(
+        RepoPath::new(".velnor/workflows.toml").map_err(|error| error.to_string())?,
+        config.as_bytes().to_vec(),
+    );
+    let mut files = expected_files(&repo).map_err(|error| error.to_string())?;
+    let path = RepoPath::new(".github/workflows/checks.yml").map_err(|error| error.to_string())?;
+    files.remove(&path).ok_or_else(|| "checks.yml not rendered".to_owned())
 }
 
-#[test]
-fn a_retired_label_is_refused_at_every_workflows_toml_key_with_the_exact_recommendation()
--> TestResult {
-    for (key, _) in WORKFLOW_KEYS {
-        for label in retired() {
-            let message = refusal(&declared_config(key, &label))?;
-            assert_refusal(&message, &label, key);
-        }
-    }
-    Ok(())
-}
-
-fn image_config(key: &str, label: &str) -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
-    edited("image-plain", |text| match key {
+fn image_view(pin: &str, key: &str, label: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
+    let mut view = edited("image-plain", |text| match key {
         "control_runner" => text.replace(
             "attestations = false\n",
             &format!("attestations = false\ncontrol_runner = \"{label}\"\n"),
@@ -178,27 +151,111 @@ fn image_config(key: &str, label: &str) -> Result<velnor_model::RepoView, Box<dy
             "publish_runner = \"ubuntu-26.04-scale-set-publish\"",
             &format!("publish_runner = \"{label}\""),
         ),
-    })
+    })?;
+    repin(&mut view, pin)?;
+    Ok(view)
 }
 
 #[test]
-fn a_current_label_generates_at_every_image_runner_key() -> TestResult {
-    for (key, positive) in IMAGE_KEYS {
-        expected_files(&image_config(key, positive)?).map_err(|error| format!("{key}: {error}"))?;
+fn a_current_label_generates_at_every_rust_ci_key_at_both_pins() -> TestResult {
+    for pin in [BELOW, AT] {
+        for (key, positive) in RUST_CI_KEYS {
+            generate(pin, &rust_ci(key, positive)).map_err(|error| format!("{pin} {key}: {error}"))?;
+        }
     }
     Ok(())
 }
 
 #[test]
-fn a_retired_label_is_refused_at_every_image_runner_key_with_the_exact_recommendation()
--> TestResult {
-    for (key, _) in IMAGE_KEYS {
+fn a_retired_label_is_refused_at_every_rust_ci_key_at_both_pins() -> TestResult {
+    for pin in [BELOW, AT] {
+        for (key, _) in RUST_CI_KEYS {
+            for label in retired() {
+                let message = generate(pin, &rust_ci(key, &label))
+                    .err()
+                    .ok_or_else(|| format!("{pin} {key} {label}: accepted"))?;
+                assert_refusal(&message, &label, &format!("{pin} {key}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_current_label_renders_at_every_workflows_toml_key_at_both_pins() -> TestResult {
+    for pin in [BELOW, AT] {
+        for (key, positive) in WORKFLOW_KEYS {
+            render_declared(pin, &declared_config(key, positive))
+                .map_err(|error| format!("{pin} {key}: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn below_the_gate_a_workflows_toml_key_keeps_a_retired_label() -> TestResult {
+    for (key, _) in WORKFLOW_KEYS
+        .iter()
+        .filter(|(key, _)| !matches!(*key, "trusted_runner" | "scale_set_runner"))
+    {
         for label in retired() {
-            let message = expected_files(&image_config(key, &label)?)
+            let text = render_declared(BELOW, &declared_config(key, &label))
+                .map_err(|error| format!("{key} {label}: {error}"))?;
+            assert!(text.contains(&label), "{key} {label}: {text}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn below_the_gate_a_pool_label_that_looks_hosted_is_refused_for_that_reason_not_ours() -> TestResult {
+    for key in ["trusted_runner", "scale_set_runner"] {
+        for label in retired() {
+            let message = render_declared(BELOW, &declared_config(key, &label))
                 .err()
-                .ok_or_else(|| format!("accepted: {key} {label}"))?
-                .to_string();
+                .ok_or_else(|| format!("{key} {label}: accepted"))?;
+            assert!(!message.contains("use \"ubuntu-26.04"), "{key} {label}: {message}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn at_the_gate_a_retired_workflows_toml_label_is_refused_with_the_exact_recommendation()
+-> TestResult {
+    for (key, _) in WORKFLOW_KEYS {
+        for label in retired() {
+            let message = render_declared(AT, &declared_config(key, &label))
+                .err()
+                .ok_or_else(|| format!("{key} {label}: accepted"))?;
             assert_refusal(&message, &label, key);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_current_label_generates_at_every_image_runner_key_at_both_pins() -> TestResult {
+    for pin in [BELOW, AT] {
+        for (key, positive) in IMAGE_KEYS {
+            expected_files(&image_view(pin, key, positive)?)
+                .map_err(|error| format!("{pin} {key}: {error}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_retired_label_is_refused_at_every_image_runner_key_at_both_pins() -> TestResult {
+    for pin in [BELOW, AT] {
+        for (key, _) in IMAGE_KEYS {
+            for label in retired() {
+                let message = expected_files(&image_view(pin, key, &label)?)
+                    .err()
+                    .ok_or_else(|| format!("{pin} {key} {label}: accepted"))?
+                    .to_string();
+                assert_refusal(&message, &label, &format!("{pin} {key}"));
+            }
         }
     }
     Ok(())

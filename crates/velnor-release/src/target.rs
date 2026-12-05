@@ -1,27 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::{ReleaseRunners, RunnerArch};
+
 use crate::macos_version::MacosVersion;
 use crate::velnor_config::Libc;
 
 pub const DEFAULT_MACOS_DEPLOYMENT_TARGET: &str = "11.0";
 pub const MACOS_RUNNER: &str = "macos-15";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReleaseRunners {
-    Ubuntu2604,
-    BelowHelperGate,
-}
-
-impl ReleaseRunners {
-    #[must_use]
-    pub const fn hosted(self) -> &'static str {
-        match self {
-            Self::Ubuntu2604 => "ubuntu-26.04",
-            Self::BelowHelperGate => "ubuntu-latest",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BuildPath {
@@ -58,11 +44,9 @@ impl ReleaseTarget {
 
     #[must_use]
     pub const fn runner(self, runners: ReleaseRunners) -> &'static str {
-        match (runners, self) {
-            (ReleaseRunners::Ubuntu2604, Self::LinuxArm64) => "ubuntu-26.04-arm",
-            (ReleaseRunners::Ubuntu2604, _) => "ubuntu-26.04",
-            (ReleaseRunners::BelowHelperGate, Self::LinuxArm64) => "ubuntu-24.04-arm",
-            (ReleaseRunners::BelowHelperGate, _) => "ubuntu-24.04",
+        match self {
+            Self::LinuxArm64 => runners.build(RunnerArch::Arm64),
+            Self::LinuxX64 | Self::MacosArm64 | Self::MacosX64 => runners.build(RunnerArch::X64),
         }
     }
 

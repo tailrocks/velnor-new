@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{RUNNER_ARM64, RUNNER_X64, RunnerLabel, refused_runner_label};
+use velnor_model::{
+    RUNNER_ARM64, RUNNER_X64, ReleaseRunners, RunnerArch, RunnerLabel, refused_runner_label,
+};
 
 const REFUSED: &[&str] = &[
     "ubuntu-latest",
@@ -120,4 +122,34 @@ fn the_documented_default_runner_is_ubuntu_26_04() {
             .hosted_runners
             .contains(&RunnerLabel::from_static(RUNNER_ARM64))
     );
+}
+
+#[test]
+fn below_the_helper_gate_the_default_runner_is_the_legacy_hosted_label() {
+    let config = velnor_model::RustCiConfig::default_for(ReleaseRunners::BelowHelperGate);
+    let legacy = format!("ubuntu-{}", "latest");
+    assert_eq!(config.runner.as_str(), legacy);
+    assert_eq!(config.fork_runner.as_str(), legacy);
+    assert!(config.hosted_runners.contains(&config.runner));
+}
+
+#[test]
+fn only_the_fallback_constructor_builds_a_retired_label_and_new_still_refuses_it() {
+    let legacy = RunnerLabel::fallback(ReleaseRunners::BelowHelperGate, RunnerArch::X64);
+    assert_eq!(legacy.as_str(), ReleaseRunners::BelowHelperGate.hosted());
+    assert!(RunnerLabel::new(legacy.as_str()).is_err());
+    let arm = RunnerLabel::fallback(ReleaseRunners::BelowHelperGate, RunnerArch::Arm64);
+    assert!(RunnerLabel::new(arm.as_str()).is_err());
+    assert_eq!(
+        RunnerLabel::fallback(ReleaseRunners::Ubuntu2604, RunnerArch::Arm64).as_str(),
+        RUNNER_ARM64
+    );
+}
+
+#[test]
+fn a_retired_label_still_looks_github_hosted_so_a_pinned_generator_below_the_gate_keeps_its_rules()
+{
+    for label in REFUSED {
+        assert!(velnor_model::looks_github_hosted(label), "{label}");
+    }
 }

@@ -302,17 +302,19 @@ rules:
         - "scripts/**"
       exclude:
         - "crates/velnor-model/tests/it/runner_label_refusal.rs"
-        - "crates/velnor-release/src/target.rs"
+        - "crates/velnor-model/src/release_runners.rs"
+        - ".github/workflows/ci.yml"
         - ".github/workflows/release.yml"
-        - "generator/samples/velnor-new/expected/.github/workflows/release.yml"
+        - ".github/workflows/tag-ruleset-drift.yml"
+        - ".velnor/workflows.toml"
+        - "generator/samples/velnor-new/view/.github/workflows/ci.yml"
         - "generator/samples/velnor-new/view/.github/workflows/release.yml"
-        - "generator/samples/release-bin-family-tools/expected/.github/workflows/release.yml"
-        - "generator/samples/image-ghcr/expected/.github/workflows/image.yml"
-        - "generator/samples/image-plain/expected/.github/workflows/image.yml"
-        - "generator/samples/image-workspace/expected/.github/workflows/image.yml"
+        - "generator/samples/velnor-new/view/.github/workflows/tag-ruleset-drift.yml"
+        - "generator/samples/velnor-new/view/.velnor/workflows.toml"
+        - "generator/samples/*/expected/**"
     pattern: 'ubuntu-(?:18|20|22|24)\.04|ubuntu-latest'
     level: error
-    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. The excluded files hold the legacy labels by design: target.rs for a helper pin below 0.1.125, and the generated workflows and goldens that a pin below 0.1.125 writes (#3433 removes the exclusions of this repository's own release.yml and its view copy, and deletes the gate)"
+    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. The excluded files hold the legacy labels by design: release_runners.rs for a helper pin below 0.1.125, this repository's own generated workflows and workflows.toml until the pin moves, and the goldens of samples locked below 0.1.125 (#3433 removes these exclusions and the gate)"
 
   - id: ci-gen-release-profile
     kind: file_content_forbidden
