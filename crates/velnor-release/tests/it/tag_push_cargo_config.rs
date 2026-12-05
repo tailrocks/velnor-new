@@ -12,7 +12,8 @@ const WORKFLOW_RUN: &str = "workflow_run";
 const DEP_INFO: &str = "[build]\ndep-info-basedir = \".\"\n";
 const ALIAS: &str = "[alias]\nxtask = \"run --quiet --locked --package jackin-xtask --\"\n";
 const ENV: &str = "[env]\nLIBSQLITE3_FLAGS = \"-DSQLITE_ENABLE_DESERIALIZE\"\n";
-const JACKIN: &str = "[build]\ndep-info-basedir = \".\"\n\n[alias]\nxtask = \"run --quiet --locked --package jackin-xtask --\"\n\n[env]\nLIBSQLITE3_FLAGS = \"-DSQLITE_ENABLE_DESERIALIZE\"\n";
+const PROTOCOL: &str = "[registries.crates-io]\nprotocol = \"sparse\"\n";
+const JACKIN: &str = "[net]\nretry = 10\n\n[registries.crates-io]\nprotocol = \"sparse\"\n\n[build]\ndep-info-basedir = \".\"\n\n[alias]\nxtask = \"run --quiet --locked --package jackin-xtask --\"\n\n[env]\nLIBSQLITE3_FLAGS = \"-DSQLITE_ENABLE_DESERIALIZE\"\n";
 
 fn release(trigger: &str, config: &str) -> Result<ReleaseFiles, String> {
     let mut files = plz_edited("name = \"app\"", "name = \"app\"\nrelease = false")?;
@@ -50,6 +51,7 @@ fn tag_push_cargo_config_accepts_what_only_a_release_plz_release_must_refuse() -
         DEP_INFO,
         ALIAS,
         ENV,
+        PROTOCOL,
         "[registry]\ncredential-provider = [\"cargo:token\"]\n",
     ] {
         assert_eq!(refusal(&release(TAG_PUSH, config)?), None, "{config}");
@@ -63,7 +65,8 @@ fn tag_push_cargo_config_refuses_every_program_credential_and_redirect_key() -> 
     let rows: Vec<(&str, String, ReleaseError)> = vec![
         (WORKFLOW_RUN, JACKIN.to_owned(), runs_program("env")),
         (WORKFLOW_RUN, DEP_INFO.to_owned(), key_not_allowed("build.dep-info-basedir")),
-        (TAG_PUSH, "include = [\"extra.toml\"]\n".to_owned(), ReleaseError::CargoConfigInclude { file: file() }),
+        (WORKFLOW_RUN, PROTOCOL.to_owned(), key_not_allowed("registries.crates-io.protocol")),
+        (TAG_PUSH, "include = [\"extra.toml\"]\n".to_owned(),ReleaseError::CargoConfigInclude { file: file() }),
         (TAG_PUSH, "[build]\nrustc-wrapper = \"/tmp/evil\"\n".to_owned(), runs_program("rustc-wrapper")),
         (TAG_PUSH, wrapped, runs_program("rustc-wrapper")),
         (TAG_PUSH, "[build]\nrustc-workspace-wrapper = \"/tmp/evil\"\n".to_owned(), runs_program("rustc-workspace-wrapper")),

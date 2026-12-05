@@ -44,8 +44,11 @@ const PROFILE: Node = Node::Table(&[
     ("build-override", PROFILE_SETTINGS),
 ]);
 
-const REGISTRY_ENTRY: Node =
-    Node::Table(&[("index", Node::Leaf), ("credential-provider", Node::Leaf)]);
+const REGISTRY_ENTRY: Node = Node::Table(&[
+    ("index", Node::Leaf),
+    ("credential-provider", Node::Leaf),
+    ("protocol", Node::Relaxed(&Node::Leaf)),
+]);
 
 const SOURCE_ENTRY: Node = Node::Table(&[
     ("replace-with", Node::Leaf),
