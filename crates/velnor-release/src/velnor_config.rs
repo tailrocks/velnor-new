@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::ReleaseTarget;
+use crate::macos_keys::macos_deployment_target;
 use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
 
@@ -34,6 +35,10 @@ pub enum Libc {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 pub(crate) struct Binary {
     pub(crate) package: String,
     pub(crate) bin: String,
@@ -50,6 +55,8 @@ pub(crate) struct Binary {
     pub(crate) member_digests: Option<Checksum>,
     pub(crate) profile: Option<String>,
     pub(crate) asset_name: Option<String>,
+    pub(crate) macos_deployment_target: String,
+    pub(crate) macos_runner: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,10 +68,15 @@ pub(crate) struct VelnorConfig {
     pub(crate) family_tag: Option<String>,
     pub(crate) family: FamilyOptions,
     pub(crate) checks: Vec<RawCheck>,
+    pub(crate) zigbuild_tools_task: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 struct RawBinary {
     package: String,
     bin: Option<String>,
@@ -83,13 +95,16 @@ struct RawBinary {
     member_digests: Option<Checksum>,
     profile: Option<String>,
     asset_name: Option<String>,
+    macos_deployment_target: Option<String>,
+    #[serde(default)]
+    macos_runner: bool,
     #[serde(default)]
     bins: Vec<RawExtraBin>,
     #[serde(default)]
     include: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Raw {
     roots: Option<Vec<String>>,
@@ -108,6 +123,7 @@ struct Raw {
     family_required_checks: Option<bool>,
     #[serde(default)]
     checks: Vec<RawCheck>,
+    zigbuild_tools_task: Option<String>,
 }
 
 pub(crate) fn refuse_expressions(key: &str, values: &[&str]) -> Result<(), ReleaseError> {
@@ -126,19 +142,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             file: ".velnor/release.toml".to_owned(),
             message: error.to_string(),
         })?,
-        None => Raw {
-            roots: None,
-            after: None,
-            pr_only_checks: Vec::new(),
-            binaries: Vec::new(),
-            family_tag: None,
-            family_trigger: None,
-            checksums_file: None,
-            commit_file: false,
-            attest: false,
-            family_required_checks: None,
-            checks: Vec::new(),
-        },
+        None => Raw::default(),
     };
     let after = raw.after.unwrap_or_else(|| vec![WORKFLOW_NAME.to_owned()]);
     refuse_expressions("pr_only_checks", &text_refs(&raw.pr_only_checks))?;
@@ -172,6 +176,13 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     }) {
         return Err(ReleaseError::UnsafeRoot { root: root.clone() });
     }
+    refuse_expressions(
+        "zigbuild_tools_task",
+        &raw.zigbuild_tools_task
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    )?;
     refuse_expressions(
         "family_tag",
         &raw.family_tag
@@ -213,6 +224,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         family_tag: raw.family_tag,
         family,
         checks: raw.checks,
+        zigbuild_tools_task: raw.zigbuild_tools_task,
     })
 }
 
@@ -323,6 +335,13 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
     }
     let platforms = platforms(&raw.package, raw.platforms)?;
     let optional_platforms = optional_platforms(&raw.package, raw.optional_platforms, &platforms)?;
+    let macos_deployment_target =
+        macos_deployment_target(&raw.package, raw.macos_deployment_target, &platforms)?;
+    if raw.macos_runner && platforms.iter().all(|platform| !platform.is_macos()) {
+        return Err(ReleaseError::MacosRunnerNeedsMacos {
+            package: raw.package,
+        });
+    }
     let format = raw.format.unwrap_or(BinaryFormat::Archive);
     let libc = raw.target.unwrap_or(match format {
         BinaryFormat::Archive => Libc::Musl,
@@ -373,5 +392,7 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         member_digests: raw.member_digests,
         profile,
         asset_name: raw.asset_name,
+        macos_deployment_target,
+        macos_runner: raw.macos_runner,
     })
 }

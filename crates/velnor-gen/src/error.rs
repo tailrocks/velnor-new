@@ -22,6 +22,27 @@ pub enum GenerateError {
     ReleaseFileNotUtf8(RepoPath),
     NoReleaseConfig,
     ReleaseToolchainPath,
+    ReleaseToolMissing {
+        tool: &'static str,
+        runner: &'static str,
+    },
+    ReleaseToolRepeated {
+        tool: &'static str,
+        runner: &'static str,
+    },
+    ReleaseToolKeyNotAccepted {
+        tool: &'static str,
+        runner: &'static str,
+    },
+    ReleaseToolVersionNotExact {
+        tool: &'static str,
+        runner: &'static str,
+        version: String,
+    },
+    ReleaseLockfileDisabled {
+        path: RepoPath,
+    },
+    ZigbuildTaskWithImages,
     HelperNotPinned,
     GeneratorNotLocked(HelperVersion),
     GeneratorLockLacksMacos {
@@ -53,6 +74,8 @@ pub enum GenerateError {
         runner: String,
     },
     VersionGroupsHelperTooOld(HelperVersion),
+    MachoHelperTooOld(HelperVersion),
+    MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
     Rules(Vec<RuleViolation>),
@@ -78,6 +101,12 @@ impl fmt::Display for GenerateError {
             Self::Release(error) => error.fmt(f),
             Self::ReleaseFileNotUtf8(path) => write!(f, "{path} is not UTF-8 text"),
             Self::NoReleaseConfig => write!(f, "{RELEASE_CONFIG_PATH} does not exist; there is no release to describe"),
+            Self::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
+            Self::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
+            Self::ReleaseToolKeyNotAccepted { tool, runner } => write!(f, "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use `zig`, `core:zig` or `aqua:rust-cross/cargo-zigbuild`"),
+            Self::ReleaseToolVersionNotExact { tool, runner, version } => write!(f, "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"),
+            Self::ZigbuildTaskWithImages => f.write_str("`zigbuild_tools_task` of .velnor/release.toml cannot be used with `[[image]]`: images compile with the zig and cargo-zigbuild of the top-level mise tools, so pinning them does not help; remove `zigbuild_tools_task`"),
+            Self::ReleaseLockfileDisabled { path } => write!(f, "{path}: release builds with cargo zigbuild require mise lockfiles to be enabled"),
             Self::ReleaseToolchainPath => f.write_str(
                 "rust-toolchain.toml names a toolchain path, so rustup would run a cargo from the repository with the release App token in scope; name a channel instead",
             ),
@@ -140,6 +169,14 @@ impl fmt::Display for GenerateError {
             Self::VersionGroupsHelperTooOld(version) => write!(
                 f,
                 "velnor-ci {version} cannot record the members of a release-plz version_group as one release; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
+            ),
+            Self::MachoHelperTooOld(version) => write!(
+                f,
+                "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+            ),
+            Self::MacosRunnerHelperMissing => write!(
+                f,
+                "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),

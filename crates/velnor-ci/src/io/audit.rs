@@ -8,6 +8,7 @@ mod inventory;
 mod links;
 mod options;
 mod outside;
+mod read_roots;
 mod record;
 mod selection;
 mod setup;

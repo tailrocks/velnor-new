@@ -108,7 +108,7 @@ fn fetch_workflow_identities(
     for (path, commit_sha) in source_refs {
         let approved = inventory.get(path.as_str()).ok_or(HostError::Identity)?;
         let content = get_workflow_content(transport, target, commit_sha, path, token)
-            .map_err(SourceFault::lookup)?;
+            .map_err(SourceFault::content)?;
         if content.repository_id() != connection.repository_id
             || content.path() != path
             || content.commit_sha() != commit_sha

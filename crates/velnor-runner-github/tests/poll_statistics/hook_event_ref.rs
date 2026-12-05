@@ -72,6 +72,7 @@ fn compare(
         id: 7,
         owner: "owner",
         name: "repo",
+        visibility: velnor_runner_github::workflow_run::RepositoryVisibility::Private,
     };
     compare_hook_source(&mut script, &input, target, "token-1")
 }

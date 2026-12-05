@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ReleaseTarget;
+use crate::target::MACOS_RUNNER;
+use crate::{BuildPath, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
@@ -24,6 +25,7 @@ use crate::shipped::check_shipped;
 use crate::tag::TagPattern;
 use crate::timeout::publish_budget;
 use crate::velnor_config::{BinaryFormat, Checksum, Libc, parse};
+use crate::zigbuild_tools::ZigbuildTools;
 
 mod binaries;
 mod checks;
@@ -64,6 +66,10 @@ pub struct RootPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is an independent key of a [[binaries]] entry"
+)]
 pub struct BinaryPlan {
     pub package: String,
     pub bin: String,
@@ -81,6 +87,8 @@ pub struct BinaryPlan {
     pub member_digests: Option<Checksum>,
     pub profile: Option<String>,
     pub asset_name: Option<String>,
+    pub macos_deployment_target: String,
+    pub macos_runner: bool,
     pub tag_pattern: TagPattern,
 }
 
@@ -98,6 +106,7 @@ pub struct ReleasePlan {
     /// The repository declares MBX as its cargo wrapper, so every release
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
+    pub zigbuild_tools: Option<ZigbuildTools>,
 }
 
 pub(crate) fn read_all(files: &[(String, String)]) -> Result<Vec<RootConfig>, String> {
@@ -170,7 +179,61 @@ fn plan_roots(
         .collect()
 }
 
+impl BinaryPlan {
+    #[must_use]
+    pub fn build_path(&self, target: ReleaseTarget) -> BuildPath {
+        let zigbuild = if target.is_macos() {
+            !self.on_macos_runner(target)
+        } else {
+            self.libc == Libc::Musl
+        };
+        if zigbuild {
+            BuildPath::Zigbuild
+        } else {
+            BuildPath::Native
+        }
+    }
+
+    #[must_use]
+    pub fn on_macos_runner(&self, target: ReleaseTarget) -> bool {
+        self.macos_runner && target.is_macos()
+    }
+
+    #[must_use]
+    pub fn runner(&self, target: ReleaseTarget) -> &'static str {
+        if self.on_macos_runner(target) {
+            MACOS_RUNNER
+        } else {
+            target.runner()
+        }
+    }
+
+    #[must_use]
+    pub fn checks_macho(&self, target: ReleaseTarget) -> bool {
+        target.is_macos()
+    }
+
+    #[must_use]
+    pub fn needs_macos_helper(&self, target: ReleaseTarget) -> bool {
+        self.checks_macho(target)
+    }
+}
+
 impl ReleasePlan {
+    #[must_use]
+    pub fn zigbuild_runners(&self) -> Vec<&'static str> {
+        let mut runners = Vec::new();
+        for binary in &self.binaries {
+            for target in &binary.platforms {
+                let runner = binary.runner(*target);
+                if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
+                    runners.push(runner);
+                }
+            }
+        }
+        runners
+    }
+
     pub fn read(files: &ReleaseFiles) -> Result<ReleasePlan, ReleaseError> {
         let config = parse(files.release_toml.as_deref())?;
         check_reality(&config, files)?;
@@ -189,6 +252,11 @@ impl ReleasePlan {
         }
         check_versions(&configs, files)?;
         let release_plz = mise::check(&files.mise_tomls, &files.mise_lock)?;
+        let zigbuild_tools = config
+            .zigbuild_tools_task
+            .as_deref()
+            .map(|task| ZigbuildTools::read(task, &files.mise_tomls))
+            .transpose()?;
         for root in &config.roots {
             symlink_on_config_path(root, &files.symlinks)?;
         }
@@ -249,6 +317,7 @@ impl ReleasePlan {
             release_plz_url: release_plz.url,
             release_plz_sha256: release_plz.sha256,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
+            zigbuild_tools,
         })
     }
 }

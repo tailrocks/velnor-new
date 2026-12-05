@@ -12,7 +12,7 @@ use velnor_runner::context_value::ContextValue;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
 use velnor_runner::expr::{ExprEnv, RootContext, evaluate_expression};
 use velnor_runner::job_message::{AgentJobRequestMessage, ContainerResource};
-use velnor_runner::lifecycle::{RunJitOptions, SessionTimeouts};
+use velnor_runner::lifecycle::{AdapterSource, RunJitOptions, SessionTimeouts};
 use velnor_runner::protocol::{
     BrokerClient, DecodedJitConfig, DecodedJitCredentials, DecodedJitRunnerSettings,
     FeedStreamClient, GitHubApiError, GithubHttpResponse, OAuthAccessToken, OAuthJwtCredentials,
@@ -350,7 +350,7 @@ fn run_jit_options_debug_output_hides_the_jit_configuration() {
         retry_delays: RetryDelays::default(),
         tool_cache: None,
         os: RunnerOs::Linux,
-        adapters: AdapterRegistry::empty(),
+        adapters: AdapterSource::new(|_| AdapterRegistry::empty()),
         started: Started::none(),
     };
 
