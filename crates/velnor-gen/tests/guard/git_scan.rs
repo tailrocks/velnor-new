@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 pub(super) const HIDDEN_BY_THE_WRAPPER: [&str; 3] = ["git", "cargo", "sh"];
 
-const FLAGGED: [(&str, &str); 8] = [
+const FLAGGED: [(&str, &str); 10] = [
     ("a literal program name", r#"Command::new("git")"#),
     ("an absolute path", r#"Command::new("/usr/bin/git")"#),
     ("a helper call", "git(&dir, &[\"init\"])?;"),
@@ -24,9 +24,17 @@ const FLAGGED: [(&str, &str); 8] = [
         "a joined name over several lines",
         "Command::new(concat!(\n    \"g\",\n    \"it\",\n))",
     ),
+    (
+        "a path-attributed module on one line",
+        "#[path = \"../guard/x.rs\"] mod io_x;",
+    ),
+    (
+        "a path-attributed module on the next line",
+        "#[path = \"../guard/x.rs\"]\nmod io_x;",
+    ),
 ];
 
-const CLEAN: [(&str, &str); 5] = [
+const CLEAN: [(&str, &str); 6] = [
     ("module declarations", "mod io_git;\nmod io_freshness;\n"),
     ("longer names", "digit(1);\nforgit(2);\nplain_git(3);"),
     ("a dot git path", r#"root.join(".git")"#),
@@ -34,6 +42,10 @@ const CLEAN: [(&str, &str); 5] = [
     (
         "a joined path that is not git",
         r#"concat!(env!("CARGO_MANIFEST_DIR"), "/..")"#,
+    ),
+    (
+        "a path-attributed module that is not an io module",
+        "#[path = \"../guard/x.rs\"]\nmod x;",
     ),
 ];
 
