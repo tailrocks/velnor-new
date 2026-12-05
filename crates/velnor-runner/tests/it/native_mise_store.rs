@@ -25,7 +25,7 @@ fn mise_action_takes_cargo_and_rustup_homes_only_from_the_store() -> Result<()> 
         assert!(ran.has_line("job succeeded"), "{row}\n{}", ran.stdout);
         let tools = world.tools_dir();
         let calls = world.calls();
-        assert_eq!(calls.len(), 5, "{row}");
+        assert_eq!(calls.len(), 4, "{row}");
         for call in calls {
             let label = format!("{row} {}", call.argv);
             assert_eq!(
