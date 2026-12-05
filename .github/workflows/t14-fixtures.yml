@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   apple-fixtures:
-    if: false && github.ref == 'refs/heads/feat/issue-3168'
+    if: github.ref == 'refs/heads/feat/issue-3168'
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
