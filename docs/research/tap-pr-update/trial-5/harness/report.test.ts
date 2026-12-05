@@ -68,6 +68,39 @@ describe("summary over the trial-4 raw files", () => {
   });
 });
 
+describe("expired dispatch waits in the summary", () => {
+  const passing: MeasurementFile = { status: "pass", observed: {} };
+  const dispatch = (entries: Obj[]): MeasurementFile => ({ status: "fail", reason: "dispatch owned-3 did not reach a terminal result within its wait", observed: { dispatches: entries as unknown as Json } });
+  const entry = (label: string, outcome: WaitRecord["outcome"], bound = 21600): Obj => ({ label, wait: { ...wait(`dispatch-run:${label}`, outcome, bound + 1), bound: "queue", bound_seconds: bound } as unknown as Json });
+  const all = (dispatchFile: MeasurementFile): Record<number, MeasurementFile[]> => ({ 1: [passing], 2: [dispatchFile], 3: [passing], 4: [passing], 5: [passing], 6: [passing], 7: [passing], 8: [passing] });
+  const context = { continued_past: [], deviations: [], summarized_at: "t" };
+  type Entry = { status: string; expired_waits: Obj[]; cause: string | null };
+
+  test("an expired dispatch wait is attributed to the measurement that dispatched it", () => {
+    const summary = summarize(all(dispatch([entry("fresh", "satisfied"), entry("rerun-c", "satisfied"), entry("owned-3", "expired")])), context) as unknown as { measurements: Record<string, Entry>; failed_measurements: number[] };
+    expect(summary.measurements["6"]!.expired_waits).toEqual([{ name: "dispatch-run:owned-3", waited_seconds: 21601, bound_seconds: 21600 }]);
+    expect(summary.measurements["6"]!.status).toBe("fail");
+    expect(summary.measurements["6"]!.cause).toBe("expired waits: dispatch-run:owned-3 (21600 seconds)");
+    expect(summary.measurements["3"]!.expired_waits).toEqual([]);
+    expect(summary.measurements["4"]!.expired_waits).toEqual([]);
+    expect(summary.failed_measurements).toEqual([2, 6]);
+  });
+
+  test("each dispatch label maps to its own measurement", () => {
+    const labels = { fresh: "3", "rerun-a": "4", "rerun-b": "4", "rerun-c": "4", "strict-a-open": "5", "strict-b-merge": "5", "owned-1": "6", "direct-control": "7" } as const;
+    for (const [label, measurement] of Object.entries(labels)) {
+      const summary = summarize(all(dispatch([entry(label, "expired")])), context) as unknown as { measurements: Record<string, Entry> };
+      const holders = Object.entries(summary.measurements).filter(([, value]) => value.expired_waits.length > 0).map(([number]) => number);
+      expect(holders).toEqual([measurement]);
+    }
+  });
+
+  test("satisfied dispatch waits change nothing", () => {
+    const summary = summarize(all({ status: "pass", observed: { dispatches: [entry("fresh", "satisfied")] as unknown as Json } }), context) as unknown as { verdict: string };
+    expect(summary.verdict).toBe("PASS");
+  });
+});
+
 describe("failed measurement reporting", () => {
   test("a predicate failure and an expired wait are both reported as causes", () => {
     const result = finish("code-owner predicate failed", { a: predicate(false), b: predicate(true) }, [wait("owned:approval-visible", "expired", 901)], {}, null);

@@ -63,7 +63,7 @@ export const OWNER_LOGIN = "donbeave";
 
 export const WAIT_BOUNDS = {
   queue: { seconds: 21600, applies_to: "a dispatched run completing, required checks completing on a head, a pull request merging after its checks, both strict pull requests reading CLEAN" },
-  reporting: { seconds: 900, applies_to: "GitHub reporting a state it already holds: a review or its dismissal visible in the reviews API, mergeStateStatus recomputed after either, a merge or a rule suite becoming visible" },
+  reporting: { seconds: 900, applies_to: "GitHub reporting a state it already holds: a review or its dismissal visible in the reviews API, mergeStateStatus recomputed after either, a disabled auto-merge request, a merge or a rule suite becoming visible" },
   window: { seconds: 1500, applies_to: "a 600 second phase window plus the 900 second reporting bound for reads that report UNKNOWN" },
   merge_observation: { seconds: 660, applies_to: "the 600 second merge window of measurement 3 plus 60 seconds of observation margin after the last required check completed" },
   cancel_confirm: { seconds: 120, applies_to: "a cancelled or force-cancelled run reaching a terminal status during cleanup" },
@@ -348,7 +348,7 @@ export async function waitFor<T>(o: {
   measures: string;
   intervalMs: number;
   bound: WaitBound;
-  probe: () => Promise<{ done: boolean; value: T; ended_by?: string }>;
+  probe: () => Promise<{ done: boolean; value: T; ended_by?: string; expired?: WaitBound }>;
   clock?: Clock;
 }): Promise<{ wait: WaitRecord; value: T }> {
   const clock = o.clock ?? REAL_CLOCK;
@@ -356,15 +356,15 @@ export async function waitFor<T>(o: {
   const start = clock.now();
   const startedAt = now();
   let polls = 0;
-  const closed = (outcome: WaitRecord["outcome"], endedBy: string, elapsed: number): WaitRecord => ({
+  const closed = (outcome: WaitRecord["outcome"], endedBy: string, elapsed: number, bound: WaitBound = o.bound): WaitRecord => ({
     name: o.name,
     measures: o.measures,
     started_at: startedAt,
     ended_at: now(),
     waited_seconds: Math.round(elapsed),
     outcome,
-    bound: o.bound,
-    bound_seconds: boundSeconds,
+    bound,
+    bound_seconds: WAIT_BOUNDS[bound].seconds,
     polls,
     ended_by: endedBy,
   });
@@ -378,6 +378,7 @@ export async function waitFor<T>(o: {
     last = result.value;
     const elapsed = (clock.now() - start) / 1000;
     if (elapsed >= boundSeconds) return expired(result.value);
+    if (result.expired !== undefined) return { wait: closed("expired", result.ended_by ?? `bound of ${WAIT_BOUNDS[result.expired].seconds} seconds reached`, elapsed, result.expired), value: result.value };
     if (result.done) return { wait: closed("satisfied", result.ended_by ?? "condition observed", elapsed), value: result.value };
     await clock.sleep(Math.max(0, o.intervalMs - (clock.now() - cycle)));
   }

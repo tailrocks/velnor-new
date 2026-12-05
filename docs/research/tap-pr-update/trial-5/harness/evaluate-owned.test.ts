@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { failedNames } from "./evaluate.ts";
 import { approvalAllowed, evalOwned } from "./evaluate-owned.ts";
+import { approveWhenAllowed } from "./decisions.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 const sha = (char: string): string => char.repeat(40);
@@ -241,6 +242,39 @@ describe("code-owner measurement", () => {
 
     test("the approval is refused when the second dispatch pushed a new head", () => {
       expect(approvalAllowed(swap(ownedReceipts(), "owned-2.pr", iso(0), cmd("owned-2.pr", { head: { sha: H3 } })))).toBe(false);
+    });
+
+    test("the approval is allowed when the first read after the run still shows the request and a later read shows none", () => {
+      const receipts = [...swap(ownedReceipts(), "owned.read", iso(805), read(802, blocked(H1, true))), read(807, blocked(H1, false))];
+      expect(approvalAllowed(receipts)).toBe(true);
+      expect(failedNames(evalOwned(receipts))).toEqual([]);
+    });
+
+    test("a read from before the run completed does not count", () => {
+      expect(approvalAllowed(swap(ownedReceipts(), "owned.read", iso(805), read(790, blocked(H1, false))))).toBe(false);
+    });
+
+    test("approve is not called when the gate refuses", async () => {
+      let calls = 0;
+      const approve = async (): Promise<CommandRecord> => {
+        calls += 1;
+        return cmd("owned.approve", null);
+      };
+      const refused = await approveWhenAllowed(swap(ownedReceipts(), "dispatch.owned-2.run", iso(801), run("owned-2", 800, "failure")), approve);
+      expect(refused).toEqual({ approved: false });
+      expect(calls).toBe(0);
+    });
+
+    test("approve is called once, and its record returned, when the gate allows", async () => {
+      let calls = 0;
+      const approve = async (): Promise<CommandRecord> => {
+        calls += 1;
+        return cmd("owned.approve", null, iso(810));
+      };
+      const allowed = await approveWhenAllowed(ownedReceipts(), approve);
+      expect(calls).toBe(1);
+      expect(allowed.approved).toBe(true);
+      expect(allowed.approved && allowed.record.tag).toBe("owned.approve");
     });
   });
 

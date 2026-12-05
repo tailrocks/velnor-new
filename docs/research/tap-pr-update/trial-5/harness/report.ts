@@ -52,16 +52,36 @@ function falseKeys(value: Json | undefined, pick: (item: Json) => Json | undefin
     .map(([key]) => key);
 }
 
-function entryOf(number: number, files: MeasurementFile[]): SummaryEntry {
+export function measurementOfDispatch(label: string): number | null {
+  if (label === "fresh") return 3;
+  if (label.startsWith("rerun-")) return 4;
+  if (label.startsWith("strict-")) return 5;
+  if (label.startsWith("owned-")) return 6;
+  if (label === "direct-control") return 7;
+  return null;
+}
+
+export function expiredDispatchWaits(dispatchFile: MeasurementFile | undefined): Record<number, Json[]> {
+  const byMeasurement: Record<number, Json[]> = {};
+  for (const entry of arr(dispatchFile?.observed?.dispatches).map(obj)) {
+    const wait = obj(entry.wait);
+    const owner = measurementOfDispatch(str(entry.label));
+    if (wait.outcome !== "expired" || owner === null) continue;
+    (byMeasurement[owner] ??= []).push({ name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json });
+  }
+  return byMeasurement;
+}
+
+function entryOf(number: number, files: MeasurementFile[], dispatchExpired: Json[]): SummaryEntry {
   const failedFiles = files.filter((file) => file.status === "fail");
   const failedPredicates = failedFiles.flatMap((file) => [...falseKeys(file.observed?.predicates, (item) => obj(item).value), ...falseKeys(file.observed?.assertions, (item) => item)]);
-  const expired = failedFiles.flatMap((file) =>
+  const expired = [...dispatchExpired, ...failedFiles.flatMap((file) =>
     arr(file.observed?.waits)
       .map(obj)
       .filter((wait) => wait.outcome === "expired")
       .map((wait): Json => ({ name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json })),
-  );
-  const status = failedFiles.length > 0 ? "fail" : files.some((file) => file.status === "not_run") ? "not_run" : "pass";
+  )];
+  const status = failedFiles.length > 0 || dispatchExpired.length > 0 ? "fail" : files.some((file) => file.status === "not_run") ? "not_run" : "pass";
   const reasons = files.filter((file) => file.status !== "pass").map((file) => str(file.reason));
   const parts: string[] = [];
   if (failedPredicates.length > 0) parts.push(`failed predicates: ${failedPredicates.join(", ")}`);
@@ -79,7 +99,8 @@ function entryOf(number: number, files: MeasurementFile[]): SummaryEntry {
 
 export function summarize(files: Record<number, MeasurementFile[]>, context: { continued_past: number[]; deviations: Json[]; summarized_at: string }): Obj {
   const entries: Record<string, SummaryEntry> = {};
-  for (const number of Object.keys(MEASUREMENT_NAMES).map(Number)) entries[String(number)] = entryOf(number, files[number] ?? [{ status: "not_run", reason: "no evidence file was written", observed: null }]);
+  const dispatchExpired = expiredDispatchWaits(files[2]?.[0]);
+  for (const number of Object.keys(MEASUREMENT_NAMES).map(Number)) entries[String(number)] = entryOf(number, files[number] ?? [{ status: "not_run", reason: "no evidence file was written", observed: null }], dispatchExpired[number] ?? []);
   const numbers = Object.keys(entries).map(Number);
   const failed = numbers.filter((number) => entries[String(number)]!.status === "fail");
   const notRun = numbers.filter((number) => entries[String(number)]!.status === "not_run");

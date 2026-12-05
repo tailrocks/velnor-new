@@ -95,6 +95,28 @@ describe("wait bounds", () => {
     expect(wait.outcome).toBe("satisfied");
   });
 
+  test("a probe that ends the wait as expired against a named bound records expired with that bound", async () => {
+    let t = 0;
+    const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) };
+    const { wait, value } = await waitFor({
+      name: "w",
+      measures: "m",
+      intervalMs: 1000,
+      bound: "queue",
+      clock,
+      probe: async () => {
+        t += 5000;
+        return { done: true, value: false, ended_by: "660 seconds passed with no merge", expired: "merge_observation" as const };
+      },
+    });
+    expect(value).toBe(false);
+    expect(wait.outcome).toBe("expired");
+    expect(wait.bound).toBe("merge_observation");
+    expect(wait.bound_seconds).toBe(660);
+    expect(wait.ended_by).toBe("660 seconds passed with no merge");
+    expect(wait.waited_seconds).toBe(5);
+  });
+
   test("no probe starts after the deadline", async () => {
     let t = 0;
     let probes = 0;

@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, J, latest, normPolicy, pagesOf, parseDispatch, parseRecord, requiredAllCompleted, requiredGreen } from "./evaluate.ts";
+import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, J, latest, normPolicy, pagesOf, parseDispatch, parseRecord, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
-import { approvalAllowed, approvedPass, evalOwned, ownerReview } from "./evaluate-owned.ts";
+import { approvedPhaseProbe, approveWhenAllowed, bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergeProbe, phaseWindowProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import { evalOwned } from "./evaluate-owned.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, fail, finish, stripWait, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
 import {
@@ -344,8 +345,7 @@ export async function dispatchDone(log: string, label: string, post: Obj): Promi
       intervalMs: 30_000,
       bound: "queue",
       probe: async () => {
-        const state = obj(parse(await api(`poll.${label}.run`, repoPath(`actions/runs/${runId}`), [], { log: "polls" })));
-        return { done: state.status === "completed", value: state };
+        return dispatchProbe(obj(parse(await api(`poll.${label}.run`, repoPath(`actions/runs/${runId}`), [], { log: "polls" }))));
       },
     });
     const runState = obj(parse(await api(`dispatch.${label}.run`, repoPath(`actions/runs/${runId}`))));
@@ -405,13 +405,8 @@ export async function waitMerged(prefix: string, pr: number): Promise<{ wait: Wa
     bound: "queue",
     probe: async () => {
       const rest = obj(parse(await api(`poll.${prefix}.pr`, repoPath(`pulls/${pr}`), [], { log: "polls" })));
-      if (rest.merged === true) return { done: true, value: true, ended_by: "pull request merged" };
-      if (rest.state === "closed") return { done: true, value: false, ended_by: "pull request closed without a merge" };
       const head = str(obj(rest.head).sha);
-      const checks = flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs");
-      const settled = requiredAllCompleted(checks);
-      if (settled.all_completed && Date.now() - settled.max_completed > WAIT_BOUNDS.merge_observation.seconds * 1000) return { done: true, value: false, ended_by: "660 seconds passed after the last required check completed with no merge" };
-      return { done: false, value: false };
+      return mergeProbe(rest, async () => flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs"), Date.now());
     },
   });
   return { wait: result.wait, merged: result.value };
@@ -425,9 +420,7 @@ async function waitChecks(prefix: string, head: string, only: string | null): Pr
     bound: "queue",
     probe: async () => {
       const checks = flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs");
-      if (only === null) return { done: requiredAllCompleted(checks).all_completed, value: null };
-      const found = checks.filter((entry) => entry.name === only && obj(entry.app).id === 15368);
-      return { done: found.length > 0 && found.every((entry) => entry.status === "completed"), value: null };
+      return checksProbe(checks, only);
     },
   });
   return { wait: result.wait };
@@ -647,8 +640,7 @@ async function mStrict(): Promise<MResult> {
     probe: async () => {
       const reads: CommandRecord[] = [];
       for (const pr of [prA, prB]) reads.push(await graphql(`poll.strict.${pr}`, pr, { retry: false, log: "polls" }));
-      const clean = reads.every((read) => gqlStatus(read) === "CLEAN");
-      return { done: clean, value: [reads[0]!, reads[1]!] as [CommandRecord, CommandRecord], ended_by: "one poll read both pull requests CLEAN" };
+      return { ...bothCleanProbe(reads.map((read) => str(gqlStatus(read)))), value: [reads[0]!, reads[1]!] as [CommandRecord, CommandRecord] };
     },
   });
   waits.push(cleanWait.wait);
@@ -722,10 +714,6 @@ function gqlPullOf(rec: CommandRecord): Obj {
   return obj(obj(obj(obj(parse(rec)).data).repository).pullRequest);
 }
 
-function isCounted(pull: Obj): boolean {
-  return typeof pull.mergeStateStatus === "string" && pull.mergeStateStatus !== "UNKNOWN";
-}
-
 async function readTimeline(pr: number): Promise<{ pull: Obj; startedAt: number }> {
   const startedAt = Date.now();
   const rec = await graphql("owned.read", pr, { retry: false, log: "owned" });
@@ -750,7 +738,7 @@ async function samplePhase(name: string, pr: number, startMs: number): Promise<W
     bound: "window",
     probe: async () => {
       const read = await readTimeline(pr);
-      return { done: isCounted(read.pull) && read.startedAt >= endMs, value: null, ended_by: "a counted read started at or after the end of the window" };
+      return phaseWindowProbe(read.pull, read.startedAt, endMs);
     },
   });
   await readReviews(pr);
@@ -767,8 +755,7 @@ async function sampleApprovedPhase(pr: number, t2Ms: number, head: string): Prom
     bound: "reporting",
     probe: async () => {
       const read = await readTimeline(pr);
-      const passed = isCounted(read.pull) && read.startedAt > t2Ms && approvedPass({ at: read.startedAt, pull: read.pull }, head);
-      return { done: passed, value: null, ended_by: "a counted read after T2 showed the approved, mergeable state" };
+      return approvedPhaseProbe(read.pull, read.startedAt, t2Ms, head);
     },
   });
   await readBase();
@@ -802,11 +789,17 @@ async function mOwned(): Promise<MResult> {
   const o2 = await proposal(log, "owned-2", "owned", "one", "no");
   if (o2.done === null) return conclude("the second owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log);
   await api("owned-2.pr", repoPath(`pulls/${pr}`));
-  await readTimeline(pr);
-  if (!approvalAllowed(readLog(log))) return conclude("the approval was not made: the second owned dispatch did not leave the request disabled on H1", evalOwned(readLog(log)), waits, {}, log);
-
-  const approve =await run("owned.approve", ["gh", "pr", "review", String(pr), "--repo", REPO, "--approve"], { log });
-  if (approve.exit_code !== 0) return conclude("the owner's approval command failed", evalOwned(readLog(log)), waits, {}, log);
+  const disabledWait = await waitFor<null>({
+    name: "owned:request-disabled-visible",
+    measures: "seconds from the completion of the second dispatch run until a timeline read shows autoMergeRequest null on H1",
+    intervalMs: SAMPLE_INTERVAL_SECONDS * 1000,
+    bound: "reporting",
+    probe: async () => disabledProbe((await readTimeline(pr)).pull),
+  });
+  waits.push(disabledWait.wait);
+  const approval = await approveWhenAllowed(readLog(log), () => run("owned.approve", ["gh", "pr", "review", String(pr), "--repo", REPO, "--approve"], { log }));
+  if (!approval.approved) return conclude("the approval was not made: the second owned dispatch did not leave the request disabled on H1", evalOwned(readLog(log)), waits, {}, log);
+  if (approval.record.exit_code !== 0) return conclude("the owner's approval command failed", evalOwned(readLog(log)), waits, {}, log);
   const approved = await waitFor<number>({
     name: "owned:approval-visible",
     measures: "seconds from the completion of the approval command until a reviews read lists an APPROVED review by donbeave on H1",
@@ -814,7 +807,7 @@ async function mOwned(): Promise<MResult> {
     bound: "reporting",
     probe: async () => {
       const rec = await readReviews(pr);
-      return { done: pagesOf(parse(rec)).some((review) => ownerReview(review, head1, "APPROVED")), value: Date.parse(rec.at), ended_by: "a reviews read listed the approval" };
+      return { ...reviewVisibleProbe(pagesOf(parse(rec)), head1, "APPROVED"), value: Date.parse(rec.at) };
     },
   });
   waits.push(approved.wait);
@@ -833,7 +826,7 @@ async function mOwned(): Promise<MResult> {
     bound: "reporting",
     probe: async () => {
       const rec = await readReviews(pr);
-      return { done: pagesOf(parse(rec)).some((review) => ownerReview(review, head1, "DISMISSED")), value: Date.parse(rec.at), ended_by: "a reviews read listed the dismissal" };
+      return { ...reviewVisibleProbe(pagesOf(parse(rec)), head1, "DISMISSED"), value: Date.parse(rec.at) };
     },
   });
   waits.push(dismissed.wait);
@@ -935,9 +928,9 @@ async function suiteWait(name: string, listingTag: string, detailTag: string, be
   let foundId: number | null = null;
   const wait = await waitPropagation(`${name}:rule-suite-visible`, "seconds until the rule-suite listing for refs/heads/tap-experiment shows a suite with the exact before and attempted SHA; GitHub propagation, not queueing", async () => {
     const listed = await list(`poll.${name}.suites`, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`), { log: "polls" });
-    const suite = flatten(parse(listed)).map(obj).find((entry) => entry.ref === `refs/heads/${BASE_BRANCH}` && entry.before_sha === before && entry.after_sha === after);
-    if (suite !== undefined) foundId = Number(suite.id);
-    return suite !== undefined;
+    const found = suiteProbe(flatten(parse(listed)).map(obj), before, after);
+    if (found.value !== null) foundId = found.value;
+    return found.done;
   });
   await list(listingTag, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`));
   if (foundId !== null) await api(detailTag, repoPath(`rulesets/rule-suites/${foundId}`));

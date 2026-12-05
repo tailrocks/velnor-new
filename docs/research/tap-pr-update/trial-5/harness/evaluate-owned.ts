@@ -30,8 +30,12 @@ export function timelineReads(cmds: CommandRecord[]): Read[] {
     .sort((a, b) => a.at - b.at);
 }
 
+export function isCounted(pull: Obj): boolean {
+  return typeof pull.mergeStateStatus === "string" && pull.mergeStateStatus !== "UNKNOWN";
+}
+
 export function countedReads(reads: Read[]): Read[] {
-  return reads.filter((read) => read.pull.mergeStateStatus !== "UNKNOWN");
+  return reads.filter((read) => isCounted(read.pull));
 }
 
 export function windowReads(counted: Read[], start: number, end: number): Read[] {
@@ -156,8 +160,9 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
   out.p1_base_unchanged = pred("the tap-experiment ref read at the start and at the end of the first window returns the same SHA and it is the only parent of H1", src(cmds, "owned.base", "owned-1.head-commit"), baseUnchanged(bases, start1, end1, commit1, head1), at);
 
   const completion2 = completionOf(cmds, "owned-2");
-  const afterDisable = reads.find((read) => read.at >= completion2);
-  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) run concluded success and recorded path none and no new commit, the head is H1, and a timeline read that started after the run completed shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), obj(J(cmds, "dispatch.owned-2.run")).conclusion === "success" && rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && afterDisable !== undefined && afterDisable.pull.autoMergeRequest === null, at);
+  const approveAt = Date.parse(latest(cmds, "owned.approve")?.at ?? "");
+  const disabledReads = reads.filter((read) => read.at >= completion2 && (Number.isNaN(approveAt) || read.at < approveAt));
+  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) run concluded success and recorded path none and no new commit, the head is H1, and at least one timeline read that started after the run completed and before the approval shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), obj(J(cmds, "dispatch.owned-2.run")).conclusion === "success" && rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && disabledReads.some((read) => read.pull.autoMergeRequest === null), at);
 
   const approve = latest(cmds, "owned.approve");
   const approvedAt = approve?.exit_code === 0 ? Date.parse(approve.finished_at) : Number.NaN;
