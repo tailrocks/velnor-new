@@ -49,12 +49,6 @@ pub(super) enum Service {
     Closed,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Bearer {
-    Fresh,
-    Lapsed,
-}
-
 pub(super) struct Live {
     pub(super) service: Service,
     pub(super) binding: RepositoryConnection,
@@ -76,7 +70,6 @@ pub(super) struct Live {
     pub(super) close_history: CloseHistory,
     pub(super) admin_due: Instant,
     renewal: Duration,
-    bearer: Bearer,
 }
 
 impl Pending {
@@ -113,7 +106,6 @@ impl Pending {
             close_history: CloseHistory::Untried,
             admin_due: self.admin_at + renewal,
             renewal,
-            bearer: Bearer::Fresh,
         })
     }
 
@@ -162,10 +154,6 @@ impl Live {
         self.ack_refusals = self.ack_refusals.saturating_add(1);
     }
 
-    pub(super) fn bearer_lapsed(&self) -> bool {
-        self.bearer == Bearer::Lapsed
-    }
-
     pub(super) fn pollable(&self) -> bool {
         self.service == Service::Serving && !self.polling && !self.refreshing
     }
@@ -176,11 +164,6 @@ impl Live {
 
     pub(super) fn renewed(&mut self, now: Instant, admin: Option<Admin>) {
         self.refreshing = false;
-        self.bearer = if admin.is_some() {
-            Bearer::Fresh
-        } else {
-            Bearer::Lapsed
-        };
         match admin {
             Some(admin) => {
                 self.admin = admin;
