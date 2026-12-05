@@ -17,12 +17,12 @@ use super::{Context, Shutdown, TICK, blocking, host_toml_sha256};
 use crate::config::HostConfig;
 use crate::error::HostError;
 use crate::launch_blocking::ListenFault;
-use crate::rust_runner::{HostHold, ReservationId, RustRunnerLauncher};
+use crate::rust_runner::{GuestUser, HostHold, ReservationId, RustRunnerLauncher};
 
 const STARTUP_RETRY: Duration = Duration::from_secs(30);
 
 pub(super) enum Started {
-    Ready(Vec<Live>, HostHold, Vec<ReservationId>),
+    Ready(Vec<Live>, HostHold, Vec<ReservationId>, GuestUser),
     Shutdown,
     ConfigChanged,
 }
@@ -53,7 +53,7 @@ fn renew_held(step: Step, admin_age: Duration) -> Option<usize> {
 
 enum Done {
     Held(HostHold),
-    Machine,
+    Machine(GuestUser),
     Swept(Vec<ReservationId>),
     Set(usize, Admin, i64),
     Renewed(usize, Admin),
@@ -101,8 +101,13 @@ pub(super) async fn start(
     shutdown: &mut Shutdown<'_>,
 ) -> Result<Started, ListenFault> {
     let mut pending = pending_connections(config, pats)?;
-    let (mut store_lock, mut machine, mut swept) = (None, false, None);
-    while let Some(step) = next_step(&pending, store_lock.is_some(), machine, swept.is_some()) {
+    let (mut store_lock, mut guest, mut swept) = (None, None, None);
+    while let Some(step) = next_step(
+        &pending,
+        store_lock.is_some(),
+        guest.is_some(),
+        swept.is_some(),
+    ) {
         if config_changed(cx) {
             close_pending(&pending).await;
             return Ok(Started::ConfigChanged);
@@ -114,7 +119,7 @@ pub(super) async fn start(
         match outcome.value {
             Some(Ok(done)) => match done {
                 Done::Held(acquired) => store_lock = Some(acquired),
-                Done::Machine => machine = true,
+                Done::Machine(user) => guest = Some(user),
                 Done::Swept(wedged) => swept = Some(wedged),
                 Done::Set(index, admin, id) => {
                     pending[index].set = Some((admin, id));
@@ -147,26 +152,8 @@ pub(super) async fn start(
             close_pending(&pending).await;
             return Ok(Started::Shutdown);
         }
-        if held {
-            let retry_at = Instant::now() + STARTUP_RETRY;
-            while Instant::now() < retry_at {
-                let wait = guarded(
-                    cx,
-                    shutdown,
-                    Phase::Startup,
-                    tokio::time::sleep(TICK),
-                    false,
-                )
-                .await;
-                if wait.stopped {
-                    close_pending(&pending).await;
-                    return Ok(Started::Shutdown);
-                }
-                if config_changed(cx) {
-                    close_pending(&pending).await;
-                    return Ok(Started::ConfigChanged);
-                }
-            }
+        if held && let Some(exit) = retry_pause(cx, shutdown, &pending).await {
+            return Ok(exit);
         }
     }
     let mut live = Vec::with_capacity(pending.len());
@@ -174,7 +161,40 @@ pub(super) async fn start(
         live.push(connection.into_live()?);
     }
     let store_lock = store_lock.ok_or(HostError::Config)?;
-    Ok(Started::Ready(live, store_lock, swept.unwrap_or_default()))
+    let guest = guest.ok_or(HostError::Config)?;
+    Ok(Started::Ready(
+        live,
+        store_lock,
+        swept.unwrap_or_default(),
+        guest,
+    ))
+}
+
+async fn retry_pause(
+    cx: &Context,
+    shutdown: &mut Shutdown<'_>,
+    pending: &[Pending],
+) -> Option<Started> {
+    let retry_at = Instant::now() + STARTUP_RETRY;
+    while Instant::now() < retry_at {
+        let wait = guarded(
+            cx,
+            shutdown,
+            Phase::Startup,
+            tokio::time::sleep(TICK),
+            false,
+        )
+        .await;
+        if wait.stopped {
+            close_pending(pending).await;
+            return Some(Started::Shutdown);
+        }
+        if config_changed(cx) {
+            close_pending(pending).await;
+            return Some(Started::ConfigChanged);
+        }
+    }
+    None
 }
 
 fn config_changed(cx: &Context) -> bool {
@@ -248,7 +268,7 @@ fn prepare(
         Step::Machine => Box::new(move || {
             launcher
                 .ensure_machine()
-                .map(|_| Done::Machine)
+                .map(Done::Machine)
                 .map_err(Into::into)
         }),
         Step::Sweep => Box::new(move || launcher.sweep().map(Done::Swept).map_err(Into::into)),

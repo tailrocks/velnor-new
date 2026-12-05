@@ -10,10 +10,17 @@ use anyhow::{Context, Result, anyhow, bail};
 use super::refetch::{Refetch, refetch};
 use super::{locked, refs};
 use crate::broker::facts::{CommitId, TrustedFacts};
-use crate::broker::git::{fetch_env, git, git_args, output};
+use crate::broker::git::{fetch_env, git, git_args, has_commit, output};
 use crate::broker::repair::drop_broken_refs;
 use crate::broker::transfer::{Transfer, fetch_trusted};
 use crate::broker::trusted::TrustedRef;
+
+enum Ancestry {
+    Yes,
+    No,
+    Absent,
+    Broken(String),
+}
 
 enum Blob {
     Readable,
@@ -33,9 +40,36 @@ async fn tip(mirror: &Path) -> Result<CommitId> {
     Ok(CommitId::try_from(found.stdout.trim().to_owned())?)
 }
 
-async fn is_ancestor(mirror: &Path, pin: &CommitId, tip: &CommitId) -> bool {
+async fn is_ancestor(mirror: &Path, pin: &CommitId, tip: &CommitId) -> Ancestry {
+    if !has_commit(mirror, pin.as_str()).await {
+        return Ancestry::Absent;
+    }
     let args = ["merge-base", "--is-ancestor", pin.as_str(), tip.as_str()];
-    git(&git_args(Some(mirror), &args), &[]).await.is_ok()
+    match output(&git_args(Some(mirror), &args), None).await {
+        Ok(found) => match found.code {
+            Some(0) => Ancestry::Yes,
+            Some(1) => Ancestry::No,
+            _ => Ancestry::Broken(found.stderr),
+        },
+        Err(error) => Ancestry::Broken(format!("{error:#}")),
+    }
+}
+
+async fn repair(
+    mirror: &Path,
+    clone_url: &str,
+    trusted: &TrustedRef,
+    pin: &CommitId,
+    env: &[(OsString, OsString)],
+) -> Result<()> {
+    refetch(mirror, clone_url, Refetch::Pin(trusted), env)
+        .await
+        .with_context(|| {
+            format!(
+                "setup-velnor: repair the mirror for the pin {}",
+                pin.as_str()
+            )
+        })
 }
 
 async fn blob(mirror: &Path, pin: &CommitId, path: &str) -> Blob {
@@ -71,27 +105,30 @@ async fn verify(
     fetch_trusted(mirror, clone_url, trusted, env, Transfer::Incremental)
         .await
         .with_context(|| format!("fetch {}", trusted.remote()))?;
-    let tip = tip(mirror).await?;
-    if !is_ancestor(mirror, pin, &tip).await {
-        bail!(
+    let mut verdict = is_ancestor(mirror, pin, &tip(mirror).await?).await;
+    if matches!(verdict, Ancestry::Broken(_) | Ancestry::Absent) {
+        repair(mirror, clone_url, trusted, pin, env).await?;
+        verdict = is_ancestor(mirror, pin, &tip(mirror).await?).await;
+    }
+    match verdict {
+        Ancestry::Yes => {}
+        Ancestry::No | Ancestry::Absent => bail!(
             "setup-velnor: the pin {} is not reachable from {}",
             pin.as_str(),
             trusted.remote()
-        );
+        ),
+        Ancestry::Broken(stderr) => bail!(
+            "setup-velnor: the pin {} could not be checked against {} after one repair of the mirror: {stderr}",
+            pin.as_str(),
+            trusted.remote()
+        ),
     }
     match blob(mirror, pin, path).await {
         Blob::Readable => return Ok(()),
         Blob::Absent => return Err(absent(pin, path)),
         Blob::Missing => {}
     }
-    refetch(mirror, clone_url, Refetch::Pin(trusted), env)
-        .await
-        .with_context(|| {
-            format!(
-                "setup-velnor: repair the mirror for the pin {}",
-                pin.as_str()
-            )
-        })?;
+    repair(mirror, clone_url, trusted, pin, env).await?;
     match blob(mirror, pin, path).await {
         Blob::Readable => Ok(()),
         Blob::Absent => Err(absent(pin, path)),

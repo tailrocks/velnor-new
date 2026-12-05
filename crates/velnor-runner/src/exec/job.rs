@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::adapter::AdapterRegistry;
+use super::adapter::{AdapterRegistry, Stuck};
 use super::cancel::Groups;
 use super::commands;
 use super::context::{JobContext, StepEntry};
@@ -24,6 +24,8 @@ use crate::job_message::{ActionStep, AgentJobRequestMessage};
 
 mod environment;
 
+const STUCK_LINE: &str = "a native step left a worker running past the cancellation grace; the job ends without running further steps";
+
 pub(super) struct Job<'a> {
     pub(super) options: &'a RunOptions,
     pub(super) adapters: &'a AdapterRegistry,
@@ -31,6 +33,7 @@ pub(super) struct Job<'a> {
     pub(super) ctx: JobContext,
     pub(super) message: &'a AgentJobRequestMessage,
     pub(super) cancel: JobCancel,
+    pub(super) stuck: Stuck,
     status: JobStatus,
 }
 
@@ -81,6 +84,7 @@ pub async fn run_job(
                     options,
                     adapters,
                     cancel,
+                    stuck: Stuck::new(),
                     groups: Groups::new(ctx.tracking()),
                     ctx,
                     status: JobStatus::Success,
@@ -117,6 +121,10 @@ impl Job<'_> {
             let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
             let record = self.run_step(number, step, out).await;
             run.steps.push(record);
+            if self.stuck.is_set() {
+                self.abandon(index + 1, out, run).await;
+                break;
+            }
         }
         self.collect_outputs(out, run).await;
         self.collect_environment_url(out, run).await;
@@ -126,6 +134,28 @@ impl Job<'_> {
             JobStatus::Failure => JobResult::Failed,
             JobStatus::Cancelled => JobResult::Cancelled,
         };
+    }
+
+    async fn abandon(&mut self, from: usize, out: &mut Output<'_>, run: &mut JobRun) {
+        out.message(STUCK_LINE);
+        self.status = JobStatus::Cancelled;
+        let env = self.ctx.base_env();
+        for (index, step) in self.message.steps.iter().enumerate().skip(from) {
+            let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+            out.enter(number);
+            let name = out.masker.mask(&step_name(step, &env).await).into_owned();
+            out.sink.step_finished(number, StepResult::Skipped);
+            let record = StepRecord {
+                number,
+                context_id: context_id(step).map(str::to_owned),
+                name,
+                outcome: StepResult::Skipped,
+                conclusion: StepResult::Skipped,
+                summary_path: None,
+            };
+            self.settle(&record, Vec::new());
+            run.steps.push(record);
+        }
     }
 
     async fn collect_outputs(&mut self, out: &mut Output<'_>, run: &mut JobRun) {

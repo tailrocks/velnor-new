@@ -97,7 +97,7 @@
     {
       "description": "The alint pin is a reviewed policy pin; changes need policy review.",
       "matchManagers": ["mise"],
-      "matchPackageNames": ["asamarts/alint", "github:asamarts/alint"],
+      "matchPackageNames": ["tailrocks/alint", "github:tailrocks/alint"],
       "labels": ["dependencies", "policy-review"]
     }
   ],
