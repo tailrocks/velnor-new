@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -14,14 +15,18 @@ use velnor_rust::reduce_metadata;
 use crate::error::CiError;
 
 const TOOLCHAIN: &str = "RUSTUP_TOOLCHAIN";
-const PROGRAM_VARIABLES: &[&str] = &[
-    "RUSTC_WRAPPER",
-    "RUSTC_WORKSPACE_WRAPPER",
-    "CARGO_BUILD_RUSTC_WRAPPER",
-    "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER",
-    "CARGO_BUILD_RUSTC",
-    "RUSTC",
+const KEPT_VARIABLES: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "LANG",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "MBX_CACHE_DIR",
 ];
+const KEPT_PREFIXES: &[&str] = &["LC_", "MISE_", "XDG_", "VELNOR_MBX_"];
 
 pub(super) struct Workspaces {
     pub(super) metadata: BTreeMap<RepoPath, RustMetadata>,
@@ -38,6 +43,13 @@ struct Listing {
 struct Listed {
     name: String,
     version: String,
+}
+
+fn kept(name: &OsStr) -> bool {
+    name.to_str().is_some_and(|name| {
+        KEPT_VARIABLES.contains(&name)
+            || KEPT_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+    })
 }
 
 pub(super) fn read(top: &Path, roots: &[String]) -> Result<Workspaces, CiError> {
@@ -71,11 +83,9 @@ pub(super) fn read(top: &Path, roots: &[String]) -> Result<Workspaces, CiError> 
             .arg("--manifest-path")
             .arg(repository.join(&manifest))
             .current_dir(&repository)
+            .env_clear()
+            .envs(std::env::vars_os().filter(|(name, _)| kept(name)))
             .env(TOOLCHAIN, &toolchain);
-        for variable in PROGRAM_VARIABLES.iter().copied() {
-            command.env_remove(variable);
-        }
-        command.env_remove(super::release::RECOVERY_TOKEN_VARIABLE);
         let output = command
             .output()
             .map_err(|e| CiError::new(format!("cannot run cargo metadata for {manifest}: {e}")))?;

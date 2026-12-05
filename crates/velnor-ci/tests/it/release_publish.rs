@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use velnor_ci::publish::publish;
 
 use crate::release_fake::{
-    BOT, FakeReleases, INTRUDER, Intrusion, Moment, SUMS, TAG, all_files, published_digests,
+    BOT, FakeReleases, INTRUDER, Intrusion, Moment, SUMS, TAG, all_files, name, published_digests,
     request,
 };
 use crate::support::repo;
@@ -67,6 +67,27 @@ fn release_publish_uploads_every_file_and_un_drafts_only_the_app_draft() {
     assert!(!fake.is_draft(id));
     assert_eq!(fake.assets(id), published_digests());
     untouched(&fake, other);
+}
+
+#[test]
+fn release_publish_uses_the_configured_app_author() {
+    for (app, other) in [
+        ("velnor-release", "jackin-release"),
+        ("jackin-release", "velnor-release"),
+    ] {
+        let mut configured = request(&all_files());
+        configured.app = name(app);
+        let fake = FakeReleases::new();
+        let id = fake.release(TAG, true, &format!("{app}[bot]"), "Bot");
+        assert!(publish(&fake, &repo(), &configured).is_ok(), "{app}");
+        assert!(!fake.is_draft(id), "{app}");
+        assert_eq!(fake.assets(id), published_digests(), "{app}");
+
+        let fake = FakeReleases::new();
+        let foreign = fake.release(TAG, true, &format!("{other}[bot]"), "Bot");
+        assert!(publish(&fake, &repo(), &configured).is_err(), "{app}");
+        untouched(&fake, foreign);
+    }
 }
 
 #[test]
