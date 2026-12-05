@@ -2,12 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::escape::inert;
-use crate::github::{
-    ApiJobs, ApiMergeGroupRun, ApiPage, GitHub, Repo, merge_group_runs_path, parse, run_jobs_path,
-};
+use crate::github::{ApiMergeGroupRun, ApiPage, GitHub, Repo, merge_group_runs_path, parse};
 use crate::merge_group_lock::{LockChange, lock_change};
-
-const JOB_PAGES: u32 = 5;
+use crate::run_verdict::required_job_passed;
 
 #[derive(Debug)]
 pub struct Context {
@@ -101,26 +98,4 @@ pub fn skip_push(github: &impl GitHub, context: &Context) -> SkipPush {
             inert(&why)
         )),
     }
-}
-
-fn required_job_passed(github: &impl GitHub, repo: &Repo, run: u64, name: &str) -> bool {
-    for page in 1..=JOB_PAGES {
-        let Ok(body) = github.get(&run_jobs_path(repo, run, page)) else {
-            return false;
-        };
-        let Ok(jobs) = parse::<ApiJobs>(&body, "jobs") else {
-            return false;
-        };
-        if jobs
-            .jobs
-            .iter()
-            .any(|job| job.name == name && job.conclusion.as_deref() == Some("success"))
-        {
-            return true;
-        }
-        if jobs.jobs.len() < 100 {
-            return false;
-        }
-    }
-    false
 }

@@ -13,6 +13,7 @@ use crate::support::{
 
 mod jobs;
 mod runs;
+mod verdict;
 
 fn job_with(steps: &[(&str, &str, &str)]) -> velnor_ci::github::ApiJob {
     let steps: Vec<String> = steps

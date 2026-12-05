@@ -189,3 +189,17 @@ fn dead_pid_candidate(name: &str, prefix: &str) -> Option<i32> {
 fn is_running(pid: i32) -> bool {
     kill(Pid::from_raw(pid), None) != Err(Errno::ESRCH)
 }
+
+pub(crate) fn required_jobs(entries: &[(&str, &str)]) -> String {
+    let jobs: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .map(|(index, (name, conclusion))| {
+            serde_json::json!({
+                "id": index + 1, "name": name, "conclusion": conclusion,
+                "created_at": "2026-11-01T00:00:00Z"
+            })
+        })
+        .collect();
+    serde_json::json!({ "total_count": jobs.len(), "jobs": jobs }).to_string()
+}

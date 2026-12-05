@@ -76,6 +76,7 @@ pub mod required;
 pub mod resolve_qualification;
 pub mod restored_units;
 pub mod rulesets;
+pub mod run_verdict;
 pub mod runner_drift;
 pub mod runner_drift_bug;
 pub mod scope;

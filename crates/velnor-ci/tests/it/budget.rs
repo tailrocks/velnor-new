@@ -233,6 +233,7 @@ fn budget_command(dir: &std::path::Path, api: &str) -> std::process::Output {
         .current_dir(dir)
         .env("GITHUB_API_URL", api)
         .env("GITHUB_TOKEN", "recorded")
+        .env_remove("VELNOR_REQUIRED_CHECK")
         .env_remove("GITHUB_RUN_ID")
         .env_remove("GITHUB_STEP_SUMMARY");
     command.output().unwrap_or_else(|e| unreachable!("{e}"))
@@ -248,13 +249,18 @@ fn the_command_measures_the_successful_first_attempts_and_names_the_slow_job() {
     let empty = serde_json::json!({"total_count": 0, "workflow_runs": []}).to_string();
     for query in ["event=push&branch=main", "event=schedule"] {
         responses.insert(
-            format!("/repos/tailrocks/velnor-new/actions/workflows/ci.yml/runs?status=success&{query}&per_page=100&page=1"),
+            format!("/repos/tailrocks/velnor-new/actions/workflows/ci.yml/runs?status=completed&{query}&per_page=100&page=1"),
             empty.clone(),
         );
     }
     responses.insert(
-        "/repos/tailrocks/velnor-new/actions/workflows/ci.yml/runs?status=success&event=pull_request&per_page=100&page=1".to_owned(),
+        "/repos/tailrocks/velnor-new/actions/workflows/ci.yml/runs?status=completed&event=pull_request&per_page=100&page=1".to_owned(),
         listing(),
+    );
+    responses.insert(
+        "/repos/tailrocks/velnor-new/actions/runs/1/jobs?filter=latest&per_page=100&page=1"
+            .to_owned(),
+        crate::support::required_jobs(&[("Required", "failure")]),
     );
     responses.insert(
         "/repos/tailrocks/velnor-new/actions/runs/2".to_owned(),
