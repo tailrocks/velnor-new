@@ -122,7 +122,7 @@ fn mise_action_refuses_a_path_entry_that_climbs_out_of_the_store() -> Result<()>
         let directory = world.store.join("outside-bin");
         std::fs::create_dir_all(&directory).context("create the sibling directory")?;
         resolved = canonical(&directory);
-        Ok(world.data_dir().join("../../outside-bin"))
+        Ok(world.data_dir().join("../../../outside-bin"))
     })?;
     refused_entry(&ran, &entry, &resolved);
     Ok(())
