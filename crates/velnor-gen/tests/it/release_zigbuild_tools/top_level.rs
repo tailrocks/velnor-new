@@ -5,9 +5,20 @@ use super::{BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ROWS, change, fixture, workflo
 use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 use velnor_gen::{GenerateError, expected_files};
 
+/// One refusal case: tool, its fixture, the pinned key to add, the lock row to
+/// rekey from and to, and the keys the refusal must name.
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
 #[test]
 fn a_top_level_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResult {
-    let cases: [(&str, &str, &str, &str, &str, &[&str]); 2] = [
+    let cases: [Case; 2] = [
         (
             "zig",
             ZIG,
