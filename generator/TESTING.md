@@ -49,7 +49,9 @@ Row 17 is the last line of `profile.default`. It applies to every test that no e
 
 ## Samples
 
-A sample is a folder `samples/<name>/` with `view/` (the files the generator reads), `manifests.txt` (the tracked `Cargo.toml` and `Cargo.lock` paths, and the tracked files under the `inputs` of an `[[image]]`), `symlinks.txt` (the tracked symbolic links, which may be empty but must be a regular file), `cargo-metadata/<root>.json` (recorded output) and `expected/` (the files the generator must write). A sample without `symlinks.txt` is rejected, and a sample that records a symbolic link where the generator reads a file is rejected too, because a live checkout with that link is refused. A symbolic link at a Rust source path is the exception: the generator does not read it, and the crate that holds it is selected by any change, because the file it points at is unknown.
+A sample is a folder `samples/<name>/` with `view/` (the files the generator reads), `manifests.txt` (the tracked `Cargo.toml` and `Cargo.lock` paths, the tracked files under the `inputs` of an `[[image]]`, and the `build_setup` script of each `[[binaries]]` entry of `.velnor/release.toml`, recorded as a path only and never copied into `view/`), `symlinks.txt` (the tracked symbolic links, which may be empty but must be a regular file), `cargo-metadata/<root>.json` (recorded output) and `expected/` (the files the generator must write). A sample without `symlinks.txt` is rejected, and a sample that records a symbolic link where the generator reads a file is rejected too, because a live checkout with that link is refused. A symbolic link at a Rust source path is the exception: the generator does not read it, and the crate that holds it is selected by any change, because the file it points at is unknown.
+
+Recording refuses a `build_setup` script that is a symbolic link or a submodule, because the record stores neither a submodule nor the content of a script.
 
 Record a sample from a real checkout. Never type one by hand.
 
