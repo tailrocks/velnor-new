@@ -109,13 +109,14 @@ fn a_branch_job_whose_fetch_errors_after_its_commit_arrived_needs_no_refetch() -
         &work,
         &["push", "-q", &upstream, &format!("{next}:refs/heads/x/y")],
     )?;
+    wrapper_env(
+        &rig.root,
+        "case \" $* \" in\n\
+         *\" --refetch \"*) echo refetch-injected >&2; exit 128;;\n\
+         esac\n",
+    )?;
     let (scratch, ran) = on_branch("x/y", &next)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, next);
-    assert_eq!(
-        rig.refetches(),
-        0,
-        "a fetch that failed after the commit arrived was repeated by a refetch"
-    );
     Ok(())
 }
