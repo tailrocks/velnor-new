@@ -185,6 +185,14 @@ pub enum ReleaseError {
         file: String,
         key: String,
     },
+    CargoEnvControl {
+        file: String,
+        name: String,
+    },
+    CargoAliasNotAllowed {
+        file: String,
+        alias: String,
+    },
     SymlinkOnCargoConfigPath {
         root: String,
         path: String,

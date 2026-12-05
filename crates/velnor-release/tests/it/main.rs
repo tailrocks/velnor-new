@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-mod app_slug;
 mod budget_sum;
 mod bundle_hazards;
 mod cargo_features;
@@ -33,6 +32,7 @@ mod release_versions;
 mod shipped_crates;
 mod sources;
 mod symlinks;
+mod tag_push_cargo_config;
 mod tags;
 mod target;
 mod token_hardening;

@@ -3,12 +3,12 @@
 
 use velnor_model::{HelperRelease, PrivateSources, TokenMint};
 use velnor_release::{
-    BinaryFormat, BinaryPlan, BuildPath, ReleasePlan, ReleaseTarget, ZigbuildTools,
+    BinaryFormat, BinaryPlan, BuildPath, ReleaseCargo, ReleasePlan, ReleaseTarget, ZigbuildTools,
 };
 
 use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
-use crate::release::{FROM_A_PASSED_PUSH, GATE_IS_READY};
+use crate::release::{FROM_A_PUSH, GATE_IS_READY};
 use crate::release_assets::{
     STAGE_SHELL, archive_packaging, asset, bind_version, read_version, selection, uploaded,
     versioned,
@@ -96,7 +96,7 @@ pub(crate) fn behind_the_gate(id: String, binary: &BinaryPlan, needs: Vec<String
         id,
         needs: all,
         condition: Some(expression(&format!(
-            "{GATE_IS_READY} && {FROM_A_PASSED_PUSH} && needs.tag.outputs.{} != ''",
+            "{GATE_IS_READY} && {FROM_A_PUSH} && needs.tag.outputs.{} != ''",
             binary.package
         ))),
         ..RenderedJob::default()
@@ -130,6 +130,19 @@ fn build(
             },
         ),
         ..behind_the_gate(build_id(&binary.package, platform), binary, Vec::new())
+    }
+}
+
+fn build_command(requests: Option<&str>, zigbuild: bool) -> String {
+    let subcommand = if zigbuild {
+        ReleaseCargo::Zigbuild
+    } else {
+        ReleaseCargo::Build
+    }
+    .subcommand();
+    match requests {
+        Some(requests) => format!("mise exec {requests} -- cargo {subcommand}"),
+        None => format!("cargo {subcommand}"),
     }
 }
 
@@ -191,11 +204,7 @@ pub(crate) fn build_steps(
     if let Some(requests) = &selected {
         steps.push(install_zigbuild_tools(requests));
     }
-    let cargo = match (&selected, zigbuild) {
-        (Some(requests), _) => format!("mise exec {requests} -- cargo zigbuild"),
-        (None, true) => "cargo zigbuild".to_owned(),
-        (None, false) => "cargo build".to_owned(),
-    };
+    let cargo = build_command(selected.as_deref(), zigbuild);
     steps.push(command(
         format!("Add the {triple} target"),
         format!("rustup target add {triple}"),

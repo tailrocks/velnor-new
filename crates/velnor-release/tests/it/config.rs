@@ -376,3 +376,6 @@ fn a_profile_must_be_a_plain_cargo_profile_name() {
 
 #[path = "config_build_setup.rs"]
 mod build_setup;
+
+#[path = "config_app_slug.rs"]
+mod app_slug;

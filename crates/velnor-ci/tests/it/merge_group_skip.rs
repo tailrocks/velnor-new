@@ -4,8 +4,9 @@
 use serde_json::json;
 use velnor_ci::github::{compare_path, merge_group_runs_path, run_jobs_path};
 use velnor_ci::merge_group::{Context, skip_push};
+use velnor_ci::run_verdict::RequiredCheck;
 
-use crate::support::{FakeGitHub, repo};
+use crate::support::{FakeGitHub, repo, required_jobs_total};
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const BEFORE: &str = "89abcdef0123456789abcdef0123456789abcdef";
@@ -17,15 +18,8 @@ fn context() -> Context {
         repository: "tailrocks/velnor-new".to_owned(),
         sha: SHA.to_owned(),
         workflow_ref: WORKFLOW_REF.to_owned(),
-        required: None,
+        required: RequiredCheck::named(None),
         before: BEFORE.to_owned(),
-    }
-}
-
-fn with_required() -> Context {
-    Context {
-        required: Some("Required".to_owned()),
-        ..context()
     }
 }
 
@@ -66,7 +60,14 @@ fn unchanged_lock(fake: &mut FakeGitHub) {
 fn fake(body: &str) -> FakeGitHub {
     let mut fake = FakeGitHub::default();
     fake.respond(merge_group_runs_path(&repo(), "ci.yml", SHA), body);
+    fake.required_success(&repo(), 1);
     unchanged_lock(&mut fake);
+    fake
+}
+
+fn run_with(conclusion: &str, jobs_body: &str) -> FakeGitHub {
+    let mut fake = fake(&runs(&[("merge_group", SHA, "completed", conclusion)]));
+    fake.respond(run_jobs_path(&repo(), 1, 1), jobs_body);
     fake
 }
 
@@ -78,13 +79,9 @@ fn a_successful_merge_group_run_of_this_workflow_on_this_commit_skips() {
 }
 
 #[test]
-fn only_a_completed_successful_merge_group_run_on_exactly_this_commit_counts() {
+fn only_a_merge_group_run_on_exactly_this_commit_counts() {
     let other = "f".repeat(40);
     for entry in [
-        ("merge_group", SHA, "completed", "failure"),
-        ("merge_group", SHA, "completed", "cancelled"),
-        ("merge_group", SHA, "completed", "skipped"),
-        ("merge_group", SHA, "in_progress", ""),
         ("merge_group", other.as_str(), "completed", "success"),
         ("push", SHA, "completed", "success"),
         ("pull_request", SHA, "completed", "success"),
@@ -93,6 +90,64 @@ fn only_a_completed_successful_merge_group_run_on_exactly_this_commit_counts() {
         assert!(!result.skip, "{entry:?}");
     }
     assert!(!skip_push(&fake(&runs(&[])), &context()).skip);
+}
+
+#[test]
+fn the_conclusion_of_the_run_never_decides_only_its_required_job_does() {
+    let passed = jobs(&[("Cache", "failure"), ("Required", "success")]);
+    for conclusion in [
+        "success",
+        "failure",
+        "cancelled",
+        "skipped",
+        "timed_out",
+        "neutral",
+    ] {
+        let result = skip_push(&run_with(conclusion, &passed), &context());
+        assert!(result.skip, "{conclusion}: {}", result.note);
+    }
+    let refused = [
+        jobs(&[("Required", "failure"), ("Cache", "success")]),
+        jobs(&[("Required", "skipped"), ("rust-root", "success")]),
+        jobs(&[("Required (ignored event)", "success")]),
+        jobs(&[("Required", "success"), ("Required", "failure")]),
+        jobs(&[("Required", "failure"), ("Required", "success")]),
+        jobs(&[]),
+    ];
+    for conclusion in ["success", "failure", "cancelled"] {
+        for body in &refused {
+            assert!(
+                !skip_push(&run_with(conclusion, body), &context()).skip,
+                "{conclusion}: {body}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_jobs_total_that_is_too_low_never_hides_a_failed_required_job_on_a_later_page() {
+    let first: Vec<(String, &str)> = (0..99).map(|n| (format!("job-{n}"), "success")).collect();
+    let mut entries: Vec<(&str, &str)> = first.iter().map(|(n, c)| (n.as_str(), *c)).collect();
+    entries.push(("Required", "success"));
+    let mut github = run_with("failure", &jobs(&[]));
+    github.respond(
+        run_jobs_path(&repo(), 1, 1),
+        &required_jobs_total(&entries, 100),
+    );
+    github.respond(
+        run_jobs_path(&repo(), 1, 2),
+        &required_jobs_total(&[("Required", "failure")], 100),
+    );
+    assert!(!skip_push(&github, &context()).skip);
+}
+
+#[test]
+fn the_required_check_name_comes_from_the_context() {
+    let named = jobs(&[("Gate", "success"), ("Required", "failure")]);
+    let mut gate = context();
+    gate.required = RequiredCheck::named(Some("Gate"));
+    assert!(skip_push(&run_with("failure", &named), &gate).skip);
+    assert!(!skip_push(&run_with("failure", &named), &context()).skip);
 }
 
 #[test]
@@ -108,6 +163,13 @@ fn any_failure_to_find_out_runs_everything() {
     let mut missing = FakeGitHub::default();
     missing.missing(merge_group_runs_path(&repo(), "ci.yml", SHA));
     assert!(!skip_push(&missing, &context()).skip);
+    let mut no_jobs = FakeGitHub::default();
+    no_jobs.respond(
+        merge_group_runs_path(&repo(), "ci.yml", SHA),
+        &runs(&[("merge_group", SHA, "completed", "success")]),
+    );
+    unchanged_lock(&mut no_jobs);
+    assert!(!skip_push(&no_jobs, &context()).skip);
 }
 
 #[test]
@@ -134,27 +196,25 @@ fn only_a_push_with_a_readable_context_asks_the_api() {
 #[test]
 fn a_queue_run_still_going_counts_once_its_required_job_has_succeeded() {
     let body = jobs(&[("Cache", ""), ("Required", "success")]);
-    let result = skip_push(&running(&body), &with_required());
+    let result = skip_push(&running(&body), &context());
     assert!(result.skip, "{}", result.note);
 }
 
 #[test]
 fn a_queue_run_still_going_does_not_count_without_a_succeeded_required_job() {
     let github = running(&jobs(&[("Cache", "success"), ("Required", "")]));
-    assert!(!skip_push(&github, &with_required()).skip);
-    let github = running(&jobs(&[("Required", "failure")]));
-    assert!(!skip_push(&github, &with_required()).skip);
-    let github = running(&jobs(&[("Lint", "success")]));
-    assert!(!skip_push(&github, &with_required()).skip);
-    let github = running(&jobs(&[("Required", "success")]));
     assert!(!skip_push(&github, &context()).skip);
-    assert!(
-        !skip_push(
-            &fake(&runs(&[("merge_group", SHA, "in_progress", "")])),
-            &with_required()
-        )
-        .skip
+    let github = running(&jobs(&[("Required", "failure")]));
+    assert!(!skip_push(&github, &context()).skip);
+    let github = running(&jobs(&[("Lint", "success")]));
+    assert!(!skip_push(&github, &context()).skip);
+    let mut no_jobs = FakeGitHub::default();
+    no_jobs.respond(
+        merge_group_runs_path(&repo(), "ci.yml", SHA),
+        &runs(&[("merge_group", SHA, "in_progress", "")]),
     );
+    unchanged_lock(&mut no_jobs);
+    assert!(!skip_push(&no_jobs, &context()).skip);
 }
 
 #[test]
@@ -164,6 +224,7 @@ fn a_workflow_file_name_may_contain_an_at_sign() {
         merge_group_runs_path(&repo(), "ci@v2.yml", SHA),
         &runs(&[("merge_group", SHA, "completed", "success")]),
     );
+    ci.required_success(&repo(), 1);
     unchanged_lock(&mut ci);
     let mut context = context();
     context.workflow_ref =
@@ -185,33 +246,23 @@ fn runs_with_ids(entries: &[(u64, &str, &str)]) -> String {
 
 #[test]
 fn only_the_latest_merge_group_run_on_this_commit_decides() {
-    let older_passed_newer_failed = fake(&runs_with_ids(&[
+    let mut older_passed_newer_failed = fake(&runs_with_ids(&[
         (1, "completed", "success"),
         (2, "completed", "failure"),
     ]));
+    older_passed_newer_failed.respond(
+        run_jobs_path(&repo(), 2, 1),
+        &jobs(&[("Required", "failure")]),
+    );
     assert!(!skip_push(&older_passed_newer_failed, &context()).skip);
-    let older_failed_newer_passed = fake(&runs_with_ids(&[
+    let mut older_failed_newer_passed = fake(&runs_with_ids(&[
         (2, "completed", "success"),
         (1, "completed", "failure"),
     ]));
+    older_failed_newer_passed.respond(
+        run_jobs_path(&repo(), 1, 1),
+        &jobs(&[("Required", "failure")]),
+    );
+    older_failed_newer_passed.required_success(&repo(), 2);
     assert!(skip_push(&older_failed_newer_passed, &context()).skip);
-}
-
-fn completed_failed_run(jobs_body: &str) -> FakeGitHub {
-    let mut fake = fake(&runs(&[("merge_group", SHA, "completed", "failure")]));
-    fake.respond(run_jobs_path(&repo(), 1, 1), jobs_body);
-    fake
-}
-
-#[test]
-fn a_completed_run_with_a_failed_advisory_job_and_a_succeeded_required_job_skips() {
-    let github = completed_failed_run(&jobs(&[("Required", "success"), ("Cache", "failure")]));
-    let result = skip_push(&github, &with_required());
-    assert!(result.skip, "{}", result.note);
-}
-
-#[test]
-fn a_completed_failed_run_whose_required_job_failed_does_not_skip() {
-    let github = completed_failed_run(&jobs(&[("Required", "failure"), ("Cache", "success")]));
-    assert!(!skip_push(&github, &with_required()).skip);
 }

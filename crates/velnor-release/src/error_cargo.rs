@@ -69,7 +69,7 @@ impl ReleaseError {
             ),
             Self::InvalidAppSlug { value } => write!(
                 f,
-                ".velnor/release.toml: release_app_slug {value:?} must be a GitHub App slug: lowercase letters, digits and single hyphens, at most 64 characters"
+                ".velnor/release.toml: release_app_slug {value:?} must be the slug of a GitHub App of the repository: lowercase letters, digits and single hyphens, at most 64 characters, and not the shared bot github-actions or dependabot"
             ),
             Self::InvalidPrBranchPrefix { root, prefix } => write!(
                 f,
@@ -113,6 +113,14 @@ impl ReleaseError {
             Self::CargoConfigKeyNotAllowed { file, key } => write!(
                 f,
                 "{file}: cargo config key {key} is not on the list known to be harmless while release-plz holds the release App token"
+            ),
+            Self::CargoEnvControl { file, name } => write!(
+                f,
+                "{file}: [env] {name} controls the loader, the toolchain or cargo itself, so it can make the build run a program"
+            ),
+            Self::CargoAliasNotAllowed { file, alias } => write!(
+                f,
+                "{file}: alias {alias} shadows a cargo subcommand the release workflow runs or sets --config, -Z or --target-dir, so it can bring back a refused setting"
             ),
             Self::InvalidPublishTimeout { root, value } => write!(
                 f,
