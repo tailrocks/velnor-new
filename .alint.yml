@@ -312,6 +312,8 @@ rules:
         - "generator/samples/velnor-new/view/.github/workflows/tag-ruleset-drift.yml"
         - "generator/samples/velnor-new/view/.velnor/workflows.toml"
         - "generator/samples/qualification/view/.velnor/workflows.toml"
+        - "generator/samples/nested-generator-root/view/.github/workflows/ci.yml"
+        - "generator/samples/nested-generator-root/view/.github/workflows/rust-cache-trim.yml"
         - "generator/samples/*/expected/**"
     pattern: 'ubuntu-(?:18|20|22|24)\.04|ubuntu-latest'
     level: error

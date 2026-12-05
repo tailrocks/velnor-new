@@ -91,15 +91,9 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
     })
 }
 
-pub(crate) fn cleanup_runner(
-    plan: &WorkflowPlan,
-    runners: velnor_model::ReleaseRunners,
-) -> velnor_model::RunnerLabel {
+pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<velnor_model::RunnerLabel> {
     plan.jobs
         .iter()
         .find(|job| job.id.as_str() == "rust-trim")
-        .map_or_else(
-            || velnor_model::RunnerLabel::fallback(runners, velnor_model::RunnerArch::X64),
-            |job| job.runs_on.clone(),
-        )
+        .map(|job| job.runs_on.clone())
 }
