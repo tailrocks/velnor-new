@@ -9,6 +9,7 @@ mod superblob;
 
 use velnor_ci::macho::{
     Expectation, MachoArch, MachoError, Minos, Report, check, host_runnable, parse_minos,
+    physical_host_arch,
 };
 
 use self::image::{Image, wide};
@@ -115,6 +116,28 @@ fn host_runnable_compares_the_patch_level_of_the_declared_minimum() {
 }
 
 #[test]
+fn a_translated_process_reports_the_physical_architecture_not_the_one_it_runs_as() {
+    for (uname, arm64_capable, physical) in [
+        ("x86_64", Some("1"), "arm64"),
+        ("arm64", Some("1"), "arm64"),
+        ("x86_64", None, "x86_64"),
+        ("x86_64", Some("0"), "x86_64"),
+    ] {
+        assert_eq!(physical_host_arch(uname, arm64_capable), physical);
+    }
+    let eleven = target("11.0");
+    let rosetta = physical_host_arch("x86_64", Some("1"));
+    assert_eq!(
+        host_runnable(MachoArch::Arm64, eleven, rosetta, "15.8.2"),
+        Ok(true)
+    );
+    assert_eq!(
+        host_runnable(MachoArch::X86_64, eleven, rosetta, "15.8.2"),
+        Ok(false)
+    );
+}
+
+#[test]
 fn an_unreadable_host_version_or_architecture_is_refused() {
     let eleven = target("11.0");
     for (host_arch, host_version) in [
@@ -140,10 +163,14 @@ fn an_unreadable_host_version_or_architecture_is_refused() {
 #[cfg(target_os = "macos")]
 #[test]
 fn reports_host_runnable() {
-    let host = std::env::consts::ARCH;
-    let (native, foreign, arch) = match host {
-        "aarch64" => (ARM64_ZIG, X86_64_ZIG, "arm64"),
-        _ => (X86_64_ZIG, ARM64_ZIG, "x86_64"),
+    let arm64_machine = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.optional.arm64"])
+        .output()
+        .is_ok_and(|output| output.stdout.starts_with(b"1"));
+    let (native, foreign, arch) = if arm64_machine {
+        (ARM64_ZIG, X86_64_ZIG, "arm64")
+    } else {
+        (X86_64_ZIG, ARM64_ZIG, "x86_64")
     };
     let foreign_arch = if arch == "arm64" { "x86_64" } else { "arm64" };
     let dir = crate::scratch_path("velnor-ci-macho", "host");

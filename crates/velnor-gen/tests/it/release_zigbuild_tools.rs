@@ -215,6 +215,74 @@ fn unrelated_tool_requires_arm_lock_unless_restricted_to_x64() -> TestResult {
     Ok(())
 }
 
+const ZIG_ARM: &str = "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n";
+const EXTRA: &str = "additional_artifacts = [{ url = \"https://example.invalid/extra\" }]\n";
+
+fn zig_arm_refused(view: &RepoView) -> bool {
+    matches!(
+        expected_files(view),
+        Err(GenerateError::ReleaseToolMissing {
+            tool: "zig",
+            runner: "ubuntu-24.04-arm"
+        })
+    )
+}
+
+#[test]
+fn a_defective_arm_lock_row_is_refused_until_repaired() -> TestResult {
+    let defects = [
+        (
+            "no url",
+            "[tools.zig.\"platforms.linux-arm64\"]\nchecksum = \"sha256:abcd\"\n".to_owned(),
+        ),
+        (
+            "no checksum",
+            "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\n"
+                .to_owned(),
+        ),
+        (
+            "malformed checksum",
+            ZIG_ARM.replace("sha256:abcd", "invalid"),
+        ),
+        ("unchecked additional artifact", format!("{ZIG_ARM}{EXTRA}")),
+    ];
+    for (name, defect) in defects {
+        let mut view = fixture(BOTH)?;
+        change(&mut view, "mise.lock", ZIG_ARM, &defect)?;
+        assert!(zig_arm_refused(&view), "{name} was accepted");
+        change(&mut view, "mise.lock", &defect, ZIG_ARM)?;
+        workflow(&view)?;
+    }
+    let mut view = fixture(BOTH)?;
+    let checked = EXTRA.replace('}', ", checksum = \"sha256:abcd\" }");
+    change(&mut view, "mise.lock", ZIG_ARM, &format!("{ZIG_ARM}{checked}"))?;
+    workflow(&view)?;
+    Ok(())
+}
+
+#[test]
+fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
+    let mut view = fixture(BOTH)?;
+    change(
+        &mut view,
+        "mise.toml",
+        "[tools]",
+        "[settings]\nlockfile = false\n\n[tools]",
+    )?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::ReleaseLockfileDisabled { ref path }) if path.as_str() == "mise.toml"
+    ));
+    change(
+        &mut view,
+        "mise.toml",
+        "[settings]\nlockfile = false\n\n",
+        "",
+    )?;
+    workflow(&view)?;
+    Ok(())
+}
+
 const MACOS: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\"]\n";
 
 fn macos_fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
@@ -256,3 +324,5 @@ fn a_native_macos_entry_with_a_gnu_linux_platform_needs_no_zig_pins() -> TestRes
     assert!(!format!("{tree:?}").contains("cargo zigbuild"));
     Ok(())
 }
+
+mod selected;

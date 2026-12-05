@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources};
-use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan, TAG_JOB_BASE_MINUTES};
+use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan, TAG_JOB_BASE_MINUTES, ZigbuildTools};
 
 use crate::install_steps::install_tools;
 use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
@@ -40,10 +40,17 @@ pub(crate) fn family_jobs(
         tag_job(plan, family, helper, &source),
     ];
     jobs.extend(plan.binaries.iter().flat_map(|binary| {
-        binary
-            .platforms
-            .iter()
-            .map(|platform| build(binary, *platform, helper, private, &source, plan.mbx))
+        binary.platforms.iter().map(|platform| {
+            build(
+                binary,
+                *platform,
+                helper,
+                private,
+                &source,
+                plan.mbx,
+                plan.zigbuild_tools.as_ref(),
+            )
+        })
     }));
     jobs.push(sums(plan, family, &source));
     if family.attest {
@@ -219,6 +226,7 @@ fn build(
     private: Option<&PrivateSources>,
     source: &Source,
     mbx: bool,
+    zigbuild_tools: Option<&ZigbuildTools>,
 ) -> RenderedJob {
     let (runner, _) = target(platform, binary);
     let reference = format!("refs/tags/${{{{ {TAG_OUTPUT} }}}}");
@@ -250,6 +258,7 @@ fn build(
                 private: private.map(|sources| Private { helper, sources }),
                 helper,
                 mbx,
+                zigbuild_tools,
             },
         ),
         ..after_the_family(

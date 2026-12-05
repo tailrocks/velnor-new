@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources, TokenMint};
-use velnor_release::{BinaryFormat, BinaryPlan, BuildPath, ReleasePlan, ReleaseTarget};
+use velnor_release::{
+    BinaryFormat, BinaryPlan, BuildPath, ReleasePlan, ReleaseTarget, ZigbuildTools,
+};
 
 use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
@@ -12,7 +14,10 @@ use crate::release_assets::{
     versioned,
 };
 use crate::release_attest::verify;
-use crate::release_context::{BuildContext, Private, package_tag, private_mbx_store};
+use crate::release_context::{
+    BuildContext, Private, install_zigbuild_tools, package_tag, private_mbx_store,
+    zigbuild_requests,
+};
 use crate::release_macho::macho_steps;
 use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
@@ -47,7 +52,16 @@ pub(crate) fn binary_jobs(
             let mut jobs: Vec<RenderedJob> = binary
                 .platforms
                 .iter()
-                .map(|platform| build(binary, *platform, helper, private, plan.mbx))
+                .map(|platform| {
+                    build(
+                        binary,
+                        *platform,
+                        helper,
+                        private,
+                        plan.mbx,
+                        plan.zigbuild_tools.as_ref(),
+                    )
+                })
                 .collect();
             jobs.push(sums(binary));
             if binary.attest {
@@ -95,6 +109,7 @@ fn build(
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
     mbx: bool,
+    zigbuild_tools: Option<&ZigbuildTools>,
 ) -> RenderedJob {
     let (runner, _) = target(platform, binary);
     RenderedJob {
@@ -111,6 +126,7 @@ fn build(
                 private: private.map(|sources| Private { helper, sources }),
                 helper,
                 mbx,
+                zigbuild_tools,
             },
         ),
         ..behind_the_gate(build_id(&binary.package, platform), binary, Vec::new())
@@ -129,6 +145,7 @@ pub(crate) fn build_steps(
         private,
         helper,
         mbx,
+        zigbuild_tools,
     } = context;
     let (_, triple) = target(platform, binary);
     let suffix = platform.file_suffix();
@@ -174,17 +191,24 @@ pub(crate) fn build_steps(
     if let Some(private) = private.as_ref().filter(|_| minted) {
         steps.extend(private_steps(binary, private));
     }
-    steps.extend([
-        if mbx || zigbuild {
-            install_tools(None)
-        } else {
-            install_tool("rust")
-        },
-        command(
-            format!("Add the {triple} target"),
-            format!("rustup target add {triple}"),
-        ),
-    ]);
+    steps.push(if mbx || zigbuild {
+        install_tools(None)
+    } else {
+        install_tool("rust")
+    });
+    let selected = zigbuild_tools.filter(|_| zigbuild).map(zigbuild_requests);
+    if let Some(requests) = &selected {
+        steps.push(install_zigbuild_tools(requests));
+    }
+    let cargo = match (&selected, zigbuild) {
+        (Some(requests), _) => format!("mise exec {requests} -- cargo zigbuild"),
+        (None, true) => "cargo zigbuild".to_owned(),
+        (None, false) => "cargo build".to_owned(),
+    };
+    steps.push(command(
+        format!("Add the {triple} target"),
+        format!("rustup target add {triple}"),
+    ));
     if let Some(private) = private.as_ref().filter(|_| !minted) {
         steps.extend(private_steps(binary, private));
     }
@@ -196,8 +220,8 @@ pub(crate) fn build_steps(
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
-                    "cargo {} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
-                    if zigbuild { "zigbuild" } else { "build" }, selection(binary)
+                    "{cargo} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
+                    selection(binary)
                 ),
             )
         },

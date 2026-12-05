@@ -4,8 +4,6 @@
 min_version = "2026.11.10"
 
 [tools]
-zig = "0.17.1"
-"aqua:rust-cross/cargo-zigbuild" = "0.24.1"
 # Owner standard layout: `mr_boxington = true` plus `[wrappers.cargo]` run
 # every `cargo` through MBX. rust-toolchain.toml mirrors this rust entry
 # exactly (channel, components, targets): Mise ignores the file's options,
@@ -31,7 +29,7 @@ jactionlint = "2.6.0"
 shellcheck = "0.11.0"
 minisign = { version = "0.12", os = ["linux", "windows", "macos/arm64"] }
 # Repository policy (.alint.yml): the generated Alint job installs this pin.
-"github:asamarts/alint" = "v0.23.0"
+"github:tailrocks/alint" = "v0.23.0"
 # jactionlint checks the script of every actions/github-script step with node on PATH.
 node = "26.13.1"
 # Python for the unittest lint (lint-hosted-phase-measurement): CI installs this pin.

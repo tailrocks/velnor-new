@@ -190,6 +190,15 @@ fn host_version(text: &str) -> Option<Minos> {
     })
 }
 
+#[must_use]
+pub fn physical_host_arch<'a>(uname_arch: &'a str, arm64_capable: Option<&str>) -> &'a str {
+    if arm64_capable == Some("1") {
+        "arm64"
+    } else {
+        uname_arch
+    }
+}
+
 pub fn host_runnable(
     arch: MachoArch,
     minos: Minos,

@@ -6,15 +6,16 @@ use std::process::{Command, Stdio};
 use crate::cli::CheckMachoArgs;
 use crate::error::CiError;
 use crate::escape::inert;
-use crate::macho::{Expectation, MachoError, check, host_runnable};
+use crate::macho::{Expectation, MachoError, check, host_runnable, physical_host_arch};
 
 const FILE_LIMIT: u64 = 512 * 1024 * 1024;
 const SW_VERS: &str = "/usr/bin/sw_vers";
 const UNAME: &str = "/usr/bin/uname";
+const SYSCTL: &str = "/usr/sbin/sysctl";
 
-fn host_tool(program: &str, argument: &str) -> Result<String, MachoError> {
+fn host_tool(program: &str, arguments: &[&str]) -> Result<String, MachoError> {
     let output = Command::new(program)
-        .arg(argument)
+        .args(arguments)
         .env_clear()
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -39,11 +40,13 @@ pub(super) fn run_check_macho(args: &CheckMachoArgs) -> Result<String, CiError> 
         },
     )?;
     if args.report_host_runnable {
+        let uname = host_tool(UNAME, &["-m"])?;
+        let arm64_capable = host_tool(SYSCTL, &["-n", "hw.optional.arm64"]).ok();
         let runnable = host_runnable(
             report.arch,
             report.minos,
-            &host_tool(UNAME, "-m")?,
-            &host_tool(SW_VERS, "-productVersion")?,
+            physical_host_arch(&uname, arm64_capable.as_deref()),
+            &host_tool(SW_VERS, &["-productVersion"])?,
         )?;
         super::append_outputs(&format!("host_runnable={runnable}\n"))?;
     }
