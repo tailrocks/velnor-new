@@ -235,7 +235,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
         ),
         ("hosted = true\n", "hosted", "0.1.99", "0.1.98"),
         (
-            concat!("[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-", "latest\"\n"),
+            "runner = \"ubuntu-26.04\"\nhosted = true\n[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\n",
             "test_lane.runner",
             "0.1.119",
             "0.1.118",
@@ -253,7 +253,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.118",
         ),
         (
-            concat!("[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-", "latest\"\nhosted = true\n"),
+            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\nhosted = true\n",
             "test_lane.hosted",
             "0.1.119",
             "0.1.118",

@@ -196,7 +196,7 @@ fn a_current_label_renders_at_every_workflows_toml_key_at_both_pins() -> TestRes
 fn below_the_gate_a_workflows_toml_key_keeps_a_retired_label() -> TestResult {
     for (key, _) in WORKFLOW_KEYS
         .iter()
-        .filter(|(key, _)| !matches!(*key, "trusted_runner" | "scale_set_runner"))
+        .filter(|(key, _)| *key != "trusted_runner")
     {
         for label in retired() {
             let text = render_declared(BELOW, &declared_config(key, &label))
@@ -208,8 +208,8 @@ fn below_the_gate_a_workflows_toml_key_keeps_a_retired_label() -> TestResult {
 }
 
 #[test]
-fn below_the_gate_a_pool_label_that_looks_hosted_is_refused_for_that_reason_not_ours() -> TestResult {
-    for key in ["trusted_runner", "scale_set_runner"] {
+fn below_the_gate_a_trusted_pool_label_that_looks_hosted_is_refused_for_that_reason_not_ours() -> TestResult {
+    for key in ["trusted_runner"] {
         for label in retired() {
             let message = render_declared(BELOW, &declared_config(key, &label))
                 .err()
