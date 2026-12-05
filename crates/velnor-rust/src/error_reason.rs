@@ -165,7 +165,13 @@ impl fmt::Display for Reason {
             Self::UnknownKey(key) => write!(f, "unknown key {key}"),
             Self::MissingTable(table) => write!(f, "missing table [{table}]"),
             Self::MissingKey(key) => write!(f, "missing key {key}"),
-            Self::InvalidValue { key, value } => write!(f, "invalid value {value:?} for {key}"),
+            Self::InvalidValue { key, value } => {
+                write!(f, "invalid value {value:?} for {key}")?;
+                match velnor_model::refused_runner_label(value) {
+                    Some(refusal) => write!(f, ": {refusal}"),
+                    None => Ok(()),
+                }
+            }
             Self::ReuseWithoutPlanJob => f.write_str(
                 "ci.reuse_pr_verdict needs a workflow with a plan job (more than one job): the queue run reads the verdict in the plan job",
             ),

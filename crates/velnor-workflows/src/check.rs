@@ -140,6 +140,9 @@ pub(crate) fn runner_label_of(file: &str, label: &str) -> Result<String, Workflo
             "the runner {label:?} in {file} must be a label of letters, digits, dashes, underscores and dots"
         ));
     }
+    if let Some(refusal) = velnor_model::refused_runner_label(label) {
+        return refuse(format!("{refusal} (in {file})"));
+    }
     Ok(label.to_owned())
 }
 

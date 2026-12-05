@@ -96,7 +96,7 @@ pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> velnor_model::RunnerLabel {
         .iter()
         .find(|job| job.id.as_str() == "rust-trim")
         .map_or_else(
-            || velnor_model::RunnerLabel::from_static("ubuntu-latest"),
+            || velnor_model::RunnerLabel::from_static(velnor_model::RUNNER_X64),
             |job| job.runs_on.clone(),
         )
 }

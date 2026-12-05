@@ -11,7 +11,7 @@ mod action;
 
 pub use action::Action;
 
-pub(crate) const DEFAULT_RUNNER: &str = "ubuntu-latest";
+pub(crate) const DEFAULT_RUNNER: &str = velnor_model::RUNNER_X64;
 pub(crate) const DEFAULT_TIMEOUT_MINUTES: u16 = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -290,6 +290,22 @@ rules:
     level: error
     message: "Local temp path in a doc or evidence file: use a repo-relative path, a relative link or <tmp>/... as the placeholder. Plain /tmp/example style examples are allowed; any other /tmp/<name>/<path> is a real path."
 
+  - id: no-retired-ubuntu-runners
+    kind: file_content_forbidden
+    paths:
+      include:
+        - ".github/**"
+        - ".velnor/**"
+        - "crates/**"
+        - "generator/**"
+        - "actions/**"
+        - "scripts/**"
+      exclude:
+        - "crates/velnor-model/tests/it/runner_label_refusal.rs"
+    pattern: 'ubuntu-(?:24|22)\.04|ubuntu-latest'
+    level: error
+    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows"
+
   - id: ci-gen-release-profile
     kind: file_content_forbidden
     paths:
