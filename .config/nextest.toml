@@ -196,11 +196,19 @@ filter = 'package(=velnor-ci) and test(delta_baseline::)'
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
+filter = 'package(=velnor-ci) and test(homebrew_update::cli_)'
+slow-timeout = { period = "30s", terminate-after = 1 }
+
+[[profile.default.overrides]]
 filter = 'package(=velnor-ci) and test(audit::bounds::)'
 slow-timeout = { period = "30s", terminate-after = 4 }
 
 [[profile.ci.overrides]]
 filter = 'package(=velnor-ci) and test(delta_baseline::)'
+slow-timeout = { period = "30s", terminate-after = 1 }
+
+[[profile.ci.overrides]]
+filter = 'package(=velnor-ci) and test(homebrew_update::cli_)'
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.ci.overrides]]

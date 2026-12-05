@@ -36,6 +36,7 @@ Timeouts are set in `.config/nextest.toml` (at the repository root), not in this
 | 7 | velnor-ci: `crates_mirror`, with `success-output = "immediate"` and `threads-required = "num-test-threads"` | 30 s | 4 | yes | yes |
 | 8 | velnor-ci: `plan_reads_each_roots_sources_to_decide_the_doctest_and_documentation_steps` | 30 s | 4 | yes | yes |
 | 9 | velnor-ci: `delta_baseline::` | 30 s | 1 | yes | yes |
+| 9a | velnor-ci: `homebrew_update::cli_` (each starts the real binary against a loopback server) | 30 s | 1 | yes | yes |
 | 10 | velnor-ci: `audit::bounds::` | 30 s | 4 | yes | yes |
 | 10a | velnor-ci: `io_scope_cache::changed_checkout_inputs_or_identity_refuse_scope_reuse`, `io_scope_cache::malformed_or_missing_scope_caches_refuse_save_and_remove_the_old_snapshot` (slow under parallel load, so the period is larger and there is no retry) | 60 s | 1 | yes | yes |
 | 11 | velnor-ci: `audit::freshness::distinct_declared_trees_cannot_exceed_the_audit_scan_budget`, `audit::freshness::repeated_directory_declarations_share_the_audit_scan_budget`, `audit::inventory::directly_named_files_do_not_consume_the_directory_walk_budget`, `io_plan_docs::plan_treats_sources_over_the_total_size_bound_as_possibly_holding_docs`, `release_manifests::an_excluded_example_and_a_nested_workspace_are_not_packages_of_the_root`, `resolve_qualification::every_recorded_case_matches_the_legacy_op` | 30 s | 1 | yes | yes |

@@ -16,6 +16,7 @@ mod fixture;
 mod group_tags;
 mod hardening;
 mod homebrew_config;
+mod homebrew_formula;
 mod inheritance;
 mod inventory;
 mod lock_version;
