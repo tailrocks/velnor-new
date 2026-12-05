@@ -9,7 +9,7 @@ use crate::image_workflow::edited;
 use crate::pipeline::{pin_helper, view, workflow};
 
 const SCALE_SET: &str = "ubuntu-26.04-scale-set";
-const HELPER: &str = "0.1.110";
+const HELPER: &str = "0.1.123";
 const MIRROR: &str = "[crates_mirror]\nrunner = '{label}'\nregistry = 'sparse+https://m.example/index/'\ncainfo = '/ca.pem'\n";
 const DISPATCH: &str = "[workflow.on.workflow_dispatch]\n";
 const PULL_REQUEST: &str = "[workflow.on.pull_request]\ntypes = [\"opened\"]\n";
