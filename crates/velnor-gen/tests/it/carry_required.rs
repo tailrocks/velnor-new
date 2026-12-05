@@ -18,7 +18,7 @@ const BELOW: &str = "0.1.124";
 const AT: &str = "0.1.125";
 const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 const MERGE: &str = "2222222222222222222222222222222222222222";
-const RUNNERS_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\nrunner = \"ubuntu-26.04-scale-set\"\nfork_runner = \"ubuntu-24.04\"\n";
+const RUNNERS_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\nrunner = \"ubuntu-26.04-scale-set\"\nfork_runner = \"ubuntu-26.04\"\n";
 const ALWAYS_CONFIG: &str = "shape = \"lint-test\"\n";
 
 fn workflow(version: &str, config: &str) -> Result<Json, Box<dyn Error>> {
@@ -247,7 +247,7 @@ fn at_the_helper_gate_an_ignored_event_on_a_fork_pull_request_carries_on_the_for
             assert_eq!(result, expected, "{job}");
         }
         assert_eq!(verdict.steps, carry_only());
-        assert_eq!(expand(runs_on, &event)?, "ubuntu-24.04");
+        assert_eq!(expand(runs_on, &event)?, "ubuntu-26.04");
     }
     assert_eq!(
         expand(runs_on, &labeled("bug", &["bug"]))?,

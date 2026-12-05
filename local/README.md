@@ -200,7 +200,7 @@ What the untrusted side does not close: its network is an ordinary Docker bridge
 
 Only `pull_request` is modelled for forks. `pull_request_target`, `workflow_run` and `issue_comment` are never sent, so a workflow that runs on them shows no run, which says nothing about whether it would be safe on GitHub.
 
-Every runner container is linux/arm64 and registers with `ubuntu-26.04` and `ubuntu-26.04-arm`, so a workflow written for hosted runners runs unchanged and `runner.arch` is `ARM64`. Both labels run on one Ubuntu 26.04 image: the production runner image in pair mode, and in plain mode the image that `local/docker/runner` builds on the same base and package line (`tests/it/plain_image.rs` checks it). `--label` refuses `ubuntu-latest` and every other Ubuntu label than the two built-in ones, because velnor-gen refuses them in a workflow too. The runner image has `build-essential`, as hosted Ubuntu runners do.
+Every runner container is linux/arm64 and registers with `ubuntu-26.04` and `ubuntu-26.04-arm`, so a workflow written for hosted runners runs unchanged and `runner.arch` is `ARM64`. Both labels run on one Ubuntu 26.04 image: the production runner image in pair mode, and in plain mode the image that `local/docker/runner` builds on the same base and package line (`tests/it/plain_image.rs` checks it). `--label` refuses `ubuntu-26.04` and every other Ubuntu label than the two built-in ones, because velnor-gen refuses them in a workflow too. The runner image has `build-essential`, as hosted Ubuntu runners do.
 
 ## Remote daemons and what still needs GitHub
 

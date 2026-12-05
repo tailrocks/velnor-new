@@ -43,8 +43,8 @@ impl ReleaseTarget {
     #[must_use]
     pub const fn runner(self) -> &'static str {
         match self {
-            Self::LinuxX64 | Self::MacosArm64 | Self::MacosX64 => "ubuntu-24.04",
-            Self::LinuxArm64 => "ubuntu-24.04-arm",
+            Self::LinuxX64 | Self::MacosArm64 | Self::MacosX64 => "ubuntu-26.04",
+            Self::LinuxArm64 => "ubuntu-26.04-arm",
         }
     }
 

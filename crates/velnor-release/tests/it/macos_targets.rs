@@ -239,7 +239,7 @@ fn the_runner_and_the_build_path_follow_macos_runner() -> TestResult {
             assert_eq!(binary.on_macos_runner(target), native, "{target:?}");
             assert_eq!(
                 binary.runner(target),
-                if native { MACOS_RUNNER } else { "ubuntu-24.04" }
+                if native { MACOS_RUNNER } else { "ubuntu-26.04" }
             );
             assert_eq!(
                 binary.build_path(target),
@@ -251,8 +251,8 @@ fn the_runner_and_the_build_path_follow_macos_runner() -> TestResult {
             );
         }
         assert!(!binary.on_macos_runner(ReleaseTarget::LinuxX64));
-        assert_eq!(binary.runner(ReleaseTarget::LinuxX64), "ubuntu-24.04");
-        assert_eq!(binary.runner(ReleaseTarget::LinuxArm64), "ubuntu-24.04-arm");
+        assert_eq!(binary.runner(ReleaseTarget::LinuxX64), "ubuntu-26.04");
+        assert_eq!(binary.runner(ReleaseTarget::LinuxArm64), "ubuntu-26.04-arm");
         assert_eq!(
             binary.build_path(ReleaseTarget::LinuxX64),
             BuildPath::Zigbuild

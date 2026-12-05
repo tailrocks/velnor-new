@@ -131,7 +131,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
         expected_files(&view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: "ubuntu-24.04-arm"
+            runner: "ubuntu-26.04-arm"
         })
     ));
     let mut view = fixture(BOTH)?;
@@ -151,7 +151,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
         expected_files(&view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: "ubuntu-24.04-arm"
+            runner: "ubuntu-26.04-arm"
         })
     ));
     Ok(())
@@ -223,7 +223,7 @@ fn zig_arm_refused(view: &RepoView) -> bool {
         expected_files(view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: "ubuntu-24.04-arm"
+            runner: "ubuntu-26.04-arm"
         })
     )
 }

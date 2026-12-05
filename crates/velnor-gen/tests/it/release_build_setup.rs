@@ -98,13 +98,13 @@ fn assert_both_linux_jobs(tree: &Node) -> TestResult {
     assert_native_build(
         tree,
         "linux-x64",
-        "ubuntu-24.04",
+        "ubuntu-26.04",
         "x86_64-unknown-linux-gnu",
     )?;
     assert_native_build(
         tree,
         "linux-arm64",
-        "ubuntu-24.04-arm",
+        "ubuntu-26.04-arm",
         "aarch64-unknown-linux-gnu",
     )
 }
@@ -129,11 +129,11 @@ fn a_macos_target_of_the_same_entry_builds_with_zigbuild_and_gets_no_script() ->
     assert_native_build(
         &tree,
         "linux-x64",
-        "ubuntu-24.04",
+        "ubuntu-26.04",
         "x86_64-unknown-linux-gnu",
     )?;
     let macos = job(&tree, "build-app-macos-arm64")?;
-    assert_eq!(macos.get("runs-on").and_then(Node::text), Some("ubuntu-24.04"));
+    assert_eq!(macos.get("runs-on").and_then(Node::text), Some("ubuntu-26.04"));
     assert_eq!(count(macos, SETUP), 0);
     let build = named(macos, "Build app for macos-arm64");
     assert!(run_of(build[0].1).starts_with("cargo zigbuild "));
