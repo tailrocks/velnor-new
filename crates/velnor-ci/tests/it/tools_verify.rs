@@ -34,6 +34,7 @@ pub(crate) fn job(name: &str) -> Job {
     let toolchain = home.join(".rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin");
     fs::create_dir_all(&toolchain).unwrap_or_else(|e| unreachable!("{e}"));
     fs::write(toolchain.join("rustc"), "rustc binary").unwrap_or_else(|e| unreachable!("{e}"));
+    crate::tools_rust_fixture::proxies(&home);
     Job {
         _repo: repo,
         anchor: root.join("velnor-tools-anchor/digest"),
@@ -73,7 +74,7 @@ pub(crate) fn checked(job: &Job, anchor: &str) -> Verdict {
 }
 
 pub(crate) fn discarded(job: &Job) -> bool {
-    [".local/share/mise", ".rustup"]
+    [".local/share/mise", ".rustup", ".cargo/bin"]
         .iter()
         .all(|path| fs::symlink_metadata(job.home.join(path)).is_err())
 }
@@ -174,7 +175,7 @@ fn a_special_file_in_the_restore_is_discarded_unread() {
 #[test]
 fn a_home_without_tool_directories_has_nothing_to_verify() {
     let job = job("tools-verify-nothing");
-    for path in [".local/share/mise", ".rustup"] {
+    for path in [".local/share/mise", ".rustup", ".cargo/bin"] {
         fs::remove_dir_all(job.home.join(path)).unwrap_or_else(|e| unreachable!("{e}"));
     }
     assert_eq!(checked(&job, ""), Verdict::NothingRestored);

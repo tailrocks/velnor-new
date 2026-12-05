@@ -213,6 +213,7 @@ pub(crate) fn tools_local_step(
         &velnor_model::CacheKey::Tools {
             host: velnor_model::Host,
             anchor: anchor.clone(),
+            tree: velnor_model::ToolsTree::Standard,
         },
         mise_version,
     )
@@ -313,6 +314,7 @@ fn tools_saved_key_step(key: String) -> RenderedStep {
         &velnor_model::CacheKey::Tools {
             host: velnor_model::Host,
             anchor: ToolsAnchor::Unanchored,
+            tree: velnor_model::ToolsTree::Standard,
         },
         false,
     );
@@ -337,6 +339,7 @@ fn tools_saved_step() -> RenderedStep {
         &velnor_model::CacheKey::Tools {
             host: velnor_model::Host,
             anchor: ToolsAnchor::Unanchored,
+            tree: velnor_model::ToolsTree::Standard,
         },
         false,
     );

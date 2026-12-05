@@ -46,9 +46,7 @@ fn put(home: &Path) {
         home.join(".local/share/mise/installs/cosign/latest"),
     )
     .unwrap_or_else(|e| unreachable!("{e}"));
-    let rustup = home.join(".rustup/toolchains/stable");
-    fs::create_dir_all(&rustup).unwrap_or_else(|e| unreachable!("{e}"));
-    fs::write(rustup.join("rustc"), "rustc").unwrap_or_else(|e| unreachable!("{e}"));
+    crate::tools_rust_fixture::rust_tools(home);
 }
 
 fn go(node: &Node, verb: Verb, key: &str, event: &str, home: &str) -> Outcome {

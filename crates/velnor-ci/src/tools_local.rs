@@ -16,7 +16,7 @@ use clear::clear_home;
 use store::{restore, save};
 
 pub const TOOLS_DIR: &str = "tools";
-pub const HOME_PATHS: &[&str] = &[".local/share/mise", ".rustup"];
+pub const HOME_PATHS: &[&str] = &[".local/share/mise", ".rustup", ".cargo/bin"];
 pub const KEEP_KEYS: usize = 2;
 const UNREADABLE_HOME: &str = "HOME cannot be read";
 

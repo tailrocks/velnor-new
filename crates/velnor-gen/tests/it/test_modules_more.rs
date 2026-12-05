@@ -170,6 +170,7 @@ mod tools_anchor_key;
 mod tool_lock_edit;
 mod tools_anchor_size;
 mod tools_cache;
+mod tools_cargo_bin_gate;
 mod tools_clear;
 mod tools_local;
 mod tools_node_first;

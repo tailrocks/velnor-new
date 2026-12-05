@@ -105,6 +105,13 @@ pub enum ToolsAnchor {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ToolsTree {
+    #[default]
+    Standard,
+    WithCargoProxies,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BaseScope {
     #[default]
     Shared,
@@ -116,6 +123,7 @@ pub enum CacheKey {
     Tools {
         host: Host,
         anchor: ToolsAnchor,
+        tree: ToolsTree,
     },
     Sources {
         host: Host,
@@ -139,6 +147,7 @@ pub enum CacheKey {
 pub enum CachePath {
     MiseData,
     RustupHome,
+    CargoBin,
     CargoRegistryIndex,
     CargoRegistryCache,
     CargoGitDb,
@@ -160,7 +169,13 @@ impl CacheKey {
     #[must_use]
     pub fn paths(&self) -> Vec<CachePath> {
         match self {
-            Self::Tools { .. } => vec![CachePath::MiseData, CachePath::RustupHome],
+            Self::Tools { tree, .. } => {
+                let mut paths = vec![CachePath::MiseData, CachePath::RustupHome];
+                if *tree == ToolsTree::WithCargoProxies {
+                    paths.push(CachePath::CargoBin);
+                }
+                paths
+            }
             Self::Sources { .. } => vec![
                 CachePath::CargoRegistryIndex,
                 CachePath::CargoRegistryCache,
