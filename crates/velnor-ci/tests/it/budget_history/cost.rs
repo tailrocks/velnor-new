@@ -113,6 +113,7 @@ fn a_walk_that_reaches_the_cap_still_judges_the_running_run_on_its_own() {
     let mut fake = FakeGitHub::default();
     let page = failing(&mut fake, 1000..1100);
     listing(&mut fake, "push", Some("main"), 1, &page);
+    listing(&mut fake, "push", Some("main"), 2, &[]);
     listing(&mut fake, "pull_request", None, 1, &[]);
     listing(&mut fake, "schedule", None, 1, &[]);
     let running = executing(&mut fake, REVERT, "push", 93);
