@@ -1,0 +1,5 @@
+[[binaries]]
+package = "app"
+target = "gnu"
+platforms = ["linux-x64", "linux-arm64"]
+build_setup = "ci/native-libs.sh"
