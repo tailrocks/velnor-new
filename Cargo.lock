@@ -4740,6 +4740,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "similar",
+ "syn 2.0.119",
  "toml",
  "velnor-model",
  "velnor-release",

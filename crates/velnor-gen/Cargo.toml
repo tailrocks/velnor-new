@@ -42,4 +42,5 @@ serde.workspace = true
 [dev-dependencies]
 similar.workspace = true
 sha2.workspace = true
+syn = { version = "=2.0.119", default-features = false, features = ["full", "parsing", "visit"] }
 velnor-test-support = { version = "=0.0.0", path = "../velnor-test-support" }
