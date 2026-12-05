@@ -44,7 +44,7 @@ const fn equal_ignoring_case(left: &[u8], right: &[u8]) -> bool {
     }
     let mut index = 0;
     while index < left.len() {
-        if left[index].to_ascii_lowercase() != right[index].to_ascii_lowercase() {
+        if !left[index].eq_ignore_ascii_case(&right[index]) {
             return false;
         }
         index += 1;
