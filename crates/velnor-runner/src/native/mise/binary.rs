@@ -1,19 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use ring::digest;
 use rustix::fs::{FileType, OFlags, fstat};
 use rustix::io::Errno;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use uuid::Uuid;
 
 use super::inputs::MiseInputs;
 use super::tools::open_tools;
-use crate::exec::ExecError;
+use crate::exec::{ExecError, JobCancel};
 use crate::expr::hex_digest;
 
-const BINARY: &str = "mise";
+pub(super) const BINARY: &str = "mise";
 
 fn refused(binary: &Path, why: &str) -> ExecError {
     ExecError::Invalid(format!(
@@ -70,4 +73,207 @@ pub(super) async fn locate_binary(inputs: &MiseInputs, tools: &Path) -> Result<P
         }
     }
     Ok(binary)
+}
+
+const RELEASES: &str = "https://github.com/jdx/mise/releases/download";
+const BASE_URL_VARIABLE: &str = "VELNOR_TEST_MISE_BASE_URL";
+const SHA256_VARIABLE: &str = "VELNOR_TEST_MISE_SHA256";
+const MAX_BYTES: u64 = 268_435_456;
+const MAX_REDIRECTS: usize = 5;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
+
+#[cfg(feature = "test-support")]
+fn test_override(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+#[cfg(not(feature = "test-support"))]
+fn test_override(_name: &str) -> Option<String> {
+    None
+}
+
+fn http_allowed() -> bool {
+    cfg!(test) || test_override(BASE_URL_VARIABLE).is_some()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct PinnedSource {
+    pub(super) url: String,
+    pub(super) sha256: &'static str,
+}
+
+pub(super) fn pinned_source(
+    version: &str,
+    os: &str,
+    arch: &str,
+) -> Result<PinnedSource, ExecError> {
+    let (suffix, key) = match (os, arch) {
+        ("linux", "aarch64") => ("linux-arm64", "Linux-ARM64"),
+        ("linux", "x86_64") => ("linux-x64", "Linux-X64"),
+        ("macos", "aarch64") => ("macos-arm64", "macOS-ARM64"),
+        ("macos", "x86_64") => ("macos-x64", "macOS-X64"),
+        _ => {
+            return Err(ExecError::Invalid(format!(
+                "mise policy: no pinned mise binary for {os}-{arch}"
+            )));
+        }
+    };
+    let row = velnor_model::mise_binary(version)
+        .map_err(|error| ExecError::Invalid(format!("mise policy: {error}")))?;
+    let sha256 = row.sha256_for(key).ok_or_else(|| {
+        ExecError::Invalid(format!(
+            "mise policy: mise {version} has no {key} digest; add it to MISE_BINARIES"
+        ))
+    })?;
+    let base = test_override(BASE_URL_VARIABLE).unwrap_or_else(|| RELEASES.to_owned());
+    Ok(PinnedSource {
+        url: format!("{base}/v{version}/mise-v{version}-{suffix}"),
+        sha256,
+    })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Fetched {
+    Done,
+    Cancelled,
+}
+
+struct Partial(PathBuf);
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+async fn matches_existing(destination: &Path, expected: &str) -> bool {
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(destination);
+    let Ok(file) = opened else {
+        return false;
+    };
+    if !file.metadata().is_ok_and(|stats| stats.is_file()) {
+        return false;
+    }
+    sha256_hex(file, destination)
+        .await
+        .is_ok_and(|actual| actual.eq_ignore_ascii_case(expected))
+}
+
+async fn download(
+    version: &str,
+    url: &str,
+    expected: &str,
+    partial: &Path,
+    destination: &Path,
+) -> Result<(), ExecError> {
+    let failed = |error: reqwest::Error| {
+        ExecError::Invalid(format!("mise {version} download failed: {error}"))
+    };
+    let io =
+        |action: &str, source| ExecError::io(format!("{action} {}", partial.display()), source);
+    let client = reqwest::Client::builder()
+        .https_only(!http_allowed())
+        .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(TOTAL_TIMEOUT)
+        .build()
+        .map_err(failed)?;
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(failed)?;
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(partial)
+        .await
+        .map_err(|source| io("create", source))?;
+    let _partial = Partial(partial.to_path_buf());
+    let mut context = digest::Context::new(&digest::SHA256);
+    let mut received: u64 = 0;
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        received += u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+        if received > MAX_BYTES {
+            return Err(ExecError::Invalid(format!(
+                "mise {version} download exceeds 256 MiB"
+            )));
+        }
+        context.update(&chunk);
+        file.write_all(&chunk)
+            .await
+            .map_err(|source| io("write", source))?;
+    }
+    file.flush().await.map_err(|source| io("write", source))?;
+    let actual = hex_digest(context.finish().as_ref());
+    if !actual.eq_ignore_ascii_case(expected) {
+        return Err(ExecError::Invalid(format!(
+            "mise {version} sha256 mismatch"
+        )));
+    }
+    file.set_permissions(std::fs::Permissions::from_mode(0o755))
+        .await
+        .map_err(|source| io("chmod", source))?;
+    drop(file);
+    tokio::fs::rename(partial, destination)
+        .await
+        .map_err(|source| ExecError::io(format!("install {}", destination.display()), source))
+}
+
+pub(super) async fn fetch_verified(
+    version: &str,
+    url: &str,
+    expected_sha256: &str,
+    destination: &Path,
+    cancel: Option<&JobCancel>,
+) -> Result<Fetched, ExecError> {
+    if matches_existing(destination, expected_sha256).await {
+        return Ok(Fetched::Done);
+    }
+    let parent = destination.parent().ok_or_else(|| {
+        ExecError::Invalid(format!("{} has no parent directory", destination.display()))
+    })?;
+    tokio::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o755)
+        .create(parent)
+        .await
+        .map_err(|source| ExecError::io(format!("create {}", parent.display()), source))?;
+    let partial = parent.join(format!(".mise-download-{}", Uuid::new_v4()));
+    let transfer = download(version, url, expected_sha256, &partial, destination);
+    match cancel {
+        Some(cancel) => tokio::select! {
+            biased;
+            () = cancel.cancelled() => Ok(Fetched::Cancelled),
+            result = transfer => result.map(|()| Fetched::Done),
+        },
+        None => transfer.await.map(|()| Fetched::Done),
+    }
+}
+
+pub(super) async fn provision(
+    cancel: Option<&JobCancel>,
+    inputs: &MiseInputs,
+    binary: &Path,
+) -> Result<Fetched, ExecError> {
+    let pinned = pinned_source(
+        &inputs.version,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    )?;
+    let expected = test_override(SHA256_VARIABLE).unwrap_or_else(|| pinned.sha256.to_owned());
+    if !inputs.sha256.is_empty() && !inputs.sha256.eq_ignore_ascii_case(&expected) {
+        return Err(ExecError::Invalid(format!(
+            "mise {} sha256 input does not match the pinned digest",
+            inputs.version
+        )));
+    }
+    fetch_verified(&inputs.version, &pinned.url, &expected, binary, cancel).await
 }
