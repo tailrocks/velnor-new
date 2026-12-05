@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use crate::fetch::{Fixture, TOKEN, TestResult, credential, script, serve};
+use crate::fetch::{CREDENTIAL, Fixture, TOKEN, TestResult, script, serve};
 
 const URLS: [&str; 5] = [
     "https://127.0.0.1:1/acme/private.git",
@@ -41,7 +41,7 @@ fn a_git_trace_of_the_authenticated_fetch_shows_no_token_in_any_process_argument
         .filter(|line| line.contains("run_command: git remote-https"))
         .count();
     assert_eq!(spawned, URLS.len(), "{trace}");
-    for secret in [TOKEN, credential().as_str(), "x-access-token"] {
+    for secret in [TOKEN, CREDENTIAL, "x-access-token"] {
         assert!(!trace.contains(secret), "{secret}\n{trace}");
         assert!(!fixture.log("cargo.args").contains(secret), "{secret}");
     }

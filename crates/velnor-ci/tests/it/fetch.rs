@@ -11,21 +11,16 @@ use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-
 use crate::io::Repo;
 
 pub(crate) type TestResult = Result<(), Box<dyn Error>>;
 
 pub(crate) const TOKEN: &str = "ghs_recorded_installation_token";
-
-pub(crate) fn credential() -> String {
-    STANDARD.encode(format!("x-access-token:{TOKEN}"))
-}
+pub(crate) const CREDENTIAL: &str =
+    "eC1hY2Nlc3MtdG9rZW46Z2hzX3JlY29yZGVkX2luc3RhbGxhdGlvbl90b2tlbg==";
 
 pub(crate) fn authenticated(target: &str) -> String {
-    format!("{target}\tAUTHORIZATION: basic {}", credential())
+    format!("{target}\tAUTHORIZATION: basic {CREDENTIAL}")
 }
 
 pub(crate) fn untouched(target: &str) -> String {
