@@ -5,41 +5,47 @@ use super::{BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ROWS, change, fixture, workflo
 use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 use velnor_gen::{GenerateError, expected_files};
 
-/// One refusal case: tool, its fixture, the pinned key to add, the lock row to
-/// rekey from and to, and the keys the refusal must name.
-type Case = (
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static str,
-    &'static [&'static str],
-);
+struct Case {
+    tool: &'static str,
+    base: &'static str,
+    pinned: &'static str,
+    lock_from: &'static str,
+    lock_to: &'static str,
+    keys: &'static [&'static str],
+}
 
 #[test]
 fn a_top_level_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResult {
-    let cases: [Case; 2] = [
-        (
-            "zig",
-            ZIG,
-            "\"github:acme/zig\" = \"0.17.1\"\n",
-            "tools.zig",
-            "tools.\"github:acme/zig\"",
-            &["zig", "core:zig"],
-        ),
-        (
-            "cargo-zigbuild",
-            CARGO_ZIG,
-            "\"github:acme/cargo-zigbuild\" = \"0.24.1\"\n",
-            "tools.\"aqua:rust-cross/cargo-zigbuild\"",
-            "tools.\"github:acme/cargo-zigbuild\"",
-            &["aqua:rust-cross/cargo-zigbuild"],
-        ),
+    let cases = [
+        Case {
+            tool: "zig",
+            base: ZIG,
+            pinned: "\"github:acme/zig\" = \"0.17.1\"\n",
+            lock_from: "tools.zig",
+            lock_to: "tools.\"github:acme/zig\"",
+            keys: &["zig", "core:zig"],
+        },
+        Case {
+            tool: "cargo-zigbuild",
+            base: CARGO_ZIG,
+            pinned: "\"github:acme/cargo-zigbuild\" = \"0.24.1\"\n",
+            lock_from: "tools.\"aqua:rust-cross/cargo-zigbuild\"",
+            lock_to: "tools.\"github:acme/cargo-zigbuild\"",
+            keys: &["aqua:rust-cross/cargo-zigbuild"],
+        },
     ];
     let mut accepted = Vec::new();
-    for (tool, from, to, lock_from, lock_to, keys) in cases {
+    for Case {
+        tool,
+        base,
+        pinned,
+        lock_from,
+        lock_to,
+        keys,
+    } in cases
+    {
         let mut view = fixture(BOTH)?;
-        change(&mut view, "mise.toml", from, to)?;
+        change(&mut view, "mise.toml", base, pinned)?;
         rekey_lock(&mut view, lock_from, lock_to)?;
         match expected_files(&view) {
             Err(GenerateError::ReleaseToolKeyNotAccepted {
