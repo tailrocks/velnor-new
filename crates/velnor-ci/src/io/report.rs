@@ -85,6 +85,7 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
         schema: SCHEMA,
         lane: env("GITHUB_JOB"),
         job_name: std::env::var("VELNOR_REPORT_JOB_NAME").ok(),
+        machine: std::env::var("VELNOR_REPORT_MACHINE").ok(),
         caches,
         invocations,
         downloaded: 0,

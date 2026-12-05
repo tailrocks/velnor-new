@@ -323,7 +323,7 @@ the generated command runs.
 
 [`ActionRunner.cs`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ActionRunner.cs) at `v2.338.2` fills each declared input a caller did not pass with its `default` and never checks `required`, so an omitted `required: true` input reaches the steps as an empty string. `velnor-runner` deviates on purpose when it expands `tailrocks/velnor-new/actions/setup-velnor`: a `required: true` input with no value and no default fails the step with `setup-velnor input '<name>' is required` when the action is expanded. A missing `version` is refused earlier, at admission, with `unsupported: setup-velnor input 'version' is required` before any step runs, so it stops the install instead of reaching the shell script as an empty string.
 
-The expressions of a composite step (`name`, `shell`, `env` and `run`) are evaluated against the contexts of the step that uses the action, as [`CompositeActionHandler.cs`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Handlers/CompositeActionHandler.cs) at `v2.338.2` does: `github`, `runner` and `env` (the job environment plus the `env` of the outer step) come from the outer step, `inputs` holds the action's resolved inputs and `steps` is empty. Upstream gives a composite step only the contexts that [`action_yaml.json`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/action_yaml.json) at `v2.338.2` lists for its string-steps-context, step-env and step-if definitions: `github`, `inputs`, `strategy`, `matrix`, `steps`, `job`, `runner` and `env`. `velnor-runner` builds the contexts of the step from that list, not from the outer contexts minus a few: it keeps `github`, `runner`, `env`, `inputs` and `steps`, and supplies no `secrets`, `needs`, `vars`, `strategy`, `matrix` or `job`; an expression that names one of them fails the step with `unsupported: setup-velnor expression: unsupported expression context <name>` before any inner step runs. An action whose `runs.steps` is missing or empty fails with `setup-velnor action.yml declares no steps`. The `env` of the inner step is rendered first and merged over the `env` context before the step's `name`, `shell` and `run` are rendered, as upstream does ([`CompositeActionHandler.cs`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Handlers/CompositeActionHandler.cs#L287-L293)). An expression-valued `with:` (a whole `with:` mapping or an input name that is an expression) is refused at admission by `jdx/mise-action` and `setup-velnor` alike with `unsupported: <action> cannot validate an expression-valued 'with:' in velnor-runner`; upstream evaluates it, so this is a deliberate deviation, and a literal map whose values are expressions still works. A step whose `name`, `shell`, `env` or `run` contains `action_path` or `GITHUB_ACTION_PATH` as a whole identifier, in any case (`TRANSACTION_PATH` does not match), fails with `unsupported: setup-velnor step that reads github.action_path or GITHUB_ACTION_PATH` before it runs, because only `action.yml` is read from the revision and there is no action directory to point at. An expression that builds the name indirectly, such as `format()`, is not covered. An input `default` that contains `${{` fails the step with `unsupported: setup-velnor input '<name>' has a default that is an expression`, because defaults are not evaluated. The reference, the repository, the trusted facts and the input names (the four inputs of `actions/setup-velnor`, in any case, with `version` present) are checked at admission, by the same function the step uses, so no earlier step runs when one is wrong. `velnor-runner` reads `action.yml` when the step runs, so the checks that need it (the required inputs the action declares, the input defaults, the expressions and the step fields) run then, after earlier steps.
+The expressions of a composite step (`name`, `shell`, `env` and `run`) are evaluated against the contexts of the step that uses the action, as [`CompositeActionHandler.cs`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Handlers/CompositeActionHandler.cs) at `v2.338.2` does: `github`, `runner` and `env` (the job environment plus the `env` of the outer step) come from the outer step, `inputs` holds the action's resolved inputs and `steps` is empty. Upstream gives a composite step only the contexts that [`action_yaml.json`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/action_yaml.json) at `v2.338.2` lists for its string-steps-context, step-env and step-if definitions: `github`, `inputs`, `strategy`, `matrix`, `steps`, `job`, `runner` and `env`. [`CompositeActionHandler.cs` lines 246-248](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Handlers/CompositeActionHandler.cs#L246-L248) sets `github.action_status` to the current result of the composite action before it evaluates each embedded step, and `velnor-runner` sets it to `success` in the `github` context of every embedded step: a step takes no `if`, so no earlier embedded step has failed when it renders. `velnor-runner` builds the contexts of the step from that list, not from the outer contexts minus a few: it keeps `github`, `runner`, `env`, `inputs` and `steps`, and supplies no `secrets`, `needs`, `vars`, `strategy`, `matrix` or `job`; an expression that names one of them fails the step with `unsupported: setup-velnor expression: unsupported expression context <name>` before any inner step runs. An action whose `runs.steps` is missing or empty fails with `setup-velnor action.yml declares no steps`. The `env` of the inner step is rendered first and merged over the `env` context before the step's `name`, `shell` and `run` are rendered, as upstream does ([`CompositeActionHandler.cs`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Handlers/CompositeActionHandler.cs#L287-L293)). An expression-valued `with:` (a whole `with:` mapping or an input name that is an expression) is refused at admission by `jdx/mise-action` and `setup-velnor` alike with `unsupported: <action> cannot validate an expression-valued 'with:' in velnor-runner`; upstream evaluates it, so this is a deliberate deviation, and a literal map whose values are expressions still works. A step whose `name`, `shell`, `env` or `run` contains `action_path` or `GITHUB_ACTION_PATH` as a whole identifier, in any case (`TRANSACTION_PATH` does not match), fails with `unsupported: setup-velnor step that reads github.action_path or GITHUB_ACTION_PATH` before it runs, because only `action.yml` is read from the revision and there is no action directory to point at. An expression that builds the name indirectly, such as `format()`, is not covered. An input `default` that contains `${{` fails the step with `unsupported: setup-velnor input '<name>' has a default that is an expression`, because defaults are not evaluated. The reference, the repository, the trusted facts and the input names (the four inputs of `actions/setup-velnor`, in any case, with `version` present) are checked at admission, by the same function the step uses, so no earlier step runs when one is wrong. `velnor-runner` reads `action.yml` when the step runs, so the checks that need it (the required inputs the action declares, the input defaults, the expressions and the step fields) run then, after earlier steps.
 
 ### Mise isolation
 
@@ -1334,11 +1334,14 @@ names `.` and `..` match only an alternative made of literal characters, and
 `*`, `?` and classes never match `/`. A `?` matches one UTF-16 code unit, as in
 JavaScript. Extraction does not restore the file modes recorded in the zip, so
 files are `0644` and directories `0755` under the usual `022` umask, as the
-pinned actions document. A regular file that already exists is opened and
-truncated in place, as the toolkit's write stream does, so it keeps its mode,
-owner and hard links, and a file the step may not write fails the step (EACCES).
-A symbolic link or another kind of file is replaced by a new file instead,
-where the toolkit would write through a link. A blob download follows up to 50 redirects (status 301, 302, 303, 307 or 308
+pinned actions document. A file that already exists is removed and created again, and a regular
+file keeps its mode. The toolkit's write stream truncates the file in place, so
+it keeps its owner and hard links; Velnor deliberately differs, because writing in
+place would write through a hard link to a file outside the destination. A regular
+file without owner-write permission fails the download with "refusing to replace a
+read-only file", as the toolkit's write stream fails on it (EACCES) for every user but root, which
+Velnor refuses too. A symbolic link is replaced by a new file too, where the toolkit
+would write through a link. A blob download follows up to 50 redirects (status 301, 302, 303, 307 or 308
 with a `Location`), as @actions/http-client 4.0.1 `lib/index.js:281-312` does,
 and a status outside that list is the final answer. A relative or unparsable
 `Location`, or one that is not HTTPS or carries credentials, fails the attempt,
@@ -1695,14 +1698,71 @@ and names the node's expression in the error
 ([MemoryCounter.cs:28](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Sdk/DTExpressions2/Expressions2/Sdk/MemoryCounter.cs#L28)).
 Velnor's counters for `format`, `toJSON` and wildcard projections use the same
 sizes and the same 10 MiB limit, and print the same
-`ConvertToExpression` text. Four behaviours differ:
+`ConvertToExpression` text. Velnor also keeps the expression-wide total, whose
+rules follow, and three behaviours differ:
 
-- **There is no expression-wide total.** The runner also adds every
-  intermediate result of an expression to one `EvaluationMemory`, which fails
-  against the same limit
-  ([EvaluationMemory.cs:82](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L82)).
-  Velnor checks each call on its own, so an expression whose calls each stay
-  under the limit but exceed it together succeeds.
+- **Every node's value is charged to one expression-wide total.** Velnor
+  creates one counter per `evaluate_expression`, `evaluate_condition` and
+  `evaluate_template`, as the runner creates one `EvaluationContext` per
+  [`Evaluate`](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L41-L77), and ports these rules at
+  `v2.338.2`:
+  - A node's level is 0 for the root and its container's level plus one
+    ([ExpressionNode.cs:86](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L86)). A node evaluates its
+    parameters before its own result is charged, so a result is charged after
+    its operands and a function's arguments sit one level below it.
+  - A node's core bytes are its result memory, else the size of the raw value,
+    else the size of the canonical value
+    ([ExpressionNode.cs:103](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L103)). A string is 26 plus
+    2 per UTF-16 unit and every other value is 24
+    ([EvaluationMemory.cs:86-102](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L86-L102)).
+  - A node whose result is a primitive with no raw wrapper trims the deeper
+    levels first ([ExpressionNode.cs:100](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L100)). The trim
+    subtracts and zeroes every level below the node's own
+    ([EvaluationMemory.cs:29-55](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L29-L55)), so a finished
+    subtree is released when its parent has a primitive result, while a sibling
+    at the same level is kept until a parent above it trims.
+  - A value read from a context or returned by `fromJSON` is a context-data
+    wrapper, which the runner keeps as `raw`
+    ([ExpressionUtility.cs:40-63](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L40-L63)). A primitive
+    wrapper is charged 24 for the wrapper without a trim, then the size of its
+    value
+    ([ExpressionNode.cs:104-111](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionNode.cs#L104-L111)). So a 6,000,000-character
+    string read from `env.J` costs 24 plus 26 plus 12,000,000 at that node
+    alone. `fromJSON` returns a null result memory
+    ([FromJson.cs:15](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/FromJson.cs#L15)), so the string it reads is
+    charged at the node that produced its argument and its own result is
+    charged as a wrapper. Objects and arrays are charged 24 and are not trimmed
+    ([ExpressionUtility.cs:64-73](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/ExpressionUtility.cs#L64-L73)).
+  - `And` and `Or` return the canonical `Value` of the operand that stopped
+    them, so that result loses its wrapper and is charged and trimmed as a
+    plain primitive
+    ([And.cs:33-48](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/And.cs#L33-L48)).
+  - A wildcard projection reports the bytes of its own counter, 24 for the
+    object plus 8 per element, as its result memory and does not trim
+    ([Index.cs:144](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L144),
+    [Index.cs:159-168](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L159-L168),
+    [Index.cs:194-203](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L194-L203)). A projection of a
+    filtered array reports 8 per element without the 24. Indexing a value that
+    is not a collection returns an empty filtered array or null with no result
+    memory ([Index.cs:55-62](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L55-L62)).
+  - The index operand is evaluated after the target and only when the target
+    is a collection, and a `*` operand is evaluated as the string `*` and
+    charged 28
+    ([Index.cs:245](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Operators/Index.cs#L245),
+    [Wildcard.cs:23-29](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Wildcard.cs#L23-L29)).
+  - A `format` call evaluates its format string first and each argument when
+    its placeholder is reached, all one level below the call
+    ([Format.cs:17](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/Format.cs#L17),
+    [Format.cs:246](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/Format.cs#L246)). A template with several
+    spans is that call, so its spans sit at level 1 and the format string is
+    charged as a literal at level 1 before them.
+  - The error names the expression of the root node, not of the node that
+    crossed the limit, because the total is created with the root
+    ([EvaluationContext.cs:33](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationContext.cs#L33),
+    [EvaluationMemory.cs:82](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L82)). The function-local
+    counters still name their own call.
+  - The 10 MiB limit and the check `total > max` are unchanged
+    ([EvaluationMemory.cs:80](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/EvaluationMemory.cs#L80)).
 - **A wildcard projection charges the strings it copies.** The runner's
   projection shares the string objects and counts only the pointers. Velnor's
   `Value` owns its strings, so a projection copies each string it keeps, and
@@ -1755,7 +1815,7 @@ such letters, which no workflow in practice does, answers differently.
 
 The expression engine in `crates/velnor-runner/src/expr/` accepts a fixed allow-list. Contexts: `github`, `runner`, `needs`, `steps`, `inputs`, `secrets`, `env`, `vars`. Functions: `format`, `contains`, `startsWith`, `endsWith`, `hashFiles`, `toJSON`, `fromJSON`, `success`, `always`, `cancelled`, `failure`. Names are matched case-insensitively, and any other name (`job`, `jobs`, `matrix`, `strategy`, `toYAML`, `join`, `case`) fails at parse time with `unsupported expression context <name>` or `unsupported expression function <name>`, the name as written. Expressions that GitHub's service evaluates before it sends the job (`strategy.matrix`, job-level `if`) never reach the runner. The contracts below follow actions/runner v2.338.2.
 
-- **`failure()`.** The runner's [`FailureFunction`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Expressions/FailureFunction.cs#L18-L40) returns true for a composite main step when the `action_status` github context equals `failure`, and for every other step when `job.status` equals `failure`. Both default to success. Velnor's runner has no composite steps, so only the second branch exists: `failure()` is true exactly when the job status is `JobStatus::Failure`, and false for success and for cancelled.
+- **`failure()`.** The runner's [`FailureFunction`](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/Expressions/FailureFunction.cs#L18-L40) returns true for a composite main step when the `action_status` github context equals `failure`, and for every other step when `job.status` equals `failure`. Both default to success. For an embedded step of `setup-velnor`, `github.action_status` is always `success` (see the composite contexts above), but an embedded step takes no `if`, so the first branch is never evaluated. Every other step takes the second branch: `failure()` is true exactly when the job status is `JobStatus::Failure`, and false for success and for cancelled.
 - **`vars`.** The service sends the repository, environment and organization variables as the `vars` entry of the job message's context data, a case-insensitive dictionary of strings. The runner copies every context data entry into its expression values unchanged ([ExecutionContext.cs:1001-1006](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1001-L1006)), and the template evaluator lists [`vars` as a named value](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTPipelines/Pipelines/ObjectTemplating/PipelineTemplateEvaluator.cs#L485-L496). The runner reads the dictionary only for the debug switches ([ExecutionContext.cs:1398-1414](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1398-L1414)). A key that is not set reads as null, so `vars.MISSING` is the empty string and `vars.MISSING == '1'` is false. `ExprEnv::set_job_contexts` takes the materialized context data of a job message and keeps only the contexts the service owns: `github`, `needs`, `inputs` and `vars`, matched case-insensitively. The runner builds `secrets`, `runner`, `env` and `steps` itself and overwrites whatever the message holds under those names ([ExecutionContext.cs:1009-1010](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1009-L1010), [1044](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1044), [1047](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ExecutionContext.cs#L1047), and `steps` per step at [StepsRunner.cs:100](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/StepsRunner.cs#L100)), so Velnor drops those entries too; other entries such as `matrix` or `job` stay unreadable. A message without `vars` leaves the context an empty object.
 - **Fields the service evaluates.** The generated-workflow test in `crates/velnor-runner/tests/it/expr/generated_workflow.rs` skips every field GitHub's service resolves before it sends the job, because the runner never sees those expressions. GitHub's [context availability table](https://docs.github.com/en/actions/learn-github-actions/contexts#context-availability) lists them with the contexts each may use: `on.*` (including `on.workflow_call.outputs.<id>.value`, which reads `jobs`), `name`, `run-name`, `concurrency` and `permissions` at the workflow level, and `jobs.<id>.runs-on`, `if`, `name`, `needs`, `strategy` (so `strategy.matrix`), `concurrency`, `timeout-minutes`, `continue-on-error`, `permissions`, `uses`, `with`, `secrets` and `environment` at the job level. The runner evaluates only the step fields, the job fields `container`, `services`, `defaults.run`, `outputs` and `environment.url`, the workflow- and job-level `env` ([`JobExtension.cs`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/JobExtension.cs#L240-L245), through `EvaluateStepEnvironment`) and `jobs.<id>.snapshot` ([`JobExtension.cs`](https://github.com/actions/runner/blob/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker/JobExtension.cs#L557)): its [`PipelineTemplateEvaluator`](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTPipelines/Pipelines/ObjectTemplating/PipelineTemplateEvaluator.cs#L56-L375) has `EvaluateStep*` (lines 56-193), `EvaluateJobContainer` (220), `EvaluateJobOutput` (247), `EvaluateEnvironmentUrl` (284), `EvaluateJobDefaultsRun` (311), `EvaluateJobServiceContainers` (348) and `EvaluateJobSnapshotRequest` (375), and no method for the others. The test keeps the `matrix` uses in `declared-workflows` (`build-assets.yml`, `tools-build.yml`) and `reusable-workflows` (`native-checks.yml`) as known parse errors, because those step `env` values read `matrix`, which stays out of scope; each (file, message) entry is asserted to still fail to parse.
 - **`endsWith(searchString, searchValue)`.** The runner's [`EndsWith`](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/Sdk/Functions/EndsWith.cs#L12-L28) converts both arguments to strings only when both are primitives (null, boolean, number, string), and returns false when either is an array or an object. The comparison is ordinal and ignores case. An empty search value is a suffix of every string. Velnor compares by characters, as `startsWith` does, so a multi-byte suffix never splits a character.

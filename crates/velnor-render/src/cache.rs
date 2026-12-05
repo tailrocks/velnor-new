@@ -159,8 +159,9 @@ pub(crate) fn cache_step(
     verb: &str,
     key: &CacheKey,
     fallbacks: bool,
+    mise_version: &str,
 ) -> RenderedStep {
-    let rendered = render_key(key);
+    let rendered = render_key_with_mise(key, mise_version);
     let paths: Vec<String> = key.paths().iter().map(path_text).collect();
     let mut with = vec![
         ("path".to_owned(), action_path(&paths.join("\n"))),

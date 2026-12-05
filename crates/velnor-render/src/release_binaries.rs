@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperRelease, Platform, PrivateSources, TokenMint};
-use velnor_release::{BinaryFormat, BinaryPlan, Libc, ReleasePlan};
+use velnor_model::{HelperRelease, PrivateSources, TokenMint};
+use velnor_release::{BinaryFormat, BinaryPlan, ReleasePlan, ReleaseTarget};
 
 use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
@@ -58,25 +58,19 @@ pub(crate) fn binary_jobs(
         .collect()
 }
 
-pub(crate) fn target(platform: Platform, binary: &BinaryPlan) -> (&'static str, &'static str) {
-    match (platform, binary.libc) {
-        (Platform::LinuxX64, Libc::Musl) => ("ubuntu-24.04", "x86_64-unknown-linux-musl"),
-        (Platform::LinuxX64, Libc::Gnu) => ("ubuntu-24.04", "x86_64-unknown-linux-gnu"),
-        (Platform::LinuxArm64, Libc::Musl) => ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
-        (Platform::LinuxArm64, Libc::Gnu) => ("ubuntu-24.04-arm", "aarch64-unknown-linux-gnu"),
-        (Platform::MacosArm64, _) => ("macos-15", "aarch64-apple-darwin"),
-    }
+pub(crate) fn target(platform: ReleaseTarget, binary: &BinaryPlan) -> (&'static str, &'static str) {
+    (platform.runner(), platform.triple(binary.libc))
 }
 
-pub(crate) fn artifact(binary: &BinaryPlan, platform: Platform) -> String {
+pub(crate) fn artifact(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
     artifact_name(&binary.package, platform)
 }
 
-pub(crate) fn artifact_name(package: &str, platform: Platform) -> String {
+pub(crate) fn artifact_name(package: &str, platform: ReleaseTarget) -> String {
     format!("{package}-{}", platform.file_suffix())
 }
 
-pub(crate) fn build_id(package: &str, platform: Platform) -> String {
+pub(crate) fn build_id(package: &str, platform: ReleaseTarget) -> String {
     format!("build-{package}-{}", platform.file_suffix())
 }
 
@@ -96,7 +90,7 @@ pub(crate) fn behind_the_gate(id: String, binary: &BinaryPlan, needs: Vec<String
 
 fn build(
     binary: &BinaryPlan,
-    platform: Platform,
+    platform: ReleaseTarget,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
     mbx: bool,
@@ -123,7 +117,7 @@ fn build(
 
 pub(crate) fn build_steps(
     binary: &BinaryPlan,
-    platform: Platform,
+    platform: ReleaseTarget,
     context: BuildContext<'_>,
 ) -> Vec<RenderedStep> {
     let BuildContext {
