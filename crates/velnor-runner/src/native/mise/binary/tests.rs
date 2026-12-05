@@ -66,7 +66,7 @@ async fn fetch_verified_refuses_a_mismatch_and_leaves_nothing() {
 
     assert_eq!(invalid(result), "mise 2026.11.10 sha256 mismatch");
     assert!(!destination.exists());
-    assert!(scratch.entries("a/b").is_empty());
+    assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -79,7 +79,7 @@ async fn fetch_verified_refuses_an_oversized_body() {
 
     assert_eq!(invalid(result), "mise 2026.11.10 download exceeds 256 MiB");
     assert!(!destination.exists());
-    assert!(scratch.entries("a/b").is_empty());
+    assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -113,7 +113,7 @@ async fn fetch_verified_stops_when_cancelled_and_leaves_nothing() {
 
     assert!(matches!(result, Ok(Ok(Fetched::Cancelled))), "{result:?}");
     assert!(!destination.exists());
-    assert!(scratch.entries("a/b").is_empty());
+    assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }
 
 #[test]

@@ -53,6 +53,7 @@ impl World {
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&bin, &link).context("link the rust install")?;
         link_runtime_versions(&installs, "1.90.0")?;
+        self.mark_ready()?;
         for name in ["rustup", "cargo", "rustc"] {
             let path = bin.join(name);
             std::fs::write(&path, stub(None)?).context("write the store proxy")?;

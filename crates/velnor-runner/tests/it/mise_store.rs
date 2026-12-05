@@ -136,7 +136,7 @@ impl World {
         self.tools_dir().join(".ready")
     }
 
-    fn mark_ready(&self) -> Result<()> {
+    pub(crate) fn mark_ready(&self) -> Result<()> {
         let tools = self.store.join("tools");
         std::fs::create_dir_all(&tools).context("create the tools directory")?;
         if matches!(self.store_mode, StoreMode::Unfilled) {

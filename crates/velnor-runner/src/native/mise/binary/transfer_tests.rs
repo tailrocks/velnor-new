@@ -26,8 +26,8 @@ async fn fetch_verified_refuses_a_plain_http_url() {
     .await;
 
     assert!(invalid(result).contains("download failed"));
-    assert!(server.requests().is_empty());
-    assert!(scratch.entries("a/b").is_empty());
+    assert_eq!(server.requests(), Vec::<String>::new());
+    assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -40,7 +40,7 @@ async fn fetch_verified_gives_up_on_an_endless_redirect() {
 
     assert!(invalid(result).contains("download failed"));
     assert!(server.requests().len() <= 6, "{:?}", server.requests());
-    assert!(scratch.entries("a/b").is_empty());
+    assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -126,7 +126,7 @@ async fn fetch_verified_leaves_nothing_after_an_http_error() {
     let result = fetch(&server, &digest_of(BODY), &destination).await;
 
     assert!(invalid(result).contains("download failed"));
-    assert!(scratch.entries("a/b").is_empty());
+    assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -143,5 +143,5 @@ async fn fetch_verified_leaves_nothing_after_a_truncated_body() {
 
     assert!(invalid(result).contains("download failed"));
     assert!(!destination.exists());
-    assert!(scratch.entries("a/b").is_empty());
+    assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }

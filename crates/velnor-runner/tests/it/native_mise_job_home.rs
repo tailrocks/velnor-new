@@ -230,5 +230,9 @@ fn mise_action_cancelled_during_the_download_leaves_nothing() -> Result<()> {
         world.job_home_leftovers()
     );
     ensure!(world.calls().is_empty(), "{:?}", world.mise_calls());
+    ensure!(
+        !world.home().join(".cargo").exists(),
+        "the step went on after the cancellation"
+    );
     Ok(())
 }
