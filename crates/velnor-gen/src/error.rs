@@ -14,6 +14,8 @@ use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerateError {
+    MiseVersion(velnor_render::UnknownMiseVersion),
+    MiseVersionNotText,
     Detect(DetectError),
     IncompatibleHelper(HelperVersion),
     Release(ReleaseError),
@@ -71,6 +73,8 @@ pub enum GenerateError {
 impl fmt::Display for GenerateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MiseVersion(error) => write!(f, "{}: {error}", velnor_model::MISE_VERSION_PATH),
+            Self::MiseVersionNotText => write!(f, "{} must be a regular UTF-8 file", velnor_model::MISE_VERSION_PATH),
             Self::ExternalWorkflow(error) => error.fmt(f),
             Self::Image(error) => error.fmt(f),
             Self::JobAuthority(error) => error.fmt(f),
