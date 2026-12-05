@@ -9,6 +9,9 @@ import {
   held,
   method,
   mutate,
+  bearer,
+  queueAuthorized,
+  queueToken,
   offers,
   readState,
   record,
@@ -59,10 +62,11 @@ function sessions(path: string): void {
     const id = mutate((state) => {
       const next = `session-${state.next_session++}`;
       state.sessions.push(next);
+      state.queue_tokens = { ...state.queue_tokens, [next]: 1 };
       return next;
     });
     record("session.create", { id });
-    reply(200, { sessionId: id, messageQueueUrl: config.queue_url, messageQueueAccessToken: `queue-token-${id}` });
+    reply(200, { sessionId: id, messageQueueUrl: config.queue_url, messageQueueAccessToken: queueToken(id, 1) });
   }
   if (method === "PATCH" && session[2]) {
     const refused = refusal("session.refresh");
@@ -70,7 +74,12 @@ function sessions(path: string): void {
     record("session.refresh", { id: session[2], status: refused?.status ?? 200 });
     held("refresh");
     if (refused) reply(refused.status, { message: "refresh refused" });
-    reply(200, { sessionId: session[2], messageQueueUrl: config.queue_url, messageQueueAccessToken: `queue-token-${session[2]}-refreshed`, ...scripted?.patch });
+    const generation = mutate((state) => {
+      const next = (state.queue_tokens?.[session[2]] ?? 1) + 1;
+      state.queue_tokens = { ...state.queue_tokens, [session[2]]: next };
+      return next;
+    });
+    reply(200, { sessionId: session[2], messageQueueUrl: config.queue_url, messageQueueAccessToken: queueToken(session[2], generation), ...scripted?.patch });
   }
   if (method === "DELETE" && session[2]) {
     held("session");
@@ -83,8 +92,8 @@ function sessions(path: string): void {
 function jobs(path: string): void {
   if (method === "POST" && /\/acquirejobs$/.test(path)) {
     const requested = JSON.parse(body) as number[];
-    const expired = refusal("acquire.expired");
-    snapshot(record("acquire", { ids: requested.join(","), status: expired?.status ?? 200 }));
+    const expired = queueAuthorized() ? refusal("acquire.expired") : { status: 401 };
+    snapshot(record("acquire", { ids: requested.join(","), status: expired?.status ?? 200, token: bearer() }));
     held("acquire");
     if (expired) reply(expired.status, { message: "expired" });
     const returned = (id: number): number[] => {

@@ -1279,7 +1279,8 @@
               "manifest": null,
               "features": [
                 "formatting",
-                "parsing"
+                "parsing",
+                "serde-well-known"
               ]
             },
             {
@@ -2637,7 +2638,7 @@
     }
   },
   "manifests": {
-    "Cargo.toml": "02132fb016e6d46d8283f716381c01546bf3dfe4a15a61935a7b75aeb87589e1",
+    "Cargo.toml": "6330f3ca4756ab18283617b5ea7b41104587e9805d290d29ea735be204877ae3",
     "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
     "crates/velnor-cache-rules/Cargo.toml": "b1f91a7da1743297b500893e7ce85fb1cfb03f2f854c757beabba023089930e2",
     "crates/velnor-ci/Cargo.toml": "c243f10ce4dff7036fe0fb40286face7a50b8290c129afe3e9eccc479781e84c",

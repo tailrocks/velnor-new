@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 roots = ["."]
+zigbuild_tools_task = "velnor-runner:install"
 after = ["CI", "Qualification", "Repository checks"]
 family_tag = "tools-v{{ version }}"
 family_trigger = "tag_push"

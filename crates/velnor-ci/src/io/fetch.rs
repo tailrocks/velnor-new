@@ -30,6 +30,7 @@ const GUARDED_GIT_SETTINGS: &[(&str, &str)] = &[
     ("core.sshCommand", "ssh"),
     ("protocol.ext.allow", "never"),
     ("credential.helper", ""),
+    ("http.followRedirects", "false"),
 ];
 const COMPILER_SELECTORS: &[(&str, &str)] = &[
     ("RUSTC", "rustc"),

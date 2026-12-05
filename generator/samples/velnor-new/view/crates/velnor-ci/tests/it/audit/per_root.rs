@@ -44,7 +44,7 @@ fn built(repo: &Repo, target: &str, name: &str, hashes: [&str; 2]) {
 fn repo(group: bool, web: bool) -> Repo {
     let repo = Repo::new("audit-per-root");
     unit(&repo, ".gitignore", "target/\ntarget-velnor/\n");
-    unit(&repo, "mise.toml", "[tools]\nrust = \"1.99.1\"\n");
+    unit(&repo, "mise.toml", &crate::toolchain::mise_rust_pin());
     unit(
         &repo,
         ".velnor/rust-ci.toml",
@@ -53,7 +53,7 @@ fn repo(group: bool, web: bool) -> Repo {
     unit(
         &repo,
         ".velnor/rust-ci.lock",
-        &GROUP_LOCK.replace("version = \"0.1.81\"", "version = \"0.1.86\""),
+        &GROUP_LOCK.replace("version = \"0.1.81\"", "version = \"0.1.96\""),
     );
     for (directory, name) in [("tools/a", "a"), ("tools/b", "b"), ("web", "w")] {
         package(&repo, directory, name);
