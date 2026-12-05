@@ -11,8 +11,12 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 #[cfg(target_os = "linux")]
 use rustls::{RootCertStore, client::WebPkiServerVerifier};
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 
 const SSL_CERT_FILE: &str = "SSL_CERT_FILE";
+#[cfg(target_os = "linux")]
+const SSL_CERT_DIR: &str = "SSL_CERT_DIR";
 
 pub(crate) fn client_config() -> Result<Arc<ClientConfig>> {
     static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
@@ -56,14 +60,23 @@ fn verifier(
             .add(certificate)
             .with_context(|| format!("add a root from {SSL_CERT_FILE}"))?;
     }
-    let probed = openssl_probe::probe();
-    for directory in &probed.cert_dir {
-        let loaded = rustls_native_certs::load_certs_from_paths(None, Some(directory));
-        roots.add_parsable_certificates(loaded.certs);
+    let mut directories = Vec::new();
+    if let Some(value) = std::env::var_os(SSL_CERT_DIR) {
+        directories
+            .extend(std::env::split_paths(&value).filter(|path| !path.as_os_str().is_empty()));
     }
-    if let Some(file) = &probed.cert_file {
-        let loaded = rustls_native_certs::load_certs_from_paths(Some(file), None);
-        roots.add_parsable_certificates(loaded.certs);
+    directories.extend(openssl_probe::candidate_cert_dirs().map(PathBuf::from));
+    for directory in &directories {
+        add_loaded(
+            &mut roots,
+            rustls_native_certs::load_certs_from_paths(None, Some(directory)),
+        );
+    }
+    if let Some(file) = openssl_probe::probe().cert_file {
+        add_loaded(
+            &mut roots,
+            rustls_native_certs::load_certs_from_paths(Some(&file), None),
+        );
     }
     if roots.is_empty() {
         bail!("no CA certificate was loaded from the system or from {SSL_CERT_FILE}");
@@ -73,6 +86,14 @@ fn verifier(
             .build()
             .context("build the certificate verifier")?;
     Ok(verifier)
+}
+
+#[cfg(target_os = "linux")]
+fn add_loaded(roots: &mut RootCertStore, loaded: rustls_native_certs::CertificateResult) {
+    for error in &loaded.errors {
+        eprintln!("warning: loading a CA certificate: {error}");
+    }
+    roots.add_parsable_certificates(loaded.certs);
 }
 
 fn extra_roots() -> Result<Vec<CertificateDer<'static>>> {

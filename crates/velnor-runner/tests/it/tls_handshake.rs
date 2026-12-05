@@ -41,6 +41,8 @@ const CLEARED_VARIABLES: [&str; 10] = [
 const UNIONED: &str = "a_root_in_ssl_cert_dir_and_a_root_in_ssl_cert_file_are_both_trusted";
 #[cfg(target_os = "linux")]
 const EMPTY: &str = "an_empty_ssl_cert_file_leaves_the_roots_in_ssl_cert_dir_trusted";
+#[cfg(target_os = "linux")]
+const SECOND: &str = "a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted";
 const TRUSTED: &str = "https_and_wss_both_complete_a_handshake_with_a_root_from_ssl_cert_file";
 const REFUSED: &str = "https_and_wss_both_refuse_a_certificate_from_an_unknown_ca";
 
@@ -268,6 +270,7 @@ async fn https_and_wss_both_complete_a_handshake_with_a_root_from_ssl_cert_file(
     assert!(report.contains("https=ok"), "{report}");
     assert!(report.contains("wss=ok"), "{report}");
     assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(served.wss_upgrades.load(Ordering::SeqCst), 1);
     Ok(())
 }
 
@@ -330,5 +333,23 @@ async fn an_empty_ssl_cert_file_leaves_the_roots_in_ssl_cert_dir_trusted() -> Re
     let (report, _) = run_scenario(EMPTY, &pki, &env).await?;
     assert!(report.contains("https=ok"), "{report}");
     assert!(report.contains("wss=ok"), "{report}");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (pki, first, second) = (pki()?, Scratch::new()?, Scratch::new()?);
+    write_pem(second.path(), "a.pem", &pki.ca_pem)?;
+    let dirs = std::env::join_paths([first.path(), second.path()])?;
+    let (report, served) =
+        run_scenario(SECOND, &pki, &[("SSL_CERT_DIR", dirs.as_os_str())]).await?;
+    assert!(report.contains("https=ok"), "{report}");
+    assert!(report.contains("wss=ok"), "{report}");
+    assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(served.wss_upgrades.load(Ordering::SeqCst), 1);
     Ok(())
 }
