@@ -14,6 +14,7 @@ use super::connect::{ConnectError, ConnectRequest, connect_with_store, persist_r
 use super::connection_state::{connection_absence_record, connection_drain_marker};
 use super::marker::write_marker;
 
+mod public_repository;
 mod rust_runner_options;
 
 pub(super) const SERVICE: &str = "com.tailrocks.velnor.test";
@@ -94,6 +95,7 @@ pub(super) fn connect(
         SERVICE,
         request,
         |service, account, secret| store_secret(keychain, service, account, secret),
+        |_, _| Ok(velnor_runner_host::RepositoryVisibility::Private),
     )
 }
 

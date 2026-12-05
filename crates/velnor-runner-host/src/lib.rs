@@ -47,6 +47,7 @@ mod plist;
 mod readiness;
 mod readiness_scan;
 mod reconcile;
+mod repository_lookup;
 pub mod resource_probe_release;
 mod rust_runner;
 mod scale_set;
@@ -108,6 +109,7 @@ pub use readiness_scan::{READINESS_BUDGET, controller_readiness};
 pub use reconcile::{
     IntentRow, LaunchPhase, Reconcile, ReleaseFact, before_advertise, occupies, release_permitted,
 };
+pub use repository_lookup::lookup_repository_visibility;
 pub use rust_runner::{
     CONTROLLER_STOP_BUDGET, ConnectionPats, GuestUser, Handover, HostHold, MachineProcess,
     PatSource, ReservationId, RunningJob, RustRunnerExit, RustRunnerLauncher, ShutdownSignal,
@@ -118,6 +120,7 @@ pub use rust_runner::{
 };
 pub use scale_set::{EnsureError, EnsuredSet, product_runner_groups};
 pub use stage::remove_recorded;
+pub use velnor_runner_github::workflow_run::RepositoryVisibility;
 pub use worker::{
     BindMount, BollardCreate, CreateProjection, ProofChannelBindingInput, ProofChannelMount,
     ResourceBudget, Started, VerifiedProofChannelBinding, bollard_create, dind_create,

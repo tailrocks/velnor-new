@@ -62,6 +62,8 @@ function account(login: string): object {
   };
 }
 
+const PRIVATE = process.env.FAKE_GITHUB_PRIVATE !== "false";
+
 export function minimalRepository(c: Repo): Record<string, unknown> {
   const full = `${c.owner}/${c.repo}`;
   return {
@@ -69,7 +71,7 @@ export function minimalRepository(c: Repo): Record<string, unknown> {
     node_id: "node",
     name: c.repo,
     full_name: full,
-    private: true,
+    private: PRIVATE,
     owner: account(c.owner),
     html_url: `https://github.com/${full}`,
     description: "lab",
@@ -102,7 +104,7 @@ export function repository(c: Repo): Record<string, unknown> {
     has_pull_requests: true,
     pull_request_creation_policy: "all",
     topics: [],
-    visibility: "private",
+    visibility: PRIVATE ? "private" : "public",
     forks: 0,
     open_issues: 0,
     watchers: 0,

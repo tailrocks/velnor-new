@@ -6,7 +6,10 @@ use std::time::Instant;
 use velnor_runner_github::{
     RunnerGroup, ScaleSetById, ScaleSetByName, ScaleSetFound, Transport, get_runner_scale_set,
     get_runner_scale_set_by_id, list_runner_groups, list_scale_set_runners,
-    workflow_run::{RepositoryTarget, VerifiedRepositoryScope, get_repository_scope},
+    workflow_run::{
+        VerifiedRepositoryIdentity, VerifiedRepositoryScope, get_repository_identity,
+        get_repository_scope,
+    },
 };
 
 use crate::config::RepositoryConnection;
@@ -68,6 +71,11 @@ pub enum EnsureError {
     #[error("registration rejected")]
     Rejected,
 
+    #[error(
+        "the repository visibility differs from the one saved at connect; run velnor-host connect again to refresh it"
+    )]
+    VisibilityChanged,
+
     #[error("forbidden")]
     Forbidden,
 
@@ -105,21 +113,12 @@ pub(crate) async fn ensure_connection_scale_set(
     journal: &Journal,
 ) -> Result<ConnectionSetup, EnsureError> {
     let scoped = journal.connection_scope(binding).await.map_err(map_host)?;
-    let (owner, repo) = repository_parts(&binding.repository)?;
+    repository_parts(&binding.repository)?;
     if pat.is_empty() || !selector_valid(&binding.scale_set) {
         return Err(EnsureError::Rejected);
     }
     let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
-    let scope = get_repository_scope(
-        &mut identity_transport,
-        RepositoryTarget {
-            id: binding.repository_id,
-            owner,
-            name: repo,
-        },
-        pat,
-    )
-    .map_err(map_repository)?;
+    let scope = binding_scope(&mut identity_transport, binding, pat)?;
     let (mut transport, admin) = open_admin(pat, &scope, binding, None)?;
     let groups = list_runner_groups(&mut transport, admin.expose_token())
         .map_err(|error| map_session(error, &transport))?;
@@ -259,8 +258,32 @@ fn repository_parts(repository: &str) -> Result<(&str, &str), EnsureError> {
     Ok((owner, repo))
 }
 
-/// Opens the admin session of `binding`'s repository: the verified scope, then an admin
-/// connection. Shared by every observation and removal that acts for one connection.
+pub(crate) fn binding_scope<T: Transport + ?Sized>(
+    transport: &mut T,
+    binding: &RepositoryConnection,
+    pat: &str,
+) -> Result<VerifiedRepositoryScope, EnsureError> {
+    let target = binding.repository_target().map_err(map_host)?;
+    get_repository_scope(transport, target, pat).map_err(map_repository)
+}
+
+pub(crate) fn removed_binding_identity<T: Transport + ?Sized>(
+    transport: &mut T,
+    binding: &RepositoryConnection,
+    pat: &str,
+) -> Result<VerifiedRepositoryIdentity, EnsureError> {
+    let target = binding.repository_target().map_err(map_host)?;
+    get_repository_identity(transport, target, pat).map_err(map_repository)
+}
+
+fn admin_preconditions(pat: &str, binding: &RepositoryConnection) -> Result<(), EnsureError> {
+    repository_parts(&binding.repository)?;
+    if pat.is_empty() || !selector_valid(&binding.scale_set) {
+        return Err(EnsureError::Rejected);
+    }
+    Ok(())
+}
+
 pub(crate) fn open_binding_admin(
     pat: &str,
     binding: &RepositoryConnection,
@@ -273,22 +296,20 @@ pub(crate) fn open_binding_admin_until(
     binding: &RepositoryConnection,
     deadline: Option<Instant>,
 ) -> Result<(support::Recording, velnor_runner_github::AdminConnection), EnsureError> {
-    let (repo_owner, repo_name) = repository_parts(&binding.repository)?;
-    if pat.is_empty() || !selector_valid(&binding.scale_set) {
-        return Err(EnsureError::Rejected);
-    }
+    admin_preconditions(pat, binding)?;
     let mut identity_transport = HttpsTransport::until(GITHUB_API, deadline).map_err(map_host)?;
-    let scope = get_repository_scope(
-        &mut identity_transport,
-        RepositoryTarget {
-            id: binding.repository_id,
-            owner: repo_owner,
-            name: repo_name,
-        },
-        pat,
-    )
-    .map_err(map_repository)?;
+    let scope = binding_scope(&mut identity_transport, binding, pat)?;
     open_admin(pat, &scope, binding, deadline)
+}
+
+pub(crate) fn open_removed_binding_admin(
+    pat: &str,
+    binding: &RepositoryConnection,
+) -> Result<(support::Recording, velnor_runner_github::AdminConnection), EnsureError> {
+    admin_preconditions(pat, binding)?;
+    let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
+    let identity = removed_binding_identity(&mut identity_transport, binding, pat)?;
+    open_admin(pat, &identity, binding, None)
 }
 
 /// Whether `binding`'s selector owns `scale_set_id`.

@@ -235,6 +235,14 @@ pub(super) fn repository_pull_request_host_toml() -> TestResult<String> {
     )
 }
 
+pub(super) fn public_repository_pull_request_host_toml() -> TestResult<String> {
+    host_toml_with(
+        1,
+        &[Spec::lab(KEYCHAIN_REFERENCE).in_public_repository()],
+        Policy::RepositoryPullRequest,
+    )
+}
+
 pub(super) fn with_head_ref(mut offer: Value, branch: &str) -> Value {
     offer["branch"] = json!(branch);
     offer["pr"]["head_ref"] = json!(branch);

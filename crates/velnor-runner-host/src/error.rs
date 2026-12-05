@@ -175,6 +175,11 @@ pub enum HostError {
     Config,
 
     #[error(
+        "the repository is public: the host admits a public repository only with --launch-mode rust-runner, a job-authority policy and --source-policy-mode repository"
+    )]
+    PublicRepositoryNotAdmitted,
+
+    #[error(
         "the job-authority policy is schema {found}, expected {expected}; regenerate the job-authority policy"
     )]
     JobAuthorityPolicySchema { found: u32, expected: u32 },
@@ -303,6 +308,7 @@ impl HostError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Config => "config",
+            Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
             Self::JobAuthorityPolicySchema { .. } => "job_authority_policy_schema",
             Self::JournalPolicySchema { .. } => "journal_policy_schema",
             Self::PlatformSelector => "platform_selector",

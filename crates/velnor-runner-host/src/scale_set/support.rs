@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use super::{EnsureError, EnsuredSet, GITHUB_API, ensured_from_record, observed_scale_set};
 use crate::{
-    config::{RepositoryConnection, ScaleSetSelector},
+    config::{RepositoryConnection, ScaleSetSelector, VerifiedRepository},
     error::HostError,
     https::HttpsTransport,
     journal::{
@@ -25,7 +25,7 @@ use velnor_runner_github::{
 
 pub(super) fn open_admin(
     pat: &str,
-    scope: &VerifiedRepositoryScope,
+    scope: &impl VerifiedRepository,
     binding: &RepositoryConnection,
     deadline: Option<Instant>,
 ) -> Result<(Recording, velnor_runner_github::AdminConnection), EnsureError> {
@@ -70,6 +70,7 @@ pub(super) fn revalidate_repository_scope(
             id: expected.id(),
             owner: expected.owner(),
             name: expected.name(),
+            visibility: expected.visibility(),
         },
         pat,
     )
@@ -86,6 +87,7 @@ pub(super) fn map_repository(error: WorkflowRunError) -> EnsureError {
         WorkflowRunError::InvalidRequest | WorkflowRunError::RepositoryMismatch => {
             EnsureError::Rejected
         }
+        WorkflowRunError::VisibilityMismatch => EnsureError::VisibilityChanged,
         WorkflowRunError::Uncertain => EnsureError::Uncertain,
         WorkflowRunError::HttpStatus(403) => EnsureError::Forbidden,
         WorkflowRunError::Malformed | WorkflowRunError::ResponseTooLarge => EnsureError::Malformed,

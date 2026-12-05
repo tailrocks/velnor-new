@@ -19,6 +19,7 @@ pub(crate) struct Spec<'a> {
     pub(crate) scale_set: &'a str,
     pub(crate) credential_ref: &'a str,
     pub(crate) organization: bool,
+    pub(crate) public: bool,
 }
 
 impl<'a> Spec<'a> {
@@ -30,6 +31,7 @@ impl<'a> Spec<'a> {
             scale_set: "velnor-mac",
             credential_ref,
             organization: false,
+            public: false,
         }
     }
 
@@ -41,6 +43,7 @@ impl<'a> Spec<'a> {
             scale_set: "velnor-second-set",
             credential_ref: "keychain:com.tailrocks.velnor.host/second",
             organization: false,
+            public: false,
         }
     }
 
@@ -49,10 +52,20 @@ impl<'a> Spec<'a> {
         self
     }
 
+    pub(crate) const fn in_public_repository(mut self) -> Self {
+        self.public = true;
+        self
+    }
+
     pub(crate) fn block(&self, selected: Policy) -> String {
         let (id, repo, rid) = (self.id, self.repo, self.repository_id);
         let organization = if self.organization {
             "organization = \"tailrocks\"\n"
+        } else {
+            ""
+        };
+        let visibility = if self.public {
+            "repository_visibility = \"public\"\n"
         } else {
             ""
         };
@@ -71,6 +84,7 @@ impl<'a> Spec<'a> {
              repository = \"tailrocks/{repo}\"\n\
              credential_ref = \"{credential_ref}\"\n\
              {organization}\
+             {visibility}\
              [connections.scale_set]\n\
              name = \"{scale_set}\"\n\
              labels = [\"velnor\", \"{scale_set}\"]\n\
