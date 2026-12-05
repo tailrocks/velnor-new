@@ -303,6 +303,7 @@ rules:
       exclude:
         - "crates/velnor-model/tests/it/runner_label_refusal.rs"
         - "crates/velnor-model/src/release_runners.rs"
+        - "crates/velnor-local/src/jit.rs"
         - ".github/workflows/ci.yml"
         - ".github/workflows/release.yml"
         - ".github/workflows/tag-ruleset-drift.yml"

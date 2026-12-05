@@ -22,6 +22,10 @@ fn plain(dir: &std::path::Path) -> EnvironmentArgs {
     }
 }
 
+fn image(suffix: &str) -> String {
+    format!("ubuntu-{suffix}")
+}
+
 #[test]
 fn extra_labels_follow_the_built_in_ones_without_duplicates() {
     let built_in = velnor_local::jit::labels(&[]);
@@ -33,68 +37,47 @@ fn extra_labels_follow_the_built_in_ones_without_duplicates() {
         extra(&["ubuntu-26.04-scale-set", "ci-fast"]),
         format!("{built_in},ubuntu-26.04-scale-set,ci-fast")
     );
-    assert_eq!(extra(&["ubuntu-26.04"]), built_in);
-    assert_eq!(extra(&["a", "a", "ubuntu-26.04"]), format!("{built_in},a"));
+    assert_eq!(extra(&[&image("latest")]), built_in);
+    assert_eq!(extra(&["a", "a", &image("24.04")]), format!("{built_in},a"));
 }
 
 #[test]
-fn the_built_in_labels_are_the_26_04_pair() {
-    assert_eq!(
-        velnor_local::jit::labels(&[]),
-        "ubuntu-26.04,ubuntu-26.04-arm"
-    );
-}
-
-fn retired() -> Vec<String> {
-    ["latest", "24.04", "22.04-arm", "20.04", "18.04"]
-        .map(|suffix| format!("ubuntu-{suffix}"))
-        .to_vec()
-}
-
-fn recommendation(label: &str) -> &'static str {
-    if label.to_ascii_lowercase().ends_with("-arm") {
-        "use \"ubuntu-26.04-arm\""
-    } else {
-        "use \"ubuntu-26.04\""
-    }
-}
-
-fn refusal(argv: &[&str]) -> Result<String, String> {
-    match Cli::try_parse_from(argv) {
-        Ok(parsed) => Err(format!("accepted: {parsed:?}")),
-        Err(error) => Ok(error.to_string()),
-    }
+fn the_built_in_labels_keep_the_legacy_images_beside_the_26_04_pair() {
+    let expected = [
+        image("latest"),
+        image("22.04"),
+        image("24.04"),
+        image("26.04"),
+        image("22.04-arm"),
+        image("24.04-arm"),
+        image("26.04-arm"),
+    ]
+    .join(",");
+    assert_eq!(velnor_local::jit::labels(&[]), expected);
 }
 
 #[test]
-fn up_refuses_a_retired_label_naming_the_exact_recommendation() -> Result<(), String> {
-    for label in retired() {
-        let message = refusal(&[
-            "velnor-local",
-            "up",
-            "--dir",
-            "s",
-            "--repo",
-            "r",
-            "--label",
-            &label,
-        ])?;
-        assert!(message.contains(&label), "{message}");
-        assert!(message.contains(recommendation(&label)), "{message}");
-        let other = if label.ends_with("-arm") {
-            "use \"ubuntu-26.04\""
-        } else {
-            "use \"ubuntu-26.04-arm\""
-        };
-        assert!(!message.contains(other), "{message}");
+fn a_legacy_label_is_accepted_at_the_command_line_so_below_the_gate_runs_find_a_runner() {
+    for label in [image("latest"), image("24.04"), image("22.04-arm")] {
+        for argv in [
+            vec![
+                "velnor-local",
+                "up",
+                "--dir",
+                "s",
+                "--repo",
+                "r",
+                "--label",
+                &label,
+            ],
+            vec!["velnor-local", "supervise", "--dir", "s", "--label", &label],
+        ] {
+            let parsed = Cli::try_parse_from(&argv);
+            assert!(parsed.is_ok(), "{argv:?}: {parsed:?}");
+        }
     }
-    Ok(())
-}
-
-#[test]
-fn up_refuses_a_retired_label_inside_a_comma_list() -> Result<(), String> {
-    let list = format!("ci-fast,ubuntu-{}-arm", "22.04");
-    let message = refusal(&[
+    let list = format!("ci-fast,{}", image("24.04-arm"));
+    let up = [
         "velnor-local",
         "up",
         "--dir",
@@ -103,23 +86,8 @@ fn up_refuses_a_retired_label_inside_a_comma_list() -> Result<(), String> {
         "r",
         "--label",
         &list,
-    ])?;
-    assert!(
-        message.contains(&format!("ubuntu-{}-arm", "22.04")),
-        "{message}"
-    );
-    assert!(message.contains("use \"ubuntu-26.04-arm\""), "{message}");
-    Ok(())
-}
-
-#[test]
-fn supervise_refuses_a_retired_label_naming_the_exact_recommendation() -> Result<(), String> {
-    for label in retired() {
-        let message = refusal(&["velnor-local", "supervise", "--dir", "s", "--label", &label])?;
-        assert!(message.contains(&label), "{message}");
-        assert!(message.contains(recommendation(&label)), "{message}");
-    }
-    Ok(())
+    ];
+    assert!(Cli::try_parse_from(up).is_ok());
 }
 
 #[test]

@@ -156,6 +156,32 @@ fn a_native_macos_runner_keeps_macos_15_and_the_linux_jobs_follow_the_gate() -> 
 }
 
 #[test]
+fn an_explicit_check_runner_follows_the_gate() -> TestResult {
+    let labels: Vec<String> = ["latest", "24.04", "24.04-arm", "22.04", "20.04"]
+        .map(|suffix| format!("ubuntu-{suffix}"))
+        .to_vec();
+    for label in &labels {
+        let config = format!(
+            "[[binaries]]\npackage = \"app\"\nbin = \"rg\"\n{LINUX}[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"{label}\"\n"
+        );
+        for pin in BELOW {
+            let tree = render(pin, &[APP], &config)?;
+            assert_eq!(&runs_on(&tree, "check-lint-the-repository")?, label, "{pin}");
+        }
+        for pin in AT_OR_ABOVE {
+            let message = render(pin, &[APP], &config)
+                .err()
+                .ok_or_else(|| format!("{pin} {label}: accepted"))?
+                .to_string();
+            let wanted = "use \"ubuntu-26.04\"";
+            assert!(message.contains(label.as_str()), "{pin} {label}: {message}");
+            assert!(message.contains(wanted), "{pin} {label}: {message}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn macos_runner_is_refused_below_the_gate() {
     let config = "[[binaries]]\npackage = \"app\"\nbin = \"rg\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\nmacos_runner = true\n";
     for pin in BELOW {
