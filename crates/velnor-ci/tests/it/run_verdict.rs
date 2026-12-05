@@ -13,6 +13,8 @@ mod pages;
 
 const RUN: u64 = 77;
 
+type Row<'a> = (Option<&'a str>, Vec<(&'a str, &'a str)>, bool);
+
 fn fake_with(entries: &[(&str, &str)]) -> FakeGitHub {
     let mut fake = FakeGitHub::default();
     fake.respond(run_jobs_path(&repo(), RUN, 1), &required_jobs(entries));
@@ -22,7 +24,7 @@ fn fake_with(entries: &[(&str, &str)]) -> FakeGitHub {
 #[test]
 fn run_passed_needs_a_completed_run_whose_required_jobs_all_succeeded() {
     let completed = Some("completed");
-    let rows: Vec<(Option<&str>, Vec<(&str, &str)>, bool)> = vec![
+    let rows: Vec<Row<'_>> = vec![
         (completed, vec![("Required", "success")], true),
         (
             completed,

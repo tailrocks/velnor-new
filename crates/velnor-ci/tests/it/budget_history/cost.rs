@@ -82,7 +82,7 @@ fn the_walk_measures_the_newest_passing_runs_and_never_skips_to_an_older_page() 
     let expected: Vec<u64> = (971..981).rev().collect();
     let (ids, stopped) = walk(&fake, 10);
     assert_eq!(ids, expected);
-    assert!(stopped.is_empty());
+    assert_eq!(stopped, Vec::<Population>::new());
     assert_eq!(fake.verdict_lookups(), 30);
     assert!(!requested(&fake, 2));
 }
@@ -179,7 +179,7 @@ fn entries_that_need_no_lookup_do_not_use_the_cap() {
     let expected: Vec<u64> = (4000..4070).collect();
     let (ids, stopped) = walk(&fake, 100);
     assert_eq!(ids, expected);
-    assert!(stopped.is_empty());
+    assert_eq!(stopped, Vec::<Population>::new());
     assert_eq!(fake.verdict_lookups(), 70);
     assert!(requested(&fake, 2));
 }

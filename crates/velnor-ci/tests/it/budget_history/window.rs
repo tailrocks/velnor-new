@@ -207,5 +207,5 @@ fn the_required_check_it_is_given_decides_the_samples() {
             .collect()
     };
     assert_eq!(sampled(&RequiredCheck::named(Some("Gate"))), [3]);
-    assert!(sampled(&required()).is_empty());
+    assert_eq!(sampled(&required()), Vec::<u64>::new());
 }
