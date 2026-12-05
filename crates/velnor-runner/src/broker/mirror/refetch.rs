@@ -10,11 +10,13 @@ use anyhow::{Context, Result, bail};
 use super::{is_file, missing_tree, remove_entry, sound};
 use crate::broker::facts::TrustedFacts;
 use crate::broker::git::{git, git_args, has_tree, update};
-use crate::broker::repair::{patch_packed, refs};
+use crate::broker::proto::Window;
+use crate::broker::repair::{Scanned, patch_packed, quarantine_corrupt, refs};
 use crate::broker::transfer::{Transfer, fetch_trusted, fetch_wanted};
 use crate::broker::trusted::TrustedRef;
 
 const STAGE: &str = "refetch.velnor";
+const MAX_PATCHED: usize = 32;
 
 pub(super) async fn adopt_packs(stage: &Path, mirror: &Path) -> Result<()> {
     let from = stage.join("objects/pack");
@@ -108,7 +110,7 @@ async fn adopt(
         .to_str()
         .with_context(|| format!("path {} is not UTF-8", stage.display()))?;
     git(&git_args(None, &["init", "-q", "--bare", stage_arg]), &[]).await?;
-    let packed = match what {
+    match what {
         Refetch::Job { facts, packed } => {
             let sha = facts.sha.as_str();
             fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch)
@@ -117,20 +119,17 @@ async fn adopt(
             if !has_tree(stage, sha).await {
                 return Err(missing_tree(stage, sha, clone_url).await);
             }
+            patch_packed(stage, mirror, packed).await?;
             adopt_packs(stage, mirror).await?;
-            adopt_refs(stage, mirror).await?;
-            *packed
+            adopt_refs(stage, mirror).await
         }
         Refetch::Pin(trusted) => {
             fetch_trusted(stage, clone_url, trusted, env, Transfer::Refetch)
                 .await
                 .map_err(hinted)?;
-            adopt_packs(stage, mirror).await?;
-            &[]
+            adopt_packs(stage, mirror).await
         }
-    };
-    let _ = git(&git_args(Some(mirror), &["prune-packed", "-q"]), &[]).await;
-    patch_packed(stage, mirror, packed).await
+    }
 }
 
 pub(in crate::broker) async fn refetch(
@@ -146,6 +145,37 @@ pub(in crate::broker) async fn refetch(
     let cleared = remove_entry(&stage).await;
     adopted?;
     cleared
+}
+
+pub(in crate::broker) async fn refetch_job(
+    mirror: &Path,
+    clone_url: &str,
+    facts: &TrustedFacts,
+    window: Window,
+    first: Scanned,
+    env: &[(OsString, OsString)],
+) -> Result<()> {
+    let mut patched = BTreeSet::new();
+    let mut ids = first.packed;
+    loop {
+        patched.extend(ids.iter().cloned());
+        let job = Refetch::Job {
+            facts,
+            packed: &ids,
+        };
+        refetch(mirror, clone_url, job, env).await?;
+        let again = quarantine_corrupt(mirror, facts.sha.as_str(), window).await?;
+        if let Some(id) = again.packed.iter().find(|id| patched.contains(*id)) {
+            bail!("packed object {id} is still corrupt after its repair");
+        }
+        if again.packed.is_empty() {
+            return Ok(());
+        }
+        if patched.len() + again.packed.len() > MAX_PATCHED {
+            bail!("the mirror holds more than {MAX_PATCHED} corrupt packed objects");
+        }
+        ids = again.packed;
+    }
 }
 
 #[cfg(test)]

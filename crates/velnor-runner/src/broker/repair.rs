@@ -197,7 +197,12 @@ fn reported(report: &str) -> Vec<Damage> {
     report.lines().filter_map(damage).collect()
 }
 
-async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Vec<(String, PathBuf)>> {
+struct Confirmed {
+    files: Vec<(String, PathBuf)>,
+    absent: Vec<String>,
+}
+
+async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Confirmed> {
     let ids: BTreeSet<&str> = found
         .iter()
         .filter_map(|found| match found {
@@ -206,12 +211,14 @@ async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Vec<(String,
         })
         .collect();
     let mut files = Vec::new();
+    let mut absent = Vec::new();
     for id in ids {
         let path = mirror.join("objects").join(&id[..2]).join(&id[2..]);
         let is_file = tokio::fs::symlink_metadata(&path)
             .await
             .is_ok_and(|meta| meta.is_file());
         if !is_file {
+            absent.push(id.to_owned());
             continue;
         }
         let alone = verify(mirror, id, &Scope::Walked(Walk::commit(id))).await?;
@@ -222,7 +229,7 @@ async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Vec<(String,
             files.push((id.to_owned(), path));
         }
     }
-    Ok(files)
+    Ok(Confirmed { files, absent })
 }
 
 async fn quarantine(mirror: &Path, id: &str, path: &Path) -> Result<()> {
@@ -288,12 +295,13 @@ pub(super) async fn quarantine_corrupt(
         if scan == Scan::Sound {
             scan = Scan::Unsound;
         }
-        let files = confirmed_loose(mirror, &found).await?;
-        if files.is_empty() {
+        let confirmed = confirmed_loose(mirror, &found).await?;
+        packed.extend(confirmed.absent);
+        if confirmed.files.is_empty() {
             break;
         }
         scan = Scan::Quarantined;
-        for (id, path) in files {
+        for (id, path) in confirmed.files {
             quarantine(mirror, &id, &path).await?;
         }
     }
@@ -333,13 +341,20 @@ pub(super) async fn patch_packed(stage: &Path, mirror: &Path, ids: &[String]) ->
             .await
             .with_context(|| format!("create {}", dir.display()))?;
         let target = dir.join(rest);
-        match tokio::fs::hard_link(patch.join(fan_out).join(rest), &target).await {
+        let staged = dir.join(format!("tmp_obj_{rest}"));
+        match tokio::fs::remove_file(&staged).await {
             Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => {
-                return Err(error).with_context(|| format!("link {}", target.display()));
+                return Err(error).with_context(|| format!("remove {}", staged.display()));
             }
         }
+        tokio::fs::hard_link(patch.join(fan_out).join(rest), &staged)
+            .await
+            .with_context(|| format!("link {}", staged.display()))?;
+        tokio::fs::rename(&staged, &target)
+            .await
+            .with_context(|| format!("move {} to {}", staged.display(), target.display()))?;
     }
     Ok(())
 }

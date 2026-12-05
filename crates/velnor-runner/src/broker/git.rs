@@ -121,6 +121,14 @@ pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsStri
     env
 }
 
+fn held_lock() -> Stdio {
+    HELD_LOCK
+        .try_with(|lock| lock.try_clone())
+        .ok()
+        .and_then(Result::ok)
+        .map_or_else(Stdio::null, Stdio::from)
+}
+
 struct Leader {
     child: Child,
     group: Pid,
@@ -152,11 +160,7 @@ fn wait_for_exit(leader: Pid) -> Result<Option<i32>, Errno> {
 
 impl Leader {
     fn spawn(args: &[String], env: &[(OsString, OsString)], pipes: Pipes) -> Result<Self> {
-        let held = HELD_LOCK
-            .try_with(|lock| lock.try_clone())
-            .ok()
-            .and_then(Result::ok)
-            .map_or_else(Stdio::null, Stdio::from);
+        let held = held_lock();
         let (stdin, stdout) = match pipes {
             Pipes::Discard => (held, Stdio::null()),
             Pipes::Capture { feed: false } => (held, Stdio::piped()),
@@ -275,7 +279,7 @@ pub(super) async fn pipe(
 ) -> Result<()> {
     let mut source = Leader::spawn(from, &[], Pipes::Capture { feed: false })?;
     let stdout = source.child.stdout.take().context("git has no stdout")?;
-    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), Stdio::null())?;
+    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), held_lock())?;
     let (read, wrote) = tokio::join!(source.finish(""), sink.finish(""));
     let wrote = wrote?;
     if !wrote.succeeded {

@@ -36,7 +36,7 @@ pub(super) use maintain::Limits;
 use maintain::{Upkeep, maintain};
 use owned::Sweep;
 pub(crate) use pin::verify_pin;
-use refetch::{Refetch, refetch};
+use refetch::refetch_job;
 
 const MIRROR_CONFIG: &str = "[core]\n\trepositoryformatversion = 0\n\tbare = true\n";
 pub(super) const MIRROR_QUOTA_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -209,11 +209,7 @@ async fn fetch_locked(
                 .as_ref()
                 .is_err_and(|error| !refused_by_the_server(error))
         {
-            let job = Refetch::Job {
-                facts,
-                packed: &scanned.packed,
-            };
-            fetched = refetch(mirror, &clone_url, job, &env).await;
+            fetched = refetch_job(mirror, &clone_url, facts, Window::COMMIT, scanned, &env).await;
         }
     }
     if has_tree(mirror, sha).await {
@@ -247,8 +243,8 @@ async fn repair_locked(
     let sha = facts.sha.as_str();
     let remembers = failed.reads_only_the_commit();
     let cached = remembers && sound::is_fresh(mirror, sha, window).await;
-    let scanned = if cached { Window::COMMIT } else { window };
-    let scanned = quarantine_corrupt(mirror, sha, scanned).await?;
+    let scope = if cached { Window::COMMIT } else { window };
+    let scanned = quarantine_corrupt(mirror, sha, scope).await?;
     if scanned.scan == Scan::Sound {
         if remembers && !cached {
             let _ = sound::record(mirror, sha, window).await;
@@ -258,11 +254,7 @@ async fn repair_locked(
     refs::tidy(mirror, held).await?;
     let notices = drop_broken_refs(mirror).await?;
     let env = fetch_env(facts.server_url.url(), token);
-    let job = Refetch::Job {
-        facts,
-        packed: &scanned.packed,
-    };
-    refetch(mirror, &facts.clone_url(), job, &env).await?;
+    refetch_job(mirror, &facts.clone_url(), facts, scope, scanned, &env).await?;
     Ok(Repair::Repaired(notices))
 }
 
