@@ -163,10 +163,14 @@ fn an_unreadable_host_version_or_architecture_is_refused() {
 #[cfg(target_os = "macos")]
 #[test]
 fn reports_host_runnable() {
-    let host = std::env::consts::ARCH;
-    let (native, foreign, arch) = match host {
-        "aarch64" => (ARM64_ZIG, X86_64_ZIG, "arm64"),
-        _ => (X86_64_ZIG, ARM64_ZIG, "x86_64"),
+    let arm64_machine = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.optional.arm64"])
+        .output()
+        .is_ok_and(|output| output.stdout.starts_with(b"1"));
+    let (native, foreign, arch) = if arm64_machine {
+        (ARM64_ZIG, X86_64_ZIG, "arm64")
+    } else {
+        (X86_64_ZIG, ARM64_ZIG, "x86_64")
     };
     let foreign_arch = if arch == "arm64" { "x86_64" } else { "arm64" };
     let dir = crate::scratch_path("velnor-ci-macho", "host");
