@@ -53,7 +53,7 @@ With the key on, a workflow that `.velnor/job-authority.toml` lists, and that al
 - The inventory lists only the jobs that run on `runner`. A workflow whose runner is `hosted = true` has no job in the inventory.
 - `rust-trim` verifies and trims a cache entry only when the lane that saved it ran on a hosted label, because a lane on `runner` saved into the runner's own store.
 
-The output is byte-identical to the output without this routing when `.velnor/job-authority.toml` is absent, when it does not list the workflow, or when the workflow triggers only on events the inventory admits. The `ci.yml` of the Rust plan always triggers on `workflow_dispatch`, so for it the rule applies whenever the file lists it.
+The workflow files are byte-identical to the output without this routing when `.velnor/job-authority.toml` is absent, when it does not list the workflow, or when the workflow triggers only on events the inventory admits. The inventory is the exception: with the key on, the inventory the generator writes omits a job on a plain GitHub-hosted label even when the routing of its workflow is unchanged. The `ci.yml` of the Rust plan always triggers on `workflow_dispatch`, so for it the rule applies whenever the file lists it.
 
 ## Trusted runner pool
 
