@@ -18,7 +18,7 @@ The fourth trial ran the preregistered plan ([plan.md](../plan.md)) once, after 
 | 1. Lab state and ruleset | `lab-before.json`, `ruleset.json` | pass. Ruleset 28823919 is active, targets exactly `refs/heads/tap-experiment`, tuple `[true, true, 0, ["squash"]]`, normalized readback equals the payload. |
 | 2. Dispatch contract | `dispatch.json` | pass. Eleven accepted dispatches (HTTP 200 with `workflow_run_id`, `run_url`, `html_url`), all terminal. |
 | 3. Fresh proposal | `fresh.json` | pass, 11 of 11 predicates. |
-| 4. Re-proposal | `rerun.json` | pass, 19 of 19 predicates, including observation c. |
+| 4. Re-proposal | `rerun.json` | pass, 20 of 20 predicates, including observation c. |
 | 5. Strict queue | `strict.json` | **FAIL** under the preregistered evaluator: `same_base`, `both_clean`. See Deviation 2. |
 | 6. Code-owner controls | `owned.json` | **FAIL**: `owned_blocked_for_window`, `owned_approved`, `owned_stale_dismissed`, and the negative control was not run. |
 | 7. Direct-push controls | `direct.json` | not run (names measurement 6). |
@@ -35,7 +35,7 @@ Runs (all `workflow_dispatch`, all concluded `success`): [fresh 47547828896](htt
 
 `raw/strict.json` is exactly what the harness wrote: `same_base` and `both_clean` are `false`; the other ten predicates are `true`. This is the primary result. Failed predicate: measurement 5, strict queue, `same_base` and `both_clean`, both evaluated at 2026-12-05T20:05:37.404Z.
 
-**Deviation 2: two harness defects produced the two false predicates.** The harness was then continued past measurement 5 (ledger `intents.continue_past` is `[5]`) so that measurements 6 and 7 could run. The manager ruled that the preregistered score stands.
+**Deviation 2: two harness defects produced the two false predicates.** The harness was then continued past measurement 5 (ledger `intents.continue_past` is `[5]`) so that measurements 6 and 7 could run. The manager ruled that the preregistered score stands ([ruling receipt](https://github.com/tailrocks/velnor-new/issues/3421#issuecomment-7445537816)).
 
 1. `same_base` required a `fetch_ref` event in the opening RECORDs. The workflow emits `fetch_ref` only when the proposal branch already exists, so a fresh proposal never has one. The recorded receipts show the tips were identical: `strict.tip-a` read 2026-12-05T19:16:25.293Z and `strict.tip-b` read 19:30:18.550Z both name `661b463e51a95d2deadbb6cf31ea78fc0abee92f` (`raw/strict.json`).
 2. `both_clean` was scored from a snapshot taken when the harness's wait ended. The wait (`strict:both-clean`, 738 seconds from 19:31:57Z) ended by its own rule, 660 seconds after the required checks of both heads completed (the last at about 19:33:15Z), with `ended_by` "660 seconds passed after the required checks of both heads completed without both CLEAN". By then the lab's non-required `CI` checks were still running, and GitHub reports that as `UNSTABLE`. The polls read `UNSTABLE` for both pull requests until the end and the snapshots at 19:44:16.293Z and 19:44:18.050Z read `UNSTABLE`. On strict-a's head the last non-required check, `Cache`, completed at 19:44:22Z, six seconds after the first snapshot; `rust-root` completed 19:40:35Z, `rust-lab` and `Cache maintenance` 19:41:53Z, `Required` 19:43:42Z. The `strict-a-merge` run read the pull request four times at about 19:49Z (job started 19:49:24Z) and every read was `CLEAN`, then merged it directly. No receipt shows `CLEAN` for strict-b before strict-a merged.
@@ -51,7 +51,7 @@ Failed predicates, evaluated at 2026-12-05T20:59:28.080Z:
 - `owned_blocked_for_window`: requires `reviewDecision` `REVIEW_REQUIRED`; observed `null` in every sample.
 - `owned_approved`: requires `APPROVED`; observed `null`.
 - `owned_stale_dismissed`: requires `REVIEW_REQUIRED` on the new head; observed `null` (the review did read `DISMISSED`).
-- The negative control was not run: its pull request was never created because the harness's `git push` failed (Deviation 4), so the plan's second code-owner control has no observation.
+- `neg_pull_request_created`: false. The negative control was not run: its pull request was never created because the harness's `git push` failed (Deviation 4), so the plan's second code-owner control has no observation.
 
 `owned_opened_enabled`, `owned_checks_green` and `owned_request_disabled` passed. The two waits `owned:approval-visible` and `owned:dismissal-visible` ended by their not-preregistered 900 second propagation bound after 82 and 83 polls. They were waiting for `reviewDecision` values that never appeared; the bound did not cause the failure, because the 29 window samples and the post-approval read fail the predicates without it.
 
@@ -82,7 +82,7 @@ Every wait record in the raw files has `name`, `measures`, `started_at`, `ended_
 - `owned:window`: the plan's 600 second wall-clock window, not a queue wait.
 - `*-visible`: seconds until GitHub's API shows an expected state; propagation, not queueing.
 
-Hosted-runner queueing is not a measurement. The longest job queue time was 52.5 minutes (`raw/queue-times.json`, jobs `started_at` minus `created_at`); no wait field is derived from it. Per-wait bounds are not preregistered and were chosen for this trial: 21600 seconds for queue-dependent waits (never reached; the longest, `fresh:merge`, was 2126 seconds) and 900 seconds for propagation waits (reached twice, in measurement 6, as described above); the watchdog's 120 minute stale-heartbeat limit never fired. The raw poll logs (about 11 MB) are not archived; each wait record keeps its start, end and poll count.
+Hosted-runner queueing is not a measurement. The longest job queue time was 52.5 minutes (`raw/queue-times.json`, jobs `started_at` minus `created_at`); no wait field is derived from it. Per-wait bounds are not preregistered and were chosen for this trial: 21600 seconds for queue-dependent waits (never reached; the longest, `fresh:merge`, was 2126 seconds), 900 seconds for propagation waits (reached twice, in measurement 6, as described above), and 1500 seconds for the `owned:window` wait (not reached; it took 590 seconds); the watchdog's 120 minute stale-heartbeat limit never fired. The raw poll logs (about 11 MB) are not archived; each wait record keeps its start, end and poll count.
 
 ## Deviations
 
@@ -108,7 +108,11 @@ This section does not change the verdict. It re-reads two of the measurement 5 p
 4. The preregistered predicates for code-owner review use GraphQL `reviewDecision` values `REVIEW_REQUIRED` and `APPROVED`. GitHub reports `null` for a review required by a ruleset. The plan needs an owner decision on the observable (`mergeStateStatus` and the reviews API) before the next trial; this is a plan issue, not a harness defect.
 5. The harness should have a recorded way to continue past a failure caused by a harness defect, so that no ledger edit is needed.
 
-Failed predicates: measurement 5 (`same_base`, `both_clean`) and measurement 6 (`owned_blocked_for_window`, `owned_approved`, `owned_stale_dismissed`; negative control not run). Measurement 7 was not run.
+Failed predicates: measurement 5 (`same_base`, `both_clean`) and measurement 6 (`owned_blocked_for_window`, `owned_approved`, `owned_stale_dismissed`, `neg_pull_request_created`). Measurement 7 was not run.
+
+### Raw summary defect and corrected summary
+
+`raw/summary.json` is unchanged and wrong in three ways, all harness defects tracked in [issue 3486](https://github.com/tailrocks/velnor-new/issues/3486): its `measurements` list omits measurements 2 and 8, `failed_measurement` is 6 although measurement 5 failed first, and its measurement 6 reason names the expired `owned:approval-visible` wait, which did not cause the failure (the predicates above fail without it). `derived/summary-corrected.json` lists every measurement in the Results table and the failed predicates of measurements 5 and 6, derived from the raw per-measurement files.
 
 ## Verification status
 
