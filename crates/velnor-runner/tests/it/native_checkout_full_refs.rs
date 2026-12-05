@@ -3,13 +3,13 @@
 
 use anyhow::Result;
 
-use crate::exec_support::Scratch;
+use crate::exec_support::{Ran, Scratch};
 use crate::native_checkout::{Rig, commit, finish, git};
 use crate::native_checkout_env::wrapper_env;
 use crate::native_checkout_quarantine::quarantined;
 use crate::native_checkout_repair::{object_path, overwrite};
 
-fn publish(rig: &Rig, refs: &[&str]) -> Result<()> {
+pub(crate) fn publish(rig: &Rig, refs: &[&str]) -> Result<()> {
     let work = rig.root.join("work");
     let upstream = rig.root.join("up/tailrocks/velnor-new.git");
     let mut args = vec!["push", "-q"];
@@ -43,7 +43,7 @@ fn full_depth_checkout_has_tags_and_remote_heads() -> Result<()> {
     Ok(())
 }
 
-fn full_checkout(rig: &Rig, sha: &str) -> Result<Scratch> {
+pub(crate) fn full_run(rig: &Rig, sha: &str) -> Result<(Scratch, Ran)> {
     let job = rig.job_edit(
         "checkout_depth1",
         sha,
@@ -52,6 +52,11 @@ fn full_checkout(rig: &Rig, sha: &str) -> Result<Scratch> {
     )?;
     let scratch = Scratch::new()?;
     let ran = finish(rig.start(&job, &scratch)?)?;
+    Ok((scratch, ran))
+}
+
+pub(crate) fn full_checkout(rig: &Rig, sha: &str) -> Result<Scratch> {
+    let (scratch, ran) = full_run(rig, sha)?;
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     Ok(scratch)
 }
