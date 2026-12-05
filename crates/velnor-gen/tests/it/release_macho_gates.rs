@@ -203,27 +203,9 @@ fn installs(tree: &Node) -> Result<Vec<usize>, Box<dyn Error>> {
         .collect())
 }
 
-#[test]
-fn a_native_raw_job_without_smoke_or_private_sources_installs_no_helper() -> TestResult {
-    let tree = release_tree(&native_raw(false, false)?)?;
-    assert_eq!(installs(&tree)?.len(), 0);
-    let build = tree.at(&["jobs", "build-app-macos-arm64"]).ok_or("no build job")?;
-    assert!(!runs(build).iter().any(|run| run.contains("velnor-ci")));
-    Ok(())
-}
-
-#[test]
-fn a_native_job_that_installs_the_helper_needs_a_macos_arm64_digest() -> TestResult {
-    let refused = refusal(&native_raw(true, false)?);
-    assert!(
-        matches!(refused, Some(GenerateError::MacosRunnerHelperMissing)),
-        "{refused:?}"
-    );
-    let tree = release_tree(&native_raw(true, true)?)?;
-    let build = tree.at(&["jobs", "build-app-macos-arm64"]).ok_or("no build job")?;
-    let at = installs(&tree)?;
-    assert_eq!(at.len(), 1);
-    let first_helper_command = build
+fn first_helper_command(tree: &Node) -> Result<usize, Box<dyn Error>> {
+    tree.at(&["jobs", "build-app-macos-arm64"])
+        .ok_or("no build job")?
         .get("steps")
         .map_or(&[][..], Node::items)
         .iter()
@@ -232,7 +214,55 @@ fn a_native_job_that_installs_the_helper_needs_a_macos_arm64_digest() -> TestRes
                 .and_then(Node::text)
                 .is_some_and(|run| run.starts_with("velnor-ci "))
         })
-        .ok_or("no helper command")?;
-    assert!(at[0] < first_helper_command);
+        .ok_or_else(|| "no helper command".into())
+}
+
+#[test]
+fn a_native_raw_job_installs_the_helper_once_before_its_mach_o_check() -> TestResult {
+    let tree = release_tree(&native_raw(false, true)?)?;
+    let at = installs(&tree)?;
+    assert_eq!(at.len(), 1);
+    assert!(at[0] < first_helper_command(&tree)?);
+    let build = tree.at(&["jobs", "build-app-macos-arm64"]).ok_or("no build job")?;
+    assert!(
+        runs(build)
+            .iter()
+            .any(|run| run.starts_with("velnor-ci release check-macho "))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_native_job_needs_a_macos_arm64_digest_with_or_without_private_sources() -> TestResult {
+    for private in [false, true] {
+        let refused = refusal(&native_raw(private, false)?);
+        assert!(
+            matches!(refused, Some(GenerateError::MacosRunnerHelperMissing)),
+            "private {private}: {refused:?}"
+        );
+    }
+    let tree = release_tree(&native_raw(true, true)?)?;
+    let at = installs(&tree)?;
+    assert_eq!(at.len(), 1);
+    assert!(at[0] < first_helper_command(&tree)?);
+    Ok(())
+}
+
+#[test]
+fn the_macos_keys_are_refused_one_patch_below_the_gate_and_accepted_at_it() -> TestResult {
+    for config in [
+        "[[binaries]]\npackage = \"app\"\nmacos_runner = true\n",
+        "[[binaries]]\npackage = \"app\"\nmacos_deployment_target = \"12.0\"\n",
+    ] {
+        let mut repo = view(&["Cargo.toml"], None)?;
+        repo.files
+            .insert(RELEASE_CONFIG_PATH, config.as_bytes().to_vec());
+        let refused = check_config_keys(&repo, &HelperVersion::new(below())?).err();
+        assert!(
+            matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { first, .. }) if *first == MACHO_HELPER),
+            "{config}: {refused:?}"
+        );
+        assert!(check_config_keys(&repo, &HelperVersion::new(at())?).is_ok(), "{config}");
+    }
     Ok(())
 }

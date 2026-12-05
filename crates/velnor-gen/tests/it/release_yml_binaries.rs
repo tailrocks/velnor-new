@@ -16,6 +16,8 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 #[path = "release_yml_macos.rs"]
 mod release_yml_macos;
+#[path = "release_yml_macos_raw.rs"]
+mod release_yml_macos_raw;
 mod sums;
 mod support;
 
