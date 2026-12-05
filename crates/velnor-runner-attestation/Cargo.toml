@@ -36,5 +36,5 @@ x509-cert = { version = "=0.2.5" }
 
 [dev-dependencies]
 aws-lc-rs = { version = "=1.19.0" }
-jiff = { version = "=1.0.1", features = ["serde"] }
+jiff = { version = "=1.0.2", features = ["serde"] }
 tempfile = { version = "=3.27.0" }
