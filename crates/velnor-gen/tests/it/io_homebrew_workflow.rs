@@ -99,10 +99,7 @@ fn cli_generates_in_a_real_checkout() -> TestResult {
     assert_eq!(workflow["jobs"].as_object().map(serde_json::Map::len), Some(1));
     let job = &workflow["jobs"]["update"];
     assert!(job.get("concurrency").is_none());
-    assert_eq!(
-        job["permissions"],
-        json!({ "contents": "read", "attestations": "read" })
-    );
+    assert_eq!(job["permissions"], json!({ "contents": "read" }));
     assert_eq!(job["runs-on"], "ubuntu-26.04");
     assert_eq!(job["timeout-minutes"], 30);
     assert_eq!(
@@ -133,6 +130,20 @@ fn the_update_job_guards_the_ref_then_installs_its_tools_and_only_then_checks_ou
     assert_eq!(checkout["with"]["ref"], "${{ github.sha }}");
     assert_eq!(checkout["with"]["persist-credentials"], false);
     assert_eq!(checkout["with"]["fetch-depth"], 1);
+    Ok(())
+}
+
+#[test]
+fn the_case_sensitive_shell_guard_is_the_first_step_of_the_job() -> TestResult {
+    let repo = checkout("first-step", ORIGIN)?;
+    let workflow = document(&generated(&repo)?)?;
+    let first = steps(&workflow).first().ok_or("the job has no steps")?;
+    assert_eq!(first["name"], "Check the dispatch ref");
+    assert_eq!(
+        first["run"],
+        "test \"$GITHUB_REF\" = \"refs/heads/$DEFAULT_BRANCH\""
+    );
+    assert!(first.get("uses").is_none());
     Ok(())
 }
 
@@ -194,9 +205,19 @@ fn check_accepts_the_generated_workflow_and_leaves_it_untouched() -> TestResult 
     let repo = checkout("check", ORIGIN)?;
     let before = generated(&repo)?;
     git(&repo.0, &["add", "--all"])?;
-    assert_eq!(velnor_gen(&repo.0, "check")?.status.code(), Some(0));
+    let output = velnor_gen(&repo.0, "check")?;
+    assert_eq!(output.status.code(), Some(0));
+    assert!(!output_of(&output).contains(WORKFLOW));
     assert_eq!(fs::read_to_string(repo.0.join(WORKFLOW))?, before);
     Ok(())
+}
+
+fn output_of(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
 }
 
 fn refuses_and_keeps(name: &str, committed: &[u8]) -> TestResult {
@@ -204,7 +225,12 @@ fn refuses_and_keeps(name: &str, committed: &[u8]) -> TestResult {
     fs::create_dir_all(repo.0.join(".github/workflows"))?;
     fs::write(repo.0.join(WORKFLOW), committed)?;
     git(&repo.0, &["add", "--all"])?;
-    assert_eq!(velnor_gen(&repo.0, "generate")?.status.code(), Some(2));
+    let generate = velnor_gen(&repo.0, "generate")?;
+    assert_eq!(generate.status.code(), Some(2));
+    assert!(output_of(&generate).contains(WORKFLOW));
+    let check = velnor_gen(&repo.0, "check")?;
+    assert_ne!(check.status.code(), Some(0));
+    assert!(output_of(&check).contains(WORKFLOW));
     assert_eq!(fs::read(repo.0.join(WORKFLOW))?, committed);
     Ok(())
 }
@@ -229,7 +255,9 @@ fn a_config_deleted_only_in_the_worktree_fails_and_keeps_the_workflow() -> TestR
     let before = generated(&repo)?;
     git(&repo.0, &["add", "--all"])?;
     fs::remove_file(repo.0.join(CONFIG))?;
-    assert_eq!(velnor_gen(&repo.0, "generate")?.status.code(), Some(2));
+    let output = velnor_gen(&repo.0, "generate")?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output_of(&output).contains(CONFIG));
     assert_eq!(fs::read_to_string(repo.0.join(WORKFLOW))?, before);
     Ok(())
 }

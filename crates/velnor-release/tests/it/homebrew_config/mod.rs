@@ -11,6 +11,7 @@ use velnor_release::{
 use crate::fixture::TestResult;
 
 mod accepted;
+mod expressions;
 mod grammar;
 mod refusals;
 mod refusals_more;
