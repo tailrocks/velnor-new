@@ -15,6 +15,8 @@ mod child;
 mod credentials;
 #[path = "rust_runner_controller_public/deadline.rs"]
 mod deadline;
+#[path = "rust_runner_controller_public/deferral.rs"]
+mod deferral;
 #[path = "rust_runner_controller_public/events.rs"]
 mod events;
 #[path = "rust_runner_controller_public/failure.rs"]
@@ -61,6 +63,8 @@ mod sweep;
 mod unavailable;
 #[path = "rust_runner_controller_public/wedged.rs"]
 mod wedged;
+#[path = "rust_runner_controller_public/world_heartbeat.rs"]
+mod world_heartbeat;
 
 use fixtures::TestResult;
 

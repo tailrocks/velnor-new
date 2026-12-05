@@ -98,6 +98,7 @@ mod lifecycle_abandon;
 mod lifecycle_busy;
 mod lifecycle_cancel;
 mod lifecycle_cancel_timeout;
+mod lifecycle_dropped_logs;
 mod lifecycle_logs;
 mod lifecycle_refresh;
 mod lifecycle_renew;
@@ -124,6 +125,7 @@ mod native_artifact_blobs;
 mod native_artifact_cases;
 mod native_artifact_disposition;
 mod native_artifact_fs;
+mod native_artifact_header_wait;
 mod native_artifact_inputs;
 mod native_artifact_limits;
 mod native_artifact_links;
@@ -248,6 +250,7 @@ mod strict;
 mod support;
 #[path = "exec_threads.rs"]
 mod threads;
+mod tls_handshake;
 #[path = "exec_tracking.rs"]
 mod tracking;
 #[path = "exec_triage.rs"]
