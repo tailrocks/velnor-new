@@ -34,6 +34,11 @@ fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> Te
         ("", run("cargo build --locked")),
         ("", run("env CI=1 cargo build")),
         ("", run("./scripts/build.sh")),
+        ("", run("mise exec -- cargo build --locked")),
+        ("", run("mise run build")),
+        ("", run("just build")),
+        ("", run("npm run build")),
+        ("", run("make assets")),
         ("", COMPOSITE.to_owned()),
         ("", MISE.to_owned()),
         ("helper = true\n", run("velnor-ci run -- cargo build --locked")),
@@ -61,8 +66,14 @@ fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> Te
 }
 
 #[test]
-fn a_job_that_attests_without_running_repository_code_is_accepted() -> TestResult {
+fn a_job_that_attests_and_runs_only_plain_commands_is_accepted() -> TestResult {
     rendered(&single_job(PROVENANCE, &format!("{DOWNLOAD}{ATTEST}")))?;
+    let plain = [
+        run("test -s target/release/app"),
+        run("sha256sum target/release/app"),
+    ]
+    .concat();
+    rendered(&single_job(PROVENANCE, &format!("{DOWNLOAD}{plain}{ATTEST}")))?;
     Ok(())
 }
 
