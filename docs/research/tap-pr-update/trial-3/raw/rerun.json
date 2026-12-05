@@ -1958,6 +1958,39 @@
         "head": "ba253cfbfc0005d4a9300bcf53b4912c35342cd3",
         "title": "experiment rerun hold",
         "mergeState": "BLOCKED"
+      },
+      "merge_wait_reading": {
+        "field": "observed.c.merge_wait, kept verbatim",
+        "meaning": "By its name and by where the same field appears, the harness wait for the pull request to merge: seconds waited, and whether the wait gave up. The same field reads {waited_seconds:1748, expired:false} in fresh.json, where pull request 423 did merge, and observed.a.wait reads {waited_seconds:0, expired:false}. The harness source is not archived, so its exact definition and the reason it gave up at 0 s are not recorded. This is a field written by the harness, not an API receipt.",
+        "not_this": "It is not a 180-minute expiry: it waited 0 s. It is not job queue time: queue-times.json measures that.",
+        "receipts_at_the_time": {
+          "rest_poll": {
+            "tag": "rerun-c.poll.rest",
+            "at": "2026-12-05T07:04:41.774Z",
+            "state": "open",
+            "merged": false,
+            "auto_merge": null,
+            "mergeable_state": "blocked"
+          },
+          "graphql_poll": {
+            "tag": "rerun-c.poll.graphql",
+            "at": "2026-12-05T07:04:42.794Z",
+            "state": "OPEN",
+            "mergeStateStatus": "BLOCKED",
+            "autoMergeRequest": null
+          },
+          "after_read": {
+            "tag": "rerun-c.after.rest",
+            "at": "2026-12-05T07:05:10.820Z",
+            "auto_merge": null,
+            "head": "ba253cfbfc0005d4a9300bcf53b4912c35342cd3",
+            "title": "experiment rerun hold"
+          },
+          "record": "RECORD path=none, no commitHeadline, no expectedHeadOid",
+          "other_required_new_head": "failure, started 2026-12-05T06:52:23Z, completed 2026-12-05T06:54:32Z (see other-required-new-head.json)"
+        },
+        "reading": "Pull request 424 held no auto-merge request on the new head and Other required had failed, so no merge could follow. That is consistent with a merge wait that gave up at once, but it is an inference from these receipts, not a recorded cause. Under plan.md an expired wait is FAIL evidence; the verdict does not rest on it, because observation c fails on c_record_headline, c_title, c_merged and c_squash_subject.",
+        "derived_at": "2026-12-05T07:34:06Z"
       }
     },
     "predicates": {
@@ -1976,7 +2009,7 @@
       "c_new_head": true,
       "c_same_pr": true,
       "c_record_headline": false,
-      "c_both_workflows_new_head": false,
+      "c_both_workflows_new_head": true,
       "c_title": false,
       "c_merged": false,
       "c_squash_subject": false
@@ -2425,6 +2458,49 @@
         "stdout": "{\"sha\":\"6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1\",\"node_id\":\"C_kwDOVr4dZdoAKDZlZmNhZjZlZjgxYjczNzgzYThkM2NmZDBlMzIzNDlhM2M2Y2I1ZTE\",\"commit\":{\"author\":{\"name\":\"tailrocks-lab-tap-bot[bot]\",\"email\":\"362544673+tailrocks-lab-tap-bot[bot]@users.noreply.github.com\",\"date\":\"2026-12-05T06:22:53Z\"},\"committer\":{\"name\":\"GitHub\",\"email\":\"noreply@github.com\",\"date\":\"2026-12-05T06:22:53Z\"},\"message\":\"Merge ba253cfbfc0005d4a9300bcf53b4912c35342cd3 into e2eb5e3db2083c356e96a28b34e7e16f3d1bda7c\",\"tree\":{\"sha\":\"228c44ae459ad34054aaf842709e0c1a923650c2\",\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/trees/228c44ae459ad34054aaf842709e0c1a923650c2\"},\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/git/commits/6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1\",\"comment_count\":0,\"verification\":{\"verified\":true,\"reason\":\"valid\",\"signature\":\"-----BEGIN PGP SIGNATURE-----\\n\\nwsFcBAABCAAQBQJrE629CRC1aQ7uu5UhlAAAbbYQAGGDtr8BVIG9K/rWWUl2Yhvu\\ndhtdreDnqd3q6DM2XlFYmkuUf4ge010wepIPVtCN0crWbxEloQEZ2x4vkofPdxZ4\\nSbxfNGKHwH/n6KcozYkDriDLVf6iE2rJK2VwwcgKoz4I+NpFEJAAR6wVfLO6L/W4\\nTrPw05pxgQjeLQKAu2lHmf0N1+648bSz4Qa+CBv22FW4D6hFj83DDaOZDLtGIWsc\\nev00W/sbwP+U/awSXdy6rUOiLB9ZlMD3rKp9pkoaqA9H4zb9fp365TcNy7rAuFSP\\n416I86jdQWPKrytiWmTasaUWPhdh8HQMWhZm/AacsdNy71qIfxV29pVWtKWtXn25\\n3pqpV8qMwu7ldfQv/9iSmcrxC2Er7rmA8bGJFjqCF42lQBuLicXdeoAAX/C9hkT3\\nCfEqbiivp3Afi24zM4a8oSntuVkn0jqEptTT0liJcIujLHbPa5uJrGASsJa8kwww\\nCPmAxX7IjkbMmk3OGsbPUDItig2MdiSLMvpSi9bcnAQZSZBMGr35oVa90WRxTKFr\\nf7lGwNx0No/MiMRAVuY39KYbbZpkAhZweXx7WPLaC1NUOl8heQX9ZseuVWkDN2Iu\\nhm592tgF7eJE3/4dr9GhtvKOOCB9ToHK4TlIZ4NWWHrqbVaf+f6HQzu7XsytTAik\\ntp+EvNUPhc/zuyCH+IAD\\n=QNTJ\\n-----END PGP SIGNATURE-----\\n\",\"payload\":\"tree 228c44ae459ad34054aaf842709e0c1a923650c2\\nparent e2eb5e3db2083c356e96a28b34e7e16f3d1bda7c\\nparent ba253cfbfc0005d4a9300bcf53b4912c35342cd3\\nauthor tailrocks-lab-tap-bot[bot] <362544673+tailrocks-lab-tap-bot[bot]@users.noreply.github.com> 1796451773 +0000\\ncommitter GitHub <noreply@github.com> 1796451773 +0000\\n\\nMerge ba253cfbfc0005d4a9300bcf53b4912c35342cd3 into e2eb5e3db2083c356e96a28b34e7e16f3d1bda7c\\n\",\"verified_at\":\"2026-12-05T06:22:54Z\"}},\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits/6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/commit/6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1\",\"comments_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits/6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1/comments\",\"author\":{\"login\":\"tailrocks-lab-tap-bot[bot]\",\"id\":362544673,\"node_id\":\"BOT_kgDOFZv-IQ\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/78806509?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D\",\"html_url\":\"https://github.com/apps/tailrocks-lab-tap-bot\",\"followers_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/followers\",\"following_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/subscriptions\",\"organizations_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/orgs\",\"repos_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/repos\",\"events_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/tailrocks-lab-tap-bot%5Bbot%5D/received_events\",\"type\":\"Bot\",\"user_view_type\":\"public\",\"site_admin\":false},\"committer\":{\"login\":\"web-flow\",\"id\":19864447,\"node_id\":\"MDQ6VXNlcjE5ODY0NDQ3\",\"avatar_url\":\"https://avatars.githubusercontent.com/u/19864447?v=4\",\"gravatar_id\":\"\",\"url\":\"https://api.github.com/users/web-flow\",\"html_url\":\"https://github.com/web-flow\",\"followers_url\":\"https://api.github.com/users/web-flow/followers\",\"following_url\":\"https://api.github.com/users/web-flow/following{/other_user}\",\"gists_url\":\"https://api.github.com/users/web-flow/gists{/gist_id}\",\"starred_url\":\"https://api.github.com/users/web-flow/starred{/owner}{/repo}\",\"subscriptions_url\":\"https://api.github.com/users/web-flow/subscriptions\",\"organizations_url\":\"https://api.github.com/users/web-flow/orgs\",\"repos_url\":\"https://api.github.com/users/web-flow/repos\",\"events_url\":\"https://api.github.com/users/web-flow/events{/privacy}\",\"received_events_url\":\"https://api.github.com/users/web-flow/received_events\",\"type\":\"User\",\"user_view_type\":\"public\",\"site_admin\":false},\"parents\":[{\"sha\":\"e2eb5e3db2083c356e96a28b34e7e16f3d1bda7c\",\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits/e2eb5e3db2083c356e96a28b34e7e16f3d1bda7c\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/commit/e2eb5e3db2083c356e96a28b34e7e16f3d1bda7c\"},{\"sha\":\"ba253cfbfc0005d4a9300bcf53b4912c35342cd3\",\"url\":\"https://api.github.com/repos/tailrocks/velnor-lab/commits/ba253cfbfc0005d4a9300bcf53b4912c35342cd3\",\"html_url\":\"https://github.com/tailrocks/velnor-lab/commit/ba253cfbfc0005d4a9300bcf53b4912c35342cd3\"}],\"stats\":{\"total\":1,\"additions\":1,\"deletions\":0},\"files\":[{\"sha\":\"2bdf67abb163a4ffb2d7f3f0880c9fe5068ce782\",\"filename\":\"Formula/rerun.txt\",\"status\":\"added\",\"additions\":1,\"deletions\":0,\"changes\":1,\"blob_url\":\"https://github.com/tailrocks/velnor-lab/blob/6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1/Formula%2Frerun.txt\",\"raw_url\":\"https://github.com/tailrocks/velnor-lab/raw/6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1/Formula%2Frerun.txt\",\"contents_url\":\"https://api.github.com/repos/tailrocks/velnor-lab/contents/Formula%2Frerun.txt?ref=6efcaf6ef81b73783a8d3cfd0e32349a3c6cb5e1\",\"patch\":\"@@ -0,0 +1 @@\\n+three\"}]}",
         "stderr": ""
       }
-    ]
+    ],
+    "predicate_derivations": {
+      "c_both_workflows_new_head": {
+        "harness_value": false,
+        "value": true,
+        "rule": "plan.md measurement 4(c): both check workflows (Tap experiment check and Tap experiment other) have an event=pull_request run whose head_sha equals the new head. The rule asks that they ran on the new head; it does not ask for a conclusion, so Tap experiment other concluding failure does not make it false.",
+        "new_head": "ba253cfbfc0005d4a9300bcf53b4912c35342cd3",
+        "source": {
+          "tag": "rerun-c.runs",
+          "at": "2026-12-05T07:05:12.543Z",
+          "path": "observed.commands[tag=rerun-c.runs] and observed.c.workflow_runs"
+        },
+        "runs": [
+          {
+            "id": 47488629207,
+            "name": "Tap experiment other",
+            "event": "pull_request",
+            "head_sha": "ba253cfbfc0005d4a9300bcf53b4912c35342cd3",
+            "status": "completed",
+            "conclusion": "failure"
+          },
+          {
+            "id": 47488629236,
+            "name": "Tap experiment check",
+            "event": "pull_request",
+            "head_sha": "ba253cfbfc0005d4a9300bcf53b4912c35342cd3",
+            "status": "completed",
+            "conclusion": "success"
+          }
+        ],
+        "evaluated_at": "2026-12-05T07:34:06Z",
+        "evaluated_by": "round 1 review fix, from the receipts above",
+        "live_confirmation": {
+          "at": "2026-12-05T07:34:06Z",
+          "argv": [
+            "gh",
+            "api",
+            "repos/tailrocks/velnor-lab/actions/runs?event=pull_request&head_sha=ba253cfbfc0005d4a9300bcf53b4912c35342cd3"
+          ],
+          "result": "the same two runs on the new head, plus Rust CI run 47488629208 (cancelled during cleanup)"
+        },
+        "harness_note": "The harness that wrote the original false value is not archived, so why it read false cannot be derived. The corrected value does not change the verdict: c_record_headline, c_title, c_merged and c_squash_subject are still false."
+      }
+    }
   }
 }
