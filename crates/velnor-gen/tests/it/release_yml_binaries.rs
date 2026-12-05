@@ -14,6 +14,8 @@ use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
+#[path = "release_yml_macos.rs"]
+mod release_yml_macos;
 mod sums;
 mod support;
 
@@ -50,7 +52,7 @@ fn release_yml_has_one_build_job_per_binary_and_platform_then_sums_and_publish()
     };
     assert_eq!(runner("build-app-linux-x64")?, "ubuntu-24.04");
     assert_eq!(runner("build-app-linux-arm64")?, "ubuntu-24.04-arm");
-    assert_eq!(runner("build-app-macos-arm64")?, "macos-15");
+    assert_eq!(runner("build-app-macos-arm64")?, "ubuntu-24.04");
     let (_, without) = two_roots()?;
     assert!(
         jobs(&without)?
@@ -96,15 +98,21 @@ fn release_yml_build_holds_contents_read_only_and_builds_locked_without_secrets_
             .filter_map(uses)
             .filter_map(|action| action.split_once('@').map(|(name, _)| name))
             .collect();
-        assert_eq!(
-            actions,
-            [
+        let expected: &[&str] = if id.ends_with("macos-arm64") {
+            &[
                 "actions/checkout",
                 "jdx/mise-action",
-                "actions/upload-artifact"
-            ],
-            "{id}"
-        );
+                "tailrocks/velnor-new/actions/setup-velnor",
+                "actions/upload-artifact",
+            ]
+        } else {
+            &[
+                "actions/checkout",
+                "jdx/mise-action",
+                "actions/upload-artifact",
+            ]
+        };
+        assert_eq!(actions, expected, "{id}");
         let checkout = &steps(build)[0];
         assert_eq!(
             checkout.at(&["with", "ref"]).and_then(Node::text),

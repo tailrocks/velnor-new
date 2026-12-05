@@ -13,6 +13,7 @@ use crate::release_assets::{
 };
 use crate::release_attest::verify;
 use crate::release_context::{BuildContext, Private, package_tag, private_mbx_store};
+use crate::release_macho::macho_steps;
 use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
@@ -59,7 +60,7 @@ pub(crate) fn binary_jobs(
 }
 
 pub(crate) fn target(platform: ReleaseTarget, binary: &BinaryPlan) -> (&'static str, &'static str) {
-    (platform.runner(), platform.triple(binary.libc))
+    (binary.runner(platform), platform.triple(binary.libc))
 }
 
 pub(crate) fn artifact(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
@@ -108,6 +109,7 @@ fn build(
                 same_commit: same_commit(binary),
                 tag: &package_tag(binary),
                 private: private.map(|sources| Private { helper, sources }),
+                helper,
                 mbx,
             },
         ),
@@ -125,6 +127,7 @@ pub(crate) fn build_steps(
         same_commit,
         tag,
         private,
+        helper,
         mbx,
     } = context;
     let (_, triple) = target(platform, binary);
@@ -141,18 +144,22 @@ pub(crate) fn build_steps(
         |name| format!("--profile {name}"),
     );
     let zigbuild = binary.build_path(platform) == BuildPath::Zigbuild;
-    let packaging = match binary.format {
+    let mut packaging = Vec::new();
+    if binary.needs_macos_helper(platform) && private.is_none() {
+        packaging.push(install_helper(helper));
+    }
+    match binary.format {
         BinaryFormat::Archive => {
-            let mut steps = smoke_steps(binary, platform, &release_dir, tag);
-            steps.extend(archive_packaging(binary, platform, &file, &release_dir));
-            steps
+            packaging.extend(macho_steps(binary, platform, &release_dir));
+            packaging.extend(smoke_steps(binary, platform, &release_dir, tag));
+            packaging.extend(archive_packaging(binary, platform, &file, &release_dir));
         }
         BinaryFormat::Raw => {
-            let mut steps = raw_packaging(binary, platform, triple, &release_dir, tag);
-            steps.extend(smoke_steps(binary, platform, &release_dir, tag));
-            steps
+            packaging.extend(raw_packaging(binary, platform, triple, &release_dir, tag));
+            packaging.extend(macho_steps(binary, platform, &release_dir));
+            packaging.extend(smoke_steps(binary, platform, &release_dir, tag));
         }
-    };
+    }
     let mut steps = vec![RenderedStep {
         id: Some("source".to_owned()),
         ..checkout(source, 1)
@@ -185,7 +192,7 @@ pub(crate) fn build_steps(
     steps.extend([
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
-            env: variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]),
+            env: build_env(binary, platform),
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
@@ -209,6 +216,19 @@ pub(crate) fn build_steps(
     ));
     bind_version(&mut steps);
     steps
+}
+
+fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value)> {
+    let deployment = platform.is_macos().then(|| {
+        (
+            "MACOSX_DEPLOYMENT_TARGET".to_owned(),
+            Value::Text(binary.macos_deployment_target.clone()),
+        )
+    });
+    deployment
+        .into_iter()
+        .chain(variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]))
+        .collect()
 }
 
 fn private_steps(binary: &BinaryPlan, private: &Private<'_>) -> Vec<RenderedStep> {

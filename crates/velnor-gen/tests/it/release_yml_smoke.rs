@@ -38,7 +38,16 @@ fn refused(config: &str) -> Option<ReleaseError> {
 #[test]
 fn smoke_adds_run_and_check_tag_steps_after_packing_each_raw_asset() -> TestResult {
     let (_, tree) = render(&[APP], Some(SMOKE))?;
-    for platform in ["linux-x64", "linux-arm64", "macos-arm64"] {
+    let mac = runs(job(&tree, "build-app-macos-arm64")?);
+    let provenance = mac
+        .iter()
+        .position(|run| run.ends_with("> rg-macos-arm64.provenance.json"))
+        .ok_or("no provenance step")?;
+    assert_eq!(
+        &mac[provenance + 1..],
+        ["velnor-ci release check-macho ./rg-macos-arm64 --arch=arm64 --deployment-target=11.0"]
+    );
+    for platform in ["linux-x64", "linux-arm64"] {
         let build = job(&tree, &format!("build-app-{platform}"))?;
         let commands = runs(build);
         let provenance = commands

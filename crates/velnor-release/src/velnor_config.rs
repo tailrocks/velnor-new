@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::macos_version::{MacosDeploymentTargetError, validate_macos_deployment_target};
+use crate::target::DEFAULT_MACOS_DEPLOYMENT_TARGET;
 use crate::ReleaseTarget;
 use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
@@ -50,6 +52,8 @@ pub(crate) struct Binary {
     pub(crate) member_digests: Option<Checksum>,
     pub(crate) profile: Option<String>,
     pub(crate) asset_name: Option<String>,
+    pub(crate) macos_deployment_target: String,
+    pub(crate) macos_runner: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +87,9 @@ struct RawBinary {
     member_digests: Option<Checksum>,
     profile: Option<String>,
     asset_name: Option<String>,
+    macos_deployment_target: Option<String>,
+    #[serde(default)]
+    macos_runner: bool,
     #[serde(default)]
     bins: Vec<RawExtraBin>,
     #[serde(default)]
@@ -323,6 +330,16 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
     }
     let platforms = platforms(&raw.package, raw.platforms)?;
     let optional_platforms = optional_platforms(&raw.package, raw.optional_platforms, &platforms)?;
+    let macos_deployment_target = macos_deployment_target(
+        &raw.package,
+        raw.macos_deployment_target,
+        &platforms,
+    )?;
+    if raw.macos_runner && platforms.iter().all(|platform| !platform.is_macos()) {
+        return Err(ReleaseError::MacosRunnerNeedsMacos {
+            package: raw.package,
+        });
+    }
     let format = raw.format.unwrap_or(BinaryFormat::Archive);
     let libc = raw.target.unwrap_or(match format {
         BinaryFormat::Archive => Libc::Musl,
@@ -373,5 +390,37 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         member_digests: raw.member_digests,
         profile,
         asset_name: raw.asset_name,
+        macos_deployment_target,
+        macos_runner: raw.macos_runner,
     })
+}
+
+fn macos_deployment_target(
+    package: &str,
+    value: Option<String>,
+    platforms: &[ReleaseTarget],
+) -> Result<String, ReleaseError> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_MACOS_DEPLOYMENT_TARGET.to_owned());
+    };
+    refuse_expressions("binaries.macos_deployment_target", &[&value])?;
+    if platforms.iter().all(|platform| !platform.is_macos()) {
+        return Err(ReleaseError::DeploymentTargetNeedsMacos {
+            package: package.to_owned(),
+        });
+    }
+    match validate_macos_deployment_target(&value, platforms.iter().copied()) {
+        Ok(_) => Ok(value),
+        Err(MacosDeploymentTargetError::Invalid) => Err(ReleaseError::InvalidDeploymentTarget {
+            package: package.to_owned(),
+            value,
+        }),
+        Err(MacosDeploymentTargetError::BelowMinimum { minimum }) => {
+            Err(ReleaseError::DeploymentTargetBelowMinimum {
+                package: package.to_owned(),
+                value,
+                minimum,
+            })
+        }
+    }
 }

@@ -248,6 +248,7 @@ fn build(
                 same_commit: check,
                 tag: &tag,
                 private: private.map(|sources| Private { helper, sources }),
+                helper,
                 mbx,
             },
         ),

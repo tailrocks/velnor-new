@@ -47,7 +47,7 @@ pub use groups::GroupError;
 pub use hazards::{
     refuse_cargo_config, refuse_external_commands, shadowed_by_extensionless_config,
 };
-pub use macos_version::MacosVersion;
+pub use macos_version::{MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target};
 pub use members::{check_release_manifests, root_publishes_to_crates_io};
 pub use plan::{
     BinaryPlan, ReleaseFiles, ReleasePlan, RootPlan, check_publish_budget,
@@ -59,7 +59,7 @@ pub use ruleset::{
 };
 pub use shipped::ShippedError;
 pub use tag::{TagPattern, is_tag_name};
-pub use target::{BuildPath, ReleaseTarget};
+pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc};
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};

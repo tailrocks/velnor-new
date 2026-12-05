@@ -33,6 +33,7 @@ pub use job_authority::{
     workflows as job_authority_workflows,
 };
 pub use key_gates::{ConfigFile, KeyGate, check_config_keys, key_gates, required_helper};
+pub use release::MACHO_HELPER;
 pub use tag::check_tag;
 pub use velnor_workflows::HELPER_COMMANDS;
 
