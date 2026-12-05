@@ -170,6 +170,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<RustCiConfig, DetectError> {
         mbx_remote,
         mbx,
         reuse_pr_verdict: crate::config_ci::reuse_pr_verdict(raw.ci.as_ref()),
+        job_authority_routing: crate::config_ci::job_authority_routing(raw.ci.as_ref()),
         push_after_merge_group: crate::config_ci::push_after_merge_group(raw.ci),
         crates_mirror: runners.crates_mirror,
         hosted_runners: runners.hosted,

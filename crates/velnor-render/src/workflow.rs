@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::routed::Fence;
 use crate::rules::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedStep, RenderedTrusted, Value,
@@ -247,8 +248,12 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         Some(axis) => format!("matrix.{axis}"),
         None => literal(&job.runs_on),
     };
+    let fence = match job.fence {
+        Fence::SameRepository => SAME_REPOSITORY.to_owned(),
+        Fence::AdmittedEvents => crate::routed::admitted(),
+    };
     let fenced = match &job.fork_runner {
-        Some(fork) => format!("{SAME_REPOSITORY} && {primary} || {}", literal(fork)),
+        Some(fork) => format!("{fence} && {primary} || {}", literal(fork)),
         None => primary.clone(),
     };
     match (&job.trusted_runner, &job.fork_runner, &job.runs_on_axis) {

@@ -232,6 +232,12 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
         ),
         ("hosted = true\n", "hosted", "0.1.99", "0.1.98"),
         (
+            "[ci]\nroute_by_job_authority = true\n",
+            "ci.route_by_job_authority",
+            "0.1.125",
+            "0.1.124",
+        ),
+        (
             "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-latest\"\n",
             "test_lane.runner",
             "0.1.119",

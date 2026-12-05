@@ -51,6 +51,7 @@ pub struct WorkflowPlan {
     pub fork_runner: RunnerLabel,
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
+    pub routing: crate::Routing,
     pub jobs: Vec<Job>,
 }
 

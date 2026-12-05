@@ -77,9 +77,13 @@ pub fn expected_over(
         return Err(GenerateError::TooManySourceRoots(roots));
     }
     let mise = mise_version::read(view)?;
-    let (plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
+    let (mut plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
+    let listed =
+        job_authority::routed_workflows(view, &facts).map_err(GenerateError::JobAuthority)?;
+    plan_render::routed(&mut plan, &mut files, &listed, mise)?;
     let (reusable_notes, release_notes) = if let Some(helper) = helper {
-        let (reusable, reusable_notes) = reusable::reusable_workflows(view, helper, &plan)?;
+        let (reusable, reusable_notes) =
+            reusable::reusable_workflows(view, helper, &plan, &listed)?;
         files.extend(reusable);
         if plan
             .jobs
