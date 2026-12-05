@@ -151,12 +151,16 @@ fn blocking(state: &Path, text: &str) -> TestResult<()> {
 
 fn supervised(root: &Path, state: &Path) -> TestResult<()> {
     let lock = DaemonLock::try_acquire_daemon(state)?;
-    let launcher = RustRunnerLauncher::new(
+    let mut launcher = RustRunnerLauncher::new(
         root.join("orb"),
         root.join("store"),
         root.join("host-runner"),
     )
     .with_open_launch_for_tests();
+    if let Ok(milliseconds) = std::env::var(RENEWAL_MS) {
+        launcher =
+            launcher.with_admin_renewal_for_tests(Duration::from_millis(milliseconds.parse()?));
+    }
     let secret = Zeroizing::new(std::fs::read(root.join("pat"))?);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
