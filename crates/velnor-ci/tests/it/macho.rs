@@ -9,6 +9,7 @@ mod superblob;
 
 use velnor_ci::macho::{
     Expectation, MachoArch, MachoError, Minos, Report, check, host_runnable, parse_minos,
+    physical_host_arch,
 };
 
 use self::image::{Image, wide};
@@ -111,6 +112,28 @@ fn host_runnable_compares_the_patch_level_of_the_declared_minimum() {
     assert_eq!(
         host_runnable(MachoArch::X86_64, minos, "x86_64", "11.1"),
         Ok(true)
+    );
+}
+
+#[test]
+fn a_translated_process_reports_the_physical_architecture_not_the_one_it_runs_as() {
+    for (uname, arm64_capable, physical) in [
+        ("x86_64", Some("1"), "arm64"),
+        ("arm64", Some("1"), "arm64"),
+        ("x86_64", None, "x86_64"),
+        ("x86_64", Some("0"), "x86_64"),
+    ] {
+        assert_eq!(physical_host_arch(uname, arm64_capable), physical);
+    }
+    let eleven = target("11.0");
+    let rosetta = physical_host_arch("x86_64", Some("1"));
+    assert_eq!(
+        host_runnable(MachoArch::Arm64, eleven, rosetta, "15.8.2"),
+        Ok(true)
+    );
+    assert_eq!(
+        host_runnable(MachoArch::X86_64, eleven, rosetta, "15.8.2"),
+        Ok(false)
     );
 }
 
