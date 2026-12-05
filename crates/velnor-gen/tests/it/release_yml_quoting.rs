@@ -55,7 +55,7 @@ fn release_yml_quotes_a_root_with_a_single_quote_in_the_release_plz_runs() -> Te
             .filter(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" release"))
             .collect())
     };
-    let base = "--forge github --git-token \"$GITHUB_TOKEN\"";
+    let base = "--forge github";
     let exec = "\"$RUNNER_TEMP/release-plz\"";
     assert_eq!(
         release_plz("release-pr")?,
