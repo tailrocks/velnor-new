@@ -25,7 +25,7 @@ fn fixture_teardown_does_not_wait_for_a_silent_client() -> TestResult<()> {
     Ok(())
 }
 
-fn bounded(fault: ApiFault) -> TestResult<()> {
+fn assert_stall_fails_and_cleans_up(fault: ApiFault) -> TestResult<()> {
     let git = GitFixture::new()?;
     let mut plan = ApiPlan::new(git.source_sha());
     plan.fault = Some(fault);
@@ -40,7 +40,7 @@ macro_rules! stall_cases {
         $(
             #[test]
             fn $name() -> TestResult<()> {
-                bounded(ApiFault::$fault)
+                assert_stall_fails_and_cleans_up(ApiFault::$fault)
             }
         )*
     };

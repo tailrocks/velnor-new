@@ -209,6 +209,13 @@ pub(super) fn stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall
         },
     );
     println!("the stop took {:?}", stopped.elapsed());
+    let stderr = world.child_stderr();
+    for id in acquire_ids(&world) {
+        assert!(
+            stderr.contains(&format!("stopping with reservation {id} unsettled")),
+            "the stop did not give up on reservation {id}: {stderr}"
+        );
+    }
     std::fs::write(world.seen.join("release-acquire"), "")?;
     world.release(&name)?;
     world.finish()?;
