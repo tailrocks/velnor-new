@@ -121,6 +121,7 @@ pub use self::image_candidate::publish::{
 pub use self::input_target::{CaseSensitivity, check_input_target_with};
 pub use self::inputs::{restore_inputs, save_inputs};
 pub use self::inputs_batch::restore_inputs_batch_with;
+pub use self::release_macho::{HostFacts, check_macho_with};
 pub use self::restored::{break_time_ties, break_time_ties_with};
 pub use self::scope_cache::ScopeCacheIo;
 pub use self::timings::write_report;
@@ -323,15 +324,19 @@ fn append_outputs(outputs: &str) -> Result<(), CiError> {
 }
 
 fn append_to(variable: &str, outputs: &str) -> Result<(), CiError> {
-    if let Some(file) = std::env::var_os(variable).filter(|file| !file.is_empty()) {
-        OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&file)
-            .and_then(|mut handle| handle.write_all(outputs.as_bytes()))
-            .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))?;
+    match std::env::var_os(variable).filter(|file| !file.is_empty()) {
+        Some(file) => append_file(Path::new(&file), outputs),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+fn append_file(file: &Path, outputs: &str) -> Result<(), CiError> {
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(file)
+        .and_then(|mut handle| handle.write_all(outputs.as_bytes()))
+        .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))
 }
 
 pub(super) fn open_regular(path: &Path) -> Option<File> {

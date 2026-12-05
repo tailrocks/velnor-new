@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::cli::CheckMachoArgs;
@@ -12,6 +13,13 @@ const FILE_LIMIT: u64 = 512 * 1024 * 1024;
 const SW_VERS: &str = "/usr/bin/sw_vers";
 const UNAME: &str = "/usr/bin/uname";
 const SYSCTL: &str = "/usr/sbin/sysctl";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostFacts {
+    pub uname_arch: String,
+    pub arm64_capable: Option<String>,
+    pub os_version: String,
+}
 
 fn host_tool(program: &str, arguments: &[&str]) -> Result<String, MachoError> {
     let output = Command::new(program)
@@ -27,7 +35,24 @@ fn host_tool(program: &str, arguments: &[&str]) -> Result<String, MachoError> {
     Ok(text.strip_suffix('\n').unwrap_or(&text).to_owned())
 }
 
+fn read_host() -> Result<HostFacts, MachoError> {
+    Ok(HostFacts {
+        uname_arch: host_tool(UNAME, &["-m"])?,
+        arm64_capable: host_tool(SYSCTL, &["-n", "hw.optional.arm64"]).ok(),
+        os_version: host_tool(SW_VERS, &["-productVersion"])?,
+    })
+}
+
 pub(super) fn run_check_macho(args: &CheckMachoArgs) -> Result<String, CiError> {
+    let outputs = std::env::var_os(super::OUTPUT_VARIABLE).filter(|file| !file.is_empty());
+    check_macho_with(args, read_host, outputs.as_deref().map(Path::new))
+}
+
+pub fn check_macho_with(
+    args: &CheckMachoArgs,
+    read_host: impl FnOnce() -> Result<HostFacts, MachoError>,
+    outputs: Option<&Path>,
+) -> Result<String, CiError> {
     let shown = inert(&args.file.to_string_lossy());
     let file = super::open_regular(&args.file)
         .ok_or_else(|| CiError::new(format!("cannot read {shown}: not a regular file")))?;
@@ -40,15 +65,16 @@ pub(super) fn run_check_macho(args: &CheckMachoArgs) -> Result<String, CiError> 
         },
     )?;
     if args.report_host_runnable {
-        let uname = host_tool(UNAME, &["-m"])?;
-        let arm64_capable = host_tool(SYSCTL, &["-n", "hw.optional.arm64"]).ok();
+        let host = read_host()?;
         let runnable = host_runnable(
             report.arch,
             report.minos,
-            physical_host_arch(&uname, arm64_capable.as_deref()),
-            &host_tool(SW_VERS, &["-productVersion"])?,
+            physical_host_arch(&host.uname_arch, host.arm64_capable.as_deref()),
+            &host.os_version,
         )?;
-        super::append_outputs(&format!("host_runnable={runnable}\n"))?;
+        if let Some(file) = outputs {
+            super::append_file(file, &format!("host_runnable={runnable}\n"))?;
+        }
     }
     let signed = report.signed_pages.map_or_else(
         || "unsigned".to_owned(),
