@@ -76,7 +76,7 @@ fn the_documented_example_parses_into_its_domain_types() -> TestResult {
     assert_eq!(formula.bin, "taskrock");
     assert_eq!(formula.manifest, "crates/taskrock/Cargo.toml");
     assert_eq!(formula.depends_on, ["gh"]);
-    assert!(formula.linux_packages.is_empty());
+    assert_eq!(formula.linux_packages, Vec::<String>::new());
     assert_eq!(
         formula.assets,
         BTreeMap::from([(
@@ -100,8 +100,8 @@ fn a_minimal_formula_gets_the_documented_defaults() -> TestResult {
     let formula = first(&config)?;
     assert_eq!(formula.bin, "widget");
     assert_eq!(formula.manifest, "Cargo.toml");
-    assert!(formula.depends_on.is_empty());
-    assert!(formula.linux_packages.is_empty());
+    assert_eq!(formula.depends_on, Vec::<String>::new());
+    assert_eq!(formula.linux_packages, Vec::<String>::new());
     assert_eq!(
         formula.macos_deployment_target,
         DEFAULT_MACOS_DEPLOYMENT_TARGET
