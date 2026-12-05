@@ -4,7 +4,6 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Instant;
 
 use velnor_runner_host::{
     ConnectPlan, ConnectionId, HostConfig, HostError, KeychainReference, LaunchMode,
@@ -118,13 +117,10 @@ where
     F: FnOnce(&str, &str, &NormalizedSecret) -> Result<(), HostError>,
     L: FnOnce(&NormalizedSecret, &ConnectRequest<'_>) -> Result<RepositoryVisibility, HostError>,
 {
-    connect_with_store_and_reactivate(input, service, request, store, lookup, |state, binding| {
-        crate::readiness_probe::reactivate_connection_until(
-            state,
-            binding,
-            Instant::now() + super::DRAIN_WAIT_BUDGET,
-        )
-    })
+    use super::rust_mode::{Reconnect, reactivate};
+    let reconnect = Reconnect::begin(request);
+    connect_with_store_and_reactivate(input, service, request, store, lookup, reactivate)?;
+    reconnect.map_or(Ok(()), |reconnect| reconnect.admitted(request.state))
 }
 
 pub(super) fn connect_with_store_and_reactivate<R, F, L, G>(

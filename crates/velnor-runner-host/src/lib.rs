@@ -111,9 +111,12 @@ pub use reconcile::{
 };
 pub use repository_lookup::lookup_repository_visibility;
 pub use rust_runner::{
-    CONTROLLER_STOP_BUDGET, ConnectionPats, GuestUser, HostHold, MachineProcess, ReservationId,
-    RunningJob, RustRunnerExit, RustRunnerLauncher, TrustedFacts, install_rust_runner_launcher,
-    run_rust_runner_host,
+    CONTROLLER_STOP_BUDGET, ConnectionPats, GuestUser, Handover, HostHold, MachineProcess,
+    PatSource, ReservationId, RunningJob, RustRunnerExit, RustRunnerLauncher, ShutdownSignal,
+    TrustedFacts, detach_rust_runner_connection, host_toml_sha256, install_rust_runner_launcher,
+    load_connection_pat, parse_marker_token, run_rust_runner_doctor_probe, run_rust_runner_host,
+    supervise_rust_runner_host, wait_for_rust_runner_connection_admitted,
+    wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
 };
 pub use scale_set::{EnsureError, EnsuredSet, product_runner_groups};
 pub use stage::remove_recorded;

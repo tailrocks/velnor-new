@@ -142,11 +142,26 @@ pub enum RustRunnerFailure {
     #[error("another controller holds the host store")]
     HostStoreHeld,
 
-    #[error("this command is not available in rust-runner launch mode yet")]
-    CommandUnavailable,
+    #[error("the velnor machine does not exist")]
+    MachineMissing,
+
+    #[error("the controller heartbeat is missing, stale or for another config")]
+    HeartbeatNotFresh,
+
+    #[error("GitHub did not complete the scale set teardown")]
+    GitHubRefused,
+
+    #[error("the controller did not admit the reconnected connection")]
+    ReconnectNotAdmitted,
+
+    #[error("GitHub did not confirm the close of the session")]
+    SessionNotClosed,
 
     #[error("a blocking task of the rust-runner controller did not finish")]
     TaskFailed,
+
+    #[error("the runtime that loads the credential could not be built")]
+    RuntimeUnavailable,
 }
 
 #[path = "error/detail.rs"]

@@ -8,7 +8,10 @@ use std::time::Duration;
 
 use crate::error::HostError;
 
+mod atomic;
+mod census;
 mod controller;
+mod doctor;
 mod frames;
 mod job;
 mod machine;
@@ -20,22 +23,31 @@ mod runner_binary;
 mod shape;
 mod store;
 mod sweep;
+mod teardown;
 mod trusted;
 
-pub use controller::{
-    CONTROLLER_STOP_BUDGET, ConnectionPats, RustRunnerExit, run_rust_runner_host,
+pub use census::{
+    parse_marker_token, wait_for_rust_runner_connection_admitted,
+    wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
 };
+pub use controller::{
+    CONTROLLER_STOP_BUDGET, ConnectionPats, Handover, PatSource, RustRunnerExit, ShutdownSignal,
+    load_connection_pat, run_rust_runner_host, supervise_rust_runner_host,
+};
+pub use doctor::run_rust_runner_doctor_probe;
 pub(crate) use job::JobBreach;
 pub use job::RunningJob;
 pub use paths::ReservationId;
 pub use processes::MachineProcess;
 pub use shape::GuestUser;
 pub use store::HostHold;
+pub use teardown::detach_rust_runner_connection;
 pub use trusted::TrustedFacts;
 
 pub(crate) use trusted::{PullRequestHead, TrustedEvent, Verified};
 
-pub(crate) use controller::{Handover, heartbeat_readiness, run_blocking};
+pub use controller::host_toml_sha256;
+pub(crate) use controller::{heartbeat_readiness, run_blocking};
 pub(crate) use paths::{GUEST_GEN, JobPaths};
 
 const MACHINE_NAME: &str = "velnor";
@@ -47,6 +59,7 @@ const GIB: u64 = 1 << 30;
 const DEFAULT_ORB: &str = "orb";
 const ORB_DEADLINE: Duration = Duration::from_secs(60);
 const ORB_CREATE_DEADLINE: Duration = Duration::from_mins(15);
+const DEFAULT_LISTER: &str = "/bin/ls";
 const DEFAULT_HOST_STORE_UNDER_ROOT: &str = "Users/Shared/velnor";
 const ORB_ENVIRONMENT: &str = "VELNOR_ORB";
 const RUNNER_BINARY_ENVIRONMENT: &str = "VELNOR_RUNNER_BINARY";
@@ -80,6 +93,7 @@ pub struct RustRunnerLauncher {
     orb: PathBuf,
     host_store: PathBuf,
     runner_binary: PathBuf,
+    lister: PathBuf,
     disk_cap_gib: u64,
     job_limit_gib: u64,
     max_jobs: u32,
@@ -89,11 +103,12 @@ pub struct RustRunnerLauncher {
 
 impl RustRunnerLauncher {
     #[must_use]
-    pub const fn new(orb: PathBuf, host_store: PathBuf, runner_binary: PathBuf) -> Self {
+    pub fn new(orb: PathBuf, host_store: PathBuf, runner_binary: PathBuf) -> Self {
         Self {
             orb,
             host_store,
             runner_binary,
+            lister: DEFAULT_LISTER.into(),
             disk_cap_gib: crate::config::DEFAULT_ONE_JOB_CAP_GIB,
             job_limit_gib: crate::config::DEFAULT_JOB_LIMIT_GIB,
             max_jobs: 1,
@@ -130,6 +145,12 @@ impl RustRunnerLauncher {
     #[must_use]
     pub const fn with_orb_deadline(mut self, deadline: Duration) -> Self {
         self.deadline = deadline;
+        self
+    }
+
+    #[must_use]
+    pub fn with_lister(mut self, lister: PathBuf) -> Self {
+        self.lister = lister;
         self
     }
 

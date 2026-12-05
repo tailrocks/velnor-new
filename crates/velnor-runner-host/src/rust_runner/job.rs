@@ -78,7 +78,7 @@ impl RustRunnerLauncher {
         if !self.launch_open {
             return Err(failure(RustRunnerFailure::LaunchClosed));
         }
-        runner_binary::open(&self.runner_binary)?;
+        runner_binary::open(&self.runner_binary, &self.lister, self.deadline)?;
         let paths = JobPaths::of(reservation);
         let binary = self.installed_runner_digest()?;
         let frames = frames::encode(jit.expose(), &facts.to_file())
