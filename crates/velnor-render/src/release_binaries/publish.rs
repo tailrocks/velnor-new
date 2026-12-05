@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::HelperRelease;
-use velnor_release::{BinaryPlan, RELEASE_APP_SLUG, ReleasePlan};
+use velnor_release::{BinaryPlan, ReleasePlan};
 
 use super::{
     DIST, PUBLISH_TIMEOUT_MINUTES, SUMS_FILE, artifact, behind_the_gate, builds, command, download,
@@ -14,7 +14,7 @@ use crate::release_attest::attest;
 use crate::release_binary_sums::{steps as binary_sums_steps, upload_paths};
 use crate::release_checks::publish_needs;
 use crate::release_context::package_tag;
-use crate::release_steps::{expression, permissions, variables};
+use crate::release_steps::{permissions, variables};
 use crate::rules::{RenderedJob, RenderedStep};
 use crate::steps::install_helper;
 
@@ -37,17 +37,13 @@ pub(super) fn sums(binary: &BinaryPlan) -> RenderedJob {
     }
     steps.extend(binary_sums_steps(binary));
     let names = quoted(binary, &assets(binary)).join(" ");
-    for (tool, on_macos) in [("sha256sum", false), ("shasum -a 256", true)] {
-        let comparison = if on_macos { "==" } else { "!=" };
-        steps.push(RenderedStep {
-            working_directory: Some(DIST.to_owned()),
-            condition: Some(expression(&format!("runner.os {comparison} 'macOS'"))),
-            ..command(
-                format!("Write {SUMS_FILE}"),
-                format!("{tool} {names} > {SUMS_FILE}"),
-            )
-        });
-    }
+    steps.push(RenderedStep {
+        working_directory: Some(DIST.to_owned()),
+        ..command(
+            format!("Write {SUMS_FILE}"),
+            format!("sha256sum {names} > {SUMS_FILE}"),
+        )
+    });
     if binary.attest {
         steps.push(attest(binary));
     }
@@ -97,7 +93,8 @@ pub(super) fn publish(
             ("TAG", &package_tag(binary)),
         ]),
         run: Some(format!(
-            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={RELEASE_APP_SLUG} --dir={DIST} {}",
+            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={} --dir={DIST} {}",
+            plan.app_slug(),
             quoted(binary, &assets(binary)).join(" ")
         )),
         ..RenderedStep::default()

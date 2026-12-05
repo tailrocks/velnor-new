@@ -28,9 +28,8 @@ pub(crate) fn exists(name: &str) -> String {
     format!("hashFiles('{DIST}/{name}') != ''")
 }
 
-pub(crate) fn when_present(name: &str, also: Option<&str>) -> String {
-    let present = exists(name);
-    expression(&also.map_or(present.clone(), |first| format!("{first} && {present}")))
+pub(crate) fn when_present(name: &str) -> String {
+    expression(&exists(name))
 }
 
 pub(crate) fn download_optional(name: String) -> RenderedStep {

@@ -10,8 +10,16 @@ use crate::release::{PlainName, output_name};
 
 const PAGE: usize = 100;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftListing {
+    Complete,
+    Partial,
+}
+
 pub fn recover(
     github: &dyn GitHub,
+    drafts: &dyn GitHub,
+    listing: DraftListing,
     repo: &Repo,
     app: &PlainName,
     expected: &BTreeMap<String, String>,
@@ -29,7 +37,7 @@ pub fn recover(
             continue;
         }
         if releases.is_none() {
-            releases = Some(pages(github, "releases", |page| {
+            releases = Some(pages(drafts, "releases", |page| {
                 format!("/repos/{repo}/releases?per_page={PAGE}&page={page}")
             })?);
         }
@@ -39,6 +47,11 @@ pub fn recover(
             .filter(|release| release.tag_name == tag.as_str())
             .collect();
         match tagged.as_slice() {
+            [] if listing == DraftListing::Complete => {
+                return Err(CiError::new(format!(
+                    "tag {tag} exists but has no published release and the release listing shows no draft for it; GitHub lists drafts only to a token with push access, so check the token of {bot}"
+                )));
+            }
             [] => {}
             [only] if !only.draft => {}
             [only] if only.draft && made_by(only, &bot) => {

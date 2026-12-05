@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::ReleaseTarget;
 use serde::Deserialize;
-use velnor_model::Platform;
+use velnor_model::WORKFLOW_NAME;
 
 use crate::asset_name;
 use crate::bundle::{ExtraBin, RawExtraBin, parse as bundle};
@@ -36,7 +37,8 @@ pub enum Libc {
 pub(crate) struct Binary {
     pub(crate) package: String,
     pub(crate) bin: String,
-    pub(crate) platforms: Vec<Platform>,
+    pub(crate) platforms: Vec<ReleaseTarget>,
+    pub(crate) optional_platforms: Vec<ReleaseTarget>,
     pub(crate) bins: Vec<ExtraBin>,
     pub(crate) include: Vec<String>,
     pub(crate) format: BinaryFormat,
@@ -59,6 +61,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) family_tag: Option<String>,
     pub(crate) family: FamilyOptions,
     pub(crate) checks: Vec<RawCheck>,
+    pub(crate) zigbuild_tools_task: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +70,8 @@ struct RawBinary {
     package: String,
     bin: Option<String>,
     platforms: Option<Vec<String>>,
+    #[serde(default)]
+    optional_platforms: Vec<String>,
     format: Option<BinaryFormat>,
     target: Option<Libc>,
     #[serde(default)]
@@ -85,7 +90,7 @@ struct RawBinary {
     include: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Raw {
     roots: Option<Vec<String>>,
@@ -104,6 +109,7 @@ struct Raw {
     family_required_checks: Option<bool>,
     #[serde(default)]
     checks: Vec<RawCheck>,
+    zigbuild_tools_task: Option<String>,
 }
 
 pub(crate) fn refuse_expressions(key: &str, values: &[&str]) -> Result<(), ReleaseError> {
@@ -122,21 +128,9 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             file: ".velnor/release.toml".to_owned(),
             message: error.to_string(),
         })?,
-        None => Raw {
-            roots: None,
-            after: None,
-            pr_only_checks: Vec::new(),
-            binaries: Vec::new(),
-            family_tag: None,
-            family_trigger: None,
-            checksums_file: None,
-            commit_file: false,
-            attest: false,
-            family_required_checks: None,
-            checks: Vec::new(),
-        },
+        None => Raw::default(),
     };
-    let after = raw.after.unwrap_or_else(|| vec!["Rust CI".to_owned()]);
+    let after = raw.after.unwrap_or_else(|| vec![WORKFLOW_NAME.to_owned()]);
     refuse_expressions("pr_only_checks", &text_refs(&raw.pr_only_checks))?;
     for (index, name) in raw.pr_only_checks.iter().enumerate() {
         let problem = if name.trim().is_empty() {
@@ -168,6 +162,13 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
     }) {
         return Err(ReleaseError::UnsafeRoot { root: root.clone() });
     }
+    refuse_expressions(
+        "zigbuild_tools_task",
+        &raw.zigbuild_tools_task
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
+    )?;
     refuse_expressions(
         "family_tag",
         &raw.family_tag
@@ -209,6 +210,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         family_tag: raw.family_tag,
         family,
         checks: raw.checks,
+        zigbuild_tools_task: raw.zigbuild_tools_task,
     })
 }
 
@@ -219,7 +221,7 @@ fn text_refs(values: &[String]) -> Vec<&str> {
 /// Names Cargo reserves, or that would build into a directory another profile or
 /// Cargo itself owns. `dev`, `test` and `bench` land in `target/debug`; the rest are
 /// refused by Cargo or collide with its own `target` subdirectories.
-const RESERVED_PROFILES: [&str; 11] = [
+const RESERVED_PROFILES: &[&str] = &[
     "dev",
     "test",
     "bench",
@@ -244,19 +246,20 @@ fn profile(package: &str, name: Option<String>) -> Result<Option<String>, Releas
     Ok(Some(name))
 }
 
-fn platforms(package: &str, names: Option<Vec<String>>) -> Result<Vec<Platform>, ReleaseError> {
+fn platforms(
+    package: &str,
+    names: Option<Vec<String>>,
+) -> Result<Vec<ReleaseTarget>, ReleaseError> {
     match names {
-        None => Ok(Platform::ALL.to_vec()),
+        None => Ok(ReleaseTarget::DEFAULT.to_vec()),
         Some(names) if names.is_empty() => Err(ReleaseError::EmptyPlatforms {
             package: package.to_owned(),
         }),
         Some(names) => {
             let mut platforms = Vec::new();
             for name in names {
-                let platform = Platform::ALL
-                    .into_iter()
-                    .find(|platform| platform.file_suffix() == name)
-                    .ok_or_else(|| ReleaseError::UnknownPlatform {
+                let platform =
+                    ReleaseTarget::parse(&name).ok_or_else(|| ReleaseError::UnknownPlatform {
                         package: package.to_owned(),
                         platform: name,
                     })?;
@@ -267,6 +270,34 @@ fn platforms(package: &str, names: Option<Vec<String>>) -> Result<Vec<Platform>,
             Ok(platforms)
         }
     }
+}
+
+fn optional_platforms(
+    package: &str,
+    names: Vec<String>,
+    platforms: &[ReleaseTarget],
+) -> Result<Vec<ReleaseTarget>, ReleaseError> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let optional = self::platforms(package, Some(names))?;
+    if let Some(platform) = optional
+        .iter()
+        .find(|platform| !platforms.contains(platform))
+    {
+        return Err(FamilyError::OptionalPlatformNotBuilt {
+            package: package.to_owned(),
+            platform: platform.file_suffix(),
+        }
+        .into());
+    }
+    if platforms.iter().all(|platform| optional.contains(platform)) {
+        return Err(FamilyError::EveryPlatformOptional {
+            package: package.to_owned(),
+        }
+        .into());
+    }
+    Ok(optional)
 }
 
 fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
@@ -289,16 +320,13 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         });
     }
     let platforms = platforms(&raw.package, raw.platforms)?;
+    let optional_platforms = optional_platforms(&raw.package, raw.optional_platforms, &platforms)?;
     let format = raw.format.unwrap_or(BinaryFormat::Archive);
     let libc = raw.target.unwrap_or(match format {
         BinaryFormat::Archive => Libc::Musl,
         BinaryFormat::Raw => Libc::Gnu,
     });
-    if raw.target == Some(Libc::Musl)
-        && platforms
-            .iter()
-            .all(|platform| *platform == Platform::MacosArm64)
-    {
+    if raw.target == Some(Libc::Musl) && platforms.iter().all(|platform| !platform.is_linux()) {
         return Err(ReleaseError::MuslNeedsLinux {
             package: raw.package,
         });
@@ -331,6 +359,7 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         package: raw.package,
         bin,
         platforms,
+        optional_platforms,
         bins,
         include,
         format,
