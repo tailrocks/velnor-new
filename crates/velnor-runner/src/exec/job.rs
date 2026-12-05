@@ -218,15 +218,7 @@ impl Job<'_> {
     ) -> StepRecord {
         out.enter(number);
         if !step.enabled {
-            let record = StepRecord {
-                number,
-                context_id: context_id(step).map(str::to_owned),
-                name: out.masker.mask(&skipped_name(step)).into_owned(),
-                outcome: StepResult::Skipped,
-                conclusion: StepResult::Skipped,
-                summary_path: None,
-            };
-            return self.finish_step(record, Vec::new(), out);
+            return self.skip_disabled(number, step, out);
         }
         let already_cancelled = self.cancel.is_cancelled();
         if already_cancelled {
@@ -297,6 +289,23 @@ impl Job<'_> {
             };
         }
         self.finish_step(record, outputs, out)
+    }
+
+    fn skip_disabled(
+        &mut self,
+        number: u32,
+        step: &ActionStep,
+        out: &mut Output<'_>,
+    ) -> StepRecord {
+        let record = StepRecord {
+            number,
+            context_id: context_id(step).map(str::to_owned),
+            name: out.masker.mask(&skipped_name(step)).into_owned(),
+            outcome: StepResult::Skipped,
+            conclusion: StepResult::Skipped,
+            summary_path: None,
+        };
+        self.finish_step(record, Vec::new(), out)
     }
 
     fn finish_step(
