@@ -232,7 +232,7 @@ async fn run_cli_exits_1_and_deletes_the_session_when_the_job_cannot_be_acquired
     Ok(())
 }
 
-async fn signal_cancels_the_running_job(signal: Signal) -> Result<()> {
+async fn signal_shuts_the_job_down_as_failed(signal: Signal) -> Result<()> {
     let job = job_replacing("cancel", Some(("sleep 60", BACKGROUND_SLEEP)))?;
     let mock = MockGithub::start(job, Behavior::default()).await?;
     let scratch = Scratch::new()?;
@@ -256,27 +256,27 @@ async fn signal_cancels_the_running_job(signal: Signal) -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     let complete = mock.complete_request()?;
-    assert_eq!(complete["conclusion"], "canceled");
+    assert_eq!(complete["conclusion"], "failed");
     let conclusions: Vec<_> = complete["stepResults"]
         .as_array()
         .context("step results")?
         .iter()
         .map(|step| step["conclusion"].clone())
         .collect();
-    assert_eq!(conclusions, ["canceled", "succeeded"]);
+    assert_eq!(conclusions, ["canceled", "skipped"]);
     let delete = mock.server.only_request("DELETE", "/broker/session")?;
     assert_eq!(delete.query("sessionId"), Some(SESSION_ID));
     assert_gone(step_process)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn run_cli_sigterm_cancels_the_running_job() -> Result<()> {
-    signal_cancels_the_running_job(Signal::TERM).await
+async fn run_cli_sigterm_shuts_the_job_down_as_failed() -> Result<()> {
+    signal_shuts_the_job_down_as_failed(Signal::TERM).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn run_cli_sigint_cancels_the_running_job() -> Result<()> {
-    signal_cancels_the_running_job(Signal::INT).await
+async fn run_cli_sigint_shuts_the_job_down_as_failed() -> Result<()> {
+    signal_shuts_the_job_down_as_failed(Signal::INT).await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use velnor_model::{
     HelperRelease, PrivateSources, RELEASE_PLZ_FILE, RELEASE_WORKFLOW_PATH, RepoPath,
 };
-use velnor_release::{RELEASE_APP_SLUG, ReleasePlan, TAG_JOB_BASE_MINUTES, publish_budget_minutes};
+use velnor_release::{
+    DEFAULT_RELEASE_APP_SLUG, ReleasePlan, TAG_JOB_BASE_MINUTES, publish_budget_minutes,
+};
 
 use crate::release_binaries::binary_jobs;
 use crate::release_checks::{dist_collisions, publish_stage, tag_needs, tag_stage};
@@ -16,9 +18,9 @@ use crate::release_gate::gate;
 use crate::release_outputs::{commit_outputs, output_collisions};
 use crate::release_source::{Source, source_of};
 use crate::release_steps::{
-    RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER, TOOLCHAIN, app_token, checkout, expression,
-    install_release_plz, join, label, permissions, refuse_commands, release_plz_arguments,
-    release_plz_step, revoke_app_token, shell_word, variables,
+    APP_TOKEN_OUTPUT, RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER, TOOLCHAIN, app_token, checkout,
+    expression, install_release_plz, join, label, permissions, refuse_commands,
+    release_plz_arguments, release_plz_step, revoke_app_token, shell_word, variables,
 };
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
@@ -34,8 +36,9 @@ pub(crate) const LINT_IGNORE: &str = "jactionlint ignore=dangerous-triggers";
 pub(crate) const ENVIRONMENT: &str = "release";
 pub(crate) const HOSTED_RUNNER: &str = "ubuntu-latest";
 const DEFAULT_BRANCH: &str = "${{ github.event.repository.default_branch }}";
+const RECOVERY_TOKEN_VARIABLE: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
 
-pub(crate) const FROM_A_PASSED_PUSH: &str = "github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == github.event.repository.default_branch";
+pub(crate) const FROM_A_PUSH: &str = "github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch";
 pub(crate) const GATE_IS_READY: &str = "needs.gate.outputs.ready == 'true'";
 const STILL_NEWEST: &str = "github.event.workflow_run.head_sha == github.sha";
 const NEWEST_OUTPUT: &str = "steps.newest.outputs.newest == 'true'";
@@ -163,7 +166,7 @@ fn escape_filter(name: &str) -> String {
 }
 
 pub(crate) fn after_the_gate(id: &str) -> RenderedJob {
-    after_the_gate_with(id, FROM_A_PASSED_PUSH)
+    after_the_gate_with(id, FROM_A_PUSH)
 }
 
 pub(crate) fn after_the_gate_with(id: &str, passed: &str) -> RenderedJob {
@@ -198,7 +201,7 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
     only_while_newest(&mut steps);
     RenderedJob {
         condition: Some(expression(&format!(
-            "{GATE_IS_READY} && {FROM_A_PASSED_PUSH} && {STILL_NEWEST}"
+            "{GATE_IS_READY} && {FROM_A_PUSH} && {STILL_NEWEST}"
         ))),
         permissions: permissions(&[("contents", "read")]),
         concurrency: Some(RenderedConcurrency {
@@ -315,7 +318,10 @@ fn record(plan: &ReleasePlan, helper: &HelperRelease, files: &[String]) -> Rende
             "RUSTUP_TOOLCHAIN".to_owned(),
             Value::Text(TOOLCHAIN.to_owned()),
         ));
-        run = format!("{run} --app={RELEASE_APP_SLUG} {}", record_configs(plan));
+        run = format!("{run} --app={} {}", plan.app_slug(), record_configs(plan));
+        if plan.app_slug() != DEFAULT_RELEASE_APP_SLUG {
+            env.extend(variables(&[(RECOVERY_TOKEN_VARIABLE, APP_TOKEN_OUTPUT)]));
+        }
     }
     if helper.version().at_least(RECORD_GROUPS_HELPER) {
         for root in plan

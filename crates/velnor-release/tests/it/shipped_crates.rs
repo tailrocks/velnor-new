@@ -117,6 +117,8 @@ fn the_real_binaries_reach_only_listed_crates() -> TestResult {
     let read = |path: &str| std::fs::read_to_string(root.join(path));
     let mut files = files();
     files.release_toml = Some(read(".velnor/release.toml")?);
+    files.mise_tomls = vec![read("mise.toml")?];
+    files.mise_lock = read("mise.lock")?;
     files
         .release_plz_toml
         .insert(".".to_owned(), read("release-plz.toml")?);
