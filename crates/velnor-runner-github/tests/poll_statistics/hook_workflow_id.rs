@@ -163,3 +163,17 @@ fn a_referenced_workflow_path_without_a_known_revision_is_refused() {
         assert_eq!(result, Err(HookSourceError::Mismatch), "{referenced_path}");
     }
 }
+
+#[test]
+fn a_hook_root_that_is_not_the_file_the_api_names_is_a_mismatch_even_for_a_reusable_job() {
+    let other = ".github/workflows/other.yml";
+    let bytes = input_bytes("push", "refs/heads/main");
+    let result = compare_with(
+        &bytes,
+        "push",
+        (other, other),
+        "owner/repo/.github/workflows/deploy.yml@main",
+        Some("main"),
+    );
+    assert_eq!(result, Err(HookSourceError::Mismatch));
+}
