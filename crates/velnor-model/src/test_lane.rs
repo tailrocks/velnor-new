@@ -46,6 +46,7 @@ impl LaneScope {
 }
 
 pub const APART_LANE_HELPER: (u64, u64, u64) = (0, 1, 120);
+pub const APART_WASTE_HELPER: (u64, u64, u64) = (0, 1, 123);
 
 impl TestLane {
     #[must_use]

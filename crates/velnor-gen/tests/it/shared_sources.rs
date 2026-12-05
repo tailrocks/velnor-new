@@ -82,6 +82,7 @@ pub(crate) fn locks_hash(manifests: &[&str]) -> Result<String, Box<dyn std::erro
             chained_saves: false,
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
+            machine: None,
             gate: None,
             skip_after_merge_group: None,
             reuse: None,

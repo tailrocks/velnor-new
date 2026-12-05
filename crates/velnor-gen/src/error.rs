@@ -14,6 +14,8 @@ use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerateError {
+    MiseVersion(velnor_render::UnknownMiseVersion),
+    MiseVersionNotText,
     Detect(DetectError),
     IncompatibleHelper(HelperVersion),
     Release(ReleaseError),
@@ -41,6 +43,7 @@ pub enum GenerateError {
     InputsLockHelperTooOld(HelperVersion),
     BudgetModesHelperTooOld(HelperVersion),
     ApartLaneHelperTooOld(HelperVersion),
+    ApartWasteHelperTooOld(HelperVersion),
     MergeGroupHelperTooOld(HelperVersion),
     DocsHelperTooOld(HelperVersion),
     CheckAloneHelperTooOld(HelperVersion),
@@ -63,6 +66,8 @@ pub enum GenerateError {
 impl fmt::Display for GenerateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::MiseVersion(error) => write!(f, "{}: {error}", velnor_model::MISE_VERSION_PATH),
+            Self::MiseVersionNotText => write!(f, "{} must be a regular UTF-8 file", velnor_model::MISE_VERSION_PATH),
             Self::ExternalWorkflow(error) => error.fmt(f),
             Self::Image(error) => error.fmt(f),
             Self::JobAuthority(error) => error.fmt(f),
@@ -110,6 +115,11 @@ impl fmt::Display for GenerateError {
                 f,
                 // helper-gate: first in tools-v0.1.120 via a5bb4a8861
                 "velnor-ci {version} refuses an exclusive test_lane with its own runner that builds only with features workspace_features already turns on; pin velnor-ci 0.1.120 or later with `velnor-gen pin-helper 0.1.120`, or add a feature of its own to the lane"
+            ),
+            Self::ApartWasteHelperTooOld(version) => write!(
+                f,
+                // helper-gate: first in tools-v0.1.123 via c38770bc6f
+                "velnor-ci {version} counts a unit built on the runner of an exclusive test_lane and again in the root job as a repeated compilation; pin velnor-ci 0.1.123 or later with `velnor-gen pin-helper 0.1.123`"
             ),
             Self::MergeGroupHelperTooOld(version) => write!(
                 f,
