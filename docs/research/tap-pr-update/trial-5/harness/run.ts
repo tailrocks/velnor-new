@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, J, latest, normPolicy, pagesOf, parseDispatch, parseRecord, requiredAllCompleted, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
-import { approvedPass, evalOwned, ownerReview } from "./evaluate-owned.ts";
+import { approvalAllowed, approvedPass, evalOwned, ownerReview } from "./evaluate-owned.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, fail, finish, stripWait, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
 import {
@@ -803,8 +803,9 @@ async function mOwned(): Promise<MResult> {
   if (o2.done === null) return conclude("the second owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log);
   await api("owned-2.pr", repoPath(`pulls/${pr}`));
   await readTimeline(pr);
+  if (!approvalAllowed(readLog(log))) return conclude("the approval was not made: the second owned dispatch did not leave the request disabled on H1", evalOwned(readLog(log)), waits, {}, log);
 
-  const approve = await run("owned.approve", ["gh", "pr", "review", String(pr), "--repo", REPO, "--approve"], { log });
+  const approve =await run("owned.approve", ["gh", "pr", "review", String(pr), "--repo", REPO, "--approve"], { log });
   if (approve.exit_code !== 0) return conclude("the owner's approval command failed", evalOwned(readLog(log)), waits, {}, log);
   const approved = await waitFor<number>({
     name: "owned:approval-visible",

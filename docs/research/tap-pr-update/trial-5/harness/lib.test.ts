@@ -60,6 +60,61 @@ describe("wait bounds", () => {
     expect("bound_status" in wait).toBe(false);
   });
 
+  test("a probe that finishes after the deadline cannot record satisfied", async () => {
+    let t = 0;
+    const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) };
+    const { wait } = await waitFor({
+      name: "w",
+      measures: "m",
+      intervalMs: 1000,
+      bound: "reporting",
+      clock,
+      probe: async () => {
+        t += 901_000;
+        return { done: true, value: null };
+      },
+    });
+    expect(wait.outcome).toBe("expired");
+    expect(wait.ended_by).toBe("bound of 900 seconds reached");
+  });
+
+  test("a probe that finishes before the deadline records satisfied", async () => {
+    let t = 0;
+    const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) };
+    const { wait } = await waitFor({
+      name: "w",
+      measures: "m",
+      intervalMs: 1000,
+      bound: "reporting",
+      clock,
+      probe: async () => {
+        t += 899_000;
+        return { done: true, value: null };
+      },
+    });
+    expect(wait.outcome).toBe("satisfied");
+  });
+
+  test("no probe starts after the deadline", async () => {
+    let t = 0;
+    let probes = 0;
+    const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) };
+    const { wait } = await waitFor({
+      name: "w",
+      measures: "m",
+      intervalMs: 901_000,
+      bound: "reporting",
+      clock,
+      probe: async () => {
+        probes += 1;
+        return { done: false, value: null };
+      },
+    });
+    expect(probes).toBe(1);
+    expect(wait.outcome).toBe("expired");
+    expect(wait.polls).toBe(1);
+  });
+
   test("polls start one interval after the previous poll started, whatever the poll duration", async () => {
     const starts: number[] = [];
     await waitFor({

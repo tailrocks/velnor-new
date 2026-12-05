@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { failedNames } from "./evaluate.ts";
-import { evalOwned } from "./evaluate-owned.ts";
+import { approvalAllowed, evalOwned } from "./evaluate-owned.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 const sha = (char: string): string => char.repeat(40);
@@ -46,7 +46,7 @@ function sampled(from: number, to: number, make: (at: number) => Obj): CommandRe
 const review = (state: string, commit: string): Obj => ({ user: { login: "donbeave" }, state, commit_id: commit });
 const reviews = (at: number, ...items: Obj[]): CommandRecord => cmd("owned.reviews", [items] as Json, iso(at));
 const base = (at: number, value = TIP): CommandRecord => cmd("owned.base", { ref: "refs/heads/tap-experiment", object: { sha: value } }, iso(at));
-const run = (label: string, completedAt: number): CommandRecord => cmd(`dispatch.${label}.run`, { status: "completed", updated_at: iso(completedAt) }, iso(completedAt + 1));
+const run = (label: string, completedAt: number, conclusion = "success"): CommandRecord => cmd(`dispatch.${label}.run`, { status: "completed", conclusion, updated_at: iso(completedAt) }, iso(completedAt + 1));
 
 function ownedReceipts(t3d = 930): CommandRecord[] {
   const start3 = Math.max(t3d, 950);
@@ -218,6 +218,29 @@ describe("code-owner measurement", () => {
     test("a disable that no read confirms after the run completed fails", () => {
       const receipts = swap(ownedReceipts(), "owned.read", iso(805), read(805, blocked(H1, true)));
       expect(failedNames(evalOwned(receipts))).toEqual(["owned_request_disabled"]);
+    });
+
+    test("a second dispatch run that concluded failure does not count as a disable", () => {
+      const receipts = swap(ownedReceipts(), "dispatch.owned-2.run", iso(801), run("owned-2", 800, "failure"));
+      expect(failedNames(evalOwned(receipts))).toEqual(["owned_request_disabled"]);
+    });
+  });
+
+  describe("approval gate", () => {
+    test("the approval is allowed when the second dispatch succeeded, kept the head and a later read shows no request", () => {
+      expect(approvalAllowed(ownedReceipts())).toBe(true);
+    });
+
+    test("the approval is refused when the second dispatch run failed", () => {
+      expect(approvalAllowed(swap(ownedReceipts(), "dispatch.owned-2.run", iso(801), run("owned-2", 800, "failure")))).toBe(false);
+    });
+
+    test("the approval is refused when no read after the run shows autoMergeRequest null", () => {
+      expect(approvalAllowed(swap(ownedReceipts(), "owned.read", iso(805), read(805, blocked(H1, true))))).toBe(false);
+    });
+
+    test("the approval is refused when the second dispatch pushed a new head", () => {
+      expect(approvalAllowed(swap(ownedReceipts(), "owned-2.pr", iso(0), cmd("owned-2.pr", { head: { sha: H3 } })))).toBe(false);
     });
   });
 

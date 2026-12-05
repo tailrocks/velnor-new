@@ -340,15 +340,20 @@ export function appendRecord(log: string, entry: CommandRecord): void {
   appendFileSync(logPath(log), `${JSON.stringify(entry)}\n`);
 }
 
+export type Clock = { now: () => number; sleep: (ms: number) => Promise<void> };
+const REAL_CLOCK: Clock = { now: () => Date.now(), sleep };
+
 export async function waitFor<T>(o: {
   name: string;
   measures: string;
   intervalMs: number;
   bound: WaitBound;
   probe: () => Promise<{ done: boolean; value: T; ended_by?: string }>;
+  clock?: Clock;
 }): Promise<{ wait: WaitRecord; value: T }> {
+  const clock = o.clock ?? REAL_CLOCK;
   const boundSeconds = WAIT_BOUNDS[o.bound].seconds;
-  const start = Date.now();
+  const start = clock.now();
   const startedAt = now();
   let polls = 0;
   const closed = (outcome: WaitRecord["outcome"], endedBy: string, elapsed: number): WaitRecord => ({
@@ -363,14 +368,18 @@ export async function waitFor<T>(o: {
     polls,
     ended_by: endedBy,
   });
+  const expired = (value: T): { wait: WaitRecord; value: T } => ({ wait: closed("expired", `bound of ${boundSeconds} seconds reached`, (clock.now() - start) / 1000), value });
+  let last: T | undefined;
   for (;;) {
-    const cycle = Date.now();
+    if (polls > 0 && (clock.now() - start) / 1000 >= boundSeconds) return expired(last as T);
+    const cycle = clock.now();
     polls += 1;
     const result = await o.probe();
-    const elapsed = (Date.now() - start) / 1000;
+    last = result.value;
+    const elapsed = (clock.now() - start) / 1000;
+    if (elapsed >= boundSeconds) return expired(result.value);
     if (result.done) return { wait: closed("satisfied", result.ended_by ?? "condition observed", elapsed), value: result.value };
-    if (elapsed >= boundSeconds) return { wait: closed("expired", `bound of ${boundSeconds} seconds reached`, elapsed), value: result.value };
-    await sleep(Math.max(0, o.intervalMs - (Date.now() - cycle)));
+    await clock.sleep(Math.max(0, o.intervalMs - (clock.now() - cycle)));
   }
 }
 

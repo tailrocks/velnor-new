@@ -122,6 +122,10 @@ function checksFor(cmds: CommandRecord[], prefix: string, head: string): { succe
   return requiredGreen(flattenKey(J(cmds, `${prefix}.check-runs`), "check_runs"), flattenKey(J(cmds, `${prefix}.runs`), "workflow_runs"), head);
 }
 
+export function approvalAllowed(cmds: CommandRecord[]): boolean {
+  return evalOwned(cmds).owned_request_disabled?.value === true;
+}
+
 export function evalOwned(cmds: CommandRecord[]): Predicates {
   const at = now();
   const rec1 = recordOf(cmds, "owned-1") ?? {};
@@ -153,7 +157,7 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
 
   const completion2 = completionOf(cmds, "owned-2");
   const afterDisable = reads.find((read) => read.at >= completion2);
-  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) recorded path none and no new commit, the head is H1, and a timeline read that started after the run completed shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && afterDisable !== undefined && afterDisable.pull.autoMergeRequest === null, at);
+  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) run concluded success and recorded path none and no new commit, the head is H1, and a timeline read that started after the run completed shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), obj(J(cmds, "dispatch.owned-2.run")).conclusion === "success" && rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && afterDisable !== undefined && afterDisable.pull.autoMergeRequest === null, at);
 
   const approve = latest(cmds, "owned.approve");
   const approvedAt = approve?.exit_code === 0 ? Date.parse(approve.finished_at) : Number.NaN;
