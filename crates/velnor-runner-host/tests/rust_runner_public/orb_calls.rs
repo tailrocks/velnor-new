@@ -40,7 +40,9 @@ fn rust_runner_orb_call_ends_the_descendants_it_leaves_holding_stdout() -> Resul
 {
     let fixture = Fixture::ready()?;
     fixture.configure("FAKE_ORB_GRANDCHILD=group\n")?;
-    let launcher = fixture.launcher().with_orb_deadline(Duration::from_secs(20));
+    let launcher = fixture
+        .launcher()
+        .with_orb_deadline(Duration::from_secs(20));
     launcher.ensure_machine().map_err(|error| {
         format!(
             "an orb call that left a descendant holding stdout failed instead of ending it: {error}"
