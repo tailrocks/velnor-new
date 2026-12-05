@@ -43,12 +43,12 @@ pub enum RustRunnerFailure {
     MachineIncompatible,
 
     #[error(
-        "the velnor machine does not have the required shape (isolated, network-isolated, no ssh agent forwarding, the disk cap on the machine and in its btrfs qgroup, no mounts, no route to the Mac, protected hardlinks and symlinks); delete it with orb delete velnor"
+        "the velnor machine does not have the required shape (isolated, network-isolated, no ssh agent forwarding, the disk cap on the machine and in its btrfs qgroup, no mounts, no route to the Mac, protected hardlinks and symlinks, a ptrace scope of 1 or more); delete it with orb delete velnor"
     )]
     MachineShape,
 
     #[error(
-        "nft, ip or btrfs is missing from the velnor machine and nftables and btrfs-progs could not be installed"
+        "nft, ip, btrfs or conntrack is missing from the velnor machine and nftables, btrfs-progs and conntrack could not be installed"
     )]
     MachineTools,
 
@@ -89,12 +89,12 @@ pub enum RustRunnerFailure {
     BinaryCopy,
 
     #[error(
-        "jobs cannot start: the launch would run them as root in the velnor machine and stays closed until the sandbox confines them"
+        "jobs cannot start: the launch gate stays closed until the integrated rust-runner path is proven"
     )]
     LaunchClosed,
 
-    #[error("the JIT could not be passed to velnor-runner")]
-    JitDelivery,
+    #[error("the JIT and the trusted facts could not be sent to the sandbox")]
+    FrameDelivery,
 
     #[error("velnor-runner could not be started in the velnor machine")]
     Spawn,

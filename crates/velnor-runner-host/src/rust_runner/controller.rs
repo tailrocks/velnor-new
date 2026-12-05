@@ -15,7 +15,7 @@ use crate::daemon_lock::DaemonLock;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 use crate::listen::PollPathResult;
-use crate::rust_runner::{ReservationId, RustRunnerLauncher, census};
+use crate::rust_runner::{GuestUser, ReservationId, RustRunnerLauncher, census};
 
 mod admission;
 mod batch;
@@ -50,6 +50,7 @@ pub(crate) use readiness::assess as heartbeat_readiness;
 pub(in crate::rust_runner) use readiness::{fresh, now_unix_ms};
 pub(crate) use run_blocking::run_blocking;
 pub use run_blocking::{Handover, ShutdownSignal, supervise_rust_runner_host};
+pub use stop::CONTROLLER_STOP_BUDGET;
 
 const TICK: Duration = Duration::from_secs(2);
 const POLL_WAKE: Duration = Duration::from_millis(500);
@@ -138,7 +139,7 @@ enum Event {
         connection: usize,
         result: Result<sessions::Close, ListenFault>,
     },
-    Machine(Result<(), ListenFault>),
+    Machine(Result<GuestUser, ListenFault>),
     RunnerBinary(Result<String, ListenFault>),
 }
 
@@ -167,6 +168,7 @@ struct Run<'a> {
     refreshed_for: BTreeSet<(usize, i64)>,
     next_reservation: u64,
     tasks: JoinSet<Event>,
+    guest: GuestUser,
     machine_ok: bool,
     machine_checking: bool,
     machine_probed: Instant,
@@ -222,13 +224,16 @@ async fn run_with_health(
     let cx = Context {
         state,
         config_sha256,
-        launcher: launcher.with_machine_disk(cap, config.host.machine_disk.job_limit_gib),
+        launcher: launcher
+            .with_machine_disk(cap, config.host.machine_disk.job_limit_gib)
+            .with_max_jobs(config.host.max_jobs),
     };
-    let (connections, _hold, wedged) = match startup::start(&cx, &config, &pats, shutdown).await? {
-        Started::Ready(connections, hold, wedged) => (connections, hold, wedged),
-        Started::Shutdown => return Ok(RustRunnerExit::Shutdown),
-        Started::ConfigChanged => return Ok(RustRunnerExit::ConfigChanged),
-    };
+    let (connections, _hold, wedged, guest) =
+        match startup::start(&cx, &config, &pats, shutdown).await? {
+            Started::Ready(connections, hold, wedged, guest) => (connections, hold, wedged, guest),
+            Started::Shutdown => return Ok(RustRunnerExit::Shutdown),
+            Started::ConfigChanged => return Ok(RustRunnerExit::ConfigChanged),
+        };
     let capacity = config.host.max_jobs;
     let mut slots = Slots::new(capacity);
     for reservation in &wedged {
@@ -247,6 +252,7 @@ async fn run_with_health(
         refreshed_for: BTreeSet::new(),
         next_reservation: 1,
         tasks: JoinSet::new(),
+        guest,
         machine_ok: true,
         machine_checking: false,
         machine_probed: Instant::now(),
@@ -343,7 +349,10 @@ impl Run<'_> {
                 self.machine_checking = false;
                 self.machine_probed = Instant::now();
                 match result {
-                    Ok(()) => self.machine_ok = true,
+                    Ok(guest) => {
+                        self.guest = guest;
+                        self.machine_ok = true;
+                    }
                     Err(error) => {
                         eprintln!("rust-runner machine check held: {error}");
                         self.machine_ok = false;

@@ -13,7 +13,10 @@ use super::fixtures::{TestResult, WORKFLOW, push_offer};
 use super::harness::World;
 use super::world_files::TOKEN_A;
 
-const STALE_RUNNER: &str = "4242 /var/lib/velnor/bin/velnor-runner run --jit @/dev/stdin --work-dir /srv/velnor/gen/work/99\n4343 sleep 600\n";
+const STALE_RUNNER: &str = concat!(
+    "4242 /var/lib/velnor/bin/velnor-runner sandbox --profile job --reservation 99 --uid 990 --gid 990 --home /home",
+    "/velnor-job --work-dir /srv/velnor/gen/work/99 --disk-limit-gib 64 --max-jobs 1 --stdin-frames -- /var/lib/velnor/bin/velnor-runner run --jit - --work-dir /work\n4343 sleep 600\n"
+);
 
 fn move_logs_aside(world: &World, run: &str) -> TestResult<()> {
     for name in ["requests", "seq"] {
@@ -95,7 +98,7 @@ fn unconfirmed_sweep(world: &mut World, test: &str) -> TestResult<()> {
     );
     let stopped = Instant::now();
     world.stop()?;
-    assert_eq!(world.finish(10)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert!(stopped.elapsed().as_secs() < 10);
     assert!(world.gh("session.delete").is_empty());
     Ok(())
@@ -173,7 +176,7 @@ fn resumed_startup(world: &mut World, test: &str) -> TestResult<()> {
     );
     assert_capacity(world, "1");
     world.stop()?;
-    assert_eq!(world.finish(10)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -207,7 +210,7 @@ fn shutdown_with_a_stuck_removal(world: &mut World, test: &str) -> TestResult<()
     });
     let stopped = Instant::now();
     world.stop()?;
-    assert_eq!(world.finish(10)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert!(stopped.elapsed().as_secs() < 10);
     let events = world.events();
     let refused = events

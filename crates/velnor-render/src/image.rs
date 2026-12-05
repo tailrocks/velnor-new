@@ -200,7 +200,19 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
 pub fn render_image(
     workflow: &ImageWorkflow<'_>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    let jobs = image_jobs(workflow);
+    render_image_with_mise(workflow, None)
+}
+
+pub fn render_image_with_mise(
+    workflow: &ImageWorkflow<'_>,
+    mise: Option<&crate::MiseBinary>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let mut jobs = image_jobs(workflow);
+    if let Some(binary) = mise {
+        for job in &mut jobs {
+            crate::mise_digest::select_for_job(job, binary);
+        }
+    }
     let boundary = check_image_boundary(&jobs);
     if !boundary.is_empty() {
         return Err(boundary);

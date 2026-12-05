@@ -12,6 +12,7 @@ mod atomic;
 mod census;
 mod controller;
 mod doctor;
+mod frames;
 mod job;
 mod machine;
 mod orb;
@@ -23,22 +24,27 @@ mod shape;
 mod store;
 mod sweep;
 mod teardown;
+mod trusted;
 
 pub use census::{
     parse_marker_token, wait_for_rust_runner_connection_admitted,
     wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
 };
 pub use controller::{
-    ConnectionPats, Handover, PatSource, RustRunnerExit, ShutdownSignal, load_connection_pat,
-    run_rust_runner_host, supervise_rust_runner_host,
+    CONTROLLER_STOP_BUDGET, ConnectionPats, Handover, PatSource, RustRunnerExit, ShutdownSignal,
+    load_connection_pat, run_rust_runner_host, supervise_rust_runner_host,
 };
 pub use doctor::run_rust_runner_doctor_probe;
+pub(crate) use job::JobBreach;
 pub use job::RunningJob;
 pub use paths::ReservationId;
 pub use processes::MachineProcess;
 pub use shape::GuestUser;
 pub use store::HostHold;
 pub use teardown::detach_rust_runner_connection;
+pub use trusted::TrustedFacts;
+
+pub(crate) use trusted::{PullRequestHead, TrustedEvent, Verified};
 
 pub use controller::host_toml_sha256;
 pub(crate) use controller::{heartbeat_readiness, run_blocking};
@@ -65,14 +71,6 @@ const GUEST_ENVIRONMENT: [&str; 4] = [
     "PATH=/usr/sbin:/usr/bin:/sbin:/bin",
     "LC_ALL=C",
 ];
-const PID_NAMESPACE: [&str; 6] = [
-    "unshare",
-    "--user",
-    "--map-current-user",
-    "--pid",
-    "--fork",
-    "--kill-child",
-];
 const OBSOLETE_DIRECTORIES: [&str; 10] = [
     "bin", "crates", "tools", "git", "gen", "cache", "records", "work", "jit", "trusted",
 ];
@@ -98,6 +96,7 @@ pub struct RustRunnerLauncher {
     lister: PathBuf,
     disk_cap_gib: u64,
     job_limit_gib: u64,
+    max_jobs: u32,
     deadline: Duration,
     launch_open: bool,
 }
@@ -112,6 +111,7 @@ impl RustRunnerLauncher {
             lister: DEFAULT_LISTER.into(),
             disk_cap_gib: crate::config::DEFAULT_ONE_JOB_CAP_GIB,
             job_limit_gib: crate::config::DEFAULT_JOB_LIMIT_GIB,
+            max_jobs: 1,
             deadline: ORB_DEADLINE,
             launch_open: false,
         }
@@ -128,6 +128,12 @@ impl RustRunnerLauncher {
     pub const fn with_machine_disk(mut self, disk_cap_gib: u64, job_limit_gib: u64) -> Self {
         self.disk_cap_gib = disk_cap_gib;
         self.job_limit_gib = job_limit_gib;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_jobs(mut self, max_jobs: u32) -> Self {
+        self.max_jobs = max_jobs;
         self
     }
 
