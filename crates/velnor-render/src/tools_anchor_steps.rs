@@ -11,16 +11,19 @@ const ANCHOR_DIR: &str = "${{ runner.temp }}/velnor-tools-anchor";
 const ANCHOR_RUN: &str = "${{ github.run_id }}-${{ github.job }}";
 const ANCHOR_RUN_ATTEMPT: &str = "${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}";
 
-fn anchor_prefix() -> String {
-    crate::cache::render_key(&CacheKey::Tools {
-        host: velnor_model::Host,
-        anchor: ToolsAnchor::Unanchored,
-    })
+fn anchor_prefix(mise_version: &str) -> String {
+    crate::cache::render_key_with_mise(
+        &CacheKey::Tools {
+            host: velnor_model::Host,
+            anchor: ToolsAnchor::Unanchored,
+        },
+        mise_version,
+    )
     .key
     .replacen("velnor-tools-", "velnor-tools-anchor-", 1)
 }
 
-pub(super) fn anchor_cache_step(action: &str, verb: &str) -> RenderedStep {
+pub(super) fn anchor_cache_step(action: &str, verb: &str, mise_version: &str) -> RenderedStep {
     RenderedStep {
         id: (verb == "Restore").then(|| ANCHOR_STEP.to_owned()),
         name: format!("{verb} anchor"),
@@ -28,14 +31,19 @@ pub(super) fn anchor_cache_step(action: &str, verb: &str) -> RenderedStep {
         uses: Some(action.to_owned()),
         with: vec![
             ("path".to_owned(), Value::Expr(ANCHOR_DIR.to_owned())),
-            ("key".to_owned(), Value::Expr(anchor_prefix())),
+            ("key".to_owned(), Value::Expr(anchor_prefix(mise_version))),
         ],
         ..RenderedStep::default()
     }
 }
 
-pub(super) fn newest_anchor_step(action: &str, find: bool, attempt: bool) -> RenderedStep {
-    let prefix = format!("{}-", anchor_prefix());
+pub(super) fn newest_anchor_step(
+    action: &str,
+    find: bool,
+    attempt: bool,
+    mise_version: &str,
+) -> RenderedStep {
+    let prefix = format!("{}-", anchor_prefix(mise_version));
     let run = if attempt {
         ANCHOR_RUN_ATTEMPT
     } else {

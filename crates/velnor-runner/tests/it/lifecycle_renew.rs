@@ -264,7 +264,11 @@ async fn lifecycle_gives_up_when_renew_fails_past_the_lock_grace() -> Result<()>
 #[tokio::test]
 async fn lifecycle_does_not_run_the_job_while_every_renewal_answers_an_invalid_deadline()
 -> Result<()> {
-    let mock = first_renew_ends_with(Renew::InvalidDeadline, "renew the job lock").await?;
+    let mock = first_renew_ends_with(
+        Renew::InvalidDeadline,
+        "parse renew run-service job response",
+    )
+    .await?;
 
     assert!(
         mock.requests_to("POST", "/run/renewjob")?.len() > 1,

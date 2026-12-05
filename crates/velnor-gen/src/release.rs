@@ -10,7 +10,7 @@ use velnor_model::{
 use velnor_release::{
     ReleaseFiles, ReleasePlan, check_publish_budget, ruleset_drift, ruleset_json,
 };
-use velnor_render::{Owner, owner_of, render_release};
+use velnor_render::{MiseBinary, Owner, owner_of, render_release_with_mise};
 use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
 
 use crate::GenerateError;
@@ -20,6 +20,7 @@ pub(crate) fn release_workflow(
     facts: &RepoFacts,
     helper: &HelperRelease,
     generated: &BTreeMap<RepoPath, String>,
+    mise: Option<&MiseBinary>,
 ) -> Result<(BTreeMap<RepoPath, String>, Vec<String>), GenerateError> {
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
         return Ok((BTreeMap::new(), Vec::new()));
@@ -57,11 +58,12 @@ pub(crate) fn release_workflow(
             reject_release_credential_hooks(view, &detected.manifest)?;
         }
     }
-    let files = render_release(
+    let files = render_release_with_mise(
         &plan,
         helper,
         &facts.config.default_branch,
         facts.config.private_sources.as_ref(),
+        mise,
     )
     .map_err(GenerateError::Rules)?;
     Ok((files, Vec::new()))
