@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
@@ -14,9 +15,17 @@ const HELPERS: &str = "io_git";
 const CONCAT: &str = "concat";
 const SPAWNERS: [&str; 2] = ["Command", "process"];
 
+#[derive(Default, PartialEq)]
+enum Role {
+    #[default]
+    Test,
+    Guard,
+}
+
 #[derive(Default)]
 struct Names {
-    guard: bool,
+    role: Role,
+    exempt: bool,
     git: bool,
     spawn: bool,
 }
@@ -31,7 +40,7 @@ fn is_macro(mac: &Macro, name: &str) -> bool {
     mac.path
         .segments
         .last()
-        .is_some_and(|segment| segment.ident == name)
+        .is_some_and(|segment| segment.ident.unraw() == name)
 }
 
 fn arguments(mac: &Macro) -> syn::Result<Arguments> {
@@ -54,17 +63,27 @@ fn joined(arguments: &Arguments) -> String {
         .collect()
 }
 
+impl Names {
+    fn names(&mut self, found: bool) {
+        if !self.exempt {
+            self.git |= found;
+        }
+    }
+}
+
 impl<'ast> Visit<'ast> for Names {
     fn visit_item_const(&mut self, item: &'ast ItemConst) {
-        if !self.guard {
-            visit::visit_item_const(self, item);
-        }
+        let outer = self.exempt;
+        self.exempt |= self.role == Role::Guard;
+        visit::visit_item_const(self, item);
+        self.exempt = outer;
     }
 
     fn visit_item_static(&mut self, item: &'ast ItemStatic) {
-        if !self.guard {
-            visit::visit_item_static(self, item);
-        }
+        let outer = self.exempt;
+        self.exempt |= self.role == Role::Guard;
+        visit::visit_item_static(self, item);
+        self.exempt = outer;
     }
 
     fn visit_attribute(&mut self, attribute: &'ast Attribute) {
@@ -83,55 +102,61 @@ impl<'ast> Visit<'ast> for Names {
     }
 
     fn visit_ident(&mut self, ident: &'ast Ident) {
-        self.git |= ident == HELPERS;
+        let ident = ident.unraw();
+        self.names(ident == HELPERS);
         self.spawn |= SPAWNERS.iter().any(|name| ident == name);
     }
 
     fn visit_lit(&mut self, lit: &'ast Lit) {
-        match lit {
-            Lit::Str(text) => self.git |= names_program(&text.value()),
-            Lit::ByteStr(bytes) => self.git |= names_program(&String::from_utf8_lossy(&bytes.value())),
-            _ => {}
-        }
+        let value = match lit {
+            Lit::Str(text) => text.value(),
+            Lit::ByteStr(bytes) => String::from_utf8_lossy(&bytes.value()).into_owned(),
+            Lit::CStr(bytes) => bytes.value().to_string_lossy().into_owned(),
+            _ => return,
+        };
+        self.names(names_program(&value));
     }
 
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
         if let Expr::Path(path) = &*call.func {
-            self.git |= path
-                .path
-                .segments
-                .last()
-                .is_some_and(|segment| segment.ident == PROGRAM);
+            self.names(
+                path.path
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident.unraw() == PROGRAM),
+            );
         }
         visit::visit_expr_call(self, call);
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
-        self.git |= call.method == PROGRAM;
+        self.names(call.method.unraw() == PROGRAM);
         visit::visit_expr_method_call(self, call);
     }
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
         if let Ok(parsed) = arguments(mac) {
             if is_macro(mac, CONCAT) {
-                self.git |= names_program(&joined(&parsed));
+                self.names(names_program(&joined(&parsed)));
             }
             for argument in &parsed {
                 self.visit_expr(argument);
             }
         } else {
             let text = mac.tokens.to_string();
-            self.git |= text.contains(&format!("\"{PROGRAM}\""))
-                || text.contains(&format!("{PATH_TAIL}\""))
-                || text.contains(HELPERS);
+            self.names(
+                text.contains(&format!("\"{PROGRAM}\""))
+                    || text.contains(&format!("{PATH_TAIL}\""))
+                    || text.contains(HELPERS),
+            );
             self.spawn |= SPAWNERS.iter().any(|name| text.contains(name));
         }
     }
 }
 
-fn scan(file: &syn::File, guard: bool) -> Names {
+fn scan(file: &syn::File, role: Role) -> Names {
     let mut names = Names {
-        guard,
+        role,
         ..Names::default()
     };
     names.visit_file(file);
@@ -139,10 +164,10 @@ fn scan(file: &syn::File, guard: bool) -> Names {
 }
 
 pub(super) fn names_git(file: &syn::File) -> bool {
-    scan(file, false).git
+    scan(file, Role::Test).git
 }
 
 pub(super) fn breaks_the_guard_rules(file: &syn::File) -> bool {
-    let names = scan(file, true);
+    let names = scan(file, Role::Guard);
     names.git || names.spawn
 }

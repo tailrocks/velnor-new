@@ -7,8 +7,8 @@ pub(super) type Case = (
     &'static [(&'static str, &'static str)],
 );
 
-const GUARD_LOAD: &str = "#[path = \"../guard/git_scan.rs\"]\nmod git_scan;";
-const SPAWN: &str = "fn f() { Command::new(\"git\"); }";
+pub(super) const GUARD_LOAD: &str = "#[path = \"../guard/git_scan.rs\"]\nmod git_scan;";
+pub(super) const SPAWN: &str = "fn f() { Command::new(\"git\"); }";
 
 pub(super) const FLAGGED: &[Case] = &[
     ("a literal program name", SPAWN, &[]),
@@ -184,57 +184,41 @@ pub(super) const FLAGGED: &[Case] = &[
         &[("it/a.rs", "fn {")],
     ),
     (
-        "a process spawn added to a guard file",
-        "mod no_programs;",
-        &[
-            ("it/no_programs.rs", GUARD_LOAD),
-            (
-                "guard/git_scan.rs",
-                "use std::process::Command;\nfn f() { Command::new(\"git\"); }",
-            ),
-        ],
+        "a second cfg_attr path outside the tree",
+        "#[cfg_attr(windows, path = \"a.rs\")]\n#[cfg_attr(not(windows), path = \"../guard/b.rs\")]\nmod plat;",
+        &[("it/a.rs", ""), ("guard/b.rs", "")],
     ),
     (
-        "a process path in a guard file",
-        "mod no_programs;",
-        &[
-            ("it/no_programs.rs", GUARD_LOAD),
-            ("guard/git_scan.rs", "fn f() { std::process::exit(1); }"),
-        ],
+        "a second cfg_attr path to a file that starts git",
+        "#[cfg_attr(windows, path = \"a.rs\")]\n#[cfg_attr(not(windows), path = \"b.rs\")]\nmod plat;",
+        &[("it/a.rs", ""), ("it/b.rs", SPAWN)],
     ),
     (
-        "a git literal outside a constant in a guard file",
-        "mod no_programs;",
-        &[
-            ("it/no_programs.rs", GUARD_LOAD),
-            ("guard/git_scan.rs", "fn f() -> &'static str { \"git\" }"),
-        ],
+        "an inline module with two cfg_attr paths",
+        "#[cfg_attr(windows, path = \"a\")]\n#[cfg_attr(not(windows), path = \"b\")]\nmod m { mod y; }",
+        &[("it/a/y.rs", ""), ("it/b/y.rs", SPAWN)],
     ),
     (
-        "a spawn in a file the guard loads",
-        "mod no_programs;",
-        &[
-            ("it/no_programs.rs", GUARD_LOAD),
-            ("guard/git_scan.rs", "mod walk;"),
-            ("guard/walk.rs", "use std::process::Command;"),
-        ],
+        "a raw identifier helper import",
+        "use crate::r#io_git::git;",
+        &[],
+    ),
+    ("a raw identifier helper call", "fn f() { r#git(&dir); }", &[]),
+    ("a c string", "fn f() { run(c\"git\"); }", &[]),
+    (
+        "a macro that expands to a path-attributed module",
+        "macro_rules! load {\n    () => {\n        #[path = \"../guard/x.rs\"]\n        mod x;\n    };\n}\nload!();",
+        &[("guard/x.rs", "")],
     ),
     (
-        "the guard file loaded by another module",
-        "mod other;",
-        &[("it/other.rs", GUARD_LOAD), ("guard/git_scan.rs", "")],
+        "a macro that declares a file module",
+        "macro_rules! load { ($n:ident) => { mod $n; }; }",
+        &[],
     ),
     (
-        "a second file outside the tree in the guard's parent",
-        "mod no_programs;",
-        &[
-            (
-                "it/no_programs.rs",
-                "#[path = \"../guard/git_scan.rs\"]\nmod git_scan;\n#[path = \"../guard/x.rs\"]\nmod x;",
-            ),
-            ("guard/git_scan.rs", ""),
-            ("guard/x.rs", ""),
-        ],
+        "a macro that includes a file",
+        "macro_rules! load { () => { include!(\"a.rs\"); }; }",
+        &[("it/a.rs", "")],
     ),
     (
         "an io module path-loaded from outside the tree",
@@ -327,33 +311,19 @@ pub(super) const CLEAN: &[Case] = &[
         &[("it/a.rs", ""), ("it/b.rs", SPAWN)],
     ),
     (
-        "the guard loaded by no_programs",
-        "mod no_programs;",
-        &[
-            ("it/no_programs.rs", GUARD_LOAD),
-            (
-                "guard/git_scan.rs",
-                "const TABLE: [&str; 2] = [\"git\", \"/usr/bin/git\"];\nfn f() -> usize { TABLE.len() }",
-            ),
-        ],
+        "a macro that declares an inline module",
+        "macro_rules! per_shape {\n    ($($check:ident),*) => {\n        $(\n            mod $check {\n                #[test]\n                fn lane() {}\n            }\n        )*\n    };\n}\nper_shape!(a, b);",
+        &[],
     ),
     (
-        "a file the guard loads",
-        "mod no_programs;",
-        &[
-            ("it/no_programs.rs", GUARD_LOAD),
-            ("guard/git_scan.rs", "mod walk;"),
-            ("guard/walk.rs", "const NAME: &str = \"git\";"),
-        ],
+        "a raw identifier io module",
+        "mod r#io_x;",
+        &[("it/io_x.rs", SPAWN)],
     ),
     (
-        "a file the guard loads by a path attribute",
-        "mod no_programs;",
-        &[
-            ("it/no_programs.rs", GUARD_LOAD),
-            ("guard/git_scan.rs", "#[path = \"other/walk.rs\"]\nmod walk;"),
-            ("guard/other/walk.rs", ""),
-        ],
+        "two cfg_attr paths inside the tree",
+        "#[cfg_attr(windows, path = \"a.rs\")]\n#[cfg_attr(not(windows), path = \"b.rs\")]\nmod plat;",
+        &[("it/a.rs", ""), ("it/b.rs", "")],
     ),
     (
         "a nested path climbing out of an inline module's folder inside the tree",
