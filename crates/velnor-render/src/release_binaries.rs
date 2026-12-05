@@ -3,7 +3,8 @@
 
 use velnor_model::{HelperRelease, PrivateSources, TokenMint};
 use velnor_release::{
-    BinaryFormat, BinaryPlan, BuildPath, ReleaseCargo, ReleasePlan, ReleaseTarget, ZigbuildTools,
+    BinaryFormat, BinaryPlan, BuildPath, ReleaseCargo, ReleasePlan, ReleaseRunners, ReleaseTarget,
+    ZigbuildTools,
 };
 
 use crate::install_steps::install_tools;
@@ -60,21 +61,18 @@ pub(crate) fn binary_jobs(
                         private,
                         plan.mbx,
                         plan.zigbuild_tools.as_ref(),
+                        plan.runners,
                     )
                 })
                 .collect();
-            jobs.push(sums(binary));
+            jobs.push(sums(binary, plan.runners));
             if binary.attest {
-                jobs.push(verify(binary));
+                jobs.push(verify(binary, plan.runners));
             }
             jobs.push(publish(plan, binary, helper));
             jobs
         })
         .collect()
-}
-
-pub(crate) fn target(platform: ReleaseTarget, binary: &BinaryPlan) -> (&'static str, &'static str) {
-    (binary.runner(platform), platform.triple(binary.libc))
 }
 
 pub(crate) fn artifact(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
@@ -110,8 +108,9 @@ fn build(
     private: Option<&PrivateSources>,
     mbx: bool,
     zigbuild_tools: Option<&ZigbuildTools>,
+    runners: ReleaseRunners,
 ) -> RenderedJob {
-    let (runner, _) = target(platform, binary);
+    let runner = binary.runner(platform, runners);
     RenderedJob {
         permissions: permissions(&[("contents", "read")]),
         runs_on: runner.to_owned(),
@@ -160,7 +159,7 @@ pub(crate) fn build_steps(
         mbx,
         zigbuild_tools,
     } = context;
-    let (_, triple) = target(platform, binary);
+    let triple = platform.triple(binary.libc);
     let suffix = platform.file_suffix();
     let profile = binary.profile.as_deref();
     let release_dir = shell_word(&format!(
@@ -285,7 +284,7 @@ fn packaging_steps(
             ));
         }
         BinaryFormat::Raw => {
-            let (_, triple) = target(platform, binary);
+            let triple = platform.triple(binary.libc);
             steps.extend(raw_packaging(binary, platform, triple, release_dir, tag));
             steps.extend(macho_steps(binary, platform, release_dir));
             steps.extend(smoke_steps(binary, platform, release_dir, tag));

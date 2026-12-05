@@ -54,9 +54,9 @@ fn release_yml_has_one_build_job_per_binary_and_platform_then_sums_and_publish()
             .ok_or("no runs-on")?
             .to_owned())
     };
-    assert_eq!(runner("build-app-linux-x64")?, "ubuntu-24.04");
-    assert_eq!(runner("build-app-linux-arm64")?, "ubuntu-24.04-arm");
-    assert_eq!(runner("build-app-macos-arm64")?, "ubuntu-24.04");
+    assert_eq!(runner("build-app-linux-x64")?, "ubuntu-26.04");
+    assert_eq!(runner("build-app-linux-arm64")?, "ubuntu-26.04-arm");
+    assert_eq!(runner("build-app-macos-arm64")?, "ubuntu-26.04");
     let (_, without) = two_roots()?;
     assert!(
         jobs(&without)?

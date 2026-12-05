@@ -129,7 +129,7 @@ fn holds_app_token(job: &RenderedJob) -> bool {
 }
 
 fn is_linux_x64(runner: &str) -> bool {
-    runner == "ubuntu-latest" || (runner.starts_with("ubuntu-") && !runner.contains("arm"))
+    runner.starts_with("ubuntu-") && !runner.contains("arm")
 }
 
 fn token_step_rules(step: &RenderedStep, rules: &mut Vec<Rule>) {

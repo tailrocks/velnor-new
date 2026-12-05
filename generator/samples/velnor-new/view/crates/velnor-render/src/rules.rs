@@ -176,7 +176,7 @@ impl fmt::Display for RuleViolation {
             ),
             Rule::TokenJobRunnerNotX64(runner) => write!(
                 f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner to ubuntu-latest or another ubuntu x64 label for releases"
+                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner to ubuntu-26.04 or another ubuntu x64 label for releases"
             ),
         }
     }

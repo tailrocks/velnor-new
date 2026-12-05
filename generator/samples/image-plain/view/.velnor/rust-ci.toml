@@ -1,6 +1,6 @@
 runner = "ubuntu-26.04-scale-set"
 hosted = false
-fork_runner = "ubuntu-latest"
+fork_runner = "ubuntu-26.04"
 default_branch = "main"
 
 [[image]]
