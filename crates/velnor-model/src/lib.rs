@@ -18,6 +18,7 @@ mod lint;
 mod mbx;
 mod mbx_config;
 mod mise;
+mod mise_binary;
 mod plan;
 mod plan_gate;
 mod policy_table;
@@ -79,6 +80,7 @@ pub use mbx_config::{
     MBX_ACTION_RELEASE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule, mbx_declaration,
 };
 pub use mise::MisePlatform;
+pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
 pub use plan::{
     Access, BUILD_TESTS_STEP, BUILT_OUTPUT, CACHE_KEY_MAX_UNITS, CI_AUTO_LABEL, CI_RUN_LABEL,
     CargoCommand, Concurrency, EMPTY_PACKAGE_MAP, FilterRef, JSON_UNIT_MAX_BYTES, Job, LINT_STEP,

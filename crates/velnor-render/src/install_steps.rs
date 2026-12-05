@@ -6,11 +6,14 @@ use velnor_model::{HelperRelease, Platform, RepoPath};
 use crate::cargo::{CargoLane, cache_debug_env, offline_env};
 use crate::mise_digest::pinned_sha256;
 use crate::rules::{RenderedStep, SETUP_VELNOR_ACTION, Value};
-use crate::steps::{MISE, MISE_VERSION, RUN};
+use crate::steps::{MISE, RUN};
 
 pub(crate) fn install_tools(only: Option<&str>) -> RenderedStep {
     let mut with = vec![
-        ("version".to_owned(), Value::Text(MISE_VERSION.to_owned())),
+        (
+            "version".to_owned(),
+            Value::Text(velnor_model::MISE_VERSION.to_owned()),
+        ),
         ("sha256".to_owned(), pinned_sha256()),
         ("cache".to_owned(), Value::Bool(false)),
     ];
@@ -30,7 +33,10 @@ pub(crate) fn install_mise() -> RenderedStep {
         name: "Install mise".to_owned(),
         uses: Some(MISE.to_owned()),
         with: vec![
-            ("version".to_owned(), Value::Text(MISE_VERSION.to_owned())),
+            (
+                "version".to_owned(),
+                Value::Text(velnor_model::MISE_VERSION.to_owned()),
+            ),
             ("sha256".to_owned(), pinned_sha256()),
             ("install".to_owned(), Value::Bool(false)),
             ("cache".to_owned(), Value::Bool(false)),
