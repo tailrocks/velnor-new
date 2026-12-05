@@ -293,3 +293,7 @@ fn is_hosted_label(label: &str) -> bool {
 #[cfg(test)]
 #[path = "connection/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "connection/visibility_tests.rs"]
+mod visibility_tests;
