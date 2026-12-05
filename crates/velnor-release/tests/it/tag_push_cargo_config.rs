@@ -44,6 +44,109 @@ fn file() -> String {
     CONFIG.to_owned()
 }
 
+fn env_control(name: &str) -> ReleaseError {
+    ReleaseError::CargoEnvControl {
+        file: file(),
+        name: name.to_owned(),
+    }
+}
+
+fn alias_refused(alias: &str) -> ReleaseError {
+    ReleaseError::CargoAliasNotAllowed {
+        file: file(),
+        alias: alias.to_owned(),
+    }
+}
+
+#[test]
+fn tag_push_cargo_config_refuses_env_controls_and_aliases_that_bring_back_a_refused_setting()
+-> TestResult {
+    let rows: Vec<(String, ReleaseError)> = vec![
+        (
+            "[env]\nLD_PRELOAD = { value = \"/tmp/evil.so\", force = true }\n".to_owned(),
+            env_control("LD_PRELOAD"),
+        ),
+        (
+            "[env]\nDYLD_INSERT_LIBRARIES = \"/tmp/evil.dylib\"\n".to_owned(),
+            env_control("DYLD_INSERT_LIBRARIES"),
+        ),
+        (
+            "[env]\nPATH = \"/tmp/evil\"\n".to_owned(),
+            env_control("PATH"),
+        ),
+        (
+            "[env]\nRUSTC_WRAPPER = \"/tmp/evil\"\n".to_owned(),
+            env_control("RUSTC_WRAPPER"),
+        ),
+        (
+            "[env]\nRUSTFLAGS = \"-C linker=/tmp/evil\"\n".to_owned(),
+            env_control("RUSTFLAGS"),
+        ),
+        (
+            "[env]\nRUSTDOCFLAGS = \"--no-run\"\n".to_owned(),
+            env_control("RUSTDOCFLAGS"),
+        ),
+        (
+            "[env]\nCARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER = \"/tmp/evil\"\n".to_owned(),
+            env_control("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER"),
+        ),
+        (
+            "[env]\nGIT_SSH_COMMAND = \"/tmp/evil\"\n".to_owned(),
+            env_control("GIT_SSH_COMMAND"),
+        ),
+        ("[env]\nCC = \"/tmp/evil\"\n".to_owned(), env_control("CC")),
+        (
+            JACKIN.replace("[env]\n", "[env]\nLD_LIBRARY_PATH = \"/tmp/evil\"\n"),
+            env_control("LD_LIBRARY_PATH"),
+        ),
+        (
+            "[alias]\nzigbuild = [\"build\", \"--config\", \"build.rustc-wrapper='/abs/evil'\"]\n"
+                .to_owned(),
+            alias_refused("zigbuild"),
+        ),
+        (
+            "[alias]\nbuild = \"run\"\n".to_owned(),
+            alias_refused("build"),
+        ),
+        (
+            "[alias]\nmetadata = \"tree\"\n".to_owned(),
+            alias_refused("metadata"),
+        ),
+        (
+            "[alias]\nxtask = \"run --config build.rustc-wrapper='/abs/evil'\"\n".to_owned(),
+            alias_refused("xtask"),
+        ),
+        (
+            "[alias]\nxtask = [\"run\", \"--config=build.rustflags=[]\"]\n".to_owned(),
+            alias_refused("xtask"),
+        ),
+        (
+            "[alias]\nxtask = [\"run\", \"-Zunstable-options\"]\n".to_owned(),
+            alias_refused("xtask"),
+        ),
+        (
+            "[alias]\nxtask = \"run -Z unstable-options\"\n".to_owned(),
+            alias_refused("xtask"),
+        ),
+        (
+            "[alias]\nxtask = \"run --target-dir /tmp/evil\"\n".to_owned(),
+            alias_refused("xtask"),
+        ),
+        (
+            "[alias]\nxtask = \"run --target-dir=/tmp/evil\"\n".to_owned(),
+            alias_refused("xtask"),
+        ),
+    ];
+    for (config, expected) in rows {
+        assert_eq!(
+            refusal(&release(TAG_PUSH, &config)?),
+            Some(expected),
+            "{config}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn tag_push_cargo_config_accepts_what_only_a_release_plz_release_must_refuse() -> TestResult {
     for config in [

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_files};
@@ -137,7 +137,10 @@ fn tag_push_is_refused_when_release_plz_still_releases_a_package() -> TestResult
     Ok(())
 }
 
-fn tag_push_with_private_sources(helper: &str, private: bool) -> Result<(), GenerateError> {
+fn tag_push_with_private_sources(
+    helper: &str,
+    private: bool,
+) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let config = "family_tag = \"family-v{{ version }}\"\nfamily_trigger = \"tag_push\"\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
     let mut view =
         release_view(&[APP], Some(config)).map_err(|_| GenerateError::HelperNotPinned)?;
@@ -152,17 +155,23 @@ fn tag_push_with_private_sources(helper: &str, private: bool) -> Result<(), Gene
     );
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
-    expected_files(&view).map(|_| ())
+    expected_files(&view)
 }
 
 #[test]
 fn tag_push_with_private_sources_needs_a_helper_that_isolates_the_authenticated_fetch() {
     assert_eq!(
-        tag_push_with_private_sources("0.1.110", true),
+        tag_push_with_private_sources("0.1.110", true).map(|_| ()),
         Err(GenerateError::TagPushPrivateFetchHelperTooOld(
             HelperVersion::new("0.1.110").unwrap_or_else(|e| unreachable!("{e}"))
         ))
     );
-    assert_eq!(tag_push_with_private_sources("0.1.111", true), Ok(()));
-    assert_eq!(tag_push_with_private_sources("0.1.110", false), Ok(()));
+    assert_eq!(
+        tag_push_with_private_sources("0.1.111", true).map(|_| ()),
+        Ok(())
+    );
+    assert_eq!(
+        tag_push_with_private_sources("0.1.110", false).map(|_| ()),
+        Ok(())
+    );
 }
