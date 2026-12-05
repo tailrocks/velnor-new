@@ -414,7 +414,7 @@ run = "sleep 10"
 
 [[workflow.case.step]]
 name = "Cancel the run mid-step"
-run = 'curl --fail --silent --show-error --request POST --header "Accept: application/vnd.github+json" --header "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel"'
+run = 'curl --fail --silent --show-error --request POST --header "Accept: application/vnd.github+json" --header @- "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel" <<<"Authorization: Bearer $GITHUB_TOKEN"'
 env = { GITHUB_TOKEN = "${{ github.token }}" }
 
 [[workflow.case.step]]
