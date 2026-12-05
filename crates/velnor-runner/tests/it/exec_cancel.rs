@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -13,46 +14,52 @@ use crate::exec_builder::{job, parse, run, with};
 use crate::exec_support::Scratch;
 use crate::run_cli::until;
 
-#[derive(Clone, Copy)]
-enum Trigger {
+enum Beat {
+    WaitFor(&'static str, PathBuf),
     Cancel,
     Shutdown,
 }
 
-fn started_file(scratch: &Scratch) -> std::path::PathBuf {
-    scratch.work_dir().with_file_name("a.started")
+fn marker(scratch: &Scratch, name: &str) -> PathBuf {
+    scratch.work_dir().with_file_name(name)
 }
 
 fn first_step(scratch: &Scratch, name: &str) -> Value {
     run(
         name,
-        &format!("touch {}; sleep 60", started_file(scratch).display()),
+        &format!("touch {}; sleep 60", marker(scratch, "a.started").display()),
     )
 }
 
-async fn run_triggered_once_started(
-    scratch: &Scratch,
-    steps: Vec<Value>,
-    trigger: Trigger,
-) -> Result<JobRun> {
+fn started(scratch: &Scratch) -> Beat {
+    Beat::WaitFor("the first step to start", marker(scratch, "a.started"))
+}
+
+async fn play(handle: &JobCancel, beats: Vec<Beat>) -> Result<()> {
+    for beat in beats {
+        match beat {
+            Beat::WaitFor(what, file) => {
+                until(what, || Ok(file.exists().then_some(()))).await?;
+            }
+            Beat::Cancel => handle.cancel(),
+            Beat::Shutdown => handle.shutdown(),
+        }
+    }
+    Ok(())
+}
+
+async fn run_with_beats(scratch: &Scratch, steps: Vec<Value>, beats: Vec<Beat>) -> Result<JobRun> {
     let message = parse(&job(steps))?;
     let cancel = JobCancel::new();
     let handle = cancel.clone();
-    let started = started_file(scratch);
-    tokio::spawn(async move {
-        if until("the first step to start", || {
-            Ok(started.exists().then_some(()))
-        })
-        .await
-        .is_ok()
-        {
-            match trigger {
-                Trigger::Cancel => handle.cancel(),
-                Trigger::Shutdown => handle.shutdown(),
-            }
+    let player = tokio::spawn(async move {
+        let played = play(&handle, beats).await;
+        if played.is_err() {
+            handle.shutdown();
         }
+        played
     });
-    tokio::time::timeout(
+    let finished = tokio::time::timeout(
         Duration::from_secs(20),
         run_job(
             &message,
@@ -62,12 +69,17 @@ async fn run_triggered_once_started(
             cancel,
         ),
     )
-    .await
-    .context("the job stops its running step instead of waiting for it to end")
+    .await;
+    player.await.context("the trigger task")??;
+    finished.context("the job stops its running step instead of waiting for it to end")
 }
 
 fn always(step: Value) -> Value {
     with(step, "Condition", json!("always()"))
+}
+
+fn outcomes(run: &JobRun) -> Vec<StepResult> {
+    run.steps.iter().map(|step| step.outcome).collect()
 }
 
 #[tokio::test]
@@ -77,11 +89,13 @@ async fn cancel_kills_step_and_runs_always_steps() -> Result<()> {
         first_step(&scratch, "Long"),
         always(run("Cleanup", "echo cleanup")),
     ];
-    let run = run_triggered_once_started(&scratch, steps, Trigger::Cancel).await?;
+    let beats = vec![started(&scratch), Beat::Cancel];
+    let run = run_with_beats(&scratch, steps, beats).await?;
     assert_eq!(run.result, JobResult::Cancelled);
-    assert_eq!(run.steps.len(), 2);
-    assert_eq!(run.steps[0].outcome, StepResult::Cancelled);
-    assert_eq!(run.steps[1].outcome, StepResult::Succeeded);
+    assert_eq!(
+        outcomes(&run),
+        [StepResult::Cancelled, StepResult::Succeeded]
+    );
     Ok(())
 }
 
@@ -89,9 +103,10 @@ async fn cancel_kills_step_and_runs_always_steps() -> Result<()> {
 async fn cancel_during_the_last_step_cancels_the_job() -> Result<()> {
     let scratch = Scratch::new()?;
     let steps = vec![first_step(&scratch, "Long")];
-    let run = run_triggered_once_started(&scratch, steps, Trigger::Cancel).await?;
+    let beats = vec![started(&scratch), Beat::Cancel];
+    let run = run_with_beats(&scratch, steps, beats).await?;
     assert_eq!(run.result, JobResult::Cancelled);
-    assert_eq!(run.steps[0].outcome, StepResult::Cancelled);
+    assert_eq!(outcomes(&run), [StepResult::Cancelled]);
     Ok(())
 }
 
@@ -104,16 +119,63 @@ async fn a_shutdown_stops_a_step_that_survives_a_cancel_skips_the_rest_and_fails
         always(run("b", "echo cleanup")),
         always(run("c", "echo cleanup")),
     ];
-    let run = run_triggered_once_started(&scratch, steps, Trigger::Shutdown).await?;
+    let beats = vec![started(&scratch), Beat::Shutdown];
+    let run = run_with_beats(&scratch, steps, beats).await?;
     assert_eq!(run.result, JobResult::Failed);
-    let outcomes: Vec<_> = run.steps.iter().map(|step| step.outcome).collect();
     assert_eq!(
-        outcomes,
+        outcomes(&run),
         [
             StepResult::Cancelled,
             StepResult::Skipped,
             StepResult::Skipped
         ]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cancel_after_a_shutdown_changes_nothing() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let steps = vec![
+        always(first_step(&scratch, "a")),
+        always(run("b", "echo cleanup")),
+        always(run("c", "echo cleanup")),
+    ];
+    let beats = vec![started(&scratch), Beat::Shutdown, Beat::Cancel];
+    let run = run_with_beats(&scratch, steps, beats).await?;
+    assert_eq!(run.result, JobResult::Failed);
+    assert_eq!(
+        outcomes(&run),
+        [
+            StepResult::Cancelled,
+            StepResult::Skipped,
+            StepResult::Skipped
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_shutdown_after_a_cancel_stops_the_step_that_survived_it_and_keeps_the_job_canceled()
+-> Result<()> {
+    let scratch = Scratch::new()?;
+    let script = format!(
+        "touch {}; sleep 1; touch {}; sleep 60",
+        marker(&scratch, "a.started").display(),
+        marker(&scratch, "a.survived").display()
+    );
+    let steps = vec![always(run("a", &script)), always(run("b", "echo cleanup"))];
+    let beats = vec![
+        started(&scratch),
+        Beat::Cancel,
+        Beat::WaitFor(
+            "the always() step survived the cancel",
+            marker(&scratch, "a.survived"),
+        ),
+        Beat::Shutdown,
+    ];
+    let run = run_with_beats(&scratch, steps, beats).await?;
+    assert_eq!(run.result, JobResult::Cancelled);
+    assert_eq!(outcomes(&run), [StepResult::Cancelled, StepResult::Skipped]);
     Ok(())
 }
