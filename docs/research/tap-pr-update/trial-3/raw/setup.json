@@ -89,7 +89,7 @@
           "--method",
           "POST",
           "--input",
-          "/private/tmp/claude-501/-Users-donbeave-Projects-tailrocks-velnor-new/06553e83-edb2-4017-b9a3-24a19e92c435/scratchpad/t3/ruleset-payload.json",
+          "<tmp>/ruleset-payload.json",
           "-H",
           "X-GitHub-Api-Version: 2022-11-28"
         ],
