@@ -188,7 +188,7 @@ fn a_failed_lookup_writes_nothing() -> TestResult {
             Err(ConnectError::Secret(failure))
         );
         assert!(!state.join("host.toml").exists());
-        assert!(keychain.stored().is_empty());
+        assert_eq!(keychain.stored(), Vec::<Vec<u8>>::new());
     }
     Ok(())
 }

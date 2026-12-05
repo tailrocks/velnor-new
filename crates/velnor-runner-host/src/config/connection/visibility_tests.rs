@@ -77,11 +77,10 @@ fn a_public_repository_is_refused_in_every_other_mode() -> TestResult<()> {
 }
 
 #[test]
-fn a_public_repository_without_a_job_authority_policy_is_refused() -> TestResult<()> {
+fn a_public_repository_without_a_job_authority_policy_is_refused() {
     let text = made_public(&draft(RUST_RUNNER_HOST, REPOSITORY_POLICY));
     assert!(HostConfig::parse_draft(&text).is_ok());
     assert!(HostConfig::parse(&text).is_err());
-    Ok(())
 }
 
 #[test]
