@@ -129,6 +129,7 @@ mod inputs_pin;
 mod inputs_spec;
 mod install_guard;
 mod io;
+mod io_build_setup;
 mod io_files;
 mod io_identity;
 mod io_manifests;
