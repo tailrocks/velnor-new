@@ -320,10 +320,7 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
         {
             Reply::json(200, &json!({"lockedUntil": "tomorrow"}))
         }
-        Renew::InvalidDeadlineThenRenewedAfter(delay) => {
-            Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})).after(delay)
-        }
-        Renew::RenewedAfter(delay) => {
+        Renew::InvalidDeadlineThenRenewedAfter(delay) | Renew::RenewedAfter(delay) => {
             Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})).after(delay)
         }
         Renew::RenewedThenJobGone if renewals.fetch_add(1, Ordering::SeqCst) == 0 => {
