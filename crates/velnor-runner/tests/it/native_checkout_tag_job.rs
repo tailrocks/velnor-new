@@ -39,6 +39,7 @@ fn replaces_a_tag_by_another(old: &str, new: &str) -> Result<()> {
         &work,
         &["push", "-q", &upstream, &format!(":refs/tags/{old}")],
     )?;
+    git(&work, &["tag", "-d", old])?;
     let next = rig.advance("third")?;
     git(&work, &["tag", new, &next])?;
     git(
