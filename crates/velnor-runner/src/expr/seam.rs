@@ -66,6 +66,24 @@ impl Seam {
         Self::unhooked()
     }
 
+    pub(super) fn recording() -> Self {
+        #[cfg(feature = "test-support")]
+        if let Some(log) = std::env::var_os("VELNOR_TEST_RECORD_OPENS") {
+            let log = std::path::PathBuf::from(log);
+            return Self::new(move |path| {
+                use std::io::Write;
+                if let Ok(mut file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&log)
+                {
+                    writeln!(file, "{}", path.display()).ok();
+                }
+            });
+        }
+        Self::unhooked()
+    }
+
     #[cfg(feature = "test-support")]
     pub(crate) fn hold_before_open(path: &Path) {
         Self::following().before_open(path);
@@ -77,6 +95,13 @@ impl Seam {
         }
     }
 
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(
+            clippy::unused_self,
+            reason = "self is read only by the test-support canonicalize hook"
+        )
+    )]
     pub(crate) fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
         let result = std::fs::canonicalize(path);
         #[cfg(feature = "test-support")]
