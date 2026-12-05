@@ -34,6 +34,9 @@ pub(crate) fn release_workflow(
     }
     let reality = Reality { facts, generated };
     let plan = read_plan(&release_files(view, Some(&reality))?)?;
+    if plan.zigbuild_tools.is_some() && !facts.config.images.is_empty() {
+        return Err(GenerateError::ZigbuildTaskWithImages);
+    }
     let lock = view.files.get(&MISE_LOCK).map_or(&[][..], Vec::as_slice);
     crate::zigbuild::check_release_tools(facts, &plan, lock)?;
     check_publish_budget(&plan.roots).map_err(GenerateError::Release)?;

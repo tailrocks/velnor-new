@@ -71,7 +71,8 @@ impl fmt::Display for ZigbuildToolsError {
     }
 }
 
-fn exact(version: &str) -> bool {
+#[must_use]
+pub fn is_exact_version(version: &str) -> bool {
     let parts: Vec<&str> = version.split('.').collect();
     parts.len() == 3
         && parts
@@ -117,7 +118,7 @@ fn select(
     }
     let version = value
         .as_str()
-        .filter(|version| exact(version))
+        .filter(|version| is_exact_version(version))
         .ok_or_else(|| ZigbuildToolsError::VersionNotExact {
             task: task.to_owned(),
             tool: name,

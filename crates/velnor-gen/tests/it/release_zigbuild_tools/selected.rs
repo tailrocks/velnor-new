@@ -151,3 +151,40 @@ fn a_selection_needs_a_defined_task_and_exact_versions() -> TestResult {
     ));
     Ok(())
 }
+
+#[test]
+fn an_exact_request_needs_a_lock_row_of_exactly_that_version() -> TestResult {
+    let row = "[[tools.zig]]\nversion = \"0.17.1\"";
+    let other = "[[tools.zig]]\nversion = \"0.17.1.5\"";
+    let mut selected_view = selected(BOTH)?;
+    change(&mut selected_view, "mise.lock", row, other)?;
+    assert!(matches!(
+        expected_files(&selected_view),
+        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
+    ));
+    let mut top_level = fixture(BOTH)?;
+    change(&mut top_level, "mise.lock", row, other)?;
+    assert!(matches!(
+        expected_files(&top_level),
+        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn images_and_a_zigbuild_tools_task_cannot_be_combined() -> TestResult {
+    let mut view = selected(BOTH)?;
+    crate::pipeline::pin_helper(&mut view, "0.1.116")?;
+    let config = RepoPath::new(".velnor/rust-ci.toml")?;
+    let mut text = String::from_utf8(view.files.get(&config).ok_or("no rust-ci.toml")?.clone())?;
+    text.push_str("\n[[image]]\nname = \"app\"\nbins = [\"app\"]\n\n[[image.registry]]\nhost = \"docker.io\"\nrepository = \"acme/app\"\nusername = \"secrets.U\"\ntoken = \"secrets.T\"\n");
+    view.files.insert(config, text.into_bytes());
+    let error = expected_files(&view)
+        .err()
+        .ok_or("the combination was accepted")?;
+    assert!(
+        matches!(error, GenerateError::ZigbuildTaskWithImages),
+        "{error}"
+    );
+    Ok(())
+}
