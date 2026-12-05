@@ -89,3 +89,30 @@ fn a_swept_census_never_admits_a_connection() -> Result<(), Box<dyn std::error::
     assert_eq!(census["connections"][0]["slots"], 0);
     Ok(())
 }
+
+#[test]
+fn a_starting_census_that_lists_a_connection_proves_no_drain()
+-> Result<(), Box<dyn std::error::Error>> {
+    let state = tempfile::tempdir()?;
+    std::fs::create_dir(state.path().join("connection-drain"))?;
+    std::fs::write(state.path().join("connection-drain/lab"), TOKEN)?;
+    let census = serde_json::json!({
+        "config_sha256": "hash",
+        "updated_unix_ms": super::now_unix_ms(),
+        "drain": null,
+        "progress": "starting",
+        "connections": [{
+            "id": "lab", "slots": 0, "drain": TOKEN, "request": null, "admitting": false,
+        }],
+    });
+    std::fs::write(
+        state.path().join("rust-runner-census.json"),
+        census.to_string(),
+    )?;
+    assert!(!wait_for_rust_runner_connection_drain(
+        state.path(),
+        &ConnectionId::parse("lab")?,
+        WAIT
+    )?);
+    Ok(())
+}

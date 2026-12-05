@@ -10,6 +10,7 @@ use velnor_runner_github::{
     delete_runner_scale_set, get_runner_scale_set, list_runner_groups, list_scale_set_runners,
     remove_runner,
 };
+use zeroize::Zeroizing;
 
 use super::census::wait_until_unserved;
 use super::controller::owned::{self, Owned, Scope, Transfer};
@@ -93,7 +94,7 @@ fn remove_scale_set(
     deadline: Instant,
 ) -> Result<CreatedSetDeletion, ListenFault> {
     let (mut transport, connection) = open_binding_admin_until(pat, binding, Some(deadline))?;
-    let token = connection.expose_token().to_owned();
+    let token = Zeroizing::new(connection.expose_token().to_owned());
     let Some(record) = owned::read(state, &binding.connection_id)? else {
         let groups = list_runner_groups(&mut transport, &token)
             .map_err(|error| map_session(error, &transport))?;

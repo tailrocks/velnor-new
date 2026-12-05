@@ -344,8 +344,14 @@ pub(super) fn serves_again_after_the_full_recovery_of_a_recorded_set_the_listing
         "the disconnect left the record that holds the connection"
     );
 
+    std::fs::remove_file(world.state.join("connection-drain/lab"))?;
     world.write_host_toml_text(&with_lab)?;
     world.wait_census("lab serving again", &with_lab, &["lab"]);
+    assert!(wait_for_rust_runner_connection_admitted(
+        &world.state,
+        &lab,
+        Duration::from_secs(20)
+    )?);
     assert!(
         !world.gh("session.create").is_empty(),
         "the connection never opened a session after the recovery"

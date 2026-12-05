@@ -148,6 +148,7 @@ impl RustRunnerLauncher {
         self
     }
 
+    #[cfg(feature = "test-support")]
     #[must_use]
     pub fn with_lister(mut self, lister: PathBuf) -> Self {
         self.lister = lister;

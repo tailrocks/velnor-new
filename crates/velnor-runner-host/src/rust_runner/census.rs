@@ -146,7 +146,9 @@ fn read(state: &Path) -> Option<Census> {
     let mut bytes = Vec::new();
     file.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
     let census: Census = serde_json::from_slice(&bytes).ok()?;
-    fresh(census.updated_unix_ms, now_unix_ms()).then_some(census)
+    let carries_only_what_it_may =
+        census.progress != Progress::Starting || census.connections.is_empty();
+    (carries_only_what_it_may && fresh(census.updated_unix_ms, now_unix_ms())).then_some(census)
 }
 
 fn read_reconciled(state: &Path) -> Option<Census> {
