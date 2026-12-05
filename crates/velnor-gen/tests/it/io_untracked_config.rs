@@ -14,6 +14,7 @@ const CONFIGS: &[&str] = &[
     ".velnor/rust-ci.toml",
     ".velnor/release.toml",
     ".velnor/workflows.toml",
+    ".velnor/homebrew.toml",
 ];
 
 fn repo(name: &str) -> Result<Scratch, Box<dyn Error>> {
