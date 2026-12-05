@@ -72,9 +72,9 @@ impl Run<'_> {
                 continue;
             }
             live.refreshing = true;
-            let (pat, binding) = (live.pat.clone(), live.binding.clone());
+            let (pat, binding, service) = (live.pat.clone(), live.binding.clone(), live.service);
             self.tasks.spawn(async move {
-                let result = blocking(move || github::renew_admin(&pat, &binding)).await;
+                let result = blocking(move || github::renew_admin(&pat, &binding, service)).await;
                 Event::Renewed {
                     connection: index,
                     result,
@@ -93,9 +93,11 @@ impl Run<'_> {
         live.refreshing = true;
         let (pat, binding, admin) = (live.pat.clone(), live.binding.clone(), live.admin.clone());
         let (id, session_id) = (live.scale_set_id, live.session.session_id.clone());
+        let service = live.service;
         self.tasks.spawn(async move {
             let result =
-                blocking(move || github::refresh(&pat, &binding, &admin, id, &session_id)).await;
+                blocking(move || github::refresh(&pat, &binding, &admin, id, &session_id, service))
+                    .await;
             Event::Refreshed { connection, result }
         });
     }

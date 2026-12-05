@@ -41,6 +41,7 @@ mod stop;
 
 use admission::{JobExit, Slots};
 use cleanup::CleanupProof;
+pub(in crate::rust_runner) use connection::ADMIN_RENEWAL;
 use connection::{Live, Service};
 use context::Context;
 use github::Acquisition;

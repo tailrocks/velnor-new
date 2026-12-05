@@ -274,3 +274,33 @@ fn official_runner_mode_ignores_a_machine_disk_it_never_uses() -> Result<(), Hos
     }
     Ok(())
 }
+
+fn many_connections(count: usize) -> String {
+    let base = host_config(
+        Some("rust-runner"),
+        "linux/arm64",
+        "velnor-mac",
+        &["velnor"],
+    );
+    let tail = &base[base.find("[host]").unwrap_or_default()..];
+    let connections: String = (0..count)
+        .map(|index| {
+            format!(
+                "[[connections]]\nconnection_id = \"c{index}\"\nrepository_id = {id}\nrepository = \"tailrocks/r{index}\"\ncredential_ref = \"keychain:com.tailrocks.velnor.host/c{index}\"\n[connections.scale_set]\nname = \"s{index}\"\nlabels = [\"s{index}\"]\n[connections.source_policy]\nmode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\"]\npull_request_rules = []\n",
+                id = index + 1
+            )
+        })
+        .collect();
+    format!("schema = 2\n{connections}{tail}")
+}
+
+#[test]
+fn a_config_with_more_connections_than_the_census_carries_is_refused() -> Result<(), HostError> {
+    let limit = velnor_runner_host::MAX_CONNECTIONS;
+    HostConfig::parse_draft(&many_connections(limit))?;
+    assert_eq!(
+        HostConfig::parse_draft(&many_connections(limit + 1)).err(),
+        Some(HostError::TooManyConnections)
+    );
+    Ok(())
+}

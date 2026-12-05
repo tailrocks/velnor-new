@@ -16,7 +16,8 @@ use crate::error::HostError;
 use crate::readiness_scan::controller_config;
 
 const FILE: &str = "rust-runner-census.json";
-const MAX_BYTES: u64 = 65_536;
+const TALLY_BYTES: u64 = 1_024;
+const MAX_BYTES: u64 = 1_024 + TALLY_BYTES * crate::config::MAX_CONNECTIONS as u64;
 const RETRY: Duration = Duration::from_millis(100);
 const TOKEN_LENGTH: usize = 32;
 const TOKEN_READ: u64 = 65;

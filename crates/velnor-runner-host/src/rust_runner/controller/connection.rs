@@ -13,7 +13,7 @@ use super::sessions::CloseHistory;
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
 use crate::launch_blocking::ListenFault;
 
-pub(super) const ADMIN_RENEWAL: Duration = Duration::from_mins(20);
+pub(in crate::rust_runner) const ADMIN_RENEWAL: Duration = Duration::from_mins(20);
 const ADMIN_RETRY: Duration = Duration::from_secs(30);
 const DEFAULT_BRANCH_TTL: Duration = Duration::from_mins(5);
 const SESSION_FAILURE_LIMIT: u32 = 3;
@@ -69,10 +69,15 @@ pub(super) struct Live {
     pub(super) closing: bool,
     pub(super) close_history: CloseHistory,
     pub(super) admin_due: Instant,
+    renewal: Duration,
 }
 
 impl Pending {
-    pub(super) fn into_live(self, redelivery: Duration) -> Result<Live, ListenFault> {
+    pub(super) fn into_live(
+        self,
+        redelivery: Duration,
+        renewal: Duration,
+    ) -> Result<Live, ListenFault> {
         let (Some((admin, scale_set_id)), Some(session)) = (self.set, self.session) else {
             return Err(crate::error::HostError::RustRunner(
                 crate::error::RustRunnerFailure::TaskFailed,
@@ -99,7 +104,8 @@ impl Pending {
             ack_refusals: 0,
             closing: false,
             close_history: CloseHistory::Untried,
-            admin_due: self.admin_at + ADMIN_RENEWAL,
+            admin_due: self.admin_at + renewal,
+            renewal,
         })
     }
 
@@ -161,7 +167,7 @@ impl Live {
         match admin {
             Some(admin) => {
                 self.admin = admin;
-                self.admin_due = now + ADMIN_RENEWAL;
+                self.admin_due = now + self.renewal;
             }
             None => self.admin_due = now + ADMIN_RETRY,
         }
@@ -181,7 +187,7 @@ impl Live {
         self.queue = QueueAccess::of(&session, &admin)?;
         self.admin = admin;
         self.session = session;
-        self.admin_due = now + ADMIN_RENEWAL;
+        self.admin_due = now + self.renewal;
         Ok(())
     }
 }

@@ -182,6 +182,9 @@ pub enum HostError {
     )]
     PublicRepositoryNotAdmitted,
 
+    #[error("the host config has more connections than the controller supports (at most 64)")]
+    TooManyConnections,
+
     #[error(
         "the job-authority policy is schema {found}, expected {expected}; regenerate the job-authority policy"
     )]
@@ -312,6 +315,7 @@ impl HostError {
         match self {
             Self::Config => "config",
             Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
+            Self::TooManyConnections => "too_many_connections",
             Self::JobAuthorityPolicySchema { .. } => "job_authority_policy_schema",
             Self::JournalPolicySchema { .. } => "journal_policy_schema",
             Self::PlatformSelector => "platform_selector",

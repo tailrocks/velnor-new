@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use velnor_runner_github::QueueSession;
 use zeroize::Zeroizing;
 
-use super::connection::{ADMIN_RENEWAL, Live, Pending};
+use super::connection::{ADMIN_RENEWAL, Live, Pending, Service};
 use super::github::{self, Admin};
 use super::pats::ConnectionPats;
 use super::readiness::Phase;
@@ -167,7 +167,10 @@ pub(super) async fn start(
     }
     let mut live = Vec::with_capacity(pending.len());
     for connection in pending {
-        live.push(connection.into_live(cx.launcher.redelivery_interval())?);
+        live.push(connection.into_live(
+            cx.launcher.redelivery_interval(),
+            cx.launcher.admin_renewal(),
+        )?);
     }
     let store_lock = store_lock.ok_or(HostError::Config)?;
     let guest = guest.ok_or(HostError::Config)?;
@@ -300,7 +303,8 @@ fn prepare(
             let connection = pending.get(index).ok_or(HostError::Config)?;
             let (pat, binding) = (connection.pat.clone(), connection.binding.clone());
             Box::new(move || {
-                github::renew_admin(&pat, &binding).map(|admin| Done::Renewed(index, admin))
+                github::renew_admin(&pat, &binding, Service::Serving)
+                    .map(|admin| Done::Renewed(index, admin))
             })
         }
         Step::Session(index) => {
@@ -348,7 +352,7 @@ async fn renew_admins(pending: &[Pending], sessions: Vec<OpenSession>) -> Vec<Op
             return session;
         };
         let (pat, binding) = (connection.pat.clone(), connection.binding.clone());
-        match blocking(move || github::renew_closing_admin(&pat, &binding)).await {
+        match blocking(move || github::renew_admin(&pat, &binding, Service::Retired)).await {
             Ok(admin) => (admin, session.1, session.2, session.3),
             Err(error) => {
                 eprintln!("rust-runner admin renewal held: {error}");

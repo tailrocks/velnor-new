@@ -22,7 +22,7 @@ mod registration;
 mod release_read;
 mod source_policy;
 
-pub use connection::{ConnectionId, RepositoryConnection, ScaleSetSelector};
+pub use connection::{ConnectionId, MAX_CONNECTIONS, RepositoryConnection, ScaleSetSelector};
 pub use developer_images::DeveloperImages;
 pub use docker::DockerConfig;
 use docker::validate_docker;
@@ -144,7 +144,7 @@ impl HostConfig {
         {
             return Err(HostError::Config);
         }
-        validate_connections(&self.connections)?;
+        connection::validate_all(&self.connections)?;
         self.validate_public_repositories()?;
         job_authority::validate_policies(&self.job_authority_policies, &self.connections)?;
         validate_release_read(

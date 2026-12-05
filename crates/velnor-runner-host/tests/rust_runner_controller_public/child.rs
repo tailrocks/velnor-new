@@ -20,6 +20,7 @@ pub(super) const PASSED_MAX_JOBS: &str = "VELNOR_CHILD_PASSED_MAX_JOBS";
 pub(super) const HOST_BLOCKING: &str = "VELNOR_CHILD_HOST_BLOCKING";
 pub(super) const ORB_DEADLINE_MS: &str = "VELNOR_CHILD_ORB_DEADLINE_MS";
 pub(super) const REDELIVERY_MS: &str = "VELNOR_CHILD_REDELIVERY_MS";
+pub(super) const RENEWAL_MS: &str = "VELNOR_CHILD_RENEWAL_MS";
 pub(super) const SERVED_SECRET: &str = "VELNOR_CHILD_SERVED_SECRET";
 pub(super) const HOLD_STORE: &str = "VELNOR_CHILD_HOLD_STORE";
 pub(super) const LAUNCH_GATE_CLOSED: &str = "VELNOR_CHILD_LAUNCH_GATE_CLOSED";
@@ -96,6 +97,10 @@ pub(super) fn run(root: &Path) -> TestResult<()> {
     if let Ok(milliseconds) = std::env::var(REDELIVERY_MS) {
         launcher = launcher
             .with_redelivery_interval_for_tests(Duration::from_millis(milliseconds.parse()?));
+    }
+    if let Ok(milliseconds) = std::env::var(RENEWAL_MS) {
+        launcher =
+            launcher.with_admin_renewal_for_tests(Duration::from_millis(milliseconds.parse()?));
     }
     let stop = root.join("seen/stop");
     let observed = root.join("seen/stop-observed");

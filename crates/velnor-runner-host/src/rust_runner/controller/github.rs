@@ -15,6 +15,7 @@ use velnor_runner_github::{
 
 use zeroize::Zeroizing;
 
+use super::connection::Service;
 use super::owned;
 use super::sessions::{Close, CloseHistory};
 use crate::config::RepositoryConnection;
@@ -163,16 +164,15 @@ fn admin_of(connection: &velnor_runner_github::AdminConnection) -> Admin {
     }
 }
 
-pub(super) fn renew_admin(pat: &str, binding: &RepositoryConnection) -> Result<Admin, ListenFault> {
-    let (_, connection) = open_binding_admin(pat, binding)?;
-    Ok(admin_of(&connection))
-}
-
-pub(super) fn renew_closing_admin(
+pub(super) fn renew_admin(
     pat: &str,
     binding: &RepositoryConnection,
+    service: Service,
 ) -> Result<Admin, ListenFault> {
-    let (_, connection) = open_removed_binding_admin(pat, binding, None)?;
+    let (_, connection) = match service {
+        Service::Serving => open_binding_admin(pat, binding)?,
+        Service::Retired | Service::Closed => open_removed_binding_admin(pat, binding, None)?,
+    };
     Ok(admin_of(&connection))
 }
 
@@ -190,12 +190,13 @@ pub(super) fn refresh(
     admin: &Admin,
     scale_set_id: i64,
     session_id: &str,
+    service: Service,
 ) -> Result<(Admin, QueueSession), ListenFault> {
     let mut transport = HttpsTransport::new(&admin.base)?;
     if let Ok(session) = refresh_session(&mut transport, scale_set_id, session_id, &admin.token) {
         return Ok((admin.clone(), session));
     }
-    let renewed = renew_admin(pat, binding)?;
+    let renewed = renew_admin(pat, binding, service)?;
     let mut transport = HttpsTransport::new(&renewed.base)?;
     let session = refresh_session(&mut transport, scale_set_id, session_id, &renewed.token)
         .map_err(map_listen)?;
