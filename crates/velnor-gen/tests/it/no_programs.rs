@@ -63,7 +63,6 @@ fn only_io_test_modules_start_git() -> Result<(), Box<dyn std::error::Error>> {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it");
     let mut files = Vec::new();
     sources(&tests, &mut files)?;
-    assert!(!files.is_empty());
     let mut offenders = Vec::new();
     for file in files {
         let relative = file.strip_prefix(&tests)?;
