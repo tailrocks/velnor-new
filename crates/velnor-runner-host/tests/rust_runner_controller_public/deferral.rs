@@ -14,7 +14,7 @@ use super::harness::World;
 const DEFERRED_UNREADABLE: &str = "source_admission=deferred reason=source_response_unreadable";
 const BLOCKED_UNREADABLE: &str = "source_admission=blocked reason=source_response_unreadable";
 const DEFERRED_UNAVAILABLE: &str = "source_admission=deferred reason=source_api_unavailable";
-const FAST_REDELIVERY: [(&str, &str); 1] = [(REDELIVERY_MS, "100")];
+const FAST_REDELIVERY: [(&str, &str); 1] = [(REDELIVERY_MS, "1500")];
 const BUDGET: u64 = 90;
 
 fn deleted_message(events: &[Event], id: &str) -> bool {
