@@ -22,6 +22,10 @@ fn a_run_that_did_not_succeed_is_refused() {
         );
         assert_ne!(failed, RUN);
         fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), &failed);
+        fake.respond(
+            velnor_ci::github::run_jobs_path(&repo(), RUN_ID, 1),
+            &crate::support::required_jobs(&[("Required", "failure")]),
+        );
         let message = error_text(collect(&fake, &repo(), RUN_ID, true));
         assert!(message.contains(conclusion), "{message}");
     }
