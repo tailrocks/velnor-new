@@ -195,6 +195,7 @@ pub enum StepKind {
     Budget {
         last: usize,
         selection: Option<SelectionName>,
+        required_check: Option<String>,
     },
     MergeGroupPassed {
         required: String,
