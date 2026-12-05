@@ -270,7 +270,7 @@ fn the_invariant_flags_a_job_without_the_fence() -> TestResult {
     let fenced_call = format!("    uses: ./.github/workflows/y.yml\n    if: \"{fence}\"\n");
     assert_eq!(unfenced(&workflow(&fenced_call))?, no_violation);
     assert_eq!(
-        unfenced(&workflow("    runs-on: ubuntu-latest\n"))?,
+        unfenced(&workflow("    runs-on: ubuntu-26.04\n"))?,
         no_violation
     );
     Ok(())

@@ -143,7 +143,7 @@ fn a_lane_uses_the_plan_tools_anchor_only_on_the_root_runner() -> TestResult {
     let other = jobs_of(&format!("{BASE}{HOSTED}"))?;
     assert!(other["rust-root"].to_string().contains(anchor));
     assert!(!other[LANE_ID].to_string().contains(anchor));
-    let same = jobs_of(&format!("{BASE}runner = 'ubuntu-latest'\nhosted = true\n"))?;
+    let same = jobs_of(&format!("{BASE}runner = 'ubuntu-26.04'\nhosted = true\n"))?;
     assert!(same[LANE_ID].to_string().contains(anchor));
     Ok(())
 }

@@ -67,7 +67,10 @@ fn every_retired_label_is_refused_with_the_exact_recommendation() {
     for label in REFUSED {
         let message =
             refused_runner_label(label).unwrap_or_else(|| panic!("{label} must be refused"));
-        assert!(message.ends_with(&recommendation(label)), "{label}: {message}");
+        assert!(
+            message.ends_with(&recommendation(label)),
+            "{label}: {message}"
+        );
         names_exactly_the_recommendation(&message, label);
         let error = RunnerLabel::new(*label)
             .err()

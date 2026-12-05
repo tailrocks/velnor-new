@@ -170,7 +170,14 @@ fn developer_images_are_distinct_local_ids_without_a_release_source() {
 }
 
 fn hosted_and_retired_labels() -> Vec<String> {
-    let retired = ["latest", "24.04", "24.04-arm", "22.04", "20.04", "18.04-arm"];
+    let retired = [
+        "latest",
+        "24.04",
+        "24.04-arm",
+        "22.04",
+        "20.04",
+        "18.04-arm",
+    ];
     ["ubuntu-26.04", "ubuntu-26.04-arm"]
         .into_iter()
         .map(str::to_owned)

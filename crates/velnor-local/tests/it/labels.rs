@@ -39,7 +39,10 @@ fn extra_labels_follow_the_built_in_ones_without_duplicates() {
 
 #[test]
 fn the_built_in_labels_are_the_26_04_pair() {
-    assert_eq!(velnor_local::jit::labels(&[]), "ubuntu-26.04,ubuntu-26.04-arm");
+    assert_eq!(
+        velnor_local::jit::labels(&[]),
+        "ubuntu-26.04,ubuntu-26.04-arm"
+    );
 }
 
 fn retired() -> Vec<String> {
@@ -66,10 +69,23 @@ fn refusal(argv: &[&str]) -> Result<String, String> {
 #[test]
 fn up_refuses_a_retired_label_naming_the_exact_recommendation() -> Result<(), String> {
     for label in retired() {
-        let message = refusal(&["velnor-local", "up", "--dir", "s", "--repo", "r", "--label", &label])?;
+        let message = refusal(&[
+            "velnor-local",
+            "up",
+            "--dir",
+            "s",
+            "--repo",
+            "r",
+            "--label",
+            &label,
+        ])?;
         assert!(message.contains(&label), "{message}");
         assert!(message.contains(recommendation(&label)), "{message}");
-        let other = if label.ends_with("-arm") { "use \"ubuntu-26.04\"" } else { "use \"ubuntu-26.04-arm\"" };
+        let other = if label.ends_with("-arm") {
+            "use \"ubuntu-26.04\""
+        } else {
+            "use \"ubuntu-26.04-arm\""
+        };
         assert!(!message.contains(other), "{message}");
     }
     Ok(())
@@ -78,8 +94,20 @@ fn up_refuses_a_retired_label_naming_the_exact_recommendation() -> Result<(), St
 #[test]
 fn up_refuses_a_retired_label_inside_a_comma_list() -> Result<(), String> {
     let list = format!("ci-fast,ubuntu-{}-arm", "22.04");
-    let message = refusal(&["velnor-local", "up", "--dir", "s", "--repo", "r", "--label", &list])?;
-    assert!(message.contains(&format!("ubuntu-{}-arm", "22.04")), "{message}");
+    let message = refusal(&[
+        "velnor-local",
+        "up",
+        "--dir",
+        "s",
+        "--repo",
+        "r",
+        "--label",
+        &list,
+    ])?;
+    assert!(
+        message.contains(&format!("ubuntu-{}-arm", "22.04")),
+        "{message}"
+    );
     assert!(message.contains("use \"ubuntu-26.04-arm\""), "{message}");
     Ok(())
 }
@@ -96,9 +124,22 @@ fn supervise_refuses_a_retired_label_naming_the_exact_recommendation() -> Result
 
 #[test]
 fn the_same_argv_parses_with_an_ordinary_or_a_26_04_scale_set_label() {
-    for label in ["ci-fast", "ubuntu-26.04-scale-set", "ci-fast,ubuntu-26.04-scale-set"] {
+    for label in [
+        "ci-fast",
+        "ubuntu-26.04-scale-set",
+        "ci-fast,ubuntu-26.04-scale-set",
+    ] {
         for argv in [
-            vec!["velnor-local", "up", "--dir", "s", "--repo", "r", "--label", label],
+            vec![
+                "velnor-local",
+                "up",
+                "--dir",
+                "s",
+                "--repo",
+                "r",
+                "--label",
+                label,
+            ],
             vec!["velnor-local", "supervise", "--dir", "s", "--label", label],
         ] {
             let parsed = Cli::try_parse_from(&argv);

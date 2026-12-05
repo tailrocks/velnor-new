@@ -30,12 +30,12 @@ fn runs_on(config: &str) -> Result<String, Box<dyn std::error::Error>> {
         .to_owned())
 }
 
-const AXIS: &str = "axes = { runner = [\"ubuntu-24.04\", \"ubuntu-24.04-arm\"] }\n";
+const AXIS: &str = "axes = { runner = [\"ubuntu-26.04\", \"ubuntu-26.04-arm\"] }\n";
 
 #[test]
 fn a_matrix_runner_of_only_hosted_labels_is_open_to_fork_pull_requests() -> TestResult {
     let config = build(
-        "runner = \"${{ matrix.runner }}\"\nrunner_labels = { \"ubuntu-24.04\" = true, \"ubuntu-24.04-arm\" = true }",
+        "runner = \"${{ matrix.runner }}\"\nrunner_labels = { \"ubuntu-26.04\" = true, \"ubuntu-26.04-arm\" = true }",
         AXIS,
     );
     assert_eq!(runs_on(&config)?, "${{ matrix.runner }}");
@@ -44,7 +44,7 @@ fn a_matrix_runner_of_only_hosted_labels_is_open_to_fork_pull_requests() -> Test
         job(&tree, "build")?
             .at(&["strategy", "matrix", "runner"])
             .map(Node::texts),
-        Some(vec!["ubuntu-24.04", "ubuntu-24.04-arm"])
+        Some(vec!["ubuntu-26.04", "ubuntu-26.04-arm"])
     );
     Ok(())
 }
@@ -52,14 +52,14 @@ fn a_matrix_runner_of_only_hosted_labels_is_open_to_fork_pull_requests() -> Test
 #[test]
 fn a_matrix_runner_with_a_self_hosted_label_gets_the_fork_fence() -> TestResult {
     let config = build(
-        "runner = \"${{ matrix.runner }}\"\nrunner_labels = { \"ubuntu-24.04\" = true, \"velnor-arm\" = false }",
-        "axes = { runner = [\"ubuntu-24.04\", \"velnor-arm\"] }\n",
+        "runner = \"${{ matrix.runner }}\"\nrunner_labels = { \"ubuntu-26.04\" = true, \"velnor-arm\" = false }",
+        "axes = { runner = [\"ubuntu-26.04\", \"velnor-arm\"] }\n",
     );
     let runs_on = runs_on(&config)?;
     assert!(
         runs_on.contains(FENCE)
             && runs_on.contains("&& matrix.runner ||")
-            && runs_on.contains("'ubuntu-latest'"),
+            && runs_on.contains("'ubuntu-26.04'"),
         "{runs_on}"
     );
     Ok(())
@@ -68,8 +68,8 @@ fn a_matrix_runner_with_a_self_hosted_label_gets_the_fork_fence() -> TestResult 
 #[test]
 fn a_matrix_runner_label_that_is_not_declared_is_refused() -> TestResult {
     for labels in [
-        "{ \"ubuntu-24.04\" = true }",
-        "{ \"ubuntu-24.04\" = true, \"ubuntu-24.04-arm\" = true, \"macos-15\" = true }",
+        "{ \"ubuntu-26.04\" = true }",
+        "{ \"ubuntu-26.04\" = true, \"ubuntu-26.04-arm\" = true, \"macos-15\" = true }",
         "{}",
     ] {
         let config = build(
@@ -79,7 +79,7 @@ fn a_matrix_runner_label_that_is_not_declared_is_refused() -> TestResult {
         let message = refusal(&config)?;
         assert!(
             message.contains("runner_labels")
-                && ["ubuntu-24.04", "ubuntu-24.04-arm", "macos-15"]
+                && ["ubuntu-26.04", "ubuntu-26.04-arm", "macos-15"]
                     .iter()
                     .any(|label| message.contains(label)),
             "{labels}: {message}"
@@ -91,23 +91,23 @@ fn a_matrix_runner_label_that_is_not_declared_is_refused() -> TestResult {
 #[test]
 fn an_include_value_of_the_runner_axis_must_be_declared_too() -> TestResult {
     let include =
-        "axes = { runner = [\"ubuntu-24.04\"] }\ninclude = [{ runner = \"velnor-box\" }]\n";
+        "axes = { runner = [\"ubuntu-26.04\"] }\ninclude = [{ runner = \"velnor-box\" }]\n";
     let declared = |labels: &str| {
         build(
             &format!("runner = \"${{{{ matrix.runner }}}}\"\nrunner_labels = {labels}"),
             include,
         )
     };
-    let message = refusal(&declared("{ \"ubuntu-24.04\" = true }"))?;
+    let message = refusal(&declared("{ \"ubuntu-26.04\" = true }"))?;
     assert!(message.contains("velnor-box"), "{message}");
-    let both = declared("{ \"ubuntu-24.04\" = true, \"velnor-box\" = false }");
+    let both = declared("{ \"ubuntu-26.04\" = true, \"velnor-box\" = false }");
     assert!(runs_on(&both)?.contains(FENCE));
     Ok(())
 }
 
 #[test]
 fn a_runner_expression_must_read_an_axis_of_the_job_matrix() -> TestResult {
-    let labels = "runner_labels = { \"ubuntu-24.04\" = true }\n";
+    let labels = "runner_labels = { \"ubuntu-26.04\" = true }\n";
     let cases = [
         ("${{ github.actor }}", AXIS, "matrix"),
         ("${{ inputs.runner }}", AXIS, "matrix"),
@@ -141,7 +141,7 @@ run = "echo ok"
 id = "build"
 needs = ["plan"]
 runner = "${{ matrix.runner }}"
-runner_labels = { "ubuntu-24.04" = true }
+runner_labels = { "ubuntu-26.04" = true }
 
 [workflow.job.matrix]
 from_output = "plan.matrix"
@@ -160,9 +160,9 @@ run = "echo ok"
 fn matrix_runner_declarations_need_a_matrix_runner() -> TestResult {
     let single = "axes = { os = [\"a\"] }\n";
     let cases = [
-        "runner = \"ubuntu-24.04\"\nrunner_labels = { \"ubuntu-24.04\" = true }",
-        "runner_labels = { \"ubuntu-24.04\" = true }",
-        "runner = \"${{ matrix.runner }}\"\nhosted = true\nrunner_labels = { \"ubuntu-24.04\" = true, \"ubuntu-24.04-arm\" = true }",
+        "runner = \"ubuntu-26.04\"\nrunner_labels = { \"ubuntu-26.04\" = true }",
+        "runner_labels = { \"ubuntu-26.04\" = true }",
+        "runner = \"${{ matrix.runner }}\"\nhosted = true\nrunner_labels = { \"ubuntu-26.04\" = true, \"ubuntu-26.04-arm\" = true }",
     ];
     for header in cases {
         let message = refusal(&build(header, AXIS))?;
@@ -176,8 +176,8 @@ fn matrix_runner_declarations_need_a_matrix_runner() -> TestResult {
 #[test]
 fn a_matrix_runner_job_cannot_run_a_container_on_a_macos_label() -> TestResult {
     let config = build(
-        "runner = \"${{ matrix.runner }}\"\nrunner_labels = { \"ubuntu-24.04\" = true, \"macos-15\" = true }\n[workflow.job.container]\nimage = \"alpine@sha256:0000000000000000000000000000000000000000000000000000000000000000\"\n",
-        "axes = { runner = [\"ubuntu-24.04\", \"macos-15\"] }\n",
+        "runner = \"${{ matrix.runner }}\"\nrunner_labels = { \"ubuntu-26.04\" = true, \"macos-15\" = true }\n[workflow.job.container]\nimage = \"alpine@sha256:0000000000000000000000000000000000000000000000000000000000000000\"\n",
+        "axes = { runner = [\"ubuntu-26.04\", \"macos-15\"] }\n",
     );
     let message = refusal(&config)?;
     assert!(message.contains("macos-15"), "{message}");

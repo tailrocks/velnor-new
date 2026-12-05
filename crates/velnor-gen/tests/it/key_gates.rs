@@ -204,7 +204,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.91",
         ),
         (
-            "fork_runner = \"ubuntu-latest\"\n",
+            "fork_runner = \"ubuntu-26.04\"\n",
             "fork_runner",
             "0.1.82",
             "0.1.81",
@@ -235,7 +235,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
         ),
         ("hosted = true\n", "hosted", "0.1.99", "0.1.98"),
         (
-            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-latest\"\n",
+            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\n",
             "test_lane.runner",
             "0.1.119",
             "0.1.118",
@@ -253,7 +253,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.118",
         ),
         (
-            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-latest\"\nhosted = true\n",
+            "[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\nhosted = true\n",
             "test_lane.hosted",
             "0.1.119",
             "0.1.118",
@@ -275,7 +275,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
 
 #[test]
 fn the_newest_written_key_decides_the_version_the_error_names() -> Result<(), Box<dyn Error>> {
-    let config = "sparse_checkout = true\nfork_runner = \"ubuntu-latest\"\n";
+    let config = "sparse_checkout = true\nfork_runner = \"ubuntu-26.04\"\n";
     let refused = refusal(config, "0.1.81")?;
     assert!(
         names_key(refused.clone(), "sparse_checkout", "0.1.92"),

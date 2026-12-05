@@ -52,7 +52,7 @@ pub(crate) fn uses(job: &Value) -> Vec<String> {
 #[test]
 fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothing() -> TestResult {
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n{LINT}"))?;
-    let fence = "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-latest' }}";
+    let fence = "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}";
     for id in IDS.iter().copied() {
         let job = &jobs[id];
         assert!(job.is_object(), "{id} missing");
@@ -86,9 +86,9 @@ fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothin
 
 #[test]
 fn a_hosted_runner_needs_no_fence_for_lint_jobs() -> TestResult {
-    let jobs = jobs(&format!("runner = 'ubuntu-24.04'\nhosted = true\n{LINT}"))?;
+    let jobs = jobs(&format!("runner = 'ubuntu-26.04'\nhosted = true\n{LINT}"))?;
     for id in IDS.iter().copied() {
-        assert_eq!(jobs[id]["runs-on"].as_str(), Some("ubuntu-24.04"), "{id}");
+        assert_eq!(jobs[id]["runs-on"].as_str(), Some("ubuntu-26.04"), "{id}");
     }
     Ok(())
 }

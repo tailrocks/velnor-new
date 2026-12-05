@@ -109,6 +109,7 @@ mod rules_pinned_docker;
 mod rules_token;
 mod rules_token_wrappers;
 mod ruleset;
+mod runner_label_refusal_config;
 mod rust_ci_doc_keys;
 mod sample_manifests;
 mod save_after_build;
