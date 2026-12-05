@@ -13,6 +13,7 @@ mod merges;
 mod oracle;
 mod registry;
 mod render;
+mod rustflags;
 
 pub(super) const FLAT: &str = "";
 pub(super) const NESTED: &str = "tools/gen/";

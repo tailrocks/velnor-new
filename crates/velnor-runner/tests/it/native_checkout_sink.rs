@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -25,22 +25,27 @@ pub(crate) struct TlsSink {
     request: Receiver<String>,
 }
 
+pub(crate) fn certificate(dir: &Path) -> Result<(PathBuf, PathBuf)> {
+    let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
+    let made = Command::new("openssl")
+        .args([
+            "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+        ])
+        .args(["-subj", "/CN=127.0.0.1", "-keyout"])
+        .arg(&key)
+        .arg("-out")
+        .arg(&cert)
+        .output()
+        .context("run openssl")?;
+    if !made.status.success() {
+        bail!("openssl req: {}", String::from_utf8_lossy(&made.stderr));
+    }
+    Ok((cert, key))
+}
+
 impl TlsSink {
     pub(crate) fn start(dir: &Path) -> Result<Self> {
-        let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
-        let made = Command::new("openssl")
-            .args([
-                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-            ])
-            .args(["-subj", "/CN=127.0.0.1", "-keyout"])
-            .arg(&key)
-            .arg("-out")
-            .arg(&cert)
-            .output()
-            .context("run openssl")?;
-        if !made.status.success() {
-            bail!("openssl req: {}", String::from_utf8_lossy(&made.stderr));
-        }
+        let (cert, key) = certificate(dir)?;
         let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
         let mut server = Command::new("openssl")
             .args(["s_server", "-quiet", "-accept", &port.to_string()])
