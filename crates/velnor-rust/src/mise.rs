@@ -3,7 +3,7 @@
 
 mod prebuilt;
 use prebuilt::check_prebuilt;
-pub use prebuilt::check_prebuilt_on;
+pub use prebuilt::{check_prebuilt_on, selected_pin};
 
 use std::collections::{BTreeMap, BTreeSet};
 

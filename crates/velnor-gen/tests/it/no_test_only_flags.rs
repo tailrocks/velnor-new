@@ -12,6 +12,8 @@ use crate::release_fixture::{APP, LOCK, release_view};
 
 const TEST_ONLY_FLAGS: [&str; 3] = ["--no-fixed-toolchain", "--trusted-dir", "--home"];
 
+const SANDBOX_HOME_ARGUMENT: &str = "\n            .args([\"--gid\", &self.user.1.to_string()])\n            .args([\"--home\", &self.user.2])\n            .arg(\"--work-dir\")\n";
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn leaks<'a>(texts: impl IntoIterator<Item = (String, &'a str)>) -> Vec<String> {
@@ -49,6 +51,9 @@ fn recorded_source_occurrence(path: &Path, text: &str) -> bool {
                     && lines.next() == Some("    )]")
                     && lines.next().is_none()
             });
+    }
+    if path == view.join("crates/velnor-runner/tests/sandbox_live/support.rs") {
+        return text.matches(SANDBOX_HOME_ARGUMENT).count() == 1;
     }
     path == view.join("crates/velnor-runner-host/tests/rust_runner_public/user.rs")
         && text

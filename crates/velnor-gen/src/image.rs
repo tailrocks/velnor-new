@@ -183,7 +183,7 @@ fn check_registries(image: &ImageConfig, owner: Option<&str>) -> Result<(), Imag
 fn check_tools(facts: &RepoFacts, image: &ImageConfig) -> Result<(), ImageError> {
     let platform = MisePlatform::runner(facts.config.runner.as_str())
         .unwrap_or_else(|| MisePlatform::new("linux", "x64"));
-    for tool in ["zig", "cargo-zigbuild"] {
+    for tool in velnor_release::ZIGBUILD_TOOLS {
         if crate::zigbuild::pins(facts, tool, platform).is_empty() {
             return Err(ImageError::ToolMissing {
                 image: image.name.clone(),

@@ -3,10 +3,10 @@
 
 use crate::error::{DetectError, Reason};
 use crate::mise::MISE_LOCK;
-use crate::mise_lock::is_rustup_tool;
+use crate::mise_lock::{is_rustup_tool, locked_tools};
 use crate::toml_file::table;
 use std::collections::BTreeSet;
-use velnor_model::{MisePlatform, RepoFacts, RepoPath};
+use velnor_model::{MisePlatform, RepoFacts, RepoPath, ToolPin, ToolRequest};
 
 pub(super) fn check_prebuilt(
     facts: &RepoFacts,
@@ -67,4 +67,15 @@ pub(super) fn disabled(config: &RepoPath, bytes: &[u8]) -> Option<RepoPath> {
         .as_bool()
         == Some(false))
     .then(|| config.clone())
+}
+
+pub fn selected_pin(lock: &[u8], key: &str, version: &str) -> Result<ToolPin, DetectError> {
+    let mut rows = locked_tools(lock).map_err(|reason| DetectError::invalid(&MISE_LOCK, reason))?;
+    Ok(ToolPin {
+        requested: vec![ToolRequest {
+            version: version.to_owned(),
+            ..ToolRequest::default()
+        }],
+        locked: rows.remove(key).unwrap_or_default(),
+    })
 }
