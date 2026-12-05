@@ -157,7 +157,7 @@ fn below_0_1_125_the_tools_cache_paths_are_the_two_directories() -> TestResult {
 }
 
 #[test]
-fn an_unusable_helper_pin_never_renders_the_cargo_proxies() -> TestResult {
+fn an_unusable_helper_pin_never_renders_the_cargo_proxies() {
     for shape in SHAPES {
         assert!(rendered(shape, None).is_err(), "{shape:?}");
         for pin in ["latest", "0.1", "0.1.x"] {
@@ -166,7 +166,6 @@ fn an_unusable_helper_pin_never_renders_the_cargo_proxies() -> TestResult {
             }
         }
     }
-    Ok(())
 }
 
 #[test]
