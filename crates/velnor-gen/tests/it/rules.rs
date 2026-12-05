@@ -102,6 +102,7 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
             chained_saves: false,
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
+            machine: None,
             steps: kinds
                 .into_iter()
                 .map(|kind| Step {
