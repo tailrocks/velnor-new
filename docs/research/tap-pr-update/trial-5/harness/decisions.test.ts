@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergeProbe, phaseWindowProbe, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import { bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergeProbe, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
 import type { Obj } from "./lib.ts";
 
 const NOW = Date.parse("2026-12-06T01:00:00Z");
@@ -109,10 +109,29 @@ describe("review visibility decision", () => {
 });
 
 describe("disabled request decision", () => {
-  test("the wait ends on a read that shows autoMergeRequest null, not on a failed read", () => {
-    expect(disabledProbe({ autoMergeRequest: null }).done).toBe(true);
-    expect(disabledProbe({ autoMergeRequest: { enabledAt: "x" } }).done).toBe(false);
-    expect(disabledProbe({}).done).toBe(false);
+  const h1 = "a".repeat(40);
+  test("the wait ends on a read of H1 that shows autoMergeRequest null, not on a failed read", () => {
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: h1 }, h1).done).toBe(true);
+    expect(disabledProbe({ autoMergeRequest: { enabledAt: "x" }, headRefOid: h1 }, h1).done).toBe(false);
+    expect(disabledProbe({}, h1).done).toBe(false);
+  });
+
+  test("a read of another head does not end the wait, whatever its request", () => {
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: "b".repeat(40) }, h1).done).toBe(false);
+  });
+});
+
+describe("approval request", () => {
+  const h1 = "a".repeat(40);
+  test("posts an APPROVE review through the reviews API with commit_id set to H1, and does not use gh pr review", () => {
+    const argv = approvalRequest(434, h1);
+    expect(argv.slice(0, 2)).toEqual(["gh", "api"]);
+    expect(argv).toContain("repos/tailrocks/velnor-lab/pulls/434/reviews");
+    expect(argv.slice(argv.indexOf("--method"), argv.indexOf("--method") + 2)).toEqual(["--method", "POST"]);
+    expect(argv).toContain("event=APPROVE");
+    expect(argv).toContain(`commit_id=${h1}`);
+    expect(argv).not.toContain("pr");
+    expect(argv).not.toContain("review");
   });
 });
 

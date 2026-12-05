@@ -1,6 +1,6 @@
 import { requiredAllCompleted } from "./evaluate.ts";
 import { approvalAllowed, approvedPass, isCounted, ownerReview } from "./evaluate-owned.ts";
-import { WAIT_BOUNDS, obj } from "./lib.ts";
+import { API_VERSION, REPO, WAIT_BOUNDS, obj } from "./lib.ts";
 import type { CommandRecord, Obj, WaitBound } from "./lib.ts";
 
 export type Probe<T> = { done: boolean; value: T; ended_by?: string; expired?: WaitBound };
@@ -46,8 +46,12 @@ export function reviewVisibleProbe(reviews: Obj[], head: string, state: "APPROVE
   return { done: reviews.some((review) => ownerReview(review, head, state)), value: null, ended_by: `a reviews read listed the ${state} review` };
 }
 
-export function disabledProbe(pull: Obj): Probe<null> {
-  return { done: pull.autoMergeRequest === null, value: null, ended_by: "a timeline read showed autoMergeRequest null" };
+export function disabledProbe(pull: Obj, head: string): Probe<null> {
+  return { done: pull.headRefOid === head && pull.autoMergeRequest === null, value: null, ended_by: "a timeline read of H1 showed autoMergeRequest null" };
+}
+
+export function approvalRequest(pr: number, head: string): string[] {
+  return ["gh", "api", `repos/${REPO}/pulls/${pr}/reviews`, "--method", "POST", "-f", "event=APPROVE", "-f", `commit_id=${head}`, "-H", API_VERSION];
 }
 
 export function suiteProbe(suites: Obj[], before: string, after: string): Probe<number | null> {

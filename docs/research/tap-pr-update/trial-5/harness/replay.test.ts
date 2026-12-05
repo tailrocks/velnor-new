@@ -102,7 +102,7 @@ describe("replay of the trial-4 code-owner controls (raw/owned.json)", () => {
   });
 
   test("second phase: the approval was first read 903.9 seconds after the approval command, so T2 misses its 900 second bound, and no read follows T2", () => {
-    expect(phaseResults(predicates, "t2_")).toEqual({ t2_visible_within_bound: false });
+    expect(phaseResults(predicates, "t2_")).toEqual({ t2_approval_bound_to_h1: true, t2_visible_within_bound: false });
     expect(phaseResults(predicates, "p2_")).toEqual({ p2_pass_read: false, p2_no_request_between: false, p2_sampling: false, p2_base_unchanged: false });
   });
 

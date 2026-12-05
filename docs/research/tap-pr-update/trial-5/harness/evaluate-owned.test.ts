@@ -64,7 +64,7 @@ function ownedReceipts(t3d = 930): CommandRecord[] {
     run("owned-2", 800),
     cmd("owned-2.pr", { head: { sha: H1 } }),
     read(805, blocked(H1, false)),
-    cmd("owned.approve", null, iso(810)),
+    cmd("owned.approve", { user: { login: "donbeave" }, state: "APPROVED", commit_id: H1 }, iso(810)),
     reviews(840, review("APPROVED", H1)),
     base(841),
     read(845, blocked(H1, false, "CLEAN")),
@@ -185,6 +185,21 @@ describe("code-owner measurement", () => {
       expect(failedNames(evalOwned(broken))).toContain("t2_visible_within_bound");
     });
 
+    test("an approval response that names another commit fails the binding", () => {
+      const broken = swap(ownedReceipts(), "owned.approve", iso(810), cmd("owned.approve", { user: { login: "donbeave" }, state: "APPROVED", commit_id: H3 }, iso(810)));
+      expect(failedNames(evalOwned(broken))).toEqual(["t2_approval_bound_to_h1"]);
+    });
+
+    test("a reviews read that lists an approval by the owner on another commit fails the binding", () => {
+      const broken = [...ownedReceipts(), reviews(850, review("APPROVED", H3))];
+      expect(failedNames(evalOwned(broken))).toEqual(["t2_approval_bound_to_h1"]);
+    });
+
+    test("an approval command that failed fails the binding", () => {
+      const broken = swap(ownedReceipts(), "owned.approve", iso(810), cmd("owned.approve", null, iso(810), 1));
+      expect(failedNames(evalOwned(broken))).toContain("t2_approval_bound_to_h1");
+    });
+
     test("a pull request that stays BLOCKED for 900 seconds after T2 has no passing read", () => {
       const broken = swap(ownedReceipts(), "owned.read", iso(845), read(845, blocked(H1, false, "BLOCKED")));
       expect(failedNames(evalOwned(broken))).toEqual(["p2_pass_read", "p2_no_request_between", "p2_sampling", "p2_base_unchanged"]);
@@ -248,6 +263,16 @@ describe("code-owner measurement", () => {
       const receipts = [...swap(ownedReceipts(), "owned.read", iso(805), read(802, blocked(H1, true))), read(807, blocked(H1, false))];
       expect(approvalAllowed(receipts)).toBe(true);
       expect(failedNames(evalOwned(receipts))).toEqual([]);
+    });
+
+    test("the approval is refused when the only read that shows no request is of another head", () => {
+      expect(approvalAllowed(swap(ownedReceipts(), "owned.read", iso(805), read(805, blocked(H3, false))))).toBe(false);
+    });
+
+    test("a read of another head does not make up for a read of H1 that still shows the request", () => {
+      const receipts = [...swap(ownedReceipts(), "owned.read", iso(805), read(805, blocked(H1, true))), read(807, blocked(H3, false))];
+      expect(approvalAllowed(receipts)).toBe(false);
+      expect(failedNames(evalOwned(receipts))).toEqual(["owned_request_disabled"]);
     });
 
     test("a read from before the run completed does not count", () => {

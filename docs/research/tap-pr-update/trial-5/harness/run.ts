@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, J, latest, normPolicy, pagesOf, parseDispatch, parseRecord, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
-import { approvedPhaseProbe, approveWhenAllowed, bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergeProbe, phaseWindowProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import { approvalRequest, approvedPhaseProbe, approveWhenAllowed, bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergeProbe, phaseWindowProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
 import { evalOwned } from "./evaluate-owned.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, fail, finish, stripWait, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
@@ -794,10 +794,10 @@ async function mOwned(): Promise<MResult> {
     measures: "seconds from the completion of the second dispatch run until a timeline read shows autoMergeRequest null on H1",
     intervalMs: SAMPLE_INTERVAL_SECONDS * 1000,
     bound: "reporting",
-    probe: async () => disabledProbe((await readTimeline(pr)).pull),
+    probe: async () => disabledProbe((await readTimeline(pr)).pull, head1),
   });
   waits.push(disabledWait.wait);
-  const approval = await approveWhenAllowed(readLog(log), () => run("owned.approve", ["gh", "pr", "review", String(pr), "--repo", REPO, "--approve"], { log }));
+  const approval = await approveWhenAllowed(readLog(log), () => run("owned.approve", approvalRequest(pr, head1), { log }));
   if (!approval.approved) return conclude("the approval was not made: the second owned dispatch did not leave the request disabled on H1", evalOwned(readLog(log)), waits, {}, log);
   if (approval.record.exit_code !== 0) return conclude("the owner's approval command failed", evalOwned(readLog(log)), waits, {}, log);
   const approved = await waitFor<number>({

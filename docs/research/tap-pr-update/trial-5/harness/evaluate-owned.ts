@@ -162,7 +162,7 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
   const completion2 = completionOf(cmds, "owned-2");
   const approveAt = Date.parse(latest(cmds, "owned.approve")?.at ?? "");
   const disabledReads = reads.filter((read) => read.at >= completion2 && (Number.isNaN(approveAt) || read.at < approveAt));
-  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) run concluded success and recorded path none and no new commit, the head is H1, and at least one timeline read that started after the run completed and before the approval shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), obj(J(cmds, "dispatch.owned-2.run")).conclusion === "success" && rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && disabledReads.some((read) => read.pull.autoMergeRequest === null), at);
+  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) run concluded success and recorded path none and no new commit, the head is H1, and at least one timeline read of H1 that started after the run completed and before the approval shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), obj(J(cmds, "dispatch.owned-2.run")).conclusion === "success" && rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && disabledReads.some((read) => read.pull.headRefOid === head1 && read.pull.autoMergeRequest === null), at);
 
   const approve = latest(cmds, "owned.approve");
   const approvedAt = approve?.exit_code === 0 ? Date.parse(approve.finished_at) : Number.NaN;
@@ -170,13 +170,17 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
   const t2 = t2Read?.at ?? Number.NaN;
   const pass2 = counted.find((read) => read.at > t2 && read.at - t2 <= REPORTING_MS && approvedPass(read, head1));
   const window2 = pass2 === undefined ? [] : windowReads(counted, t2, pass2.at);
+  const approval = obj(approve === undefined ? null : parsed(approve));
+  const third = completionOf(cmds, "owned-3");
+  const approvalElsewhere = reviews.filter((read) => read.at >= approvedAt && (Number.isNaN(third) || read.at < third)).some((read) => read.reviews.some((review) => obj(review.user).login === OWNER_LOGIN && review.state === "APPROVED" && review.commit_id !== head1));
+  out.t2_approval_bound_to_h1 = pred("the approval was posted through the reviews API with commit_id H1 (the response names H1 and APPROVED), and no reviews read between the approval and the third dispatch run lists an APPROVED review by donbeave on another commit", src(cmds, "owned.approve", "owned.reviews"), approve?.exit_code === 0 && obj(approval.user).login === OWNER_LOGIN && approval.state === "APPROVED" && approval.commit_id === head1 && !approvalElsewhere, at);
   out.t2_visible_within_bound = pred("the first reviews read listing an APPROVED review by donbeave on H1 started within 900 seconds of the completion of the approval command", src(cmds, "owned.approve", "owned.reviews"), Number.isFinite(approvedAt) && Number.isFinite(t2) && t2 - approvedAt <= REPORTING_MS, at);
   out.p2_pass_read = pred("a counted timeline read started after T2 and within 900 seconds of it has state OPEN, mergedAt null, headRefOid H1, autoMergeRequest null, mergeStateStatus CLEAN or UNSTABLE and no code-owner reviewRequests node", src(cmds, "owned.read", "owned.reviews"), pass2 !== undefined, at);
   out.p2_no_request_between = pred("every counted read from T2 to the passing read has autoMergeRequest null", src(cmds, "owned.read"), window2.length > 0 && window2.every((read) => read.pull.autoMergeRequest === null), at);
   out.p2_sampling = pred("the counted reads from T2 to the passing read meet the sampling rule", src(cmds, "owned.read"), pass2 !== undefined && samplingHolds(window2, t2, pass2.at), at);
   out.p2_base_unchanged = pred("the tap-experiment ref read at T2 and at the passing read returns the same SHA and it is the only parent of H1", src(cmds, "owned.base", "owned-1.head-commit"), pass2 !== undefined && baseUnchanged(bases, t2, pass2.at, commit1, head1), at);
 
-  const completion3 = completionOf(cmds, "owned-3");
+  const completion3 = third;
   const t3dRead = reviews.find((read) => read.at >= completion3 && read.reviews.some((review) => ownerReview(review, head1, "DISMISSED")));
   const t3d = t3dRead?.at ?? Number.NaN;
   const green3 = checksFor(cmds, "owned-3", head3);
