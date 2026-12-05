@@ -182,7 +182,7 @@ fn a_job_that_holds_provenance_write_and_runs_repository_code_is_a_violation() -
         );
     }
     let read_only = "jobs:\n  j:\n    permissions:\n      id-token: read\n      contents: read\n    steps:\n      - name: build\n        run: cargo build\n";
-    assert!(violations(read_only)?.is_empty());
+    assert_eq!(violations(read_only)?, Vec::<String>::new());
     Ok(())
 }
 
