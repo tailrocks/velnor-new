@@ -24,8 +24,16 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     {
         assert!(
             Instant::now() < until,
-            "the retired connection was never closed: {}",
-            world.child_stderr()
+            "the retired connection was never closed: {}\n{}",
+            world.child_stderr(),
+            world
+                .events()
+                .iter()
+                .rev()
+                .take(40)
+                .map(|event| format!("{} {}", event.label, event.text))
+                .collect::<Vec<_>>()
+                .join("\n")
         );
         std::thread::sleep(Duration::from_millis(250));
     }
