@@ -120,9 +120,8 @@ impl RustRunnerLauncher {
     }
 
     fn read(&self, args: &[&str]) -> Result<Output, HostError> {
-        let mut command = self.guest();
-        command.args(args);
-        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
+        let command = self.guest_complete(args);
+        let finished = orb::run_guest_complete(command, self.deadline).map_err(failure)?;
         Ok(Output {
             code: finished.status.code(),
             text: String::from_utf8_lossy(&finished.stdout).into_owned(),

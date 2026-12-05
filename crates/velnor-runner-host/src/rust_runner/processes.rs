@@ -115,17 +115,16 @@ impl RustRunnerLauncher {
     }
 
     pub(super) fn clean_all_jobs(&self) -> Result<Vec<ReservationId>, HostError> {
-        let mut command = self.guest();
-        command.arg(GUEST_RUNNER).args(["sandbox-cleanup", "--all"]);
-        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
+        let command = self.guest_complete(&[GUEST_RUNNER, "sandbox-cleanup", "--all"]);
+        let finished = orb::run_guest_complete(command, self.deadline).map_err(failure)?;
         removal_verdict(finished.status.code()).map_err(failure)?;
         survivors(&String::from_utf8_lossy(&finished.stdout))
     }
 
     pub fn list_processes(&self) -> Result<Vec<MachineProcess>, HostError> {
-        let mut command = self.guest();
-        command.args(["ps", "-eo", "pid=,args="]);
-        let output = orb::run(command, self.deadline, true).map_err(HostError::RustRunner)?;
+        let command = self.guest_complete(&["ps", "-eo", "pid=,args="]);
+        let output =
+            orb::run_guest_complete(command, self.deadline).map_err(HostError::RustRunner)?;
         if !output.status.success() {
             return Err(HostError::RustRunner(RustRunnerFailure::ProcessList));
         }

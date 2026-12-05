@@ -45,6 +45,8 @@ const GUEST_SRV: &str = "/srv/velnor";
 const GUEST_CAP_RECORD: &str = "/var/lib/velnor/cap-probe";
 const GIB: u64 = 1 << 30;
 const DEFAULT_ORB: &str = "orb";
+const COMPLETE_WRAPPER: &str =
+    "\"$@\"; status=$?; printf \"\\n%s %s\\n\" velnor-orb-end \"$status\"; exit \"$status\"";
 const ORB_DEADLINE: Duration = Duration::from_secs(60);
 const ORB_CREATE_DEADLINE: Duration = Duration::from_mins(15);
 const DEFAULT_HOST_STORE_UNDER_ROOT: &str = "Users/Shared/velnor";
@@ -169,6 +171,14 @@ impl RustRunnerLauncher {
         command
             .args(["-m", MACHINE_NAME, "-u", "root"])
             .args(GUEST_ENVIRONMENT);
+        command
+    }
+
+    fn guest_complete(&self, args: &[&str]) -> Command {
+        let mut command = self.guest();
+        command
+            .args(["sh", "-c", COMPLETE_WRAPPER, "sh"])
+            .args(args);
         command
     }
 }

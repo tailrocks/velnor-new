@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -203,5 +203,37 @@ fn wait_until(
 fn kill_group(group: Option<Pid>) {
     if let Some(group) = group {
         let _ = kill_process_group(group, Signal::KILL);
+    }
+}
+
+pub(super) fn run_guest_complete(
+    command: Command,
+    deadline: Duration,
+) -> Result<Finished, RustRunnerFailure> {
+    let mut finished = run(command, deadline, true)?;
+    let (stdout, status) = split_sentinel(&finished.stdout)?;
+    finished.stdout.truncate(stdout);
+    finished.status = ExitStatus::from_raw(i32::from(status) << 8);
+    Ok(finished)
+}
+
+fn split_sentinel(output: &[u8]) -> Result<(usize, u8), RustRunnerFailure> {
+    const MARKER: &[u8] = b"\nvelnor-orb-end ";
+    let found = |haystack: &[u8]| {
+        haystack
+            .windows(MARKER.len())
+            .rposition(|part| part == MARKER)
+    };
+    let at = found(output).ok_or(RustRunnerFailure::OrbOutputIncomplete)?;
+    let status = output[at + MARKER.len()..]
+        .strip_suffix(b"\n")
+        .filter(|digits| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit))
+        .and_then(|digits| std::str::from_utf8(digits).ok()?.parse::<u8>().ok());
+    let body = &output[..at];
+    match status {
+        Some(status) if found(body).is_none() && !body.starts_with(&MARKER[1..]) => {
+            Ok((at, status))
+        }
+        _ => Err(RustRunnerFailure::OrbOutputIncomplete),
     }
 }

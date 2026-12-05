@@ -139,6 +139,9 @@ pub enum RustRunnerFailure {
     #[error("an orb call wrote more output than the capture bound")]
     OrbOutputTooLarge,
 
+    #[error("an orb call returned output that is not the whole output of the guest command")]
+    OrbOutputIncomplete,
+
     #[error("another controller holds the host store")]
     HostStoreHeld,
 
