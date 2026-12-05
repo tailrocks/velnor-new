@@ -14,6 +14,7 @@ mod image_error;
 pub mod io;
 mod job_authority;
 mod key_gates;
+mod mise_version;
 mod plan_render;
 mod release;
 mod reusable;
@@ -75,7 +76,8 @@ pub fn expected_over(
     if let Some(roots) = source_roots_over_limit(&facts) {
         return Err(GenerateError::TooManySourceRoots(roots));
     }
-    let (plan, mut files, budget_notes) = plan_and_render(view, &facts)?;
+    let mise = mise_version::read(view)?;
+    let (plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
     let (reusable_notes, release_notes) = if let Some(helper) = helper {
         let (reusable, reusable_notes) = reusable::reusable_workflows(view, helper, &plan)?;
         files.extend(reusable);
@@ -92,9 +94,10 @@ pub fn expected_over(
         {
             files.insert(velnor_render::DELTA_CLEANUP_PATH, cleanup);
         }
-        let (release, release_notes) = release::release_workflow(view, &facts, helper, &files)?;
+        let (release, release_notes) =
+            release::release_workflow(view, &facts, helper, &files, mise)?;
         files.extend(release);
-        files.extend(image::image_workflow(view, &facts, helper, &files)?);
+        files.extend(image::image_workflow(view, &facts, helper, &files, mise)?);
         (reusable_notes, release_notes)
     } else {
         (Vec::new(), Vec::new())
