@@ -1306,8 +1306,12 @@ claimed to match.
     toolkit's archiver raises an error (`zip.ts:24`, `zip.ts:64-69`) after
     `CreateArtifact` has run, so the toolkit fails the step with the artifact
     name already created and no content, where Velnor fails it with no
-    artifact created remotely. A source that vanishes is not this case: the
-    toolkit logs a warning and goes on (`zip.ts:72-78`), as item 19 records. A
+    artifact created remotely. A regular file that vanishes is not
+    this case: the archiver's `lstat` reports ENOENT as a warning and the
+    toolkit goes on (`zip.ts:72-78`), as item 19 records. A symbolic link whose
+    target vanishes is this case: `realpath` (`zip.ts:34`) rejects inside the
+    ZIP stream creation (`upload-artifact.ts:107`), after `CreateArtifact`
+    (`upload-artifact.ts:93`), as item 19 also records. A
     failure after `CreateArtifact` (the blob PUT or `FinalizeArtifact`) behaves
     as in the toolkit. This is a deliberate departure.
 
