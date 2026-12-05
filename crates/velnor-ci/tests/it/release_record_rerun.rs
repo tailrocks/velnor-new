@@ -268,6 +268,17 @@ fn a_custom_app_without_the_recovery_token_lists_no_drafts_and_records_nothing()
 }
 
 #[test]
+fn a_recovery_token_that_cannot_see_the_drafts_fails_instead_of_recording_the_rest() {
+    let checkout = Checkout::new();
+    let output = checkout.0.join("github-output");
+    let api = api("jackin-release[bot]", "Bot", "recorded");
+    let result = rerun(&checkout, &api, &output, "jackin-release", Some("recovery"));
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert_eq!(api.authorizations(true), ["Bearer recovery"]);
+    assert_eq!(fs::read_to_string(&output).unwrap_or_default(), "");
+}
+
+#[test]
 fn a_rerun_records_nothing_when_the_draft_belongs_to_someone_else() {
     let checkout = Checkout::new();
     let output = checkout.0.join("github-output");
@@ -303,6 +314,9 @@ fn cargo_metadata_runs_with_only_the_allowlisted_environment() {
         .env("GITHUB_OUTPUT", &output)
         .env("RUSTC_WRAPPER", "wrapper")
         .env("CANARY_SECRET", "canary")
+        .env("MISE_DATA_DIR", &checkout.0)
+        .env("MISE_CANARY_SECRET", "canary")
+        .env("MBX_CANARY_SECRET", "canary")
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(result.status.code(), Some(1), "{result:?}");
@@ -311,7 +325,7 @@ fn cargo_metadata_runs_with_only_the_allowlisted_environment() {
         .lines()
         .filter_map(|line| line.split_once('=').map(|(name, _)| name))
         .collect();
-    for kept in ["PATH", "HOME", "RUSTUP_TOOLCHAIN"] {
+    for kept in ["PATH", "HOME", "RUSTUP_TOOLCHAIN", "MISE_DATA_DIR"] {
         assert!(names.contains(&kept), "{kept} missing from {names:?}");
     }
     for dropped in [
@@ -319,6 +333,8 @@ fn cargo_metadata_runs_with_only_the_allowlisted_environment() {
         "VELNOR_RELEASE_RECOVERY_TOKEN",
         "RUSTC_WRAPPER",
         "CANARY_SECRET",
+        "MISE_CANARY_SECRET",
+        "MBX_CANARY_SECRET",
     ] {
         assert!(!names.contains(&dropped), "{dropped} reached cargo");
     }

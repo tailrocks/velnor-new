@@ -176,3 +176,14 @@ fn release_assets_keep_the_binary_media_type() {
     assert_eq!(body, "x");
     server.join().expect("server");
 }
+
+#[test]
+fn release_record_clients_do_not_print_their_token_in_debug_output() {
+    let client = HttpGitHub::new(
+        "http://127.0.0.1:9".to_owned(),
+        "ghs_canary".to_owned(),
+        Duration::from_secs(5),
+    );
+    assert!(!format!("{client:?}").contains("ghs_canary"));
+    assert!(!format!("{client:#?}").contains("ghs_canary"));
+}

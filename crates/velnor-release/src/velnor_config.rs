@@ -134,6 +134,7 @@ struct Raw {
 }
 
 const MAX_APP_SLUG_LENGTH: usize = 64;
+const SHARED_BOT_SLUGS: &[&str] = &["github-actions", "dependabot"];
 
 fn app_slug(value: Option<String>) -> Result<String, ReleaseError> {
     let Some(value) = value else {
@@ -141,6 +142,7 @@ fn app_slug(value: Option<String>) -> Result<String, ReleaseError> {
     };
     refuse_expressions("release_app_slug", &[&value])?;
     let valid = value.len() <= MAX_APP_SLUG_LENGTH
+        && !SHARED_BOT_SLUGS.contains(&value.as_str())
         && value.split('-').all(|part| {
             !part.is_empty()
                 && part

@@ -24,12 +24,11 @@ const KEPT_VARIABLES: &[&str] = &[
     "LANG",
     "CARGO_HOME",
     "RUSTUP_HOME",
+    "MISE_DATA_DIR",
 ];
 const KEPT_PREFIXES: &[&str] = &[
     "LC_",
-    "MISE_",
     "XDG_",
-    "MBX_",
     "VELNOR_MBX_",
     "VELNOR_CARGO_",
     "VELNOR_CRATES_",

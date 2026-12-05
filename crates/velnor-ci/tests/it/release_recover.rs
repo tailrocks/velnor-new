@@ -119,10 +119,10 @@ fn a_tag_that_does_not_exist_or_a_release_already_published_recovers_nothing() {
 }
 
 #[test]
-fn a_tag_with_no_release_at_all_recovers_nothing() {
+fn a_tag_with_no_release_at_all_is_refused() {
     let mut fake = FakeGitHub::default();
     unpublished(&mut fake, "app-v1.0.0", &[]);
-    assert_eq!(run(&fake, &[("tools", "tools-v2.0.0")]), Ok(Vec::new()));
+    assert!(run(&fake, &[("tools", "tools-v2.0.0")]).is_err());
 }
 
 #[test]
