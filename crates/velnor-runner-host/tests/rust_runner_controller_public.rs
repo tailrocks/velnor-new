@@ -27,8 +27,6 @@ mod faults;
 mod fixtures;
 #[path = "rust_runner_controller_public/harness.rs"]
 mod harness;
-#[path = "rust_runner_controller_public/world_heartbeat.rs"]
-mod world_heartbeat;
 #[path = "rust_runner_controller_public/heartbeat.rs"]
 mod heartbeat;
 #[path = "rust_runner_controller_public/limit.rs"]
@@ -63,6 +61,8 @@ mod sweep;
 mod unavailable;
 #[path = "rust_runner_controller_public/wedged.rs"]
 mod wedged;
+#[path = "rust_runner_controller_public/world_heartbeat.rs"]
+mod world_heartbeat;
 
 use fixtures::TestResult;
 
