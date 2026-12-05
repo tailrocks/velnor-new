@@ -152,6 +152,15 @@ impl Leader {
             Pipes::Capture { feed: true } => (Stdio::piped(), Stdio::piped()),
             Pipes::Update => (Stdio::piped(), held),
         };
+        Self::launch(args, env, stdin, stdout)
+    }
+
+    fn launch(
+        args: &[String],
+        env: &[(OsString, OsString)],
+        stdin: Stdio,
+        stdout: Stdio,
+    ) -> Result<Self> {
         let mut command = Command::new("git");
         let child = isolate(&mut command)
             .args(args)
@@ -244,6 +253,26 @@ pub(super) async fn git(args: &[String], env: &[(OsString, OsString)]) -> Result
     let out = leader.finish("").await?;
     if !out.succeeded {
         bail!("git {}: {}", args.join(" "), out.stderr);
+    }
+    Ok(())
+}
+
+pub(super) async fn pipe(
+    from: &[String],
+    to: &[String],
+    to_env: &[(OsString, OsString)],
+) -> Result<()> {
+    let mut producer = Leader::spawn(from, &[], Pipes::Capture { feed: false })?;
+    let stdout = producer.child.stdout.take().context("git has no stdout")?;
+    let mut consumer = Leader::launch(to, to_env, Stdio::from(stdout), Stdio::null())?;
+    let (produced, consumed) = tokio::join!(producer.finish(""), consumer.finish(""));
+    let consumed = consumed?;
+    if !consumed.succeeded {
+        bail!("git {}: {}", to.join(" "), consumed.stderr);
+    }
+    let produced = produced?;
+    if !produced.succeeded {
+        bail!("git {}: {}", from.join(" "), produced.stderr);
     }
     Ok(())
 }

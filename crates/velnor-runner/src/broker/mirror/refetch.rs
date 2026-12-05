@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use super::{is_file, missing_tree, remove_entry, sound};
 use crate::broker::facts::TrustedFacts;
 use crate::broker::git::{git, git_args, has_tree, update};
-use crate::broker::repair::refs;
+use crate::broker::repair::{patch_packed, refs};
 use crate::broker::transfer::{Transfer, fetch_trusted, fetch_wanted};
 use crate::broker::trusted::TrustedRef;
 
@@ -90,7 +90,10 @@ fn hinted(error: anyhow::Error) -> anyhow::Error {
 }
 
 pub(in crate::broker) enum Refetch<'a> {
-    Job(&'a TrustedFacts),
+    Job {
+        facts: &'a TrustedFacts,
+        packed: &'a [String],
+    },
     Pin(&'a TrustedRef),
 }
 
@@ -105,8 +108,8 @@ async fn adopt(
         .to_str()
         .with_context(|| format!("path {} is not UTF-8", stage.display()))?;
     git(&git_args(None, &["init", "-q", "--bare", stage_arg]), &[]).await?;
-    match what {
-        Refetch::Job(facts) => {
+    let packed = match what {
+        Refetch::Job { facts, packed } => {
             let sha = facts.sha.as_str();
             fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch)
                 .await
@@ -115,15 +118,19 @@ async fn adopt(
                 return Err(missing_tree(stage, sha, clone_url).await);
             }
             adopt_packs(stage, mirror).await?;
-            adopt_refs(stage, mirror).await
+            adopt_refs(stage, mirror).await?;
+            *packed
         }
         Refetch::Pin(trusted) => {
             fetch_trusted(stage, clone_url, trusted, env, Transfer::Refetch)
                 .await
                 .map_err(hinted)?;
-            adopt_packs(stage, mirror).await
+            adopt_packs(stage, mirror).await?;
+            &[]
         }
-    }
+    };
+    let _ = git(&git_args(Some(mirror), &["prune-packed", "-q"]), &[]).await;
+    patch_packed(stage, mirror, packed).await
 }
 
 pub(in crate::broker) async fn refetch(
@@ -138,9 +145,7 @@ pub(in crate::broker) async fn refetch(
     let adopted = adopt(mirror, &stage, clone_url, &what, env).await;
     let cleared = remove_entry(&stage).await;
     adopted?;
-    cleared?;
-    let _ = git(&git_args(Some(mirror), &["prune-packed", "-q"]), &[]).await;
-    Ok(())
+    cleared
 }
 
 #[cfg(test)]
