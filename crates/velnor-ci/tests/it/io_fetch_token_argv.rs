@@ -38,7 +38,7 @@ fn a_git_trace_of_the_authenticated_fetch_shows_no_token_in_any_process_argument
     let trace = fixture.log("git.trace");
     let spawned = trace
         .lines()
-        .filter(|line| line.contains("run_command") && line.contains("remote-https"))
+        .filter(|line| line.contains("run_command: git remote-https"))
         .count();
     assert_eq!(spawned, URLS.len(), "{trace}");
     for secret in [TOKEN, credential().as_str(), "x-access-token"] {
