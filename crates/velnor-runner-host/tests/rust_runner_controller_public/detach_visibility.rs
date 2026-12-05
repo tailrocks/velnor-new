@@ -36,8 +36,8 @@ pub(super) fn run(test: &str) -> TestResult<()> {
         &[("FAKE_GITHUB_PRIVATE", "false")],
     )?;
     assert!(
-        !refused.starts_with("Ok(Deleted"),
-        "a binding of another repository id was accepted: {refused}"
+        refused.starts_with("Err("),
+        "a binding of another repository id was not refused: {refused}"
     );
     assert!(world.gh("scaleset.delete").is_empty());
 

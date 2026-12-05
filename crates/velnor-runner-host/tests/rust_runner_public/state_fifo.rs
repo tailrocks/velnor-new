@@ -8,8 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use velnor_runner_host::{
-    ConnectionId, Readiness, controller_readiness, wait_for_rust_runner_connection_drain,
-    wait_for_rust_runner_drain,
+    ConnectionId, wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -87,15 +86,5 @@ fn a_fifo_at_the_census_path_proves_nothing_and_does_not_block_the_waits() -> Ch
     let state = state_with_markers()?;
     make_fifo(&state.path().join("rust-runner-census.json"))?;
     assert_eq!(waits(state.path().to_path_buf())?, (false, false));
-    Ok(())
-}
-
-#[test]
-fn a_fifo_at_the_heartbeat_path_does_not_block_the_readiness_probe() -> Check {
-    let state = tempfile::tempdir()?;
-    make_fifo(&state.path().join("rust-runner-controller.json"))?;
-    let path = state.path().to_path_buf();
-    let readiness = on_a_thread(move || controller_readiness(&path))?;
-    assert_eq!(readiness, Readiness::Degraded);
     Ok(())
 }

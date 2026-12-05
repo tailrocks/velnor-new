@@ -65,6 +65,9 @@ pub(in crate::rust_runner) fn fresh(updated_unix_ms: u64, now_unix_ms: u64) -> b
         && updated_unix_ms <= now_unix_ms.saturating_add(millis(AHEAD))
 }
 
+#[cfg(test)]
+mod tests;
+
 pub(crate) fn assess(state: &Path, config_sha256: &str) -> Readiness {
     let Some(record) = read(state) else {
         return Readiness::Degraded;
