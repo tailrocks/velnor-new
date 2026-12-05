@@ -4,4 +4,5 @@
 mod artifact_paths;
 mod job_id;
 mod mbx_declaration;
+mod mise_binary;
 mod no_run;

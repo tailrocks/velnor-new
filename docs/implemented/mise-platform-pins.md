@@ -2,8 +2,8 @@
 
 Generated workflows pin the official Mise release with the raw executable
 SHA-256 as the `sha256` input of every `jdx/mise-action` step (issue #2158).
-The renderer holds the digests (`MISE_BINARIES` in
-`crates/velnor-render/src/mise_digest.rs`, next to `MISE_VERSION`). A job on a
+The model crate holds the digests (`MISE_BINARIES` in
+`crates/velnor-model/src/mise_binary.rs`, next to `MISE_VERSION`). A job on a
 runner declared `hosted = true` that names one platform gets that platform's digest
 (a Linux label only when it starts with `ubuntu-`); any other job selects it at run time from
 `runner.os` and `runner.arch`. Windows and Linux
