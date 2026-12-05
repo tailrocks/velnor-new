@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::io::{self, IoSlice, PipeWriter};
+use std::mem::MaybeUninit;
+use std::os::fd::{AsFd as _, OwnedFd};
+
+use rustix::cmsg_space;
+use rustix::net::{SendAncillaryBuffer, SendAncillaryMessage, SendFlags, sendmsg};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt, Interest};
+use tokio::net::UnixStream;
+
+use super::proto::{MAX_FRAME, Request, Response, decode, encode};
+use super::{Broker, Reply, failed};
+
+const EMPTY_OR_LARGE: &str = "the request is empty or larger than 65536 bytes";
+const LARGE_REPLY: &str = "the broker reply was larger than 65536 bytes";
+const NOT_A_REQUEST: &str = "the frame is not a valid broker request";
+
+enum Incoming {
+    Body(Vec<u8>),
+    Closed,
+    Refused,
+}
+
+pub(super) fn stream(socket: OwnedFd) -> io::Result<UnixStream> {
+    let socket = std::os::unix::net::UnixStream::from(socket);
+    socket.set_nonblocking(true)?;
+    UnixStream::from_std(socket)
+}
+
+async fn read_frame(stream: &mut UnixStream) -> io::Result<Incoming> {
+    let mut prefix = [0_u8; 4];
+    match stream.read_exact(&mut prefix).await {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(Incoming::Closed),
+        Err(error) => return Err(error),
+    }
+    let length = usize::try_from(u32::from_be_bytes(prefix)).unwrap_or(usize::MAX);
+    if !(1..=MAX_FRAME).contains(&length) {
+        return Ok(Incoming::Refused);
+    }
+    let mut body = vec![0_u8; length];
+    match stream.read_exact(&mut body).await {
+        Ok(_) => Ok(Incoming::Body(body)),
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(Incoming::Closed),
+        Err(error) => Err(error),
+    }
+}
+
+fn frame_of(response: &Response) -> io::Result<Vec<u8>> {
+    encode(response).map_err(io::Error::other)
+}
+
+fn pass(stream: &UnixStream, frame: &[u8], pipe: &PipeWriter) -> io::Result<usize> {
+    let descriptors = [pipe.as_fd()];
+    let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(1))];
+    let mut control = SendAncillaryBuffer::new(&mut space);
+    if !control.push(SendAncillaryMessage::ScmRights(&descriptors)) {
+        return Err(io::Error::other("no room for the pipe descriptor"));
+    }
+    Ok(sendmsg(
+        stream,
+        &[IoSlice::new(frame)],
+        &mut control,
+        SendFlags::empty(),
+    )?)
+}
+
+async fn send(stream: &mut UnixStream, reply: Reply) -> io::Result<()> {
+    let Reply { response, pipe } = reply;
+    let (frame, pipe) = match encode(&response) {
+        Ok(frame) => (frame, pipe),
+        Err(_) => (frame_of(&failed(LARGE_REPLY).response)?, None),
+    };
+    let mut sent = 0;
+    if let Some(pipe) = pipe {
+        sent = stream
+            .async_io(Interest::WRITABLE, || pass(stream, &frame, &pipe))
+            .await?;
+    }
+    stream.write_all(&frame[sent..]).await
+}
+
+pub(crate) async fn serve(socket: OwnedFd, broker: &Broker) -> io::Result<()> {
+    let mut stream = stream(socket)?;
+    send(&mut stream, Response::Hello(broker.facts.clone()).into()).await?;
+    let mut slot = None;
+    loop {
+        let reply = match read_frame(&mut stream).await? {
+            Incoming::Closed => return Ok(()),
+            Incoming::Refused => {
+                send(&mut stream, failed(EMPTY_OR_LARGE)).await?;
+                return Ok(());
+            }
+            Incoming::Body(body) => match decode::<Request>(&body) {
+                Ok(request) => broker.handle(&mut slot, request).await,
+                Err(_) => failed(NOT_A_REQUEST),
+            },
+        };
+        send(&mut stream, reply).await?;
+    }
+}
