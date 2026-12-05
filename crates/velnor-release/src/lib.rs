@@ -18,6 +18,7 @@ mod git_ref;
 mod groups;
 mod hazards;
 mod lock_version;
+mod macos_version;
 mod members;
 mod mise;
 mod nested;
@@ -47,6 +48,7 @@ pub use groups::GroupError;
 pub use hazards::{
     refuse_cargo_config, refuse_external_commands, shadowed_by_extensionless_config,
 };
+pub use macos_version::MacosVersion;
 pub use members::{check_release_manifests, root_publishes_to_crates_io};
 pub use plan::{
     BinaryPlan, ReleaseFiles, ReleasePlan, RootPlan, check_publish_budget,
