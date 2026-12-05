@@ -7,12 +7,15 @@ use serde::Deserialize;
 use velnor_model::WORKFLOW_NAME;
 
 use crate::asset_name;
+use crate::binary_platforms::{optional_platforms, platforms};
+use crate::build_setup::build_setup;
 use crate::bundle::{ExtraBin, RawExtraBin, parse as bundle};
 use crate::check::RawCheck;
 use crate::error::ReleaseError;
 use crate::error_family::FamilyError;
 use crate::family_options::{FamilyOptions, FamilyTrigger, family_options};
 use crate::release_plz::valid_package_name;
+use crate::ruleset::DEFAULT_RELEASE_APP_SLUG;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -57,6 +60,7 @@ pub(crate) struct Binary {
     pub(crate) asset_name: Option<String>,
     pub(crate) macos_deployment_target: String,
     pub(crate) macos_runner: bool,
+    pub(crate) build_setup: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +73,7 @@ pub(crate) struct VelnorConfig {
     pub(crate) family: FamilyOptions,
     pub(crate) checks: Vec<RawCheck>,
     pub(crate) zigbuild_tools_task: Option<String>,
+    pub(crate) app_slug: String,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +107,7 @@ struct RawBinary {
     bins: Vec<RawExtraBin>,
     #[serde(default)]
     include: Vec<String>,
+    build_setup: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -124,6 +130,28 @@ struct Raw {
     #[serde(default)]
     checks: Vec<RawCheck>,
     zigbuild_tools_task: Option<String>,
+    release_app_slug: Option<String>,
+}
+
+const MAX_APP_SLUG_LENGTH: usize = 64;
+
+fn app_slug(value: Option<String>) -> Result<String, ReleaseError> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_RELEASE_APP_SLUG.to_owned());
+    };
+    refuse_expressions("release_app_slug", &[&value])?;
+    let valid = value.len() <= MAX_APP_SLUG_LENGTH
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        });
+    if valid {
+        Ok(value)
+    } else {
+        Err(ReleaseError::InvalidAppSlug { value })
+    }
 }
 
 pub(crate) fn refuse_expressions(key: &str, values: &[&str]) -> Result<(), ReleaseError> {
@@ -190,6 +218,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
             .map(String::as_str)
             .collect::<Vec<_>>(),
     )?;
+    let app_slug = app_slug(raw.release_app_slug)?;
     let family = family_options(
         raw.family_tag.is_some(),
         raw.family_trigger,
@@ -225,6 +254,7 @@ pub(crate) fn parse(text: Option<&str>) -> Result<VelnorConfig, ReleaseError> {
         family,
         checks: raw.checks,
         zigbuild_tools_task: raw.zigbuild_tools_task,
+        app_slug,
     })
 }
 
@@ -260,60 +290,6 @@ fn profile(package: &str, name: Option<String>) -> Result<Option<String>, Releas
     Ok(Some(name))
 }
 
-fn platforms(
-    package: &str,
-    names: Option<Vec<String>>,
-) -> Result<Vec<ReleaseTarget>, ReleaseError> {
-    match names {
-        None => Ok(ReleaseTarget::DEFAULT.to_vec()),
-        Some(names) if names.is_empty() => Err(ReleaseError::EmptyPlatforms {
-            package: package.to_owned(),
-        }),
-        Some(names) => {
-            let mut platforms = Vec::new();
-            for name in names {
-                let platform =
-                    ReleaseTarget::parse(&name).ok_or_else(|| ReleaseError::UnknownPlatform {
-                        package: package.to_owned(),
-                        platform: name,
-                    })?;
-                if !platforms.contains(&platform) {
-                    platforms.push(platform);
-                }
-            }
-            Ok(platforms)
-        }
-    }
-}
-
-fn optional_platforms(
-    package: &str,
-    names: Vec<String>,
-    platforms: &[ReleaseTarget],
-) -> Result<Vec<ReleaseTarget>, ReleaseError> {
-    if names.is_empty() {
-        return Ok(Vec::new());
-    }
-    let optional = self::platforms(package, Some(names))?;
-    if let Some(platform) = optional
-        .iter()
-        .find(|platform| !platforms.contains(platform))
-    {
-        return Err(FamilyError::OptionalPlatformNotBuilt {
-            package: package.to_owned(),
-            platform: platform.file_suffix(),
-        }
-        .into());
-    }
-    if platforms.iter().all(|platform| optional.contains(platform)) {
-        return Err(FamilyError::EveryPlatformOptional {
-            package: package.to_owned(),
-        }
-        .into());
-    }
-    Ok(optional)
-}
-
 fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
     refuse_expressions("binaries.package", &[&raw.package])?;
     let bin = raw.bin.unwrap_or_else(|| raw.package.clone());
@@ -347,6 +323,7 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         BinaryFormat::Archive => Libc::Musl,
         BinaryFormat::Raw => Libc::Gnu,
     });
+    let build_setup = build_setup(&raw.package, raw.build_setup, &platforms, libc)?;
     if raw.target == Some(Libc::Musl) && platforms.iter().all(|platform| !platform.is_linux()) {
         return Err(ReleaseError::MuslNeedsLinux {
             package: raw.package,
@@ -394,5 +371,6 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         asset_name: raw.asset_name,
         macos_deployment_target,
         macos_runner: raw.macos_runner,
+        build_setup,
     })
 }

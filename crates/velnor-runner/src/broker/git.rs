@@ -121,6 +121,14 @@ pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsStri
     env
 }
 
+fn held_lock() -> Stdio {
+    HELD_LOCK
+        .try_with(|lock| lock.try_clone())
+        .ok()
+        .and_then(Result::ok)
+        .map_or_else(Stdio::null, Stdio::from)
+}
+
 struct Leader {
     child: Child,
     group: Pid,
@@ -152,17 +160,22 @@ fn wait_for_exit(leader: Pid) -> Result<Option<i32>, Errno> {
 
 impl Leader {
     fn spawn(args: &[String], env: &[(OsString, OsString)], pipes: Pipes) -> Result<Self> {
-        let held = HELD_LOCK
-            .try_with(|lock| lock.try_clone())
-            .ok()
-            .and_then(Result::ok)
-            .map_or_else(Stdio::null, Stdio::from);
+        let held = held_lock();
         let (stdin, stdout) = match pipes {
             Pipes::Discard => (held, Stdio::null()),
             Pipes::Capture { feed: false } => (held, Stdio::piped()),
             Pipes::Capture { feed: true } => (Stdio::piped(), Stdio::piped()),
             Pipes::Update => (Stdio::piped(), held),
         };
+        Self::launch(args, env, stdin, stdout)
+    }
+
+    fn launch(
+        args: &[String],
+        env: &[(OsString, OsString)],
+        stdin: Stdio,
+        stdout: Stdio,
+    ) -> Result<Self> {
         let mut command = Command::new("git");
         let child = isolate(&mut command)
             .args(args)
@@ -255,6 +268,26 @@ pub(super) async fn git(args: &[String], env: &[(OsString, OsString)]) -> Result
     let out = leader.finish("").await?;
     if !out.succeeded {
         bail!("git {}: {}", args.join(" "), out.stderr);
+    }
+    Ok(())
+}
+
+pub(super) async fn pipe(
+    from: &[String],
+    to: &[String],
+    to_env: &[(OsString, OsString)],
+) -> Result<()> {
+    let mut source = Leader::spawn(from, &[], Pipes::Capture { feed: false })?;
+    let stdout = source.child.stdout.take().context("git has no stdout")?;
+    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), held_lock())?;
+    let (read, wrote) = tokio::join!(source.finish(""), sink.finish(""));
+    let wrote = wrote?;
+    if !wrote.succeeded {
+        bail!("git {}: {}", to.join(" "), wrote.stderr);
+    }
+    let read = read?;
+    if !read.succeeded {
+        bail!("git {}: {}", from.join(" "), read.stderr);
     }
     Ok(())
 }

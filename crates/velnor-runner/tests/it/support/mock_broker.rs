@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::Arc;
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -15,6 +16,8 @@ use super::mock_github::{
 use super::{Reply, TestServer};
 
 const POLL_STALL: Duration = Duration::from_secs(30);
+
+pub(super) type HeldSessions = Arc<Mutex<HashSet<&'static str>>>;
 
 fn timespan(timeout: Duration) -> String {
     let seconds = timeout.as_secs();
@@ -58,6 +61,7 @@ fn exchange_reply(tokens: OAuthTokens, number: usize) -> Reply {
         OAuthTokens::StaleThenFails(status) if number > 0 => Reply::status(status),
         OAuthTokens::StaleThenFails(_) => token_reply(STALE_OAUTH_TOKEN),
         OAuthTokens::HangsUpAfterSignIn if number == 1 => Reply::hangup(),
+        OAuthTokens::Slow(delay) => token_reply(OAUTH_TOKEN).after(delay),
         OAuthTokens::UnavailableFirst(count) if number < count => Reply::status(503),
         OAuthTokens::UnavailableAfterSignIn(count) if (1..=count).contains(&number) => {
             Reply::status(503)
@@ -129,9 +133,16 @@ fn mount_acknowledge(server: &TestServer, acknowledge: Acknowledge) -> Result<()
     })
 }
 
-fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
+fn mount_session(
+    server: &TestServer,
+    create: SessionCreate,
+    close_delay: Duration,
+) -> Result<HeldSessions> {
     let attempts = AtomicUsize::new(0);
     let created = AtomicUsize::new(0);
+    let held = HeldSessions::default();
+    let holder = Arc::clone(&held);
+    let ledger = Arc::clone(&held);
     server.respond("POST", "/broker/session", move |_| {
         let attempt = attempts.fetch_add(1, Ordering::SeqCst);
         let conflict = || {
@@ -164,14 +175,20 @@ fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
                 };
             }
             SessionCreate::Created
+            | SessionCreate::Slow(_)
             | SessionCreate::ConflictsFirst(_)
             | SessionCreate::Fails { .. } => {}
         }
+        let delay = match create {
+            SessionCreate::Slow(delay) => delay,
+            _ => Duration::ZERO,
+        };
         let created = if created.fetch_add(1, Ordering::SeqCst) == 0 {
             SESSION_ID
         } else {
             RECREATED_SESSION_ID
         };
+        holder.lock().unwrap_or_else(PoisonError::into_inner).insert(created);
         Reply::json(
             200,
             &json!({
@@ -180,10 +197,23 @@ fn mount_session(server: &TestServer, create: SessionCreate) -> Result<()> {
                 "agent": {"id": 42, "name": "velnor-test"},
             }),
         )
+        .after(delay)
     })?;
-    server.respond("DELETE", "/broker/session", |seen| {
-        Reply::status(if is_stale(seen) { 401 } else { 204 })
-    })
+    server.respond("DELETE", "/broker/session", move |seen| {
+        let status = if is_stale(seen) {
+            401
+        } else if seen.query("sessionId").is_some_and(|id| {
+            held.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(id)
+        }) {
+            204
+        } else {
+            404
+        };
+        Reply::status(status).after(close_delay)
+    })?;
+    Ok(ledger)
 }
 
 fn busy_script(
@@ -203,8 +233,12 @@ fn busy_script(
     }
 }
 
-pub(super) fn mount_broker(server: &TestServer, base: &str, behavior: &Behavior) -> Result<()> {
-    mount_session(server, behavior.session)?;
+pub(super) fn mount_broker(
+    server: &TestServer,
+    base: &str,
+    behavior: &Behavior,
+) -> Result<HeldSessions> {
+    let held = mount_session(server, behavior.session, behavior.close_delay)?;
     mount_acknowledge(server, behavior.acknowledge)?;
     let kind = |name: &str| match behavior.message_types {
         MessageTypes::Lowercase => name.to_lowercase(),
@@ -277,5 +311,6 @@ pub(super) fn mount_broker(server: &TestServer, base: &str, behavior: &Behavior)
             }
             _ => Reply::status(400),
         }
-    })
+    })?;
+    Ok(held)
 }

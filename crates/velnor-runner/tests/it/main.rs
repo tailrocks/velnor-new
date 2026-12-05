@@ -10,6 +10,8 @@ mod commands;
 mod conditions;
 #[path = "exec_defaults.rs"]
 mod defaults;
+#[path = "exec_disabled.rs"]
+mod disabled;
 #[path = "exec_drain.rs"]
 mod drain;
 #[path = "exec_builder.rs"]
@@ -105,6 +107,7 @@ mod lifecycle_renew;
 mod lifecycle_report;
 mod lifecycle_session;
 mod lifecycle_session_create;
+mod lifecycle_session_shutdown;
 mod lifecycle_started;
 mod lifecycle_support;
 mod lifecycle_timespan;
@@ -176,6 +179,7 @@ mod native_checkout_mirror_files;
 mod native_checkout_mirror_owned;
 mod native_checkout_mirror_refs;
 mod native_checkout_packed;
+mod native_checkout_packed_repair;
 mod native_checkout_preflight;
 mod native_checkout_quarantine;
 mod native_checkout_redirect;

@@ -114,7 +114,7 @@ pub fn release_ruleset(view: &RepoView) -> Result<String, GenerateError> {
         return Err(GenerateError::NoReleaseConfig);
     }
     let plan = read_plan(&release_files(view, None)?)?;
-    Ok(ruleset_json(&plan))
+    ruleset_json(&plan).map_err(|error| GenerateError::RulesetNeedsDefaultApp { slug: error.slug })
 }
 
 pub fn release_ruleset_drift(view: &RepoView, live: &str) -> Result<Vec<String>, GenerateError> {
@@ -122,7 +122,8 @@ pub fn release_ruleset_drift(view: &RepoView, live: &str) -> Result<Vec<String>,
         return Err(GenerateError::NoReleaseConfig);
     }
     let plan = read_plan(&release_files(view, None)?)?;
-    Ok(ruleset_drift(&plan, live))
+    ruleset_drift(&plan, live)
+        .map_err(|error| GenerateError::RulesetNeedsDefaultApp { slug: error.slug })
 }
 
 struct Reality<'a> {
@@ -268,6 +269,8 @@ fn release_files(
         cargo_configs,
         toolchain_files,
         symlinks: view.symlinks.iter().map(ToString::to_string).collect(),
+        gitlinks: view.gitlinks.iter().map(ToString::to_string).collect(),
+        git_tracked_paths: Some(view.tracked_paths.iter().map(ToString::to_string).collect()),
         rust_metadata: (!view.rust_metadata.is_empty()).then(|| view.rust_metadata.clone()),
         bin_targets: reality.map(|known| bin_targets(known.facts)),
         tracked_paths: reality.map(|_| {

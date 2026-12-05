@@ -12,6 +12,7 @@ const PAGE: usize = 100;
 
 pub fn recover(
     github: &dyn GitHub,
+    drafts: &dyn GitHub,
     repo: &Repo,
     app: &PlainName,
     expected: &BTreeMap<String, String>,
@@ -29,7 +30,7 @@ pub fn recover(
             continue;
         }
         if releases.is_none() {
-            releases = Some(pages(github, "releases", |page| {
+            releases = Some(pages(drafts, "releases", |page| {
                 format!("/repos/{repo}/releases?per_page={PAGE}&page={page}")
             })?);
         }
