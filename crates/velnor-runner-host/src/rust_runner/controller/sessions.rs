@@ -32,6 +32,7 @@ pub(super) type OpenSession = (github::Admin, i64, String, CloseHistory);
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Cause {
     NotFound,
+    Uncertain,
     Failed,
 }
 

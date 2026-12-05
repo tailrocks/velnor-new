@@ -196,7 +196,7 @@ pub(super) fn close_session(
         ),
         Err(SessionError::Uncertain) => held(
             CloseHistory::MaybeApplied,
-            Cause::Failed,
+            Cause::Uncertain,
             map_listen(SessionError::Uncertain).into(),
         ),
         Err(error) => held(history, Cause::Failed, map_listen(error).into()),
