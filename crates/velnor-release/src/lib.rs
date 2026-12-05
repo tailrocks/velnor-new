@@ -72,5 +72,6 @@ pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc};
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};
 pub use zigbuild_tools::{
-    ZIGBUILD_TOOLS, ZigbuildTool, ZigbuildTools, ZigbuildToolsError, is_exact_version,
+    ToolKeyRefusal, ZIGBUILD_TOOLS, ZigbuildTool, ZigbuildTools, ZigbuildToolsError, accepted_keys,
+    accepted_tool_key, is_exact_version,
 };

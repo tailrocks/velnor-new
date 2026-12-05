@@ -115,6 +115,7 @@ pub(super) fn step_body(
         StepKind::SayDraftFailed => crate::draft_steps::say_draft_failed(),
         StepKind::FailOnDraftRun => crate::draft_steps::fail_on_draft(),
         StepKind::ClearRunLabel => crate::draft_steps::clear_run_label(),
+        StepKind::CarryRequiredVerdict(check) => crate::carry_steps::carry_required_verdict(check),
         StepKind::UploadCargoLog => upload_cargo_log(),
         StepKind::Verdict {
             spec,

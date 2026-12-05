@@ -15,6 +15,7 @@ use time::{Date, Duration, Month, OffsetDateTime, PrimitiveDateTime, Time};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use super::exec_builder::{bounded, finished_within};
 use super::exec_support::{Ran, Scratch, run_path_env};
 
 const HANG_GUARD: StdDuration = StdDuration::from_secs(300);
@@ -136,6 +137,20 @@ pub(crate) fn run_job_env(
 ) -> Result<Ran> {
     let path = write_job(scratch, name, results_url, inputs, env)?;
     run_path_env(&path, scratch, env.process, env.tz)
+}
+
+pub(crate) fn run_job_env_within(
+    scratch: &Scratch,
+    name: &str,
+    results_url: &str,
+    inputs: &[(&str, &str)],
+    env: Env<'_>,
+    limit: StdDuration,
+) -> Result<Ran> {
+    let path = write_job(scratch, name, results_url, inputs, env)?;
+    let mut command = bounded(scratch, &path);
+    command.envs(env.process.iter().copied());
+    finished_within(command, limit)
 }
 
 pub(crate) struct Running {
