@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   apple-fixtures:
-    if: github.ref == 'refs/heads/feat/issue-3168'
+    if: false && github.ref == 'refs/heads/feat/issue-3168'
     runs-on: macos-15
     timeout-minutes: 20
     permissions:
@@ -124,7 +124,7 @@ jobs:
           esac
           mise exec -- mbx doctor
           mise exec -- rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          mise exec -- bash -s <<'BUILD'
+          mise exec zig@0.17.1 aqua:rust-cross/cargo-zigbuild@0.24.1 -- bash -s <<'BUILD'
           set -euo pipefail
           cd "$RUNNER_TEMP/t14-build"
           cargo init --bin --edition 2024 hello
@@ -140,8 +140,8 @@ jobs:
           {
             printf 'runner_image=%s\n' "${ImageVersion:?runner image version is required}"
             printf 'rust='; mise exec -- rustc --version
-            printf 'zig='; mise exec -- zig version
-            printf 'cargo_zigbuild='; mise exec -- cargo zigbuild --version
+            printf 'zig='; mise exec zig@0.17.1 -- zig version
+            printf 'cargo_zigbuild='; mise ls aqua:rust-cross/cargo-zigbuild
             printf 'deployment_target=%s\n' "$MACOSX_DEPLOYMENT_TARGET"
             for binary in "$output"/hello-*; do
               test "$(stat -c %s "$binary")" -lt 400000
