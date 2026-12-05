@@ -89,9 +89,7 @@ pub use crate::image::{
     ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,
 };
 pub use crate::image_boundary::check_image_boundary;
-pub use crate::mise_digest::{
-    MISE_BINARIES, MiseBinary, UnknownMiseVersion, mise_binary, mise_sha256_input,
-};
+pub use crate::mise_digest::mise_sha256_input;
 pub(crate) use crate::permission_yaml::permission_pairs;
 pub use crate::pinned_actions::{
     ACTIONS_CACHE, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, DOCKER_SETUP_BUILDX,
@@ -108,6 +106,7 @@ pub use crate::rules::{
 };
 use crate::workflow::ShellcheckMarks;
 use std::collections::BTreeMap;
+pub use velnor_model::{MISE_BINARIES, MiseBinary, UnknownMiseVersion, mise_binary};
 use velnor_model::{RepoPath, WORKFLOW_PATH, WorkflowPlan};
 
 pub use velnor_model::{Owner, VELNOR_GEN_MARKER, lf_normalized, owner_of, seal};

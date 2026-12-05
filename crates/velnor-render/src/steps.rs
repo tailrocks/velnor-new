@@ -33,7 +33,6 @@ pub(crate) const DOWNLOAD_ARTIFACT: &str =
 pub(crate) const ATTEST_BUILD_PROVENANCE: &str =
     "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8";
 
-pub(crate) const MISE_VERSION: &str = "2026.11.10";
 #[path = "chained_save.rs"]
 mod chained_save;
 #[path = "steps_body.rs"]
@@ -55,7 +54,7 @@ pub(crate) fn rendered_job(
     plan: &WorkflowPlan,
     mise: Option<&crate::MiseBinary>,
 ) -> RenderedJob {
-    let mise_version = mise.map_or(MISE_VERSION, |pin| pin.version);
+    let mise_version = mise.map_or(velnor_model::MISE_VERSION, |pin| pin.version);
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
