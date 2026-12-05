@@ -306,25 +306,6 @@ impl World {
         Ok(())
     }
 
-    fn heartbeat(&self) -> Option<Value> {
-        let text = std::fs::read_to_string(self.state.join("rust-runner-controller.json")).ok()?;
-        serde_json::from_str(&text).ok()
-    }
-
-    pub(super) fn heartbeat_ms(&self) -> Option<u64> {
-        self.heartbeat()?["updated_unix_ms"].as_u64()
-    }
-
-    pub(super) fn heartbeat_hash(&self) -> Option<String> {
-        self.heartbeat()?["config_sha256"]
-            .as_str()
-            .map(str::to_owned)
-    }
-
-    pub(super) fn heartbeat_phase(&self) -> Option<String> {
-        self.heartbeat()?["phase"].as_str().map(str::to_owned)
-    }
-
     pub(super) fn terminate(&self) -> TestResult<()> {
         let child = self.child.as_ref().ok_or("no controller child")?;
         Command::new("kill")
