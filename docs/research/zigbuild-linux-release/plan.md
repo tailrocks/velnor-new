@@ -58,8 +58,8 @@ GEN_SHA_DERIVED=$(gh api graphql -f query="{repository(owner:\"tailrocks\",name:
 The handoff is that commit and the `.github/workflows/release.yml` that the generator renders at it. Check both:
 
 ```sh
-git -C "$ROOT" merge-base --is-ancestor "$GEN_SHA_DERIVED" origin/main
-test "$(git -C "$ROOT" grep -h -c -e '-- cargo zigbuild ' "$GEN_SHA_DERIVED" -- .github/workflows/release.yml)" = 4
+git -C "$ROOT" merge-base --is-ancestor "$GEN_SHA_DERIVED" origin/main || exit 1
+test "$(git -C "$ROOT" grep -h -c -e '-- cargo zigbuild ' "$GEN_SHA_DERIVED" -- .github/workflows/release.yml)" = 4 || exit 1
 ```
 
 At `GEN_SHA`, the generator renders four lines that run `cargo zigbuild`, one for each of the jobs `build-velnor-ci-linux-x64`, `build-velnor-ci-linux-arm64`, `build-velnor-gen-linux-x64` and `build-velnor-gen-linux-arm64`. The generator renders one build job for each binary and architecture. The lab release has one binary, `app`, so it holds two such lines (measurement 3 checks that count).
@@ -73,6 +73,8 @@ This plan assumes the state that t15qp leaves and t15q uses. After t15qp merges,
 There is no retry in this plan. A failed attempt keeps its tag, because the lab tag ruleset forbids updating or deleting tags. It also keeps its evidence and its `Verdict: FAIL`. A corrected qualification uses the next unused lab patch version and its own tag, from the Owner task that the manager files.
 
 ## Measurements
+
+Every command block in this plan runs as a bash script under `set -euo pipefail`. Each check command also ends in `|| exit 1`, so a failed check stops the script with a non-zero status.
 
 Each measurement writes one evidence file in `$EVID`. The file holds one JSON object with these keys:
 
@@ -89,20 +91,41 @@ A run whose `run_attempt` is above 1 was rerun. The plan judges attempt 1 only, 
 Confirm that the tag ref exists exactly. The result must be `refs/tags/lab-zigbuild-linux-v0.0.0`:
 
 ```sh
-gh api "repos/tailrocks/velnor-lab/git/ref/tags/$RELEASE_TAG" --jq .ref
+test "$(gh api "repos/tailrocks/velnor-lab/git/ref/tags/$RELEASE_TAG" --jq .ref)" = "refs/tags/$RELEASE_TAG" || exit 1
 ```
 
-Poll the `release.yml` run list until one run has `head_branch` equal to the tag, or until 600 seconds pass after the tag ref is confirmed. A timeout is recorded as `Verdict: FAIL` with the reason `no matching run observed by the deadline`.
+Poll the `release.yml` run list until one run has `head_branch` equal to the tag. The poll stops after 600 seconds, which is `DISCOVERY_SECONDS`. A timeout is recorded as `Verdict: FAIL` with the reason `no matching run observed by the deadline`.
 
 ```sh
-gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/workflows/424751341/runs?event=push&per_page=100" > "$EVID/api/release-runs.json"
-RUN_ID=$(jq -r --arg t "$RELEASE_TAG" '[.[].workflow_runs[] | select(.head_branch == $t)] | if length == 1 then .[0].id else error("expected one run for the tag") end' "$EVID/api/release-runs.json")
-gh api "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID" > "$EVID/api/run.json"
-gh api "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID/attempts/1" > "$EVID/api/run-attempt.json"
-gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" > "$EVID/api/run-jobs.json"
+DEADLINE=$(( $(date +%s) + 600 ))
+while :; do
+  gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/workflows/424751341/runs?event=push&per_page=100" > "$EVID/api/release-runs.json" || exit 1
+  if [ "$(jq --arg t "$RELEASE_TAG" '[.[].workflow_runs[] | select(.head_branch == $t)] | length' "$EVID/api/release-runs.json")" -ge 1 ]; then break; fi
+  [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "no matching run observed by the deadline" >&2; exit 1; }
+  sleep 15
+done
+RUN_ID=$(jq -r --arg t "$RELEASE_TAG" '[.[].workflow_runs[] | select(.head_branch == $t)] | if length == 1 then .[0].id else error("expected one run for the tag") end' "$EVID/api/release-runs.json") || exit 1
 ```
 
-Pass requires `jq -e '.run_attempt == 1' "$EVID/api/run.json"` and `jq -e --arg sha "$SHA" '.head_sha == $sha' "$EVID/api/run-attempt.json"`.
+Wait until the run has `status` `completed`. The wait stops after 600 seconds. A timeout is recorded as `Verdict: FAIL` with the reason `run did not complete by the deadline`. The three evidence files below are saved only after the run completes:
+
+```sh
+DEADLINE=$(( $(date +%s) + 600 ))
+until [ "$(gh api "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID" --jq .status)" = completed ]; do
+  [ "$(date +%s)" -lt "$DEADLINE" ] || { echo "run did not complete by the deadline" >&2; exit 1; }
+  sleep 15
+done
+gh api "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID" > "$EVID/api/run.json" || exit 1
+gh api "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID/attempts/1" > "$EVID/api/run-attempt.json" || exit 1
+gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/runs/$RUN_ID/attempts/1/jobs?per_page=100" > "$EVID/api/run-jobs.json" || exit 1
+```
+
+Pass requires `jq -e '.run_attempt == 1' "$EVID/api/run.json"` and `jq -e --arg sha "$SHA" '.head_sha == $sha' "$EVID/api/run-attempt.json"`:
+
+```sh
+jq -e '.run_attempt == 1' "$EVID/api/run.json" || exit 1
+jq -e --arg sha "$SHA" '.head_sha == $sha' "$EVID/api/run-attempt.json" || exit 1
+```
 
 Wall seconds are the description `(updated_at - run_started_at)` of the attempt-1 response:
 
@@ -130,9 +153,11 @@ gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/runs/$CI_PR_RUN/at
 gh api --paginate --slurp "repos/tailrocks/velnor-lab/actions/runs/$CI_PUSH_RUN/attempts/1/jobs?per_page=100" > "$EVID/api/ci-push-jobs.json"
 jq -r '.[].jobs[] | select(.name == "Required") | [.name, .conclusion] | @tsv' "$EVID/api/ci-pr-jobs.json"
 jq -r '.[].jobs[] | select(.name == "Required") | [.name, .conclusion] | @tsv' "$EVID/api/ci-push-jobs.json"
+jq -e --arg id "$CI_PR_RUN" '[.[].workflow_runs[] | select((.id | tostring) == $id) | .run_attempt] == [1]' "$EVID/api/ci-pr-runs.json" || exit 1
+jq -e --arg id "$CI_PUSH_RUN" '[.[].workflow_runs[] | select((.id | tostring) == $id) | .run_attempt] == [1]' "$EVID/api/ci-push-runs.json" || exit 1
 ```
 
-Pass requires exactly one `Required` row in each file, with conclusion `success`. Each run must also have `run_attempt` equal to 1.
+Pass requires exactly one `Required` row in each file, with conclusion `success`. Each run must also have `run_attempt` equal to 1, which the last two commands check.
 
 ### 3. Release workflow at the tag SHA: `m3-release-workflow.json`
 
@@ -150,11 +175,12 @@ Pass requires exactly four rows from the second command:
 - `verify-family` with conclusion `success`; and
 - `publish-family` with conclusion `success`.
 
-The workflow file at `SHA` holds exactly two lines that run `cargo zigbuild` and no line that runs `cargo build`. The pattern `run: cargo build` has no trailing space, so it also matches a bare `run: cargo build` at the end of a line:
+The workflow file at `SHA` holds exactly two lines that run `cargo zigbuild` and no `cargo build` text. The first check is the literal pattern `run: cargo build`, which has no trailing space, so it also matches a bare `run: cargo build` at the end of a line. The second check matches `cargo build` anywhere in the file. It covers the quoted form `run: '... -- cargo build ...'` and any multi-line `run:` value:
 
 ```sh
-test "$(git -C "$LAB" show "$SHA:.github/workflows/release.yml" | grep -c -F -- '-- cargo zigbuild ')" = 2
-test "$(git -C "$LAB" show "$SHA:.github/workflows/release.yml" | grep -c -F -- 'run: cargo build')" = 0
+test "$(git -C "$LAB" show "$SHA:.github/workflows/release.yml" | grep -c -F -- '-- cargo zigbuild ')" = 2 || exit 1
+test "$(git -C "$LAB" show "$SHA:.github/workflows/release.yml" | grep -c -F -- 'run: cargo build')" = 0 || exit 1
+test "$(git -C "$LAB" show "$SHA:.github/workflows/release.yml" | grep -c -F -- 'cargo build')" = 0 || exit 1
 ```
 
 ### 4. Published release: `m4-release.json`
@@ -172,9 +198,9 @@ Download the four assets into `$D`, then check the tag ref and `COMMIT`:
 
 ```sh
 gh release download "$RELEASE_TAG" --repo tailrocks/velnor-lab --dir "$D"
-test "$(gh api "repos/tailrocks/velnor-lab/git/ref/tags/$RELEASE_TAG" --jq .ref)" = "refs/tags/$RELEASE_TAG"
-test "$(cat "$D/COMMIT")" = "$SHA"
-test "$(gh api "repos/tailrocks/velnor-lab/pulls/$LAB_PR" --jq .merge_commit_sha)" = "$SHA"
+test "$(gh api "repos/tailrocks/velnor-lab/git/ref/tags/$RELEASE_TAG" --jq .ref)" = "refs/tags/$RELEASE_TAG" || exit 1
+test "$(cat "$D/COMMIT")" = "$SHA" || exit 1
+test "$(gh api "repos/tailrocks/velnor-lab/pulls/$LAB_PR" --jq .merge_commit_sha)" = "$SHA" || exit 1
 ```
 
 The tag ref must be `refs/tags/lab-zigbuild-linux-v0.0.0` exactly. The content of `COMMIT` must equal `SHA`, and `SHA` must be the squash-merge commit of `LAB_PR`.
@@ -185,8 +211,8 @@ Verify the provenance attestation of each asset in `$D`. Stop at the first comma
 
 ```sh
 for f in COMMIT SHA256SUMS app-x86_64-unknown-linux-musl.tar.gz app-aarch64-unknown-linux-musl.tar.gz; do
-  gh attestation verify "$D/$f" --repo tailrocks/velnor-lab --signer-workflow tailrocks/velnor-lab/.github/workflows/release.yml --source-ref "refs/tags/$RELEASE_TAG" --format json > "$EVID/api/attestation-$f.json"
-  jq -e --arg u "https://github.com/tailrocks/velnor-lab/actions/runs/$RUN_ID/attempts/1" 'length >= 1 and all(.[]; .verificationResult.signature.certificate.runInvocationURI == $u)' "$EVID/api/attestation-$f.json"
+  gh attestation verify "$D/$f" --repo tailrocks/velnor-lab --signer-workflow tailrocks/velnor-lab/.github/workflows/release.yml --source-ref "refs/tags/$RELEASE_TAG" --format json > "$EVID/api/attestation-$f.json" || exit 1
+  jq -e --arg u "https://github.com/tailrocks/velnor-lab/actions/runs/$RUN_ID/attempts/1" 'length >= 1 and all(.[]; .verificationResult.signature.certificate.runInvocationURI == $u)' "$EVID/api/attestation-$f.json" || exit 1
 done
 ```
 
@@ -195,10 +221,10 @@ Pass requires every asset to exit 0 and every `jq -e` to exit 0. The `runInvocat
 The authenticated `SHA256SUMS` is the `SHA256SUMS` file whose attestation verified above, so its digests come from the signed release. Check its lines in `$D`:
 
 ```sh
-test "$(grep -c '' "$D/SHA256SUMS")" = 3
-test "$(grep -Ev -c '^[0-9a-f]{64}  (COMMIT|app-(aarch64|x86_64)-unknown-linux-musl\.tar\.gz)$' "$D/SHA256SUMS")" = 0
-test "$(cut -c 67- "$D/SHA256SUMS" | LC_ALL=C sort | paste -sd ' ' -)" = "COMMIT app-aarch64-unknown-linux-musl.tar.gz app-x86_64-unknown-linux-musl.tar.gz"
-(cd "$D" && shasum -a 256 --strict -c SHA256SUMS)
+test "$(grep -c '' "$D/SHA256SUMS")" = 3 || exit 1
+test "$(grep -Ev -c '^[0-9a-f]{64}  (COMMIT|app-(aarch64|x86_64)-unknown-linux-musl\.tar\.gz)$' "$D/SHA256SUMS")" = 0 || exit 1
+test "$(cut -c 67- "$D/SHA256SUMS" | LC_ALL=C sort | paste -sd ' ' -)" = "COMMIT app-aarch64-unknown-linux-musl.tar.gz app-x86_64-unknown-linux-musl.tar.gz" || exit 1
+(cd "$D" && shasum -a 256 --strict -c SHA256SUMS) || exit 1
 ```
 
 The first command checks that the file has three lines. The second checks that every line matches the pattern. The third checks the uniqueness of the names: the names in column 67 onward, sorted under `LC_ALL=C`, must equal the three expected names, each once. The fourth checks the digests of the attested archives and `COMMIT`.
@@ -220,7 +246,7 @@ Each `readelf` runs and must succeed before its output is tested, so an inspecti
 Verdict is PASS only when all of these hold. Each clause names the evidence file that shows it.
 
 1. `Required` of the lab's generated `ci.yml` succeeded on the lab pull request head and, in a `push` run, on the exact squash-merge SHA of that pull request, judged on the jobs of that run's attempt, not on the overall run conclusion (`m2-required.json`).
-2. Attempt 1 of the `release.yml` tag-push run for `lab-zigbuild-linux-v0.0.0` at that SHA is a success, with its two `build-app-linux-*` jobs (`linux-x64` on `ubuntu-24.04`, `linux-arm64` on `ubuntu-24.04-arm`, non-null runner IDs) successful and the workflow at that SHA holding exactly two lines where `-- cargo zigbuild` is followed by a space, and no `run: cargo build` line, and `verify-family` and `publish-family` successful (`m1-run.json`, `m3-release-workflow.json`).
+2. Attempt 1 of the `release.yml` tag-push run for `lab-zigbuild-linux-v0.0.0` at that SHA is a success, with its two `build-app-linux-*` jobs (`linux-x64` on `ubuntu-24.04`, `linux-arm64` on `ubuntu-24.04-arm`, non-null runner IDs) successful and the workflow at that SHA holding exactly two lines where `-- cargo zigbuild` is followed by a space, and no `run: cargo build` line and no other `cargo build` text in that file (both checks of measurement 3), and `verify-family` and `publish-family` successful (`m1-run.json`, `m3-release-workflow.json`).
 3. The published release holds exactly `app-x86_64-unknown-linux-musl.tar.gz`, `app-aarch64-unknown-linux-musl.tar.gz`, `SHA256SUMS` and `COMMIT`. The tag and `COMMIT` resolve to the SHA (`m4-release.json`).
 4. Every asset has a verified provenance attestation whose certificate run invocation URI is `https://github.com/tailrocks/velnor-lab/actions/runs/<RUN_ID>/attempts/1`. Every line of the authenticated `SHA256SUMS` matches `^[0-9a-f]{64}  (COMMIT|app-(aarch64|x86_64)-unknown-linux-musl\.tar\.gz)$`, the three expected names appear exactly once (sorted under `LC_ALL=C`), and `shasum -a 256 --strict -c SHA256SUMS` succeeds in `$D` (`m5-attestations.json`).
 5. The archive of each architecture holds exactly one regular executable member `app` that is an ELF of the expected machine and of type `EXEC` or `DYN`, with a nonzero entry point, an executable `LOAD` segment, no `INTERP` and no `NEEDED` (`m6-elf.json`).
@@ -243,9 +269,9 @@ Check the fields in this plan with this command, run from `$ROOT`:
 ```sh
 P="$ROOT/docs/research/zigbuild-linux-release/plan.md"
 for kv in 'GEN_SHA=53c547fd9ae7cb16a8c58d3773554026937b6d63' 'TAG=lab-zigbuild-linux-v0.0.0' 'ATTEMPT=1' 'DISCOVERY_SECONDS=600'; do
-  test "$(grep -E "^${kv%%=*}=" "$P")" = "$kv"
+  test "$(grep -E "^${kv%%=*}=" "$P")" = "$kv" || exit 1
 done
-test "$GEN_SHA_DERIVED" = 53c547fd9ae7cb16a8c58d3773554026937b6d63
+test "$GEN_SHA_DERIVED" = 53c547fd9ae7cb16a8c58d3773554026937b6d63 || exit 1
 ```
 
 The plan contains no verdict.
