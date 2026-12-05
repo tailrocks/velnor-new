@@ -157,14 +157,14 @@ fn below_0_1_125_the_tools_cache_paths_are_the_two_directories() -> TestResult {
 }
 
 #[test]
-fn without_a_helper_pin_the_tools_cache_paths_are_the_two_directories() -> TestResult {
+fn an_unusable_helper_pin_never_renders_the_cargo_proxies() -> TestResult {
     for shape in SHAPES {
-        let rendered = rendered(shape, None)?;
-        assert!(!rendered.sites.is_empty(), "{shape:?}");
-        for site in &rendered.sites {
-            assert_eq!(site.paths, STANDARD, "{shape:?} {site:?}");
+        assert!(rendered(shape, None).is_err(), "{shape:?}");
+        for pin in ["latest", "0.1", "0.1.x"] {
+            if let Ok(rendered) = rendered(shape, Some(pin)) {
+                assert!(!rendered.text.contains(".cargo/bin"), "{pin} {shape:?}");
+            }
         }
-        assert!(!rendered.text.contains(".cargo/bin"), "{shape:?}");
     }
     Ok(())
 }
