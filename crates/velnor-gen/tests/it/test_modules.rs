@@ -188,6 +188,7 @@ mod mbx_reports;
 mod merge_group_build_inputs;
 mod merge_group_check;
 mod metadata_file;
+mod mise_env;
 mod mise_identity;
 mod mise_install;
 mod mise_names;
