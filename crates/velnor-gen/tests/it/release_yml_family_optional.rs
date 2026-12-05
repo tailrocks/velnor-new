@@ -52,7 +52,10 @@ fn an_optional_build_cannot_fail_the_run_and_a_required_one_still_can() -> TestR
     let tree = rendered()?;
     for id in ["build-app-macos-arm64", "build-tools-macos-arm64"] {
         let build = job(&tree, id)?;
-        assert_eq!(build.get("runs-on").and_then(Node::text), Some("macos-15"));
+        assert_eq!(
+            build.get("runs-on").and_then(Node::text),
+            Some("ubuntu-24.04")
+        );
         assert_eq!(
             build.get("continue-on-error").and_then(Node::text),
             Some("true"),
@@ -136,10 +139,10 @@ fn the_checksums_list_an_optional_file_only_when_it_exists() -> TestResult {
         .into_iter()
         .filter(|run| run.contains(" > SHA256SUMS"))
         .collect();
-    assert_eq!(required.len(), 2);
+    assert_eq!(required.len(), 1);
     for run in &required {
         assert!(
-            run.contains("app-x86_64-unknown-linux-musl.tar.gz"),
+            run.starts_with("sha256sum ") && run.contains("app-x86_64-unknown-linux-musl.tar.gz"),
             "{run}"
         );
         assert!(!run.contains("apple-darwin"), "{run}");

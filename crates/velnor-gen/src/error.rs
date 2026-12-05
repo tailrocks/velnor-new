@@ -61,6 +61,8 @@ pub enum GenerateError {
         runner: String,
     },
     VersionGroupsHelperTooOld(HelperVersion),
+    MachoHelperTooOld(HelperVersion),
+    MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
     Rules(Vec<RuleViolation>),
@@ -151,6 +153,14 @@ impl fmt::Display for GenerateError {
             Self::VersionGroupsHelperTooOld(version) => write!(
                 f,
                 "velnor-ci {version} cannot record the members of a release-plz version_group as one release; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
+            ),
+            Self::MachoHelperTooOld(version) => write!(
+                f,
+                "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+            ),
+            Self::MacosRunnerHelperMissing => write!(
+                f,
+                "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),
