@@ -218,7 +218,13 @@ fn release_yml_run_texts_never_carry_the_app_token_and_release_plz_gets_it_as_gi
         for (id, job) in jobs(&tree)? {
             for step in steps(job) {
                 let run = step.get("run").and_then(Node::text);
-                for needle in ["$GITHUB_TOKEN", "$GIT_TOKEN", "steps.app.outputs.token"] {
+                for needle in [
+                    "$GITHUB_TOKEN",
+                    "${GITHUB_TOKEN}",
+                    "$GIT_TOKEN",
+                    "${GIT_TOKEN}",
+                    "steps.app.outputs.token",
+                ] {
                     assert!(!run.is_some_and(|run| run.contains(needle)), "{id}: {run:?}");
                 }
                 let holders = step.get("env").map_or_default(|env| {

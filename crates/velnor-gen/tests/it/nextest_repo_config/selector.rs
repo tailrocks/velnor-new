@@ -68,7 +68,7 @@ pub(super) fn valid_fallback_config(config: &toml::Table) -> bool {
                 return false;
             };
             has_keys(fallback, &["filter", "slow-timeout"])
-                && valid_timeout(fallback, Some("2s"), Some(1))
+                && valid_timeout(fallback, Some("60s"), Some(1))
                 && entries.iter().enumerate().all(|(index, entry)| {
                     entry.get("slow-timeout").is_none()
                         || index == *fallback_index
@@ -78,7 +78,7 @@ pub(super) fn valid_fallback_config(config: &toml::Table) -> bool {
                             && valid_timeout(entry, Some("400s"), Some(1)))
                         || (index < *fallback_index
                             && filter(entry) == INTEGRATION_FILTER
-                            && valid_timeout(entry, Some("30s"), Some(1)))
+                            && valid_timeout(entry, Some("60s"), Some(1)))
                         || (index < *fallback_index
                             && applicable_timeouts(config, profile).is_some_and(|expected| {
                                 expected
@@ -111,7 +111,7 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
 fn assert_disjoint_selector_controls(parsed: &toml::Table) -> TestResult {
     let selector = "package(=velnor-gen) and binary(=it) and test(=drift::each_generated_header_names_its_own_config)";
     let timeout =
-        toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
+        toml::from_str::<toml::Table>("slow-timeout = { period = \"60s\", terminate-after = 1 }")?
             .remove("slow-timeout")
             .ok_or("missing timeout")?;
     let mut disjoint = parsed.clone();
@@ -139,24 +139,29 @@ fn assert_disjoint_selector_controls(parsed: &toml::Table) -> TestResult {
 }
 
 fn assert_fallback_shape_controls(base: &str, parsed: &toml::Table) -> TestResult {
+    let fallback_entry = format!(
+        "filter = \"{VELNOR_CI_FALLBACK}\"\nslow-timeout = {{ period = \"60s\", terminate-after = 1 }}"
+    );
+    assert_eq!(base.matches(&fallback_entry).count(), 1);
     let missing_termination = base.replace(
-        "slow-timeout = { period = \"2s\", terminate-after = 1 }",
-        "slow-timeout = \"2s\"",
+        &fallback_entry,
+        &format!("filter = \"{VELNOR_CI_FALLBACK}\"\nslow-timeout = \"60s\""),
     );
     assert!(!valid_fallback_config(&toml::from_str(
         &missing_termination
     )?));
-    let fallback_filter = format!("filter = \"{VELNOR_CI_FALLBACK}\"\nslow-timeout");
     let conditional = base.replace(
-        &fallback_filter,
+        &fallback_entry,
         &format!(
-            "filter = \"{VELNOR_CI_FALLBACK}\"\nplatform = 'cfg(target_os = \"linux\")'\nslow-timeout"
+            "filter = \"{VELNOR_CI_FALLBACK}\"\nplatform = 'cfg(target_os = \"linux\")'\nslow-timeout = {{ period = \"60s\", terminate-after = 1 }}"
         ),
     );
     assert!(!valid_fallback_config(&toml::from_str(&conditional)?));
     let behavior_change = base.replace(
-        "slow-timeout = { period = \"2s\", terminate-after = 1 }",
-        "slow-timeout = { period = \"2s\", terminate-after = 1, on-timeout = \"pass\" }",
+        &fallback_entry,
+        &format!(
+            "filter = \"{VELNOR_CI_FALLBACK}\"\nslow-timeout = {{ period = \"60s\", terminate-after = 1, on-timeout = \"pass\" }}"
+        ),
     );
     assert!(!valid_fallback_config(&toml::from_str(&behavior_change)?));
     let mut bad_platform = parsed.clone();
@@ -199,7 +204,7 @@ fn assert_invalid_selector_controls(parsed: &toml::Table) -> TestResult {
     ] {
         let mut candidate = parsed.clone();
         let timeout = toml::from_str::<toml::Table>(
-            "slow-timeout = { period = \"30s\", terminate-after = 1 }",
+            "slow-timeout = { period = \"60s\", terminate-after = 1 }",
         )?
         .remove("slow-timeout")
         .ok_or("missing slow-timeout")?;
@@ -212,7 +217,7 @@ fn assert_invalid_selector_controls(parsed: &toml::Table) -> TestResult {
     }
     let mut changed = parsed.clone();
     let timeout = toml::from_str::<toml::Table>(
-        "slow-timeout = { period = \"30s\", terminate-after = 1, on-timeout = \"pass\" }",
+        "slow-timeout = { period = \"60s\", terminate-after = 1, on-timeout = \"pass\" }",
     )?
     .remove("slow-timeout")
     .ok_or("missing timeout")?;
@@ -252,10 +257,10 @@ pub(super) fn integration_contract_acceptance() -> TestResult {
 
 fn assert_integration_tier_controls(base: &str) -> TestResult {
     for (platform, period, termination, expected) in [
-        (INTEGRATION_PLATFORM, "30s", 1, true),
-        ("cfg(target_os = \"linux\")", "30s", 1, false),
-        (INTEGRATION_PLATFORM, "31s", 1, false),
-        (INTEGRATION_PLATFORM, "30s", 2, false),
+        (INTEGRATION_PLATFORM, "60s", 1, true),
+        ("cfg(target_os = \"linux\")", "60s", 1, false),
+        (INTEGRATION_PLATFORM, "61s", 1, false),
+        (INTEGRATION_PLATFORM, "60s", 2, false),
     ] {
         let mut candidate: toml::Table = toml::from_str(base)?;
         let timeout = toml::from_str::<toml::Table>(&format!(
@@ -279,7 +284,7 @@ fn assert_integration_tier_controls(base: &str) -> TestResult {
 
 fn assert_integration_profile_controls(base: &str) -> TestResult {
     let spaced = format!(
-        "filter = 'package(=velnor-ci) and  binary(=it)'\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}\n"
+        "filter = 'package(=velnor-ci) and  binary(=it)'\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"60s\", terminate-after = 1 }}\n"
     );
     let mut spaced_config: toml::Table = toml::from_str(base)?;
     let mut spaced_entry = toml::from_str::<toml::Table>(&spaced)?;
@@ -310,7 +315,7 @@ fn add_integration_override(config: &mut toml::Table, profile: &str) -> TestResu
         .and_then(toml::Value::as_array_mut)
         .ok_or("missing profile overrides")?;
     let entry = toml::from_str::<toml::Table>(&format!(
-        "filter = \"{INTEGRATION_FILTER}\"\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"30s\", terminate-after = 1 }}"
+        "filter = \"{INTEGRATION_FILTER}\"\nplatform = '{INTEGRATION_PLATFORM}'\nslow-timeout = {{ period = \"60s\", terminate-after = 1 }}"
     ))?;
     overrides.push(toml::Value::Table(entry));
     Ok(())
@@ -318,8 +323,8 @@ fn add_integration_override(config: &mut toml::Table, profile: &str) -> TestResu
 
 fn assert_integration_timeout_controls(base: &str) -> TestResult {
     for timeout in [
-        "period = \"30s\", terminate-after = 1, on-timeout = \"pass\"",
-        "period = \"30s\", terminate-after = 1, unknown = true",
+        "period = \"60s\", terminate-after = 1, on-timeout = \"pass\"",
+        "period = \"60s\", terminate-after = 1, unknown = true",
     ] {
         let mut candidate: toml::Table = toml::from_str(base)?;
         let value = toml::from_str::<toml::Table>(&format!("slow-timeout = {{ {timeout} }}"))?
@@ -338,7 +343,7 @@ fn assert_integration_timeout_controls(base: &str) -> TestResult {
     }
     let mut extra_key: toml::Table = toml::from_str(base)?;
     let timeout =
-        toml::from_str::<toml::Table>("slow-timeout = { period = \"30s\", terminate-after = 1 }")?
+        toml::from_str::<toml::Table>("slow-timeout = { period = \"60s\", terminate-after = 1 }")?
             .remove("slow-timeout")
             .ok_or("missing timeout")?;
     assert!(insert_integration_candidate(

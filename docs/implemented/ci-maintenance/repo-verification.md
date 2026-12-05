@@ -88,6 +88,8 @@ The nextest rows read `$TEST_FILTER`, which `velnor-ci plan` computes from the d
 
 The `test-maintenance-helpers` mise task runs the repository-only maintenance helper tests. No generated workflow job runs it, so it is a local full run and not a required check. It first runs `scripts/test-setup-velnor-action.py`, the mise binary digest tests, the tag ruleset drift test and `cargo fetch --locked`, then runs the `velnor-archive-guard` tests with `--no-tests fail`.
 
+The `lint-reuse` mise task is a local-only check and not a required check: no generated workflow job runs it.
+
 `hk.pkl` defines the other local checks: `rumdl` (pinned in `mise.toml`), `tofu`, the toolchain mirror check (`scripts/check-rust-toolchain-mirror.sh`), the `cargo test` ban check (`scripts/check-test-cargo.sh`) and the secret scans. The `pre-commit` and `pre-push` hooks run the secret scans.
 
 For any change, run the jobs that `velnor-ci plan` selects, plus the always-on jobs. CI computes the selection in its `rust-plan` job with `. "$VELNOR_EXEC" plan --explain`. In CI the plan lists the changed files with git and reads the old text of each changed `Cargo.lock`, root `Cargo.toml`, workflow file, file of a lint task and file that holds a setting weakening from the first parent of the merge commit. Locally, build the binary, then pass the changed paths, relative to the repository root, and the old text of each changed file that the plan compares with `--base-file <path>=<file>`. `<file>` holds the text from the base branch, and a process substitution works:
