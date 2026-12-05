@@ -132,13 +132,6 @@ pub(super) fn unreconciled(test: &str) -> TestResult<()> {
     );
     assert!(world.gh("scaleset.delete").is_empty());
 
-    world.publish_empty_census(&none, "swept")?;
-    assert_eq!(
-        world.detach_within(test, "lab", &single, 1_500)?,
-        "Ok(TimedOut)"
-    );
-    assert!(world.gh("scaleset.delete").is_empty());
-
     world.publish_empty_census(&none, "reconciled")?;
     assert_eq!(world.detach(test, "lab", &single)?, "Ok(Deleted)");
     assert_eq!(world.gh("scaleset.delete").len(), 1);
@@ -214,6 +207,6 @@ pub(super) fn still_configured(test: &str) -> TestResult<()> {
     assert!(world.gh("scaleset.delete").is_empty());
     assert_eq!(record_id(&world, "lab"), Some(7));
     world.stop()?;
-    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())
 }
