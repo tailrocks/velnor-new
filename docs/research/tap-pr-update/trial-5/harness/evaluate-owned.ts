@@ -1,4 +1,4 @@
-import { J, gqlPull, latest, pagesOf, pred, recordOf, requiredGreen, src } from "./evaluate.ts";
+import { J, gqlPull, latest, listOf, pagesOf, pred, recordOf, requiredGreen, src } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { OWNER_LOGIN, PHASE_SECONDS, READ_SLACK_SECONDS, WAIT_BOUNDS, arr, flattenKey, isSha, now, obj, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
@@ -173,7 +173,8 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
   const approval = obj(approve === undefined ? null : parsed(approve));
   const third = completionOf(cmds, "owned-3");
   const approvalElsewhere = reviews.filter((read) => read.at >= approvedAt && (Number.isNaN(third) || read.at < third)).some((read) => read.reviews.some((review) => obj(review.user).login === OWNER_LOGIN && review.state === "APPROVED" && review.commit_id !== head1));
-  out.t2_approval_bound_to_h1 = pred("the approval was posted through the reviews API with commit_id H1 (the response names H1 and APPROVED), and no reviews read between the approval and the third dispatch run lists an APPROVED review by donbeave on another commit", src(cmds, "owned.approve", "owned.reviews"), approve?.exit_code === 0 && obj(approval.user).login === OWNER_LOGIN && approval.state === "APPROVED" && approval.commit_id === head1 && !approvalElsewhere, at);
+  const unreadableInWindow = cmds.filter((cmd) => cmd.tag === "owned.reviews" && Date.parse(cmd.at) >= approvedAt && (Number.isNaN(third) || Date.parse(cmd.at) < third)).some((cmd) => !listOf(cmd).ok);
+  out.t2_approval_bound_to_h1 = pred("the approval was posted through the reviews API with commit_id H1 (the response names H1 and APPROVED), and every reviews read between the approval and the third dispatch run is readable and lists no APPROVED review by donbeave on another commit", src(cmds, "owned.approve", "owned.reviews"), approve?.exit_code === 0 && obj(approval.user).login === OWNER_LOGIN && approval.state === "APPROVED" && approval.commit_id === head1 && !approvalElsewhere && !unreadableInWindow, at);
   out.t2_visible_within_bound = pred("the first reviews read listing an APPROVED review by donbeave on H1 started within 900 seconds of the completion of the approval command", src(cmds, "owned.approve", "owned.reviews"), Number.isFinite(approvedAt) && Number.isFinite(t2) && t2 - approvedAt <= REPORTING_MS, at);
   out.p2_pass_read = pred("a counted timeline read started after T2 and within 900 seconds of it has state OPEN, mergedAt null, headRefOid H1, autoMergeRequest null, mergeStateStatus CLEAN or UNSTABLE and no code-owner reviewRequests node", src(cmds, "owned.read", "owned.reviews"), pass2 !== undefined, at);
   out.p2_no_request_between = pred("every counted read from T2 to the passing read has autoMergeRequest null", src(cmds, "owned.read"), window2.length > 0 && window2.every((read) => read.pull.autoMergeRequest === null), at);

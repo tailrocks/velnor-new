@@ -116,6 +116,18 @@ describe("code-owner measurement", () => {
       expect(failedNames(evalOwned(broken))).toEqual(["t2_approval_bound_to_h1"]);
     });
 
+    test("an unreadable reviews read between the approval and the third run fails the binding, because an approval elsewhere could hide in it", () => {
+      for (const [exit, stdout] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}'], [0, "not json"]] as const) {
+        const broken = [...ownedReceipts(), { ...cmd("owned.reviews", null, iso(850), exit), stdout }];
+        expect(failedNames(evalOwned(broken))).toEqual(["t2_approval_bound_to_h1"]);
+      }
+    });
+
+    test("an unreadable reviews read after the third run completed does not touch the binding", () => {
+      const receipts = [...ownedReceipts(), { ...cmd("owned.reviews", null, iso(920), 1), stdout: '{"message":"Forbidden"}' }];
+      expect(failedNames(evalOwned(receipts))).toEqual([]);
+    });
+
     test("an approval command that failed fails the binding", () => {
       const broken = swap(ownedReceipts(), "owned.approve", iso(810), cmd("owned.approve", null, iso(810), 1));
       expect(failedNames(evalOwned(broken))).toContain("t2_approval_bound_to_h1");

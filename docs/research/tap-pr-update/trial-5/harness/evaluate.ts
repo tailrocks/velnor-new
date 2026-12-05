@@ -30,7 +30,11 @@ export type Read<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 export function readList(cmds: CommandRecord[], tag: string): Read<Obj[]> {
   const cmd = latest(cmds, tag);
-  if (cmd === undefined) return { ok: false, reason: `${tag} was not read` };
+  return cmd === undefined ? { ok: false, reason: `${tag} was not read` } : listOf(cmd);
+}
+
+export function listOf(cmd: CommandRecord): Read<Obj[]> {
+  const tag = cmd.tag;
   if (cmd.exit_code !== 0) return { ok: false, reason: `${tag} exited ${cmd.exit_code}` };
   let value: Json;
   try {

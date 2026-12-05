@@ -146,7 +146,7 @@ function negativeReceipts(): CommandRecord[] {
   const [HEAD, TIP] = [sha("c"), sha("d")];
   const negRuns = (extra: Json[] = []): Json => [{ workflow_runs: [workflowRun(7, "Tap experiment check", HEAD, "success"), workflowRun(8, "Tap experiment other", HEAD, "success"), ...extra] }];
   return [
-    cmd("neg.pr", { head: { sha: HEAD } }),
+    cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment" } }),
     cmd("neg.commit-sha", null, { raw: `${HEAD}\n` }),
     cmd("neg.check-runs", requiredChecks()),
     cmd("neg.runs", negRuns()),
@@ -177,8 +177,20 @@ describe("negative-control evaluator", () => {
     expect(failed).toContain("neg_required_checks_success");
   });
 
+  test("a pull request whose base is not tap-experiment is refused, whatever its head", () => {
+    for (const base of ["main", "", "tap-experiment-2"]) {
+      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: base } }));
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
+    }
+  });
+
+  test("a pull request read without a base is refused", () => {
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") } }));
+    expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
+  });
+
   test("a pull request head that is not the local commit is refused", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") }, base: { ref: "tap-experiment" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_local_commit");
   });
 

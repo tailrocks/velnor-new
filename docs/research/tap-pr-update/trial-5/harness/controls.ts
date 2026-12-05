@@ -191,7 +191,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     }
     await api("neg.pr", repoPath(`pulls/${pr}`));
     const gate = evalNegative(readLog(log), tip);
-    const gating = ["neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_local_commit"];
+    const gating = ["neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_local_commit", "neg_base_is_tap_experiment"];
     if (gating.every((name) => gate[name]?.value === true)) {
       await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", localCommit]);
       waits.push(await waitMergedVisible("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", pr));

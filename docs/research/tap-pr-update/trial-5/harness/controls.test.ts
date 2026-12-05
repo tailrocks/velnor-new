@@ -45,6 +45,21 @@ describe("negative control admin merge", () => {
     expect(result.predicates.neg_head_is_local_commit!.value).toBe(false);
   });
 
+  test("a pull request retargeted to main after its checks is never admin-merged", async () => {
+    const { result, merges, lab } = await runNegative({ prBase: "main" });
+    expect(merges).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_base_is_tap_experiment!.value).toBe(false);
+    expect(lab.calls.filter((call) => call.kind === "run" && call.argv.includes("--admin"))).toEqual([]);
+  });
+
+  test("a pull request whose base is tap-experiment and whose head is the local commit is merged with both bound", async () => {
+    const { result, merges } = await runNegative();
+    expect(merges.length).toBe(1);
+    expect(result.predicates.neg_base_is_tap_experiment!.value).toBe(true);
+    expect(result.predicates.neg_head_is_local_commit!.value).toBe(true);
+  });
+
   test("a failed git push creates no pull request, reads no check and never merges", async () => {
     const { result, merges, lab } = await runNegative({ pushExit: 128 });
     expect(merges).toEqual([]);
