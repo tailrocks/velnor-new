@@ -75,7 +75,7 @@ impl Run<'_> {
             .filter(|live| live.service != Service::Closed)
             .map(|live| {
                 (
-                    live.renewal_failed(),
+                    live.bearer_lapsed(),
                     (
                         live.admin.clone(),
                         live.scale_set_id,
