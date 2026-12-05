@@ -196,6 +196,12 @@ pub(crate) fn plan_checks(
             if runner.trim().is_empty() {
                 return Err(invalid(CheckProblem::Empty("runs_on")));
             }
+            if !runner
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            {
+                return Err(invalid(CheckProblem::RunnerCharacters(runner.clone())));
+            }
             if runners == ReleaseRunners::Ubuntu2604
                 && let Some(refusal) = velnor_model::refused_runner_label(runner)
             {
@@ -239,6 +245,7 @@ pub enum CheckProblem {
     NeedsALaterStage(String),
     Empty(&'static str),
     RunnerRefused(String),
+    RunnerCharacters(String),
     TimeoutOutOfRange,
 }
 
@@ -282,6 +289,10 @@ impl fmt::Display for CheckProblem {
             ),
             Self::Empty(key) => write!(f, "has an empty {key}"),
             Self::RunnerRefused(refusal) => write!(f, "runs_on: {refusal}"),
+            Self::RunnerCharacters(label) => write!(
+                f,
+                "runs_on {label:?} must be a label of letters, digits, dashes, underscores and dots"
+            ),
             Self::TimeoutOutOfRange => {
                 write!(f, "timeout_minutes must be from 1 to {MAX_TIMEOUT_MINUTES}")
             }

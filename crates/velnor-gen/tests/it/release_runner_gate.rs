@@ -187,6 +187,39 @@ fn an_explicit_check_runner_follows_the_gate() -> TestResult {
 }
 
 #[test]
+fn a_check_runner_with_whitespace_or_odd_characters_is_refused_at_every_pin() -> TestResult {
+    let latest = format!("ubuntu-{}", "latest");
+    let current = "ubuntu-26.04";
+    let labels = [
+        format!("{latest} "),
+        format!(" {latest}"),
+        format!("{latest}\t"),
+        format!("{current} "),
+        format!(" {current}"),
+        format!("{current}\t"),
+        "ubuntu 26.04".to_owned(),
+        "ubuntu-26.04'".to_owned(),
+        "ubuntu-26.04$".to_owned(),
+    ];
+    for label in &labels {
+        let config = format!(
+            "[[binaries]]\npackage = \"app\"\nbin = \"rg\"\n{LINUX}[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\nruns_on = {label:?}\n"
+        );
+        for pin in BELOW.into_iter().chain(AT_OR_ABOVE) {
+            let message = render(pin, &[APP], &config)
+                .err()
+                .ok_or_else(|| format!("{pin} {label:?}: accepted"))?
+                .to_string();
+            assert!(
+                message.contains("letters, digits, dashes, underscores and dots"),
+                "{pin} {label:?}: {message}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn macos_runner_is_refused_below_the_gate() {
     let config = "[[binaries]]\npackage = \"app\"\nbin = \"rg\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\nmacos_runner = true\n";
     for pin in BELOW {
