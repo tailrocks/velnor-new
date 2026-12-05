@@ -121,6 +121,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     const log = "owned";
     useLog(log);
     return runOwned({
+      clock,
       log: () => readLog(log),
       commands: () => commandsOf(log),
       proposal: (label, caseName, payload, automerge) => proposal(log, label, caseName, payload, automerge),

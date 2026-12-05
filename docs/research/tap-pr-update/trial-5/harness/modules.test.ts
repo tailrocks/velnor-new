@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { makeDispatch } from "./dispatch.ts";
-import { pred } from "./evaluate.ts";
-import { emptyLedger, endpointIs, fakeEnv, route } from "./fake-env.ts";
+import { expectedReadback, pred } from "./evaluate.ts";
+import { emptyLedger, endpointIs, fakeEnv, route, tagIs } from "./fake-env.ts";
 import { healthyLab } from "./healthy-lab.ts";
 import { cleanupOk, makeLab } from "./lab.ts";
 import { makeTrial } from "./trial.ts";
+import { RULESET_PAYLOAD, SETUP_SHA as SETUP, obj } from "./lib.ts";
 import type { Json, Obj, WaitRecord } from "./lib.ts";
 
 const ref = (branch: string, sha = "a".repeat(40)): Obj => ({ ref: `refs/heads/${branch}`, object: { sha } });
@@ -79,6 +80,177 @@ describe("a measurement concludes through its dispatch waits", () => {
     const { env } = fakeEnv(route());
     env.ledger.steps["done:fresh"] = { wait: { ...expiredWait("dispatch-run:fresh"), outcome: "satisfied" } as unknown as Json };
     expect(makeDispatch(env).conclude("x", passing, [], {}, "fresh", null).status).toBe("pass");
+  });
+});
+
+describe("job log retrieval is bounded in elapsed time", () => {
+  const record = `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD {"pullRequestNumber":5,"resultingHead":"${"a".repeat(40)}"}\n`;
+
+  function dispatched(recordOnRead: number, readMs: number, status = "completed") {
+    let reads = 0;
+    return fakeEnv(
+      route(
+        [endpointIs(/actions\/runs\/50$/), { stdout: { status, conclusion: "success", event: "workflow_dispatch", head_sha: "m", created_at: "2026-12-06T00:00:00Z" } }],
+        [endpointIs(/actions\/runs\/50\/jobs/), { stdout: [[]] }],
+        [(call) => call.kind === "run" && call.argv[1] === "run", () => ((reads += 1), { stdout: reads >= recordOnRead ? record : "no record yet", elapsed_ms: readMs })],
+      ),
+    );
+  }
+
+  test("a RECORD that appears on the second read satisfies the log wait", async () => {
+    const lab = dispatched(2, 200);
+    const done = await makeDispatch(lab.env).dispatchDone("fresh", "fresh", { run_id: 50 });
+    expect((done.log_wait as unknown as WaitRecord).outcome).toBe("satisfied");
+    expect(done.record_present).toBe(true);
+  });
+
+  test("a log that never shows a RECORD expires the wait at its 75 second bound, in elapsed time", async () => {
+    const lab = dispatched(1_000_000, 200);
+    const done = await makeDispatch(lab.env).dispatchDone("fresh", "fresh", { run_id: 50 });
+    const wait = done.log_wait as unknown as WaitRecord;
+    expect([wait.outcome, wait.bound, wait.bound_seconds]).toEqual(["expired", "log_retrieval", 75]);
+    expect(wait.waited_seconds).toBeGreaterThanOrEqual(75);
+    expect(wait.waited_seconds).toBeLessThanOrEqual(80);
+    expect(done.record_present).toBe(false);
+  });
+
+  test("slow reads that find the RECORD only after the bound still expire the wait", async () => {
+    const lab = dispatched(3, 40_000);
+    const done = await makeDispatch(lab.env).dispatchDone("fresh", "fresh", { run_id: 50 });
+    expect((done.log_wait as unknown as WaitRecord).outcome).toBe("expired");
+  });
+
+  test("a run that is not completed is read once and does not wait", async () => {
+    const lab = dispatched(1_000_000, 200, "in_progress");
+    const done = await makeDispatch(lab.env).dispatchDone("fresh", "fresh", { run_id: 50 });
+    expect(lab.calls.filter((call) => call.kind === "run" && call.argv[1] === "run").length).toBe(1);
+    expect((done.log_wait as unknown as WaitRecord).outcome).toBe("satisfied");
+  });
+
+  test("an expired log wait fails the measurement through conclude and keeps its record only in the dispatch evidence", async () => {
+    const lab = dispatched(1_000_000, 200);
+    const dispatch = makeDispatch(lab.env);
+    await dispatch.dispatchDone("fresh", "fresh", { run_id: 50 });
+    const result = dispatch.conclude("fresh proposal predicate failed", { a: pred("r", [], true) }, [], {}, "fresh", null);
+    expect(result.status).toBe("fail");
+    expect(result.reason).toBe("expired waits: dispatch-log:fresh (75 seconds)");
+    expect(JSON.stringify(result.observed.waits)).not.toContain("dispatch-log");
+  });
+});
+
+describe("the watchdog waits through waitFor on the injected clock", () => {
+  const isoAt = (ms: number): string => new Date(ms).toISOString();
+  const T0 = Date.parse("2026-12-06T00:00:00Z");
+
+  function watched(setup: (lab: ReturnType<typeof fakeEnv>) => void, hooks: Parameters<typeof fakeEnv>[2] = {}) {
+    const lab = fakeEnv(healthyLab(), emptyLedger(), hooks);
+    setup(lab);
+    return lab;
+  }
+
+  test("a heartbeat that stays stale through the recheck fires the cleanup once and marks the trial finished", async () => {
+    const lab = watched((l) => l.env.fs.writeFileSync("/state/heartbeat", isoAt(T0 - 8000 * 1000)));
+    await makeTrial(lab.env).watchdog();
+    const fired = JSON.parse(String(lab.files.get("/state/watchdog-fired.json"))) as { ok: boolean };
+    expect(fired.ok).toBe(true);
+    expect(lab.files.has("/state/finished")).toBe(true);
+  });
+
+  test("a heartbeat that recovers during the recheck does not fire the cleanup", async () => {
+    let recovered = false;
+    const lab = watched(
+      (l) => l.env.fs.writeFileSync("/state/heartbeat", isoAt(T0 - 8000 * 1000)),
+      {
+        onSleep: ({ now, write }) => {
+          if (!recovered) write("/state/heartbeat", isoAt(now));
+          recovered = true;
+          if (now > T0 + 300_000) write("/state/finished", "done");
+        },
+      },
+    );
+    await makeTrial(lab.env).watchdog();
+    expect(lab.files.has("/state/watchdog-fired.json")).toBe(false);
+    expect(lab.writes()).toEqual([]);
+  });
+
+  test("a trial that finished ends the watchdog without any cleanup", async () => {
+    const lab = watched((l) => l.env.fs.writeFileSync("/state/finished", "done"));
+    await makeTrial(lab.env).watchdog();
+    expect(lab.files.has("/state/watchdog-fired.json")).toBe(false);
+    expect(lab.calls).toEqual([]);
+  });
+
+  test("a trial that finishes while the watchdog polls ends it", async () => {
+    const lab = watched(() => undefined, { onSleep: ({ now, write }) => (now > T0 + 90_000 ? write("/state/finished", "done") : undefined) });
+    await makeTrial(lab.env).watchdog();
+    expect(lab.files.has("/state/watchdog-fired.json")).toBe(false);
+  });
+});
+
+describe("the base branch head is verified at every step of the setup", () => {
+  const COMMIT = "c".repeat(40);
+  const OTHER = "d".repeat(40);
+  const before = { settings: { allow_auto_merge: false } };
+
+  type Stage = { afterCreate?: string; afterOwners?: string; afterRuleset?: string; files?: string[]; aheadBy?: number; behindBy?: number };
+
+  function setupLab(stage: Stage = {}) {
+    return fakeEnv(
+      route(
+        [(call) => call.method === "PATCH", { stdout: {} }],
+        [endpointIs(/git\/refs$/), { stdout: {} }],
+        [tagIs(/^setup\.ref-after-create$/), { stdout: { object: { sha: stage.afterCreate ?? SETUP } } }],
+        [tagIs(/^setup\.ref-after-owners$/), { stdout: { object: { sha: stage.afterOwners ?? COMMIT } } }],
+        [tagIs(/^setup\.read-ref$/), { stdout: { object: { sha: stage.afterRuleset ?? COMMIT } } }],
+        [tagIs(/^setup\.codeowners$/), { stdout: { commit: { sha: COMMIT } } }],
+        [(call) => call.method === "POST" && /rulesets$/.test(call.endpoint), { stdout: { id: 77 } }],
+        [tagIs(/^setup\.readback-ruleset$/), { stdout: { ...(expectedReadback(RULESET_PAYLOAD) as Obj), id: 77 } }],
+        [tagIs(/^setup\.read-codeowners$/), { stdout: { sha: "b".repeat(40), path: "CODEOWNERS" } }],
+        [tagIs(/^setup\.compare-base$/), { stdout: { ahead_by: stage.aheadBy ?? 1, behind_by: stage.behindBy ?? 0, files: (stage.files ?? ["CODEOWNERS"]).map((filename) => ({ filename })) } }],
+      ),
+    );
+  }
+
+  const assertionsOf = (result: { ruleset: { observed: Obj } }): Obj => obj(result.ruleset.observed.assertions);
+
+  test("a setup in which nobody touched the branch asserts the exact head and the one CODEOWNERS change", async () => {
+    const lab = setupLab();
+    const result = await makeLab(lab.env).setup(before);
+    expect(assertionsOf(result)).toMatchObject({ base_head_is_codeowners_commit: true, base_change_is_codeowners_only: true });
+    expect(lab.calls.filter((call) => call.tag === "setup.codeowners").length).toBe(1);
+  });
+
+  test("a head that is not the setup commit right after the creation stops before the CODEOWNERS commit and any ruleset", async () => {
+    const lab = setupLab({ afterCreate: OTHER });
+    const result = await makeLab(lab.env).setup(before);
+    expect(result.ruleset.status).toBe("fail");
+    expect(result.ruleset.reason).toContain("is not the setup commit");
+    expect(lab.calls.some((call) => call.tag === "setup.codeowners")).toBe(false);
+    expect(lab.calls.some((call) => /rulesets/.test(call.endpoint))).toBe(false);
+    expect(lab.env.ledger.created.branches).toEqual(["tap-experiment"]);
+  });
+
+  test("a head that is not the CODEOWNERS commit before the ruleset stops before any ruleset", async () => {
+    const lab = setupLab({ afterOwners: OTHER });
+    const result = await makeLab(lab.env).setup(before);
+    expect(result.ruleset.status).toBe("fail");
+    expect(result.ruleset.reason).toContain("is not the CODEOWNERS commit");
+    expect(lab.calls.some((call) => /rulesets/.test(call.endpoint))).toBe(false);
+  });
+
+  test("a head that moved while the ruleset was created fails measurement 1 on the exact-head assertion", async () => {
+    const lab = setupLab({ afterRuleset: OTHER });
+    const result = await makeLab(lab.env).setup(before);
+    expect(result.ruleset.status).toBe("fail");
+    expect(assertionsOf(result).base_head_is_codeowners_commit).toBe(false);
+  });
+
+  test("a commit that carries more than the CODEOWNERS file, or is not one commit ahead of the setup commit, fails measurement 1", async () => {
+    for (const stage of [{ files: ["CODEOWNERS", "Formula/x.txt"] }, { aheadBy: 2 }, { behindBy: 1 }, { files: [] }]) {
+      const result = await makeLab(setupLab(stage).env).setup(before);
+      expect(result.ruleset.status).toBe("fail");
+      expect(assertionsOf(result).base_change_is_codeowners_only).toBe(false);
+    }
   });
 });
 

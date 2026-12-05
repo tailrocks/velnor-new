@@ -33,7 +33,7 @@ Save the lab repository settings and rulesets before changing them. Leave the la
 /CODEOWNERS @donbeave
 ```
 
-There is no owner line for `/Formula/`. The branch-only `CODEOWNERS` commit is made before the ruleset exists.
+There is no owner line for `/Formula/`. The branch-only `CODEOWNERS` commit is made before the ruleset exists. That order cannot be reversed, because the ruleset blocks a direct push of that commit; the setup therefore reads the branch head three times and fails measurement 1 before any probe on a mismatch: right after the branch is created it must be the setup pull request merge commit, right after the `CODEOWNERS` commit it must be that commit, and after the ruleset exists it must still be that commit, one commit ahead of the merge commit and changing only `CODEOWNERS`.
 
 Create an active branch ruleset with this exact payload. Before the first probe run, read the ruleset back and compare it to the payload using `NORM`. Any difference is FAIL.
 
@@ -80,7 +80,7 @@ Nothing is dispatched and no approval is given to any workflow run.
 
 ## Evidence and record format
 
-Save each measurement as one JSON file under `docs/research/tap-pr-update/raw/`. The commands below are the required API and Git observations; paginate list endpoints with `gh api --paginate --slurp`. Save textual command output as JSON with `argv`, `exit_code`, `stdout`, and `stderr`. Do not save a token or other credential. Every evidence file has `status` (`pass`, `fail`, or `not_run`) and `observed`; each `fail` or `not_run` also has `reason`. A `not_run` reason names the earlier failed measurement. A first-dispatch timeout or missing check is a `fail` naming the expired wait. Every queue-dependent wait, which is a wait for a dispatched run to complete or for required checks to complete, has a bound of 21600 seconds, because it includes hosted-runner queueing; an expired queue bound is FAIL.
+Save each measurement as one JSON file under `docs/research/tap-pr-update/raw/`. The commands below are the required API and Git observations; paginate list endpoints with `gh api --paginate --slurp`. Save textual command output as JSON with `argv`, `exit_code`, `stdout`, and `stderr`. Do not save a token or other credential. Every evidence file has `status` (`pass`, `fail`, or `not_run`) and `observed`; each `fail` or `not_run` also has `reason`. A `not_run` reason names the earlier failed measurement. A first-dispatch timeout or missing check is a `fail` naming the expired wait. Every queue-dependent wait, which is a wait for a dispatched run to complete or for required checks to complete, has a bound of 21600 seconds, because it includes hosted-runner queueing; an expired queue bound is FAIL. A read that failed, or that returned a body of the wrong shape, is never evidence of absence: a predicate that needs a list to be empty requires a readable list, and a predicate over unreadable data is false.
 
 ### Wait bounds
 

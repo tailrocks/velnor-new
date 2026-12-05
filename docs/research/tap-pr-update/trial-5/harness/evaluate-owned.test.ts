@@ -61,6 +61,13 @@ describe("code-owner measurement", () => {
       expect(failedNames(evalOwned(broken))).toEqual(["p1_code_owner_requested"]);
     });
 
+    test("an unreadable reviews read at the end of the first window fails the no-review predicate", () => {
+      for (const [exit, stdout] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}']] as const) {
+        const broken = swap(ownedReceipts(), "owned.reviews", iso(715), { ...cmd("owned.reviews", null, iso(715), exit), stdout });
+        expect(failedNames(evalOwned(broken))).toEqual(["p1_no_review_at_end"]);
+      }
+    });
+
     test("a review in the reviews API at the end of the window fails", () => {
       const broken = swap(ownedReceipts(), "owned.reviews", iso(715), reviews(715, review("COMMENTED", H1)));
       expect(failedNames(evalOwned(broken))).toEqual(["p1_no_review_at_end"]);
@@ -231,6 +238,13 @@ describe("code-owner measurement", () => {
     test("a read that shows the new head clean fails the block", () => {
       const broken = swap(ownedReceipts(), "owned.read", iso(1105), read(1105, blocked(H3, false, "CLEAN")));
       expect(failedNames(evalOwned(broken))).toEqual(["p3_reads_blocked"]);
+    });
+
+    test("an unreadable reviews read at the end of the third window fails the no-approval predicate", () => {
+      for (const [exit, stdout] of [[1, '{"message":"Forbidden"}'], [0, "not json"]] as const) {
+        const broken = swap(ownedReceipts(), "owned.reviews", iso(1560), { ...cmd("owned.reviews", null, iso(1560), exit), stdout });
+        expect(failedNames(evalOwned(broken))).toEqual(["p3_no_approval_at_end"]);
+      }
     });
 
     test("an approval on the new head at the end of the window fails", () => {

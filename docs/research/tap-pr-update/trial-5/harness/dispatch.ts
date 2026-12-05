@@ -1,10 +1,10 @@
 import { latest, parseDispatch, parseRecord } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { checksProbe, dispatchProbe, mergedProbe, mergeProbe, refInventory } from "./decisions.ts";
+import { checksProbe, dispatchProbe, logProbe, mergedProbe, mergeProbe, refInventory } from "./decisions.ts";
 import { finish, measurementOfDispatch, stripWait } from "./report.ts";
 import type { MResult } from "./report.ts";
-import { API_VERSION, REPO, WAIT_BOUNDS, flattenKey, isSha, now, obj, parse, str } from "./lib.ts";
-import type { Json, Obj, WaitRecord } from "./lib.ts";
+import { API_VERSION, REPO, flattenKey, isSha, now, obj, parse, str } from "./lib.ts";
+import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
 
@@ -27,7 +27,6 @@ export function makeDispatch(env: Env) {
   const L = env.ledger;
   const save = env.save;
   const clock = env.clock;
-  const sleep = env.clock.sleep;
   const waitFor = waitOn(env);
   const commandsOf = (log: string): Json => commandsIn(env, log);
 
@@ -76,12 +75,14 @@ export function makeDispatch(env: Env) {
       });
       const runState = obj(parse(await api(`dispatch.${label}.run`, repoPath(`actions/runs/${runId}`))));
       await list(`dispatch.${label}.jobs`, repoPath(`actions/runs/${runId}/jobs?per_page=100`));
-      let logRec = await run(`dispatch.${label}.log`, ["gh", "run", "view", String(runId), "--repo", REPO, "--log"]);
-      for (let attempt = 0; attempt < WAIT_BOUNDS.log_retrieval.seconds / 15 && parseRecord(logRec.stdout) === null && runState.status === "completed"; attempt++) {
-        await sleep(15_000);
-        logRec = await run(`dispatch.${label}.log`, ["gh", "run", "view", String(runId), "--repo", REPO, "--log"]);
-      }
-      const rec = parseRecord(logRec.stdout);
+      const logged = await waitFor<CommandRecord>({
+        name: `dispatch-log:${label}`,
+        measures: "seconds from the first read of the dispatched run's job log until it shows its RECORD line, including the time of each read",
+        intervalMs: 15_000,
+        bound: "log_retrieval",
+        probe: async () => logProbe(await run(`dispatch.${label}.log`, ["gh", "run", "view", String(runId), "--repo", REPO, "--log"]), runState.status === "completed"),
+      });
+      const rec = parseRecord(logged.value.stdout);
       const head = rec === null ? "" : str(rec.resultingHead);
       if (isSha(head)) record("heads", head);
       if (rec !== null && typeof rec.pullRequestNumber === "number") record("prs", rec.pullRequestNumber);
@@ -94,6 +95,7 @@ export function makeDispatch(env: Env) {
         conclusion: runState.conclusion as Json,
         created_at: runState.created_at as Json,
         wait: waited.wait as unknown as Json,
+        log_wait: logged.wait as unknown as Json,
         record: rec as Json,
         record_present: rec !== null,
         pull_request: rec !== null && typeof rec.pullRequestNumber === "number" ? rec.pullRequestNumber : null,
@@ -171,12 +173,12 @@ export function makeDispatch(env: Env) {
   function dispatchWaitsOf(log: string): WaitRecord[] {
     return Object.keys(L.steps)
       .filter((key) => key.startsWith("done:") && measurementOfDispatch(key.slice(5)) === MEASUREMENT_OF_LOG[log])
-      .map((key) => obj(obj(L.steps[key]).wait) as unknown as WaitRecord);
+      .flatMap((key) => [obj(obj(L.steps[key]).wait), obj(obj(L.steps[key]).log_wait)].filter((wait) => typeof wait.name === "string") as unknown as WaitRecord[]);
   }
 
   function conclude(reason: string, predicates: Predicates, waits: WaitRecord[], extra: Obj, log: string, stoppedAt: string | null): MResult {
     return finish(reason, predicates, waits, extra, commandsOf(log), stoppedAt, dispatchWaitsOf(log));
   }
 
-  return { proposal, recordBranchAtHead, collect, waitMerged, waitChecks, waitMergedVisible, conclude };
+  return { dispatchDone, proposal, recordBranchAtHead, collect, waitMerged, waitChecks, waitMergedVisible, conclude };
 }

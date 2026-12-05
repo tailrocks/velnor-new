@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, normPolicy, parseDispatch, parseRecord, requiredGreen } from "./evaluate.ts";
+import { J, evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, normPolicy, parseDispatch, parseRecord, readList, requiredGreen } from "./evaluate.ts";
 import { RULESET_PAYLOAD, obj } from "./lib.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
@@ -28,6 +28,46 @@ describe("evaluators over the trial-3 receipts", () => {
 
   test("observation c fails exactly where trial 3 failed", () => {
     expect(failedNames(evalRerunC(commands("rerun.json"))).sort()).toEqual(["c_merged", "c_record_headline", "c_squash_subject", "c_title"]);
+  });
+});
+
+describe("an unreadable read is never evidence of absence", () => {
+  const fresh = commands("fresh.json");
+  const unreadable = (tag: string, stdout: string, exit: number): CommandRecord[] => fresh.map((cmd) => (cmd.tag === tag ? { ...cmd, exit_code: exit, stdout } : cmd));
+
+  test("a failed reviews read fails both no-review predicates of the fresh proposal", () => {
+    const failed = failedNames(evalFresh(unreadable("fresh.reviews", '{"message":"Forbidden","status":"403"}', 1)));
+    expect(failed).toContain("both_workflow_runs_success_no_approval");
+    expect(failed).toContain("no_human_review");
+  });
+
+  test("an error object read with exit 0, a non-list body and an empty body fail them too", () => {
+    for (const body of ['{"message":"Not Found"}', "not json", "", "7"]) {
+      const failed = failedNames(evalFresh(unreadable("fresh.reviews", body, 0)));
+      expect(failed).toContain("both_workflow_runs_success_no_approval");
+      expect(failed).toContain("no_human_review");
+    }
+  });
+
+  test("a missing reviews read fails them as well", () => {
+    const failed = failedNames(evalFresh(fresh.filter((cmd) => cmd.tag !== "fresh.reviews")));
+    expect(failed).toEqual(["both_workflow_runs_success_no_approval", "no_human_review"]);
+  });
+
+  test("a readable empty reviews list still passes", () => {
+    expect(failedNames(evalFresh(unreadable("fresh.reviews", "[[]]", 0)))).toEqual([]);
+  });
+
+  test("J returns null for a command that failed, whatever its stdout holds", () => {
+    expect(J(unreadable("fresh.reviews", '[[{"state":"APPROVED"}]]', 1), "fresh.reviews")).toBeNull();
+    expect(J(unreadable("fresh.reviews", "[[]]", 0), "fresh.reviews")).toEqual([[]]);
+  });
+
+  test("readList distinguishes an empty list from an unreadable one", () => {
+    expect(readList(unreadable("fresh.reviews", "[[]]", 0), "fresh.reviews")).toEqual({ ok: true, value: [] });
+    expect(readList(unreadable("fresh.reviews", "[[],[{\"id\":1}]]", 0), "fresh.reviews")).toEqual({ ok: true, value: [{ id: 1 }] });
+    expect(readList(unreadable("fresh.reviews", '{"message":"x"}', 1), "fresh.reviews").ok).toBe(false);
+    expect(readList(unreadable("fresh.reviews", "[1]", 0), "fresh.reviews").ok).toBe(false);
   });
 });
 

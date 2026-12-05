@@ -22,7 +22,7 @@ export function fail(reason: string, observed: Obj, failed?: string[]): MResult 
 }
 
 export function stripWait(entry: Obj): Obj {
-  const { wait: _wait, ...rest } = entry;
+  const { wait: _wait, log_wait: _logWait, ...rest } = entry;
   return rest;
 }
 
@@ -66,12 +66,14 @@ export function measurementOfDispatch(label: string): number | null {
 export function expiredDispatchWaits(dispatchFile: MeasurementFile | undefined): Record<number, Json[]> {
   const byMeasurement: Record<number, Json[]> = {};
   for (const entry of arr(dispatchFile?.observed?.dispatches).map(obj)) {
-    const wait = obj(entry.wait);
     const owner = measurementOfDispatch(str(entry.label));
-    if (wait.outcome !== "expired" || owner === null) continue;
-    const expired: Json = { name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json };
-    (byMeasurement[owner] ??= []).push(expired);
-    (byMeasurement[2] ??= []).push(expired);
+    if (owner === null) continue;
+    for (const wait of [obj(entry.wait), obj(entry.log_wait)]) {
+      if (wait.outcome !== "expired") continue;
+      const expired: Json = { name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json };
+      (byMeasurement[owner] ??= []).push(expired);
+      (byMeasurement[2] ??= []).push(expired);
+    }
   }
   return byMeasurement;
 }
@@ -153,7 +155,7 @@ export function dispatchStatus(steps: DispatchSteps): { status: "pass" | "fail" 
     if (post.accepted !== true) return { status: "fail", reason: `dispatch ${label} was not accepted (HTTP ${String(post.http_status)})` };
     const done = steps[`done:${label}`];
     if (done === undefined) return { status: "fail", reason: `dispatch ${label} has no terminal result` };
-    if (obj(obj(done).wait).outcome === "expired" || obj(done).status !== "completed") return { status: "fail", reason: `dispatch ${label} did not reach a terminal result within its wait` };
+    if (obj(obj(done).wait).outcome === "expired" || obj(obj(done).log_wait).outcome === "expired" || obj(done).status !== "completed") return { status: "fail", reason: `dispatch ${label} did not reach a terminal result within its wait` };
   }
   return { status: "pass" };
 }
@@ -178,6 +180,7 @@ export function dispatchEntries(steps: DispatchSteps, receipt: (label: string) =
         accepted: post.accepted ?? false,
         run: done === null ? null : { id: done.run_id as Json, event: done.event as Json, head_sha: done.head_sha as Json, status: done.status as Json, conclusion: done.conclusion as Json, created_at: done.created_at as Json },
         wait: done === null ? null : (done.wait as Json),
+        log_wait: done === null ? null : (done.log_wait as Json),
         record: done === null ? null : (done.record as Json),
       };
     });

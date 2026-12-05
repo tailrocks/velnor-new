@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bothCleanProbe, checksProbe, confirmTerminal, createBaseBranch, nextStop, refInventory, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import { logProbe, recoveredProbe, watchdogProbe, bothCleanProbe, checksProbe, confirmTerminal, createBaseBranch, nextStop, refInventory, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 const NOW = Date.parse("2026-12-06T01:00:00Z");
@@ -132,6 +132,33 @@ describe("approval request", () => {
     expect(argv).toContain(`commit_id=${h1}`);
     expect(argv).not.toContain("pr");
     expect(argv).not.toContain("review");
+  });
+});
+
+describe("watchdog decisions", () => {
+  test("a finished trial wins over a stale heartbeat", () => {
+    expect(watchdogProbe({ finished: true, heartbeatAgeSeconds: 99999 }, 7200)).toMatchObject({ done: true, value: "finished" });
+  });
+
+  test("a heartbeat older than the stale limit is stale, one at the limit or fresher is not, and a missing one is not", () => {
+    expect(watchdogProbe({ finished: false, heartbeatAgeSeconds: 7201 }, 7200)).toMatchObject({ done: true, value: "stale" });
+    expect(watchdogProbe({ finished: false, heartbeatAgeSeconds: 7200 }, 7200)).toMatchObject({ done: false, value: "waiting" });
+    expect(watchdogProbe({ finished: false, heartbeatAgeSeconds: null }, 7200)).toMatchObject({ done: false, value: "waiting" });
+  });
+
+  test("the recheck ends only when the heartbeat is fresh again or the trial finished", () => {
+    expect(recoveredProbe({ finished: false, heartbeatAgeSeconds: 8000 }, 7200).done).toBe(false);
+    expect(recoveredProbe({ finished: false, heartbeatAgeSeconds: 30 }, 7200).done).toBe(true);
+    expect(recoveredProbe({ finished: true, heartbeatAgeSeconds: 8000 }, 7200)).toMatchObject({ done: true, value: "finished" });
+  });
+});
+
+describe("job log decision", () => {
+  const rec = (stdout: string): CommandRecord => ({ tag: "t", at: "t", finished_at: "t", argv: [], exit_code: 0, stdout, stderr: "" });
+  test("a log with a RECORD ends the wait, one without does not, and a run that is not completed has nothing to wait for", () => {
+    expect(logProbe(rec('probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD {"path":"none"}\n'), true).done).toBe(true);
+    expect(logProbe(rec("nothing"), true).done).toBe(false);
+    expect(logProbe(rec("nothing"), false).done).toBe(true);
   });
 });
 

@@ -112,6 +112,20 @@ describe("strict queue evaluator", () => {
     expect(failedNames(evalStrict(broken))).toContain("b_parent_is_a_merge");
   });
 
+  test("an unreadable reviews listing of either pull request fails the no-person-update predicate", () => {
+    for (const tag of ["strict-a.reviews", "strict-b.reviews"]) {
+      for (const [exit, raw] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}'], [0, "not json"]] as const) {
+        const broken = replace(strictReceipts(), cmd(tag, null, { exit, raw }));
+        expect(failedNames(evalStrict(broken))).toEqual(["no_person_update"]);
+      }
+    }
+  });
+
+  test("an unreadable commits listing fails the no-person-update predicate", () => {
+    const broken = replace(strictReceipts(), cmd("strict-a.commits", null, { exit: 1, raw: '{"message":"Forbidden"}' }));
+    expect(failedNames(evalStrict(broken))).toEqual(["no_person_update"]);
+  });
+
   test("a pull request that is not merged strands the queue", () => {
     const broken = replace(strictReceipts(), cmd("strict-b.pr", { merged: false, merge_commit_sha: null, head: { sha: sha("5") } }));
     expect(failedNames(evalStrict(broken))).toContain("b_merged");
@@ -176,6 +190,13 @@ describe("negative-control evaluator", () => {
   test("a pull request that is already clean is not blocked", () => {
     const broken = replace(negativeReceipts(), cmd("neg.graphql", gql({ mergeStateStatus: "CLEAN", state: "OPEN", headRefOid: sha("c") })));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
+  });
+
+  test("an unreadable reviews listing means the block cannot be attributed to the code-owner rule", () => {
+    for (const [exit, raw] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}']] as const) {
+      const broken = replace(negativeReceipts(), cmd("neg.reviews", null, { exit, raw }));
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
+    }
   });
 
   test("an approval in the reviews API means the block is not the unmet code-owner rule", () => {

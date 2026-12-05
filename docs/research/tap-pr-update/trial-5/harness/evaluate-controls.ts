@@ -1,4 +1,4 @@
-import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, pagesOf, pred, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
+import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, pagesOf, pred, readList, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { BOT_EMAIL, arr, flattenKey, isSha, now, obj, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
@@ -57,8 +57,10 @@ export function evalStrict(cmds: CommandRecord[]): Predicates {
   const timeline = arr(obj(gqlB.timelineItems).nodes).map(obj);
   const squashEnabledAt = timeline.filter((event) => event.__typename === "AutoSquashEnabledEvent").map((event) => time(event.createdAt));
   const enabledAt = Number.isFinite(requestAt) ? requestAt : squashEnabledAt.length > 0 ? Math.min(...squashEnabledAt) : Number.NaN;
-  const reviewsA = pagesOf(J(cmds, "strict-a.reviews"));
-  const reviewsB = pagesOf(J(cmds, "strict-b.reviews"));
+  const reviewsA = readList(cmds, "strict-a.reviews");
+  const reviewsB = readList(cmds, "strict-b.reviews");
+  const commitsA = readList(cmds, "strict-a.commits");
+  const commitsB = readList(cmds, "strict-b.commits");
   const aMerge = str(finalA.merge_commit_sha);
   const out: Predicates = {};
   out.same_base = pred("the tap-experiment tip read before the strict-a dispatch equals the tip read before the strict-b dispatch, and the opening commit of each proposal is the opening RECORD head with that tip as its only parent", src(cmds, "strict.tip-a", "strict.tip-b", "dispatch.strict-a-open.log", "dispatch.strict-b-open.log", "strict-a.open-commit", "strict-b.open-commit"), isSha(tipA) && tipA === tipB && isSha(openA.resultingHead) && openCommitA.sha === openA.resultingHead && parentOf(openCommitA) === tipA && isSha(openB.resultingHead) && openCommitB.sha === openB.resultingHead && parentOf(openCommitB) === tipA, at);
@@ -72,7 +74,7 @@ export function evalStrict(cmds: CommandRecord[]): Predicates {
   out.b_fresh_checks = pred("both check workflows ran on the new head, none action_required, the latest of each succeeded, and the three required checks succeeded on it", src(cmds, "strict-b.runs", "strict-b.check-runs"), isSha(newBHead) && newBHead !== oldBHead && bothWorkflows(runs) && workflowsGreen(runs) && required.all_success, at);
   out.b_enabled_while_pending = pred("strict-b's auto-merge request was enabled before Other required completed on the new head", src(cmds, "strict-b.graphql", "strict-b.check-runs"), Number.isFinite(enabledAt) && other?.status === "completed" && enabledAt < time(other.completed_at), at);
   out.b_merged = pred("strict-b merged, by the bot, and its merge commit has one parent equal to the strict-a merge commit", src(cmds, "strict-b.pr", "strict-b.squash-commit", "strict-b.graphql"), finalB.merged === true && obj(gqlB.mergedBy).login === APP_LOGIN && squashB.sha === finalB.merge_commit_sha && parentOf(squashB) === aMerge, at);
-  out.no_person_update = pred("every commit on both pull requests is by the bot, and neither has a review", src(cmds, "strict-a.commits", "strict-b.commits", "strict-a.reviews", "strict-b.reviews"), onlyBot(pagesOf(J(cmds, "strict-a.commits"))) && onlyBot(pagesOf(J(cmds, "strict-b.commits"))) && reviewsA.length === 0 && reviewsB.length === 0, at);
+  out.no_person_update = pred("every commit on both pull requests is by the bot, and neither has a review", src(cmds, "strict-a.commits", "strict-b.commits", "strict-a.reviews", "strict-b.reviews"), commitsA.ok && commitsB.ok && onlyBot(commitsA.value) && onlyBot(commitsB.value) && reviewsA.ok && reviewsB.ok && reviewsA.value.length === 0 && reviewsB.value.length === 0, at);
   return out;
 }
 
@@ -94,7 +96,7 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   const head = str(obj(pr.head).sha);
   const checks = flattenKey(J(cmds, "neg.check-runs"), "check_runs");
   const green = requiredGreen(checks, flattenKey(J(cmds, "neg.runs"), "workflow_runs"), head);
-  const reviews = pagesOf(J(cmds, "neg.reviews"));
+  const reviews = readList(cmds, "neg.reviews");
   const jobsOther = flattenKey(J(cmds, "neg.jobs-other"), "jobs");
   const runs = flattenKey(J(cmds, "neg.runs"), "workflow_runs").filter((run) => run.head_sha === head && run.event === "pull_request");
   const checkRuns = runs.filter((run) => run.name === "Tap experiment check").sort((a, b) => Number(a.id) - Number(b.id));
@@ -111,7 +113,7 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.neg_other_latest_success = pred("the latest Other required workflow run on that head concluded success and its jobs API read shows the Other required job succeeded", src(cmds, "neg.runs", "neg.jobs-other"), latestOther?.conclusion === "success" && jobsOther.some((job) => job.run_id === latestOther.id && job.name === "Other required" && job.conclusion === "success"), at);
   out.neg_required_checks_success = pred("Formula checks and Other required (app 15368) and DCO (app 974774) each succeeded on the head, each Actions check matched to the latest workflow run of its workflow on that head through the check-suite association", src(cmds, "neg.check-runs", "neg.runs"), green.success, at);
   out.neg_no_newer_pending_or_failed = pred("every pull_request workflow run of both required workflows on that head is completed and succeeded, so no newer run is pending, cancelled or failed", src(cmds, "neg.runs"), checkRuns.length >= 1 && otherRuns.length >= 1 && [...checkRuns, ...otherRuns].every((run) => run.status === "completed" && run.conclusion === "success"), at);
-  out.neg_blocked_no_approval = pred("before the admin merge the timeline read has headRefOid equal to the observed head, state OPEN and mergeStateStatus BLOCKED, and the reviews API lists no APPROVED review", src(cmds, "neg.graphql", "neg.reviews"), isSha(head) && gql.mergeStateStatus === "BLOCKED" && gql.state === "OPEN" && gql.headRefOid === head && latest(cmds, "neg.reviews")?.exit_code === 0 && !reviews.some((review) => review.state === "APPROVED"), at);
+  out.neg_blocked_no_approval = pred("before the admin merge the timeline read has headRefOid equal to the observed head, state OPEN and mergeStateStatus BLOCKED, and the reviews API lists no APPROVED review", src(cmds, "neg.graphql", "neg.reviews"), isSha(head) && gql.mergeStateStatus === "BLOCKED" && gql.state === "OPEN" && gql.headRefOid === head && reviews.ok && !reviews.value.some((review) => review.state === "APPROVED"), at);
   const localCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
   out.neg_head_is_local_commit = pred("the pull request head read just before the admin merge equals the commit that git rev-parse reported for the local negative-control commit", src(cmds, "neg.commit-sha", "neg.pr"), isSha(localCommit) && head === localCommit, at);
   out.neg_based_on_tip = pred("the negative-control head has one parent, the tap-experiment tip", src(cmds, "neg.head-commit"), isSha(baseTip) && headCommit.sha === head && parentOf(headCommit) === baseTip, at);

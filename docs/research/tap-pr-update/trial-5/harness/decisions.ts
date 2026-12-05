@@ -1,4 +1,4 @@
-import { requiredAllCompleted } from "./evaluate.ts";
+import { parseRecord, requiredAllCompleted } from "./evaluate.ts";
 import { approvalAllowed, approvedPass, isCounted, ownerReview } from "./evaluate-owned.ts";
 import { API_VERSION, REPO, WAIT_BOUNDS, obj, waitFor } from "./lib.ts";
 import { dispatchStatus } from "./report.ts";
@@ -55,6 +55,28 @@ export function approvalRequest(pr: number, head: string): string[] {
   return ["gh", "api", `repos/${REPO}/pulls/${pr}/reviews`, "--method", "POST", "-f", "event=APPROVE", "-f", `commit_id=${head}`, "-H", API_VERSION];
 }
 
+export function logProbe(rec: CommandRecord, runCompleted: boolean): Probe<CommandRecord> {
+  return { done: !runCompleted || parseRecord(rec.stdout) !== null, value: rec, ended_by: "the job log showed its RECORD line, or the run is not completed and has no log to wait for" };
+}
+
+export type WatchdogState = { finished: boolean; heartbeatAgeSeconds: number | null };
+export type WatchdogVerdict = "finished" | "stale" | "waiting";
+
+export function watchdogVerdict(state: WatchdogState, staleSeconds: number): WatchdogVerdict {
+  if (state.finished) return "finished";
+  return state.heartbeatAgeSeconds !== null && state.heartbeatAgeSeconds > staleSeconds ? "stale" : "waiting";
+}
+
+export function watchdogProbe(state: WatchdogState, staleSeconds: number): Probe<WatchdogVerdict> {
+  const verdict = watchdogVerdict(state, staleSeconds);
+  return { done: verdict !== "waiting", value: verdict, ended_by: `the watchdog saw ${verdict}` };
+}
+
+export function recoveredProbe(state: WatchdogState, staleSeconds: number): Probe<WatchdogVerdict> {
+  const verdict = watchdogVerdict(state, staleSeconds);
+  return { done: verdict !== "stale", value: verdict, ended_by: `the heartbeat is ${verdict === "finished" ? "finished" : "fresh again"}` };
+}
+
 export function mergedProbe(rest: Obj): Probe<null> {
   return { done: rest.merged === true, value: null, ended_by: "the pull request API reported merged" };
 }
@@ -89,6 +111,20 @@ export async function createBaseBranch(create: () => Promise<CommandRecord>, rec
   if (created.exit_code !== 0) return false;
   recordForCleanup();
   return true;
+}
+
+export function headOf(rec: CommandRecord): string {
+  try {
+    const sha = obj(obj(JSON.parse(rec.stdout) as Json).object).sha;
+    return rec.exit_code === 0 && typeof sha === "string" ? sha : "";
+  } catch {
+    return "";
+  }
+}
+
+export function isOnlyCodeownersChange(compare: Obj): boolean {
+  const files = Array.isArray(compare.files) ? compare.files.map((file) => obj(file).filename) : [];
+  return compare.ahead_by === 1 && compare.behind_by === 0 && files.length === 1 && files[0] === "CODEOWNERS";
 }
 
 export function nextStop(failedAt: number | null, steps: Record<string, Json>): number | null {

@@ -3,7 +3,7 @@ import type { Env } from "./env.ts";
 import type { CommandRecord, Json, Ledger } from "./lib.ts";
 
 export type Call = { kind: "api" | "list" | "graphql" | "run" | "git"; tag: string; endpoint: string; argv: string[]; method: string; log: string };
-export type Reply = { stdout?: Json | string; exit_code?: number };
+export type Reply = { stdout?: Json | string; exit_code?: number; elapsed_ms?: number };
 export type Responder = (call: Call) => Reply | undefined;
 
 const T0 = Date.parse("2026-12-06T00:00:00Z");
@@ -19,7 +19,9 @@ export function isWrite(call: Call): boolean {
   return call.argv.some((arg, index) => arg === "--method" && call.argv[index + 1] !== "GET") || (call.argv[0] === "gh" && call.argv[1] === "pr" && ["merge", "review"].includes(call.argv[2] ?? ""));
 }
 
-export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger()) {
+export type Hooks = { onSleep?: (context: { now: number; write: (path: string, text: string) => void }) => void };
+
+export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger(), hooks: Hooks = {}) {
   let t = T0;
   let currentLog = "main";
   const calls: Call[] = [];
@@ -31,10 +33,10 @@ export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger()) {
 
   const reply = (call: Call): CommandRecord => {
     calls.push(call);
-    const answer = responder(call) ?? { exit_code: 1, stdout: { message: "Not Found" } };
+    const answer: Reply = responder(call) ?? { exit_code: 1, stdout: { message: "Not Found" } };
     const stdout = typeof answer.stdout === "string" ? answer.stdout : JSON.stringify(answer.stdout ?? {});
     const at = iso();
-    t += 200;
+    t += answer.elapsed_ms ?? 200;
     const entry: CommandRecord = { tag: call.tag, at, finished_at: iso(), argv: call.argv, exit_code: answer.exit_code ?? 0, stdout, stderr: "" };
     logs.set(call.log, [...(logs.get(call.log) ?? []), entry]);
     return entry;
@@ -66,7 +68,7 @@ export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger()) {
       if (!bucket.includes(value)) bucket.push(value);
     },
     setId: idRecorder(ledger, save),
-    clock: { now: () => t, sleep: async (ms) => void (t += ms) },
+    clock: { now: () => t, sleep: async (ms) => void ((t += ms), hooks.onSleep?.({ now: t, write: (path, text) => void (existing.add(path), files.set(path, text)) })) },
     fs: {
       existsSync: (path) => existing.has(path),
       mkdirSync: (path) => void existing.add(path),

@@ -138,17 +138,94 @@ describe("run.ts has only imports and one call of the trial entry", () => {
   });
 });
 
-describe("real-env.ts only wires I/O primitives", () => {
+describe("real-env.ts has the exact shape of an I/O adapter", () => {
   const source = read("real-env.ts");
   const transpiler = new Bun.Transpiler({ loader: "ts" });
+
+  const EXPECTED_FUNCTION = [
+    "export function buildRealEnv() {",
+    "  requireEnv();",
+    "  const ledger = loadLedger();",
+    "  const save = () => saveLedger(ledger);",
+    "  return {",
+    "    api,",
+    "    list,",
+    "    graphql,",
+    "    run,",
+    "    git: async (gitStep) => run(gitStep.tag, gitStep.argv, { env: { ...gitAuthEnv(await ghToken()), ...gitStep.env } }),",
+    "    useLog,",
+    "    readLog,",
+    "    appendRecord,",
+    "    ledger,",
+    "    loadLedger,",
+    "    save,",
+    "    step: (name, fn) => step(ledger, name, fn),",
+    "    record: (kind, value) => record(ledger, kind, value),",
+    "    setId: idRecorder(ledger, save),",
+    "    clock: { now: () => Date.now(), sleep },",
+    "    fs: { existsSync, mkdirSync: (path, options) => void mkdirSync(path, options), rmSync, writeFileSync, readFileSync },",
+    "    paths: { state: STATE, raw: RAW },",
+    "    writeJson,",
+    "    writeAtomic,",
+    "    startHeartbeat,",
+    "    print: (text) => console.log(text)",
+    "  };",
+    "}",
+  ].join("\n");
+
+  function functionOf(text: string): string {
+    return transpiler
+      .transformSync(text)
+      .split("\n")
+      .filter((line) => !/^import\b/.test(line))
+      .join("\n")
+      .trim();
+  }
 
   test("it imports only node:fs, env.ts and lib.ts", () => {
     expect(transpiler.scan(source).imports.map((entry) => entry.path).sort()).toEqual(["./env.ts", "./lib.ts", "node:fs"]);
   });
 
-  test("it has no branching, looping or boolean operators", () => {
-    const program = transpiler.transformSync(source);
+  test("everything after the imports is exactly buildRealEnv, which returns one object literal of primitive bindings", () => {
+    expect(functionOf(source)).toBe(EXPECTED_FUNCTION);
+  });
+
+  test("it has no branching, looping, comparison, boolean operator or array-predicate call", () => {
+    const program = functionOf(source);
     expect(program).not.toMatch(/\b(?:if|for|while|switch|catch|do|try)\b/);
-    expect(program).not.toMatch(/&&|\|\||\?\?|\?[^.]/);
+    expect(program).not.toMatch(/&&|\|\||\?\?|\?[^.]|===|!==|==|!=|<=|>=|(?<![=-])[<>](?!=)/);
+    expect(program).not.toMatch(/\.(?:some|every|filter|find|findIndex|map|flatMap|reduce|includes|indexOf|forEach|sort|slice|join|split|replace|test|match)\(/);
+  });
+
+  test("the reviewer's some() mutation is detected by the exact shape and by the operator checks", () => {
+    const mutated = source.replace("print: (text) => console.log(text),", "print: (text) => [1].some((value) => value === 1) && console.log(text),");
+    expect(mutated).not.toBe(source);
+    const program = functionOf(mutated);
+    expect(program).not.toBe(EXPECTED_FUNCTION);
+    expect(program).toMatch(/\.some\(/);
+    expect(program).toMatch(/===/);
+  });
+
+  test("a constant, a comparison and a ternary added to the object are each detected", () => {
+    for (const change of ["print: (text) => console.log(text),|print: (text) => (text === \"\" ? 1 : console.log(text)),", "ledger,|ledger, extra: [1].filter(Boolean),", "save,|save, flag: 1 < 2,"]) {
+      const [from, to] = change.split("|") as [string, string];
+      const mutated = source.replace(from, to);
+      expect(mutated).not.toBe(source);
+      expect(functionOf(mutated)).not.toBe(EXPECTED_FUNCTION);
+    }
+  });
+});
+
+describe("no module waits outside waitFor", () => {
+  const forbidden = /(?<![\w$])sleep\(|\.sleep\(|\bsetTimeout\b|\bsetInterval\b|Bun\.sleep/;
+
+  test("no module calls sleep, setTimeout or setInterval", () => {
+    for (const name of [...MODULES, "decisions.ts", "report.ts", "real-env.ts"]) expect([name, forbidden.test(read(name))]).toEqual([name, false]);
+  });
+
+  test("a sleep call added to a module is detected", () => {
+    const mutated = `${read("dispatch.ts")}\nawait sleep(15_000);\n`;
+    expect(forbidden.test(mutated)).toBe(true);
+    expect(forbidden.test(`${read("trial.ts")}\nawait env.clock.sleep(1);\n`)).toBe(true);
   });
 });

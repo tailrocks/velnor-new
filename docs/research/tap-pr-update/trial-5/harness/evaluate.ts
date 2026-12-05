@@ -18,12 +18,35 @@ export function latest(cmds: CommandRecord[], tag: string): CommandRecord | unde
 
 export function J(cmds: CommandRecord[], tag: string): Json {
   const cmd = latest(cmds, tag);
-  if (cmd === undefined) return null;
+  if (cmd === undefined || cmd.exit_code !== 0) return null;
   try {
     return JSON.parse(cmd.stdout) as Json;
   } catch {
     return null;
   }
+}
+
+export type Read<T> = { ok: true; value: T } | { ok: false; reason: string };
+
+export function readList(cmds: CommandRecord[], tag: string): Read<Obj[]> {
+  const cmd = latest(cmds, tag);
+  if (cmd === undefined) return { ok: false, reason: `${tag} was not read` };
+  if (cmd.exit_code !== 0) return { ok: false, reason: `${tag} exited ${cmd.exit_code}` };
+  let value: Json;
+  try {
+    value = JSON.parse(cmd.stdout) as Json;
+  } catch {
+    return { ok: false, reason: `${tag} did not return JSON` };
+  }
+  if (!Array.isArray(value)) return { ok: false, reason: `${tag} did not return a list` };
+  const items: Obj[] = [];
+  for (const entry of value) {
+    for (const item of Array.isArray(entry) ? entry : [entry]) {
+      if (typeof item !== "object" || item === null || Array.isArray(item)) return { ok: false, reason: `${tag} returned an entry that is not an object` };
+      items.push(item);
+    }
+  }
+  return { ok: true, value: items };
 }
 
 export function src(cmds: CommandRecord[], ...tags: string[]): string[] {
@@ -199,18 +222,19 @@ export function evalFresh(cmds: CommandRecord[], label = "fresh", subject = "exp
   const runs = runsFor(cmds, `${label}.runs`, head);
   const squash = obj(J(cmds, `${label}.squash-commit`));
   const proposal = obj(J(cmds, `${label}.proposal-commit`));
-  const reviewList = arr(J(cmds, `${label}.reviews`)).flatMap((page) => (Array.isArray(page) ? page : [page]));
+  const reviewsRead = readList(cmds, `${label}.reviews`);
+  const noReview = reviewsRead.ok && reviewsRead.value.length === 0;
   const nodes = arr(obj(pull.timelineItems).nodes).map(obj);
   const merged = time(pr.merged_at);
   const window = merged - required.max_completed;
   const out: Predicates = {};
   out.author = pred("pull request author is tailrocks-lab-tap-bot[bot] (REST user.login) and tailrocks-lab-tap-bot (GraphQL author.login)", src(cmds, `${label}.pr`, `${label}.graphql`), obj(pr.user).login === BOT_LOGIN && obj(pull.author).login === APP_LOGIN, at);
-  out.both_workflow_runs_success_no_approval = pred("both check workflows have event=pull_request runs on the head, none action_required, the latest of each concluded success, and no review exists", src(cmds, `${label}.runs`, `${label}.reviews`), workflowsGreen(runs) && bothWorkflows(runs) && reviewList.length === 0, at);
+  out.both_workflow_runs_success_no_approval = pred("both check workflows have event=pull_request runs on the head, none action_required, the latest of each concluded success, and no review exists", src(cmds, `${label}.runs`, `${label}.reviews`), workflowsGreen(runs) && bothWorkflows(runs) && noReview, at);
   out.required_checks_attached_success = pred("Formula checks and Other required (app 15368) and DCO (app 974774) are attached to the head, completed, and success", src(cmds, `${label}.check-runs`), required.all_success, at);
   out.enabled_path_exact_head = pred("RECORD path is enabled, expectedHeadOid and resultingHead equal the pull request head, and the enable response names Bot / tailrocks-lab-tap-bot", src(cmds, `dispatch.${label}.log`, `${label}.pr`), rec.path === "enabled" && rec.expectedHeadOid === head && rec.resultingHead === head && isSha(head) && obj(rec.enabledBy).__typename === "Bot" && obj(rec.enabledBy).login === APP_LOGIN, at);
   out.merged_by_bot = pred("GraphQL mergedBy is Bot / tailrocks-lab-tap-bot and the pull request is merged", src(cmds, `${label}.graphql`, `${label}.pr`), obj(pull.mergedBy).__typename === "Bot" && obj(pull.mergedBy).login === APP_LOGIN && pr.merged === true, at);
   out.timeline_actor_identity = pred("the auto-squash event actor (or the auto-merge event enabler when no squash event exists) is Bot / tailrocks-lab-tap-bot or User / tailrocks-lab-tap-bot[bot]", src(cmds, `${label}.graphql`), timelineActorIdentity(pull), at);
-  out.no_human_review = pred("the timeline has no PullRequestReview and the reviews list is empty", src(cmds, `${label}.graphql`, `${label}.reviews`), !nodes.some((node) => node.__typename === "PullRequestReview") && reviewList.length === 0, at);
+  out.no_human_review = pred("the timeline has no PullRequestReview and the reviews list is empty", src(cmds, `${label}.graphql`, `${label}.reviews`), !nodes.some((node) => node.__typename === "PullRequestReview") && noReview, at);
   out.merged_within_window = pred("0 <= merged_at - max(completed_at of the three required check runs) <= 600 seconds", src(cmds, `${label}.pr`, `${label}.check-runs`), required.all_success && Number.isFinite(window) && window >= 0 && window <= 600_000, at);
   out.merge_commit_recorded = pred("merge_commit_sha is a full SHA and equals GraphQL mergeCommit.oid and the squash commit sha", src(cmds, `${label}.pr`, `${label}.graphql`, `${label}.squash-commit`), isSha(pr.merge_commit_sha) && pr.merge_commit_sha === obj(pull.mergeCommit).oid && pr.merge_commit_sha === squash.sha, at);
   out.squash_commit_shape = pred(`the squash commit has one parent, subject '${subject}', and the exact trailer`, src(cmds, `${label}.squash-commit`), squashShape(squash, subject), at);

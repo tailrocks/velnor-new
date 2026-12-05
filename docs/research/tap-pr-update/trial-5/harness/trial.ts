@@ -1,11 +1,12 @@
 import { join } from "node:path";
 import { latest, parseDispatch } from "./evaluate.ts";
-import { nextStop } from "./decisions.ts";
+import { nextStop, recoveredProbe, watchdogProbe } from "./decisions.ts";
+import type { WatchdogState, WatchdogVerdict } from "./decisions.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
 import { SETUP_SHA, WAIT_BOUNDS, arr, flattenKey, now, obj, parse, str } from "./lib.ts";
 import type { Json, Obj } from "./lib.ts";
-import { commandsIn, repoPath } from "./env.ts";
+import { commandsIn, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
 import { makeDispatch } from "./dispatch.ts";
 import { cleanupOk, makeLab, projectionOf } from "./lab.ts";
@@ -20,7 +21,7 @@ export function makeTrial(env: Env) {
   const L = env.ledger;
   const save = env.save;
   const clock = env.clock;
-  const sleep = env.clock.sleep;
+  const waitFor = waitOn(env);
   const RAW = env.paths.raw;
   const STATE = env.paths.state;
   const commandsOf = (log: string): Json => commandsIn(env, log);
@@ -165,23 +166,34 @@ export function makeTrial(env: Env) {
   }
 
   async function watchdog(): Promise<void> {
+    const beat = join(STATE, "heartbeat");
+    const stateOf = (): WatchdogState => ({ finished: existsSync(join(STATE, "finished")), heartbeatAgeSeconds: existsSync(beat) ? (clock.now() - Date.parse(readFileSync(beat, "utf8"))) / 1000 : null });
     for (;;) {
-      writeFileSync(join(STATE, "watchdog.hb"), now());
-      if (existsSync(join(STATE, "finished"))) return;
-      const beat = join(STATE, "heartbeat");
-      const isStale = (): boolean => existsSync(beat) && (clock.now() - Date.parse(readFileSync(beat, "utf8"))) / 1000 > WAIT_BOUNDS.watchdog_stale.seconds;
-      let stale = isStale();
-      if (stale) {
-        await sleep(WAIT_BOUNDS.watchdog_recheck.seconds * 1000);
-        stale = isStale() && !existsSync(join(STATE, "finished"));
-      }
-      if (stale) {
+      const watched = await waitFor<WatchdogVerdict>({
+        name: "watchdog:poll",
+        measures: "seconds until the trial finished or the heartbeat went stale, polled every 30 seconds and renewed after each bound",
+        intervalMs: 30_000,
+        bound: "watchdog_recheck",
+        probe: async () => {
+          writeFileSync(join(STATE, "watchdog.hb"), now());
+          return watchdogProbe(stateOf(), WAIT_BOUNDS.watchdog_stale.seconds);
+        },
+      });
+      if (watched.value === "finished") return;
+      if (watched.value === "waiting") continue;
+      const recheck = await waitFor<WatchdogVerdict>({
+        name: "watchdog:recheck",
+        measures: "seconds the stale heartbeat stays stale after it was first seen; a recovery or the finish of the trial ends it satisfied",
+        intervalMs: 30_000,
+        bound: "watchdog_recheck",
+        probe: async () => recoveredProbe(stateOf(), WAIT_BOUNDS.watchdog_stale.seconds),
+      });
+      if (recheck.wait.outcome === "expired" && !stateOf().finished) {
         const result = await cleanup("cleanup-watchdog");
         writeJson(join(STATE, "watchdog-fired.json"), { fired_at: now(), ok: cleanupOk(result), result: result as Json });
         writeFileSync(join(STATE, "finished"), now());
         return;
       }
-      await sleep(30_000);
     }
   }
 

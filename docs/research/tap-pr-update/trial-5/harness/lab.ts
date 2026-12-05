@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { evalBranchRules, expectedReadback, failedNames, normPolicy } from "./evaluate.ts";
-import { confirmTerminal, createBaseBranch, refInventory, sameWorkflow } from "./decisions.ts";
+import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { BASE_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, flatten, flattenKey, now, obj, parse, same, str } from "./lib.ts";
+import { BASE_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, flatten, flattenKey, isSha, now, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -289,6 +289,8 @@ export function makeLab(env: Env) {
       return { exit_code: created ? 0 : 1 };
     });
     if (ref.exit_code !== 0) return stopped(`the ${BASE_BRANCH} branch could not be created, so nothing about it is recorded for cleanup`);
+    const createdHead = headOf(await api("setup.ref-after-create", repoPath(`git/ref/heads/${BASE_BRANCH}`)));
+    if (createdHead !== SETUP_SHA) return stopped(`the ${BASE_BRANCH} branch head ${createdHead === "" ? "could not be read and" : createdHead} is not the setup commit ${SETUP_SHA}`);
     const owners = await step("setup:codeowners", async () => {
       const content = Buffer.from("/.github/ @donbeave\n/CODEOWNERS @donbeave\n").toString("base64");
       const put = await api("setup.codeowners", repoPath("contents/CODEOWNERS"), [
@@ -309,10 +311,12 @@ export function makeLab(env: Env) {
         "-f",
         `committer[email]=${OWNER_EMAIL}`,
       ]);
-      return { exit_code: put.exit_code };
+      return { exit_code: put.exit_code, commit: str(obj(obj(parse(put)).commit).sha) };
     });
     if (owners.exit_code !== 0) return stopped("the CODEOWNERS file could not be added to the branch");
-    const created = await step("setup:ruleset", async () => {
+    const withOwners = headOf(await api("setup.ref-after-owners", repoPath(`git/ref/heads/${BASE_BRANCH}`)));
+    if (!isSha(owners.commit) || withOwners !== owners.commit) return stopped(`the ${BASE_BRANCH} branch head ${withOwners === "" ? "could not be read and" : withOwners} is not the CODEOWNERS commit ${owners.commit}`);
+    const rulesetStep = await step("setup:ruleset", async () => {
       L.created.ruleset_intent = true;
       save();
       const payloadPath = join(STATE, "ruleset-payload.json");
@@ -327,8 +331,10 @@ export function makeLab(env: Env) {
       return { exit_code: post.exit_code, id: (body.id ?? null) as Json };
     });
     const refRead = obj(parse(await api("setup.read-ref", repoPath(`git/ref/heads/${BASE_BRANCH}`))));
+    const finalHead = str(obj(refRead.object).sha);
+    const compareBase = obj(parse(await api("setup.compare-base", repoPath(`compare/${SETUP_SHA}...${finalHead === "" ? BASE_BRANCH : finalHead}`))));
     const codeowners = obj(parse(await api("setup.read-codeowners", repoPath(`contents/CODEOWNERS?ref=${BASE_BRANCH}`))));
-    const id = created.id as number | null;
+    const id = rulesetStep.id as number | null;
     const readback = id === null ? {} : obj(parse(await api("setup.readback-ruleset", repoPath(`rulesets/${id}`))));
     const rules = arr(readback.rules).map(obj);
     const pullRule = obj(rules.find((rule) => rule.type === "pull_request")?.parameters);
@@ -339,6 +345,8 @@ export function makeLab(env: Env) {
       ref_exact: same(refName.include as Json, ["refs/heads/tap-experiment"]) && same(refName.exclude as Json, []),
       tuple_ok: same(tuple, [true, true, 0, ["squash"]]),
       norm_equal: id !== null && same(normPolicy(readback), normPolicy(expectedReadback(RULESET_PAYLOAD))),
+      base_head_is_codeowners_commit: isSha(finalHead) && finalHead === owners.commit,
+      base_change_is_codeowners_only: isOnlyCodeownersChange(compareBase),
     };
     const observed: Obj = {
       setup_sha: SETUP_SHA,
