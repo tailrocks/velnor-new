@@ -339,9 +339,9 @@ public_tests! {
         => claimant::held_replacement,
     rust_runner_detach_of_a_connection_that_is_still_configured_never_deletes
         => claimant::still_configured,
-    rust_runner_global_drain_counts_a_wedged_job_dir_when_no_connection_is_listed
+    rust_runner_global_drain_counts_a_wedged_job_dir
         => global_drain::wedged,
-    rust_runner_global_drain_proves_a_clean_host_without_connections => global_drain::clean,
+    rust_runner_global_drain_proves_a_clean_host => global_drain::clean,
     rust_runner_startup_close_renews_the_admin_token_after_a_visibility_change
         => startup::close_renews_the_admin_token_after_a_visibility_change,
     rust_runner_startup_close_refuses_a_repository_with_another_id
