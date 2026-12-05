@@ -6,7 +6,7 @@ use anyhow::Result;
 use crate::native_checkout::{Rig, git};
 use crate::native_checkout_env::wrapper_env;
 use crate::native_checkout_full_refs::{full_checkout, full_run, publish};
-use crate::native_checkout_repair::{object_path, overwrite};
+use crate::native_checkout_repair::object_path;
 
 const MARKER: &str = "stage-tags-injected";
 
@@ -18,7 +18,7 @@ fn warm_with_a_tag_and_damage_on_another_branch(rig: &Rig) -> Result<()> {
     let mirror = rig.mirror();
     assert_eq!(git(&mirror, &["tag"])?, "v1");
     let blob = git(&mirror, &["rev-parse", "feature:feature"])?;
-    overwrite(&object_path(&mirror, &blob), b"")?;
+    std::fs::remove_file(object_path(&mirror, &blob))?;
     Ok(())
 }
 
