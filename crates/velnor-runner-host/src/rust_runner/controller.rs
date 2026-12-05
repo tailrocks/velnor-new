@@ -3,8 +3,10 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::pin::Pin;
+use std::sync::Mutex;
+
 use std::time::{Duration, Instant};
 
 use tokio::task::{JoinError, JoinSet};
@@ -15,12 +17,13 @@ use crate::daemon_lock::DaemonLock;
 use crate::error::{HostError, RustRunnerFailure};
 use crate::launch_blocking::ListenFault;
 use crate::listen::PollPathResult;
-use crate::rust_runner::{GuestUser, ReservationId, RustRunnerLauncher, census};
+use crate::rust_runner::{GuestUser, ReservationId, RustRunnerLauncher};
 
 mod admission;
 mod batch;
 mod cleanup;
 mod connection;
+mod context;
 mod cursor;
 mod github;
 mod jobs;
@@ -39,6 +42,7 @@ mod stop;
 use admission::{JobExit, Slots};
 use cleanup::CleanupProof;
 use connection::Live;
+use context::Context;
 use github::Acquisition;
 use readiness::Phase;
 use runner::RunnerHealth;
@@ -67,27 +71,6 @@ pub(super) struct Shutdown<'a>(Pin<Box<dyn Future<Output = ()> + 'a>>);
 impl Shutdown<'_> {
     pub(super) async fn requested(&mut self) {
         (&mut self.0).await;
-    }
-}
-
-pub(super) struct Context {
-    state: PathBuf,
-    config_sha256: String,
-    launcher: RustRunnerLauncher,
-}
-
-impl Context {
-    fn beat(&self, phase: Phase) {
-        if let Err(error) = readiness::write(&self.state, &self.config_sha256, phase) {
-            eprintln!("rust-runner heartbeat held: {error}");
-        }
-    }
-
-    fn beat_idle(&self, phase: Phase) {
-        self.beat(phase);
-        if let Err(error) = census::publish_idle(&self.state, &self.config_sha256) {
-            eprintln!("rust-runner census held: {error}");
-        }
     }
 }
 
@@ -227,6 +210,7 @@ async fn run_with_health(
         launcher: launcher
             .with_machine_disk(cap, config.host.machine_disk.job_limit_gib)
             .with_max_jobs(config.host.max_jobs),
+        swept: Mutex::default(),
     };
     let (connections, _hold, wedged, guest) =
         match startup::start(&cx, &config, &pats, shutdown).await? {

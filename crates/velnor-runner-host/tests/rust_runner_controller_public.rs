@@ -357,6 +357,8 @@ public_tests! {
     rust_runner_stop_counts_a_404_after_a_timed_out_retired_close_as_closed
         => retire::stop_counts_a_404_after_a_timed_out_close_as_closed,
     rust_runner_stop_holds_a_404_on_a_first_close => retire::stop_holds_a_first_attempt_404,
+    rust_runner_serves_again_after_the_full_recovery_of_a_recorded_set_the_listing_does_not_show
+        => organization::serves_again_after_the_full_recovery_of_a_recorded_set_the_listing_does_not_show,
     rust_runner_serves_again_after_the_full_recovery_of_a_set_listed_under_another_id
         => organization::serves_again_after_the_full_recovery_of_a_set_listed_under_another_id,
 }

@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
+use velnor_runner_host::{
+    ConnectionId, wait_for_rust_runner_connection_admitted, wait_for_rust_runner_connection_drain,
+};
 
 use super::checks::{assert_clean, heartbeat_advances};
 use super::child::SUPERVISED;
@@ -272,6 +277,11 @@ pub(super) fn serves_again_after_the_full_recovery_of_a_set_listed_under_another
     world.write_marker("connection-drain/lab", TOKEN_A)?;
     launched_with(&mut world, test, None, &[(SUPERVISED, "1")])?;
     held(&world, "a set listed under another id than its record");
+    assert!(wait_for_rust_runner_connection_drain(
+        &world.state,
+        &ConnectionId::parse("lab")?,
+        Duration::from_secs(20)
+    )?);
 
     world.unlist_set("velnor-lab")?;
     world.write_host_toml_text(&without)?;
@@ -289,6 +299,58 @@ pub(super) fn serves_again_after_the_full_recovery_of_a_set_listed_under_another
         "the connection never opened a session after the recovery"
     );
     assert_eq!(recorded(&world)?["scale_set_id"], 7);
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Stopped)");
+    Ok(())
+}
+
+pub(super) fn serves_again_after_the_full_recovery_of_a_recorded_set_the_listing_does_not_show(
+    test: &str,
+) -> TestResult<()> {
+    let mut world = World::new("T12k", 1, false)?;
+    world.use_organization()?;
+    let with_lab = std::fs::read_to_string(world.state.join("host.toml"))?;
+    let without = host_toml_of(1, &[])?;
+    plant_record(&world, Some(9))?;
+    world.write_marker("connection-drain/lab", TOKEN_A)?;
+    launched_with(&mut world, test, None, &[(SUPERVISED, "1")])?;
+    held(&world, "a recorded set that the listing does not show");
+
+    wait_for("the census of the held startup", 60, || {
+        world.census().is_some_and(|census| {
+            census["progress"] == "swept"
+                && world.census_tally("lab").is_some_and(|tally| {
+                    tally["slots"] == 0 && tally["drain"] == TOKEN_A && tally["admitting"] == false
+                })
+        })
+    });
+    let lab = ConnectionId::parse("lab")?;
+    assert!(!wait_for_rust_runner_connection_admitted(
+        &world.state,
+        &lab,
+        Duration::from_secs(2)
+    )?);
+    assert!(wait_for_rust_runner_connection_drain(
+        &world.state,
+        &lab,
+        Duration::from_secs(20)
+    )?);
+
+    world.write_host_toml_text(&without)?;
+    world.wait_census("the config without lab", &without, &[]);
+    assert_eq!(world.detach(test, "lab", &with_lab)?, "Ok(Deleted)");
+    assert!(
+        !world.state.join(RECORD).exists(),
+        "the disconnect left the record that holds the connection"
+    );
+
+    world.write_host_toml_text(&with_lab)?;
+    world.wait_census("lab serving again", &with_lab, &["lab"]);
+    assert!(
+        !world.gh("session.create").is_empty(),
+        "the connection never opened a session after the recovery"
+    );
+    assert_ne!(recorded(&world)?["scale_set_id"], 9);
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Stopped)");
     Ok(())

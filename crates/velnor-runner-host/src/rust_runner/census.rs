@@ -20,6 +20,7 @@ const RETRY: Duration = Duration::from_millis(100);
 const TOKEN_LENGTH: usize = 32;
 const TOKEN_READ: u64 = 65;
 
+#[derive(Clone)]
 pub(crate) struct Held {
     pub(crate) id: String,
     pub(crate) slots: u32,
@@ -36,13 +37,31 @@ pub(crate) struct Tally {
     pub(crate) admitting: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Progress {
+    Starting,
+    Swept,
+    Reconciled,
+}
+
+impl Progress {
+    const fn swept(self) -> bool {
+        !matches!(self, Self::Starting)
+    }
+
+    const fn reconciled(self) -> bool {
+        matches!(self, Self::Reconciled)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Census {
     pub(crate) config_sha256: String,
     pub(crate) updated_unix_ms: u64,
     pub(crate) drain: Option<String>,
-    pub(crate) reconciled: bool,
+    pub(crate) progress: Progress,
     pub(crate) connections: Vec<Tally>,
 }
 
@@ -85,24 +104,32 @@ pub(crate) fn marker_absent(path: &Path) -> bool {
 }
 
 pub(crate) fn publish_idle(state: &Path, config_sha256: &str) -> Result<(), HostError> {
-    write(state, config_sha256, Vec::new(), false)
+    write(state, config_sha256, Vec::new(), Progress::Starting)
+}
+
+pub(crate) fn publish_swept(
+    state: &Path,
+    config_sha256: &str,
+    held: Vec<Held>,
+) -> Result<(), HostError> {
+    write(state, config_sha256, held, Progress::Swept)
 }
 
 pub(crate) fn publish(state: &Path, config_sha256: &str, held: Vec<Held>) -> Result<(), HostError> {
-    write(state, config_sha256, held, true)
+    write(state, config_sha256, held, Progress::Reconciled)
 }
 
 fn write(
     state: &Path,
     config_sha256: &str,
     held: Vec<Held>,
-    reconciled: bool,
+    progress: Progress,
 ) -> Result<(), HostError> {
     let census = Census {
         config_sha256: config_sha256.to_owned(),
         updated_unix_ms: now_unix_ms(),
         drain: marker_token(&state.join("drain")),
-        reconciled,
+        progress,
         connections: held
             .into_iter()
             .map(|held| Tally {
@@ -127,7 +154,11 @@ fn read(state: &Path) -> Option<Census> {
 }
 
 fn read_reconciled(state: &Path) -> Option<Census> {
-    read(state).filter(|census| census.reconciled)
+    read(state).filter(|census| census.progress.reconciled())
+}
+
+fn read_swept(state: &Path) -> Option<Census> {
+    read(state).filter(|census| census.progress.swept())
 }
 
 fn wait_until(timeout: Duration, mut proven: impl FnMut() -> Option<bool>) -> bool {
@@ -176,7 +207,7 @@ pub fn wait_for_rust_runner_connection_drain(
         if marker_token(&marker).as_deref() != Some(token.as_str()) {
             return None;
         }
-        let drained = read_reconciled(state).is_some_and(|census| {
+        let drained = read_swept(state).is_some_and(|census| {
             census.connections.iter().any(|tally| {
                 tally.id == connection_id.as_str()
                     && tally.slots == 0
@@ -204,7 +235,7 @@ pub(super) fn wait_until_unserved(
             return Some(false);
         };
         let released = read(state).is_some_and(|census| {
-            census.reconciled
+            census.progress.reconciled()
                 && census.config_sha256 == current
                 && census
                     .connections

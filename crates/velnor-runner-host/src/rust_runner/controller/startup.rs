@@ -119,7 +119,14 @@ pub(super) async fn start(
             Some(Ok(done)) => match done {
                 Done::Held(acquired) => store_lock = Some(acquired),
                 Done::Machine(user) => guest = Some(user),
-                Done::Swept(wedged) => swept = Some(wedged),
+                Done::Swept(wedged) => {
+                    let ids: Vec<&str> = pending
+                        .iter()
+                        .map(|connection| connection.binding.connection_id.as_str())
+                        .collect();
+                    cx.settle(super::publish::swept_tallies(&ids, &wedged));
+                    swept = Some(wedged);
+                }
                 Done::Set(index, admin, id) => {
                     pending[index].set = Some((admin, id));
                     pending[index].admin_at = Instant::now();

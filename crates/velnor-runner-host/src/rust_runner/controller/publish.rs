@@ -2,9 +2,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::Run;
-use super::admission::Admission;
+use super::admission::{Admission, Slots};
 use super::connection::Service;
+use crate::rust_runner::ReservationId;
 use crate::rust_runner::census::{self, Held, connection_marker, marker_absent};
+
+pub(super) fn swept_tallies(ids: &[&str], wedged: &[ReservationId]) -> Vec<Held> {
+    let mut slots = Slots::new(u32::MAX);
+    for reservation in wedged {
+        slots.quarantine_at_startup(*reservation);
+    }
+    ids.iter()
+        .enumerate()
+        .map(|(index, id)| Held {
+            id: (*id).to_owned(),
+            slots: slots.held_by(index),
+            admitting: false,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
 
 impl Run<'_> {
     pub(super) fn publish_census(&self) {

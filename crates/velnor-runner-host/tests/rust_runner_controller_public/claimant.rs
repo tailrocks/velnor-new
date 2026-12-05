@@ -48,7 +48,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
 
     world.write_marker("connection-drain/lab", TOKEN_A)?;
     world.write_host_toml_text(&swapped)?;
-    world.publish_empty_census(&swapped, true)?;
+    world.publish_empty_census(&swapped, "reconciled")?;
     assert_eq!(world.detach(test, "lab", &single)?, "Ok(NotOwned)");
     assert!(world.gh("scaleset.delete").is_empty());
     assert_eq!(record_id(&world, "lab"), None);
@@ -59,7 +59,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
 
     world.write_marker("connection-drain/lab-b", TOKEN_A)?;
     world.write_host_toml_text(&none)?;
-    world.publish_empty_census(&none, true)?;
+    world.publish_empty_census(&none, "reconciled")?;
     assert_eq!(world.detach(test, "lab-b", &swapped)?, "Ok(Deleted)");
     assert_eq!(world.gh("scaleset.delete").len(), 1);
     assert!(world.fake_state()?["scale_sets"]["velnor-lab"].is_null());
@@ -97,7 +97,7 @@ pub(super) fn conflict(test: &str) -> TestResult<()> {
 
     world.write_marker("connection-drain/lab", TOKEN_A)?;
     world.write_host_toml_text(&swapped)?;
-    world.publish_empty_census(&swapped, true)?;
+    world.publish_empty_census(&swapped, "reconciled")?;
     assert_eq!(world.detach(test, "lab", &single)?, "Ok(Uncertain)");
     assert!(world.gh("scaleset.delete").is_empty());
     assert_eq!(record_id(&world, "lab"), Some(7));
@@ -122,14 +122,21 @@ pub(super) fn unreconciled(test: &str) -> TestResult<()> {
 
     world.write_marker("connection-drain/lab", TOKEN_A)?;
     world.write_host_toml_text(&none)?;
-    world.publish_empty_census(&none, false)?;
+    world.publish_empty_census(&none, "starting")?;
     assert_eq!(
         world.detach_within(test, "lab", &single, 1_500)?,
         "Ok(TimedOut)"
     );
     assert!(world.gh("scaleset.delete").is_empty());
 
-    world.publish_empty_census(&none, true)?;
+    world.publish_empty_census(&none, "swept")?;
+    assert_eq!(
+        world.detach_within(test, "lab", &single, 1_500)?,
+        "Ok(TimedOut)"
+    );
+    assert!(world.gh("scaleset.delete").is_empty());
+
+    world.publish_empty_census(&none, "reconciled")?;
     assert_eq!(world.detach(test, "lab", &single)?, "Ok(Deleted)");
     assert_eq!(world.gh("scaleset.delete").len(), 1);
     Ok(())

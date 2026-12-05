@@ -176,7 +176,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     wait_for("a reconciled census after the startup", 120, || {
         world
             .census()
-            .is_some_and(|census| census["reconciled"] == true)
+            .is_some_and(|census| census["progress"] == "reconciled")
     });
     assert_eq!(world.detach(test, "lab", &both)?, "Ok(Deleted)");
 

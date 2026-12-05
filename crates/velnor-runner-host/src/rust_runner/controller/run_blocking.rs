@@ -3,6 +3,7 @@
 
 use std::future::Future;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use tokio::runtime::Runtime;
@@ -88,6 +89,7 @@ pub async fn supervise_rust_runner_host(
             state: state.to_path_buf(),
             config_sha256,
             launcher: launcher.clone(),
+            swept: Mutex::default(),
         };
         let mut shutdown = Shutdown(Box::pin(signals.requested()));
         let pats = match load_pats(&cx, &config, source, &mut shutdown).await {

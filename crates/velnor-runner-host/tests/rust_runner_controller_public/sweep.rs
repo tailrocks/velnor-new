@@ -5,7 +5,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use velnor_runner_host::{Readiness, controller_readiness, wait_for_rust_runner_drain};
+use velnor_runner_host::{
+    ConnectionId, Readiness, controller_readiness, wait_for_rust_runner_connection_drain,
+    wait_for_rust_runner_drain,
+};
 
 use super::checks::{assert_capacity, assert_clean, jit_name, reservation, snapshot};
 use super::events::{Event, wait_for};
@@ -83,12 +86,19 @@ fn unconfirmed_sweep(world: &mut World, test: &str) -> TestResult<()> {
     wait_for("the idle census to carry the drain marker", 30, || {
         world
             .census()
-            .is_some_and(|census| census["drain"] == TOKEN_A && census["reconciled"] == false)
+            .is_some_and(|census| census["drain"] == TOKEN_A && census["progress"] == "starting")
     });
     assert!(!wait_for_rust_runner_drain(
         &world.state,
         Duration::from_secs(2)
     )?);
+    world.write_marker("connection-drain/lab", TOKEN_A)?;
+    assert!(!wait_for_rust_runner_connection_drain(
+        &world.state,
+        &ConnectionId::parse("lab")?,
+        Duration::from_secs(2)
+    )?);
+    std::fs::remove_file(world.state.join("connection-drain/lab"))?;
     std::fs::remove_file(world.state.join("drain"))?;
     assert!(
         world
