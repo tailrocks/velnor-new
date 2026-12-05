@@ -104,7 +104,7 @@ fn mise_action_leaves_a_computed_input_to_its_step() -> Result<()> {
     let job = world.with_input(&job, "cache", "${{ 'false' }}")?;
     let ran = world.run(&job, &[])?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    ensure!(world.mise_installs().len() == 1, "{:?}", world.mise_calls());
+    ensure!(world.mise_runs() == 1, "{:?}", world.mise_calls());
     let job = world.with_input(
         &job_fixture("mise_action_ok"),
         "version",

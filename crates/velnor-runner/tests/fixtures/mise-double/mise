@@ -81,7 +81,9 @@ case "$1" in
         elif [ -n "$in_copy" ]; then
           printf '{"PATH":"%s/bin:%s/tbin:%s","FOO":"%s/x","CFG":"%s","SECRET":"%s/secret-token"}\n' "$here" "$here" "$inherited" "$here" "$here" "$here"
         else
-          printf '{"PATH":"%s/tool-bin:%s%s","FOO":"bar","SECRET":"%s"}\n' "$bindir" "${extra_dir:+$extra_dir:}${promote:+$promote:}" "$inherited" "$secret"
+          cargo=$(conf CARGO_HOME_OTHER)
+          [ "$(conf CARGO_HOME_FROM_ENV)" != 1 ] || cargo=$MISE_CARGO_HOME
+          printf '{"PATH":"%s/tool-bin:%s%s","FOO":"bar","SECRET":"%s"%s}\n' "$bindir" "${extra_dir:+$extra_dir:}${promote:+$promote:}" "$inherited" "$secret" "${cargo:+,\"CARGO_HOME\":\"$cargo\"}"
         fi
         ;;
     esac

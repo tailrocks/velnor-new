@@ -76,10 +76,7 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
             "MISE_TRUSTED_CONFIG_PATHS",
             format!("{}/config", root.display()),
         ),
-        (
-            "MISE_DATA_DIR",
-            format!("{}/tools/data", world.store.display()),
-        ),
+        ("MISE_DATA_DIR", format!("{}", world.data_dir().display())),
         (
             "MISE_SHIMS_DIR",
             format!("{}/mise-shims", world.temp().display()),
@@ -89,11 +86,11 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
         ("MISE_YES", "1".to_owned()),
         (
             "MISE_CARGO_HOME",
-            format!("{}/tools/cargo", world.store.display()),
+            format!("{}", world.cargo_dir().display()),
         ),
         (
             "MISE_RUSTUP_HOME",
-            format!("{}/tools/rustup", world.store.display()),
+            format!("{}", world.rustup_dir().display()),
         ),
     ];
     for call in &calls {

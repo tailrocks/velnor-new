@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
+use crate::mise_job_home::BASE_URL;
+use crate::mise_server::{Reply, Server};
 use crate::mise_world::{
     SHA_PLACEHOLDER, VERSION, World, assert_failed, job_fixture, real_action, sha256_hex,
 };
 
 #[test]
-fn mise_action_runs_locked_install_with_store_data_dir() -> Result<()> {
+fn mise_action_runs_in_the_ready_store_without_installing() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace(true)?;
@@ -26,12 +28,12 @@ fn mise_action_runs_locked_install_with_store_data_dir() -> Result<()> {
         calls.first().map(|call| call.argv.as_str()),
         Some("config ls --json")
     );
-    assert_eq!(world.mise_installs(), vec!["argv=install --locked"]);
+    assert_eq!(world.mise_installs(), Vec::<String>::new());
     for call in &calls {
         let root = call.root();
         assert_eq!(
             call.env_value("MISE_DATA_DIR"),
-            format!("{}/tools/data", world.store.display())
+            world.data_dir().display().to_string()
         );
         assert_eq!(
             call.env_value("MISE_CACHE_DIR"),
@@ -61,7 +63,7 @@ fn mise_action_exports_path_and_env() -> Result<()> {
     for expected in [
         "foo=bar".to_owned(),
         "tooly-ran".to_owned(),
-        format!("data={}/tools/data", world.store.display()),
+        format!("data={}", world.data_dir().display()),
         "secret=***".to_owned(),
         binary.display().to_string(),
         "job succeeded".to_owned(),
@@ -109,7 +111,7 @@ fn mise_action_skips_sha_check_for_empty_value() -> Result<()> {
     world.init_workspace(true)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
+    assert_eq!(world.mise_runs(), 1);
     Ok(())
 }
 
@@ -296,35 +298,18 @@ fn mise_action_keeps_the_callers_mise_environment() -> Result<()> {
 fn mise_action_fails_when_binary_not_in_store() -> Result<()> {
     let world = World::new()?;
     world.init_workspace(true)?;
-    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+    let server = Server::serve(Reply::Body(Vec::new()))?;
+    let ran = world.run(
+        &job_fixture("mise_action_ok"),
+        &[(BASE_URL, &server.base())],
+    )?;
     let expected = format!(
         "mise {VERSION} is not in the tools store at {}/mise; run the tools store task first",
         world.binary_dir().display()
     );
     assert_failed(&ran, &expected);
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    Ok(())
-}
-
-#[test]
-fn mise_action_reports_a_tool_missing_from_the_store() -> Result<()> {
-    let world = World::new()?;
-    world.install_mise()?;
-    world.init_workspace(true)?;
-    world.configure_double(&[("INSTALL_EXIT", "1")])?;
-    let ran = world.run(&job_fixture("mise_action_missing_tool"), &[])?;
-    assert!(
-        ran.has_line("mise ERROR: tool is missing"),
-        "{}",
-        ran.stdout
-    );
-    assert_failed(&ran, "tool is not installed in the tools store");
-    let calls = world.mise_calls();
-    assert_eq!(world.mise_installs().len(), 1, "{calls:?}");
-    assert!(
-        !calls.iter().any(|call| call.starts_with("argv=env")),
-        "{calls:?}"
-    );
+    assert_eq!(server.requests(), Vec::<String>::new());
     Ok(())
 }
 
@@ -339,21 +324,6 @@ fn mise_action_rejects_untracked_mise_lock() -> Result<()> {
         "mise policy: mise.lock is missing from the trusted commit or is not a regular file",
     );
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    Ok(())
-}
-
-#[test]
-fn mise_action_honours_install_args() -> Result<()> {
-    let world = World::new()?;
-    world.install_mise()?;
-    world.init_workspace(true)?;
-    let ran = world.run(&job_fixture("mise_action_install_args"), &[])?;
-    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let installs = world.mise_installs();
-    assert_eq!(
-        installs,
-        vec!["argv=install --locked jactionlint shellcheck node"]
-    );
     Ok(())
 }
 

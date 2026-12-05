@@ -220,3 +220,8 @@ pub(super) async fn select(
         ctx, tools_root, binary, homes,
     )))
 }
+
+#[cfg(test)]
+mod ready_tests;
+#[cfg(test)]
+mod tests;

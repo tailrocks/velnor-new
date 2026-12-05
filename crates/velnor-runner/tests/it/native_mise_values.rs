@@ -223,7 +223,7 @@ fn mise_action_accepts_table_options_inside_the_safe_set() -> Result<()> {
     world.init_workspace_with_lock(&config, NODE_LOCK)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
+    assert_eq!(world.mise_runs(), 1);
     Ok(())
 }
 

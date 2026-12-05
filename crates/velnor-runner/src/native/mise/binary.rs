@@ -93,10 +93,6 @@ fn test_override(_name: &str) -> Option<String> {
     None
 }
 
-fn http_allowed() -> bool {
-    cfg!(test) || test_override(BASE_URL_VARIABLE).is_some()
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct PinnedSource {
     pub(super) url: String,
@@ -167,6 +163,7 @@ async fn download(
     version: &str,
     url: &str,
     expected: &str,
+    allow_http: bool,
     partial: &Path,
     destination: &Path,
 ) -> Result<(), ExecError> {
@@ -175,8 +172,11 @@ async fn download(
     };
     let io =
         |action: &str, source| ExecError::io(format!("{action} {}", partial.display()), source);
-    let client = reqwest::Client::builder()
-        .https_only(!http_allowed())
+    let mut builder = reqwest::Client::builder().https_only(!allow_http);
+    if allow_http {
+        builder = builder.no_proxy();
+    }
+    let client = builder
         .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(TOTAL_TIMEOUT)
@@ -231,6 +231,7 @@ pub(super) async fn fetch_verified(
     version: &str,
     url: &str,
     expected_sha256: &str,
+    allow_http: bool,
     destination: &Path,
     cancel: Option<&JobCancel>,
 ) -> Result<Fetched, ExecError> {
@@ -247,7 +248,14 @@ pub(super) async fn fetch_verified(
         .await
         .map_err(|source| ExecError::io(format!("create {}", parent.display()), source))?;
     let partial = parent.join(format!(".mise-download-{}", Uuid::new_v4()));
-    let transfer = download(version, url, expected_sha256, &partial, destination);
+    let transfer = download(
+        version,
+        url,
+        expected_sha256,
+        allow_http,
+        &partial,
+        destination,
+    );
     match cancel {
         Some(cancel) => tokio::select! {
             biased;
@@ -275,5 +283,19 @@ pub(super) async fn provision(
             inputs.version
         )));
     }
-    fetch_verified(&inputs.version, &pinned.url, &expected, binary, cancel).await
+    let allow_http = test_override(BASE_URL_VARIABLE).is_some();
+    fetch_verified(
+        &inputs.version,
+        &pinned.url,
+        &expected,
+        allow_http,
+        binary,
+        cancel,
+    )
+    .await
 }
+
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod transfer_tests;

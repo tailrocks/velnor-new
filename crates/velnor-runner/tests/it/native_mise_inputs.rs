@@ -47,7 +47,7 @@ fn mise_action_treats_an_empty_unsupported_input_as_unset() -> Result<()> {
     }
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
+    assert_eq!(world.mise_runs(), 1);
     Ok(())
 }
 

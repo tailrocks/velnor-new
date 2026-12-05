@@ -19,6 +19,8 @@ mod paths;
 mod pin;
 mod readonly;
 mod source;
+#[cfg(test)]
+mod testing;
 mod tools;
 mod walk;
 

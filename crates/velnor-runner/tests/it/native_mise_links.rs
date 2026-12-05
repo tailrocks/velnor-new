@@ -161,7 +161,7 @@ fn mise_action_accepts_a_store_root_reached_through_a_link_to_a_trusted_store() 
     let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
     let ran = world.run(&job, &[("VELNOR_STORE_ROOT", &root)])?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    ensure!(world.mise_installs().len() == 1, "{:?}", world.mise_calls());
+    ensure!(world.mise_runs() == 1, "{:?}", world.mise_calls());
     ensure!(
         !ran.stdout.contains(&root),
         "the link reached a child\n{}",
@@ -208,8 +208,12 @@ fn attempt(label: &str, line: &str, expected: &str) -> Result<()> {
     world.init_workspace(true)?;
     let store = canonical(&world.store).display().to_string();
     let file = world.root.join("mountinfo");
-    std::fs::write(&file, table(&line.replace("{store}", &store)))
-        .context("write the mount table")?;
+    let key = world.tools_key();
+    std::fs::write(
+        &file,
+        table(&line.replace("{store}", &store).replace("{key}", &key)),
+    )
+    .context("write the mount table")?;
     let declared = file.display().to_string();
     let ran = world.run(
         &job_fixture("mise_action_ok"),
@@ -219,16 +223,19 @@ fn attempt(label: &str, line: &str, expected: &str) -> Result<()> {
         ensure!(ran.has_line("job succeeded"), "{label}\n{}", ran.stdout);
         return Ok(());
     }
-    assert_failed(&ran, &expected.replace("{store}", &store));
+    assert_failed(
+        &ran,
+        &expected.replace("{store}", &store).replace("{key}", &key),
+    );
     assert_eq!(world.mise_calls(), Vec::<String>::new(), "{label}");
     Ok(())
 }
 
 #[test]
 fn mise_action_refuses_a_writable_mount_nested_under_the_tools_store() -> Result<()> {
-    let data = nested("MISE_DATA_DIR", "data", "data/installs");
-    let rustup = nested("MISE_RUSTUP_HOME", "rustup", "rustup/x");
-    let cargo = nested("MISE_CARGO_HOME", "cargo", "cargo/x");
+    let data = nested("MISE_DATA_DIR", "{key}/data", "{key}/data/installs");
+    let rustup = nested("MISE_RUSTUP_HOME", "{key}/rustup", "{key}/rustup/x");
+    let cargo = nested("MISE_CARGO_HOME", "{key}/cargo", "{key}/cargo/x");
     let version = format!("mise/{VERSION}");
     let binary = nested(
         "the mise binary directory",
@@ -238,17 +245,17 @@ fn mise_action_refuses_a_writable_mount_nested_under_the_tools_store() -> Result
     let rows: [Row<'_>; 10] = [
         (
             "writable",
-            "41 1 0:50 / {store}/tools/data/installs rw - ext4 /dev/b rw",
+            "41 1 0:50 / {store}/tools/{key}/data/installs rw - ext4 /dev/b rw",
             &data,
         ),
         (
             "rustup",
-            "41 1 0:50 / {store}/tools/rustup/x rw - ext4 /dev/b rw",
+            "41 1 0:50 / {store}/tools/{key}/rustup/x rw - ext4 /dev/b rw",
             &rustup,
         ),
         (
             "cargo",
-            "41 1 0:50 / {store}/tools/cargo/x rw - ext4 /dev/b rw",
+            "41 1 0:50 / {store}/tools/{key}/cargo/x rw - ext4 /dev/b rw",
             &cargo,
         ),
         (
@@ -258,22 +265,22 @@ fn mise_action_refuses_a_writable_mount_nested_under_the_tools_store() -> Result
         ),
         (
             "escaped separator",
-            "41 1 0:50 / {store}/tools/data\\057installs rw - ext4 /dev/b rw",
+            "41 1 0:50 / {store}/tools/{key}/data\\057installs rw - ext4 /dev/b rw",
             &data,
         ),
         (
             "read-only mount",
-            "41 1 0:50 / {store}/tools/data/installs ro - ext4 /dev/b rw",
+            "41 1 0:50 / {store}/tools/{key}/data/installs ro - ext4 /dev/b rw",
             "",
         ),
         (
             "read-only superblock",
-            "41 1 0:50 / {store}/tools/data/installs rw - ext4 /dev/b ro",
+            "41 1 0:50 / {store}/tools/{key}/data/installs rw - ext4 /dev/b ro",
             "",
         ),
         (
             "sibling of the data directory",
-            "41 1 0:50 / {store}/tools/data-extra rw - ext4 /dev/b rw",
+            "41 1 0:50 / {store}/tools/{key}/data-extra rw - ext4 /dev/b rw",
             "",
         ),
         (

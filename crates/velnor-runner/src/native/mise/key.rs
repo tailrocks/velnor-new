@@ -45,3 +45,6 @@ impl ToolsKey {
         &self.0
     }
 }
+
+#[cfg(test)]
+mod tests;
