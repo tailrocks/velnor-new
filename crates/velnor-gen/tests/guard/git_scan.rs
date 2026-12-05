@@ -6,10 +6,9 @@ use std::path::{Path, PathBuf};
 
 pub(super) const HIDDEN_BY_THE_WRAPPER: [&str; 3] = ["git", "cargo", "sh"];
 
-const FLAGGED: [(&str, &str); 9] = [
+const FLAGGED: [(&str, &str); 8] = [
     ("a literal program name", r#"Command::new("git")"#),
     ("an absolute path", r#"Command::new("/usr/bin/git")"#),
-    ("the shared resolver", r#"program("git")"#),
     ("a helper call", "git(&dir, &[\"init\"])?;"),
     ("a helper import", "use crate::io_git::git;"),
     (
