@@ -63,7 +63,7 @@ fn rust_ci(key: &str, label: &str) -> String {
         "trusted_runner" => format!("runner = '{SCALE_SET}'\ntrusted_runner = '{label}'\n"),
         "crates_mirror.runner" => MIRROR.replace("{label}", label),
         "test_groups.runner" => format!(
-            "[[test_groups]]\nname = 'slow'\nfilter = 'test(~slow)'\nrunner = '{label}'\nhosted = true\n"
+            "[[test_groups]]\nname = 'slow'\nroot = '.'\nfilter = 'test(~slow)'\nrunner = '{label}'\nhosted = true\n"
         ),
         _ => format!(
             "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::)'\njob = 'parallel'\nrunner = '{label}'\nhosted = true\nneeds = ['docker']\n"
