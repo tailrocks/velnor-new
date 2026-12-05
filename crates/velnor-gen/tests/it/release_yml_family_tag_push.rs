@@ -159,19 +159,19 @@ fn tag_push_with_private_sources(
 }
 
 #[test]
-fn tag_push_with_private_sources_needs_a_helper_that_isolates_the_authenticated_fetch() {
+fn tag_push_with_private_sources_needs_a_helper_that_mints_the_release_token() {
     assert_eq!(
-        tag_push_with_private_sources("0.1.110", true).map(|_| ()),
-        Err(GenerateError::TagPushPrivateFetchHelperTooOld(
-            HelperVersion::new("0.1.110").unwrap_or_else(|e| unreachable!("{e}"))
+        tag_push_with_private_sources("0.1.111", true).map(|_| ()),
+        Err(GenerateError::TagPushPrivateSourcesHelperTooOld(
+            HelperVersion::new("0.1.111").unwrap_or_else(|e| unreachable!("{e}"))
         ))
     );
     assert_eq!(
-        tag_push_with_private_sources("0.1.111", true).map(|_| ()),
+        tag_push_with_private_sources("0.1.112", true).map(|_| ()),
         Ok(())
     );
     assert_eq!(
-        tag_push_with_private_sources("0.1.110", false).map(|_| ()),
+        tag_push_with_private_sources("0.1.111", false).map(|_| ()),
         Ok(())
     );
 }

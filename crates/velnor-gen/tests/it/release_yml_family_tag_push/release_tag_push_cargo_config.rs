@@ -3,9 +3,11 @@
 
 use std::error::Error;
 use std::fs;
+use std::path::Path;
 
 use serde_json::Value;
 use velnor_model::RELEASE_WORKFLOW_PATH;
+use velnor_render::RELEASE_HELPER_MINT;
 
 use super::tag_push_with_private_sources;
 use crate::golden::{sample_dirs, samples};
@@ -16,6 +18,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const SECRET: &str = "${{ secrets.";
 const CHECKOUT: &str = "actions/checkout";
 const MISE_ACTION: &str = "jdx/mise-action";
+const SETUP_HELPER: &str = "tailrocks/velnor-new/actions/setup-velnor";
 
 fn jobs(workflow: &Value) -> Result<&serde_json::Map<String, Value>, Box<dyn Error>> {
     Ok(workflow["jobs"].as_object().ok_or("no jobs")?)
@@ -101,9 +104,31 @@ fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools()
     Ok(())
 }
 
-#[test]
-fn a_private_sources_build_job_takes_its_token_after_checkout_and_before_any_repository_code() -> TestResult {
-    let files = tag_push_with_private_sources("0.1.124", true)?;
+fn pin() -> Result<String, Box<dyn Error>> {
+    let lock = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/rust-ci.lock"))?;
+    lock.lines()
+        .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
+        .map(str::to_owned)
+        .ok_or_else(|| "no version in the helper lock".into())
+}
+
+fn run_starts_with(step: &Value, prefix: &str) -> bool {
+    step["run"]
+        .as_str()
+        .is_some_and(|run| run.starts_with(prefix))
+}
+
+fn trusted(step: &Value) -> bool {
+    uses(step, CHECKOUT)
+        || uses(step, SETUP_HELPER)
+        || holds_secret(step)
+        || run_starts_with(step, "echo \"MBX_CACHE_DIR=")
+        || run_starts_with(step, "test -n \"$VERIFIED\"")
+        || run_starts_with(step, "velnor-ci fetch ")
+}
+
+fn token_comes_before_untrusted_steps(helper: &str) -> TestResult {
+    let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     let workflow = document(text)?;
     assert_eq!(violations(&workflow, true)?, Vec::<String>::new());
@@ -114,32 +139,36 @@ fn a_private_sources_build_job_takes_its_token_after_checkout_and_before_any_rep
         }
         builds += 1;
         let steps = steps(job);
-        let token = steps
-            .iter()
-            .position(holds_secret)
-            .ok_or_else(|| format!("{id}: no step holds the private token"))?;
         let checkout = steps
             .iter()
             .position(|step| uses(step, CHECKOUT))
             .ok_or_else(|| format!("{id}: no checkout"))?;
-        let code = steps
+        let first_secret = steps
             .iter()
-            .position(|step| {
-                uses(step, MISE_ACTION)
-                    || step["run"]
-                        .as_str()
-                        .is_some_and(|run| run.split_whitespace().any(|word| word == "cargo"))
-            })
-            .ok_or_else(|| format!("{id}: no repository code runs"))?;
+            .position(holds_secret)
+            .ok_or_else(|| format!("{id}: no step holds the private token"))?;
         let last_secret = steps
             .iter()
             .rposition(holds_secret)
             .ok_or("no secret step")?;
+        let untrusted = steps
+            .iter()
+            .position(|step| !trusted(step))
+            .ok_or_else(|| format!("{id}: every step is trusted"))?;
         assert!(
-            checkout < token && last_secret < code,
-            "{id}: checkout {checkout}, token {token}, last secret {last_secret}, repository code {code}"
+            checkout < first_secret && last_secret < untrusted,
+            "{helper} {id}: checkout {checkout}, first secret {first_secret}, last secret {last_secret}, first untrusted {untrusted}: {}",
+            steps[untrusted]["name"]
         );
     }
     assert!(builds > 0);
     Ok(())
+}
+
+#[test]
+fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
+-> TestResult {
+    let (major, minor, patch) = RELEASE_HELPER_MINT;
+    token_comes_before_untrusted_steps(&format!("{major}.{minor}.{patch}"))?;
+    token_comes_before_untrusted_steps(&pin()?)
 }
