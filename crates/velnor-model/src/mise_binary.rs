@@ -80,6 +80,7 @@ pub fn mise_binary(version: &str) -> Result<&'static MiseBinary, UnknownMiseVers
 }
 
 impl MiseBinary {
+    #[must_use]
     pub fn sha256_for(&self, platform: &str) -> Option<&'static str> {
         self.sha256
             .iter()
