@@ -6,11 +6,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod git_cases;
+mod git_expansion_cases;
 mod git_guard_cases;
 mod git_names;
 mod module_walk;
 
 use git_cases::{CLEAN, FLAGGED};
+use git_expansion_cases::{CLEAN as EXPANSION_CLEAN, FLAGGED as EXPANSION_FLAGGED};
 use git_guard_cases::{CLEAN as GUARD_CLEAN, FLAGGED as GUARD_FLAGGED};
 use git_names::{breaks_the_guard_rules, names_git};
 use module_walk::{Walk, walk};
@@ -85,12 +87,14 @@ fn the_scan_flags_every_way_to_start_git_and_nothing_else() {
     let missed: Vec<&str> = FLAGGED
         .iter()
         .chain(GUARD_FLAGGED)
+        .chain(EXPANSION_FLAGGED)
         .filter(|(_, main, others)| scan_case(main, others).is_empty())
         .map(|(case, _, _)| *case)
         .collect();
     let wrong: Vec<&str> = CLEAN
         .iter()
         .chain(GUARD_CLEAN)
+        .chain(EXPANSION_CLEAN)
         .filter(|(_, main, others)| !scan_case(main, others).is_empty())
         .map(|(case, _, _)| *case)
         .collect();

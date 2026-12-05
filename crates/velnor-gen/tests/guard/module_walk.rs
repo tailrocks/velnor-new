@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use syn::ext::IdentExt;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
@@ -30,10 +31,12 @@ struct Scope {
     module: Vec<String>,
 }
 
+type Visited = (PathBuf, Vec<String>, PathBuf, Option<String>);
+
 struct Walker<'a> {
     read: &'a dyn Fn(&Path) -> Option<String>,
     walk: Walk,
-    seen: HashSet<(PathBuf, Vec<String>)>,
+    seen: HashSet<Visited>,
 }
 
 struct Items<'w, 'a> {
@@ -94,59 +97,36 @@ fn named(path: &syn::Path, name: &str) -> bool {
     path.get_ident().is_some_and(|ident| ident.unraw() == name)
 }
 
-fn without_strings(text: &str) -> String {
-    let mut kept = String::new();
-    let mut characters = text.chars();
-    while let Some(character) = characters.next() {
-        if character == '"' {
-            while let Some(inside) = characters.next() {
-                if inside == '\\' {
-                    characters.next();
-                } else if inside == '"' {
-                    break;
-                }
-            }
-            kept.push(' ');
-        } else {
-            kept.push(character);
-        }
-    }
-    kept
+fn assigns(rest: &[TokenTree]) -> bool {
+    matches!(rest, [TokenTree::Punct(equals), tail @ ..]
+        if equals.as_char() == '='
+            && !matches!(tail.first(), Some(TokenTree::Punct(next)) if matches!(next.as_char(), '=' | '>')))
 }
 
-fn opens_a_brace_module(after: &str) -> bool {
-    after
-        .trim_start()
-        .trim_start_matches('$')
-        .trim_start()
-        .trim_start_matches(|part: char| part.is_alphanumeric() || part == '_')
-        .trim_start()
-        .starts_with('{')
+fn opens_a_brace_module(rest: &[TokenTree]) -> bool {
+    let rest = match rest {
+        [TokenTree::Punct(dollar), tail @ ..] if dollar.as_char() == '$' => tail,
+        _ => rest,
+    };
+    let rest = match rest {
+        [TokenTree::Ident(_), tail @ ..] => tail,
+        _ => rest,
+    };
+    matches!(rest, [TokenTree::Group(group), ..] if group.delimiter() == Delimiter::Brace)
 }
 
-fn assigns(after: &str) -> bool {
-    after
-        .trim_start()
-        .strip_prefix('=')
-        .is_some_and(|rest| !rest.starts_with(['=', '>']))
-}
-
-fn loads_modules_or_files(body: &str) -> bool {
-    let text = without_strings(body);
-    let is_word = |part: char| part.is_alphanumeric() || part == '_';
-    let mut rest = text.as_str();
-    while let Some(start) = rest.find(is_word) {
-        let length = rest[start..].find(|part| !is_word(part)).unwrap_or(rest.len() - start);
-        let after = &rest[start + length..];
-        match &rest[start..start + length] {
-            "include" => return true,
-            "path" if assigns(after) => return true,
-            "mod" if !opens_a_brace_module(after) => return true,
-            _ => {}
-        }
-        rest = after;
-    }
-    false
+fn loads_modules_or_files(stream: TokenStream) -> bool {
+    let trees: Vec<TokenTree> = stream.into_iter().collect();
+    trees.iter().enumerate().any(|(at, tree)| match tree {
+        TokenTree::Group(group) => loads_modules_or_files(group.stream()),
+        TokenTree::Ident(ident) => match ident.unraw().to_string().as_str() {
+            "include" => true,
+            "path" => assigns(&trees[at + 1..]),
+            "mod" => !opens_a_brace_module(&trees[at + 1..]),
+            _ => false,
+        },
+        TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
 }
 
 fn literal(expr: &Expr) -> Option<String> {
@@ -195,7 +175,13 @@ impl Walker<'_> {
             self.problem(format!("{} nests modules too deeply", path.display()));
             return true;
         }
-        if !self.seen.insert((path.clone(), scope.module.clone())) {
+        let visited = (
+            path.clone(),
+            scope.module.clone(),
+            scope.dir.clone(),
+            scope.relative.clone(),
+        );
+        if !self.seen.insert(visited) {
             return true;
         }
         let Some(source) = (self.read)(&path) else {
@@ -327,7 +313,7 @@ impl<'ast> Visit<'ast> for Items<'_, '_> {
     }
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
-        if loads_modules_or_files(&mac.tokens.to_string()) {
+        if loads_modules_or_files(mac.tokens.clone()) {
             let file = self.scope.file.display();
             self.walker
                 .problem(format!("{file}: a macro names mod, include or path"));
