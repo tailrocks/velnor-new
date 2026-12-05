@@ -55,8 +55,9 @@ pub use hazards::{
     refuse_cargo_config, refuse_external_commands, shadowed_by_extensionless_config,
 };
 pub use homebrew::{
-    BotApp, Channel, FormulaConfig, FormulaName, FormulaTest, HomebrewConfig, HomebrewError,
-    PREVIEW_TAG_PREFIX, SourceRepo, TagForm, parse_config, valid_asset_template,
+    BotApp, Channel, ContentProblem, FormulaConfig, FormulaName, FormulaTest, HomebrewConfig,
+    HomebrewError, IdentityProblem, PREVIEW_TAG_PREFIX, PlatformProblem, SourceRepo, TagForm,
+    parse_config, valid_asset_template,
 };
 pub use macos_version::{
     MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target,

@@ -1,32 +1,32 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::{HomebrewError, MacosVersion, parse_config};
+use velnor_release::{ContentProblem, HomebrewError, MacosVersion, PlatformProblem, parse_config};
 
 use super::refusals::{Refusal, identity_refusals, tag_refusals};
-use super::{ARM, HEADER, IDENTITY, INTEL, LINUX, document, keys, platforms, widget, with_test};
+use super::{
+    ARM, HEADER, IDENTITY, INTEL, LINUX, content, document, keys, platform, platforms, widget,
+    with_test,
+};
 
 fn asset(value: &str) -> HomebrewError {
-    HomebrewError::InvalidAsset {
-        formula: widget(),
+    platform(PlatformProblem::InvalidAsset {
         platform: "linux-x64".to_owned(),
         asset: value.to_owned(),
-    }
+    })
 }
 
 fn manifest(value: &str) -> HomebrewError {
-    HomebrewError::InvalidManifest {
-        formula: widget(),
+    content(ContentProblem::InvalidManifest {
         path: value.to_owned(),
-    }
+    })
 }
 
 fn below(value: &str, major: u16, minor: u8) -> HomebrewError {
-    HomebrewError::DeploymentTargetBelowMinimum {
-        formula: widget(),
+    platform(PlatformProblem::DeploymentTargetBelowMinimum {
         value: value.to_owned(),
         minimum: MacosVersion { major, minor },
-    }
+    })
 }
 
 fn platform_refusals() -> Vec<Refusal> {
@@ -44,20 +44,19 @@ fn platform_refusals() -> Vec<Refusal> {
         (
             "an unknown platform",
             platforms(&riscv),
-            HomebrewError::UnknownPlatform {
-                formula: widget(),
+            platform(PlatformProblem::Unknown {
                 platform: "linux-riscv".to_owned(),
-            },
+            }),
         ),
         (
             "no platforms",
             platforms(""),
-            HomebrewError::NoPlatforms { formula: widget() },
+            platform(PlatformProblem::NoneNamed),
         ),
         (
             "no linux-x64",
             platforms(ARM),
-            HomebrewError::MissingLinuxX64 { formula: widget() },
+            platform(PlatformProblem::MissingLinuxX64),
         ),
         (
             "an asset with a leading dot",
@@ -77,18 +76,16 @@ fn platform_refusals() -> Vec<Refusal> {
         (
             "one template on two platforms",
             platforms(&shared),
-            HomebrewError::DuplicateAsset {
-                formula: widget(),
+            platform(PlatformProblem::DuplicateAsset {
                 asset: "widget-x86_64-unknown-linux-musl.tar.gz".to_owned(),
-            },
+            }),
         ),
         (
             "a deployment target without a minor",
             target("11", &both),
-            HomebrewError::InvalidDeploymentTarget {
-                formula: widget(),
+            platform(PlatformProblem::InvalidDeploymentTarget {
                 value: "11".to_owned(),
-            },
+            }),
         ),
         (
             "arm64 below its minimum",
@@ -103,7 +100,7 @@ fn platform_refusals() -> Vec<Refusal> {
         (
             "a deployment target on a Linux-only formula",
             target("12.0", LINUX),
-            HomebrewError::DeploymentTargetNeedsMacos { formula: widget() },
+            platform(PlatformProblem::DeploymentTargetNeedsMacos),
         ),
     ]
 }
@@ -119,31 +116,28 @@ fn key_refusals() -> Vec<Refusal> {
         (
             "an upper-case runtime package",
             package("\"Libfoo\""),
-            HomebrewError::InvalidLinuxPackage {
-                formula: widget(),
+            content(ContentProblem::InvalidLinuxPackage {
                 value: "Libfoo".to_owned(),
-            },
+            }),
         ),
         (
             "a runtime package twice",
             package("\"libfoo\", \"libfoo\""),
-            HomebrewError::DuplicateLinuxPackage {
-                formula: widget(),
+            content(ContentProblem::DuplicateLinuxPackage {
                 value: "libfoo".to_owned(),
-            },
+            }),
         ),
         (
             "thirty-three runtime packages",
             package(&many),
-            HomebrewError::TooManyLinuxPackages { formula: widget() },
+            content(ContentProblem::TooManyLinuxPackages),
         ),
         (
             "a binary with a space",
             keys("bin = \"bad bin\"\n"),
-            HomebrewError::InvalidBin {
-                formula: widget(),
+            content(ContentProblem::InvalidBin {
                 bin: "bad bin".to_owned(),
-            },
+            }),
         ),
         (
             "a manifest with a query",
@@ -168,28 +162,26 @@ fn key_refusals() -> Vec<Refusal> {
         (
             "an upper-case dependency",
             keys("depends_on = [\"Foo\"]\n"),
-            HomebrewError::InvalidDependency {
-                formula: widget(),
+            content(ContentProblem::InvalidDependency {
                 dependency: "Foo".to_owned(),
-            },
+            }),
         ),
         (
             "a test argument with a space",
             with_test("args = [\"a b\"]\nexpect = \"ok\"\n"),
-            HomebrewError::InvalidTestArgument {
-                formula: widget(),
+            content(ContentProblem::InvalidTestArgument {
                 value: "a b".to_owned(),
-            },
+            }),
         ),
         (
             "an empty test expectation",
             with_test("args = []\nexpect = \"\"\n"),
-            HomebrewError::InvalidTestExpectation { formula: widget() },
+            content(ContentProblem::InvalidTestExpectation),
         ),
         (
             "a control character in the expectation",
             with_test("args = []\nexpect = \"a\\u0007b\"\n"),
-            HomebrewError::InvalidTestExpectation { formula: widget() },
+            content(ContentProblem::InvalidTestExpectation),
         ),
     ]
 }

@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 
 use super::{
-    BotApp, Channel, FormulaConfig, FormulaName, FormulaTest, HomebrewConfig, HomebrewError,
-    SourceRepo, TagForm, valid_asset_template,
+    BotApp, Channel, ContentProblem, FormulaConfig, FormulaName, FormulaTest, HomebrewConfig,
+    HomebrewError, IdentityProblem, PlatformProblem, SourceRepo, TagForm, valid_asset_template,
 };
 use crate::bundle::safe_path;
 use crate::release_plz::valid_package_name;
@@ -95,38 +95,44 @@ fn formula_config(raw: RawFormula) -> Result<FormulaConfig, HomebrewError> {
     let name = FormulaName::parse(&raw.name)?;
     let formula = name.as_str();
     refuse_expressions_of(&raw)?;
-    let source = SourceRepo::parse(&raw.source).ok_or_else(|| HomebrewError::InvalidSource {
-        formula: formula.to_owned(),
-        value: raw.source.clone(),
+    let source = SourceRepo::parse(&raw.source).ok_or_else(|| {
+        HomebrewError::identity(
+            formula,
+            IdentityProblem::Source {
+                value: raw.source.clone(),
+            },
+        )
     })?;
     if !valid_signer(&raw.signer) {
-        return Err(HomebrewError::InvalidSigner {
-            formula: formula.to_owned(),
-            value: raw.signer,
-        });
+        return Err(HomebrewError::identity(
+            formula,
+            IdentityProblem::Signer { value: raw.signer },
+        ));
     }
     let tag = tag_form(formula, &raw.tag, raw.channel)?;
     let assets = assets(formula, &raw.platforms)?;
     let linux_packages = linux_packages(formula, raw.linux_packages)?;
     let bin = raw.bin.unwrap_or_else(|| raw.name.clone());
     if !valid_package_name(&bin) {
-        return Err(HomebrewError::InvalidBin {
-            formula: formula.to_owned(),
-            bin,
-        });
+        return Err(HomebrewError::content(
+            formula,
+            ContentProblem::InvalidBin { bin },
+        ));
     }
     let manifest = raw.manifest.unwrap_or_else(|| "Cargo.toml".to_owned());
     if !valid_manifest(&manifest) {
-        return Err(HomebrewError::InvalidManifest {
-            formula: formula.to_owned(),
-            path: manifest,
-        });
+        return Err(HomebrewError::content(
+            formula,
+            ContentProblem::InvalidManifest { path: manifest },
+        ));
     }
     if let Some(dependency) = raw.depends_on.iter().find(|name| !valid_dependency(name)) {
-        return Err(HomebrewError::InvalidDependency {
-            formula: formula.to_owned(),
-            dependency: dependency.clone(),
-        });
+        return Err(HomebrewError::content(
+            formula,
+            ContentProblem::InvalidDependency {
+                dependency: dependency.clone(),
+            },
+        ));
     }
     let test = raw
         .test
@@ -195,19 +201,22 @@ fn valid_signer(value: &str) -> bool {
 }
 
 fn tag_form(formula: &str, text: &str, channel: Channel) -> Result<TagForm, HomebrewError> {
-    let tag = TagForm::parse(text).ok_or_else(|| HomebrewError::UnsupportedTag {
-        formula: formula.to_owned(),
-        value: text.to_owned(),
+    let tag = TagForm::parse(text).ok_or_else(|| {
+        HomebrewError::identity(
+            formula,
+            IdentityProblem::Tag {
+                value: text.to_owned(),
+            },
+        )
     })?;
     match (&tag, channel) {
-        (TagForm::Preview, Channel::Stable) => Err(HomebrewError::PreviewTagNeedsPreviewChannel {
-            formula: formula.to_owned(),
-        }),
-        (TagForm::V | TagForm::Bare | TagForm::Prefixed { .. }, Channel::Preview) => {
-            Err(HomebrewError::PreviewChannelNeedsPreviewTag {
-                formula: formula.to_owned(),
-            })
-        }
+        (TagForm::Preview, Channel::Stable) => Err(HomebrewError::identity(
+            formula,
+            IdentityProblem::PreviewTagNeedsPreviewChannel,
+        )),
+        (TagForm::V | TagForm::Bare | TagForm::Prefixed { .. }, Channel::Preview) => Err(
+            HomebrewError::identity(formula, IdentityProblem::PreviewChannelNeedsPreviewTag),
+        ),
         _ => Ok(tag),
     }
 }
@@ -217,38 +226,44 @@ fn assets(
     platforms: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<ReleaseTarget, String>, HomebrewError> {
     if platforms.is_empty() {
-        return Err(HomebrewError::NoPlatforms {
-            formula: formula.to_owned(),
-        });
+        return Err(HomebrewError::platform(formula, PlatformProblem::NoneNamed));
     }
     let mut assets = BTreeMap::new();
     for (platform, asset) in platforms {
-        let target =
-            ReleaseTarget::parse(platform).ok_or_else(|| HomebrewError::UnknownPlatform {
-                formula: formula.to_owned(),
-                platform: platform.clone(),
-            })?;
+        let target = ReleaseTarget::parse(platform).ok_or_else(|| {
+            HomebrewError::platform(
+                formula,
+                PlatformProblem::Unknown {
+                    platform: platform.clone(),
+                },
+            )
+        })?;
         assets.insert(target, asset.clone());
     }
     if !assets.contains_key(&ReleaseTarget::LinuxX64) {
-        return Err(HomebrewError::MissingLinuxX64 {
-            formula: formula.to_owned(),
-        });
+        return Err(HomebrewError::platform(
+            formula,
+            PlatformProblem::MissingLinuxX64,
+        ));
     }
     let mut templates = BTreeSet::new();
     for (target, asset) in &assets {
         if !valid_asset_template(asset) {
-            return Err(HomebrewError::InvalidAsset {
-                formula: formula.to_owned(),
-                platform: target.file_suffix().to_owned(),
-                asset: asset.clone(),
-            });
+            return Err(HomebrewError::platform(
+                formula,
+                PlatformProblem::InvalidAsset {
+                    platform: target.file_suffix().to_owned(),
+                    asset: asset.clone(),
+                },
+            ));
         }
         if !templates.insert(asset.as_str()) {
-            return Err(HomebrewError::DuplicateAsset {
-                formula: formula.to_owned(),
-                asset: asset.clone(),
-            });
+            return Err(HomebrewError::platform(
+                formula,
+                PlatformProblem::DuplicateAsset {
+                    asset: asset.clone(),
+                },
+            ));
         }
     }
     Ok(assets)
@@ -256,23 +271,28 @@ fn assets(
 
 fn linux_packages(formula: &str, packages: Vec<String>) -> Result<Vec<String>, HomebrewError> {
     if packages.len() > MAX_LINUX_PACKAGES {
-        return Err(HomebrewError::TooManyLinuxPackages {
-            formula: formula.to_owned(),
-        });
+        return Err(HomebrewError::content(
+            formula,
+            ContentProblem::TooManyLinuxPackages,
+        ));
     }
     let mut seen = BTreeSet::new();
     for package in &packages {
         if !valid_linux_package(package) {
-            return Err(HomebrewError::InvalidLinuxPackage {
-                formula: formula.to_owned(),
-                value: package.clone(),
-            });
+            return Err(HomebrewError::content(
+                formula,
+                ContentProblem::InvalidLinuxPackage {
+                    value: package.clone(),
+                },
+            ));
         }
         if !seen.insert(package.as_str()) {
-            return Err(HomebrewError::DuplicateLinuxPackage {
-                formula: formula.to_owned(),
-                value: package.clone(),
-            });
+            return Err(HomebrewError::content(
+                formula,
+                ContentProblem::DuplicateLinuxPackage {
+                    value: package.clone(),
+                },
+            ));
         }
     }
     Ok(packages)
@@ -311,15 +331,18 @@ fn formula_test(formula: &str, test: RawTest) -> Result<FormulaTest, HomebrewErr
         .iter()
         .find(|argument| !valid_test_argument(argument))
     {
-        return Err(HomebrewError::InvalidTestArgument {
-            formula: formula.to_owned(),
-            value: argument.clone(),
-        });
+        return Err(HomebrewError::content(
+            formula,
+            ContentProblem::InvalidTestArgument {
+                value: argument.clone(),
+            },
+        ));
     }
     if test.expect.is_empty() || test.expect.chars().any(char::is_control) {
-        return Err(HomebrewError::InvalidTestExpectation {
-            formula: formula.to_owned(),
-        });
+        return Err(HomebrewError::content(
+            formula,
+            ContentProblem::InvalidTestExpectation,
+        ));
     }
     Ok(FormulaTest {
         args: test.args,
@@ -347,20 +370,18 @@ fn deployment_target(
         return Ok(DEFAULT_MACOS_DEPLOYMENT_TARGET.to_owned());
     };
     match validate_macos_deployment_target(&value, assets.keys().copied()) {
-        Err(MacosDeploymentTargetError::Invalid) => Err(HomebrewError::InvalidDeploymentTarget {
-            formula: formula.to_owned(),
-            value,
-        }),
-        Err(MacosDeploymentTargetError::BelowMinimum { minimum }) => {
-            Err(HomebrewError::DeploymentTargetBelowMinimum {
-                formula: formula.to_owned(),
-                value,
-                minimum,
-            })
-        }
+        Err(MacosDeploymentTargetError::Invalid) => Err(HomebrewError::platform(
+            formula,
+            PlatformProblem::InvalidDeploymentTarget { value },
+        )),
+        Err(MacosDeploymentTargetError::BelowMinimum { minimum }) => Err(HomebrewError::platform(
+            formula,
+            PlatformProblem::DeploymentTargetBelowMinimum { value, minimum },
+        )),
         Ok(_) if assets.keys().any(|target| target.is_macos()) => Ok(value),
-        Ok(_) => Err(HomebrewError::DeploymentTargetNeedsMacos {
-            formula: formula.to_owned(),
-        }),
+        Ok(_) => Err(HomebrewError::platform(
+            formula,
+            PlatformProblem::DeploymentTargetNeedsMacos,
+        )),
     }
 }

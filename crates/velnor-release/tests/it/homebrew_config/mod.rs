@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 
 use velnor_release::{
-    BotApp, Channel, DEFAULT_MACOS_DEPLOYMENT_TARGET, FormulaConfig, FormulaName, FormulaTest,
-    HomebrewConfig, ReleaseTarget, SourceRepo, TagForm, parse_config,
+    BotApp, Channel, ContentProblem, DEFAULT_MACOS_DEPLOYMENT_TARGET, FormulaConfig, FormulaName,
+    FormulaTest, HomebrewConfig, HomebrewError, IdentityProblem, PlatformProblem, ReleaseTarget,
+    SourceRepo, TagForm, parse_config,
 };
 
 use crate::fixture::TestResult;
@@ -51,6 +52,27 @@ fn tweaked(from: &str, to: &str) -> String {
 
 fn widget() -> String {
     "widget".to_owned()
+}
+
+fn identity(problem: IdentityProblem) -> HomebrewError {
+    HomebrewError::Identity {
+        formula: widget(),
+        problem,
+    }
+}
+
+fn platform(problem: PlatformProblem) -> HomebrewError {
+    HomebrewError::Platform {
+        formula: widget(),
+        problem,
+    }
+}
+
+fn content(problem: ContentProblem) -> HomebrewError {
+    HomebrewError::Content {
+        formula: widget(),
+        problem,
+    }
 }
 
 fn first(config: &HomebrewConfig) -> Result<&FormulaConfig, &'static str> {

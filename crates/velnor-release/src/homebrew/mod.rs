@@ -12,7 +12,7 @@ use serde::Deserialize;
 use crate::ReleaseTarget;
 
 pub use config::parse_config;
-pub use error::HomebrewError;
+pub use error::{ContentProblem, HomebrewError, IdentityProblem, PlatformProblem};
 
 pub const PREVIEW_TAG_PREFIX: &str = "preview-";
 
