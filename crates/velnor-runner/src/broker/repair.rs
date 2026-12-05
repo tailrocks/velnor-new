@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -197,12 +196,7 @@ fn reported(report: &str) -> Vec<Damage> {
     report.lines().filter_map(damage).collect()
 }
 
-struct Confirmed {
-    files: Vec<(String, PathBuf)>,
-    absent: Vec<String>,
-}
-
-async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Confirmed> {
+async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Vec<(String, PathBuf)>> {
     let ids: BTreeSet<&str> = found
         .iter()
         .filter_map(|found| match found {
@@ -211,14 +205,12 @@ async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Confirmed> {
         })
         .collect();
     let mut files = Vec::new();
-    let mut absent = Vec::new();
     for id in ids {
         let path = mirror.join("objects").join(&id[..2]).join(&id[2..]);
         let is_file = tokio::fs::symlink_metadata(&path)
             .await
             .is_ok_and(|meta| meta.is_file());
         if !is_file {
-            absent.push(id.to_owned());
             continue;
         }
         let alone = verify(mirror, id, &Scope::Walked(Walk::commit(id))).await?;
@@ -229,7 +221,7 @@ async fn confirmed_loose(mirror: &Path, found: &[Damage]) -> Result<Confirmed> {
             files.push((id.to_owned(), path));
         }
     }
-    Ok(Confirmed { files, absent })
+    Ok(files)
 }
 
 async fn quarantine(mirror: &Path, id: &str, path: &Path) -> Result<()> {
@@ -295,13 +287,12 @@ pub(super) async fn quarantine_corrupt(
         if scan == Scan::Sound {
             scan = Scan::Unsound;
         }
-        let confirmed = confirmed_loose(mirror, &found).await?;
-        packed.extend(confirmed.absent);
-        if confirmed.files.is_empty() {
+        let files = confirmed_loose(mirror, &found).await?;
+        if files.is_empty() {
             break;
         }
         scan = Scan::Quarantined;
-        for (id, path) in confirmed.files {
+        for (id, path) in files {
             quarantine(mirror, &id, &path).await?;
         }
     }
@@ -341,20 +332,10 @@ pub(super) async fn patch_packed(stage: &Path, mirror: &Path, ids: &[String]) ->
             .await
             .with_context(|| format!("create {}", dir.display()))?;
         let target = dir.join(rest);
-        let staged = dir.join(format!("tmp_obj_{rest}"));
-        match tokio::fs::remove_file(&staged).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(error).with_context(|| format!("remove {}", staged.display()));
-            }
-        }
-        tokio::fs::hard_link(patch.join(fan_out).join(rest), &staged)
+        let source = patch.join(fan_out).join(rest);
+        tokio::fs::rename(&source, &target)
             .await
-            .with_context(|| format!("link {}", staged.display()))?;
-        tokio::fs::rename(&staged, &target)
-            .await
-            .with_context(|| format!("move {} to {}", staged.display(), target.display()))?;
+            .with_context(|| format!("move {} to {}", source.display(), target.display()))?;
     }
     Ok(())
 }

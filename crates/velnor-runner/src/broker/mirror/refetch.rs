@@ -164,6 +164,9 @@ pub(in crate::broker) async fn refetch_job(
             packed: &ids,
         };
         refetch(mirror, clone_url, job, env).await?;
+        if ids.is_empty() {
+            return Ok(());
+        }
         let again = quarantine_corrupt(mirror, facts.sha.as_str(), window).await?;
         if let Some(id) = again.packed.iter().find(|id| patched.contains(*id)) {
             bail!("packed object {id} is still corrupt after its repair");

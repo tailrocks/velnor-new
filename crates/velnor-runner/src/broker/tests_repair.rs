@@ -221,7 +221,7 @@ fn plain_git(args: &[&str], dir: &std::path::Path, input: &[u8]) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_repair_replaces_a_wrong_loose_file_and_a_stale_temporary() {
+async fn a_repair_replaces_a_wrong_loose_file() {
     let root = std::env::temp_dir().join(format!("velnor-patch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (stage, mirror) = (root.join("stage"), root.join("mirror"));
@@ -239,17 +239,11 @@ async fn a_repair_replaces_a_wrong_loose_file_and_a_stale_temporary() {
     .to_owned();
     let fan_out = mirror.join("objects").join(&id[..2]);
     std::fs::create_dir_all(&fan_out).expect("fan-out");
-    let target = fan_out.join(&id[2..]);
-    let stale = fan_out.join(format!("tmp_obj_{}", &id[2..]));
-    std::fs::write(&target, b"a wrong loose file").expect("wrong target");
-    std::fs::write(&stale, b"crash residue").expect("stale temporary");
-    for _ in 0..2 {
-        super::repair::patch_packed(&stage, &mirror, std::slice::from_ref(&id))
-            .await
-            .expect("patch");
-        let read = git_output(&["cat-file", "blob", &id], &mirror, b"");
-        assert_eq!(read.stdout, b"repaired", "the wrong loose file was kept");
-        assert!(!stale.exists(), "the stale temporary was kept");
-    }
+    std::fs::write(fan_out.join(&id[2..]), b"a wrong loose file").expect("wrong target");
+    super::repair::patch_packed(&stage, &mirror, std::slice::from_ref(&id))
+        .await
+        .expect("patch");
+    let read = git_output(&["cat-file", "blob", &id], &mirror, b"");
+    assert_eq!(read.stdout, b"repaired", "the wrong loose file was kept");
     let _ = std::fs::remove_dir_all(&root);
 }
