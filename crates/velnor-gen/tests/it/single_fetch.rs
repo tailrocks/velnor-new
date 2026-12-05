@@ -245,6 +245,7 @@ fn render_fetch(manifests: Vec<RepoPath>) -> Result<String, Box<dyn std::error::
             chained_saves: false,
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
+            machine: None,
             gate: None,
             skip_after_merge_group: None,
             reuse: None,

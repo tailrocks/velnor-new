@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::ReleaseTarget;
 use serde::Deserialize;
-use velnor_model::{Platform, WORKFLOW_NAME};
+use velnor_model::WORKFLOW_NAME;
 
 use crate::asset_name;
 use crate::bundle::{ExtraBin, RawExtraBin, parse as bundle};
@@ -36,8 +37,8 @@ pub enum Libc {
 pub(crate) struct Binary {
     pub(crate) package: String,
     pub(crate) bin: String,
-    pub(crate) platforms: Vec<Platform>,
-    pub(crate) optional_platforms: Vec<Platform>,
+    pub(crate) platforms: Vec<ReleaseTarget>,
+    pub(crate) optional_platforms: Vec<ReleaseTarget>,
     pub(crate) bins: Vec<ExtraBin>,
     pub(crate) include: Vec<String>,
     pub(crate) format: BinaryFormat,
@@ -247,19 +248,20 @@ fn profile(package: &str, name: Option<String>) -> Result<Option<String>, Releas
     Ok(Some(name))
 }
 
-fn platforms(package: &str, names: Option<Vec<String>>) -> Result<Vec<Platform>, ReleaseError> {
+fn platforms(
+    package: &str,
+    names: Option<Vec<String>>,
+) -> Result<Vec<ReleaseTarget>, ReleaseError> {
     match names {
-        None => Ok(Platform::ALL.to_vec()),
+        None => Ok(ReleaseTarget::DEFAULT.to_vec()),
         Some(names) if names.is_empty() => Err(ReleaseError::EmptyPlatforms {
             package: package.to_owned(),
         }),
         Some(names) => {
             let mut platforms = Vec::new();
             for name in names {
-                let platform = Platform::ALL
-                    .into_iter()
-                    .find(|platform| platform.file_suffix() == name)
-                    .ok_or_else(|| ReleaseError::UnknownPlatform {
+                let platform =
+                    ReleaseTarget::parse(&name).ok_or_else(|| ReleaseError::UnknownPlatform {
                         package: package.to_owned(),
                         platform: name,
                     })?;
@@ -275,8 +277,8 @@ fn platforms(package: &str, names: Option<Vec<String>>) -> Result<Vec<Platform>,
 fn optional_platforms(
     package: &str,
     names: Vec<String>,
-    platforms: &[Platform],
-) -> Result<Vec<Platform>, ReleaseError> {
+    platforms: &[ReleaseTarget],
+) -> Result<Vec<ReleaseTarget>, ReleaseError> {
     if names.is_empty() {
         return Ok(Vec::new());
     }
@@ -326,11 +328,7 @@ fn binary(raw: RawBinary) -> Result<Binary, ReleaseError> {
         BinaryFormat::Archive => Libc::Musl,
         BinaryFormat::Raw => Libc::Gnu,
     });
-    if raw.target == Some(Libc::Musl)
-        && platforms
-            .iter()
-            .all(|platform| *platform == Platform::MacosArm64)
-    {
+    if raw.target == Some(Libc::Musl) && platforms.iter().all(|platform| !platform.is_linux()) {
         return Err(ReleaseError::MuslNeedsLinux {
             package: raw.package,
         });

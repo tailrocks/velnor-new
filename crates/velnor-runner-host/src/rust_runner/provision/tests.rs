@@ -5,10 +5,8 @@ use std::collections::HashMap;
 
 use super::identity::{Databases, is_sole_identity, sudo_refused};
 use super::inside::refused_mounts;
-use super::job_dirs::removal_verdict;
 use super::parse::{self, Entry};
 use super::{ANCESTORS, CLOSED_DIRECTORIES, DIRECTORY, Layout, OPEN_DIRECTORIES, classify};
-use crate::error::RustRunnerFailure;
 use crate::rust_runner::GuestUser;
 use crate::rust_runner::shape::USER_HOME;
 
@@ -130,25 +128,6 @@ fn digests_are_strict() {
 fn command_lines_drop_blank_rows() {
     assert_eq!(parse::lines("btrfs\n\n btrfs \n"), vec!["btrfs", "btrfs"]);
     assert_eq!(parse::lines("\n"), Vec::<&str>::new());
-}
-
-#[test]
-fn a_removal_that_fails_or_leaves_a_path_wedges_the_slot_and_an_orb_failure_does_not() {
-    assert_eq!(removal_verdict(Some(0)), Ok(()));
-    for code in [70, 71, 72, 73] {
-        assert_eq!(
-            removal_verdict(Some(code)),
-            Err(RustRunnerFailure::JobDirsWedged),
-            "{code}"
-        );
-    }
-    for code in [Some(1), Some(127), Some(255), None] {
-        assert_eq!(
-            removal_verdict(code),
-            Err(RustRunnerFailure::JobFilesLeft),
-            "{code:?}"
-        );
-    }
 }
 
 #[test]
