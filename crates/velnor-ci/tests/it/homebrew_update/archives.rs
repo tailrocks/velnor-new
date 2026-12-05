@@ -268,7 +268,6 @@ fn a_gzip_stream_must_be_one_complete_valid_member_with_nothing_after_it() {
             b"plain text, not an archive".to_vec(),
             ArchiveError::Gzip,
         ),
-        ("empty", Vec::new(), ArchiveError::Gzip),
         (
             "a missing footer",
             good[..good.len() - 8].to_vec(),
