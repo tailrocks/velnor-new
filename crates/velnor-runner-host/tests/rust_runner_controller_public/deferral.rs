@@ -87,7 +87,7 @@ fn an_unreadable_pull_request_answer_defers_the_offer_and_the_redelivery_is_admi
             .any(|line| line == DEFERRED_UNREADABLE)
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -119,7 +119,7 @@ fn an_oversized_workflow_is_refused_at_once_and_never_deferred() -> TestResult<(
         ["source_admission=blocked reason=identity"]
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -151,7 +151,7 @@ fn a_persistently_unreadable_pull_request_answer_is_final_after_twelve_deliverie
     assert_eq!(deliveries(&world.events(), "41"), 13);
     assert_eq!(admissions(&world), deferred_then_blocked(12, 1));
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -184,7 +184,7 @@ fn a_message_with_two_unreadable_offers_is_final_after_twelve_deliveries() -> Te
     assert_eq!(deliveries(&world.events(), "41"), 13);
     assert_eq!(world.gh("message.delete").len(), 1);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -219,7 +219,7 @@ fn two_persistently_unreadable_messages_each_go_final_after_twelve_deliveries() 
     assert_eq!(deliveries(&events, "41"), 13);
     assert_eq!(deliveries(&events, "42"), 13);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -255,7 +255,7 @@ fn a_persistent_outage_never_makes_a_message_final() -> TestResult<()> {
         admissions(&world)
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -284,7 +284,7 @@ fn a_persistently_unreadable_run_answer_is_final_after_twelve_deliveries() -> Te
     assert_eq!(deliveries(&world.events(), "61"), 13);
     assert_eq!(admissions(&world), deferred_then_blocked(12, 1));
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
