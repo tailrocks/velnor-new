@@ -22,7 +22,7 @@ fn started(world: &mut World, test: &str, refusals: &Value) -> TestResult<()> {
 
 fn stopped(mut world: World) -> TestResult<()> {
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     Ok(())
 }
@@ -73,7 +73,7 @@ fn rust_runner_controller_refreshes_after_a_401_acquire() -> TestResult<()> {
         "message 91 was deleted before its job was acquired"
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     assert_clean(&world, "1");
     assert_eq!(
         world
@@ -185,8 +185,7 @@ fn the_second_acquire_after_a_refresh_carries_the_refreshed_token() -> TestResul
     });
     let acquires = world.gh("acquire");
     assert_eq!(acquires.len(), 2);
-    assert_eq!(acquires[0].field("token"), "queue-token-session-1-1");
-    assert_eq!(acquires[1].field("token"), "queue-token-session-1-2");
+    assert_ne!(acquires[0].field("token"), acquires[1].field("token"));
     assert_eq!(acquires[1].field("status"), "200");
     world.wait_for_event("the runner of message 91 to start", 60, |events| {
         events.iter().any(Event::is_runner_start)

@@ -35,6 +35,8 @@ mod limit;
 mod once;
 #[path = "rust_runner_controller_public/organization.rs"]
 mod organization;
+#[path = "rust_runner_controller_public/output.rs"]
+mod output;
 #[path = "rust_runner_controller_public/runners.rs"]
 mod runners;
 #[path = "rust_runner_controller_public/scope.rs"]
@@ -49,6 +51,8 @@ mod signals;
 mod slot;
 #[path = "rust_runner_controller_public/source.rs"]
 mod source;
+#[path = "rust_runner_controller_public/started.rs"]
+mod started;
 #[path = "rust_runner_controller_public/startup.rs"]
 mod startup;
 #[path = "rust_runner_controller_public/sweep.rs"]
@@ -119,8 +123,16 @@ public_test!(
 );
 public_test!(rust_runner_controller_stops_jobs_on_shutdown, shutdown::run);
 public_test!(
+    rust_runner_controller_stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall,
+    shutdown::stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall
+);
+public_test!(
     rust_runner_controller_proves_cleanup_after_a_failed_launch,
     failure::run
+);
+public_test!(
+    rust_runner_controller_refuses_to_launch_while_the_launch_gate_is_closed,
+    failure::refuses_to_launch_while_the_launch_gate_is_closed
 );
 public_test!(
     rust_runner_controller_defers_a_check_github_could_not_answer,
@@ -136,7 +148,35 @@ public_test!(
 );
 public_test!(
     rust_runner_controller_degrades_after_three_failed_runner_exits,
-    runners::run
+    runners::counts_failures_not_breaches
+);
+public_test!(
+    rust_runner_controller_stays_open_after_three_runner_failures_that_began_the_job,
+    started::failures_after_the_job_started_leave_admission_open
+);
+public_test!(
+    rust_runner_controller_ends_a_job_that_outlives_the_runtime_cap,
+    started::ends_a_job_that_outlives_the_runtime_cap
+);
+public_test!(
+    rust_runner_controller_keeps_the_output_of_a_job_out_of_the_host_log,
+    output::keeps_the_output_of_a_job_out_of_the_host_log
+);
+public_test!(
+    rust_runner_controller_quotes_and_caps_the_output_of_a_job_cleanup,
+    output::quotes_and_caps_the_output_of_a_cleanup
+);
+public_test!(
+    rust_runner_controller_logs_the_output_of_a_job_cleanup_that_overran_the_capture_bound,
+    output::logs_the_output_of_a_cleanup_that_overran_the_capture_bound
+);
+public_test!(
+    rust_runner_controller_logs_the_output_of_a_job_cleanup_that_outlived_its_deadline,
+    output::logs_the_output_of_a_cleanup_that_outlived_its_deadline
+);
+public_test!(
+    rust_runner_controller_logs_the_output_of_a_job_cleanup_whose_descendant_holds_stderr_past_the_deadline,
+    output::logs_the_output_of_a_cleanup_whose_descendant_holds_stderr_past_the_deadline
 );
 public_test!(
     rust_runner_controller_keeps_the_runner_health_across_a_config_reload,
