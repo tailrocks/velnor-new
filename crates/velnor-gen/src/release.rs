@@ -5,21 +5,49 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::workflow_triggers::{WorkflowFacts, workflow_facts};
 use velnor_model::{
-    HelperRelease, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, TargetKind,
+    HelperRelease, Platform, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView,
+    TargetKind,
 };
 use velnor_release::{
     ReleaseFiles, ReleasePlan, check_publish_budget, ruleset_drift, ruleset_json,
 };
-use velnor_render::{Owner, owner_of, render_release};
+use velnor_render::{MiseBinary, Owner, owner_of, render_release_with_mise};
 use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
 
 use crate::GenerateError;
+
+pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
+
+fn check_macho_helper(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    private_sources: bool,
+) -> Result<(), GenerateError> {
+    let targets = || {
+        plan.binaries
+            .iter()
+            .flat_map(|binary| binary.platforms.iter().map(move |target| (binary, *target)))
+    };
+    if targets().any(|(binary, target)| binary.needs_macos_helper(target))
+        && !helper.version().at_least(MACHO_HELPER)
+    {
+        return Err(GenerateError::MachoHelperTooOld(helper.version().clone()));
+    }
+    if targets().any(|(binary, target)| {
+        binary.on_macos_runner(target) && (binary.needs_macos_helper(target) || private_sources)
+    }) && !helper.digests().contains_key(&Platform::MacosArm64)
+    {
+        return Err(GenerateError::MacosRunnerHelperMissing);
+    }
+    Ok(())
+}
 
 pub(crate) fn release_workflow(
     view: &RepoView,
     facts: &RepoFacts,
     helper: &HelperRelease,
     generated: &BTreeMap<RepoPath, String>,
+    mise: Option<&MiseBinary>,
 ) -> Result<(BTreeMap<RepoPath, String>, Vec<String>), GenerateError> {
     if !view.files.contains_key(&RELEASE_CONFIG_PATH) {
         return Ok((BTreeMap::new(), Vec::new()));
@@ -33,6 +61,11 @@ pub(crate) fn release_workflow(
     }
     let reality = Reality { facts, generated };
     let plan = read_plan(&release_files(view, Some(&reality))?)?;
+    if plan.zigbuild_tools.is_some() && !facts.config.images.is_empty() {
+        return Err(GenerateError::ZigbuildTaskWithImages);
+    }
+    let lock = view.files.get(&MISE_LOCK).map_or(&[][..], Vec::as_slice);
+    crate::zigbuild::check_release_tools(facts, &plan, lock)?;
     check_publish_budget(&plan.roots).map_err(GenerateError::Release)?;
     let grouped = plan
         .roots
@@ -43,6 +76,7 @@ pub(crate) fn release_workflow(
             helper.version().clone(),
         ));
     }
+    check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
     for root in &plan.roots {
         let manifest = if root.root == "." {
             "Cargo.toml".to_owned()
@@ -57,11 +91,12 @@ pub(crate) fn release_workflow(
             reject_release_credential_hooks(view, &detected.manifest)?;
         }
     }
-    let files = render_release(
+    let files = render_release_with_mise(
         &plan,
         helper,
         &facts.config.default_branch,
         facts.config.private_sources.as_ref(),
+        mise,
     )
     .map_err(GenerateError::Rules)?;
     Ok((files, Vec::new()))

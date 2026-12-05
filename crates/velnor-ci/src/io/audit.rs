@@ -8,10 +8,12 @@ mod inventory;
 mod links;
 mod options;
 mod outside;
+mod read_roots;
 mod record;
 mod selection;
 mod setup;
 mod timing;
+mod tracked;
 mod unhashed;
 
 pub(crate) use build::build;

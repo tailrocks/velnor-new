@@ -48,6 +48,7 @@ export interface State {
   next_runner_id: number;
   next_session: number;
   pending_jit?: number[];
+  queue_tokens?: Record<string, number>;
 }
 interface Refusal {
   statuses: number[];
@@ -58,6 +59,7 @@ export interface Reply {
   status?: number;
   patch?: Record<string, unknown>;
   headers?: Record<string, string>;
+  raw?: string;
 }
 
 const configured = process.env.VELNOR_FAKE_DIR;
@@ -157,6 +159,19 @@ export function mutate<T>(work: (state: State) => T): T {
   });
 }
 
+export function queueToken(session: string, generation: number): string {
+  return `queue-token-${session}-${generation}`;
+}
+
+export function bearer(): string {
+  return (headers.get("authorization") ?? "").replace(/^Bearer /i, "");
+}
+
+export function queueAuthorized(): boolean {
+  const token = bearer();
+  return Object.entries(readState().queue_tokens ?? {}).some(([session, generation]) => token === queueToken(session, generation));
+}
+
 export function phase(): string {
   const file = `${seen}/phase`;
   return existsSync(file) ? readFileSync(file, "utf8").trim() : "";
@@ -190,8 +205,10 @@ export function scriptedReply(base: string): Reply | undefined {
 }
 
 export function held(marker: string): void {
-  for (let waited = 0; existsSync(`${seen}/hold-${marker}`) && !existsSync(`${seen}/release-${marker}`) && existsSync(root); waited += 1) {
+  if (!existsSync(`${seen}/hold-${marker}`)) return;
+  for (let waited = 0; !existsSync(`${seen}/release-${marker}`) && existsSync(root); waited += 1) {
     if (waited > 2400) break;
     Bun.sleepSync(50);
   }
+  record(`released.${marker}`, {});
 }

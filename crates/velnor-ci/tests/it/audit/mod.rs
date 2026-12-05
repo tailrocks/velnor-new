@@ -44,6 +44,7 @@ mod stale_run;
 mod stand_ins;
 mod toolchain_probe;
 mod tracked_build;
+mod tracked_replaced;
 
 use std::ffi::OsStr;
 use std::fs;
@@ -53,6 +54,23 @@ use crate::io::Repo;
 
 use own_units::{OWN_UNITS, own_units, own_units_in};
 pub(super) use path_dependency_fixture::{path_dependency_units, path_dependency_units_in};
+
+pub(super) fn local_cargo_fixture(name: &str) -> Repo {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && std::env::var_os("GITHUB_ACTIONS").is_none()
+    {
+        let parent = crate::support::fresh_dir("velnor-ci-audit-parent", name);
+        fs::create_dir_all(parent.path().join(".cargo")).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::write(
+            parent.path().join(".cargo/config.toml"),
+            "[env]\nMBX_SCHED_DIR = { value = \"\", force = true }\n",
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        Repo::new_under_scratch(parent, name)
+    } else {
+        Repo::new(name)
+    }
+}
 
 pub(super) fn command(program: impl AsRef<OsStr>) -> Command {
     let mut command = crate::run::command_without_nextest_environment(program);

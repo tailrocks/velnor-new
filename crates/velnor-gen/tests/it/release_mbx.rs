@@ -14,11 +14,16 @@ use crate::yaml_tree::{Node, parse};
 type TestResult = Result<(), Box<dyn Error>>;
 
 const MISE_ACTION: &str = "jdx/mise-action@";
-const MBX_MISE: &str = "[tools]\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n\"aqua:release-plz/release-plz\" = \"0.4.3\"\n\n[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n";
+const MBX_MISE: &str = "[tools]\nzig = \"0.17.1\"\n\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n\"aqua:release-plz/release-plz\" = \"0.4.3\"\n\n[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n";
 const UNDECLARED_MISE: &str = "[tools]\nrust = \"1.99.1\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n\"aqua:release-plz/release-plz\" = \"0.4.3\"\n";
 
 fn release_yml(mise: Option<&str>, config: Option<&[u8]>) -> Result<Node, Box<dyn Error>> {
-    let mut view = release_view(&[APP], Some("[[binaries]]\npackage = \"app\"\n"))?;
+    let target = if config.is_some() {
+        "target = \"gnu\"\nplatforms = [\"linux-x64\", \"linux-arm64\"]\n"
+    } else {
+        ""
+    };
+    let mut view = release_view(&[APP], Some(&format!("[[binaries]]\npackage = \"app\"\n{target}")))?;
     if let Some(text) = mise {
         view.files
             .insert(RepoPath::new("mise.toml")?, text.as_bytes().to_vec());
@@ -66,7 +71,7 @@ fn mbx_build_installs_the_mise_tools_before_cargo() -> TestResult {
             .ok_or_else(|| format!("{id}: no mise install step"))?;
         let build = all
             .iter()
-            .position(|step| run(step).starts_with("cargo build"))
+            .position(|step| run(step).starts_with("cargo "))
             .ok_or_else(|| format!("{id}: no cargo build step"))?;
         assert!(
             install < build,

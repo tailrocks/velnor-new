@@ -206,13 +206,17 @@ pub(super) fn find<'a>(token: &'a Json, name: &str) -> Result<Option<&'a Json>, 
 }
 
 pub(super) fn mapping(token: &Json, env: &ExprEnv) -> Result<Vec<(String, String)>, ExprError> {
-    match expression_of(token)? {
-        Some(expression) => evaluated_mapping(expression, env),
+    let entries = match expression_of(token)? {
+        Some(expression) => evaluated_mapping(expression, env)?,
         None => pairs(token)?
             .into_iter()
             .map(|(key, value)| Ok((scalar(key, env)?, scalar(value, env)?)))
-            .collect(),
+            .collect::<Result<Vec<_>, ExprError>>()?,
+    };
+    if entries.iter().any(|(key, _)| key.is_empty()) {
+        return Err(malformed("a mapping key must not be empty"));
     }
+    Ok(entries)
 }
 
 pub(super) fn input(

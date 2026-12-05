@@ -68,6 +68,21 @@ pub enum ReleaseError {
     MuslNeedsLinux {
         package: String,
     },
+    InvalidDeploymentTarget {
+        package: String,
+        value: String,
+    },
+    DeploymentTargetBelowMinimum {
+        package: String,
+        value: String,
+        minimum: crate::MacosVersion,
+    },
+    DeploymentTargetNeedsMacos {
+        package: String,
+    },
+    MacosRunnerNeedsMacos {
+        package: String,
+    },
     InvalidCheck(String, crate::check::CheckProblem),
     InvalidBundle {
         package: String,
@@ -225,6 +240,7 @@ pub enum ReleaseError {
     },
     Family(crate::error_family::FamilyError),
     Group(crate::groups::GroupError),
+    Zigbuild(crate::zigbuild_tools::ZigbuildToolsError),
     UnknownWorkflow {
         name: String,
     },

@@ -3,8 +3,9 @@
 
 //! Every key `.velnor/release.toml` accepts, with the first `velnor-ci` that parses it.
 
-use super::{ConfigFile::Release, KeyGate, gate, gate_filled};
+use super::{ConfigFile::Release, KeyGate, gate, gate_filled, gate_value};
 use crate::HELPER_MINIMUM;
+use crate::release::MACHO_HELPER;
 
 pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "after", HELPER_MINIMUM),
@@ -34,8 +35,17 @@ pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "binaries.member_digests", (0, 1, 93)),
     // helper-gate: first in tools-v0.1.110 via 465ddbe955
     gate(Release, "binaries.optional_platforms", (0, 1, 110)),
+    gate_value(
+        Release,
+        "binaries.optional_platforms",
+        "macos-x64",
+        MACHO_HELPER,
+    ),
+    gate(Release, "binaries.macos_deployment_target", MACHO_HELPER),
+    gate(Release, "binaries.macos_runner", MACHO_HELPER),
     gate(Release, "binaries.package", HELPER_MINIMUM),
     gate(Release, "binaries.platforms", HELPER_MINIMUM),
+    gate_value(Release, "binaries.platforms", "macos-x64", MACHO_HELPER),
     // helper-gate: first in tools-v0.1.86 via 6700a81907
     gate(Release, "binaries.profile", (0, 1, 86)),
     // helper-gate: first in tools-v0.1.92 via 3cd39fe1cf
@@ -73,4 +83,5 @@ pub(super) const RELEASE: &[KeyGate] = &[
     // helper-gate: first in rust-ci-v0.1.82 via 41e7beb8c3
     gate_filled(Release, "pr_only_checks", (0, 1, 82)),
     gate(Release, "roots", HELPER_MINIMUM),
+    gate(Release, "zigbuild_tools_task", HELPER_MINIMUM),
 ];

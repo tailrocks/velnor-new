@@ -5,6 +5,8 @@ use std::fmt;
 use std::num::NonZeroU64;
 
 pub(crate) const GUEST_GEN: &str = "/srv/velnor/gen";
+const GUEST_JOBS: &str = "/run/velnor/jobs";
+const GUEST_JOB_WORK: &str = "/work";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ReservationId(NonZeroU64);
@@ -29,23 +31,33 @@ impl fmt::Display for ReservationId {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct JobPaths {
-    guest_work_dir: String,
-    guest_stage_dir: String,
+    breach_file: String,
+    started_file: String,
+    work_dir: String,
 }
 
 impl JobPaths {
     pub(crate) fn of(reservation: ReservationId) -> Self {
         Self {
-            guest_work_dir: format!("{GUEST_GEN}/work/{reservation}"),
-            guest_stage_dir: format!("{GUEST_GEN}/stage/{reservation}"),
+            breach_file: format!("{GUEST_JOBS}/{reservation}/breach.json"),
+            started_file: format!("{GUEST_JOBS}/{reservation}/started.json"),
+            work_dir: format!("{GUEST_GEN}/work/{reservation}"),
         }
     }
 
-    pub(crate) fn guest_work_dir(&self) -> &str {
-        &self.guest_work_dir
+    pub(crate) fn guest_breach_file(&self) -> &str {
+        &self.breach_file
     }
 
-    pub(crate) fn guest_stage_dir(&self) -> &str {
-        &self.guest_stage_dir
+    pub(crate) fn guest_started_file(&self) -> &str {
+        &self.started_file
+    }
+
+    pub(crate) fn guest_work_dir(&self) -> &str {
+        &self.work_dir
+    }
+
+    pub(crate) const fn job_work_dir() -> &'static str {
+        GUEST_JOB_WORK
     }
 }

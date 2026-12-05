@@ -24,6 +24,8 @@ const FAKE_GITHUB: [&str; 6] = [
     "fake_github_queue.ts",
     "fake_github_shapes.ts",
 ];
+const FINISH_BUDGET: Duration =
+    Duration::from_secs(velnor_runner_host::CONTROLLER_STOP_BUDGET.as_secs() + 15);
 pub(super) const CHILD_MARKER: &str = "VELNOR_RUST_RUNNER_CONTROLLER_CHILD";
 
 pub(super) struct World {
@@ -187,7 +189,9 @@ impl World {
     }
 
     pub(super) fn script_refusals(&self, script: &Value) -> TestResult<()> {
-        std::fs::write(self.github.join("script.json"), script.to_string())?;
+        let staging = self.github.join("script.json.tmp");
+        std::fs::write(&staging, script.to_string())?;
+        std::fs::rename(staging, self.github.join("script.json"))?;
         Ok(())
     }
 
@@ -257,17 +261,17 @@ impl World {
         );
     }
 
-    pub(super) fn finish(&mut self, seconds: u64) -> TestResult<String> {
+    pub(super) fn finish(&mut self) -> TestResult<String> {
         let started = Instant::now();
         let mut child = self.child.take().ok_or("no controller child")?;
-        let deadline = started + Duration::from_secs(seconds);
+        let deadline = started + FINISH_BUDGET;
         let status = loop {
             if let Some(status) = child.try_wait()? {
                 break status;
             }
             if Instant::now() > deadline {
                 self.child = Some(child);
-                return Err(format!("the controller did not exit within {seconds} s").into());
+                return Err(format!("the controller did not exit within {FINISH_BUDGET:?}").into());
             }
             std::thread::sleep(Duration::from_millis(50));
         };
@@ -300,25 +304,6 @@ impl World {
     pub(super) fn release(&self, jit_name: &str) -> TestResult<()> {
         std::fs::write(self.seen.join(format!("release-{jit_name}")), "")?;
         Ok(())
-    }
-
-    fn heartbeat(&self) -> Option<Value> {
-        let text = std::fs::read_to_string(self.state.join("rust-runner-controller.json")).ok()?;
-        serde_json::from_str(&text).ok()
-    }
-
-    pub(super) fn heartbeat_ms(&self) -> Option<u64> {
-        self.heartbeat()?["updated_unix_ms"].as_u64()
-    }
-
-    pub(super) fn heartbeat_hash(&self) -> Option<String> {
-        self.heartbeat()?["config_sha256"]
-            .as_str()
-            .map(str::to_owned)
-    }
-
-    pub(super) fn heartbeat_phase(&self) -> Option<String> {
-        self.heartbeat()?["phase"].as_str().map(str::to_owned)
     }
 
     pub(super) fn terminate(&self) -> TestResult<()> {

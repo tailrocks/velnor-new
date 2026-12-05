@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use crate::cli_image::{
     ImageAdvanceArgs, ImageAuthorizeArgs, ImageChangesArgs, ImageGateArgs, ImageGhcrArgs,
     ImagePreflightArgs, ImagePromoteArgs, ImageStageArgs, ImageSysrootArgs, ImageVerifyArgs,
+    ImageVerifyPinnedArgs,
 };
 use clap::{Args, Subcommand, ValueEnum};
 use velnor_model::{InvalidId, RepoPath};
@@ -198,6 +199,10 @@ pub struct ToolsVerifyArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum ImageCommand {
+    #[command(
+        about = "Verify a pinned, merged PR artifact and its successful CI evidence, then stage its single verified binary in a new directory"
+    )]
+    VerifyPinned(ImageVerifyPinnedArgs),
     #[command(
         about = "Check a job image candidate: exit 1 unless the OCI archive is a bounded linux/amd64 image whose blobs, layer DiffIDs and graph match the candidate record, the record's archive hash and size match the archive bytes, the build inputs under --root hash to the recorded values, and the record's source commit, ref and workflow identity equal the current GITHUB_* environment and its Buildx version equals buildx_version in .velnor/runner.lock. Prints PASS on success"
     )]

@@ -7,8 +7,9 @@ mod archive_witness;
 mod artifact_api;
 mod artifact_unzip;
 mod audit;
+mod bench;
 mod budget;
-mod build_inputs;
+pub(crate) mod build_inputs;
 mod cache;
 pub mod cache_api;
 mod cache_credentials;
@@ -80,6 +81,7 @@ mod release;
 mod release_align;
 mod release_assets;
 mod release_assets_files;
+mod release_macho;
 mod report;
 mod report_checkout;
 mod report_inputs;
@@ -119,18 +121,17 @@ pub use self::image_candidate::publish::{
 pub use self::input_target::{CaseSensitivity, check_input_target_with};
 pub use self::inputs::{restore_inputs, save_inputs};
 pub use self::inputs_batch::restore_inputs_batch_with;
+pub use self::release_macho::{HostFacts, check_macho_with};
 pub use self::restored::{break_time_ties, break_time_ties_with};
 pub use self::scope_cache::ScopeCacheIo;
 pub use self::timings::write_report;
 pub use self::version::{parse_cli, version_text};
 use crate::artifact_stage;
 use crate::cli::{
-    ArtifactsCommand, AuditArgs, BenchCommand, CacheCommand, CheckTagArgs, Cli, CollectArgs,
-    Command, CompareArgs, InputsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs,
-    SourcesCommand, TestGroupsCommand,
+    ArtifactsCommand, AuditArgs, BenchCommand, CacheCommand, CheckTagArgs, Cli, Command,
+    InputsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs, SourcesCommand,
+    TestGroupsCommand,
 };
-use crate::collect::collect;
-use crate::compare::{compare, compare_across_populations};
 use crate::error::CiError;
 use crate::escape::stderr_line;
 use crate::gate::{check_tag, release_gate};
@@ -194,8 +195,8 @@ fn run(cli: Cli) -> Result<String, CiError> {
     match cli.command {
         Command::Delta(command) => delta::run(command),
         Command::Report(args) => report::run_report(&args),
-        Command::Bench(BenchCommand::Collect(args)) => run_collect(&args),
-        Command::Bench(BenchCommand::Compare(args)) => run_compare(&args),
+        Command::Bench(BenchCommand::Collect(args)) => bench::run_collect(&args),
+        Command::Bench(BenchCommand::Compare(args)) => bench::run_compare(&args),
         Command::Bench(BenchCommand::Budget(args)) => budget::run_budget(&args),
         Command::Inputs(InputsCommand::Save(args)) => {
             inputs_batch::save_args(&current_dir()?, &args)
@@ -230,6 +231,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Release(ReleaseCommand::CheckConfig(args)) => release::run_check_config(&args),
         Command::Release(ReleaseCommand::Align(args)) => release_align::run_align(&args),
         Command::Release(ReleaseCommand::VerifyListed(args)) => release::run_verify_listed(&args),
+        Command::Release(ReleaseCommand::CheckMacho(args)) => release_macho::run_check_macho(&args),
         Command::Plan(args) => plan::run_plan(&args),
         Command::MergeGroupPassed => Ok(merge_group::run()),
         Command::Verdict(command) => verdict::run(&command),
@@ -295,17 +297,6 @@ fn token() -> Result<String, CiError> {
         .map_err(|_| CiError::new(format!("set {TOKEN_VARIABLE} to a GitHub token")))
 }
 
-fn run_collect(args: &CollectArgs) -> Result<String, CiError> {
-    let token = token()?;
-    let repo = Repo::parse(&args.repo)?;
-    let github = http::HttpGitHub::new(api_url(), token, http::DEFAULT_TIMEOUT);
-    let metrics = collect(&github, &repo, args.run_id, args.allow_rerun)?;
-    if let Some(path) = &args.output {
-        write_metrics(path, &metrics)?;
-    }
-    Ok(metrics.summary())
-}
-
 fn api_url() -> String {
     std::env::var(API_VARIABLE).unwrap_or_else(|_| DEFAULT_API.to_owned())
 }
@@ -333,15 +324,19 @@ fn append_outputs(outputs: &str) -> Result<(), CiError> {
 }
 
 fn append_to(variable: &str, outputs: &str) -> Result<(), CiError> {
-    if let Some(file) = std::env::var_os(variable).filter(|file| !file.is_empty()) {
-        OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&file)
-            .and_then(|mut handle| handle.write_all(outputs.as_bytes()))
-            .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))?;
+    match std::env::var_os(variable).filter(|file| !file.is_empty()) {
+        Some(file) => append_file(Path::new(&file), outputs),
+        None => Ok(()),
     }
-    Ok(())
+}
+
+fn append_file(file: &Path, outputs: &str) -> Result<(), CiError> {
+    OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(file)
+        .and_then(|mut handle| handle.write_all(outputs.as_bytes()))
+        .map_err(|e| CiError::new(format!("cannot write {}: {e}", file.display())))
 }
 
 pub(super) fn open_regular(path: &Path) -> Option<File> {
@@ -372,16 +367,6 @@ pub fn write_metrics(path: &Path, metrics: &RunMetrics) -> Result<(), CiError> {
         .map_err(|e| CiError::new(format!("cannot encode metrics: {e}")))?;
     fs::write(path, json + "\n")
         .map_err(|e| CiError::new(format!("cannot write {}: {e}", path.display())))
-}
-
-fn run_compare(args: &CompareArgs) -> Result<String, CiError> {
-    let a = read_metrics(&args.a)?;
-    let b = read_metrics(&args.b)?;
-    if args.allow_different_populations {
-        compare_across_populations(&a, &b)
-    } else {
-        compare(&a, &b)
-    }
 }
 
 pub fn read_metrics(path: &Path) -> Result<RunMetrics, CiError> {

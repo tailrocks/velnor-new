@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use velnor_model::{
-    AllTrigger, ChangeSet, Owner, PackageName, RepoPath, RustCiConfig, WORKFLOW_PATH, owner_of,
+    AllTrigger, ChangeSet, MISE_VERSION_PATH, Owner, PackageName, RepoPath, RustCiConfig,
+    WORKFLOW_PATH, owner_of,
 };
 
 use crate::config::{CONFIG_PATH, rule_matches};
@@ -122,6 +123,7 @@ fn global(path: &RepoPath, is_root_manifest: bool) -> Option<AllTrigger> {
     } else if TOOL_PIN_FILES.contains(&name)
         || name == CARGO_LOCK.as_str()
         || *path == CONFIG_PATH
+        || *path == MISE_VERSION_PATH
         || *path == LOCK_PATH
         || *path == TIMINGS_PATH
         || *path == INPUTS_LOCK

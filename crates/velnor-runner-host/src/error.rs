@@ -43,12 +43,12 @@ pub enum RustRunnerFailure {
     MachineIncompatible,
 
     #[error(
-        "the velnor machine does not have the required shape (isolated, network-isolated, no ssh agent forwarding, the disk cap on the machine and in its btrfs qgroup, no mounts, no route to the Mac, protected hardlinks and symlinks); delete it with orb delete velnor"
+        "the velnor machine does not have the required shape (isolated, network-isolated, no ssh agent forwarding, the disk cap on the machine and in its btrfs qgroup, no mounts, no route to the Mac, protected hardlinks and symlinks, a ptrace scope of 1 or more); delete it with orb delete velnor"
     )]
     MachineShape,
 
     #[error(
-        "nft, ip or btrfs is missing from the velnor machine and nftables and btrfs-progs could not be installed"
+        "nft, ip, btrfs or conntrack is missing from the velnor machine and nftables, btrfs-progs and conntrack could not be installed"
     )]
     MachineTools,
 
@@ -89,12 +89,12 @@ pub enum RustRunnerFailure {
     BinaryCopy,
 
     #[error(
-        "jobs cannot start: the launch would run them as root in the velnor machine and stays closed until the sandbox confines them"
+        "jobs cannot start: the launch gate stays closed until the integrated rust-runner path is proven"
     )]
     LaunchClosed,
 
-    #[error("the JIT could not be passed to velnor-runner")]
-    JitDelivery,
+    #[error("the JIT and the trusted facts could not be sent to the sandbox")]
+    FrameDelivery,
 
     #[error("velnor-runner could not be started in the velnor machine")]
     Spawn,
@@ -149,68 +149,20 @@ pub enum RustRunnerFailure {
     TaskFailed,
 }
 
-const ERROR_DETAIL_BYTES: u8 = 64;
+#[path = "error/detail.rs"]
+mod detail;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ErrorDetail {
-    text: [u8; ERROR_DETAIL_BYTES as usize],
-    len: u8,
-}
-
-impl ErrorDetail {
-    #[must_use]
-    pub fn from_bytes(raw: &[u8]) -> Self {
-        let mut text = [0_u8; ERROR_DETAIL_BYTES as usize];
-        let mut len = 0_u8;
-        let mut bytes = raw.iter().copied().peekable();
-        let mut gap = false;
-        while let Some(byte) = bytes.next() {
-            if len == ERROR_DETAIL_BYTES {
-                break;
-            }
-            if byte == 0x1b && bytes.peek() == Some(&b'[') {
-                bytes.next();
-                for next in bytes.by_ref() {
-                    if (0x40..=0x7e).contains(&next) {
-                        break;
-                    }
-                }
-                continue;
-            }
-            if byte == b'\r' || byte == b'\n' {
-                gap = len > 0;
-                continue;
-            }
-            if !(byte.is_ascii_graphic() || byte == b' ') {
-                continue;
-            }
-            if gap {
-                text[usize::from(len)] = b' ';
-                len += 1;
-                gap = false;
-                if len == ERROR_DETAIL_BYTES {
-                    break;
-                }
-            }
-            text[usize::from(len)] = byte;
-            len += 1;
-        }
-        Self { text, len }
-    }
-}
-
-impl std::fmt::Display for ErrorDetail {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&String::from_utf8_lossy(
-            &self.text[..usize::from(self.len)],
-        ))
-    }
-}
+pub use detail::ErrorDetail;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
     #[error("invalid config")]
     Config,
+
+    #[error(
+        "the repository is public: the host admits a public repository only with --launch-mode rust-runner, a job-authority policy and --source-policy-mode repository"
+    )]
+    PublicRepositoryNotAdmitted,
 
     #[error(
         "the job-authority policy is schema {found}, expected {expected}; regenerate the job-authority policy"
@@ -341,6 +293,7 @@ impl HostError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Config => "config",
+            Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
             Self::JobAuthorityPolicySchema { .. } => "job_authority_policy_schema",
             Self::JournalPolicySchema { .. } => "journal_policy_schema",
             Self::PlatformSelector => "platform_selector",
