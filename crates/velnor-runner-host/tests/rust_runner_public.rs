@@ -301,7 +301,7 @@ fn a_config_with_more_connections_than_the_census_carries_is_refused() -> Result
     HostConfig::parse_draft(&many_connections(limit))?;
     assert_eq!(
         HostConfig::parse_draft(&many_connections(limit + 1)).err(),
-        Some(HostError::TooManyConnections)
+        Some(HostError::TooManyConnections { limit })
     );
     Ok(())
 }
