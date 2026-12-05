@@ -24,7 +24,13 @@ const KEPT_VARIABLES: &[&str] = &[
     "LANG",
     "CARGO_HOME",
     "RUSTUP_HOME",
+    "RUSTUP_DIST_SERVER",
     "MISE_DATA_DIR",
+    "MISE_GLOBAL_CONFIG_FILE",
+    "MISE_TRUSTED_CONFIG_PATHS",
+    "MISE_CONFIG_DIR",
+    "MISE_CACHE_DIR",
+    "__MISE_ACTIVE_WRAPPERS",
 ];
 const KEPT_PREFIXES: &[&str] = &[
     "LC_",

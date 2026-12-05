@@ -134,7 +134,7 @@ struct Raw {
 }
 
 const MAX_APP_SLUG_LENGTH: usize = 64;
-const SHARED_BOT_SLUGS: &[&str] = &["github-actions", "dependabot"];
+pub const SHARED_BOT_SLUGS: &[&str] = &["github-actions", "dependabot"];
 
 fn app_slug(value: Option<String>) -> Result<String, ReleaseError> {
     let Some(value) = value else {

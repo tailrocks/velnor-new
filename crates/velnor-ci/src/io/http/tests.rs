@@ -5,6 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::thread;
 
+use super::super::artifact_api::{ArtifactApi, Bound};
 use super::*;
 
 fn api_answering(status: u16) -> HttpGitHub {
@@ -184,6 +185,17 @@ fn release_record_clients_do_not_print_their_token_in_debug_output() {
         "ghs_canary".to_owned(),
         Duration::from_secs(5),
     );
-    assert!(!format!("{client:?}").contains("ghs_canary"));
-    assert!(!format!("{client:#?}").contains("ghs_canary"));
+    let artifacts = ArtifactApi::new(
+        "http://127.0.0.1:9".to_owned(),
+        "ghs_canary".to_owned(),
+        Bound::DEFAULT,
+    );
+    for shown in [
+        format!("{client:?}"),
+        format!("{client:#?}"),
+        format!("{artifacts:?}"),
+        format!("{artifacts:#?}"),
+    ] {
+        assert!(!shown.contains("ghs_canary"), "{shown}");
+    }
 }
