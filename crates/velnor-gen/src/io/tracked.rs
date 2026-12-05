@@ -18,6 +18,8 @@ use super::{Error, program};
 
 const SYMLINK_MODE: &[u8] = b"120000";
 const GITLINK_MODE: &[u8] = b"160000";
+const REGULAR_MODE: &[u8] = b"100644";
+const EXECUTABLE_MODE: &[u8] = b"100755";
 
 /// Configuration that is read only through the tracked view. Git hides an
 /// untracked or ignored file from that view, so a file on disk is refused
@@ -96,45 +98,31 @@ pub(super) fn build_setup_of(files: &BTreeMap<RepoPath, Vec<u8>>) -> Vec<String>
     })
 }
 
-pub(super) fn intent_to_add(root: &Path, paths: &[String]) -> Result<BTreeSet<RepoPath>, Error> {
+pub(super) fn uncommitted(root: &Path, paths: &[String]) -> Result<BTreeSet<RepoPath>, Error> {
     if paths.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let added = |visibility: &str| -> Result<BTreeSet<Vec<u8>>, Error> {
-        let mut args: Vec<&OsStr> = [
-            "diff",
-            "--cached",
-            "--no-renames",
-            "--diff-filter=A",
-            "--name-only",
-            "-z",
-            visibility,
-            "--",
-        ]
+    let mut args: Vec<&OsStr> = ["ls-tree", "-z", "HEAD", "--"]
         .into_iter()
         .map(OsStr::new)
         .collect();
-        args.extend(paths.iter().map(OsStr::new));
-        Ok(program(root, "git", &args)?
-            .split(|byte| *byte == 0)
-            .filter(|entry| !entry.is_empty())
-            .map(<[u8]>::to_vec)
-            .collect())
-    };
-    let visible = added("--ita-visible-in-index")?;
-    let invisible = added("--ita-invisible-in-index")?;
-    visible
-        .difference(&invisible)
-        .map(|entry| {
-            let text = std::str::from_utf8(entry).map_err(|_| {
-                Error::Repository(format!(
-                    "tracked path {:?} is not UTF-8",
-                    String::from_utf8_lossy(entry)
-                ))
-            })?;
-            RepoPath::new(text).map_err(|e| Error::Repository(e.to_string()))
+    args.extend(paths.iter().map(OsStr::new));
+    let listing = program(root, "git", &args)?;
+    let committed: BTreeSet<&[u8]> = listing
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let tab = entry.iter().position(|byte| *byte == b'\t')?;
+            let (meta, name) = entry.split_at(tab);
+            (meta.starts_with(REGULAR_MODE) || meta.starts_with(EXECUTABLE_MODE))
+                .then(|| name.get(1..))
+                .flatten()
         })
-        .collect()
+        .collect();
+    Ok(paths
+        .iter()
+        .filter(|path| !committed.contains(path.as_bytes()))
+        .filter_map(|path| RepoPath::new(path).ok())
+        .collect())
 }
 
 pub(super) fn tracked_sizes(root: &Path, view: &RepoView) -> BTreeMap<RepoPath, u64> {

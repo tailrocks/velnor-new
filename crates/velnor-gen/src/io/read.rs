@@ -14,7 +14,7 @@ use velnor_rust::{
 use super::check::{Cargo, cargo_metadata};
 use super::error::Error;
 use super::identity;
-use super::tracked::{build_setup_of, intent_to_add, tracked};
+use super::tracked::{build_setup_of, tracked, uncommitted};
 
 type Recorded = (RepoView, BTreeMap<RepoPath, Vec<u8>>);
 
@@ -36,9 +36,8 @@ fn view_from(
         gitlinks,
         rust_metadata: BTreeMap::new(),
     };
-    let uncommitted = intent_to_add(root, &build_setup_of(&view.files))?;
-    view.tracked_paths
-        .retain(|path| !uncommitted.contains(path));
+    let missing = uncommitted(root, &build_setup_of(&view.files))?;
+    view.tracked_paths.retain(|path| !missing.contains(path));
     Ok(view)
 }
 
