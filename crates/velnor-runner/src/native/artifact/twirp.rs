@@ -298,3 +298,15 @@ impl Client {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::header_wait;
+
+    #[test]
+    fn the_header_wait_defaults_to_the_180_second_socket_timeout_of_the_pinned_http_client() {
+        assert_eq!(header_wait(), Duration::from_secs(180));
+    }
+}

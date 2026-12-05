@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::json;
@@ -19,7 +20,7 @@ const GUARD: Duration = Duration::from_secs(20);
 
 struct Blob {
     port: u16,
-    arrivals: Arc<Mutex<Vec<Instant>>>,
+    arrivals: Arc<AtomicUsize>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -27,13 +28,11 @@ impl Blob {
     async fn start(zip: Vec<u8>, headers_after: Option<Duration>) -> Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let port = listener.local_addr()?.port();
-        let arrivals = Arc::new(Mutex::new(Vec::new()));
+        let arrivals = Arc::new(AtomicUsize::new(0));
         let seen = Arc::clone(&arrivals);
         let task = tokio::spawn(async move {
             while let Ok((mut stream, _)) = listener.accept().await {
-                if let Ok(mut all) = seen.lock() {
-                    all.push(Instant::now());
-                }
+                seen.fetch_add(1, Ordering::SeqCst);
                 let zip = zip.clone();
                 tokio::spawn(async move {
                     let mut request = [0_u8; 4096];
@@ -60,12 +59,8 @@ impl Blob {
         })
     }
 
-    fn arrivals(&self) -> Result<Vec<Instant>> {
-        Ok(self
-            .arrivals
-            .lock()
-            .map_err(|_| anyhow::anyhow!("poisoned"))?
-            .clone())
+    fn arrivals(&self) -> usize {
+        self.arrivals.load(Ordering::SeqCst)
     }
 }
 
@@ -75,19 +70,10 @@ impl Drop for Blob {
     }
 }
 
-fn short_waits(header_wait_ms: &str) -> [(&str, &str); 3] {
-    [
-        ("VELNOR_ARTIFACT_CALL_TIMEOUT_MS", "300"),
-        ("VELNOR_ARTIFACT_HEADER_WAIT_MS", header_wait_ms),
-        ("VELNOR_ARTIFACT_BLOB_BASE_MS", "1"),
-    ]
-}
-
 async fn download_from(
     zip: Vec<u8>,
     headers_after: Option<Duration>,
     process: &[(&str, &str)],
-    limit: Duration,
 ) -> Result<(Scratch, Ran, Blob)> {
     let fake = FakeResults::start().await?;
     fake.seed("bundle", JOB_RUN, OLD_JOB, zip.clone())?;
@@ -109,7 +95,7 @@ async fn download_from(
             process,
             ..Env::default()
         },
-        limit,
+        GUARD,
     )?;
     Ok((scratch, ran, blob))
 }
@@ -119,12 +105,11 @@ async fn a_slow_response_header_is_not_cut_by_the_chunk_deadline() -> Result<()>
     let zip = zip_of(&[("a.txt", b"slow but valid")])?;
     let (scratch, ran, blob) = download_from(
         zip,
-        Some(Duration::from_millis(1500)),
+        Some(Duration::from_millis(3000)),
         &[
-            ("VELNOR_ARTIFACT_CALL_TIMEOUT_MS", "300"),
+            ("VELNOR_ARTIFACT_CALL_TIMEOUT_MS", "1000"),
             ("VELNOR_ARTIFACT_BLOB_BASE_MS", "1"),
         ],
-        GUARD,
     )
     .await?;
     assert_eq!(ran.code, Some(0), "{}", ran.stdout);
@@ -132,14 +117,22 @@ async fn a_slow_response_header_is_not_cut_by_the_chunk_deadline() -> Result<()>
         std::fs::read(scratch.workspace().join("restored/a.txt"))?,
         b"slow but valid"
     );
-    assert_eq!(blob.arrivals()?.len(), 1, "{}", ran.stdout);
+    assert_eq!(blob.arrivals(), 1, "{}", ran.stdout);
     Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_response_header_that_never_arrives_fails_by_the_header_wait() -> Result<()> {
     let zip = zip_of(&[("a.txt", b"never sent")])?;
-    let (_scratch, ran, blob) = download_from(zip, None, &short_waits("500"), GUARD).await?;
+    let (_scratch, ran, blob) = download_from(
+        zip,
+        None,
+        &[
+            ("VELNOR_ARTIFACT_HEADER_WAIT_MS", "500"),
+            ("VELNOR_ARTIFACT_BLOB_BASE_MS", "1"),
+        ],
+    )
+    .await?;
     assert_eq!(ran.code, Some(1), "{}", ran.stdout);
     assert_eq!(
         error_lines(&ran.stdout),
@@ -149,27 +142,6 @@ async fn a_response_header_that_never_arrives_fails_by_the_header_wait() -> Resu
         "{}",
         ran.stdout
     );
-    let arrivals = blob.arrivals()?;
-    assert_eq!(arrivals.len(), ATTEMPTS, "{}", ran.stdout);
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn by_default_the_headers_of_a_blob_may_take_longer_than_the_30_second_call_deadline()
--> Result<()> {
-    let zip = zip_of(&[("a.txt", b"slower than a call")])?;
-    let (scratch, ran, blob) = download_from(
-        zip,
-        Some(Duration::from_secs(31)),
-        &[("VELNOR_ARTIFACT_BLOB_BASE_MS", "1")],
-        Duration::from_secs(120),
-    )
-    .await?;
-    assert_eq!(ran.code, Some(0), "{}", ran.stdout);
-    assert_eq!(
-        std::fs::read(scratch.workspace().join("restored/a.txt"))?,
-        b"slower than a call"
-    );
-    assert_eq!(blob.arrivals()?.len(), 1, "{}", ran.stdout);
+    assert_eq!(blob.arrivals(), ATTEMPTS, "{}", ran.stdout);
     Ok(())
 }
