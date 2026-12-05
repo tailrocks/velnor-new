@@ -90,7 +90,7 @@ fn hinted(error: anyhow::Error) -> anyhow::Error {
 }
 
 pub(in crate::broker) enum Refetch<'a> {
-    Job(&'a TrustedFacts),
+    Job(&'a TrustedFacts, bool),
     Pin(&'a TrustedRef),
 }
 
@@ -106,9 +106,9 @@ async fn adopt(
         .with_context(|| format!("path {} is not UTF-8", stage.display()))?;
     git(&git_args(None, &["init", "-q", "--bare", stage_arg]), &[]).await?;
     match what {
-        Refetch::Job(facts) => {
+        Refetch::Job(facts, all_refs) => {
             let sha = facts.sha.as_str();
-            fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch)
+            fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch, *all_refs)
                 .await
                 .map_err(hinted)?;
             if !has_tree(stage, sha).await {
