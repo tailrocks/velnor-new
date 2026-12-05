@@ -1,8 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::ffi::CString;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -33,8 +31,12 @@ fn a_regular_file_is_read_up_to_the_limit() -> Result<(), Box<dyn std::error::Er
 fn a_fifo_is_refused_without_blocking() -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempfile::tempdir()?;
     let fifo = directory.path().join("record");
-    let name = CString::new(fifo.as_os_str().as_bytes())?;
-    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()?
+            .success()
+    );
     assert!(within_a_deadline(&fifo).is_err());
     Ok(())
 }
