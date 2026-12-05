@@ -3,7 +3,7 @@
 
 use super::{EnsureError, EnsuredSet, GITHUB_API, ensured_from_record, observed_scale_set};
 use crate::{
-    config::{RepositoryConnection, ScaleSetSelector},
+    config::{RepositoryConnection, ScaleSetSelector, VerifiedRepository},
     error::HostError,
     https::HttpsTransport,
     journal::{
@@ -23,7 +23,7 @@ use velnor_runner_github::{
 
 pub(super) fn open_admin(
     pat: &str,
-    scope: &VerifiedRepositoryScope,
+    scope: &impl VerifiedRepository,
     binding: &RepositoryConnection,
 ) -> Result<(Recording, velnor_runner_github::AdminConnection), EnsureError> {
     let target = binding.registration_target().map_err(map_host)?;

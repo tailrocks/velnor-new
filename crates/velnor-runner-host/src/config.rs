@@ -41,6 +41,7 @@ pub use launch_mode::LaunchMode;
 pub use machine_disk::MachineDisk;
 pub(crate) use machine_disk::{DEFAULT_JOB_LIMIT_GIB, DEFAULT_ONE_JOB_CAP_GIB};
 pub use platform::RunnerPlatform;
+pub(crate) use registration::VerifiedRepository;
 use release_read::{ReleaseReadConfig, validate_release_read};
 pub use source_policy::{PullRequestRule, SourcePolicy, SourcePolicyMode, WorkflowEvent};
 
