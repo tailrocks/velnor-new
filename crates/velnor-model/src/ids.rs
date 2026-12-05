@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use crate::release_runners::{ReleaseRunners, RunnerArch};
+use crate::release_runners::{LEGACY_HOSTED_LABELS, ReleaseRunners, RunnerArch};
 use crate::runner_refusal::{refused, refused_runner_label};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,7 +109,8 @@ const GITHUB_HOSTED: &[&str] = &[
 /// label. See "Fork pull requests" in `generator/CONFIG.md`.
 #[must_use]
 pub fn looks_github_hosted(label: &str) -> bool {
-    GITHUB_HOSTED.contains(&label.to_ascii_lowercase().as_str()) || refused(label.as_bytes())
+    let label = label.to_ascii_lowercase();
+    GITHUB_HOSTED.contains(&label.as_str()) || LEGACY_HOSTED_LABELS.contains(&label.as_str())
 }
 
 impl RunnerLabel {

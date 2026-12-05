@@ -50,6 +50,18 @@ fn retired() -> Vec<String> {
         .to_vec()
 }
 
+fn real_hosted_retired() -> Vec<String> {
+    ["latest", "24.04", "24.04-arm", "22.04", "22.04-arm"]
+        .map(|suffix| format!("ubuntu-{suffix}"))
+        .to_vec()
+}
+
+fn not_hosted_by_github() -> Vec<String> {
+    ["25.10", "99.99", "20.04", "20.04-arm", "18.04-arm"]
+        .map(|suffix| format!("ubuntu-{suffix}"))
+        .to_vec()
+}
+
 fn assert_refusal(message: &str, label: &str, context: &str) {
     let (wanted, other) = if label.ends_with("-arm") {
         ("use \"ubuntu-26.04-arm\"", "use \"ubuntu-26.04\"")
@@ -198,7 +210,7 @@ fn below_the_gate_a_workflows_toml_key_keeps_a_retired_label() -> TestResult {
         .iter()
         .filter(|(key, _)| *key != "trusted_runner")
     {
-        for label in retired() {
+        for label in real_hosted_retired() {
             let text = render_declared(BELOW, &declared_config(key, &label))
                 .map_err(|error| format!("{key} {label}: {error}"))?;
             assert!(text.contains(&label), "{key} {label}: {text}");
@@ -229,6 +241,29 @@ fn at_the_gate_a_retired_workflows_toml_label_is_refused_with_the_exact_recommen
                 .err()
                 .ok_or_else(|| format!("{key} {label}: accepted"))?;
             assert_refusal(&message, &label, key);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_fork_runner_that_github_does_not_host_is_refused_at_both_pins() -> TestResult {
+    for pin in [BELOW, AT] {
+        for label in not_hosted_by_github() {
+            let declared = render_declared(pin, &declared_config("fork_runner", &label))
+                .err()
+                .ok_or_else(|| format!("{pin} workflows.toml fork_runner {label}: accepted"))?;
+            assert!(
+                declared.contains(&label),
+                "{pin} workflows.toml fork_runner {label}: {declared}"
+            );
+            let configured = generate(pin, &rust_ci("fork_runner", &label))
+                .err()
+                .ok_or_else(|| format!("{pin} rust-ci.toml fork_runner {label}: accepted"))?;
+            assert!(
+                configured.contains(&label),
+                "{pin} rust-ci.toml fork_runner {label}: {configured}"
+            );
         }
     }
     Ok(())

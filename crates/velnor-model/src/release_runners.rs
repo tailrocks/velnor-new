@@ -13,6 +13,14 @@ pub enum RunnerArch {
     Arm64,
 }
 
+pub(crate) const LEGACY_HOSTED_LABELS: [&str; 5] = [
+    "ubuntu-latest",
+    "ubuntu-24.04",
+    "ubuntu-24.04-arm",
+    "ubuntu-22.04",
+    "ubuntu-22.04-arm",
+];
+
 impl ReleaseRunners {
     #[must_use]
     pub const fn hosted(self) -> &'static str {

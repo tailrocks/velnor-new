@@ -146,10 +146,30 @@ fn only_the_fallback_constructor_builds_a_retired_label_and_new_still_refuses_it
     );
 }
 
+const HOSTED_BY_GITHUB: &[&str] = &[
+    "ubuntu-latest",
+    "Ubuntu-24.04",
+    "ubuntu-24.04-arm",
+    "ubuntu-22.04",
+    "UBUNTU-22.04-ARM",
+];
+
+const NOT_HOSTED_BY_GITHUB: &[&str] = &[
+    "ubuntu-20.04",
+    "ubuntu-18.04-arm",
+    "ubuntu-20.04-arm",
+    "ubuntu-25.10",
+    "ubuntu-28.04",
+    "ubuntu-99.99",
+];
+
 #[test]
-fn a_retired_label_still_looks_github_hosted_so_a_pinned_generator_below_the_gate_keeps_its_rules()
-{
-    for label in REFUSED {
+fn only_the_labels_github_really_hosts_look_github_hosted_so_a_pinned_generator_keeps_its_rules() {
+    for label in HOSTED_BY_GITHUB {
         assert!(velnor_model::looks_github_hosted(label), "{label}");
+    }
+    for label in NOT_HOSTED_BY_GITHUB {
+        assert!(!velnor_model::looks_github_hosted(label), "{label}");
+        assert!(refused_runner_label(label).is_some(), "{label}");
     }
 }
