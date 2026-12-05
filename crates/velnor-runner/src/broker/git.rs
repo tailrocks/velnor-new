@@ -163,6 +163,15 @@ impl Leader {
             Pipes::Capture { feed: true } => (Stdio::piped(), Stdio::piped()),
             Pipes::Update => (Stdio::piped(), held),
         };
+        Self::launch(args, env, stdin, stdout)
+    }
+
+    fn launch(
+        args: &[String],
+        env: &[(OsString, OsString)],
+        stdin: Stdio,
+        stdout: Stdio,
+    ) -> Result<Self> {
         let mut command = Command::new("git");
         let child = isolate(&mut command)
             .args(args)
@@ -255,6 +264,26 @@ pub(super) async fn git(args: &[String], env: &[(OsString, OsString)]) -> Result
     let out = leader.finish("").await?;
     if !out.succeeded {
         bail!("git {}: {}", args.join(" "), out.stderr);
+    }
+    Ok(())
+}
+
+pub(super) async fn pipe(
+    from: &[String],
+    to: &[String],
+    to_env: &[(OsString, OsString)],
+) -> Result<()> {
+    let mut source = Leader::spawn(from, &[], Pipes::Capture { feed: false })?;
+    let stdout = source.child.stdout.take().context("git has no stdout")?;
+    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), Stdio::null())?;
+    let (read, wrote) = tokio::join!(source.finish(""), sink.finish(""));
+    let wrote = wrote?;
+    if !wrote.succeeded {
+        bail!("git {}: {}", to.join(" "), wrote.stderr);
+    }
+    let read = read?;
+    if !read.succeeded {
+        bail!("git {}: {}", from.join(" "), read.stderr);
     }
     Ok(())
 }

@@ -200,15 +200,20 @@ async fn fetch_locked(
     let env = fetch_env(facts.server_url.url(), token);
     let mut fetched = fetch_wanted(mirror, &clone_url, facts, &env, Transfer::Incremental).await;
     if !has_tree(mirror, sha).await {
-        let scan = quarantine_corrupt(mirror, sha, Window::COMMIT).await?;
-        if scan == Scan::Quarantined
+        let scanned = quarantine_corrupt(mirror, sha, Window::COMMIT).await?;
+        if scanned.scan == Scan::Quarantined
+            || !scanned.packed.is_empty()
             || !notices.is_empty()
             || holds_commit(mirror, sha).await
             || fetched
                 .as_ref()
                 .is_err_and(|error| !refused_by_the_server(error))
         {
-            fetched = refetch(mirror, &clone_url, Refetch::Job(facts), &env).await;
+            let job = Refetch::Job {
+                facts,
+                packed: &scanned.packed,
+            };
+            fetched = refetch(mirror, &clone_url, job, &env).await;
         }
     }
     if has_tree(mirror, sha).await {
@@ -243,7 +248,8 @@ async fn repair_locked(
     let remembers = failed.reads_only_the_commit();
     let cached = remembers && sound::is_fresh(mirror, sha, window).await;
     let scanned = if cached { Window::COMMIT } else { window };
-    if quarantine_corrupt(mirror, sha, scanned).await? == Scan::Sound {
+    let scanned = quarantine_corrupt(mirror, sha, scanned).await?;
+    if scanned.scan == Scan::Sound {
         if remembers && !cached {
             let _ = sound::record(mirror, sha, window).await;
         }
@@ -252,7 +258,11 @@ async fn repair_locked(
     refs::tidy(mirror, held).await?;
     let notices = drop_broken_refs(mirror).await?;
     let env = fetch_env(facts.server_url.url(), token);
-    refetch(mirror, &facts.clone_url(), Refetch::Job(facts), &env).await?;
+    let job = Refetch::Job {
+        facts,
+        packed: &scanned.packed,
+    };
+    refetch(mirror, &facts.clone_url(), job, &env).await?;
     Ok(Repair::Repaired(notices))
 }
 
