@@ -113,6 +113,13 @@ fn opens_a_brace_module(after: &str) -> bool {
         .starts_with('{')
 }
 
+fn assigns(after: &str) -> bool {
+    after
+        .trim_start()
+        .strip_prefix('=')
+        .is_some_and(|rest| !rest.starts_with(['=', '>']))
+}
+
 fn loads_modules_or_files(body: &str) -> bool {
     let text = without_strings(body);
     let is_word = |part: char| part.is_alphanumeric() || part == '_';
@@ -121,7 +128,8 @@ fn loads_modules_or_files(body: &str) -> bool {
         let length = rest[start..].find(|part| !is_word(part)).unwrap_or(rest.len() - start);
         let after = &rest[start + length..];
         match &rest[start..start + length] {
-            "include" | "path" => return true,
+            "include" => return true,
+            "path" if assigns(after) => return true,
             "mod" if !opens_a_brace_module(after) => return true,
             _ => {}
         }
@@ -306,10 +314,10 @@ impl<'ast> Visit<'ast> for Items<'_, '_> {
     }
 
     fn visit_macro(&mut self, mac: &'ast Macro) {
-        if named(&mac.path, "macro_rules") && loads_modules_or_files(&mac.tokens.to_string()) {
+        if loads_modules_or_files(&mac.tokens.to_string()) {
             let file = self.scope.file.display();
             self.walker
-                .problem(format!("{file}: a macro_rules! body names mod, include or path"));
+                .problem(format!("{file}: a macro names mod, include or path"));
         }
         if mac
             .path

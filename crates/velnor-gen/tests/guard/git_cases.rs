@@ -211,6 +211,26 @@ pub(super) const FLAGGED: &[Case] = &[
         &[("guard/x.rs", "")],
     ),
     (
+        "a macro call that carries a path-attributed module",
+        "pass! { #[path = \"../guard/x.rs\"] mod x; }",
+        &[("guard/x.rs", "")],
+    ),
+    (
+        "a macro call that carries a public path-attributed module",
+        "q! { #[path = \"../guard/x.rs\"] pub mod x; }",
+        &[("guard/x.rs", "")],
+    ),
+    (
+        "a macro call that carries a file module",
+        "pass! { mod x; }",
+        &[("it/x.rs", "")],
+    ),
+    (
+        "a macro call that includes a file",
+        "fn f() { pass!(include!(\"a.rs\")); }",
+        &[("it/a.rs", "")],
+    ),
+    (
         "a macro that declares a file module",
         "macro_rules! load { ($n:ident) => { mod $n; }; }",
         &[],
@@ -313,6 +333,16 @@ pub(super) const CLEAN: &[Case] = &[
     (
         "a macro that declares an inline module",
         "macro_rules! per_shape {\n    ($($check:ident),*) => {\n        $(\n            mod $check {\n                #[test]\n                fn lane() {}\n            }\n        )*\n    };\n}\nper_shape!(a, b);",
+        &[],
+    ),
+    (
+        "a macro call that carries an inline module",
+        "pass! { mod x { fn f() {} } }",
+        &[],
+    ),
+    (
+        "macro calls that use a variable named path",
+        "fn f() { assert!(path.exists(), \"{}\", path.display()); assert!(path == other); }",
         &[],
     ),
     (
