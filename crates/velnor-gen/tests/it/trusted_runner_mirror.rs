@@ -135,7 +135,7 @@ fn a_mirror_trusted_runner_that_disagrees_with_its_runner_is_refused() -> TestRe
         (
             format!(
                 "runner = '{SCALE_SET}'\n{}",
-                mirror(MIRROR_RUNNER, Some("ubuntu-latest"))
+                mirror(MIRROR_RUNNER, Some("ubuntu-26.04"))
             ),
             "a hosted label",
         ),
