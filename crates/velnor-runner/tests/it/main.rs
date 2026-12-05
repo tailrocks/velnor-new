@@ -124,6 +124,7 @@ mod native_artifact_blobs;
 mod native_artifact_cases;
 mod native_artifact_disposition;
 mod native_artifact_fs;
+mod native_artifact_header_wait;
 mod native_artifact_inputs;
 mod native_artifact_limits;
 mod native_artifact_links;
