@@ -117,24 +117,31 @@ if missing:
     sys.exit(f"SHASUMS256.txt of mise {version} has no raw executable for: {', '.join(missing)}")
 
 rows = "".join(
-    f'        (\n            "{key}",\n            "{digests[key]}",\n        ),\n'
+    f'            (\n                "{key}",\n                "{digests[key]}",\n            ),\n'
     for key in sorted(digests)
 )
-row = (
-    "pub const MISE_BINARIES: &[MiseBinary] = &[MiseBinary {\n"
-    f'    version: "{version}",\n    sha256: [\n{rows}    ],\n}}];\n'
-)
+row = f'    MiseBinary {{\n        version: "{version}",\n        sha256: [\n{rows}        ],\n    }},\n'
 current = open(table).read()
-block = re.search(r"pub const MISE_BINARIES: &\[MiseBinary\] = &\[.*?\n\}\];\n", current, re.S)
+block = re.search(r"pub const MISE_BINARIES: &\[MiseBinary\] = &\[\n(.*?)\n\];\n", current, re.S)
 if block is None:
     sys.exit("MISE_BINARIES not found in mise_digest.rs")
+entry = re.search(
+    rf'^    MiseBinary {{\n        version: "{re.escape(version)}",\n.*?^    }},\n',
+    block.group(1) + "\n",
+    re.M | re.S,
+)
 if mode == "print":
     sys.stdout.write(row)
 elif mode == "check":
-    if block.group(0) != row:
+    if entry is None or entry.group(0) != row:
         sys.exit(f"MISE_BINARIES differs from the official SHASUMS256.txt of mise {version}:\n{row}")
     print(f"MISE_BINARIES matches the official SHASUMS256.txt of mise {version}")
 else:
-    open(table, "w").write(current[: block.start()] + row + current[block.end():])
+    if entry is None:
+        start = end = block.end(1) + 1
+    else:
+        start = block.start(1) + entry.start()
+        end = block.start(1) + entry.end()
+    open(table, "w").write(current[:start] + row + current[end:])
     print(f"wrote MISE_BINARIES for mise {version}")
 PY

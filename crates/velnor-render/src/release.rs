@@ -48,6 +48,16 @@ pub fn render_release(
     branch: &str,
     private: Option<&PrivateSources>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    render_release_with_mise(plan, helper, branch, private, None)
+}
+
+pub fn render_release_with_mise(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    branch: &str,
+    private: Option<&PrivateSources>,
+    mise: Option<&crate::MiseBinary>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
     let mut collisions = output_collisions(plan, "tag");
     collisions.extend(dist_collisions(plan));
@@ -71,7 +81,7 @@ pub fn render_release(
     let jobs = jobs
         .into_iter()
         .map(revoke_app_token)
-        .map(|job| crate::mise_digest::pin_to_runner_platform(job, Some(helper)));
+        .map(|job| crate::mise_digest::pin_to_runner_platform(job, Some(helper), mise));
     let rendered = RenderedWorkflow {
         jobs: jobs.collect(),
     };
