@@ -63,6 +63,8 @@ mod sweep;
 mod unavailable;
 #[path = "rust_runner_controller_public/wedged.rs"]
 mod wedged;
+#[path = "rust_runner_controller_public/workflow_lookup.rs"]
+mod workflow_lookup;
 #[path = "rust_runner_controller_public/world_heartbeat.rs"]
 mod world_heartbeat;
 

@@ -173,7 +173,7 @@ fn referenced_workflow_path(
     repository: &str,
 ) -> Result<String, HostError> {
     let reference = referenced.reference.as_deref().unwrap_or_default();
-    let path = velnor_resource_probe::workflow_ref::trim_revision(
+    let path = velnor_resource_probe::workflow_ref::strip_known_revision(
         &referenced.path,
         &[
             reference,
@@ -183,7 +183,8 @@ fn referenced_workflow_path(
                 .unwrap_or_default(),
             referenced.sha.as_str(),
         ],
-    );
+    )
+    .ok_or(HostError::Identity)?;
     checked_workflow_path(path, owner, repository)
 }
 

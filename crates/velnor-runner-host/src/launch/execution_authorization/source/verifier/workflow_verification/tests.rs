@@ -42,7 +42,8 @@ fn a_file_name_containing_an_at_sign_stays_in_the_path() {
 }
 
 #[test]
-fn a_referenced_path_loses_only_its_own_revision() {
+fn the_three_documented_referenced_shapes_lose_only_their_own_revision() {
+    let sha_path = format!("owner/repo/.github/workflows/secure.yml@{SHA}");
     for (path, reference, expected) in [
         (
             "owner/repo/.github/workflows/deploy.yml@main",
@@ -55,20 +56,16 @@ fn a_referenced_path_loses_only_its_own_revision() {
             ".github/workflows/deploy.yml",
         ),
         (
-            "owner/repo/.github/workflows/deploy.yml@v1",
-            Some("refs/tags/v1"),
-            ".github/workflows/deploy.yml",
+            "owner/repo/.github/workflows/report.yml@v2",
+            Some("refs/tags/v2"),
+            ".github/workflows/report.yml",
         ),
         (
             "owner/repo/.github/workflows/deploy.yml@release@2",
             Some("refs/heads/release@2"),
             ".github/workflows/deploy.yml",
         ),
-        (
-            "owner/repo/.github/workflows/deploy.yml",
-            None,
-            ".github/workflows/deploy.yml",
-        ),
+        (sha_path.as_str(), None, ".github/workflows/secure.yml"),
     ] {
         assert_eq!(
             referenced_workflow_path(&referenced(path, reference), "owner", "repo")
@@ -80,18 +77,35 @@ fn a_referenced_path_loses_only_its_own_revision() {
 }
 
 #[test]
-fn a_referenced_path_that_only_ends_in_a_revision_like_name_stays_whole() {
-    for name in [
-        "approved.yml@x",
-        "approved.yml@x.yml",
-        "approved.yml@release.yml",
+fn a_referenced_file_named_like_its_own_revision_keeps_its_name() {
+    for path in [
+        "owner/repo/.github/workflows/approved.yml@release.yml@refs/heads/release.yml",
+        "owner/repo/.github/workflows/approved.yml@release.yml@release.yml",
     ] {
-        let path = format!("owner/repo/.github/workflows/{name}");
+        assert_eq!(
+            referenced_workflow_path(
+                &referenced(path, Some("refs/heads/release.yml")),
+                "owner",
+                "repo"
+            )
+            .unwrap_or_else(|e| unreachable!("{e:?}")),
+            ".github/workflows/approved.yml@release.yml",
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn a_referenced_path_without_a_known_revision_is_refused() {
+    for path in [
+        "owner/repo/.github/workflows/approved.yml",
+        "owner/repo/.github/workflows/approved.yml@x",
+        "owner/repo/.github/workflows/approved.yml@x.yml",
+        "owner/repo/.github/workflows/approved.yml@release.yml",
+    ] {
         for reference in [Some("refs/heads/main"), None] {
-            assert_eq!(
-                referenced_workflow_path(&referenced(&path, reference), "owner", "repo")
-                    .unwrap_or_else(|e| unreachable!("{e:?}")),
-                format!(".github/workflows/{name}"),
+            assert!(
+                referenced_workflow_path(&referenced(path, reference), "owner", "repo").is_err(),
                 "{path} {reference:?}"
             );
         }

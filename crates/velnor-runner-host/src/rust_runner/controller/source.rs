@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use velnor_runner_github::SourceMetadata;
 use velnor_runner_github::workflow_run::{
-    VerifiedWorkflowSource, WorkflowRun, WorkflowRunError, get_pull_request, get_repository,
-    get_workflow_run_attempt,
+    RootWorkflowPath, VerifiedWorkflowSource, WorkflowRun, WorkflowRunError, get_pull_request,
+    get_repository, get_workflow, get_workflow_run_attempt,
 };
 
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
@@ -17,10 +17,6 @@ use crate::launch::execution_authorization::{
 };
 use crate::launch::steps::source::{SourceBlock, authorize_source};
 use crate::rust_runner::{PullRequestHead, TrustedEvent, TrustedFacts, Verified};
-
-mod root_path;
-
-use root_path::root_workflow_path;
 
 const GITHUB_API: &str = "https://api.github.com";
 const GITHUB_SERVER_URL: &str = "https://github.com";
@@ -212,11 +208,21 @@ pub(super) fn verify_launch_source(
     if run.repository.id != connection.repository_id {
         return Err(Refusal::Blocked(CROSS_REPOSITORY));
     }
+    let target = connection.repository_target().map_err(|_| IDENTITY)?;
+    let workflow =
+        get_workflow(&mut transport, target, run.workflow_id, token).map_err(Refusal::lookup)?;
+    let root = RootWorkflowPath::from_run(
+        workflow,
+        &run,
+        target,
+        &[verified.job_workflow.reference.as_str()],
+    )
+    .ok_or(IDENTITY)?;
     let (claim, pull) = if verified.event_name == "pull_request" {
-        pull_claim(&mut transport, connection, verified, &run, token)?
+        pull_claim(&mut transport, connection, verified, &root, token)?
     } else {
         (
-            branch_claim(connection, verified, &run).map_err(Refusal::blocked)?,
+            branch_claim(connection, verified, &run, &root).map_err(Refusal::blocked)?,
             None,
         )
     };
@@ -266,7 +272,7 @@ fn default_branch(
 fn base_claim(
     connection: &RepositoryConnection,
     verified: &VerifiedWorkflowSource,
-    run: &WorkflowRun,
+    root: &RootWorkflowPath,
     event_ref: String,
     tested_sha: String,
 ) -> Result<SourceClaim, HostError> {
@@ -276,11 +282,7 @@ fn base_claim(
         run_id: u64::try_from(verified.workflow_run_id).map_err(|_| HostError::Identity)?,
         run_attempt: u32::try_from(verified.run_attempt).map_err(|_| HostError::Identity)?,
         event_name: verified.event_name.clone(),
-        workflow_ref: format!(
-            "{}/{}@{event_ref}",
-            connection.repository,
-            root_workflow_path(run, &connection.repository, &event_ref)?
-        ),
+        workflow_ref: format!("{}/{}@{event_ref}", connection.repository, root.as_str()),
         event_ref,
         workflow_sha: tested_sha.clone(),
         tested_sha,
@@ -294,6 +296,7 @@ fn branch_claim(
     connection: &RepositoryConnection,
     verified: &VerifiedWorkflowSource,
     run: &WorkflowRun,
+    root: &RootWorkflowPath,
 ) -> Result<SourceClaim, HostError> {
     let reference = verified.job_workflow.reference.as_str();
     let queue = verified.event_name == "merge_group" && reference.starts_with("refs/merge-queue/");
@@ -303,7 +306,7 @@ fn branch_claim(
     let mut claim = base_claim(
         connection,
         verified,
-        run,
+        root,
         reference.to_owned(),
         run.head_sha.clone(),
     )?;
@@ -318,7 +321,7 @@ fn pull_claim(
     transport: &mut HttpsTransport,
     connection: &RepositoryConnection,
     verified: &VerifiedWorkflowSource,
-    run: &WorkflowRun,
+    root: &RootWorkflowPath,
     token: &str,
 ) -> Result<(SourceClaim, Option<GrantedPull>), Refusal> {
     let reference = verified.job_workflow.reference.as_str();
@@ -333,7 +336,7 @@ fn pull_claim(
     let tested_sha = pull.merge_commit_sha.clone().ok_or(IDENTITY)?;
     let head_repository = pull.head.repository.as_ref().ok_or(IDENTITY)?;
     let number = u64::try_from(number).map_err(|_| IDENTITY)?;
-    let mut claim = base_claim(connection, verified, run, reference.to_owned(), tested_sha)
+    let mut claim = base_claim(connection, verified, root, reference.to_owned(), tested_sha)
         .map_err(Refusal::blocked)?;
     claim.pull_request = Some(PullClaim {
         number,

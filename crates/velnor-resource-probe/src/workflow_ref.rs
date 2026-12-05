@@ -19,12 +19,11 @@ pub fn split_qualified(workflow_ref_tail: &str) -> Option<(&str, &str)> {
 }
 
 #[must_use]
-pub fn trim_revision<'a>(path: &'a str, known_revisions: &[&str]) -> &'a str {
+pub fn strip_known_revision<'a>(path: &'a str, known_revisions: &[&str]) -> Option<&'a str> {
     known_revisions
         .iter()
         .filter(|revision| !revision.is_empty())
         .find_map(|revision| path.strip_suffix(revision)?.strip_suffix('@'))
-        .unwrap_or(path)
 }
 
 fn commit_sha(value: &str) -> bool {
@@ -33,7 +32,7 @@ fn commit_sha(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{split_qualified, trim_revision};
+    use super::{split_qualified, strip_known_revision};
 
     const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
@@ -101,16 +100,18 @@ mod tests {
     }
 
     #[test]
-    fn only_a_known_revision_is_trimmed_from_a_path() {
+    fn only_a_known_revision_is_stripped_from_a_path() {
         let known = ["refs/heads/main", "main"];
-        assert_eq!(
-            trim_revision(".github/workflows/ci.yml@main", &known),
-            ".github/workflows/ci.yml"
-        );
-        assert_eq!(
-            trim_revision(".github/workflows/ci.yml@refs/heads/main", &known),
-            ".github/workflows/ci.yml"
-        );
+        for value in [
+            ".github/workflows/ci.yml@main",
+            ".github/workflows/ci.yml@refs/heads/main",
+        ] {
+            assert_eq!(
+                strip_known_revision(value, &known),
+                Some(".github/workflows/ci.yml"),
+                "{value}"
+            );
+        }
         for value in [
             ".github/workflows/approved.yml@x",
             ".github/workflows/approved.yml@x.yml",
@@ -118,11 +119,38 @@ mod tests {
             ".github/workflows/approved.yml",
             ".github/workflows/approved.ymlmain",
         ] {
-            assert_eq!(trim_revision(value, &known), value, "{value}");
+            assert_eq!(strip_known_revision(value, &known), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn an_empty_revision_never_matches() {
+        assert_eq!(
+            strip_known_revision(".github/workflows/ci.yml@main", &[""]),
+            None
+        );
+        assert_eq!(
+            strip_known_revision(".github/workflows/ci.yml@", &[""]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_file_named_like_its_revision_loses_only_the_appended_revision() {
+        let known = ["refs/heads/release.yml", "release.yml"];
+        for value in [
+            ".github/workflows/approved.yml@release.yml@refs/heads/release.yml",
+            ".github/workflows/approved.yml@release.yml@release.yml",
+        ] {
+            assert_eq!(
+                strip_known_revision(value, &known),
+                Some(".github/workflows/approved.yml@release.yml"),
+                "{value}"
+            );
         }
         assert_eq!(
-            trim_revision(".github/workflows/ci.yml@main", &[""]),
-            ".github/workflows/ci.yml@main"
+            strip_known_revision(".github/workflows/approved.yml@release.yml", &known),
+            Some(".github/workflows/approved.yml")
         );
     }
 }

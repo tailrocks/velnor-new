@@ -3,18 +3,30 @@
 
 use serde_json::json;
 use velnor_runner_github::workflow_run::{
-    VerifiedJobWorkflowRef, VerifiedWorkflowSource, WorkflowRefKind, WorkflowRun,
+    RootWorkflowPath, VerifiedJobWorkflowRef, VerifiedWorkflowSource, WorkflowRefKind, WorkflowRun,
+    get_workflow,
 };
+use velnor_runner_github::{Exchange, SessionRequest, Transport, TransportFail};
 
-use super::{branch_claim, root_workflow_path};
+use super::branch_claim;
 use crate::config::{
     ConnectionId, KeychainReference, RepositoryConnection, ScaleSetSelector, SourcePolicy,
     SourcePolicyMode, WorkflowEvent,
 };
-use crate::error::HostError;
 
 const REPOSITORY: &str = "owner/repo";
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+
+struct Reply(String);
+
+impl Transport for Reply {
+    fn exchange(&mut self, _request: &SessionRequest) -> Result<Exchange, TransportFail> {
+        Ok(Exchange {
+            status: 200,
+            body: self.0.clone().into_bytes(),
+        })
+    }
+}
 
 fn run(path: &str, head_branch: &str) -> WorkflowRun {
     serde_json::from_value(json!({
@@ -37,35 +49,75 @@ fn run(path: &str, head_branch: &str) -> WorkflowRun {
     .unwrap_or_else(|error| unreachable!("{error}"))
 }
 
-fn root(path: &str, head_branch: &str, event_ref: &str) -> Result<String, HostError> {
-    root_workflow_path(&run(path, head_branch), REPOSITORY, event_ref)
+fn connection() -> RepositoryConnection {
+    RepositoryConnection::try_new(
+        ConnectionId::parse("conn-test-1").unwrap_or_else(|e| unreachable!("{e:?}")),
+        42,
+        REPOSITORY.to_owned(),
+        KeychainReference::parse("keychain:velnor.test/conn-test-1")
+            .unwrap_or_else(|e| unreachable!("{e:?}")),
+        ScaleSetSelector::try_new(
+            "ubuntu-26.04-scale-set",
+            &["velnor".to_owned(), "ubuntu-26.04-scale-set".to_owned()],
+        )
+        .unwrap_or_else(|e| unreachable!("{e:?}")),
+        SourcePolicy::try_new(
+            SourcePolicyMode::BranchRestricted,
+            vec!["main".to_owned()],
+            Vec::new(),
+            vec![WorkflowEvent::Push],
+            Vec::new(),
+        )
+        .unwrap_or_else(|e| unreachable!("{e:?}")),
+    )
+    .unwrap_or_else(|e| unreachable!("{e:?}"))
+}
+
+fn root(run: &WorkflowRun, api_path: &str, event_ref: &str) -> Option<RootWorkflowPath> {
+    let connection = connection();
+    let target = connection
+        .repository_target()
+        .unwrap_or_else(|e| unreachable!("{e:?}"));
+    let reply = json!({"id": 77, "path": api_path}).to_string();
+    let workflow = get_workflow(&mut Reply(reply), target, 77, "token")
+        .unwrap_or_else(|e| unreachable!("{e:?}"));
+    RootWorkflowPath::from_run(workflow, run, target, &[event_ref])
+}
+
+fn pushed_caller(file: &str, reference: &str) -> VerifiedWorkflowSource {
+    let job_workflow_ref = format!("owner/repo/.github/workflows/{file}@{reference}");
+    VerifiedWorkflowSource {
+        repository_id: 42,
+        owner_name: "owner".to_owned(),
+        repository_name: "repo".to_owned(),
+        workflow_run_id: 7,
+        event_name: "push".to_owned(),
+        head_branch: reference.strip_prefix("refs/heads/").map(str::to_owned),
+        head_sha: SHA.to_owned(),
+        job_workflow_ref: job_workflow_ref.clone(),
+        job_workflow: VerifiedJobWorkflowRef {
+            full_ref: job_workflow_ref,
+            owner_name: "owner".to_owned(),
+            repository_name: "repo".to_owned(),
+            workflow_path: format!(".github/workflows/{file}"),
+            reference: reference.to_owned(),
+            kind: WorkflowRefKind::Branch,
+        },
+        workflow_source_sha: None,
+        run_attempt: 1,
+    }
+}
+
+fn claimed(file: &str, run: &WorkflowRun, api_path: &str, event_ref: &str) -> String {
+    let root = root(run, api_path, event_ref).unwrap_or_else(|| unreachable!("{api_path}"));
+    branch_claim(&connection(), &pushed_caller(file, event_ref), run, &root)
+        .unwrap_or_else(|error| unreachable!("{error:?}"))
+        .workflow_ref
 }
 
 #[test]
-fn an_at_sign_in_the_file_name_is_not_the_ref_separator() {
-    assert_eq!(
-        root(
-            "owner/repo/.github/workflows/release@nightly.yml@refs/heads/main",
-            "main",
-            "refs/heads/main"
-        )
-        .as_deref(),
-        Ok(".github/workflows/release@nightly.yml")
-    );
-    assert_eq!(
-        root(
-            ".github/workflows/release@nightly.yml",
-            "main",
-            "refs/heads/main"
-        )
-        .as_deref(),
-        Ok(".github/workflows/release@nightly.yml")
-    );
-}
-
-#[test]
-fn only_the_revision_of_the_event_is_dropped_from_the_run_path() {
-    for (path, head_branch, event_ref) in [
+fn the_claimed_root_is_the_file_the_api_names_for_every_documented_run_path() {
+    for (run_path, head_branch, event_ref) in [
         (
             ".github/workflows/ci.yml@refs/heads/main",
             "main",
@@ -94,94 +146,65 @@ fn only_the_revision_of_the_event_is_dropped_from_the_run_path() {
             "refs/merge-queue/x",
         ),
     ] {
+        let run = run(run_path, head_branch);
+        let root = root(&run, ".github/workflows/ci.yml", event_ref);
         assert_eq!(
-            root(path, head_branch, event_ref).as_deref(),
-            Ok(".github/workflows/ci.yml"),
-            "{path}"
+            root.as_ref().map(RootWorkflowPath::as_str),
+            Some(".github/workflows/ci.yml"),
+            "{run_path}"
         );
     }
+}
+
+#[test]
+fn the_ambiguous_release_branch_resolves_to_the_real_file() {
+    let run = run(".github/workflows/approved.yml@release.yml", "release.yml");
+    let event_ref = "refs/heads/release.yml";
     assert_eq!(
-        root(
-            ".github/workflows/ci.yaml@refs/heads/main",
-            "main",
-            "refs/heads/main"
-        )
-        .as_deref(),
-        Ok(".github/workflows/ci.yaml")
+        claimed(
+            "approved.yml@release.yml",
+            &run,
+            ".github/workflows/approved.yml@release.yml",
+            event_ref
+        ),
+        "owner/repo/.github/workflows/approved.yml@release.yml@refs/heads/release.yml"
+    );
+    assert_eq!(
+        claimed(
+            "approved.yml",
+            &run,
+            ".github/workflows/approved.yml",
+            event_ref
+        ),
+        "owner/repo/.github/workflows/approved.yml@refs/heads/release.yml"
     );
 }
 
 #[test]
-fn a_run_path_whose_at_sign_is_not_followed_by_the_event_revision_stays_whole() {
-    for name in [
-        "approved.yml@x",
-        "approved.yml@x.yml",
-        "approved.yml@release.yml",
+fn a_workflow_id_that_names_another_file_or_another_repository_path_is_refused() {
+    for (run_path, api_path) in [
+        (
+            ".github/workflows/approved.yml",
+            ".github/workflows/other.yml",
+        ),
+        (
+            ".github/workflows/other.yml",
+            ".github/workflows/approved.yml",
+        ),
+        (
+            ".github/workflows/approved.yml@x",
+            ".github/workflows/approved.yml",
+        ),
+        (
+            "other/repo/.github/workflows/approved.yml@main",
+            ".github/workflows/approved.yml",
+        ),
     ] {
-        let path = format!(".github/workflows/{name}");
-        assert_eq!(
-            root(&path, "main", "refs/heads/main").as_deref(),
-            Ok(path.as_str()),
-            "{path}"
+        let run = run(run_path, "main");
+        assert!(
+            root(&run, api_path, "refs/heads/main").is_none(),
+            "{run_path}"
         );
-        assert_eq!(
-            root(
-                &format!("{path}@refs/heads/main"),
-                "main",
-                "refs/heads/main"
-            )
-            .as_deref(),
-            Ok(path.as_str()),
-            "{path}@refs/heads/main"
-        );
-    }
-}
-
-fn connection() -> RepositoryConnection {
-    RepositoryConnection::try_new(
-        ConnectionId::parse("conn-test-1").unwrap_or_else(|e| unreachable!("{e:?}")),
-        42,
-        REPOSITORY.to_owned(),
-        KeychainReference::parse("keychain:velnor.test/conn-test-1")
-            .unwrap_or_else(|e| unreachable!("{e:?}")),
-        ScaleSetSelector::try_new(
-            "ubuntu-26.04-scale-set",
-            &["velnor".to_owned(), "ubuntu-26.04-scale-set".to_owned()],
-        )
-        .unwrap_or_else(|e| unreachable!("{e:?}")),
-        SourcePolicy::try_new(
-            SourcePolicyMode::BranchRestricted,
-            vec!["main".to_owned()],
-            Vec::new(),
-            vec![WorkflowEvent::Push],
-            Vec::new(),
-        )
-        .unwrap_or_else(|e| unreachable!("{e:?}")),
-    )
-    .unwrap_or_else(|e| unreachable!("{e:?}"))
-}
-
-fn pushed_caller(file: &str) -> VerifiedWorkflowSource {
-    let job_workflow_ref = format!("owner/repo/.github/workflows/{file}@refs/heads/main");
-    VerifiedWorkflowSource {
-        repository_id: 42,
-        owner_name: "owner".to_owned(),
-        repository_name: "repo".to_owned(),
-        workflow_run_id: 7,
-        event_name: "push".to_owned(),
-        head_branch: Some("main".to_owned()),
-        head_sha: SHA.to_owned(),
-        job_workflow_ref: job_workflow_ref.clone(),
-        job_workflow: VerifiedJobWorkflowRef {
-            full_ref: job_workflow_ref,
-            owner_name: "owner".to_owned(),
-            repository_name: "repo".to_owned(),
-            workflow_path: format!(".github/workflows/{file}"),
-            reference: "refs/heads/main".to_owned(),
-            kind: WorkflowRefKind::Branch,
-        },
-        workflow_source_sha: None,
-        run_attempt: 1,
     }
 }
 
@@ -192,34 +215,17 @@ fn a_pushed_caller_named_with_a_trailing_revision_is_not_claimed_as_the_approved
         "approved.yml@x",
         "approved.yml@release.yml",
     ] {
-        let claim = branch_claim(
-            &connection(),
-            &pushed_caller(file),
-            &run(&format!(".github/workflows/{file}"), "main"),
-        )
-        .unwrap_or_else(|error| unreachable!("{error:?}"));
+        let path = format!(".github/workflows/{file}");
+        let run = run(&path, "main");
+        let claim = claimed(file, &run, &path, "refs/heads/main");
         assert_eq!(
-            claim.workflow_ref,
+            claim,
             format!("owner/repo/.github/workflows/{file}@refs/heads/main"),
             "{file}"
         );
         assert_ne!(
-            claim.workflow_ref,
+            claim,
             "owner/repo/.github/workflows/approved.yml@refs/heads/main"
         );
     }
-}
-
-#[test]
-fn a_pushed_caller_on_the_main_branch_is_claimed_under_its_own_file_name() {
-    let claim = branch_claim(
-        &connection(),
-        &pushed_caller("approved.yml"),
-        &run(".github/workflows/approved.yml@refs/heads/main", "main"),
-    )
-    .unwrap_or_else(|error| unreachable!("{error:?}"));
-    assert_eq!(
-        claim.workflow_ref,
-        "owner/repo/.github/workflows/approved.yml@refs/heads/main"
-    );
 }

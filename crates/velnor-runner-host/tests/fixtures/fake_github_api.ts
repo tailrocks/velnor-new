@@ -24,6 +24,15 @@ export function api(path: string): never {
     const offer = offers().find((candidate) => candidate.run_id === Number(run[1]));
     if (offer) reply(200, runJson(config, offer, path.includes("/attempts/")));
   }
+  const workflow = /^\/repos\/[^/]+\/[^/]+\/actions\/workflows\/(\d+)$/.exec(path);
+  if (method === "GET" && workflow?.[1]) {
+    const scripted = scriptedReply("workflow.get");
+    record("workflow.get", { workflow: workflow[1], status: scripted?.status ?? 200, unreadable: scripted?.raw !== undefined });
+    if (scripted?.raw !== undefined) reply(200, scripted.raw);
+    if (scripted?.status && scripted.status !== 200) reply(scripted.status, { message: "unavailable" }, scripted.headers);
+    const offer = offers().find((candidate) => candidate.run_id > 0);
+    if (offer) reply(200, { id: Number(workflow[1]), path: offer.workflow_path ?? ".github/workflows/ci.yml", state: "active", ...scripted?.patch });
+  }
   const pull = /^\/repos\/[^/]+\/[^/]+\/pulls\/(\d+)$/.exec(path);
   if (method === "GET" && pull?.[1]) {
     const offer = offers().find((candidate) => candidate.pr?.number === Number(pull[1]));

@@ -140,11 +140,11 @@ struct InventoryEnvelope<'a> {
     workflows: &'a [InventoryWorkflow],
 }
 
-fn inventory(merge_group: bool) -> TestResult<String> {
+fn inventory(merge_group: bool, push_branches: Vec<&'static str>) -> TestResult<String> {
     let contexts = vec![
         Context {
             event: "push",
-            branch_filters: vec!["main"],
+            branch_filters: push_branches,
             tag_filters: Vec::new(),
             pull_request_base_branches: Vec::new(),
         },
@@ -198,6 +198,7 @@ fn inventory(merge_group: bool) -> TestResult<String> {
 }
 
 const BRANCH_POLICY: &str = "mode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = [{ base_repository_id = 42, base_branch = \"main\", head_repository_id = 42, head_branch = \"feature\" }, { base_repository_id = 42, base_branch = \"main\", head_repository_id = 43, head_branch = \"feature\" }]";
+const RELEASE_BRANCH_POLICY: &str = "mode = \"branch_restricted\"\nbranches = [\"main\", \"release.yml\"]\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = [{ base_repository_id = 42, base_branch = \"main\", head_repository_id = 42, head_branch = \"feature\" }]";
 const MERGE_GROUP_POLICY: &str = "mode = \"repository\"\nbranches = []\ntag_prefixes = []\nevents = [\"push\", \"merge_group\"]\npull_request_rules = []";
 const REPOSITORY_PULL_REQUEST_POLICY: &str = "mode = \"repository\"\nbranches = []\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = []";
 pub(super) const KEYCHAIN_REFERENCE: &str = "keychain:com.tailrocks.velnor.host/lab";
@@ -224,6 +225,10 @@ pub(super) fn organization_host_toml(max_jobs: u32) -> TestResult<String> {
         "organization = \"tailrocks\"\n",
         BRANCH_POLICY,
     )
+}
+
+pub(super) fn release_branch_host_toml() -> TestResult<String> {
+    host_toml_with(1, KEYCHAIN_REFERENCE, "", RELEASE_BRANCH_POLICY)
 }
 
 pub(super) fn merge_group_host_toml() -> TestResult<String> {
@@ -288,7 +293,14 @@ fn host_toml_with(
     let connection = config.connection(&id).ok_or("connection lab")?;
     let policy = build_job_authority_policy_json(
         connection,
-        &inventory(source_policy.contains("merge_group"))?,
+        &inventory(
+            source_policy.contains("merge_group"),
+            if source_policy == RELEASE_BRANCH_POLICY {
+                vec!["main", "release.yml"]
+            } else {
+                vec!["main"]
+            },
+        )?,
         SOURCE_SHA,
         &"d".repeat(64),
         1,

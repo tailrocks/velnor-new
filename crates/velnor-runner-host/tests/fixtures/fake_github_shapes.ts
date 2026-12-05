@@ -32,6 +32,8 @@ export interface Offer {
   jit_identity?: "id" | "scale_set" | "name";
   head_repository_id?: number;
   run_repository_id?: number;
+  run_path?: string;
+  workflow_path?: string;
 }
 
 const API = "https://api.github.com";
@@ -129,7 +131,7 @@ export function runJson(c: Repo, offer: Offer, attempt: boolean): object {
     node_id: "node",
     head_branch: pull ? pull.head_ref : offer.branch,
     head_sha: pull ? pull.head_sha : offer.sha,
-    path: ".github/workflows/ci.yml",
+    path: offer.run_path ?? ".github/workflows/ci.yml",
     display_title: "ci",
     run_number: 1,
     event: offer.event,
