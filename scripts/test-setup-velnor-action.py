@@ -25,6 +25,7 @@ ARCHIVE = "velnor-ci-x86_64-unknown-linux-musl.tar.gz"
 PLATFORMS = (
     ("Linux", "X64", "x86_64-unknown-linux-musl", "SHA256_LINUX_X64"),
     ("Linux", "ARM64", "aarch64-unknown-linux-musl", "SHA256_LINUX_ARM64"),
+    ("macOS", "ARM64", "aarch64-apple-darwin", "SHA256_MACOS_ARM64"),
 )
 
 STUB_CURL = """#!/bin/sh
@@ -513,6 +514,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             "VERSION": "0.1.79",
             "SHA256_LINUX_X64": "",
             "SHA256_LINUX_ARM64": "",
+            "SHA256_MACOS_ARM64": "",
             digest_variable: expected_digest,
             "RELEASES": "https://github.com/tailrocks/velnor-new/releases/download",
             "RUNNER_OS": runner[0],
@@ -591,6 +593,15 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertIn("tools-v0.1.79 from github.com: curl exit 7, last HTTP status none", error)
         self.assertNotIn("000", error)
         self.assertTrue(all("--retry-connrefused" in call for call in self.curl_calls()), self.curl_calls())
+
+    def test_a_macos_arm64_archive_whose_sha256_differs_from_the_pinned_one_is_refused(self):
+        result = self.install(sha256(b"some other archive"), runner=("macOS", "ARM64"))
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("SHA-256 mismatch for velnor-ci 0.1.79 macos-arm64", result.output)
+        self.assertIn("velnor-ci was not installed", result.output)
+        self.assertEqual(self.tar_calls(), [])
+        self.assertEqual(installed_files(self.tool_cache), [], result.output)
+        self.assertEqual(self.github_path.read_text(), "")
 
     def test_a_runner_without_a_build_downloads_nothing(self):
         result = self.install(sha256(self.archive), runner=("Windows", "X64"))

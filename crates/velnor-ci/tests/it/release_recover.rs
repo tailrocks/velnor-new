@@ -53,6 +53,7 @@ fn run(fake: &FakeGitHub, recorded: &[(&str, &str)]) -> Result<Vec<(String, Stri
         .collect();
     recover(
         fake,
+        fake,
         &repo(),
         &name("velnor-release"),
         &expected(),

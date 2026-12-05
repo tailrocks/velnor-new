@@ -26,9 +26,17 @@ fn release_target_names_runners_and_triples() {
             ReleaseTarget::MacosArm64,
             "macos-arm64",
             false,
-            "macos-15",
+            "ubuntu-24.04",
             "aarch64-apple-darwin",
             "aarch64-apple-darwin",
+        ),
+        (
+            ReleaseTarget::MacosX64,
+            "macos-x64",
+            false,
+            "ubuntu-24.04",
+            "x86_64-apple-darwin",
+            "x86_64-apple-darwin",
         ),
     ] {
         assert_eq!(target.file_suffix(), suffix);
@@ -38,7 +46,7 @@ fn release_target_names_runners_and_triples() {
         assert_eq!(target.triple(Libc::Musl), musl);
         assert_eq!(target.triple(Libc::Gnu), gnu);
     }
-    for name in ["linux-amd64", "macos-x64", "", "Linux-X64"] {
+    for name in ["linux-amd64", "macos-x86", "", "Linux-X64"] {
         assert_eq!(ReleaseTarget::parse(name), None);
     }
 }
@@ -61,10 +69,9 @@ fn build_path_matches_target_and_libc() -> Result<(), Box<dyn std::error::Error>
         for target in [ReleaseTarget::LinuxX64, ReleaseTarget::LinuxArm64] {
             assert_eq!(binary.build_path(target), expected_linux);
         }
-        assert_eq!(
-            binary.build_path(ReleaseTarget::MacosArm64),
-            BuildPath::Native
-        );
+        for target in [ReleaseTarget::MacosArm64, ReleaseTarget::MacosX64] {
+            assert_eq!(binary.build_path(target), BuildPath::Zigbuild);
+        }
     }
     Ok(())
 }

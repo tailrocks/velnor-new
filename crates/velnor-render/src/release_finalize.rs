@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use velnor_model::HelperRelease;
-use velnor_release::{RELEASE_APP_SLUG, ReleasePlan};
+use velnor_release::ReleasePlan;
 
 use crate::release::after_the_gate;
 use crate::release_steps::{app_token, expression, permissions, variables};
@@ -48,7 +48,7 @@ pub(crate) fn finalize_job(plan: &ReleasePlan, helper: &HelperRelease) -> Option
         packages
             .iter()
             .enumerate()
-            .map(|(index, package)| publish(index, package)),
+            .map(|(index, package)| publish(index, package, plan.app_slug())),
     );
     steps.push(fail_when_a_publish_failed(packages.len()));
     let gated = after_the_gate("finalize");
@@ -89,7 +89,7 @@ fn publish_id(index: usize) -> String {
     format!("publish_{index}")
 }
 
-fn publish(index: usize, package: &str) -> RenderedStep {
+fn publish(index: usize, package: &str, slug: &str) -> RenderedStep {
     RenderedStep {
         id: Some(publish_id(index)),
         name: format!("Publish the draft release of {package}"),
@@ -101,7 +101,7 @@ fn publish(index: usize, package: &str) -> RenderedStep {
             ("TAG", &format!("${{{{ needs.tag.outputs.{package} }}}}")),
         ]),
         run: Some(format!(
-            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={RELEASE_APP_SLUG} --no-files"
+            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={slug} --no-files"
         )),
         ..RenderedStep::default()
     }

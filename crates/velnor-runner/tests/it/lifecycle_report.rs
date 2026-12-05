@@ -9,6 +9,7 @@ use velnor_runner::exec::JobResult;
 use velnor_runner::lifecycle::{LifecycleError, LifecycleOutcome};
 
 use super::exec_support::Scratch;
+use super::lifecycle_dropped_logs::has_logs_dropped_annotation;
 use super::lifecycle_support::{
     CANCEL_BUDGET, Settings, fixture_job, job_with_steps, run, run_in, run_with,
 };
@@ -158,6 +159,7 @@ async fn lifecycle_completes_the_job_even_when_every_upload_fails() -> Result<()
         array(&complete, "stepResults")?[0]["conclusion"],
         "succeeded"
     );
+    assert!(has_logs_dropped_annotation(&complete), "{complete}");
     Ok(())
 }
 

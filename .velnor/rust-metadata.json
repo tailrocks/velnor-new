@@ -1223,6 +1223,21 @@
               ]
             },
             {
+              "name": "rustls",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "aws-lc-rs",
+                "std",
+                "tls12"
+              ]
+            },
+            {
+              "name": "rustls-platform-verifier",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
               "name": "serde",
               "kind": "normal",
               "manifest": null,
@@ -1264,7 +1279,8 @@
               "manifest": null,
               "features": [
                 "formatting",
-                "parsing"
+                "parsing",
+                "serde-well-known"
               ]
             },
             {
@@ -1336,6 +1352,16 @@
               ]
             },
             {
+              "name": "rcgen",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "crypto",
+                "aws_lc_rs",
+                "pem"
+              ]
+            },
+            {
               "name": "rsa",
               "kind": "dev",
               "manifest": null
@@ -1368,6 +1394,15 @@
               ]
             },
             {
+              "name": "tokio-rustls",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "aws_lc_rs",
+                "tls12"
+              ]
+            },
+            {
               "name": "landlock",
               "kind": "normal",
               "manifest": null,
@@ -1375,6 +1410,18 @@
             },
             {
               "name": "libc",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"linux\")"
+            },
+            {
+              "name": "openssl-probe",
+              "kind": "normal",
+              "manifest": null,
+              "platform": "cfg(target_os = \"linux\")"
+            },
+            {
+              "name": "rustls-native-certs",
               "kind": "normal",
               "manifest": null,
               "platform": "cfg(target_os = \"linux\")"
@@ -2591,7 +2638,7 @@
     }
   },
   "manifests": {
-    "Cargo.toml": "7f98f64e09525a6d87b79618774b4816d8b9e68d045db375ba0ac608970124ae",
+    "Cargo.toml": "6330f3ca4756ab18283617b5ea7b41104587e9805d290d29ea735be204877ae3",
     "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
     "crates/velnor-cache-rules/Cargo.toml": "b1f91a7da1743297b500893e7ce85fb1cfb03f2f854c757beabba023089930e2",
     "crates/velnor-ci/Cargo.toml": "c243f10ce4dff7036fe0fb40286face7a50b8290c129afe3e9eccc479781e84c",
@@ -2608,7 +2655,7 @@
     "crates/velnor-runner-host/Cargo.toml": "caab91ce3fd2c5327969066591b97a5cbf3ae0045bdfa6715ff8f8ecc194e525",
     "crates/velnor-runner-image-manifest/Cargo.toml": "88138fa1bdeb8d4db2fbcf5f126cfb43aa182904d1e40ae8a09e848999d6da04",
     "crates/velnor-runner-qualification/Cargo.toml": "ec7d6d10f70bd284156c4f5849d6b3ca6c9fe90eb97f0ac93d79c9d9663ad731",
-    "crates/velnor-runner/Cargo.toml": "add627b8142af31ac34daa1fb71f71a1d55e3758858efa3cdbd6cf31e6ac6d13",
+    "crates/velnor-runner/Cargo.toml": "9718bf60a0b1c4b0b33338fe08aa41179412586b4bcd8af8b2c99c874b501f64",
     "crates/velnor-rust/Cargo.toml": "c9be26a0cb2e638e019b6660a3a1204aea86063f479c1ea015724dd6957ba5d8",
     "crates/velnor-test-support/Cargo.toml": "49ec531d224c06872e3d7b89032ffbcf60a195949b2fd68154bc8338dbb8dabf",
     "crates/velnor-workflows/Cargo.toml": "bc00d8eb2af26ef6bfb8601e325ae837846d2711848cf1854e5b91cceb36b6de"

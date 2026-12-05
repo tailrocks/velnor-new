@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use crate::ReleaseTarget;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MacosVersion {
     pub major: u16,
@@ -30,5 +32,28 @@ fn digits(part: &str) -> Option<u32> {
 impl fmt::Display for MacosVersion {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{}.{}", self.major, self.minor)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MacosDeploymentTargetError {
+    Invalid,
+    BelowMinimum { minimum: MacosVersion },
+}
+
+pub fn validate_macos_deployment_target(
+    value: &str,
+    targets: impl IntoIterator<Item = ReleaseTarget>,
+) -> Result<MacosVersion, MacosDeploymentTargetError> {
+    let version = MacosVersion::parse(value).ok_or(MacosDeploymentTargetError::Invalid)?;
+    match targets
+        .into_iter()
+        .filter_map(ReleaseTarget::macos_minimum)
+        .max()
+    {
+        Some(minimum) if version < minimum => {
+            Err(MacosDeploymentTargetError::BelowMinimum { minimum })
+        }
+        _ => Ok(version),
     }
 }
