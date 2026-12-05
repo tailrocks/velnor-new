@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::child::{RENEWAL_MS, SUPERVISED};
+use super::events::wait_for;
 use super::fixtures::{TestResult, host_toml_of};
 use super::harness::World;
 
@@ -39,5 +40,25 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     }
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Stopped)");
+    Ok(())
+}
+
+pub(super) fn serving_close(test: &str) -> TestResult<()> {
+    let mut world = World::new("R8", 1, true)?;
+    world.spawn_controller(test, &[])?;
+    wait_for("the controller ready", 60, || {
+        world.heartbeat_phase().as_deref() == Some("ready")
+    });
+    std::fs::write(world.seen.join("expire-admin"), "")?;
+    std::fs::write(world.seen.join("repository-turned-public"), "")?;
+    world.write_host_toml(2)?;
+    assert_eq!(world.finish()?, "Ok(ConfigChanged)");
+    assert!(
+        world
+            .gh("session.delete")
+            .iter()
+            .any(|event| event.field("status") == "204"),
+        "the session of a restarting controller was left open"
+    );
     Ok(())
 }

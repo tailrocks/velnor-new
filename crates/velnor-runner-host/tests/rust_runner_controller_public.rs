@@ -337,8 +337,8 @@ macro_rules! public_tests {
 }
 
 public_tests! {
-    rust_runner_retired_connection_renews_its_bearer_after_a_visibility_change
-        => retired_renewal::run,
+    rust_runner_retired_connection_renews_its_bearer => retired_renewal::run,
+    rust_runner_restart_closes_a_session_whose_bearer_expired => retired_renewal::serving_close,
     rust_runner_detach_of_a_replaced_connection_does_not_wait_for_the_held_replacement
         => claimant::held_replacement,
     rust_runner_detach_of_a_connection_that_is_still_configured_never_deletes

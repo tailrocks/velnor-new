@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use velnor_runner_github::QueueSession;
 
-use super::connection::Service;
+use super::connection::{Live, Service};
 use super::{Event, Run, blocking, github};
 use crate::launch_blocking::ListenFault;
 
@@ -47,6 +47,26 @@ pub(super) async fn close_all(sessions: Vec<OpenSession>) -> Vec<OpenSession> {
         .collect()
 }
 
+async fn renewed_for_close(connections: &[Live], held: Vec<OpenSession>) -> Vec<OpenSession> {
+    let renewals = held.into_iter().map(|session| async move {
+        let Some(live) = connections
+            .iter()
+            .find(|live| live.session.session_id == session.2)
+        else {
+            return session;
+        };
+        let (pat, binding) = (live.pat.clone(), live.binding.clone());
+        match blocking(move || github::renew_admin(&pat, &binding, Service::Retired)).await {
+            Ok(admin) => (admin, session.1, session.2, session.3),
+            Err(error) => {
+                eprintln!("rust-runner admin renewal held: {error}");
+                session
+            }
+        }
+    });
+    futures_util::future::join_all(renewals).await
+}
+
 impl Run<'_> {
     pub(super) async fn close_sessions(&mut self) {
         let sessions = self
@@ -62,7 +82,10 @@ impl Run<'_> {
                 )
             })
             .collect();
-        close_all(sessions).await;
+        let held = close_all(sessions).await;
+        if !held.is_empty() {
+            close_all(renewed_for_close(&self.connections, held).await).await;
+        }
     }
 
     pub(super) fn spawn_due_renewals(&mut self) {
