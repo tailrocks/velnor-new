@@ -11,11 +11,27 @@ use std::process::{Command, Output};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use crate::io::Repo;
 
 pub(crate) type TestResult = Result<(), Box<dyn Error>>;
 
 pub(crate) const TOKEN: &str = "ghs_recorded_installation_token";
+
+pub(crate) fn credential() -> String {
+    STANDARD.encode(format!("x-access-token:{TOKEN}"))
+}
+
+pub(crate) fn authenticated(target: &str) -> String {
+    format!("{target}\tAUTHORIZATION: basic {}", credential())
+}
+
+pub(crate) fn untouched(target: &str) -> String {
+    format!("{target}\t")
+}
+
 const URLS: &[&str] = &[
     "https://github.com/acme/private.git",
     "ssh://git@github.com/acme/private.git",
@@ -90,7 +106,7 @@ impl Fixture {
         script(
             &trusted.join("cargo"),
             &format!(
-                "env > {log}/cargo.env\necho \"$*\" > {log}/cargo.args\npwd -P > {log}/cargo.pwd\nfor url in $(cat {root}/urls); do /usr/bin/git ls-remote --get-url \"$url\" >> {log}/cargo.urls; done\ngit ls-remote > /dev/null 2>&1\nexit {cargo_exit}",
+                "env > {log}/cargo.env\necho \"$*\" > {log}/cargo.args\npwd -P > {log}/cargo.pwd\nfor url in $(cat {root}/urls); do target=$(/usr/bin/git ls-remote --get-url \"$url\"); header=$(/usr/bin/git config --get-urlmatch http.extraheader \"$target\"); printf '%s\\t%s\\n' \"$target\" \"$header\" >> {log}/cargo.urls; done\ngit ls-remote > /dev/null 2>&1\nexit {cargo_exit}",
                 log = log.display(),
                 root = root.display()
             ),
