@@ -17,6 +17,7 @@ use crate::native_checkout::{Rig, finish};
 const START_DEADLINE: Duration = Duration::from_secs(30);
 const STDERR_DEADLINE: Duration = Duration::from_secs(5);
 const STEP_ONE_START: &str = "step 1 start:";
+const LOCK_WAIT_MARKER: &str = "VELNOR_TEST_LOCK_WAIT_MARKER";
 
 pub(crate) struct Watched {
     lines: Vec<String>,
@@ -57,17 +58,34 @@ fn read_stderr(runner: &mut Child) -> String {
     )
 }
 
-fn never_started(runner: &mut Child, lines: &[String], failure: RecvTimeoutError) -> Error {
+fn stalled(runner: &mut Child, what: &str, why: &str, lines: &[String]) -> Error {
     let _ = runner.kill();
     let status = runner.wait();
     let stderr = read_stderr(runner);
-    let why = match failure {
-        RecvTimeoutError::Timeout => "the deadline passed",
-        RecvTimeoutError::Disconnected => "its stdout closed",
-    };
     anyhow::anyhow!(
-        "the runner never started step 1 ({why}): {lines:?}\nexit: {status:?}\nstderr: {stderr}"
+        "the runner never {what} ({why}): {lines:?}\nexit: {status:?}\nstderr: {stderr}"
     )
+}
+
+fn wait_for_lock_wait(runner: &mut Child, marker: &Path, watched: &Watched) -> Result<()> {
+    let deadline = Instant::now() + START_DEADLINE;
+    while !marker.exists() {
+        let why = if runner.try_wait()?.is_some() {
+            "it exited"
+        } else if Instant::now() > deadline {
+            "the deadline passed"
+        } else {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
+        return Err(stalled(
+            runner,
+            "reached the mirror lock wait",
+            why,
+            &watched.lines,
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn wait_for_step_start(runner: &mut Child) -> Result<Watched> {
@@ -89,7 +107,13 @@ pub(crate) fn wait_for_step_start(runner: &mut Child) -> Result<Watched> {
                     return Ok(Watched { lines, rest });
                 }
             }
-            Err(failure) => return Err(never_started(runner, &lines, failure)),
+            Err(failure) => {
+                let why = match failure {
+                    RecvTimeoutError::Timeout => "the deadline passed",
+                    RecvTimeoutError::Disconnected => "its stdout closed",
+                };
+                return Err(stalled(runner, "started step 1", why, &lines));
+            }
         }
     }
 }
@@ -116,8 +140,11 @@ pub(crate) fn exits_cancelled_while_the_mirror_lock_is_held(rig: &Rig, job: &Pat
     holder.lock()?;
     for signal in ["-TERM", "-INT", "-HUP"] {
         let scratch = Scratch::new()?;
-        let mut runner = rig.start(job, &scratch)?;
+        let marker = rig.root.join(format!("lock-wait{signal}"));
+        let marker_text = marker.to_string_lossy().into_owned();
+        let mut runner = rig.start_env(job, &scratch, &[(LOCK_WAIT_MARKER, &marker_text)])?;
         let watched = wait_for_step_start(&mut runner)?;
+        wait_for_lock_wait(&mut runner, &marker, &watched)?;
         assert!(runner.try_wait()?.is_none(), "the runner did not wait");
         let signalled = Command::new("kill")
             .args([signal, &runner.id().to_string()])
