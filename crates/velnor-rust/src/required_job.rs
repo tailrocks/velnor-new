@@ -169,7 +169,7 @@ pub(crate) fn verdict_job(
     let plan = if single { RUST_JOB } else { PLAN_JOB };
     let mut scopes = BTreeMap::from([(PermissionScope::Contents, Access::Read)]);
     if carries {
-        scopes.insert(PermissionScope::Checks, Access::Read);
+        scopes.insert(PermissionScope::Actions, Access::Read);
     }
     let permissions = Permissions(scopes);
     let steps: Vec<Step> = install

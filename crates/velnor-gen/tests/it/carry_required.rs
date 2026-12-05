@@ -271,22 +271,68 @@ fn a_draft_pull_request_never_carries_a_verdict() -> TestResult {
 }
 
 #[test]
-fn the_required_job_reads_checks_only_at_the_gate_in_label_mode() -> TestResult {
+fn the_required_job_reads_actions_only_at_the_gate_in_label_mode() -> TestResult {
     let expected = [
-        (AT, LABEL_CONFIG, json!({"checks": "read", "contents": "read"})),
-        (BELOW, LABEL_CONFIG, json!({"contents": "read"})),
-        (AT, ALWAYS_CONFIG, json!({"contents": "read"})),
+        (
+            LABEL_CONFIG,
+            json!({"actions": "read", "contents": "read"}),
+            json!({"contents": "read"}),
+        ),
+        (
+            ALWAYS_CONFIG,
+            json!({"contents": "read"}),
+            json!({"contents": "read"}),
+        ),
     ];
-    for (version, config, permissions) in expected {
-        let tree = workflow(version, config)?;
-        assert_eq!(
-            tree.pointer("/jobs/required/permissions"),
-            Some(&permissions),
-            "{version}"
-        );
-        let jobs = tree["jobs"].as_object().ok_or("no jobs")?;
+    for (config, at_gate, below_gate) in expected {
+        for (version, permissions) in [(AT, at_gate), (BELOW, below_gate)] {
+            let text = render(version, config)?;
+            assert!(!text.contains("checks:"), "{version}");
+            let tree = crate::yaml_tree::document(&text)?;
+            assert_eq!(
+                tree.pointer("/jobs/required/permissions"),
+                Some(&permissions),
+                "{version}"
+            );
+        }
+        let at = workflow(AT, config)?;
+        let below = workflow(BELOW, config)?;
+        let jobs = at["jobs"].as_object().ok_or("no jobs")?;
         for (id, job) in jobs.iter().filter(|(id, _)| id.as_str() != "required") {
-            assert!(job.pointer("/permissions/checks").is_none(), "{id}");
+            assert_eq!(
+                job.get("permissions"),
+                below["jobs"][id].get("permissions"),
+                "{id}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_non_draft_label_mode_real_run_executes_a_job_other_than_required() -> TestResult {
+    let events = [
+        pull(false, &[]),
+        pull(false, &["ci:run"]),
+        pull(false, &["ci:auto"]),
+        labeled("ci:run", &["ci:run"]),
+        labeled("ci:auto", &["ci:auto"]),
+        edited(true, &[]),
+        fork_pull(&[]),
+        fork_pull(&["ci:run"]),
+    ];
+    for shape in ["lint-test", "groups", "one-job"] {
+        let config = format!("pr_ci = \"label\"\nshape = \"{shape}\"\n");
+        let tree = workflow(AT, &config)?;
+        for event in &events {
+            let (results, _) = outcome(&tree, event, &[])?;
+            assert!(
+                results
+                    .iter()
+                    .any(|(job, result)| job != "required" && result != "skipped"),
+                "{shape} {}: {results:?}",
+                event.name
+            );
         }
     }
     Ok(())

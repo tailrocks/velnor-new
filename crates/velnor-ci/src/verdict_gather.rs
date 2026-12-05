@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
-use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
 use crate::github::{
@@ -13,6 +12,7 @@ use crate::private_token::parse_queue_ref;
 use crate::verdict::{
     Evidence, JobEvidence, Refusal, Reusable, Reuse, RunEvidence, VerdictMatch, decide,
 };
+use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
 
 const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
@@ -166,15 +166,6 @@ fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence
     Ok(found)
 }
 
-fn carried(jobs: &[JobEvidence], required: &str) -> bool {
-    jobs.iter().any(|job| {
-        job.name == required
-            && job.steps.iter().any(|(name, conclusion)| {
-                name == CARRY_VERDICT_STEP && conclusion.as_deref() == Some("success")
-            })
-    })
-}
-
 fn passed_run(
     github: &dyn GitHub,
     repo: &Repo,
@@ -203,12 +194,17 @@ fn passed_run(
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
     let mut tried = 0;
+    let mut carried = 0;
     for run in runs {
         if tried == RUNS_TRIED {
             break;
         }
         let jobs = jobs_of(github, repo, run.id)?;
-        if carried(&jobs, required) {
+        if carried_run(&jobs, required) {
+            carried += 1;
+            if carried > MAX_CARRIED_RUNS {
+                break;
+            }
             continue;
         }
         tried += 1;

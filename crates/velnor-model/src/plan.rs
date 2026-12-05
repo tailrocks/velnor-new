@@ -97,7 +97,6 @@ pub struct Permissions(pub BTreeMap<PermissionScope, Access>);
 pub enum PermissionScope {
     PullRequests,
     Actions,
-    Checks,
     Contents,
 }
 

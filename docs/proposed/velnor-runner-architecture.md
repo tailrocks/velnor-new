@@ -311,7 +311,7 @@ content, **K** keep deliberately.
 | # | Operation | Today | Action | Mechanism |
 |---|---|---|---|---|
 | 1 | Runs for unrequested pushes (draft, ready without the label) | A ready PR runs the quick set on every push | E | Label flow (section 9.2) |
-| 2 | Runs on an unchanged head (a title edit, an unrelated label) | Each starts a workflow run whose jobs skip | K, cheap | The ignored-event path: a run in its own concurrency group whose `Required` job carries the verdict of the last finished `Required` of the head, so the newest run always has a `Required` and nothing is cancelled. The App removes the run |
+| 2 | Runs on an unchanged head (a title edit, an unrelated label) | Each starts a workflow run whose jobs skip | K, cheap | The ignored-event path: a run in its own concurrency group whose `Required` job carries the verdict of the newest real run of the head, so the newest run always has a `Required` and nothing is cancelled. The App removes the run |
 | 3 | A rerun of a commit already verified | A full run | R | Rung 1 |
 | 4 | Push N, then N+1 | The older run is cancelled | R unchanged keys | In-flight join, once records exist |
 | 5 | The queue group after the PR | The full suite (when the queue runs) | R | Rung 3 when the tree is equal; per obligation after; the speculative queue |
@@ -876,7 +876,7 @@ This is exactly the flow the owner asked for (decision 12, R3).
 | Push while labelled | The new commit runs; the previous run is cancelled | Pending, then green or red |
 | `velnor:verify` removed | The run in flight is cancelled | Red, also when it was green: an unlabelled PR never has a green required check |
 | The base branch changes | The latest commit runs against the new base, if labelled | Pending, then green or red |
-| Another label added or removed; a title or body edit | Nothing | Unchanged: the new run's `Required` carries the verdict of the last finished `Required` of the head |
+| Another label added or removed; a title or body edit | Nothing | Unchanged: the new run's `Required` carries the verdict of the newest real run of the head |
 
 **Generator changes.** `PullRequestType` gains `Unlabeled` (proposed). `Edited` stays for a change of
 the base branch only. An ignored event (another label, a title or body edit) runs in a

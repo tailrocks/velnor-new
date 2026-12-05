@@ -152,69 +152,92 @@ fn serve(stream: TcpStream, routes: &mut Routes, log: &Mutex<Vec<Request>>) -> s
 pub(crate) const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 pub(crate) const MERGE: &str = "2222222222222222222222222222222222222222";
 pub(crate) const TOKEN: &str = "fixture-token";
-pub(crate) const OWN_RUN: u64 = 99;
-pub(crate) const OWN_ID: u64 = 50;
+pub(crate) const OWN: u64 = 20;
+pub(crate) const CARRY: &str = velnor_model::CARRY_VERDICT_STEP;
 
-pub(crate) fn route_of(sha: &str) -> String {
-    format!("/repos/owner/repo/commits/{sha}/check-runs")
+pub(crate) fn runs_route() -> String {
+    "/repos/owner/repo/actions/workflows/ci.yml/runs".to_owned()
 }
 
-pub(crate) fn route() -> String {
-    route_of(HEAD)
+pub(crate) fn jobs_route(run: u64) -> String {
+    format!("/repos/owner/repo/actions/runs/{run}/jobs")
 }
 
-fn at(minute: u32) -> String {
-    format!("2026-12-05T10:{minute:02}:00Z")
-}
-
-fn url(id: u64, run: u64) -> String {
-    format!("https://github.com/owner/repo/actions/runs/{run}/job/{id}")
-}
-
-pub(crate) fn done(id: u64, run: u64, conclusion: &str, minute: u32) -> Value {
-    json!({
-        "id": id,
-        "status": "completed",
-        "conclusion": conclusion,
-        "started_at": at(0),
-        "completed_at": at(minute),
-        "html_url": url(id, run),
-        "app": {"slug": "github-actions"},
-    })
-}
-
-pub(crate) fn pending(id: u64, run: u64, status: &str, started: Option<u32>) -> Value {
+pub(crate) fn run(id: u64, status: &str) -> Value {
     json!({
         "id": id,
         "status": status,
-        "conclusion": null,
-        "started_at": started.map(at),
-        "completed_at": null,
-        "html_url": url(id, run),
-        "app": {"slug": "github-actions"},
+        "event": "pull_request",
+        "head_sha": HEAD,
+        "run_attempt": 1,
+        "html_url": format!("https://github.com/owner/repo/actions/runs/{id}"),
+        "pull_requests": [{"number": 7}],
     })
 }
 
-pub(crate) fn own() -> Value {
-    pending(OWN_ID, OWN_RUN, "in_progress", Some(20))
+pub(crate) fn with(mut value: Value, key: &str, new: Value) -> Value {
+    value[key] = new;
+    value
 }
 
-pub(crate) fn by(mut check: Value, slug: Option<&str>) -> Value {
-    check["app"] = slug.map_or(Value::Null, |slug| json!({"slug": slug}));
-    check
+pub(crate) fn runs_of(total: usize, runs: &[Value]) -> String {
+    json!({"total_count": total, "workflow_runs": runs}).to_string()
 }
 
-pub(crate) fn without_conclusion(mut check: Value) -> Value {
-    check["conclusion"] = Value::Null;
-    check
+pub(crate) fn runs(runs: &[Value]) -> String {
+    runs_of(runs.len(), runs)
 }
 
-pub(crate) fn listing_of(total: usize, checks: &[Value]) -> String {
-    json!({"total_count": total, "check_runs": checks}).to_string()
+pub(crate) fn job(name: &str, conclusion: Option<&str>, steps: &[(&str, Option<&str>)]) -> Value {
+    let steps: Vec<Value> = steps
+        .iter()
+        .map(|(step, outcome)| json!({"name": step, "conclusion": outcome}))
+        .collect();
+    json!({
+        "id": 9,
+        "name": name,
+        "conclusion": conclusion,
+        "created_at": "2026-12-05T10:00:00Z",
+        "steps": steps,
+    })
 }
 
-pub(crate) fn listing(checks: &[Value]) -> String {
-    listing_of(checks.len(), checks)
+pub(crate) fn jobs_of(total: usize, jobs: &[Value]) -> String {
+    json!({"total_count": total, "jobs": jobs}).to_string()
+}
+
+pub(crate) fn jobs(jobs: &[Value]) -> String {
+    jobs_of(jobs.len(), jobs)
+}
+
+pub(crate) fn real(required: Option<&str>) -> String {
+    jobs(&[
+        job("rust-plan", Some("success"), &[]),
+        job("Required", required, &[(CARRY, Some("skipped"))]),
+    ])
+}
+
+pub(crate) fn real_running(with_required: bool) -> String {
+    if with_required {
+        jobs(&[
+            job("rust-plan", Some("success"), &[]),
+            job("Required", None, &[(CARRY, None)]),
+        ])
+    } else {
+        jobs(&[job("rust-plan", None, &[])])
+    }
+}
+
+pub(crate) fn carry(required: Option<&str>, step: Option<&str>) -> String {
+    jobs(&[
+        job("rust-plan", Some("skipped"), &[]),
+        job("rust-lint", Some("skipped"), &[]),
+        job("Required", required, &[(CARRY, step)]),
+    ])
+}
+
+pub(crate) fn alone(required: Option<&str>, step: Option<&str>) -> String {
+    jobs(&[job("Required", required, &[(CARRY, step)])])
 }
 
 pub(crate) struct Carried {
@@ -226,6 +249,13 @@ pub(crate) struct Carried {
 impl Carried {
     pub(crate) fn failed(&self) -> bool {
         self.code.is_some_and(|code| code != 0)
+    }
+
+    pub(crate) fn calls(&self, route: &str) -> usize {
+        self.requests
+            .iter()
+            .filter(|request| request.target.split('?').next() == Some(route))
+            .count()
     }
 }
 
@@ -241,7 +271,11 @@ pub(crate) fn carry_with(
         .env("GITHUB_API_URL", format!("http://{}", server.address()))
         .env("GITHUB_TOKEN", TOKEN)
         .env("GITHUB_REPOSITORY", "owner/repo")
-        .env("GITHUB_RUN_ID", OWN_RUN.to_string())
+        .env(
+            "GITHUB_WORKFLOW_REF",
+            "owner/repo/.github/workflows/ci.yml@refs/pull/7/merge",
+        )
+        .env("GITHUB_RUN_ID", OWN.to_string())
         .env("GITHUB_SHA", MERGE)
         .env("VELNOR_HEAD_SHA", HEAD)
         .env("VELNOR_REQUIRED_CHECK", "Required")
@@ -261,9 +295,23 @@ pub(crate) fn carry_with(
     }
 }
 
-pub(crate) fn carry_listings(listings: Vec<String>, max_polls: u32) -> Carried {
-    carry_with(
-        vec![(route(), listings.into_iter().map(ok).collect())],
-        &[("VELNOR_CARRY_MAX_POLLS", &max_polls.to_string())],
-    )
+pub(crate) fn scene_with(
+    listings: Vec<String>,
+    jobs: Vec<(u64, Vec<String>)>,
+    settings: &[(&str, &str)],
+) -> Carried {
+    let mut routes = vec![(runs_route(), listings.into_iter().map(ok).collect())];
+    routes.extend(
+        jobs.into_iter()
+            .map(|(id, bodies)| (jobs_route(id), bodies.into_iter().map(ok).collect())),
+    );
+    carry_with(routes, settings)
+}
+
+pub(crate) fn scene(listings: Vec<String>, jobs: Vec<(u64, Vec<String>)>) -> Carried {
+    scene_with(listings, jobs, &[])
+}
+
+pub(crate) fn one(id: u64, body: String) -> (u64, Vec<String>) {
+    (id, vec![body])
 }

@@ -214,7 +214,7 @@ pub enum VerdictCommand {
     )]
     Reuse,
     #[command(
-        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the newest finished check run named VELNOR_REQUIRED_CHECK on the commit VELNOR_HEAD_SHA succeeded. Counts only check runs of the github-actions app, never those of this run (GITHUB_RUN_ID), and waits, every VELNOR_CARRY_POLL_SECONDS (default 15) for at most VELNOR_CARRY_MAX_POLLS polls (default 80), while an older check run of that name is queued or running. Fails when none finished, when the listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs checks: read"
+        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the Required job of the newest real run of this workflow on the commit VELNOR_HEAD_SHA succeeded. A real run is a run below GITHUB_RUN_ID of this workflow file (GITHUB_WORKFLOW_REF) and the pull_request event whose Required job is not itself a carry (its carry step did not conclude, and some other job did not skip); runs are ordered by id and run attempt, never by time. Waits, after VELNOR_CARRY_POLL_SECONDS (default 15, doubled up to four times that) for at most VELNOR_CARRY_MAX_POLLS polls (default 21), while that real run is not completed. Fails when no real run exists, when it has no Required job or no conclusion, when more than 30 newer runs only carried a verdict, when a listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs actions: read"
     )]
     Carry,
 }
@@ -393,6 +393,6 @@ pub struct CheckTagArgs {
 }
 
 pub use crate::cli_release::{
-    AlignArgs, CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs,
-    ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
+    AlignArgs, CheckConfigArgs, CheckMachoArgs, FamilyTagArgs, PreflightArgs, PublishArgs,
+    RecordArgs, ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
 };
