@@ -42,10 +42,12 @@ pub struct ReleaseFiles {
     pub cargo_configs: BTreeMap<String, String>,
     pub toolchain_files: BTreeMap<String, String>,
     pub symlinks: BTreeSet<String>,
+    pub gitlinks: BTreeSet<String>,
     pub cargo_manifests: Option<BTreeSet<String>>,
     pub cargo_manifest_texts: BTreeMap<String, String>,
     pub bin_targets: Option<BTreeSet<(String, String, String)>>,
     pub tracked_paths: Option<BTreeSet<String>>,
+    pub git_tracked_paths: Option<BTreeSet<String>>,
     pub rust_metadata: Option<BTreeMap<RepoPath, RustMetadata>>,
     pub workflow_names: Option<BTreeSet<String>>,
     pub push_workflows: Option<BTreeSet<String>>,
@@ -89,6 +91,7 @@ pub struct BinaryPlan {
     pub asset_name: Option<String>,
     pub macos_deployment_target: String,
     pub macos_runner: bool,
+    pub build_setup: Option<String>,
     pub tag_pattern: TagPattern,
 }
 

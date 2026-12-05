@@ -373,3 +373,6 @@ fn a_profile_must_be_a_plain_cargo_profile_name() {
         assert_eq!(refusal(&files), None, "{profile:?}");
     }
 }
+
+#[path = "config_build_setup.rs"]
+mod build_setup;
