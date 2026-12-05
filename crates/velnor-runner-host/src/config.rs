@@ -22,6 +22,7 @@ mod registration;
 mod release_read;
 mod source_policy;
 
+pub(crate) use connection::is_hosted_label;
 pub use connection::{ConnectionId, RepositoryConnection, ScaleSetSelector};
 pub use developer_images::DeveloperImages;
 pub use docker::DockerConfig;

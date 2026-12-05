@@ -140,10 +140,15 @@ pub(crate) fn runner_label_of(file: &str, label: &str) -> Result<String, Workflo
             "the runner {label:?} in {file} must be a label of letters, digits, dashes, underscores and dots"
         ));
     }
-    if let Some(refusal) = velnor_model::refused_runner_label(label) {
-        return refuse(format!("{refusal} (in {file})"));
-    }
+    not_refused(file, label)?;
     Ok(label.to_owned())
+}
+
+pub(crate) fn not_refused(file: &str, label: &str) -> Result<(), WorkflowsError> {
+    match velnor_model::refused_runner_label(label) {
+        Some(refusal) => refuse(format!("{refusal} (in {file})")),
+        None => Ok(()),
+    }
 }
 
 fn job(mut raw: RawJob, ctx: &Context<'_>, earlier: &[Job]) -> Result<Job, WorkflowsError> {
