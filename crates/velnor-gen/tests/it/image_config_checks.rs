@@ -138,6 +138,36 @@ fn a_key_that_only_ends_in_the_tool_name_is_not_the_tool_of_an_image() -> TestRe
         )?),
         Err(GenerateError::Image(ImageError::ToolKeyNotAccepted {
             tool: "zig",
+            keys: &["zig", "core:zig"],
+            ..
+        }))
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_cargo_zigbuild_key_other_than_the_accepted_one_is_refused() -> TestResult {
+    let mut view = sample("image-plain")?;
+    let path = RepoPath::new("mise.toml")?;
+    let text = String::from_utf8(view.files.remove(&path).ok_or("no mise.toml")?)?;
+    view.files.insert(
+        path,
+        text.replace(
+            "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"",
+            "\"github:acme/cargo-zigbuild\" = \"0.24.1\"",
+        )
+        .into_bytes(),
+    );
+    rekey_lock(
+        &mut view,
+        "tools.\"aqua:rust-cross/cargo-zigbuild\"",
+        "tools.\"github:acme/cargo-zigbuild\"",
+    )?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::Image(ImageError::ToolKeyNotAccepted {
+            tool: "cargo-zigbuild",
+            keys: &["aqua:rust-cross/cargo-zigbuild"],
             ..
         }))
     ));

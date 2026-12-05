@@ -80,6 +80,20 @@ pub enum ReleaseError {
     DeploymentTargetNeedsMacos {
         package: String,
     },
+    InvalidBuildSetup {
+        package: String,
+        value: String,
+    },
+    BuildSetupNotTracked {
+        package: String,
+        value: String,
+    },
+    BuildSetupNeedsGnu {
+        package: String,
+    },
+    BuildSetupNeedsLinux {
+        package: String,
+    },
     MacosRunnerNeedsMacos {
         package: String,
     },
@@ -192,6 +206,9 @@ pub enum ReleaseError {
     },
     ExpressionInValue {
         key: String,
+        value: String,
+    },
+    InvalidAppSlug {
         value: String,
     },
     InvalidPrBranchPrefix {

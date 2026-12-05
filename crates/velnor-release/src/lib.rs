@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod asset_name;
+mod binary_platforms;
+mod build_setup;
 mod bundle;
 mod cargo_allowlist;
 mod check;
@@ -39,6 +41,7 @@ mod versions;
 mod zigbuild_tools;
 
 pub use asset_name::{asset_name_uses_version, expand_asset_name};
+pub use build_setup::build_setup_paths;
 pub use bundle::ExtraBin;
 pub use check::{CheckArtifact, CheckPlan, CheckProblem, CheckStage};
 pub use error::ReleaseError;
@@ -59,7 +62,8 @@ pub use plan::{
 };
 pub use release_plz::{release_pr_branch_prefix, release_tag_patterns, release_version_groups};
 pub use ruleset::{
-    RELEASE_APP_ID, RELEASE_APP_SLUG, ruleset_drift, ruleset_json, ruleset_ref, ruleset_refs,
+    DEFAULT_RELEASE_APP_SLUG, RELEASE_APP_ID, RulesetNeedsDefaultApp, ruleset_drift, ruleset_json,
+    ruleset_ref, ruleset_refs,
 };
 pub use shipped::ShippedError;
 pub use tag::{TagPattern, is_tag_name};
@@ -68,6 +72,6 @@ pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc};
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};
 pub use zigbuild_tools::{
-    ToolKeyRefusal, ZIGBUILD_TOOLS, ZigbuildTool, ZigbuildTools, ZigbuildToolsError,
+    ToolKeyRefusal, ZIGBUILD_TOOLS, ZigbuildTool, ZigbuildTools, ZigbuildToolsError, accepted_keys,
     accepted_tool_key, is_exact_version,
 };

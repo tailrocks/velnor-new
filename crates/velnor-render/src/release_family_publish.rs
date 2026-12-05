@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::HelperRelease;
-use velnor_release::{BinaryPlan, FamilyPlan, RELEASE_APP_SLUG, ReleasePlan};
+use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan};
 
 use crate::release::HOSTED_RUNNER;
 use crate::release_assets::{COMMIT_FILE, bind_version, published_files, read_version, word};
@@ -223,7 +223,8 @@ pub(crate) fn publish(
             ("TAG", &format!("${{{{ {TAG_OUTPUT} }}}}")),
         ]),
         run: Some(format!(
-            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={RELEASE_APP_SLUG} --dir={DIST} {}",
+            "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={} --dir={DIST} {}",
+            plan.app_slug(),
             publish_files(plan, family)
         )),
         ..RenderedStep::default()

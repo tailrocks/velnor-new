@@ -62,6 +62,8 @@ fn release_files(view: &RepoView) -> ReleaseFiles {
             view,
             &RepoPath::new("mise.lock").unwrap_or_else(|e| unreachable!("{e}")),
         ),
+        gitlinks: view.gitlinks.iter().map(ToString::to_string).collect(),
+        git_tracked_paths: Some(view.tracked_paths.iter().map(ToString::to_string).collect()),
         ..ReleaseFiles::default()
     }
 }

@@ -42,10 +42,12 @@ pub struct ReleaseFiles {
     pub cargo_configs: BTreeMap<String, String>,
     pub toolchain_files: BTreeMap<String, String>,
     pub symlinks: BTreeSet<String>,
+    pub gitlinks: BTreeSet<String>,
     pub cargo_manifests: Option<BTreeSet<String>>,
     pub cargo_manifest_texts: BTreeMap<String, String>,
     pub bin_targets: Option<BTreeSet<(String, String, String)>>,
     pub tracked_paths: Option<BTreeSet<String>>,
+    pub git_tracked_paths: Option<BTreeSet<String>>,
     pub rust_metadata: Option<BTreeMap<RepoPath, RustMetadata>>,
     pub workflow_names: Option<BTreeSet<String>>,
     pub push_workflows: Option<BTreeSet<String>>,
@@ -89,6 +91,7 @@ pub struct BinaryPlan {
     pub asset_name: Option<String>,
     pub macos_deployment_target: String,
     pub macos_runner: bool,
+    pub build_setup: Option<String>,
     pub tag_pattern: TagPattern,
 }
 
@@ -107,6 +110,7 @@ pub struct ReleasePlan {
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
     pub zigbuild_tools: Option<ZigbuildTools>,
+    app_slug: String,
 }
 
 pub(crate) fn read_all(files: &[(String, String)]) -> Result<Vec<RootConfig>, String> {
@@ -221,6 +225,11 @@ impl BinaryPlan {
 
 impl ReleasePlan {
     #[must_use]
+    pub fn app_slug(&self) -> &str {
+        &self.app_slug
+    }
+
+    #[must_use]
     pub fn zigbuild_runners(&self) -> Vec<&'static str> {
         let mut runners = Vec::new();
         for binary in &self.binaries {
@@ -318,6 +327,7 @@ impl ReleasePlan {
             release_plz_sha256: release_plz.sha256,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
             zigbuild_tools,
+            app_slug: config.app_slug,
         })
     }
 }
