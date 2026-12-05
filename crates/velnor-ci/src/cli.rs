@@ -213,6 +213,10 @@ pub enum VerdictCommand {
         about = "On a merge_group run, write the step outputs reuse, reuse_run and reused to $GITHUB_OUTPUT. reuse=true only when the queue entry's pull request (VELNOR_MERGE_GROUP_HEAD_REF) is from this repository, its head commit is not behind VELNOR_MERGE_GROUP_BASE_SHA and has this checkout's tree, the branch the queue entry targets has an active non_fast_forward rule, a pull_request run of this workflow on that head passed the job named by VELNOR_REQUIRED_CHECK, and that run's velnor-verdict artifact names the run's latest attempt, this tree, and these plan outputs (PLAN_JSON). reused lists, space-delimited, the ids of VELNOR_REUSABLE (a JSON list of id, job and optional step) whose job, or step of that job, concluded success in that run, unless that run's job has more than one step of that name, which refuses the reuse. Fails safe: every error or refusal writes reuse=false and exits 0, printing the first reason. Reads GITHUB_TOKEN, which needs actions: read, contents: read and pull-requests: read"
     )]
     Reuse,
+    #[command(
+        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the newest finished check run named VELNOR_REQUIRED_CHECK on the commit VELNOR_HEAD_SHA succeeded. Counts only check runs of the github-actions app, never those of this run (GITHUB_RUN_ID), and waits, every VELNOR_CARRY_POLL_SECONDS (default 15) for at most VELNOR_CARRY_MAX_POLLS polls (default 80), while an older check run of that name is queued or running. Fails when none finished, when the listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs checks: read"
+    )]
+    Carry,
 }
 
 #[derive(Debug, Subcommand)]

@@ -97,6 +97,7 @@ pub struct Permissions(pub BTreeMap<PermissionScope, Access>);
 pub enum PermissionScope {
     PullRequests,
     Actions,
+    Checks,
     Contents,
 }
 
@@ -159,6 +160,7 @@ pub struct Step {
 
 pub const CI_RUN_LABEL: &str = "ci:run";
 pub const CI_AUTO_LABEL: &str = "ci:auto";
+pub const CARRY_VERDICT_STEP: &str = "Carry the verdict of the last finished Required run";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum PrRun {
@@ -167,6 +169,8 @@ pub enum PrRun {
     Ready,
     Quick,
     Related,
+    Ignored,
+    RequestedOrIgnored,
     Requested,
     Unrequested,
 }

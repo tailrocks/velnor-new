@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::Deserialize;
+use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
 use crate::github::{
@@ -165,6 +166,15 @@ fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence
     Ok(found)
 }
 
+fn carried(jobs: &[JobEvidence], required: &str) -> bool {
+    jobs.iter().any(|job| {
+        job.name == required
+            && job.steps.iter().any(|(name, conclusion)| {
+                name == CARRY_VERDICT_STEP && conclusion.as_deref() == Some("success")
+            })
+    })
+}
+
 fn passed_run(
     github: &dyn GitHub,
     repo: &Repo,
@@ -192,8 +202,16 @@ fn passed_run(
         })
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
-    for run in runs.into_iter().take(RUNS_TRIED) {
+    let mut tried = 0;
+    for run in runs {
+        if tried == RUNS_TRIED {
+            break;
+        }
         let jobs = jobs_of(github, repo, run.id)?;
+        if carried(&jobs, required) {
+            continue;
+        }
+        tried += 1;
         let required_passed = jobs
             .iter()
             .any(|job| job.name == required && job.conclusion.as_deref() == Some("success"));

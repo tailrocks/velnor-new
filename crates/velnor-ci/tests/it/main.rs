@@ -263,6 +263,8 @@ mod unit_test_targets;
 mod unowned;
 mod verdict;
 mod verdict_bound;
+mod verdict_carry;
+mod verdict_carry_world;
 mod verdict_gate;
 mod verdict_hostile;
 mod verdict_world;
