@@ -1,4 +1,4 @@
-import { allTrue, failedNames } from "./evaluate.ts";
+import { allTrue, failedNames, pred } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { WAIT_BOUNDS, arr, now, obj, str } from "./lib.ts";
 import type { Json, Ledger, Obj, WaitRecord } from "./lib.ts";
@@ -26,7 +26,8 @@ export function stripWait(entry: Obj): Obj {
   return rest;
 }
 
-export function finish(reason: string, predicates: Predicates, waits: WaitRecord[], extra: Obj, commands: Json): MResult {
+export function finish(reason: string, planned: Predicates, waits: WaitRecord[], extra: Obj, commands: Json, stoppedAt: string | null): MResult {
+  const predicates: Predicates = { ...planned, measurement_complete: pred("every planned step of the measurement ran; an early return names the step it stopped at", stoppedAt === null ? [] : [stoppedAt], stoppedAt === null) };
   const expired = waits.filter((wait) => wait.outcome === "expired");
   const failed = failedNames(predicates);
   const observed: Obj = { ...extra, predicates: predicates as unknown as Json, waits: waits as unknown as Json, evaluated_at: now(), commands };
@@ -67,7 +68,9 @@ export function expiredDispatchWaits(dispatchFile: MeasurementFile | undefined):
     const wait = obj(entry.wait);
     const owner = measurementOfDispatch(str(entry.label));
     if (wait.outcome !== "expired" || owner === null) continue;
-    (byMeasurement[owner] ??= []).push({ name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json });
+    const expired: Json = { name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json };
+    (byMeasurement[owner] ??= []).push(expired);
+    (byMeasurement[2] ??= []).push(expired);
   }
   return byMeasurement;
 }

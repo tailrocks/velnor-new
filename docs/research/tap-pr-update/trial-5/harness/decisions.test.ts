@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergeProbe, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import { bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
 import type { Obj } from "./lib.ts";
 
 const NOW = Date.parse("2026-12-06T01:00:00Z");
@@ -132,6 +132,30 @@ describe("approval request", () => {
     expect(argv).toContain(`commit_id=${h1}`);
     expect(argv).not.toContain("pr");
     expect(argv).not.toContain("review");
+  });
+});
+
+describe("merged visibility decision", () => {
+  test("the wait ends when the pull request reports merged", () => {
+    expect(mergedProbe({ merged: true }).done).toBe(true);
+    expect(mergedProbe({ merged: false }).done).toBe(false);
+    expect(mergedProbe({}).done).toBe(false);
+  });
+});
+
+describe("installed workflow comparison", () => {
+  const b64 = (text: string): string => Buffer.from(text).toString("base64");
+  const setup = "name: Tap experiment check\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps: []\n";
+
+  test("workflows that differ only by the Ubuntu runner label are the same installed workflow", () => {
+    expect(sameWorkflow(b64(setup.replace("ubuntu-24.04", "ubuntu-26.04")), b64(setup))).toBe(true);
+    expect(sameWorkflow(b64(setup), b64(setup))).toBe(true);
+  });
+
+  test("any other difference is not the same workflow", () => {
+    expect(sameWorkflow(b64(setup.replace("steps: []", "steps: [x]")), b64(setup))).toBe(false);
+    expect(sameWorkflow(b64(setup.replace("ubuntu-24.04", "ubuntu-latest")), b64(setup))).toBe(false);
+    expect(sameWorkflow("", b64(setup))).toBe(false);
   });
 });
 

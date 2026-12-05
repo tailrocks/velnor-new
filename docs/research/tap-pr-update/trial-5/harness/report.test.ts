@@ -81,6 +81,7 @@ describe("expired dispatch waits in the summary", () => {
     expect(summary.measurements["6"]!.expired_waits).toEqual([{ name: "dispatch-run:owned-3", waited_seconds: 21601, bound_seconds: 21600 }]);
     expect(summary.measurements["6"]!.status).toBe("fail");
     expect(summary.measurements["6"]!.cause).toBe("expired waits: dispatch-run:owned-3 (21600 seconds)");
+    expect(summary.measurements["2"]!.expired_waits).toEqual([{ name: "dispatch-run:owned-3", waited_seconds: 21601, bound_seconds: 21600 }]);
     expect(summary.measurements["3"]!.expired_waits).toEqual([]);
     expect(summary.measurements["4"]!.expired_waits).toEqual([]);
     expect(summary.failed_measurements).toEqual([2, 6]);
@@ -91,7 +92,7 @@ describe("expired dispatch waits in the summary", () => {
     for (const [label, measurement] of Object.entries(labels)) {
       const summary = summarize(all(dispatch([entry(label, "expired")])), context) as unknown as { measurements: Record<string, Entry> };
       const holders = Object.entries(summary.measurements).filter(([, value]) => value.expired_waits.length > 0).map(([number]) => number);
-      expect(holders).toEqual([measurement]);
+      expect(holders).toEqual(["2", measurement]);
     }
   });
 
@@ -103,20 +104,45 @@ describe("expired dispatch waits in the summary", () => {
 
 describe("failed measurement reporting", () => {
   test("a predicate failure and an expired wait are both reported as causes", () => {
-    const result = finish("code-owner predicate failed", { a: predicate(false), b: predicate(true) }, [wait("owned:approval-visible", "expired", 901)], {}, null);
+    const result = finish("code-owner predicate failed", { a: predicate(false), b: predicate(true) }, [wait("owned:approval-visible", "expired", 901)], {}, null, null);
     expect(result.status).toBe("fail");
     expect(result.reason).toBe("code-owner predicate failed: a; expired waits: owned:approval-visible (900 seconds)");
     expect(result.failed_predicates).toEqual(["a"]);
   });
 
   test("an expired wait alone fails the measurement", () => {
-    const result = finish("x", { a: predicate(true) }, [wait("w", "expired", 901)], {}, null);
+    const result = finish("x", { a: predicate(true) }, [wait("w", "expired", 901)], {}, null, null);
     expect(result.status).toBe("fail");
     expect(result.reason).toBe("expired waits: w (900 seconds)");
   });
 
   test("satisfied waits and true predicates pass", () => {
-    expect(finish("x", { a: predicate(true) }, [wait("w")], {}, null).status).toBe("pass");
+    expect(finish("x", { a: predicate(true) }, [wait("w")], {}, null, null).status).toBe("pass");
+  });
+});
+
+describe("measurement completion", () => {
+  test("a measurement whose steps all ran records measurement_complete true and passes", () => {
+    const result = finish("x", { a: predicate(true) }, [], {}, null, null);
+    expect(result.status).toBe("pass");
+    expect((result.observed.predicates as Record<string, { value: boolean }>).measurement_complete!.value).toBe(true);
+  });
+
+  test("a measurement that stopped early fails even when every predicate it did evaluate is true", () => {
+    const result = finish("re-proposal predicate failed", { a_opened_enabled: predicate(true), b_same_pr: predicate(true) }, [], {}, null, "observation b dispatch was not accepted");
+    expect(result.status).toBe("fail");
+    expect(result.failed_predicates).toEqual(["measurement_complete"]);
+    expect(result.reason).toBe("re-proposal predicate failed: measurement_complete");
+    expect((result.observed.predicates as Record<string, { inputs: string[] }>).measurement_complete!.inputs).toEqual(["observation b dispatch was not accepted"]);
+  });
+
+  test("the summary lists measurement_complete as the failed predicate of a measurement that stopped early", () => {
+    const stopped = finish("re-proposal predicate failed", { a_opened_enabled: predicate(true) }, [], {}, null, "observation c dispatch was not accepted");
+    const passing: MeasurementFile = { status: "pass", observed: {} };
+    const files = { 1: [passing], 2: [passing], 3: [passing], 4: [{ status: stopped.status, reason: stopped.reason, observed: stopped.observed } as MeasurementFile], 5: [passing], 6: [passing], 7: [passing], 8: [passing] };
+    const summary = summarize(files, { continued_past: [], deviations: [], summarized_at: "t" }) as unknown as { failed_measurements: number[]; measurements: Record<string, { failed_predicates: string[] }> };
+    expect(summary.failed_measurements).toEqual([4]);
+    expect(summary.measurements["4"]!.failed_predicates).toEqual(["measurement_complete"]);
   });
 });
 
@@ -136,7 +162,7 @@ describe("wait records are not duplicated", () => {
     const entries = dispatchEntries(steps, () => ({ argv: [], exit_code: 0, stdout: "", stderr: "", body: {} }));
     const dispatch = dispatchFile(entries, null);
     const done = steps["done:fresh"] as Obj;
-    const measurement = finish("x", {}, [wait("fresh:merge")], { dispatch: stripWait(done) }, null).observed;
+    const measurement = finish("x", {}, [wait("fresh:merge")], { dispatch: stripWait(done) }, null, null).observed;
     expect(duplicateWaits([dispatch, measurement as unknown as Json])).toEqual([]);
     expect(JSON.stringify(dispatch).split('"dispatch-run:fresh"').length - 1).toBe(1);
   });

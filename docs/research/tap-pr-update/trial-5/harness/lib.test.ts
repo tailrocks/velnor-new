@@ -138,23 +138,41 @@ describe("wait bounds", () => {
   });
 
   test("polls start one interval after the previous poll started, whatever the poll duration", async () => {
+    let t = 0;
+    const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) };
     const starts: number[] = [];
     await waitFor({
       name: "w",
       measures: "m",
       intervalMs: 200,
       bound: "reporting",
+      clock,
       probe: async () => {
-        starts.push(Date.now());
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        starts.push(clock.now());
+        t += 100;
+        return { done: starts.length === 4, value: null };
+      },
+    });
+    expect(starts).toEqual([0, 200, 400, 600]);
+  });
+
+  test("a poll that lasts longer than the interval is followed at once by the next", async () => {
+    let t = 0;
+    const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) };
+    const starts: number[] = [];
+    await waitFor({
+      name: "w",
+      measures: "m",
+      intervalMs: 200,
+      bound: "reporting",
+      clock,
+      probe: async () => {
+        starts.push(clock.now());
+        t += 350;
         return { done: starts.length === 3, value: null };
       },
     });
-    const gaps = [starts[1]! - starts[0]!, starts[2]! - starts[1]!];
-    for (const gap of gaps) {
-      expect(gap).toBeGreaterThanOrEqual(190);
-      expect(gap).toBeLessThan(260);
-    }
+    expect(starts).toEqual([0, 350, 700]);
   });
 });
 

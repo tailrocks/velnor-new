@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, J, latest, normPolicy, pagesOf, parseDispatch, parseRecord, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
-import { approvalRequest, approvedPhaseProbe, approveWhenAllowed, bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergeProbe, phaseWindowProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import { approvalRequest, approvedPhaseProbe, approveWhenAllowed, bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
 import { evalOwned } from "./evaluate-owned.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, fail, finish, stripWait, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
@@ -126,12 +126,18 @@ async function preflight(): Promise<{ status: "pass" | "fail"; reasons: string[]
   const workflow = await api("preflight.workflow-tap-experiment", repoPath("contents/.github/workflows/tap-experiment.yml?ref=main"), ["-H", "Accept: application/vnd.github.raw"]);
   const text = workflow.stdout;
   const blobs: Obj = {};
+  const mainContent: Obj = {};
   for (const name of ["tap-experiment", "tap-experiment-check", "tap-experiment-other"]) {
-    blobs[name] = obj(parse(await api(`preflight.blob-main.${name}`, repoPath(`contents/.github/workflows/${name}.yml?ref=main`)))).sha as Json;
+    const read = obj(parse(await api(`preflight.blob-main.${name}`, repoPath(`contents/.github/workflows/${name}.yml?ref=main`))));
+    blobs[name] = read.sha as Json;
+    mainContent[name] = read.content as Json;
   }
   const setupBlobs: Obj = {};
+  const setupContent: Obj = {};
   for (const name of ["tap-experiment-check", "tap-experiment-other"]) {
-    setupBlobs[name] = obj(parse(await api(`preflight.blob-setup.${name}`, repoPath(`contents/.github/workflows/${name}.yml?ref=${SETUP_SHA}`)))).sha as Json;
+    const read = obj(parse(await api(`preflight.blob-setup.${name}`, repoPath(`contents/.github/workflows/${name}.yml?ref=${SETUP_SHA}`))));
+    setupBlobs[name] = read.sha as Json;
+    setupContent[name] = read.content as Json;
   }
   const markers = {
     settle_pr_read: text.includes("settle_pr_read()"),
@@ -156,7 +162,7 @@ async function preflight(): Promise<{ status: "pass" | "fail"; reasons: string[]
   if (obj(prs["428"]).merged !== true || obj(issues["427"]).state !== "closed") reasons.push("velnor-lab pull request 428 (issue 427) is not merged and closed");
   for (const [name, status] of Object.entries(compare)) if (status !== "identical" && status !== "ahead") reasons.push(`merge commit of ${name} is not an ancestor of lab main (${String(status)})`);
   if (!Object.values(markers).every(Boolean)) reasons.push("lab main tap-experiment.yml lacks a fix marker");
-  if (blobs["tap-experiment-check"] !== setupBlobs["tap-experiment-check"] || blobs["tap-experiment-other"] !== setupBlobs["tap-experiment-other"]) reasons.push("check or other workflow blob on main differs from the setup commit");
+  for (const name of ["tap-experiment-check", "tap-experiment-other"]) if (!sameWorkflow(str(mainContent[name]), str(setupContent[name]))) reasons.push(`${name} workflow on main differs from the setup commit by more than its Ubuntu runner label`);
   if (bot.id !== 362544673 || bot.login !== "tailrocks-lab-tap-bot[bot]") reasons.push("bot identity differs from the plan");
   const secretNames = arr(secrets.secrets).map((entry) => str(obj(entry).name));
   if (!secretNames.includes("TAP_BOT_APP_ID") || !secretNames.includes("TAP_BOT_APP_PRIVATE_KEY")) reasons.push("App secrets are missing");
@@ -426,8 +432,8 @@ async function waitChecks(prefix: string, head: string, only: string | null): Pr
   return { wait: result.wait };
 }
 
-async function waitPropagation(name: string, measures: string, probe: () => Promise<boolean>): Promise<WaitRecord> {
-  const result = await waitFor({ name, measures, intervalMs: 10_000, bound: "reporting", probe: async () => ({ done: await probe(), value: null }) });
+async function waitMergedVisible(name: string, measures: string, pr: number): Promise<WaitRecord> {
+  const result = await waitFor({ name, measures, intervalMs: 10_000, bound: "reporting", probe: async () => mergedProbe(obj(parse(await api(`poll.${name}`, repoPath(`pulls/${pr}`), [], { log: "polls" })))) });
   return result.wait;
 }
 
@@ -440,8 +446,8 @@ function d(entry: Obj | null): Json {
   return entry === null ? null : stripWait(entry);
 }
 
-function conclude(reason: string, predicates: Predicates, waits: WaitRecord[], extra: Obj, log: string): MResult {
-  return finish(reason, predicates, waits, extra, commandsOf(log));
+function conclude(reason: string, predicates: Predicates, waits: WaitRecord[], extra: Obj, log: string, stoppedAt: string | null): MResult {
+  return finish(reason, predicates, waits, extra, commandsOf(log), stoppedAt);
 }
 
 async function setup(before: Obj): Promise<{ ruleset: MResult; branchRules: MeasurementFile }> {
@@ -550,6 +556,7 @@ async function mFresh(): Promise<MResult | "dispatch-failed"> {
   if (done === null) return "dispatch-failed";
   const waits: WaitRecord[] = [];
   let predicates: Predicates = {};
+  let stopped: string | null = null;
   const extra: Obj = { dispatch: d(done), post: post as Json };
   if (rec !== null && typeof rec.pullRequestNumber === "number") {
     const pr = rec.pullRequestNumber;
@@ -563,11 +570,12 @@ async function mFresh(): Promise<MResult | "dispatch-failed"> {
     extra.merged_observed = collected.merged;
     predicates = evalFresh(readLog(log));
   } else {
+    stopped = "the run printed no RECORD with a pull request number";
     predicates = { dispatch_record_present: { value: false, evaluated_at: now(), rule: "the run printed a RECORD with a pull request number", inputs: ["dispatch.fresh.log"] } };
   }
   setId("FRESH_RUN", post.run_id as number);
   setId("FIRST_RUN", post.run_id as number);
-  return conclude("fresh proposal predicate failed", predicates, waits, extra, log);
+  return conclude("fresh proposal predicate failed", predicates, waits, extra, log, stopped);
 }
 
 async function mRerun(): Promise<MResult> {
@@ -589,13 +597,13 @@ async function mRerun(): Promise<MResult> {
   const predicates: Predicates = { ...evalRerunA(readLog(log)) };
   await api("rerun-b.ref-before", refPath("velnor/formula/rerun"));
   const b = await proposal(log, "rerun-b", "rerun", "hold", "yes");
-  if (b.done === null) return conclude("observation b dispatch was not accepted", predicates, waits, { a: d(a.done), b: b.post as Json }, log);
+  if (b.done === null) return conclude("observation b dispatch was not accepted", predicates, waits, { a: d(a.done), b: b.post as Json }, log, "observation b dispatch was not accepted");
   await api("rerun-b.after.rest", repoPath(`pulls/${pr}`));
   await graphql("rerun-b.after.graphql", pr);
   await api("rerun-b.ref-after", refPath("velnor/formula/rerun"));
   Object.assign(predicates, evalRerunB(readLog(log)));
   const c = await proposal(log, "rerun-c", "rerun", "three", "yes");
-  if (c.done === null) return conclude("observation c dispatch was not accepted", predicates, waits, { a: d(a.done), b: d(b.done), c: c.post as Json }, log);
+  if (c.done === null) return conclude("observation c dispatch was not accepted", predicates, waits, { a: d(a.done), b: d(b.done), c: c.post as Json }, log, "observation c dispatch was not accepted");
   setId("RERUN_RUN_C", c.post.run_id as number);
   const merged = await waitMerged("rerun-c", pr);
   waits.push(merged.wait);
@@ -609,7 +617,7 @@ async function mRerun(): Promise<MResult> {
   if (isSha(cHead)) record(L, "heads", cHead);
   Object.assign(predicates, evalRerunC(readLog(log)));
   Object.assign(extra, { a: d(a.done), b: d(b.done), c: d(c.done) });
-  return conclude("re-proposal predicate failed", predicates, waits, extra, log);
+  return conclude("re-proposal predicate failed", predicates, waits, extra, log, null);
 }
 
 async function mStrict(): Promise<MResult> {
@@ -649,10 +657,10 @@ async function mStrict(): Promise<MResult> {
     appendRecord(log, { ...cleanWait.value[1], tag: "strict-b.clean" });
   }
   for (const [label, pr] of [["strict-a", prA], ["strict-b", prB]] as const) await api(`${label}.clean-rest`, repoPath(`pulls/${pr}`));
-  if (cleanWait.wait.outcome === "expired") return conclude("strict queue predicate failed", evalStrict(readLog(log)), waits, { strict_a_open: d(openA.done), strict_b_open: d(openB.done) }, log);
+  if (cleanWait.wait.outcome === "expired") return conclude("strict queue predicate failed", evalStrict(readLog(log)), waits, { strict_a_open: d(openA.done), strict_b_open: d(openB.done) }, log, "strict:both-clean wait expired");
   const mergeA = await proposal(log, "strict-a-merge", "strict-a", "one", "yes");
   if (mergeA.done === null || mergeA.rec === null) return fail("the strict-a merge dispatch produced no record", { commands: commandsOf(log) });
-  waits.push(await waitPropagation("strict-a:merged-visible", "seconds until the pull request API reports strict-a merged after its directly merging run completed; GitHub propagation, not queueing", async () => obj(parse(await api("poll.strict-a.merged", repoPath(`pulls/${prA}`), [], { log: "polls" }))).merged === true));
+  waits.push(await waitMergedVisible("strict-a:merged-visible", "seconds until the pull request API reports strict-a merged after its directly merging run completed; GitHub propagation, not queueing", prA));
   await collect("strict-a", prA);
   const mergeShaA = str(obj(J(readLog(log), "strict-a.pr")).merge_commit_sha);
   if (isSha(mergeShaA)) setId("STRICT_A_MERGE", mergeShaA);
@@ -668,7 +676,7 @@ async function mStrict(): Promise<MResult> {
     const parent = str(obj(arr(obj(J(readLog(log), "strict-b.new-head-commit")).parents)[0]).sha);
     if (isSha(parent)) await api("strict-b.a-file-in-parent", repoPath(`contents/Formula/strict-a.txt?ref=${parent}`));
   }
-  return conclude("strict queue predicate failed", evalStrict(readLog(log)), waits, { strict_a_open: d(openA.done), strict_b_open: d(openB.done), strict_a_merge: d(mergeA.done), strict_b_merge: d(mergeB.done) }, log);
+  return conclude("strict queue predicate failed", evalStrict(readLog(log)), waits, { strict_a_open: d(openA.done), strict_b_open: d(openB.done), strict_a_merge: d(mergeA.done), strict_b_merge: d(mergeB.done) }, log, null);
 }
 
 function gqlStatus(rec: CommandRecord): Json {
@@ -783,11 +791,11 @@ async function mOwned(): Promise<MResult> {
   const head1 = str(o1.rec.resultingHead);
   waits.push((await waitChecks("owned-1", head1, null)).wait);
   const first = await collectHead("owned-1", pr, head1);
-  if (!first.green.success) return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log);
+  if (!first.green.success) return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "required checks on H1 are not green");
   waits.push(await samplePhase("owned:phase-1", pr, first.green.at));
 
   const o2 = await proposal(log, "owned-2", "owned", "one", "no");
-  if (o2.done === null) return conclude("the second owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log);
+  if (o2.done === null) return conclude("the second owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log, "the second owned dispatch was not accepted");
   await api("owned-2.pr", repoPath(`pulls/${pr}`));
   const disabledWait = await waitFor<null>({
     name: "owned:request-disabled-visible",
@@ -798,8 +806,8 @@ async function mOwned(): Promise<MResult> {
   });
   waits.push(disabledWait.wait);
   const approval = await approveWhenAllowed(readLog(log), () => run("owned.approve", approvalRequest(pr, head1), { log }));
-  if (!approval.approved) return conclude("the approval was not made: the second owned dispatch did not leave the request disabled on H1", evalOwned(readLog(log)), waits, {}, log);
-  if (approval.record.exit_code !== 0) return conclude("the owner's approval command failed", evalOwned(readLog(log)), waits, {}, log);
+  if (!approval.approved) return conclude("the approval was not made: the second owned dispatch did not leave the request disabled on H1", evalOwned(readLog(log)), waits, {}, log, "the approval gate refused");
+  if (approval.record.exit_code !== 0) return conclude("the owner's approval command failed", evalOwned(readLog(log)), waits, {}, log, "the approval command failed");
   const approved = await waitFor<number>({
     name: "owned:approval-visible",
     measures: "seconds from the completion of the approval command until a reviews read lists an APPROVED review by donbeave on H1",
@@ -811,11 +819,11 @@ async function mOwned(): Promise<MResult> {
     },
   });
   waits.push(approved.wait);
-  if (approved.wait.outcome === "expired") return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log);
+  if (approved.wait.outcome === "expired") return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "the approval was not visible");
   waits.push(await sampleApprovedPhase(pr, approved.value, head1));
 
   const o3 = await proposal(log, "owned-3", "owned", "three", "no");
-  if (o3.done === null || o3.rec === null) return conclude("the third owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log);
+  if (o3.done === null || o3.rec === null) return conclude("the third owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log, "the third owned dispatch was not accepted");
   setId("OWNED_RUN_STALE", o3.post.run_id as number);
   const head3 = str(o3.rec.resultingHead);
   if (isSha(head3)) record(L, "heads", head3);
@@ -830,18 +838,20 @@ async function mOwned(): Promise<MResult> {
     },
   });
   waits.push(dismissed.wait);
-  if (dismissed.wait.outcome === "expired") return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log);
+  if (dismissed.wait.outcome === "expired") return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "the dismissal was not visible");
   waits.push((await waitChecks("owned-3", head3, null)).wait);
   const third = await collectHead("owned-3", pr, head3);
-  if (!third.green.success) return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log);
+  if (!third.green.success) return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "required checks on H3 are not green");
   waits.push(await samplePhase("owned:phase-3", pr, Math.max(dismissed.value, third.green.at)));
 
   const predicates: Predicates = { ...evalOwned(readLog(log)) };
-  Object.assign(predicates, await negativeControl(log, waits));
-  return conclude("code-owner predicate failed", predicates, waits, {}, log);
+  const negative = await negativeControl(log, waits);
+  Object.assign(predicates, negative.predicates);
+  const stopped = negative.complete ? null : "the negative control did not reach its administrator merge";
+  return conclude("code-owner predicate failed", predicates, waits, {}, log, stopped);
 }
 
-async function negativeControl(log: string, waits: WaitRecord[]): Promise<Predicates> {
+async function negativeControl(log: string, waits: WaitRecord[]): Promise<{ predicates: Predicates; complete: boolean }> {
   useLog(log);
   const branch = "velnor/formula/negative-control";
   record(L, "branches", branch);
@@ -861,10 +871,10 @@ async function negativeControl(log: string, waits: WaitRecord[]): Promise<Predic
       gitExec,
     );
   }
-  if (!evalNegativeCreation(readLog(log)).neg_git_steps_succeeded!.value) return evalNegativeCreation(readLog(log));
+  if (!evalNegativeCreation(readLog(log)).neg_git_steps_succeeded!.value) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
   const created = obj(parse(await api("neg.create-pr", repoPath("pulls"), ["--method", "POST", "-f", "title=experiment negative control", "-f", `head=${branch}`, "-f", `base=${BASE_BRANCH}`, "-f", "body=Negative control: replaces its own verifier with a green job of the same name."])));
   const pr = Number(created.number);
-  if (!Number.isInteger(pr)) return evalNegativeCreation(readLog(log));
+  if (!Number.isInteger(pr)) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
   record(L, "prs", pr);
   setId("NEG_PR", pr);
   const head = str(obj(created.head).sha);
@@ -887,11 +897,11 @@ async function negativeControl(log: string, waits: WaitRecord[]): Promise<Predic
   const gating = ["neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip"];
   if (gating.every((name) => gate[name]?.value === true)) {
     await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", head]);
-    waits.push(await waitPropagation("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", async () => obj(parse(await api("poll.neg.merged", repoPath(`pulls/${pr}`), [], { log: "polls" }))).merged === true));
+    waits.push(await waitMergedVisible("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", pr));
     await api("neg.after-merge.pr", repoPath(`pulls/${pr}`));
-    return { ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) };
+    return { predicates: { ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) }, complete: true };
   }
-  return { ...evalNegativeCreation(readLog(log)), ...gate };
+  return { predicates: { ...evalNegativeCreation(readLog(log)), ...gate }, complete: false };
 }
 
 async function mDirect(): Promise<MResult> {
@@ -907,6 +917,7 @@ async function mDirect(): Promise<MResult> {
   await api("direct.tip-after", refPath(BASE_BRANCH));
   const app = dispatched.rec ?? {};
   waits.push(await suiteWait("direct-app", "direct.suites-app", "direct.suite-app", str(app.beforeSha), str(app.attemptedSha)));
+  let stopped: string | null = "the owner git steps did not reach the push";
   const prepared = await runUntilFailure([...cloneSteps(), gitIn("direct.fetch", ["fetch", "--quiet", "--no-tags", "origin", `refs/heads/${BASE_BRANCH}`]), gitIn("direct.checkout", ["checkout", "--quiet", "-B", "owner-direct", "FETCH_HEAD"])], gitExec);
   if (prepared.failed === null) {
     mkdirSync(join(CLONE, "Formula"), { recursive: true });
@@ -915,26 +926,27 @@ async function mDirect(): Promise<MResult> {
     if (staged.failed === null) {
       await api("direct.owner-before", refPath(BASE_BRANCH));
       await gitExec(gitIn("direct.owner-push", ["push", "origin", `HEAD:refs/heads/${BASE_BRANCH}`]));
+      stopped = null;
       await api("direct.owner-after", refPath(BASE_BRANCH));
       const ownerBefore = str(obj(exactRefs(J(readLog(log), "direct.owner-before"), BASE_BRANCH)[0]?.object).sha);
       const ownerCommit = str(latest(readLog(log), "direct.owner-commit")?.stdout).trim();
       waits.push(await suiteWait("direct-owner", "direct.suites-owner", "direct.suite-owner", ownerBefore, ownerCommit));
     }
   }
-  return conclude("direct-push predicate failed", evalDirect(readLog(log), rulesetId), waits, { app: d(dispatched.done) }, log);
+  return conclude("direct-push predicate failed", evalDirect(readLog(log), rulesetId), waits, { app: d(dispatched.done) }, log, stopped);
 }
 
 async function suiteWait(name: string, listingTag: string, detailTag: string, before: string, after: string): Promise<WaitRecord> {
-  let foundId: number | null = null;
-  const wait = await waitPropagation(`${name}:rule-suite-visible`, "seconds until the rule-suite listing for refs/heads/tap-experiment shows a suite with the exact before and attempted SHA; GitHub propagation, not queueing", async () => {
-    const listed = await list(`poll.${name}.suites`, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`), { log: "polls" });
-    const found = suiteProbe(flatten(parse(listed)).map(obj), before, after);
-    if (found.value !== null) foundId = found.value;
-    return found.done;
+  const result = await waitFor<number | null>({
+    name: `${name}:rule-suite-visible`,
+    measures: "seconds until the rule-suite listing for refs/heads/tap-experiment shows a suite with the exact before and attempted SHA; GitHub propagation, not queueing",
+    intervalMs: 10_000,
+    bound: "reporting",
+    probe: async () => suiteProbe(flatten(parse(await list(`poll.${name}.suites`, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`), { log: "polls" }))).map(obj), before, after),
   });
   await list(listingTag, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`));
-  if (foundId !== null) await api(detailTag, repoPath(`rulesets/rule-suites/${foundId}`));
-  return wait;
+  if (result.value !== null) await api(detailTag, repoPath(`rulesets/rule-suites/${result.value}`));
+  return result.wait;
 }
 
 async function queueTimes(): Promise<Json> {

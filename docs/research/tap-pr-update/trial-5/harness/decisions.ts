@@ -54,6 +54,21 @@ export function approvalRequest(pr: number, head: string): string[] {
   return ["gh", "api", `repos/${REPO}/pulls/${pr}/reviews`, "--method", "POST", "-f", "event=APPROVE", "-f", `commit_id=${head}`, "-H", API_VERSION];
 }
 
+export function mergedProbe(rest: Obj): Probe<null> {
+  return { done: rest.merged === true, value: null, ended_by: "the pull request API reported merged" };
+}
+
+function runnerNeutral(contentBase64: string): string | null {
+  if (contentBase64 === "") return null;
+  return Buffer.from(contentBase64, "base64").toString("utf8").replace(/ubuntu-2[46]\.04/g, "ubuntu-RUNNER");
+}
+
+export function sameWorkflow(mainBase64: string, setupBase64: string): boolean {
+  const main = runnerNeutral(mainBase64.replace(/\s/g, ""));
+  const setup = runnerNeutral(setupBase64.replace(/\s/g, ""));
+  return main !== null && setup !== null && main === setup;
+}
+
 export function suiteProbe(suites: Obj[], before: string, after: string): Probe<number | null> {
   const suite = suites.find((entry) => entry.ref === "refs/heads/tap-experiment" && entry.before_sha === before && entry.after_sha === after);
   return { done: suite !== undefined, value: suite === undefined ? null : Number(suite.id) };
