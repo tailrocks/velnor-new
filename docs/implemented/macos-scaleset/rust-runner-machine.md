@@ -109,6 +109,14 @@ The host hashes its own `velnor-runner` (`VELNOR_RUNNER_BINARY`, default: next t
 
 The host store (the `Shared/velnor` folder of the macOS `Users` directory by default) holds only `host.lock`, the lock that allows one controller per store. It must be owned by the host user, closed to group and other and free of ACLs. It is not mounted into the machine. The startup sweep removes the trees earlier layouts left there: `bin`, `crates`, `tools`, `git`, `gen`, `cache`, `records`, `work`, `jit` and `trusted`. A symlink among them is unlinked, never followed.
 
+## Public repositories
+
+The host admits a public repository only when all of these hold: `--launch-mode rust-runner`, a job-authority policy for the connection, and `--source-policy-mode repository`. Any other combination is refused at `velnor-host connect` with a message that names the cause, before `host.toml` or the Keychain is touched.
+
+`connect` reads the visibility from GitHub with the token it is given and saves `repository_visibility = "public"` in the connection. A private connection saves no such key, and the visibility is not part of the connection identity, so running `connect` again for the same connection refreshes it without orphaning the journal. Every call that verifies the repository passes the saved visibility down, and a live repository whose visibility differs from it is refused. The startup then holds with `the repository visibility differs from the one saved at connect; run velnor-host connect again to refresh it` until `connect` is run again.
+
+Admitting a public repository does not admit a fork. A pull request whose head is in another repository launches nothing, on three independent layers: the source policy in `repository` mode refuses it (`fork_pull_request_denied`), the controller blocks it before it acquires the job, and the launch grant cannot give the trusted facts for it (see [Launch](#launch)).
+
 ## Launch
 
 `start_job` never runs the runner itself. It starts the sandbox of the runner as root, with the cleared environment of [Identity](#identity):
