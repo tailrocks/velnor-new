@@ -8,6 +8,7 @@ use toml::{Table, Value};
 use crate::error::ReleaseError;
 
 pub const ZIGBUILD_TOOLS: [&str; 2] = ["zig", "cargo-zigbuild"];
+const ACCEPTED_KEYS: [&str; 2] = ["zig", "aqua:rust-cross/cargo-zigbuild"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZigbuildTool {
@@ -94,29 +95,37 @@ fn task_tools(task: &str, mise_tomls: &[String]) -> Option<Table> {
                     .unwrap_or_default(),
             )
         })
-        .next_back()
+        .reduce(|mut merged, later| {
+            merged.extend(later);
+            merged
+        })
 }
 
 fn select(
     task: &str,
     listed: &Table,
     name: &'static str,
+    accepted: &str,
 ) -> Result<ZigbuildTool, ZigbuildToolsError> {
-    let mut named = listed
+    let named: Vec<_> = listed
         .iter()
-        .filter(|(key, _)| key.rsplit(['/', ':']).next() == Some(name));
-    let (key, value) = named
-        .next()
-        .ok_or_else(|| ZigbuildToolsError::ToolMissing {
-            task: task.to_owned(),
-            tool: name,
-        })?;
-    if named.next().is_some() {
-        return Err(ZigbuildToolsError::ToolRepeated {
-            task: task.to_owned(),
-            tool: name,
-        });
-    }
+        .filter(|(key, _)| key.rsplit(['/', ':']).next() == Some(name))
+        .collect();
+    let (key, value) = match named.as_slice() {
+        [(key, value)] if key.as_str() == accepted => (key.as_str(), value),
+        [] | [_] => {
+            return Err(ZigbuildToolsError::ToolMissing {
+                task: task.to_owned(),
+                tool: name,
+            });
+        }
+        _ => {
+            return Err(ZigbuildToolsError::ToolRepeated {
+                task: task.to_owned(),
+                tool: name,
+            });
+        }
+    };
     let version = value
         .as_str()
         .filter(|version| is_exact_version(version))
@@ -127,7 +136,7 @@ fn select(
         })?;
     Ok(ZigbuildTool {
         name,
-        key: key.clone(),
+        key: key.to_owned(),
         version: version.to_owned(),
     })
 }
@@ -141,8 +150,8 @@ impl ZigbuildTools {
         Ok(Self {
             task: task.to_owned(),
             tools: [
-                select(task, &listed, ZIGBUILD_TOOLS[0])?,
-                select(task, &listed, ZIGBUILD_TOOLS[1])?,
+                select(task, &listed, ZIGBUILD_TOOLS[0], ACCEPTED_KEYS[0])?,
+                select(task, &listed, ZIGBUILD_TOOLS[1], ACCEPTED_KEYS[1])?,
             ],
         })
     }

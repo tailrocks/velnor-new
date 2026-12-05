@@ -6,6 +6,15 @@ use velnor_model::{MisePlatform, RepoFacts, ToolPin, ToolRequest};
 use velnor_release::{ReleasePlan, ZIGBUILD_TOOLS, is_exact_version};
 use velnor_rust::{check_prebuilt_on, selected_pin};
 
+fn applicable<'a>(
+    pin: &'a ToolPin,
+    platform: MisePlatform<'a>,
+) -> impl Iterator<Item = &'a ToolRequest> {
+    pin.requested
+        .iter()
+        .filter(move |request| request.applies_on(platform))
+}
+
 pub(crate) fn pins<'a>(
     facts: &'a RepoFacts,
     tool: &str,
@@ -17,10 +26,7 @@ pub(crate) fn pins<'a>(
         .iter()
         .filter(|(key, pin)| {
             key.rsplit(['/', ':']).next() == Some(tool)
-                && pin
-                    .requested
-                    .iter()
-                    .any(|request| request.applies_on(platform))
+                && applicable(pin, platform).next().is_some()
         })
         .map(|(_, pin)| pin)
         .collect()
@@ -28,22 +34,7 @@ pub(crate) fn pins<'a>(
 
 fn locked_with_checksum(pin: &ToolPin, platform: MisePlatform<'_>) -> bool {
     let key = platform.lock_key();
-    let requests: Vec<_> = pin
-        .requested
-        .iter()
-        .filter(|request| request.applies_on(platform))
-        .collect();
-    let satisfies = |request: &ToolRequest, version: &str| {
-        if is_exact_version(&request.version) {
-            request.version == version
-        } else {
-            request.version == "latest"
-                || request.version == version
-                || version
-                    .strip_prefix(request.version.as_str())
-                    .is_some_and(|rest| rest.starts_with('.'))
-        }
-    };
+    let requests: Vec<_> = applicable(pin, platform).collect();
     pin.locked_on(platform).is_ok_and(|rows| {
         !rows.is_empty()
             && rows.iter().all(|row| {
@@ -51,11 +42,10 @@ fn locked_with_checksum(pin: &ToolPin, platform: MisePlatform<'_>) -> bool {
                     && row.checksummed.contains(&key)
                     && requests
                         .iter()
-                        .any(|request| satisfies(request, &row.version))
+                        .any(|request| request.version == row.version)
             })
             && requests
                 .iter()
-                .filter(|request| is_exact_version(&request.version))
                 .all(|request| rows.iter().any(|row| row.version == request.version))
     })
 }
@@ -86,6 +76,17 @@ pub(crate) fn check_release_tools(
             let found = selected
                 .get(index)
                 .map_or_else(|| pins(facts, tool, platform), |pin| vec![pin]);
+            if let Some(request) = found
+                .iter()
+                .flat_map(|pin| applicable(pin, platform))
+                .find(|request| !is_exact_version(&request.version))
+            {
+                return Err(GenerateError::ReleaseToolVersionNotExact {
+                    tool,
+                    runner,
+                    version: request.version.clone(),
+                });
+            }
             if found.is_empty() || !found.iter().all(|pin| locked_with_checksum(pin, platform)) {
                 return Err(GenerateError::ReleaseToolMissing { tool, runner });
             }

@@ -35,7 +35,7 @@ fn invokes_velnor_ci(line: &str) -> bool {
     line.contains("velnor-ci") || line.contains("VELNOR_EXEC")
 }
 
-fn workflow_carries_test_only_flag(text: &str) -> bool {
+fn text_carries_test_only_flag(text: &str) -> bool {
     text.lines()
         .any(|line| TEST_ONLY_FLAGS.iter().any(|flag| has_flag_token(line, flag)))
 }
@@ -47,22 +47,17 @@ fn source_carries_test_only_flag(text: &str) -> bool {
 }
 
 fn carries_test_only_flag(path: &Path, text: &str) -> bool {
-    if is_workflow_yaml(path) {
-        workflow_carries_test_only_flag(text)
-    } else {
+    if path.extension().is_some_and(|extension| extension == "rs") {
         source_carries_test_only_flag(text)
+    } else {
+        text_carries_test_only_flag(text)
     }
-}
-
-fn is_workflow_yaml(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    text.contains(".github/workflows/") && (text.ends_with(".yml") || text.ends_with(".yaml"))
 }
 
 fn leaks<'a>(texts: impl IntoIterator<Item = (String, &'a str)>) -> Vec<String> {
     texts
         .into_iter()
-        .filter(|(_, text)| workflow_carries_test_only_flag(text))
+        .filter(|(_, text)| text_carries_test_only_flag(text))
         .map(|(origin, _)| origin)
         .collect()
 }
@@ -76,6 +71,8 @@ fn files_below(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> 
             let kind = entry.file_type()?;
             if kind.is_dir() {
                 pending.push(entry.path());
+            } else if kind.is_symlink() {
+                return Err(format!("{} is a symbolic link", entry.path().display()).into());
             } else if kind.is_file() {
                 found.push(entry.path());
             }
@@ -88,24 +85,24 @@ fn files_below(root: &Path) -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> 
 #[test]
 fn a_workflow_carries_a_test_only_flag_wherever_the_token_stands() {
     for flag in TEST_ONLY_FLAGS {
-        assert!(workflow_carries_test_only_flag(&format!("        run: velnor-ci fetch {flag} /tmp")));
-        assert!(workflow_carries_test_only_flag(&format!(
+        assert!(text_carries_test_only_flag(&format!("        run: velnor-ci fetch {flag} /tmp")));
+        assert!(text_carries_test_only_flag(&format!(
             "        run: \"$VELNOR_CI_BIN\" fetch {flag} /tmp"
         )));
-        assert!(workflow_carries_test_only_flag(&format!(
+        assert!(text_carries_test_only_flag(&format!(
             "        run: \"$VELNOR_HELPER\" fetch {flag} /tmp"
         )));
-        assert!(workflow_carries_test_only_flag(&format!(
+        assert!(text_carries_test_only_flag(&format!(
             "        run: velnor-ci fetch \\\n          {flag} \"$X\""
         )));
-        assert!(!workflow_carries_test_only_flag(&format!(
+        assert!(!text_carries_test_only_flag(&format!(
             "        run: velnor-ci fetch {flag}-dir /tmp"
         )));
-        assert!(!workflow_carries_test_only_flag(&format!(
+        assert!(!text_carries_test_only_flag(&format!(
             "        run: velnor-ci fetch x{flag} /tmp"
         )));
     }
-    assert!(!workflow_carries_test_only_flag(
+    assert!(!text_carries_test_only_flag(
         "useradd --no-create-home --home-dir {HOME} velnor-job"
     ));
 }
