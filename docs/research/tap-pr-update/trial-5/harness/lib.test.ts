@@ -176,6 +176,28 @@ describe("wait bounds", () => {
   });
 });
 
+describe("plan and amendments", () => {
+  const amendments = readFileSync(new URL("../amendments.md", import.meta.url), "utf8");
+
+  test("the plan states only current rules: no dated change log and no change-specific issue link", () => {
+    expect(plan).not.toContain("Preregistration amendment");
+    expect(plan).not.toMatch(/issues\/3486|issue 3486|issues\/3501/);
+    expect(plan).not.toMatch(/\bDate: 20\d\d-\d\d-\d\d/);
+  });
+
+  test("the plan points to each trial's amendments file with one evergreen sentence", () => {
+    expect(plan).toContain("trial-<n>/amendments.md");
+  });
+
+  test("the trial-5 amendments file keeps the dated change log with the source issue and every changed predicate", () => {
+    expect(amendments).toContain("https://github.com/tailrocks/velnor-new/issues/3486");
+    expect(amendments).toMatch(/Date: 2026-12-0\d/);
+    for (const predicate of ["norm_equal", "same_base", "both_clean", "owned_request_disabled", "t2_approval_bound_to_h1", "measurement_complete"]) expect(amendments).toContain(predicate);
+    expect(amendments).toContain("issues/3501");
+    expect(amendments).toContain("ubuntu-26.04");
+  });
+});
+
 describe("timeline query", () => {
   test("equals the plan's query without whitespace, and asks for review requests instead of reviewDecision", () => {
     const start = plan.indexOf("-f query='\n") + "-f query='\n".length;

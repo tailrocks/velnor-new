@@ -26,11 +26,12 @@ export function stripWait(entry: Obj): Obj {
   return rest;
 }
 
-export function finish(reason: string, planned: Predicates, waits: WaitRecord[], extra: Obj, commands: Json, stoppedAt: string | null): MResult {
+export function finish(reason: string, planned: Predicates, waits: WaitRecord[], extra: Obj, commands: Json, stoppedAt: string | null, dispatchWaits: WaitRecord[] = []): MResult {
   const predicates: Predicates = { ...planned, measurement_complete: pred("every planned step of the measurement ran; an early return names the step it stopped at", stoppedAt === null ? [] : [stoppedAt], stoppedAt === null) };
-  const expired = waits.filter((wait) => wait.outcome === "expired");
+  const expiredDispatch = dispatchWaits.filter((wait) => wait.outcome === "expired");
+  const expired = [...expiredDispatch, ...waits.filter((wait) => wait.outcome === "expired")];
   const failed = failedNames(predicates);
-  const observed: Obj = { ...extra, predicates: predicates as unknown as Json, waits: waits as unknown as Json, evaluated_at: now(), commands };
+  const observed: Obj = { ...extra, predicates: predicates as unknown as Json, waits: waits as unknown as Json, expired_dispatch_waits: expiredDispatch.map((wait) => wait.name), evaluated_at: now(), commands };
   if (failed.length === 0 && expired.length === 0 && allTrue(predicates)) return { status: "pass", observed };
   const parts: string[] = [];
   if (failed.length > 0) parts.push(`${reason}: ${failed.join(", ")}`);

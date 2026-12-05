@@ -121,6 +121,23 @@ describe("failed measurement reporting", () => {
   });
 });
 
+describe("expired dispatch wait of a measurement", () => {
+  test("fails the measurement even when every predicate is true and every later read looks complete", () => {
+    const dispatchWait = { ...wait("dispatch-run:fresh", "expired", 21601), bound: "queue" as const, bound_seconds: 21600 };
+    const result = finish("fresh proposal predicate failed", { a: predicate(true) }, [wait("fresh:merge")], {}, null, null, [dispatchWait]);
+    expect(result.status).toBe("fail");
+    expect(result.reason).toBe("expired waits: dispatch-run:fresh (21600 seconds)");
+    expect(result.observed.expired_dispatch_waits).toEqual(["dispatch-run:fresh"]);
+    expect(JSON.stringify(result.observed.waits)).not.toContain("dispatch-run:fresh");
+  });
+
+  test("a satisfied dispatch wait changes nothing", () => {
+    const result = finish("x", { a: predicate(true) }, [], {}, null, null, [wait("dispatch-run:fresh")]);
+    expect(result.status).toBe("pass");
+    expect(result.observed.expired_dispatch_waits).toEqual([]);
+  });
+});
+
 describe("measurement completion", () => {
   test("a measurement whose steps all ran records measurement_complete true and passes", () => {
     const result = finish("x", { a: predicate(true) }, [], {}, null, null);

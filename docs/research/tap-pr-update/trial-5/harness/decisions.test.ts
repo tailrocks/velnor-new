@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
-import type { Obj } from "./lib.ts";
+import { bothCleanProbe, checksProbe, confirmTerminal, createBaseBranch, nextStop, refInventory, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 const NOW = Date.parse("2026-12-06T01:00:00Z");
 const ago = (seconds: number): string => new Date(NOW - seconds * 1000).toISOString();
@@ -156,6 +156,136 @@ describe("installed workflow comparison", () => {
     expect(sameWorkflow(b64(setup.replace("steps: []", "steps: [x]")), b64(setup))).toBe(false);
     expect(sameWorkflow(b64(setup.replace("ubuntu-24.04", "ubuntu-latest")), b64(setup))).toBe(false);
     expect(sameWorkflow("", b64(setup))).toBe(false);
+  });
+});
+
+describe("collision inventory", () => {
+  const record = (stdout: string, exit = 0): CommandRecord => ({ tag: "t", at: "t", finished_at: "t", argv: [], exit_code: exit, stdout, stderr: "" });
+  const ref = (name: string): Obj => ({ ref: `refs/heads/${name}`, object: { sha: "a".repeat(40) } });
+
+  test("an empty list read with exit 0 is an inventory with no ref", () => {
+    expect(refInventory(record("[]"), "tap-experiment")).toEqual({ ok: true, refs: [] });
+  });
+
+  test("a list with the exact ref is an inventory that holds it, and a prefix match is not the branch", () => {
+    const found = refInventory(record(JSON.stringify([ref("tap-experiment"), ref("tap-experiment-2")])), "tap-experiment");
+    expect(found).toEqual({ ok: true, refs: [ref("tap-experiment")] });
+  });
+
+  test("an error response never reads as an empty list", () => {
+    expect(refInventory(record('{"message":"Bad credentials","status":"401"}', 1), "tap-experiment").ok).toBe(false);
+    expect(refInventory(record('{"message":"Server Error"}', 1), "tap-experiment").ok).toBe(false);
+    expect(refInventory(record("", 1), "tap-experiment").ok).toBe(false);
+  });
+
+  test("an object or text response with exit 0 is not an inventory either", () => {
+    expect(refInventory(record('{"message":"Not Found"}'), "tap-experiment").ok).toBe(false);
+    expect(refInventory(record("not json"), "tap-experiment").ok).toBe(false);
+    expect(refInventory(record(""), "tap-experiment").ok).toBe(false);
+  });
+
+  test("a list of non-objects is not an inventory", () => {
+    expect(refInventory(record("[1,2]"), "tap-experiment").ok).toBe(false);
+  });
+});
+
+describe("base branch creation", () => {
+  const record = (exit: number): CommandRecord => ({ tag: "t", at: "t", finished_at: "t", argv: [], exit_code: exit, stdout: "", stderr: "" });
+
+  test("a failed creation records nothing for cleanup, so a pre-existing branch is never deleted", async () => {
+    let recorded = 0;
+    const created = await createBaseBranch(async () => record(1), () => void (recorded += 1));
+    expect(created).toBe(false);
+    expect(recorded).toBe(0);
+  });
+
+  test("a successful creation records the branch once", async () => {
+    let recorded = 0;
+    const created = await createBaseBranch(async () => record(0), () => void (recorded += 1));
+    expect(created).toBe(true);
+    expect(recorded).toBe(1);
+  });
+});
+
+describe("advancing the measurement chain", () => {
+  const steps = (outcome: "satisfied" | "expired", accepted = true): Record<string, Json> => ({ "post:fresh": { accepted, http_status: 200 }, "done:fresh": { status: "completed", wait: { name: "w", outcome } as unknown as Json } });
+
+  test("the chain stops at measurement 2 as soon as a dispatch wait expired", () => {
+    expect(nextStop(null, steps("expired"))).toBe(2);
+  });
+
+  test("a satisfied dispatch wait does not stop the chain", () => {
+    expect(nextStop(null, steps("satisfied"))).toBeNull();
+  });
+
+  test("an earlier stop is kept", () => {
+    expect(nextStop(5, steps("expired"))).toBe(5);
+  });
+});
+
+describe("cancellation confirmation", () => {
+  function fake(completesAfterSeconds: number, readMs = 4000) {
+    let t = 0;
+    const calls = { read: 0, cancel: 0, force: 0 };
+    const clock = { now: () => t, sleep: async (ms: number) => void (t += ms) };
+    const io = {
+      id: 7,
+      clock,
+      read: async (): Promise<Obj> => {
+        calls.read += 1;
+        t += readMs;
+        return { status: t / 1000 >= completesAfterSeconds ? "completed" : "in_progress" };
+      },
+      cancel: async () => void (calls.cancel += 1),
+      forceCancel: async () => void (calls.force += 1),
+    };
+    return { io, calls };
+  }
+
+  test("a run that is already terminal needs no cancel and records no wait", async () => {
+    const { io, calls } = fake(0);
+    const result = await confirmTerminal(io);
+    expect(result.state.status).toBe("completed");
+    expect(result.waits).toEqual([]);
+    expect(calls.cancel).toBe(0);
+  });
+
+  test("a run that completes inside 120 seconds of fake time satisfies the cancel wait", async () => {
+    const { io, calls } = fake(60);
+    const result = await confirmTerminal(io);
+    expect(result.waits.map((wait) => [wait.name, wait.outcome, wait.bound])).toEqual([["cleanup:cancel:7", "satisfied", "cancel_confirm"]]);
+    expect(calls.force).toBe(0);
+  });
+
+  test("a run that completes after 120 seconds of fake time expires the cancel wait even though it later reports completed", async () => {
+    const { io, calls } = fake(131);
+    const result = await confirmTerminal(io);
+    expect(result.waits[0]!.name).toBe("cleanup:cancel:7");
+    expect(result.waits[0]!.outcome).toBe("expired");
+    expect(result.waits[0]!.bound_seconds).toBe(120);
+    expect(calls.force).toBe(1);
+    expect(result.waits[1]!.name).toBe("cleanup:force-cancel:7");
+    expect(result.waits[1]!.outcome).toBe("satisfied");
+    expect(result.state.status).toBe("completed");
+  });
+
+  test("a run that never completes expires both waits, each by elapsed time and not by attempt count", async () => {
+    const { io, calls } = fake(1_000_000);
+    const result = await confirmTerminal(io);
+    expect(result.waits.map((wait) => wait.outcome)).toEqual(["expired", "expired"]);
+    expect(result.state.status).toBe("in_progress");
+    for (const entry of result.waits) {
+      expect(entry.waited_seconds).toBeGreaterThanOrEqual(120);
+      expect(entry.waited_seconds).toBeLessThanOrEqual(125);
+    }
+    expect(calls.force).toBe(1);
+  });
+
+  test("slow reads cannot stretch the bound: 30 second reads allow far fewer than 24 attempts", async () => {
+    const { io, calls } = fake(1_000_000, 30_000);
+    const result = await confirmTerminal(io);
+    expect(result.waits.map((entry) => entry.outcome)).toEqual(["expired", "expired"]);
+    expect(calls.read).toBeLessThanOrEqual(12);
   });
 });
 

@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, J, latest, normPolicy, pagesOf, parseDispatch, parseRecord, requiredGreen } from "./evaluate.ts";
+import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC, expectedReadback, failedNames, J, latest, normPolicy, parseDispatch, parseRecord, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "./evaluate-controls.ts";
-import { approvalRequest, approvedPhaseProbe, approveWhenAllowed, bothCleanProbe, checksProbe, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
-import { evalOwned } from "./evaluate-owned.ts";
-import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, fail, finish, stripWait, summarize } from "./report.ts";
+import { approvalRequest, confirmTerminal, createBaseBranch, nextStop, refInventory, approvedPhaseProbe, bothCleanProbe, checksProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, suiteProbe } from "./decisions.ts";
+import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, fail, finish, measurementOfDispatch, stripWait, summarize } from "./report.ts";
+import { runOwned } from "./owned.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
 import {
   API_VERSION,
@@ -63,10 +63,6 @@ const HEARTBEAT_FRESH_MS = 90_000;
 
 let L: Ledger = loadLedger();
 
-function exactRefs(value: Json, branch: string): Obj[] {
-  return arr(value).map(obj).filter((entry) => entry.ref === `refs/heads/${branch}`);
-}
-
 function setId(key: string, value: string | number): void {
   const ids = obj(L.intents.ids) as Record<string, Json>;
   ids[key] = value;
@@ -79,18 +75,31 @@ function commandsOf(log: string): Json {
 }
 
 export async function capture(prefix: string): Promise<Obj> {
-  const repo = obj(parse(await api(`${prefix}.repo`, `repos/${REPO}`)));
-  const actions = obj(parse(await api(`${prefix}.actions-permissions`, repoPath("actions/permissions"))));
-  const rulesets = flatten(parse(await list(`${prefix}.rulesets`, repoPath("rulesets?per_page=100")))).map(obj);
+  const unreadable: string[] = [];
+  const checked = (rec: CommandRecord): CommandRecord => {
+    if (rec.exit_code !== 0) unreadable.push(`${rec.tag} exited ${rec.exit_code}`);
+    return rec;
+  };
+  const repo = obj(parse(checked(await api(`${prefix}.repo`, `repos/${REPO}`))));
+  const actions = obj(parse(checked(await api(`${prefix}.actions-permissions`, repoPath("actions/permissions")))));
+  const rulesets = flatten(parse(checked(await list(`${prefix}.rulesets`, repoPath("rulesets?per_page=100"))))).map(obj);
   const inventory: Json[] = [];
   for (const entry of rulesets) {
-    const detail = parse(await api(`${prefix}.ruleset.${String(entry.id)}`, repoPath(`rulesets/${String(entry.id)}`)));
+    const detail = parse(checked(await api(`${prefix}.ruleset.${String(entry.id)}`, repoPath(`rulesets/${String(entry.id)}`))));
     inventory.push({ id: entry.id as Json, ...(normPolicy(detail) as Obj) });
   }
-  const pulls = flatten(parse(await list(`${prefix}.open-pulls`, repoPath("pulls?state=open&per_page=100")))).map(obj);
+  const pulls = flatten(parse(checked(await list(`${prefix}.open-pulls`, repoPath("pulls?state=open&per_page=100"))))).map(obj);
   const refs: Obj = {};
-  for (const branch of PLANNED_BRANCHES) refs[branch] = exactRefs(parse(await api(`${prefix}.refs.${branch}`, refPath(branch))), branch);
+  for (const branch of PLANNED_BRANCHES) {
+    const found = refInventory(await api(`${prefix}.refs.${branch}`, refPath(branch)), branch);
+    if (found.ok) refs[branch] = found.refs;
+    else {
+      unreadable.push(found.reason);
+      refs[branch] = [];
+    }
+  }
   return {
+    unreadable,
     settings: {
       allow_auto_merge: repo.allow_auto_merge as Json,
       default_branch: repo.default_branch as Json,
@@ -155,6 +164,7 @@ async function preflight(): Promise<{ status: "pass" | "fail"; reasons: string[]
     inflight[status] = obj(parse(await api(`preflight.inflight-${status}`, repoPath(`actions/workflows/tap-experiment.yml/runs?status=${status}&per_page=100`)))).total_count as Json;
   }
   const before = await capture("before");
+  for (const reason of arr(before.unreadable)) reasons.push(`the lab inventory could not be read, so no collision check passed: ${str(reason)}`);
   const experimentPulls = arr(before.open_pull_requests).map(obj).filter((pull) => pull.base === BASE_BRANCH || pull.head === BASE_BRANCH || str(pull.head).startsWith("velnor/formula/"));
   const refs = obj(before.experiment_refs);
   const rulesetNames = arr(before.rulesets).map((entry) => str(obj(entry).name));
@@ -205,35 +215,31 @@ async function cleanup(logName: string): Promise<Obj> {
   const ledger = loadLedger();
   const startedAt = now();
   const actions: Json[] = [];
+  const unreadable: string[] = [];
+  const readable = (rec: CommandRecord): CommandRecord => {
+    if (rec.exit_code !== 0) unreadable.push(`${rec.tag} exited ${rec.exit_code}`);
+    return rec;
+  };
+  const cancelWaits: WaitRecord[] = [];
   const runIds = new Set<number>(ledger.created.runs);
   for (const head of ledger.created.heads) {
-    const listed = await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`));
+    const listed = readable(await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`)));
     for (const entry of flattenKey(parse(listed), "workflow_runs")) runIds.add(Number(entry.id));
   }
   const runStates: Json[] = [];
   for (const id of [...runIds].sort((a, b) => a - b)) {
-    let state = obj(parse(await api(`cleanup.run.${id}`, repoPath(`actions/runs/${id}`))));
-    if (state.status !== "completed") {
-      const cancel = await api(`cleanup.cancel.${id}`, repoPath(`actions/runs/${id}/cancel`), ["--method", "POST"]);
-      actions.push({ action: "cancel run", id, exit_code: cancel.exit_code });
-      for (let attempt = 0; attempt < WAIT_BOUNDS.cancel_confirm.seconds / 5 && state.status !== "completed"; attempt++) {
-        await sleep(5_000);
-        state = obj(parse(await api(`cleanup.run-after-cancel.${id}`, repoPath(`actions/runs/${id}`))));
-      }
-      if (state.status !== "completed") {
-        const force = await api(`cleanup.force-cancel.${id}`, repoPath(`actions/runs/${id}/force-cancel`), ["--method", "POST"]);
-        actions.push({ action: "force-cancel run", id, exit_code: force.exit_code });
-        for (let attempt = 0; attempt < WAIT_BOUNDS.cancel_confirm.seconds / 5 && state.status !== "completed"; attempt++) {
-          await sleep(5_000);
-          state = obj(parse(await api(`cleanup.run-after-force.${id}`, repoPath(`actions/runs/${id}`))));
-        }
-      }
-    }
-    runStates.push({ id, status: state.status as Json, conclusion: state.conclusion as Json });
+    const confirmed = await confirmTerminal({
+      id,
+      read: async () => obj(parse(await api(`cleanup.run.${id}`, repoPath(`actions/runs/${id}`)))),
+      cancel: async () => actions.push({ action: "cancel run", id, exit_code: (await api(`cleanup.cancel.${id}`, repoPath(`actions/runs/${id}/cancel`), ["--method", "POST"])).exit_code }),
+      forceCancel: async () => actions.push({ action: "force-cancel run", id, exit_code: (await api(`cleanup.force-cancel.${id}`, repoPath(`actions/runs/${id}/force-cancel`), ["--method", "POST"])).exit_code }),
+    });
+    cancelWaits.push(...confirmed.waits);
+    runStates.push({ id, status: confirmed.state.status as Json, conclusion: confirmed.state.conclusion as Json });
   }
   const recordedBranches = new Set(ledger.created.branches);
   const prNumbers = new Set<number>(ledger.created.prs);
-  const open = flatten(parse(await list("cleanup.open-pulls", repoPath("pulls?state=open&per_page=100")))).map(obj);
+  const open = flatten(parse(readable(await list("cleanup.open-pulls", repoPath("pulls?state=open&per_page=100"))))).map(obj);
   for (const pull of open) if (recordedBranches.has(str(obj(pull.head).ref)) && obj(pull.base).ref === BASE_BRANCH) prNumbers.add(Number(pull.number));
   const prStates: Json[] = [];
   for (const number of [...prNumbers].sort((a, b) => a - b)) {
@@ -247,7 +253,7 @@ async function cleanup(logName: string): Promise<Obj> {
   }
   let rulesetId = ledger.created.ruleset;
   if (rulesetId === null && ledger.created.ruleset_intent) {
-    const found = flatten(parse(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100")))).map(obj).filter((entry) => entry.name === "tap-experiment");
+    const found = flatten(parse(readable(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100"))))).map(obj).filter((entry) => entry.name === "tap-experiment");
     if (found.length === 1) rulesetId = Number(found[0]!.id);
   }
   let rulesetDeleted = false;
@@ -257,21 +263,29 @@ async function cleanup(logName: string): Promise<Obj> {
       const removed = await api(`cleanup.delete-ruleset.${rulesetId}`, repoPath(`rulesets/${rulesetId}`), ["--method", "DELETE"]);
       actions.push({ action: "delete ruleset", id: rulesetId, exit_code: removed.exit_code });
     }
-    const after = flatten(parse(await list("cleanup.rulesets-after", repoPath("rulesets?per_page=100")))).map(obj);
-    rulesetDeleted = !after.some((entry) => entry.id === rulesetId);
+    const afterList = readable(await list("cleanup.rulesets-after", repoPath("rulesets?per_page=100")));
+    rulesetDeleted = afterList.exit_code === 0 && !flatten(parse(afterList)).map(obj).some((entry) => entry.id === rulesetId);
   } else {
     rulesetDeleted = true;
   }
   const orderedBranches = [...ledger.created.branches].sort((a, b) => Number(a === BASE_BRANCH) - Number(b === BASE_BRANCH));
   for (const branch of orderedBranches) {
-    const found = exactRefs(parse(await api(`cleanup.refs.${branch}`, refPath(branch))), branch);
-    if (found.length > 0) {
+    const found = refInventory(await api(`cleanup.refs.${branch}`, refPath(branch)), branch);
+    if (!found.ok) {
+      unreadable.push(found.reason);
+      continue;
+    }
+    if (found.refs.length > 0) {
       const removed = await api(`cleanup.delete-ref.${branch}`, repoPath(`git/refs/heads/${branch}`), ["--method", "DELETE"]);
       actions.push({ action: "delete branch", branch, exit_code: removed.exit_code });
     }
   }
   const remaining: Json[] = [];
-  for (const branch of orderedBranches) remaining.push(...exactRefs(parse(await api(`cleanup.refs-after.${branch}`, refPath(branch))), branch));
+  for (const branch of orderedBranches) {
+    const found = refInventory(await api(`cleanup.refs-after.${branch}`, refPath(branch)), branch);
+    if (found.ok) remaining.push(...found.refs);
+    else unreadable.push(found.reason);
+  }
   let restored: Json = null;
   if (ledger.created.auto_merge_intent && ledger.original.allow_auto_merge !== null) {
     const restore = await api("cleanup.restore-auto-merge", `repos/${REPO}`, ["--method", "PATCH", "-F", `allow_auto_merge=${String(ledger.original.allow_auto_merge)}`]);
@@ -279,6 +293,7 @@ async function cleanup(logName: string): Promise<Obj> {
     restored = obj(parse(await api("cleanup.repo-after-restore", `repos/${REPO}`))).allow_auto_merge as Json;
   }
   const after = await capture("cleanup.after");
+  unreadable.push(...arr(after.unreadable).map(str));
   const compared = ledger.original.projection !== null;
   const projectionsEqual = compared ? same(ledger.original.projection, projectionOf(after)) : null;
   return {
@@ -288,6 +303,8 @@ async function cleanup(logName: string): Promise<Obj> {
     created: { ruleset: ledger.created.ruleset, branches: ledger.created.branches, prs: [...prNumbers].sort((a, b) => a - b), runs: [...runIds].sort((a, b) => a - b), heads: ledger.created.heads },
     actions,
     runs: runStates,
+    waits: cancelWaits as unknown as Json,
+    unreadable,
     runs_terminal: runStates.every((entry) => obj(entry).status === "completed"),
     pull_requests: prStates,
     prs_not_open: prStates.every((entry) => obj(entry).state === "closed"),
@@ -304,7 +321,8 @@ async function cleanup(logName: string): Promise<Obj> {
 }
 
 function cleanupOk(result: Obj): boolean {
-  return result.runs_terminal === true && result.prs_not_open === true && result.ruleset_deleted === true && arr(result.remaining_recorded_refs).length === 0 && (result.projection_compared === false || result.projections_equal === true);
+  const waits = arr(result.waits).map(obj);
+  return result.runs_terminal === true && result.prs_not_open === true && result.ruleset_deleted === true && arr(result.remaining_recorded_refs).length === 0 && arr(result.unreadable).length === 0 && waits.every((wait) => wait.outcome === "satisfied") && (result.projection_compared === false || result.projections_equal === true);
 }
 
 function dispatchArgv(c: string, p: string, a: string): string[] {
@@ -446,8 +464,16 @@ function d(entry: Obj | null): Json {
   return entry === null ? null : stripWait(entry);
 }
 
+const MEASUREMENT_OF_LOG: Record<string, number> = { fresh: 3, rerun: 4, strict: 5, owned: 6, direct: 7 };
+
+function dispatchWaitsOf(log: string): WaitRecord[] {
+  return Object.keys(L.steps)
+    .filter((key) => key.startsWith("done:") && measurementOfDispatch(key.slice(5)) === MEASUREMENT_OF_LOG[log])
+    .map((key) => obj(obj(L.steps[key]).wait) as unknown as WaitRecord);
+}
+
 function conclude(reason: string, predicates: Predicates, waits: WaitRecord[], extra: Obj, log: string, stoppedAt: string | null): MResult {
-  return finish(reason, predicates, waits, extra, commandsOf(log), stoppedAt);
+  return finish(reason, predicates, waits, extra, commandsOf(log), stoppedAt, dispatchWaitsOf(log));
 }
 
 async function setup(before: Obj): Promise<{ ruleset: MResult; branchRules: MeasurementFile }> {
@@ -456,18 +482,23 @@ async function setup(before: Obj): Promise<{ ruleset: MResult; branchRules: Meas
   L.original.allow_auto_merge = obj(before.settings).allow_auto_merge as boolean;
   L.original.projection = projectionOf(before);
   saveLedger(L);
-  await step(L, "setup:auto-merge", async () => {
+  const stopped = (reason: string): { ruleset: MResult; branchRules: MeasurementFile } => ({ ruleset: fail(reason, { commands: commandsOf("setup") }), branchRules: { status: "not_run", reason, observed: null } });
+  const autoMerge = await step(L, "setup:auto-merge", async () => {
     L.created.auto_merge_intent = true;
     saveLedger(L);
     const patched = await api("setup.allow-auto-merge", `repos/${REPO}`, ["--method", "PATCH", "-F", "allow_auto_merge=true"]);
     return { exit_code: patched.exit_code };
   });
-  await step(L, "setup:ref", async () => {
-    record(L, "branches", BASE_BRANCH);
-    const created = await api("setup.create-ref", repoPath("git/refs"), ["--method", "POST", "-f", `ref=refs/heads/${BASE_BRANCH}`, "-f", `sha=${SETUP_SHA}`]);
-    return { exit_code: created.exit_code };
+  if (autoMerge.exit_code !== 0) return stopped("allow_auto_merge could not be enabled");
+  const ref = await step(L, "setup:ref", async () => {
+    const created = await createBaseBranch(
+      () => api("setup.create-ref", repoPath("git/refs"), ["--method", "POST", "-f", `ref=refs/heads/${BASE_BRANCH}`, "-f", `sha=${SETUP_SHA}`]),
+      () => record(L, "branches", BASE_BRANCH),
+    );
+    return { exit_code: created ? 0 : 1 };
   });
-  await step(L, "setup:codeowners", async () => {
+  if (ref.exit_code !== 0) return stopped(`the ${BASE_BRANCH} branch could not be created, so nothing about it is recorded for cleanup`);
+  const owners = await step(L, "setup:codeowners", async () => {
     const content = Buffer.from("/.github/ @donbeave\n/CODEOWNERS @donbeave\n").toString("base64");
     const put = await api("setup.codeowners", repoPath("contents/CODEOWNERS"), [
       "--method",
@@ -489,6 +520,7 @@ async function setup(before: Obj): Promise<{ ruleset: MResult; branchRules: Meas
     ]);
     return { exit_code: put.exit_code };
   });
+  if (owners.exit_code !== 0) return stopped("the CODEOWNERS file could not be added to the branch");
   const created = await step(L, "setup:ruleset", async () => {
     L.created.ruleset_intent = true;
     saveLedger(L);
@@ -783,72 +815,25 @@ async function mOwned(): Promise<MResult> {
   const log = "owned";
   useLog(log);
   record(L, "branches", "velnor/formula/owned");
-  const waits: WaitRecord[] = [];
-  const o1 = await proposal(log, "owned-1", "owned", "one", "yes");
-  if (o1.done === null || o1.rec === null || typeof o1.rec.pullRequestNumber !== "number") return fail("the first owned dispatch produced no pull request record", { commands: commandsOf(log) });
-  const pr = o1.rec.pullRequestNumber;
-  setId("OWNED_PR", pr);
-  const head1 = str(o1.rec.resultingHead);
-  waits.push((await waitChecks("owned-1", head1, null)).wait);
-  const first = await collectHead("owned-1", pr, head1);
-  if (!first.green.success) return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "required checks on H1 are not green");
-  waits.push(await samplePhase("owned:phase-1", pr, first.green.at));
-
-  const o2 = await proposal(log, "owned-2", "owned", "one", "no");
-  if (o2.done === null) return conclude("the second owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log, "the second owned dispatch was not accepted");
-  await api("owned-2.pr", repoPath(`pulls/${pr}`));
-  const disabledWait = await waitFor<null>({
-    name: "owned:request-disabled-visible",
-    measures: "seconds from the completion of the second dispatch run until a timeline read shows autoMergeRequest null on H1",
-    intervalMs: SAMPLE_INTERVAL_SECONDS * 1000,
-    bound: "reporting",
-    probe: async () => disabledProbe((await readTimeline(pr)).pull, head1),
-  });
-  waits.push(disabledWait.wait);
-  const approval = await approveWhenAllowed(readLog(log), () => run("owned.approve", approvalRequest(pr, head1), { log }));
-  if (!approval.approved) return conclude("the approval was not made: the second owned dispatch did not leave the request disabled on H1", evalOwned(readLog(log)), waits, {}, log, "the approval gate refused");
-  if (approval.record.exit_code !== 0) return conclude("the owner's approval command failed", evalOwned(readLog(log)), waits, {}, log, "the approval command failed");
-  const approved = await waitFor<number>({
-    name: "owned:approval-visible",
-    measures: "seconds from the completion of the approval command until a reviews read lists an APPROVED review by donbeave on H1",
-    intervalMs: SAMPLE_INTERVAL_SECONDS * 1000,
-    bound: "reporting",
-    probe: async () => {
-      const rec = await readReviews(pr);
-      return { ...reviewVisibleProbe(pagesOf(parse(rec)), head1, "APPROVED"), value: Date.parse(rec.at) };
+  return runOwned({
+    log: () => readLog(log),
+    commands: () => commandsOf(log),
+    proposal: (label, caseName, payload, automerge) => proposal(log, label, caseName, payload, automerge),
+    setId,
+    recordHead: (head) => {
+      if (isSha(head)) record(L, "heads", head);
     },
+    waitChecks: async (prefix, head) => (await waitChecks(prefix, head, null)).wait,
+    collectHead: async (prefix, pr, head) => (await collectHead(prefix, pr, head)).green,
+    readPull: async (tag, pr) => void (await api(tag, repoPath(`pulls/${pr}`))),
+    samplePhase,
+    sampleApprovedPhase,
+    readTimeline: async (pr) => (await readTimeline(pr)).pull,
+    readReviews,
+    approve: (pr, head) => run("owned.approve", approvalRequest(pr, head), { log }),
+    negativeControl: (waits) => negativeControl(log, waits),
+    conclude: (reason, predicates, waits, stoppedAt) => conclude(reason, predicates, waits, {}, log, stoppedAt),
   });
-  waits.push(approved.wait);
-  if (approved.wait.outcome === "expired") return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "the approval was not visible");
-  waits.push(await sampleApprovedPhase(pr, approved.value, head1));
-
-  const o3 = await proposal(log, "owned-3", "owned", "three", "no");
-  if (o3.done === null || o3.rec === null) return conclude("the third owned dispatch was not accepted", evalOwned(readLog(log)), waits, {}, log, "the third owned dispatch was not accepted");
-  setId("OWNED_RUN_STALE", o3.post.run_id as number);
-  const head3 = str(o3.rec.resultingHead);
-  if (isSha(head3)) record(L, "heads", head3);
-  const dismissed = await waitFor<number>({
-    name: "owned:dismissal-visible",
-    measures: "seconds from the completion of the third dispatch run until a reviews read lists the review by donbeave on H1 as DISMISSED",
-    intervalMs: SAMPLE_INTERVAL_SECONDS * 1000,
-    bound: "reporting",
-    probe: async () => {
-      const rec = await readReviews(pr);
-      return { ...reviewVisibleProbe(pagesOf(parse(rec)), head1, "DISMISSED"), value: Date.parse(rec.at) };
-    },
-  });
-  waits.push(dismissed.wait);
-  if (dismissed.wait.outcome === "expired") return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "the dismissal was not visible");
-  waits.push((await waitChecks("owned-3", head3, null)).wait);
-  const third = await collectHead("owned-3", pr, head3);
-  if (!third.green.success) return conclude("code-owner predicate failed", evalOwned(readLog(log)), waits, {}, log, "required checks on H3 are not green");
-  waits.push(await samplePhase("owned:phase-3", pr, Math.max(dismissed.value, third.green.at)));
-
-  const predicates: Predicates = { ...evalOwned(readLog(log)) };
-  const negative = await negativeControl(log, waits);
-  Object.assign(predicates, negative.predicates);
-  const stopped = negative.complete ? null : "the negative control did not reach its administrator merge";
-  return conclude("code-owner predicate failed", predicates, waits, {}, log, stopped);
 }
 
 async function negativeControl(log: string, waits: WaitRecord[]): Promise<{ predicates: Predicates; complete: boolean }> {
@@ -856,7 +841,8 @@ async function negativeControl(log: string, waits: WaitRecord[]): Promise<{ pred
   const branch = "velnor/formula/negative-control";
   record(L, "branches", branch);
   const tipRead = await api("neg.tip", refPath(BASE_BRANCH));
-  const tip = str(obj(obj(exactRefs(parse(tipRead), BASE_BRANCH)[0]).object).sha);
+  const tipInventory = refInventory(tipRead, BASE_BRANCH);
+  const tip = tipInventory.ok ? str(obj(obj(tipInventory.refs[0]).object).sha) : "";
   const prepared = await runUntilFailure([...cloneSteps(), gitIn("neg.fetch", ["fetch", "--quiet", "--no-tags", "origin", `refs/heads/${BASE_BRANCH}`]), gitIn("neg.checkout", ["checkout", "--quiet", "-B", "negative-control", "FETCH_HEAD"])], gitExec);
   if (prepared.failed === null) {
     mkdirSync(join(CLONE, "Formula"), { recursive: true });
@@ -928,7 +914,8 @@ async function mDirect(): Promise<MResult> {
       await gitExec(gitIn("direct.owner-push", ["push", "origin", `HEAD:refs/heads/${BASE_BRANCH}`]));
       stopped = null;
       await api("direct.owner-after", refPath(BASE_BRANCH));
-      const ownerBefore = str(obj(exactRefs(J(readLog(log), "direct.owner-before"), BASE_BRANCH)[0]?.object).sha);
+      const beforeInventory = refInventory(latest(readLog(log), "direct.owner-before")!, BASE_BRANCH);
+      const ownerBefore = beforeInventory.ok ? str(obj(obj(beforeInventory.refs[0]).object).sha) : "";
       const ownerCommit = str(latest(readLog(log), "direct.owner-commit")?.stdout).trim();
       waits.push(await suiteWait("direct-owner", "direct.suites-owner", "direct.suite-owner", ownerBefore, ownerCommit));
     }
@@ -1041,6 +1028,7 @@ async function trial(): Promise<void> {
       }
       writeMeasurement(entry.file, result);
       if (result.status === "fail" && !continuedPast.includes(entry.n)) failedAt = entry.n;
+      failedAt = nextStop(failedAt, L.steps);
     }
     const wrote = L.created.branches.length > 0 || L.created.auto_merge_intent;
     const ds = dispatchStatus(L.steps);

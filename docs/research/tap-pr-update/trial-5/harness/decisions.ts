@@ -1,7 +1,8 @@
 import { requiredAllCompleted } from "./evaluate.ts";
 import { approvalAllowed, approvedPass, isCounted, ownerReview } from "./evaluate-owned.ts";
-import { API_VERSION, REPO, WAIT_BOUNDS, obj } from "./lib.ts";
-import type { CommandRecord, Obj, WaitBound } from "./lib.ts";
+import { API_VERSION, REPO, WAIT_BOUNDS, obj, waitFor } from "./lib.ts";
+import { dispatchStatus } from "./report.ts";
+import type { Clock, CommandRecord, Json, Obj, WaitBound, WaitRecord } from "./lib.ts";
 
 export type Probe<T> = { done: boolean; value: T; ended_by?: string; expired?: WaitBound };
 export type Approval = { approved: false } | { approved: true; record: CommandRecord };
@@ -67,6 +68,58 @@ export function sameWorkflow(mainBase64: string, setupBase64: string): boolean {
   const main = runnerNeutral(mainBase64.replace(/\s/g, ""));
   const setup = runnerNeutral(setupBase64.replace(/\s/g, ""));
   return main !== null && setup !== null && main === setup;
+}
+
+export type Inventory = { ok: true; refs: Obj[] } | { ok: false; reason: string };
+
+export function refInventory(rec: CommandRecord, branch: string): Inventory {
+  if (rec.exit_code !== 0) return { ok: false, reason: `the matching-refs read for ${branch} exited ${rec.exit_code}` };
+  let value: Json;
+  try {
+    value = JSON.parse(rec.stdout) as Json;
+  } catch {
+    return { ok: false, reason: `the matching-refs read for ${branch} did not return JSON` };
+  }
+  if (!Array.isArray(value) || !value.every((entry) => typeof entry === "object" && entry !== null && !Array.isArray(entry))) return { ok: false, reason: `the matching-refs read for ${branch} did not return a list of refs` };
+  return { ok: true, refs: (value as Obj[]).filter((entry) => entry.ref === `refs/heads/${branch}`) };
+}
+
+export async function createBaseBranch(create: () => Promise<CommandRecord>, recordForCleanup: () => void): Promise<boolean> {
+  const created = await create();
+  if (created.exit_code !== 0) return false;
+  recordForCleanup();
+  return true;
+}
+
+export function nextStop(failedAt: number | null, steps: Record<string, Json>): number | null {
+  if (failedAt !== null) return failedAt;
+  return dispatchStatus(steps).status === "fail" ? 2 : null;
+}
+
+export async function confirmTerminal(o: { id: number; read: () => Promise<Obj>; cancel: () => Promise<unknown>; forceCancel: () => Promise<unknown>; clock?: Clock }): Promise<{ state: Obj; waits: WaitRecord[] }> {
+  let state = await o.read();
+  if (state.status === "completed") return { state, waits: [] };
+  const confirm = async (name: string, measures: string): Promise<WaitRecord> => {
+    const result = await waitFor<Obj>({
+      name,
+      measures,
+      intervalMs: 5_000,
+      bound: "cancel_confirm",
+      clock: o.clock,
+      probe: async () => {
+        const read = await o.read();
+        return { done: read.status === "completed", value: read };
+      },
+    });
+    state = result.value;
+    return result.wait;
+  };
+  await o.cancel();
+  const waits = [await confirm(`cleanup:cancel:${o.id}`, "seconds from the cancel request until the run reports completed")];
+  if (waits[0]!.outcome === "satisfied") return { state, waits };
+  await o.forceCancel();
+  waits.push(await confirm(`cleanup:force-cancel:${o.id}`, "seconds from the force-cancel request until the run reports completed"));
+  return { state, waits };
 }
 
 export function suiteProbe(suites: Obj[], before: string, after: string): Probe<number | null> {
