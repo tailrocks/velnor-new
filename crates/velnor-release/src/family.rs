@@ -80,6 +80,8 @@ pub(crate) fn plan_family(
             member_digests: None,
             attest: false,
             profile: binary.profile.clone(),
+            macos_deployment_target: binary.macos_deployment_target.clone(),
+            macos_runner: binary.macos_runner,
             tag_pattern: tag_pattern.clone(),
         });
     }

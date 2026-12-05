@@ -60,7 +60,7 @@ pub(super) struct Live {
 }
 
 impl Pending {
-    pub(super) fn into_live(self) -> Result<Live, ListenFault> {
+    pub(super) fn into_live(self, redelivery: Duration) -> Result<Live, ListenFault> {
         let (Some((admin, scale_set_id)), Some(session)) = (self.set, self.session) else {
             return Err(crate::error::HostError::RustRunner(
                 crate::error::RustRunnerFailure::TaskFailed,
@@ -77,7 +77,7 @@ impl Pending {
             scale_set_id,
             session,
             queue,
-            cursor: Cursor::default(),
+            cursor: Cursor::new(redelivery),
             polling: false,
             poll_retry_at: None,
             batch: None,

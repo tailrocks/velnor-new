@@ -285,6 +285,48 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
 
 const ZIG_ROWS: &str = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
 
+const MACOS: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\"]\n";
+
+fn macos_fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
+    let mut view = fixture(config)?;
+    crate::pipeline::pin_helper(&mut view, &crate::release_fixture::macho_pin())?;
+    Ok(view)
+}
+
+fn zig_row(platform: &str) -> String {
+    format!(
+        "[tools.zig.\"platforms.{platform}\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n"
+    )
+}
+
+#[test]
+fn a_macos_target_built_on_ubuntu_needs_the_x64_zig_row() -> TestResult {
+    let mut view = macos_fixture(MACOS)?;
+    change(&mut view, "mise.lock", &zig_row("linux-x64"), "")?;
+    assert!(
+        matches!(expected_files(&view), Err(GenerateError::Detect(DetectError::ToolNotPrebuilt { ref tool, ref platform })) if tool == "zig" && platform == "linux-x64")
+    );
+    let mut view = macos_fixture(MACOS)?;
+    change(&mut view, "mise.lock", &zig_row("linux-arm64"), "")?;
+    let tree = workflow(&view)?;
+    build(&tree, "build-app-macos-arm64", "cargo zigbuild ", None)?;
+    Ok(())
+}
+
+#[test]
+fn a_native_macos_entry_with_a_gnu_linux_platform_needs_no_zig_pins() -> TestResult {
+    let mut view = macos_fixture(
+        "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\ntarget = \"gnu\"\nmacos_runner = true\n",
+    )?;
+    change(&mut view, "mise.toml", ZIG, "")?;
+    change(&mut view, "mise.toml", CARGO_ZIG, "")?;
+    let tree = workflow(&view)?;
+    build(&tree, "build-app-macos-arm64", "cargo build ", Some("rust"))?;
+    build(&tree, "build-app-linux-x64", "cargo build ", Some("rust"))?;
+    assert!(!format!("{tree:?}").contains("cargo zigbuild"));
+    Ok(())
+}
+
 fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(BOTH)?;
     change(
@@ -317,67 +359,6 @@ fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
     Ok(())
 }
 
-type Case = (&'static str, &'static str, &'static str, Option<(&'static str, String)>);
-
-#[test]
-fn every_request_of_a_release_tool_must_be_an_exact_version() -> TestResult {
-    let zig_row = "[[tools.zig]]\nversion = \"0.17.1\"";
-    let cargo_row = "[[tools.\"aqua:rust-cross/cargo-zigbuild\"]]\nversion = \"0.24.1\"";
-    let cases: [Case; 6] = [
-        ("zig", ZIG, "zig = \"0.17\"\n", None),
-        ("zig", ZIG, "zig = \"latest\"\n", None),
-        (
-            "zig",
-            ZIG,
-            "zig = [\"0.17.1\", \"latest\"]\n",
-            Some((
-                zig_row,
-                format!("{zig_row}\nspecifiers = [\"0.17.1\", \"latest\"]"),
-            )),
-        ),
-        (
-            "zig",
-            ZIG,
-            "zig = [\"0.16.0\", \"latest\"]\n",
-            Some((
-                zig_row,
-                format!(
-                    "[[tools.zig]]\nversion = \"0.16.0\"\nspecifiers = [\"0.16.0\"]\n\n{ZIG_ROWS}{zig_row}\nspecifiers = [\"latest\"]"
-                ),
-            )),
-        ),
-        (
-            "cargo-zigbuild",
-            CARGO_ZIG,
-            "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24\"\n",
-            None,
-        ),
-        (
-            "cargo-zigbuild",
-            CARGO_ZIG,
-            "\"aqua:rust-cross/cargo-zigbuild\" = [\"0.24.1\", \"latest\"]\n",
-            Some((
-                cargo_row,
-                format!("{cargo_row}\nspecifiers = [\"0.24.1\", \"latest\"]"),
-            )),
-        ),
-    ];
-    let mut accepted = Vec::new();
-    for (tool, from, to, lock) in cases {
-        let mut view = fixture(BOTH)?;
-        change(&mut view, "mise.toml", from, to)?;
-        if let Some((lock_from, lock_to)) = lock {
-            change(&mut view, "mise.lock", lock_from, &lock_to)?;
-        }
-        match expected_files(&view) {
-            Err(GenerateError::ReleaseToolVersionNotExact { tool: refused, .. })
-                if refused == tool => {}
-            other => accepted.push(format!("{tool} {to}: {:?}", other.err())),
-        }
-    }
-    assert!(accepted.is_empty(), "{accepted:?}");
-    Ok(())
-}
-
+mod exact;
 mod selected;
 mod top_level;
