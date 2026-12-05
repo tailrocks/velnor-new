@@ -8,12 +8,15 @@ const PINNED_TABLE_SHA256: &str =
 
 #[test]
 fn mise_binary_table_is_pinned() {
-    let mut text = String::new();
-    for binary in MISE_BINARIES {
-        for (platform, digest) in binary.sha256 {
-            text.push_str(&format!("{} {platform} {digest}\n", binary.version));
-        }
-    }
+    let text: String = MISE_BINARIES
+        .iter()
+        .flat_map(|binary| {
+            binary
+                .sha256
+                .iter()
+                .map(move |(platform, digest)| format!("{} {platform} {digest}\n", binary.version))
+        })
+        .collect();
     let computed = sha256_hex(text.as_bytes());
     assert_eq!(
         computed, PINNED_TABLE_SHA256,
