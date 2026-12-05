@@ -5,6 +5,7 @@ use std::io::{self, IoSliceMut, PipeWriter};
 use std::mem::MaybeUninit;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rustix::cmsg_space;
 use rustix::io::{FdFlags, fcntl_setfd};
@@ -42,6 +43,7 @@ pub(crate) enum RemoteError {
 struct Shared {
     facts: TrustedFacts,
     link: Mutex<UnixStream>,
+    stale: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -49,7 +51,10 @@ pub(crate) struct BrokerClient {
     shared: Arc<Shared>,
 }
 
-async fn receive(stream: &UnixStream, buffer: &mut [u8]) -> io::Result<(usize, Vec<OwnedFd>)> {
+pub(super) async fn receive(
+    stream: &UnixStream,
+    buffer: &mut [u8],
+) -> io::Result<(usize, Vec<OwnedFd>)> {
     stream
         .async_io(Interest::READABLE, || {
             let mut space = [MaybeUninit::uninit(); cmsg_space!(ScmRights(1))];
@@ -77,7 +82,7 @@ async fn receive(stream: &UnixStream, buffer: &mut [u8]) -> io::Result<(usize, V
         .await
 }
 
-async fn fill(
+pub(super) async fn fill(
     stream: &UnixStream,
     buffer: &mut [u8],
     descriptors: &mut Vec<OwnedFd>,
@@ -94,7 +99,9 @@ async fn fill(
     Ok(())
 }
 
-async fn read_reply(stream: &UnixStream) -> Result<(Response, Vec<OwnedFd>), RemoteError> {
+pub(super) async fn read_reply(
+    stream: &UnixStream,
+) -> Result<(Response, Vec<OwnedFd>), RemoteError> {
     let mut descriptors = Vec::new();
     let mut prefix = [0_u8; 4];
     fill(stream, &mut prefix, &mut descriptors).await?;
@@ -143,6 +150,12 @@ async fn abort(stream: &mut UnixStream) {
     }
 }
 
+async fn settle(shared: &Shared, stream: &mut UnixStream) {
+    if shared.stale.swap(false, Ordering::AcqRel) {
+        abort(stream).await;
+    }
+}
+
 impl BrokerClient {
     pub(crate) async fn connect(socket: OwnedFd) -> Result<Self, RemoteError> {
         let stream = stream(socket)?;
@@ -151,6 +164,7 @@ impl BrokerClient {
                 shared: Arc::new(Shared {
                     facts: *facts,
                     link: Mutex::new(stream),
+                    stale: AtomicBool::new(false),
                 }),
             }),
             _ => Err(RemoteError::NoHello),
@@ -161,6 +175,17 @@ impl BrokerClient {
         &self.shared.facts
     }
 
+    pub(super) fn release_upload(&self) {
+        self.shared.stale.store(true, Ordering::Release);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            let shared = self.shared.clone();
+            runtime.spawn(async move {
+                let mut stream = shared.link.lock().await;
+                settle(&shared, &mut stream).await;
+            });
+        }
+    }
+
     pub(crate) async fn call(&self, request: Request) -> Result<Reply, RemoteError> {
         let frame = encode(&request)?;
         let begins = matches!(request, Request::BeginCache { .. });
@@ -168,6 +193,7 @@ impl BrokerClient {
         let (answer, answered) = oneshot::channel();
         tokio::spawn(async move {
             let mut stream = shared.link.lock().await;
+            settle(&shared, &mut stream).await;
             let reply = exchange(&mut stream, &frame, begins).await;
             let holds_upload = matches!(&reply, Ok(Reply { pipe: Some(_), .. }));
             let (received, received_rx) = oneshot::channel::<()>();

@@ -54,7 +54,11 @@ mod tests_live;
 #[cfg(test)]
 mod tests_purge;
 #[cfg(test)]
+mod tests_remote;
+#[cfg(test)]
 mod tests_repair;
+#[cfg(test)]
+mod tests_serve;
 #[cfg(test)]
 mod tests_swap;
 #[cfg(test)]

@@ -11,7 +11,34 @@ pub(super) enum Via<'a> {
         broker: &'a Broker,
         slot: Option<Session>,
     },
-    Remote(&'a BrokerClient),
+    Remote(Open),
+}
+
+pub(super) struct Open {
+    client: BrokerClient,
+    armed: bool,
+}
+
+impl Open {
+    pub(super) fn of(client: &BrokerClient) -> Self {
+        Self {
+            client: client.clone(),
+            armed: true,
+        }
+    }
+
+    fn close(mut self) -> BrokerClient {
+        self.armed = false;
+        self.client.clone()
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        if self.armed {
+            self.client.release_upload();
+        }
+    }
 }
 
 pub(crate) struct CacheUpload<'a> {
@@ -29,6 +56,11 @@ fn answered(result: Result<Reply, RemoteError>) -> Response {
 }
 
 impl CacheUpload<'_> {
+    #[cfg(test)]
+    pub(super) fn pump_finished(&self) -> bool {
+        matches!(&self.via, Via::InProcess { slot: Some(session), .. } if session.pump_finished())
+    }
+
     pub(crate) fn take_writer(&mut self) -> Option<PipeWriter> {
         self.writer.take()
     }
@@ -36,7 +68,7 @@ impl CacheUpload<'_> {
     async fn finish(self, request: Request) -> Response {
         match self.via {
             Via::InProcess { broker, mut slot } => broker.handle(&mut slot, request).await.response,
-            Via::Remote(client) => answered(client.call(request).await),
+            Via::Remote(open) => answered(open.close().call(request).await),
         }
     }
 
@@ -98,7 +130,7 @@ impl StoreWriter {
                         response: Response::Ready,
                         pipe: Some(writer),
                     }) => Ok(CacheUpload {
-                        via: Via::Remote(client),
+                        via: Via::Remote(Open::of(client)),
                         writer: Some(writer),
                     }),
                     other => Err(answered(other)),
