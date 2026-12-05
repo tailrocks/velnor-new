@@ -1,11 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-#[path = "error_detail.rs"]
-mod error_detail;
-
-pub use error_detail::ErrorDetail;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum PreparationCause {
     #[error("Docker API failure")]
@@ -168,6 +163,11 @@ pub enum RustRunnerFailure {
     #[error("the runtime that loads the credential could not be built")]
     RuntimeUnavailable,
 }
+
+#[path = "error/detail.rs"]
+mod detail;
+
+pub use detail::ErrorDetail;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
