@@ -285,6 +285,14 @@ filter = 'package(=velnor-gen) and binary(=it) and (test(=drift::the_workflows_c
 slow-timeout = { period = "30s", terminate-after = 1 }
 
 [[profile.default.overrides]]
+filter = 'package(=velnor-gen) and binary(=it) and test(~io_homebrew_workflow::)'
+slow-timeout = { period = "30s", terminate-after = 1 }
+
+[[profile.ci.overrides]]
+filter = 'package(=velnor-gen) and binary(=it) and test(~io_homebrew_workflow::)'
+slow-timeout = { period = "30s", terminate-after = 1 }
+
+[[profile.default.overrides]]
 filter = 'package(=velnor-ci) and (test(/^audit::real_includes::/) | test(=docs_only_plan::a_docs_only_change_plans_by_the_helper_the_pin_names))'
 slow-timeout = { period = "60s", terminate-after = 5 }
 
