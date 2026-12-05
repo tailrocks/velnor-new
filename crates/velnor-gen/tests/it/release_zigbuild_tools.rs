@@ -283,7 +283,7 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
     Ok(())
 }
 
-fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>> {
+fn two_zig_versions(extra_lock_versions: &[&str]) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(BOTH)?;
     change(
         &mut view,
@@ -292,27 +292,71 @@ fn two_zig_versions(older_lock_version: &str) -> Result<RepoView, Box<dyn Error>
         "zig = [\"0.16.0\", \"0.17.1\"]\n",
     )?;
     let rows = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
-    change(
-        &mut view,
-        "mise.lock",
-        "[[tools.zig]]",
-        &format!("[[tools.zig]]\nversion = \"{older_lock_version}\"\n\n{rows}[[tools.zig]]"),
-    )?;
+    for version in extra_lock_versions {
+        change(
+            &mut view,
+            "mise.lock",
+            "[[tools.zig]]",
+            &format!("[[tools.zig]]\nversion = \"{version}\"\n\n{rows}[[tools.zig]]"),
+        )?;
+    }
     Ok(view)
 }
 
 #[test]
 fn two_exact_requests_each_match_their_own_locked_row() -> TestResult {
-    workflow(&two_zig_versions("0.16.0")?)?;
+    workflow(&two_zig_versions(&["0.16.0"])?)?;
     Ok(())
 }
 
 #[test]
 fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
     assert!(matches!(
-        expected_files(&two_zig_versions("0.16.0.5")?),
+        expected_files(&two_zig_versions(&["0.16.0.5"])?),
         Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
     ));
+    Ok(())
+}
+
+#[test]
+fn a_locked_row_that_matches_no_request_is_refused_beside_the_exact_rows() -> TestResult {
+    workflow(&two_zig_versions(&["0.16.0"])?)?;
+    assert!(matches!(
+        expected_files(&two_zig_versions(&["0.16.0", "0.18.0"])?),
+        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn every_request_of_a_release_tool_must_be_an_exact_version() -> TestResult {
+    let cases = [
+        ("zig", ZIG, "zig = [\"0.17.1\", \"latest\"]\n"),
+        ("zig", ZIG, "zig = [\"0.16.0\", \"latest\"]\n"),
+        ("zig", ZIG, "zig = \"0.17\"\n"),
+        ("zig", ZIG, "zig = \"latest\"\n"),
+        (
+            "cargo-zigbuild",
+            CARGO_ZIG,
+            "\"aqua:rust-cross/cargo-zigbuild\" = [\"0.24.1\", \"latest\"]\n",
+        ),
+        (
+            "cargo-zigbuild",
+            CARGO_ZIG,
+            "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24\"\n",
+        ),
+    ];
+    for (tool, from, to) in cases {
+        let mut view = fixture(BOTH)?;
+        change(&mut view, "mise.toml", from, to)?;
+        assert!(
+            matches!(
+                expected_files(&view),
+                Err(GenerateError::ReleaseToolVersionNotExact { tool: refused, .. }) if refused == tool
+            ),
+            "{tool}: {to}"
+        );
+    }
     Ok(())
 }
 

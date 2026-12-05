@@ -1,9 +1,12 @@
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use velnor_gen::{expected_files, expected_with_notes};
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
+use velnor_test_support::ScratchDir;
 
 use crate::golden::{load, sample_dirs, samples};
 use crate::pipeline::workflow;
@@ -41,6 +44,14 @@ fn source_carries_test_only_flag(text: &str) -> bool {
     text.lines().any(|line| {
         invokes_velnor_ci(line) && TEST_ONLY_FLAGS.iter().any(|flag| has_flag_token(line, flag))
     })
+}
+
+fn carries_test_only_flag(path: &Path, text: &str) -> bool {
+    if is_workflow_yaml(path) {
+        workflow_carries_test_only_flag(text)
+    } else {
+        source_carries_test_only_flag(text)
+    }
 }
 
 fn is_workflow_yaml(path: &Path) -> bool {
@@ -121,11 +132,41 @@ fn a_rust_source_carries_a_test_only_flag_only_in_a_velnor_ci_command() {
 }
 
 #[test]
-fn a_workflow_path_is_told_from_a_source_path_by_its_directory_and_extension() {
-    assert!(is_workflow_yaml(Path::new("generator/samples/x/view/.github/workflows/ci.yml")));
-    assert!(is_workflow_yaml(Path::new("generator/samples/x/expected/.github/workflows/release.yaml")));
-    assert!(!is_workflow_yaml(Path::new("generator/samples/x/view/crates/a/src/cli.rs")));
-    assert!(!is_workflow_yaml(Path::new("generator/samples/x/view/.github/dependabot.yml")));
+fn the_flag_predicate_is_chosen_by_file_type() {
+    let bare = "run: prog --home /tmp";
+    let in_command = "run: velnor-ci fetch --home /tmp";
+    let cases = [
+        (".github/workflows/ci.yml", bare, true),
+        ("generator/samples/x/expected/.github/workflows/release.yaml", bare, true),
+        (".github/dependabot.yml", bare, true),
+        ("generator/samples/x/view/ci/pipeline.yaml", bare, true),
+        ("generator/samples/x/view/scripts/run.sh", bare, true),
+        ("generator/samples/x/view/README.md", bare, true),
+        ("generator/samples/x/view/crates/a/src/cli.rs", bare, false),
+        ("generator/samples/x/view/crates/a/src/cli.rs", in_command, true),
+        ("generator/samples/x/view/ci/pipeline.yaml", "run: prog --home-dir /tmp", false),
+    ];
+    for (path, text, expected) in cases {
+        assert_eq!(carries_test_only_flag(Path::new(path), text), expected, "{path}: {text}");
+    }
+}
+
+#[test]
+fn a_symbolic_link_in_a_scanned_root_fails_the_scan() -> TestResult {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let root = ScratchDir::new(std::env::temp_dir().join(format!(
+        "velnor-flag-scan-{}-{nanos}",
+        std::process::id()
+    )));
+    fs::create_dir_all(root.path().join("view"))?;
+    fs::write(root.path().join("view/a.txt"), "plain")?;
+    assert_eq!(files_below(root.path())?.len(), 1);
+    symlink("a.txt", root.path().join("view/b.txt"))?;
+    assert!(files_below(root.path()).is_err());
+    fs::remove_file(root.path().join("view/b.txt"))?;
+    symlink("view", root.path().join("linked"))?;
+    assert!(files_below(root.path()).is_err());
+    Ok(())
 }
 
 #[test]
@@ -195,12 +236,7 @@ fn no_checked_in_sample_or_workflow_carries_the_test_only_fetch_flags() -> TestR
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        let flagged = if is_workflow_yaml(&path) {
-            workflow_carries_test_only_flag(&text)
-        } else {
-            source_carries_test_only_flag(&text)
-        };
-        if flagged {
+        if carries_test_only_flag(&path, &text) {
             found.push(path.display().to_string());
         }
     }

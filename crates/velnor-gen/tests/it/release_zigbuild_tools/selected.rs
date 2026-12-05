@@ -217,8 +217,23 @@ fn with_dot_mise(view: &mut RepoView, text: &str) -> TestResult {
     Ok(())
 }
 
+fn install_step(view: &RepoView, id: &str) -> Result<Option<String>, Box<dyn Error>> {
+    Ok(named_steps(&workflow(view)?, id)?
+        .into_iter()
+        .find(|(step, _)| step == "Install the zigbuild tools")
+        .and_then(|(_, run)| run))
+}
+
 #[test]
-fn a_task_defined_in_both_mise_configs_is_the_one_of_the_later_config() -> TestResult {
+fn the_tools_of_a_task_defined_in_both_mise_configs_are_merged_per_key() -> TestResult {
+    let cargo_only =
+        "[tasks.zigbuild-tools]\ntools = { \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\n";
+    let mut view = selected(BOTH)?;
+    with_dot_mise(&mut view, cargo_only)?;
+    assert_eq!(
+        install_step(&view, "build-app-linux-x64")?.as_deref(),
+        Some(INSTALL)
+    );
     let mut view = selected(BOTH)?;
     change(
         &mut view,
@@ -226,32 +241,78 @@ fn a_task_defined_in_both_mise_configs_is_the_one_of_the_later_config() -> TestR
         ", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun",
         " }\nrun",
     )?;
-    assert!(matches!(
-        expected_files(&view),
-        Err(GenerateError::Release(ReleaseError::Zigbuild(
-            ZigbuildToolsError::ToolMissing {
-                tool: "cargo-zigbuild",
-                ..
-            }
-        )))
-    ));
-    with_dot_mise(&mut view, TASK)?;
-    workflow(&view)?;
+    with_dot_mise(&mut view, cargo_only)?;
+    assert_eq!(
+        install_step(&view, "build-app-linux-x64")?.as_deref(),
+        Some(INSTALL)
+    );
     Ok(())
 }
 
 #[test]
-fn the_tools_of_a_task_defined_in_both_mise_configs_are_not_merged() -> TestResult {
+fn a_key_of_the_later_mise_config_replaces_the_same_key_of_the_earlier_one() -> TestResult {
     let mut view = selected(BOTH)?;
     with_dot_mise(
         &mut view,
-        "[tasks.zigbuild-tools]\ntools = { \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun = \"true\"\n",
+        "[tasks.zigbuild-tools]\ntools = { zig = \"0.17.2\" }\n",
+    )?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::ReleaseToolMissing { tool: "zig", .. })
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_second_key_naming_a_tool_in_the_other_mise_config_is_repeated() -> TestResult {
+    let mut view = selected(BOTH)?;
+    with_dot_mise(
+        &mut view,
+        "[tasks.zigbuild-tools]\ntools = { \"core:zig\" = \"0.17.1\" }\n",
     )?;
     assert!(matches!(
         expected_files(&view),
         Err(GenerateError::Release(ReleaseError::Zigbuild(
-            ZigbuildToolsError::ToolMissing { tool: "zig", .. }
+            ZigbuildToolsError::ToolRepeated { tool: "zig", .. }
         )))
     ));
+    Ok(())
+}
+
+#[test]
+fn a_backend_key_that_only_ends_in_the_tool_name_is_not_the_tool() -> TestResult {
+    let cases = [
+        (
+            "zig",
+            "zig = \"0.17.1\"",
+            "\"github:acme/zig\" = \"0.17.1\"",
+            "tools.zig",
+            "tools.\"github:acme/zig\"",
+        ),
+        (
+            "cargo-zigbuild",
+            "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun",
+            "\"github:acme/cargo-zigbuild\" = \"0.24.1\" }\nrun",
+            "tools.\"aqua:rust-cross/cargo-zigbuild\"",
+            "tools.\"github:acme/cargo-zigbuild\"",
+        ),
+    ];
+    for (tool, from, to, lock_from, lock_to) in cases {
+        let mut view = selected(BOTH)?;
+        change(&mut view, "mise.toml", from, to)?;
+        let lock = RepoPath::new("mise.lock")?;
+        let text = String::from_utf8(view.files.get(&lock).ok_or("no mise.lock")?.clone())?
+            .replace(lock_from, lock_to);
+        view.files.insert(lock, text.into_bytes());
+        assert!(
+            matches!(
+                expected_files(&view),
+                Err(GenerateError::Release(ReleaseError::Zigbuild(
+                    ZigbuildToolsError::ToolMissing { tool: missing, .. }
+                ))) if missing == tool
+            ),
+            "{tool}"
+        );
+    }
     Ok(())
 }
