@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::contexts::{
     EVENT_DIRECTORY, exported_variables, github_context, object, run_defaults, runner_context,
@@ -28,15 +26,6 @@ pub(super) struct StepEntry {
     pub(super) outcome: StepResult,
     pub(super) conclusion: StepResult,
     pub(super) outputs: Vec<(String, String)>,
-}
-
-async fn create_dir(directory: &Path, mode: u32) -> std::io::Result<()> {
-    let existed = tokio::fs::try_exists(directory).await?;
-    tokio::fs::create_dir_all(directory).await?;
-    if existed {
-        return Ok(());
-    }
-    tokio::fs::set_permissions(directory, Permissions::from_mode(mode)).await
 }
 
 #[derive(Debug)]
@@ -70,7 +59,7 @@ impl JobContext {
         }
         private::create_dir(&options.temp).await?;
         private::create_dir(&options.workspace).await?;
-        create_dir(&options.tool_cache, SHARED_DIR_MODE)
+        private::create_dir_with_mode(&options.tool_cache, SHARED_DIR_MODE)
             .await
             .map_err(|source| {
                 ExecError::io(format!("create {}", options.tool_cache.display()), source)
