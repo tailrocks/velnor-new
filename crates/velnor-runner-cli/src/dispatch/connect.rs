@@ -213,7 +213,7 @@ fn requested_connection(
             .ok_or(ConnectError::Rejected)?;
         if existing
             .and_then(|config| config.connection(connection_id))
-            .is_some_and(|configured| configured != &snapshot)
+            .is_some_and(|configured| !configured.same_identity(&snapshot))
         {
             return Err(ConnectError::Rejected);
         }
