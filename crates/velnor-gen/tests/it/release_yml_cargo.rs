@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-use crate::release_fixture::{SPACED, render, steps, two_binaries};
+use crate::release_fixture::{APP, LINUX_BINARIES, SPACED, TOOLS, render, steps, two_binaries};
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -162,7 +162,7 @@ fn an_after_name_of_a_generator_owned_workflow_that_generation_retires_is_refuse
 #[test]
 fn the_tag_job_is_serialized_across_commits_and_both_jobs_with_the_app_token_refuse_commands()
 -> TestResult {
-    let (_, tree) = two_binaries()?;
+    let (_, tree) = render(&[APP, TOOLS], Some(LINUX_BINARIES))?;
     let tag = job(&tree, "tag")?;
     assert_eq!(
         tag.at(&["concurrency", "group"]).and_then(Node::text),

@@ -100,6 +100,9 @@ fn filled(value: &toml::Value, segments: &[&str]) -> bool {
 
 fn written(value: &toml::Value, segments: &[&str], expected: Option<&str>) -> bool {
     match (value, segments.split_first()) {
+        (toml::Value::Array(items), None) if expected.is_some() => {
+            items.iter().any(|item| written(item, segments, expected))
+        }
         (_, None) => expected.is_none_or(|wanted| value.as_str() == Some(wanted)),
         (toml::Value::Table(table), Some((head, rest))) => table
             .get(*head)

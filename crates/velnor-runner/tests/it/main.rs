@@ -10,6 +10,8 @@ mod commands;
 mod conditions;
 #[path = "exec_defaults.rs"]
 mod defaults;
+#[path = "exec_disabled.rs"]
+mod disabled;
 #[path = "exec_drain.rs"]
 mod drain;
 #[path = "exec_builder.rs"]
@@ -98,12 +100,14 @@ mod lifecycle_abandon;
 mod lifecycle_busy;
 mod lifecycle_cancel;
 mod lifecycle_cancel_timeout;
+mod lifecycle_dropped_logs;
 mod lifecycle_logs;
 mod lifecycle_refresh;
 mod lifecycle_renew;
 mod lifecycle_report;
 mod lifecycle_session;
 mod lifecycle_session_create;
+mod lifecycle_session_shutdown;
 mod lifecycle_started;
 mod lifecycle_support;
 mod lifecycle_timespan;
@@ -250,6 +254,7 @@ mod strict;
 mod support;
 #[path = "exec_threads.rs"]
 mod threads;
+mod tls_handshake;
 #[path = "exec_tracking.rs"]
 mod tracking;
 #[path = "exec_triage.rs"]

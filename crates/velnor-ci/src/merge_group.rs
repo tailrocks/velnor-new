@@ -39,7 +39,7 @@ pub(crate) fn workflow_file<'a>(repository: &str, workflow_ref: &'a str) -> Opti
         .split_once("@refs/")?
         .0;
     let file = path.strip_prefix(".github/workflows/")?;
-    (!file.is_empty() && !file.contains('/')).then_some(file)
+    (!matches!(file, "" | "." | "..") && !file.contains('/')).then_some(file)
 }
 
 pub(crate) fn commit(sha: &str) -> bool {

@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, LOCK, Root, TOOLS, release_view, steps};
+use crate::release_fixture::{APP, LOCK, Root, TOOLS, macho_pin, release_view, steps};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_binaries::job;
 use crate::yaml_tree::{Node, parse};
@@ -229,7 +229,7 @@ fn a_prefix_that_looks_like_an_option_is_attached_to_its_flag() -> TestResult {
         prefix: "-h",
         publishes: false,
     };
-    let tree = render_with("0.1.81", &[HELP], "[[binaries]]\npackage = \"app\"\n")?;
+    let tree = render_with(&macho_pin(), &[HELP], "[[binaries]]\npackage = \"app\"\n")?;
     let run = steps(job(&tree, "tag")?)
         .iter()
         .filter_map(|step| step.get("run").and_then(Node::text))
