@@ -263,6 +263,7 @@ mod tools_local;
 mod tools_paths_drift;
 mod tools_prune;
 mod tools_rust_fixture;
+mod tools_stage;
 mod tools_verify;
 mod tools_verify_anchor;
 mod tools_verify_bounds;
