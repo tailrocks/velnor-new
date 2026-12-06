@@ -82,7 +82,7 @@ impl AttestationVerifier for GhVerifier {
             .arg(&file)
             .args(["--repo", &source.to_string()])
             .args(["--signer-workflow", &format!("{source}/{signer}")])
-            .args(["--source-digest", commit, "--signer-digest", commit])
+            .args(["--signer-digest", commit])
             .arg("--deny-self-hosted-runners")
             .env("GH_TOKEN", &self.token)
             .env_remove("GITHUB_TOKEN")
