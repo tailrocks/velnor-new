@@ -75,15 +75,6 @@ fn hostile_lock_url(view: &mut RepoView) -> TestResult {
     Ok(())
 }
 
-type Plant = fn(&mut RepoView) -> TestResult;
-
-const ROUTES: &[(&str, Plant)] = &[
-    ("a template with whitespace before the parenthesis", hostile_templates),
-    ("a path tool and an idiomatic version file", hostile_path_tool),
-    ("asdf and vfox plugin backends", hostile_plugin_backends),
-    ("a lock url from any origin", hostile_lock_url),
-];
-
 fn assert_isolated(tree: &Node, route: &str) -> TestResult {
     let mut checked = 0;
     for (id, job) in jobs(tree)? {
@@ -140,21 +131,38 @@ fn family_view() -> Result<RepoView, Box<dyn std::error::Error>> {
     Ok(view)
 }
 
-#[test]
-fn a_release_build_never_loads_the_repository_mise_config_whatever_it_holds() -> TestResult {
+fn isolated_after(route: &str, plant_it: fn(&mut RepoView) -> TestResult) -> TestResult {
     for family in [false, true] {
-        for (route, plant_it) in ROUTES {
-            let mut view = if family {
-                family_view()?
-            } else {
-                release_view(&[APP], Some(BINARY))?
-            };
-            plant_it(&mut view)?;
-            let tree = render(&view).map_err(|error| format!("{route}: {error}"))?;
-            assert_isolated(&tree, route)?;
-        }
+        let mut view = if family {
+            family_view()?
+        } else {
+            release_view(&[APP], Some(BINARY))?
+        };
+        plant_it(&mut view)?;
+        let tree = render(&view).map_err(|error| format!("{route}: {error}"))?;
+        assert_isolated(&tree, route)?;
     }
     Ok(())
+}
+
+#[test]
+fn a_template_with_whitespace_before_the_parenthesis_never_reaches_a_release_build() -> TestResult {
+    isolated_after("template", hostile_templates)
+}
+
+#[test]
+fn a_path_tool_and_an_idiomatic_version_file_never_reach_a_release_build() -> TestResult {
+    isolated_after("path tool", hostile_path_tool)
+}
+
+#[test]
+fn an_asdf_or_vfox_plugin_backend_never_reaches_a_release_build() -> TestResult {
+    isolated_after("plugin backends", hostile_plugin_backends)
+}
+
+#[test]
+fn a_lock_url_from_any_origin_never_reaches_a_release_build() -> TestResult {
+    isolated_after("lock url", hostile_lock_url)
 }
 
 #[test]
