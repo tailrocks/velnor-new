@@ -94,7 +94,10 @@ fn a_panic_inside_the_delete_of_an_explicit_revoke_does_not_deadlock_and_deletes
         let outcome = panic::catch_unwind(AssertUnwindSafe(|| armed(&worker).revoke()));
         let _ = done.send(outcome.is_err());
     });
-    assert_eq!(finished.recv_timeout(Duration::from_secs(20)), Ok(true));
+    if finished.recv_timeout(Duration::from_secs(20)) != Ok(true) {
+        eprintln!("the revoke deadlocked or did not panic");
+        std::process::abort();
+    }
     assert_eq!(deleted(&recorder), [REVOKE_PATH]);
 }
 

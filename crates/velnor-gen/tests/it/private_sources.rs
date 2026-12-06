@@ -56,7 +56,6 @@ fn assert_phase(
         .iter()
         .position(|step| step["id"] == "private-check")
         .ok_or("no check step")?;
-    assert!(check < token, "{job}");
     assert!(compiling.iter().all(|index| index > fetches.end()), "{job}");
     for (index, step) in steps.iter().enumerate() {
         let rendered = step.to_string();
@@ -129,6 +128,7 @@ fn the_token_reaches_only_the_fetch_step_and_every_cargo_command_after_it_runs_o
             "0.1.112",
         )?;
         let text = workflow(&repo)?;
+        assert!(!text.contains("create-github-app-token"), "{text}");
         let mut fetches = 0;
         for job in jobs(&text)? {
             let steps = job["steps"].as_array().ok_or("steps missing")?;

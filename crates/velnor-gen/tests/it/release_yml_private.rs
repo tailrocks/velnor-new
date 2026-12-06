@@ -129,6 +129,16 @@ fn a_release_build_fetches_the_private_sources_before_an_offline_build() -> Test
 }
 
 #[test]
+fn a_private_sources_release_renders_no_app_token_action_for_the_private_token() -> TestResult {
+    let files = release_files("0.1.114", true)?;
+    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+    assert!(!text.contains("create-github-app-token"), "{text}");
+    let at_the_floor = release(true)?["jobs"]["build-app-linux-x64"].to_string();
+    assert!(!at_the_floor.contains("create-github-app-token"), "{at_the_floor}");
+    Ok(())
+}
+
+#[test]
 fn the_release_token_reaches_only_the_fetch_step_and_is_not_gated_on_a_pull_request() -> TestResult
 {
     let tree = release(true)?;
