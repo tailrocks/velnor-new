@@ -211,7 +211,10 @@ impl Broker {
                 response: Response::Ready,
                 pipe: Some(writer),
             } => Ok(CacheUpload {
-                via: Via::InProcess { broker: self, slot },
+                via: Via::InProcess {
+                    broker: self,
+                    slot: Box::new(slot),
+                },
                 writer: Some(writer),
             }),
             Reply { response, .. } => Err(response),

@@ -1,19 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs;
 use std::io::{PipeWriter, Write as _};
 use std::os::fd::OwnedFd;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, Interest};
 use tokio::net::UnixStream;
+use velnor_cache_rules::Scope;
 
+use super::cache::{ACCESSED, CacheOwner, entry_dir};
 use super::proto::{Denied, FrameError, MAX_FRAME, Request, Response, Token, decode, encode};
 use super::remote::read_reply;
 use super::serve::{pass, stream};
-use super::tests::{BRANCH, FORK, Fixture, TAR, facts_of, version};
+use super::tests::{BRANCH, FORK, Fixture, TAR, facts_of, upload, version};
 use super::tests_remote::{Server, Side, bounded, closed, done, pair, put, serving, touch};
-use super::{BrokerClient, RemoteError};
+use super::{Broker, BrokerClient, RemoteError};
 
 const OVERSIZED: &str = "the request is empty or larger than 65536 bytes";
 const NOT_A_REQUEST: &str = "the frame is not a valid broker request";
@@ -143,7 +148,7 @@ async fn a_request_with_an_unknown_field_is_refused_and_changes_nothing() -> Res
     assert_eq!(raw.answer().await?, done());
     let refused = [
         touch_json(r#","repository_id":1"#),
-        r#"{"fetch_mirror":{"token":null,"sha":"0123456789abcdef0123456789abcdef01234567"}}"#
+        r#"{"fetch_mirror":{"token":null,"all_refs":false,"sha":"0123456789abcdef0123456789abcdef01234567"}}"#
             .to_owned(),
         format!(
             r#"{{"begin_cache":{{"key":"k","version":"{}","scope":"refs/heads/other"}}}}"#,
@@ -167,6 +172,12 @@ async fn a_request_with_an_unknown_field_is_refused_and_changes_nothing() -> Res
     Ok(())
 }
 
+const OTHER: &str = r#"{"kind": "branch", "branch": "other"}"#;
+
+fn stamp_of(entry: &Path) -> Result<SystemTime> {
+    Ok(fs::metadata(entry.join(ACCESSED))?.modified()?)
+}
+
 #[tokio::test]
 async fn a_request_cannot_choose_the_scope() -> Result<()> {
     let fork = Side::remote(facts_of(FORK)?).await?;
@@ -184,7 +195,22 @@ async fn a_request_cannot_choose_the_scope() -> Result<()> {
         }
     );
     assert_eq!(touch(&main.store, "k-1").await, done());
-    let other = main
+    let other = Broker::new(facts_of(OTHER)?, main.fixture.root());
+    assert!(matches!(
+        upload(&other, "k-1", TAR).await,
+        Response::Published { .. }
+    ));
+    let foreign = entry_dir(
+        &main.fixture.root(),
+        &CacheOwner::of(&main.fixture.facts),
+        &Scope("refs/heads/other".to_owned()),
+        &version(),
+        "k-1",
+    );
+    let aged = SystemTime::now() - Duration::from_secs(3600);
+    fs::File::open(foreign.join(ACCESSED))?.set_modified(aged)?;
+    let before = stamp_of(&foreign)?;
+    let refused = main
         .store
         .request(Request::TouchCache {
             scope: "refs/heads/other".to_owned(),
@@ -192,10 +218,9 @@ async fn a_request_cannot_choose_the_scope() -> Result<()> {
             version: version(),
         })
         .await;
-    assert!(
-        matches!(&other, Response::Failed { message } if message.contains("cannot be read by this job")),
-        "{other:?}"
-    );
+    assert!(matches!(refused, Response::Failed { .. }), "{refused:?}");
+    assert_eq!(stamp_of(&foreign)?, before);
+    assert_eq!(fs::read(foreign.join("data.tar"))?, TAR);
     assert!(main.fixture.entry("k-1")?.join("data.tar").is_file());
     Ok(())
 }
@@ -229,6 +254,7 @@ fn frames_round_trip_and_enforce_the_size_bounds() -> Result<()> {
     );
     let token = |size: usize| Request::FetchMirror {
         token: Some(Token::new("x".repeat(size))),
+        all_refs: false,
     };
     let overhead = encode(&token(0))?.len() - 4;
     let exact = encode(&token(MAX_FRAME - overhead))?;

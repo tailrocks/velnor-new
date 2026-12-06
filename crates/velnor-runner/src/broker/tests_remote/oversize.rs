@@ -11,14 +11,19 @@ use super::super::proto::{Request, Response, encode};
 use super::upstream::Upstream;
 use super::{Side, bounded, sides, touch};
 
-const BROKEN: usize = 700;
+const BROKEN: usize = 120;
 
 fn plant_broken_refs(mirror: &Path) -> Result<()> {
-    let heads = mirror.join("refs").join("heads");
+    let mut heads = mirror.join("refs").join("heads");
+    for level in ["a", "b", "c"] {
+        heads.push(level.repeat(190));
+    }
     fs::create_dir_all(&heads)?;
     for index in 0..BROKEN {
-        let name = format!("broken-{index:04}-{}", "x".repeat(30));
-        fs::write(heads.join(name), format!("{}\n", "b".repeat(40)))?;
+        fs::write(
+            heads.join(format!("broken-{index:04}")),
+            format!("{}\n", "b".repeat(40)),
+        )?;
     }
     Ok(())
 }
@@ -26,7 +31,10 @@ fn plant_broken_refs(mirror: &Path) -> Result<()> {
 async fn refetch(side: &Side) -> Response {
     bounded(
         "the second fetch",
-        side.store.request(Request::FetchMirror { token: None }),
+        side.store.request(Request::FetchMirror {
+            token: None,
+            all_refs: false,
+        }),
     )
     .await
 }

@@ -143,7 +143,10 @@ async fn fetched(facts: &TrustedFacts) -> Result<(Response, [Option<String>; 2])
     for side in [&local, &remote] {
         let response = bounded(
             "the fetch",
-            side.store.request(Request::FetchMirror { token: None }),
+            side.store.request(Request::FetchMirror {
+                token: None,
+                all_refs: false,
+            }),
         )
         .await;
         shown.push(side.shown(&response));

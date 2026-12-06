@@ -9,7 +9,7 @@ use super::{Broker, BrokerClient, RemoteError, Reply, Request, Response, Trusted
 pub(super) enum Via<'a> {
     InProcess {
         broker: &'a Broker,
-        slot: Option<Session>,
+        slot: Box<Option<Session>>,
     },
     Remote(Open),
 }
@@ -58,7 +58,7 @@ fn answered(result: Result<Reply, RemoteError>) -> Response {
 impl CacheUpload<'_> {
     #[cfg(test)]
     pub(super) fn pump_finished(&self) -> bool {
-        matches!(&self.via, Via::InProcess { slot: Some(session), .. } if session.pump_finished())
+        matches!(&self.via, Via::InProcess { slot, .. } if slot.iter().any(Session::pump_finished))
     }
 
     pub(crate) fn take_writer(&mut self) -> Option<PipeWriter> {
