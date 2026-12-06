@@ -69,7 +69,6 @@ impl AttestationVerifier for GhVerifier {
         bytes: &[u8],
         source: &SourceRepo,
         signer: &str,
-        tag: &str,
         commit: &str,
     ) -> Result<(), CiError> {
         let scratch = Scratch::create()?;
@@ -83,7 +82,6 @@ impl AttestationVerifier for GhVerifier {
             .arg(&file)
             .args(["--repo", &source.to_string()])
             .args(["--signer-workflow", &format!("{source}/{signer}")])
-            .args(["--source-ref", &format!("refs/tags/{tag}")])
             .args(["--source-digest", commit, "--signer-digest", commit])
             .arg("--deny-self-hosted-runners")
             .env("GH_TOKEN", &self.token)

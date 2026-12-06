@@ -128,15 +128,11 @@ fn a_tap_is_a_homebrew_prefixed_repository_that_homebrew_resolves_to_itself() {
 }
 
 #[test]
-fn a_tap_names_its_install_form_and_its_lower_case_brew_path() {
+fn a_tap_names_its_install_form() {
     let tools = TapRepo::parse("Acme/homebrew-Tools").unwrap_or_else(|| unreachable!("a tap"));
     let tap = TapRepo::parse("tailrocks/homebrew-tap").unwrap_or_else(|| unreachable!("a tap"));
     assert_eq!(tools.install_name("widget"), "Acme/Tools/widget");
     assert_eq!(tap.install_name("taskrock"), "tailrocks/tap/taskrock");
-    assert_eq!(
-        tools.brew_path(),
-        ("acme".to_owned(), "homebrew-tools".to_owned())
-    );
     assert_eq!(tools.to_string(), "Acme/homebrew-Tools");
     assert_eq!((tools.owner(), tools.name()), ("Acme", "homebrew-Tools"));
 }

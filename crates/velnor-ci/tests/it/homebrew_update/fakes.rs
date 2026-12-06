@@ -133,7 +133,6 @@ pub(super) struct Verified {
     pub(super) name: String,
     pub(super) source: String,
     pub(super) signer: String,
-    pub(super) tag: String,
     pub(super) commit: String,
 }
 
@@ -161,14 +160,12 @@ impl AttestationVerifier for FakeVerifier {
         _bytes: &[u8],
         source: &SourceRepo,
         signer: &str,
-        tag: &str,
         commit: &str,
     ) -> Result<(), CiError> {
         self.seen.borrow_mut().push(Verified {
             name: name.to_owned(),
             source: source.to_string(),
             signer: signer.to_owned(),
-            tag: tag.to_owned(),
             commit: commit.to_owned(),
         });
         let rejected = self.reject.as_deref() == Some(name);

@@ -50,14 +50,6 @@ impl TapRepo {
         let short = self.name.strip_prefix(TAP_PREFIX).unwrap_or(&self.name);
         format!("{}/{short}/{formula}", self.owner)
     }
-
-    #[must_use]
-    pub fn brew_path(&self) -> (String, String) {
-        (
-            self.owner.to_ascii_lowercase(),
-            self.name.to_ascii_lowercase(),
-        )
-    }
 }
 
 impl fmt::Display for TapRepo {

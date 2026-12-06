@@ -8,7 +8,7 @@ use clap::{Args, Subcommand};
 #[derive(Debug, Subcommand)]
 pub enum HomebrewCommand {
     #[command(
-        about = "Read .velnor/homebrew.toml in a tap checkout and, for one formula and tag or for the newest release of every formula, verify the release of its source repository (attestations and digests against one commit, and the macOS binaries) and write each changed Formula/<name>.rb into a candidate directory, never into the checkout. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_OUTPUT (appends any_changed=true or any_changed=false) and VELNOR_GH_VERSION. Exit 1 when any formula fails"
+        about = "Read .velnor/homebrew.toml in a tap checkout and, for one formula and tag or for the newest release of every formula, verify the release of its source repository (attestations and digests against one commit, and the macOS binaries) and write each changed Formula/<name>.rb into a candidate directory, never into the checkout. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_OUTPUT (appends any_changed=true or any_changed=false) and VELNOR_GH_VERSION. Every archive is attested for the repository, the signer workflow, the tagged commit as source digest and the same commit as signer digest, and for no particular ref, so the tag protection of the source repository is what binds a tag to its commit. Exit 1 when any formula fails"
     )]
     Update(UpdateArgs),
 }

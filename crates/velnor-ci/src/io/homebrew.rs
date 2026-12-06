@@ -38,13 +38,32 @@ fn nonempty(value: Option<&String>) -> Option<&str> {
     value.map(String::as_str).filter(|text| !text.is_empty())
 }
 
-fn read_text(path: &Path, limit: u64) -> Result<Option<String>, CiError> {
-    match fs::symlink_metadata(path) {
+fn read_beneath(root: &Path, components: &[&str], limit: u64) -> Result<Option<String>, CiError> {
+    let Some((last, parents)) = components.split_last() else {
+        return Ok(None);
+    };
+    let mut path = root.to_path_buf();
+    for component in parents {
+        path.push(component);
+        match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(CiError::new(format!("cannot read {}: {e}", path.display()))),
+            Ok(meta) if meta.file_type().is_symlink() || !meta.is_dir() => {
+                return Err(CiError::new(format!(
+                    "{} is not a plain directory",
+                    path.display()
+                )));
+            }
+            Ok(_) => {}
+        }
+    }
+    path.push(last);
+    match fs::symlink_metadata(&path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(CiError::new(format!("cannot read {}: {e}", path.display()))),
         Ok(_) => {}
     }
-    let file = open_regular(path)
+    let file = open_regular(&path)
         .ok_or_else(|| CiError::new(format!("{} is not a regular file", path.display())))?;
     let bytes = read_limited(file, limit)
         .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
@@ -54,17 +73,20 @@ fn read_text(path: &Path, limit: u64) -> Result<Option<String>, CiError> {
 }
 
 fn read_config(checkout: &Path) -> Result<HomebrewConfig, CiError> {
-    let path = checkout.join(HOMEBREW_CONFIG_PATH.as_str());
-    let text = read_text(&path, CONFIG_LIMIT)?
+    let config = HOMEBREW_CONFIG_PATH;
+    let components: Vec<&str> = config.as_str().split('/').collect();
+    let text = read_beneath(checkout, &components, CONFIG_LIMIT)?
         .ok_or_else(|| CiError::new(format!("{HOMEBREW_CONFIG_PATH} does not exist")))?;
     parse_config(&text).map_err(|e| CiError::new(e.to_string()))
 }
 
 fn existing(checkout: &Path, formula: &FormulaConfig) -> Result<Existing, UpdateError> {
-    let path = checkout
-        .join(FORMULA_DIRECTORY)
-        .join(format!("{}.rb", formula.name));
-    match read_text(&path, MAX_FORMULA_BYTES as u64)? {
+    let file = format!("{}.rb", formula.name);
+    match read_beneath(
+        checkout,
+        &[FORMULA_DIRECTORY, &file],
+        MAX_FORMULA_BYTES as u64,
+    )? {
         None => Ok(Existing::Absent),
         Some(text) => Ok(Existing::classify(&text, formula)?),
     }
@@ -182,9 +204,6 @@ fn publish(
     done: crate::homebrew::UpdateReport,
     report: &mut String,
 ) -> Result<bool, UpdateError> {
-    for skip in &done.skips {
-        let _ = writeln!(report, "{skip}");
-    }
     let name = &formula.name;
     match done.outcome {
         Outcome::Updated(updated) => {

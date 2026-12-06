@@ -145,7 +145,9 @@ impl fmt::Display for UpdateError {
             Self::DuplicateReleaseAsset { asset } => {
                 write!(f, "the release has more than one asset named {asset}")
             }
-            Self::MissingAsset { tag, asset } => write!(f, "skip {tag}: missing {asset}"),
+            Self::MissingAsset { tag, asset } => {
+                write!(f, "release {tag} has no asset named {asset}")
+            }
             Self::MissingSumsRow { archive } => {
                 write!(f, "SHA256SUMS has no row for {archive}")
             }

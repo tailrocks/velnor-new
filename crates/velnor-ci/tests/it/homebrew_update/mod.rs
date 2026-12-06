@@ -5,6 +5,7 @@ use velnor_ci::homebrew::{ApiRelease, Outcome, UpdateMode, UpdateReport, select_
 use velnor_release::homebrew::Existing;
 
 mod archives;
+mod archives_headers;
 mod cli_candidate;
 mod cli_listing;
 mod cli_run;
@@ -50,7 +51,6 @@ fn a_verified_release_renders_the_documented_formula_and_a_rerun_changes_nothing
         .unwrap_or_else(|e| unreachable!("{e}"));
     let text = updated(&report).unwrap_or_default().to_owned();
     assert_eq!(text, world.expected("taskrock"));
-    none(report.skips.clone());
     let existing =
         Existing::classify(&text, &world.formula).unwrap_or_else(|e| unreachable!("{e}"));
     let again = world
@@ -84,7 +84,6 @@ fn every_archive_is_attested_in_render_order_against_the_one_resolved_commit() {
     for seen in verifier.seen.borrow().iter() {
         assert_eq!(seen.source, "tailrocks/taskrock");
         assert_eq!(seen.signer, ".github/workflows/release.yml");
-        assert_eq!(seen.tag, "v0.4.1");
         assert_eq!(seen.commit, COMMIT);
     }
     let tags: Vec<Call> = source

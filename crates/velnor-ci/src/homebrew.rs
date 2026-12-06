@@ -56,7 +56,6 @@ pub trait AttestationVerifier {
         bytes: &[u8],
         source: &SourceRepo,
         signer: &str,
-        tag: &str,
         commit: &str,
     ) -> Result<(), CiError>;
 }
@@ -65,7 +64,6 @@ pub trait AttestationVerifier {
 pub enum UpdateMode<'a> {
     Schedule,
     Dispatch(&'a str),
-    Verify(&'a str),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,16 +82,12 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateReport {
-    pub skips: Vec<String>,
     pub outcome: Outcome,
 }
 
 impl UpdateReport {
     fn of(outcome: Outcome) -> Self {
-        Self {
-            skips: Vec::new(),
-            outcome,
-        }
+        Self { outcome }
     }
 }
 
@@ -174,7 +168,7 @@ pub fn update_formula(
                 None => return Ok(UpdateReport::of(Outcome::NoMatchingRelease)),
             }
         }
-        UpdateMode::Dispatch(tag) | UpdateMode::Verify(tag) => requested(formula, source, tag)?,
+        UpdateMode::Dispatch(tag) => requested(formula, source, tag)?,
     };
     let tag = release.tag_name.as_str();
     let version =
@@ -204,7 +198,7 @@ pub fn update_formula(
     };
     let commit = source.tag_commit(&formula.source, tag)?;
     let fetched = verify::fetch(source, formula, &located, limits)?;
-    verify::attest(verifier, formula, &fetched, tag, &commit)?;
+    verify::attest(verifier, formula, &fetched, &commit)?;
     verify::inspect(formula, &fetched, limits)?;
     let metadata = manifest::crate_metadata(source, &formula.source, &formula.manifest, &commit)?;
     let archives: BTreeMap<_, _> = fetched

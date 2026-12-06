@@ -8,6 +8,7 @@ use velnor_release::homebrew::{Version, expand_asset_template, looks_like_date_v
 use velnor_release::{FormulaConfig, ReleaseTarget, TagForm};
 
 use super::archive::{self, Limits};
+use super::elf;
 use super::{ApiRelease, AttestationVerifier, TapSource, UpdateError};
 use crate::macho::{Expectation, MachoArch, check as check_macho, parse_minos};
 use crate::publish::read_sums;
@@ -138,7 +139,6 @@ pub(super) fn attest(
     verifier: &dyn AttestationVerifier,
     formula: &FormulaConfig,
     fetched: &[Fetched],
-    tag: &str,
     commit: &str,
 ) -> Result<(), UpdateError> {
     for archive in fetched {
@@ -148,7 +148,6 @@ pub(super) fn attest(
                 &archive.bytes,
                 &formula.source,
                 &formula.signer,
-                tag,
                 commit,
             )
             .map_err(|failure| UpdateError::Attestation {
@@ -174,7 +173,13 @@ pub(super) fn inspect(
         let arch = match archive.target {
             ReleaseTarget::MacosArm64 => MachoArch::Arm64,
             ReleaseTarget::MacosX64 => MachoArch::X86_64,
-            ReleaseTarget::LinuxX64 | ReleaseTarget::LinuxArm64 => continue,
+            ReleaseTarget::LinuxX64 | ReleaseTarget::LinuxArm64 => {
+                elf::check(&binary, archive.target).map_err(|failure| UpdateError::Elf {
+                    archive: archive.name.clone(),
+                    failure,
+                })?;
+                continue;
+            }
         };
         check_macho(
             &binary,
