@@ -15,6 +15,7 @@ export const OWNER_NAME = "Alexey Zhokhov";
 export const OWNER_EMAIL = "alexey@zhokhov.com";
 export const SETUP_SHA = "5225112d5038a4b896c9d3d20deca59fd3c4fa20";
 export const BASE_BRANCH = "tap-experiment";
+export const EXPERIMENT_WORKFLOW_PREFIX = "Tap experiment";
 export const PLANNED_BRANCHES = [
   "tap-experiment",
   "velnor/formula/fresh",
@@ -69,7 +70,7 @@ export const WAIT_BOUNDS = {
   cancel_confirm: { seconds: 120, applies_to: "a cancelled or force-cancelled run reaching a terminal status during cleanup" },
   log_retrieval: { seconds: 75, applies_to: "the job log of a completed dispatched run showing its RECORD line" },
   watchdog_stale: { seconds: 7200, applies_to: "the harness heartbeat going stale before the watchdog starts cleanup" },
-  watchdog_recheck: { seconds: 120, applies_to: "the second heartbeat check before the watchdog starts cleanup" },
+  watchdog_recheck: { seconds: 120, applies_to: "the outer watchdog poll, which is renewed after each bound while the heartbeat is fresh and the trial has not finished, and the second heartbeat check before the watchdog starts cleanup" },
 } as const;
 export type WaitBound = keyof typeof WAIT_BOUNDS;
 export const SAMPLE_INTERVAL_SECONDS = 30;
@@ -98,6 +99,8 @@ export type WaitRecord = {
   bound_seconds: number;
   polls: number;
   ended_by: string;
+  unreadable_polls?: number;
+  last_unreadable?: string;
 };
 
 export type Ledger = {
@@ -222,19 +225,6 @@ export function parse(record: CommandRecord): Json {
   }
 }
 
-export function flatten(value: Json): Json[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((page) => (Array.isArray(page) ? page : [page]));
-}
-
-export function flattenKey(value: Json, key: string): Obj[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((page) => {
-    const items = (page as Obj | null)?.[key];
-    return Array.isArray(items) ? (items as Obj[]) : [];
-  });
-}
-
 export async function api(tag: string, endpoint: string, extra: string[] = [], opts: { retry?: boolean; log?: string } = {}): Promise<CommandRecord> {
   const argv = ["gh", "api", endpoint, ...extra, "-H", API_VERSION];
   const method = extra.includes("--method") ? extra[extra.indexOf("--method") + 1] : "GET";
@@ -355,7 +345,7 @@ export type WaitOptions<T> = {
   measures: string;
   intervalMs: number;
   bound: WaitBound;
-  probe: () => Promise<{ done: boolean; value: T; ended_by?: string; expired?: WaitBound }>;
+  probe: () => Promise<{ done: boolean; value: T; ended_by?: string; expired?: WaitBound; unreadable?: string }>;
   clock?: Clock;
 };
 
@@ -365,6 +355,8 @@ export async function waitFor<T>(o: WaitOptions<T>): Promise<{ wait: WaitRecord;
   const start = clock.now();
   const startedAt = now();
   let polls = 0;
+  let unreadablePolls = 0;
+  let lastUnreadable: string | undefined;
   const closed = (outcome: WaitRecord["outcome"], endedBy: string, elapsed: number, bound: WaitBound = o.bound): WaitRecord => ({
     name: o.name,
     measures: o.measures,
@@ -376,6 +368,7 @@ export async function waitFor<T>(o: WaitOptions<T>): Promise<{ wait: WaitRecord;
     bound_seconds: WAIT_BOUNDS[bound].seconds,
     polls,
     ended_by: endedBy,
+    ...(unreadablePolls === 0 ? {} : { unreadable_polls: unreadablePolls, last_unreadable: lastUnreadable }),
   });
   const expired = (value: T): { wait: WaitRecord; value: T } => ({ wait: closed("expired", `bound of ${boundSeconds} seconds reached`, (clock.now() - start) / 1000), value });
   let last: T | undefined;
@@ -385,6 +378,10 @@ export async function waitFor<T>(o: WaitOptions<T>): Promise<{ wait: WaitRecord;
     polls += 1;
     const result = await o.probe();
     last = result.value;
+    if (result.unreadable !== undefined) {
+      unreadablePolls += 1;
+      lastUnreadable = result.unreadable;
+    }
     const elapsed = (clock.now() - start) / 1000;
     if (elapsed >= boundSeconds) return expired(result.value);
     if (result.expired !== undefined) return { wait: closed("expired", result.ended_by ?? `bound of ${WAIT_BOUNDS[result.expired].seconds} seconds reached`, elapsed, result.expired), value: result.value };
