@@ -59,8 +59,7 @@ that job as a sealed artifact and never references `private_key`.
 ### The `private-sources` job
 
 - One job per generated workflow that has a job which fetches private
-  sources: `ci.yml`, `release.yml` and `image.yml`. It has `needs: plan` and
-  nothing else: it does not wait for the compiling jobs through `needs`,
+  sources: `ci.yml`, `release.yml` and `image.yml`. It has `needs: plan`, plus `needs: gate` in `release.yml`: it does not wait for the compiling jobs through `needs`,
   because it waits for their public keys (see "The seal").
 - `environment: { name: <environment>, deployment: false }`, where
   `<environment>` is the new required key `[private_sources].environment`.
@@ -113,20 +112,28 @@ sealed copies are signed, so a compiling job can trust only what
    (upload-artifact v4).
 2. `private-sources` takes the selected jobs from the plan output and lists
    the run's artifacts until it has a public key for each, for at most 15
-   minutes, polling every 15 seconds through the run token's artifact API
-   (`actions: read`). A key still missing at the deadline fails only that
+   minutes, through the run token's artifact and jobs API (`actions: read`).
+   Polls back off exponentially with jitter, from 5 seconds doubling to a 60
+   second ceiling. The first step of the job reads `GET /rate_limit` and fails
+   fast, naming the cause, when the remaining budget cannot cover the expected
+   waits (see "Request count"). A key still missing at the deadline fails only that
    job's copy: `private-sources` seals and uploads the others, and then fails
-   with the missing job names. A job that the plan skips is not expected, so
-   a skipped or lost job cannot hold the others up.
+   with the missing job names. A job that the plan does not select is not expected. A selected job that the
+   jobs API reports as skipped, cancelled or completed without a key stops being
+   waited for at once, so it cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
    `$CARGO_HOME/git/db` and of the fetched release-asset files, encrypted
    with HPKE (X25519, HKDF-SHA256, AES-256-GCM) in the STREAM construction of
    the `aead` crate (64 KiB chunks). It signs the ciphertext with Ed25519,
-   using `sources_signing_key`, over the job id, matrix key, run id, run
-   attempt and the ciphertext digest, and uploads the copy and the signature as
+   using `sources_signing_key`, over a domain tag
+   (`velnor-private-sources-v1`) and the length-prefixed fields job id, matrix
+   key, run id, run attempt and ciphertext digest (each a 4-byte big-endian
+   length, then the bytes), so no two tuples encode alike, and uploads the copy and the signature as
    `velnor-sources-<job id>[-<matrix key>]-<run_attempt>` with
-   `retention-days: 1`. When nothing was fetched it seals an empty bundle.
-4. A compiling job polls for its own copy, every 15 seconds for at most 15
+   `retention-days: 1`. The plaintext bundle is identical for every job: no
+   per-job content, so a job cannot receive more than another, and the copies
+   differ only in the key they are sealed to. When nothing was fetched it seals an empty bundle.
+4. A compiling job polls for its own copy, with the same backoff, for at most 15
    minutes, and downloads it. `velnor-ci sources open --from <dir>` first
    verifies the signature against the public key pinned in
    `.velnor/rust-ci.toml` (`[private_sources].signing_public_key`) and the
@@ -146,13 +153,15 @@ code can read its own job's private key and decrypt its own copy, which it
 already holds in plaintext, and cannot decrypt another job's copy or another
 run's. Nothing secret travels through a job output or an expression.
 
-Request count. Each waiter issues one list request per poll, at most 60 in 15
-minutes, plus one download. The run therefore issues at most 60 requests for
-`private-sources` and 60 for each compiling job. The limit is 1000 requests
-per hour per repository for the run token, so a run with up to 15 compiling
-jobs stays under it in the worst case (960), and a typical wait of under a
-minute costs about 4 requests per job. `seal` refuses a plan that selects more than 15 jobs that need private sources,
-with a message that names the limit.
+Request count. Backoff from 5 seconds doubling to 60 seconds gives about 17
+polls in 15 minutes. A compiling job issues about 17 list requests plus one
+download. `private-sources` issues about 17 polls of two requests each (artifacts
+and jobs). A run with N expected jobs therefore costs at most about 34 + 18 N
+requests against the 1000 per hour per repository of the run token, and a
+typical wait of under a minute costs about 4 requests per job. The first step of
+`private-sources` reads `GET /rate_limit` and fails fast, naming the cause,
+when the remaining budget is below that figure for the jobs the plan selected,
+before it mints any token. There is no fixed cap on jobs.
 
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
