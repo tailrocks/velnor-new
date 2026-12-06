@@ -79,9 +79,7 @@ fn a_helper_before_0_1_97_cannot_record_a_version_group() -> TestResult {
 
 #[test]
 fn without_a_version_group_the_record_step_and_the_old_helpers_stay_as_they_were() -> TestResult {
-    for helper in [APP_MINT_FLOOR] {
-        let tree = render(PLAIN, helper)??;
-        assert!(!record(&tree)?.contains("--version-groups"), "{helper}");
-    }
+    let tree = render(PLAIN, APP_MINT_FLOOR)??;
+    assert!(!record(&tree)?.contains("--version-groups"));
     Ok(())
 }

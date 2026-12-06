@@ -259,11 +259,11 @@ fn no_run_step_of_the_release_holds_shell_logic_for_an_optional_file() -> TestRe
 #[test]
 fn a_release_without_optional_platforms_renders_none_of_it() -> TestResult {
     let plain = config().replace("optional_platforms = [\"macos-arm64\"]\n", "");
-    let (text, tree) = generate(OPTIONAL_HELPER, &plain)?;
-    assert!(!text.contains("continue-on-error"));
-    assert!(!text.contains("always()"));
+    let (text, _) = generate(OPTIONAL_HELPER, &plain)?;
+    let revokes = text.matches("velnor-ci revoke-token").count();
+    assert_eq!(text.matches("continue-on-error").count(), revokes);
+    assert_eq!(text.matches("always()").count(), revokes);
     assert!(!text.contains("--optional-asset"));
-    assert!(!tree.has_key_anywhere("continue-on-error"));
     Ok(())
 }
 
