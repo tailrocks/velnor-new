@@ -17,7 +17,7 @@ const ATTEST: &str =
     "[[workflow.job.step]]\nuses = \"attest\"\nwith = { subject-path = \"target/release/app\" }\n";
 
 fn run(command: &str) -> String {
-    format!("[[workflow.job.step]]\nname = \"Build\"\nrun = \"{command}\"\n")
+    format!("[[workflow.job.step]]\nname = \"Build\"\nrun = '''{command}'''\n")
 }
 
 fn job_with(id: &str, permissions: &str, body: &str) -> String {
@@ -39,6 +39,14 @@ fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> Te
         ("", run("just build")),
         ("", run("npm run build")),
         ("", run("make assets")),
+        ("", run("echo \"$(./scripts/build.sh)\"")),
+        ("", run("echo `./scripts/build.sh`")),
+        ("", run("PATH=./scripts ls")),
+        ("", run("env PATH=./scripts ls")),
+        ("", run("ls; ./scripts/build.sh")),
+        ("", run("ls && ./scripts/build.sh")),
+        ("", run("cat target/release/app | sh")),
+        ("", run("ls\n./scripts/build.sh")),
         ("", COMPOSITE.to_owned()),
         ("", MISE.to_owned()),
         ("helper = true\n", run("velnor-ci run -- cargo build --locked")),

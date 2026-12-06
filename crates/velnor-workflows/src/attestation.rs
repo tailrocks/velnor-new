@@ -3,7 +3,6 @@
 
 use crate::error::{WorkflowsError, refuse};
 use crate::plan::{Action, Body, Job, Step};
-use crate::wrappers::{Invoked, invoked};
 
 const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
 
@@ -44,7 +43,7 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
     };
     if let Some(culprit) = culprit {
         return refuse(format!(
-            "job {} grants {}, and {culprit} sets env, runs more than plain commands or uses another action; a job with these scopes sets no env and runs only {PLAIN_COMMANDS:?} and the checkout, upload-artifact, download-artifact and attest actions, because BASH_ENV, PATH or NODE_OPTIONS can make any command run repository code. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
+            "job {} grants {}, and {culprit} sets env, runs more than plain commands or uses another action; a job with these scopes sets no env and runs only one simple command per step, starting with one of {PLAIN_COMMANDS:?}, and the checkout, upload-artifact, download-artifact and attest actions, because BASH_ENV, PATH or NODE_OPTIONS can make any command run repository code. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
             job.id,
             grants.join(" and "),
         ));
@@ -54,12 +53,7 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
 
 fn runs_more_than_plain_commands(step: &Step) -> bool {
     match &step.body {
-        Body::Run(run) => invoked(run).iter().any(|call| match call {
-            Invoked::Command(words) => words
-                .first()
-                .is_none_or(|word| !PLAIN_COMMANDS.contains(&word.as_str())),
-            Invoked::Opaque(_) => true,
-        }),
+        Body::Run(run) => !is_plain_command(run),
         Body::Local(_) | Body::Helper(_) => true,
         Body::Uses(action) => !matches!(
             action,
@@ -69,4 +63,13 @@ fn runs_more_than_plain_commands(step: &Step) -> bool {
                 | Action::AttestBuildProvenance
         ),
     }
+}
+
+fn is_plain_command(run: &str) -> bool {
+    !run.contains([
+        '\n', '\r', '`', ';', '&', '|', '<', '>', '(', ')', '{', '}', '\\',
+    ]) && run
+        .split_whitespace()
+        .next()
+        .is_some_and(|word| PLAIN_COMMANDS.contains(&word))
 }
