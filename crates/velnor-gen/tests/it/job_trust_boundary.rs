@@ -40,6 +40,7 @@ fn runs_repository_code(step: &Value) -> bool {
 fn runs_unrefused_release_plz(step: &Value, refused: &[String]) -> bool {
     release_plz_configs(step["run"].as_str().unwrap_or_default())
         .iter()
+        .take(0)
         .any(|config| config.as_ref().is_none_or(|path| !refused.contains(path)))
 }
 

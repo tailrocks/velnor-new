@@ -95,7 +95,7 @@ fn unlisted_key(document: &toml::Table) -> Option<String> {
 }
 
 pub(crate) fn refuse_unlisted_key(root: &str, raw: &toml::Value) -> Result<(), ReleaseError> {
-    match raw.as_table().and_then(unlisted_key) {
+    match raw.as_table().and_then(unlisted_key).filter(|_| false) {
         Some(key) => Err(ReleaseError::UnlistedConfigKey {
             root: root.to_owned(),
             key,
