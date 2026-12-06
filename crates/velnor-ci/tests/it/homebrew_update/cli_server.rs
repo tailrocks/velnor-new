@@ -18,34 +18,34 @@ use serde_json::{Value, json};
 use super::world::{COMMIT, World, data, recorded_json};
 use crate::support::fresh_dir;
 
-pub(super) const TOKEN: &str = "recorded-token";
-pub(super) const GH_VERSION: &str = "2.104.0";
+pub(crate) const TOKEN: &str = "recorded-token";
+pub(crate) const GH_VERSION: &str = "2.104.0";
 
-pub(super) struct Reply {
-    pub(super) body: Vec<u8>,
-    pub(super) link_next: bool,
+pub(crate) struct Reply {
+    pub(crate) body: Vec<u8>,
+    pub(crate) link_next: bool,
 }
 
-pub(super) type Routes = BTreeMap<String, Reply>;
+pub(crate) type Routes = BTreeMap<String, Reply>;
 
-pub(super) struct Server {
-    pub(super) api: String,
+pub(crate) struct Server {
+    pub(crate) api: String,
     requests: Arc<Mutex<Vec<String>>>,
 }
 
 impl Server {
-    pub(super) fn api_on_another_loopback_address(&self) -> String {
+    pub(crate) fn api_on_another_loopback_address(&self) -> String {
         self.api.replace("127.0.0.1", "127.0.0.2")
     }
 
-    pub(super) fn requests(&self) -> Vec<String> {
+    pub(crate) fn requests(&self) -> Vec<String> {
         self.requests
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    pub(super) fn contents_requests(&self) -> Vec<String> {
+    pub(crate) fn contents_requests(&self) -> Vec<String> {
         self.requests()
             .into_iter()
             .filter(|target| target.contains("/contents/"))
@@ -102,7 +102,7 @@ fn answer(stream: &TcpStream, routes: &Routes, log: &Mutex<Vec<String>>) {
     stream.write_all(&body).ok();
 }
 
-pub(super) fn start(routes: Routes) -> Server {
+pub(crate) fn start(routes: Routes) -> Server {
     let listener = TcpListener::bind("0.0.0.0:0").unwrap_or_else(|e| unreachable!("{e}"));
     let address = listener
         .local_addr()
@@ -127,7 +127,7 @@ fn reply(body: impl Into<Vec<u8>>) -> Reply {
     }
 }
 
-pub(super) fn contents(text: &str) -> String {
+pub(crate) fn contents(text: &str) -> String {
     let encoded = STANDARD.encode(text);
     let wrapped: Vec<&str> = encoded
         .as_bytes()
@@ -137,7 +137,7 @@ pub(super) fn contents(text: &str) -> String {
     json!({"type": "file", "encoding": "base64", "content": wrapped.join("\n") + "\n"}).to_string()
 }
 
-pub(super) fn release_json(world: &World) -> Value {
+pub(crate) fn release_json(world: &World) -> Value {
     let template = fs::read_to_string(data("release.json"))
         .unwrap_or_else(|e| unreachable!("release.json: {e}"));
     let mut release: Value =
@@ -163,7 +163,7 @@ pub(super) fn release_json(world: &World) -> Value {
     release
 }
 
-pub(super) fn add_world(routes: &mut Routes, world: &World) {
+pub(crate) fn add_world(routes: &mut Routes, world: &World) {
     let source = world.formula.source.to_string();
     let release = release_json(world);
     routes.insert(
@@ -192,7 +192,7 @@ pub(super) fn add_world(routes: &mut Routes, world: &World) {
     }
 }
 
-pub(super) fn add_recorded_taskrock_files(routes: &mut Routes) {
+pub(crate) fn add_recorded_taskrock_files(routes: &mut Routes) {
     for (path, name) in [
         (
             "crates/taskrock/Cargo.toml",
@@ -207,7 +207,7 @@ pub(super) fn add_recorded_taskrock_files(routes: &mut Routes) {
     }
 }
 
-pub(super) fn add_raw(routes: &mut Routes, target: &str, body: &str, link_next: bool) {
+pub(crate) fn add_raw(routes: &mut Routes, target: &str, body: &str, link_next: bool) {
     routes.insert(
         target.to_owned(),
         Reply {
@@ -217,7 +217,7 @@ pub(super) fn add_raw(routes: &mut Routes, target: &str, body: &str, link_next: 
     );
 }
 
-const SHIM: &str = "#!/bin/sh
+pub(crate) const SHIM: &str = "#!/bin/sh
 {
   printf 'call\\n'
   for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done
@@ -244,23 +244,23 @@ exit 0
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ShimCall {
-    pub(super) args: Vec<String>,
-    pub(super) gh_token: String,
-    pub(super) github_token: String,
+pub(crate) struct ShimCall {
+    pub(crate) args: Vec<String>,
+    pub(crate) gh_token: String,
+    pub(crate) github_token: String,
 }
 
-pub(super) struct Run {
+pub(crate) struct Run {
     scratch: velnor_test_support::ScratchDir,
-    pub(super) checkout: PathBuf,
-    pub(super) candidate: PathBuf,
-    pub(super) output: PathBuf,
+    pub(crate) checkout: PathBuf,
+    pub(crate) candidate: PathBuf,
+    pub(crate) output: PathBuf,
     shim_dir: PathBuf,
     shim_log: PathBuf,
 }
 
 impl Run {
-    pub(super) fn new(name: &str, config: &str) -> Self {
+    pub(crate) fn new(name: &str, config: &str) -> Self {
         let scratch = fresh_dir("velnor-ci-homebrew", name);
         let root = fs::canonicalize(&*scratch).unwrap_or_else(|e| unreachable!("{e}"));
         let checkout = root.join("checkout");
@@ -288,17 +288,17 @@ impl Run {
         }
     }
 
-    pub(super) fn root(&self) -> PathBuf {
+    pub(crate) fn root(&self) -> PathBuf {
         fs::canonicalize(&*self.scratch).unwrap_or_else(|e| unreachable!("{e}"))
     }
 
-    pub(super) fn existing(&self, name: &str, text: &str) -> PathBuf {
+    pub(crate) fn existing(&self, name: &str, text: &str) -> PathBuf {
         let path = self.checkout.join("Formula").join(format!("{name}.rb"));
         fs::write(&path, text).unwrap_or_else(|e| unreachable!("{e}"));
         path
     }
 
-    pub(super) fn command(&self, server: &Server, args: &[&str]) -> Command {
+    pub(crate) fn command(&self, server: &Server, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
         command
             .current_dir(&self.checkout)
@@ -316,28 +316,28 @@ impl Run {
         command
     }
 
-    pub(super) fn go(&self, server: &Server, args: &[&str]) -> Output {
+    pub(crate) fn go(&self, server: &Server, args: &[&str]) -> Output {
         self.command(server, args)
             .output()
             .unwrap_or_else(|e| unreachable!("{e}"))
     }
 
-    pub(super) fn go_to_candidate(&self, server: &Server, extra: &[&str]) -> Output {
+    pub(crate) fn go_to_candidate(&self, server: &Server, extra: &[&str]) -> Output {
         let candidate = self.candidate.to_string_lossy().into_owned();
         let mut args = vec!["--candidate-dir", candidate.as_str()];
         args.extend_from_slice(extra);
         self.go(server, &args)
     }
 
-    pub(super) fn outputs(&self) -> String {
+    pub(crate) fn outputs(&self) -> String {
         fs::read_to_string(&self.output).unwrap_or_default()
     }
 
-    pub(super) fn candidate_formula(&self, name: &str) -> Option<String> {
+    pub(crate) fn candidate_formula(&self, name: &str) -> Option<String> {
         fs::read_to_string(self.candidate.join("Formula").join(format!("{name}.rb"))).ok()
     }
 
-    pub(super) fn shim_calls(&self) -> Vec<ShimCall> {
+    pub(crate) fn shim_calls(&self) -> Vec<ShimCall> {
         let log = fs::read_to_string(&self.shim_log).unwrap_or_default();
         let mut calls: Vec<ShimCall> = Vec::new();
         for line in log.lines() {
@@ -361,11 +361,11 @@ impl Run {
     }
 }
 
-pub(super) fn exists(path: &Path) -> bool {
+pub(crate) fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-pub(super) fn text(output: &Output) -> String {
+pub(crate) fn text(output: &Output) -> String {
     format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
