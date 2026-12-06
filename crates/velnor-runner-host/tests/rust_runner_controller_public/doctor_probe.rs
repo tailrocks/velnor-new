@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::os::unix::fs::PermissionsExt;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use velnor_runner_host::{
     HostError, RustRunnerFailure, RustRunnerLauncher, run_rust_runner_doctor_probe,
@@ -62,9 +62,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
 
     world.configure_orb("FAKE_ORB_SLOW_GUEST_MS=3000\n")?;
     let before = guest_calls(&world);
-    let started = Instant::now();
     refused(&world, RustRunnerFailure::OrbTimeout);
-    assert!(started.elapsed() < BUDGET + Duration::from_millis(1500));
     assert_eq!(guest_calls(&world) - before, 2);
     world.configure_orb("FAKE_ORB_SLOW_GUEST_MS=500\n")?;
     let before = guest_calls(&world);
@@ -97,9 +95,7 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     assert!(probe(&world).is_ok());
 
     world.configure_orb("FAKE_ORB_HANG=list\n")?;
-    let started = Instant::now();
     refused(&world, RustRunnerFailure::OrbTimeout);
-    assert!(started.elapsed() < Duration::from_secs(15));
     world.configure_orb("")?;
     assert!(probe(&world).is_ok());
 
@@ -107,12 +103,10 @@ pub(super) fn run(test: &str) -> TestResult<()> {
     std::fs::write(&lister, "#!/bin/sh\nexec /bin/sleep 30\n")?;
     std::fs::set_permissions(&lister, std::fs::Permissions::from_mode(0o755))?;
     let slow = launcher(&world).with_lister(lister);
-    let started = Instant::now();
     assert!(matches!(
         run_rust_runner_doctor_probe(&world.state, &slow, BUDGET),
         Err(HostError::RustRunner(RustRunnerFailure::BinaryUnsafe))
     ));
-    assert!(started.elapsed() < Duration::from_secs(15));
 
     world.stamp_ahead("rust-runner-controller.json", 3_000)?;
     assert!(

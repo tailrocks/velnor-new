@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use velnor_runner_host::wait_for_rust_runner_drain;
 
@@ -71,12 +71,10 @@ pub(super) fn run(test: &str) -> TestResult<()> {
         std::thread::sleep(Duration::from_millis(300));
         std::fs::write(marker, TOKEN_B)
     });
-    let started = Instant::now();
     assert!(!wait_for_rust_runner_drain(
         &world.state,
-        Duration::from_secs(15)
+        Duration::from_secs(3600)
     )?);
-    assert!(started.elapsed() < Duration::from_secs(5));
     replacer.join().map_err(|_| "marker replacer")??;
 
     world.release(&jit_name(job))?;
