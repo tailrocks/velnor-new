@@ -68,7 +68,7 @@ fn the_three_documented_referenced_shapes_lose_only_their_own_revision() {
         (sha_path.as_str(), None, ".github/workflows/secure.yml"),
     ] {
         assert_eq!(
-            referenced_workflow_path(&referenced(path, reference), "owner", "repo")
+            referenced_workflow_path(&referenced(path, reference), "owner", "repo", "")
                 .unwrap_or_else(|e| unreachable!("{e:?}")),
             expected,
             "{path}"
@@ -86,7 +86,8 @@ fn a_referenced_file_named_like_its_own_revision_keeps_its_name() {
             referenced_workflow_path(
                 &referenced(path, Some("refs/heads/release.yml")),
                 "owner",
-                "repo"
+                "repo",
+                ""
             )
             .unwrap_or_else(|e| unreachable!("{e:?}")),
             ".github/workflows/approved.yml@release.yml",
@@ -105,9 +106,35 @@ fn a_referenced_path_without_a_known_revision_is_refused() {
     ] {
         for reference in [Some("refs/heads/main"), None] {
             assert!(
-                referenced_workflow_path(&referenced(path, reference), "owner", "repo").is_err(),
+                referenced_workflow_path(&referenced(path, reference), "owner", "repo", "")
+                    .is_err(),
                 "{path} {reference:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_referenced_path_with_two_readings_is_the_one_that_names_the_leaf_workflow() {
+    let branch = format!("release@{SHA}");
+    let reference = format!("refs/heads/{branch}");
+    let path = format!("owner/repo/.github/workflows/x.yml@{branch}");
+    let entry = referenced(&path, Some(&reference));
+    for (leaf, expected) in [
+        (".github/workflows/x.yml", Some(".github/workflows/x.yml")),
+        (
+            ".github/workflows/x.yml@release",
+            Some(".github/workflows/x.yml@release"),
+        ),
+        (".github/workflows/other.yml", None),
+        ("", None),
+    ] {
+        assert_eq!(
+            referenced_workflow_path(&entry, "owner", "repo", leaf)
+                .ok()
+                .as_deref(),
+            expected,
+            "{leaf}"
+        );
     }
 }

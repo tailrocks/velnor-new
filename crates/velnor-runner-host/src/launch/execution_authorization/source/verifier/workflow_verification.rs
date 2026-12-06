@@ -76,7 +76,8 @@ pub(super) fn verify_workflow_closure(
         }
         source_sha
     };
-    let source_refs = workflow_sources(run, owner, repository, &root_path, root_sha)?;
+    let source_refs =
+        workflow_sources(run, (owner, repository), (&root_path, root_sha), &leaf_path)?;
     if source_refs.get(&leaf_path).map(String::as_str) != Some(leaf_sha) {
         return Err(HostError::Identity.into());
     }
@@ -131,15 +132,14 @@ fn fetch_workflow_identities(
 
 fn workflow_sources(
     run: &WorkflowRun,
-    owner: &str,
-    repository: &str,
-    root_path: &str,
-    root_sha: &str,
+    (owner, repository): (&str, &str),
+    (root_path, root_sha): (&str, &str),
+    leaf_path: &str,
 ) -> Result<BTreeMap<String, String>, HostError> {
     let mut sources = BTreeMap::new();
     insert_source_ref(&mut sources, root_path.to_owned(), root_sha.to_owned())?;
     for referenced in &run.referenced_workflows {
-        let path = referenced_workflow_path(referenced, owner, repository)?;
+        let path = referenced_workflow_path(referenced, owner, repository, leaf_path)?;
         insert_source_ref(&mut sources, path, referenced.sha.clone())?;
     }
     Ok(sources)
@@ -171,21 +171,37 @@ fn referenced_workflow_path(
     referenced: &velnor_runner_github::workflow_run::ReferencedWorkflow,
     owner: &str,
     repository: &str,
+    leaf_path: &str,
 ) -> Result<String, HostError> {
     let reference = referenced.reference.as_deref().unwrap_or_default();
-    let path = velnor_resource_probe::workflow_ref::strip_known_revision(
-        &referenced.path,
-        &[
-            reference,
-            reference
-                .strip_prefix("refs/heads/")
-                .or_else(|| reference.strip_prefix("refs/tags/"))
-                .unwrap_or_default(),
-            referenced.sha.as_str(),
-        ],
-    )
-    .ok_or(HostError::Identity)?;
-    checked_workflow_path(path, owner, repository)
+    let mut paths: Vec<String> = Vec::new();
+    for revision in [
+        reference,
+        reference
+            .strip_prefix("refs/heads/")
+            .or_else(|| reference.strip_prefix("refs/tags/"))
+            .unwrap_or_default(),
+        referenced.sha.as_str(),
+    ] {
+        let candidate = velnor_resource_probe::workflow_ref::strip_known_revision(
+            &referenced.path,
+            &[revision],
+        )
+        .and_then(|path| checked_workflow_path(path, owner, repository).ok());
+        if let Some(path) = candidate
+            && !paths.contains(&path)
+        {
+            paths.push(path);
+        }
+    }
+    match paths.as_slice() {
+        [only] => Ok(only.clone()),
+        [] => Err(HostError::Identity),
+        _ => paths
+            .into_iter()
+            .find(|path| path == leaf_path)
+            .ok_or(HostError::Identity),
+    }
 }
 
 fn checked_workflow_path(path: &str, owner: &str, repository: &str) -> Result<String, HostError> {
