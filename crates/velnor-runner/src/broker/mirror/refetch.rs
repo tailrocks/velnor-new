@@ -10,11 +10,13 @@ use anyhow::{Context, Result, bail};
 use super::{is_file, missing_tree, remove_entry, sound};
 use crate::broker::facts::TrustedFacts;
 use crate::broker::git::{git, git_args, has_tree, update};
-use crate::broker::repair::refs;
+use crate::broker::proto::Window;
+use crate::broker::repair::{Scanned, patch_packed, quarantine_corrupt, refs};
 use crate::broker::transfer::{Transfer, fetch_trusted, fetch_wanted};
 use crate::broker::trusted::TrustedRef;
 
 const STAGE: &str = "refetch.velnor";
+const MAX_PATCHED: usize = 32;
 
 pub(super) async fn adopt_packs(stage: &Path, mirror: &Path) -> Result<()> {
     let from = stage.join("objects/pack");
@@ -64,12 +66,21 @@ async fn update_refs(mirror: &Path, script: &str) -> Result<()> {
     Ok(())
 }
 
-async fn adopt_refs(stage: &Path, mirror: &Path) -> Result<()> {
+fn blocks_a_staged_ref(name: &str, fresh: &[(String, String)]) -> bool {
+    fresh.iter().any(|(_, staged)| {
+        staged.starts_with(&format!("{name}/")) || name.starts_with(&format!("{staged}/"))
+    })
+}
+
+async fn adopt_refs(stage: &Path, mirror: &Path, tags_fetched: bool) -> Result<()> {
     let fresh = refs(stage).await?;
     let kept: BTreeSet<&str> = fresh.iter().map(|(_, name)| name.as_str()).collect();
     let mut deletions = String::new();
     for (_, name) in refs(mirror).await? {
-        if name.starts_with("refs/heads/") && !kept.contains(name.as_str()) {
+        let retirable = name.starts_with("refs/heads/")
+            || (name.starts_with("refs/tags/")
+                && (tags_fetched || blocks_a_staged_ref(&name, &fresh)));
+        if retirable && !kept.contains(name.as_str()) {
             deletions.extend(["delete ", &name, "\n"]);
         }
     }
@@ -90,7 +101,11 @@ fn hinted(error: anyhow::Error) -> anyhow::Error {
 }
 
 pub(in crate::broker) enum Refetch<'a> {
-    Job(&'a TrustedFacts),
+    Job {
+        facts: &'a TrustedFacts,
+        packed: &'a [String],
+        all_refs: bool,
+    },
     Pin(&'a TrustedRef),
 }
 
@@ -106,16 +121,21 @@ async fn adopt(
         .with_context(|| format!("path {} is not UTF-8", stage.display()))?;
     git(&git_args(None, &["init", "-q", "--bare", stage_arg]), &[]).await?;
     match what {
-        Refetch::Job(facts) => {
+        Refetch::Job {
+            facts,
+            packed,
+            all_refs,
+        } => {
             let sha = facts.sha.as_str();
-            fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch)
+            fetch_wanted(stage, clone_url, facts, env, Transfer::Refetch, *all_refs)
                 .await
                 .map_err(hinted)?;
             if !has_tree(stage, sha).await {
                 return Err(missing_tree(stage, sha, clone_url).await);
             }
+            patch_packed(stage, mirror, packed).await?;
             adopt_packs(stage, mirror).await?;
-            adopt_refs(stage, mirror).await
+            adopt_refs(stage, mirror, *all_refs).await
         }
         Refetch::Pin(trusted) => {
             fetch_trusted(stage, clone_url, trusted, env, Transfer::Refetch)
@@ -138,9 +158,43 @@ pub(in crate::broker) async fn refetch(
     let adopted = adopt(mirror, &stage, clone_url, &what, env).await;
     let cleared = remove_entry(&stage).await;
     adopted?;
-    cleared?;
-    let _ = git(&git_args(Some(mirror), &["prune-packed", "-q"]), &[]).await;
-    Ok(())
+    cleared
+}
+
+pub(in crate::broker) async fn refetch_job(
+    mirror: &Path,
+    clone_url: &str,
+    facts: &TrustedFacts,
+    window: Window,
+    first: Scanned,
+    all_refs: bool,
+    env: &[(OsString, OsString)],
+) -> Result<()> {
+    let mut patched = BTreeSet::new();
+    let mut ids = first.packed;
+    loop {
+        patched.extend(ids.iter().cloned());
+        let job = Refetch::Job {
+            facts,
+            packed: &ids,
+            all_refs,
+        };
+        refetch(mirror, clone_url, job, env).await?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let again = quarantine_corrupt(mirror, facts.sha.as_str(), window).await?;
+        if let Some(id) = again.packed.iter().find(|id| patched.contains(*id)) {
+            bail!("packed object {id} is still corrupt after its repair");
+        }
+        if again.packed.is_empty() {
+            return Ok(());
+        }
+        if patched.len() + again.packed.len() > MAX_PATCHED {
+            bail!("the mirror holds more than {MAX_PATCHED} corrupt packed objects");
+        }
+        ids = again.packed;
+    }
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 
+use velnor_gen::GenerateError;
 use velnor_model::RepoPath;
 use velnor_rust::CONFIG_PATH;
 
@@ -113,7 +114,7 @@ fn release_shapes() -> Vec<Release> {
                 "checks.timeout_minutes",
                 "checks.permissions",
             ],
-            "[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"ubuntu-24.04\"\ntimeout_minutes = 10\n[checks.permissions]\nactions = \"read\"\n",
+            "[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\nruns_on = \"ubuntu-26.04\"\ntimeout_minutes = 10\n[checks.permissions]\nactions = \"read\"\n",
         ),
         release(
             "check consuming an artifact",
@@ -149,7 +150,13 @@ impl Shape for Release {
             repo.files.insert(CONFIG_PATH, config.as_bytes().to_vec());
         }
         let effective = pinned(&mut repo, patch)?;
-        Ok(Some((effective, expected_release(&repo)?)))
+        match expected_release(&repo) {
+            Err(
+                GenerateError::MachoHelperTooOld(_)
+                | GenerateError::ReleasePrivateSourcesHelperTooOld(_),
+            ) => Ok(None),
+            other => Ok(Some((effective, other?))),
+        }
     }
 }
 

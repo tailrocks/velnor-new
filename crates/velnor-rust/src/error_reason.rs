@@ -157,6 +157,14 @@ impl Reason {
     }
 }
 
+fn invalid_value(f: &mut fmt::Formatter<'_>, key: &str, value: &str) -> fmt::Result {
+    write!(f, "invalid value {value:?} for {key}")?;
+    match velnor_model::refused_runner_label(value) {
+        Some(refusal) => write!(f, ": {refusal}"),
+        None => Ok(()),
+    }
+}
+
 impl fmt::Display for Reason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -165,7 +173,7 @@ impl fmt::Display for Reason {
             Self::UnknownKey(key) => write!(f, "unknown key {key}"),
             Self::MissingTable(table) => write!(f, "missing table [{table}]"),
             Self::MissingKey(key) => write!(f, "missing key {key}"),
-            Self::InvalidValue { key, value } => write!(f, "invalid value {value:?} for {key}"),
+            Self::InvalidValue { key, value } => invalid_value(f, key, value),
             Self::ReuseWithoutPlanJob => f.write_str(
                 "ci.reuse_pr_verdict needs a workflow with a plan job (more than one job): the queue run reads the verdict in the plan job",
             ),

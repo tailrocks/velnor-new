@@ -3,9 +3,8 @@
 
 use velnor_runner_github::SourceMetadata;
 use velnor_runner_github::workflow_run::{
-    RepositoryTarget, VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind,
-    WorkflowRunError, get_pull_request, get_workflow_run, verify_pull_request,
-    verify_workflow_source,
+    VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind, WorkflowRunError,
+    get_pull_request, get_workflow_run, verify_pull_request, verify_workflow_source,
 };
 
 use crate::config::{
@@ -82,6 +81,8 @@ pub(crate) enum SourceBlock {
 
     ApiUnavailable,
 
+    ResponseUnreadable,
+
     SourceMismatch,
 
     EventDenied,
@@ -100,6 +101,7 @@ impl SourceBlock {
         match self {
             Self::Missing => "source_metadata_missing",
             Self::ApiUnavailable => "source_api_unavailable",
+            Self::ResponseUnreadable => "source_response_unreadable",
             Self::SourceMismatch => "source_mismatch",
             Self::EventDenied => "event_denied",
             Self::RefDenied => "ref_denied",
@@ -155,11 +157,9 @@ pub(crate) fn authorize_source<T: Transport + ?Sized>(
     let verified = verify_workflow_source(
         complete,
         &run,
-        RepositoryTarget {
-            id: connection.repository_id,
-            owner,
-            name: repository,
-        },
+        connection
+            .repository_target()
+            .map_err(|_| SourceBlock::SourceMismatch)?,
     )
     .map_err(|_| SourceBlock::SourceMismatch)?;
     authorize_policy(&connection.source_policy, &verified)?;
@@ -172,6 +172,7 @@ pub(crate) fn authorize_source<T: Transport + ?Sized>(
 fn lookup_block(error: WorkflowRunError) -> SourceBlock {
     match SourceFault::lookup(error) {
         SourceFault::Retryable(_) => SourceBlock::ApiUnavailable,
+        SourceFault::Unreadable => SourceBlock::ResponseUnreadable,
         SourceFault::Final(_) => SourceBlock::SourceMismatch,
     }
 }

@@ -235,7 +235,12 @@ fn every_sample_job_that_installs_tools_sets_the_mbx_cache_dir_at_0_1_112() -> T
         let relocked = format!("version = \"0.1.112\"\n{rest}");
         repo.files.insert(lock, relocked.into_bytes());
         let files = match expected_files(&repo) {
-            Err(GenerateError::ConfigKeyHelperTooOld { .. }) => continue,
+            Err(
+                GenerateError::ConfigKeyHelperTooOld { .. }
+                | GenerateError::ApartWasteHelperTooOld(_)
+                | GenerateError::MachoHelperTooOld(_)
+                | GenerateError::HomebrewHelperTooOld(_),
+            ) => continue,
             other => other?,
         };
         for (path, text) in files {

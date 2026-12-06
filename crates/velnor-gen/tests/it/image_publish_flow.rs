@@ -7,6 +7,10 @@ use crate::facts::TestResult;
 use crate::image_workflow::{CONFIG, edited, image, jobs, rendered, sample, step_named, steps};
 use serde_json::Value;
 
+mod pinned;
+
+const LEGACY_HOSTED: &str = concat!("ubuntu-", "latest");
+
 #[test]
 fn the_staged_binaries_get_their_executable_bits_back_before_the_image_is_built() -> TestResult {
     let workflow = rendered("image-workspace")?;
@@ -208,7 +212,7 @@ fn pr_only_checks_are_verified_by_hosted_jobs_with_the_app_key_and_waited_for_wi
     let workflow = rendered("image-ghcr")?;
     for id in ["image-exemptions", "image-cluster-svc-authority"] {
         let job = &workflow["jobs"][id];
-        assert_eq!(job["runs-on"], "ubuntu-latest", "{id}");
+        assert_eq!(job["runs-on"], LEGACY_HOSTED, "{id}");
         assert_eq!(job["environment"], "release", "{id}");
         let app = step_named(job, "Create the release App token")?;
         let run = app["run"].as_str().ok_or("no app step")?;
@@ -266,7 +270,7 @@ fn pr_only_checks_are_verified_by_hosted_jobs_with_the_app_key_and_waited_for_wi
         |run| run.contains("--verify-exemptions") && run.contains("--wait-seconds=1200")
     ));
     let waiting = &workflow["jobs"]["image-gate"];
-    assert_eq!(waiting["runs-on"], "ubuntu-24.04");
+    assert_eq!(waiting["runs-on"], "ubuntu-slim");
     assert_eq!(waiting["needs"], serde_json::json!(["image-exemptions"]));
     assert!(waiting.get("environment").is_none());
     assert!(!waiting.to_string().contains("RELEASE_APP"));
@@ -277,7 +281,7 @@ fn pr_only_checks_are_verified_by_hosted_jobs_with_the_app_key_and_waited_for_wi
         let job = &plain["jobs"][id];
         assert!(job.get("environment").is_none(), "{id}");
         assert!(!job.to_string().contains("RELEASE_APP"), "{id}");
-        assert_eq!(job["runs-on"], "ubuntu-latest", "{id}");
+        assert_eq!(job["runs-on"], LEGACY_HOSTED, "{id}");
     }
     Ok(())
 }

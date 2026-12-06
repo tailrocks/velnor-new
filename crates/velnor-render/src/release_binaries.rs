@@ -1,18 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperRelease, Platform, PrivateSources, TokenMint};
-use velnor_release::{BinaryFormat, BinaryPlan, Libc, ReleasePlan};
+use velnor_model::{HelperRelease, PrivateSources};
+use velnor_release::{
+    BinaryFormat, BinaryPlan, BuildPath, ReleaseCargo, ReleasePlan, ReleaseRunners, ReleaseTarget,
+    ZigbuildTools,
+};
 
 use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
-use crate::release::{FROM_A_PASSED_PUSH, GATE_IS_READY};
+use crate::release::{FROM_A_PUSH, GATE_IS_READY};
 use crate::release_assets::{
     STAGE_SHELL, archive_packaging, asset, bind_version, read_version, selection, uploaded,
     versioned,
 };
 use crate::release_attest::verify;
-use crate::release_context::{BuildContext, Private, package_tag, private_mbx_store};
+use crate::release_context::{
+    BuildContext, Private, install_zigbuild_tools, package_tag, private_mbx_store,
+    zigbuild_requests,
+};
+use crate::release_macho::macho_steps;
 use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
@@ -46,11 +53,21 @@ pub(crate) fn binary_jobs(
             let mut jobs: Vec<RenderedJob> = binary
                 .platforms
                 .iter()
-                .map(|platform| build(binary, *platform, helper, private, plan.mbx))
+                .map(|platform| {
+                    build(
+                        binary,
+                        *platform,
+                        helper,
+                        private,
+                        plan.mbx,
+                        plan.zigbuild_tools.as_ref(),
+                        plan.runners,
+                    )
+                })
                 .collect();
-            jobs.push(sums(binary));
+            jobs.push(sums(binary, plan.runners));
             if binary.attest {
-                jobs.push(verify(binary));
+                jobs.push(verify(binary, plan.runners));
             }
             jobs.push(publish(plan, binary, helper));
             jobs
@@ -58,25 +75,15 @@ pub(crate) fn binary_jobs(
         .collect()
 }
 
-pub(crate) fn target(platform: Platform, binary: &BinaryPlan) -> (&'static str, &'static str) {
-    match (platform, binary.libc) {
-        (Platform::LinuxX64, Libc::Musl) => ("ubuntu-24.04", "x86_64-unknown-linux-musl"),
-        (Platform::LinuxX64, Libc::Gnu) => ("ubuntu-24.04", "x86_64-unknown-linux-gnu"),
-        (Platform::LinuxArm64, Libc::Musl) => ("ubuntu-24.04-arm", "aarch64-unknown-linux-musl"),
-        (Platform::LinuxArm64, Libc::Gnu) => ("ubuntu-24.04-arm", "aarch64-unknown-linux-gnu"),
-        (Platform::MacosArm64, _) => ("macos-15", "aarch64-apple-darwin"),
-    }
-}
-
-pub(crate) fn artifact(binary: &BinaryPlan, platform: Platform) -> String {
+pub(crate) fn artifact(binary: &BinaryPlan, platform: ReleaseTarget) -> String {
     artifact_name(&binary.package, platform)
 }
 
-pub(crate) fn artifact_name(package: &str, platform: Platform) -> String {
+pub(crate) fn artifact_name(package: &str, platform: ReleaseTarget) -> String {
     format!("{package}-{}", platform.file_suffix())
 }
 
-pub(crate) fn build_id(package: &str, platform: Platform) -> String {
+pub(crate) fn build_id(package: &str, platform: ReleaseTarget) -> String {
     format!("build-{package}-{}", platform.file_suffix())
 }
 
@@ -87,7 +94,7 @@ pub(crate) fn behind_the_gate(id: String, binary: &BinaryPlan, needs: Vec<String
         id,
         needs: all,
         condition: Some(expression(&format!(
-            "{GATE_IS_READY} && {FROM_A_PASSED_PUSH} && needs.tag.outputs.{} != ''",
+            "{GATE_IS_READY} && {FROM_A_PUSH} && needs.tag.outputs.{} != ''",
             binary.package
         ))),
         ..RenderedJob::default()
@@ -96,12 +103,14 @@ pub(crate) fn behind_the_gate(id: String, binary: &BinaryPlan, needs: Vec<String
 
 fn build(
     binary: &BinaryPlan,
-    platform: Platform,
+    platform: ReleaseTarget,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
     mbx: bool,
+    zigbuild_tools: Option<&ZigbuildTools>,
+    runners: ReleaseRunners,
 ) -> RenderedJob {
-    let (runner, _) = target(platform, binary);
+    let runner = binary.runner(platform, runners);
     RenderedJob {
         permissions: permissions(&[("contents", "read")]),
         runs_on: runner.to_owned(),
@@ -114,16 +123,31 @@ fn build(
                 same_commit: same_commit(binary),
                 tag: &package_tag(binary),
                 private: private.map(|sources| Private { helper, sources }),
+                helper,
                 mbx,
+                zigbuild_tools,
             },
         ),
         ..behind_the_gate(build_id(&binary.package, platform), binary, Vec::new())
     }
 }
 
+fn build_command(requests: Option<&str>, zigbuild: bool) -> String {
+    let subcommand = if zigbuild {
+        ReleaseCargo::Zigbuild
+    } else {
+        ReleaseCargo::Build
+    }
+    .subcommand();
+    match requests {
+        Some(requests) => format!("mise exec {requests} -- cargo {subcommand}"),
+        None => format!("cargo {subcommand}"),
+    }
+}
+
 pub(crate) fn build_steps(
     binary: &BinaryPlan,
-    platform: Platform,
+    platform: ReleaseTarget,
     context: BuildContext<'_>,
 ) -> Vec<RenderedStep> {
     let BuildContext {
@@ -131,11 +155,12 @@ pub(crate) fn build_steps(
         same_commit,
         tag,
         private,
+        helper,
         mbx,
+        zigbuild_tools,
     } = context;
-    let (_, triple) = target(platform, binary);
+    let triple = platform.triple(binary.libc);
     let suffix = platform.file_suffix();
-    let file = asset(binary, platform);
     let profile = binary.profile.as_deref();
     let release_dir = shell_word(&format!(
         "{}/{triple}/{}",
@@ -146,19 +171,15 @@ pub(crate) fn build_steps(
         || "--release".to_owned(),
         |name| format!("--profile {name}"),
     );
-    let linux = triple.ends_with("linux-musl");
-    let packaging = match binary.format {
-        BinaryFormat::Archive => {
-            let mut steps = smoke_steps(binary, platform, &release_dir, tag);
-            steps.extend(archive_packaging(binary, platform, &file, &release_dir));
-            steps
-        }
-        BinaryFormat::Raw => {
-            let mut steps = raw_packaging(binary, platform, triple, &release_dir, tag);
-            steps.extend(smoke_steps(binary, platform, &release_dir, tag));
-            steps
-        }
-    };
+    let zigbuild = binary.build_path(platform) == BuildPath::Zigbuild;
+    let packaging = packaging_steps(
+        binary,
+        platform,
+        &release_dir,
+        tag,
+        helper,
+        private.is_some(),
+    );
     let mut steps = vec![RenderedStep {
         id: Some("source".to_owned()),
         ..checkout(source, 1)
@@ -167,45 +188,39 @@ pub(crate) fn build_steps(
         steps.push(private_mbx_store(&build_id(&binary.package, platform)));
     }
     steps.push(same_commit);
-    let minted = private
-        .as_ref()
-        .is_some_and(|private| release_mint(private.helper) == TokenMint::Helper);
-    if let Some(private) = private.as_ref().filter(|_| minted) {
+    if let Some(private) = private.as_ref() {
         steps.extend(private_steps(binary, private));
     }
-    if linux {
-        steps.push(command(
-            "Install the musl C compiler".to_owned(),
-            "sudo apt-get install --yes musl-tools".to_owned(),
-        ));
+    steps.push(if mbx || zigbuild {
+        install_tools(None)
+    } else {
+        install_tool("rust")
+    });
+    let selected = zigbuild_tools.filter(|_| zigbuild).map(zigbuild_requests);
+    if let Some(requests) = &selected {
+        steps.push(install_zigbuild_tools(requests));
     }
-    steps.extend([
-        if mbx {
-            install_tools(None)
-        } else {
-            install_tool("rust")
-        },
-        command(
-            format!("Add the {triple} target"),
-            format!("rustup target add {triple}"),
-        ),
-    ]);
-    if let Some(private) = private.as_ref().filter(|_| !minted) {
-        steps.extend(private_steps(binary, private));
+    let cargo = build_command(selected.as_deref(), zigbuild);
+    steps.push(command(
+        format!("Add the {triple} target"),
+        format!("rustup target add {triple}"),
+    ));
+    if let Some(script) = binary
+        .build_setup
+        .as_deref()
+        .filter(|_| platform.is_linux())
+    {
+        steps.push(setup_step(script));
     }
     let offline = if private.is_some() { " --offline" } else { "" };
     steps.extend([
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
-            env: linux
-                .then(|| ("TARGET_CC".to_owned(), Value::Text("musl-gcc".to_owned())))
-                .into_iter()
-                .chain(variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]))
-                .collect(),
+            env: build_env(binary, platform),
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
-                    "cargo build {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
+                    "{cargo} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
                     selection(binary)
                 ),
             )
@@ -225,6 +240,64 @@ pub(crate) fn build_steps(
     ));
     bind_version(&mut steps);
     steps
+}
+
+fn setup_step(script: &str) -> RenderedStep {
+    let script = if script.contains('/') {
+        script.to_owned()
+    } else {
+        format!("./{script}")
+    };
+    command(
+        "Install build dependencies".to_owned(),
+        format!("bash {}", shell_word(&script)),
+    )
+}
+
+fn packaging_steps(
+    binary: &BinaryPlan,
+    platform: ReleaseTarget,
+    release_dir: &str,
+    tag: &str,
+    helper: &HelperRelease,
+    helper_installed: bool,
+) -> Vec<RenderedStep> {
+    let mut steps = Vec::new();
+    if binary.needs_macos_helper(platform) && !helper_installed {
+        steps.push(install_helper(helper));
+    }
+    match binary.format {
+        BinaryFormat::Archive => {
+            steps.extend(macho_steps(binary, platform, release_dir));
+            steps.extend(smoke_steps(binary, platform, release_dir, tag));
+            steps.extend(archive_packaging(
+                binary,
+                platform,
+                &asset(binary, platform),
+                release_dir,
+            ));
+        }
+        BinaryFormat::Raw => {
+            let triple = platform.triple(binary.libc);
+            steps.extend(raw_packaging(binary, platform, triple, release_dir, tag));
+            steps.extend(macho_steps(binary, platform, release_dir));
+            steps.extend(smoke_steps(binary, platform, release_dir, tag));
+        }
+    }
+    steps
+}
+
+fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value)> {
+    let deployment = platform.is_macos().then(|| {
+        (
+            "MACOSX_DEPLOYMENT_TARGET".to_owned(),
+            Value::Text(binary.macos_deployment_target.clone()),
+        )
+    });
+    deployment
+        .into_iter()
+        .chain(variables(&[("VELNOR_COMMIT", PUSHED_COMMIT)]))
+        .collect()
 }
 
 fn private_steps(binary: &BinaryPlan, private: &Private<'_>) -> Vec<RenderedStep> {

@@ -241,6 +241,65 @@ fn a_pull_request_event_closed_by_merge_reads_the_branch_scope() -> Result<()> {
 }
 
 #[test]
+fn a_merged_pull_request_with_an_unqualified_ref_reads_the_branch_scope_and_saves_nonfatally()
+-> Result<()> {
+    let store = Store::new()?;
+    let release = Message {
+        github: &[("ref", "refs/heads/release")],
+        ..Message::default()
+    };
+    let script = seed("hello");
+    let saving = run_as(
+        Scratch::new()?,
+        "cache-save",
+        &store,
+        &[("key", "k-1"), ("script", &script)],
+        &release,
+    )?;
+    assert!(saving.succeeded(), "{}", saving.ran.stdout);
+    let merged = Message {
+        github: &[
+            ("event_name", "pull_request"),
+            ("ref", "release"),
+            ("base_ref", "release"),
+            ("head_ref", "feature"),
+        ],
+        ..Message::default()
+    };
+    let restored = run_as(Scratch::new()?, "cache-restore-exact", &store, &[], &merged)?;
+    assert!(restored.succeeded(), "{}", restored.ran.stdout);
+    assert!(
+        restored
+            .ran
+            .has_line("hit=[true] matched=[k-1] primary=[k-1]"),
+        "{}",
+        restored.ran.stdout
+    );
+    let later = run_as(
+        Scratch::new()?,
+        "cache-save",
+        &store,
+        &[("key", "k-2"), ("script", &script)],
+        &merged,
+    )?;
+    assert!(later.succeeded(), "{}", later.ran.stdout);
+    assert!(
+        later
+            .ran
+            .stdout
+            .contains("::warning::Failed to save: cache write denied: event without write access"),
+        "{}",
+        later.ran.stdout
+    );
+    assert!(
+        !later.ran.stdout.contains("not supported by velnor-runner"),
+        "{}",
+        later.ran.stdout
+    );
+    Ok(())
+}
+
+#[test]
 fn a_key_is_measured_in_utf16_units_not_bytes() -> Result<()> {
     let store = Store::new()?;
     let accented = "é".repeat(300);

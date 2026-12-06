@@ -41,6 +41,7 @@ pub struct RenderedReuse {
 pub struct RenderedConcurrency {
     pub group: String,
     pub cancel_in_progress: bool,
+    pub queue: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -86,17 +86,26 @@ pub(crate) fn git_args(git_dir: Option<&Path>, args: &[&str]) -> Vec<String> {
     all
 }
 
+fn allowed_protocols(url: &Url) -> &'static str {
+    match url.scheme() {
+        "http" => "https:http",
+        "file" => "https:file",
+        _ => "https",
+    }
+}
+
 pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = NETWORK_ENV
         .iter()
         .filter_map(|name| Some((OsString::from(name), std::env::var_os(name)?)))
         .collect();
+    env.push(("GIT_ALLOW_PROTOCOL".into(), allowed_protocols(url).into()));
     if let Some(token) = token.filter(|token| !token.is_empty())
         && url.scheme() == "https"
     {
         let credential = STANDARD.encode(format!("x-access-token:{token}"));
         env.extend([
-            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            ("GIT_CONFIG_COUNT".into(), "2".into()),
             (
                 "GIT_CONFIG_KEY_0".into(),
                 format!("http.{}/.extraheader", url.origin().ascii_serialization()).into(),
@@ -105,9 +114,19 @@ pub(super) fn fetch_env(url: &Url, token: Option<&str>) -> Vec<(OsString, OsStri
                 "GIT_CONFIG_VALUE_0".into(),
                 format!("AUTHORIZATION: basic {credential}").into(),
             ),
+            ("GIT_CONFIG_KEY_1".into(), "http.followRedirects".into()),
+            ("GIT_CONFIG_VALUE_1".into(), "false".into()),
         ]);
     }
     env
+}
+
+fn held_lock() -> Stdio {
+    HELD_LOCK
+        .try_with(|lock| lock.try_clone())
+        .ok()
+        .and_then(Result::ok)
+        .map_or_else(Stdio::null, Stdio::from)
 }
 
 struct Leader {
@@ -117,6 +136,7 @@ struct Leader {
 
 pub(super) struct Output {
     pub(super) succeeded: bool,
+    pub(super) code: Option<i32>,
     pub(super) stdout: String,
     pub(super) stderr: String,
 }
@@ -128,29 +148,34 @@ enum Pipes {
     Update,
 }
 
-fn wait_for_exit(leader: Pid) -> Result<bool, Errno> {
+fn wait_for_exit(leader: Pid) -> Result<Option<i32>, Errno> {
     let status = uninterrupted(|| {
         waitid(
             WaitId::Pid(leader),
             WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
         )
     })?;
-    Ok(status.is_some_and(|status| status.exit_status() == Some(0)))
+    Ok(status.and_then(|status| status.exit_status()))
 }
 
 impl Leader {
     fn spawn(args: &[String], env: &[(OsString, OsString)], pipes: Pipes) -> Result<Self> {
-        let held = HELD_LOCK
-            .try_with(|lock| lock.try_clone())
-            .ok()
-            .and_then(Result::ok)
-            .map_or_else(Stdio::null, Stdio::from);
+        let held = held_lock();
         let (stdin, stdout) = match pipes {
             Pipes::Discard => (held, Stdio::null()),
             Pipes::Capture { feed: false } => (held, Stdio::piped()),
             Pipes::Capture { feed: true } => (Stdio::piped(), Stdio::piped()),
             Pipes::Update => (Stdio::piped(), held),
         };
+        Self::launch(args, env, stdin, stdout)
+    }
+
+    fn launch(
+        args: &[String],
+        env: &[(OsString, OsString)],
+        stdin: Stdio,
+        stdout: Stdio,
+    ) -> Result<Self> {
         let mut command = Command::new("git");
         let child = isolate(&mut command)
             .args(args)
@@ -204,13 +229,14 @@ impl Leader {
         let mut err = Vec::new();
         let ((), drained, read, exit) =
             tokio::join!(feed, drain, stderr.read_to_end(&mut err), exit);
-        let succeeded = exit
+        let code = exit
             .context("wait for the git exit task")?
             .context("wait for git")?;
         drained.context("read git stdout")?;
         read.context("read git stderr")?;
         Ok(Output {
-            succeeded,
+            succeeded: code == Some(0),
+            code,
             stdout: String::from_utf8_lossy(&out).into_owned(),
             stderr: String::from_utf8_lossy(&err).trim().to_owned(),
         })
@@ -242,6 +268,26 @@ pub(super) async fn git(args: &[String], env: &[(OsString, OsString)]) -> Result
     let out = leader.finish("").await?;
     if !out.succeeded {
         bail!("git {}: {}", args.join(" "), out.stderr);
+    }
+    Ok(())
+}
+
+pub(super) async fn pipe(
+    from: &[String],
+    to: &[String],
+    to_env: &[(OsString, OsString)],
+) -> Result<()> {
+    let mut source = Leader::spawn(from, &[], Pipes::Capture { feed: false })?;
+    let stdout = source.child.stdout.take().context("git has no stdout")?;
+    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), held_lock())?;
+    let (read, wrote) = tokio::join!(source.finish(""), sink.finish(""));
+    let wrote = wrote?;
+    if !wrote.succeeded {
+        bail!("git {}: {}", to.join(" "), wrote.stderr);
+    }
+    let read = read?;
+    if !read.succeeded {
+        bail!("git {}: {}", from.join(" "), read.stderr);
     }
     Ok(())
 }

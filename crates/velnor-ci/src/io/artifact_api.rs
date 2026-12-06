@@ -36,12 +36,21 @@ impl Bound {
     };
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct ArtifactApi {
     agent: ureq::Agent,
     api: String,
     token: String,
     bound: Bound,
+}
+
+impl std::fmt::Debug for ArtifactApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArtifactApi")
+            .field("api", &self.api)
+            .field("bound", &self.bound)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ArtifactApi {

@@ -15,6 +15,7 @@ use crate::plan::{BUDGET_JOB, CHECKOUT_DEPTH, RUST_JOB, job, step};
 use crate::schedule::schedule;
 use crate::units::Unit;
 
+const BUDGET_REQUIRED_CHECK_HELPER: (u64, u64, u64) = (0, 1, 125);
 const BUDGET_RUNS: usize = 10;
 const BUDGET_TIMEOUT_MINUTES: u16 = 10;
 
@@ -32,6 +33,13 @@ fn names_selection_in_step(facts: &RepoFacts) -> bool {
             .helper
             .as_ref()
             .is_some_and(|helper| helper.version().at_least(BUDGET_STEP_HELPER))
+}
+
+fn names_required_check(facts: &RepoFacts) -> bool {
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(BUDGET_REQUIRED_CHECK_HELPER))
 }
 
 /// The job whose steps run `velnor-ci plan`.
@@ -97,6 +105,7 @@ pub(crate) fn budget_job(
     steps.push(step(StepKind::Budget {
         last: BUDGET_RUNS,
         selection: selection.clone().filter(|_| in_step),
+        required_check: names_required_check(facts).then(|| facts.config.required_check.clone()),
     }));
     // A push the merge queue already tested skips its work and finishes in
     // seconds, so it is no sample of what its selection costs: the job does not
@@ -161,12 +170,17 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
     }
 }
 
-pub(crate) fn draft_guard(facts: &RepoFacts) -> Option<Step> {
-    match facts.config.pr_ci {
-        PrCi::Label => Some(step(StepKind::DraftNotice)),
-        PrCi::Always => facts
-            .config
-            .skip_draft_pull_requests
-            .then(|| step(StepKind::FailOnDraftRun)),
+pub(crate) fn draft_guard(facts: &RepoFacts) -> Vec<Step> {
+    let guarded = match facts.config.pr_ci {
+        PrCi::Label => true,
+        PrCi::Always => facts.config.skip_draft_pull_requests,
+    };
+    if guarded {
+        vec![
+            step(StepKind::SayDraftFailed),
+            step(StepKind::FailOnDraftRun),
+        ]
+    } else {
+        Vec::new()
     }
 }

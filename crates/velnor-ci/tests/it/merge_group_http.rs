@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use velnor_ci::github::{compare_path, merge_group_runs_path};
 
 use crate::io::{Repo, serve_with_status};
-use crate::support::repo;
+use crate::support::{repo, required_jobs};
 
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const BEFORE: &str = "89abcdef0123456789abcdef0123456789abcdef";
@@ -29,8 +29,11 @@ fn compare(status: &str, files: &Value) -> String {
     json!({"status": status, "total_count": 1, "files": files}).to_string()
 }
 
-fn queue_run() -> (String, (u16, String)) {
-    let run = json!({"id": 1, "event": "merge_group", "head_sha": SHA, "status": "completed", "conclusion": "success"});
+const QUEUE_JOBS: &str =
+    "/repos/tailrocks/velnor-new/actions/runs/1/jobs?filter=latest&per_page=100&page=1";
+
+fn queue_run(conclusion: &str) -> (String, (u16, String)) {
+    let run = json!({"id": 1, "event": "merge_group", "head_sha": SHA, "status": "completed", "conclusion": conclusion});
     (
         merge_group_runs_path(&repo(), "ci.yml", SHA),
         (
@@ -56,9 +59,20 @@ fn payload(before: Option<&str>) -> String {
 }
 
 fn run_step(pages: Vec<(String, (u16, String))>, event: Option<String>) -> Outcome {
+    run_queue(pages, event, "success", &[("Required", "success")], None)
+}
+
+fn run_queue(
+    pages: Vec<(String, (u16, String))>,
+    event: Option<String>,
+    conclusion: &str,
+    queue_jobs: &[(&str, &str)],
+    required: Option<&str>,
+) -> Outcome {
     let mut responses: BTreeMap<String, (u16, String)> = pages.into_iter().collect();
-    let (path, reply) = queue_run();
+    let (path, reply) = queue_run(conclusion);
     responses.insert(path, reply);
+    responses.insert(QUEUE_JOBS.to_owned(), (200, required_jobs(queue_jobs)));
     let api = serve_with_status(responses);
     let scratch = Repo::empty("merge-group-http");
     let output = scratch.root().join("github-output");
@@ -66,10 +80,14 @@ fn run_step(pages: Vec<(String, (u16, String))>, event: Option<String>) -> Outco
     if let Some(event) = event {
         fs::write(&event_path, event).unwrap_or_else(|e| unreachable!("{e}"));
     }
-    let ran = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    match required {
+        Some(name) => command.env("VELNOR_REQUIRED_CHECK", name),
+        None => command.env_remove("VELNOR_REQUIRED_CHECK"),
+    };
+    let ran = command
         .arg("merge-group-passed")
         .current_dir(scratch.root())
-        .env_remove("VELNOR_REQUIRED_CHECK")
         .env_remove("GITHUB_WORKSPACE")
         .env("GITHUB_API_URL", api)
         .env("GITHUB_TOKEN", "recorded")
@@ -211,4 +229,40 @@ fn a_path_in_the_note_cannot_inject_a_workflow_command() {
 fn an_ahead_compare_without_a_file_list_runs_everything() {
     let bare = (200, json!({"status": "ahead"}).to_string());
     assert_everything(&push(vec![page(BEFORE, bare)]));
+}
+
+fn queue(conclusion: &str, jobs: &[(&str, &str)], required: Option<&str>) -> Outcome {
+    let clean = page(BEFORE, ahead(&["README.md"]));
+    run_queue(
+        vec![clean],
+        Some(payload(Some(BEFORE))),
+        conclusion,
+        jobs,
+        required,
+    )
+}
+
+#[test]
+fn an_unset_required_check_means_required_and_the_run_conclusion_is_not_read() {
+    let passed = [("Cache", "failure"), ("Required", "success")];
+    assert_eq!(queue("failure", &passed, None).skip, "skip=true\n");
+    assert_eq!(queue("cancelled", &passed, None).skip, "skip=true\n");
+    for refused in [
+        vec![("Required", "skipped"), ("rust-root", "success")],
+        vec![("Required (ignored event)", "success")],
+        vec![("Required", "success"), ("Required", "failure")],
+    ] {
+        assert_eq!(queue("success", &refused, None).skip, "skip=false\n");
+    }
+}
+
+#[test]
+fn the_job_named_in_the_variable_decides() {
+    let jobs = [("Gate", "success"), ("Required", "failure")];
+    assert_eq!(queue("failure", &jobs, Some("Gate")).skip, "skip=true\n");
+    assert_eq!(queue("failure", &jobs, None).skip, "skip=false\n");
+    assert_eq!(
+        queue("failure", &[("Required", "success")], Some("")).skip,
+        "skip=true\n"
+    );
 }

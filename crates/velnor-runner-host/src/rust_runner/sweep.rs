@@ -16,7 +16,7 @@ impl RustRunnerLauncher {
             }
         }
         Store::open(&self.host_store)?.remove_obsolete()?;
-        self.sweep_job_dirs()
+        self.clean_all_jobs()
     }
 
     fn runner_pids(&self) -> Result<Vec<u32>, HostError> {

@@ -76,7 +76,7 @@ pub(super) fn spawn_cancel_poll(
                 Ok(Some(message)) => {
                     streak = 0;
                     if MessageKind::of(&message) == MessageKind::HostedRunnerShutdown {
-                        cancel.cancel();
+                        cancel.shutdown();
                         return;
                     }
                     if let Some(body) = cancellation(&message, &job_id) {

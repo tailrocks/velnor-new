@@ -2,7 +2,7 @@ name: fork reach
 on: [pull_request]
 jobs:
   reach:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - name: Try to reach the API stub
         run: |
