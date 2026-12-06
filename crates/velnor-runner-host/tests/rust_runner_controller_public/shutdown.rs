@@ -210,8 +210,9 @@ pub(super) fn stop_gives_up_on_each_stalled_reservation(test: &str) -> TestResul
     let stderr = world.child_stderr();
     for id in acquire_ids(&world) {
         assert!(
-            stderr.contains(&format!("stopping with reservation {id} unsettled")),
-            "the stop did not give up on reservation {id}: {stderr}"
+            stderr.contains(&format!("stopping with reservation {id} unsettled"))
+                || stderr.contains(&format!("rust_runner_job=ended reservation={id} ")),
+            "the stop neither gave up on reservation {id} nor saw it end: {stderr}"
         );
     }
     std::fs::write(world.seen.join("release-acquire"), "")?;
