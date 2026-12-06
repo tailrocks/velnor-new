@@ -14,6 +14,7 @@ package(=velnor-ci) and test(audit::build_script_source::)	-	60s	4	-
 package(=velnor-ci) and test(crates_mirror)	-	60s	4	success-output,threads-required
 package(=velnor-ci) and test(plan_reads_each_roots_sources_to_decide_the_doctest_and_documentation_steps)	-	60s	4	-
 package(=velnor-ci) and test(delta_baseline::)	-	60s	1	-
+package(=velnor-ci) and test(homebrew_update::cli_)	-	60s	1	-
 package(=velnor-ci) and test(audit::bounds::)	-	60s	4	-
 package(=velnor-ci) and (test(=io_scope_cache::changed_checkout_inputs_or_identity_refuse_scope_reuse) | test(=io_scope_cache::malformed_or_missing_scope_caches_refuse_save_and_remove_the_old_snapshot))	-	60s	1	-
 package(=velnor-ci) and (test(=audit::freshness::distinct_declared_trees_cannot_exceed_the_audit_scan_budget) | test(=audit::freshness::repeated_directory_declarations_share_the_audit_scan_budget) | test(=audit::inventory::directly_named_files_do_not_consume_the_directory_walk_budget) | test(=release_manifests::an_excluded_example_and_a_nested_workspace_are_not_packages_of_the_root))	-	60s	1	-
@@ -38,6 +39,7 @@ package(=velnor-ci) and test(audit::build_script_source::)	-	60s	4	-
 package(=velnor-ci) and test(crates_mirror)	-	60s	4	priority,success-output,threads-required
 package(=velnor-ci) and test(plan_reads_each_roots_sources_to_decide_the_doctest_and_documentation_steps)	-	60s	4	-
 package(=velnor-ci) and test(delta_baseline::)	-	60s	1	-
+package(=velnor-ci) and test(homebrew_update::cli_)	-	60s	1	-
 package(=velnor-ci) and test(audit::bounds::)	-	60s	4	-
 package(=velnor-ci) and (test(=io_scope_cache::changed_checkout_inputs_or_identity_refuse_scope_reuse) | test(=io_scope_cache::malformed_or_missing_scope_caches_refuse_save_and_remove_the_old_snapshot))	-	60s	1	-
 package(=velnor-ci) and (test(=audit::freshness::distinct_declared_trees_cannot_exceed_the_audit_scan_budget) | test(=audit::freshness::repeated_directory_declarations_share_the_audit_scan_budget) | test(=audit::inventory::directly_named_files_do_not_consume_the_directory_walk_budget) | test(=release_manifests::an_excluded_example_and_a_nested_workspace_are_not_packages_of_the_root))	-	60s	1	-
