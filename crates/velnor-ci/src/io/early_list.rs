@@ -118,13 +118,11 @@ impl EarlyList {
                 Ok(delivery) => delivery,
                 Err(RecvTimeoutError::Timeout) => {
                     self.supervisor.stop(reason.clone());
-                    match receiver.recv_timeout(STOP_GRACE) {
-                        Ok(delivery) => delivery,
-                        Err(_) => {
-                            report(&reason);
-                            return None;
-                        }
-                    }
+                    let Ok(delivery) = receiver.recv_timeout(STOP_GRACE) else {
+                        report(&reason);
+                        return None;
+                    };
+                    delivery
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     report("its thread panicked");
