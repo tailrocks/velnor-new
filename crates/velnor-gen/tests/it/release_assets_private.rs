@@ -11,7 +11,10 @@ use crate::private_sources::{SECTION, jobs, private_repo};
 const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
 const RESTORE_IF: &str = "${{ steps.private_repo.outputs.private == 'true' }}";
 const SAVE_IF: &str = "${{ steps.private_repo.outputs.private == 'true' && steps.release-asset-0.outputs.cache-hit != 'true' }}";
-const MISS: &str = "steps.release-asset-0.outputs.cache-hit != 'true'";
+const UNCACHED_TOKEN_IF: &str = "${{ ((github.event_name == 'merge_group' && steps.release-assets-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) && (!cancelled() && steps.restored.outcome == 'success') }}";
+const CHECK_IF: &str = "${{ github.event_name == 'merge_group' && (steps.release-asset-0.outputs.cache-hit != 'true') }}";
+const TOKEN_IF: &str = "${{ (steps.release-asset-0.outputs.cache-hit != 'true') && ((github.event_name == 'merge_group' && steps.release-assets-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) }}";
+const UNCACHED_CHECK_IF: &str = "${{ (github.event_name == 'merge_group') && (!cancelled() && steps.restored.outcome == 'success') }}";
 
 fn asset_jobs(helper: &str, git_lock: bool) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let mut repo = private_repo(
@@ -64,11 +67,9 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
             assert!(privacy < restore, "{helper}: {job}");
             assert_eq!(condition(&steps[restore]), RESTORE_IF, "{helper}");
             assert_eq!(condition(&steps[save]), SAVE_IF, "{helper}");
-            assert!(
-                condition(&steps[token]).contains(MISS),
-                "{helper}: {}",
-                steps[token]
-            );
+            let check = index(steps, |s| s["id"] == "release-assets-check").ok_or("no check")?;
+            assert_eq!(condition(&steps[check]), CHECK_IF, "{helper}");
+            assert_eq!(condition(&steps[token]), TOKEN_IF, "{helper}");
         }
     }
     Ok(())
@@ -94,9 +95,8 @@ fn a_helper_older_than_0_1_111_renders_no_asset_cache() -> TestResult {
             }
             let token = index(steps, |s| s["id"] == "release-assets-token").ok_or("no token")?;
             let check = index(steps, |s| s["id"] == "release-assets-check").ok_or("no check")?;
-            for step in [&steps[token], &steps[check]] {
-                assert!(!condition(step).contains("cache-hit"), "{helper}: {step}");
-            }
+            assert_eq!(condition(&steps[check]), UNCACHED_CHECK_IF, "{helper}");
+            assert_eq!(condition(&steps[token]), UNCACHED_TOKEN_IF, "{helper}");
             assert!(
                 steps.iter().any(|s| s["run"]
                     .as_str()
