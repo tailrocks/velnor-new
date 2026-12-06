@@ -36,6 +36,7 @@ mod settings;
 mod shipped;
 mod tag;
 mod tag_push_cargo;
+mod tap;
 mod target;
 mod timeout;
 mod velnor_config;
@@ -75,6 +76,7 @@ pub use ruleset::{
 pub use shipped::ShippedError;
 pub use tag::{TagPattern, is_tag_name};
 pub use tag_push_cargo::ReleaseCargo;
+pub use tap::TapRepo;
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS};

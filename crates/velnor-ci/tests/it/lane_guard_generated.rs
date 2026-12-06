@@ -21,7 +21,7 @@ const MISE: &str = include_str!("../../../../generator/samples/helper-lock/view/
 const MISE_LOCK: &str = include_str!("../../../../generator/samples/helper-lock/view/mise.lock");
 const LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode', 'extra']\npackages = ['package']\nfilter = \"test(~local::) or binary(it's)\"\n";
 
-fn view(helper: &str, config: &str) -> Result<RepoView, Box<dyn Error>> {
+pub(crate) fn view(helper: &str, config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = RepoView::default();
     let manifest = RepoPath::new("Cargo.toml")?;
     view.tracked_paths

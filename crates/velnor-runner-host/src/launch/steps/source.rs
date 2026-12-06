@@ -3,8 +3,9 @@
 
 use velnor_runner_github::SourceMetadata;
 use velnor_runner_github::workflow_run::{
-    VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind, WorkflowRunError,
-    get_pull_request, get_workflow_run, verify_pull_request, verify_workflow_source,
+    RootWorkflowPath, VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind,
+    WorkflowRunError, get_pull_request, get_workflow, get_workflow_run, verify_pull_request,
+    verify_workflow_source,
 };
 
 use crate::config::{
@@ -154,14 +155,17 @@ pub(crate) fn authorize_source<T: Transport + ?Sized>(
         token,
     )
     .map_err(lookup_block)?;
-    let verified = verify_workflow_source(
-        complete,
-        &run,
-        connection
-            .repository_target()
-            .map_err(|_| SourceBlock::SourceMismatch)?,
-    )
-    .map_err(|_| SourceBlock::SourceMismatch)?;
+    let target = connection
+        .repository_target()
+        .map_err(|_| SourceBlock::SourceMismatch)?;
+    let workflow = get_workflow(transport, target, run.workflow_id, token).map_err(lookup_block)?;
+    let job_revision =
+        velnor_resource_probe::workflow_ref::split_qualified(complete.job_workflow_ref)
+            .map_or("", |(_, revision)| revision);
+    let root = RootWorkflowPath::from_run(workflow, &run, target, &[job_revision])
+        .ok_or(SourceBlock::SourceMismatch)?;
+    let verified = verify_workflow_source(complete, &run, &root, target)
+        .map_err(|_| SourceBlock::SourceMismatch)?;
     authorize_policy(&connection.source_policy, &verified)?;
     if verified.event_name == "pull_request" {
         verify_pull(connection, transport, token, &run, &verified)?;
@@ -350,3 +354,6 @@ fn split_repository(repository: &str) -> Result<(&str, &str), SourceBlock> {
     }
     Ok((owner, name))
 }
+
+#[cfg(test)]
+mod authorize_tests;
