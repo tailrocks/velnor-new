@@ -11,6 +11,7 @@ use crate::gate::all_conditions;
 use crate::pinned_actions::{
     ACTIONS_CACHE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, GITHUB_SCRIPT, MR_BOXINGTON, PinnedAction,
 };
+use crate::release_steps::APP_TOKEN_COMMIT;
 use crate::reusable_on::on;
 use crate::rules::APP_TOKEN_ACTION;
 use crate::rules::{
@@ -24,7 +25,6 @@ use crate::steps::{
 };
 use crate::workflow::{SAME_REPOSITORY, ShellcheckMarks, yaml_concurrency, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
-use velnor_model::APP_TOKEN_COMMIT;
 
 const SELF_REPOSITORY_IGNORE: &str = "zizmor: ignore[self-repository]";
 

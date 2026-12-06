@@ -3,8 +3,7 @@
 
 use crate::helper_steps::MBX_ACTION_SHA;
 use crate::pinned_actions::PINNED_ACTIONS;
-use velnor_model::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION};
-
+use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION};
 use crate::rules::{APP_TOKEN_ACTION, MBX_ACTION};
 use crate::steps::{CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE, UPLOAD_ARTIFACT};
 

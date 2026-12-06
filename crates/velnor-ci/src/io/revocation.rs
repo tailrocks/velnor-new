@@ -42,7 +42,8 @@ impl<G: GitHubWrite + Send + Sync + 'static> Revocation<G> {
     }
 
     pub(super) fn revoke(self) -> Result<(), CiError> {
-        match lock(&self.live).take() {
+        let taken = lock(&self.live).take();
+        match taken {
             Some(client) => client
                 .delete(REVOKE_PATH)
                 .map_err(|e| e.context(self.context)),

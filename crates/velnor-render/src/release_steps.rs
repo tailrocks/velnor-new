@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION, HelperRelease, RELEASE_PLZ_FILE};
+use velnor_model::{HelperRelease, RELEASE_PLZ_FILE};
 use velnor_release::{ReleasePlan, RootPlan};
 
 use crate::rules::{APP_TOKEN_ACTION, RenderedJob, RenderedStep, Value};
@@ -12,6 +12,8 @@ pub(crate) const RECORD_GROUPS_HELPER: (u64, u64, u64) = (0, 1, 97);
 const RELEASE_APP_HELPER_MINT: (u64, u64, u64) = (0, 1, 114);
 const APP_STEP: &str = "app";
 pub(crate) const COMMIT_OUTPUT_SUFFIX: &str = "_commit";
+pub(crate) const APP_TOKEN_COMMIT: &str = "64ab729a6294000f5aa4a4bc0b73d1f32bc45510";
+pub(crate) const APP_TOKEN_VERSION: &str = "v3.3.0";
 pub(crate) const APP_TOKEN_OUTPUT: &str = "${{ steps.app.outputs.token }}";
 
 pub(crate) fn expression(condition: &str) -> String {

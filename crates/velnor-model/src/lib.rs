@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-mod app_token;
 mod artifact_paths;
 mod budget_mode;
 mod cache;
@@ -42,7 +41,6 @@ mod token_permission;
 mod trusted;
 mod verdict;
 
-pub use app_token::{APP_TOKEN_ACTION, APP_TOKEN_COMMIT, APP_TOKEN_VERSION};
 pub use artifact_paths::{
     Case, FILESYSTEM_CASE, aliased_secret, path_matches, secret_like, secret_path, segment_matches,
     selects,

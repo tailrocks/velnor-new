@@ -11,6 +11,7 @@ use crate::github::GitHub;
 #[derive(Default)]
 struct Recorder {
     deleted: Mutex<Vec<String>>,
+    panics: bool,
 }
 
 impl GitHub for Arc<Recorder> {
@@ -35,6 +36,9 @@ impl GitHubWrite for Arc<Recorder> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(path.to_owned());
+        if self.panics {
+            panic::panic_any("the delete panicked");
+        }
         Ok(())
     }
 }
@@ -73,6 +77,17 @@ fn an_unwinding_panic_deletes_the_token_once() {
         let _guard = armed(&recorder);
         panic::panic_any("the fetch panicked");
     }));
+    assert!(outcome.is_err());
+    assert_eq!(deleted(&recorder), [REVOKE_PATH]);
+}
+
+#[test]
+fn a_panic_inside_the_delete_of_an_explicit_revoke_does_not_deadlock_and_deletes_once() {
+    let recorder = Arc::new(Recorder {
+        panics: true,
+        ..Recorder::default()
+    });
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| armed(&recorder).revoke()));
     assert!(outcome.is_err());
     assert_eq!(deleted(&recorder), [REVOKE_PATH]);
 }
