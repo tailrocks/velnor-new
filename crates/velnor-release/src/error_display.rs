@@ -132,6 +132,10 @@ impl ReleaseError {
                 f,
                 "{root}/release-plz.toml: {key} can run commands or read a file that Velnor does not check, and release-plz holds the release App token"
             ),
+            Self::UnlistedConfigKey { root, key } => write!(
+                f,
+                "{root}/release-plz.toml: {key} is not a setting the release workflow allows, because release-plz renders templates and reads paths and URLs from it while it holds the release App token"
+            ),
             Self::ReleasePlzToolOverride { tool, field } => write!(
                 f,
                 "mise.toml: the release-plz tool {tool} sets {field}, which can point mise at repository code or run a script while the release App token is in scope; give it only a version"

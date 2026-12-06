@@ -50,7 +50,8 @@ pub use budget_mode::{
     BUDGET_STEP_NAME, ModeBudget, Selection, SelectionName,
 };
 pub use cache::{
-    AnchorSource, BaseScope, CacheKey, CachePath, CacheRoot, Host, LockIdentity, ToolsAnchor,
+    AnchorSource, BaseScope, CacheKey, CachePath, CacheRoot, Host, LockIdentity, TOOLS_STAGE_DIR,
+    ToolsAnchor, ToolsTree,
 };
 pub use cache_layout::{
     CACHE_COMPAT_LENGTH, CacheKeyLayout, CacheKeySegment, LOCK_OUTPUT_PREFIX, PRIVATE_SOURCES_TAG,
@@ -91,7 +92,7 @@ pub use plan::{
     TOOLS_ANCHOR_OUTPUT, Triggers, When, WorkflowPlan,
 };
 pub use plan_gate::{FetchedManifest, Gate, GateNeed, PlanFrom, group_output_name, mode_env};
-pub use release_asset::{ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
+pub use release_asset::{AssetCache, ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
 pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    Access, CargoCommand, Job, PermissionScope, ReleaseAsset, ReleaseAssetPart, RepoFacts, Step,
-    StepKind, When,
+    Access, AssetCache, CargoCommand, Job, PermissionScope, ReleaseAsset, ReleaseAssetPart,
+    RepoFacts, Step, StepKind, When,
 };
 
 use crate::plan::step;
@@ -36,21 +36,33 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             )
         };
         let assets = &config.release_assets;
-        let parts = restores(assets)
+        let cache = if early {
+            AssetCache::Private
+        } else {
+            AssetCache::Off
+        };
+        let parts = restores(assets, cache)
             .chain([
-                ReleaseAssetPart::Check,
-                ReleaseAssetPart::Token(sources.clone(), token_mint(facts)),
+                ReleaseAssetPart::Check(cache),
+                ReleaseAssetPart::Token(sources.clone(), token_mint(facts), cache),
                 ReleaseAssetPart::Fetch,
             ])
-            .chain(saves(assets));
-        let phase: Vec<Step> = parts
-            .map(|part| Step {
+            .chain(saves(assets, cache));
+        let privacy = (cache == AssetCache::Private
+            && !job.steps[..at]
+                .iter()
+                .any(|step| step.kind == StepKind::RepositoryPrivacy))
+        .then_some(StepKind::RepositoryPrivacy);
+        let phase: Vec<Step> = privacy
+            .into_iter()
+            .chain(parts.map(|part| StepKind::ReleaseAssets {
+                assets: assets.clone(),
+                part,
+            }))
+            .map(|kind| Step {
                 gate: gate.clone(),
                 when,
-                ..step(StepKind::ReleaseAssets {
-                    assets: assets.clone(),
-                    part,
-                })
+                ..step(kind)
             })
             .collect();
         job.steps.splice(at..at, phase);
@@ -60,12 +72,16 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
     }
 }
 
-fn restores(assets: &[ReleaseAsset]) -> impl Iterator<Item = ReleaseAssetPart> {
-    (0..assets.len()).map(ReleaseAssetPart::Restore)
+fn restores(assets: &[ReleaseAsset], cache: AssetCache) -> impl Iterator<Item = ReleaseAssetPart> {
+    (0..assets.len())
+        .filter(move |_| cache == AssetCache::Private)
+        .map(ReleaseAssetPart::Restore)
 }
 
-fn saves(assets: &[ReleaseAsset]) -> impl Iterator<Item = ReleaseAssetPart> {
-    (0..assets.len()).map(ReleaseAssetPart::Save)
+fn saves(assets: &[ReleaseAsset], cache: AssetCache) -> impl Iterator<Item = ReleaseAssetPart> {
+    (0..assets.len())
+        .filter(move |_| cache == AssetCache::Private)
+        .map(ReleaseAssetPart::Save)
 }
 
 fn needs_assets(step: &Step) -> bool {

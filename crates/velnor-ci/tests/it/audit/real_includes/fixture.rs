@@ -160,10 +160,11 @@ fn build_scripts(repo: &Repo) {
     package(repo, "kept", "build = \"build.rs\"\n", out_dir_lib());
     let kept = BUILD_SCRIPT.replace("NAME", "kept").replace(
         "BODY",
-        "    println!(\"cargo:rerun-if-changed=../../docs/kept.md\");\n",
+        "    println!(\"cargo:rerun-if-changed=../../docs/kept.md\");\n    println!(\"cargo:rerun-if-changed=../../docs/kept2.md\");\n",
     );
     unit(repo, "crates/kept/build.rs", &kept);
     unit(repo, "docs/kept.md", "");
+    unit(repo, "docs/kept2.md", "");
     for (name, escaped) in [("ovr", false), ("ovr2", true)] {
         let lib = "pub const V: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/NAME.md\"));\n";
         package(

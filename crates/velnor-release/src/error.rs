@@ -146,6 +146,10 @@ pub enum ReleaseError {
         root: String,
         key: &'static str,
     },
+    UnlistedConfigKey {
+        root: String,
+        key: String,
+    },
     ReleasePlzToolOverride {
         tool: String,
         field: String,
