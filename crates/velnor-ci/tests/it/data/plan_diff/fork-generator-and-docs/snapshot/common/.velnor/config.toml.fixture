@@ -91,6 +91,11 @@ packages = ["velnor-gen"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = [".velnor/config.toml"]
+packages = ["velnor-gen"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = [
   "crates/velnor-runner/crates/velnor-runner-attestation/**",
   "crates/velnor-runner/Cargo.toml",
