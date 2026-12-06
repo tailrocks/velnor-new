@@ -4,6 +4,7 @@
 mod digests;
 mod host_config;
 mod inventory_bridge;
+mod rotation_gate;
 mod schema_probe;
 
 mod validate;

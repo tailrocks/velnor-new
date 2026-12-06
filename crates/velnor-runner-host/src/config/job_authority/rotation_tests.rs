@@ -282,3 +282,81 @@ fn third_content_sha256_per_path_is_refused() -> TestResult {
     assert_eq!(connect(&config, &json), Err(HostError::Config));
     Ok(())
 }
+
+#[test]
+fn connect_refuses_two_digests_over_changed_jobs_and_accepts_them_over_the_same_jobs() -> TestResult
+{
+    let first = connected(&base()?, policy(&base()?, 1)?)?;
+    let mut widened = policy(&first, 2)?;
+    widened.workflows[0].content_sha256 = both("a", "b")?;
+    widened.workflows[0].jobs[0]
+        .permissions
+        .insert("issues".to_owned(), super::PermissionLevel::Read);
+    assert_eq!(
+        connect(&first, &sealed(widened)?).err(),
+        Some(HostError::JobAuthorityChangeover)
+    );
+
+    let mut same = policy(&first, 2)?;
+    same.workflows[0].content_sha256 = both("a", "b")?;
+    let second = connected(&first, same)?;
+    let digests = stored(&second)?
+        .workflow_content_sha256(42, ".github/workflows/ci.yml")
+        .ok_or("root missing")?;
+    assert!(digests.admits(&digest("a")) && digests.admits(&digest("b")));
+    Ok(())
+}
+
+fn journal_with(rows: &[(&str, &str)]) -> TestResult<tempfile::TempDir> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("launch.db");
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    runtime.block_on(async {
+        let database = turso::Builder::new_local(path.to_str().ok_or("path")?)
+            .build()
+            .await?;
+        let connection = database.connect()?;
+        connection
+            .execute(
+                "CREATE TABLE connection_execution_decisions (connection_id TEXT NOT NULL, delivery_state TEXT NOT NULL)",
+                (),
+            )
+            .await?;
+        for (connection_id, delivery_state) in rows {
+            connection
+                .execute(
+                    "INSERT INTO connection_execution_decisions (connection_id, delivery_state) VALUES (?1, ?2)",
+                    (*connection_id, *delivery_state),
+                )
+                .await?;
+        }
+        Ok::<(), Box<dyn std::error::Error>>(())
+    })?;
+    Ok(directory)
+}
+
+#[test]
+fn a_rotation_is_held_while_a_launch_decision_of_the_connection_is_unsettled() -> TestResult {
+    let first = connected(&base()?, policy(&base()?, 1)?)?;
+    let second = connected(&first, policy(&first, 2)?)?;
+    let id = id()?;
+    let settle =
+        |state: &std::path::Path| first.ensure_job_authority_rotation_settled(&second, state, &id);
+
+    let no_journal = tempfile::tempdir()?;
+    assert_eq!(settle(no_journal.path()), Ok(()));
+    let uncertain = journal_with(&[("conn-test-1", "uncertain")])?;
+    assert_eq!(
+        settle(uncertain.path()),
+        Err(HostError::JobAuthorityRotationHeld)
+    );
+    assert_eq!(
+        first.ensure_job_authority_rotation_settled(&first, uncertain.path(), &id),
+        Ok(())
+    );
+    let delivered = journal_with(&[("conn-test-1", "delivered")])?;
+    assert_eq!(settle(delivered.path()), Ok(()));
+    let foreign = journal_with(&[("conn-test-2", "uncertain")])?;
+    assert_eq!(settle(foreign.path()), Ok(()));
+    Ok(())
+}

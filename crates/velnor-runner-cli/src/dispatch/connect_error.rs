@@ -35,6 +35,8 @@ impl ConnectError {
         match error {
             HostError::JobAuthorityPolicySchema { .. }
             | HostError::JobAuthorityRotation { .. }
+            | HostError::JobAuthorityChangeover
+            | HostError::JobAuthorityRotationHeld
             | HostError::PublicRepositoryNotAdmitted => Self::Policy(error),
             _ => Self::Config,
         }
