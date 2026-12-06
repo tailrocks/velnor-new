@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 
 export interface Repo {
   owner: string;
@@ -64,12 +65,14 @@ function account(login: string): object {
   };
 }
 
-const PRIVATE = process.env.FAKE_GITHUB_PRIVATE !== "false";
+const SEEN = `${process.env.VELNOR_FAKE_DIR}/seen`;
+const PRIVATE = process.env.FAKE_GITHUB_PRIVATE !== "false" && !existsSync(`${SEEN}/repository-turned-public`);
+const ID_SHIFT = existsSync(`${SEEN}/repository-id-changed`) ? 1000 : 0;
 
 export function minimalRepository(c: Repo): Record<string, unknown> {
   const full = `${c.owner}/${c.repo}`;
   return {
-    id: c.repository_id,
+    id: c.repository_id + ID_SHIFT,
     node_id: "node",
     name: c.repo,
     full_name: full,

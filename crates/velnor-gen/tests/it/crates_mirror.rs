@@ -46,7 +46,7 @@ fn mirror_is_explicit_scoped_and_precedes_every_job_tools() -> TestResult {
         ("ubuntu-999.99", "ubuntu-999.99", true),
         ("xcode-27", "xcode-27", true),
         ("ubuntu-future", "ubuntu-future", true),
-        ("ubuntu-latest", "mirror-box", false),
+        ("ubuntu-26.04", "mirror-box", false),
     ] {
         for shape in ["", "shape = 'groups'\n"] {
             let mut repo = mirrored_repo(runner, mirror_runner, shape)?;
@@ -151,7 +151,7 @@ fn assert_mirror_before_tools(steps: &[serde_json::Value], mirror: Option<usize>
 fn machete_runs_through_cargo_with_and_without_the_mirror() -> TestResult {
     for (runner, mirror_runner) in [
         ("mirror-box", "mirror-box"),
-        ("ubuntu-latest", "mirror-box"),
+        ("ubuntu-26.04", "mirror-box"),
     ] {
         let text = workflow(&mirrored_repo(runner, mirror_runner, "")?)?;
         let mirrored = text.contains("\"$VELNOR_EXEC\" crates-mirror");
@@ -251,7 +251,7 @@ fn in_job_planning_selects_work_before_configuring_the_mirror() -> TestResult {
 fn invalid_mirror_settings_fail_generation() -> TestResult {
     for (config, diagnostic) in [
         (
-            MIRROR.replace("mirror-box", "ubuntu-latest"),
+            MIRROR.replace("mirror-box", "ubuntu-26.04"),
             "crates_mirror.runner",
         ),
         (

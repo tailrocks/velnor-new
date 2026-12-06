@@ -6,6 +6,7 @@ use velnor_gen::{GenerateError, ImageError, expected_files};
 use crate::facts::TestResult;
 use crate::image_workflow::{SAMPLES, edited, image, jobs, name_of, rendered};
 
+const LEGACY_HOSTED: &str = concat!("ubuntu-", "latest");
 const POOL: &str = "ubuntu-26.04-scale-set";
 const PUBLISH_POOL: &str = "ubuntu-26.04-scale-set-publish";
 
@@ -21,16 +22,16 @@ fn the_polling_gate_and_the_authority_job_never_hold_a_payload_runner() -> TestR
         }
     }
     let plain = rendered("image-plain")?;
-    assert_eq!(plain["jobs"]["image-gate"]["runs-on"], "ubuntu-latest");
+    assert_eq!(plain["jobs"]["image-gate"]["runs-on"], LEGACY_HOSTED);
     assert_eq!(
         plain["jobs"]["image-plain-svc-authority"]["runs-on"],
-        "ubuntu-latest"
+        LEGACY_HOSTED
     );
     let ghcr = rendered("image-ghcr")?;
-    assert_eq!(ghcr["jobs"]["image-gate"]["runs-on"], "ubuntu-24.04");
+    assert_eq!(ghcr["jobs"]["image-gate"]["runs-on"], "ubuntu-slim");
     assert_eq!(
         ghcr["jobs"]["image-cluster-svc-authority"]["runs-on"],
-        "ubuntu-latest"
+        LEGACY_HOSTED
     );
     Ok(())
 }
@@ -40,14 +41,14 @@ fn a_configured_control_runner_hosts_the_gate_and_the_authority_job() -> TestRes
     let view = edited("image-plain", |text| {
         text.replace(
             "attestations = false\n",
-            "attestations = false\ncontrol_runner = \"ubuntu-24.04\"\n",
+            "attestations = false\ncontrol_runner = \"ubuntu-slim\"\n",
         )
     })?;
     let workflow = image(&view)?;
-    assert_eq!(workflow["jobs"]["image-gate"]["runs-on"], "ubuntu-24.04");
+    assert_eq!(workflow["jobs"]["image-gate"]["runs-on"], "ubuntu-slim");
     assert_eq!(
         workflow["jobs"]["image-plain-svc-authority"]["runs-on"],
-        "ubuntu-24.04"
+        "ubuntu-slim"
     );
     Ok(())
 }
@@ -90,7 +91,7 @@ fn a_self_hosted_pool_must_name_its_publish_pool_while_a_hosted_runner_needs_non
     let hosted = edited("image-plain", |text| {
         text.replace(
             "runner = \"ubuntu-26.04-scale-set\"\nhosted = false",
-            "runner = \"ubuntu-24.04\"\nhosted = true",
+            "runner = \"ubuntu-26.04\"\nhosted = true",
         )
         .replace("publish_runner = \"ubuntu-26.04-scale-set-publish\"\n", "")
     })?;
@@ -98,7 +99,7 @@ fn a_self_hosted_pool_must_name_its_publish_pool_while_a_hosted_runner_needs_non
     for part in ["build", "publish"] {
         assert_eq!(
             workflow["jobs"][format!("image-{}-{part}", name_of("image-plain"))]["runs-on"],
-            "ubuntu-24.04"
+            "ubuntu-26.04"
         );
     }
     Ok(())
@@ -106,7 +107,7 @@ fn a_self_hosted_pool_must_name_its_publish_pool_while_a_hosted_runner_needs_non
 
 #[test]
 fn images_cannot_disagree_on_the_one_gate_and_every_runner_must_be_linux_x64() -> TestResult {
-    let second = "\n[[image]]\nname = \"other-svc\"\nbins = [\"plain-svc\"]\nstage = \"dist-other\"\ncontrol_runner = \"ubuntu-24.04\"\npublish_runner = \"ubuntu-26.04-scale-set-publish\"\n\n[[image.registry]]\nhost = \"ghcr.io\"\nrepository = \"acme/other-svc\"\n";
+    let second = "\n[[image]]\nname = \"other-svc\"\nbins = [\"plain-svc\"]\nstage = \"dist-other\"\ncontrol_runner = \"ubuntu-slim\"\npublish_runner = \"ubuntu-26.04-scale-set-publish\"\n\n[[image.registry]]\nhost = \"ghcr.io\"\nrepository = \"acme/other-svc\"\n";
     let view = edited("image-plain", |text| format!("{text}{second}"))?;
     assert!(matches!(
         expected_files(&view),

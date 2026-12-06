@@ -137,3 +137,21 @@ fn a_warm_full_checkout_gets_a_tag_published_after_the_mirror_was_warmed() -> Re
     assert_eq!(git(&scratch.workspace(), &["tag"])?, "v2");
     Ok(())
 }
+
+#[test]
+fn a_repair_started_by_a_full_checkout_keeps_the_tags_by_pinning_the_all_refs_pair() -> Result<()> {
+    let rig = Rig::new()?;
+    full_checkout(&rig, &rig.head)?;
+    let next = rig.advance("third")?;
+    git(&rig.root.join("work"), &["tag", "v1", &next])?;
+    publish(&rig, &["v1"])?;
+    full_checkout(&rig, &next)?;
+    let mirror = rig.mirror();
+    let blob = git(&mirror, &["rev-parse", &format!("{}:second", rig.head)])?;
+    overwrite(&object_path(&mirror, &blob), b"")?;
+    let scratch = full_checkout(&rig, &next)?;
+    assert_eq!(rig.refetches(), 1);
+    assert_eq!(git(&mirror, &["tag"])?, "v1");
+    assert_eq!(git(&scratch.workspace(), &["tag"])?, "v1");
+    Ok(())
+}

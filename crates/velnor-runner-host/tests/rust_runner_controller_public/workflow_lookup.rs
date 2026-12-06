@@ -3,11 +3,11 @@
 
 use serde_json::{Value, json};
 
-use super::checks::{acquire_ids, assert_clean};
-use super::child::REDELIVERY_MS;
-use super::events::wait_for;
-use super::fixtures::{TestResult, WORKFLOW, push_offer, release_branch_host_toml};
-use super::harness::World;
+use crate::checks::{acquire_ids, assert_clean};
+use crate::child::REDELIVERY_MS;
+use crate::events::wait_for;
+use crate::fixtures::{TestResult, WORKFLOW, push_offer, release_branch_host_toml};
+use crate::harness::World;
 
 const FAST_REDELIVERY: [(&str, &str); 1] = [(REDELIVERY_MS, "1500")];
 const BUDGET: u64 = 90;
@@ -62,11 +62,11 @@ fn failing_lookup(reply: &Value) -> Value {
 
 #[test]
 fn a_server_error_on_the_workflow_lookup_defers_the_offer_and_never_launches() -> TestResult<()> {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
+    if let Some(root) = crate::child_root() {
+        return crate::child::run(&root);
     }
     refuses(
-        "workflow_lookup::a_server_error_on_the_workflow_lookup_defers_the_offer_and_never_launches",
+        "source::workflow_lookup::a_server_error_on_the_workflow_lookup_defers_the_offer_and_never_launches",
         "T7a",
         (
             push_offer(1, 6101, "main", WORKFLOW),
@@ -78,11 +78,11 @@ fn a_server_error_on_the_workflow_lookup_defers_the_offer_and_never_launches() -
 
 #[test]
 fn a_missing_workflow_on_the_lookup_refuses_the_offer_and_never_launches() -> TestResult<()> {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
+    if let Some(root) = crate::child_root() {
+        return crate::child::run(&root);
     }
     refuses(
-        "workflow_lookup::a_missing_workflow_on_the_lookup_refuses_the_offer_and_never_launches",
+        "source::workflow_lookup::a_missing_workflow_on_the_lookup_refuses_the_offer_and_never_launches",
         "T7b",
         (
             push_offer(1, 6201, "main", WORKFLOW),
@@ -94,11 +94,11 @@ fn a_missing_workflow_on_the_lookup_refuses_the_offer_and_never_launches() -> Te
 
 #[test]
 fn an_unreadable_workflow_lookup_defers_the_offer_and_never_launches() -> TestResult<()> {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
+    if let Some(root) = crate::child_root() {
+        return crate::child::run(&root);
     }
     refuses(
-        "workflow_lookup::an_unreadable_workflow_lookup_defers_the_offer_and_never_launches",
+        "source::workflow_lookup::an_unreadable_workflow_lookup_defers_the_offer_and_never_launches",
         "T7c",
         (
             push_offer(1, 6301, "main", WORKFLOW),
@@ -111,11 +111,11 @@ fn an_unreadable_workflow_lookup_defers_the_offer_and_never_launches() -> TestRe
 #[test]
 fn a_workflow_id_that_now_names_a_different_file_is_refused_renamed_or_replaced() -> TestResult<()>
 {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
+    if let Some(root) = crate::child_root() {
+        return crate::child::run(&root);
     }
     refuses(
-        "workflow_lookup::a_workflow_id_that_now_names_a_different_file_is_refused_renamed_or_replaced",
+        "source::workflow_lookup::a_workflow_id_that_now_names_a_different_file_is_refused_renamed_or_replaced",
         "T7d",
         (
             with_paths(
@@ -132,11 +132,11 @@ fn a_workflow_id_that_now_names_a_different_file_is_refused_renamed_or_replaced(
 #[test]
 fn a_file_named_like_the_release_branch_is_not_launched_as_the_approved_workflow() -> TestResult<()>
 {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
+    if let Some(root) = crate::child_root() {
+        return crate::child::run(&root);
     }
     refuses(
-        "workflow_lookup::a_file_named_like_the_release_branch_is_not_launched_as_the_approved_workflow",
+        "source::workflow_lookup::a_file_named_like_the_release_branch_is_not_launched_as_the_approved_workflow",
         "T7e",
         (
             with_paths(
@@ -153,10 +153,10 @@ fn a_file_named_like_the_release_branch_is_not_launched_as_the_approved_workflow
 #[test]
 fn the_approved_workflow_on_the_release_branch_is_launched_with_its_revision_appended()
 -> TestResult<()> {
-    if let Some(root) = super::child_root() {
-        return super::child::run(&root);
+    if let Some(root) = crate::child_root() {
+        return crate::child::run(&root);
     }
-    let test = "workflow_lookup::the_approved_workflow_on_the_release_branch_is_launched_with_its_revision_appended";
+    let test = "source::workflow_lookup::the_approved_workflow_on_the_release_branch_is_launched_with_its_revision_appended";
     let mut world = World::new("T7f", 1, true)?;
     world.write_host_toml_text(&release_branch_host_toml()?)?;
     let offer = with_paths(push_offer(1, 6601, "release.yml", WORKFLOW), RENAMED_CI, CI);

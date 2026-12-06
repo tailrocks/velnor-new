@@ -4,13 +4,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::target::MACOS_RUNNER;
-use crate::{BuildPath, ReleaseTarget};
+use crate::{BuildPath, ReleaseRunners, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
 use crate::check::{CheckPlan, plan_checks};
 use crate::error::ReleaseError;
 use crate::family::{FamilyPlan, check_trigger, plan_binaries_and_family};
+use crate::family_options::runs_release_plz;
 use crate::hazards::{
     cargo_config, nightly_manifest, shadowed_by_extensionless_config, symlink_on_config_path,
     toolchain_path,
@@ -53,6 +54,7 @@ pub struct ReleaseFiles {
     pub push_workflows: Option<BTreeSet<String>>,
     pub mise_lock: String,
     pub mbx_opt_out: bool,
+    pub runners: ReleaseRunners,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +112,7 @@ pub struct ReleasePlan {
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
     pub zigbuild_tools: Option<ZigbuildTools>,
+    pub runners: ReleaseRunners,
     app_slug: String,
 }
 
@@ -204,11 +207,11 @@ impl BinaryPlan {
     }
 
     #[must_use]
-    pub fn runner(&self, target: ReleaseTarget) -> &'static str {
+    pub fn runner(&self, target: ReleaseTarget, runners: ReleaseRunners) -> &'static str {
         if self.on_macos_runner(target) {
             MACOS_RUNNER
         } else {
-            target.runner()
+            target.runner(runners)
         }
     }
 
@@ -234,13 +237,18 @@ impl ReleasePlan {
         let mut runners = Vec::new();
         for binary in &self.binaries {
             for target in &binary.platforms {
-                let runner = binary.runner(*target);
+                let runner = binary.runner(*target, self.runners);
                 if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
                     runners.push(runner);
                 }
             }
         }
         runners
+    }
+
+    #[must_use]
+    pub fn runs_release_plz(&self) -> bool {
+        runs_release_plz(self.family.as_ref().map(|family| family.trigger))
     }
 
     pub fn read(files: &ReleaseFiles) -> Result<ReleasePlan, ReleaseError> {
@@ -290,6 +298,7 @@ impl ReleasePlan {
                     shadowed_by_extensionless_config(file, |other| {
                         files.cargo_configs.contains_key(other)
                     }),
+                    runs_release_plz(config.family.trigger),
                 )?;
             }
         }
@@ -312,7 +321,7 @@ impl ReleasePlan {
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;
         }
-        let checks = plan_checks(config.checks, &binaries)?;
+        let checks = plan_checks(config.checks, &binaries, files.runners)?;
         let roots = plan_roots(configs, files.rust_metadata.as_ref());
         check_trigger(family.as_ref(), &roots)?;
         Ok(ReleasePlan {
@@ -327,6 +336,7 @@ impl ReleasePlan {
             release_plz_sha256: release_plz.sha256,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
             zigbuild_tools,
+            runners: files.runners,
             app_slug: config.app_slug,
         })
     }

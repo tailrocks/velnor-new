@@ -195,7 +195,7 @@ list of older labels that GitHub still supports:
 ```toml
 [github_runner_images.linux_x64]
 default = "ubuntu-26.04"
-supported = ["ubuntu-26.04", "ubuntu-24.04", "ubuntu-22.04"]
+supported = ["ubuntu-26.04"]
 ```
 
 The `default` MUST equal the latest stable supported image family. The

@@ -19,6 +19,7 @@ mod family_options;
 mod git_ref;
 mod groups;
 mod hazards;
+pub mod homebrew;
 mod lock_version;
 mod macos_keys;
 mod macos_version;
@@ -34,6 +35,7 @@ mod ruleset;
 mod settings;
 mod shipped;
 mod tag;
+mod tag_push_cargo;
 mod target;
 mod timeout;
 mod velnor_config;
@@ -52,6 +54,11 @@ pub use groups::GroupError;
 pub use hazards::{
     refuse_cargo_config, refuse_external_commands, shadowed_by_extensionless_config,
 };
+pub use homebrew::{
+    BotApp, Channel, ContentProblem, FormulaConfig, FormulaName, FormulaTest, HomebrewConfig,
+    HomebrewError, IdentityProblem, PREVIEW_TAG_PREFIX, PlatformProblem, SourceRepo, TagForm,
+    parse_config, valid_asset_template,
+};
 pub use macos_version::{
     MacosDeploymentTargetError, MacosVersion, validate_macos_deployment_target,
 };
@@ -67,9 +74,11 @@ pub use ruleset::{
 };
 pub use shipped::ShippedError;
 pub use tag::{TagPattern, is_tag_name};
+pub use tag_push_cargo::ReleaseCargo;
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS};
+pub use velnor_model::ReleaseRunners;
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};
 pub use zigbuild_tools::{
     ToolKeyRefusal, ZIGBUILD_TOOLS, ZigbuildTool, ZigbuildTools, ZigbuildToolsError, accepted_keys,

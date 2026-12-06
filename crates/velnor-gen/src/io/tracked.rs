@@ -8,8 +8,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use velnor_model::{
-    JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, RELEASE_CONFIG_PATH, RepoPath, RepoView,
-    WORKFLOWS_CONFIG_PATH,
+    HOMEBREW_CONFIG_PATH, JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, RELEASE_CONFIG_PATH,
+    RepoPath, RepoView, WORKFLOWS_CONFIG_PATH,
 };
 use velnor_release::{ReleaseFiles, build_setup_paths};
 use velnor_rust::CONFIG_PATH;
@@ -24,9 +24,10 @@ const EXECUTABLE_MODE: &[u8] = b"100755";
 /// Configuration that is read only through the tracked view. Git hides an
 /// untracked or ignored file from that view, so a file on disk is refused
 /// instead of being silently replaced by defaults.
-const CONFIG_FILES: [RepoPath; 5] = [
+const CONFIG_FILES: [RepoPath; 6] = [
     CONFIG_PATH,
     RELEASE_CONFIG_PATH,
+    HOMEBREW_CONFIG_PATH,
     WORKFLOWS_CONFIG_PATH,
     JOB_AUTHORITY_CONFIG_PATH,
     MISE_VERSION_PATH,

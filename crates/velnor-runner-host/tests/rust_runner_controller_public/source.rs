@@ -12,6 +12,9 @@ use super::fixtures::{
 };
 use super::harness::World;
 
+#[path = "workflow_lookup.rs"]
+mod workflow_lookup;
+
 const FIRST_PHASE_READS: [(&str, usize); 3] = [("m19", 2), ("m20", 2), ("m24", 2)];
 
 fn feed(world: &World, phase: &str, message: u64, offer: serde_json::Value) -> TestResult<()> {
@@ -28,7 +31,7 @@ fn feed(world: &World, phase: &str, message: u64, offer: serde_json::Value) -> T
 
 pub(super) fn run(test: &str) -> TestResult<()> {
     let mut world = World::new("T2", 1, true)?;
-    world.write_config("trunk")?;
+    world.write_config("trunk", &[])?;
     world.script_refusals(&json!({
         "repo.get@m19": {"after_session": true, "replies": [{}, {"patch": {"id": 43}}]},
         "repo.get@m20": {"after_session": true, "replies": [{}, {"patch": {"default_branch": null}}]}

@@ -121,7 +121,7 @@ rerun or a queue ejection, and every queued entry behind an ejection is rebuilt.
   non-blocking lane and returns to blocking when its quarantine expires. An owner exception is an
   owner-signed reduction.
 - **Known causes first:** CPU starvation of tight timeouts [M, snapshot]; the `event.json` rewrite
-  race between steps. Obligations run the `ci` nextest profile, so its 2 s kill does not apply.
+  race between steps. Obligations run the `ci` nextest profile, which inherits the catch-all kill of the default profile: 60 s.
 
 ### 1.4 Targets: goals and budgets
 
