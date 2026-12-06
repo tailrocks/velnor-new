@@ -43,11 +43,9 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
                 .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
             ..fetch_step::selected(manifests, *listed)
         },
-        StepKind::ReleaseAssets {
-            assets,
-            part,
-            cached,
-        } => crate::private_steps::release_asset_steps::render(assets, part, *cached),
+        StepKind::ReleaseAssets { assets, part } => {
+            crate::private_steps::release_asset_steps::render(assets, part)
+        }
         _ => RenderedStep::default(),
     }
 }

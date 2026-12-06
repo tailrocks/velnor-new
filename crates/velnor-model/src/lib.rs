@@ -91,7 +91,7 @@ pub use plan::{
     TOOLS_ANCHOR_OUTPUT, Triggers, When, WorkflowPlan,
 };
 pub use plan_gate::{FetchedManifest, Gate, GateNeed, PlanFrom, group_output_name, mode_env};
-pub use release_asset::{ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
+pub use release_asset::{AssetCache, ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
 pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,

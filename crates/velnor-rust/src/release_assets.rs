@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    Access, CargoCommand, Job, PermissionScope, ReleaseAsset, ReleaseAssetPart, RepoFacts, Step,
-    StepKind, When,
+    Access, AssetCache, CargoCommand, Job, PermissionScope, ReleaseAsset, ReleaseAssetPart,
+    RepoFacts, Step, StepKind, When,
 };
 
 use crate::plan::step;
@@ -36,15 +36,19 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             )
         };
         let assets = &config.release_assets;
-        let cached = early;
-        let parts = restores(assets, cached)
+        let cache = if early {
+            AssetCache::Private
+        } else {
+            AssetCache::Off
+        };
+        let parts = restores(assets, cache)
             .chain([
-                ReleaseAssetPart::Check,
-                ReleaseAssetPart::Token(sources.clone(), token_mint(facts)),
+                ReleaseAssetPart::Check(cache),
+                ReleaseAssetPart::Token(sources.clone(), token_mint(facts), cache),
                 ReleaseAssetPart::Fetch,
             ])
-            .chain(saves(assets, cached));
-        let privacy = (cached
+            .chain(saves(assets, cache));
+        let privacy = (cache == AssetCache::Private
             && !job.steps[..at]
                 .iter()
                 .any(|step| step.kind == StepKind::RepositoryPrivacy))
@@ -54,7 +58,6 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             .chain(parts.map(|part| StepKind::ReleaseAssets {
                 assets: assets.clone(),
                 part,
-                cached,
             }))
             .map(|kind| Step {
                 gate: gate.clone(),
@@ -69,15 +72,15 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
     }
 }
 
-fn restores(assets: &[ReleaseAsset], cached: bool) -> impl Iterator<Item = ReleaseAssetPart> {
+fn restores(assets: &[ReleaseAsset], cache: AssetCache) -> impl Iterator<Item = ReleaseAssetPart> {
     (0..assets.len())
-        .filter(move |_| cached)
+        .filter(move |_| cache == AssetCache::Private)
         .map(ReleaseAssetPart::Restore)
 }
 
-fn saves(assets: &[ReleaseAsset], cached: bool) -> impl Iterator<Item = ReleaseAssetPart> {
+fn saves(assets: &[ReleaseAsset], cache: AssetCache) -> impl Iterator<Item = ReleaseAssetPart> {
     (0..assets.len())
-        .filter(move |_| cached)
+        .filter(move |_| cache == AssetCache::Private)
         .map(ReleaseAssetPart::Save)
 }
 

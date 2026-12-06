@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    BuildRecord, CargoCommand, FilterRef, Job, JobId, PackageName, Permissions, PrRun,
+    AssetCache, BuildRecord, CargoCommand, FilterRef, Job, JobId, PackageName, Permissions, PrRun,
     ReleaseAssetPart, RepoPath, RunnerLabel, RustRoot, StepKind, TargetName, When,
 };
 
@@ -80,8 +80,7 @@ fn build_inputs(build: bool) -> Job {
     let mut kinds = vec![
         StepKind::ReleaseAssets {
             assets: Vec::new(),
-            part: ReleaseAssetPart::Check,
-            cached: true,
+            part: ReleaseAssetPart::Check(AssetCache::Off),
         },
         StepKind::TestSetup {
             name: String::from("setup"),

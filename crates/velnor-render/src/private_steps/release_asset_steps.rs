@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart, TokenMint};
+use velnor_model::{AssetCache, PrivateSources, ReleaseAsset, ReleaseAssetPart, TokenMint};
 
 use crate::private_steps::{PRIVATE_REPOSITORY, app_token, token_allowed};
 use crate::release_steps::shell_word;
@@ -11,15 +11,11 @@ use crate::steps::{CACHE_RESTORE, CACHE_SAVE};
 pub(crate) const TOKEN_STEP: &str = "release-assets-token";
 const CHECK_STEP: &str = "release-assets-check";
 
-pub(crate) fn render(
-    assets: &[ReleaseAsset],
-    part: &ReleaseAssetPart,
-    cached: bool,
-) -> RenderedStep {
+pub(crate) fn render(assets: &[ReleaseAsset], part: &ReleaseAssetPart) -> RenderedStep {
     match part {
         ReleaseAssetPart::Restore(index) => restore(&assets[*index], *index),
-        ReleaseAssetPart::Check => check(assets, cached),
-        ReleaseAssetPart::Token(sources, mint) => token(sources, *mint, assets, cached),
+        ReleaseAssetPart::Check(cache) => check(assets, *cache),
+        ReleaseAssetPart::Token(sources, mint, cache) => token(sources, *mint, assets, *cache),
         ReleaseAssetPart::Fetch => fetch(assets),
         ReleaseAssetPart::Save(index) => save(&assets[*index], *index),
     }
@@ -29,11 +25,11 @@ fn cache_step(index: usize) -> String {
     format!("release-asset-{index}")
 }
 
-fn any_miss(assets: &[ReleaseAsset], cached: bool) -> Option<String> {
+fn any_miss(assets: &[ReleaseAsset], cache: AssetCache) -> Option<String> {
     let misses: Vec<String> = (0..assets.len())
         .map(|index| format!("steps.{}.outputs.cache-hit != 'true'", cache_step(index)))
         .collect();
-    cached.then(|| format!("({})", misses.join(" || ")))
+    (cache == AssetCache::Private).then(|| format!("({})", misses.join(" || ")))
 }
 
 fn cache_with(asset: &ReleaseAsset) -> Vec<(String, Value)> {
@@ -74,10 +70,10 @@ fn save(asset: &ReleaseAsset, index: usize) -> RenderedStep {
     }
 }
 
-fn check(assets: &[ReleaseAsset], cached: bool) -> RenderedStep {
+fn check(assets: &[ReleaseAsset], cache: AssetCache) -> RenderedStep {
     let mut step = crate::private_steps::check();
     step.id = Some(CHECK_STEP.to_owned());
-    step.condition = Some(match any_miss(assets, cached) {
+    step.condition = Some(match any_miss(assets, cache) {
         Some(miss) => format!("${{{{ github.event_name == 'merge_group' && {miss} }}}}"),
         None => "${{ github.event_name == 'merge_group' }}".to_owned(),
     });
@@ -88,7 +84,7 @@ fn token(
     sources: &PrivateSources,
     mint: TokenMint,
     assets: &[ReleaseAsset],
-    cached: bool,
+    cache: AssetCache,
 ) -> RenderedStep {
     let mut repositories: Vec<&str> = Vec::new();
     for asset in assets {
@@ -99,7 +95,7 @@ fn token(
     RenderedStep {
         id: Some(TOKEN_STEP.to_owned()),
         name: "Create a read-only token for the private release assets".to_owned(),
-        condition: Some(match any_miss(assets, cached) {
+        condition: Some(match any_miss(assets, cache) {
             Some(miss) => format!("${{{{ {miss} && ({}) }}}}", token_allowed(CHECK_STEP)),
             None => format!("${{{{ {} }}}}", token_allowed(CHECK_STEP)),
         }),
