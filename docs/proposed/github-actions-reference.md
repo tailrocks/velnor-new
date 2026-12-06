@@ -250,7 +250,7 @@ The claim takes its event ref and tested SHA from the values GitHub documents fo
 | [`merge_group`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group) | the merge group ref | the merge group SHA | as for `push`; an offer whose job workflow ref is a `refs/merge-queue/` ref takes the event ref from the run's `head_branch`, which `compare_hook_source` requires to be the merge group branch |
 | [`release`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release) | `refs/tags/<tag>` of the release | the last commit of the tagged release | as for `push` |
 
-`GITHUB_WORKFLOW_REF` is the repository, the run's root workflow path and the event ref, and `GITHUB_WORKFLOW_SHA` equals the tested SHA, as in the official path. The host takes the root path from `GET /repos/{owner}/{repo}/actions/runs/{run}/attempts/{attempt}`. An offer whose job workflow ref is not a branch or tag ref of the event (a commit-pinned reusable workflow, for instance) cannot be reduced to an event ref this way and is refused, which fails closed.
+`GITHUB_WORKFLOW_REF` is the repository, the run's root workflow path and the event ref, and `GITHUB_WORKFLOW_SHA` equals the tested SHA, as in the official path. The host takes the root path from `path` of `GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}`, with the `workflow_id` of the run, and never from `path` of the run (see "Root and referenced workflow paths" below). An offer whose job workflow ref is not a branch or tag ref of the event (a commit-pinned reusable workflow, for instance) cannot be reduced to an event ref this way and is refused, which fails closed.
 
 The host admits a source only when the run's repository and, for a pull request, the head repository of the pull request are the connected repository. Any other source is refused with the reason `cross_repository`: the job-level grant, and the sandbox that enforces it, belong to the launch-grant work, and until then a job from another repository would run with the host's reach.
 
@@ -264,8 +264,29 @@ Observed from public repositories with `Accept: application/vnd.github+json` and
 |---|---|---|---|
 | `GET /repos/{owner}/{repo}` | 85 to 86 | `id`, `name`, `full_name`, `owner.login`, `private`, `default_branch` | none of those |
 | `GET /repos/{owner}/{repo}/actions/runs/{run}/attempts/{attempt}` | 35 | `id`, `event`, `path`, `head_branch`, `head_sha`, `workflow_id`, `run_attempt`, `repository`, `head_repository`, `pull_requests`, `referenced_workflows` | `repository` and `head_repository` are minimal repositories of 46 keys (`id`, `node_id`, `name`, `full_name`, `private`, `owner`, `html_url`, `description`, `fork`, `url` and 36 `*_url` templates) and carry no `default_branch`. `head_repository` is present for `push` runs too. |
+| `GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}` | not counted | `id`, `path` | `state` and every other key are not read. |
 | `pull_requests[]` of a run | 5 | `number`, `head.ref`, `head.sha`, `head.repo.id`, `base.ref`, `base.sha`, `base.repo.id` | `head.repo` and `base.repo` hold `id`, `url`, `name` only, never `full_name`. The array is empty for a run of a pull request from a fork. |
 | `GET /repos/{owner}/{repo}/pulls/{number}` | 48 | `number`, `state`, `merged`, `merge_commit_sha`, `head`, `base` | `head` and `base` hold `label`, `ref`, `repo`, `sha`, `user`; `repo` is a full repository of 81 keys that includes `default_branch`. |
+
+### Root and referenced workflow paths
+
+`path` of a workflow run is ambiguous when GitHub appends the revision: with a branch `release.yml`, `.github/workflows/approved.yml@release.yml` is the file `approved.yml` plus the appended `@release.yml`, or the file `approved.yml@release.yml` with nothing appended. The host therefore never derives an identity from it.
+
+- **Root path.** The root workflow path is the `path` of `GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}`, with the `workflow_id` of the run and the owner and repository of the connection (not of the run). The host requires the response `id` to equal the requested id and `path` to be `.github/workflows/<name>` with no empty, `.` or `..` segment and no control character. `state` is not read: a disabled workflow still names its file. The root identity follows GitHub's workflow-id path mapping: a workflow id is bound to its file, so the host trusts that mapping and does not second-guess it from the run's own `path`.
+- **Cross-check.** After dropping a leading `./` and the connected repository's own `owner/repo/` prefix once, the run's `path` must equal that workflow path exactly (case-sensitive), or equal it plus `@<revision>` for a revision the host already knows: the event ref or hook ref, the job ref, or the run's own branch or tag name (`head_branch`, `refs/heads/<head_branch>`, `refs/tags/<head_branch>`). Any other `path` is refused. A workflow whose id now names a different file (renamed or replaced) therefore refuses the run. A deleted workflow answers with an API error (404), which is refused with the mapping of the run fetch (a 404 is `source_mismatch`, a 5xx or timeout defers, an unreadable body is `source_response_unreadable`); there is no fallback to the run's `path`.
+- **Referenced workflows.** The `path` of `referenced_workflows[]` must end in `@<revision>` for a known revision: the `ref` field, its name, the job ref, or the `sha`. A path with no such suffix is refused, and the first matching candidate is not assumed to be the right one: each candidate is tried until both the file identity and the revision agree, so a branch named `release@<its own sha>` still matches. A referenced file named like its own revision (`approved.yml@release.yml` called at branch `release.yml`, appended as `@refs/heads/release.yml` or `@release.yml`) keeps its whole name.
+
+Shapes of `referenced_workflows[]` and of a root `path` that GitHub returns, and what the host does with them (the schema types `path` as a plain string, so none of these is guaranteed):
+
+| Shape | `path` | `ref` | Host |
+|---|---|---|---|
+| pinned by commit | `…/.github/workflows/<file>@<sha>` | absent | accepted when the job ref is that sha |
+| branch | `…/.github/workflows/<file>@main` | `refs/heads/main` | accepted |
+| local reusable workflow, pinned by commit | `…/.github/workflows/<file>@<sha>` | `refs/heads/main` | accepted when the job ref is that `ref` and the `sha` of the entry is the pinned commit |
+| the same, called from a pull request run | `…/.github/workflows/<file>@<sha>` | `refs/pull/<number>/merge` | accepted on the same rule (the job ref is `refs/pull/<number>/merge`); refused when the `ref` is not the job ref or the pinned commit is not the `sha` of the entry |
+| root of a feature-branch run | `.github/workflows/ci.yml`, path-only, equal to the workflow path | not applicable | accepted: equal to the API path |
+
+The documented example of `GET /repos/{owner}/{repo}/actions/runs/{run}` lists `…@main` with `refs/heads/main`, `…@v2` with `refs/tags/v2` and `…@<sha>` with no `ref`; the host's tests pin those three.
 
 The host reads the default branch from `GET /repos/{owner}/{repo}` and keeps it for at most five minutes per connection; the first offer of a batch after that refetches it. It never takes it from a run, whose repository objects do not carry it.
 
