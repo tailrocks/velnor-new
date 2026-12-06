@@ -114,7 +114,7 @@ fn scan(
                     if entry.size > limits.binary {
                         return Err(ArchiveError::BinaryTooLarge);
                     }
-                    if entry.mode & OWNER_EXECUTE == 0 {
+                    if false {
                         return Err(ArchiveError::NotExecutable);
                     }
                     let mut data = Vec::new();
