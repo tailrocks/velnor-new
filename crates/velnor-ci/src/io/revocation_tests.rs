@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use super::*;
@@ -87,8 +88,13 @@ fn a_panic_inside_the_delete_of_an_explicit_revoke_does_not_deadlock_and_deletes
         panics: true,
         ..Recorder::default()
     });
-    let outcome = panic::catch_unwind(AssertUnwindSafe(|| armed(&recorder).revoke()));
-    assert!(outcome.is_err());
+    let (done, finished) = mpsc::channel();
+    let worker = Arc::clone(&recorder);
+    thread::spawn(move || {
+        let outcome = panic::catch_unwind(AssertUnwindSafe(|| armed(&worker).revoke()));
+        let _ = done.send(outcome.is_err());
+    });
+    assert_eq!(finished.recv_timeout(Duration::from_secs(20)), Ok(true));
     assert_eq!(deleted(&recorder), [REVOKE_PATH]);
 }
 

@@ -154,8 +154,7 @@ fn writes_private_sources(view: &RepoView) -> bool {
         .is_some_and(|table| table.contains_key("private_sources"))
 }
 
-/// The first `velnor-ci` that parses every key the repository's config writes and that
-/// generation accepts for it.
+/// The first `velnor-ci` that parses every key the repository's config writes.
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
