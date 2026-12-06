@@ -15,6 +15,8 @@ export type OwnedScenario = {
   approvalCommit?: string;
   neverApproved?: boolean;
   approveExit?: number;
+  readPullMs?: number;
+  branchReadsFail?: boolean;
   firstRunStuck?: boolean;
   negative?: NegativeScenario;
   runExpiresAfterSeconds?: number;
@@ -69,11 +71,11 @@ export function ownedLab(scenario: OwnedScenario = {}) {
     }],
     [endpointIs(/actions\/runs\/10[123]\/jobs/), { stdout: [[]] }],
     [(call) => call.kind === "run" && /dispatch\.owned-[123]\.log/.test(call.tag), (call) => ({ stdout: `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify(records[labelOf(call)] ?? {})}\n`, elapsed_ms: scenario.logReadMs ?? 200 })],
-    [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: [{ ref: "refs/heads/velnor/formula/owned", object: { sha: state.head } }] })],
+    [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => (scenario.branchReadsFail === true ? { exit_code: 1, stdout: { message: "Server Error" } } : { stdout: [{ ref: "refs/heads/velnor/formula/owned", object: { sha: state.head } }] })],
     [endpointIs(new RegExp(`commits/${H1}/check-runs|commits/${H3}/check-runs`)), (call) => ({ stdout: checkRuns(headRe.exec(call.endpoint)![1]!) })],
     [endpointIs(new RegExp(`actions/runs\\?event=pull_request&head_sha=(${H1}|${H3})`)), (call) => ({ stdout: workflowRuns(headRe.exec(call.endpoint)![1]!) })],
     [endpointIs(new RegExp(`commits/(${H1}|${H3})$`)), (call) => ({ stdout: { sha: headRe.exec(call.endpoint)![1]!, parents: [{ sha: TIP }] } })],
-    [(call) => call.kind === "api" && new RegExp(`pulls/${PR}$`).test(call.endpoint), () => ({ stdout: { head: { sha: state.head } } })],
+    [(call) => call.kind === "api" && new RegExp(`pulls/${PR}$`).test(call.endpoint), (call) => ({ stdout: { head: { sha: state.head } }, elapsed_ms: call.tag === "owned-2.pr" ? scenario.readPullMs : undefined })],
     [(call) => call.kind === "api" && /git\/ref\/heads\/tap-experiment$/.test(call.endpoint), { stdout: { ref: "refs/heads/tap-experiment", object: { sha: TIP } } }],
     [(call) => call.kind === "graphql" && call.endpoint === String(PR), () => ({ stdout: { data: { repository: { pullRequest: scenario.reads?.(state) ?? pull() } } } })],
     [(call) => call.kind === "list" && new RegExp(`pulls/${PR}/reviews`).test(call.endpoint), () => ({

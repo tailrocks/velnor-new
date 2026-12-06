@@ -89,7 +89,7 @@ describe("waitFor call sites", () => {
 
   test("a probe in owned.ts that decides inline is detected", () => {
     const source = read("owned.ts");
-    const mutated = source.replace("probe: async () => disabledProbe(await io.readTimeline(pr), head1),", "probe: async () => ({ done: true, value: null }),");
+    const mutated = source.replace("return disabledProbe(await io.readTimeline(pr), head1, (startedAt - completedAt) / 1000);", "return { done: true, value: null };");
     expect(mutated).not.toBe(source);
     expect(waitSiteProblems(waitSources.replace(source, mutated)).length).toBeGreaterThan(0);
   });

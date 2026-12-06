@@ -16,9 +16,10 @@ export function dispatchProbe(state: Obj): Probe<Obj> {
   return { done: state.status === "completed", value: state };
 }
 
-export async function mergeProbe(rest: Obj, loadChecks: () => Promise<Obj[]>, nowMs: number): Promise<Probe<boolean>> {
+export async function mergeProbe(rest: Obj, loadChecks: () => Promise<Obj[]>, nowMs: number, window: "merge_observation" | "queue"): Promise<Probe<boolean>> {
   if (rest.merged === true) return { done: true, value: true, ended_by: "pull request merged" };
   if (rest.state === "closed") return { done: true, value: false, ended_by: "pull request closed without a merge" };
+  if (window === "queue") return { done: false, value: false };
   const settled = requiredAllCompleted(await loadChecks());
   const seconds = WAIT_BOUNDS.merge_observation.seconds;
   if (settled.all_completed && nowMs - settled.max_completed > seconds * 1000) return { done: true, value: false, ended_by: `${seconds} seconds passed after the last required check completed with no merge`, expired: "merge_observation" };
@@ -47,7 +48,9 @@ export function reviewVisibleProbe(reviews: Obj[], head: string, state: "APPROVE
   return { done: reviews.some((review) => ownerReview(review, head, state)), value: null, ended_by: `a reviews read listed the ${state} review` };
 }
 
-export function disabledProbe(pull: Obj, head: string): Probe<null> {
+export function disabledProbe(pull: Obj, head: string, secondsSinceRunCompleted: number): Probe<null> {
+  const bound = WAIT_BOUNDS.reporting.seconds;
+  if (!(secondsSinceRunCompleted <= bound)) return { done: true, value: null, ended_by: `the request was not confirmed disabled within ${bound} seconds of the run completing`, expired: "reporting" };
   return { done: pull.headRefOid === head && pull.autoMergeRequest === null, value: null, ended_by: "a timeline read of H1 showed autoMergeRequest null" };
 }
 

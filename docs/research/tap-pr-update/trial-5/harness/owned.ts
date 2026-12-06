@@ -1,7 +1,7 @@
 import { approveWhenAllowed, disabledProbe, reviewVisibleProbe } from "./decisions.ts";
 import { pagesOf } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { evalOwned } from "./evaluate-owned.ts";
+import { completionOf, evalOwned } from "./evaluate-owned.ts";
 import { SAMPLE_INTERVAL_SECONDS, parse, str, waitFor } from "./lib.ts";
 import type { Clock, CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { fail } from "./report.ts";
@@ -48,13 +48,17 @@ export async function runOwned(io: OwnedIo): Promise<MResult> {
   const o2 = await io.proposal("owned-2", "owned", "one", "no");
   if (o2.done === null) return stop("the second owned dispatch was not accepted", "the second owned dispatch was not accepted");
   await io.readPull("owned-2.pr", pr);
+  const completedAt = completionOf(io.log(), "owned-2");
   const disabledWait = await waitFor<null>({
     name: "owned:request-disabled-visible",
     measures: "seconds from the completion of the second dispatch run until a timeline read shows autoMergeRequest null on H1",
     intervalMs: interval,
     bound: "reporting",
     clock: io.clock,
-    probe: async () => disabledProbe(await io.readTimeline(pr), head1),
+    probe: async () => {
+      const startedAt = (io.clock?.now() ?? Date.now());
+      return disabledProbe(await io.readTimeline(pr), head1, (startedAt - completedAt) / 1000);
+    },
   });
   waits.push(disabledWait.wait);
   const approval = await approveWhenAllowed(io.log(), () => io.approve(pr, head1));

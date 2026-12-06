@@ -1,6 +1,7 @@
 import { idRecorder } from "./env.ts";
 import type { Env } from "./env.ts";
-import type { CommandRecord, Json, Ledger } from "./lib.ts";
+import { loadLedger, record, saveLedger, step } from "./lib.ts";
+import type { CommandRecord, Json, Ledger, LedgerStore } from "./lib.ts";
 
 export type Call = { kind: "api" | "list" | "graphql" | "run" | "git"; tag: string; endpoint: string; argv: string[]; method: string; log: string };
 export type Reply = { stdout?: Json | string; exit_code?: number; elapsed_ms?: number };
@@ -44,7 +45,13 @@ export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger(), ho
   const methodOf = (extra: string[]): string => (extra.includes("--method") ? extra[extra.indexOf("--method") + 1]! : "GET");
   const logOf = (opts?: { log?: string }): string => opts?.log ?? currentLog;
 
-  const save = (): void => undefined;
+  const ledgerPath = "/state/ledger.json";
+  const store: LedgerStore = {
+    read: () => (existing.has(ledgerPath) ? String(files.get(ledgerPath)) : null),
+    write: (text) => void (existing.add(ledgerPath), files.set(ledgerPath, text)),
+  };
+  saveLedger(ledger, store);
+  const save = (): void => saveLedger(ledger, store);
   const env: Env = {
     api: async (tag, endpoint, extra = [], opts) => reply({ kind: "api", tag, endpoint, argv: extra, method: methodOf(extra), log: logOf(opts) }),
     list: async (tag, endpoint, opts) => reply({ kind: "list", tag, endpoint, argv: [], method: "GET", log: logOf(opts) }),
@@ -55,18 +62,10 @@ export function fakeEnv(responder: Responder, ledger: Ledger = emptyLedger(), ho
     readLog: (name) => logs.get(name) ?? [],
     appendRecord: (log, entry) => void logs.set(log, [...(logs.get(log) ?? []), entry]),
     ledger,
-    loadLedger: () => ledger,
+    loadLedger: () => loadLedger(store),
     save,
-    step: async (name, fn) => {
-      if (Object.hasOwn(ledger.steps, name)) return ledger.steps[name] as never;
-      const result = await fn();
-      ledger.steps[name] = result;
-      return result;
-    },
-    record: (kind, value) => {
-      const bucket = ledger.created[kind] as unknown as Array<string | number>;
-      if (!bucket.includes(value)) bucket.push(value);
-    },
+    step: (name, fn) => step(ledger, name, fn, store),
+    record: (kind, value) => record(ledger, kind, value, store),
     setId: idRecorder(ledger, save),
     clock: { now: () => t, sleep: async (ms) => void ((t += ms), hooks.onSleep?.({ now: t, write: (path, text) => void (existing.add(path), files.set(path, text)) })) },
     fs: {

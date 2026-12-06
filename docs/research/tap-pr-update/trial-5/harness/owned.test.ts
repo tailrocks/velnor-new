@@ -38,6 +38,15 @@ describe("owned measurement through the real orchestration, with only the I/O fa
     expect(lab.env.ledger.created.branches).toEqual(expect.arrayContaining(["velnor/formula/owned", "velnor/formula/negative-control"]));
   });
 
+  test("branch reads that keep failing fail the measurement with the stop named and leave an unconfirmed entry for each pushed head", async () => {
+    const { result, predicates, lab } = await measure({ branchReadsFail: true });
+    expect(result.status).toBe("fail");
+    expect(result.failed_predicates).toEqual(["measurement_complete"]);
+    expect(predicates.measurement_complete!.inputs).toEqual(["branch enrollment unconfirmed: velnor/formula/owned"]);
+    expect(lab.env.ledger.created.branches).not.toContain("velnor/formula/owned");
+    expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: "velnor/formula/owned", head: H1 }, { branch: "velnor/formula/owned", head: H3 }]);
+  });
+
   test("a second dispatch run that failed means the owner never approves and no third dispatch happens", async () => {
     const { result, approvals, dispatches, merges, predicates } = await measure({ secondRunConclusion: "failure" });
     expect(approvals).toEqual([]);
@@ -54,6 +63,21 @@ describe("owned measurement through the real orchestration, with only the I/O fa
     expect(result.status).toBe("fail");
     expect(waits.some((wait) => wait.name === "owned:request-disabled-visible" && wait.outcome === "expired")).toBe(true);
     expect(String(result.reason)).toContain("expired waits: owned:request-disabled-visible (900 seconds)");
+  });
+
+  test("a disablement first confirmed more than 900 seconds after the run completed fails, however the delay arose", async () => {
+    const { result, approvals, waits, predicates } = await measure({ readPullMs: 901_000 });
+    expect(approvals).toEqual([]);
+    expect(result.status).toBe("fail");
+    const wait = waits.find((entry) => entry.name === "owned:request-disabled-visible")!;
+    expect([wait.outcome, wait.bound]).toEqual(["expired", "reporting"]);
+    expect(predicates.measurement_complete!.inputs).toEqual(["the approval gate refused"]);
+  });
+
+  test("a disablement confirmed 800 seconds after the run completed still passes", async () => {
+    const { result, approvals } = await measure({ readPullMs: 800_000 });
+    expect(result.status).toBe("pass");
+    expect(approvals.length).toBe(1);
   });
 
   test("an approval command that fails stops the measurement before the third dispatch", async () => {

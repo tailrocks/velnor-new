@@ -83,6 +83,50 @@ describe("a measurement concludes through its dispatch waits", () => {
   });
 });
 
+describe("each merge wait uses the bound the plan gives its measurement", () => {
+  const T0 = Date.parse("2026-12-06T00:00:00Z");
+  const checksDoneAt = new Date(T0 - 661_000).toISOString();
+
+  function mergeLab(mergesAfterSeconds: number) {
+    let now = (): number => T0;
+    const lab = fakeEnv(
+      route(
+        [(call) => call.kind === "api" && /pulls\/123$/.test(call.endpoint), () => ({ stdout: { merged: now() >= T0 + mergesAfterSeconds * 1000, state: "open", head: { sha: "h".repeat(40) } } })],
+        [(call) => call.kind === "list" && /commits\/h+\/check-runs/.test(call.endpoint), { stdout: [{ check_runs: ["Formula checks", "Other required"].map((name) => ({ name, app: { id: 15368 }, status: "completed", conclusion: "success", completed_at: checksDoneAt })).concat([{ name: "DCO", app: { id: 974774 }, status: "completed", conclusion: "success", completed_at: checksDoneAt }]) }] }],
+      ),
+    );
+    now = lab.env.clock.now;
+    return lab;
+  }
+
+  test("the fresh proposal expires its merge wait 660 seconds after the last required check completed with no merge", async () => {
+    const lab = mergeLab(1_000_000);
+    const result = await makeDispatch(lab.env).waitMerged("fresh", 123);
+    expect(result.merged).toBe(false);
+    expect([result.wait.outcome, result.wait.bound, result.wait.bound_seconds]).toEqual(["expired", "merge_observation", 660]);
+  });
+
+  test("a re-proposal merge that comes 661 seconds after its checks still passes under the 21600 second queue bound", async () => {
+    const lab = mergeLab(60);
+    const result = await makeDispatch(lab.env).waitMerged("rerun-c", 123);
+    expect(result.merged).toBe(true);
+    expect([result.wait.outcome, result.wait.bound]).toEqual(["satisfied", "queue"]);
+  });
+
+  test("a rebuilt strict-b merge that comes 661 seconds after its checks still passes under the queue bound", async () => {
+    const lab = mergeLab(60);
+    const result = await makeDispatch(lab.env).waitMerged("strict-b", 123);
+    expect(result.merged).toBe(true);
+    expect(result.wait.outcome).toBe("satisfied");
+  });
+
+  test("a re-proposal that never merges expires at the queue bound, not at 660 seconds", async () => {
+    const lab = mergeLab(1_000_000);
+    const result = await makeDispatch(lab.env).waitMerged("rerun-c", 123);
+    expect([result.wait.outcome, result.wait.bound, result.wait.bound_seconds]).toEqual(["expired", "queue", 21600]);
+  });
+});
+
 describe("job log retrieval is bounded in elapsed time", () => {
   const record = `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD {"pullRequestNumber":5,"resultingHead":"${"a".repeat(40)}"}\n`;
 
@@ -338,30 +382,102 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
 
 describe("a branch is recorded for cleanup only when a read shows it at the expected head", () => {
   const head = "c".repeat(40);
+  const fresh = (stdout: Json | string, exit = 0) => fakeEnv(route([endpointIs(/matching-refs\/heads\/velnor\/formula\/fresh$/), { stdout, exit_code: exit }]));
 
   test("a branch at the expected head is recorded", async () => {
-    const { env } = fakeEnv(route([endpointIs(/matching-refs\/heads\/velnor\/formula\/fresh$/), { stdout: [ref("velnor/formula/fresh", head)] }]));
-    expect(await makeDispatch(env).recordBranchAtHead("velnor/formula/fresh", head)).toBe(true);
+    const { env } = fresh([ref("velnor/formula/fresh", head)]);
+    expect(await makeDispatch(env).recordBranchAtHead("velnor/formula/fresh", head)).toBe("recorded");
     expect(env.ledger.created.branches).toEqual(["velnor/formula/fresh"]);
+    expect(env.ledger.intents.unconfirmed_branches).toBeUndefined();
   });
 
-  test("a branch at another head, an absent branch, an unreadable inventory and a malformed head record nothing", async () => {
-    const cases: Array<[string, Json | string, number, string]> = [
-      ["another head", [ref("velnor/formula/fresh", "d".repeat(40))], 0, head],
-      ["absent", [], 0, head],
-      ["unreadable", { message: "Server Error" }, 1, head],
-      ["not a list", { message: "Not Found" }, 0, head],
-      ["malformed head", [ref("velnor/formula/fresh", head)], 0, "not-a-sha"],
+  test("a branch at another head, an absent branch and a malformed head are not ours: nothing is recorded and nothing is unconfirmed", async () => {
+    const cases: Array<[Json, string]> = [
+      [[ref("velnor/formula/fresh", "d".repeat(40))], head],
+      [[], head],
+      [[ref("velnor/formula/fresh", head)], "not-a-sha"],
+      [[ref("velnor/formula/fresh-2", head)], head],
     ];
-    for (const [, stdout, exit, expected] of cases) {
-      const { env } = fakeEnv(route([endpointIs(/matching-refs\/heads\/velnor\/formula\/fresh$/), { stdout, exit_code: exit }]));
-      expect(await makeDispatch(env).recordBranchAtHead("velnor/formula/fresh", expected)).toBe(false);
+    for (const [stdout, expected] of cases) {
+      const { env } = fresh(stdout);
+      expect(await makeDispatch(env).recordBranchAtHead("velnor/formula/fresh", expected)).toBe("not_ours");
       expect(env.ledger.created.branches).toEqual([]);
+      expect(env.ledger.intents.unconfirmed_branches).toBeUndefined();
     }
   });
 
-  test("a prefix match is not the branch", async () => {
-    const { env } = fakeEnv(route([endpointIs(/matching-refs\/heads\/velnor\/formula\/fresh$/), { stdout: [ref("velnor/formula/fresh-2", head)] }]));
-    expect(await makeDispatch(env).recordBranchAtHead("velnor/formula/fresh", head)).toBe(false);
+  test("an unreadable inventory records an unconfirmed entry with the expected head, and only that", async () => {
+    for (const [stdout, exit] of [[{ message: "Server Error" }, 1], [{ message: "Not Found" }, 0]] as const) {
+      const { env } = fresh(stdout, exit);
+      expect(await makeDispatch(env).recordBranchAtHead("velnor/formula/fresh", head)).toBe("unreadable");
+      expect(env.ledger.created.branches).toEqual([]);
+      expect(env.ledger.intents.unconfirmed_branches).toEqual([{ branch: "velnor/formula/fresh", head }]);
+    }
+  });
+
+  test("the same unconfirmed branch and head is recorded once, and the entry is persisted", async () => {
+    const lab = fresh({ message: "Server Error" }, 1);
+    const dispatch = makeDispatch(lab.env);
+    await dispatch.recordBranchAtHead("velnor/formula/fresh", head);
+    await dispatch.recordBranchAtHead("velnor/formula/fresh", head);
+    expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: "velnor/formula/fresh", head }]);
+    expect((JSON.parse(String(lab.files.get("/state/ledger.json"))) as { intents: Obj }).intents.unconfirmed_branches).toEqual([{ branch: "velnor/formula/fresh", head }]);
+  });
+
+  test("a measurement whose branch enrollment is unconfirmed fails through conclude with the stop named, and another measurement is not touched", async () => {
+    const lab = fresh({ message: "Server Error" }, 1);
+    const dispatch = makeDispatch(lab.env);
+    await dispatch.recordBranchAtHead("velnor/formula/fresh", head);
+    const failed = dispatch.conclude("fresh proposal predicate failed", { a: pred("r", [], true) }, [], {}, "fresh", null);
+    expect(failed.status).toBe("fail");
+    expect(failed.failed_predicates).toEqual(["measurement_complete"]);
+    expect((failed.observed.predicates as Record<string, { inputs: string[] }>).measurement_complete!.inputs).toEqual(["branch enrollment unconfirmed: velnor/formula/fresh"]);
+    expect(dispatch.conclude("re-proposal predicate failed", { a: pred("r", [], true) }, [], {}, "rerun", null).status).toBe("pass");
+  });
+});
+
+describe("cleanup recovers an unconfirmed branch only when it is at the expected head", () => {
+  const head = "c".repeat(40);
+  const unconfirmed = (...heads: string[]) => {
+    const ledger = emptyLedger();
+    ledger.intents.unconfirmed_branches = heads.map((entry) => ({ branch: "velnor/formula/owned", head: entry }));
+    return ledger;
+  };
+
+  test("a branch at the expected head is deleted and the cleanup passes", async () => {
+    let deleted = false;
+    const lab = fakeEnv(
+      healthyLab([
+        [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref("velnor/formula/owned", head)] })],
+      ]),
+      unconfirmed(head),
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/git/refs/heads/velnor/formula/owned"]);
+    expect(cleanupOk(result)).toBe(true);
+  });
+
+  test("a branch at any of the heads that were pushed is deleted, and one at another head is left alone", async () => {
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head));
+    await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    const second = fakeEnv(healthyLab([[(call) => call.method === "DELETE", { stdout: {} }], [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head, "d".repeat(40)));
+    await makeLab(second.env).cleanup("cleanup");
+    expect(second.writes().map((call) => call.method)).toEqual(["DELETE"]);
+  });
+
+  test("an inventory that is still unreadable at cleanup fails the cleanup and deletes nothing", async () => {
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { exit_code: 1, stdout: { message: "Server Error" } }]]), unconfirmed(head));
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(false);
+  });
+
+  test("an absent branch needs no deletion", async () => {
+    const lab = fakeEnv(healthyLab(), unconfirmed(head));
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(true);
   });
 });

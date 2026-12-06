@@ -8,7 +8,7 @@ export const TIP = "3".repeat(40);
 export const NEG_BRANCH = "velnor/formula/negative-control";
 const suites: Record<string, number> = { "Formula checks": 101, "Other required": 102, DCO: 103 };
 
-export type NegativeScenario = { prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; pushExit?: number; createdHead?: string };
+export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; pushExit?: number; createdHead?: string };
 export type Routes = Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]>;
 
 export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
@@ -23,7 +23,7 @@ export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
     [tagIs(/^neg\.push$/), () => ({ exit_code: scenario.pushExit ?? 0, stdout: "" })],
     [(call) => call.kind === "git", { stdout: "" }],
     [endpointIs(/matching-refs\/heads\/tap-experiment$/), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: TIP } }] }],
-    [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ({ stdout: [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: scenario.branchSha ?? LOCAL } }] })],
+    [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ({ exit_code: scenario.branchReadExit, stdout: scenario.branchReadExit === undefined ? [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: scenario.branchSha ?? LOCAL } }] : { message: "Server Error" } })],
     [endpointIs(/\/pulls$/), () => ({ stdout: { number: 9, head: { sha: scenario.createdHead ?? prHead } } })],
     [endpointIs(/pulls\/9\/reviews/), { stdout: [[]] }],
     [(call) => call.kind === "api" && /pulls\/9$/.test(call.endpoint), (call) => ((prReads += call.tag === "neg.pr" ? 1 : 0), { stdout: { merged, base: { ref: call.tag === "neg.pr" && prReads > 1 ? (scenario.prBase ?? "tap-experiment") : "tap-experiment" }, head: { sha: call.tag === "neg.pr" && prReads > 1 ? (scenario.secondPrHead ?? prHead) : prHead } } })],

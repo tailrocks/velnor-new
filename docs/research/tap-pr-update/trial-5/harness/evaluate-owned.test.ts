@@ -169,6 +169,14 @@ describe("code-owner measurement", () => {
       expect(failedNames(evalOwned(receipts))).toEqual(["owned_request_disabled"]);
     });
 
+    test("a disabling read first made more than 900 seconds after the run completed does not count, and one at 900 seconds does", () => {
+      const later = (): CommandRecord[] => [...without(ownedReceipts(), (entry) => (entry.tag === "owned.read" && Date.parse(entry.at) >= Date.parse(iso(800)) && Date.parse(entry.at) < Date.parse(iso(900))) || entry.tag === "owned.approve"), cmd("owned.approve", { user: { login: "donbeave" }, state: "APPROVED", commit_id: H1 }, iso(1800))];
+      const late = [...later(), read(1701, blocked(H1, false))];
+      expect(failedNames(evalOwned(late))).toContain("owned_request_disabled");
+      const edge = [...later(), read(1700, blocked(H1, false))];
+      expect(failedNames(evalOwned(edge))).not.toContain("owned_request_disabled");
+    });
+
     test("a second dispatch run that concluded failure does not count as a disable", () => {
       const receipts = swap(ownedReceipts(), "dispatch.owned-2.run", iso(801), run("owned-2", 800, "failure"));
       expect(failedNames(evalOwned(receipts))).toEqual(["owned_request_disabled"]);

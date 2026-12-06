@@ -89,6 +89,12 @@ describe("negative control admin merge", () => {
     expect(argv.slice(argv.indexOf("--match-head-commit"))).toEqual(["--match-head-commit", LOCAL]);
   });
 
+  test("an unreadable read of the pushed branch records an unconfirmed entry with the local commit instead of dropping it", async () => {
+    const { lab } = await runNegative({ branchReadExit: 1 });
+    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
+  });
+
   test("the branch is not recorded for cleanup when the read after the push shows another commit", async () => {
     const { lab } = await runNegative({ branchSha: OTHER });
     expect(lab.env.ledger.created.branches).toEqual([]);

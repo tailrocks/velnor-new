@@ -166,6 +166,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     if (!evalNegativeCreation(readLog(log)).neg_git_steps_succeeded!.value) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
     const localCommit = str(latest(readLog(log), "neg.commit-sha")?.stdout).trim();
     const pushed = refInventory(await api("neg.branch-read", refPath(branch)), branch);
+    if (!pushed.ok && isSha(localCommit)) dispatch.markUnconfirmed(branch, localCommit);
     if (pushed.ok && pushed.refs.length === 1 && isSha(localCommit) && obj(pushed.refs[0]!.object).sha === localCommit) record("branches", branch);
     const created = obj(parse(await api("neg.create-pr", repoPath("pulls"), ["--method", "POST", "-f", "title=experiment negative control", "-f", `head=${branch}`, "-f", `base=${BASE_BRANCH}`, "-f", "body=Negative control: replaces its own verifier with a green job of the same name."])));
     const pr = Number(created.number);

@@ -117,7 +117,7 @@ export function approvedPass(read: Read, head: string): boolean {
   return open(read.pull, head) && read.pull.autoMergeRequest === null && (read.pull.mergeStateStatus === "CLEAN" || read.pull.mergeStateStatus === "UNSTABLE") && noCodeOwnerRequest(read.pull);
 }
 
-function completionOf(cmds: CommandRecord[], label: string): number {
+export function completionOf(cmds: CommandRecord[], label: string): number {
   const run = obj(J(cmds, `dispatch.${label}.run`));
   return run.status === "completed" ? Date.parse(str(run.updated_at)) : Number.NaN;
 }
@@ -161,8 +161,8 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
 
   const completion2 = completionOf(cmds, "owned-2");
   const approveAt = Date.parse(latest(cmds, "owned.approve")?.at ?? "");
-  const disabledReads = reads.filter((read) => read.at >= completion2 && (Number.isNaN(approveAt) || read.at < approveAt));
-  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) run concluded success and recorded path none and no new commit, the head is H1, and at least one timeline read of H1 that started after the run completed and before the approval shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), obj(J(cmds, "dispatch.owned-2.run")).conclusion === "success" && rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && disabledReads.some((read) => read.pull.headRefOid === head1 && read.pull.autoMergeRequest === null), at);
+  const disabledReads = reads.filter((read) => read.at >= completion2 && read.at - completion2 <= REPORTING_MS && (Number.isNaN(approveAt) || read.at < approveAt));
+  out.owned_request_disabled = pred("the second owned dispatch (automerge=no, same bytes) run concluded success and recorded path none and no new commit, the head is H1, and at least one timeline read of H1 that started within 900 seconds after the run completed and before the approval shows autoMergeRequest null", src(cmds, "dispatch.owned-2.log", "dispatch.owned-2.run", "owned-2.pr", "owned.read"), obj(J(cmds, "dispatch.owned-2.run")).conclusion === "success" && rec2.path === "none" && rec2.attemptedSha === null && obj(obj(J(cmds, "owned-2.pr")).head).sha === head1 && disabledReads.some((read) => read.pull.headRefOid === head1 && read.pull.autoMergeRequest === null), at);
 
   const approve = latest(cmds, "owned.approve");
   const approvedAt = approve?.exit_code === 0 ? Date.parse(approve.finished_at) : Number.NaN;

@@ -296,9 +296,16 @@ export async function graphql(tag: string, pr: number, opts: { retry?: boolean; 
   return record;
 }
 
-export function loadLedger(): Ledger {
-  const path = join(STATE, "ledger.json");
-  if (existsSync(path)) return JSON.parse(readFileSync(path, "utf8")) as Ledger;
+export type LedgerStore = { read: () => string | null; write: (text: string) => void };
+
+export const fileStore: LedgerStore = {
+  read: () => (existsSync(join(STATE, "ledger.json")) ? readFileSync(join(STATE, "ledger.json"), "utf8") : null),
+  write: (text) => writeAtomic(join(STATE, "ledger.json"), text),
+};
+
+export function loadLedger(store: LedgerStore = fileStore): Ledger {
+  const stored = store.read();
+  if (stored !== null) return JSON.parse(stored) as Ledger;
   const ledger: Ledger = {
     version: 1,
     started_at: now(),
@@ -307,25 +314,25 @@ export function loadLedger(): Ledger {
     intents: {},
     steps: {},
   };
-  saveLedger(ledger);
+  saveLedger(ledger, store);
   return ledger;
 }
 
-export function saveLedger(ledger: Ledger): void {
-  writeJson(join(STATE, "ledger.json"), ledger as unknown as Json);
+export function saveLedger(ledger: Ledger, store: LedgerStore = fileStore): void {
+  store.write(`${JSON.stringify(ledger, null, 2)}\n`);
 }
 
-export function record<T>(ledger: Ledger, kind: "branches" | "prs" | "runs" | "heads", value: T): void {
+export function record<T>(ledger: Ledger, kind: "branches" | "prs" | "runs" | "heads", value: T, store: LedgerStore = fileStore): void {
   const bucket = ledger.created[kind] as unknown as T[];
   if (!bucket.includes(value)) bucket.push(value);
-  saveLedger(ledger);
+  saveLedger(ledger, store);
 }
 
-export async function step<T extends Json>(ledger: Ledger, name: string, fn: () => Promise<T>): Promise<T> {
+export async function step<T extends Json>(ledger: Ledger, name: string, fn: () => Promise<T>, store: LedgerStore = fileStore): Promise<T> {
   if (Object.hasOwn(ledger.steps, name)) return ledger.steps[name] as T;
   const result = await fn();
   ledger.steps[name] = result;
-  saveLedger(ledger);
+  saveLedger(ledger, store);
   return result;
 }
 

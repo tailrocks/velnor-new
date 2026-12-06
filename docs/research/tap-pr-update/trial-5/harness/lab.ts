@@ -215,7 +215,18 @@ export function makeLab(env: Env) {
     } else {
       rulesetDeleted = true;
     }
-    const orderedBranches = [...ledger.created.branches].sort((a, b) => Number(a === BASE_BRANCH) - Number(b === BASE_BRANCH));
+    const unconfirmed = arr(ledger.intents.unconfirmed_branches).map(obj);
+    const recovered: string[] = [];
+    for (const branch of [...new Set(unconfirmed.map((entry) => str(entry.branch)))]) {
+      const found = refInventory(await api(`cleanup.unconfirmed.${branch}`, refPath(branch)), branch);
+      if (!found.ok) {
+        unreadable.push(found.reason);
+        continue;
+      }
+      const pushedHeads = unconfirmed.filter((entry) => entry.branch === branch).map((entry) => str(entry.head));
+      if (found.refs.length === 1 && pushedHeads.includes(str(obj(found.refs[0]!.object).sha))) recovered.push(branch);
+    }
+    const orderedBranches = [...new Set([...ledger.created.branches, ...recovered])].sort((a, b) => Number(a === BASE_BRANCH) - Number(b === BASE_BRANCH));
     for (const branch of orderedBranches) {
       const found = refInventory(await api(`cleanup.refs.${branch}`, refPath(branch)), branch);
       if (!found.ok) {

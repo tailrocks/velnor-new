@@ -17,22 +17,29 @@ describe("dispatch run wait decision", () => {
 
 describe("merge wait decision", () => {
   test("a merged pull request ends the wait satisfied", async () => {
-    expect(await mergeProbe({ merged: true }, load([]), NOW)).toEqual({ done: true, value: true, ended_by: "pull request merged" });
+    expect(await mergeProbe({ merged: true }, load([]), NOW, "merge_observation")).toEqual({ done: true, value: true, ended_by: "pull request merged" });
   });
 
   test("660 seconds after the last required check with no merge ends the wait as expired against the merge observation bound", async () => {
-    const result = await mergeProbe({ merged: false, state: "open" }, load(required(661)), NOW);
+    const result = await mergeProbe({ merged: false, state: "open" }, load(required(661)), NOW, "merge_observation");
     expect(result.done).toBe(true);
     expect(result.value).toBe(false);
     expect(result.expired).toBe("merge_observation");
   });
 
+  test("under the queue window the 660 second rule never ends the wait and reads no checks", async () => {
+    let loaded = 0;
+    const result = await mergeProbe({ merged: false, state: "open" }, async () => ((loaded += 1), required(5000)), NOW, "queue");
+    expect(result).toEqual({ done: false, value: false });
+    expect(loaded).toBe(0);
+  });
+
   test("659 seconds after the last required check the wait continues", async () => {
-    expect((await mergeProbe({ merged: false, state: "open" }, load(required(659)), NOW)).done).toBe(false);
+    expect((await mergeProbe({ merged: false, state: "open" }, load(required(659)), NOW, "merge_observation")).done).toBe(false);
   });
 
   test("required checks that are not all completed keep the wait open", async () => {
-    expect((await mergeProbe({ merged: false, state: "open" }, load([...required(900).slice(0, 2), check("DCO", 974774, null)]), NOW)).done).toBe(false);
+    expect((await mergeProbe({ merged: false, state: "open" }, load([...required(900).slice(0, 2), check("DCO", 974774, null)]), NOW, "merge_observation")).done).toBe(false);
   });
 
   test("a pull request closed without a merge ends the wait with no merge and no checks read", async () => {
@@ -40,7 +47,7 @@ describe("merge wait decision", () => {
     const result = await mergeProbe({ merged: false, state: "closed" }, async () => {
       loaded += 1;
       return [];
-    }, NOW);
+    }, NOW, "merge_observation");
     expect(result).toEqual({ done: true, value: false, ended_by: "pull request closed without a merge" });
     expect(loaded).toBe(0);
   });
@@ -111,13 +118,20 @@ describe("review visibility decision", () => {
 describe("disabled request decision", () => {
   const h1 = "a".repeat(40);
   test("the wait ends on a read of H1 that shows autoMergeRequest null, not on a failed read", () => {
-    expect(disabledProbe({ autoMergeRequest: null, headRefOid: h1 }, h1).done).toBe(true);
-    expect(disabledProbe({ autoMergeRequest: { enabledAt: "x" }, headRefOid: h1 }, h1).done).toBe(false);
-    expect(disabledProbe({}, h1).done).toBe(false);
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: h1 }, h1, 0).done).toBe(true);
+    expect(disabledProbe({ autoMergeRequest: { enabledAt: "x" }, headRefOid: h1 }, h1, 0).done).toBe(false);
+    expect(disabledProbe({}, h1, 0).done).toBe(false);
+  });
+
+  test("a read made more than 900 seconds after the run completed expires the wait, even when it shows the request disabled", () => {
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: h1 }, h1, 901)).toMatchObject({ done: true, expired: "reporting" });
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: h1 }, h1, 900)).toMatchObject({ done: true });
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: h1 }, h1, 900).expired).toBeUndefined();
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: h1 }, h1, Number.NaN)).toMatchObject({ done: true, expired: "reporting" });
   });
 
   test("a read of another head does not end the wait, whatever its request", () => {
-    expect(disabledProbe({ autoMergeRequest: null, headRefOid: "b".repeat(40) }, h1).done).toBe(false);
+    expect(disabledProbe({ autoMergeRequest: null, headRefOid: "b".repeat(40) }, h1, 0).done).toBe(false);
   });
 });
 

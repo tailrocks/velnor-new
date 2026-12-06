@@ -3,7 +3,7 @@ import type { Predicates } from "./evaluate.ts";
 import { checksProbe, dispatchProbe, logProbe, mergedProbe, mergeProbe, refInventory } from "./decisions.ts";
 import { finish, measurementOfDispatch, stripWait } from "./report.ts";
 import type { MResult } from "./report.ts";
-import { API_VERSION, REPO, flattenKey, isSha, now, obj, parse, str } from "./lib.ts";
+import { API_VERSION, REPO, arr, flattenKey, isSha, now, obj, parse, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -20,7 +20,13 @@ export function d(entry: Obj | null): Json {
 
 export const MEASUREMENT_OF_LOG: Record<string, number> = { fresh: 3, rerun: 4, strict: 5, owned: 6, direct: 7 };
 
+export const mergeWindowOf = (prefix: string): "merge_observation" | "queue" => (prefix === "fresh" ? "merge_observation" : "queue");
+
 export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned" };
+
+export const BRANCH_MEASUREMENT: Record<string, number> = { "velnor/formula/fresh": 3, "velnor/formula/rerun": 4, "velnor/formula/strict-a": 5, "velnor/formula/strict-b": 5, "velnor/formula/owned": 6, "velnor/formula/negative-control": 6 };
+
+export type Enrollment = "recorded" | "not_ours" | "unreadable";
 
 export function makeDispatch(env: Env) {
   const { api, list, graphql, run, useLog, readLog, step, record } = env;
@@ -114,13 +120,6 @@ export function makeDispatch(env: Env) {
     return { post, done, rec };
   }
 
-  async function recordBranchAtHead(branch: string, head: string): Promise<boolean> {
-    if (!isSha(head)) return false;
-    const found = refInventory(await api(`branch.read.${branch}`, refPath(branch)), branch);
-    if (!found.ok || found.refs.length !== 1 || obj(found.refs[0]!.object).sha !== head) return false;
-    record("branches", branch);
-    return true;
-  }
 
   async function collect(prefix: string, pr: number): Promise<{ head: string; merged: boolean }> {
     const rest = obj(parse(await api(`${prefix}.pr`, repoPath(`pulls/${pr}`))));
@@ -139,13 +138,13 @@ export function makeDispatch(env: Env) {
   async function waitMerged(prefix: string, pr: number): Promise<{ wait: WaitRecord; merged: boolean }> {
     const result = await waitFor({
       name: `${prefix}:merge`,
-      measures: "seconds from the start of polling until the pull request reports merged; ends without a merge when the pull request closes unmerged, or 660 seconds after the last of the three required check runs completed (the plan's 600 second window plus 60 seconds of observation margin); includes hosted-runner queueing of the check runs",
+      measures: "seconds from the start of polling until the pull request reports merged; ends without a merge when the pull request closes unmerged, and for the fresh proposal 660 seconds after the last of the three required check runs completed (the plan's 600 second window plus 60 seconds of observation margin); the other measurements wait under the queue bound; includes hosted-runner queueing of the check runs",
       intervalMs: 30_000,
       bound: "queue",
       probe: async () => {
         const rest = obj(parse(await api(`poll.${prefix}.pr`, repoPath(`pulls/${pr}`), [], { log: "polls" })));
         const head = str(obj(rest.head).sha);
-        return mergeProbe(rest, async () => flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs"), clock.now());
+        return mergeProbe(rest, async () => flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs"), clock.now(), mergeWindowOf(prefix));
       },
     });
     return { wait: result.wait, merged: result.value };
@@ -170,6 +169,32 @@ export function makeDispatch(env: Env) {
     return result.wait;
   }
 
+  function markUnconfirmed(branch: string, head: string): void {
+    const entries = arr(L.intents.unconfirmed_branches).map(obj);
+    if (!entries.some((entry) => entry.branch === branch && entry.head === head)) entries.push({ branch, head });
+    L.intents.unconfirmed_branches = entries;
+    save();
+  }
+
+  async function recordBranchAtHead(branch: string, head: string): Promise<Enrollment> {
+    if (!isSha(head)) return "not_ours";
+    const found = refInventory(await api(`branch.read.${branch}`, refPath(branch)), branch);
+    if (!found.ok) {
+      markUnconfirmed(branch, head);
+      return "unreadable";
+    }
+    if (found.refs.length !== 1 || obj(found.refs[0]!.object).sha !== head) return "not_ours";
+    record("branches", branch);
+    return "recorded";
+  }
+
+  function unconfirmedFor(log: string): string[] {
+    return arr(L.intents.unconfirmed_branches)
+      .map(obj)
+      .map((entry) => str(entry.branch))
+      .filter((branch, index, all) => BRANCH_MEASUREMENT[branch] === MEASUREMENT_OF_LOG[log] && all.indexOf(branch) === index);
+  }
+
   function dispatchWaitsOf(log: string): WaitRecord[] {
     return Object.keys(L.steps)
       .filter((key) => key.startsWith("done:") && measurementOfDispatch(key.slice(5)) === MEASUREMENT_OF_LOG[log])
@@ -177,8 +202,10 @@ export function makeDispatch(env: Env) {
   }
 
   function conclude(reason: string, predicates: Predicates, waits: WaitRecord[], extra: Obj, log: string, stoppedAt: string | null): MResult {
-    return finish(reason, predicates, waits, extra, commandsOf(log), stoppedAt, dispatchWaitsOf(log));
+    const unconfirmed = unconfirmedFor(log);
+    const stop = stoppedAt ?? (unconfirmed.length === 0 ? null : `branch enrollment unconfirmed: ${unconfirmed.join(", ")}`);
+    return finish(reason, predicates, waits, extra, commandsOf(log), stop, dispatchWaitsOf(log));
   }
 
-  return { dispatchDone, proposal, recordBranchAtHead, collect, waitMerged, waitChecks, waitMergedVisible, conclude };
+  return { dispatchDone, proposal, recordBranchAtHead, markUnconfirmed, collect, waitMerged, waitChecks, waitMergedVisible, conclude };
 }
