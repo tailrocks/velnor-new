@@ -97,23 +97,24 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
 }
 
 pub(crate) fn routed(
+    view: &RepoView,
     facts: &RepoFacts,
     plan: &mut WorkflowPlan,
     files: &mut BTreeMap<RepoPath, String>,
-    listed: &[RepoPath],
     mise: Option<&MiseBinary>,
-) -> Result<(), GenerateError> {
+) -> Result<Vec<RepoPath>, GenerateError> {
+    let listed =
+        job_authority::routed_workflows(view, facts).map_err(GenerateError::JobAuthority)?;
     let Some(text) = files.get(&WORKFLOW_PATH) else {
-        return Ok(());
+        return Ok(listed);
     };
-    let routing = job_authority::routing(listed, &WORKFLOW_PATH, text);
-    if routing == Routing::Unchanged {
-        return Ok(());
+    let routing = job_authority::routing(&listed, &WORKFLOW_PATH, text);
+    if routing != Routing::Unchanged {
+        read_own_anchors(facts, &mut plan.jobs, |job| routing.route(job.as_str()));
+        plan.routing = routing;
+        files.extend(render_with_mise(plan, mise).map_err(GenerateError::Rules)?);
     }
-    read_own_anchors(facts, &mut plan.jobs, |job| routing.route(job.as_str()));
-    plan.routing = routing;
-    files.extend(render_with_mise(plan, mise).map_err(GenerateError::Rules)?);
-    Ok(())
+    Ok(listed)
 }
 
 pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<RunnerLabel> {

@@ -15,7 +15,7 @@ use crate::yaml_tree::document;
 pub(super) const ROUTED: &str = ".github/workflows/routed.yml";
 pub(super) const COVERED: &str = ".github/workflows/covered.yml";
 pub(super) const MAC: &str = "velnor-mac";
-pub(super) const HOSTED: &str = "ubuntu-latest";
+pub(super) const HOSTED: &str = "ubuntu-26.04";
 pub(super) const CONFIG: &str = "runner = 'velnor-mac'\nhosted = false\npr_ci = 'label'\n";
 pub(super) const HELPER: &str = "0.1.125";
 
@@ -50,7 +50,7 @@ run = "echo ok"
 
 [[workflow.job]]
 id = "docker"
-runner = "ubuntu-latest"
+runner = "ubuntu-26.04"
 hosted = true
 permissions = { contents = "read" }
 
@@ -92,7 +92,7 @@ pub(super) fn mixed_view() -> Result<RepoView, Box<dyn Error>> {
     enabled_at(
         HELPER,
         &format!(
-            "{CONFIG}\n[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-latest\"\nhosted = true\n\n[ci]\nroute_by_job_authority = true\n"
+            "{CONFIG}\n[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\nhosted = true\n\n[ci]\nroute_by_job_authority = true\n"
         ),
         Some(&declared("routed", MAC, false, true)),
         &[CI, ROUTED],
