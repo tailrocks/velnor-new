@@ -94,6 +94,40 @@ fn a_pinned_action_outside_download_and_attest_is_refused_in_a_provenance_job() 
 }
 
 #[test]
+fn a_download_in_a_provenance_job_takes_a_relative_path_and_only_four_inputs() -> TestResult {
+    let download = |with: &str| {
+        format!("[[workflow.job.step]]\nuses = \"download-artifact\"\nwith = {with}\n")
+    };
+    let refused = [
+        "{ name = \"assets\", path = \"../../_actions/actions/attest/x/dist\" }",
+        "{ name = \"assets\", path = \"/tmp/dist\" }",
+        "{ name = \"assets\", path = \"a/../b\" }",
+        "{ name = \"assets\", path = \"~/dist\" }",
+        "{ name = \"assets\", path = \"dist/${{ github.run_id }}\" }",
+        "{ name = \"assets\", path = \"dist\", skip-decompress = \"true\" }",
+    ];
+    for with in refused {
+        refusal(&single_job(
+            PROVENANCE,
+            &format!("{}{ATTEST}", download(with)),
+        ))?;
+        rendered(&single_job(READ, &download(with)))?;
+    }
+    let accepted = [
+        "{ name = \"assets\" }",
+        "{ name = \"assets\", path = \"dist/out\" }",
+        "{ pattern = \"assets-*\", merge-multiple = \"true\", path = \"dist\" }",
+    ];
+    for with in accepted {
+        rendered(&single_job(
+            PROVENANCE,
+            &format!("{}{ATTEST}", download(with)),
+        ))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn a_provenance_job_has_no_container_and_calls_only_a_declared_workflow() -> TestResult {
     let container = format!("\n[workflow.job.container]\nimage = \"redis:7@{DIGEST}\"\n");
     let bodies = [
