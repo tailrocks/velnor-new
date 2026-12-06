@@ -284,7 +284,7 @@ fn rust_runner_controller_backs_off_between_repeated_401_polls() -> TestResult<(
         "the refresh after the second consecutive 401 came {gap} ms later: {at:?}"
     );
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
