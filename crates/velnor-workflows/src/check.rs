@@ -241,6 +241,7 @@ fn job(mut raw: RawJob, ctx: &Context<'_>, earlier: &[Job]) -> Result<Job, Workf
             ctx,
             &scope,
         )?);
+        provenance_job_runs_only_plain_commands(&job, &[])?;
         if let Some(call) = &job.call {
             refuse_shared_group(
                 &job.id,

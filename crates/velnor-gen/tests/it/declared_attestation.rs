@@ -6,6 +6,8 @@ use crate::release_fixture::{steps, uses};
 use crate::yaml_tree::Node;
 
 const PROVENANCE: &str = "{ contents = \"read\", id-token = \"write\", attestations = \"write\" }";
+const DIGEST: &str = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const READ: &str = "{ contents = \"read\" }";
 
 const CHECKOUT: &str = "[[workflow.job.step]]\nuses = \"checkout\"\n";
@@ -82,6 +84,27 @@ fn a_pinned_action_that_can_run_repository_code_is_refused_in_a_provenance_job()
         refusal(&single_job(PROVENANCE, &body))?;
         rendered(&single_job(READ, &body))?;
     }
+    Ok(())
+}
+
+#[test]
+fn a_provenance_job_has_no_container_and_calls_only_a_declared_workflow() -> TestResult {
+    let container = format!("\n[workflow.job.container]\nimage = \"redis:7@{DIGEST}\"\n");
+    let bodies = [
+        format!("{container}{DOWNLOAD}{ATTEST}"),
+        "uses = \"./.github/workflows/hand-written.yml\"\n".to_owned(),
+        format!("uses = \"tailrocks/velnor-new/.github/workflows/x.yml@{SHA}\"\n"),
+    ];
+    for body in &bodies {
+        refusal(&single_job(PROVENANCE, body))?;
+    }
+    for body in &bodies[1..] {
+        rendered(&single_job(READ, body))?;
+    }
+    rendered(&single_job(
+        READ,
+        &format!("{container}{}", run("echo ok")),
+    ))?;
     Ok(())
 }
 
