@@ -34,6 +34,7 @@ mod qualification;
 mod release_app_key;
 mod release_app_slug;
 mod release_assets;
+mod release_assets_private;
 mod release_assets_setup_action;
 mod release_branch_prefix;
 mod release_checks;
