@@ -278,10 +278,13 @@ fn rust_runner_controller_backs_off_between_repeated_401_polls() -> TestResult<(
         .filter(|event| event.field("status") == "200")
         .map(|event| event.ms)
         .collect();
-    let gap = at[3] - at[2];
     assert!(
-        gap >= 4500,
-        "the refresh after the second consecutive 401 came {gap} ms later: {at:?}"
+        at[1] - at[0] < 2000,
+        "the refresh after the first 401 was delayed: {at:?}"
+    );
+    assert!(
+        at[2] - at[1] >= 4500,
+        "the refresh after the second consecutive 401 came too soon: {at:?}"
     );
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");
