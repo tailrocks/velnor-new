@@ -8,7 +8,8 @@ use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
 use crate::release_fixture::{
-    APP, Root, TOOLS, TWO_BINARIES, jobs, render, steps, two_binaries, two_roots, uses,
+    APP, Root, TOOLS, TWO_BINARIES, ZIGBUILD_REQUESTS, executed, installed, jobs, render, steps,
+    two_binaries, two_roots, uses,
 };
 use crate::yaml_tree::Node;
 
@@ -132,7 +133,7 @@ fn release_yml_build_holds_contents_read_only_and_builds_locked_without_secrets_
         );
         let cargo: Vec<&str> = runs(build)
             .into_iter()
-            .filter(|run| run.starts_with("cargo "))
+            .filter(|run| run.contains("-- cargo "))
             .collect();
         assert_eq!(cargo.len(), 1, "{id}");
         for flag in [
@@ -167,8 +168,9 @@ fn release_yml_build_packs_the_named_bin_and_uploads_exactly_that_file() -> Test
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-arm64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
-            "rustup target add aarch64-unknown-linux-musl",
-            "cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin rg --target aarch64-unknown-linux-musl --target-dir target",
+            installed(ZIGBUILD_REQUESTS).as_str(),
+            executed(ZIGBUILD_REQUESTS, "rustup target add aarch64-unknown-linux-musl").as_str(),
+            executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin rg --target aarch64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf rg-aarch64-unknown-linux-musl.tar.gz -C target/aarch64-unknown-linux-musl/release rg",
         ]
     );
@@ -201,8 +203,9 @@ fn release_yml_builds_a_root_package_from_its_own_manifest_and_target_directory(
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
-            "rustup target add x86_64-unknown-linux-musl",
-            "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target",
+            installed(ZIGBUILD_REQUESTS).as_str(),
+            executed(ZIGBUILD_REQUESTS, "rustup target add x86_64-unknown-linux-musl").as_str(),
+            executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-x86_64-unknown-linux-musl.tar.gz -C tools/target/x86_64-unknown-linux-musl/release tools",
         ]
     );

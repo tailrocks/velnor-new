@@ -7,7 +7,9 @@ use velnor_gen::GenerateError;
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use velnor_rust::{DetectError, LOCK_PATH};
 
-use crate::release_fixture::{APP, LOCK, TOOLS, jobs, release_view, steps, uses};
+use crate::release_fixture::{
+    APP, LOCK, TOOLS, ZIGBUILD_REQUESTS, executed, installed, jobs, release_view, steps, uses,
+};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_family::{FAMILY, release_plz};
 use crate::yaml_tree::{Node, parse};
@@ -46,18 +48,21 @@ fn run(step: &Node) -> &str {
     step.get("run").and_then(Node::text).unwrap_or_default()
 }
 
-fn install_args(step: &Node) -> Option<&str> {
-    step.get("with")
-        .and_then(|with| with.get("install_args"))
-        .and_then(Node::text)
-}
-
 fn is_mise(step: &Node) -> bool {
     uses(step).is_some_and(|used| used.starts_with(MISE_ACTION))
 }
 
+fn mise_binary_only(step: &Node) -> bool {
+    let input = |name: &str| step.at(&["with", name]).and_then(Node::text);
+    ["install", "cache", "env", "export_path", "add_shims_to_path"]
+        .iter()
+        .all(|name| input(name) == Some("false"))
+        && input("working_directory") == Some("${{ runner.temp }}")
+        && input("install_args").is_none()
+}
+
 #[test]
-fn mbx_build_installs_the_mise_tools_before_cargo() -> TestResult {
+fn mbx_build_installs_the_pinned_mbx_tools_before_cargo() -> TestResult {
     let tree = release_yml(Some(MBX_MISE), None)?;
     let builds: Vec<(&str, &Node)> = jobs(&tree)?
         .into_iter()
@@ -66,23 +71,21 @@ fn mbx_build_installs_the_mise_tools_before_cargo() -> TestResult {
     assert!(!builds.is_empty(), "no build job rendered");
     for (id, job) in builds {
         let all = steps(job);
-        let install = all
+        let binary = all
             .iter()
             .position(is_mise)
             .ok_or_else(|| format!("{id}: no mise install step"))?;
+        assert!(mise_binary_only(&all[binary]), "{id}");
+        let tools = all
+            .iter()
+            .position(|step| run(step) == installed(ZIGBUILD_REQUESTS))
+            .ok_or_else(|| format!("{id}: no isolated tools install"))?;
         let build = all
             .iter()
-            .position(|step| run(step).starts_with("cargo "))
+            .position(|step| run(step).contains("-- cargo "))
             .ok_or_else(|| format!("{id}: no cargo build step"))?;
-        assert!(
-            install < build,
-            "{id}: cargo build runs before mise is set up"
-        );
-        assert_eq!(
-            install_args(&all[install]),
-            None,
-            "{id}: mise must install every tool of mise.toml, including the mbx wrapper"
-        );
+        assert!(binary < tools && tools < build, "{id}");
+        assert!(run(&all[build]).starts_with(&executed(ZIGBUILD_REQUESTS, "cargo ")), "{id}");
         for step in all {
             let text = run(step);
             assert!(
@@ -95,19 +98,19 @@ fn mbx_build_installs_the_mise_tools_before_cargo() -> TestResult {
 }
 
 #[test]
-fn undeclared_build_keeps_the_rust_only_install() -> TestResult {
+fn undeclared_build_installs_the_pinned_rust_alone() -> TestResult {
     let tree = release_yml(Some(UNDECLARED_MISE), Some(b"[cache]\nmbx = false\n"))?;
+    let mut builds = 0;
     for (id, job) in jobs(&tree)? {
         if !id.starts_with("build-") {
             continue;
         }
+        builds += 1;
         let all = steps(job);
-        let install = all
-            .iter()
-            .find(|step| is_mise(step))
-            .ok_or_else(|| format!("{id}: no mise install step"))?;
-        assert_eq!(install_args(install), Some("rust"), "{id}");
+        assert!(all.iter().filter(|step| is_mise(step)).all(mise_binary_only), "{id}");
+        assert!(all.iter().any(|step| run(step) == installed("'rust@1.99.1'")), "{id}");
     }
+    assert_ne!(builds, 0);
     Ok(())
 }
 
@@ -158,7 +161,7 @@ fn assert_private_before_cargo(tree: &Node, expect: &[&str]) -> TestResult {
         let all = steps(job);
         let Some(first) = all
             .iter()
-            .position(|step| is_mise(step) || run(step).starts_with("cargo "))
+            .position(|step| is_mise(step) || run(step).contains("-- cargo "))
         else {
             continue;
         };

@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use crate::release_family_fixture::generate;
-use crate::release_fixture::{APP, render, steps, uses};
+use crate::release_fixture::{APP, MBX_REQUESTS, ZIGBUILD_REQUESTS, executed, render, steps, uses};
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::Node;
 
@@ -74,7 +74,7 @@ pub(super) fn macho_steps(job: &Node) -> Vec<(usize, &Node)> {
 pub(super) fn env_of<'a>(job: &'a Node, name: &str) -> Option<&'a str> {
     steps(job)
         .iter()
-        .find(|step| run_of(step).starts_with("cargo "))
+        .find(|step| run_of(step).contains("-- cargo "))
         .and_then(|step| step.at(&["env", name]))
         .and_then(Node::text)
 }
@@ -101,9 +101,12 @@ fn a_default_macos_archive_builds_on_ubuntu_with_zigbuild_checks_the_macho_and_r
             let release_dir = RELEASE_DIR.replace("{triple}", case.triple);
             let commands = runs(build);
             assert!(
-                commands.contains(&format!(
-                    "cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin rg --target {} --target-dir target",
-                    case.triple
+                commands.contains(&executed(
+                    ZIGBUILD_REQUESTS,
+                    &format!(
+                        "cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin rg --target {} --target-dir target",
+                        case.triple
+                    ),
                 ).as_str()),
                 "{id}: {commands:?}"
             );
@@ -159,9 +162,12 @@ fn a_native_macos_archive_builds_on_macos_15_packs_with_the_macos_tools_and_guar
             let release_dir = RELEASE_DIR.replace("{triple}", case.triple);
             let commands = runs(build);
             assert!(
-                commands.contains(&format!(
-                    "cargo build --release --locked --manifest-path Cargo.toml --package app --bin rg --target {} --target-dir target",
-                    case.triple
+                commands.contains(&executed(
+                    MBX_REQUESTS,
+                    &format!(
+                        "cargo build --release --locked --manifest-path Cargo.toml --package app --bin rg --target {} --target-dir target",
+                        case.triple
+                    ),
                 ).as_str()),
                 "{id}: {commands:?}"
             );
@@ -247,7 +253,7 @@ fn a_linux_job_beside_a_native_macos_entry_still_builds_with_zigbuild() -> TestR
     assert!(
         runs(linux)
             .iter()
-            .any(|run| run.starts_with("cargo zigbuild ") && run.contains("x86_64-unknown-linux-musl"))
+            .any(|run| run.contains("-- cargo zigbuild ") && run.contains("x86_64-unknown-linux-musl"))
     );
     assert_eq!(macho_steps(linux).len(), 0);
     assert_eq!(helper_installs(linux).len(), 0);

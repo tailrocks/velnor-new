@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::release_fixture::{APP, release_view, steps};
+use crate::release_fixture::{APP, executed, installed, release_view, steps};
 use crate::yaml_tree::{Node, parse};
 use std::error::Error;
 use velnor_gen::{GenerateError, expected_files};
@@ -53,35 +53,41 @@ fn workflow(view: &RepoView) -> Result<Node, Box<dyn Error>> {
     )?)
 }
 
-fn build(tree: &Node, id: &str, command: &str, args: Option<&str>) -> TestResult {
+pub(super) const RUST: &str = "'rust@1.99.1'";
+pub(super) const RUST_ZIG: &str =
+    "'rust@1.99.1' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1'";
+
+fn build(tree: &Node, id: &str, command: &str, requests: &str) -> TestResult {
     let job = tree.at(&["jobs", id]).ok_or("missing job")?;
     let steps = steps(job);
-    let install = steps
+    let binary = steps
         .iter()
         .position(|s| {
-            s.get("name")
+            s.get("uses")
                 .and_then(Node::text)
-                .is_some_and(|n| n.starts_with("Install "))
-                && s.get("uses")
-                    .and_then(Node::text)
-                    .is_some_and(|u| u.starts_with("jdx/mise-action@"))
+                .is_some_and(|u| u.starts_with("jdx/mise-action@"))
         })
+        .ok_or("missing mise")?;
+    assert_eq!(
+        steps[binary].at(&["with", "install"]).and_then(Node::text),
+        Some("false")
+    );
+    assert_eq!(
+        steps[binary]
+            .at(&["with", "working_directory"])
+            .and_then(Node::text),
+        Some("${{ runner.temp }}")
+    );
+    let run_of = |s: &Node| s.get("run").and_then(Node::text).map(str::to_owned);
+    let install = steps
+        .iter()
+        .position(|s| run_of(s) == Some(installed(requests)))
         .ok_or("missing install")?;
     let compile = steps
         .iter()
-        .position(|s| {
-            s.get("run")
-                .and_then(Node::text)
-                .is_some_and(|r| r.starts_with(command))
-        })
+        .position(|s| run_of(s).is_some_and(|r| r.starts_with(&executed(requests, command))))
         .ok_or("missing compile")?;
-    assert!(install < compile);
-    assert_eq!(
-        steps[install]
-            .at(&["with", "install_args"])
-            .and_then(Node::text),
-        args
-    );
+    assert!(binary < install && install < compile);
     Ok(())
 }
 
@@ -89,7 +95,7 @@ fn build(tree: &Node, id: &str, command: &str, args: Option<&str>) -> TestResult
 fn musl_installs_all_tools_before_zigbuild_on_both_runners() -> TestResult {
     let tree = workflow(&fixture(BOTH)?)?;
     for id in ["build-app-linux-x64", "build-app-linux-arm64"] {
-        build(&tree, id, "cargo zigbuild ", None)?;
+        build(&tree, id, "cargo zigbuild ", RUST_ZIG)?;
     }
     Ok(())
 }
@@ -165,7 +171,7 @@ fn gnu_without_zig_pins_installs_rust_and_builds_natively() -> TestResult {
     change(&mut view, "mise.toml", CARGO_ZIG, "")?;
     let tree = workflow(&view)?;
     for id in ["build-app-linux-x64", "build-app-linux-arm64"] {
-        build(&tree, id, "cargo build ", Some("rust"))?;
+        build(&tree, id, "cargo build ", RUST)?;
     }
     assert!(!format!("{tree:?}").contains("cargo zigbuild"));
     Ok(())
@@ -310,7 +316,7 @@ fn a_macos_target_built_on_ubuntu_needs_the_x64_zig_row() -> TestResult {
     let mut view = macos_fixture(MACOS)?;
     change(&mut view, "mise.lock", &zig_row("linux-arm64"), "")?;
     let tree = workflow(&view)?;
-    build(&tree, "build-app-macos-arm64", "cargo zigbuild ", None)?;
+    build(&tree, "build-app-macos-arm64", "cargo zigbuild ", RUST_ZIG)?;
     Ok(())
 }
 
@@ -322,8 +328,8 @@ fn a_native_macos_entry_with_a_gnu_linux_platform_needs_no_zig_pins() -> TestRes
     change(&mut view, "mise.toml", ZIG, "")?;
     change(&mut view, "mise.toml", CARGO_ZIG, "")?;
     let tree = workflow(&view)?;
-    build(&tree, "build-app-macos-arm64", "cargo build ", Some("rust"))?;
-    build(&tree, "build-app-linux-x64", "cargo build ", Some("rust"))?;
+    build(&tree, "build-app-macos-arm64", "cargo build ", RUST)?;
+    build(&tree, "build-app-linux-x64", "cargo build ", RUST)?;
     assert!(!format!("{tree:?}").contains("cargo zigbuild"));
     Ok(())
 }

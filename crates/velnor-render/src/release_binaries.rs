@@ -3,11 +3,9 @@
 
 use velnor_model::{HelperRelease, PrivateSources, TokenMint};
 use velnor_release::{
-    BinaryFormat, BinaryPlan, BuildPath, ReleaseCargo, ReleasePlan, ReleaseRunners, ReleaseTarget,
-    ZigbuildTools,
+    BinaryFormat, BinaryPlan, BuildPath, BuildTools, ReleasePlan, ReleaseRunners, ReleaseTarget,
 };
 
-use crate::install_steps::install_tools;
 use crate::private_steps::{release_mint, release_phase as private_phase};
 use crate::release::{FROM_A_PUSH, GATE_IS_READY};
 use crate::release_assets::{
@@ -15,17 +13,13 @@ use crate::release_assets::{
     versioned,
 };
 use crate::release_attest::verify;
-use crate::release_context::{
-    BuildContext, Private, install_zigbuild_tools, package_tag, private_mbx_store,
-    zigbuild_requests,
-};
+use crate::release_context::{BuildContext, Private, package_tag, private_mbx_store};
 use crate::release_macho::macho_steps;
 use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
-use crate::release_steps::{
-    checkout, expression, install_tool, join, permissions, shell_word, variables,
-};
+use crate::release_steps::{checkout, expression, join, permissions, shell_word, variables};
+use crate::release_tools::{cargo, exec, install_build_tools, install_mise_binary};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
@@ -46,6 +40,7 @@ pub(crate) fn binary_jobs(
     plan: &ReleasePlan,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
+    tools: &BuildTools,
 ) -> Vec<RenderedJob> {
     plan.binaries
         .iter()
@@ -60,7 +55,7 @@ pub(crate) fn binary_jobs(
                         helper,
                         private,
                         plan.mbx,
-                        plan.zigbuild_tools.as_ref(),
+                        tools,
                         plan.runners,
                     )
                 })
@@ -107,7 +102,7 @@ fn build(
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
     mbx: bool,
-    zigbuild_tools: Option<&ZigbuildTools>,
+    tools: &BuildTools,
     runners: ReleaseRunners,
 ) -> RenderedJob {
     let runner = binary.runner(platform, runners);
@@ -125,23 +120,10 @@ fn build(
                 private: private.map(|sources| Private { helper, sources }),
                 helper,
                 mbx,
-                zigbuild_tools,
+                tools,
             },
         ),
         ..behind_the_gate(build_id(&binary.package, platform), binary, Vec::new())
-    }
-}
-
-fn build_command(requests: Option<&str>, zigbuild: bool) -> String {
-    let subcommand = if zigbuild {
-        ReleaseCargo::Zigbuild
-    } else {
-        ReleaseCargo::Build
-    }
-    .subcommand();
-    match requests {
-        Some(requests) => format!("mise exec {requests} -- cargo {subcommand}"),
-        None => format!("cargo {subcommand}"),
     }
 }
 
@@ -157,7 +139,7 @@ pub(crate) fn build_steps(
         private,
         helper,
         mbx,
-        zigbuild_tools,
+        tools,
     } = context;
     let triple = platform.triple(binary.libc);
     let suffix = platform.file_suffix();
@@ -172,6 +154,7 @@ pub(crate) fn build_steps(
         |name| format!("--profile {name}"),
     );
     let zigbuild = binary.build_path(platform) == BuildPath::Zigbuild;
+    let requests = tools.build_requests(zigbuild);
     let packaging = packaging_steps(
         binary,
         platform,
@@ -179,6 +162,7 @@ pub(crate) fn build_steps(
         tag,
         helper,
         private.is_some(),
+        &exec(&requests, "rustc --version"),
     );
     let mut steps = vec![RenderedStep {
         id: Some("source".to_owned()),
@@ -194,20 +178,14 @@ pub(crate) fn build_steps(
     if let Some(private) = private.as_ref().filter(|_| minted) {
         steps.extend(private_steps(binary, private));
     }
-    steps.push(if mbx || zigbuild {
-        install_tools(None)
-    } else {
-        install_tool("rust")
-    });
-    let selected = zigbuild_tools.filter(|_| zigbuild).map(zigbuild_requests);
-    if let Some(requests) = &selected {
-        steps.push(install_zigbuild_tools(requests));
-    }
-    let cargo = build_command(selected.as_deref(), zigbuild);
-    steps.push(command(
-        format!("Add the {triple} target"),
-        format!("rustup target add {triple}"),
-    ));
+    steps.extend([
+        install_mise_binary(),
+        install_build_tools(&requests),
+        command(
+            format!("Add the {triple} target"),
+            exec(&requests, &format!("rustup target add {triple}")),
+        ),
+    ]);
     if let Some(private) = private.as_ref().filter(|_| !minted) {
         steps.extend(private_steps(binary, private));
     }
@@ -226,7 +204,8 @@ pub(crate) fn build_steps(
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
-                    "{cargo} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
+                    "{} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
+                    cargo(tools, zigbuild),
                     selection(binary)
                 ),
             )
@@ -267,6 +246,7 @@ fn packaging_steps(
     tag: &str,
     helper: &HelperRelease,
     helper_installed: bool,
+    rustc: &str,
 ) -> Vec<RenderedStep> {
     let mut steps = Vec::new();
     if binary.needs_macos_helper(platform) && !helper_installed {
@@ -285,7 +265,14 @@ fn packaging_steps(
         }
         BinaryFormat::Raw => {
             let triple = platform.triple(binary.libc);
-            steps.extend(raw_packaging(binary, platform, triple, release_dir, tag));
+            steps.extend(raw_packaging(
+                binary,
+                platform,
+                triple,
+                release_dir,
+                tag,
+                rustc,
+            ));
             steps.extend(macho_steps(binary, platform, release_dir));
             steps.extend(smoke_steps(binary, platform, release_dir, tag));
         }

@@ -180,7 +180,8 @@ const MISE_FOLDERS: &[&str] = &[".config/", ".mise/", "mise/", "rtx/", ".rtx/"];
 const MISE_SETTING_FILES: &[&str] = &[".miserc.toml", ".miserc.local.toml", ".config/miserc.toml"];
 
 fn other_mise_config(path: &RepoPath) -> bool {
-    let text = path.as_str();
+    let lowered = path.as_str().to_ascii_lowercase();
+    let text = lowered.as_str();
     let toml = std::path::Path::new(text)
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"));

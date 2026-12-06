@@ -154,6 +154,13 @@ pub enum ReleaseError {
         file: String,
         key: String,
     },
+    BuildToolNotPinned {
+        tool: String,
+    },
+    BuildToolNotExact {
+        tool: String,
+        version: String,
+    },
     ReleasePlzArtifactElsewhere {
         tool: String,
         url: String,

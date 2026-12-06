@@ -140,6 +140,14 @@ impl ReleaseError {
                 f,
                 "{file}: {key} can redirect where mise downloads release-plz from, so the downloaded program runs with the release App token in scope; remove it"
             ),
+            Self::BuildToolNotPinned { tool } => write!(
+                f,
+                "mise.toml: the release build jobs install `{tool}` from the version pinned in [tools], and exactly one entry for it must be there"
+            ),
+            Self::BuildToolNotExact { tool, version } => write!(
+                f,
+                "mise.toml: the release build jobs install `{tool}` from its pinned version, which must be exact such as 1.2.3, not {version}"
+            ),
             Self::ReleasePlzArtifactElsewhere { tool, url } => write!(
                 f,
                 "mise.lock: {tool} downloads from {url}, which is not the release-plz archive of the configured version, so the downloaded program would run with the release App token in scope; run `mise lock` again"

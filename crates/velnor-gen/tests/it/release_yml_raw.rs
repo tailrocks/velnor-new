@@ -7,7 +7,9 @@ use std::error::Error;
 use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
-use crate::release_fixture::{APP, jobs, macho_pin, render, render_pinned, steps};
+use crate::release_fixture::{
+    APP, MBX_REQUESTS, executed, installed, jobs, macho_pin, render, render_pinned, steps,
+};
 use crate::release_yml_binaries::{job, runs as run_steps};
 use crate::yaml_tree::Node;
 
@@ -22,7 +24,7 @@ const RAW: &str = "[[binaries]]\npackage = \"app\"\nbin = \"rg\"\nformat = \"raw
 fn provenance(platform: &str, target: &str) -> Vec<String> {
     let name = format!("rg-{platform}");
     vec![
-        format!("rustc --version > {name}.rustc"),
+        format!("{} > {name}.rustc", executed(MBX_REQUESTS, "rustc --version")),
         format!(
             "jq -e -R -s --arg repository \"$REPOSITORY\" --arg commit \"$COMMIT\" --arg tag \"$TAG\" --arg target {target} --arg asset {name} --rawfile rust {name}.rustc '{{schema: 1}} + capture(\"\\\\A(?<sha256>[0-9a-f]{{64}})  \\\\Q\" + $asset + \"\\\\E\\\\n\\\\z\") + {{tag: $tag, version: $tag[5:], repository: $repository, commit: $commit, target: $target, asset: $asset, toolchain: {{rust: $rust[0:-1]}}}}' {name}.sha256 > {name}.provenance.json"
         ),
@@ -56,8 +58,9 @@ fn raw_format_publishes_the_bare_binary_with_a_checksum_and_provenance_per_platf
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-x64\" >> \"$GITHUB_ENV\"".to_owned(),
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"".to_owned(),
-            "rustup target add x86_64-unknown-linux-gnu".to_owned(),
-            "cargo build --release --locked --manifest-path Cargo.toml --package app --bin rg --target x86_64-unknown-linux-gnu --target-dir target".to_owned(),
+            installed(MBX_REQUESTS),
+            executed(MBX_REQUESTS, "rustup target add x86_64-unknown-linux-gnu"),
+            executed(MBX_REQUESTS, "cargo build --release --locked --manifest-path Cargo.toml --package app --bin rg --target x86_64-unknown-linux-gnu --target-dir target"),
             "cp target/x86_64-unknown-linux-gnu/release/rg rg-linux-x64".to_owned(),
             "sha256sum rg-linux-x64 > rg-linux-x64.sha256".to_owned(),
         ]

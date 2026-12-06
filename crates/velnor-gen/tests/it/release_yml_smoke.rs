@@ -165,15 +165,15 @@ fn musl_raw_builds_the_musl_triple_and_installs_musl_tools() -> TestResult {
     }
     let linux = job(&tree, "build-app-linux-x64")?;
     let commands = runs(linux);
-    assert!(commands.iter().any(|run| run.starts_with("cargo zigbuild ")));
-    assert!(commands.contains(&"rustup target add x86_64-unknown-linux-musl"));
+    assert!(commands.iter().any(|run| run.contains("-- cargo zigbuild ")));
+    assert!(commands.iter().any(|run| run.ends_with("-- rustup target add x86_64-unknown-linux-musl")));
     assert!(commands.contains(&"cp target/x86_64-unknown-linux-musl/release/rg rg-linux-x64"));
     let build_step = steps(linux)
         .iter()
         .find(|step| {
             step.get("run")
                 .and_then(Node::text)
-                .is_some_and(|run| run.starts_with("cargo "))
+                .is_some_and(|run| run.contains("-- cargo "))
         })
         .ok_or("no build step")?;
     assert_eq!(
@@ -182,10 +182,11 @@ fn musl_raw_builds_the_musl_triple_and_installs_musl_tools() -> TestResult {
     );
     assert!(
         runs(job(&tree, "build-app-linux-arm64")?)
-            .contains(&"rustup target add aarch64-unknown-linux-musl")
+            .iter()
+            .any(|run| run.ends_with("-- rustup target add aarch64-unknown-linux-musl"))
     );
     let mac = runs(job(&tree, "build-app-macos-arm64")?);
-    assert!(mac.contains(&"rustup target add aarch64-apple-darwin"));
+    assert!(mac.iter().any(|run| run.ends_with("-- rustup target add aarch64-apple-darwin")));
     assert!(!mac.iter().any(|run| run.contains("musl")));
     Ok(())
 }
