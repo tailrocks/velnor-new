@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy } from "./evaluate.ts";
+import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy, keyedPagesOf, listed } from "./evaluate.ts";
 import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
-import { fail } from "./report.ts";
+import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { BASE_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
+import { BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -18,24 +18,11 @@ export function projectionOf(snapshot: Obj): Json {
 }
 
 function listItems(rec: CommandRecord, unreadable: string[]): Obj[] {
-  const read = listOf(rec);
-  if (read.ok) return read.value;
-  unreadable.push(read.reason);
-  return [];
+  return listed(listOf(rec), unreadable);
 }
 
 function runsOf(rec: CommandRecord, unreadable: string[]): Obj[] {
-  const fail = (reason: string): Obj[] => (unreadable.push(`${rec.tag} ${reason}`), []);
-  if (rec.exit_code !== 0) return fail(`exited ${rec.exit_code}`);
-  const pages = parse(rec);
-  if (!Array.isArray(pages)) return fail("did not return a list of pages");
-  const runs: Obj[] = [];
-  for (const page of pages) {
-    const items = (page as Obj | null)?.workflow_runs;
-    if (!Array.isArray(items)) return fail("returned a page without workflow_runs");
-    runs.push(...(items as Obj[]));
-  }
-  return runs;
+  return listed(keyedPagesOf(rec, "workflow_runs"), unreadable);
 }
 
 export function makeLab(env: Env) {
@@ -139,7 +126,7 @@ export function makeLab(env: Env) {
     if (obj(prs["428"]).merged !== true || obj(issues["427"]).state !== "closed") reasons.push("velnor-lab pull request 428 (issue 427) is not merged and closed");
     for (const [name, status] of Object.entries(compare)) if (status !== "identical" && status !== "ahead") reasons.push(`merge commit of ${name} is not an ancestor of lab main (${String(status)})`);
     if (!Object.values(markers).every(Boolean)) reasons.push("lab main tap-experiment.yml lacks a fix marker");
-    for (const name of ["tap-experiment-check", "tap-experiment-other"]) if (!sameWorkflow(str(mainContent[name]), str(setupContent[name]))) reasons.push(`${name} workflow on main differs from the setup commit by more than its Ubuntu runner label`);
+    for (const name of ["tap-experiment-check", "tap-experiment-other"]) if (!sameWorkflow(str(mainContent[name]), str(setupContent[name]))) reasons.push(`${name} workflow on main is not the setup commit's workflow on ubuntu-26.04`);
     if (bot.id !== 362544673 || bot.login !== "tailrocks-lab-tap-bot[bot]") reasons.push("bot identity differs from the plan");
     const secretNames = arr(secrets.secrets).map((entry) => str(obj(entry).name));
     if (!secretNames.includes("TAP_BOT_APP_ID") || !secretNames.includes("TAP_BOT_APP_PRIVATE_KEY")) reasons.push("App secrets are missing");
@@ -184,9 +171,23 @@ export function makeLab(env: Env) {
     const actions: Json[] = [];
     const unreadable: string[] = [];
     const cancelWaits: WaitRecord[] = [];
+    const unconfirmed = arr(ledger.intents.unconfirmed_branches).map(obj);
+    const recovered: string[] = [];
+    for (const branch of [...new Set(unconfirmed.map((entry) => str(entry.branch)))]) {
+      const found = refInventory(await api(`cleanup.unconfirmed.${branch}`, refPath(branch)), branch);
+      if (!found.ok) {
+        unreadable.push(found.reason);
+        continue;
+      }
+      const pushedHeads = unconfirmed.filter((entry) => entry.branch === branch).map((entry) => str(entry.head));
+      if (found.refs.length === 1 && pushedHeads.includes(str(obj(found.refs[0]!.object).sha))) recovered.push(branch);
+    }
+    const recordedBranches = new Set([...ledger.created.branches, ...recovered]);
     const runIds = new Set<number>(ledger.created.runs);
     for (const head of ledger.created.heads) {
-      for (const entry of runsOf(await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`)), unreadable)) runIds.add(Number(entry.id));
+      for (const entry of runsOf(await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`)), unreadable)) {
+        if (str(entry.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(entry.head_branch))) runIds.add(Number(entry.id));
+      }
     }
     const runStates: Json[] = [];
     for (const id of [...runIds].sort((a, b) => a - b)) {
@@ -200,7 +201,6 @@ export function makeLab(env: Env) {
       cancelWaits.push(...confirmed.waits);
       runStates.push({ id, status: confirmed.state.status as Json, conclusion: confirmed.state.conclusion as Json });
     }
-    const recordedBranches = new Set(ledger.created.branches);
     const prNumbers = new Set<number>(ledger.created.prs);
     const open = listItems(await list("cleanup.open-pulls", repoPath("pulls?state=open&per_page=100")), unreadable);
     for (const pull of open) if (recordedBranches.has(str(obj(pull.head).ref)) && obj(pull.base).ref === BASE_BRANCH) prNumbers.add(Number(pull.number));
@@ -215,9 +215,20 @@ export function makeLab(env: Env) {
       prStates.push({ number, state: after.state as Json, merged: after.merged as Json, merged_at: after.merged_at as Json });
     }
     let rulesetId = ledger.created.ruleset;
+    let rulesetLookupFailed = false;
     if (rulesetId === null && ledger.created.ruleset_intent) {
-      const found = listItems(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100")), unreadable).filter((entry) => entry.name === "tap-experiment");
-      if (found.length === 1) rulesetId = Number(found[0]!.id);
+      const lookup = listOf(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100")));
+      if (!lookup.ok) {
+        unreadable.push(lookup.reason);
+        rulesetLookupFailed = true;
+      } else {
+        const found = lookup.value.filter((entry) => entry.name === "tap-experiment");
+        if (found.length === 1) rulesetId = Number(found[0]!.id);
+        if (found.length > 1) {
+          unreadable.push(`cleanup.rulesets-by-name matched ${found.length} rulesets named tap-experiment`);
+          rulesetLookupFailed = true;
+        }
+      }
     }
     let rulesetDeleted = false;
     if (rulesetId !== null) {
@@ -230,20 +241,9 @@ export function makeLab(env: Env) {
       if (!afterList.ok) unreadable.push(afterList.reason);
       rulesetDeleted = afterList.ok && !afterList.value.some((entry) => entry.id === rulesetId);
     } else {
-      rulesetDeleted = true;
+      rulesetDeleted = !rulesetLookupFailed;
     }
-    const unconfirmed = arr(ledger.intents.unconfirmed_branches).map(obj);
-    const recovered: string[] = [];
-    for (const branch of [...new Set(unconfirmed.map((entry) => str(entry.branch)))]) {
-      const found = refInventory(await api(`cleanup.unconfirmed.${branch}`, refPath(branch)), branch);
-      if (!found.ok) {
-        unreadable.push(found.reason);
-        continue;
-      }
-      const pushedHeads = unconfirmed.filter((entry) => entry.branch === branch).map((entry) => str(entry.head));
-      if (found.refs.length === 1 && pushedHeads.includes(str(obj(found.refs[0]!.object).sha))) recovered.push(branch);
-    }
-    const orderedBranches = [...new Set([...ledger.created.branches, ...recovered])].sort((a, b) => Number(a === BASE_BRANCH) - Number(b === BASE_BRANCH));
+    const orderedBranches = [...recordedBranches].sort((a, b) => Number(a === BASE_BRANCH) - Number(b === BASE_BRANCH));
     for (const branch of orderedBranches) {
       const found = refInventory(await api(`cleanup.refs.${branch}`, refPath(branch)), branch);
       if (!found.ok) {
@@ -271,7 +271,9 @@ export function makeLab(env: Env) {
     unreadable.push(...arr(after.unreadable).map(str));
     const compared = ledger.original.projection !== null;
     const projectionsEqual = compared ? same(ledger.original.projection, projectionOf(after)) : null;
+    const stops = [...unreadable, ...cancelWaits.filter((wait) => wait.outcome !== "satisfied").map((wait) => wait.name)];
     return {
+      predicates: { measurement_complete: completion(stops) } as unknown as Json,
       started_at: startedAt,
       finished_at: now(),
       cleanup_order: ["cancel outstanding runs", "close recorded pull requests", "delete ruleset", "delete recorded branches", "restore allow_auto_merge", "compare projections"],
@@ -377,6 +379,7 @@ export function makeLab(env: Env) {
       base_change_is_codeowners_only: isOnlyCodeownersChange(compareBase),
     };
     const observed: Obj = {
+      predicates: { measurement_complete: completion([]) } as unknown as Json,
       setup_sha: SETUP_SHA,
       setup_started_at: startedAt,
       tap_experiment_ref: obj(refRead.object).sha as Json,
@@ -392,7 +395,7 @@ export function makeLab(env: Env) {
       commands: commandsOf("setup"),
     };
     const branchRules = await captureBranchRules(id);
-    if (!Object.values(assertions).every(Boolean)) return { ruleset: fail(`ruleset readback does not match the payload: ${Object.entries(assertions).filter(([, v]) => !v).map(([k]) => k).join(", ")}`, observed), branchRules };
+    if (!Object.values(assertions).every(Boolean)) return { ruleset: { status: "fail", reason: `ruleset readback does not match the payload: ${Object.entries(assertions).filter(([, v]) => !v).map(([k]) => k).join(", ")}`, observed }, branchRules };
     return { ruleset: { status: "pass", observed }, branchRules };
   }
 
