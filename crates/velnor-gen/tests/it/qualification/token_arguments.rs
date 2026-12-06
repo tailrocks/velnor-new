@@ -60,7 +60,9 @@ fn token_names(arguments: &str) -> Vec<String> {
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
-            name.to_ascii_uppercase().ends_with("TOKEN").then_some(name)
+            name.to_ascii_uppercase()
+                .ends_with("TOKEN")
+                .then_some(name)
         })
         .collect()
 }
@@ -83,11 +85,7 @@ fn leaks(command: &str) -> Vec<String> {
     let mut found = Vec::new();
     for line in command.replace("\\\n", " ").lines() {
         let (arguments, _) = split_here_string(line);
-        found.extend(
-            token_names(&arguments)
-                .into_iter()
-                .map(|name| format!("token {name}")),
-        );
+        found.extend(token_names(&arguments).into_iter().map(|name| format!("token {name}")));
         for curl in invocations(line, "curl") {
             let (arguments, here_string) = split_here_string(curl);
             if arguments.to_ascii_lowercase().contains("authorization") {
@@ -185,7 +183,10 @@ fn the_scanner_flags_a_token_or_a_header_in_an_argument_and_passes_the_stdin_for
             "curl --header @- \"$URL\" <<<\"Authorization: x\"\ncurl --header \"Authorization: y\" \"$URL\"",
             1,
         ),
-        ("true;curl --header \"Authorization: Bearer x\" \"$URL\"", 1),
+        (
+            "true;curl --header \"Authorization: Bearer x\" \"$URL\"",
+            1,
+        ),
         (
             "true&&curl --header \"Authorization: Bearer x\" \"$URL\"",
             1,
@@ -194,7 +195,10 @@ fn the_scanner_flags_a_token_or_a_header_in_an_argument_and_passes_the_stdin_for
             "true||curl --header \"Authorization: Bearer x\" \"$URL\"",
             1,
         ),
-        ("true|curl --header \"Authorization: Bearer x\" \"$URL\"", 1),
+        (
+            "true|curl --header \"Authorization: Bearer x\" \"$URL\"",
+            1,
+        ),
         ("/usr/bin/curl -H \"Authorization: Bearer x\" \"$URL\"", 1),
         (
             "true;curl --header @- \"$URL\" <<<\"Authorization: Bearer $GH_TOKEN\"",
