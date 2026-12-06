@@ -23,7 +23,7 @@ pub fn is_resolver_path(path: &str) -> bool {
     RENAME_FILES.contains(&path)
         || under(path, ALIAS_ROOT)
         || under(path, LEGACY_ROOT)
-        || (!path.contains('/') && path.ends_with(".rb"))
+        || (!path.contains('/') && path.strip_suffix(".rb").is_some())
 }
 
 fn shadow(path: &str, name: &FormulaName) -> HomebrewVerifyError {

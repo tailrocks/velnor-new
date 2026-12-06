@@ -25,7 +25,7 @@ pub fn parse_changes(bytes: &[u8]) -> Result<Vec<Change>, HomebrewVerifyError> {
     if fields.last().is_some_and(|last| last.is_empty()) {
         fields.pop();
     }
-    if fields.len() % 2 != 0 {
+    if !fields.len().is_multiple_of(2) {
         return Err(malformed("change list"));
     }
     fields

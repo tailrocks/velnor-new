@@ -53,8 +53,7 @@ pub(super) fn stage_tap(
     fs::create_dir_all(parent).map_err(|error| io_error(parent, &error))?;
     let leaf = target
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().into_owned());
     let staging = parent.join(format!(".velnor-stage-{leaf}"));
     tolerate_missing(fs::remove_dir_all(&staging), &staging)?;
     let formula_directory = staging.join(FORMULA_DIRECTORY);
@@ -68,8 +67,7 @@ pub(super) fn stage_tap(
 pub(super) fn write_record(path: &Path, text: &str) -> Result<(), CiError> {
     let name = path
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().into_owned());
     let temporary = path.with_file_name(format!(".{name}.tmp"));
     tolerate_missing(fs::remove_file(&temporary), &temporary)?;
     write_regular(&temporary, text)?;

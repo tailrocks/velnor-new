@@ -35,142 +35,140 @@ fn base_of(base: Base) -> Vec<(&'static str, String)> {
     }
 }
 
-fn refusals() -> Vec<Row> {
-    vec![
-        Row {
-            label: "a stray file under Formula",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: "Formula/sub/x.rb",
-            edit: |repo| repo.write("Formula/sub/x.rb", "class X < Formula\nend\n"),
+const REFUSALS: [Row; 15] = [
+    Row {
+        label: "a stray file under Formula",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: "Formula/sub/x.rb",
+        edit: |repo| repo.write("Formula/sub/x.rb", "class X < Formula\nend\n"),
+    },
+    Row {
+        label: "a symlinked formula",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: FORMULA,
+        edit: |repo| symlink(repo, "README.md", FORMULA),
+    },
+    Row {
+        label: "an executable formula",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: FORMULA,
+        edit: |repo| {
+            repo.write(FORMULA, &newer());
+            repo.make_executable(FORMULA);
         },
-        Row {
-            label: "a symlinked formula",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: FORMULA,
-            edit: |repo| symlink(repo, "README.md", FORMULA),
-        },
-        Row {
-            label: "an executable formula",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: FORMULA,
-            edit: |repo| {
-                repo.write(FORMULA, &newer());
-                repo.make_executable(FORMULA);
-            },
-        },
-        Row {
-            label: "a file named Formula",
-            base: Base::Empty,
-            gated: "taskrock",
-            expect: "Formula is not",
-            edit: |repo| repo.write("Formula", "text\n"),
-        },
-        Row {
-            label: "a symlink named Formula",
-            base: Base::Empty,
-            gated: "taskrock",
-            expect: "Formula is not",
-            edit: |repo| symlink(repo, "README.md", "Formula"),
-        },
-        Row {
-            label: "a gitlink named Formula with submodule ignore all",
-            base: Base::Empty,
-            gated: "taskrock",
-            expect: "Formula is not",
-            edit: |repo| {
-                repo.write(
+    },
+    Row {
+        label: "a file named Formula",
+        base: Base::Empty,
+        gated: "taskrock",
+        expect: "Formula is not",
+        edit: |repo| repo.write("Formula", "text\n"),
+    },
+    Row {
+        label: "a symlink named Formula",
+        base: Base::Empty,
+        gated: "taskrock",
+        expect: "Formula is not",
+        edit: |repo| symlink(repo, "README.md", "Formula"),
+    },
+    Row {
+        label: "a gitlink named Formula with submodule ignore all",
+        base: Base::Empty,
+        gated: "taskrock",
+        expect: "Formula is not",
+        edit: |repo| {
+            repo.write(
                     ".gitmodules",
                     "[submodule \"qualification/fixtures/submodule\"]\n\tpath = Formula\n\turl = ./sub\n\tignore = all\n",
                 );
-                repo.git(&[
-                    "config",
-                    "submodule.qualification/fixtures/submodule.ignore",
-                    "all",
-                ]);
-                gitlink(repo, "Formula");
-            },
+            repo.git(&[
+                "config",
+                "submodule.qualification/fixtures/submodule.ignore",
+                "all",
+            ]);
+            gitlink(repo, "Formula");
         },
-        Row {
-            label: "a formula the config does not list",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: "formula other",
-            edit: |repo| repo.write("Formula/other.rb", "class Other < Formula\nend\n"),
+    },
+    Row {
+        label: "a formula the config does not list",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: "formula other",
+        edit: |repo| repo.write("Formula/other.rb", "class Other < Formula\nend\n"),
+    },
+    Row {
+        label: "a formula the workflow does not gate",
+        base: Base::Older,
+        gated: "",
+        expect: "formula taskrock",
+        edit: |repo| repo.write(FORMULA, &newer()),
+    },
+    Row {
+        label: "a formula together with the config",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: CONFIG_PATH,
+        edit: |repo| {
+            repo.write(FORMULA, &newer());
+            repo.write(CONFIG_PATH, &format!("{}\n", taskrock_config()));
         },
-        Row {
-            label: "a formula the workflow does not gate",
-            base: Base::Older,
-            gated: "",
-            expect: "formula taskrock",
-            edit: |repo| repo.write(FORMULA, &newer()),
+    },
+    Row {
+        label: "a formula together with another file under .velnor",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: ".velnor/extra.toml",
+        edit: |repo| {
+            repo.write(FORMULA, &newer());
+            repo.write(".velnor/extra.toml", "x = 1\n");
         },
-        Row {
-            label: "a formula together with the config",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: CONFIG_PATH,
-            edit: |repo| {
-                repo.write(FORMULA, &newer());
-                repo.write(CONFIG_PATH, &format!("{}\n", taskrock_config()));
-            },
+    },
+    Row {
+        label: "a formula together with a workflow",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: WORKFLOW,
+        edit: |repo| {
+            repo.write(FORMULA, &newer());
+            repo.write(WORKFLOW, "name: changed\n");
         },
-        Row {
-            label: "a formula together with another file under .velnor",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: ".velnor/extra.toml",
-            edit: |repo| {
-                repo.write(FORMULA, &newer());
-                repo.write(".velnor/extra.toml", "x = 1\n");
-            },
-        },
-        Row {
-            label: "a formula together with a workflow",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: WORKFLOW,
-            edit: |repo| {
-                repo.write(FORMULA, &newer());
-                repo.write(WORKFLOW, "name: changed\n");
-            },
-        },
-        Row {
-            label: "a hand-edited sha256",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: "formula taskrock",
-            edit: |repo| repo.write(FORMULA, &edited_newer()),
-        },
-        Row {
-            label: "a deleted listed formula",
-            base: Base::Older,
-            gated: "taskrock",
-            expect: "formula taskrock",
-            edit: |repo| remove(repo, FORMULA),
-        },
-        Row {
-            label: "a same-version byte change",
-            base: Base::Newer,
-            gated: "taskrock",
-            expect: "formula taskrock",
-            edit: |repo| repo.write(FORMULA, &edited_newer()),
-        },
-        Row {
-            label: "a same-version rewrite of an edited base",
-            base: Base::Edited,
-            gated: "taskrock",
-            expect: "taskrock",
-            edit: |repo| repo.write(FORMULA, &newer()),
-        },
-    ]
-}
+    },
+    Row {
+        label: "a hand-edited sha256",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: "formula taskrock",
+        edit: |repo| repo.write(FORMULA, &edited_newer()),
+    },
+    Row {
+        label: "a deleted listed formula",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: "formula taskrock",
+        edit: |repo| remove(repo, FORMULA),
+    },
+    Row {
+        label: "a same-version byte change",
+        base: Base::Newer,
+        gated: "taskrock",
+        expect: "formula taskrock",
+        edit: |repo| repo.write(FORMULA, &edited_newer()),
+    },
+    Row {
+        label: "a same-version rewrite of an edited base",
+        base: Base::Edited,
+        gated: "taskrock",
+        expect: "taskrock",
+        edit: |repo| repo.write(FORMULA, &newer()),
+    },
+];
 
 #[test]
 fn cli_every_refused_change_exits_one_names_its_subject_and_writes_nothing() {
-    for (index, row) in refusals().iter().enumerate() {
+    for (index, row) in REFUSALS.iter().enumerate() {
         let world = World::taskrock();
         let harness = Harness::new(&format!("refusal-{index}"), &[&world]);
         let scene = Scene::merged(&format!("refusal-{index}"), &base_of(row.base), row.edit);

@@ -13,79 +13,77 @@ struct Row {
     edit: fn(&Repo),
 }
 
-fn rows() -> Vec<Row> {
-    vec![
-        Row {
-            label: "a new alias for a managed name",
-            expect: "Aliases/taskrock",
-            prepare: |_| (),
-            edit: |repo| repo.write("Aliases/taskrock", "other\n"),
+const ROWS: [Row; 10] = [
+    Row {
+        label: "a new alias for a managed name",
+        expect: "Aliases/taskrock",
+        prepare: |_| (),
+        edit: |repo| repo.write("Aliases/taskrock", "other\n"),
+    },
+    Row {
+        label: "a rename key for a managed name",
+        expect: "formula_renames.json",
+        prepare: |_| (),
+        edit: |repo| {
+            repo.write(
+                "formula_renames.json",
+                "{\"taskrock\":\"acme/tap/other\"}\n",
+            )
         },
-        Row {
-            label: "a rename key for a managed name",
-            expect: "formula_renames.json",
-            prepare: |_| (),
-            edit: |repo| {
-                repo.write(
-                    "formula_renames.json",
-                    "{\"taskrock\":\"acme/tap/other\"}\n",
-                )
-            },
-        },
-        Row {
-            label: "a migration key for a managed name",
-            expect: "tap_migrations.json",
-            prepare: |_| (),
-            edit: |repo| repo.write("tap_migrations.json", "{\"taskrock\":\"acme/other\"}\n"),
-        },
-        Row {
-            label: "a top-level formula file",
-            expect: "taskrock.rb",
-            prepare: |_| (),
-            edit: |repo| repo.write("taskrock.rb", "class Taskrock < Formula\nend\n"),
-        },
-        Row {
-            label: "a file under HomebrewFormula",
-            expect: "HomebrewFormula/x.rb",
-            prepare: |_| (),
-            edit: |repo| repo.write("HomebrewFormula/x.rb", "class X < Formula\nend\n"),
-        },
-        Row {
-            label: "a sharded duplicate already in the base",
-            expect: "Formula/a/taskrock.rb",
-            prepare: |repo| repo.write("Formula/a/taskrock.rb", "class Taskrock < Formula\nend\n"),
-            edit: |repo| repo.write("README.md", "changed\n"),
-        },
-        Row {
-            label: "a symlinked resolver file already in the base",
-            expect: "formula_renames.json",
-            prepare: |repo| symlink(repo, "README.md", "formula_renames.json"),
-            edit: |repo| repo.write("README.md", "changed\n"),
-        },
-        Row {
-            label: "a symlinked Aliases directory already in the base",
-            expect: "Aliases",
-            prepare: |repo| symlink(repo, "README.md", "Aliases"),
-            edit: |repo| repo.write("README.md", "changed\n"),
-        },
-        Row {
-            label: "a migration key already in the base",
-            expect: "tap_migrations.json",
-            prepare: |repo| repo.write("tap_migrations.json", "{\"taskrock\":\"acme/other\"}\n"),
-            edit: |repo| repo.write("README.md", "changed\n"),
-        },
-        Row {
-            label: "an unreadable rename file already in the base",
-            expect: "formula_renames.json",
-            prepare: |repo| repo.write("formula_renames.json", "not json\n"),
-            edit: |repo| repo.write("README.md", "changed\n"),
-        },
-    ]
-}
+    },
+    Row {
+        label: "a migration key for a managed name",
+        expect: "tap_migrations.json",
+        prepare: |_| (),
+        edit: |repo| repo.write("tap_migrations.json", "{\"taskrock\":\"acme/other\"}\n"),
+    },
+    Row {
+        label: "a top-level formula file",
+        expect: "taskrock.rb",
+        prepare: |_| (),
+        edit: |repo| repo.write("taskrock.rb", "class Taskrock < Formula\nend\n"),
+    },
+    Row {
+        label: "a file under HomebrewFormula",
+        expect: "HomebrewFormula/x.rb",
+        prepare: |_| (),
+        edit: |repo| repo.write("HomebrewFormula/x.rb", "class X < Formula\nend\n"),
+    },
+    Row {
+        label: "a sharded duplicate already in the base",
+        expect: "Formula/a/taskrock.rb",
+        prepare: |repo| repo.write("Formula/a/taskrock.rb", "class Taskrock < Formula\nend\n"),
+        edit: |repo| repo.write("README.md", "changed\n"),
+    },
+    Row {
+        label: "a symlinked resolver file already in the base",
+        expect: "formula_renames.json",
+        prepare: |repo| symlink(repo, "README.md", "formula_renames.json"),
+        edit: |repo| repo.write("README.md", "changed\n"),
+    },
+    Row {
+        label: "a symlinked Aliases directory already in the base",
+        expect: "Aliases",
+        prepare: |repo| symlink(repo, "README.md", "Aliases"),
+        edit: |repo| repo.write("README.md", "changed\n"),
+    },
+    Row {
+        label: "a migration key already in the base",
+        expect: "tap_migrations.json",
+        prepare: |repo| repo.write("tap_migrations.json", "{\"taskrock\":\"acme/other\"}\n"),
+        edit: |repo| repo.write("README.md", "changed\n"),
+    },
+    Row {
+        label: "an unreadable rename file already in the base",
+        expect: "formula_renames.json",
+        prepare: |repo| repo.write("formula_renames.json", "not json\n"),
+        edit: |repo| repo.write("README.md", "changed\n"),
+    },
+];
 
 #[test]
 fn cli_a_change_that_could_resolve_a_managed_name_elsewhere_is_refused_with_no_formula_changed() {
-    for (index, row) in rows().iter().enumerate() {
+    for (index, row) in ROWS.iter().enumerate() {
         let world = World::taskrock();
         let harness = Harness::new(&format!("resolver-{index}"), &[&world]);
         let scene = Scene::merged_over(

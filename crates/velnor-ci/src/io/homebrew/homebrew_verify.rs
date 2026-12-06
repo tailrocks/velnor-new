@@ -130,7 +130,7 @@ fn verify_all<'a>(
         environment.token.clone(),
         DEFAULT_TIMEOUT,
     ));
-    let verifier = GhVerifier::new(environment.gh_version.clone(), environment.token.clone());
+    let attester = GhVerifier::new(environment.gh_version.clone(), environment.token.clone());
     let mut verified = Vec::new();
     let mut failures = Vec::new();
     for formula in changed {
@@ -147,7 +147,7 @@ fn verify_all<'a>(
             base.as_deref(),
             &head,
             &source,
-            &verifier,
+            &attester,
         ) {
             Ok(item) => verified.push(item),
             Err(error) => failures.push(error.to_string()),
@@ -212,12 +212,12 @@ pub(super) fn verify(args: &VerifyArgs) -> Result<String, CiError> {
         Side::Base
     };
     let config = config_at(&snapshot, side)?;
-    let changed = admit(&classification, &config, &gated).map_err(|error| failure(&error))?;
+    let admitted = admit(&classification, &config, &gated).map_err(|error| failure(&error))?;
     check_resolvers(&snapshot, &tree, &config)?;
-    if changed.is_empty() {
+    if admitted.is_empty() {
         append_outputs(&tap_lines(&environment))?;
         return Ok(NO_CHANGE.to_owned());
     }
-    let verified = verify_all(&snapshot, &classification, &changed, &environment)?;
+    let verified = verify_all(&snapshot, &classification, &admitted, &environment)?;
     publish(args, &environment, &verified)
 }

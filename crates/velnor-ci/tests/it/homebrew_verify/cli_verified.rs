@@ -91,9 +91,9 @@ fn cli_a_formula_named_tap_keeps_the_formula_output_and_the_tap_output() {
     });
     let output = harness.verify(&scene, "tap");
     assert!(output.status.success(), "{}", text(&output));
-    let outputs = harness.outputs();
-    assert!(outputs.contains("formula-tap=changed\n"), "{outputs}");
-    assert!(outputs.contains("\ntap=tailrocks/tap\n"), "{outputs}");
+    let written = harness.outputs();
+    assert!(written.contains("formula-tap=changed\n"), "{written}");
+    assert!(written.contains("\ntap=tailrocks/tap\n"), "{written}");
 }
 
 #[test]
@@ -113,10 +113,10 @@ fn cli_only_the_changed_formula_contributes_linux_packages() {
     });
     let output = harness.verify(&scene, "taskrock,velnor-gen");
     assert!(output.status.success(), "{}", text(&output));
-    let outputs = harness.outputs();
-    assert!(outputs.contains("linux_packages=libssl-dev\n"), "{outputs}");
-    assert!(!outputs.contains("zlib1g-dev"), "{outputs}");
-    assert!(!outputs.contains("formula-velnor-gen"), "{outputs}");
+    let written = harness.outputs();
+    assert!(written.contains("linux_packages=libssl-dev\n"), "{written}");
+    assert!(!written.contains("zlib1g-dev"), "{written}");
+    assert!(!written.contains("formula-velnor-gen"), "{written}");
 }
 
 #[test]
@@ -204,10 +204,10 @@ fn cli_staging_holds_only_the_verified_bytes_replaces_a_stale_stage_and_refuses_
     assert_eq!(listing(&tap), ["Formula"]);
     assert_eq!(listing(&tap.join("Formula")), ["taskrock.rb"]);
     assert_eq!(listing(&harness.taps().join("tailrocks")), ["homebrew-tap"]);
-    let outputs = harness.outputs();
+    let written = harness.outputs();
     let second = harness.verify(&scene, "taskrock");
     assert_eq!(second.status.code(), Some(1), "{}", text(&second));
-    assert_eq!(harness.outputs(), outputs);
+    assert_eq!(harness.outputs(), written);
     assert_eq!(
         harness.staged("tailrocks/homebrew-tap", "taskrock"),
         Some(newer())

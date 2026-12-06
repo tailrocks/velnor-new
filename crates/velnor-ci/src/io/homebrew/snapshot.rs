@@ -112,12 +112,12 @@ impl Snapshot {
             return Ok(None);
         }
         let object = format!("{revision}:{path}");
-        let size = self.git(&["cat-file", "-s", &object])?;
-        let size: u64 = String::from_utf8_lossy(&size)
+        let printed = self.git(&["cat-file", "-s", &object])?;
+        let length: u64 = String::from_utf8_lossy(&printed)
             .trim()
             .parse()
             .map_err(|_| CiError::new(format!("git printed no size for {object}")))?;
-        if size > limit {
+        if length > limit {
             return Err(CiError::new(format!(
                 "{path} is larger than {limit} bytes {}",
                 side.describe()
