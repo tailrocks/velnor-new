@@ -76,8 +76,8 @@ pub(super) fn verify_workflow_closure(
         }
         source_sha
     };
-    let source_refs =
-        workflow_sources(run, (owner, repository), (&root_path, root_sha), &leaf_path)?;
+    let known = |path: &str| path == leaf_path || workflow_inventory.contains_key(path);
+    let source_refs = workflow_sources(run, (owner, repository), (&root_path, root_sha), &known)?;
     if source_refs.get(&leaf_path).map(String::as_str) != Some(leaf_sha) {
         return Err(HostError::Identity.into());
     }
@@ -134,12 +134,12 @@ fn workflow_sources(
     run: &WorkflowRun,
     (owner, repository): (&str, &str),
     (root_path, root_sha): (&str, &str),
-    leaf_path: &str,
+    known: &dyn Fn(&str) -> bool,
 ) -> Result<BTreeMap<String, String>, HostError> {
     let mut sources = BTreeMap::new();
     insert_source_ref(&mut sources, root_path.to_owned(), root_sha.to_owned())?;
     for referenced in &run.referenced_workflows {
-        let path = referenced_workflow_path(referenced, owner, repository, leaf_path)?;
+        let path = referenced_workflow_path(referenced, owner, repository, known)?;
         insert_source_ref(&mut sources, path, referenced.sha.clone())?;
     }
     Ok(sources)
@@ -171,7 +171,7 @@ fn referenced_workflow_path(
     referenced: &velnor_runner_github::workflow_run::ReferencedWorkflow,
     owner: &str,
     repository: &str,
-    leaf_path: &str,
+    known: &dyn Fn(&str) -> bool,
 ) -> Result<String, HostError> {
     let reference = referenced.reference.as_deref().unwrap_or_default();
     let mut paths: Vec<String> = Vec::new();
@@ -197,10 +197,13 @@ fn referenced_workflow_path(
     match paths.as_slice() {
         [only] => Ok(only.clone()),
         [] => Err(HostError::Identity),
-        _ => paths
-            .into_iter()
-            .find(|path| path == leaf_path)
-            .ok_or(HostError::Identity),
+        _ => {
+            let mut named = paths.into_iter().filter(|path| known(path));
+            match (named.next(), named.next()) {
+                (Some(path), None) => Ok(path),
+                _ => Err(HostError::Identity),
+            }
+        }
     }
 }
 
