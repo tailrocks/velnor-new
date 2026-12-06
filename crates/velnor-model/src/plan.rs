@@ -186,6 +186,8 @@ pub enum When {
     Success,
     NotCancelled,
     NotCancelledPostMerge,
+    NotCancelledVerifiedTools,
+    NotCancelledPostMergeVerifiedTools,
     Finalizer,
     FinalizerAfterProducer,
     Always,
@@ -223,6 +225,22 @@ pub enum When {
     SavingRun,
     ClearRunLabel,
     Failure,
+}
+
+impl When {
+    #[must_use]
+    pub const fn runs_when_tools_failed_verification(self) -> bool {
+        matches!(self, Self::NotCancelled | Self::NotCancelledPostMerge)
+    }
+
+    #[must_use]
+    pub const fn after_verified_tools(self) -> Self {
+        match self {
+            Self::NotCancelled => Self::NotCancelledVerifiedTools,
+            Self::NotCancelledPostMerge => Self::NotCancelledPostMergeVerifiedTools,
+            other => other,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

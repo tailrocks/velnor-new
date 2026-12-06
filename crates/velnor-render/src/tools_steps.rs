@@ -14,7 +14,7 @@ use crate::tools_anchor_steps::{
     ANCHOR_STEP, READ_STEP, anchor_cache_step, newest_anchor_step, read_step,
 };
 
-const VERIFY_STEP: &str = "toolsverify";
+const VERIFY_STEP: &str = crate::gate::TOOLS_VERIFY_STEP;
 const RECORD_STEP: &str = "toolsrecord";
 
 pub(crate) fn anchor_expression(anchor: &ToolsAnchor) -> String {

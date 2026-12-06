@@ -17,13 +17,14 @@ pub(crate) enum Refusal {
     Home(PathBuf),
     Parent(PathBuf),
     Leaf(PathBuf),
+    Unreadable(PathBuf, &'static str),
 }
 
 impl Refusal {
     pub(crate) fn reason(&self) -> &'static str {
         match self {
             Self::Home(_) => UNSAFE_HOME,
-            Self::Parent(_) | Self::Leaf(_) => UNSAFE_PATH,
+            Self::Parent(_) | Self::Leaf(_) | Self::Unreadable(..) => UNSAFE_PATH,
         }
     }
 }
@@ -41,6 +42,9 @@ impl fmt::Display for Refusal {
                 "tools caching does not support a symlinked {}; make it a real directory",
                 path.display()
             ),
+            Self::Unreadable(path, why) => {
+                write!(out, "tools caching cannot read {}: {why}", path.display())
+            }
             Self::Leaf(path) => write!(
                 out,
                 "the restored {} is a symlink, so it is unlinked and never followed",
@@ -89,7 +93,14 @@ fn locate(home: &Path, relative: &str) -> Located {
             }
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(Refusal::Parent(path)),
+            Err(error) => {
+                let why = match error.kind() {
+                    ErrorKind::NotADirectory => "a parent is not a directory",
+                    ErrorKind::PermissionDenied => "permission denied",
+                    _ => "it cannot be read",
+                };
+                return Err(Refusal::Unreadable(path, why));
+            }
         }
     }
     Ok(Some(path))

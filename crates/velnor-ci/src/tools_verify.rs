@@ -253,7 +253,7 @@ fn refuse_unsupported(home: &Path) -> Result<(), CiError> {
         located
             .as_ref()
             .err()
-            .filter(|r| matches!(r, Refusal::Parent(_)))
+            .filter(|refusal| matches!(refusal, Refusal::Parent(_) | Refusal::Unreadable(..)))
     }) {
         Some(refusal) => Err(CiError::new(refusal.to_string())),
         None => Ok(()),

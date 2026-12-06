@@ -9,10 +9,10 @@ use velnor_model::{
 use crate::event_gate::event_gate;
 use crate::rules::{RenderedStep, Value};
 
-const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
+pub(crate) const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
 pub(crate) const PLAN_STEP: &str = "plan";
 pub(crate) const CACHE_DEBUG_ON: &str = "vars.VELNOR_CACHE_DEBUG == '1'";
-const NOT_CANCELLED: &str = "!cancelled()";
+pub(crate) const NOT_CANCELLED: &str = "!cancelled()";
 const ALWAYS: &str = "always()";
 const NOT_DRAFT: &str = "github.event.pull_request.draft != true";
 const IS_PULL_REQUEST_NOT: &str = "github.event_name != 'pull_request'";
@@ -20,9 +20,10 @@ const IS_PULL_REQUEST: &str = "github.event_name == 'pull_request'";
 const PULL_REQUEST_LABELS: &str = "github.event.pull_request.labels.*.name";
 pub(crate) const RELATED_EVENT: &str = "(github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)";
 const SAME_REPOSITORY: &str = "github.event.pull_request.head.repo.full_name == github.repository";
-const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
+pub(crate) const POST_MERGE_EVENTS: &str = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
 pub(crate) const NOT_SELF_HOSTED: &str = "runner.environment != 'self-hosted'";
 pub(crate) const TOOLS_STEP: &str = "tools";
+pub(crate) const TOOLS_VERIFY_STEP: &str = "toolsverify";
 pub(crate) const TOOLS_LOCAL_STEP: &str = "toolslocal";
 pub(crate) const TOOLS_LOCAL_SAVE_STEP: &str = "toolslocalsave";
 pub(crate) const TOOLS_LOOKUP_STEP: &str = "toolslookup";
@@ -154,14 +155,11 @@ pub(crate) fn condition(
         When::Finalizer | When::FinalizerAfterProducer => parts.push(NOT_CANCELLED.to_owned()),
         When::Always => parts.push(ALWAYS.to_owned()),
         When::Failure => parts.push("failure()".to_owned()),
-        When::NotCancelled | When::NotCancelledPostMerge => {
-            parts.push(NOT_CANCELLED.to_owned());
-            if setup != Setup::Before {
-                parts.push(SETUP_DONE.to_owned());
-            }
-            parts.extend(
-                (when == When::NotCancelledPostMerge).then(|| POST_MERGE_EVENTS.to_owned()),
-            );
+        When::NotCancelled
+        | When::NotCancelledPostMerge
+        | When::NotCancelledVerifiedTools
+        | When::NotCancelledPostMergeVerifiedTools => {
+            crate::not_cancelled_gate::parts(when, setup != Setup::Before, &mut parts);
         }
         When::CacheDebug => {
             parts.push(NOT_CANCELLED.to_owned());
