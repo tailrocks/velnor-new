@@ -18,11 +18,11 @@ const TARGET_PROGRAM_KEYS: [&str; 2] = ["runner", "linker"];
 const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
 const FLAG_KEYS: [&str; 2] = ["rustflags", "rustdocflags"];
 const FILE_FLAGS: [&str; 5] = [
-    "linker=",
-    "link-arg=",
-    "link-args=",
-    "profile-use=",
-    "link-arg-file=",
+    "linker",
+    "link-arg",
+    "link-args",
+    "profile-use",
+    "link-arg-file",
 ];
 
 pub(crate) fn unmodelled(
@@ -115,6 +115,7 @@ fn reads_a_file(tokens: &[String]) -> bool {
                     .then(|| tokens.get(index + 1).map(String::as_str))
                     .flatten()
             });
-        flag.is_some_and(|flag| FILE_FLAGS.iter().any(|name| flag.starts_with(name)))
+        flag.and_then(|flag| flag.split_once('='))
+            .is_some_and(|(name, _)| FILE_FLAGS.contains(&name.replace('_', "-").as_str()))
     })
 }

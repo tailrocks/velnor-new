@@ -32,7 +32,9 @@ mod walk_entry;
 
 pub use env::{ExprEnv, JobStatus, RootContext};
 pub use error::{ExprError, ParseError, ParseErrorKind};
-pub use eval::{evaluate_condition, evaluate_expression, expression_reads_step_state};
+pub use eval::{
+    check_expression, evaluate_condition, evaluate_expression, expression_reads_step_state,
+};
 pub use template::{evaluate_template, template_reads_step_state};
 pub use value::{ArrayValue, ObjectValue, Value};
 
@@ -43,3 +45,5 @@ pub fn segment_matches(pattern: &str, name: &str) -> Result<bool, String> {
         .map_err(|error| error.to_string())
 }
 pub(crate) use hash_files::hex_digest;
+#[cfg(feature = "test-support")]
+pub(crate) use seam::Seam;

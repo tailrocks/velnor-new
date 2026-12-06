@@ -83,12 +83,12 @@ pub(super) fn is_supported(spec: &str) -> bool {
 }
 
 pub(super) fn command(spec: &str, script: &Path) -> Option<(String, Vec<String>)> {
-    let script = script.to_string_lossy();
+    let script = script.to_str()?;
     let expanded = expand(spec);
     let mut tokens = split(expanded).into_iter();
     let program = tokens.next()?;
     let args = tokens
-        .map(|token| token.replace(PLACEHOLDER, &script))
+        .map(|token| token.replace(PLACEHOLDER, script))
         .collect();
     Some((program, args))
 }

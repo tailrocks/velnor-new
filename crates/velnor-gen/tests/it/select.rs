@@ -74,6 +74,7 @@ pub(crate) fn facts(roots: Vec<(&str, Vec<RustMember>)>) -> RepoFacts {
         rust_roots,
         toolchain: None,
         tools: ToolPins {
+            lockfile_disabled: Vec::new(),
             configs: Vec::new(),
             locked_file: true,
             tools: BTreeMap::new(),

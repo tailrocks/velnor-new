@@ -6,13 +6,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use velnor_runner::exec::JobResult;
-use velnor_runner::lifecycle::LifecycleOutcome;
+use velnor_runner::lifecycle::{LifecycleError, LifecycleOutcome};
 
+use super::exec_support::Scratch;
+use super::lifecycle_dropped_logs::has_logs_dropped_annotation;
 use super::lifecycle_support::{
-    CANCEL_BUDGET, Settings, fixture_job, job_with_steps, run, run_with,
+    CANCEL_BUDGET, Settings, fixture_job, job_with_steps, run, run_in, run_with,
 };
 use super::support::mock_github::{
-    Behavior, JOB_LOG_BLOB, MockGithub, RESULTS_STEPS_UPDATE, STEP_LOG_BLOB, StepStatus,
+    Behavior, Complete, JOB_LOG_BLOB, MockGithub, RESULTS_STEPS_UPDATE, STEP_LOG_BLOB, StepStatus,
 };
 
 const MANY_STEPS: usize = 40;
@@ -157,6 +159,7 @@ async fn lifecycle_completes_the_job_even_when_every_upload_fails() -> Result<()
         array(&complete, "stepResults")?[0]["conclusion"],
         "succeeded"
     );
+    assert!(has_logs_dropped_annotation(&complete), "{complete}");
     Ok(())
 }
 
@@ -334,6 +337,39 @@ async fn lifecycle_fails_the_job_when_the_environment_url_cannot_be_evaluated() 
     assert!(
         notes.iter().any(|note| note["level"] == "failure"),
         "{notes:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_job_not_found_completion_is_not_a_lifecycle_error() -> Result<()> {
+    let behavior = Behavior {
+        complete: Complete::JobNotFound,
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+
+    let outcome = run(&mock, Duration::from_millis(200)).await?;
+
+    assert_eq!(outcome, LifecycleOutcome::Completed(JobResult::Succeeded));
+    assert_eq!(mock.requests_to("POST", "/run/completejob")?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn another_completion_failure_is_still_a_lifecycle_error() -> Result<()> {
+    let behavior = Behavior {
+        complete: Complete::Rejected,
+        ..Behavior::default()
+    };
+    let mock = MockGithub::start(fixture_job("hello", None)?, behavior).await?;
+    let scratch = Scratch::new()?;
+
+    let outcome = run_in(&mock, &scratch, Settings::new()).await?;
+
+    assert!(
+        matches!(outcome, Err(LifecycleError::Complete(_))),
+        "{outcome:?}"
     );
     Ok(())
 }

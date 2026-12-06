@@ -3,9 +3,9 @@
 
 use serde_json::json;
 
-use velnor_model::REUSE_RUN_MAX_BYTES;
+use velnor_model::{CARRY_VERDICT_STEP, REUSE_RUN_MAX_BYTES};
 
-use crate::verdict_world::{BASE, HEAD, REPOSITORY, World, jobs, json_body, path};
+use crate::verdict_world::{BASE, HEAD, REPOSITORY, Reuse, World, jobs, json_body, path};
 
 fn runs_body(ids: &[u64]) -> Vec<u8> {
     let runs: Vec<_> = ids
@@ -95,12 +95,92 @@ fn ten_newer_runs_without_a_passed_required_check_hide_an_older_green_run() {
     let ids: Vec<u64> = (100..=110).collect();
     world.routes.insert(runs_key(), runs_body(&ids));
     for id in 101..=110 {
-        world.routes.insert(
-            jobs_key(id),
-            jobs(&[("Required (ignored event)", "success", &[])]),
-        );
+        world
+            .routes
+            .insert(jobs_key(id), jobs(&[("Required", "failure", &[])]));
     }
     assert_eq!(world.run().outputs["reuse"], "false");
+}
+
+fn carried_jobs() -> Vec<u8> {
+    jobs(&[("Required", "success", &[(CARRY_VERDICT_STEP, "success")])])
+}
+
+#[test]
+fn ten_carried_runs_do_not_hide_an_older_real_green_run() {
+    let mut world = World::new();
+    let ids: Vec<u64> = (100..=110).collect();
+    world.routes.insert(runs_key(), runs_body(&ids));
+    for id in 101..=110 {
+        world.routes.insert(jobs_key(id), carried_jobs());
+    }
+    let result = world.run();
+    assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
+    assert!(result.outputs["reuse_run"].ends_with("/100"));
+}
+
+#[test]
+fn a_newer_carried_run_does_not_hide_an_older_real_green_run() {
+    let mut world = World::new();
+    world.routes.insert(runs_key(), runs_body(&[100, 101, 102]));
+    for id in [101, 102] {
+        world.routes.insert(jobs_key(id), carried_jobs());
+    }
+    let result = world.run();
+    assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
+    assert!(result.outputs["reuse_run"].ends_with("/100"));
+}
+
+fn carried_over_the_green_run(count: u64) -> Reuse {
+    let mut world = World::new();
+    let ids: Vec<u64> = (100..=100 + count).collect();
+    world.routes.insert(runs_key(), runs_body(&ids));
+    for id in 101..=100 + count {
+        world.routes.insert(jobs_key(id), carried_jobs());
+    }
+    world.run()
+}
+
+#[test]
+fn thirty_carried_runs_are_skipped_and_the_green_run_behind_them_is_reused() {
+    let result = carried_over_the_green_run(30);
+    assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
+    assert!(result.outputs["reuse_run"].ends_with("/100"));
+}
+
+#[test]
+fn a_thirty_first_carried_run_ends_the_search() {
+    let result = carried_over_the_green_run(31);
+    assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
+}
+
+#[test]
+fn a_draft_style_run_is_a_carry_run_and_never_reused() {
+    let mut world = World::new();
+    world.routes.insert(runs_key(), runs_body(&[100, 101]));
+    world.routes.insert(
+        jobs_key(101),
+        jobs(&[
+            ("rust-plan", "skipped", &[]),
+            ("Required", "success", &[(CARRY_VERDICT_STEP, "skipped")]),
+        ]),
+    );
+    let result = world.run();
+    assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
+    assert!(result.outputs["reuse_run"].ends_with("/100"));
+}
+
+#[test]
+fn a_run_that_only_carried_a_verdict_is_never_reused() {
+    let mut world = World::new();
+    world.routes.insert(jobs_key(100), carried_jobs());
+    let result = world.run();
+    assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
+    assert!(
+        result.stdout().contains("passed its Required check"),
+        "{}",
+        result.stdout()
+    );
 }
 
 #[test]

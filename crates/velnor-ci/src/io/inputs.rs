@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::input_scopes::{git_prefix, scoped_files};
 pub(super) use super::inputs_git::{git, modified_ns, set_modified_ns};
+pub(super) mod changed_packages;
 mod sources;
 use crate::error::CiError;
 use crate::inputs::{

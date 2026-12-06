@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -12,7 +14,7 @@ use time::format_description::well_known::Rfc3339;
 use velnor_runner::protocol::SessionRecovery;
 
 use super::jit::jit_config;
-use super::mock_broker::{is_stale, mount_broker, mount_identity};
+use super::mock_broker::{HeldSessions, is_stale, mount_broker, mount_identity};
 use super::mock_feed::MockFeed;
 use super::mock_results::mount_results;
 use super::{RecordedRequest, Reply, TestServer};
@@ -43,6 +45,8 @@ pub(crate) enum Renew {
     #[default]
     Renewed,
     RenewedAfter(Duration),
+    InvalidDeadline,
+    InvalidDeadlineThenRenewedAfter(Duration),
     ExpiringThenFailing,
     RenewedThenJobGone,
     JobGone,
@@ -59,13 +63,14 @@ pub(crate) enum Online {
     Idle,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) enum Cancel {
     #[default]
     Never,
     After(Duration),
     AfterACancelOfAnotherJob(Duration),
-    HostedShutdownAfter(Duration),
+    OnceStarted(PathBuf),
+    HostedShutdownOnceStarted(PathBuf),
     BusyPollFails(u16),
     BusyPollRunnerGone,
     BusyPollSessionExpiresOnce,
@@ -79,6 +84,7 @@ pub(crate) enum OAuthTokens {
     StaleFirst,
     StaleThenFails(u16),
     HangsUpAfterSignIn,
+    Slow(Duration),
     UnavailableAfterSignIn(usize),
     UnavailableFirst(usize),
     Fails {
@@ -115,6 +121,7 @@ pub(crate) enum SessionCreate {
     Created,
     ConflictsFirst(usize),
     ConflictsAlways,
+    Slow(Duration),
     Answers(&'static [u16]),
     Fails {
         fault: SessionFault,
@@ -139,6 +146,14 @@ impl SessionCreate {
             times,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) enum Complete {
+    #[default]
+    Accepted,
+    JobNotFound,
+    Rejected,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -169,6 +184,7 @@ pub(crate) struct Behavior {
     pub(crate) cancel_timeout_text: Option<&'static str>,
     pub(crate) unusable_job: bool,
     pub(crate) blob_status: u16,
+    pub(crate) failing_blob: Option<&'static str>,
     pub(crate) seal_status: Option<u16>,
     pub(crate) blob_delay: Duration,
     pub(crate) feed: bool,
@@ -176,7 +192,9 @@ pub(crate) struct Behavior {
     pub(crate) recovery: SessionRecovery,
     pub(crate) oauth: OAuthTokens,
     pub(crate) acquire_delay: Duration,
+    pub(crate) close_delay: Duration,
     pub(crate) complete_delay: Duration,
+    pub(crate) complete: Complete,
     pub(crate) status: StepStatus,
 }
 
@@ -193,6 +211,7 @@ impl Default for Behavior {
             cancel_timeout_text: None,
             unusable_job: false,
             blob_status: 201,
+            failing_blob: None,
             seal_status: None,
             blob_delay: Duration::ZERO,
             feed: false,
@@ -200,7 +219,9 @@ impl Default for Behavior {
             recovery: SessionRecovery::Recreate,
             oauth: OAuthTokens::Fresh,
             acquire_delay: Duration::ZERO,
+            close_delay: Duration::ZERO,
             complete_delay: Duration::ZERO,
+            complete: Complete::Accepted,
             status: StepStatus::Accepted,
         }
     }
@@ -209,6 +230,7 @@ impl Default for Behavior {
 pub(crate) struct MockGithub {
     pub(crate) server: TestServer,
     pub(crate) feed: Option<MockFeed>,
+    held: HeldSessions,
     jit: String,
 }
 
@@ -254,14 +276,26 @@ impl MockGithub {
             None
         };
         mount_identity(&server, behavior.oauth)?;
-        mount_broker(&server, &base, &behavior)?;
+        let held = mount_broker(&server, &base, &behavior)?;
         mount_run_service(&server, job_message(&base, job, feed.as_ref())?, &behavior)?;
         mount_results(&server, &base, &behavior)?;
-        Ok(Self { server, feed, jit })
+        Ok(Self {
+            server,
+            feed,
+            held,
+            jit,
+        })
     }
 
     pub(crate) fn jit(&self) -> &str {
         &self.jit
+    }
+
+    pub(crate) fn held_sessions(&self) -> Vec<&'static str> {
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut ids: Vec<_> = held.iter().copied().collect();
+        ids.sort_unstable();
+        ids
     }
 
     pub(crate) fn requests_to(&self, method: &str, path: &str) -> Result<Vec<RecordedRequest>> {
@@ -302,7 +336,13 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
     let renewals = AtomicUsize::new(0);
     server.respond("POST", "/run/renewjob", move |_| match renew {
         Renew::Renewed => Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})),
-        Renew::RenewedAfter(delay) => {
+        Renew::InvalidDeadline => Reply::json(200, &json!({"lockedUntil": "tomorrow"})),
+        Renew::InvalidDeadlineThenRenewedAfter(_)
+            if renewals.fetch_add(1, Ordering::SeqCst) == 0 =>
+        {
+            Reply::json(200, &json!({"lockedUntil": "tomorrow"}))
+        }
+        Renew::InvalidDeadlineThenRenewedAfter(delay) | Renew::RenewedAfter(delay) => {
             Reply::json(200, &json!({"lockedUntil": "2099-01-01T00:00:00Z"})).after(delay)
         }
         Renew::RenewedThenJobGone if renewals.fetch_add(1, Ordering::SeqCst) == 0 => {
@@ -325,8 +365,13 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
             Reply::json(500, &json!({"message": "unavailable"}))
         }
     })?;
-    let complete_delay = behavior.complete_delay;
-    server.respond("POST", "/run/completejob", move |_| {
-        Reply::status(200).after(complete_delay)
+    let (complete_delay, complete) = (behavior.complete_delay, behavior.complete);
+    server.respond("POST", "/run/completejob", move |_| match complete {
+        Complete::Accepted => Reply::status(200).after(complete_delay),
+        Complete::JobNotFound => Reply::json(
+            404,
+            &json!({"source": "actions-run-service", "statusCode": 404, "message": "gone"}),
+        ),
+        Complete::Rejected => Reply::json(400, &json!({"message": "bad completion"})),
     })
 }

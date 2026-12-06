@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use super::fetch::{Fixture, TOKEN, TestResult, script, serve};
+use super::fetch::{CREDENTIAL, Fixture, TOKEN, TestResult, script, serve};
 
 type Place = fn(&Path, &Path) -> std::io::Result<()>;
 
@@ -108,7 +108,7 @@ fn an_unpinned_real_cargo_still_fetches_with_a_toolchain_file_above_the_scratch_
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fixture.log("evil.env"), "");
     let environment = fixture.log("cargo.env");
-    assert!(environment.contains(TOKEN), "{environment}");
+    assert!(environment.contains(CREDENTIAL), "{environment}");
     assert!(
         environment
             .lines()
