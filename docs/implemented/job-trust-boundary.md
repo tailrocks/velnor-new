@@ -232,7 +232,7 @@ retention expires.
 
 ### The jobs that compile
 
-Each job that fetches private sources today loses the check, token and fetch
+Each job that fetches private sources today keeps the check and loses the token and fetch
 steps and gains no `needs: private-sources`. After the checkout and the helper
 setup, and before every step that runs checkout code, it runs `velnor-ci
 sources keygen`, then the privacy-gated Sources restore, then `velnor-ci
@@ -245,24 +245,36 @@ leaves nothing to download, and `fetch --anonymous` runs offline for it.
 
 The `keygen`, public-key upload, `open` and `fetch --anonymous` steps carry the
 same trust condition as the `private-sources` gate: the event, fork and bot
-checks (and `needs: gate` and `FROM_A_PUSH` in `release.yml`), rendered from
+checks, named exactly: the head repository is this repository, and `github.actor` and
+`github.event.pull_request.user.login` both do not end in `[bot]` (and `needs: gate` and `FROM_A_PUSH` in `release.yml`), rendered from
 one shared expression. When the condition is false, `private-sources` is
 skipped, no copy will exist, and the job must not wait for one: it skips those
-steps and takes today's tokenless path, `cargo fetch --locked --offline`,
-which can still succeed for a root with no private dependency. The gate also
+steps and takes today's tokenless path: the privacy-gated restores, then
+`cargo fetch --locked --offline`, which can still succeed for a root with no private dependency. The gate also
 needs the job to be in the recipient set, which a running consumer always is,
 because it is selected by the plan, so no separate recipient-set term is added
 to the consumer condition.
 
-The privacy-gated Sources restore passes on a push, a schedule, a manual run, a
-same-repository pull request whose author is not a bot, and a merge queue
-entry, and only while `private=true`; it skips a pull request from a fork and a
-pull request opened or pushed by a bot, the conditions that withhold the
-token. The tokenless fallback therefore restores Sources only where the
-restore's own gate passes and the trust condition failed for another reason (a
-merge queue entry that `private-token-allowed` refused, or a `release.yml` run
-not from a push); on a fork or bot pull request it restores nothing private and
-builds only what the non-private caches and the network provide.
+The privacy-gated Sources restore carries `private=true` and
+`token_allowed(private-check)` (`repository_conditions` adds it to every
+cache restore). It passes on a push, a schedule, a manual run and a
+`workflow_run`; on a same-repository pull request whose `github.actor` and
+pull request user login both do not end in `[bot]`; and on a merge queue entry
+only when `private-token-allowed` allowed it. It skips a fork pull request, a
+bot's pull request and a refused merge queue entry. A compiling job therefore
+keeps the `private-token-allowed` step on `merge_group` (it creates no token
+and reads only `GITHUB_TOKEN`), because the restore's condition reads it. The
+tokenless fallback is one sequence everywhere in this document: the
+privacy-gated restores, then `cargo fetch --locked --offline`. On a fork pull
+request, a bot's pull request and a refused merge queue entry the restores are
+skipped, so nothing private is restored and the job builds only what the
+non-private caches and the network provide.
+
+Token skip. Each token is skipped only when everything it covers hit. The
+sources token is skipped (`private_steps::unless_hit`) only when every cached
+root hit; one missing root mints it. The asset token is skipped only when every
+asset hit (`release_asset_steps` `any_miss`); one missing asset mints it. The
+two tokens are independent.
 
 The fetch runs `cargo fetch --locked` online with the guarded
 environment of today's fetch and no token: crates.io sources come from the
