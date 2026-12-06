@@ -12,6 +12,7 @@ use rustix::fs::{FlockOperation, flock};
 
 use super::cache::{CacheOwner, MARKER, owner_hash};
 use super::incoming::Upload;
+use super::layout::owner_lock_name;
 use super::publish::{Target, publish};
 use super::tests::{BRANCH, Fixture, failed, published, version};
 use super::tests_entry::{BOUND, scope_name};
@@ -39,7 +40,7 @@ fn prepared_of(fixture: &Fixture, size: usize) -> Result<(Arc<Upload>, File, Tar
     Ok((upload, data, target))
 }
 
-fn open_lock(fixture: &Fixture, name: &str) -> Result<File> {
+pub(super) fn open_lock(fixture: &Fixture, name: &str) -> Result<File> {
     let locks = fixture.root().join("locks");
     fs::create_dir_all(&locks)?;
     Ok(OpenOptions::new()
@@ -100,13 +101,13 @@ async fn a_publish_abandoned_while_it_evicted_leaves_every_listed_entry() -> Res
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_publish_abandoned_while_it_waited_for_the_store_lock_evicts_nothing() -> Result<()> {
+async fn a_publish_abandoned_while_it_waited_for_the_owner_lock_evicts_nothing() -> Result<()> {
     let fixture = Fixture::with(BRANCH, |broker| broker.with_budget(BUDGET))?;
     let response = fixture.upload("k-old", &[b'x'; ENTRY]).await;
     assert!(published(&response), "{response:?}");
     let (upload, data, target) = prepared(&fixture)?;
     let abandoned = AtomicBool::new(false);
-    let store = open_lock(&fixture, "store")?;
+    let store = open_lock(&fixture, &owner_lock_name(&target.owner))?;
     flock(&store, FlockOperation::NonBlockingLockExclusive)?;
     let scope = open_lock(&fixture, &scope_name(&fixture)?)?;
     let response = std::thread::scope(|threads| {

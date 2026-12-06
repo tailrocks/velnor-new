@@ -96,6 +96,7 @@ pub mod ties;
 pub mod time;
 pub mod timings;
 pub mod tools_discard;
+mod tools_home;
 pub mod tools_local;
 pub mod tools_verify;
 pub mod tools_verify_step;
