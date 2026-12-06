@@ -121,6 +121,7 @@ fn build(
                 helper,
                 mbx,
                 tools,
+                runner,
             },
         ),
         ..behind_the_gate(build_id(&binary.package, platform), binary, Vec::new())
@@ -140,6 +141,7 @@ pub(crate) fn build_steps(
         helper,
         mbx,
         tools,
+        runner,
     } = context;
     let triple = platform.triple(binary.libc);
     let suffix = platform.file_suffix();
@@ -154,7 +156,7 @@ pub(crate) fn build_steps(
         |name| format!("--profile {name}"),
     );
     let zigbuild = binary.build_path(platform) == BuildPath::Zigbuild;
-    let requests = tools.build_requests(zigbuild);
+    let requests = tools.build_requests(zigbuild, runner);
     let packaging = packaging_steps(
         binary,
         platform,
@@ -205,7 +207,7 @@ pub(crate) fn build_steps(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
                     "{} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
-                    cargo(tools, zigbuild),
+                    cargo(tools, zigbuild, runner),
                     selection(binary)
                 ),
             )

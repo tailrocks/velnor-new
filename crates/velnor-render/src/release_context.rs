@@ -19,6 +19,7 @@ pub(crate) struct BuildContext<'a> {
     pub(crate) helper: &'a HelperRelease,
     pub(crate) mbx: bool,
     pub(crate) tools: &'a BuildTools,
+    pub(crate) runner: &'a str,
 }
 
 pub(crate) fn package_tag(binary: &BinaryPlan) -> String {

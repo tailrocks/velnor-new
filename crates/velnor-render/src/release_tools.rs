@@ -52,7 +52,7 @@ pub(crate) fn exec(requests: &[&str], command: &str) -> String {
     format!("mise {ISOLATION} exec {} -- {command}", words(requests))
 }
 
-pub(crate) fn cargo(tools: &BuildTools, zigbuild: bool) -> String {
+pub(crate) fn cargo(tools: &BuildTools, zigbuild: bool, runner: &str) -> String {
     let subcommand = if zigbuild {
         ReleaseCargo::Zigbuild
     } else {
@@ -60,7 +60,7 @@ pub(crate) fn cargo(tools: &BuildTools, zigbuild: bool) -> String {
     }
     .subcommand();
     exec(
-        &tools.build_requests(zigbuild),
+        &tools.build_requests(zigbuild, runner),
         &format!("cargo {subcommand}"),
     )
 }

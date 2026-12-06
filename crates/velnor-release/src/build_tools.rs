@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use toml::{Table, Value};
+use velnor_model::MisePlatform;
 
 use crate::error::ReleaseError;
 use crate::plan::ReleasePlan;
@@ -11,10 +12,32 @@ const RUST_KEYS: &[&str] = &["rust", "core:rust"];
 const MBX_KEY: &str = "mr-boxington";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+struct Request {
+    text: String,
+    os: Option<Vec<String>>,
+}
+
+impl Request {
+    fn unfiltered(text: String) -> Self {
+        Self { text, os: None }
+    }
+
+    fn applies_on(&self, runner: &str) -> bool {
+        match (&self.os, MisePlatform::runner(runner)) {
+            (None, _) => true,
+            (Some(filters), Some(platform)) => {
+                filters.iter().any(|filter| platform.matches(filter))
+            }
+            (Some(_), None) => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildTools {
     rust: String,
     mbx: Option<String>,
-    zigbuild: Option<Vec<String>>,
+    zigbuild: Option<Vec<Request>>,
 }
 
 impl BuildTools {
@@ -26,13 +49,13 @@ impl BuildTools {
     }
 
     #[must_use]
-    pub fn build_requests(&self, zigbuild: bool) -> Vec<&str> {
+    pub fn build_requests(&self, zigbuild: bool, runner: &str) -> Vec<&str> {
         let zig = self
             .zigbuild
             .iter()
             .flatten()
-            .map(String::as_str)
-            .filter(|_| zigbuild);
+            .filter(|request| zigbuild && request.applies_on(runner))
+            .map(|request| request.text.as_str());
         self.cargo_requests().into_iter().chain(zig).collect()
     }
 }
@@ -80,14 +103,35 @@ fn version<'a>(value: &'a Value, tool: &str) -> Result<&'a str, ReleaseError> {
     }
 }
 
-fn versions<'a>(value: &'a Value, tool: &str) -> Result<Vec<&'a str>, ReleaseError> {
-    match value {
-        Value::Array(items) if !items.is_empty() => items
-            .iter()
-            .map(|item| exact(item.as_str().ok_or_else(|| not_pinned(tool))?, tool))
-            .collect(),
-        other => version(other, tool).map(|found| vec![found]),
-    }
+fn filters(value: &Value, tool: &str) -> Result<Option<Vec<String>>, ReleaseError> {
+    let Some(os) = value.as_table().and_then(|table| table.get("os")) else {
+        return Ok(None);
+    };
+    os.as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+        })
+        .map(Some)
+        .ok_or_else(|| not_pinned(tool))
+}
+
+fn requests(key: &str, value: &Value, tool: &str) -> Result<Vec<Request>, ReleaseError> {
+    let items: Vec<&Value> = match value {
+        Value::Array(items) if !items.is_empty() => items.iter().collect(),
+        other => vec![other],
+    };
+    items
+        .into_iter()
+        .map(|item| {
+            Ok(Request {
+                text: format!("{key}@{}", version(item, tool)?),
+                os: filters(item, tool)?,
+            })
+        })
+        .collect()
 }
 
 fn workflow(value: &Value) -> Option<&str> {
@@ -116,23 +160,18 @@ fn mbx_request(tables: &[Table]) -> Result<String, ReleaseError> {
     Ok(format!("{MBX_KEY}{option}@{version}"))
 }
 
-fn top_level_zigbuild(tables: &[Table]) -> Result<Vec<String>, ReleaseError> {
+fn top_level_zigbuild(tables: &[Table]) -> Result<Vec<Request>, ReleaseError> {
     let keys: Vec<&str> = tables
         .iter()
         .filter_map(|table| table.get("tools")?.as_table())
         .flat_map(|tools| tools.keys().map(String::as_str))
         .collect();
-    let mut requests = Vec::new();
+    let mut found = Vec::new();
     for tool in ZIGBUILD_TOOLS {
         let key = accepted_tool_key(tool, keys.iter().copied()).map_err(|_| not_pinned(tool))?;
-        let value = entry(tables, &[key], tool)?;
-        requests.extend(
-            versions(value, tool)?
-                .into_iter()
-                .map(|found| format!("{key}@{found}")),
-        );
+        found.extend(requests(key, entry(tables, &[key], tool)?, tool)?);
     }
-    Ok(requests)
+    Ok(found)
 }
 
 impl ReleasePlan {
@@ -150,7 +189,7 @@ impl ReleasePlan {
                 selected
                     .tools
                     .iter()
-                    .map(|tool| format!("{}@{}", tool.key, tool.version))
+                    .map(|tool| Request::unfiltered(format!("{}@{}", tool.key, tool.version)))
                     .collect(),
             ),
             (None, false) => Some(top_level_zigbuild(&tables)?),
