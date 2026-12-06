@@ -76,7 +76,7 @@ fn no_key_family_carries_the_run_attempt() -> TestResult {
             host: Host,
             lane: root.clone(),
             scope: BaseScope::Shared,
-            registry: SourcesRegistry::Unmirrored,
+            registry: SourcesRegistry::Primary,
         },
         CacheKey::Target {
             job: JobId::new("rust")?,

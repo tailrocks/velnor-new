@@ -19,7 +19,7 @@ fn scoped(family: &str) -> CacheKey {
             host: Host,
             lane: cache_root("Cargo.toml"),
             scope,
-            registry: SourcesRegistry::Unmirrored,
+            registry: SourcesRegistry::Primary,
         },
         _ => CacheKey::Target {
             job: JobId::new("rust-test").unwrap_or_else(|e| unreachable!("{e}")),

@@ -388,8 +388,7 @@ pub(crate) fn mirror_step_on(facts: &RepoFacts, runner: &RunnerLabel) -> Option<
 
 pub(crate) fn sources_registry(facts: &RepoFacts, runner: &RunnerLabel) -> SourcesRegistry {
     match facts.config.crates_mirror.as_ref() {
-        None => SourcesRegistry::Unmirrored,
-        Some(mirror) if mirror.runner == *runner => SourcesRegistry::Mirror,
-        Some(_) => SourcesRegistry::Direct,
+        Some(mirror) if mirror.runner != *runner => SourcesRegistry::Direct,
+        _ => SourcesRegistry::Primary,
     }
 }

@@ -17,7 +17,7 @@ pub(crate) fn entry(id: u64, family: &str, age: i64) -> CacheEntry {
                 host: Host,
                 lane: cache_root("Cargo.toml"),
                 scope: BaseScope::Shared,
-                registry: SourcesRegistry::Unmirrored,
+                registry: SourcesRegistry::Primary,
             },
             id,
         ),

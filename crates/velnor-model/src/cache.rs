@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::cache_layout::{DIRECT_SOURCES_OWNER, SHARED_SOURCES_OWNER};
 use crate::ids::{JobId, RepoPath, RootSlug};
 
 const CARGO_LOCK: RepoPath = RepoPath::from_static("Cargo.lock");
@@ -122,20 +123,16 @@ pub enum BaseScope {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SourcesRegistry {
     #[default]
-    Unmirrored,
-    Mirror,
+    Primary,
     Direct,
 }
 
 impl SourcesRegistry {
-    pub const SEGMENTS: [&'static str; 2] = ["mirror", "direct"];
-
     #[must_use]
-    pub const fn segment(self) -> Option<&'static str> {
+    pub const fn owner(self) -> &'static str {
         match self {
-            Self::Unmirrored => None,
-            Self::Mirror => Some("mirror"),
-            Self::Direct => Some("direct"),
+            Self::Primary => SHARED_SOURCES_OWNER,
+            Self::Direct => DIRECT_SOURCES_OWNER,
         }
     }
 }

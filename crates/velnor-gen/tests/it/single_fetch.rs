@@ -257,7 +257,7 @@ fn render_fetch(manifests: Vec<RepoPath>) -> Result<String, Box<dyn std::error::
                     host: Host,
                     lane: root,
                     scope: BaseScope::Shared,
-                    registry: SourcesRegistry::Unmirrored,
+                    registry: SourcesRegistry::Primary,
                 })),
             ],
         }],

@@ -39,8 +39,8 @@ fn a_lane_on_a_runner_that_bypasses_the_mirror_restores_and_saves_its_own_source
     let jobs = jobs(&format!("{MIRRORED}{HOSTED_LANE}"))?;
     let primary = restored_key(&jobs["rust-root"])?;
     let lane = restored_key(&jobs[LANE])?;
-    assert!(primary.contains("-all.roots-mirror-"), "{primary}");
-    assert!(lane.contains("-all.roots-direct-"), "{lane}");
+    assert!(primary.contains("-all.roots-${{ steps.sources_locks"), "{primary}");
+    assert!(lane.contains("-all.roots.direct-"), "{lane}");
     for job in [&jobs["rust-root"], &jobs[LANE]] {
         assert!(step(job, "Save the sources cache").is_some(), "{job}");
         assert!(step(job, "Fetch the sources of every root").is_some(), "{job}");
@@ -48,7 +48,7 @@ fn a_lane_on_a_runner_that_bypasses_the_mirror_restores_and_saves_its_own_source
     let restore = &step(&jobs[LANE], "Restore the sources cache").ok_or("no restore")?["with"];
     assert_eq!(
         restore["restore-keys"].as_str(),
-        Some("velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-direct-")
+        Some("velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots.direct-")
     );
     Ok(())
 }
@@ -58,7 +58,7 @@ fn a_repository_without_a_mirror_keeps_one_sources_key_in_every_lane() -> TestRe
     let jobs = jobs(HOSTED_LANE)?;
     let primary = restored_key(&jobs["rust-root"])?;
     assert_eq!(primary, restored_key(&jobs[LANE])?);
-    assert!(!primary.contains("mirror") && !primary.contains("direct"), "{primary}");
+    assert!(!primary.contains("direct"), "{primary}");
     assert!(step(&jobs[LANE], "Save the sources cache").is_none());
     Ok(())
 }
@@ -73,11 +73,22 @@ fn the_sources_keys_of_the_mirror_and_the_direct_registry_differ() -> TestResult
             registry,
         }))
     };
-    let mirror = key(SourcesRegistry::Mirror)?;
+    let mirror = key(SourcesRegistry::Primary)?;
     let direct = key(SourcesRegistry::Direct)?;
     assert_ne!(mirror.key, direct.key);
     for (own, other) in [(&mirror, &direct), (&direct, &mirror)] {
         assert!(own.restore_keys.iter().all(|prefix| !other.key.starts_with(prefix)));
     }
     Ok(())
+}
+
+#[test]
+fn the_cache_budget_classifies_the_direct_sources_key_as_sources() {
+    let lock = "a".repeat(64);
+    for owner in ["all.roots", "all.roots.direct"] {
+        assert_eq!(
+            velnor_rust::cache_family(&format!("velnor-src-Linux-X64-{owner}-{lock}")),
+            velnor_rust::CacheFamily::Sources
+        );
+    }
 }

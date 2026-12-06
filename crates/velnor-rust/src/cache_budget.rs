@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_cache_rules::DEFAULT_CACHE_BUDGET_BYTES;
 use velnor_model::{
-    PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, SHARED_SOURCES_OWNER, SourcesRegistry,
+    DIRECT_SOURCES_OWNER, PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, SHARED_SOURCES_OWNER,
 };
 
 pub type CacheId = u64;
@@ -152,7 +152,7 @@ fn classify(key: &str) -> Option<(CacheFamily, &str)> {
     }
     if let Some((rest, private)) = base_tag(key, "src", PRIVATE_SOURCES_TAG) {
         let (group, lock) = rest.rsplit_once('-')?;
-        let (platform, root) = without_registry(group).rsplit_once('-')?;
+        let (platform, root) = group.rsplit_once('-')?;
         return (hex(lock, 64) && host(platform) && !root.is_empty())
             .then_some((CacheFamily::Sources, scoped(key, rest, group, private)));
     }
@@ -193,13 +193,6 @@ fn classify(key: &str) -> Option<(CacheFamily, &str)> {
         .then_some((family, scoped(key, whole, group, private)))
 }
 
-fn without_registry(group: &str) -> &str {
-    SourcesRegistry::SEGMENTS
-        .iter()
-        .find_map(|segment| group.strip_suffix(segment)?.strip_suffix('-'))
-        .unwrap_or(group)
-}
-
 fn retired_sources(key: &str) -> bool {
     classify(key).is_some_and(|(family, group)| {
         let group = group
@@ -207,10 +200,14 @@ fn retired_sources(key: &str) -> bool {
             .and_then(|group| group.strip_prefix('-'))
             .unwrap_or(group);
         family == CacheFamily::Sources
-            && !without_registry(group)
-                .strip_suffix(SHARED_SOURCES_OWNER)
-                .and_then(|platform| platform.strip_suffix('-'))
-                .is_some_and(host)
+            && ![SHARED_SOURCES_OWNER, DIRECT_SOURCES_OWNER]
+                .iter()
+                .any(|owner| {
+                    group
+                        .strip_suffix(owner)
+                        .and_then(|platform| platform.strip_suffix('-'))
+                        .is_some_and(host)
+                })
     })
 }
 

@@ -9,6 +9,7 @@ pub const LOCK_OUTPUT_PREFIX: &str = "lock_";
 pub const RUNNER_OS_MAX_LENGTH: usize = "Windows".len();
 pub const RUNNER_ARCH_MAX_LENGTH: usize = "ARM64".len();
 pub const SHARED_SOURCES_OWNER: &str = "all.roots";
+pub const DIRECT_SOURCES_OWNER: &str = "all.roots.direct";
 pub const PRIVATE_SOURCES_TAG: &str = "private-src";
 pub const PRIVATE_TARGET_TAG: &str = "private-tgt";
 
@@ -98,22 +99,16 @@ impl CacheKey {
                 }
                 (segments, &[])
             }
-            Self::Sources { registry, .. } => {
-                let mut segments = vec![
+            Self::Sources { registry, .. } => (
+                vec![
                     Text("velnor".into()),
                     Text(self.tag().into()),
                     Host,
-                    Text(SHARED_SOURCES_OWNER.into()),
-                ];
-                let fallback: &'static [usize] = if let Some(registry) = registry.segment() {
-                    segments.push(Text(registry.into()));
-                    &[5]
-                } else {
-                    &[4]
-                };
-                segments.push(SourcesLocks);
-                (segments, fallback)
-            }
+                    Text(registry.owner().into()),
+                    SourcesLocks,
+                ],
+                &[4],
+            ),
             Self::Target { job, root, .. } => (
                 vec![
                     Text("velnor".into()),
