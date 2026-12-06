@@ -68,3 +68,31 @@ fn mise_action_takes_the_runner_temp_directory_as_an_expression() -> Result<()> 
     assert_eq!(world.mise_calls(), Vec::<String>::new());
     Ok(())
 }
+
+#[test]
+fn mise_action_executable_only_mode_keeps_the_store_rust_homes_and_a_writable_shims_dir()
+-> Result<()> {
+    let world = World::new()?;
+    world.install_mise()?;
+    world.init_workspace(true)?;
+    let mut job = job_fixture("mise_action_ok");
+    for name in ["install", "env", "export_path", "add_shims_to_path"] {
+        job = world.with_input(&job, name, "false")?;
+    }
+    job = world.with_input(&job, "working_directory", &world.temp().to_string_lossy())?;
+    let job = world.with_final_script(
+        &job,
+        "echo \"cargo=$MISE_CARGO_HOME\"; echo \"rustup=$MISE_RUSTUP_HOME\"; echo \"shims=$MISE_SHIMS_DIR\"",
+    )?;
+    let ran = world.run(&job, &[])?;
+    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    let tools = format!("{}/tools", world.store.display());
+    for want in [
+        format!("cargo={tools}/cargo"),
+        format!("rustup={tools}/rustup"),
+        format!("shims={}/mise-shims", world.temp().display()),
+    ] {
+        assert!(ran.has_line(&want), "{want}\n{}", ran.stdout);
+    }
+    Ok(())
+}
