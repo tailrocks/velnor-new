@@ -269,6 +269,7 @@ mod tools_verify_bounds;
 mod tools_verify_notice;
 mod tools_verify_proxies;
 mod tools_verify_symlink;
+mod tools_verify_unreadable;
 mod trusted_event_parity;
 mod trusted_roots;
 mod unit_test_targets;
