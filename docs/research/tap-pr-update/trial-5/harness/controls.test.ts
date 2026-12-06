@@ -48,6 +48,25 @@ describe("the rule-suite wait never passes on an unreadable listing", () => {
   }
 });
 
+describe("an unreadable negative-control list never reaches the administrator merge", () => {
+  test("an unreadable workflow-runs list fails lists_readable and blocks the merge", async () => {
+    const lab = fakeEnv(route([(call) => call.tag === "neg.runs", { exit_code: 1, stdout: { message: "Server Error" } }], ...negativeRoutes({}), [(call) => call.kind === "run", { stdout: "" }]));
+    const waits: WaitRecord[] = [];
+    const result = await makeControls(lab.env, makeDispatch(lab.env)).negativeControl("owned", waits);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.lists_readable!.value).toBe(false);
+    expect(result.predicates.lists_readable!.inputs).toContain("neg.runs exited 1");
+    expect(lab.calls.filter((call) => call.kind === "run" && call.argv.includes("merge"))).toEqual([]);
+  });
+
+  test("an unreadable rule-suite listing ends the suite wait expired and names the listing", async () => {
+    const lab = fakeEnv(route([(call) => /rule-suites\?ref=/.test(call.endpoint), { exit_code: 1, stdout: { message: "Server Error" } }]));
+    const wait = await makeControls(lab.env, makeDispatch(lab.env)).suiteWait("direct-owner", "direct.suites-owner", "direct.suite-owner", "a".repeat(40), "b".repeat(40));
+    expect(wait.outcome).toBe("expired");
+    expect((wait as WaitRecord & { last_unreadable?: string }).last_unreadable).toBe("poll.direct-owner.suites exited 1");
+  });
+});
+
 describe("negative control admin merge", () => {
   test("merges with --match-head-commit set to the local commit when the pull request head is that commit", async () => {
     const { result, merges, lab } = await runNegative();

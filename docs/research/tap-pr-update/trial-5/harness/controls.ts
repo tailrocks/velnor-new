@@ -1,12 +1,12 @@
 import { join } from "node:path";
-import { J, latest, pred, requiredGreen } from "./evaluate.ts";
+import { J, latest, listOf, listed, pred, readKeyed, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation } from "./evaluate-controls.ts";
 import { approvalRequest, approvedPhaseProbe, phaseWindowProbe, refInventory, suiteProbe } from "./decisions.ts";
 import { fail } from "./report.ts";
 import type { MResult } from "./report.ts";
 import { runOwned } from "./owned.ts";
-import { BASE_BRANCH, GIT_FLAGS, OWNER_EMAIL, OWNER_NAME, PHASE_SECONDS, REPO, SAMPLE_INTERVAL_SECONDS, flatten, flattenKey, isSha, obj, parse, runUntilFailure, str } from "./lib.ts";
+import { BASE_BRANCH, GIT_FLAGS, OWNER_EMAIL, OWNER_NAME, PHASE_SECONDS, REPO, SAMPLE_INTERVAL_SECONDS, isSha, obj, parse, runUntilFailure, str } from "./lib.ts";
 import type { CommandRecord, GitStep, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -114,7 +114,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     await list(`${prefix}.check-runs`, repoPath(`commits/${head}/check-runs?per_page=100`));
     await api(`${prefix}.head-commit`, repoPath(`commits/${head}`));
     const cmds = readLog("owned");
-    return { green: requiredGreen(flattenKey(J(cmds, `${prefix}.check-runs`), "check_runs"), flattenKey(J(cmds, `${prefix}.runs`), "workflow_runs"), head) };
+    return { green: requiredGreen(listed(readKeyed(cmds, `${prefix}.check-runs`, "check_runs"), []), listed(readKeyed(cmds, `${prefix}.runs`, "workflow_runs"), []), head) };
   }
 
   async function mOwned(): Promise<MResult> {
@@ -185,7 +185,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     await list("neg.runs", repoPath(`actions/runs?event=pull_request&head_sha=${head}&per_page=100`));
     await list("neg.check-runs", repoPath(`commits/${head}/check-runs?per_page=100`));
     await api("neg.head-commit", repoPath(`commits/${head}`));
-    const workflowRuns = flattenKey(J(readLog(log), "neg.runs"), "workflow_runs").filter((entry) => entry.head_sha === head);
+    const workflowRuns = listed(readKeyed(readLog(log), "neg.runs", "workflow_runs"), []).filter((entry) => entry.head_sha === head);
     for (const [name, tag] of [["Tap experiment check", "neg.jobs-check"], ["Tap experiment other", "neg.jobs-other"]] as const) {
       const latestRun = workflowRuns.filter((entry) => entry.name === name).sort((a, b) => Number(a.id) - Number(b.id)).at(-1);
       if (latestRun !== undefined) await list(tag, repoPath(`actions/runs/${String(latestRun.id)}/jobs?per_page=100`));
@@ -241,7 +241,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
       measures: "seconds until the rule-suite listing for refs/heads/tap-experiment shows a suite with the exact before and attempted SHA; GitHub propagation, not queueing",
       intervalMs: 10_000,
       bound: "reporting",
-      probe: async () => suiteProbe(flatten(parse(await list(`poll.${name}.suites`, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`), { log: "polls" }))).map(obj), before, after),
+      probe: async () => suiteProbe(listOf(await list(`poll.${name}.suites`, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`), { log: "polls" })), before, after),
     });
     await list(listingTag, repoPath(`rulesets/rule-suites?ref=refs/heads/${BASE_BRANCH}&per_page=100`));
     if (result.value !== null) await api(detailTag, repoPath(`rulesets/rule-suites/${result.value}`));

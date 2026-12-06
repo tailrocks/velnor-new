@@ -25,6 +25,10 @@ export function fail(reason: string, observed: Obj): MResult {
   return { status: "fail", reason, observed: { ...observed, predicates: { measurement_complete: completion([reason]) } as unknown as Json }, failed_predicates: ["measurement_complete"] };
 }
 
+function expiredLabel(name: string, boundSeconds: Json | undefined, lastUnreadable: Json | undefined): string {
+  return `${name} (${String(boundSeconds)} seconds)${typeof lastUnreadable === "string" ? `, last poll unreadable: ${lastUnreadable}` : ""}`;
+}
+
 export function stripWait(entry: Obj): Obj {
   const { wait: _wait, log_wait: _logWait, ...rest } = entry;
   return rest;
@@ -39,7 +43,7 @@ export function finish(reason: string, planned: Predicates, waits: WaitRecord[],
   if (failed.length === 0 && expired.length === 0 && allTrue(predicates)) return { status: "pass", observed };
   const parts: string[] = [];
   if (failed.length > 0) parts.push(`${reason}: ${failed.join(", ")}`);
-  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => `${wait.name} (${wait.bound_seconds} seconds)`).join(", ")}`);
+  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => expiredLabel(wait.name, wait.bound_seconds, wait.last_unreadable)).join(", ")}`);
   return { status: "fail", reason: parts.join("; "), observed, failed_predicates: failed };
 }
 
@@ -74,7 +78,7 @@ export function expiredDispatchWaits(dispatchFile: MeasurementFile | undefined):
     if (owner === null) continue;
     for (const wait of [obj(entry.wait), obj(entry.log_wait)]) {
       if (wait.outcome !== "expired") continue;
-      const expired: Json = { name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json };
+      const expired: Json = { name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json, ...(wait.last_unreadable === undefined ? {} : { last_unreadable: wait.last_unreadable as Json }) };
       (byMeasurement[owner] ??= []).push(expired);
       (byMeasurement[2] ??= []).push(expired);
     }
@@ -89,13 +93,13 @@ function entryOf(number: number, files: MeasurementFile[], dispatchExpired: Json
     arr(file.observed?.waits)
       .map(obj)
       .filter((wait) => wait.outcome === "expired")
-      .map((wait): Json => ({ name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json })),
+      .map((wait): Json => ({ name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json, ...(wait.last_unreadable === undefined ? {} : { last_unreadable: wait.last_unreadable as Json }) })),
   )];
   const status = failedFiles.length > 0 || dispatchExpired.length > 0 ? "fail" : files.some((file) => file.status === "not_run") ? "not_run" : "pass";
   const reasons = files.filter((file) => file.status !== "pass").map((file) => str(file.reason));
   const parts: string[] = [];
   if (failedPredicates.length > 0) parts.push(`failed predicates: ${failedPredicates.join(", ")}`);
-  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => `${str(obj(wait).name)} (${String(obj(wait).bound_seconds)} seconds)`).join(", ")}`);
+  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => expiredLabel(str(obj(wait).name), obj(wait).bound_seconds, obj(wait).last_unreadable)).join(", ")}`);
   if (status === "fail" && parts.length === 0) parts.push(reasons.filter((reason) => reason !== "").join("; "));
   return {
     name: MEASUREMENT_NAMES[number] ?? "",

@@ -1,12 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { logProbe, recoveredProbe, watchdogProbe, bothCleanProbe, checksProbe, confirmTerminal, createBaseBranch, nextStop, refInventory, disabledProbe, dispatchProbe, mergedProbe, mergeProbe, sameWorkflow, phaseWindowProbe, approvalRequest, approvedPhaseProbe, reviewVisibleProbe, suiteProbe } from "./decisions.ts";
+import type { Read } from "./evaluate.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 const NOW = Date.parse("2026-12-06T01:00:00Z");
 const ago = (seconds: number): string => new Date(NOW - seconds * 1000).toISOString();
 const check = (name: string, app: number, completedSecondsAgo: number | null): Obj => ({ name, app: { id: app }, status: completedSecondsAgo === null ? "in_progress" : "completed", conclusion: completedSecondsAgo === null ? null : "success", completed_at: completedSecondsAgo === null ? null : ago(completedSecondsAgo) });
 const required = (secondsAgo: number | null): Obj[] => [check("Formula checks", 15368, secondsAgo), check("Other required", 15368, secondsAgo), check("DCO", 974774, secondsAgo)];
-const load = (checks: Obj[]) => async (): Promise<Obj[]> => checks;
+const ok = (value: Obj[]): Read<Obj[]> => ({ ok: true, value });
+const unread = (reason: string): Read<Obj[]> => ({ ok: false, reason });
+const load = (checks: Obj[]) => async (): Promise<Read<Obj[]>> => ok(checks);
 
 describe("dispatch run wait decision", () => {
   test("a run is done only when its status is completed", () => {
@@ -29,7 +32,7 @@ describe("merge wait decision", () => {
 
   test("under the queue window the 660 second rule never ends the wait and reads no checks", async () => {
     let loaded = 0;
-    const result = await mergeProbe({ merged: false, state: "open" }, async () => ((loaded += 1), required(5000)), NOW, "queue");
+    const result = await mergeProbe({ merged: false, state: "open" }, async () => ((loaded += 1), ok(required(5000))), NOW, "queue");
     expect(result).toEqual({ done: false, value: false });
     expect(loaded).toBe(0);
   });
@@ -46,7 +49,7 @@ describe("merge wait decision", () => {
     let loaded = 0;
     const result = await mergeProbe({ merged: false, state: "closed" }, async () => {
       loaded += 1;
-      return [];
+      return ok([]);
     }, NOW, "merge_observation");
     expect(result).toEqual({ done: true, value: false, ended_by: "pull request closed without a merge" });
     expect(loaded).toBe(0);
@@ -55,14 +58,14 @@ describe("merge wait decision", () => {
 
 describe("required checks wait decision", () => {
   test("all three completed ends the wait, one in progress does not", () => {
-    expect(checksProbe(required(10), null).done).toBe(true);
-    expect(checksProbe([...required(10).slice(0, 2), check("DCO", 974774, null)], null).done).toBe(false);
+    expect(checksProbe(ok(required(10)), null).done).toBe(true);
+    expect(checksProbe(ok([...required(10).slice(0, 2), check("DCO", 974774, null)]), null).done).toBe(false);
   });
 
   test("a named check ends the wait once every run of that name completed", () => {
-    expect(checksProbe([check("Other required", 15368, 5)], "Other required").done).toBe(true);
-    expect(checksProbe([check("Other required", 15368, null)], "Other required").done).toBe(false);
-    expect(checksProbe([], "Other required").done).toBe(false);
+    expect(checksProbe(ok([check("Other required", 15368, 5)]), "Other required").done).toBe(true);
+    expect(checksProbe(ok([check("Other required", 15368, null)]), "Other required").done).toBe(false);
+    expect(checksProbe(ok([]), "Other required").done).toBe(false);
   });
 });
 
@@ -108,10 +111,10 @@ describe("review visibility decision", () => {
   const head = "a".repeat(40);
   const review = (state: string, commit: string): Obj => ({ user: { login: "donbeave" }, state, commit_id: commit });
   test("the wait ends when the owner's review in the wanted state on the wanted head is listed", () => {
-    expect(reviewVisibleProbe([review("APPROVED", head)], head, "APPROVED").done).toBe(true);
-    expect(reviewVisibleProbe([review("APPROVED", head)], head, "DISMISSED").done).toBe(false);
-    expect(reviewVisibleProbe([review("APPROVED", "b".repeat(40))], head, "APPROVED").done).toBe(false);
-    expect(reviewVisibleProbe([], head, "APPROVED").done).toBe(false);
+    expect(reviewVisibleProbe(ok([review("APPROVED", head)]), head, "APPROVED").done).toBe(true);
+    expect(reviewVisibleProbe(ok([review("APPROVED", head)]), head, "DISMISSED").done).toBe(false);
+    expect(reviewVisibleProbe(ok([review("APPROVED", "b".repeat(40))]), head, "APPROVED").done).toBe(false);
+    expect(reviewVisibleProbe(ok([]), head, "APPROVED").done).toBe(false);
   });
 });
 
@@ -339,7 +342,19 @@ describe("cancellation confirmation", () => {
 describe("rule suite decision", () => {
   const suites = [{ id: 1, ref: "refs/heads/tap-experiment", before_sha: "b", after_sha: "a" }];
   test("the wait ends when a suite matches the exact ref, before and after SHA", () => {
-    expect(suiteProbe(suites, "b", "a").value).toBe(1);
-    expect(suiteProbe(suites, "b", "other").done).toBe(false);
+    expect(suiteProbe(ok(suites), "b", "a").value).toBe(1);
+    expect(suiteProbe(ok(suites), "b", "other").done).toBe(false);
+  });
+});
+
+describe("a decision over an unreadable list never ends the wait and names the list", () => {
+  const head = "a".repeat(40);
+  test("each list-reading decision keeps the wait open with the reason", async () => {
+    const reason = "poll.x.checks exited 1";
+    expect(checksProbe(unread(reason), null)).toEqual({ done: false, value: null, unreadable: reason });
+    expect(checksProbe(unread(reason), "Other required")).toEqual({ done: false, value: null, unreadable: reason });
+    expect(reviewVisibleProbe(unread(reason), head, "APPROVED")).toEqual({ done: false, value: null, unreadable: reason });
+    expect(suiteProbe(unread(reason), "b", "a")).toEqual({ done: false, value: null, unreadable: reason });
+    expect(await mergeProbe({ merged: false, state: "open" }, async () => unread(reason), NOW, "merge_observation")).toEqual({ done: false, value: false, unreadable: reason });
   });
 });

@@ -173,6 +173,33 @@ describe("the queue-time record reads through the page readers and records what 
   });
 });
 
+describe("a wait whose poll cannot read its list records why it ended", () => {
+  const checkRun = (name: string, app: number): Obj => ({ name, app: { id: app }, status: "completed", conclusion: "success", completed_at: "2026-12-06T00:00:00Z" });
+  const allChecks = [[...[["Formula checks", 15368], ["Other required", 15368], ["DCO", 974774]].map(([name, app]) => checkRun(name as string, app as number))]];
+
+  test("a list that stays unreadable ends the wait expired and names the last unreadable read", async () => {
+    const lab = fakeEnv(route([(call) => call.tag === "poll.x.checks", { exit_code: 1, stdout: { message: "Server Error" } }]));
+    const { wait } = await makeDispatch(lab.env).waitChecks("x", "a".repeat(40), null);
+    expect([wait.outcome, wait.bound]).toEqual(["expired", "queue"]);
+    expect((wait as WaitRecord & { last_unreadable?: string }).last_unreadable).toBe("poll.x.checks exited 1");
+    expect((wait as WaitRecord & { unreadable_polls?: number }).unreadable_polls).toBe(wait.polls);
+  });
+
+  test("a list that is unreadable once and then readable satisfies the wait and records the unreadable poll", async () => {
+    let reads = 0;
+    const lab = fakeEnv(route([(call) => call.tag === "poll.x.checks", () => ((reads += 1), reads === 1 ? { exit_code: 1, stdout: { message: "Server Error" } } : { stdout: [{ check_runs: allChecks[0] }] })]));
+    const { wait } = await makeDispatch(lab.env).waitChecks("x", "a".repeat(40), null);
+    expect(wait.outcome).toBe("satisfied");
+    expect((wait as WaitRecord & { unreadable_polls?: number }).unreadable_polls).toBe(1);
+  });
+
+  test("a readable wait records no unreadable poll", async () => {
+    const lab = fakeEnv(route([(call) => call.tag === "poll.x.checks", { stdout: [{ check_runs: allChecks[0] }] }]));
+    const { wait } = await makeDispatch(lab.env).waitChecks("x", "a".repeat(40), null);
+    expect(Object.keys(wait)).not.toContain("unreadable_polls");
+  });
+});
+
 describe("a measurement concludes through its dispatch waits", () => {
   const passing = { a: pred("r", [], true) };
 

@@ -4,7 +4,7 @@ import { nextStop, recoveredProbe, watchdogProbe, watchdogVerdict } from "./deci
 import type { WatchdogState, WatchdogVerdict } from "./decisions.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { EXPERIMENT_WORKFLOW_PREFIX, SETUP_SHA, WAIT_BOUNDS, arr, flattenKey, now, obj, parse, str } from "./lib.ts";
+import { EXPERIMENT_WORKFLOW_PREFIX, SETUP_SHA, WAIT_BOUNDS, arr, now, obj, parse, str } from "./lib.ts";
 import { keyedPagesOf } from "./evaluate.ts";
 import type { Json, Obj } from "./lib.ts";
 import { commandsIn, repoPath, waitOn } from "./env.ts";

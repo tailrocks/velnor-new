@@ -89,7 +89,7 @@ describe("waitFor call sites", () => {
 
   test("the real approval wait turned into a spread that overrides done is detected", () => {
     const source = read("owned.ts");
-    const mutated = source.replace('return withValue(reviewVisibleProbe(pagesOf(parse(rec)), head1, "APPROVED"), Date.parse(rec.at));', 'return { ...reviewVisibleProbe(pagesOf(parse(rec)), head1, "APPROVED"), done: true, value: Date.parse(rec.at) };');
+    const mutated = source.replace('return withValue(reviewVisibleProbe(listOf(rec), head1, "APPROVED"), Date.parse(rec.at));', 'return { ...reviewVisibleProbe(listOf(rec), head1, "APPROVED"), done: true, value: Date.parse(rec.at) };');
     expect(mutated).not.toBe(source);
     expect(problemsOf(mutated).length).toBe(1);
   });
@@ -185,6 +185,20 @@ describe("real-env.ts is an I/O adapter by structure", () => {
     const mutated = source.replace("print: (text) => console.log(text),", "print: (text) => [1].some((value) => value === 1) && console.log(text),");
     expect(mutated).not.toBe(source);
     expect(adapterShapeProblems(mutated).length).toBeGreaterThan(0);
+  });
+});
+
+describe("no reader turns an unreadable list into an empty one", () => {
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+
+  test("lib.ts exports no flatten reader", () => {
+    expect(transpiler.scan(read("lib.ts")).exports.filter((name) => name.startsWith("flatten"))).toEqual([]);
+  });
+
+  test("evaluate.ts exports its list readers and no silent page flattener", () => {
+    const exports = transpiler.scan(read("evaluate.ts")).exports;
+    for (const name of ["listOf", "keyedPagesOf", "readList", "readKeyed", "listed", "listsReadable"]) expect(exports).toContain(name);
+    expect(exports).not.toContain("pagesOf");
   });
 });
 

@@ -190,6 +190,15 @@ describe("every early stop records measurement_complete", () => {
   });
 });
 
+describe("a wait that polled an unreadable list names it", () => {
+  test("an expired wait with an unreadable last poll puts the reason in the measurement's failure", () => {
+    const expired = { ...wait("fresh:checks", "expired", 21601), last_unreadable: "poll.fresh.checks exited 1", unreadable_polls: 3 };
+    const result = finish("fresh proposal predicate failed", { a: predicate(true) }, [expired], {}, null, null);
+    expect(result.status).toBe("fail");
+    expect(result.reason).toContain("fresh:checks (900 seconds), last poll unreadable: poll.fresh.checks exited 1");
+  });
+});
+
 describe("wait records are not duplicated", () => {
   test("the trial-4 evidence files repeat dispatch waits", () => {
     const files = ["dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json"].filter((name) => existsSync(new URL(name, trial4))).map((name) => raw(name) as unknown as Json);

@@ -1,5 +1,5 @@
 import { approveWhenAllowed, disabledProbe, reviewVisibleProbe, withValue } from "./decisions.ts";
-import { pagesOf } from "./evaluate.ts";
+import { listOf } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { completionOf, evalOwned } from "./evaluate-owned.ts";
 import { SAMPLE_INTERVAL_SECONDS, parse, str, waitFor } from "./lib.ts";
@@ -72,7 +72,7 @@ export async function runOwned(io: OwnedIo): Promise<MResult> {
     clock: io.clock,
     probe: async () => {
       const rec = await io.readReviews(pr);
-      return withValue(reviewVisibleProbe(pagesOf(parse(rec)), head1, "APPROVED"), Date.parse(rec.at));
+      return withValue(reviewVisibleProbe(listOf(rec), head1, "APPROVED"), Date.parse(rec.at));
     },
   });
   waits.push(approved.wait);
@@ -91,7 +91,7 @@ export async function runOwned(io: OwnedIo): Promise<MResult> {
     clock: io.clock,
     probe: async () => {
       const rec = await io.readReviews(pr);
-      return withValue(reviewVisibleProbe(pagesOf(parse(rec)), head1, "DISMISSED"), Date.parse(rec.at));
+      return withValue(reviewVisibleProbe(listOf(rec), head1, "DISMISSED"), Date.parse(rec.at));
     },
   });
   waits.push(dismissed.wait);

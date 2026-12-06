@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy, keyedPagesOf } from "./evaluate.ts";
+import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy, keyedPagesOf, listed } from "./evaluate.ts";
 import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
@@ -18,17 +18,11 @@ export function projectionOf(snapshot: Obj): Json {
 }
 
 function listItems(rec: CommandRecord, unreadable: string[]): Obj[] {
-  const read = listOf(rec);
-  if (read.ok) return read.value;
-  unreadable.push(read.reason);
-  return [];
+  return listed(listOf(rec), unreadable);
 }
 
 function runsOf(rec: CommandRecord, unreadable: string[]): Obj[] {
-  const read = keyedPagesOf(rec, "workflow_runs");
-  if (read.ok) return read.value;
-  unreadable.push(read.reason);
-  return [];
+  return listed(keyedPagesOf(rec, "workflow_runs"), unreadable);
 }
 
 export function makeLab(env: Env) {
