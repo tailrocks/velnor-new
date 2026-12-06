@@ -100,7 +100,7 @@ pub fn select_release<'a>(
         .iter()
         .filter(|release| is_candidate(formula, release))
         .filter_map(|release| Some((formula.tag.version_of(&release.tag_name)?, release)))
-        .max_by_key(|(version, _)| *version)
+        .max_by_key(|(_, release)| release.tag_name.clone())
         .map(|(_, release)| release)
 }
 
