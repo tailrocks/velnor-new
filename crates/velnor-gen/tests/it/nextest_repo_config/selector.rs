@@ -92,8 +92,7 @@ pub(super) fn valid_fallback_config(config: &toml::Table) -> bool {
 }
 
 pub(super) fn fallback_contract_acceptance() -> TestResult {
-    let base = fs::read_to_string(Path::new(ROOT).join(".config/nextest.toml"))?;
-    let parsed: toml::Table = toml::from_str(&base)?;
+    let parsed: toml::Table = toml::from_str(NEXTEST)?;
     assert!(
         approved_timeout_inventory(&parsed),
         "the effective timeout inventory changed"
@@ -103,7 +102,7 @@ pub(super) fn fallback_contract_acceptance() -> TestResult {
         "the fallback is not last and unconditional in each effective profile"
     );
     assert_disjoint_selector_controls(&parsed)?;
-    assert_fallback_shape_controls(&base, &parsed)?;
+    assert_fallback_shape_controls(NEXTEST, &parsed)?;
     assert_invalid_selector_controls(&parsed)?;
     assert_inheritance_control(&parsed)?;
     Ok(())
@@ -244,9 +243,7 @@ fn assert_inheritance_control(parsed: &toml::Table) -> TestResult {
 }
 
 pub(super) fn integration_contract_acceptance() -> TestResult {
-    let mut config: toml::Table = toml::from_str(&fs::read_to_string(
-        Path::new(ROOT).join(".config/nextest.toml"),
-    )?)?;
+    let mut config: toml::Table = toml::from_str(NEXTEST)?;
     assert!(valid_integration_config(&config));
     remove_integration_candidate(&mut config);
     let base = toml::to_string(&config)?;

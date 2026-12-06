@@ -207,13 +207,13 @@ Globs support `**`, `*`, `?`, `[...]`, and `{a,b}`. Packages are exact Cargo
 package names. `complete = true` on a rule states that the named packages'
 rules list all their out-of-directory inputs (see the read scan below).
 
-velnor-new declares its package directories (plus the runner workspace
-manifest) with `complete = true` for
-`velnor-actions-cli`: its repository-policy
-tests read every crate's manifests, sources, and tests in both workspaces (for
-example MSRV parity with `Cargo.toml`). Its other crates
-whose tests read the repository through `CARGO_MANIFEST_DIR` stay forced until
-their inputs are declared.
+velnor-new declares every package whose tests read the repository with
+`complete = true` rules. `complete = true` covers a package's unbounded reads
+and its build script. It never covers a read of a literal path or directory:
+that read is covered only when a glob of a rule naming the package claims it,
+so each such path is listed in a rule of the package that reads it. A package
+without `complete = true` stays forced while it has a build script or a read
+that no rule of the package covers.
 
 ### Read scan (fail-safe)
 
@@ -226,6 +226,8 @@ file and attribute it to its deepest package. Detected reads:
 | `concat!(env!("CARGO_MANIFEST_DIR"), "...")`, anywhere | resolved from the package directory |
 | `#[path = "..."]` | resolved from the file's directory; the target is scanned as part of the package |
 | `read`, `read_to_string`, `read_dir`, `open`, `metadata`, `symlink_metadata`, `canonicalize`, `copy` with a literal starting `..` | resolved from the package directory (Cargo's test and build-script cwd) |
+| a string literal starting `..` that names a tracked file or directory outside the package | resolved from the package directory |
+| a string literal starting `..` that resolves to an ancestor of the package (the repository root, `crates`), with another literal of the same file that names a tracked path under that ancestor | the other literal, resolved from the ancestor (below the root only for a literal containing `/` or `.`) |
 | `CARGO_MANIFEST_DIR` or `current_dir` plus a literal with a `..` component, or `parent()`/`ancestors()`, in one file | unbounded (`manifest_dir_escape`) |
 | an include whose argument is not a literal or manifest-dir `concat!` | unbounded (`include_argument`) |
 
@@ -247,7 +249,8 @@ rule without `complete` adds claims but never silences an unbounded read. Every 
 Limits, by construction of a static scan: a read through a computed path with
 none of these anchors, an environment variable other than `CARGO_MANIFEST_DIR`,
 a spawned process (`git rev-parse --show-toplevel`, a script), a non-Rust file,
-or a macro that expands to a read is invisible, and a declared input is not
+a macro that expands to a read, or a repository root built in one file and
+joined with a literal in another is invisible, and a declared input is not
 verified. These are the residual false negatives that phase 1b's in-job read
 verification closes; `push` and `merge_group` full runs remain the backstop.
 

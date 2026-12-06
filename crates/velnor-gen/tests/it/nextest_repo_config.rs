@@ -63,10 +63,10 @@ const INTEGRATION_FILTER: &str = "package(=velnor-ci) and binary(=it)";
 const INTEGRATION_PLATFORM: &str = "cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))";
 const SLOW_PROFILE_FILTER: &str =
     "test(=audit::bounds::limit_env::a_tree_above_100000_entries_passes_under_the_default_limit)";
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+const NEXTEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.config/nextest.toml"));
+const CI_TESTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/velnor-ci/tests/it");
 fn overrides(profile: &str) -> Result<Vec<toml::Table>, Box<dyn std::error::Error>> {
-    let text = fs::read_to_string(Path::new(ROOT).join(".config/nextest.toml"))?;
-    overrides_in(&toml::from_str(&text)?, profile)
+    overrides_in(&toml::from_str(NEXTEST)?, profile)
 }
 #[rustfmt::skip]
 fn profile_overrides(config: &toml::Table, profile: &str) -> Result<Vec<toml::Table>, Box<dyn std::error::Error>> {
@@ -196,7 +196,7 @@ fn overrides_in(config: &toml::Table, profile: &str) -> Result<Vec<toml::Table>,
 #[rustfmt::skip]
 fn filter(e: &toml::Table) -> &str { e.get("filter").and_then(toml::Value::as_str).unwrap_or("") }
 fn tests_of(file: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let text = fs::read_to_string(Path::new(ROOT).join("crates/velnor-ci/tests/it").join(file))?;
+    let text = fs::read_to_string(Path::new(CI_TESTS).join(file))?;
     let module = file.trim_end_matches(".rs");
     Ok(text
         .lines()

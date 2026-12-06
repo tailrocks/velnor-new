@@ -33,6 +33,7 @@ pub(super) struct SourceRead {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct FileReads {
     pub(super) reads: Vec<SourceRead>,
+    pub(super) literals: Vec<String>,
     pub(super) anchored: bool,
     pub(super) escapes: bool,
 }
@@ -47,6 +48,7 @@ pub(super) fn scan_source(file: &str, package_dir: &str, text: &str) -> FileRead
         targets: Vec::new(),
         anchored: false,
         escapes: false,
+        literals: Vec::new(),
     };
     scan.run();
     FileReads {
@@ -61,6 +63,7 @@ pub(super) fn scan_source(file: &str, package_dir: &str, text: &str) -> FileRead
             .collect(),
         anchored: scan.anchored,
         escapes: scan.escapes,
+        literals: scan.literals,
     }
 }
 
@@ -77,6 +80,7 @@ struct Scan<'a> {
     targets: Vec<(ReadTarget, bool)>,
     anchored: bool,
     escapes: bool,
+    literals: Vec<String>,
 }
 
 impl Scan<'_> {
@@ -138,6 +142,7 @@ impl Scan<'_> {
     }
 
     fn literal(&mut self, body: &str) {
+        self.literals.push(body.to_owned());
         if body == "CARGO_MANIFEST_DIR" {
             self.anchored = true;
         } else if body.split('/').any(|component| component == "..") {

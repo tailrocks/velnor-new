@@ -1,0 +1,204 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
+
+use crate::plan_diff_forced_repo::{Package, Planned, commit, planned, request};
+use crate::plan_diff_repo::git;
+use crate::support::fresh_dir;
+
+const BENIGN_BUILD: &str = "fn main() {}\n";
+const UNBOUNDED_READ: &str = "use std::path::Path;\nfn read() -> Option<String> {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).parent()?;\n    std::fs::read_to_string(root.join(\"notes\")).ok()\n}\n";
+const JOINED_READ: &str = "use std::path::Path;\nfn read() -> String {\n    let path = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../other/data.txt\");\n    std::fs::read_to_string(path).unwrap_or_default()\n}\n";
+const ROOTED_READ: &str = "use std::path::Path;\nfn read() -> String {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../..\");\n    std::fs::read_to_string(root.join(\"shared/config.toml\")).unwrap_or_default()\n}\n";
+const PATH_READ: &str = "const DATA: &str = include_str!(\"../../other/data.txt\");\n";
+
+const CONFIG: &str = r#"[stacks]
+ignore = []
+
+[stacks.rust]
+non_inputs = ["docs/**"]
+
+[[stacks.rust.inputs]]
+globs = ["crates/sealed/**"]
+packages = ["sealed"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/sealed-reader/**"]
+packages = ["sealed-reader"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/strict/**"]
+packages = ["strict"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/listed/**", "crates/other/data.txt"]
+packages = ["listed"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/joined/**"]
+packages = ["joined"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/joined-listed/**", "crates/other/data.txt"]
+packages = ["joined-listed"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/rooted/**"]
+packages = ["rooted"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/rooted-listed/**", "shared/config.toml"]
+packages = ["rooted-listed"]
+complete = true
+"#;
+
+const NAMES: [&str; 12] = [
+    "leaf",
+    "other",
+    "sealed",
+    "sealed-reader",
+    "bare-build",
+    "loose",
+    "strict",
+    "listed",
+    "joined",
+    "joined-listed",
+    "rooted",
+    "rooted-listed",
+];
+
+fn files() -> BTreeMap<String, String> {
+    let mut files = BTreeMap::new();
+    let members: Vec<String> = NAMES.iter().map(|n| format!("\"crates/{n}\"")).collect();
+    files.insert(
+        "Cargo.toml".to_owned(),
+        format!(
+            "[workspace]\nmembers = [{}]\nresolver = \"3\"\n",
+            members.join(", ")
+        ),
+    );
+    files.insert(".velnor/config.toml".to_owned(), CONFIG.to_owned());
+    for name in NAMES {
+        files.insert(
+            format!("crates/{name}/Cargo.toml"),
+            format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n"),
+        );
+        files.insert(
+            format!("crates/{name}/src/lib.rs"),
+            "pub fn f() {}\n".to_owned(),
+        );
+    }
+    files.insert("crates/other/data.txt".to_owned(), "data\n".to_owned());
+    files.insert(
+        "crates/sealed/build.rs".to_owned(),
+        UNBOUNDED_READ.to_owned(),
+    );
+    files.insert(
+        "crates/bare-build/build.rs".to_owned(),
+        BENIGN_BUILD.to_owned(),
+    );
+    files.insert(
+        "crates/loose/tests/t.rs".to_owned(),
+        UNBOUNDED_READ.to_owned(),
+    );
+    files.insert(
+        "crates/sealed-reader/tests/t.rs".to_owned(),
+        UNBOUNDED_READ.to_owned(),
+    );
+    files.insert("crates/strict/tests/t.rs".to_owned(), PATH_READ.to_owned());
+    files.insert("crates/listed/tests/t.rs".to_owned(), PATH_READ.to_owned());
+    files.insert("shared/config.toml".to_owned(), "key = 1\n".to_owned());
+    for (name, text) in [
+        ("joined", JOINED_READ),
+        ("joined-listed", JOINED_READ),
+        ("rooted", ROOTED_READ),
+        ("rooted-listed", ROOTED_READ),
+    ] {
+        files.insert(format!("crates/{name}/tests/t.rs"), text.to_owned());
+    }
+    files
+}
+
+fn packages() -> Vec<Package> {
+    NAMES
+        .iter()
+        .map(|name| Package {
+            name: (*name).to_owned(),
+            dir: format!("crates/{name}"),
+        })
+        .collect()
+}
+
+fn plan_after_changing(name: &str, changed: &str) -> Planned {
+    let repo = fresh_dir("velnor-ci-forced", name);
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for (path, text) in files() {
+        let file = repo.join(&path);
+        fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        fs::write(file, text).unwrap_or_else(|e| unreachable!("{e}"));
+    }
+    git(&repo, &["add", "-A"]);
+    let base = commit(&repo, "base");
+    fs::write(repo.join(changed), "changed\n").unwrap_or_else(|e| unreachable!("{e}"));
+    git(&repo, &["add", "-A"]);
+    let head = commit(&repo, "change");
+    planned(&repo, &request(&packages(), &base, &head))
+}
+
+#[test]
+fn a_build_script_forces_its_package_unless_a_complete_rule_covers_its_reads() {
+    let planned = plan_after_changing("build-script", "crates/leaf/src/lib.rs");
+    assert!(planned.skips("sealed"), "{}", planned.stderr);
+    assert!(!planned.skips("bare-build"), "{}", planned.stderr);
+    assert!(!planned.skips("leaf"));
+}
+
+#[test]
+fn an_unbounded_read_forces_its_package_unless_a_complete_rule_declares_it() {
+    let planned = plan_after_changing("unbounded", "crates/leaf/src/lib.rs");
+    assert!(planned.skips("sealed-reader"), "{}", planned.stderr);
+    assert!(!planned.skips("loose"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_complete_rule_covers_only_the_literal_paths_it_lists() {
+    let planned = plan_after_changing("literal-path", "crates/leaf/src/lib.rs");
+    assert!(planned.skips("listed"), "{}", planned.stderr);
+    assert!(!planned.skips("strict"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_change_to_a_listed_literal_path_selects_the_package_that_lists_it() {
+    let planned = plan_after_changing("listed-change", "crates/other/data.txt");
+    assert!(!planned.skips("listed"), "{}", planned.stderr);
+    assert!(!planned.skips("strict"), "{}", planned.stderr);
+    assert!(!planned.skips("other"), "{}", planned.stderr);
+    assert!(planned.skips("leaf"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_manifest_dir_join_with_a_literal_is_a_read_the_complete_rule_must_list() {
+    let planned = plan_after_changing("joined-literal", "crates/leaf/src/lib.rs");
+    assert!(planned.skips("joined-listed"), "{}", planned.stderr);
+    assert!(!planned.skips("joined"), "{}", planned.stderr);
+    assert!(planned.skips("rooted-listed"), "{}", planned.stderr);
+    assert!(!planned.skips("rooted"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_change_to_a_file_a_joined_literal_names_selects_the_package_that_lists_it() {
+    let planned = plan_after_changing("joined-change", "shared/config.toml");
+    assert!(!planned.skips("rooted-listed"), "{}", planned.stderr);
+    assert!(planned.skips("joined-listed"), "{}", planned.stderr);
+}

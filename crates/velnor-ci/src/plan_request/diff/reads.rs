@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::claims::Ownership;
-use super::scan::{ReadTarget, SourceRead, scan_source};
+use super::scan::{ReadTarget, SourceRead, resolve, scan_source};
 use super::units::Unit;
 
 pub(super) fn forced_packages(
@@ -16,7 +16,7 @@ pub(super) fn forced_packages(
 ) -> BTreeSet<String> {
     let mut forced: BTreeSet<String> = units
         .iter()
-        .filter(|unit| unit.build_script)
+        .filter(|unit| unit.build_script && !ownership.declares_complete_inputs(&unit.dir))
         .map(|unit| unit.dir.clone())
         .collect();
     let mut by_package: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
@@ -73,6 +73,7 @@ fn package_reads(
             anchor = Some(file.clone());
         }
         escapes |= scanned.escapes;
+        reads.extend(literal_reads(tracked, dir, &file, &scanned.literals));
         for read in scanned.reads {
             if let ReadTarget::Path(target) = &read.target
                 && read.compiled
@@ -92,6 +93,61 @@ fn package_reads(
         });
     }
     reads
+}
+
+fn literal_reads(
+    tracked: &BTreeSet<String>,
+    dir: &str,
+    file: &str,
+    literals: &[String],
+) -> Vec<SourceRead> {
+    let relative = |literal: &String| literal.split('/').next() == Some("..");
+    let ancestors: Vec<String> = literals
+        .iter()
+        .filter(|literal| relative(literal))
+        .filter_map(|literal| match resolve(dir, literal) {
+            ReadTarget::Path(base) if is_ancestor(&base, dir) => Some(base),
+            _ => None,
+        })
+        .collect();
+    let mut found = Vec::new();
+    for literal in literals.iter().filter(|literal| !literal.is_empty()) {
+        let bases = if relative(literal) {
+            vec![dir.to_owned()]
+        } else {
+            ancestors
+                .iter()
+                .filter(|base| base.is_empty() || literal.contains(['/', '.']))
+                .cloned()
+                .collect()
+        };
+        for base in bases {
+            if let ReadTarget::Path(target) = resolve(&base, literal)
+                && !is_ancestor(&target, dir)
+                && exists(tracked, &target)
+            {
+                found.push(SourceRead {
+                    file: file.to_owned(),
+                    target: ReadTarget::Path(target),
+                    compiled: false,
+                });
+            }
+        }
+    }
+    found
+}
+
+fn is_ancestor(path: &str, dir: &str) -> bool {
+    path.is_empty() || dir.starts_with(&format!("{path}/"))
+}
+
+fn exists(tracked: &BTreeSet<String>, path: &str) -> bool {
+    let prefix = format!("{path}/");
+    tracked.contains(path)
+        || tracked
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|file| file.starts_with(&prefix))
 }
 
 fn is_rust_source(file: &str) -> bool {
