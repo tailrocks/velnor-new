@@ -85,6 +85,7 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
         schema: SCHEMA,
         lane: env("GITHUB_JOB"),
         job_name: std::env::var("VELNOR_REPORT_JOB_NAME").ok(),
+        machine: std::env::var("VELNOR_REPORT_MACHINE").ok(),
         caches,
         invocations,
         downloaded: 0,
@@ -125,6 +126,9 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
     super::report_waste::collect_local(&mut metrics, &log_bytes, Path::new(&env("RUNNER_TEMP")));
     metrics.violations = waste(&metrics);
     let summary = metrics.summary();
+    for invocation in &mut metrics.invocations {
+        invocation.provenance = None;
+    }
     fs::write(
         temp("ci-metrics.json"),
         serde_json::to_string_pretty(&metrics)

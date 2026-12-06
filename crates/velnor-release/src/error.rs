@@ -68,6 +68,35 @@ pub enum ReleaseError {
     MuslNeedsLinux {
         package: String,
     },
+    InvalidDeploymentTarget {
+        package: String,
+        value: String,
+    },
+    DeploymentTargetBelowMinimum {
+        package: String,
+        value: String,
+        minimum: crate::MacosVersion,
+    },
+    DeploymentTargetNeedsMacos {
+        package: String,
+    },
+    InvalidBuildSetup {
+        package: String,
+        value: String,
+    },
+    BuildSetupNotTracked {
+        package: String,
+        value: String,
+    },
+    BuildSetupNeedsGnu {
+        package: String,
+    },
+    BuildSetupNeedsLinux {
+        package: String,
+    },
+    MacosRunnerNeedsMacos {
+        package: String,
+    },
     InvalidCheck(String, crate::check::CheckProblem),
     InvalidBundle {
         package: String,
@@ -156,6 +185,14 @@ pub enum ReleaseError {
         file: String,
         key: String,
     },
+    CargoEnvControl {
+        file: String,
+        name: String,
+    },
+    CargoAliasNotAllowed {
+        file: String,
+        alias: String,
+    },
     SymlinkOnCargoConfigPath {
         root: String,
         path: String,
@@ -177,6 +214,9 @@ pub enum ReleaseError {
     },
     ExpressionInValue {
         key: String,
+        value: String,
+    },
+    InvalidAppSlug {
         value: String,
     },
     InvalidPrBranchPrefix {
@@ -225,6 +265,7 @@ pub enum ReleaseError {
     },
     Family(crate::error_family::FamilyError),
     Group(crate::groups::GroupError),
+    Zigbuild(crate::zigbuild_tools::ZigbuildToolsError),
     UnknownWorkflow {
         name: String,
     },

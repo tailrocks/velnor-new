@@ -32,8 +32,8 @@ repository_id = 43
 repository = "owner/other"
 credential_ref = "keychain:velnor.test/conn-test-2"
 [connections.scale_set]
-name = "ubuntu-24.04-scale-set"
-labels = ["velnor", "ubuntu-24.04-scale-set"]
+name = "ubuntu-26.04-scale-set-second"
+labels = ["velnor", "ubuntu-26.04-scale-set-second"]
 [connections.source_policy]
 mode = "branch_restricted"
 branches = ["main"]

@@ -251,3 +251,47 @@ pub struct ImageGhcrArgs {
     #[arg(long, help = "The package as ghcr.io/owner/name")]
     pub repository: String,
 }
+
+#[derive(Debug, Args)]
+pub struct ImageVerifyPinnedArgs {
+    #[arg(long)]
+    pub repo: String,
+    #[arg(long)]
+    pub source_sha: String,
+    #[arg(long)]
+    pub checkout_sha: String,
+    #[arg(long)]
+    pub tree_sha: String,
+    #[arg(long)]
+    pub pull_request: u64,
+    #[arg(long)]
+    pub image_run_id: u64,
+    #[arg(long)]
+    pub ci_run_id: u64,
+    #[arg(long)]
+    pub image_attempt: u32,
+    #[arg(long)]
+    pub ci_attempt: u32,
+    #[arg(long)]
+    pub image_workflow: String,
+    #[arg(long)]
+    pub ci_workflow: String,
+    #[arg(long)]
+    pub image_build_job: String,
+    #[arg(long)]
+    pub image_check_job: String,
+    #[arg(long)]
+    pub required_job: String,
+    #[arg(long)]
+    pub artifact_id: u64,
+    #[arg(long)]
+    pub artifact_name: String,
+    #[arg(long)]
+    pub archive_sha256: String,
+    #[arg(long)]
+    pub binary: String,
+    #[arg(long)]
+    pub binary_sha256: String,
+    #[arg(long)]
+    pub out: PathBuf,
+}

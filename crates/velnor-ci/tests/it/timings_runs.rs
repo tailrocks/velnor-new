@@ -4,10 +4,11 @@
 use serde_json::{Value, json};
 use velnor_ci::collect::collect;
 use velnor_ci::github::{job_log_path, jobs_path, run_path, workflow_runs_path};
+use velnor_ci::run_verdict::RequiredCheck;
 use velnor_ci::timings::gather;
 use velnor_model::RepoPath;
 
-use crate::support::FakeGitHub;
+use crate::support::{FakeGitHub, required};
 use crate::timings::{LIST, lab, median, recorded, roots, runner};
 
 const NEWEST: &[u64] = &[43_636_016_430, 43_628_937_052, 43_618_131_619];
@@ -34,10 +35,13 @@ fn root(path: &str) -> RepoPath {
 fn an_even_number_of_runs_takes_the_mean_of_the_middle_two() {
     let ids = [NEWEST[0], NEWEST[1], NEWEST[2], NEWEST[0]];
     let fake = recorded(&list(&ordinary(&ids)));
-    let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     let runs: Vec<_> = ids
         .iter()
-        .map(|id| collect(&fake, &lab(), *id, false).unwrap_or_else(|e| unreachable!("{e}")))
+        .map(|id| {
+            collect(&fake, &lab(), *id, false, &required()).unwrap_or_else(|e| unreachable!("{e}"))
+        })
         .collect();
     let lint = |name: &str| {
         runs.iter()
@@ -94,11 +98,23 @@ fn split_lab_jobs(lint_conclusion: &str) -> FakeGitHub {
 
 #[test]
 fn lint_and_test_jobs_make_one_entry_unless_the_lint_job_did_not_run() {
-    let ran = gather(&split_lab_jobs("success"), &lab(), &roots(), &runner())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let ran = gather(
+        &split_lab_jobs("success"),
+        &lab(),
+        &roots(),
+        &runner(),
+        &required(),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(ran.timings.contains_key(&root("lab/Cargo.toml")));
-    let skipped = gather(&split_lab_jobs("skipped"), &lab(), &roots(), &runner())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let skipped = gather(
+        &split_lab_jobs("skipped"),
+        &lab(),
+        &roots(),
+        &runner(),
+        &required(),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(!skipped.timings.contains_key(&root("lab/Cargo.toml")));
     assert!(skipped.timings.contains_key(&root("Cargo.toml")));
 }
@@ -114,7 +130,8 @@ fn a_second_page_is_read_and_ten_runs_are_the_most() {
     second.extend(ordinary(&[1, 2, 3, 4, 5]));
     let mut fake = recorded(&list(&first));
     fake.respond(workflow_runs_path(&lab(), "ci.yml", 2), &list(&second));
-    let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.timings.len(), 2);
     assert_eq!(report.notes, Vec::<String>::new());
 }
@@ -129,17 +146,29 @@ fn a_push_counts_only_on_the_default_branch() {
                 .collect::<Vec<_>>(),
         )
     };
-    let on_main = gather(&recorded(&pushes("main")), &lab(), &roots(), &runner())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let on_main = gather(
+        &recorded(&pushes("main")),
+        &lab(),
+        &roots(),
+        &runner(),
+        &required(),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(on_main.timings.len(), 2);
-    let elsewhere = gather(&recorded(&pushes("topic")), &lab(), &roots(), &runner())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let elsewhere = gather(
+        &recorded(&pushes("topic")),
+        &lab(),
+        &roots(),
+        &runner(),
+        &required(),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(elsewhere.timings.is_empty());
 }
 
 #[test]
 fn the_file_written_is_the_one_generate_reads() {
-    let report = gather(&recorded(LIST), &lab(), &roots(), &runner())
+    let report = gather(&recorded(LIST), &lab(), &roots(), &runner(), &required())
         .unwrap_or_else(|e| unreachable!("{e}"));
     let dir = std::env::temp_dir().join(format!("velnor-ci-timings-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap_or_else(|e| unreachable!("{e}"));
@@ -188,7 +217,8 @@ fn pages_are_read_until_enough_ordinary_runs_are_found() {
         workflow_runs_path(&lab(), "ci.yml", 7),
         &list(&ordinary(NEWEST)),
     );
-    let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.timings.len(), 2);
 }
 
@@ -204,7 +234,8 @@ fn a_binary_seen_in_fewer_than_three_runs_has_no_entry() {
         .collect();
     let without = kept.join("\n");
     fake.respond(log, &without);
-    let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     let lab_entry = &report.timings[&root("lab/Cargo.toml")];
     assert!(lab_entry.test_binary_seconds.is_empty());
     assert!(
@@ -227,8 +258,10 @@ fn a_run_whose_logs_were_deleted_is_skipped() {
         fake.missing(job_log_path(&lab(), id));
     }
     fake.respond(run_path(&lab(), extra), &run);
+    fake.required_success(&lab(), extra);
     fake.respond(jobs_path(&lab(), extra, 1, 1), &jobs.to_string());
-    let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.timings.len(), 2);
 }
 
@@ -238,7 +271,8 @@ fn a_failure_that_is_not_a_missing_log_still_stops_the_command() {
     let mut fake = recorded(&list(&ordinary(&[extra, NEWEST[0], NEWEST[1], NEWEST[2]])));
     let run = fake.get_text(&run_path(&lab(), NEWEST[0]));
     fake.respond(run_path(&lab(), extra), &run);
-    assert!(gather(&fake, &lab(), &roots(), &runner()).is_err());
+    fake.required_success(&lab(), extra);
+    assert!(gather(&fake, &lab(), &roots(), &runner(), &required()).is_err());
 }
 
 const SLOW_RUNS: &[u64] = &[7_001, 7_002, 7_003];
@@ -258,6 +292,7 @@ fn on_slow_runner(fake: &mut FakeGitHub) {
     let run = fake.get_text(&run_path(&repo, NEWEST[0]));
     for id in SLOW_RUNS.iter().copied() {
         fake.respond(run_path(&repo, id), &run);
+        fake.required_success(&repo, id);
         fake.respond(jobs_path(&repo, id, 1, 1), &value.to_string());
     }
 }
@@ -271,7 +306,8 @@ fn two_runners() -> FakeGitHub {
 #[test]
 fn only_runs_on_the_configured_runner_count() {
     let fake = two_runners();
-    let ubuntu = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    let ubuntu = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(ubuntu.notes, Vec::<String>::new());
     assert_eq!(ubuntu.timings, crate::timings::report(LIST).timings);
 }
@@ -280,7 +316,8 @@ fn only_runs_on_the_configured_runner_count() {
 fn a_runner_with_three_runs_gets_entries() {
     let fake = two_runners();
     let slow = velnor_model::RunnerLabel::from_static("slow-box");
-    let report = gather(&fake, &lab(), &roots(), &slow).unwrap_or_else(|e| unreachable!("{e}"));
+    let report =
+        gather(&fake, &lab(), &roots(), &slow, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.timings.len(), 2);
     assert!(report.timings[&root("Cargo.toml")].lint_build_seconds > 1_000);
 }
@@ -289,7 +326,8 @@ fn a_runner_with_three_runs_gets_entries() {
 fn a_runner_seen_in_no_run_gets_no_entry() {
     let fake = two_runners();
     let other = velnor_model::RunnerLabel::from_static("arm-box");
-    let report = gather(&fake, &lab(), &roots(), &other).unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &lab(), &roots(), &other, &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(report.timings.is_empty());
     assert!(
         report.notes[0].contains("0 of 6 runs on `arm-box`"),
@@ -320,8 +358,9 @@ fn relabel(fake: &mut FakeGitHub, labels: Option<&Value>) {
 #[test]
 fn a_label_differing_only_in_case_counts_for_the_runner() {
     let mut fake = recorded(LIST);
-    relabel(&mut fake, Some(&json!(["Ubuntu-Latest"])));
-    let report = gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+    relabel(&mut fake, Some(&json!(["Ubuntu-26.04"])));
+    let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.notes, Vec::<String>::new());
     assert_eq!(report.timings, crate::timings::report(LIST).timings);
 }
@@ -331,14 +370,25 @@ fn a_job_with_no_labels_counts_for_no_runner() {
     for labels in [Some(json!([])), None] {
         let mut fake = recorded(LIST);
         relabel(&mut fake, labels.as_ref());
-        let report =
-            gather(&fake, &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
+        let report = gather(&fake, &lab(), &roots(), &runner(), &required())
+            .unwrap_or_else(|e| unreachable!("{e}"));
         assert!(report.timings.is_empty());
         assert_eq!(report.notes.len(), 2);
         assert!(
-            report.notes[0].contains("0 of 3 runs on `ubuntu-latest`"),
+            report.notes[0].contains("0 of 3 runs on `ubuntu-26.04`"),
             "{:?}",
             report.notes
         );
     }
+}
+
+#[test]
+fn the_required_check_it_is_given_decides_which_runs_are_timed() {
+    let gate = RequiredCheck::named(Some("Gate"));
+    let refused = match gather(&recorded(LIST), &lab(), &roots(), &runner(), &gate) {
+        Ok(report) => format!("{:?}", report.timings.keys()),
+        Err(error) => error.to_string(),
+    };
+    assert!(refused.contains("Gate"), "{refused}");
+    assert!(gather(&recorded(LIST), &lab(), &roots(), &runner(), &required()).is_ok());
 }

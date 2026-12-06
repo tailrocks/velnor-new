@@ -13,9 +13,9 @@ use crate::release_binaries::{command, download_to};
 use crate::release_steps::{expression, permissions, shell_word, variables};
 use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
 
-const PUBLISH_TIMEOUT_MINUTES: u16 = 30;
+pub(crate) const PUBLISH_TIMEOUT_MINUTES: u16 = 30;
 const PREFLIGHT_STEP: &str = "preflight";
-const PUSH_STEP: &str = "push";
+pub(crate) const PUSH_STEP: &str = "push";
 pub(crate) const TIP_STEP: &str = "tip";
 pub(crate) const DIGEST_OUTPUT: &str = "digest";
 
@@ -72,13 +72,13 @@ fn executables(image: &ImageConfig) -> String {
         .join(" ")
 }
 
-struct Hub<'a> {
+pub(crate) struct Hub<'a> {
     registry: &'a ImageRegistry,
     username: &'a ImageCredential,
     token: &'a ImageCredential,
 }
 
-fn private_hub(image: &ImageConfig) -> Option<Hub<'_>> {
+pub(crate) fn private_hub(image: &ImageConfig) -> Option<Hub<'_>> {
     image.registries.iter().find_map(|registry| {
         let private = registry.host == ImageHost::DockerHub
             && registry.visibility == ImageVisibility::Private;
@@ -93,7 +93,7 @@ fn private_hub(image: &ImageConfig) -> Option<Hub<'_>> {
     })
 }
 
-fn ghcr_preflight(registry: &ImageRegistry) -> RenderedStep {
+pub(crate) fn ghcr_preflight(registry: &ImageRegistry) -> RenderedStep {
     RenderedStep {
         env: variables(&[("GITHUB_TOKEN", "${{ github.token }}")]),
         ..command(
@@ -106,7 +106,7 @@ fn ghcr_preflight(registry: &ImageRegistry) -> RenderedStep {
     }
 }
 
-fn preflight(hub: &Hub<'_>) -> RenderedStep {
+pub(crate) fn preflight(hub: &Hub<'_>) -> RenderedStep {
     let Hub {
         registry,
         username,
@@ -169,7 +169,7 @@ fn tags(image: &ImageConfig) -> Value {
     Value::Expr(lines.join("\n"))
 }
 
-fn push(image: &ImageConfig) -> RenderedStep {
+pub(crate) fn push(image: &ImageConfig) -> RenderedStep {
     let attested = image.attestations;
     let attestation = |on: &str| {
         if attested {
@@ -298,6 +298,7 @@ pub(crate) fn publish_job(
         concurrency: Some(RenderedConcurrency {
             group: format!("{}-${{{{ github.sha }}}}", job_id(image, "publish")),
             cancel_in_progress: false,
+            queue: None,
         }),
         id: job_id(image, "publish"),
         outputs: vec![(
@@ -306,8 +307,13 @@ pub(crate) fn publish_job(
         )],
         needs: vec![compile.to_owned(), GATE_JOB.to_owned()],
         condition: Some(expression(&format!(
-            "needs.{GATE_JOB}.outputs.ready == 'true' && needs.{compile}.outputs.{LIVE_OUTPUT} == 'true' && {}",
-            events.branch_push()
+            "needs.{GATE_JOB}.outputs.ready == 'true' && needs.{compile}.outputs.{LIVE_OUTPUT} == 'true' && {}{}",
+            events.branch_push(),
+            if image.pinned.is_some() {
+                " && false"
+            } else {
+                ""
+            }
         ))),
         environment: Some(IMAGE_ENVIRONMENT.to_owned()),
         permissions: registry_scopes(image),

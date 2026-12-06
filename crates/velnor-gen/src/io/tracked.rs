@@ -8,23 +8,29 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use velnor_model::{
-    JOB_AUTHORITY_CONFIG_PATH, RELEASE_CONFIG_PATH, RepoPath, RepoView, WORKFLOWS_CONFIG_PATH,
+    HOMEBREW_CONFIG_PATH, JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, RELEASE_CONFIG_PATH,
+    RepoPath, RepoView, WORKFLOWS_CONFIG_PATH,
 };
+use velnor_release::{ReleaseFiles, build_setup_paths};
 use velnor_rust::CONFIG_PATH;
 
-use super::{Error, program};
+use super::{Error, Process, program};
 
 const SYMLINK_MODE: &[u8] = b"120000";
 const GITLINK_MODE: &[u8] = b"160000";
+const REGULAR_MODE: &[u8] = b"100644";
+const EXECUTABLE_MODE: &[u8] = b"100755";
 
 /// Configuration that is read only through the tracked view. Git hides an
 /// untracked or ignored file from that view, so a file on disk is refused
 /// instead of being silently replaced by defaults.
-const CONFIG_FILES: [RepoPath; 4] = [
+const CONFIG_FILES: [RepoPath; 6] = [
     CONFIG_PATH,
     RELEASE_CONFIG_PATH,
+    HOMEBREW_CONFIG_PATH,
     WORKFLOWS_CONFIG_PATH,
     JOB_AUTHORITY_CONFIG_PATH,
+    MISE_VERSION_PATH,
 ];
 
 type Listing = (BTreeSet<RepoPath>, BTreeSet<RepoPath>, BTreeSet<RepoPath>);
@@ -82,6 +88,63 @@ fn listed(root: &Path) -> Result<Listing, Error> {
         paths.insert(path);
     }
     Ok((paths, symlinks, gitlinks))
+}
+
+pub(super) fn build_setup_of(files: &BTreeMap<RepoPath, Vec<u8>>) -> Vec<String> {
+    build_setup_paths(&ReleaseFiles {
+        release_toml: files
+            .get(&RELEASE_CONFIG_PATH)
+            .and_then(|bytes| String::from_utf8(bytes.clone()).ok()),
+        ..ReleaseFiles::default()
+    })
+}
+
+fn has_commit(root: &Path) -> Result<bool, Error> {
+    let label = "git rev-parse".to_owned();
+    let output = Process::new("git")
+        .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| Error::Program(label.clone(), error.to_string()))?;
+    match output.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => Err(Error::Program(
+            label,
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )),
+    }
+}
+
+pub(super) fn uncommitted(root: &Path, paths: &[String]) -> Result<BTreeSet<RepoPath>, Error> {
+    if paths.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let listing = if has_commit(root)? {
+        let mut args: Vec<&OsStr> = ["ls-tree", "-z", "HEAD", "--"]
+            .into_iter()
+            .map(OsStr::new)
+            .collect();
+        args.extend(paths.iter().map(OsStr::new));
+        program(root, "git", &args)?
+    } else {
+        Vec::new()
+    };
+    let committed: BTreeSet<&[u8]> = listing
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let tab = entry.iter().position(|byte| *byte == b'\t')?;
+            let (meta, name) = entry.split_at(tab);
+            (meta.starts_with(REGULAR_MODE) || meta.starts_with(EXECUTABLE_MODE))
+                .then(|| name.get(1..))
+                .flatten()
+        })
+        .collect();
+    Ok(paths
+        .iter()
+        .filter(|path| !committed.contains(path.as_bytes()))
+        .filter_map(|path| RepoPath::new(path).ok())
+        .collect())
 }
 
 pub(super) fn tracked_sizes(root: &Path, view: &RepoView) -> BTreeMap<RepoPath, u64> {

@@ -239,7 +239,7 @@ fn containers_are_refused_on_runners_that_are_not_linux() -> TestResult {
         }
     }
     let ubuntu = config_in(
-        "runner = \"ubuntu-24.04\"\nhosted = true",
+        "runner = \"ubuntu-26.04\"\nhosted = true",
         &container(&image),
         &service(&image, ""),
     );
