@@ -15,6 +15,7 @@ use crate::shape::Shape;
 use crate::test_lane::TestLane;
 
 mod default;
+mod labels;
 
 pub use crate::setup_phase::SetupPhase;
 use crate::test_group::TestGroup;

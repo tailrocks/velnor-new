@@ -5,13 +5,15 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{RepoPath, WORKFLOW_PATH};
+use velnor_model::{RepoPath, RepoView, WORKFLOW_PATH};
 use velnor_render::DELTA_CLEANUP_PATH;
-use velnor_rust::{DetectError, Reason};
+use velnor_rust::{DetectError, LOCK_PATH, Reason, pin_lock};
 
 use crate::base_save::pinned;
 use crate::facts::TestResult;
 use crate::legacy_label::legacy;
+use crate::lock::{COMMIT_FILE, SUMS};
+use crate::pipeline::view;
 
 const GATE: &str = "0.1.125";
 const BELOW: &str = "0.1.124";
@@ -245,5 +247,51 @@ fn a_cleanup_runner_equal_to_the_trusted_pool_in_another_case_is_refused() -> Te
 fn a_cleanup_runner_that_differs_from_the_trusted_pool_is_accepted() -> TestResult {
     let cleanup = trim(GATE, &pooled("ubuntu-26.04"))?;
     assert!(cleanup.contains("    runs-on: ubuntu-26.04\n"), "{cleanup}");
+    Ok(())
+}
+
+fn linux_only(config: &str) -> Result<RepoView, Box<dyn Error>> {
+    let sums: String = SUMS
+        .lines()
+        .filter(|line| !line.contains("macos-arm64"))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    let mut repo = view(&["Cargo.toml"], Some(config.as_bytes()))?;
+    repo.tracked_paths.insert(LOCK_PATH);
+    repo.files.insert(
+        LOCK_PATH,
+        pin_lock(GATE, COMMIT_FILE, &sums, None)?.into_bytes(),
+    );
+    Ok(repo)
+}
+
+fn lacking_macos(config: &str) -> Result<String, Box<dyn Error>> {
+    match expected_files(&linux_only(config)?) {
+        Err(GenerateError::HelperLockLacksMacos { runner, .. }) => Ok(runner),
+        Err(other) => Err(format!("{config:?}: another error: {other}").into()),
+        Ok(_) => Err(format!("{config:?}: accepted").into()),
+    }
+}
+
+#[test]
+fn a_macos_cleanup_runner_needs_a_helper_lock_with_a_macos_digest() -> TestResult {
+    let named = lacking_macos("runner = 'ubuntu-26.04-scale-set'\ncleanup_runner = 'macos-15'\n")?;
+    assert_eq!(named, "macos-15");
+    Ok(())
+}
+
+#[test]
+fn a_macos_fork_runner_needs_a_helper_lock_with_a_macos_digest() -> TestResult {
+    let named = lacking_macos("runner = 'ubuntu-26.04-scale-set'\nfork_runner = 'macos-15'\n")?;
+    assert_eq!(named, "macos-15");
+    Ok(())
+}
+
+#[test]
+fn a_linux_cleanup_runner_is_served_by_a_linux_only_helper_lock() -> TestResult {
+    let generated = expected_files(&linux_only(
+        "runner = 'velnor-linux-x64'\ncleanup_runner = 'velnor-linux-x64-cleanup'\n",
+    )?)?;
+    assert!(generated.contains_key(&DELTA_CLEANUP_PATH));
     Ok(())
 }

@@ -4,7 +4,7 @@
 use velnor_model::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
     HelperRelease, HelperVersion, LintKind, MisePlatform, Platform, PushAfterMergeGroup,
-    RELEASE_CONFIG_PATH, RepoFacts, RepoView, TestLane, WORKFLOWS_CONFIG_PATH,
+    RELEASE_CONFIG_PATH, RepoFacts, RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
@@ -27,10 +27,12 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
     if !release.version().at_least(HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(release.version().clone()));
     }
-    if is_macos(facts) && !release.digests().contains_key(&Platform::MacosArm64) {
+    if let Some(label) = macos_label(facts)
+        && !release.digests().contains_key(&Platform::MacosArm64)
+    {
         return Err(GenerateError::HelperLockLacksMacos {
             version: release.version().clone(),
-            runner: facts.config.runner.to_string(),
+            runner: label.to_string(),
         });
     }
     // helper-gate: first in tools-v0.1.97 via e25d599090
@@ -128,6 +130,12 @@ fn require_generator_digests(
         });
     }
     Ok(())
+}
+
+fn macos_label(facts: &RepoFacts) -> Option<&RunnerLabel> {
+    facts.config.runner_labels().find(|label| {
+        MisePlatform::runner(label.as_str()).is_some_and(|platform| platform.matches("macos"))
+    })
 }
 
 fn is_macos(facts: &RepoFacts) -> bool {
