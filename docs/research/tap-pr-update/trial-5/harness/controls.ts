@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { J, latest, listOf, listed, pred, readKeyed, requiredGreen } from "./evaluate.ts";
+import { latest, listOf, listed, pred, readKeyed, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalDirect, evalNegative, evalNegativeCreation } from "./evaluate-controls.ts";
 import { approvalRequest, approvedPhaseProbe, phaseWindowProbe, refInventory, suiteProbe } from "./decisions.ts";

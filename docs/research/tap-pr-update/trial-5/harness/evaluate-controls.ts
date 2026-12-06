@@ -1,7 +1,7 @@
 import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, listed, listsReadable, pred, readKeyed, readList, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { BOT_EMAIL, arr, isSha, now, obj, str } from "./lib.ts";
-import type { CommandRecord, Json, Obj } from "./lib.ts";
+import type { CommandRecord, Obj } from "./lib.ts";
 
 const TIP_REF = "refs/heads/tap-experiment";
 

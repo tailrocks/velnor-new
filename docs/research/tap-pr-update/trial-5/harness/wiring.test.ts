@@ -61,7 +61,7 @@ describe("waitFor call sites", () => {
   test("every decision exported by decisions.ts is used by a module", () => {
     const names = [...decisionsSource.matchAll(/export (?:async )?function ([a-z][A-Za-z]*(?:Probe|WhenAllowed|Request|Inventory|Branch|Stop|Terminal|Workflow))\(/g)].map((match) => match[1]!);
     expect(names.length).toBeGreaterThan(12);
-    for (const name of names) expect(waitSources).toContain(`${name}(`);
+    for (const name of names) expect([name, waitSources.includes(`${name}(`) || decisionsSource.split(`${name}(`).length > 2]).toEqual([name, true]);
   });
 
   test("a merge wait that decides inline is detected", () => {
@@ -115,6 +115,32 @@ describe("waitFor call sites", () => {
       "async () => { const reads = []; return withValue(bothCleanProbe(reads.map((read) => str(read))), [reads[0]!]); }",
       "async () => {return mergedProbe(rest)}",
     ]) expect([probe, problemsOf(waitCall(probe))]).toEqual([probe, []]);
+  });
+
+  test("decisions.ts is checked as well, and its terminal wait decides through a decision", () => {
+    const checked = probeSites(decisionsSource, DECISIONS, { owner: true });
+    expect(checked.problems).toEqual([]);
+    expect(checked.sites).toBe(1);
+    const mutated = decisionsSource.replace("return terminalProbe(read);", "return { done: read.status === \"completed\", value: read };");
+    expect(mutated).not.toBe(decisionsSource);
+    expect(probeSites(mutated, DECISIONS, { owner: true }).problems.length).toBe(1);
+  });
+
+  test("a waitOn alias under any name is checked like waitFor", () => {
+    const source = `const poll = waitOn(env);\nawait poll({ name: "x", measures: "m", intervalMs: 1, bound: "queue", probe: async () => ({ done: true, value: null }) });\n`;
+    expect(problemsOf(source).length).toBe(1);
+    const wired = `const poll = waitOn(env);\nawait poll({ name: "x", probe: async () => mergedProbe(rest) });\n`;
+    expect(problemsOf(wired)).toEqual([]);
+  });
+
+  test("a spread in the waitFor options that could replace the probe is detected", () => {
+    expect(problemsOf('await waitFor({ probe: async () => mergedProbe(rest), ...overrides });\n').length).toBe(1);
+    expect(problemsOf('await waitFor({ ...overrides, probe: async () => mergedProbe(rest) });\n').length).toBe(1);
+  });
+
+  test("a local function or constant with a decision's name is detected", () => {
+    expect(problemsOf('function mergedProbe(rest) { return { done: true, value: null }; }\nawait waitFor({ probe: async () => mergedProbe(rest) });\n').length).toBeGreaterThan(0);
+    expect(problemsOf('const mergedProbe = (rest) => ({ done: true, value: null });\nawait waitFor({ probe: async () => mergedProbe(rest) });\n').length).toBeGreaterThan(0);
   });
 
   test("a waitFor call without a probe, with a shorthand probe, or with a probe that is not an arrow is detected", () => {

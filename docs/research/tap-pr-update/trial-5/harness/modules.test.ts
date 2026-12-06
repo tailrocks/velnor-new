@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { makeDispatch } from "./dispatch.ts";
 import { expectedReadback, pred } from "./evaluate.ts";
 import { emptyLedger, endpointIs, fakeEnv, route, tagIs } from "./fake-env.ts";
+import type { Reply } from "./fake-env.ts";
 import { healthyLab } from "./healthy-lab.ts";
 import { cleanupOk, makeLab } from "./lab.ts";
 import { makeTrial } from "./trial.ts";
@@ -133,7 +134,7 @@ describe("the queue-time record reads through the page readers and records what 
     ledger.created.runs = [9];
     return ledger;
   };
-  const armedQueueLab = (overrides: Parameters<typeof healthyLab>[0]) => {
+  const armedQueueLab = (overrides: NonNullable<Parameters<typeof healthyLab>[0]>) => {
     const lab = fakeEnv(healthyLab([...overrides, [endpointIs(/actions\/runs\/9$/), { stdout: { status: "completed", conclusion: "success", name: "Tap experiment check", event: "pull_request" } }]]), ledgerWithRun());
     lab.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
     return lab;
@@ -150,11 +151,12 @@ describe("the queue-time record reads through the page readers and records what 
     expect(file.observed.rows.map((row) => row.queued_minutes)).toEqual([2]);
   });
 
-  for (const [name, answer, reason] of [
+  const jobsAnswers: Array<[string, Reply, string]> = [
     ["a failed read", { exit_code: 1, stdout: { message: "Server Error" } }, "queue.jobs.9 exited 1"],
     ["an object that is not a list of pages", { exit_code: 0, stdout: { message: "not pages" } }, "queue.jobs.9 did not return a list of pages"],
     ["a page without jobs", { exit_code: 0, stdout: [{ message: "no jobs" }] }, "queue.jobs.9 returned a page without jobs"],
-  ] as const) {
+  ];
+  for (const [name, answer, reason] of jobsAnswers) {
     test(`${name} of a run's jobs is recorded as unreadable and fails the record`, async () => {
       const lab = armedQueueLab([[tagIs(/^queue\.jobs\.9$/), answer], [tagIs(/^queue\.run\.9$/), { stdout: { name: "Tap experiment check" } }]]);
       await makeTrial(lab.env).trial();
@@ -622,11 +624,12 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
   });
 
   test("a head's workflow runs that cannot be read are recorded with the reason of the page check that failed", async () => {
-    for (const [answer, reason] of [
+    const runAnswers: Array<[Reply, string]> = [
       [{ exit_code: 1, stdout: { message: "Server Error" } }, "exited 1"],
       [{ exit_code: 0, stdout: { total_count: 0, workflow_runs: [] } }, "did not return a list of pages"],
       [{ exit_code: 0, stdout: [{ total_count: 0 }] }, "returned a page without workflow_runs"],
-    ] as const) {
+    ];
+    for (const [answer, reason] of runAnswers) {
       const ledger = emptyLedger();
       ledger.created.heads = ["f".repeat(40)];
       const lab = fakeEnv(healthyLab([[(call) => call.tag.startsWith("cleanup.runs-for-head."), answer]]), ledger);
@@ -785,6 +788,27 @@ describe("cleanup recovers an unconfirmed branch only when it is at the expected
     );
     const result = await makeLab(lab.env).cleanup("cleanup");
     expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/git/refs/heads/velnor/formula/owned"]);
+    expect(cleanupOk(result)).toBe(true);
+  });
+
+  test("an in-progress check run on a recovered branch is cancelled before the branch is deleted", async () => {
+    const cancelled = new Set<number>();
+    let deleted = false;
+    const ledger = unconfirmed(head);
+    ledger.created.heads = [head];
+    const lab = fakeEnv(
+      healthyLab([
+        [(call) => call.tag.startsWith("cleanup.runs-for-head."), { stdout: [{ workflow_runs: [{ id: 31, name: "Tap experiment check", head_branch: "velnor/formula/owned", head_sha: head, event: "pull_request", status: "in_progress" }] }] }],
+        [(call) => call.method === "POST" && /actions\/runs\/31\/cancel$/.test(call.endpoint), () => (cancelled.add(31), { stdout: {} })],
+        [endpointIs(/actions\/runs\/31$/), () => ({ stdout: { id: 31, status: cancelled.has(31) ? "completed" : "in_progress", conclusion: cancelled.has(31) ? "cancelled" : null } })],
+        [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref("velnor/formula/owned", head)] })],
+      ]),
+      ledger,
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes().map((call) => call.endpoint.replace("repos/tailrocks/velnor-lab/", ""))).toEqual(["actions/runs/31/cancel", "git/refs/heads/velnor/formula/owned"]);
+    expect((result.runs as Obj[]).map((entry) => entry.id)).toEqual([31]);
     expect(cleanupOk(result)).toBe(true);
   });
 

@@ -151,6 +151,7 @@ function probeBody(tokens: Token[], callOpen: number): { start: number; end: num
     if (OPEN.has(text)) depth += 1;
     if (CLOSE.has(text)) depth -= 1;
     if (depth === 1 && tokens[index]!.text === "probe" && tokens[index]!.kind === "id" && tokens[index + 1]?.text === ":") probes.push(index + 2);
+    if (depth === 1 && tokens[index]!.text === "...") return null;
   }
   if (probes.length !== 1) return null;
   let cursor = probes[0]!;
@@ -170,12 +171,19 @@ function probeBody(tokens: Token[], callOpen: number): { start: number; end: num
   return { start: bodyStart, end: bodyEnd };
 }
 
-export function probeSites(source: string, decisions: Set<string>): { sites: number; problems: string[] } {
+export function probeSites(source: string, decisions: Set<string>, options: { owner: boolean } = { owner: false }): { sites: number; problems: string[] } {
   const tokens = tokenize(new Bun.Transpiler({ loader: "ts" }).transformSync(source));
   const problems: string[] = [];
+  const waiters = new Set(["waitFor"]);
+  tokens.forEach((token, index) => {
+    if (token.kind === "id" && tokens[index + 1]?.text === "=" && tokens[index + 2]?.text === "waitOn" && tokens[index + 3]?.text === "(") waiters.add(token.text);
+    if (options.owner || token.kind !== "id" || !decisions.has(token.text)) return;
+    const declared = tokens[index - 1]?.text === "function" || (["const", "let", "var"].includes(tokens[index - 1]?.text ?? "") && tokens[index + 1]?.text === "=");
+    if (declared) problems.push(`${token.text} is declared outside decisions.ts`);
+  });
   let sites = 0;
   tokens.forEach((token, index) => {
-    if (token.kind !== "id" || token.text !== "waitFor" || tokens[index + 1]?.text !== "(") return;
+    if (token.kind !== "id" || !waiters.has(token.text) || tokens[index + 1]?.text !== "(") return;
     sites += 1;
     const body = probeBody(tokens, index + 1);
     if (body === null) {

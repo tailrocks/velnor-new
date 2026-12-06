@@ -2,7 +2,7 @@ import { approveWhenAllowed, disabledProbe, reviewVisibleProbe, withValue } from
 import { listOf } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { completionOf, evalOwned } from "./evaluate-owned.ts";
-import { SAMPLE_INTERVAL_SECONDS, parse, str, waitFor } from "./lib.ts";
+import { SAMPLE_INTERVAL_SECONDS, str, waitFor } from "./lib.ts";
 import type { Clock, CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { fail } from "./report.ts";
 import type { MResult } from "./report.ts";

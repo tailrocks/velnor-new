@@ -17,6 +17,10 @@ export function withValue<T, V>(decision: Probe<T>, value: V): Probe<V> {
   return { ...decision, value };
 }
 
+export function terminalProbe(read: Obj): Probe<Obj> {
+  return { done: read.status === "completed", value: read };
+}
+
 export function dispatchProbe(state: Obj): Probe<Obj> {
   return { done: state.status === "completed", value: state };
 }
@@ -157,7 +161,7 @@ export async function confirmTerminal(o: { id: number; read: () => Promise<Obj>;
       clock: o.clock,
       probe: async () => {
         const read = await o.read();
-        return { done: read.status === "completed", value: read };
+        return terminalProbe(read);
       },
     });
     state = result.value;
