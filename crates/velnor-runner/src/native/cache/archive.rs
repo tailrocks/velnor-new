@@ -188,6 +188,7 @@ impl<'a, W: Write> Packer<'a, W> {
             .append_data(&mut header, &member, io::empty())?;
         let mut pending = Vec::new();
         for item in Dir::read_from(directory)? {
+            checkpoint(self.cancel)?;
             let name = OsStr::from_bytes(item?.file_name().to_bytes()).to_owned();
             if name != "." && name != ".." {
                 pending.push(name);

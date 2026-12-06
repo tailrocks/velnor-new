@@ -20,7 +20,10 @@ use super::transfer::{Transfer, fetch_wanted};
 use super::within;
 
 mod dirty;
+mod evict;
 mod held;
+mod lease;
+mod maintain;
 mod owned;
 mod pin;
 mod refetch;
@@ -28,11 +31,15 @@ mod refs;
 mod sound;
 
 use held::Held;
+pub(crate) use lease::Lease;
+pub(super) use maintain::Limits;
+use maintain::{Upkeep, maintain};
 use owned::Sweep;
 pub(crate) use pin::verify_pin;
-use refetch::{Refetch, refetch};
+use refetch::refetch_job;
 
 const MIRROR_CONFIG: &str = "[core]\n\trepositoryformatversion = 0\n\tbare = true\n";
+pub(super) const MIRROR_QUOTA_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MIRROR_HEAD: &str = "ref: refs/heads/main\n";
 
 async fn remove_entry(path: &Path) -> Result<()> {
@@ -157,10 +164,23 @@ pub(crate) async fn fetch(
     facts: &TrustedFacts,
     token: Option<&str>,
     cap: Duration,
+    all_refs: bool,
+    limits: Limits,
 ) -> Result<Vec<String>> {
     let what = "fetching into the mirror";
-    locked(root, facts, cap, what, |mirror, held| {
-        fetch_locked(mirror, held, facts, token)
+    locked(root, facts, cap, what, |mirror, held| async move {
+        let mut notices =
+            fetch_locked(mirror.clone(), held.clone(), facts, token, all_refs).await?;
+        match maintain(&mirror, &held, limits).await? {
+            Upkeep::Kept => {}
+            Upkeep::Oversize(notice) => notices.push(notice),
+            Upkeep::Evicted => {
+                prepare(&mirror, &held, SystemTime::now()).await?;
+                notices.extend(fetch_locked(mirror.clone(), held, facts, token, all_refs).await?);
+                maintain::mark_fresh(&mirror).await;
+            }
+        }
+        Ok(notices)
     })
     .await
 }
@@ -170,30 +190,45 @@ async fn fetch_locked(
     held: Held,
     facts: &TrustedFacts,
     token: Option<&str>,
+    all_refs: bool,
 ) -> Result<Vec<String>> {
     let mirror = mirror.as_path();
     let sha = facts.sha.as_str();
     refs::tidy(mirror, &held).await?;
     let notices = drop_broken_refs(mirror).await?;
-    if has_tree(mirror, sha).await {
+    if !all_refs && has_tree(mirror, sha).await {
         return Ok(notices);
     }
     let clone_url = facts.clone_url();
     let env = fetch_env(facts.server_url.url(), token);
-    let mut fetched = fetch_wanted(mirror, &clone_url, facts, &env, Transfer::Incremental).await;
-    if !has_tree(mirror, sha).await {
-        let scan = quarantine_corrupt(mirror, sha, Window::COMMIT).await?;
-        if scan == Scan::Quarantined
+    let mut fetched = fetch_wanted(
+        mirror,
+        &clone_url,
+        facts,
+        &env,
+        Transfer::Incremental,
+        all_refs,
+    )
+    .await;
+    if (all_refs && fetched.is_err()) || !has_tree(mirror, sha).await {
+        let window = if all_refs {
+            Window::All
+        } else {
+            Window::COMMIT
+        };
+        let scanned = quarantine_corrupt(mirror, sha, window).await?;
+        if scanned.scan == Scan::Quarantined
+            || !scanned.packed.is_empty()
             || !notices.is_empty()
             || holds_commit(mirror, sha).await
             || fetched
                 .as_ref()
                 .is_err_and(|error| !refused_by_the_server(error))
         {
-            fetched = refetch(mirror, &clone_url, Refetch::Job(facts), &env).await;
+            fetched = refetch_job(mirror, &clone_url, facts, window, scanned, all_refs, &env).await;
         }
     }
-    if has_tree(mirror, sha).await {
+    if (!all_refs || fetched.is_ok()) && has_tree(mirror, sha).await {
         return Ok(notices);
     }
     fetched?;
@@ -220,12 +255,14 @@ async fn repair_locked(
     token: Option<&str>,
     window: Window,
     failed: FailedStep,
+    all_refs: bool,
 ) -> Result<Repair> {
     let sha = facts.sha.as_str();
     let remembers = failed.reads_only_the_commit();
     let cached = remembers && sound::is_fresh(mirror, sha, window).await;
-    let scanned = if cached { Window::COMMIT } else { window };
-    if quarantine_corrupt(mirror, sha, scanned).await? == Scan::Sound {
+    let scope = if cached { Window::COMMIT } else { window };
+    let scanned = quarantine_corrupt(mirror, sha, scope).await?;
+    if scanned.scan == Scan::Sound {
         if remembers && !cached {
             let _ = sound::record(mirror, sha, window).await;
         }
@@ -234,21 +271,49 @@ async fn repair_locked(
     refs::tidy(mirror, held).await?;
     let notices = drop_broken_refs(mirror).await?;
     let env = fetch_env(facts.server_url.url(), token);
-    refetch(mirror, &facts.clone_url(), Refetch::Job(facts), &env).await?;
+    refetch_job(
+        mirror,
+        &facts.clone_url(),
+        facts,
+        scope,
+        scanned,
+        all_refs,
+        &env,
+    )
+    .await?;
     Ok(Repair::Repaired(notices))
+}
+
+pub(crate) struct RepairPlan {
+    pub(crate) window: Window,
+    pub(crate) failed: FailedStep,
+    pub(crate) all_refs: bool,
 }
 
 pub(crate) async fn repair(
     root: &Path,
     facts: &TrustedFacts,
     token: Option<&str>,
-    window: Window,
-    failed: FailedStep,
+    plan: RepairPlan,
     cap: Duration,
+    limits: Limits,
 ) -> Result<Repair> {
     let what = "repairing the mirror";
+    let RepairPlan {
+        window,
+        failed,
+        all_refs,
+    } = plan;
     locked(root, facts, cap, what, |mirror, held| async move {
-        repair_locked(&mirror, &held, facts, token, window, failed).await
+        let repaired =
+            repair_locked(&mirror, &held, facts, token, window, failed, all_refs).await?;
+        if !matches!(maintain(&mirror, &held, limits).await?, Upkeep::Evicted) {
+            return Ok(repaired);
+        }
+        prepare(&mirror, &held, SystemTime::now()).await?;
+        let notices = fetch_locked(mirror.clone(), held, facts, token, all_refs).await?;
+        maintain::mark_fresh(&mirror).await;
+        Ok(Repair::Repaired(notices))
     })
     .await
 }
@@ -271,6 +336,7 @@ async fn prepare(mirror: &Path, held: &Held, acquired: SystemTime) -> Result<()>
     } else {
         Sweep::Packs
     };
+    evict::sweep_trash(mirror, held).await;
     dirty::set(mirror).await?;
     owned::keep_only_owned(mirror, held).await?;
     let present = is_file(&mirror.join("config")).await

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::adapter::AdapterRegistry;
+use super::adapter::{AdapterRegistry, Stuck};
 use super::cancel::Groups;
 use super::commands;
 use super::context::{JobContext, StepEntry};
@@ -15,7 +15,7 @@ use super::mask::{self, Masker};
 use super::output::Output;
 use super::preflight::problems;
 use super::sink::LogSink;
-use super::step_info::{context_id, continue_on_error, step_environment, step_name};
+use super::step_info::{context_id, continue_on_error, skipped_name, step_environment, step_name};
 use super::{
     AnnotationLevel, ExecError, JobCancel, JobResult, JobRun, RunOptions, StepRecord, StepResult,
 };
@@ -24,6 +24,8 @@ use crate::job_message::{ActionStep, AgentJobRequestMessage};
 
 mod environment;
 
+const STUCK_LINE: &str = "a native step left a worker running past the cancellation grace; the job ends without running further steps";
+
 pub(super) struct Job<'a> {
     pub(super) options: &'a RunOptions,
     pub(super) adapters: &'a AdapterRegistry,
@@ -31,6 +33,7 @@ pub(super) struct Job<'a> {
     pub(super) ctx: JobContext,
     pub(super) message: &'a AgentJobRequestMessage,
     pub(super) cancel: JobCancel,
+    pub(super) stuck: Stuck,
     status: JobStatus,
 }
 
@@ -81,6 +84,7 @@ pub async fn run_job(
                     options,
                     adapters,
                     cancel,
+                    stuck: Stuck::new(),
                     groups: Groups::new(ctx.tracking()),
                     ctx,
                     status: JobStatus::Success,
@@ -92,9 +96,11 @@ pub async fn run_job(
         }
     }
     run.annotations = issues.into_items();
-    let workspace = options.workspace.to_string_lossy();
+    let workspace = options.workspace.to_str();
     for annotation in &mut run.annotations {
-        commands::relativize(annotation, &workspace);
+        if let Some(workspace) = workspace {
+            commands::relativize(annotation, workspace);
+        }
         mask::mask_annotation(&masker, annotation);
     }
     let logged = JobRun {
@@ -115,6 +121,10 @@ impl Job<'_> {
             let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
             let record = self.run_step(number, step, out).await;
             run.steps.push(record);
+            if self.stuck.is_set() {
+                self.abandon(index + 1, out, run).await;
+                break;
+            }
         }
         self.collect_outputs(out, run).await;
         self.collect_environment_url(out, run).await;
@@ -124,6 +134,17 @@ impl Job<'_> {
             JobStatus::Failure => JobResult::Failed,
             JobStatus::Cancelled => JobResult::Cancelled,
         };
+    }
+
+    async fn abandon(&mut self, from: usize, out: &mut Output<'_>, run: &mut JobRun) {
+        out.message(STUCK_LINE);
+        self.status = self.interrupted_status();
+        for (index, step) in self.message.steps.iter().enumerate().skip(from) {
+            let number = u32::try_from(index + 1).unwrap_or(u32::MAX);
+            out.enter(number);
+            let record = self.skip(number, step, out).await;
+            run.steps.push(record);
+        }
     }
 
     async fn collect_outputs(&mut self, out: &mut Output<'_>, run: &mut JobRun) {
@@ -185,9 +206,12 @@ impl Job<'_> {
         out: &mut Output<'_>,
     ) -> StepRecord {
         out.enter(number);
+        if !step.enabled || self.cancel.is_shutdown() {
+            return self.skip(number, step, out).await;
+        }
         let already_cancelled = self.cancel.is_cancelled();
         if already_cancelled {
-            self.status = JobStatus::Cancelled;
+            self.status = self.interrupted_status();
         }
         let prepared = self.ctx.begin_step(step).await;
         let step_env = match self.ctx.expr_env(self.status, &[]) {
@@ -209,10 +233,9 @@ impl Job<'_> {
             summary_path: None,
         };
         let condition_text = step.condition.as_deref().unwrap_or_default();
-        let condition = match (step.enabled, &step_env) {
-            (false, _) => Ok(false),
-            (true, Err(_)) => Ok(true),
-            (true, Ok(_)) => evaluate::condition(condition_text, &env).await,
+        let condition = match &step_env {
+            Err(_) => Ok(true),
+            Ok(_) => evaluate::condition(condition_text, &env).await,
         };
         let condition_failed = condition.is_err() || step_env.is_err();
         let mut outputs = Vec::new();
@@ -254,12 +277,46 @@ impl Job<'_> {
                 executed.result
             };
         }
+        self.finish_step(record, outputs, out)
+    }
+
+    async fn skip(&mut self, number: u32, step: &ActionStep, out: &mut Output<'_>) -> StepRecord {
+        let name = if step.enabled {
+            step_name(step, &self.ctx.base_env()).await
+        } else {
+            skipped_name(step)
+        };
+        let record = StepRecord {
+            number,
+            context_id: context_id(step).map(str::to_owned),
+            name: out.masker.mask(&name).into_owned(),
+            outcome: StepResult::Skipped,
+            conclusion: StepResult::Skipped,
+            summary_path: None,
+        };
+        self.finish_step(record, Vec::new(), out)
+    }
+
+    fn finish_step(
+        &mut self,
+        record: StepRecord,
+        outputs: Vec<(String, String)>,
+        out: &mut Output<'_>,
+    ) -> StepRecord {
         if self.cancel.is_cancelled() {
-            self.status = JobStatus::Cancelled;
+            self.status = self.interrupted_status();
         }
-        out.sink.step_finished(number, record.outcome);
+        out.sink.step_finished(record.number, record.outcome);
         self.settle(&record, outputs);
         record
+    }
+
+    fn interrupted_status(&self) -> JobStatus {
+        if self.cancel.is_shutdown() && !self.cancel.is_job_cancel() {
+            JobStatus::Failure
+        } else {
+            JobStatus::Cancelled
+        }
     }
 
     fn settle(&mut self, record: &StepRecord, outputs: Vec<(String, String)>) {
@@ -267,7 +324,7 @@ impl Job<'_> {
             StepResult::Failed if self.status == JobStatus::Success => {
                 self.status = JobStatus::Failure;
             }
-            StepResult::Cancelled => self.status = JobStatus::Cancelled,
+            StepResult::Cancelled => self.status = self.interrupted_status(),
             _ => {}
         }
         if let Some(id) = &record.context_id {

@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{ScaleSetLookupAction, lookup_action};
+use super::{EnsureError, ScaleSetLookupAction, binding_scope, lookup_action};
 use crate::config::HostConfig;
+use crate::host_controller::RepositoryReply;
 use crate::journal::{
     ExistingScaleSetObservation, Journal, ScaleSetCreateRequest, ScaleSetCreateState,
 };
@@ -130,4 +131,25 @@ fn a_no_effect_create_with_no_set_posts_again() {
         lookup_action(ScaleSetCreateState::NoEffect, false, false),
         ScaleSetLookupAction::Create
     );
+}
+
+#[test]
+fn an_active_lookup_requires_the_configured_visibility() -> TestResult<()> {
+    use velnor_runner_github::workflow_run::RepositoryVisibility::{Private, Public};
+    let config = crate::host_controller::public_fixture_config("conn-test-1")?;
+    let public = config.connections().first().ok_or("connection")?.clone();
+    let private = public.clone().with_repository_visibility(Private);
+    for (binding, live_private, expected) in [
+        (&public, false, Ok(Public)),
+        (&private, true, Ok(Private)),
+        (&public, true, Err(EnsureError::VisibilityChanged)),
+        (&private, false, Err(EnsureError::VisibilityChanged)),
+    ] {
+        let mut github = RepositoryReply::repository(42, live_private);
+        assert_eq!(
+            binding_scope(&mut github, binding, "pat").map(|scope| scope.visibility()),
+            expected
+        );
+    }
+    Ok(())
 }

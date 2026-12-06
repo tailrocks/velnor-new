@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::Path;
 
+use velnor_runner_github::{Exchange, SessionRequest, Transport, TransportFail};
+
 use crate::config::{HostConfig, RepositoryConnection};
 
 /// Writes the marker, binding snapshot and drain proof the CLI leaves when it removes a
@@ -68,4 +70,68 @@ pub(crate) fn fixture_config(id: &str) -> Result<HostConfig, Box<dyn std::error:
         &format!("{connection}[host]"),
         1,
     ))?)
+}
+
+const PUBLIC_CONNECTION: &str = r#"schema = 2
+[[connections]]
+connection_id = "conn-test-1"
+repository_id = 42
+repository = "owner/repo"
+credential_ref = "keychain:velnor.test/conn-test-1"
+repository_visibility = "public"
+[connections.scale_set]
+name = "velnor-mac"
+labels = ["velnor", "velnor-mac"]
+[connections.source_policy]
+mode = "repository"
+branches = []
+tag_prefixes = []
+events = ["push"]
+pull_request_rules = []
+[host]
+launch_mode = "rust-runner"
+max_jobs = 1
+[host.machine_disk]
+store_budget_gib = 228
+[docker]
+platform = "linux/arm64"
+"#;
+
+pub(crate) fn public_fixture_config(id: &str) -> Result<HostConfig, Box<dyn std::error::Error>> {
+    Ok(HostConfig::parse_draft(
+        &PUBLIC_CONNECTION.replace("conn-test-1", id),
+    )?)
+}
+
+pub(crate) struct RepositoryReply {
+    status: u16,
+    body: String,
+}
+
+impl RepositoryReply {
+    pub(crate) fn repository(id: i64, private: bool) -> Self {
+        Self::json(format!(
+            r#"{{"id":{id},"name":"repo","full_name":"owner/repo","owner":{{"login":"owner"}},"private":{private}}}"#
+        ))
+    }
+
+    pub(crate) fn json(body: String) -> Self {
+        Self { status: 200, body }
+    }
+
+    pub(crate) fn status(status: u16) -> Self {
+        Self {
+            status,
+            body: String::new(),
+        }
+    }
+}
+
+impl Transport for RepositoryReply {
+    fn exchange(&mut self, _request: &SessionRequest) -> Result<Exchange, TransportFail> {
+        Ok(Exchange {
+            status: self.status,
+            body: self.body.clone().into_bytes(),
+        })
+    }
 }

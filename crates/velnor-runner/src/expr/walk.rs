@@ -4,7 +4,7 @@
 
 use super::anchor::{Anchor, READ_DIRECTORY, READ_ENTRY, open_directory_below};
 use super::glob::{DirLinks, Hidden, PatternSet, WalkOptions};
-use super::pattern::GlobError;
+use super::pattern::{GlobError, operation};
 use super::seam::Seam;
 use super::walk_entry::{Child, Found, Hint, Visit, kind_of, not_regular, skip_missing};
 use rustix::fs::{CWD, Dir, FileType, Mode, openat};
@@ -84,7 +84,7 @@ impl<'a> Walk<'a> {
             return Ok(Rc::clone(root));
         }
         let fd = openat(CWD, self.workspace, READ_DIRECTORY, Mode::empty())
-            .map_err(|error| GlobError::io(self.workspace, error.into()))?;
+            .map_err(|error| GlobError::io(operation::OPENAT, self.workspace, error.into()))?;
         let root = Rc::new(fd);
         self.root = Some(Rc::clone(&root));
         Ok(root)
@@ -146,7 +146,8 @@ impl<'a> Walk<'a> {
             };
             return Ok(Some((self.workspace.to_path_buf(), child)));
         };
-        let Some(real) = skip_missing(fs::canonicalize(parent), parent)? else {
+        let Some(real) = skip_missing(operation::CANONICALIZE, fs::canonicalize(parent), parent)?
+        else {
             return Ok(None);
         };
         let Ok(inside) = real.strip_prefix(self.workspace) else {
@@ -156,9 +157,7 @@ impl<'a> Walk<'a> {
         let parent_fd = match open_directory_below(&top, inside.iter()) {
             Ok(fd) => fd,
             Err((Errno::NOENT, _)) => return Ok(None),
-            Err((error, walked)) => {
-                return Err(GlobError::io(&self.workspace.join(walked), error.into()));
-            }
+            Err((error, walked)) => return Err(self.below_error(error, &walked)),
         };
         let child = Child {
             anchor: Anchor::root(parent_fd),
@@ -173,7 +172,7 @@ impl<'a> Walk<'a> {
         let searched = relative
             .iter()
             .fold(self.workspace.to_path_buf(), |path, name| path.join(name));
-        if skip_missing(fs::symlink_metadata(&searched), &searched)?.is_none() {
+        if skip_missing(operation::LSTAT, fs::symlink_metadata(&searched), &searched)?.is_none() {
             return Ok(None);
         }
         let Some((path, child)) = self.locate(&searched, relative.last())? else {
@@ -182,16 +181,27 @@ impl<'a> Walk<'a> {
         self.classify(index, root.to_vec(), path, child, true)
     }
 
+    fn below_error(&self, error: Errno, walked: &Path) -> GlobError {
+        let path = self.workspace.join(walked);
+        match error {
+            Errno::NOTDIR | Errno::LOOP => GlobError::replaced(&path),
+            error => GlobError::io(operation::OPENAT, &path, error.into()),
+        }
+    }
+
     fn lenient(&self) -> bool {
         self.options.links == DirLinks::Follow
     }
 
     fn canonical(&self, path: &Path) -> Result<Option<PathBuf>, GlobError> {
-        let result = fs::canonicalize(path);
-        if self.lenient() {
-            skip_missing(result, path)
-        } else {
-            result.map(Some).map_err(|error| GlobError::io(path, error))
+        match self.seam.canonicalize(path) {
+            Err(error) if error.raw_os_error() == Some(Errno::INVAL.raw_os_error()) => {
+                Err(GlobError::replaced(path))
+            }
+            result if self.lenient() => skip_missing(operation::CANONICALIZE, result, path),
+            result => result
+                .map(Some)
+                .map_err(|error| GlobError::io(operation::CANONICALIZE, path, error)),
         }
     }
 
@@ -230,7 +240,7 @@ impl<'a> Walk<'a> {
         let parent = visit
             .anchor
             .parent()
-            .map_err(|(error, _)| GlobError::io(&visit.path, error.into()))?;
+            .map_err(|(error, _)| GlobError::io(operation::OPENAT, &visit.path, error.into()))?;
         self.seam.before_open(&visit.path);
         let fd = match openat(&*parent, visit.name.as_os_str(), flags, Mode::empty()) {
             Ok(fd) => fd,
@@ -248,7 +258,10 @@ impl<'a> Walk<'a> {
             Err(Errno::NXIO | Errno::OPNOTSUPP) if visit.matched => {
                 return self.not_regular_file(&visit.path);
             }
-            Err(error) => return Err(GlobError::io(&visit.path, error.into())),
+            Err(Errno::NOTDIR | Errno::LOOP) if visit.hint == Hint::Directory => {
+                return Err(GlobError::replaced(&visit.path));
+            }
+            Err(error) => return Err(GlobError::io(operation::OPENAT, &visit.path, error.into())),
         };
         match kind_of(&fd, &visit.path)? {
             FileType::Directory => {
@@ -290,16 +303,14 @@ impl<'a> Walk<'a> {
         let parent = match open_directory_below(&top, directory.iter()) {
             Ok(parent) => parent,
             Err((Errno::NOENT, _)) if self.lenient() => return Ok(None),
-            Err((error, walked)) => {
-                return Err(GlobError::io(&self.workspace.join(walked), error.into()));
-            }
+            Err((error, walked)) => return Err(self.below_error(error, &walked)),
         };
         self.seam.before_open(&real);
         let fd = match openat(&*parent, name, READ_ENTRY, Mode::empty()) {
             Ok(fd) => fd,
             Err(Errno::NOENT) if self.lenient() => return Ok(None),
             Err(Errno::NXIO | Errno::OPNOTSUPP) => return self.not_regular_file(&real),
-            Err(error) => return Err(GlobError::io(&real, error.into())),
+            Err(error) => return Err(GlobError::io(operation::OPENAT, &real, error.into())),
         };
         match kind_of(&fd, &real)? {
             FileType::Directory if self.enters_links(visit) && !visit.reals.contains(&real) => {
@@ -335,11 +346,12 @@ impl<'a> Walk<'a> {
     }
 
     fn push_children(&mut self, parent: &Visit, fd: OwnedFd) -> Result<(), GlobError> {
-        let reader =
-            Dir::read_from(&fd).map_err(|error| GlobError::io(&parent.path, error.into()))?;
+        let reader = Dir::read_from(&fd)
+            .map_err(|error| GlobError::io(operation::READDIR, &parent.path, error.into()))?;
         let mut children = Vec::new();
         for item in reader {
-            let item = item.map_err(|error| GlobError::io(&parent.path, error.into()))?;
+            let item = item
+                .map_err(|error| GlobError::io(operation::READDIR, &parent.path, error.into()))?;
             let bytes = item.file_name().to_bytes();
             if bytes == b"." || bytes == b".." {
                 continue;

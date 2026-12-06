@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use crate::exec_support::{Ran, Scratch};
 use crate::mise_world::{SHA_PLACEHOLDER, World, job_fixture};
 use crate::native_checkout::{Rig, finish, git};
-use crate::native_checkout_mirror::exits_cancelled_while_the_mirror_lock_is_held;
+use crate::native_checkout_hangup::exits_cancelled_while_the_mirror_lock_is_held;
 
 const ACTION: &str = "name: pinned
 description: pinned
@@ -100,7 +100,7 @@ impl Cold<'_> {
         self.job_at(reference, &self.rig.head)
     }
 
-    fn job_at(&self, reference: &str, commit: &str) -> Result<PathBuf> {
+    pub(crate) fn job_at(&self, reference: &str, commit: &str) -> Result<PathBuf> {
         let url = self.rig.server_url();
         self.world.with_text(
             &job_fixture("setup_velnor_real_action"),
@@ -205,7 +205,7 @@ fn an_impostor_pin_is_never_fetched_and_the_step_fails() -> Result<()> {
         );
         assert!(!ran.has_line(RAN), "{}", ran.stdout);
         assert!(!cold.mirror_has(&impostor), "{advertised}");
-        assert_eq!(rig.fetches(), 1, "{advertised}");
+        assert_eq!(rig.refetches(), 1, "{advertised}");
         assert_eq!(cold.trusted_refs()?, "", "{advertised}");
     }
     Ok(())

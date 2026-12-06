@@ -352,6 +352,7 @@ mod mbx_socket;
 mod not_generated;
 mod policy;
 mod provenance;
+mod provenance_run_boundary;
 mod saved_key;
 mod saved_key_failure;
 mod target_identity;

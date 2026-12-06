@@ -21,7 +21,10 @@ enum InputDirectory {
 }
 
 fn cargo_project(input: InputDirectory) -> Repo {
-    let repo = Repo::new("audit-build-migration");
+    cargo_project_in(Repo::new("audit-build-migration"), input)
+}
+
+fn cargo_project_in(repo: Repo, input: InputDirectory) -> Repo {
     repo.write("mise.toml", &crate::toolchain::mise_rust_pin());
     repo.write(
         "rust/Cargo.toml",
@@ -248,7 +251,10 @@ pub(super) fn wrapped_build(repo: &Repo, cargo: &[&str]) -> Output {
 }
 
 pub(super) fn app_and_lib_project() -> Repo {
-    let repo = cargo_project(InputDirectory::Shared);
+    let repo = cargo_project_in(
+        super::local_cargo_fixture("audit-build-migration"),
+        InputDirectory::Shared,
+    );
     repo.write("rust/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\nmembers = [\"lib\"]\nresolver = \"3\"\n");
     repo.write(
         "rust/lib/Cargo.toml",

@@ -207,11 +207,11 @@ fn child_projects(repo: &Repo) {
                     command.arg(format!("+{toolchain}"));
                 }
             }
-            let status = command.args(["fetch", "--manifest-path"])
+            let output = command.args(["fetch", "--manifest-path"])
                 .arg(format!("{root}/tmp-0/Cargo.toml"))
                 .env("CARGO_HOME", format!("{root}/child-home-{name}"))
-                .current_dir(std::env::temp_dir()).status().unwrap();
-            assert!(status.success());
+                .current_dir(std::env::temp_dir()).output().unwrap();
+            assert!(output.status.success(), "{output:?}");
         }
     }"#);
 }

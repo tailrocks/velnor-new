@@ -8,6 +8,8 @@ use velnor_model::{
     Step,
 };
 
+use velnor_release::ReleaseRunners;
+
 use crate::helper_integrity::{defaults, secure_with};
 use crate::image_advance::advance_job;
 use crate::image_boundary::check_image_boundary;
@@ -16,14 +18,16 @@ use crate::image_changes::changes_job;
 use crate::image_check::check_job;
 use crate::image_gate::{EXEMPTIONS_JOB, admin_token, exemptions_job, gate_job};
 use crate::image_group::compile_groups;
+mod pinned;
+
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
-use crate::release::HOSTED_RUNNER;
 use crate::release_steps::revoke_app_token;
 use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{GENERATED_HEADER, MAX_WORKFLOW_BYTES, RenderedWorkflow, seal};
+use pinned::{pinned_publish_job, pinned_verify_job};
 
 pub const IMAGE_WORKFLOW_PATH: RepoPath = RepoPath::from_static(".github/workflows/image.yml");
 pub const IMAGE_ENVIRONMENT: &str = "images";
@@ -53,6 +57,7 @@ pub struct ImageWorkflow<'a> {
     pub helper: &'a HelperRelease,
     pub repository: &'a str,
     pub branch: &'a str,
+    pub required_check: &'a str,
     pub runner: &'a RunnerLabel,
     pub control_runner: Option<&'a RunnerLabel>,
     pub private: Option<&'a PrivateSources>,
@@ -60,12 +65,13 @@ pub struct ImageWorkflow<'a> {
     pub sources: Vec<Step>,
     pub mbx: ImageMbx,
     pub skip_draft_pull_requests: bool,
+    pub runners: ReleaseRunners,
 }
 
 impl ImageWorkflow<'_> {
     pub(crate) fn control_runner(&self) -> String {
         self.control_runner
-            .map_or_else(|| HOSTED_RUNNER.to_owned(), ToString::to_string)
+            .map_or_else(|| self.runners.hosted().to_owned(), ToString::to_string)
     }
 
     pub(crate) fn publish_runner(&self, build: &ImageBuild<'_>) -> String {
@@ -144,9 +150,7 @@ fn admin_position(job: &RenderedJob) -> Option<usize> {
     }
 }
 
-pub fn render_image(
-    workflow: &ImageWorkflow<'_>,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
     let events = Events {
         repository: workflow.repository,
         branch: workflow.branch,
@@ -164,13 +168,22 @@ pub fn render_image(
         for build in &group.members {
             jobs.extend(check_job(workflow, build, &group.id(), &events));
             jobs.push(publish_job(workflow, build, &group.id(), &events));
+            if let Some(pin) = &build.image.pinned {
+                jobs.push(pinned_verify_job(
+                    workflow,
+                    build,
+                    pin,
+                    &group.id(),
+                    &events,
+                ));
+                jobs.push(pinned_publish_job(workflow, build, pin, &events));
+            }
             jobs.push(advance_job(workflow, build));
             jobs.push(authority_job(workflow, build, &events));
             jobs.push(promote_job(workflow, build));
         }
     }
-    let jobs: Vec<RenderedJob> = jobs
-        .into_iter()
+    jobs.into_iter()
         .map(|job| {
             let job = match admin_position(&job) {
                 Some(position) if !workflow.pr_only_checks().is_empty() => {
@@ -183,7 +196,25 @@ pub fn render_image(
                 ..job
             }
         })
-        .collect();
+        .collect()
+}
+
+pub fn render_image(
+    workflow: &ImageWorkflow<'_>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    render_image_with_mise(workflow, None)
+}
+
+pub fn render_image_with_mise(
+    workflow: &ImageWorkflow<'_>,
+    mise: Option<&crate::MiseBinary>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let mut jobs = image_jobs(workflow);
+    if let Some(binary) = mise {
+        for job in &mut jobs {
+            crate::mise_digest::select_for_job(job, binary);
+        }
+    }
     let boundary = check_image_boundary(&jobs);
     if !boundary.is_empty() {
         return Err(boundary);
