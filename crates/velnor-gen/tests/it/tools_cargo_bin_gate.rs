@@ -83,6 +83,15 @@ fn rendered(shape: &str, pin: Option<&str>) -> Result<Rendered, Box<dyn std::err
     Ok(Rendered { text, sites })
 }
 
+fn version(pin: &str) -> (u64, u64, u64) {
+    let mut parts = pin.split('.').map(|part| part.parse::<u64>().unwrap_or_default());
+    (
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+    )
+}
+
 fn every_site_of(
     kind: Kind,
     pins: &[&str],
@@ -92,7 +101,7 @@ fn every_site_of(
         for shape in SHAPES {
             let rendered = rendered(shape, Some(pin))?;
             let of_kind: Vec<&Site> = rendered.sites.iter().filter(|s| s.kind == kind).collect();
-            let wanted_here = kind != Kind::Lookup || !shape.is_empty() && pin >= &"0.1.109";
+            let wanted_here = kind != Kind::Lookup || !shape.is_empty() && version(pin) >= (0, 1, 109);
             assert_eq!(!of_kind.is_empty(), wanted_here, "{pin} {shape:?} {kind:?}");
             for site in of_kind {
                 assert_eq!(site.paths, expected, "{pin} {shape:?} {site:?}");

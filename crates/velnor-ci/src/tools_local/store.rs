@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use super::clear::{check_home, clear_home};
+use super::clear::clear_home;
 use super::lease::{Identity, identity, open_entry, published};
 use super::{HOME_PATHS, Inputs, KEEP_KEYS, Outcome, TOOLS_DIR, valid_key};
 use crate::mbx_store::{random_u64, writable_by_job};
+use crate::tools_home::{check_home, roots};
 use crate::tree_removal::remove_tree;
 use lock::{Claim, Lock, claim};
 
@@ -215,6 +216,9 @@ pub(super) fn save(inputs: &Inputs<'_>, owner: u32) -> Outcome {
     sweep(&tools, inputs.key);
     if !inputs.replace && complete(&entry, owner) {
         return Outcome::AlreadySaved;
+    }
+    if let Err(reason) = roots(inputs.home).and_then(|found| found.all()) {
+        return Outcome::Failed(reason);
     }
     let staging = tools.join(format!(
         "{STAGING_PREFIX}{}-{:016x}",

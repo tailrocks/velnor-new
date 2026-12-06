@@ -8,6 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::error::CiError;
+use crate::tools_home::roots;
 use crate::tools_local::HOME_PATHS;
 use crate::tree_removal::remove_tree;
 
@@ -176,13 +177,12 @@ pub fn digest(home: &Path) -> Result<String, String> {
 pub fn digest_within(home: &Path, limits: &Limits) -> Result<String, String> {
     let mut spent = 0;
     let mut hasher = blake3::Hasher::new();
-    for path in HOME_PATHS {
-        let root = home.join(path);
+    let found = roots(home).map_err(str::to_owned)?;
+    for (path, root) in found.all().map_err(str::to_owned)? {
         field(&mut hasher, path.as_bytes());
-        if fs::symlink_metadata(&root).is_err() {
-            field(&mut hasher, b"absent");
-        } else {
-            entry(&mut hasher, home, &root, limits, &mut spent)?;
+        match root {
+            None => field(&mut hasher, b"absent"),
+            Some(root) => entry(&mut hasher, &found.home, &root, limits, &mut spent)?,
         }
     }
     Ok(hasher.finalize().to_hex().to_string())
@@ -248,8 +248,14 @@ fn compare(home: &Path, anchor: &Anchor<'_>) -> Result<(), Discard> {
 }
 
 fn discard(home: &Path) -> Result<(), CiError> {
-    for path in HOME_PATHS {
-        let root = home.join(path);
+    let Ok(found) = roots(home) else {
+        return Ok(());
+    };
+    for root in found
+        .found
+        .iter()
+        .filter_map(|(_, root)| root.clone().ok().flatten())
+    {
         remove_tree(&root).map_err(|error| {
             CiError::new(format!(
                 "cannot discard the restored {}: {error}",

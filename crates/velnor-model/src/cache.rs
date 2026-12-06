@@ -104,9 +104,8 @@ pub enum ToolsAnchor {
     Recorded,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ToolsTree {
-    #[default]
     Standard,
     WithCargoProxies,
 }
