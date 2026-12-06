@@ -12,6 +12,10 @@ export async function approveWhenAllowed(cmds: CommandRecord[], approve: () => P
   return { approved: true, record: await approve() };
 }
 
+export function withValue<T, V>(decision: Probe<T>, value: V): Probe<V> {
+  return { ...decision, value };
+}
+
 export function dispatchProbe(state: Obj): Probe<Obj> {
   return { done: state.status === "completed", value: state };
 }
