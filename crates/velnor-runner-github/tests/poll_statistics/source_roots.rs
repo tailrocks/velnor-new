@@ -275,3 +275,47 @@ fn a_branch_named_after_its_own_commit_sha_still_matches_its_referenced_workflow
         Err(SourceMismatch::WorkflowRef)
     );
 }
+
+#[test]
+fn a_local_reusable_workflow_pinned_to_its_commit_matches_when_its_ref_is_the_job_ref() {
+    let pinned = format!("owner/repo/.github/workflows/check.yml@{OTHER_SHA}");
+    for (job_ref, reference) in [
+        ("refs/heads/main", "refs/heads/main"),
+        ("refs/pull/7/merge", "refs/pull/7/merge"),
+    ] {
+        let job = format!("owner/repo/.github/workflows/check.yml@{job_ref}");
+        let run = run_referencing(".github/workflows/ci.yml", "main", &pinned, Some(reference));
+        let source = verified(&job, ".github/workflows/ci.yml", &run)
+            .unwrap_or_else(|error| panic!("{job_ref}: {error:?}"));
+        assert_eq!(
+            source.workflow_source_sha.as_deref(),
+            Some(OTHER_SHA),
+            "{job_ref}"
+        );
+    }
+}
+
+#[test]
+fn a_workflow_pinned_to_a_commit_is_refused_when_its_ref_is_not_the_job_ref_or_its_commit_differs()
+{
+    let job = "owner/repo/.github/workflows/check.yml@refs/heads/main";
+    let pinned = format!("owner/repo/.github/workflows/check.yml@{OTHER_SHA}");
+    let other_sha = format!("owner/repo/.github/workflows/check.yml@{SHA}");
+    for (referenced_path, reference) in [
+        (pinned.as_str(), Some("refs/heads/other")),
+        (pinned.as_str(), Some("refs/pull/7/merge")),
+        (other_sha.as_str(), Some("refs/heads/main")),
+    ] {
+        let run = run_referencing(
+            ".github/workflows/ci.yml",
+            "main",
+            referenced_path,
+            reference,
+        );
+        assert_eq!(
+            verified(job, ".github/workflows/ci.yml", &run),
+            Err(SourceMismatch::WorkflowRef),
+            "{referenced_path} {reference:?}"
+        );
+    }
+}

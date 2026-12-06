@@ -120,7 +120,7 @@ fn referenced_matches(
         .any(|revision| {
             strip_known_revision(api_ref, &[revision]).is_some_and(|api_path| {
                 names_job_workflow(job_ref, api_path)
-                    && ref_matches_api_path(job_ref, revision, explicit_reference)
+                    && ref_matches_api_path(job_ref, revision, explicit_reference, source_sha)
             })
         })
 }
@@ -153,11 +153,13 @@ fn ref_matches_api_path(
     job_ref: &ParsedWorkflowRef<'_>,
     revision: &str,
     explicit_reference: Option<&str>,
+    source_sha: &str,
 ) -> bool {
     match explicit_reference {
         Some(reference) => {
             reference_matches(job_ref.reference, reference)
-                && path_revision_matches(job_ref.reference, revision, reference)
+                && (revision == source_sha
+                    || path_revision_matches(job_ref.reference, revision, reference))
         }
         None => reference_matches(job_ref.reference, revision),
     }
