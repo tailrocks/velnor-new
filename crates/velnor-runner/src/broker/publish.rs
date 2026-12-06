@@ -171,11 +171,11 @@ fn admit(
     if is_complete(scope.as_fd(), entry, layout.now()) {
         return Ok(Admitted::Exists);
     }
-    let store = layout.lock_store(abandoned)?;
+    let owner_lock = layout.lock_owner(&target.owner, abandoned)?;
     not_abandoned(abandoned, "before it evicted anything")?;
     let size = u64::try_from(fstat(data)?.st_size).unwrap_or_default();
     make_room(layout, target, size, abandoned)?;
-    Ok(Admitted::Room(store))
+    Ok(Admitted::Room(owner_lock))
 }
 
 fn attempt(
@@ -190,9 +190,9 @@ fn attempt(
     let lock = layout.lock(target, abandoned)?;
     let scope = layout.open_scope(target)?;
     let entry = OsString::from(entry_name(&target.version, &target.key));
-    let _store = match admit(layout, target, data, abandoned, &scope, &entry) {
+    let _owner_lock = match admit(layout, target, data, abandoned, &scope, &entry) {
         Ok(Admitted::Exists) => return Ok(Outcome::AlreadyExists),
-        Ok(Admitted::Room(store)) => store,
+        Ok(Admitted::Room(held)) => held,
         Err(error) => {
             drop(scope);
             drop(lock);

@@ -28,13 +28,19 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 ReleaseAssetPart::Fetch,
             ])
             .chain(saves(assets));
-        let phase: Vec<Step> = parts
-            .map(|part| Step {
+        let privacy = (!job.steps[..at]
+            .iter()
+            .any(|step| step.kind == StepKind::RepositoryPrivacy))
+        .then_some(StepKind::RepositoryPrivacy);
+        let phase: Vec<Step> = privacy
+            .into_iter()
+            .chain(parts.map(|part| StepKind::ReleaseAssets {
+                assets: assets.clone(),
+                part,
+            }))
+            .map(|kind| Step {
                 gate: gate.clone(),
-                ..step(StepKind::ReleaseAssets {
-                    assets: assets.clone(),
-                    part,
-                })
+                ..step(kind)
             })
             .collect();
         job.steps.splice(at..at, phase);

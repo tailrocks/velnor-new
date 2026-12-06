@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use super::Version;
 use crate::MacosVersion;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +43,43 @@ pub enum HomebrewError {
     Content {
         formula: String,
         problem: ContentProblem,
+    },
+    MissingMetadata {
+        field: &'static str,
+        manifest: String,
+    },
+    MalformedManifest {
+        manifest: String,
+    },
+    UnsupportedLicense {
+        license: String,
+    },
+    InvalidDescription {
+        formula: String,
+    },
+    ControlCharacter,
+    FormulaTooLarge {
+        formula: String,
+    },
+    NoConsistentVersion {
+        formula: String,
+        source: String,
+    },
+    Downgrade {
+        formula: String,
+        existing: Version,
+        requested: Version,
+    },
+    SameVersionChanged {
+        formula: String,
+        version: Version,
+    },
+    ChannelNotSupported {
+        formula: String,
+    },
+    HeaderTooLong {
+        formula: String,
+        columns: usize,
     },
 }
 
@@ -117,6 +155,9 @@ const PREFIX: &str = ".velnor/homebrew.toml: ";
 
 impl fmt::Display for HomebrewError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if let Some(result) = self.fmt_formula(f) {
+            return result;
+        }
         if !matches!(self, Self::WorkflowTaken { .. }) {
             f.write_str(PREFIX)?;
         }
@@ -145,6 +186,17 @@ impl fmt::Display for HomebrewError {
             Self::Identity { formula, problem } => write!(f, "formula {formula} {problem}"),
             Self::Platform { formula, problem } => write!(f, "formula {formula} {problem}"),
             Self::Content { formula, problem } => write!(f, "formula {formula} {problem}"),
+            Self::MissingMetadata { .. }
+            | Self::MalformedManifest { .. }
+            | Self::UnsupportedLicense { .. }
+            | Self::InvalidDescription { .. }
+            | Self::ControlCharacter
+            | Self::FormulaTooLarge { .. }
+            | Self::NoConsistentVersion { .. }
+            | Self::Downgrade { .. }
+            | Self::SameVersionChanged { .. }
+            | Self::ChannelNotSupported { .. }
+            | Self::HeaderTooLong { .. } => Ok(()),
         }
     }
 }

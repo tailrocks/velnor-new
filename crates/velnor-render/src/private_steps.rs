@@ -11,7 +11,7 @@ use crate::steps::RUN;
 pub(crate) const TOKEN_STEP: &str = "private-token";
 pub(crate) const CHECK_STEP: &str = "private-check";
 pub(crate) const PRIVACY_STEP: &str = "private_repo";
-const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
+pub(crate) const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
 mod fetch_step;
 pub(crate) mod release_asset_steps;
 

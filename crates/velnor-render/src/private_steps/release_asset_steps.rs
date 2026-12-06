@@ -3,7 +3,7 @@
 
 use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
-use crate::private_steps::{app_token, token_allowed};
+use crate::private_steps::{PRIVATE_REPOSITORY, app_token, token_allowed};
 use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
 use crate::steps::{CACHE_RESTORE, CACHE_SAVE};
@@ -49,6 +49,7 @@ fn restore(asset: &ReleaseAsset, index: usize) -> RenderedStep {
     RenderedStep {
         id: Some(cache_step(index)),
         name: format!("Restore the release asset {}", asset.name),
+        condition: Some(format!("${{{{ {PRIVATE_REPOSITORY} }}}}")),
         uses: Some(CACHE_RESTORE.to_owned()),
         with: cache_with(asset),
         ..RenderedStep::default()
@@ -59,7 +60,7 @@ fn save(asset: &ReleaseAsset, index: usize) -> RenderedStep {
     RenderedStep {
         name: format!("Save the verified release asset {}", asset.name),
         condition: Some(format!(
-            "${{{{ steps.{}.outputs.cache-hit != 'true' }}}}",
+            "${{{{ {PRIVATE_REPOSITORY} && steps.{}.outputs.cache-hit != 'true' }}}}",
             cache_step(index)
         )),
         continue_on_error: true,

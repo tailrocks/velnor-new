@@ -85,6 +85,8 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         When::Success
         | When::NotCancelled
         | When::NotCancelledPostMerge
+        | When::NotCancelledVerifiedTools
+        | When::NotCancelledPostMergeVerifiedTools
         | When::Finalizer
         | When::FinalizerAfterProducer
         | When::SaveBase
@@ -94,6 +96,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::SaveDelta
         | When::SaveDeltaDecided
         | When::FetchSources
+        | When::FetchSourcesVerifiedTools
         | When::BaseExpired
         | When::SavingRun
         | When::Always
