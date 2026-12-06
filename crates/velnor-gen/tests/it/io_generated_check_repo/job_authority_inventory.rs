@@ -22,7 +22,7 @@ use crate::yaml_tree::document;
 
 pub(super) const CI: &str = ".github/workflows/ci.yml";
 pub(super) const GATED: &str = ".github/workflows/gated.yml";
-pub(super) const HELPER: &str = "0.1.112";
+pub(super) const HELPER: &str = "0.1.111";
 
 const GATED_JOBS: &str = r#"
 [[workflow]]
@@ -241,7 +241,9 @@ fn a_job_that_writes_or_names_an_environment_is_left_out_and_named() -> TestResu
 #[test]
 fn a_job_that_uses_a_secret_is_left_out_and_named() -> TestResult {
     let rust_ci = format!("full_run = \"off\"\n\n{SECTION}");
-    let view = enabled(&rust_ci, None, &[CI])?;
+    let mut view = enabled(&rust_ci, None, &[CI])?;
+    view.files
+        .insert(LOCK_PATH, archive_lock_at("0.1.112")?.into_bytes());
     let (files, notes) = generated(&view)?;
     let workflow = document(files.get(&RepoPath::new(CI)?).ok_or("no ci.yml")?)?;
     let jobs = workflow["jobs"].as_object().ok_or("jobs")?;

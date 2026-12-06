@@ -52,7 +52,11 @@ fn assert_phase(
 ) -> TestResult {
     let compiling = cargo_commands(steps);
     assert_eq!(token + 1, *fetches.start());
-    let check = token.checked_sub(1).ok_or("no step before the token")?;
+    let check = steps
+        .iter()
+        .position(|step| step["id"] == "private-check")
+        .ok_or("no check step")?;
+    assert!(check < token, "{job}");
     assert!(compiling.iter().all(|index| index > fetches.end()), "{job}");
     for (index, step) in steps.iter().enumerate() {
         let rendered = step.to_string();
@@ -225,7 +229,7 @@ fn an_exact_sources_hit_skips_the_token_and_the_fetch_and_a_partial_hit_fetches(
             .filter_map(|s| s["id"].as_str())
             .filter(|id| id.starts_with("sources_") && *id != "sources_locks")
             .collect();
-        let guards = [&steps[token], &steps[token + 1], &steps[token - 1]]
+        let guards = [&steps[token], &steps[token + 1]]
             .map(|step| step["if"].as_str().unwrap_or_default().to_owned());
         if restores.is_empty() {
             assert!(guards.iter().all(|g| !g.contains("cache-hit")), "{job}");
@@ -245,7 +249,10 @@ fn an_exact_sources_hit_skips_the_token_and_the_fetch_and_a_partial_hit_fetches(
             assert!(misses(guard, &[])?, "{guard}");
         }
         assert!(guards[0].contains("head.repo.full_name == github.repository"));
-        assert_eq!(steps[token - 1]["id"], "private-check", "{job}");
+        assert!(
+            steps.iter().position(|s| s["id"] == "private-check") < Some(token),
+            "{job}"
+        );
     }
     assert!(checked > 0, "{text}");
     Ok(())
@@ -307,7 +314,7 @@ fn a_merge_queue_entry_gets_the_token_only_when_the_check_before_it_allows_it() 
             .iter()
             .position(|s| s["id"] == "private-check")
             .ok_or("no check step")?;
-        assert_eq!(check + 1, token, "{job}");
+        assert!(check < token, "{job}");
         let check = &steps[check];
         let run = check["run"].as_str().ok_or("check run missing")?;
         assert!(run.ends_with("private-token-allowed"), "{run}");
@@ -341,15 +348,18 @@ fn a_merge_queue_entry_gets_the_token_only_when_the_check_before_it_allows_it() 
 }
 
 #[test]
-fn the_token_action_gets_the_configured_value_as_its_client_id() -> TestResult {
+fn the_token_step_gets_the_configured_value_as_its_client_id() -> TestResult {
     let text = workflow(&private_repo(&["Cargo.toml"], SECTION, "0.1.112")?)?;
     let mut checked = 0;
     for job in jobs(&text)? {
         for step in job["steps"].as_array().into_iter().flatten() {
             if step["id"] == "private-token" {
                 checked += 1;
-                assert_eq!(step["with"]["client-id"], "${{ vars.DEPS_APP_ID }}");
-                assert!(step["with"].get("app-id").is_none(), "{step}");
+                assert_eq!(
+                    step["env"]["VELNOR_APP_CLIENT_ID"],
+                    "${{ vars.DEPS_APP_ID }}"
+                );
+                assert!(step["with"].is_null(), "{step}");
             }
         }
     }
