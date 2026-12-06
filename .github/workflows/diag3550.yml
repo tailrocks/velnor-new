@@ -1,0 +1,30 @@
+name: diag3550
+on:
+  pull_request:
+    paths: ['.github/workflows/diag3550.yml']
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: c
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: velnor-src-Linux-X64-all.roots-260637b7a5595dc78fa397f99c304fcbcb53d58fe0b4c8e100baa011e11538cf
+      - run: |
+          echo "hit=${{ steps.c.outputs.cache-hit }}"
+          ls ~/.cargo/registry/cache ~/.cargo/registry/index
+          d=$(ls -d ~/.cargo/registry/cache/*/ | head -1)
+          echo "crates in cache: $(ls $d | wc -l)"
+          awk '/^name = /{n=$3;gsub(/"/,"",n)} /^version = /{v=$3;gsub(/"/,"",v)} /^source = "registry/{print n"-"v".crate"}' Cargo.lock | sort -u > /tmp/lock.txt
+          ls $d | sort > /tmp/have.txt
+          echo "lock registry crates: $(wc -l < /tmp/lock.txt)"
+          echo "MISSING:"; comm -23 /tmp/lock.txt /tmp/have.txt | tee /tmp/missing.txt | wc -l
+          cat /tmp/missing.txt
+          echo "EXTRA: $(comm -13 /tmp/lock.txt /tmp/have.txt | wc -l)"
