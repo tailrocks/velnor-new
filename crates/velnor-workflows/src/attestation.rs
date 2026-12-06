@@ -6,25 +6,9 @@ use crate::plan::{Action, Body, CallTarget, Env, Job, Step};
 
 const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
 
-const DOWNLOAD_INPUTS: &[&str] = &["name", "path", "pattern", "merge-multiple"];
-
-const PLAIN_COMMANDS: &[&str] = &[
-    "test",
-    "[",
-    "true",
-    "false",
-    "echo",
-    "printf",
-    "ls",
-    "cat",
-    "sha256sum",
-    "sha512sum",
-    "shasum",
-];
-
-pub(crate) fn provenance_job_runs_only_plain_commands(
+pub(crate) fn provenance_job_is_confined(
     job: &Job,
-    steps: &[Step],
+    trusted_pool: bool,
 ) -> Result<(), WorkflowsError> {
     let grants: Vec<String> = job
         .permissions
@@ -35,8 +19,14 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
     if grants.is_empty() {
         return Ok(());
     }
-    let culprit = if job.container.is_some() {
-        Some("the job container".to_owned())
+    let culprit = if job.call.is_none() && (trusted_pool || !job.hosted) {
+        Some("a runner that is not GitHub-hosted".to_owned())
+    } else if job.helper {
+        Some("helper = true".to_owned())
+    } else if !job.services.is_empty() {
+        Some("a service".to_owned())
+    } else if job.container.is_some() {
+        Some("a container".to_owned())
     } else if !job.env.is_empty() {
         Some("the job env".to_owned())
     } else if job
@@ -46,14 +36,14 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
     {
         Some("the call of a workflow that this file does not declare".to_owned())
     } else {
-        steps
+        job.steps
             .iter()
-            .find(|step| !step.env.is_empty() || runs_more_than_plain_commands(step))
+            .find(|step| !is_confined(step))
             .map(|step| format!("step {:?}", step.name))
     };
     if let Some(culprit) = culprit {
         return refuse(format!(
-            "job {} grants {}, and {culprit} is not allowed; a job with these scopes has no container, sets no env, calls only a workflow that this file declares, and runs only one simple command per step, starting with one of {PLAIN_COMMANDS:?}, and the attest action and a download-artifact step whose inputs are only name, path, pattern and merge-multiple and whose path is relative, without a .. part or an expression, because BASH_ENV, PATH or NODE_OPTIONS can make any command run repository code. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
+            "job {} grants {} and has {culprit}; a job with these scopes runs on a GitHub-hosted runner with no helper, service, container or env, calls only a workflow that this file declares, has no run step, and has only download-artifact steps (name, path, pattern and merge-multiple, with plain values) and attest steps. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
             job.id,
             grants.join(" and "),
         ));
@@ -61,37 +51,32 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
     Ok(())
 }
 
-fn runs_more_than_plain_commands(step: &Step) -> bool {
-    match &step.body {
-        Body::Run(run) => !is_plain_command(run),
-        Body::Uses(Action::DownloadArtifact) => !download_is_confined(&step.with),
-        Body::Uses(Action::AttestBuildProvenance) => false,
-        Body::Local(_) | Body::Helper(_) | Body::Uses(_) => true,
+fn is_confined(step: &Step) -> bool {
+    step.env.is_empty()
+        && match &step.body {
+            Body::Uses(Action::DownloadArtifact) => step.with.iter().all(download_input),
+            Body::Uses(Action::AttestBuildProvenance) => true,
+            Body::Run(_) | Body::Local(_) | Body::Helper(_) | Body::Uses(_) => false,
+        }
+}
+
+fn download_input((key, value): &(String, Env)) -> bool {
+    let Env::Text(text) = value else {
+        return false;
+    };
+    match key.to_ascii_lowercase().as_str() {
+        "path" => text.split('/').all(is_plain_part),
+        "name" => is_plain_part(text),
+        "pattern" => !text.is_empty() && text.bytes().all(|byte| byte == b'*' || is_plain(byte)),
+        "merge-multiple" => matches!(text.as_str(), "true" | "false"),
+        _ => false,
     }
 }
 
-fn is_plain_command(run: &str) -> bool {
-    !run.contains([
-        '\n', '\r', '`', ';', '&', '|', '<', '>', '(', ')', '{', '}', '\\',
-    ]) && run
-        .split_whitespace()
-        .next()
-        .is_some_and(|word| PLAIN_COMMANDS.contains(&word))
+fn is_plain_part(part: &str) -> bool {
+    !matches!(part, "" | "." | "..") && part.bytes().all(is_plain)
 }
 
-fn download_is_confined(with: &[(String, Env)]) -> bool {
-    with.iter().all(|(key, value)| {
-        let key = key.to_ascii_lowercase();
-        DOWNLOAD_INPUTS.contains(&key.as_str()) && (key != "path" || is_relative_path(value))
-    })
-}
-
-fn is_relative_path(value: &Env) -> bool {
-    matches!(
-        value,
-        Env::Text(path)
-            if !path.starts_with(['/', '~', '\\'])
-                && !path.contains(':')
-                && path.split(['/', '\\']).all(|part| part != "..")
-    )
+fn is_plain(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
 }
