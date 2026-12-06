@@ -1,45 +1,50 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ring::signature::Ed25519KeyPair;
 use sha2::{Digest, Sha256};
 
-use super::api::RunApi;
-use super::bundle::{AssetFile, anonymous_file};
+use super::api::{JobEntry, RunApi};
+use super::bundle::{AssetFile, anonymous_file, build, sha256_file};
 use super::upload::Uploader;
 use crate::cli::SourcesSealArgs;
 use crate::error::CiError;
 use crate::handoff::{
-    Expectation, JobKey, JobState, PUBLIC_KEY_FILE, SEALED_FILE, SIGNATURE_FILE, Wait, decode_hex,
-    judge_consumer, poll_delay, signing_message,
+    JobKey, JobState, SEALED_FILE, SIGNATURE_FILE, Wait, judge_consumer, poll_delay,
+    signing_message,
 };
 use crate::handoff_crypto::{SealWriter, sign, signing_key};
+use crate::handoff_recipients::{Recipient, key_from_steps};
 use crate::io::release_assets_files::Entry;
-use crate::reports::Listed;
 
-const KEY_LIMIT: u64 = 1 << 20;
 const SIGNING_KEY_VARIABLE: &str = "VELNOR_SOURCES_SIGNING_KEY";
 
 struct Sealer {
     api: RunApi,
     signer: Ed25519KeyPair,
     uploader: Uploader,
-    bundle: File,
     into: PathBuf,
     temp: PathBuf,
+    assets: Vec<(String, PathBuf)>,
 }
 
 #[derive(Default)]
 struct Progress {
-    pending: BTreeMap<JobKey, u32>,
+    pending: BTreeMap<JobKey, Recipient>,
     sealed: usize,
     failed: Vec<String>,
+}
+
+enum Outcome {
+    Waiting(JobState),
+    Failed(String),
+    Ready([u8; 32]),
 }
 
 struct Hashing<W: Write> {
@@ -60,82 +65,81 @@ impl<W: Write> Write for Hashing<W> {
 }
 
 pub(super) fn run(args: &SourcesSealArgs) -> Result<String, CiError> {
-    let mut seen = BTreeMap::new();
-    for expectation in &args.expect {
-        if seen
-            .insert(expectation.job.clone(), expectation.timeout_minutes)
-            .is_some()
-        {
-            return Err(CiError::new(format!(
-                "--expect names {} twice",
-                expectation.job
-            )));
-        }
-    }
+    let recipients = super::recipients(&args.recipients_env, args.asset.len())?;
     let temp = super::runner_temp()?;
     let entries = args
         .asset
         .iter()
         .map(|text| Entry::parse(text))
         .collect::<Result<Vec<_>, _>>()?;
-    let bundle = build_bundle(&entries, &temp)?;
+    let assets = resolve_assets(&entries)?;
     fs::create_dir_all(&args.into)
         .map_err(|e| CiError::new(format!("cannot create {}: {e}", args.into.display())))?;
     let sealer = Sealer {
         api: RunApi::from_env()?,
         signer: signing_key(&super::required(SIGNING_KEY_VARIABLE)?)?,
         uploader: Uploader::from_env()?,
-        bundle,
         into: args.into.clone(),
         temp,
+        assets,
     };
-    sealer.wait_and_seal(&args.expect)
+    sealer.wait_and_seal(recipients)
 }
 
-fn build_bundle(entries: &[Entry], temp: &Path) -> Result<File, CiError> {
+fn resolve_assets(entries: &[Entry]) -> Result<Vec<(String, PathBuf)>, CiError> {
     let root = std::env::current_dir()
         .and_then(fs::canonicalize)
         .map_err(|e| CiError::new(format!("cannot read the workspace directory: {e}")))?;
-    let files = entries
+    entries
         .iter()
         .map(|entry| {
-            let placement = entry.place(&root, false)?;
-            let file = placement.file().to_path_buf();
-            entry.expect_digest(&super::bundle::sha256_file(&file)?)?;
-            Ok(file)
+            let file = entry.place(&root, false)?.file().to_path_buf();
+            entry.expect_digest(&sha256_file(&file)?)?;
+            Ok((entry.name().to_owned(), file))
         })
-        .collect::<Result<Vec<_>, CiError>>()?;
-    let assets: Vec<AssetFile<'_>> = entries
+        .collect()
+}
+
+fn locate(jobs: &[JobEntry], recipient: &Recipient) -> Outcome {
+    let named: Vec<&JobEntry> = jobs
         .iter()
-        .zip(&files)
-        .map(|(entry, file)| AssetFile {
-            name: entry.name(),
-            file,
-        })
+        .filter(|job| job.name == recipient.job_name)
         .collect();
-    super::bundle::build(&super::cargo_home()?.join("git/db"), &assets, temp)
+    match named.as_slice() {
+        [] => Outcome::Waiting(JobState::Queued),
+        [job] => {
+            let steps: Vec<&str> = job.steps.iter().map(String::as_str).collect();
+            match key_from_steps(&steps) {
+                Err(why) => Outcome::Failed(why),
+                Ok(Some(key)) => Outcome::Ready(key),
+                Ok(None) => Outcome::Waiting(job.state.clone()),
+            }
+        }
+        several => Outcome::Failed(format!(
+            "{} jobs are named {:?}",
+            several.len(),
+            recipient.job_name
+        )),
+    }
 }
 
 impl Sealer {
-    fn wait_and_seal(&self, expect: &[Expectation]) -> Result<String, CiError> {
-        let attempt = self.api.ctx.attempt;
+    fn wait_and_seal(&self, recipients: Vec<Recipient>) -> Result<String, CiError> {
+        let total = recipients.len();
         let mut progress = Progress {
-            pending: expect
-                .iter()
-                .map(|e| (e.job.clone(), e.timeout_minutes))
+            pending: recipients
+                .into_iter()
+                .map(|recipient| (recipient.job.clone(), recipient))
                 .collect(),
             ..Progress::default()
         };
         let started = Instant::now();
         for round in 0_u32.. {
-            self.collect(&mut progress)?;
-            if progress.pending.is_empty() {
-                break;
-            }
-            let lost = self.lost(&progress, started)?;
+            let lost = self.visit(&mut progress, &self.api.jobs()?, None, started);
             if !lost.is_empty() {
-                self.collect(&mut progress)?;
-                for (job, reason) in lost {
+                let only: BTreeSet<JobKey> = lost.into_iter().map(|(job, _)| job).collect();
+                let again = self.visit(&mut progress, &self.api.jobs()?, Some(&only), started);
+                for (job, reason) in again {
                     if progress.pending.remove(&job).is_some() {
                         progress.failed.push(format!("{job}: {reason}"));
                     }
@@ -148,99 +152,72 @@ impl Sealer {
         }
         if progress.failed.is_empty() {
             Ok(format!(
-                "Sealed {} copies for attempt {attempt}\n",
-                progress.sealed
+                "Sealed {} copies for attempt {}\n",
+                progress.sealed, self.api.ctx.attempt
             ))
         } else {
             Err(CiError::new(format!(
-                "sealed {} of {} copies; no copy for: {}",
+                "sealed {} of {total} copies; no copy for: {}",
                 progress.sealed,
-                expect.len(),
                 progress.failed.join("; ")
             )))
         }
     }
 
-    fn lost(
+    fn visit(
         &self,
-        progress: &Progress,
+        progress: &mut Progress,
+        jobs: &[JobEntry],
+        only: Option<&BTreeSet<JobKey>>,
         started: Instant,
-    ) -> Result<Vec<(JobKey, String)>, CiError> {
-        let states = self.api.jobs()?;
+    ) -> Vec<(JobKey, String)> {
         let now = super::now_epoch();
         let waited = i64::try_from(started.elapsed().as_secs()).unwrap_or(i64::MAX);
-        Ok(progress
+        let mut lost = Vec::new();
+        let waiting: Vec<Recipient> = progress
             .pending
-            .iter()
-            .filter_map(|(job, timeout)| {
-                let state = states
-                    .get(job.as_str())
-                    .cloned()
-                    .unwrap_or(JobState::Queued);
-                match judge_consumer(&state, *timeout, waited, now) {
-                    Wait::Lost(reason) => Some((job.clone(), reason)),
-                    Wait::Keep => None,
+            .values()
+            .filter(|recipient| only.is_none_or(|set| set.contains(&recipient.job)))
+            .cloned()
+            .collect();
+        for recipient in waiting {
+            let done = match locate(jobs, &recipient) {
+                Outcome::Waiting(state) => {
+                    if let Wait::Lost(reason) =
+                        judge_consumer(&state, recipient.timeout_minutes, waited, now)
+                    {
+                        lost.push((recipient.job.clone(), reason));
+                    }
+                    continue;
                 }
-            })
-            .collect())
-    }
-
-    fn collect(&self, progress: &mut Progress) -> Result<(), CiError> {
-        let listing = self.api.artifacts(None)?;
-        let attempt = self.api.ctx.attempt;
-        let waiting: Vec<JobKey> = progress.pending.keys().cloned().collect();
-        for job in waiting {
-            let name = job.key_artifact(attempt);
-            let live: Vec<&Listed> = listing
-                .iter()
-                .filter(|artifact| artifact.name == name && !artifact.expired)
-                .collect();
-            let outcome = match live.as_slice() {
-                [] => continue,
-                [one] => self.seal_one(&job, one.id),
-                several => Err(CiError::new(format!(
-                    "{} live artifacts are named {name}",
-                    several.len()
-                ))),
+                Outcome::Failed(why) => Err(why),
+                Outcome::Ready(key) => self.seal_one(&recipient, &key).map_err(|e| e.to_string()),
             };
-            progress.pending.remove(&job);
-            match outcome {
+            progress.pending.remove(&recipient.job);
+            match done {
                 Ok(()) => progress.sealed += 1,
-                Err(e) => progress.failed.push(format!("{job}: {e}")),
+                Err(why) => progress.failed.push(format!("{}: {why}", recipient.job)),
             }
         }
-        Ok(())
+        lost
     }
 
-    fn public_key(&self, job: &JobKey, id: u64) -> Result<[u8; 32], CiError> {
-        let scratch = self.temp.join(super::unique(".velnor-key"));
-        let archive = self.api.download(id, &scratch, KEY_LIMIT)?;
-        let mut zip = zip::ZipArchive::new(archive)
-            .map_err(|e| CiError::new(format!("the key of {job} is not a zip archive: {e}")))?;
-        let member = zip.by_name(PUBLIC_KEY_FILE).map_err(|_| {
-            CiError::new(format!(
-                "the key artifact of {job} has no {PUBLIC_KEY_FILE}"
-            ))
-        })?;
-        let mut text = String::new();
-        member
-            .take(256)
-            .read_to_string(&mut text)
-            .map_err(|e| CiError::new(format!("cannot read the key of {job}: {e}")))?;
-        decode_hex::<32>(&text).ok_or_else(|| {
-            CiError::new(format!("the key of {job} is not 64 hexadecimal characters"))
-        })
-    }
-
-    fn seal_one(&self, job: &JobKey, id: u64) -> Result<(), CiError> {
-        let public = self.public_key(job, id)?;
+    fn seal_one(&self, recipient: &Recipient, key: &[u8; 32]) -> Result<(), CiError> {
         let ctx = &self.api.ctx;
-        let name = job.sources_artifact(ctx.attempt);
+        let name = recipient.job.sources_artifact(ctx.attempt);
         let directory = self.into.join(&name);
         fs::create_dir_all(&directory)
             .map_err(|e| CiError::new(format!("cannot create {}: {e}", directory.display())))?;
-        let digest = self.write_sealed(&public, &directory.join(SEALED_FILE))?;
-        let message = signing_message(job, ctx.run_id, ctx.attempt, &digest);
+        let files: Vec<AssetFile<'_>> = recipient
+            .assets
+            .iter()
+            .filter_map(|index| self.assets.get(*index))
+            .map(|(name, file)| AssetFile { name, file })
+            .collect();
+        let stage = super::stage_directory(&self.temp, &recipient.job);
+        let bundle = build(&stage, &files, &self.temp)?;
+        let digest = Self::write_sealed(&bundle, key, &directory.join(SEALED_FILE))?;
+        let message = signing_message(&recipient.job, ctx.run_id, ctx.attempt, &digest);
         super::write_atomically(
             &directory.join(SIGNATURE_FILE),
             &sign(&self.signer, &message),
@@ -251,21 +228,21 @@ impl Sealer {
         Ok(())
     }
 
-    fn write_sealed(&self, public: &[u8; 32], path: &Path) -> Result<[u8; 32], CiError> {
+    fn write_sealed(bundle: &File, public: &[u8; 32], path: &Path) -> Result<[u8; 32], CiError> {
         let partial = path.with_extension(super::unique("partial"));
         let fail = |e: &dyn std::fmt::Display| {
             CiError::new(format!("cannot seal {}: {e}", path.display()))
         };
         let result = (|| {
-            let mut bundle = &self.bundle;
-            bundle.seek(SeekFrom::Start(0)).map_err(|e| fail(&e))?;
+            let mut source = bundle;
+            source.seek(SeekFrom::Start(0)).map_err(|e| fail(&e))?;
             let file = File::create(&partial).map_err(|e| fail(&e))?;
             let hashing = Hashing {
                 inner: BufWriter::new(file),
                 hasher: Sha256::new(),
             };
             let mut writer = SealWriter::new(hashing, public)?;
-            io::copy(&mut bundle, &mut writer).map_err(|e| fail(&e))?;
+            io::copy(&mut source, &mut writer).map_err(|e| fail(&e))?;
             let mut hashing = writer.finish().map_err(|e| fail(&e))?;
             hashing.flush().map_err(|e| fail(&e))?;
             fs::rename(&partial, path).map_err(|e| fail(&e))?;

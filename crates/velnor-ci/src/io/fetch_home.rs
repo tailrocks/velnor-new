@@ -108,6 +108,21 @@ fn under_cargo_config(dir: &Path) -> bool {
     })
 }
 
+pub(super) fn is_stage(path: &Path) -> bool {
+    let Some(temp) = std::env::var_os("RUNNER_TEMP").map(PathBuf::from) else {
+        return false;
+    };
+    let (Ok(base), Ok(real)) = (
+        std::fs::canonicalize(temp.join("velnor-sources")),
+        std::fs::canonicalize(path),
+    ) else {
+        return false;
+    };
+    path.is_absolute()
+        && std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+        && real.parent() == Some(base.as_path())
+}
+
 pub(super) fn cache_home(home: &Path, job: Option<&OsStr>) -> PathBuf {
     let default = home.join(".cargo");
     let Some(job) = job.filter(|job| !job.is_empty()).map(PathBuf::from) else {
@@ -115,7 +130,7 @@ pub(super) fn cache_home(home: &Path, job: Option<&OsStr>) -> PathBuf {
     };
     let plain = job.is_absolute() && !job.components().any(|c| c == Component::ParentDir);
     let canonical = std::fs::canonicalize(&default).unwrap_or_else(|_| default.clone());
-    if plain && (job.starts_with(&default) || job.starts_with(&canonical)) {
+    if plain && (job.starts_with(&default) || job.starts_with(&canonical) || is_stage(&job)) {
         job
     } else {
         default

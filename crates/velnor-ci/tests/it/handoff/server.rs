@@ -17,11 +17,22 @@ struct Stored {
     visible_after: usize,
 }
 
+#[derive(Debug, Clone)]
+struct FakeJob {
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+    started: Option<String>,
+    steps: Vec<String>,
+    steps_after: usize,
+}
+
 #[derive(Debug, Default)]
 struct State {
     artifacts: BTreeMap<String, Stored>,
     uploading: BTreeMap<String, Vec<u8>>,
-    jobs: Vec<(String, String, Option<String>, Option<String>)>,
+    jobs: Vec<FakeJob>,
+    job_calls: usize,
     remaining: u64,
     listings: usize,
     next_id: u64,
@@ -62,10 +73,6 @@ impl Server {
     }
 
     pub(crate) fn put_artifact(&self, name: &str, zip: Vec<u8>) {
-        self.put_artifact_after(name, zip, 0);
-    }
-
-    pub(crate) fn put_artifact_after(&self, name: &str, zip: Vec<u8>, visible_after: usize) {
         let mut state = lock(&self.state);
         let id = state.next_id;
         state.next_id += 1;
@@ -74,7 +81,7 @@ impl Server {
             Stored {
                 id,
                 zip,
-                visible_after,
+                visible_after: 0,
             },
         );
     }
@@ -97,14 +104,36 @@ impl Server {
         conclusion: Option<&str>,
         started: Option<&str>,
     ) {
-        let mut state = lock(&self.state);
-        state.jobs.retain(|job| job.0 != name);
-        state.jobs.push((
-            name.to_owned(),
-            status.to_owned(),
-            conclusion.map(str::to_owned),
-            started.map(str::to_owned),
-        ));
+        lock(&self.state).jobs.retain(|job| job.name != name);
+        self.add_job(name, status, conclusion, started);
+    }
+
+    pub(crate) fn add_job(
+        &self,
+        name: &str,
+        status: &str,
+        conclusion: Option<&str>,
+        started: Option<&str>,
+    ) {
+        lock(&self.state).jobs.push(FakeJob {
+            name: name.to_owned(),
+            status: status.to_owned(),
+            conclusion: conclusion.map(str::to_owned),
+            started: started.map(str::to_owned),
+            steps: Vec::new(),
+            steps_after: 0,
+        });
+    }
+
+    pub(crate) fn set_steps(&self, name: &str, steps: &[&str], visible_after_call: usize) {
+        for job in lock(&self.state)
+            .jobs
+            .iter_mut()
+            .filter(|job| job.name == name)
+        {
+            job.steps = steps.iter().map(|step| (*step).to_owned()).collect();
+            job.steps_after = visible_after_call;
+        }
     }
 
     pub(crate) fn set_remaining(&self, remaining: u64) {
@@ -214,31 +243,35 @@ fn list(state: &Mutex<State>, query: &str) -> (u16, Vec<u8>) {
 }
 
 fn jobs(state: &Mutex<State>) -> (u16, Vec<u8>) {
-    let state = lock(state);
-    let items: Vec<String> = state
+    let mut state = lock(state);
+    state.job_calls += 1;
+    let calls = state.job_calls;
+    let items: Vec<serde_json::Value> = state
         .jobs
         .iter()
-        .map(|(name, status, conclusion, started)| {
-            let quote = |value: &Option<String>| {
-                value
-                    .as_ref()
-                    .map_or("null".to_owned(), |text| format!("\"{text}\""))
+        .map(|job| {
+            let steps: Vec<serde_json::Value> = if calls >= job.steps_after {
+                job.steps
+                    .iter()
+                    .map(|name| serde_json::json!({ "name": name }))
+                    .collect()
+            } else {
+                Vec::new()
             };
-            format!(
-                r#"{{"name":"{name}","status":"{status}","conclusion":{},"started_at":{}}}"#,
-                quote(conclusion),
-                quote(started)
-            )
+            serde_json::json!({
+                "name": job.name,
+                "status": job.status,
+                "conclusion": job.conclusion,
+                "started_at": job.started,
+                "steps": steps,
+            })
         })
         .collect();
     (
         200,
-        format!(
-            r#"{{"total_count":{},"jobs":[{}]}}"#,
-            items.len(),
-            items.join(",")
-        )
-        .into_bytes(),
+        serde_json::json!({ "total_count": items.len(), "jobs": items })
+            .to_string()
+            .into_bytes(),
     )
 }
 

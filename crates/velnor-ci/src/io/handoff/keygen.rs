@@ -10,8 +10,9 @@ use x25519_dalek::StaticSecret;
 
 use crate::cli::SourcesKeygenArgs;
 use crate::error::CiError;
-use crate::handoff::{PUBLIC_KEY_FILE, decode_hex};
+use crate::handoff::decode_hex;
 use crate::handoff_crypto::{public_of, random_secret};
+use crate::handoff_recipients::encode_public;
 use crate::io::release_assets::hex;
 
 const KEY_DIRECTORY: &str = "velnor-sources-key";
@@ -21,20 +22,15 @@ fn private_path(temp: &Path) -> PathBuf {
     temp.join(KEY_DIRECTORY).join(PRIVATE_FILE)
 }
 
-pub(super) fn run(args: &SourcesKeygenArgs) -> Result<String, CiError> {
+pub(super) fn run(_args: &SourcesKeygenArgs) -> Result<String, CiError> {
     let temp = super::runner_temp()?;
     let secret = match load_private(&temp) {
         Ok(secret) => secret,
         Err(_) => create_private(&temp)?,
     };
-    fs::create_dir_all(&args.into)
-        .map_err(|e| CiError::new(format!("cannot create {}: {e}", args.into.display())))?;
-    let line = format!("{}\n", hex(&public_of(&secret)));
-    super::write_atomically(&args.into.join(PUBLIC_KEY_FILE), line.as_bytes())?;
-    Ok(format!(
-        "Wrote the public key to {}\n",
-        args.into.join(PUBLIC_KEY_FILE).display()
-    ))
+    let line = format!("public={}\n", encode_public(&public_of(&secret)));
+    crate::io::append_to("GITHUB_OUTPUT", &line)?;
+    Ok(line)
 }
 
 pub(super) fn load_private(temp: &Path) -> Result<StaticSecret, CiError> {

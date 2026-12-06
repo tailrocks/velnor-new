@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod isolation;
+mod keys;
 mod refusals;
 mod roundtrip;
 mod server;
@@ -8,8 +10,9 @@ mod waiting;
 mod world;
 
 use std::fs;
+use std::path::Path;
 
-use world::{Job, TestResult, World, sha256, write};
+use world::{Job, TestResult, World, recipients, sha256, write};
 
 pub(crate) const ASSET_BYTES: &[u8] = b"release asset bytes";
 
@@ -17,6 +20,7 @@ pub(crate) struct Fixture {
     pub(crate) world: World,
     pub(crate) sealer: Job,
     pub(crate) a: Job,
+    pub(crate) public: [u8; 32],
     pub(crate) asset: String,
 }
 
@@ -24,29 +28,51 @@ pub(crate) fn asset_argument(digest: &str) -> String {
     format!("acme/lib,v1,tool.bin,{digest},vendor")
 }
 
+pub(crate) fn fill_cargo_home(cargo: &Path, name: &str) -> TestResult {
+    let db = cargo.join(format!("git/db/{name}"));
+    write(&db.join("HEAD"), b"ref: refs/heads/main\n")?;
+    write(&db.join("objects/pack/big.pack"), &vec![7_u8; 100 * 1024])?;
+    fs::create_dir_all(db.join("refs/heads"))?;
+    write(
+        &cargo.join(format!("registry/index/idx/.cache/ab/{name}")),
+        b"index entry",
+    )?;
+    write(
+        &cargo.join(format!("registry/cache/idx/{name}-1.crate")),
+        b"crate archive",
+    )?;
+    write(
+        &cargo.join(format!("registry/src/idx/{name}-1/lib.rs")),
+        b"pub fn f() {}",
+    )?;
+    Ok(())
+}
+
 pub(crate) fn fixture(name: &str) -> Result<Fixture, Box<dyn std::error::Error>> {
     let world = World::new(name);
     let sealer = world.job("sealer")?;
     let a = world.job("test-a")?;
-    let db = sealer.cargo().join("git/db/dep-1");
-    write(&db.join("HEAD"), b"ref: refs/heads/main\n")?;
-    write(&db.join("objects/pack/big.pack"), &vec![7_u8; 100 * 1024])?;
-    fs::create_dir_all(db.join("refs/heads"))?;
+    fill_cargo_home(&sealer.cargo(), "dep-1")?;
     write(&sealer.work().join("vendor/tool.bin"), ASSET_BYTES)?;
-    world.keygen(&a)?;
+    let public = world.keygen(&a)?;
+    let staged = world.stage(&sealer, "test-a", &sealer.cargo())?;
+    assert!(staged.status.success(), "{staged:?}");
     Ok(Fixture {
         world,
         sealer,
         a,
+        public,
         asset: asset_argument(&sha256(ASSET_BYTES)),
     })
 }
 
 impl Fixture {
     pub(crate) fn sealed(&self) -> TestResult {
-        let output = self
-            .world
-            .seal(&self.sealer, &["test-a=30"], &["--asset", &self.asset])?;
+        let output = self.world.seal(
+            &self.sealer,
+            &recipients(&[("test-a", "test-a", 30, &[0])]),
+            &["--asset", &self.asset],
+        )?;
         assert!(output.status.success(), "{output:?}");
         Ok(())
     }
@@ -59,5 +85,9 @@ impl Fixture {
 
 pub(crate) fn assert_untouched(job: &Job) {
     assert!(!job.cargo().join("git").exists(), "git/db was written");
+    assert!(
+        !job.cargo().join("registry").exists(),
+        "the registry was written"
+    );
     assert!(!job.work().join("vendor").exists(), "the asset was placed");
 }

@@ -16,7 +16,15 @@ impl<'a> Access<'a> {
         }
     }
 
-    pub(super) fn online(self) -> bool {
+    pub(super) fn guarded(self) -> bool {
         !matches!(self, Self::Offline)
+    }
+
+    pub(super) fn hint(self) -> &'static str {
+        match self {
+            Self::Token(_) => "",
+            Self::Anonymous => "the opened sources and the restored caches lack a dependency",
+            Self::Offline => super::fetch::FORK_HINT,
+        }
     }
 }

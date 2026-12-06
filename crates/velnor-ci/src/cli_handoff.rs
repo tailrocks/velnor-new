@@ -5,16 +5,20 @@ use std::path::PathBuf;
 
 use clap::Args;
 
-use crate::handoff::{Expectation, JobKey, PublicKeyBytes};
+use crate::handoff::{JobKey, PublicKeyBytes};
 
 #[derive(Debug, Args)]
-pub struct SourcesKeygenArgs {
+pub struct SourcesKeygenArgs {}
+
+#[derive(Debug, Args)]
+pub struct SourcesStageArgs {
     #[arg(
         long,
-        value_name = "DIR",
-        help = "Directory that receives public.key, which the step then uploads as velnor-key-<job id>[-<matrix key>]-<run_attempt>"
+        value_name = "JOB-KEY",
+        value_parser = JobKey::parse,
+        help = "The job id plus matrix key of the job whose stage directory is made under $RUNNER_TEMP/velnor-sources"
     )]
-    pub into: PathBuf,
+    pub job_key: JobKey,
 }
 
 #[derive(Debug, Args)]
@@ -27,15 +31,13 @@ pub struct SourcesSealArgs {
     pub into: PathBuf,
     #[arg(
         long,
-        required = true,
-        value_name = "JOB-KEY=TIMEOUT-MINUTES",
-        value_parser = Expectation::parse,
-        help = "A job that must receive a copy and its timeout-minutes; repeat for each selected job"
+        value_name = "NAME",
+        help = "The environment variable that holds the recipients, a JSON list of {job_key, job_name, timeout_minutes, assets} for the jobs the plan selects"
     )]
-    pub expect: Vec<Expectation>,
+    pub recipients_env: String,
     #[arg(
         long,
-        help = "owner/name,tag,asset,sha256,dest of one fetched release asset to bundle, as velnor-ci fetch-assets takes it; repeat for each asset"
+        help = "owner/name,tag,asset,sha256,dest of one fetched release asset, as velnor-ci fetch-assets takes it; repeat for each asset; a recipient lists the indices of the ones it declares"
     )]
     pub asset: Vec<String>,
 }
@@ -73,10 +75,8 @@ pub struct SourcesOpenArgs {
 pub struct SourcesBudgetArgs {
     #[arg(
         long,
-        required = true,
-        value_name = "JOB-KEY=TIMEOUT-MINUTES",
-        value_parser = Expectation::parse,
-        help = "A job that seal will wait for and its timeout-minutes; repeat for each selected job"
+        value_name = "NAME",
+        help = "The environment variable that holds the recipients, as seal reads them"
     )]
-    pub expect: Vec<Expectation>,
+    pub recipients_env: String,
 }

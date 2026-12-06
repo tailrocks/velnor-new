@@ -7,6 +7,7 @@ mod install;
 mod keygen;
 mod open;
 mod seal;
+mod stage;
 mod upload;
 
 use std::fs;
@@ -16,10 +17,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::cli::SourcesCommand;
 use crate::error::CiError;
 use crate::github::Repo;
+use crate::handoff_recipients::{Recipient, parse_recipients};
+
+const STAGES: &str = "velnor-sources";
 
 pub(super) fn run(command: &SourcesCommand) -> Result<String, CiError> {
     match command {
         SourcesCommand::Keygen(args) => keygen::run(args),
+        SourcesCommand::Stage(args) => stage::run(args),
         SourcesCommand::Seal(args) => seal::run(args),
         SourcesCommand::Open(args) => open::run(args),
         SourcesCommand::Budget(args) => api::run_budget(args),
@@ -55,6 +60,14 @@ pub(super) fn required(name: &str) -> Result<String, CiError> {
         .ok()
         .filter(|value| !value.is_empty())
         .ok_or_else(|| CiError::new(format!("{name} is not set")))
+}
+
+pub(super) fn recipients(name: &str, assets: usize) -> Result<Vec<Recipient>, CiError> {
+    parse_recipients(&required(name)?, assets).map_err(|e| CiError::new(format!("{name}: {e}")))
+}
+
+pub(super) fn stage_directory(temp: &Path, job: &crate::handoff::JobKey) -> PathBuf {
+    temp.join(STAGES).join(job.as_str())
 }
 
 pub(super) fn runner_temp() -> Result<PathBuf, CiError> {

@@ -269,7 +269,8 @@ impl Trusted {
             return Ok(default);
         };
         let path = PathBuf::from(value);
-        if path.is_absolute() && self.within(&path) {
+        let stage = name == "CARGO_HOME" && super::fetch_home::is_stage(&path);
+        if path.is_absolute() && (self.within(&path) || stage) {
             Ok(path)
         } else {
             Err(CiError::new(format!(
@@ -322,7 +323,7 @@ impl Trusted {
                 .iter()
                 .filter_map(|name| Some((OsString::from(name), non_empty_variable(name)?))),
         );
-        if access.online() {
+        if access.guarded() {
             let mut settings: Vec<(String, String)> = Vec::new();
             if let Some(token) = access.token() {
                 environment.extend(

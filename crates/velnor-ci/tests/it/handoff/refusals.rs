@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs;
 use std::io::Cursor;
 
-use velnor_ci::handoff::decode_hex;
 use velnor_ci::handoff_crypto::{CHUNK, HEADER, seal_stream};
 
-use super::world::{OTHER_SEED, SIGNING_SEED, TestResult, copy_zip, resign, stderr, unzip};
+use super::world::{
+    OTHER_SEED, SIGNING_SEED, TestResult, copy_zip, recipients, resign, stderr, unzip,
+};
 use super::{Fixture, assert_untouched, asset_argument, fixture};
 use crate::handoff::server::RUN;
 
@@ -119,8 +119,7 @@ fn crafted(
     f: &Fixture,
     build: impl FnOnce(&mut tar::Builder<Vec<u8>>),
 ) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let text = fs::read_to_string(f.a.dir.join("key/public.key"))?;
-    let public = decode_hex::<32>(&text).ok_or("public key")?;
+    let public = f.public;
     let mut builder = tar::Builder::new(Vec::new());
     build(&mut builder);
     let archive = builder.into_inner()?;
@@ -176,7 +175,11 @@ fn handoff_a_symbolic_link_entry_and_a_parent_entry_are_refused_before_anything_
 #[test]
 fn handoff_a_declared_asset_the_bundle_lacks_is_refused_and_leaves_git_db_alone() -> TestResult {
     let f = fixture("handoff-asset-missing")?;
-    let output = f.world.seal(&f.sealer, &["test-a=30"], &[])?;
+    let output = f.world.seal(
+        &f.sealer,
+        &recipients(&[("test-a", "test-a", 30, &[])]),
+        &[],
+    )?;
     assert!(output.status.success(), "{}", stderr(&output));
     let opened = f.open_a()?;
     assert!(!opened.status.success());

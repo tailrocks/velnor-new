@@ -7,9 +7,9 @@ use std::path::Path;
 
 use crate::error::CiError;
 
-const SIBLING: &str = ".db.velnor-";
+const SIBLING: &str = ".velnor-tree-";
 
-pub(super) fn replace_database(staged: &Path, destination: &Path) -> Result<(), CiError> {
+pub(super) fn replace_tree(staged: &Path, destination: &Path) -> Result<(), CiError> {
     let parent = destination
         .parent()
         .ok_or_else(|| CiError::new(format!("{} has no parent", destination.display())))?;

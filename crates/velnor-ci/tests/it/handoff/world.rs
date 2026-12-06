@@ -7,11 +7,12 @@ use std::fs;
 use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
-use velnor_ci::handoff::{JobKey, signing_message};
+use velnor_ci::handoff::{JobKey, rfc3339_utc, signing_message};
 use velnor_ci::handoff_crypto::{public_of_signing, sign, signing_key};
+use velnor_ci::handoff_recipients::decode_public;
 
 use super::server::{REPOSITORY, RUN, Server};
 use crate::io::Repo;
@@ -150,36 +151,60 @@ impl World {
         command
     }
 
-    pub(crate) fn keygen(&self, job: &Job) -> Result<Vec<u8>, Box<dyn Error>> {
-        let into = job.dir.join("key");
+    pub(crate) fn keygen(&self, job: &Job) -> Result<[u8; 32], Box<dyn Error>> {
+        let file = job.dir.join("github-output");
         let output = run(self
             .base(job)
-            .args(["sources", "keygen", "--into"])
-            .arg(&into))?;
+            .env("GITHUB_OUTPUT", &file)
+            .args(["sources", "keygen"]))?;
         assert!(output.status.success(), "{output:?}");
-        assert!(!String::from_utf8_lossy(&output.stdout).contains("private"));
-        let text = fs::read_to_string(into.join("public.key"))?;
-        self.server.put_artifact(
-            &format!("velnor-key-{}-1", job.name),
-            zip_of(&[("public.key", text.as_bytes())]),
+        let written = fs::read_to_string(&file)?;
+        let public = written
+            .trim()
+            .strip_prefix("public=")
+            .ok_or("no public output")?
+            .to_owned();
+        assert_eq!(public.len(), 43, "{public}");
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        self.server.set_job(
+            &job.name,
+            "in_progress",
+            None,
+            Some(&rfc3339_utc(i64::try_from(now)?)),
         );
-        Ok(text.trim().as_bytes().to_vec())
+        self.server.set_steps(
+            &job.name,
+            &["Check out", &format!("velnor-key {public}")],
+            0,
+        );
+        Ok(decode_public(&public).ok_or("the public key does not decode")?)
+    }
+
+    pub(crate) fn stage(
+        &self,
+        sealer: &Job,
+        key: &str,
+        cargo: &Path,
+    ) -> Result<Output, Box<dyn Error>> {
+        run(self
+            .base(sealer)
+            .env("CARGO_HOME", cargo)
+            .args(["sources", "stage", "--job-key", key]))
     }
 
     pub(crate) fn seal(
         &self,
         job: &Job,
-        expect: &[&str],
+        recipients: &str,
         extra: &[&str],
     ) -> Result<Output, Box<dyn Error>> {
         let mut command = self.base(job);
         command
             .env("VELNOR_SOURCES_SIGNING_KEY", SIGNING_SEED)
+            .env("VELNOR_SOURCES_RECIPIENTS", recipients)
             .args(["sources", "seal", "--into"])
-            .arg(job.dir.join("out"));
-        for expectation in expect {
-            command.args(["--expect", expectation]);
-        }
+            .arg(job.dir.join("out"))
+            .args(["--recipients-env", "VELNOR_SOURCES_RECIPIENTS"]);
         command.args(extra);
         run(&mut command)
     }
@@ -231,4 +256,19 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> TestResult {
     }
     fs::write(path, bytes)?;
     Ok(())
+}
+
+pub(crate) fn recipients(entries: &[(&str, &str, u32, &[usize])]) -> String {
+    let list: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|(key, name, timeout, assets)| {
+            serde_json::json!({
+                "job_key": key,
+                "job_name": name,
+                "timeout_minutes": timeout,
+                "assets": assets,
+            })
+        })
+        .collect();
+    serde_json::Value::Array(list).to_string()
 }

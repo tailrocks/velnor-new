@@ -8,7 +8,7 @@ use std::process::Command;
 use crate::error::CiError;
 
 use super::crates_mirror_args::with_mirror_config;
-use super::fetch::{Access, FORK_HINT};
+use super::fetch::Access;
 
 pub(super) fn run_fetches(
     cargo: &Path,
@@ -55,8 +55,6 @@ pub(super) fn run_fetches(
             for config in &neutralised.config {
                 arguments.extend(["--config".into(), config.into()]);
             }
-        } else if access.online() {
-            arguments.extend(["--config".into(), "net.offline=false".into()]);
         } else {
             arguments.push("--offline".into());
         }
@@ -68,11 +66,11 @@ pub(super) fn run_fetches(
             .status()
             .map_err(|e| CiError::new(format!("cannot run {}: {e}", cargo.display())))?;
         if !status.success() {
-            let why = if access.online() { "" } else { FORK_HINT };
+            let why = access.hint();
             return Err(CiError::new(format!(
                 "cargo fetch for {} failed with {status}{}{why}",
                 manifest.display(),
-                if access.online() { "" } else { "; " }
+                if why.is_empty() { "" } else { "; " }
             )));
         }
     }

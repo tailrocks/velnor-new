@@ -10,12 +10,12 @@ use x25519_dalek::StaticSecret;
 
 use super::api::{COPY_LIMIT, RunApi};
 use super::bundle::{extract, sha256_file, staged_path};
-use super::install::replace_database;
+use super::install::replace_tree;
 use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
 use crate::handoff::{
-    JobKey, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE, SIGNATURE_FILE, Target, poll_delay,
-    producer_ended, signing_message,
+    CARGO_TREES, JobKey, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE, SIGNATURE_FILE,
+    Target, poll_delay, producer_ended, signing_message,
 };
 use crate::handoff_crypto::{OpenReader, verify};
 use crate::io::release_assets_files::Entry;
@@ -68,8 +68,9 @@ fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result
         }
         let ended = api
             .jobs()?
-            .get(PRIVATE_SOURCES_JOB)
-            .and_then(producer_ended);
+            .iter()
+            .find(|job| job.name == PRIVATE_SOURCES_JOB)
+            .and_then(|job| producer_ended(&job.state));
         if let Some(reason) = ended {
             return match find(api, &name)? {
                 Some(found) => fetch_into(api, found, from, temp),
@@ -173,9 +174,12 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
         .iter()
         .map(|entry| entry.place(&root, false))
         .collect::<Result<Vec<_>, _>>()?;
-    let database = staging.join("git/db");
-    if database.is_dir() {
-        replace_database(&database, &super::cargo_home()?.join("git/db"))?;
+    let cargo = super::cargo_home()?;
+    for tree in CARGO_TREES {
+        let staged = staging.join(tree);
+        if staged.is_dir() {
+            replace_tree(&staged, &cargo.join(tree))?;
+        }
     }
     for (index, entry) in entries.iter().enumerate() {
         let staged = staged_path(staging, &Target::Asset(index), &names);

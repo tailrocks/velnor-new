@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use tar::{Archive, Builder, EntryType, HeaderMode};
 
 use crate::error::CiError;
-use crate::handoff::{EntryKind, Target, classify};
+use crate::handoff::{CARGO_TREES, EntryKind, Target, classify};
 use crate::io::release_assets::hex;
 
 const MAX_BYTES: u64 = 16 << 30;
@@ -70,17 +70,11 @@ pub(super) struct AssetFile<'a> {
     pub(super) file: &'a Path,
 }
 
-pub(super) fn build(
-    database: &Path,
-    assets: &[AssetFile<'_>],
-    temp: &Path,
-) -> Result<File, CiError> {
+pub(super) fn build(stage: &Path, assets: &[AssetFile<'_>], temp: &Path) -> Result<File, CiError> {
     let mut builder = Builder::new(anonymous_file(temp)?);
     builder.mode(HeaderMode::Deterministic);
     builder.follow_symlinks(false);
-    if fs::symlink_metadata(database).is_ok() {
-        add_tree(&mut builder, database, "git/db")?;
-    }
+    add_stage(&mut builder, stage)?;
     for (index, asset) in assets.iter().enumerate() {
         builder
             .append_path_with_name(asset.file, format!("assets/{index}/{}", asset.name))
@@ -92,6 +86,45 @@ pub(super) fn build(
     file.seek(SeekFrom::Start(0))
         .map_err(|e| CiError::new(format!("cannot rewind the bundle: {e}")))?;
     Ok(file)
+}
+
+fn add_stage(builder: &mut Builder<File>, stage: &Path) -> Result<(), CiError> {
+    match fs::symlink_metadata(stage) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            return Err(CiError::new(format!(
+                "{} is a symbolic link or not a directory",
+                stage.display()
+            )));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => {
+            return Err(CiError::new(format!(
+                "cannot read {}: {e}",
+                stage.display()
+            )));
+        }
+    }
+    for tree in CARGO_TREES {
+        let directory = stage.join(tree);
+        match fs::symlink_metadata(&directory) {
+            Ok(meta) if meta.is_dir() => add_tree(builder, &directory, tree)?,
+            Ok(_) => {
+                return Err(CiError::new(format!(
+                    "{} is a symbolic link or not a directory",
+                    directory.display()
+                )));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(CiError::new(format!(
+                    "cannot read {}: {e}",
+                    directory.display()
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn add_tree(builder: &mut Builder<File>, directory: &Path, name: &str) -> Result<(), CiError> {
@@ -131,9 +164,9 @@ fn add_tree(builder: &mut Builder<File>, directory: &Path, name: &str) -> Result
 
 pub(super) fn staged_path(staging: &Path, target: &Target, assets: &[&str]) -> PathBuf {
     match target {
-        Target::GitDb(parts) => parts
+        Target::Cargo(parts) => parts
             .iter()
-            .fold(staging.join("git/db"), |path, part| path.join(part)),
+            .fold(staging.to_path_buf(), |path, part| path.join(part)),
         Target::Asset(index) => staging
             .join("assets")
             .join(index.to_string())

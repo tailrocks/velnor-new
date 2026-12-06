@@ -20,8 +20,7 @@ fn no_two_field_tuples_encode_alike() {
 
 #[test]
 fn a_long_deadline_cannot_price_a_run_out_of_the_hourly_budget() {
-    let expect = [Expectation::parse("a=360").unwrap_or_else(|e| unreachable!("{e}"))];
-    assert_eq!(required_requests(&expect), 2 * (83 + 1) + 18);
+    assert_eq!(required_requests(&[360]), 2 * (83 + 1) + 18);
 }
 
 #[test]
@@ -51,7 +50,17 @@ fn only_git_db_and_declared_assets_are_entries() {
     let assets = ["tool.tar"];
     assert_eq!(
         classify(b"git/db/x-1/HEAD", file, &assets),
-        Ok(Target::GitDb(vec!["x-1".into(), "HEAD".into()]))
+        Ok(Target::Cargo(
+            ["git", "db", "x-1", "HEAD"].map(String::from).to_vec()
+        ))
+    );
+    assert_eq!(
+        classify(b"registry/index/idx/.cache/ab", file, &assets),
+        Ok(Target::Cargo(
+            ["registry", "index", "idx", ".cache", "ab"]
+                .map(String::from)
+                .to_vec()
+        ))
     );
     assert_eq!(
         classify(b"assets/0/tool.tar", file, &assets),
@@ -64,6 +73,8 @@ fn only_git_db_and_declared_assets_are_entries() {
         b"git/db//x",
         b"git/db",
         b"git/x",
+        b"registry/other/x",
+        b"registry/src",
         b"assets/1/tool.tar",
         b"assets/0/other",
         b"etc/passwd",

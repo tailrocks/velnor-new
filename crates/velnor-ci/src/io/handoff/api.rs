@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::Path;
 
@@ -36,6 +35,20 @@ struct Job {
     status: String,
     conclusion: Option<String>,
     started_at: Option<String>,
+    #[serde(default)]
+    steps: Vec<Step>,
+}
+
+#[derive(Deserialize)]
+struct Step {
+    name: String,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct JobEntry {
+    pub(super) name: String,
+    pub(super) state: JobState,
+    pub(super) steps: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -84,8 +97,8 @@ impl RunApi {
         self.api.list_named(&self.ctx.repo, self.ctx.run_id, name)
     }
 
-    pub(super) fn jobs(&self) -> Result<BTreeMap<String, JobState>, CiError> {
-        let mut states = BTreeMap::new();
+    pub(super) fn jobs(&self) -> Result<Vec<JobEntry>, CiError> {
+        let mut entries = Vec::new();
         for page in 1..=JOB_PAGES {
             let path = format!(
                 "/repos/{}/actions/runs/{}/attempts/{}/jobs?per_page={JOB_PAGE}&page={page}",
@@ -94,17 +107,16 @@ impl RunApi {
             let parsed: Jobs = serde_json::from_slice(&self.api.json(&path)?)
                 .map_err(|e| CiError::new(format!("GET {path}: not a job listing: {e}")))?;
             let count = parsed.jobs.len();
-            states.extend(
-                parsed
-                    .jobs
-                    .iter()
-                    .map(|job| (job.name.clone(), state_of(job))),
-            );
+            entries.extend(parsed.jobs.iter().map(|job| JobEntry {
+                name: job.name.clone(),
+                state: state_of(job),
+                steps: job.steps.iter().map(|step| step.name.clone()).collect(),
+            }));
             if count < JOB_PAGE {
                 break;
             }
         }
-        Ok(states)
+        Ok(entries)
     }
 
     pub(super) fn download(&self, id: u64, scratch: &Path, limit: u64) -> Result<File, CiError> {
@@ -118,11 +130,16 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
     let limits: RateLimit = serde_json::from_slice(&api.json("/rate_limit")?)
         .map_err(|e| CiError::new(format!("GET /rate_limit: not a rate limit: {e}")))?;
     let remaining = limits.resources.core.remaining;
-    let needed = required_requests(&args.expect);
+    let recipients = super::recipients(&args.recipients_env, usize::MAX)?;
+    let timeouts: Vec<u32> = recipients
+        .iter()
+        .map(|recipient| recipient.timeout_minutes)
+        .collect();
+    let needed = required_requests(&timeouts);
     if remaining < needed {
         return Err(CiError::new(format!(
-            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} expected jobs (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus 18 per job); wait for the hourly reset or run fewer jobs",
-            args.expect.len()
+            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus 18 per job); wait for the hourly reset or run fewer jobs",
+            recipients.len()
         )));
     }
     Ok(format!(

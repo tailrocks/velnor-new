@@ -9,12 +9,11 @@ pub const PRIVATE_SOURCES_JOB: &str = "private-sources";
 pub const KEY_WAIT_MINUTES: u32 = 15;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";
-pub const PUBLIC_KEY_FILE: &str = "public.key";
+pub const CARGO_TREES: [&str; 4] = ["git/db", "registry/index", "registry/cache", "registry/src"];
 
 const BASE_DELAY_SECONDS: u64 = 5;
 const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
-const MAX_TIMEOUT_MINUTES: u32 = 10_080;
 const BUDGET_WINDOW_MINUTES: u64 = 60;
 const REQUESTS_PER_POLL: u64 = 2;
 const REQUESTS_PER_JOB: u64 = 18;
@@ -47,11 +46,6 @@ impl JobKey {
     }
 
     #[must_use]
-    pub fn key_artifact(&self, attempt: u32) -> String {
-        format!("velnor-key-{}-{attempt}", self.0)
-    }
-
-    #[must_use]
     pub fn sources_artifact(&self, attempt: u32) -> String {
         format!("velnor-sources-{}-{attempt}", self.0)
     }
@@ -60,33 +54,6 @@ impl JobKey {
 impl fmt::Display for JobKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Expectation {
-    pub job: JobKey,
-    pub timeout_minutes: u32,
-}
-
-impl Expectation {
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let (job, timeout) = text
-            .split_once('=')
-            .ok_or_else(|| format!("expected <job-key>=<timeout-minutes>, got {text:?}"))?;
-        let timeout_minutes = timeout
-            .parse::<u32>()
-            .ok()
-            .filter(|minutes| (1..=MAX_TIMEOUT_MINUTES).contains(minutes))
-            .ok_or_else(|| {
-                format!(
-                    "timeout-minutes of {job} must be 1 to {MAX_TIMEOUT_MINUTES}, got {timeout:?}"
-                )
-            })?;
-        Ok(Self {
-            job: JobKey::parse(job)?,
-            timeout_minutes,
-        })
     }
 }
 
@@ -146,14 +113,14 @@ pub fn poll_delay(round: u32, jitter: f64) -> Duration {
 }
 
 #[must_use]
-pub fn required_requests(expect: &[Expectation]) -> u64 {
-    let longest = expect
+pub fn required_requests(timeouts: &[u32]) -> u64 {
+    let longest = timeouts
         .iter()
-        .map(|expectation| u64::from(expectation.timeout_minutes + KEY_WAIT_MINUTES))
+        .map(|minutes| u64::from(minutes + KEY_WAIT_MINUTES))
         .max()
         .unwrap_or(0)
         .min(BUDGET_WINDOW_MINUTES);
-    REQUESTS_PER_POLL * (polls_within(longest * 60) + 1) + REQUESTS_PER_JOB * expect.len() as u64
+    REQUESTS_PER_POLL * (polls_within(longest * 60) + 1) + REQUESTS_PER_JOB * timeouts.len() as u64
 }
 
 fn polls_within(seconds: u64) -> u64 {
@@ -190,7 +157,7 @@ pub fn judge_consumer(
 ) -> Wait {
     match state {
         JobState::Finished { conclusion } => Wait::Lost(format!(
-            "the job ended with {conclusion} before it uploaded a public key"
+            "the job ended with {conclusion} before it published a public key"
         )),
         JobState::Running { started_at }
             if now - started_at >= i64::from(KEY_WAIT_MINUTES) * 60 =>
@@ -225,7 +192,7 @@ pub enum EntryKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    GitDb(Vec<String>),
+    Cargo(Vec<String>),
     Asset(usize),
 }
 
@@ -250,7 +217,10 @@ impl fmt::Display for Refusal {
             Self::Link => f.write_str(
                 "a link, device file or other entry that is not a regular file or directory",
             ),
-            Self::Outside(path) => write!(f, "{path:?}, outside git/db/ and assets/<index>/"),
+            Self::Outside(path) => write!(
+                f,
+                "{path:?}, outside git/db/, registry/index/, registry/cache/, registry/src/ and assets/<index>/"
+            ),
             Self::UnknownAsset(path) => write!(f, "{path:?}, which no --asset names"),
         }
     }
@@ -280,9 +250,9 @@ pub fn classify(path: &[u8], kind: EntryKind, assets: &[&str]) -> Result<Target,
         return Err(Refusal::BadPart((*bad).to_owned()));
     }
     match (parts.as_slice(), kind) {
-        (["git", "db", rest @ ..], _) if !rest.is_empty() => Ok(Target::GitDb(
-            rest.iter().map(|part| (*part).to_owned()).collect(),
-        )),
+        (["git", "db", _, ..] | ["registry", "index" | "cache" | "src", _, ..], _) => Ok(
+            Target::Cargo(parts.iter().map(|part| (*part).to_owned()).collect()),
+        ),
         (["assets", index, name], EntryKind::File { .. }) => {
             let index: usize = index
                 .parse()
