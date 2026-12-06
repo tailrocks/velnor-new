@@ -98,7 +98,10 @@ const ROWS: [Row; 13] = [
             add_blob(repo, "notes/A.md", "a\n");
             add_blob(repo, "notes/a.md", "b\n");
         },
-        edit: |repo| add_blob(repo, "README.md", "changed\n"),
+        edit: |repo| {
+            repo.write_unstaged("README.md", "changed\n");
+            add_blob(repo, "README.md", "changed\n");
+        },
     },
 ];
 
