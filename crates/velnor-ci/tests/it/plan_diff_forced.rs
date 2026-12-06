@@ -87,6 +87,11 @@ packages = ["outside-build"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = ["crates/custom-build/**"]
+packages = ["custom-build"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = ["crates/walker/**"]
 packages = ["walker"]
 complete = true
@@ -114,7 +119,7 @@ packages = ["compared"]
 complete = true
 "#;
 
-const NAMES: [&str; 21] = [
+const NAMES: [&str; 22] = [
     "leaf",
     "other",
     "sealed",
@@ -136,6 +141,7 @@ const NAMES: [&str; 21] = [
     "tree-base",
     "glued-base",
     "outside-build",
+    "custom-build",
 ];
 
 fn files() -> BTreeMap<String, String> {
@@ -163,6 +169,14 @@ fn files() -> BTreeMap<String, String> {
     files.insert(
         "crates/outside-build/Cargo.toml".to_owned(),
         "[package]\nname = \"outside-build\"\nversion = \"0.0.0\"\nedition = \"2024\"\nbuild = \"../build-support/build.rs\"\n".to_owned(),
+    );
+    files.insert(
+        "crates/custom-build/Cargo.toml".to_owned(),
+        "[package]\nname = \"custom-build\"\nversion = \"0.0.0\"\nedition = \"2024\"\nbuild = \"build-support/entry\"\n".to_owned(),
+    );
+    files.insert(
+        "crates/custom-build/build-support/entry".to_owned(),
+        BENIGN_BUILD.to_owned(),
     );
     files.insert(
         "crates/build-support/build.rs".to_owned(),
@@ -304,9 +318,10 @@ fn a_rule_naming_the_walked_directory_without_its_subtree_does_not_cover_the_wal
 }
 
 #[test]
-fn a_build_script_outside_the_package_keeps_it_forced_under_a_complete_rule() {
+fn a_custom_build_script_keeps_its_package_forced_under_a_complete_rule() {
     let planned = plan_after_changing("outside-build", "crates/leaf/src/lib.rs");
     assert!(!planned.skips("outside-build"), "{}", planned.stderr);
+    assert!(!planned.skips("custom-build"), "{}", planned.stderr);
     assert!(planned.skips("sealed"), "{}", planned.stderr);
 }
 

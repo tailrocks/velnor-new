@@ -18,7 +18,7 @@ pub(super) fn forced_packages(
         .iter()
         .filter(|unit| {
             unit.build_script
-                && (unit.build_outside || !ownership.declares_complete_inputs(&unit.dir))
+                && (unit.build_custom || !ownership.declares_complete_inputs(&unit.dir))
         })
         .map(|unit| unit.dir.clone())
         .collect();
