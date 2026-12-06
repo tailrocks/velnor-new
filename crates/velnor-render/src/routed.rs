@@ -13,6 +13,7 @@ pub enum Fence {
     #[default]
     SameRepository,
     AdmittedEvents,
+    HostedLegs,
 }
 
 pub(crate) fn admitted() -> String {
@@ -28,14 +29,27 @@ pub(crate) fn admitted() -> String {
     format!("({})", events.join(" || "))
 }
 
+pub(crate) fn hosted_legs(job: &RenderedJob) -> String {
+    let axis = job.runs_on_axis.as_deref().unwrap_or_default();
+    let legs: Vec<String> = job
+        .self_hosted_legs
+        .iter()
+        .map(|leg| format!("matrix.{axis} == '{}'", leg.replace('\'', "''")))
+        .collect();
+    format!("!({})", legs.join(" || "))
+}
+
 pub(crate) fn routed(mut job: RenderedJob, route: Route) -> RenderedJob {
     match route {
         Route::Unchanged => {}
         Route::Fenced => job.fence = Fence::AdmittedEvents,
+        Route::Hosted if job.runs_on_axis.is_some() && job.fork_runner.is_some() => {
+            job.fence = Fence::HostedLegs;
+            job.trusted_runner = None;
+        }
         Route::Hosted => {
             if let Some(hosted) = job.fork_runner.take() {
                 job.runs_on = hosted;
-                job.runs_on_axis = None;
                 job.trusted_runner = None;
             }
         }

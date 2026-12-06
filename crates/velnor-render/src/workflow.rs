@@ -255,6 +255,7 @@ fn runs_on(job: &RenderedJob) -> Yaml {
     let fence = match job.fence {
         Fence::SameRepository => SAME_REPOSITORY.to_owned(),
         Fence::AdmittedEvents => crate::routed::admitted(),
+        Fence::HostedLegs => crate::routed::hosted_legs(job),
     };
     let fenced = match &job.fork_runner {
         Some(fork) => format!("{fence} && {primary} || {}", literal(fork)),

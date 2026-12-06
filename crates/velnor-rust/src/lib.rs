@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod anchor_route;
 mod ansible;
 mod audit_job;
 mod base_cache;
@@ -140,6 +141,7 @@ mod weaken_nextest;
 mod weaken_scope;
 mod weaken_targets;
 
+pub use anchor_route::read_own_anchors;
 pub use dependency_closure::prove_local_dependency_closure;
 pub use generator_lock::externals_drift;
 pub use image_sources::image_sources_restore;

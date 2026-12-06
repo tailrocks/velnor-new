@@ -10,6 +10,7 @@ use velnor_model::{
 use velnor_render::{MAX_WORKFLOW_BYTES, MiseBinary, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
     attach_ansible, check_required_check, check_reuse, finish_present, plan, plan_without_deltas,
+    read_own_anchors,
 };
 
 use crate::GenerateError;
@@ -96,6 +97,7 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
 }
 
 pub(crate) fn routed(
+    facts: &RepoFacts,
     plan: &mut WorkflowPlan,
     files: &mut BTreeMap<RepoPath, String>,
     listed: &[RepoPath],
@@ -108,6 +110,7 @@ pub(crate) fn routed(
     if routing == Routing::Unchanged {
         return Ok(());
     }
+    read_own_anchors(facts, &mut plan.jobs, |job| routing.route(job.as_str()));
     plan.routing = routing;
     files.extend(render_with_mise(plan, mise).map_err(GenerateError::Rules)?);
     Ok(())
@@ -118,7 +121,9 @@ pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<RunnerLabel> {
         .iter()
         .find(|job| job.id.as_str() == "rust-trim")
         .map(|job| match plan.routing.route(job.id.as_str()) {
-            Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => plan.fork_runner.clone(),
+            Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+                plan.fork_runner.clone()
+            }
             _ => job.runs_on.clone(),
         })
 }

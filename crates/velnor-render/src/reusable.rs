@@ -141,6 +141,13 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
             .collect(),
         runs_on_axis: job.matrix_runner.as_ref().map(|runner| runner.axis.clone()),
         fork_runner: (!job.hosted).then(|| workflow.fork_runner.clone()),
+        self_hosted_legs: job
+            .matrix_runner
+            .iter()
+            .flat_map(|runner| &runner.labels)
+            .filter(|(_, hosted)| !hosted)
+            .map(|(label, _)| label.clone())
+            .collect(),
         trusted_runner: trusted_runner(workflow, job),
         permissions: job.permissions.clone(),
         no_permissions: job.permissions.is_empty(),
