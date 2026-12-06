@@ -81,6 +81,7 @@ fn build_inputs(build: bool) -> Job {
         StepKind::ReleaseAssets {
             assets: Vec::new(),
             part: ReleaseAssetPart::Check,
+            cached: true,
         },
         StepKind::TestSetup {
             name: String::from("setup"),

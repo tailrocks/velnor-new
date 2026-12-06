@@ -138,6 +138,7 @@ pub enum StepKind {
     ReleaseAssets {
         assets: Vec<crate::release_asset::ReleaseAsset>,
         part: crate::release_asset::ReleaseAssetPart,
+        cached: bool,
     },
     /// Fetches the `RustSec` advisory DB for each distinct cargo-deny config, so that the
     /// `--offline` deny check finds it. It runs before any private token exists.

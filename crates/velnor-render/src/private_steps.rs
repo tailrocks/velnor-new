@@ -13,7 +13,7 @@ use crate::steps::RUN;
 pub(crate) const TOKEN_STEP: &str = "private-token";
 pub(crate) const CHECK_STEP: &str = "private-check";
 pub(crate) const PRIVACY_STEP: &str = "private_repo";
-const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
+pub(crate) const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
 // helper-gate: first in tools-v0.1.112 via 17c0699cb6
 pub const RELEASE_HELPER_MINT: (u64, u64, u64) = (0, 1, 112);
 mod fetch_step;
@@ -43,9 +43,11 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
                 .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
             ..fetch_step::selected(manifests, *listed)
         },
-        StepKind::ReleaseAssets { assets, part } => {
-            crate::private_steps::release_asset_steps::render(assets, part)
-        }
+        StepKind::ReleaseAssets {
+            assets,
+            part,
+            cached,
+        } => crate::private_steps::release_asset_steps::render(assets, part, *cached),
         _ => RenderedStep::default(),
     }
 }
