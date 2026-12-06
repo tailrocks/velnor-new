@@ -96,7 +96,6 @@ fn runs_toolchain(kind: &StepKind) -> bool {
             | StepKind::SourcesFetchAll { .. }
             | StepKind::PrivateFetch { .. }
             | StepKind::AdvisoryFetch { .. }
-            | StepKind::DeltaStage(..)
             | StepKind::TestGroupsCheck(_)
             | StepKind::InstallTools { .. }
             | StepKind::InstallMise
