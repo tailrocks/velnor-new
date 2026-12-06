@@ -59,6 +59,7 @@ pub const TEST_LANE_HELPER: (u64, u64, u64) = (0, 1, 93);
 // helper-gate: first in tools-v0.1.107 via 9d5c60385d
 pub const TEST_LANE_JOB_HELPER: (u64, u64, u64) = (0, 1, 107);
 pub const SPARSE_HINT_HELPER: (u64, u64, u64) = (0, 1, 103);
+pub const CLEANUP_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 pub fn expected_with_notes(
     view: &RepoView,
@@ -90,7 +91,8 @@ pub fn expected_over(
             .iter()
             .flat_map(|job| &job.steps)
             .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })))
-            && let Some(runner) = plan_render::cleanup_runner(&plan)
+            && let Some(runner) =
+                plan_render::cleanup_runner(&plan, helper, facts.config.cleanup_runner.as_ref())?
             && let Some(cleanup) = velnor_render::delta_cleanup(helper, &plan.name, &runner)
         {
             files.insert(velnor_render::DELTA_CLEANUP_PATH, cleanup);
