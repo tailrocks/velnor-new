@@ -16,7 +16,7 @@ use crate::release_source::{Source, source_of};
 use crate::release_steps::{
     TOOLCHAIN, app_token, checkout, expression, join, permissions, shell_word, variables,
 };
-use crate::release_tools::{exec, isolation_env, tool_steps};
+use crate::release_tools::{exec, install_build_tools, install_mise_binary};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
@@ -112,7 +112,7 @@ fn versions_job(
     ]);
     let requests = tools.cargo_requests();
     if plan.mbx {
-        steps.extend(tool_steps(tools, false, source.runners.hosted()));
+        steps.extend([install_mise_binary(), install_build_tools(&requests)]);
     }
     steps.extend(
         family_roots(plan)
@@ -144,11 +144,6 @@ fn versions_job(
         permissions: permissions(&[("contents", "read")]),
         timeout_minutes: TAG_JOB_BASE_MINUTES,
         steps,
-        env: if plan.mbx {
-            isolation_env()
-        } else {
-            Vec::new()
-        },
         environment: None,
         ..after_the_gate_with(VERSIONS_JOB, source.passed, source.runners)
     }
@@ -262,7 +257,6 @@ fn build(
     };
     RenderedJob {
         permissions: permissions(&[("contents", "read")]),
-        env: isolation_env(),
         runs_on: runner.to_owned(),
         timeout_minutes: BUILD_TIMEOUT_MINUTES,
         continue_on_error: is_optional(binary, platform),

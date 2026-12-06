@@ -78,7 +78,7 @@ pub(crate) fn expected_release_nested(
     };
     let plan = ReleasePlan::read(&files).map_err(GenerateError::Release)?;
     let tools = plan
-        .build_tools(&files.mise_tomls, &files.mise_lock)
+        .build_tools(&files.mise_tomls)
         .map_err(GenerateError::Release)?;
     if !helper.version().at_least(velnor_gen::HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(helper.version().clone()));

@@ -19,7 +19,7 @@ use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{checkout, expression, join, permissions, shell_word, variables};
-use crate::release_tools::{cargo, exec, isolation_env, tool_steps};
+use crate::release_tools::{cargo, exec, install_build_tools, install_mise_binary};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
@@ -108,7 +108,6 @@ fn build(
     let runner = binary.runner(platform, runners);
     RenderedJob {
         permissions: permissions(&[("contents", "read")]),
-        env: isolation_env(),
         runs_on: runner.to_owned(),
         timeout_minutes: BUILD_TIMEOUT_MINUTES,
         steps: build_steps(
@@ -181,11 +180,14 @@ pub(crate) fn build_steps(
     if let Some(private) = private.as_ref().filter(|_| minted) {
         steps.extend(private_steps(binary, private));
     }
-    steps.extend(tool_steps(tools, zigbuild, runner));
-    steps.push(command(
-        format!("Add the {triple} target"),
-        exec(&requests, &format!("rustup target add {triple}")),
-    ));
+    steps.extend([
+        install_mise_binary(),
+        install_build_tools(&requests),
+        command(
+            format!("Add the {triple} target"),
+            exec(&requests, &format!("rustup target add {triple}")),
+        ),
+    ]);
     if let Some(private) = private.as_ref().filter(|_| !minted) {
         steps.extend(private_steps(binary, private));
     }

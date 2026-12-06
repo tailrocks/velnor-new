@@ -81,7 +81,7 @@ pub(crate) fn release_workflow(
     let lock = view.files.get(&MISE_LOCK).map_or(&[][..], Vec::as_slice);
     crate::zigbuild::check_release_tools(facts, &plan, lock)?;
     let tools = plan
-        .build_tools(&files.mise_tomls, &files.mise_lock)
+        .build_tools(&files.mise_tomls)
         .map_err(GenerateError::Release)?;
     check_publish_budget(&plan.roots).map_err(GenerateError::Release)?;
     let grouped = plan

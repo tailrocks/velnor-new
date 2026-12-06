@@ -51,7 +51,6 @@ fn binary_only_mode(
         .all(|name| set.get(*name).is_some_and(|value| is_false(value)));
     match (switched_off, set.get(WORKING_DIRECTORY)) {
         (true, Some(directory)) => Ok(Some(directory.clone())),
-        (true, None) if deferred => Ok(Some(String::new())),
         _ => match BINARY_ONLY_SWITCHES
             .iter()
             .chain([&WORKING_DIRECTORY])
