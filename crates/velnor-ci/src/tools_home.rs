@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -12,14 +13,52 @@ const UNSAFE_PATH: &str =
 const UNSAFE_HOME: &str =
     "HOME is a symlink, not absolute or the filesystem root, so no tool directory is touched";
 
-pub(crate) type Located = Result<Option<PathBuf>, &'static str>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    Home(PathBuf),
+    Parent(PathBuf),
+    Leaf(PathBuf),
+}
+
+impl Refusal {
+    pub(crate) fn reason(&self) -> &'static str {
+        match self {
+            Self::Home(_) => UNSAFE_HOME,
+            Self::Parent(_) | Self::Leaf(_) => UNSAFE_PATH,
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Home(path) => write!(
+                out,
+                "tools caching does not support a symlinked, relative or root HOME ({}); make it a real directory",
+                path.display()
+            ),
+            Self::Parent(path) => write!(
+                out,
+                "tools caching does not support a symlinked {}; make it a real directory",
+                path.display()
+            ),
+            Self::Leaf(path) => write!(
+                out,
+                "the restored {} is a symlink, so it is unlinked and never followed",
+                path.display()
+            ),
+        }
+    }
+}
+
+pub(crate) type Located = Result<Option<PathBuf>, Refusal>;
 
 pub(crate) struct Roots {
     pub(crate) home: PathBuf,
     pub(crate) found: Vec<(&'static str, Located)>,
 }
 
-pub(crate) fn check_home(home: &Path) -> Result<PathBuf, &'static str> {
+pub(crate) fn check_home(home: &Path) -> Result<PathBuf, Refusal> {
     let home: PathBuf = home.components().collect();
     let linked =
         fs::symlink_metadata(&home).map_or(true, |metadata| metadata.file_type().is_symlink());
@@ -27,26 +66,33 @@ pub(crate) fn check_home(home: &Path) -> Result<PathBuf, &'static str> {
         || linked
         || fs::canonicalize(&home).map_or(true, |real| real.parent().is_none())
     {
-        return Err(UNSAFE_HOME);
+        return Err(Refusal::Home(home));
     }
     Ok(home)
 }
 
 fn locate(home: &Path, relative: &str) -> Located {
+    let parts: Vec<_> = Path::new(relative).components().collect();
     let mut path = home.to_path_buf();
-    for part in Path::new(relative).components() {
+    for (index, part) in parts.iter().enumerate() {
         path.push(part);
         match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => return Err(UNSAFE_PATH),
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(if index + 1 == parts.len() {
+                    Refusal::Leaf(path)
+                } else {
+                    Refusal::Parent(path)
+                });
+            }
             Ok(_) => {}
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(UNSAFE_PATH),
+            Err(_) => return Err(Refusal::Parent(path)),
         }
     }
     Ok(Some(path))
 }
 
-pub(crate) fn roots(home: &Path) -> Result<Roots, &'static str> {
+pub(crate) fn roots(home: &Path) -> Result<Roots, Refusal> {
     let home = check_home(home)?;
     let found = HOME_PATHS
         .iter()
@@ -56,7 +102,7 @@ pub(crate) fn roots(home: &Path) -> Result<Roots, &'static str> {
 }
 
 impl Roots {
-    pub(crate) fn all(&self) -> Result<Vec<(&'static str, Option<PathBuf>)>, &'static str> {
+    pub(crate) fn all(&self) -> Result<Vec<(&'static str, Option<PathBuf>)>, Refusal> {
         self.found
             .iter()
             .map(|(path, located)| located.clone().map(|root| (*path, root)))

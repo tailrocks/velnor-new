@@ -105,8 +105,8 @@ pub(super) fn restore(
     read_only: bool,
     owner: u32,
 ) -> Outcome {
-    if let Err(reason) = check_home(inputs.home) {
-        return Outcome::Rejected(reason);
+    if let Err(refusal) = check_home(inputs.home) {
+        return Outcome::Rejected(refusal.reason());
     }
     let base = match base(dir, owner, read_only) {
         Ok(base) => base,
@@ -217,8 +217,8 @@ pub(super) fn save(inputs: &Inputs<'_>, owner: u32) -> Outcome {
     if !inputs.replace && complete(&entry, owner) {
         return Outcome::AlreadySaved;
     }
-    if let Err(reason) = roots(inputs.home).and_then(|found| found.all()) {
-        return Outcome::Failed(reason);
+    if let Err(refusal) = roots(inputs.home).and_then(|found| found.all()) {
+        return Outcome::Failed(refusal.reason());
     }
     let staging = tools.join(format!(
         "{STAGING_PREFIX}{}-{:016x}",
