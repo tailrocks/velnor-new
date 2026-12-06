@@ -49,7 +49,7 @@ fn covered(ownership: &Ownership<'_>, id: &str, target: &ReadTarget) -> bool {
                 || (!ownership.is_owned(path) && !ownership.has_claims_below(path))
         }
         ReadTarget::Walk(base) => {
-            ownership.claim(base).contains(id) || ownership.declares_walk(id, base)
+            ownership.claims_tree(id, base) || ownership.declares_walk(id, base)
         }
         ReadTarget::Outside => true,
         ReadTarget::Unbounded(_) => ownership.declares_complete_inputs(id),

@@ -16,6 +16,7 @@ const ROOTED_READ: &str = "use std::path::Path;\nfn read() -> String {\n    let 
 const WALK: &str = "use std::path::Path;\nfn walk() -> usize {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../..\");\n    std::fs::read_dir(root).map(|entries| entries.count()).unwrap_or(0)\n}\n";
 const CHAIN: &str = "use std::path::{Path, PathBuf};\nfn root() -> Option<PathBuf> {\n    let manifest = PathBuf::from(env!(\"CARGO_MANIFEST_DIR\"));\n    manifest.parent().and_then(Path::parent).map(Path::to_path_buf)\n}\n";
 const COMPARED: &str = "fn dots(parts: &[&str]) -> usize {\n    let own = env!(\"CARGO_MANIFEST_DIR\");\n    parts.iter().filter(|part| **part == \"..\").count() + own.len()\n}\n";
+const PARENT_DIR: &str = "use std::path::Path;\nfn crates() -> usize {\n    let dir = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"..\");\n    std::fs::read_dir(dir).map(|entries| entries.count()).unwrap_or(0)\n}\n";
 const PATH_READ: &str = "const DATA: &str = include_str!(\"../../other/data.txt\");\n";
 
 const CONFIG: &str = r#"[stacks]
@@ -66,6 +67,16 @@ complete = true
 walks = ["."]
 
 [[stacks.rust.inputs]]
+globs = ["crates"]
+packages = ["named-base"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/**"]
+packages = ["tree-base"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = ["crates/walker/**"]
 packages = ["walker"]
 complete = true
@@ -93,7 +104,7 @@ packages = ["compared"]
 complete = true
 "#;
 
-const NAMES: [&str; 17] = [
+const NAMES: [&str; 19] = [
     "leaf",
     "other",
     "sealed",
@@ -111,6 +122,8 @@ const NAMES: [&str; 17] = [
     "chain",
     "chain-declared",
     "compared",
+    "named-base",
+    "tree-base",
 ];
 
 fn files() -> BTreeMap<String, String> {
@@ -160,6 +173,8 @@ fn files() -> BTreeMap<String, String> {
         ("chain", CHAIN),
         ("chain-declared", CHAIN),
         ("compared", COMPARED),
+        ("named-base", PARENT_DIR),
+        ("tree-base", PARENT_DIR),
         ("joined", JOINED_READ),
         ("joined-listed", JOINED_READ),
         ("rooted", ROOTED_READ),
@@ -257,4 +272,31 @@ fn a_repository_walk_forces_its_package_unless_a_rule_declares_the_base() {
 fn a_literal_that_is_only_compared_with_dots_is_not_a_walk() {
     let planned = plan_after_changing("compared", "crates/leaf/src/lib.rs");
     assert!(planned.skips("compared"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_rule_naming_the_walked_directory_without_its_subtree_does_not_cover_the_walk() {
+    let planned = plan_after_changing("named-base", "shared/config.toml");
+    assert!(planned.skips("tree-base"), "{}", planned.stderr);
+    assert!(!planned.skips("named-base"), "{}", planned.stderr);
+}
+
+#[test]
+fn deleting_a_file_a_package_reads_does_not_skip_the_package() {
+    let repo = fresh_dir("velnor-ci-forced", "deleted");
+    git(&repo, &["init", "-q", "-b", "main"]);
+    for (path, text) in files() {
+        let file = repo.join(&path);
+        fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        fs::write(file, text).unwrap_or_else(|e| unreachable!("{e}"));
+    }
+    git(&repo, &["add", "-A"]);
+    let base = commit(&repo, "base");
+    git(&repo, &["rm", "-q", "crates/other/data.txt"]);
+    let head = commit(&repo, "delete");
+    let planned = planned(&repo, &request(&packages(), &base, &head));
+    assert!(!planned.skips("joined"), "{}", planned.stderr);
+    assert!(!planned.skips("strict"), "{}", planned.stderr);
+    assert!(planned.skips("leaf"), "{}", planned.stderr);
 }

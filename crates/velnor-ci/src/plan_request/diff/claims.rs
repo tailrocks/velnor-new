@@ -75,6 +75,21 @@ impl<'a> Ownership<'a> {
             .any(|(rule, ids)| rule.complete && ids.contains(id))
     }
 
+    pub(super) fn claims_tree(&self, id: &str, base: &str) -> bool {
+        self.rules.iter().any(|(rule, ids)| {
+            ids.contains(id)
+                && rule.globs.iter().any(|glob| {
+                    let prefix = glob
+                        .strip_suffix("**")
+                        .map(|rest| rest.trim_end_matches('/'));
+                    prefix.is_some_and(|prefix| {
+                        !prefix.contains(['*', '?', '[', '{'])
+                            && (prefix.is_empty() || owns(prefix, base))
+                    })
+                })
+        })
+    }
+
     pub(super) fn declares_walk(&self, id: &str, base: &str) -> bool {
         self.rules
             .iter()
