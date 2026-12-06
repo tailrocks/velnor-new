@@ -248,5 +248,5 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     return result.wait;
   }
 
-  return { mOwned, mDirect, negativeControl };
+  return { mOwned, mDirect, negativeControl, suiteWait };
 }

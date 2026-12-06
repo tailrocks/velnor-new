@@ -15,6 +15,7 @@ export const OWNER_NAME = "Alexey Zhokhov";
 export const OWNER_EMAIL = "alexey@zhokhov.com";
 export const SETUP_SHA = "5225112d5038a4b896c9d3d20deca59fd3c4fa20";
 export const BASE_BRANCH = "tap-experiment";
+export const EXPERIMENT_WORKFLOW_PREFIX = "Tap experiment";
 export const PLANNED_BRANCHES = [
   "tap-experiment",
   "velnor/formula/fresh",
@@ -69,7 +70,7 @@ export const WAIT_BOUNDS = {
   cancel_confirm: { seconds: 120, applies_to: "a cancelled or force-cancelled run reaching a terminal status during cleanup" },
   log_retrieval: { seconds: 75, applies_to: "the job log of a completed dispatched run showing its RECORD line" },
   watchdog_stale: { seconds: 7200, applies_to: "the harness heartbeat going stale before the watchdog starts cleanup" },
-  watchdog_recheck: { seconds: 120, applies_to: "the second heartbeat check before the watchdog starts cleanup" },
+  watchdog_recheck: { seconds: 120, applies_to: "the outer watchdog poll, which is renewed after each bound while the heartbeat is fresh and the trial has not finished, and the second heartbeat check before the watchdog starts cleanup" },
 } as const;
 export type WaitBound = keyof typeof WAIT_BOUNDS;
 export const SAMPLE_INTERVAL_SECONDS = 30;

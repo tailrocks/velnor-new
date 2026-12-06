@@ -3,7 +3,7 @@ import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy, key
 import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { BASE_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
+import { BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -177,9 +177,12 @@ export function makeLab(env: Env) {
     const actions: Json[] = [];
     const unreadable: string[] = [];
     const cancelWaits: WaitRecord[] = [];
+    const recordedBranches = new Set(ledger.created.branches);
     const runIds = new Set<number>(ledger.created.runs);
     for (const head of ledger.created.heads) {
-      for (const entry of runsOf(await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`)), unreadable)) runIds.add(Number(entry.id));
+      for (const entry of runsOf(await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`)), unreadable)) {
+        if (str(entry.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(entry.head_branch))) runIds.add(Number(entry.id));
+      }
     }
     const runStates: Json[] = [];
     for (const id of [...runIds].sort((a, b) => a - b)) {
@@ -193,7 +196,6 @@ export function makeLab(env: Env) {
       cancelWaits.push(...confirmed.waits);
       runStates.push({ id, status: confirmed.state.status as Json, conclusion: confirmed.state.conclusion as Json });
     }
-    const recordedBranches = new Set(ledger.created.branches);
     const prNumbers = new Set<number>(ledger.created.prs);
     const open = listItems(await list("cleanup.open-pulls", repoPath("pulls?state=open&per_page=100")), unreadable);
     for (const pull of open) if (recordedBranches.has(str(obj(pull.head).ref)) && obj(pull.base).ref === BASE_BRANCH) prNumbers.add(Number(pull.number));

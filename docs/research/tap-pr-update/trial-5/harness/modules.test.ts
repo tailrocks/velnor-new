@@ -356,6 +356,21 @@ describe("the watchdog waits through waitFor on the injected clock", () => {
     expect(lab.files.has("/state/watchdog-fired.json")).toBe(true);
   });
 
+  test("a heartbeat that stays fresh keeps the outer poll renewing past every watchdog_recheck bound without firing", async () => {
+    let lastSleep = T0;
+    const lab = watched((l) => l.env.fs.writeFileSync("/state/heartbeat", isoAt(T0)), {
+      onSleep: ({ now, write }) => {
+        lastSleep = now;
+        write("/state/heartbeat", isoAt(now));
+        if (now >= T0 + 600_000) write("/state/finished", "done");
+      },
+    });
+    await makeTrial(lab.env).watchdog();
+    expect(lastSleep).toBeGreaterThanOrEqual(T0 + 600_000);
+    expect(lab.files.has("/state/watchdog-fired.json")).toBe(false);
+    expect(lab.writes()).toEqual([]);
+  });
+
   test("a trial that finished ends the watchdog without any cleanup", async () => {
     const lab = watched((l) => l.env.fs.writeFileSync("/state/finished", "done"));
     await makeTrial(lab.env).watchdog();
@@ -616,6 +631,50 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     );
     const result = await makeLab(lab.env).cleanup("cleanup");
     expect(completeOf(result)).toMatchObject({ value: false, inputs: ["cleanup:cancel:7", "cleanup:force-cancel:7"] });
+  });
+
+  describe("runs found at a recorded head are cancelled only when the experiment owns them", () => {
+    const HEAD = "f".repeat(40);
+    const BRANCH = "velnor/formula/owned";
+    const run = (id: number, name: string, head_branch: string): Obj => ({ id, name, head_branch, head_sha: HEAD, event: "pull_request", status: "in_progress" });
+    const labWith = (found: Obj[], recorded: number[] = []) => {
+      const cancelled = new Set<number>();
+      const ledger = ledgerWith([BRANCH], recorded);
+      ledger.created.heads = [HEAD];
+      return fakeEnv(
+        healthyLab([
+          [(call) => call.tag.startsWith("cleanup.runs-for-head."), { stdout: [{ workflow_runs: found }] }],
+          [(call) => call.method === "POST" && /actions\/runs\/(\d+)\/cancel$/.test(call.endpoint), (call) => (cancelled.add(Number(/runs\/(\d+)\//.exec(call.endpoint)![1])), { stdout: {} })],
+          [(call) => /actions\/runs\/(\d+)$/.test(call.endpoint), (call) => {
+            const id = Number(/runs\/(\d+)$/.exec(call.endpoint)![1]);
+            return { stdout: { id, status: cancelled.has(id) ? "completed" : "in_progress", conclusion: cancelled.has(id) ? "cancelled" : null } };
+          }],
+        ]),
+        ledger,
+      );
+    };
+    const cancelsOf = (lab: ReturnType<typeof fakeEnv>): string[] => lab.writes().map((call) => call.endpoint.replace("repos/tailrocks/velnor-lab/", "")).filter((endpoint) => endpoint.startsWith("actions/runs/"));
+
+    test("a run of another workflow at the same head is not cancelled", async () => {
+      const lab = labWith([run(1, "Tap experiment check", BRANCH), run(2, "Release", BRANCH)]);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(cancelsOf(lab)).toEqual(["actions/runs/1/cancel"]);
+      expect(lab.calls.some((call) => call.tag === "cleanup.run.2")).toBe(false);
+      expect((result.runs as Obj[]).map((entry) => entry.id)).toEqual([1]);
+      expect(cleanupOk(result)).toBe(true);
+    });
+
+    test("an experiment-named run on a branch the experiment did not record is not cancelled", async () => {
+      const lab = labWith([run(1, "Tap experiment check", BRANCH), run(3, "Tap experiment check", "someone/else")]);
+      await makeLab(lab.env).cleanup("cleanup");
+      expect(cancelsOf(lab)).toEqual(["actions/runs/1/cancel"]);
+    });
+
+    test("a run id recorded from the experiment's own dispatch is cancelled whatever the lookup returns", async () => {
+      const lab = labWith([], [4]);
+      await makeLab(lab.env).cleanup("cleanup");
+      expect(cancelsOf(lab)).toEqual(["actions/runs/4/cancel"]);
+    });
   });
 
   test("an unrecorded lab with nothing to undo passes", async () => {

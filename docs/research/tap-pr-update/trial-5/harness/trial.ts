@@ -4,7 +4,7 @@ import { nextStop, recoveredProbe, watchdogProbe, watchdogVerdict } from "./deci
 import type { WatchdogState, WatchdogVerdict } from "./decisions.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { SETUP_SHA, WAIT_BOUNDS, arr, flattenKey, now, obj, parse, str } from "./lib.ts";
+import { EXPERIMENT_WORKFLOW_PREFIX, SETUP_SHA, WAIT_BOUNDS, arr, flattenKey, now, obj, parse, str } from "./lib.ts";
 import { keyedPagesOf } from "./evaluate.ts";
 import type { Json, Obj } from "./lib.ts";
 import { commandsIn, repoPath, waitOn } from "./env.ts";
@@ -46,7 +46,7 @@ export function makeTrial(env: Env) {
         if (!/\.runs$/.test(cmd.tag)) continue;
         const read = keyedPagesOf(cmd, "workflow_runs");
         if (!read.ok) unreadable.push(read.reason);
-        else for (const entry of read.value) if (str(entry.name).startsWith("Tap experiment")) ids.add(Number(entry.id));
+        else for (const entry of read.value) if (str(entry.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX)) ids.add(Number(entry.id));
       }
     }
     const rows: Json[] = [];
