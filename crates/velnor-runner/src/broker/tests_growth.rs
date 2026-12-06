@@ -116,7 +116,13 @@ async fn fetch(
     let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
     let broker = Broker::new(facts, upstream.store()).with_mirror_limits(limits);
     let reply = broker
-        .handle(&mut None, Request::FetchMirror { token: None })
+        .handle(
+            &mut None,
+            Request::FetchMirror {
+                token: None,
+                all_refs: false,
+            },
+        )
         .await;
     let Response::Done { notices } = reply.response else {
         panic!("{:?}", reply.response);
@@ -249,6 +255,7 @@ async fn a_repair_runs_the_maintenance() {
                 token: None,
                 window: Window::COMMIT,
                 failed: FailedStep::Other,
+                all_refs: false,
             },
         )
         .await;

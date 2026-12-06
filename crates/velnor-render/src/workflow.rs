@@ -128,13 +128,17 @@ fn cache_mode(job: &RenderedJob) -> Option<&str> {
 }
 
 pub(crate) fn yaml_concurrency(concurrency: &RenderedConcurrency) -> Yaml {
-    Yaml::Map(vec![
+    let mut items = vec![
         entry("group", Yaml::Expr(concurrency.group.clone())),
         entry(
             "cancel-in-progress",
             Yaml::Bool(concurrency.cancel_in_progress),
         ),
-    ])
+    ];
+    if let Some(queue) = &concurrency.queue {
+        items.push(entry("queue", text(queue)));
+    }
+    Yaml::Map(items)
 }
 
 fn yaml_outputs(outputs: &[(String, String)]) -> Yaml {

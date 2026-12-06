@@ -20,7 +20,6 @@ pub(crate) const READY: &str = "needs.gate.outputs.ready == 'true'";
 pub(crate) const PUSH: &str = "github.event.workflow_run.event == 'push'";
 pub(crate) const DEFAULT_BRANCH: &str =
     "github.event.workflow_run.head_branch == github.event.repository.default_branch";
-pub(crate) const GREEN: &str = "github.event.workflow_run.conclusion == 'success'";
 pub(crate) const APP_TOKEN: &str = "actions/create-github-app-token";
 
 pub(crate) struct Root {
@@ -113,11 +112,11 @@ pub(crate) fn release_view(
     view.files.insert(LOCK_PATH, LOCK.as_bytes().to_vec());
     view.files.insert(
         RepoPath::new("mise.toml")?,
-        b"[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n\n[tools]\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n\"aqua:release-plz/release-plz\" = \"0.4.3\"\n".to_vec(),
+        b"[wrappers.cargo]\ncommand = \"mbx\"\nenv = { MBX_CARGO_SHIM_MODE = \"1\" }\n\n[tools]\nzig = \"0.17.1\"\n\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"\nrust = { version = \"1.99.1\", mr_boxington = true }\nmr-boxington = \"v1.30.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n\"aqua:release-plz/release-plz\" = \"0.4.3\"\n".to_vec(),
     );
     view.files.insert(
         RepoPath::new("mise.lock")?,
-        b"[[tools.mr-boxington]]\nversion = \"1.30.0\"\nspecifiers = [\"v1.30.0\"]\n\n[tools.mr-boxington.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/mbx\"\n\n[[tools.\"aqua:nextest-rs/nextest/cargo-nextest\"]]\nversion = \"0.9.151\"\n\n[tools.\"aqua:nextest-rs/nextest/cargo-nextest\".\"platforms.linux-x64\"]\nurl = \"https://example.invalid/nextest\"\n\n[[tools.\"aqua:release-plz/release-plz\"]]\nversion = \"0.4.3\"\n\n[tools.\"aqua:release-plz/release-plz\".\"platforms.linux-x64\"]\nchecksum = \"sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\"\nurl = \"https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz\"\n".to_vec(),
+        b"[[tools.mr-boxington]]\nversion = \"1.30.0\"\nspecifiers = [\"v1.30.0\"]\n\n[tools.mr-boxington.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.mr-boxington.\"platforms.linux-x64\"]\nchecksum = \"sha256:abcd\"\nurl = \"https://example.invalid/mbx\"\n\n[[tools.\"aqua:nextest-rs/nextest/cargo-nextest\"]]\nversion = \"0.9.151\"\n\n[tools.\"aqua:nextest-rs/nextest/cargo-nextest\".\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.\"aqua:nextest-rs/nextest/cargo-nextest\".\"platforms.linux-x64\"]\nchecksum = \"sha256:abcd\"\nurl = \"https://example.invalid/nextest\"\n\n[[tools.\"aqua:release-plz/release-plz\"]]\nversion = \"0.4.3\"\n\n[tools.\"aqua:release-plz/release-plz\".\"platforms.linux-arm64\"]\nurl = \"https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-aarch64-unknown-linux-gnu.tar.gz\"\nchecksum = \"sha256:abcd\"\n\n[tools.\"aqua:release-plz/release-plz\".\"platforms.linux-x64\"]\nchecksum = \"sha256:a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\"\nurl = \"https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz\"\n[[tools.zig]]\nversion = \"0.17.1\"\n\n[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n\n[[tools.\"aqua:rust-cross/cargo-zigbuild\"]]\nversion = \"0.24.1\"\n\n[tools.\"aqua:rust-cross/cargo-zigbuild\".\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.\"aqua:rust-cross/cargo-zigbuild\".\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n\n".to_vec(),
     );
     view.files.insert(
         RepoPath::new(".github/workflows/lint.yml")?,
@@ -127,6 +126,9 @@ pub(crate) fn release_view(
         view.files
             .insert(RELEASE_CONFIG_PATH, text.as_bytes().to_vec());
         crate::pipeline::pin_for_keys(&mut view)?;
+        if builds_for_macos(text) {
+            pin_at_least(&mut view, &macho_pin())?;
+        }
     }
     for root in roots {
         let manifest = RepoPath::new(if root.dir == "." {
@@ -165,6 +167,15 @@ pub(crate) fn render(
         .ok_or("release.yml was not rendered")?;
     let tree = parse(&text)?;
     Ok((text, tree))
+}
+
+fn builds_for_macos(release_toml: &str) -> bool {
+    release_toml.contains("[[binaries]]")
+        && (!release_toml.contains("platforms") || release_toml.contains("macos"))
+}
+
+pub(crate) fn macho_pin() -> String {
+    format!("0.1.{}", velnor_gen::MACHO_HELPER.2)
 }
 
 /// Raises the pin to `minimum` when the view pins an older release, and keeps a newer one.
@@ -217,6 +228,8 @@ pub(crate) fn two_roots() -> Result<(String, Node), Box<dyn Error>> {
 }
 
 pub(crate) const TWO_BINARIES: &str = "roots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"app\"\n[[binaries]]\npackage = \"tools\"\nplatforms = [\"linux-x64\", \"macos-arm64\"]\n";
+
+pub(crate) const LINUX_BINARIES: &str = "roots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n[[binaries]]\npackage = \"tools\"\nplatforms = [\"linux-x64\"]\n";
 
 pub(crate) fn two_binaries() -> Result<(String, Node), Box<dyn Error>> {
     render(&[APP, TOOLS], Some(TWO_BINARIES))

@@ -36,7 +36,7 @@ pub(crate) fn plan(
         },
         concurrency: Concurrency::CancelOlderPullRequestRuns,
         permissions: Permissions::default(),
-        fork_runner: RunnerLabel::new("ubuntu-latest").unwrap_or_else(|e| unreachable!("{e}")),
+        fork_runner: RunnerLabel::new("ubuntu-26.04").unwrap_or_else(|e| unreachable!("{e}")),
         hosted_runners: velnor_model::HostedRunners::new(
             hosted
                 .iter()
@@ -95,8 +95,8 @@ pub(crate) fn plan(
 fn rendered_run(manifests: &[&str]) -> String {
     let plan = plan(
         manifests,
-        "ubuntu-latest",
-        &["ubuntu-latest"],
+        "ubuntu-26.04",
+        &["ubuntu-26.04"],
         velnor_model::TrustedRunners::default(),
     );
     let files = render(&plan).unwrap_or_else(|e| unreachable!("{e:?}"));

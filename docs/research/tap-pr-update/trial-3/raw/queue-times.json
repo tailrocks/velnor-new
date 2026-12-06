@@ -1,0 +1,100 @@
+{
+  "status": "pass",
+  "observed": {
+    "note": "Deviation record, not a measurement. GitHub-hosted ubuntu-24.04 jobs of the experiment workflows waited in the queue before starting. queued_minutes is the job started_at minus its created_at. The plan sets no numeric bound for runner queueing; a 180-minute per-wait bound was chosen during the run and never reached.",
+    "per_wait_bound_minutes": 180,
+    "max_queued_minutes": 72.8,
+    "runs": [
+      {
+        "id": 47472987771,
+        "name": "Tap experiment",
+        "event": "workflow_dispatch",
+        "created": "2026-12-05T03:23:34Z",
+        "job_started": "2026-12-05T03:47:24Z",
+        "queued_minutes": 23.8,
+        "conclusion": "success"
+      },
+      {
+        "id": 47475188866,
+        "name": "Tap experiment check",
+        "event": "pull_request",
+        "created": "2026-12-05T03:47:38Z",
+        "job_started": "2026-12-05T05:00:26Z",
+        "queued_minutes": 72.8,
+        "conclusion": "success"
+      },
+      {
+        "id": 47475188865,
+        "name": "Tap experiment other",
+        "event": "pull_request",
+        "created": "2026-12-05T03:47:38Z",
+        "job_started": "2026-12-05T04:59:47Z",
+        "queued_minutes": 72.1,
+        "conclusion": "success"
+      },
+      {
+        "id": 47481611393,
+        "name": "Tap experiment",
+        "event": "workflow_dispatch",
+        "created": "2026-12-05T05:01:00Z",
+        "job_started": "2026-12-05T05:33:56Z",
+        "queued_minutes": 32.9,
+        "conclusion": "success"
+      },
+      {
+        "id": 47484506650,
+        "name": "Tap experiment other",
+        "event": "pull_request",
+        "created": "2026-12-05T05:34:18Z",
+        "job_started": "2026-12-05T05:58:13Z",
+        "queued_minutes": 23.9,
+        "conclusion": "failure"
+      },
+      {
+        "id": 47484506632,
+        "name": "Tap experiment check",
+        "event": "pull_request",
+        "created": "2026-12-05T05:34:18Z",
+        "job_started": "2026-12-05T05:58:55Z",
+        "queued_minutes": 24.6,
+        "conclusion": "success"
+      },
+      {
+        "id": 47486519033,
+        "name": "Tap experiment",
+        "event": "workflow_dispatch",
+        "created": "2026-12-05T05:58:44Z",
+        "job_started": "2026-12-05T06:06:09Z",
+        "queued_minutes": 7.4,
+        "conclusion": "success"
+      },
+      {
+        "id": 47487213050,
+        "name": "Tap experiment",
+        "event": "workflow_dispatch",
+        "created": "2026-12-05T06:06:39Z",
+        "job_started": "2026-12-05T06:22:29Z",
+        "queued_minutes": 15.8,
+        "conclusion": "failure"
+      },
+      {
+        "id": 47488629207,
+        "name": "Tap experiment other",
+        "event": "pull_request",
+        "created": "2026-12-05T06:22:55Z",
+        "job_started": "2026-12-05T06:52:23Z",
+        "queued_minutes": 29.5,
+        "conclusion": "failure"
+      },
+      {
+        "id": 47488629236,
+        "name": "Tap experiment check",
+        "event": "pull_request",
+        "created": "2026-12-05T06:22:55Z",
+        "job_started": "2026-12-05T06:59:43Z",
+        "queued_minutes": 36.8,
+        "conclusion": "success"
+      }
+    ]
+  }
+}

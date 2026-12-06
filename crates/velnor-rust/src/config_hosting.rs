@@ -40,7 +40,7 @@ impl fmt::Display for HostingError {
 /// Decides which labels are open to fork pull requests. Only an explicit `hosted = true`
 /// opens one, so an unknown, custom or undeclared label stays fenced. An undeclared label
 /// that is spelled like a GitHub-hosted one is refused: the repository must say which it is.
-/// The default `runner` (key absent) is GitHub's own `ubuntu-latest` and counts as declared.
+/// The default `runner` (key absent) is `ubuntu-26.04` and counts as declared.
 pub(crate) fn resolve(
     runner: (&RunnerLabel, Option<bool>),
     mirror: Option<&CratesMirror>,

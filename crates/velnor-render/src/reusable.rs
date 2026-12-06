@@ -97,6 +97,7 @@ fn rendered_concurrency(concurrency: &Concurrency) -> RenderedConcurrency {
     RenderedConcurrency {
         group: concurrency.group.clone(),
         cancel_in_progress: concurrency.cancel_in_progress,
+        queue: None,
     }
 }
 

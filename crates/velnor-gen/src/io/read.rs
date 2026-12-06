@@ -14,7 +14,7 @@ use velnor_rust::{
 use super::check::{Cargo, cargo_metadata};
 use super::error::Error;
 use super::identity;
-use super::tracked::tracked;
+use super::tracked::{build_setup_of, tracked, uncommitted};
 
 type Recorded = (RepoView, BTreeMap<RepoPath, Vec<u8>>);
 
@@ -28,14 +28,17 @@ fn view_from(
         .into_iter()
         .filter(|path| !(symlinks.contains(path) && is_rust_source(path)))
         .collect();
-    Ok(RepoView {
+    let mut view = RepoView {
         repository: identity::repository_name(root),
         files: read_files(root, &wanted)?,
         tracked_paths,
         symlinks,
         gitlinks,
         rust_metadata: BTreeMap::new(),
-    })
+    };
+    let missing = uncommitted(root, &build_setup_of(&view.files))?;
+    view.tracked_paths.retain(|path| !missing.contains(path));
+    Ok(view)
 }
 
 pub(super) fn read_tracked(root: &Path) -> Result<RepoView, Error> {

@@ -113,17 +113,12 @@ pub(crate) fn routed(
     Ok(())
 }
 
-pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> RunnerLabel {
+pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<RunnerLabel> {
     plan.jobs
         .iter()
         .find(|job| job.id.as_str() == "rust-trim")
-        .map_or_else(
-            || RunnerLabel::from_static("ubuntu-latest"),
-            |job| match plan.routing.route(job.id.as_str()) {
-                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
-                    plan.fork_runner.clone()
-                }
-                _ => job.runs_on.clone(),
-            },
-        )
+        .map(|job| match plan.routing.route(job.id.as_str()) {
+            Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => plan.fork_runner.clone(),
+            _ => job.runs_on.clone(),
+        })
 }

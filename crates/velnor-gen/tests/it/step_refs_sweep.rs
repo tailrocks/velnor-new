@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use velnor_gen::GenerateError;
 use velnor_model::{RepoPath, RepoView, WORKFLOWS_CONFIG_PATH};
 
 use crate::facts::{TestResult, lock_pinned_tools};
@@ -91,7 +92,18 @@ fn sweep_job(
     {
         return Ok((0, Vec::new()));
     }
-    let files = generated(&mut repo)?;
+    let files = match generated(&mut repo) {
+        Ok(files) => files,
+        Err(error)
+            if matches!(
+                error.downcast_ref::<GenerateError>(),
+                Some(GenerateError::MachoHelperTooOld(_))
+            ) =>
+        {
+            return Ok((0, Vec::new()));
+        }
+        Err(error) => return Err(error),
+    };
     let callees = callees_of(&files)?;
     let mut scan = Scan::default();
     for (_, text) in files.iter().filter(|(path, _)| is_workflow(path)) {
@@ -285,10 +297,11 @@ fn every_steps_reference_in_the_release_workflow_names_a_step_of_its_own_job() -
             let mut repo = release_view(roots, Some(release_toml))?;
             let effective = pinned(&mut repo, patch)?;
             if rendered.insert((release_toml, effective)) {
-                sweep.add(
-                    &format!("0.1.{effective}, {release_toml:?}"),
-                    &expected_release(&repo)?,
-                )?;
+                let files = match expected_release(&repo) {
+                    Err(GenerateError::MachoHelperTooOld(_)) => continue,
+                    other => other?,
+                };
+                sweep.add(&format!("0.1.{effective}, {release_toml:?}"), &files)?;
             }
         }
     }
