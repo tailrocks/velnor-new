@@ -4,7 +4,7 @@
 use velnor_release::homebrew::{
     ContentProblem, MAX_FORMULA_BYTES, ReleaseFacts, render_formula, ruby_string,
 };
-use velnor_release::{FormulaConfig, HomebrewError, ReleaseTarget};
+use velnor_release::{FormulaConfig, HomebrewError, ReleaseTarget, TapRepo};
 
 use super::{config, facts, render_taskrock, tap, taskrock, taskrock_expected, taskrock_metadata};
 use crate::fixture::TestResult;
@@ -210,5 +210,46 @@ fn a_platform_missing_from_the_release_facts_is_left_out_not_invented() -> TestR
     let rendered = render(&formula, &release)?;
     assert_ne!(rendered, taskrock_expected());
     assert!(!rendered.contains("x86_64-apple-darwin"));
+    Ok(())
+}
+
+#[test]
+fn a_header_line_stays_within_the_brew_style_width_or_the_formula_is_refused() -> TestResult {
+    let formula = taskrock();
+    let release = facts(&formula, "v0.4.1", "0.4.1");
+    let short = TapRepo::parse("tailrocks/homebrew-t").unwrap_or_else(|| unreachable!("a tap"));
+    let first = render_formula(&formula, &short, &release, &taskrock_metadata())?
+        .lines()
+        .next()
+        .map_or(0, str::len);
+    let name = |extra: usize| "t".repeat(1 + extra);
+    let tap = |extra: usize| {
+        TapRepo::parse(&format!("tailrocks/homebrew-{}", name(extra)))
+            .unwrap_or_else(|| unreachable!("a tap"))
+    };
+    let exact = render_formula(&formula, &tap(118 - first), &release, &taskrock_metadata())?;
+    assert!(
+        exact
+            .lines()
+            .all(|line| line.len() <= 118 || line.starts_with("  url "))
+    );
+    assert_eq!(
+        render_formula(&formula, &tap(119 - first), &release, &taskrock_metadata()),
+        Err(HomebrewError::HeaderTooLong {
+            formula: "taskrock".to_owned(),
+            columns: 119,
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn the_binary_name_is_escaped_wherever_it_enters_a_ruby_string() -> TestResult {
+    let mut formula = taskrock();
+    formula.bin = "a\"b#{x}".to_owned();
+    let rendered = render(&formula, &facts(&formula, "v0.4.1", "0.4.1"))?;
+    assert!(rendered.contains("    bin.install \"a\\\"b\\#{x}\"\n"));
+    assert!(rendered.contains("shell_output(\"#{bin}/a\\\"b\\#{x} --version\")"));
+    assert!(rendered.contains("shell_output(\"#{bin}/a\\\"b\\#{x} template Bug\")"));
     Ok(())
 }

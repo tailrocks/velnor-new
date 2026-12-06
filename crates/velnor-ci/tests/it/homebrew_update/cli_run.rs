@@ -107,8 +107,6 @@ fn cli_the_attestation_tool_is_called_with_the_pinned_arguments_and_the_token_on
         "tailrocks/taskrock",
         "--signer-workflow",
         "tailrocks/taskrock/.github/workflows/release.yml",
-        "--source-ref",
-        "refs/tags/v0.4.1",
         "--source-digest",
         COMMIT,
         "--signer-digest",
@@ -124,6 +122,7 @@ fn cli_the_attestation_tool_is_called_with_the_pinned_arguments_and_the_token_on
             Some(world.name_of(target).as_str())
         );
         assert_eq!(call.args[10..], trailer);
+        assert!(!call.args.iter().any(|argument| argument == "--source-ref"));
         assert_eq!(call.gh_token, TOKEN);
         assert_eq!(call.github_token, "unset");
         assert!(call.args.iter().all(|argument| !argument.contains(TOKEN)));
@@ -290,4 +289,62 @@ fn cli_the_command_lists_update_and_exits_one_for_a_tag_without_a_formula() {
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(bare.status.code(), Some(1));
+}
+
+#[test]
+fn cli_an_attestation_of_another_commit_is_refused_and_one_of_a_branch_is_not() {
+    let (run, server, world) = setup("attested-commit");
+    let wrong = run
+        .command(
+            &server,
+            &["--candidate-dir", &run.candidate.to_string_lossy()],
+        )
+        .env("SHIM_ATTESTED_DIGEST", "f".repeat(40))
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(wrong.status.code(), Some(1), "{}", text(&wrong));
+    assert!(!exists(&run.candidate));
+    let branch = run
+        .command(
+            &server,
+            &["--candidate-dir", &run.candidate.to_string_lossy()],
+        )
+        .env("SHIM_ATTESTED_REF", "refs/heads/main")
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(branch.status.success(), "{}", text(&branch));
+    assert_eq!(
+        run.candidate_formula("taskrock"),
+        Some(world.expected("taskrock"))
+    );
+}
+
+#[test]
+fn cli_a_formula_or_config_directory_that_is_a_symbolic_link_is_refused_before_any_request() {
+    for linked in ["Formula", ".velnor"] {
+        let (run, server, world) = setup("linked-directory");
+        let outside = run.root().join("outside");
+        fs::create_dir(&outside).unwrap_or_else(|e| unreachable!("{e}"));
+        let inside = run.checkout.join(linked);
+        if linked == "Formula" {
+            fs::remove_dir(&inside).unwrap_or_else(|e| unreachable!("{e}"));
+            fs::write(
+                outside.join("taskrock.rb"),
+                world.expected("taskrock").replace("v0.4.1", "v0.4.0"),
+            )
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        } else {
+            fs::rename(&inside, outside.join("moved")).unwrap_or_else(|e| unreachable!("{e}"));
+            fs::copy(
+                outside.join("moved/homebrew.toml"),
+                outside.join("homebrew.toml"),
+            )
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        }
+        std::os::unix::fs::symlink(&outside, &inside).unwrap_or_else(|e| unreachable!("{e}"));
+        let output = run.go_to_candidate(&server, &[]);
+        assert_eq!(output.status.code(), Some(1), "{linked}: {}", text(&output));
+        assert!(server.requests().is_empty(), "{linked}");
+        assert!(!exists(&run.candidate), "{linked}");
+    }
 }

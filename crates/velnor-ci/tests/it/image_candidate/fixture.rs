@@ -21,6 +21,39 @@ pub(crate) fn header(name: &str, size: usize, kind: u8) -> Vec<u8> {
     header_mode(name, size, kind, 0o644)
 }
 
+fn seal(mut block: Vec<u8>) -> Vec<u8> {
+    block[148..156].copy_from_slice(b"        ");
+    let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
+    block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    block
+}
+
+pub(crate) fn header_gnu(name: &str, size: usize, kind: u8, mode: u32, times: &[u8]) -> Vec<u8> {
+    let mut block = header_mode(name, size, kind, mode);
+    block[257..265].copy_from_slice(b"ustar  \0");
+    block[345..345 + times.len()].copy_from_slice(times);
+    seal(block)
+}
+
+pub(crate) fn header_v7(name: &str, size: usize, kind: u8, mode: u32, tail: &[u8]) -> Vec<u8> {
+    let mut block = header_mode(name, size, kind, mode);
+    block[257..265].fill(0);
+    block[345..345 + tail.len()].copy_from_slice(tail);
+    seal(block)
+}
+
+pub(crate) fn header_posix(name: &str, size: usize, kind: u8, mode: u32, prefix: &str) -> Vec<u8> {
+    let mut block = header_mode(name, size, kind, mode);
+    block[345..345 + prefix.len()].copy_from_slice(prefix.as_bytes());
+    seal(block)
+}
+
+pub(crate) fn with_data(mut header: Vec<u8>, data: &[u8]) -> Vec<u8> {
+    header.extend_from_slice(data);
+    header.resize(header.len().div_ceil(512) * 512, 0);
+    header
+}
+
 pub(crate) fn header_mode(name: &str, size: usize, kind: u8, mode: u32) -> Vec<u8> {
     let mut block = vec![0u8; 512];
     block[..name.len()].copy_from_slice(name.as_bytes());

@@ -44,6 +44,10 @@ impl HomebrewError {
                 f,
                 "formula {formula} uses channel preview, which velnor-ci homebrew update cannot update yet"
             ),
+            Self::HeaderTooLong { formula, columns } => write!(
+                f,
+                "the generated header of {formula} is {columns} columns wide, over the 118 that brew style allows"
+            ),
             _ => return None,
         })
     }

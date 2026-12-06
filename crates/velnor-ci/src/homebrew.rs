@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pub mod archive;
+mod elf;
 mod error;
 mod manifest;
 mod verify;
@@ -15,6 +16,7 @@ use velnor_release::homebrew::{
 use velnor_release::{Channel, FormulaConfig, HomebrewError, SourceRepo, TapRepo};
 
 pub use self::archive::{ArchiveError, Limits};
+pub use self::elf::ElfError;
 pub use self::error::UpdateError;
 use self::verify::Lookup;
 use crate::error::CiError;

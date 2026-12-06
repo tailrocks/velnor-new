@@ -115,6 +115,11 @@ fn cli_one_failing_formula_does_not_hold_back_a_valid_one_but_fails_the_run() {
     let run = Run::new("mixed", &text_of);
     let output = run.go_to_candidate(&server, &[]);
     assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    let skipped = worlds[1].name_of(velnor_release::ReleaseTarget::MacosX64);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("skip beta v1.0.0: missing {skipped}\ngamma: 1.0.0\n")
+    );
     assert!(run.candidate_formula("gamma").is_some());
     assert!(run.candidate_formula("alpha").is_none());
     assert!(run.candidate_formula("beta").is_none());

@@ -217,7 +217,31 @@ pub(super) fn add_raw(routes: &mut Routes, target: &str, body: &str, link_next: 
     );
 }
 
-const SHIM: &str = "#!/bin/sh\n{\n  printf 'call\\n'\n  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done\n  printf 'gh_token:%s\\n' \"${GH_TOKEN-unset}\"\n  printf 'github_token:%s\\n' \"${GITHUB_TOKEN-unset}\"\n} >> \"$SHIM_LOG\"\nif [ \"${SHIM_MODE-}\" = leak ]; then\n  printf 'denied for token %s\\n' \"$GH_TOKEN\" >&2\n  exit 1\nfi\nexit 0\n";
+const SHIM: &str = "#!/bin/sh
+{
+  printf 'call\\n'
+  for argument in \"$@\"; do printf 'arg:%s\\n' \"$argument\"; done
+  printf 'gh_token:%s\\n' \"${GH_TOKEN-unset}\"
+  printf 'github_token:%s\\n' \"${GITHUB_TOKEN-unset}\"
+} >> \"$SHIM_LOG\"
+if [ \"${SHIM_MODE-}\" = leak ]; then
+  printf 'denied for token %s\\n' \"$GH_TOKEN\" >&2
+  exit 1
+fi
+previous=''
+for argument in \"$@\"; do
+  case \"$previous\" in
+    --source-ref)
+      [ \"$argument\" = \"${SHIM_ATTESTED_REF-refs/heads/main}\" ] || exit 1
+      ;;
+    --source-digest | --signer-digest)
+      [ \"$argument\" = \"$SHIM_ATTESTED_DIGEST\" ] || exit 1
+      ;;
+  esac
+  previous=$argument
+done
+exit 0
+";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ShimCall {
@@ -287,7 +311,8 @@ impl Run {
             .env("GITHUB_API_URL", &server.api)
             .env("GITHUB_OUTPUT", &self.output)
             .env("VELNOR_GH_VERSION", GH_VERSION)
-            .env("SHIM_LOG", &self.shim_log);
+            .env("SHIM_LOG", &self.shim_log)
+            .env("SHIM_ATTESTED_DIGEST", COMMIT);
         command
     }
 

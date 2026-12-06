@@ -82,13 +82,19 @@ pub(super) fn platforms(name: &str) -> String {
     )
 }
 
+pub(super) fn elf(machine: u16) -> Vec<u8> {
+    let mut bytes = vec![0_u8; 64];
+    bytes[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1]);
+    bytes[18..20].copy_from_slice(&machine.to_le_bytes());
+    bytes
+}
+
 fn binary(target: ReleaseTarget) -> Vec<u8> {
     let file = match target {
         ReleaseTarget::MacosArm64 => "hello-aarch64-apple-darwin",
         ReleaseTarget::MacosX64 => "hello-x86_64-apple-darwin",
-        ReleaseTarget::LinuxArm64 | ReleaseTarget::LinuxX64 => {
-            return b"#!/bin/sh\nexit 0\n".to_vec();
-        }
+        ReleaseTarget::LinuxArm64 => return elf(0xb7),
+        ReleaseTarget::LinuxX64 => return elf(0x3e),
     };
     std::fs::read(data("macho").join(file)).unwrap_or_else(|e| unreachable!("{file}: {e}"))
 }

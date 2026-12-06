@@ -77,6 +77,10 @@ pub enum HomebrewError {
     ChannelNotSupported {
         formula: String,
     },
+    HeaderTooLong {
+        formula: String,
+        columns: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,7 +195,8 @@ impl fmt::Display for HomebrewError {
             | Self::NoConsistentVersion { .. }
             | Self::Downgrade { .. }
             | Self::SameVersionChanged { .. }
-            | Self::ChannelNotSupported { .. } => Ok(()),
+            | Self::ChannelNotSupported { .. }
+            | Self::HeaderTooLong { .. } => Ok(()),
         }
     }
 }

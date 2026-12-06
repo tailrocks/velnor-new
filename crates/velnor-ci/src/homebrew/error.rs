@@ -6,6 +6,7 @@ use std::fmt;
 use velnor_release::HomebrewError;
 
 use super::archive::ArchiveError;
+use super::elf::ElfError;
 use crate::error::CiError;
 use crate::macho::MachoError;
 
@@ -69,6 +70,10 @@ pub enum UpdateError {
     Macho {
         archive: String,
         failure: MachoError,
+    },
+    Elf {
+        archive: String,
+        failure: ElfError,
     },
     TagMoved {
         tag: String,
@@ -157,6 +162,9 @@ impl fmt::Display for UpdateError {
             }
             Self::Archive { archive, failure } => {
                 write!(f, "archive {archive} is refused: {failure:?}")
+            }
+            Self::Elf { archive, failure } => {
+                write!(f, "archive {archive}: {failure:?}")
             }
             Self::Macho { archive, failure } => {
                 write!(f, "archive {archive}: {failure}")
