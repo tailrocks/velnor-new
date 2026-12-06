@@ -4916,6 +4916,7 @@ dependencies = [
  "sha1_smol",
  "sha2",
  "thiserror",
+ "velnor-resource-probe",
  "velnor-runner-core",
  "zeroize",
 ]

@@ -58,6 +58,10 @@ impl Running {
         })
     }
 
+    pub(crate) fn watchdog_id(&self) -> u32 {
+        self.watchdog.id()
+    }
+
     pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {
         self.child.wait()
     }

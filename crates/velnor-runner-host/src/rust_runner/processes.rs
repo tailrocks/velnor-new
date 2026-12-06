@@ -98,7 +98,7 @@ impl RustRunnerLauncher {
             .arg(GUEST_RUNNER)
             .args(["sandbox-cleanup", "--reservation"])
             .arg(reservation.to_string());
-        let outcome = orb::run_keeping_stderr(command, self.deadline, true, Stdio::null());
+        let outcome = orb::run_keeping_stderr(command, self.budget(), true, Stdio::null());
         let stderr = match &outcome {
             Ok(finished) => &finished.stderr,
             Err(failed) => &failed.stderr,
@@ -117,7 +117,7 @@ impl RustRunnerLauncher {
     pub(super) fn clean_all_jobs(&self) -> Result<Vec<ReservationId>, HostError> {
         let mut command = self.guest();
         command.arg(GUEST_RUNNER).args(["sandbox-cleanup", "--all"]);
-        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
+        let finished = orb::run(command, self.budget(), true).map_err(failure)?;
         removal_verdict(finished.status.code()).map_err(failure)?;
         survivors(&String::from_utf8_lossy(&finished.stdout))
     }
@@ -125,7 +125,7 @@ impl RustRunnerLauncher {
     pub fn list_processes(&self) -> Result<Vec<MachineProcess>, HostError> {
         let mut command = self.guest();
         command.args(["ps", "-eo", "pid=,args="]);
-        let output = orb::run(command, self.deadline, true).map_err(HostError::RustRunner)?;
+        let output = orb::run(command, self.budget(), true).map_err(HostError::RustRunner)?;
         if !output.status.success() {
             return Err(HostError::RustRunner(RustRunnerFailure::ProcessList));
         }
@@ -147,7 +147,7 @@ impl RustRunnerLauncher {
         command
             .args(["kill", "-9"])
             .args(pids.iter().map(u32::to_string));
-        let finished = orb::run(command, self.deadline, false).map_err(HostError::RustRunner)?;
+        let finished = orb::run(command, self.budget(), false).map_err(HostError::RustRunner)?;
         if finished.status.success() {
             Ok(())
         } else {
