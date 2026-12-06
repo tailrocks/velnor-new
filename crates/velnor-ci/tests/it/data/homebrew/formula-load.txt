@@ -1,0 +1,8 @@
+ok taskrock macOS-arm 0.4.1 taskrock-aarch64-apple-darwin.tar.gz aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ok taskrock macOS-Intel 0.4.1 taskrock-x86_64-apple-darwin.tar.gz bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+ok taskrock Linux-arm 0.4.1 taskrock-aarch64-unknown-linux-musl.tar.gz cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ok taskrock Linux-Intel 0.4.1 taskrock-x86_64-unknown-linux-musl.tar.gz dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+ok velnor-gen macOS-arm 0.1.118 velnor-gen-aarch64-apple-darwin.tar.gz aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+ok velnor-gen macOS-Intel 0.1.118 velnor-gen-x86_64-apple-darwin.tar.gz bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+ok velnor-gen Linux-arm 0.1.118 velnor-gen-aarch64-unknown-linux-musl.tar.gz cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+ok velnor-gen Linux-Intel 0.1.118 velnor-gen-x86_64-unknown-linux-musl.tar.gz dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd

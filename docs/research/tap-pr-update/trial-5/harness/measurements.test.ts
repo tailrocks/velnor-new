@@ -36,10 +36,12 @@ describe("re-proposal measurement through the real orchestration, with only the 
   });
 
   test("a rejected observation a dispatch fails measurement 4 and dispatches nothing else", async () => {
-    const { result, dispatches } = await rerun({ rejectA: true });
+    const { result, dispatches, predicates } = await rerun({ rejectA: true });
     expect(dispatches).toEqual(["rerun-a"]);
     expect(result.status).toBe("fail");
     expect(result.reason).toBe("observation a did not produce a pull request record");
+    expect(result.failed_predicates).toEqual(["measurement_complete"]);
+    expect(predicates.measurement_complete!.value).toBe(false);
   });
 
   test("a rejected dispatch is never recorded as a passing measurement by the chain's reading of the evidence", async () => {

@@ -4,7 +4,7 @@
 use velnor_model::{
     BaseScope, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
     Permissions, PrRun, PullRequestType, RepoPath, RootSlug, RunnerLabel, SetupOrder, Step,
-    StepKind, ToolsAnchor, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
+    StepKind, ToolsAnchor, ToolsTree, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
 };
 use velnor_render::{RenderedKey, render, render_key, render_key_with_mise};
 
@@ -35,6 +35,7 @@ fn a_mise_bump_changes_the_tools_key() {
     let key = CacheKey::Tools {
         host: Host,
         anchor: ToolsAnchor::Unanchored,
+        tree: ToolsTree::Standard,
     };
     let old = render_key_with_mise(&key, "2026.11.1");
     let new = render_key_with_mise(&key, "2026.12.0");
@@ -47,6 +48,7 @@ fn each_family_renders_its_key_and_ordered_fallbacks() -> TestResult {
     let tools = render_key(&CacheKey::Tools {
         host: Host,
         anchor: ToolsAnchor::Unanchored,
+        tree: ToolsTree::Standard,
     });
     assert_eq!(
         tools,
@@ -126,6 +128,7 @@ fn a_delta_key_is_never_equal_to_or_a_prefix_of_a_base_key() -> TestResult {
     keys.push(CacheKey::Tools {
         host: Host,
         anchor: ToolsAnchor::Unanchored,
+        tree: ToolsTree::Standard,
     });
     let mut tags = std::collections::BTreeSet::new();
     let mut deltas = Vec::new();

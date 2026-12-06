@@ -23,6 +23,7 @@ pub const HELPER_COMMANDS: &[&str] = &[
     "crates-mirror",
     "fetch",
     "fetch-assets",
+    "homebrew",
     "private-token-allowed",
     "app-token",
     "revoke-token",

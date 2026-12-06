@@ -4,6 +4,27 @@ import { approvalAllowed, evalOwned } from "./evaluate-owned.ts";
 import { approveWhenAllowed } from "./decisions.ts";
 import type { CommandRecord } from "./lib.ts";
 import { H1, H3, base, blocked, cmd, codeOwner, iso, ownedReceipts, read, review, reviews, run, sha, swap, T0, without } from "./owned-fixtures.ts";
+describe("an unreadable required-checks list fails the code-owner measurement with the list named", () => {
+  const unreadableList = (tag: string, stdout: string, exit: number): CommandRecord[] => ownedReceipts().map((entry) => (entry.tag === tag ? { ...entry, exit_code: exit, stdout } : entry));
+
+  for (const [tag, stdout, exit, reason, dependent] of [
+    ["owned-1.check-runs", '{"message":"Server Error"}', 1, "owned-1.check-runs exited 1", "p1_required_green"],
+    ["owned-1.runs", "[{}]", 0, "owned-1.runs returned a page without workflow_runs", "p1_required_green"],
+    ["owned-3.check-runs", "not json", 0, "owned-3.check-runs did not return a list of pages", "p3_required_green"],
+  ] as const) {
+    test(`${tag} answering ${stdout.slice(0, 20)} fails lists_readable and ${dependent}`, () => {
+      const predicates = evalOwned(unreadableList(tag, stdout, exit));
+      expect(failedNames(predicates)).toContain("lists_readable");
+      expect(failedNames(predicates)).toContain(dependent);
+      expect(predicates.lists_readable!.inputs).toEqual([reason]);
+    });
+  }
+
+  test("readable lists leave lists_readable true", () => {
+    expect(evalOwned(ownedReceipts()).lists_readable).toMatchObject({ value: true, inputs: [] });
+  });
+});
+
 describe("code-owner measurement", () => {
   test("a held block, an approval seen within bounds and a dismissed approval pass every predicate", () => {
     expect(failedNames(evalOwned(ownedReceipts()))).toEqual([]);

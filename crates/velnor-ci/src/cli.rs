@@ -24,7 +24,9 @@ pub use crate::cli_args::{
     RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
+pub use crate::cli_homebrew::{HomebrewCommand, UpdateArgs};
 pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;
 pub use report::ReportArgs;
 pub use resolve_qualification::ResolveQualificationArgs;
@@ -80,6 +82,11 @@ pub enum Command {
     )]
     Release(ReleaseCommand),
     #[command(
+        subcommand,
+        about = "Update the formulas of a Homebrew tap from releases, verify them, propose them as pull requests and start the update from a release workflow"
+    )]
+    Homebrew(HomebrewCommand),
+    #[command(
         about = "Select the Rust packages the changed files affect, and write rust_<root>_mode, rust_<root>_packages, rust_<root>_test_filter, rust_<root>_package_args (the package selection for cargo doc: --workspace for all, -p <name> for each selected package, empty for none), rust_<root>_doctests and rust_<root>_docs (run or skip; both run when GITHUB_EVENT_NAME is schedule) and rust_<root>_doctests_known (true when a fenced doctest was found, false otherwise) for each Cargo root to $GITHUB_OUTPUT; run in the checkout. Reads .velnor/rust-metadata.json instead of running cargo and fails when a Cargo.toml changed after velnor-gen generate wrote it. Fails when default_branch in .velnor/rust-ci.toml differs from repository.default_branch of the event payload. On a pull_request event, and on a push or merge_group event when on_main is \"affected\", it lists the changed files with git diff between the parents of the merge commit that is checked out (fetch-depth: 2, HEAD must be GITHUB_SHA) and reads the base text of a changed Cargo.lock or root Cargo.toml from the first parent with git show; it needs no token and no network, and selects everything when git cannot tell. Any other event, and a push or merge_group event when on_main is \"everything\", selects everything. --changed replaces the git listing"
     )]
     Plan(PlanArgs),
@@ -132,7 +139,7 @@ pub enum Command {
     )]
     MbxStore,
     #[command(
-        about = "Keep the mise and rustup tool directories on the node's own disk. restore copies ~/.local/share/mise and ~/.rustup from tools/<key> of the store (VELNOR_MBX_SHARED_DIR on a trusted event, VELNOR_MBX_SEED_DIR otherwise) and writes hit=true or hit=false to $GITHUB_OUTPUT, so the network cache action can be skipped on a hit; save, on a trusted event only, copies them into tools/<key> with an atomic rename, keeping the two newest keys. A missing store, a failed check or a failed copy is a miss, never an error. restore first deletes ~/.local/share/mise and ~/.rustup so that the home holds exactly the stored tree, and clear (no --key) deletes the same two directories before any restore; both refuse, with a warning and nothing deleted, a symlinked tool directory or parent, and (helper 0.1.111 or later) a HOME that is a symlink, dangling or looping included, not absolute or the filesystem root"
+        about = "Keep the mise, rustup and cargo proxy directories on the node's own disk. restore copies ~/.local/share/mise and ~/.rustup from tools/<key> and stages ~/.cargo/bin in $RUNNER_TEMP/velnor-tools/cargo-bin, never in ~/.cargo/bin of the store (VELNOR_MBX_SHARED_DIR on a trusted event, VELNOR_MBX_SEED_DIR otherwise) and writes hit=true or hit=false to $GITHUB_OUTPUT, so the network cache action can be skipped on a hit; save, on a trusted event only, copies them into tools/<key> with an atomic rename, keeping the two newest keys. A missing store, a failed check or a failed copy is a miss, never an error. restore first deletes ~/.local/share/mise, ~/.rustup and ~/.cargo/bin so that the home holds exactly the stored tree, and clear (no --key) deletes the same three directories and the stage before any restore; both refuse, with a warning and nothing deleted, a symlinked tool directory or parent, and (helper 0.1.111 or later) a HOME that is a symlink, dangling or looping included, not absolute or the filesystem root"
     )]
     ToolsLocal(ToolsLocalArgs),
     #[command(
@@ -140,7 +147,7 @@ pub enum Command {
     )]
     MisePin(MisePinArgs),
     #[command(
-        about = "Verify restored tools against the anchor digest a trusted run recorded. read, in the one job that restores the anchor cache entry, takes $RUNNER_TEMP/velnor-tools-anchor/digest when $VELNOR_ANCHOR_MATCHED names the restored entry and writes anchor=<digest> to $GITHUB_OUTPUT, anchor=malformed when the anchor file is not a digest, or an empty anchor= when there is none; check, after the restores, keeps ~/.local/share/mise and ~/.rustup only when their digest equals $VELNOR_TOOLS_ANCHOR and otherwise deletes both, writing verified=true or verified=false, and prints the malformed-anchor notice even when nothing was restored; record, after the install, refuses an event that is not a push, schedule or workflow_dispatch on the default branch, writes matches= and recorded= and the digest= of the tools so the saves run only for tools equal to the anchor, and writes a new anchor file when $VELNOR_TOOLS_VERIFIED is not true and the digest differs from $VELNOR_TOOLS_ANCHOR"
+        about = "Verify restored tools against the anchor digest a trusted run recorded. read, in the one job that restores the anchor cache entry, takes $RUNNER_TEMP/velnor-tools-anchor/digest when $VELNOR_ANCHOR_MATCHED names the restored entry and writes anchor=<digest> to $GITHUB_OUTPUT, anchor=malformed when the anchor file is not a digest, or an empty anchor= when there is none; check, after the restores, keeps ~/.local/share/mise, ~/.rustup and the staged ~/.cargo/bin only when their digest equals $VELNOR_TOOLS_ANCHOR, then moves the stage into ~/.cargo/bin, and otherwise deletes the first two and the stage and leaves ~/.cargo/bin alone, writing verified=true or verified=false, and prints the malformed-anchor notice even when nothing was restored; record, after the install, refuses an event that is not a push, schedule or workflow_dispatch on the default branch, writes matches= and recorded= and the digest= of the tools so the saves run only for tools equal to the anchor, and writes a new anchor file when $VELNOR_TOOLS_VERIFIED is not true and the digest differs from $VELNOR_TOOLS_ANCHOR"
     )]
     ToolsVerify(ToolsVerifyArgs),
     #[command(
@@ -311,50 +318,6 @@ pub struct ArtifactsStageArgs {
         help = "A repository path or glob that the upload names, relative to the workspace; repeat for each path"
     )]
     pub paths: Vec<String>,
-}
-
-#[derive(Debug, Subcommand)]
-pub enum TestGroupsCommand {
-    #[command(
-        about = "Run in the directory of a Cargo root after the tests are built: exit 1 and name every test that two or more groups select. Lists the workspace once per group with cargo-nextest, under the group's filter unchanged and with the --features the build used, so the filter means what the group job runs and the listing reuses that build; ignored tests are exempt, and a listing error fails the check"
-    )]
-    Check(TestGroupsCheckArgs),
-}
-
-#[derive(Debug, Args)]
-pub struct TestGroupsCheckArgs {
-    #[arg(
-        long = "group",
-        required = true,
-        value_name = "NAME=FILTER",
-        value_parser = group_filter,
-        help = "A group's name, an equals sign and its nextest filter; repeat for each group"
-    )]
-    pub groups: Vec<GroupFilter>,
-    #[arg(
-        long,
-        value_parser = clap::builder::NonEmptyStringValueParser::new(),
-        help = "Comma-separated features the build of the tests used; every listing passes them to cargo-nextest"
-    )]
-    pub features: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct GroupFilter {
-    pub name: String,
-    pub filter: String,
-}
-
-fn group_filter(text: &str) -> Result<GroupFilter, String> {
-    match text.split_once('=') {
-        Some((name, filter)) if !name.trim().is_empty() && !filter.trim().is_empty() => {
-            Ok(GroupFilter {
-                name: name.to_owned(),
-                filter: filter.to_owned(),
-            })
-        }
-        _ => Err("expected NAME=FILTER with a name and a filter".to_owned()),
-    }
 }
 
 #[derive(Debug, Args)]
