@@ -44,7 +44,7 @@ fn build_index(steps: &[serde_json::Value]) -> Result<usize, Box<dyn Error>> {
         .position(|step| {
             step["run"]
                 .as_str()
-                .is_some_and(|run| run.starts_with("cargo "))
+                .is_some_and(|run| run.contains("-- cargo "))
         })
         .ok_or_else(|| "no cargo build".into())
 }

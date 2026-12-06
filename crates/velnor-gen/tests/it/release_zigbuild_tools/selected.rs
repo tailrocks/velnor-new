@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{
-    BOTH, CARGO_ZIG, TestResult, ZIG, ZIG_ARM, ZIG_ROWS, build, change, fixture, workflow,
-    zig_arm_refused,
+    BOTH, CARGO_ZIG, RUST, RUST_ZIG, TestResult, ZIG, ZIG_ARM, ZIG_ROWS, build, change, fixture,
+    workflow, zig_arm_refused,
 };
+use crate::release_fixture::{INSTALL_STEP, executed};
 use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 use crate::release_fixture::steps;
 use crate::yaml_tree::Node;
@@ -14,10 +15,6 @@ use velnor_model::{RepoPath, RepoView};
 use velnor_release::{ReleaseError, ZigbuildToolsError};
 
 const TASK: &str = "\n[tasks.zigbuild-tools]\ntools = { zig = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun = \"true\"\n";
-const INSTALL: &str =
-    "mise install --locked 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1'";
-const ACTIVATED_BUILD: &str =
-    "mise exec 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- cargo zigbuild ";
 
 fn selected(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = fixture(&format!(
@@ -69,14 +66,14 @@ fn a_selected_task_installs_its_two_tools_and_activates_them_for_the_zigbuild_co
                 .position(|(step, _)| step == name)
                 .ok_or(format!("{id} has no step {name}"))
         };
-        let setup = at("Install tools")?;
-        let install = at("Install the zigbuild tools")?;
-        assert_eq!(found[install].1.as_deref(), Some(INSTALL));
+        let setup = at("Install mise")?;
+        let install = at("Install the build tools")?;
+        assert_eq!(found[install].1, Some(INSTALL_STEP.to_owned()));
         let compile = found
             .iter()
             .position(|(_, run)| {
                 run.as_deref()
-                    .is_some_and(|run| run.starts_with(ACTIVATED_BUILD))
+                    .is_some_and(|run| run.starts_with(&executed(RUST_ZIG, "cargo zigbuild ")))
             })
             .ok_or("no zigbuild compile")?;
         assert!(setup < install && install < compile);
@@ -93,7 +90,7 @@ fn a_selected_task_does_not_change_a_gnu_build() -> TestResult {
                 .iter()
                 .all(|(step, _)| !step.contains("zigbuild tools"))
         );
-        build(&tree, id, "cargo build ", Some("rust"))?;
+        build(&tree, id, "cargo build ", RUST)?;
     }
     Ok(())
 }
@@ -222,7 +219,7 @@ fn with_dot_mise(view: &mut RepoView, text: &str) -> TestResult {
 fn install_step(view: &RepoView, id: &str) -> Result<Option<String>, Box<dyn Error>> {
     Ok(named_steps(&workflow(view)?, id)?
         .into_iter()
-        .find(|(step, _)| step == "Install the zigbuild tools")
+        .find(|(step, _)| step == "Install the build tools")
         .and_then(|(_, run)| run))
 }
 
@@ -281,7 +278,7 @@ fn a_task_defined_in_the_second_mise_config_alone_is_used() -> TestResult {
     with_dot_mise(&mut view, TASK)?;
     assert_eq!(
         install_step(&view, "build-app-linux-x64")?.as_deref(),
-        Some(INSTALL)
+        Some(INSTALL_STEP)
     );
     Ok(())
 }
