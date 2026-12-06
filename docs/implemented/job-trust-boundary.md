@@ -225,7 +225,19 @@ sources open`, then `velnor-ci fetch --anonymous`. The restore is today's
 with today's keys and privacy condition; the `actions/cache/save` of the same
 job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
 `VELNOR_SOURCES_RESTORED` reads the same step. On a hit the restored registry
-leaves nothing to download, and `fetch --anonymous` runs offline for it. That fetch runs `cargo fetch --locked` online with the guarded
+leaves nothing to download, and `fetch --anonymous` runs offline for it.
+
+The `keygen`, public-key upload, `open` and `fetch --anonymous` steps carry the
+same trust condition as the `private-sources` gate: the event, fork and bot
+checks (and `needs: gate` and `FROM_A_PUSH` in `release.yml`), rendered from
+one shared expression. When the condition is false, `private-sources` is
+skipped, no copy will exist, and the job must not wait for one: it skips those
+steps and takes today's tokenless path, the restores and then `cargo fetch
+--locked --offline`, which can still succeed for a root with no private
+dependency. The Sources restore itself keeps its own privacy gate in both
+branches.
+
+The fetch runs `cargo fetch --locked` online with the guarded
 environment of today's fetch and no token: crates.io sources come from the
 network, and git sources come from the opened `git/db`. A private git
 dependency that the bundle lacks fails closed. A crate not in the restored
