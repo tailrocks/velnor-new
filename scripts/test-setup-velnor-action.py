@@ -25,6 +25,7 @@ ARCHIVE = "velnor-ci-x86_64-unknown-linux-musl.tar.gz"
 PLATFORMS = (
     ("Linux", "X64", "x86_64-unknown-linux-musl", "SHA256_LINUX_X64"),
     ("Linux", "ARM64", "aarch64-unknown-linux-musl", "SHA256_LINUX_ARM64"),
+    ("macOS", "ARM64", "aarch64-apple-darwin", "SHA256_MACOS_ARM64"),
 )
 
 STUB_CURL = """#!/bin/sh
@@ -275,6 +276,7 @@ exec "{real}" "$@"
 """
 
 MV_COMPAT = """#!/bin/sh
+if [ "$#" = 1 ] && [ "$1" = -T ]; then echo "mv: missing file operand" >&2; exit 1; fi
 case "$1 $2" in
   "-f -T" | "-n -T")
     mode=$1
@@ -512,6 +514,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             "VERSION": "0.1.79",
             "SHA256_LINUX_X64": "",
             "SHA256_LINUX_ARM64": "",
+            "SHA256_MACOS_ARM64": "",
             digest_variable: expected_digest,
             "RELEASES": "https://github.com/tailrocks/velnor-new/releases/download",
             "RUNNER_OS": runner[0],
@@ -590,6 +593,15 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertIn("tools-v0.1.79 from github.com: curl exit 7, last HTTP status none", error)
         self.assertNotIn("000", error)
         self.assertTrue(all("--retry-connrefused" in call for call in self.curl_calls()), self.curl_calls())
+
+    def test_a_macos_arm64_archive_whose_sha256_differs_from_the_pinned_one_is_refused(self):
+        result = self.install(sha256(b"some other archive"), runner=("macOS", "ARM64"))
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("SHA-256 mismatch for velnor-ci 0.1.79 macos-arm64", result.output)
+        self.assertIn("velnor-ci was not installed", result.output)
+        self.assertEqual(self.tar_calls(), [])
+        self.assertEqual(installed_files(self.tool_cache), [], result.output)
+        self.assertEqual(self.github_path.read_text(), "")
 
     def test_a_runner_without_a_build_downloads_nothing(self):
         result = self.install(sha256(self.archive), runner=("Windows", "X64"))
@@ -1657,6 +1669,33 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertTrue(cached.is_file() and not cached.is_symlink(), "the symlink at the store entry path was not replaced")
         self.assertEqual(cached.read_bytes(), self.archive)
         self.assertEqual(self.installed_binary().read_bytes(), PAYLOAD)
+
+    def bsd_host_shim(self, host_mv_body):
+        host_mv = self.root / "bsd-host-mv"
+        host_mv.write_text(host_mv_body)
+        host_mv.chmod(0o755)
+        shim = self.root / "bsd-host-shim"
+        shim.write_text(MV_COMPAT.replace("{real}", str(host_mv)).replace("{rm}", shutil.which("rm")))
+        shim.chmod(0o755)
+        return shim
+
+    def test_the_mv_shim_answers_the_gnu_probe_on_a_bsd_host(self):
+        shim = self.bsd_host_shim("#!/bin/sh\necho 'mv: illegal option -- T' >&2\nexit 64\n")
+        result = subprocess.run([str(shim), "-T"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("missing file operand", result.stderr)
+        self.assertNotIn("illegal option", result.stderr)
+
+    def test_the_mv_shim_passes_no_target_directory_moves_through_to_the_host_mv(self):
+        shim = self.bsd_host_shim(f"#!/bin/sh\nif [ \"$1\" = -T ]; then shift; fi\nexec '{shutil.which('mv')}' \"$@\"\n")
+        for index, flags in enumerate((["-T"], ["-f", "-T"])):
+            source, target = self.root / f"source-{index}", self.root / f"target-{index}"
+            source.write_text("moved\n")
+            result = subprocess.run([str(shim), *flags, str(source), str(target)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("missing file operand", result.stderr)
+            self.assertFalse(source.exists(), "the source was not moved")
+            self.assertEqual(target.read_text(), "moved\n")
 
 
 if __name__ == "__main__":

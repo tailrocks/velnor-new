@@ -4,7 +4,7 @@
 use velnor_runner_github::{AdminConnection, Transport, remove_runner};
 
 use super::support::Recording;
-use super::{EnsureError, binding_owns_set, list_runner_ids, open_binding_admin};
+use super::{EnsureError, binding_owns_set, list_runner_ids, open_removed_binding_admin};
 use crate::config::RepositoryConnection;
 
 /// Deregisters a removed connection's runner on GitHub and says whether it is gone.
@@ -41,7 +41,7 @@ pub(crate) struct RemovedRunnerProver {
 
 impl RemovedRunnerProver {
     pub(crate) fn open(pat: &str, binding: &RepositoryConnection) -> Result<Self, EnsureError> {
-        let (transport, admin) = open_binding_admin(pat, binding)?;
+        let (transport, admin) = open_removed_binding_admin(pat, binding, None)?;
         Ok(Self {
             binding: binding.clone(),
             transport,

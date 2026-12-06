@@ -245,3 +245,66 @@ fn the_last_case_variant_of_a_variable_name_wins() -> Result<()> {
     assert!(ran.has_line("token=second"), "{}", ran.stdout);
     Ok(())
 }
+
+const EMPTY_KEY: &str = "Unexpected template token: a mapping key must not be empty";
+const KEYS_WITH_AN_EMPTY_ONE: &str = "fromJSON('{\"\":\"x\",\"A\":\"y\"}')";
+
+#[test]
+fn an_empty_key_in_an_expression_built_step_env_fails_the_step() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let message = job(vec![with(
+        run("s", "echo \"A=[$A]\""),
+        "Environment",
+        expression(KEYS_WITH_AN_EMPTY_ONE),
+    )]);
+    let ran = run_message(&scratch, &message)?;
+    assert!(ran.has_line(EMPTY_KEY), "{}", ran.stdout);
+    assert!(ran.has_line("step 1 failed"), "{}", ran.stdout);
+    assert!(!ran.stdout.contains("A=["), "{}", ran.stdout);
+    assert_eq!(ran.code, Some(1));
+    Ok(())
+}
+
+#[test]
+fn an_empty_key_in_an_expression_built_job_outputs_fails_the_job() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let mut message = job(vec![run("s", "true")]);
+    message["JobOutputs"] = expression(KEYS_WITH_AN_EMPTY_ONE);
+    let ran = run_message(&scratch, &message)?;
+    assert!(ran.has_line(EMPTY_KEY), "{}", ran.stdout);
+    assert!(ran.has_line("job failed"), "{}", ran.stdout);
+    assert!(!ran.has_line("output A=y"), "{}", ran.stdout);
+    assert_eq!(ran.code, Some(1));
+    Ok(())
+}
+
+#[test]
+fn an_empty_key_in_a_literal_env_mapping_fails_the_step() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let message = job(vec![with(
+        run("s", "echo \"A=[$A]\""),
+        "Environment",
+        mapping(&[("", literal("x")), ("A", literal("y"))]),
+    )]);
+    let ran = run_message(&scratch, &message)?;
+    assert!(ran.has_line(EMPTY_KEY), "{}", ran.stdout);
+    assert!(ran.has_line("step 1 failed"), "{}", ran.stdout);
+    assert!(!ran.stdout.contains("A=["), "{}", ran.stdout);
+    assert_eq!(ran.code, Some(1));
+    Ok(())
+}
+
+#[test]
+fn a_whitespace_key_in_an_env_mapping_is_accepted() -> Result<()> {
+    let scratch = Scratch::new()?;
+    let message = job(vec![with(
+        run("s", "echo \"A=[$A]\""),
+        "Environment",
+        mapping(&[(" ", literal("x")), ("A", literal("y"))]),
+    )]);
+    let ran = run_message(&scratch, &message)?;
+    assert!(ran.has_line("A=[y]"), "{}", ran.stdout);
+    assert!(ran.has_line("step 1 succeeded"), "{}", ran.stdout);
+    assert_eq!(ran.code, Some(0));
+    Ok(())
+}

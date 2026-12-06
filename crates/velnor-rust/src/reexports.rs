@@ -31,6 +31,7 @@ pub use crate::lock::{
     LOCK_PATH, LockError, binary_sums_url, commit_url, lists_binary_sums, pin_lock,
     release_version, sums_url,
 };
+pub use crate::lock::{UBUNTU_2604_HELPER, release_runners_for, release_runners_of};
 pub use crate::lock_affected::lock_affected;
 pub use crate::lock_check::{
     RunningGenerator, check_generator_binary, check_generator_entry, lock_version,
@@ -45,7 +46,8 @@ pub use crate::metadata_file::{
     recorded_roots, recorded_target_dirs,
 };
 pub use crate::mise::{
-    MISE_CONFIGS, MISE_LOCK, check_lint_tools, check_tools, mise_files, tool_pins, tool_requests,
+    MISE_CONFIGS, MISE_LOCK, check_lint_tools, check_prebuilt_on, check_tools, mise_files,
+    selected_pin, tool_pins, tool_requests,
 };
 pub use crate::owners::{Owner, Owners, add_reads};
 pub use crate::plan::{plan, plan_without_deltas};

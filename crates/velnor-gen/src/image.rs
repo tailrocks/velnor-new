@@ -11,9 +11,11 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     HelperRelease, ImageConfig, ImageHost, ImageOpenssl, MbxStore, MisePlatform, RepoFacts,
-    RepoPath, RepoView, RepositoryIdentity, RustRoot, ToolPin,
+    RepoPath, RepoView, RepositoryIdentity, RustRoot,
 };
-use velnor_render::{IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image};
+use velnor_render::{
+    IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, MiseBinary, render_image_with_mise,
+};
 
 use crate::{GenerateError, ImageError};
 use bins::{packages_of, root_directory, root_of};
@@ -24,6 +26,7 @@ pub(crate) fn image_workflow(
     facts: &RepoFacts,
     helper: &HelperRelease,
     taken: &BTreeMap<RepoPath, String>,
+    mise: Option<&MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let images = &facts.config.images;
     if images.is_empty() {
@@ -77,6 +80,7 @@ pub(crate) fn image_workflow(
         helper,
         repository,
         branch: &facts.config.default_branch,
+        required_check: &facts.config.required_check,
         runner: &facts.config.runner,
         control_runner: images
             .first()
@@ -90,8 +94,9 @@ pub(crate) fn image_workflow(
             .filter(|mirror| mirror.runner == facts.config.runner),
         mbx: mbx_of(facts),
         skip_draft_pull_requests: facts.config.skip_draft_pull_requests,
+        runners: crate::release::release_runners(helper),
     };
-    render_image(&workflow).map_err(GenerateError::Rules)
+    render_image_with_mise(&workflow, mise).map_err(GenerateError::Rules)
 }
 
 fn check_all(images: &[ImageConfig], branch: &str) -> Result<(), ImageError> {
@@ -179,23 +184,28 @@ fn check_registries(image: &ImageConfig, owner: Option<&str>) -> Result<(), Imag
 fn check_tools(facts: &RepoFacts, image: &ImageConfig) -> Result<(), ImageError> {
     let platform = MisePlatform::runner(facts.config.runner.as_str())
         .unwrap_or_else(|| MisePlatform::new("linux", "x64"));
-    for tool in ["zig", "cargo-zigbuild"] {
-        let named = |key: &String| key.rsplit(['/', ':']).next() == Some(tool);
-        let applies = |pin: &ToolPin| {
-            pin.requested
-                .iter()
-                .any(|request| request.applies_on(platform))
-        };
-        if !facts
-            .tools
-            .tools
-            .iter()
-            .any(|(key, pin)| named(key) && applies(pin))
-        {
-            return Err(ImageError::ToolMissing {
-                image: image.name.clone(),
-                tool,
-            });
+    for tool in velnor_release::ZIGBUILD_TOOLS {
+        match crate::zigbuild::pin(facts, tool, platform) {
+            Ok(_) => {}
+            Err(velnor_release::ToolKeyRefusal::Repeated) => {
+                return Err(ImageError::ToolRepeated {
+                    image: image.name.clone(),
+                    tool,
+                });
+            }
+            Err(velnor_release::ToolKeyRefusal::NotAccepted) => {
+                return Err(ImageError::ToolKeyNotAccepted {
+                    image: image.name.clone(),
+                    tool,
+                    keys: velnor_release::accepted_keys(tool),
+                });
+            }
+            Err(velnor_release::ToolKeyRefusal::Missing) => {
+                return Err(ImageError::ToolMissing {
+                    image: image.name.clone(),
+                    tool,
+                });
+            }
         }
     }
     Ok(())

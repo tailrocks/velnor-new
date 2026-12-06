@@ -30,7 +30,7 @@ pub(super) async fn write_new(path: &Path, contents: &[u8]) -> Result<(), ExecEr
     write(options, path, contents).await
 }
 
-pub(super) async fn write_replacing(path: &Path, contents: &[u8]) -> Result<(), ExecError> {
+pub(crate) async fn write_replacing(path: &Path, contents: &[u8]) -> Result<(), ExecError> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true).mode(0o600);
     write(options, path, contents).await

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use velnor_release::{BinaryPlan, CheckPlan, CheckStage, ReleasePlan};
 
-use crate::release::{GATE_IS_READY, HOSTED_RUNNER};
+use crate::release::GATE_IS_READY;
 use crate::release_assets::published_files;
 use crate::release_binaries::{SUMS_FILE, build_id, download};
 use crate::release_family::BUILD_OUTPUT;
@@ -165,7 +165,7 @@ fn job(plan: &ReleasePlan, check: &CheckPlan) -> RenderedJob {
         runs_on: check
             .runs_on
             .clone()
-            .unwrap_or_else(|| HOSTED_RUNNER.to_owned()),
+            .unwrap_or_else(|| plan.runners.hosted().to_owned()),
         timeout_minutes: check.timeout_minutes,
         steps,
         ..RenderedJob::default()

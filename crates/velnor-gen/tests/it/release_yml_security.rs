@@ -11,6 +11,19 @@ use crate::release_fixture::{
 use crate::yaml_tree::Node;
 
 type TestResult = Result<(), Box<dyn Error>>;
+
+const TOKEN: &str = "${{ steps.app.outputs.token }}";
+
+fn runs_release_plz(step: &Node) -> bool {
+    step.get("run")
+        .and_then(Node::text)
+        .is_some_and(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" release"))
+}
+
+fn env_text<'a>(step: &'a Node, key: &str) -> Option<&'a str> {
+    step.at(&["env", key]).and_then(Node::text)
+}
+
 #[test]
 fn release_yml_has_empty_workflow_permissions_and_exact_job_permissions() -> TestResult {
     let (_, tree) = app()?;
@@ -181,17 +194,53 @@ fn release_yml_hands_the_app_token_only_to_release_plz_after_everything_is_insta
         }
         for step in &all[created + 1..] {
             let token = step.at(&["env", "GITHUB_TOKEN"]).and_then(Node::text);
-            let runs_release_plz = step
-                .get("run")
-                .and_then(Node::text)
-                .is_some_and(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" release"));
-            assert_eq!(
-                token == Some("${{ steps.app.outputs.token }}"),
-                runs_release_plz,
-                "{id}"
-            );
+            assert_eq!(token == Some(TOKEN), runs_release_plz(step), "{id}");
             assert!(uses(step).is_none(), "{id}");
         }
+    }
+    for (id, job) in jobs(&tree)? {
+        for step in steps(job) {
+            assert_eq!(
+                env_text(step, "GIT_TOKEN"),
+                runs_release_plz(step).then_some(TOKEN),
+                "{id}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn release_yml_run_texts_never_carry_the_app_token_and_release_plz_gets_it_as_git_token()
+-> TestResult {
+    for (tree, release_plz_steps) in [(app()?.1, 2), (two_roots()?.1, 4)] {
+        let mut found = 0;
+        for (id, job) in jobs(&tree)? {
+            for step in steps(job) {
+                let run = step.get("run").and_then(Node::text);
+                for needle in [
+                    "$GITHUB_TOKEN",
+                    "${GITHUB_TOKEN}",
+                    "$GIT_TOKEN",
+                    "${GIT_TOKEN}",
+                    "steps.app.outputs.token",
+                ] {
+                    assert!(!run.is_some_and(|run| run.contains(needle)), "{id}: {run:?}");
+                }
+                let holders = step.get("env").map_or_default(|env| {
+                    env.keys()
+                        .into_iter()
+                        .filter(|key| env.get(key).and_then(Node::text) == Some(TOKEN))
+                        .collect::<Vec<_>>()
+                });
+                if runs_release_plz(step) {
+                    found += 1;
+                    assert_eq!(holders, ["GITHUB_TOKEN", "GIT_TOKEN"], "{id}");
+                    assert_eq!(env_text(step, "GIT_TOKEN"), Some(TOKEN), "{id}");
+                }
+            }
+        }
+        assert_eq!(found, release_plz_steps);
     }
     Ok(())
 }
@@ -206,7 +255,7 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
             .filter(|run| !run.starts_with("gh ") && !run.starts_with("git "))
             .collect())
     };
-    let base = "--forge github --git-token \"$GITHUB_TOKEN\"";
+    let base = "--forge github";
     let exec = "\"$RUNNER_TEMP/release-plz\"";
     let refuse = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --tag-pattern tools/release-plz.toml 'tools-v{{ version }}' --tag-pattern tools/release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
     let tag_refuse = format!(

@@ -45,3 +45,49 @@ fn a_cargo_config_that_names_a_program_seals_the_check() -> TestResult {
     assert!(skips_every(&elsewhere, &QUIET)?);
     Ok(())
 }
+
+const FILE_FLAGS: [&str; 5] = [
+    "\"-Clink-arg=-Wl,-T,docs/link.ld\"",
+    "\"-C\", \"link-arg=-Wl,-T,docs/link.ld\"",
+    "\"--codegen=link-args=-Wl,-T,docs/link.ld\"",
+    "\"-Cprofile-use=docs/p.profdata\"",
+    "\"-Dwarnings\", \"-Clink-arg-file=docs/args.txt\"",
+];
+
+const FILE_TABLES: [(&str, &str); 3] = [
+    ("build", "rustflags"),
+    ("target.x86_64-unknown-linux-gnu", "rustflags"),
+    ("build", "rustdocflags"),
+];
+
+const NO_FILE_FLAGS: [&str; 3] = [
+    "\"-Ctarget-cpu=native\"",
+    "\"-Dwarnings\"",
+    "\"-C\", \"target-cpu=native\", \"-Dwarnings\"",
+];
+
+#[test]
+fn rustflags_that_read_a_repository_file_seal_the_check() -> TestResult {
+    for flags in FILE_FLAGS {
+        for (table, key) in FILE_TABLES {
+            let config = format!("[{table}]\n{key} = [{flags}]\n");
+            let mut view = world()?;
+            put(&mut view, ".cargo/config.toml", &config)?;
+            assert!(runs_every(&view, &QUIET)?, "{config}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn rustflags_that_read_no_file_leave_the_skip() -> TestResult {
+    for flags in NO_FILE_FLAGS {
+        for (table, key) in FILE_TABLES {
+            let config = format!("[{table}]\n{key} = [{flags}]\n");
+            let mut view = world()?;
+            put(&mut view, ".cargo/config.toml", &config)?;
+            assert!(skips_every(&view, &QUIET)?, "{config}");
+        }
+    }
+    Ok(())
+}

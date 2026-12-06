@@ -6,6 +6,7 @@ use velnor_model::{RepoPath, RepoView};
 
 use crate::facts::TestResult;
 use crate::image_workflow::{edited, sample};
+use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 
 fn plain_with(
     change: impl FnOnce(String) -> String,
@@ -111,6 +112,89 @@ fn a_tool_pinned_only_for_another_operating_system_does_not_count() -> TestResul
     Ok(())
 }
 
+fn with_zig_pin(
+    replacement: &str,
+    rekey: Option<&str>,
+) -> Result<RepoView, Box<dyn std::error::Error>> {
+    let mut view = sample("image-plain")?;
+    let path = RepoPath::new("mise.toml")?;
+    let text = String::from_utf8(view.files.remove(&path).ok_or("no mise.toml")?)?;
+    view.files.insert(
+        path,
+        text.replace("zig = \"0.17.1\"", replacement).into_bytes(),
+    );
+    if let Some(key) = rekey {
+        rekey_lock(&mut view, "tools.zig", &format!("tools.\"{key}\""))?;
+    }
+    Ok(view)
+}
+
+#[test]
+fn a_key_that_only_ends_in_the_tool_name_is_not_the_tool_of_an_image() -> TestResult {
+    assert!(matches!(
+        expected_files(&with_zig_pin(
+            "\"github:acme/zig\" = \"0.17.1\"",
+            Some("github:acme/zig")
+        )?),
+        Err(GenerateError::Image(ImageError::ToolKeyNotAccepted {
+            tool: "zig",
+            keys: &["zig", "core:zig"],
+            ..
+        }))
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_cargo_zigbuild_key_other_than_the_accepted_one_is_refused() -> TestResult {
+    let mut view = sample("image-plain")?;
+    let path = RepoPath::new("mise.toml")?;
+    let text = String::from_utf8(view.files.remove(&path).ok_or("no mise.toml")?)?;
+    view.files.insert(
+        path,
+        text.replace(
+            "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"",
+            "\"github:acme/cargo-zigbuild\" = \"0.24.1\"",
+        )
+        .into_bytes(),
+    );
+    rekey_lock(
+        &mut view,
+        "tools.\"aqua:rust-cross/cargo-zigbuild\"",
+        "tools.\"github:acme/cargo-zigbuild\"",
+    )?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::Image(ImageError::ToolKeyNotAccepted {
+            tool: "cargo-zigbuild",
+            keys: &["aqua:rust-cross/cargo-zigbuild"],
+            ..
+        }))
+    ));
+    Ok(())
+}
+
+#[test]
+fn a_lone_core_zig_key_is_the_zig_of_an_image() -> TestResult {
+    let view = with_zig_pin("\"core:zig\" = \"0.17.1\"", Some("core:zig"))?;
+    assert!(expected_files(&view).is_ok());
+    Ok(())
+}
+
+#[test]
+fn two_keys_naming_the_tool_of_an_image_are_refused() -> TestResult {
+    let mut view = with_zig_pin("zig = \"0.17.1\"\n\"core:zig\" = \"0.17.1\"", None)?;
+    append_lock_rows(&mut view, "core:zig", "0.17.1")?;
+    assert!(matches!(
+        expected_files(&view),
+        Err(GenerateError::Image(ImageError::ToolRepeated {
+            tool: "zig",
+            ..
+        }))
+    ));
+    Ok(())
+}
+
 #[test]
 fn the_dockerfile_must_be_tracked_and_the_runner_must_be_linux() -> TestResult {
     let mut view = sample("image-plain")?;
@@ -123,7 +207,7 @@ fn the_dockerfile_must_be_tracked_and_the_runner_must_be_linux() -> TestResult {
     ));
     let view = plain_with(|text| {
         text.replace(
-            "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\nfork_runner = \"ubuntu-latest\"",
+            "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\nfork_runner = \"ubuntu-26.04\"",
             "runner = \"macos-15\"\nhosted = true",
         )
     })?;
@@ -133,8 +217,8 @@ fn the_dockerfile_must_be_tracked_and_the_runner_must_be_linux() -> TestResult {
     ));
     let arm = plain_with(|text| {
         text.replace(
-            "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\nfork_runner = \"ubuntu-latest\"",
-            "runner = \"ubuntu-24.04-arm\"\nhosted = true",
+            "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\nfork_runner = \"ubuntu-26.04\"",
+            "runner = \"ubuntu-26.04-arm\"\nhosted = true",
         )
     })?;
     assert!(matches!(

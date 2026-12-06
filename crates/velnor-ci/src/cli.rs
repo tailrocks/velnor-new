@@ -84,7 +84,7 @@ pub enum Command {
     )]
     Plan(PlanArgs),
     #[command(
-        about = "On a push, write the step output skip=true to $GITHUB_OUTPUT when a merge_group run of this same workflow (GITHUB_WORKFLOW_REF) already passed on GITHUB_SHA, and skip=false otherwise. A run has passed when the job named by VELNOR_REQUIRED_CHECK succeeded in the latest merge_group run of this workflow on GITHUB_SHA, completed or still in progress; when the variable is empty, a completed run with the conclusion success is required. When the skip would apply, it also reads GET /repos/$GITHUB_REPOSITORY/compare/<before>...$GITHUB_SHA, with <before> from the push payload at GITHUB_EVENT_PATH, and writes skip=false when any file of the push, or the previous name of a renamed file, is named Cargo.lock, when before is missing or all zeros, and when the compare fails, is not ahead or lists 300 files or more. Fails safe: any other event, missing variable or API error writes skip=false and exits 0. Reads GITHUB_TOKEN, which needs actions: read and contents: read"
+        about = "On a push, write the step output skip=true to $GITHUB_OUTPUT when a merge_group run of this same workflow (GITHUB_WORKFLOW_REF) already passed on GITHUB_SHA, and skip=false otherwise. A run has passed when every job named by VELNOR_REQUIRED_CHECK (default Required) in the latest attempt of the latest merge_group run of this workflow on GITHUB_SHA succeeded, and there is at least one, whether the run has completed or is still in progress; the conclusion of the run does not decide it. When the skip would apply, it also reads GET /repos/$GITHUB_REPOSITORY/compare/<before>...$GITHUB_SHA, with <before> from the push payload at GITHUB_EVENT_PATH, and writes skip=false when any file of the push, or the previous name of a renamed file, is named Cargo.lock, when before is missing or all zeros, and when the compare fails, is not ahead or lists 300 files or more. Fails safe: any other event, missing variable or API error writes skip=false and exits 0. Reads GITHUB_TOKEN, which needs actions: read and contents: read"
     )]
     MergeGroupPassed,
     #[command(
@@ -187,7 +187,7 @@ pub enum Command {
     #[command(subcommand, about = "Work on the shared Sources cache")]
     Sources(SourcesCommand),
     #[command(
-        about = "Write .velnor/rust-ci-timings.json from the last successful runs of the generated workflow on the default branch: the median of at least three ordinary runs, one entry per Cargo root, counting only jobs that ran on the runner in .velnor/rust-ci.toml (default ubuntu-latest); writes nothing with fewer; reads GITHUB_TOKEN; run in the checkout"
+        about = "Write .velnor/rust-ci-timings.json from the last successful runs of the generated workflow on the default branch: the median of at least three ordinary runs, one entry per Cargo root, counting only jobs that ran on the runner in .velnor/rust-ci.toml (default ubuntu-26.04); writes nothing with fewer; reads GITHUB_TOKEN; run in the checkout"
     )]
     Timings(TimingsArgs),
     #[command(
@@ -213,6 +213,10 @@ pub enum VerdictCommand {
         about = "On a merge_group run, write the step outputs reuse, reuse_run and reused to $GITHUB_OUTPUT. reuse=true only when the queue entry's pull request (VELNOR_MERGE_GROUP_HEAD_REF) is from this repository, its head commit is not behind VELNOR_MERGE_GROUP_BASE_SHA and has this checkout's tree, the branch the queue entry targets has an active non_fast_forward rule, a pull_request run of this workflow on that head passed the job named by VELNOR_REQUIRED_CHECK, and that run's velnor-verdict artifact names the run's latest attempt, this tree, and these plan outputs (PLAN_JSON). reused lists, space-delimited, the ids of VELNOR_REUSABLE (a JSON list of id, job and optional step) whose job, or step of that job, concluded success in that run, unless that run's job has more than one step of that name, which refuses the reuse. Fails safe: every error or refusal writes reuse=false and exits 0, printing the first reason. Reads GITHUB_TOKEN, which needs actions: read, contents: read and pull-requests: read"
     )]
     Reuse,
+    #[command(
+        about = "On a pull_request run of an event that the generated workflow ignores, succeed only when the Required job of the newest real run of this workflow on the commit VELNOR_HEAD_SHA succeeded. A real run is a run of this workflow file (GITHUB_WORKFLOW_REF) and the pull_request event, other than GITHUB_RUN_ID itself, whose Required job is not itself a carry (its carry step did not conclude, and some other job did not skip); real runs are ordered by the start of their latest attempt (run_started_at, newest first, ties by run id and attempt). Waits, after VELNOR_CARRY_POLL_SECONDS (default 15, doubled up to four times that) for at most VELNOR_CARRY_MAX_POLLS polls (default 21), while the newest real run is not completed or has no start time. Fails when no real run exists, when it has no Required job or no conclusion, when more than 30 runs only carried a verdict, when a listing is longer than one page, and on an HTTP error or an unreadable answer. Reads GITHUB_TOKEN, which needs actions: read"
+    )]
+    Carry,
 }
 
 #[derive(Debug, Subcommand)]
@@ -389,6 +393,6 @@ pub struct CheckTagArgs {
 }
 
 pub use crate::cli_release::{
-    AlignArgs, CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs,
-    ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
+    AlignArgs, CheckConfigArgs, CheckMachoArgs, FamilyTagArgs, PreflightArgs, PublishArgs,
+    RecordArgs, ReleaseCommand, ReleaseGateArgs, VerifyListedArgs,
 };
