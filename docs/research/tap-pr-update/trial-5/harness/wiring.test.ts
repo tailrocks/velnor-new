@@ -1,12 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { probeSites } from "./probes.ts";
 import { adapterShapeProblems } from "./shape.ts";
 
 const read = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
 const runSource = read("run.ts");
 const decisionsSource = read("decisions.ts");
-const MODULES = ["owned.ts", "dispatch.ts", "lab.ts", "measurements.ts", "controls.ts", "trial.ts"];
+const WAIT_IMPLEMENTATION = ["lib.ts", "env.ts", "decisions.ts"];
+const MODULES = readdirSync(new URL("./", import.meta.url)).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts") && !WAIT_IMPLEMENTATION.includes(name));
 const moduleSource = (name: string): string => read(name);
 const waitSources = MODULES.map(moduleSource).join("\n");
 const DECISIONS = new Set(new Bun.Transpiler({ loader: "ts" }).scan(decisionsSource).exports.filter((name) => name.endsWith("Probe") || name === "withValue"));
@@ -131,6 +132,15 @@ describe("waitFor call sites", () => {
     expect(problemsOf(source).length).toBe(1);
     const wired = `const poll = waitOn(env);\nawait poll({ name: "x", probe: async () => mergedProbe(rest) });\n`;
     expect(problemsOf(wired)).toEqual([]);
+  });
+
+  test("an alias of an alias, a wait held in a field, a destructured decision and an uninitialised declaration are detected", () => {
+    const bad = 'async () => ({ done: true, value: null })';
+    const call = (name: string): string => `await ${name}({ name: "x", probe: ${bad} });\n`;
+    expect(problemsOf(`const a = waitOn(env);\nconst b = a;\n${call("b")}`).length).toBe(1);
+    expect(problemsOf(`const held = { poll: waitOn(env) };\n${call("held.poll")}`).length).toBe(1);
+    expect(problemsOf("const { mergedProbe } = other;\n").length).toBeGreaterThan(0);
+    expect(problemsOf("let mergedProbe;\n").length).toBeGreaterThan(0);
   });
 
   test("a spread in the waitFor options that could replace the probe is detected", () => {
