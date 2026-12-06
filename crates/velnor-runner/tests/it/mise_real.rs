@@ -101,6 +101,7 @@ fn pinned_install_under(data: &Path) -> PathBuf {
 }
 
 fn pinned_install_in(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let var = |name: &str| var(name).filter(|value| !value.is_empty());
     let data = var("MISE_DATA_DIR")
         .map(PathBuf::from)
         .or_else(|| var("XDG_DATA_HOME").map(|xdg| PathBuf::from(xdg).join("mise")))
@@ -128,6 +129,22 @@ fn pinned_install_is_found_under_xdg_data_home() -> Result<()> {
         binary.display()
     );
     Ok(())
+}
+
+fn pinned_at(vars: &[[&str; 2]], data: &str) {
+    let got = pinned_install_in(|n| vars.iter().find(|v| v[0] == n).map(|v| v[1].into()));
+    let want = pinned_install_under(Path::new(&format!("/{data}")));
+    assert_eq!(got, Some(want));
+}
+
+#[test]
+fn empty_mise_data_dir_is_unset() {
+    pinned_at(&[["MISE_DATA_DIR", ""], ["XDG_DATA_HOME", "/x"]], "x/mise");
+}
+
+#[test]
+fn empty_xdg_data_home_is_unset() {
+    pinned_at(&[["XDG_DATA_HOME", ""], ["HOME", "/"]], ".local/share/mise");
 }
 
 pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
