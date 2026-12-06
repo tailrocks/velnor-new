@@ -104,7 +104,6 @@ pub(crate) fn workflow(
         hosted,
         runners,
     };
-    let mut jobs: Vec<Job> = Vec::new();
     let mut raw_jobs = cases(
         &file,
         raw.hosted_runner.as_deref(),
@@ -115,13 +114,7 @@ pub(crate) fn workflow(
     )?;
     let declared_from = raw_jobs.len();
     raw_jobs.extend(raw.job);
-    for (index, job) in raw_jobs.into_iter().enumerate() {
-        let checked = self::job(job, &ctx, &jobs)?;
-        if index >= declared_from {
-            provenance_job_is_confined(&checked, trusted.is_some())?;
-        }
-        jobs.push(checked);
-    }
+    let jobs = read_jobs(raw_jobs, declared_from, &ctx, trusted.is_some())?;
     if jobs.is_empty() {
         return refuse(format!(
             "the workflow {file} needs at least one [[workflow.job]]"
@@ -145,6 +138,23 @@ pub(crate) fn workflow(
         jobs,
         file,
     })
+}
+
+fn read_jobs(
+    raw_jobs: Vec<RawJob>,
+    declared_from: usize,
+    ctx: &Context<'_>,
+    trusted_pool: bool,
+) -> Result<Vec<Job>, WorkflowsError> {
+    let mut jobs: Vec<Job> = Vec::new();
+    for (index, raw) in raw_jobs.into_iter().enumerate() {
+        let checked = job(raw, ctx, &jobs)?;
+        if index >= declared_from {
+            provenance_job_is_confined(&checked, trusted_pool)?;
+        }
+        jobs.push(checked);
+    }
+    Ok(jobs)
 }
 
 pub(crate) fn runner_label_of(

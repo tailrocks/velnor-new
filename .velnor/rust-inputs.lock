@@ -13,7 +13,6 @@ Cargo.toml	velnor-gen	crates/velnor-gen/Cargo.toml
 Cargo.toml	velnor-local	crates/velnor-local/Cargo.toml
 Cargo.toml	velnor-model	crates/velnor-model/Cargo.toml
 Cargo.toml	velnor-release	crates/velnor-release/Cargo.toml
-Cargo.toml	velnor-render	crates/velnor-render/Cargo.toml
 Cargo.toml	velnor-resource-probe	crates/velnor-resource-probe/Cargo.toml
 Cargo.toml	velnor-runner	crates/velnor-runner/Cargo.toml
 Cargo.toml	velnor-runner-attestation	crates/velnor-runner-attestation/Cargo.toml
