@@ -142,11 +142,29 @@ pub enum RustRunnerFailure {
     #[error("another controller holds the host store")]
     HostStoreHeld,
 
-    #[error("this command is not available in rust-runner launch mode yet")]
-    CommandUnavailable,
+    #[error("the velnor machine does not exist")]
+    MachineMissing,
+
+    #[error("the controller heartbeat is missing, stale or for another config")]
+    HeartbeatNotFresh,
+
+    #[error("GitHub did not complete the scale set teardown")]
+    GitHubRefused,
+
+    #[error("the controller did not admit the reconnected connection")]
+    ReconnectNotAdmitted,
+
+    #[error("GitHub did not confirm the close of the session")]
+    SessionNotClosed,
 
     #[error("a blocking task of the rust-runner controller did not finish")]
     TaskFailed,
+
+    #[error("the ownership record holds the scale set of the connection")]
+    SetHeld,
+
+    #[error("the runtime that loads the credential could not be built")]
+    RuntimeUnavailable,
 }
 
 #[path = "error/detail.rs"]
@@ -163,6 +181,9 @@ pub enum HostError {
         "the repository is public: the host admits a public repository only with --launch-mode rust-runner, a job-authority policy and --source-policy-mode repository"
     )]
     PublicRepositoryNotAdmitted,
+
+    #[error("the host config has more connections than the controller supports (at most {limit})")]
+    TooManyConnections { limit: usize },
 
     #[error(
         "the job-authority policy is schema {found}, expected {expected}; regenerate the job-authority policy"
@@ -294,6 +315,7 @@ impl HostError {
         match self {
             Self::Config => "config",
             Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
+            Self::TooManyConnections { .. } => "too_many_connections",
             Self::JobAuthorityPolicySchema { .. } => "job_authority_policy_schema",
             Self::JournalPolicySchema { .. } => "journal_policy_schema",
             Self::PlatformSelector => "platform_selector",

@@ -17,6 +17,17 @@ const HOSTED_LABELS: &[&str] = &[velnor_model::RUNNER_X64, velnor_model::RUNNER_
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ConnectionId(String);
 
+pub const MAX_CONNECTIONS: usize = 64;
+
+pub(super) fn validate_all(connections: &[RepositoryConnection]) -> Result<(), HostError> {
+    if connections.len() > MAX_CONNECTIONS {
+        return Err(HostError::TooManyConnections {
+            limit: MAX_CONNECTIONS,
+        });
+    }
+    super::validate_connections(connections)
+}
+
 impl ConnectionId {
     pub fn parse(value: &str) -> Result<Self, HostError> {
         if valid_label(value) {
