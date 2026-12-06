@@ -385,3 +385,11 @@ pub(crate) fn mirror_step_on(facts: &RepoFacts, runner: &RunnerLabel) -> Option<
         .filter(|mirror| mirror.runner == *runner)
         .map(|mirror| step(StepKind::CratesMirror(mirror.clone())))
 }
+
+pub(crate) fn reads_sources_entry(facts: &RepoFacts, runner: &RunnerLabel) -> bool {
+    facts
+        .config
+        .crates_mirror
+        .as_ref()
+        .is_none_or(|mirror| mirror.runner == *runner)
+}

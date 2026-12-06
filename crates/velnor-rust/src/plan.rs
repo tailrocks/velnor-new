@@ -19,7 +19,7 @@ use crate::lane::{
 };
 use crate::mbx_steps::MBX_OUT_DIR_HELPER;
 use crate::plan_budget::{draft_guard, expose_selection, workflow};
-use crate::plan_tools::{mirror_step_on, tools_save, tools_tree};
+use crate::plan_tools::{mirror_step_on, reads_sources_entry, tools_save, tools_tree};
 use crate::required_job::{expose_in_single, gate_outputs};
 use crate::root_jobs::{lane_jobs, root_jobs};
 use crate::shape::{decisions, helper_root, single_job};
@@ -277,7 +277,7 @@ pub(crate) fn setup_units(
             });
         }
         let cache_root = unit.cache_root(facts);
-        if index == 0 {
+        if index == 0 && reads_sources_entry(facts, runner) {
             toolchain.push(sources_locks(facts));
             toolchain.push(crate::base_cache::private_only(
                 facts,
