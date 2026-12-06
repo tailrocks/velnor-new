@@ -184,6 +184,9 @@ sealed copies are signed, so a compiling job can trust only what
    each job's public key from the jobs API of the run attempt (`actions:
    read`): the job whose name is the one the generator rendered for that job
    key, and in it the one step whose name is `velnor-key`, a space and a key.
+   The matrix key must be part of the rendered job name, or two jobs of one
+   matrix would share a name and fail that check; generation refuses a matrix
+   job whose name omits it.
    Two jobs of that name in the attempt, no such step or more than one, or a
    value that is not a valid X25519 public key, fails that job's copy, and
    nothing is sealed to it. The deadline is per job, from the jobs API: while
@@ -355,7 +358,9 @@ by this decision.
 `private-sources` runs only on an ephemeral runner (GitHub-hosted, or a
 self-hosted runner with `ephemeral = true`). Generation refuses a
 non-ephemeral self-hosted runner for `private-sources`, because a process an
-earlier job left running could read the App key.
+earlier job left running could read the App key. These shared-host
+preconditions apply only to `private-sources`; the compiling jobs run on
+whatever runners the workflow already uses.
 
 ### Why this design
 
@@ -442,7 +447,12 @@ earlier job left running could read the App key.
 - The jobs API does not report the evaluated `velnor-key` step name of a job
   that is still running, or truncates it, or a job's runner credentials can
   rename a step of another job. Check the first two on the first real run
-  before #3535 merges. Then bind a key artifact by `created_at` inside that
+  before #3535 merges. Check the third with a negative test on the same run:
+  from job A, using its run token and every API the token reaches (the REST
+  and GraphQL APIs, the artifact and cache services), try to write or rename a
+  step of job B, and record each refusal. If one succeeds, the step name does
+  not bind the key to the job, and the design must fall back (a different
+  run-scoped channel, or the `created_at` window below). Then bind a key artifact by `created_at` inside that
   job's successful keygen step window, download it by the id listed, and
   record the delete-and-replace race inside that window as a residual gap.
 - Copying the restored Sources once for each selected job makes
