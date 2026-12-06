@@ -66,6 +66,23 @@ fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> Te
 }
 
 #[test]
+fn a_pinned_action_that_can_run_repository_code_is_refused_in_a_provenance_job() -> TestResult {
+    let actions = [
+        ("cache-restore", "with = { path = \"x\", key = \"k\" }"),
+        ("github-script", "with = { script = \"console.log('one')\" }"),
+        ("docker-build-push", "with = { push = \"false\" }"),
+    ];
+    for (action, with) in actions {
+        let body = format!(
+            "{CHECKOUT}[[workflow.job.step]]\nuses = \"{action}\"\n{with}\n"
+        );
+        refusal(&single_job(PROVENANCE, &body))?;
+        rendered(&single_job(READ, &body))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn environment_cannot_redirect_the_commands_of_a_provenance_job() -> TestResult {
     let sums = run("sha256sum target/release/app");
     let sums_with_path = sums.replace("run = ", "env = { PATH = \"bin:/usr/bin\" }\nrun = ");
