@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot, Step,
-    StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
+    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot,
+    SourcesRegistry, Step, StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
 };
 
 use crate::plan::{TOOLS_LOCAL_HELPER, complete_profile, rust_additions, step};
@@ -386,10 +386,10 @@ pub(crate) fn mirror_step_on(facts: &RepoFacts, runner: &RunnerLabel) -> Option<
         .map(|mirror| step(StepKind::CratesMirror(mirror.clone())))
 }
 
-pub(crate) fn reads_sources_entry(facts: &RepoFacts, runner: &RunnerLabel) -> bool {
-    facts
-        .config
-        .crates_mirror
-        .as_ref()
-        .is_none_or(|mirror| mirror.runner == *runner)
+pub(crate) fn sources_registry(facts: &RepoFacts, runner: &RunnerLabel) -> SourcesRegistry {
+    match facts.config.crates_mirror.as_ref() {
+        None => SourcesRegistry::Unmirrored,
+        Some(mirror) if mirror.runner == *runner => SourcesRegistry::Mirror,
+        Some(_) => SourcesRegistry::Direct,
+    }
 }

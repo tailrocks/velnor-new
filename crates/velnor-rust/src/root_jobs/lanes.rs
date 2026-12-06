@@ -6,11 +6,26 @@ use velnor_model::{
 };
 
 use super::RootJobs;
+use crate::base_cache::save_steps;
 use crate::plan::setup_units;
+use crate::plan_tools::sources_registry;
 
 const LANE_JOB_PREFIX: &str = "rust-lane";
 
 impl RootJobs<'_> {
+    fn lane_saves(&self, id: &JobId, runner: Option<&RunnerLabel>) -> Vec<Step> {
+        let own = sources_registry(self.facts, runner.unwrap_or(&self.facts.config.runner));
+        let primary = sources_registry(self.facts, &self.facts.config.runner);
+        save_steps(
+            self.facts,
+            self.unit,
+            self.lane,
+            id,
+            None,
+            (own != primary).then_some(own),
+        )
+    }
+
     pub(super) fn parallel_lanes(&self) -> Vec<Job> {
         if self.unit.grouped {
             return Vec::new();
@@ -37,7 +52,7 @@ impl RootJobs<'_> {
                 }
                 steps.extend(self.member_steps(member, tests));
                 steps.extend(self.audit());
-                steps.extend(self.saves(&id, None, false));
+                steps.extend(self.lane_saves(&id, runner));
                 let mut job = self.lane_job(id, steps, false);
                 if crate::lane::lane_job_fixes(self.facts) {
                     if quick {

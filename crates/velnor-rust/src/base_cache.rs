@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use velnor_model::{
     Access, BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host,
     InputsCli, JobId, LockIdentity, PermissionScope, Permissions, PlanFrom, PrivateVerdict,
-    RepoFacts, RepoPath, RootSlug, RustRoot, Step, StepKind, When,
+    RepoFacts, RepoPath, RootSlug, RustRoot, SourcesRegistry, Step, StepKind, When,
 };
 
 use crate::lane::Lane;
@@ -256,7 +256,7 @@ pub(crate) fn save_steps(
     lane: &Lane,
     job: &JobId,
     archive: Option<RepoPath>,
-    sources: bool,
+    sources: Option<SourcesRegistry>,
 ) -> Vec<Step> {
     if !writes_base(facts) {
         return Vec::new();
@@ -305,7 +305,7 @@ pub(crate) fn save_steps(
             ..step(StepKind::CacheSave(target))
         },
     ];
-    if sources {
+    if let Some(registry) = sources {
         steps.extend(sources_fetches(facts, cache_root.slug()));
         steps.push(Step {
             when: When::SaveSources,
@@ -313,6 +313,7 @@ pub(crate) fn save_steps(
                 host: Host,
                 lane: cache_root,
                 scope: base_scope(facts),
+                registry,
             }))
         });
     }

@@ -3,7 +3,8 @@
 
 use velnor_model::{
     ArtifactWhen, BaseScope, CacheKey, CargoCommand, FilterRef, GroupFilter, GroupUpload, Host,
-    Job, JobId, LaneFeatures, NoTests, PrepareLocks, Step, StepKind, TestGroup, TestNeed, When,
+    Job, JobId, LaneFeatures, NoTests, PrepareLocks, RunnerLabel, Step, StepKind, TestGroup,
+    TestNeed, When,
 };
 
 use super::{ARCHIVE_FILE, ARCHIVE_ID, RootJobs};
@@ -11,7 +12,7 @@ use crate::base_cache::sources_locks;
 use crate::members::Member;
 use crate::mise::nextest_tool;
 use crate::plan::{CHECKOUT_DEPTH, DEFAULT_GROUP_JOB, TEST_JOB, head, mbx, rust_additions, step};
-use crate::plan_tools::{mirror_step_on, reads_sources_entry, tools_prime, tools_restore};
+use crate::plan_tools::{mirror_step_on, sources_registry, tools_prime, tools_restore};
 
 impl RootJobs<'_> {
     fn member(&self) -> &Member {
@@ -152,34 +153,33 @@ impl RootJobs<'_> {
             .collect()
     }
 
-    fn cache_restores(&self, build_id: &JobId, sources: bool) -> Vec<Step> {
+    fn cache_restores(&self, build_id: &JobId, runner: &RunnerLabel) -> Vec<Step> {
         let cache_root = self.unit.cache_root(self.facts);
-        let mut restores = Vec::new();
-        if sources {
-            restores.push(sources_locks(self.facts));
-            restores.push(step(StepKind::CacheRestore(CacheKey::Sources {
+        [
+            sources_locks(self.facts),
+            step(StepKind::CacheRestore(CacheKey::Sources {
                 host: Host,
                 lane: cache_root.clone(),
                 scope: BaseScope::Shared,
-            })));
-        }
-        restores.push(step(StepKind::CacheRestore(CacheKey::Target {
-            job: build_id.clone(),
-            root: cache_root,
-            host: Host,
-            scope: BaseScope::Shared,
-        })));
-        restores
-            .into_iter()
-            .chain(crate::units::restore_file_times(
-                self.facts,
-                std::slice::from_ref(self.unit),
-            ))
-            .map(|restore| Step {
-                gate: self.lane.steps(),
-                ..restore
-            })
-            .collect()
+                registry: sources_registry(self.facts, runner),
+            })),
+            step(StepKind::CacheRestore(CacheKey::Target {
+                job: build_id.clone(),
+                root: cache_root,
+                host: Host,
+                scope: BaseScope::Shared,
+            })),
+        ]
+        .into_iter()
+        .chain(crate::units::restore_file_times(
+            self.facts,
+            std::slice::from_ref(self.unit),
+        ))
+        .map(|restore| Step {
+            gate: self.lane.steps(),
+            ..restore
+        })
+        .collect()
     }
 
     fn archive_runner(
@@ -243,9 +243,7 @@ impl RootJobs<'_> {
             );
             steps.push(self.gated(StepKind::Prepare(PrepareLocks::All)));
             if group.is_some_and(TestGroup::restores_cache) {
-                steps.extend(
-                    self.cache_restores(build_id, reads_sources_entry(self.facts, &runner)),
-                );
+                steps.extend(self.cache_restores(build_id, &runner));
             }
         }
         steps.push(self.gated(StepKind::DownloadArchive {

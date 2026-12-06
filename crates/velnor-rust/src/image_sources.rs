@@ -18,6 +18,7 @@ pub fn image_sources_restore(facts: &RepoFacts) -> Vec<Step> {
             host: Host,
             lane: unit.cache_root(facts),
             scope: BaseScope::Shared,
+            registry: crate::plan_tools::sources_registry(facts, &facts.config.runner),
         })),
     ]
 }

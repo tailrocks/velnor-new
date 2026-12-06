@@ -1,0 +1,83 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use serde_json::Value;
+use velnor_model::{BaseScope, CacheKey, Host, SourcesRegistry};
+
+use crate::facts::TestResult;
+use crate::feature_lanes::lane_view;
+use crate::pipeline::workflow;
+
+const HELPER: &str = "0.1.123";
+const LANE: &str = "rust-lane-local-mode-root";
+const MIRRORED: &str = "runner = 'mirror-box'\n[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
+const HOSTED_LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\njob = 'parallel'\nrunner = 'ubuntu-slim'\nhosted = true\n";
+
+fn jobs(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let repo = lane_view(HELPER, config)?;
+    Ok(crate::yaml_tree::document(&workflow(&repo)?)?["jobs"].clone())
+}
+
+fn step<'a>(job: &'a Value, name: &str) -> Option<&'a Value> {
+    job["steps"]
+        .as_array()?
+        .iter()
+        .find(|step| step["name"] == name)
+}
+
+fn restored_key(job: &Value) -> Result<String, Box<dyn std::error::Error>> {
+    let restore = step(job, "Restore the sources cache").ok_or("no sources restore")?;
+    Ok(restore["with"]["key"]
+        .as_str()
+        .ok_or("no sources key")?
+        .to_owned())
+}
+
+#[test]
+fn a_lane_on_a_runner_that_bypasses_the_mirror_restores_and_saves_its_own_sources_entry()
+-> TestResult {
+    let jobs = jobs(&format!("{MIRRORED}{HOSTED_LANE}"))?;
+    let primary = restored_key(&jobs["rust-root"])?;
+    let lane = restored_key(&jobs[LANE])?;
+    assert!(primary.contains("-all.roots-mirror-"), "{primary}");
+    assert!(lane.contains("-all.roots-direct-"), "{lane}");
+    for job in [&jobs["rust-root"], &jobs[LANE]] {
+        assert!(step(job, "Save the sources cache").is_some(), "{job}");
+        assert!(step(job, "Fetch the sources of every root").is_some(), "{job}");
+    }
+    let restore = &step(&jobs[LANE], "Restore the sources cache").ok_or("no restore")?["with"];
+    assert_eq!(
+        restore["restore-keys"].as_str(),
+        Some("velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-direct-")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_repository_without_a_mirror_keeps_one_sources_key_in_every_lane() -> TestResult {
+    let jobs = jobs(HOSTED_LANE)?;
+    let primary = restored_key(&jobs["rust-root"])?;
+    assert_eq!(primary, restored_key(&jobs[LANE])?);
+    assert!(!primary.contains("mirror") && !primary.contains("direct"), "{primary}");
+    assert!(step(&jobs[LANE], "Save the sources cache").is_none());
+    Ok(())
+}
+
+#[test]
+fn the_sources_keys_of_the_mirror_and_the_direct_registry_differ() -> TestResult {
+    let key = |registry| -> Result<_, Box<dyn std::error::Error>> {
+        Ok(velnor_render::render_key(&CacheKey::Sources {
+            host: Host,
+            lane: crate::cache_budget::cache_root("Cargo.toml"),
+            scope: BaseScope::Shared,
+            registry,
+        }))
+    };
+    let mirror = key(SourcesRegistry::Mirror)?;
+    let direct = key(SourcesRegistry::Direct)?;
+    assert_ne!(mirror.key, direct.key);
+    for (own, other) in [(&mirror, &direct), (&direct, &mirror)] {
+        assert!(own.restore_keys.iter().all(|prefix| !other.key.starts_with(prefix)));
+    }
+    Ok(())
+}

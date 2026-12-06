@@ -43,6 +43,7 @@ mod compile_inputs;
 mod compile_inputs_identity;
 mod concurrency;
 mod crates_mirror;
+mod sources_registry;
 mod credential_hooks;
 mod decide_verdict;
 mod declared_attestation;

@@ -98,16 +98,22 @@ impl CacheKey {
                 }
                 (segments, &[])
             }
-            Self::Sources { .. } => (
-                vec![
+            Self::Sources { registry, .. } => {
+                let mut segments = vec![
                     Text("velnor".into()),
                     Text(self.tag().into()),
                     Host,
                     Text(SHARED_SOURCES_OWNER.into()),
-                    SourcesLocks,
-                ],
-                &[4],
-            ),
+                ];
+                let fallback: &'static [usize] = if let Some(registry) = registry.segment() {
+                    segments.push(Text(registry.into()));
+                    &[5]
+                } else {
+                    &[4]
+                };
+                segments.push(SourcesLocks);
+                (segments, fallback)
+            }
             Self::Target { job, root, .. } => (
                 vec![
                     Text("velnor".into()),

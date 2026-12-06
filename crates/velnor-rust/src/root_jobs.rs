@@ -15,6 +15,7 @@ use crate::base_cache::{save_steps, saving_run};
 use crate::lane::Lane;
 use crate::members::{Member, check_alone, lint};
 use crate::plan::{LINT_JOB, RUST_JOB, TEST_JOB, job, step};
+use crate::plan_tools::sources_registry;
 use crate::units::Unit;
 
 const ARCHIVE_ID: JobId = JobId::from_static("nextest-archive");
@@ -129,7 +130,15 @@ impl RootJobs<'_> {
     }
 
     fn saves(&self, job: &JobId, archive: Option<RepoPath>, sources: bool) -> Vec<Step> {
-        save_steps(self.facts, self.unit, self.lane, job, archive, sources)
+        let registry = sources_registry(self.facts, &self.facts.config.runner);
+        save_steps(
+            self.facts,
+            self.unit,
+            self.lane,
+            job,
+            archive,
+            sources.then_some(registry),
+        )
     }
 
     fn setup(&self, job: &JobId) -> Vec<Step> {

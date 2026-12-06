@@ -119,6 +119,27 @@ pub enum BaseScope {
     PrivateRepo,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SourcesRegistry {
+    #[default]
+    Unmirrored,
+    Mirror,
+    Direct,
+}
+
+impl SourcesRegistry {
+    pub const SEGMENTS: [&'static str; 2] = ["mirror", "direct"];
+
+    #[must_use]
+    pub const fn segment(self) -> Option<&'static str> {
+        match self {
+            Self::Unmirrored => None,
+            Self::Mirror => Some("mirror"),
+            Self::Direct => Some("direct"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CacheKey {
     Tools {
@@ -130,6 +151,7 @@ pub enum CacheKey {
         host: Host,
         lane: CacheRoot,
         scope: BaseScope,
+        registry: SourcesRegistry,
     },
     Target {
         job: JobId,

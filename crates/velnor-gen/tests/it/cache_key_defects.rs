@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BaseScope, CacheKey, CacheRoot, Host, JobId, RepoPath, RepoView, ToolsAnchor, ToolsTree};
+use velnor_model::{BaseScope, SourcesRegistry, CacheKey, CacheRoot, Host, JobId, RepoPath, RepoView, ToolsAnchor, ToolsTree};
 use velnor_render::render_key;
 
 use crate::facts::TestResult;
@@ -76,6 +76,7 @@ fn no_key_family_carries_the_run_attempt() -> TestResult {
             host: Host,
             lane: root.clone(),
             scope: BaseScope::Shared,
+            registry: SourcesRegistry::Unmirrored,
         },
         CacheKey::Target {
             job: JobId::new("rust")?,
