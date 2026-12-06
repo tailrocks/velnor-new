@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { continuePast, dispatchEntries, dispatchFile, dispatchStatus, duplicateWaits, finish, stripWait, summarize } from "./report.ts";
+import { continuePast, dispatchEntries, dispatchFile, dispatchStatus, duplicateWaits, fail, finish, stripWait, summarize } from "./report.ts";
 import type { MeasurementFile } from "./report.ts";
 import { WAIT_BOUNDS } from "./lib.ts";
 import type { Json, Ledger, Obj, WaitRecord } from "./lib.ts";
@@ -163,6 +163,33 @@ describe("measurement completion", () => {
   });
 });
 
+describe("every early stop records measurement_complete", () => {
+  const complete = (observed: Obj): { value: boolean; inputs: string[] } => (observed.predicates as Record<string, { value: boolean; inputs: string[] }>).measurement_complete!;
+
+  test("fail records measurement_complete false naming its reason and keeps what it observed", () => {
+    const result = fail("the dispatch produced no record", { commands: [] });
+    expect(result.status).toBe("fail");
+    expect(result.failed_predicates).toEqual(["measurement_complete"]);
+    expect(result.observed.commands).toEqual([]);
+    expect(complete(result.observed)).toMatchObject({ value: false, inputs: ["the dispatch produced no record"] });
+  });
+
+  test("the dispatch file records measurement_complete true when every dispatch reached a result", () => {
+    expect(complete(dispatchFile([], null, null) as Obj)).toMatchObject({ value: true, inputs: [] });
+  });
+
+  test("the dispatch file records measurement_complete false naming the stop", () => {
+    expect(complete(dispatchFile([], 2, "dispatch fresh was not accepted (HTTP 422)") as Obj)).toMatchObject({ value: false, inputs: ["dispatch fresh was not accepted (HTTP 422)"] });
+  });
+
+  test("the summary lists measurement_complete as the failed predicate of measurement 2", () => {
+    const passing: MeasurementFile = { status: "pass", observed: {} };
+    const dispatch: MeasurementFile = { status: "fail", reason: "dispatch fresh was not accepted (HTTP 422)", observed: dispatchFile([], 2, "dispatch fresh was not accepted (HTTP 422)") as Obj };
+    const summary = summarize({ 1: [passing], 2: [dispatch], 3: [passing], 4: [passing], 5: [passing], 6: [passing], 7: [passing], 8: [passing] }, { continued_past: [], deviations: [], summarized_at: "t" }) as unknown as { measurements: Record<string, { failed_predicates: string[] }> };
+    expect(summary.measurements["2"]!.failed_predicates).toEqual(["measurement_complete"]);
+  });
+});
+
 describe("wait records are not duplicated", () => {
   test("the trial-4 evidence files repeat dispatch waits", () => {
     const files = ["dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json"].filter((name) => existsSync(new URL(name, trial4))).map((name) => raw(name) as unknown as Json);
@@ -177,7 +204,7 @@ describe("wait records are not duplicated", () => {
       "done:strict-a-open": { run_id: 2, status: "completed", wait: wait("dispatch-run:strict-a-open") as unknown as Json, record: null },
     };
     const entries = dispatchEntries(steps, () => ({ argv: [], exit_code: 0, stdout: "", stderr: "", body: {} }));
-    const dispatch = dispatchFile(entries, null);
+    const dispatch = dispatchFile(entries, null, null);
     const done = steps["done:fresh"] as Obj;
     const measurement = finish("x", {}, [wait("fresh:merge")], { dispatch: stripWait(done) }, null, null).observed;
     expect(duplicateWaits([dispatch, measurement as unknown as Json])).toEqual([]);

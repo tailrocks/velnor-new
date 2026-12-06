@@ -349,6 +349,27 @@ describe("the base branch head is verified at every step of the setup", () => {
   }
 
   const assertionsOf = (result: { ruleset: { observed: Obj } }): Obj => obj(result.ruleset.observed.assertions);
+  const completeOf = (result: { ruleset: { observed: Obj } }): { value: boolean; inputs: string[] } => obj(obj(result.ruleset.observed.predicates).measurement_complete) as unknown as { value: boolean; inputs: string[] };
+
+  test("a setup that ran every step records measurement_complete true", async () => {
+    const result = await makeLab(setupLab().env).setup(before);
+    expect(result.ruleset.status).toBe("pass");
+    expect(completeOf(result)).toMatchObject({ value: true, inputs: [] });
+  });
+
+  test("a setup that stopped early records measurement_complete false naming the stop", async () => {
+    const result = await makeLab(setupLab({ afterCreate: OTHER }).env).setup(before);
+    expect(result.ruleset.status).toBe("fail");
+    expect(result.ruleset.failed_predicates).toEqual(["measurement_complete"]);
+    expect(completeOf(result).value).toBe(false);
+    expect(completeOf(result).inputs).toEqual([result.ruleset.reason!]);
+  });
+
+  test("a setup whose readback assertion fails after every step ran records measurement_complete true", async () => {
+    const result = await makeLab(setupLab({ afterRuleset: OTHER }).env).setup(before);
+    expect(result.ruleset.status).toBe("fail");
+    expect(completeOf(result).value).toBe(true);
+  });
 
   test("a setup in which nobody touched the branch asserts the exact head and the one CODEOWNERS change", async () => {
     const lab = setupLab();
@@ -465,6 +486,32 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     expect(cleanupOk(result)).toBe(false);
     expect((result.waits as unknown as WaitRecord[]).map((wait) => [wait.name, wait.outcome])).toEqual([["cleanup:cancel:7", "expired"], ["cleanup:force-cancel:7", "expired"]]);
     expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/actions/runs/7/cancel", "repos/tailrocks/velnor-lab/actions/runs/7/force-cancel"]);
+  });
+
+  const completeOf = (result: Obj): { value: boolean; inputs: string[] } => obj(obj(result.predicates).measurement_complete) as unknown as { value: boolean; inputs: string[] };
+
+  test("a cleanup that read and cleared everything records measurement_complete true", async () => {
+    const result = await makeLab(fakeEnv(healthyLab(), ledgerWith([])).env).cleanup("cleanup");
+    expect(completeOf(result)).toMatchObject({ value: true, inputs: [] });
+  });
+
+  test("a cleanup with an unreadable inventory records measurement_complete false naming the read", async () => {
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { exit_code: 1, stdout: { message: "Server Error" } }]]), ledgerWith(["velnor/formula/owned"]));
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(completeOf(result).value).toBe(false);
+    expect(completeOf(result).inputs).toEqual(result.unreadable as string[]);
+  });
+
+  test("a cleanup whose cancel wait expired records measurement_complete false naming the wait", async () => {
+    const lab = fakeEnv(
+      healthyLab([
+        [endpointIs(/actions\/runs\/7\/(force-)?cancel$/), { stdout: {} }],
+        [endpointIs(/actions\/runs\/7$/), { stdout: { status: "in_progress" } }],
+      ]),
+      ledgerWith([], [7]),
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(completeOf(result)).toMatchObject({ value: false, inputs: ["cleanup:cancel:7", "cleanup:force-cancel:7"] });
   });
 
   test("an unrecorded lab with nothing to undo passes", async () => {

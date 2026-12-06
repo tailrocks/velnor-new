@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy } from "./evaluate.ts";
 import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
-import { fail } from "./report.ts";
+import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
 import { BASE_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
@@ -271,7 +271,9 @@ export function makeLab(env: Env) {
     unreadable.push(...arr(after.unreadable).map(str));
     const compared = ledger.original.projection !== null;
     const projectionsEqual = compared ? same(ledger.original.projection, projectionOf(after)) : null;
+    const stops = [...unreadable, ...cancelWaits.filter((wait) => wait.outcome !== "satisfied").map((wait) => wait.name)];
     return {
+      predicates: { measurement_complete: completion(stops) } as unknown as Json,
       started_at: startedAt,
       finished_at: now(),
       cleanup_order: ["cancel outstanding runs", "close recorded pull requests", "delete ruleset", "delete recorded branches", "restore allow_auto_merge", "compare projections"],
@@ -377,6 +379,7 @@ export function makeLab(env: Env) {
       base_change_is_codeowners_only: isOnlyCodeownersChange(compareBase),
     };
     const observed: Obj = {
+      predicates: { measurement_complete: completion([]) } as unknown as Json,
       setup_sha: SETUP_SHA,
       setup_started_at: startedAt,
       tap_experiment_ref: obj(refRead.object).sha as Json,
@@ -392,7 +395,7 @@ export function makeLab(env: Env) {
       commands: commandsOf("setup"),
     };
     const branchRules = await captureBranchRules(id);
-    if (!Object.values(assertions).every(Boolean)) return { ruleset: fail(`ruleset readback does not match the payload: ${Object.entries(assertions).filter(([, v]) => !v).map(([k]) => k).join(", ")}`, observed), branchRules };
+    if (!Object.values(assertions).every(Boolean)) return { ruleset: { status: "fail", reason: `ruleset readback does not match the payload: ${Object.entries(assertions).filter(([, v]) => !v).map(([k]) => k).join(", ")}`, observed }, branchRules };
     return { ruleset: { status: "pass", observed }, branchRules };
   }
 

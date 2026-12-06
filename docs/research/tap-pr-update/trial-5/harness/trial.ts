@@ -144,7 +144,7 @@ export function makeTrial(env: Env) {
         const rec = latest(allCommands, `dispatch.${label}`);
         return rec === undefined ? null : { argv: rec.argv, exit_code: rec.exit_code, stdout: rec.stdout, stderr: rec.stderr, body: parseDispatch(rec.stdout).body as Json };
       });
-      const dispatchBody: Obj = ds.status === "not_run" ? { status: "not_run", reason: ds.reason ?? "", observed: null } : { status: ds.status, ...(ds.status === "pass" ? {} : { reason: ds.reason ?? "" }), observed: dispatchFile(entries, failedAt) as Json };
+      const dispatchBody: Obj = ds.status === "not_run" ? { status: "not_run", reason: ds.reason ?? "", observed: null } : { status: ds.status, ...(ds.status === "pass" ? {} : { reason: ds.reason ?? "" }), observed: dispatchFile(entries, failedAt, ds.status === "pass" ? null : (ds.reason ?? "")) as Json };
       if (ds.status === "fail" && !dispatchFailed) failedAt = failedAt ?? 2;
       writeJson(join(RAW, "dispatch.json"), dispatchBody);
       if (wrote) {
