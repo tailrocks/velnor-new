@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { evalBranchRules, expectedReadback, failedNames, normPolicy } from "./evaluate.ts";
+import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy } from "./evaluate.ts";
 import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { BASE_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, flatten, flattenKey, isSha, now, obj, parse, same, str } from "./lib.ts";
+import { BASE_BRANCH, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -15,6 +15,27 @@ export function cleanupOk(result: Obj): boolean {
 
 export function projectionOf(snapshot: Obj): Json {
   return { settings: snapshot.settings as Json, actions: snapshot.actions as Json, rulesets: snapshot.rulesets as Json, ruleset_inventory: snapshot.ruleset_inventory as Json, open_pull_requests: snapshot.open_pull_requests as Json, experiment_refs: snapshot.experiment_refs as Json };
+}
+
+function listItems(rec: CommandRecord, unreadable: string[]): Obj[] {
+  const read = listOf(rec);
+  if (read.ok) return read.value;
+  unreadable.push(read.reason);
+  return [];
+}
+
+function runsOf(rec: CommandRecord, unreadable: string[]): Obj[] {
+  const fail = (reason: string): Obj[] => (unreadable.push(`${rec.tag} ${reason}`), []);
+  if (rec.exit_code !== 0) return fail(`exited ${rec.exit_code}`);
+  const pages = parse(rec);
+  if (!Array.isArray(pages)) return fail("did not return a list of pages");
+  const runs: Obj[] = [];
+  for (const page of pages) {
+    const items = (page as Obj | null)?.workflow_runs;
+    if (!Array.isArray(items)) return fail("returned a page without workflow_runs");
+    runs.push(...(items as Obj[]));
+  }
+  return runs;
 }
 
 export function makeLab(env: Env) {
@@ -32,13 +53,13 @@ export function makeLab(env: Env) {
     };
     const repo = obj(parse(checked(await api(`${prefix}.repo`, `repos/${REPO}`))));
     const actions = obj(parse(checked(await api(`${prefix}.actions-permissions`, repoPath("actions/permissions")))));
-    const rulesets = flatten(parse(checked(await list(`${prefix}.rulesets`, repoPath("rulesets?per_page=100"))))).map(obj);
+    const rulesets = listItems(await list(`${prefix}.rulesets`, repoPath("rulesets?per_page=100")), unreadable);
     const inventory: Json[] = [];
     for (const entry of rulesets) {
       const detail = parse(checked(await api(`${prefix}.ruleset.${String(entry.id)}`, repoPath(`rulesets/${String(entry.id)}`))));
       inventory.push({ id: entry.id as Json, ...(normPolicy(detail) as Obj) });
     }
-    const pulls = flatten(parse(checked(await list(`${prefix}.open-pulls`, repoPath("pulls?state=open&per_page=100"))))).map(obj);
+    const pulls = listItems(await list(`${prefix}.open-pulls`, repoPath("pulls?state=open&per_page=100")), unreadable);
     const refs: Obj = {};
     for (const branch of PLANNED_BRANCHES) {
       const found = refInventory(await api(`${prefix}.refs.${branch}`, refPath(branch)), branch);
@@ -162,15 +183,10 @@ export function makeLab(env: Env) {
     const startedAt = now();
     const actions: Json[] = [];
     const unreadable: string[] = [];
-    const readable = (rec: CommandRecord): CommandRecord => {
-      if (rec.exit_code !== 0) unreadable.push(`${rec.tag} exited ${rec.exit_code}`);
-      return rec;
-    };
     const cancelWaits: WaitRecord[] = [];
     const runIds = new Set<number>(ledger.created.runs);
     for (const head of ledger.created.heads) {
-      const listed = readable(await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`)));
-      for (const entry of flattenKey(parse(listed), "workflow_runs")) runIds.add(Number(entry.id));
+      for (const entry of runsOf(await list(`cleanup.runs-for-head.${head.slice(0, 12)}`, repoPath(`actions/runs?head_sha=${head}&per_page=100`)), unreadable)) runIds.add(Number(entry.id));
     }
     const runStates: Json[] = [];
     for (const id of [...runIds].sort((a, b) => a - b)) {
@@ -186,7 +202,7 @@ export function makeLab(env: Env) {
     }
     const recordedBranches = new Set(ledger.created.branches);
     const prNumbers = new Set<number>(ledger.created.prs);
-    const open = flatten(parse(readable(await list("cleanup.open-pulls", repoPath("pulls?state=open&per_page=100"))))).map(obj);
+    const open = listItems(await list("cleanup.open-pulls", repoPath("pulls?state=open&per_page=100")), unreadable);
     for (const pull of open) if (recordedBranches.has(str(obj(pull.head).ref)) && obj(pull.base).ref === BASE_BRANCH) prNumbers.add(Number(pull.number));
     const prStates: Json[] = [];
     for (const number of [...prNumbers].sort((a, b) => a - b)) {
@@ -200,7 +216,7 @@ export function makeLab(env: Env) {
     }
     let rulesetId = ledger.created.ruleset;
     if (rulesetId === null && ledger.created.ruleset_intent) {
-      const found = flatten(parse(readable(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100"))))).map(obj).filter((entry) => entry.name === "tap-experiment");
+      const found = listItems(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100")), unreadable).filter((entry) => entry.name === "tap-experiment");
       if (found.length === 1) rulesetId = Number(found[0]!.id);
     }
     let rulesetDeleted = false;
@@ -210,8 +226,9 @@ export function makeLab(env: Env) {
         const removed = await api(`cleanup.delete-ruleset.${rulesetId}`, repoPath(`rulesets/${rulesetId}`), ["--method", "DELETE"]);
         actions.push({ action: "delete ruleset", id: rulesetId, exit_code: removed.exit_code });
       }
-      const afterList = readable(await list("cleanup.rulesets-after", repoPath("rulesets?per_page=100")));
-      rulesetDeleted = afterList.exit_code === 0 && !flatten(parse(afterList)).map(obj).some((entry) => entry.id === rulesetId);
+      const afterList = listOf(await list("cleanup.rulesets-after", repoPath("rulesets?per_page=100")));
+      if (!afterList.ok) unreadable.push(afterList.reason);
+      rulesetDeleted = afterList.ok && !afterList.value.some((entry) => entry.id === rulesetId);
     } else {
       rulesetDeleted = true;
     }

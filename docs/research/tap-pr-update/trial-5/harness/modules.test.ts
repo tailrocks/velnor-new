@@ -51,6 +51,27 @@ describe("preflight and the trial before the first write", () => {
     }
   });
 
+  for (const [list, pattern] of [
+    ["ruleset", /rulesets\?per_page=100$/],
+    ["open pull request", /pulls\?state=open/],
+  ] as const) {
+    for (const [name, answer, reason] of [
+      ["an object that is not a list", { exit_code: 0, stdout: { message: "not a list" } }, "did not return a list"],
+      ["malformed JSON", { exit_code: 0, stdout: "{not json" }, "did not return JSON"],
+    ] as const) {
+      test(`a ${list} inventory that exits 0 with ${name} fails the preflight and the trial makes no write`, async () => {
+        const responder = healthyLab([[(call) => call.kind === "list" && pattern.test(call.endpoint), answer]]);
+        const result = await makeLab(fakeEnv(responder).env).preflight();
+        expect(result.status).toBe("fail");
+        expect(result.reasons.some((entry) => entry.includes("could not be read") && entry.includes(reason))).toBe(true);
+        const trial = fakeEnv(healthyLab([[(call) => call.kind === "list" && pattern.test(call.endpoint), answer]]));
+        await makeTrial(trial.env).trial();
+        expect(trial.writes()).toEqual([]);
+        expect(trial.env.ledger.created.auto_merge_intent).toBe(false);
+      });
+    }
+  }
+
   test("an existing tap-experiment branch is a collision", async () => {
     const lab = fakeEnv(healthyLab([[endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [ref("tap-experiment")] }]]));
     const result = await makeLab(lab.env).preflight();
@@ -255,6 +276,30 @@ describe("the watchdog waits through waitFor on the injected clock", () => {
     await makeTrial(lab.env).watchdog();
     expect(lab.files.has("/state/watchdog-fired.json")).toBe(false);
     expect(lab.writes()).toEqual([]);
+  });
+
+  test("a heartbeat refreshed during the last interval of the recheck does not fire the cleanup", async () => {
+    const lab = watched(
+      (l) => l.env.fs.writeFileSync("/state/heartbeat", isoAt(T0 - 8000 * 1000)),
+      {
+        onSleep: ({ now, write }) => {
+          if (now === T0 + 120_000) write("/state/heartbeat", isoAt(now));
+          if (now > T0 + 300_000) write("/state/finished", "done");
+        },
+      },
+    );
+    await makeTrial(lab.env).watchdog();
+    expect(lab.files.has("/state/watchdog-fired.json")).toBe(false);
+    expect(lab.writes()).toEqual([]);
+  });
+
+  test("a heartbeat that is still stale on the final read fires the cleanup after the recheck bound", async () => {
+    const lab = watched(
+      (l) => l.env.fs.writeFileSync("/state/heartbeat", isoAt(T0 - 8000 * 1000)),
+      { onSleep: ({ now, write }) => (now === T0 + 120_000 ? write("/state/heartbeat", isoAt(T0 - 8000 * 1000)) : undefined) },
+    );
+    await makeTrial(lab.env).watchdog();
+    expect(lab.files.has("/state/watchdog-fired.json")).toBe(true);
   });
 
   test("a trial that finished ends the watchdog without any cleanup", async () => {
@@ -513,6 +558,19 @@ describe("cleanup recovers an unconfirmed branch only when it is at the expected
     expect(lab.writes()).toEqual([]);
     expect(cleanupOk(result)).toBe(false);
   });
+
+  for (const [name, pattern, ledgerOf] of [
+    ["the open pull request list", /pulls\?state=open/, () => emptyLedger()],
+    ["the rulesets list read after the delete", /rulesets\?per_page=100$/, () => ({ ...emptyLedger(), created: { ...emptyLedger().created, ruleset: 77 } })],
+    ["the workflow run list of a recorded head", /actions\/runs\?head_sha=/, () => ({ ...emptyLedger(), created: { ...emptyLedger().created, heads: [head] } })],
+  ] as const) {
+    test(`${name} answering exit 0 with a body that is not a list fails the cleanup`, async () => {
+      const lab = fakeEnv(healthyLab([[(call) => call.kind === "list" && pattern.test(call.endpoint), { exit_code: 0, stdout: { message: "not a list" } }]]), ledgerOf() as ReturnType<typeof emptyLedger>);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(cleanupOk(result)).toBe(false);
+      expect((result.unreadable as string[]).some((entry) => entry.includes("did not return"))).toBe(true);
+    });
+  }
 
   test("an absent branch needs no deletion", async () => {
     const lab = fakeEnv(healthyLab(), unconfirmed(head));

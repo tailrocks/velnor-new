@@ -95,7 +95,7 @@ Every wait the harness makes has one of these bounds, and an expired bound is FA
 | cancel_confirm | 120 | a cancelled or force-cancelled run reaching a terminal status during cleanup |
 | log_retrieval | 75 | the job log of a completed dispatched run showing its `RECORD` line |
 | watchdog_stale | 7200 | the harness heartbeat going stale before the watchdog starts cleanup |
-| watchdog_recheck | 120 | the second heartbeat check before the watchdog starts cleanup |
+| watchdog_recheck | 120 | the second heartbeat check before the watchdog starts cleanup; the watchdog reads the heartbeat once more after this bound and cancels or deletes nothing unless it is still stale and the trial has not finished |
 
 Every wait record is saved once, in the evidence file of the measurement that owns it: a dispatch wait in `dispatch.json`, every other wait in its measurement's file.
 

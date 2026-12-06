@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { latest, parseDispatch } from "./evaluate.ts";
-import { nextStop, recoveredProbe, watchdogProbe } from "./decisions.ts";
+import { nextStop, recoveredProbe, watchdogProbe, watchdogVerdict } from "./decisions.ts";
 import type { WatchdogState, WatchdogVerdict } from "./decisions.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
@@ -195,7 +195,7 @@ export function makeTrial(env: Env) {
         bound: "watchdog_recheck",
         probe: async () => recoveredProbe(stateOf(), WAIT_BOUNDS.watchdog_stale.seconds),
       });
-      if (recheck.wait.outcome === "expired" && !stateOf().finished) {
+      if (recheck.wait.outcome === "expired" && watchdogVerdict(stateOf(), WAIT_BOUNDS.watchdog_stale.seconds) === "stale") {
         const result = await cleanup("cleanup-watchdog");
         writeJson(join(STATE, "watchdog-fired.json"), { fired_at: now(), ok: cleanupOk(result), result: result as Json });
         writeFileSync(join(STATE, "finished"), now());
