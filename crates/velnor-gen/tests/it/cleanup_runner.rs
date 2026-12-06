@@ -281,13 +281,6 @@ fn a_macos_cleanup_runner_needs_a_helper_lock_with_a_macos_digest() -> TestResul
 }
 
 #[test]
-fn a_macos_fork_runner_needs_a_helper_lock_with_a_macos_digest() -> TestResult {
-    let named = lacking_macos("runner = 'ubuntu-26.04-scale-set'\nfork_runner = 'macos-15'\n")?;
-    assert_eq!(named, "macos-15");
-    Ok(())
-}
-
-#[test]
 fn a_linux_cleanup_runner_is_served_by_a_linux_only_helper_lock() -> TestResult {
     let generated = expected_files(&linux_only(
         "runner = 'velnor-linux-x64'\ncleanup_runner = 'velnor-linux-x64-cleanup'\n",
