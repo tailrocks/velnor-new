@@ -23,6 +23,7 @@
     {"package": "velnor-local", "changed": "actions/setup-velnor/action.yml"},
     {"package": "velnor-local", "changed": "generator/samples/helper-lock/expected/.github/workflows/ci.yml"},
     {"package": "velnor-local", "changed": "images/runner/ubuntu-26.04/Dockerfile"},
+    {"package": "velnor-release", "changed": "crates/velnor-ci/tests/it/data/homebrew/Formula/taskrock.rb"},
     {"package": "velnor-release", "changed": "mise.lock"},
     {"package": "velnor-release", "changed": "mise.toml"},
     {"package": "velnor-runner", "changed": ".config/nextest.toml"},

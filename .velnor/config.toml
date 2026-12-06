@@ -88,7 +88,7 @@ packages = ["velnor-gen"]
 complete = true
 
 [[stacks.rust.inputs]]
-globs = [".velnor/rust-metadata.json", "mise.lock", "mise.toml"]
+globs = [".velnor/rust-metadata.json", "crates/velnor-ci/tests/it/data/homebrew/Formula/**", "mise.lock", "mise.toml"]
 packages = ["velnor-release"]
 complete = true
 walks = ["."]
