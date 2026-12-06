@@ -70,6 +70,53 @@ function replace(cmds: CommandRecord[], next: CommandRecord): CommandRecord[] {
   return [...cmds.filter((entry) => entry.tag !== next.tag), next];
 }
 
+describe("an unreadable list fails the evaluator with the list named and is never an empty list", () => {
+  const unreadable = (tag: string, raw: string, exit = 0): CommandRecord => cmd(tag, null, { raw, exit });
+
+  test("strict: an unreadable check-runs or workflow-runs list fails lists_readable", () => {
+    for (const [tag, raw, exit, reason] of [
+      ["strict-b.check-runs", '{"message":"x"}', 1, "strict-b.check-runs exited 1"],
+      ["strict-b.runs", "[{}]", 0, "strict-b.runs returned a page without workflow_runs"],
+    ] as const) {
+      const predicates = evalStrict(replace(strictReceipts(), unreadable(tag, raw, exit)));
+      expect(failedNames(predicates)).toContain("lists_readable");
+      expect(predicates.lists_readable!.inputs).toEqual([reason]);
+    }
+  });
+
+  test("strict: an unreadable tip ref list fails lists_readable", () => {
+    const predicates = evalStrict(replace(strictReceipts(), unreadable("strict.tip-a", "{}", 1)));
+    expect(failedNames(predicates)).toContain("lists_readable");
+    expect(predicates.lists_readable!.inputs).toEqual(["strict.tip-a exited 1"]);
+  });
+
+  test("negative control: an unreadable runs, check-runs or jobs list fails lists_readable", () => {
+    for (const [tag, raw, exit, reason] of [
+      ["neg.runs", "[{}]", 0, "neg.runs returned a page without workflow_runs"],
+      ["neg.check-runs", "{}", 1, "neg.check-runs exited 1"],
+      ["neg.jobs-check", '{"message":"not pages"}', 0, "neg.jobs-check did not return a list of pages"],
+      ["neg.jobs-other", "[{}]", 0, "neg.jobs-other returned a page without jobs"],
+    ] as const) {
+      const predicates = evalNegative(replace(negativeReceipts(), unreadable(tag, raw, exit)), sha("d"));
+      expect(failedNames(predicates)).toContain("lists_readable");
+      expect(predicates.lists_readable!.inputs).toEqual([reason]);
+    }
+  });
+
+  test("direct push: an unreadable rule-suite listing fails lists_readable", () => {
+    const predicates = evalDirect(replace(directReceipts(), unreadable("direct.suites-app", '{"message":"x"}', 1)), 4242);
+    expect(failedNames(predicates)).toContain("lists_readable");
+    expect(failedNames(predicates)).toContain("app_rule_suite_pull_request_fail");
+    expect(predicates.lists_readable!.inputs).toEqual(["direct.suites-app exited 1"]);
+  });
+
+  test("every evaluator leaves lists_readable true when every list is readable", () => {
+    expect(evalStrict(strictReceipts()).lists_readable).toMatchObject({ value: true, inputs: [] });
+    expect(evalNegative(negativeReceipts(), sha("d")).lists_readable).toMatchObject({ value: true, inputs: [] });
+    expect(evalDirect(directReceipts(), 4242).lists_readable).toMatchObject({ value: true, inputs: [] });
+  });
+});
+
 describe("strict queue evaluator", () => {
   test("a rebuilt, merged queue passes every predicate and no opening RECORD carries a fetch_ref event", () => {
     const receipts = strictReceipts();
@@ -116,14 +163,14 @@ describe("strict queue evaluator", () => {
     for (const tag of ["strict-a.reviews", "strict-b.reviews"]) {
       for (const [exit, raw] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}'], [0, "not json"]] as const) {
         const broken = replace(strictReceipts(), cmd(tag, null, { exit, raw }));
-        expect(failedNames(evalStrict(broken))).toEqual(["no_person_update"]);
+        expect(failedNames(evalStrict(broken))).toEqual(["no_person_update", "lists_readable"]);
       }
     }
   });
 
   test("an unreadable commits listing fails the no-person-update predicate", () => {
     const broken = replace(strictReceipts(), cmd("strict-a.commits", null, { exit: 1, raw: '{"message":"Forbidden"}' }));
-    expect(failedNames(evalStrict(broken))).toEqual(["no_person_update"]);
+    expect(failedNames(evalStrict(broken))).toEqual(["no_person_update", "lists_readable"]);
   });
 
   test("a pull request that is not merged strands the queue", () => {
@@ -207,7 +254,7 @@ describe("negative-control evaluator", () => {
   test("an unreadable reviews listing means the block cannot be attributed to the code-owner rule", () => {
     for (const [exit, raw] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}']] as const) {
       const broken = replace(negativeReceipts(), cmd("neg.reviews", null, { exit, raw }));
-      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval", "lists_readable"]);
     }
   });
 
