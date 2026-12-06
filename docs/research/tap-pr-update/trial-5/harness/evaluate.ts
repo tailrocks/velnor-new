@@ -1,4 +1,4 @@
-import { BOT_EMAIL, BOT_LOGIN, SIGNOFF, flattenKey, isSha, now, obj, arr, str, same, stable } from "./lib.ts";
+import { BOT_EMAIL, BOT_LOGIN, SIGNOFF, flattenKey, isSha, now, obj, arr, parse, str, same, stable } from "./lib.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 export type Predicate = { value: boolean; evaluated_at: string; rule: string; inputs: string[] };
@@ -49,6 +49,19 @@ export function listOf(cmd: CommandRecord): Read<Obj[]> {
       if (typeof item !== "object" || item === null || Array.isArray(item)) return { ok: false, reason: `${tag} returned an entry that is not an object` };
       items.push(item);
     }
+  }
+  return { ok: true, value: items };
+}
+
+export function keyedPagesOf(cmd: CommandRecord, key: string): Read<Obj[]> {
+  if (cmd.exit_code !== 0) return { ok: false, reason: `${cmd.tag} exited ${cmd.exit_code}` };
+  const pages = parse(cmd);
+  if (!Array.isArray(pages)) return { ok: false, reason: `${cmd.tag} did not return a list of pages` };
+  const items: Obj[] = [];
+  for (const page of pages) {
+    const entries = (page as Obj | null)?.[key];
+    if (!Array.isArray(entries)) return { ok: false, reason: `${cmd.tag} returned a page without ${key}` };
+    items.push(...(entries as Obj[]));
   }
   return { ok: true, value: items };
 }

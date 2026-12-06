@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy } from "./evaluate.ts";
+import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy, keyedPagesOf } from "./evaluate.ts";
 import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
@@ -25,17 +25,10 @@ function listItems(rec: CommandRecord, unreadable: string[]): Obj[] {
 }
 
 function runsOf(rec: CommandRecord, unreadable: string[]): Obj[] {
-  const fail = (reason: string): Obj[] => (unreadable.push(`${rec.tag} ${reason}`), []);
-  if (rec.exit_code !== 0) return fail(`exited ${rec.exit_code}`);
-  const pages = parse(rec);
-  if (!Array.isArray(pages)) return fail("did not return a list of pages");
-  const runs: Obj[] = [];
-  for (const page of pages) {
-    const items = (page as Obj | null)?.workflow_runs;
-    if (!Array.isArray(items)) return fail("returned a page without workflow_runs");
-    runs.push(...(items as Obj[]));
-  }
-  return runs;
+  const read = keyedPagesOf(rec, "workflow_runs");
+  if (read.ok) return read.value;
+  unreadable.push(read.reason);
+  return [];
 }
 
 export function makeLab(env: Env) {
@@ -215,9 +208,20 @@ export function makeLab(env: Env) {
       prStates.push({ number, state: after.state as Json, merged: after.merged as Json, merged_at: after.merged_at as Json });
     }
     let rulesetId = ledger.created.ruleset;
+    let rulesetLookupFailed = false;
     if (rulesetId === null && ledger.created.ruleset_intent) {
-      const found = listItems(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100")), unreadable).filter((entry) => entry.name === "tap-experiment");
-      if (found.length === 1) rulesetId = Number(found[0]!.id);
+      const lookup = listOf(await list("cleanup.rulesets-by-name", repoPath("rulesets?per_page=100")));
+      if (!lookup.ok) {
+        unreadable.push(lookup.reason);
+        rulesetLookupFailed = true;
+      } else {
+        const found = lookup.value.filter((entry) => entry.name === "tap-experiment");
+        if (found.length === 1) rulesetId = Number(found[0]!.id);
+        if (found.length > 1) {
+          unreadable.push(`cleanup.rulesets-by-name matched ${found.length} rulesets named tap-experiment`);
+          rulesetLookupFailed = true;
+        }
+      }
     }
     let rulesetDeleted = false;
     if (rulesetId !== null) {
@@ -230,7 +234,7 @@ export function makeLab(env: Env) {
       if (!afterList.ok) unreadable.push(afterList.reason);
       rulesetDeleted = afterList.ok && !afterList.value.some((entry) => entry.id === rulesetId);
     } else {
-      rulesetDeleted = true;
+      rulesetDeleted = !rulesetLookupFailed;
     }
     const unconfirmed = arr(ledger.intents.unconfirmed_branches).map(obj);
     const recovered: string[] = [];
