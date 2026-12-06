@@ -102,26 +102,41 @@ that job as a sealed artifact and never references `private_key`.
   `actions: read`.
 - Steps, in order: checkout with `persist-credentials: false`; the helper
   setup; `velnor-ci private-token-allowed` on `merge_group`; `velnor-ci
-  app-token`; `velnor-ci fetch` with the token for every Cargo root of the
-  workflow, which revokes the token as it does today. Before the token steps it
+  app-token`; `velnor-ci fetch` with the token for the Cargo roots of the
+  consumers the plan selects only, which revokes the token as it does today:
+  each selected consumer's roots, with a grouped job's members named as
+  today's fetch names them (only the members the run selects off the default
+  branch, every member on it), from the plan's `*_mode` outputs, so an
+  unavailable dependency of an unselected root cannot fail the bundle. On a run
+  that saves the Sources cache it fetches every root, as today's second fetch
+  does. Before the token steps it
   restores the privacy-gated Sources cache of each Cargo root, with the keys and
   the privacy condition of today's restore, and the token and fetch steps carry
   `private_steps::unless_hit` over those restores: on an exact hit for every
   root it mints no token and downloads nothing, and `seal` seals the cached
   sources. The cache saves stay where they are; for `[[release_assets]]`
-  the asset fetch with a second `velnor-ci app-token` and `velnor-ci
-  fetch-assets` (no cache restore or save); then `velnor-ci sources seal`,
+  the privacy step and, per asset, today's privacy-gated cache restore (key
+  `release-asset-<sha256>`), `release-assets-check`, a second `velnor-ci
+  app-token` and `velnor-ci fetch-assets`, and the cache save when the restore
+  missed, with `release_asset_steps::token`'s skip: an exact hit for every
+  asset mints no token and makes no request, and `fetch-assets` still hashes the
+  restored file again. `seal` checks each asset's SHA-256 once more before it
+  seals. Then `velnor-ci sources seal`,
   which waits for the public keys, seals one copy to each and uploads it. There
   is no `jdx/mise-action`, no cargo wrapper and no `[[test_setup]]` step. The
   fetch uses the toolchain of the runner image, as it does today.
 - The token steps keep their conditions: no token for a fork pull request, a
   pull request opened or pushed by a bot, or a merge queue entry that
-  `private-token-allowed` did not allow. Then, with no cache hit, the job seals an
-  empty bundle to each selected job's key, and the compiling jobs take the tokenless path.
+  `private-token-allowed` did not allow. On a trusted event where the token is
+  withheld, for example a merge queue entry that `private-token-allowed` did
+  not allow, and with no cache hit, the job seals an empty bundle to each
+  selected job's key, and the compiling jobs take the tokenless path. On a fork
+  or bot pull request the gate skips the job and no bundle exists.
 
-Asset restore precedence: the open bundle wins. The asset cache restores and
-saves are removed from the compiling jobs, so `velnor-ci sources open` is the
-only source of the asset files there, and it checks their SHA-256 again.
+Asset restore precedence: the open bundle wins. `private-sources` keeps the
+privacy-gated asset cache restore and save; only the consumers drop asset
+caching, so `velnor-ci sources open` is the only source of the asset files in
+a compiling job, and it checks their SHA-256 again.
 
 ### The seal
 
@@ -167,7 +182,8 @@ sealed copies are signed, so a compiling job can trust only what
    `velnor-sources-<job id>[-<matrix key>]-<run_attempt>` with
    `retention-days: 1`. The plaintext bundle is identical for every job: no
    per-job content, so a job cannot receive more than another, and the copies
-   differ only in the key they are sealed to. When nothing was fetched it seals an empty bundle.
+   differ only in the key they are sealed to. On a trusted event where the token is withheld and nothing was fetched it
+   seals an empty bundle.
 4. A compiling job polls for its own copy, with the same backoff, for at most 15
    minutes, and downloads it. `velnor-ci sources open --from <dir>` first
    verifies the signature against the public key pinned in
@@ -232,10 +248,21 @@ same trust condition as the `private-sources` gate: the event, fork and bot
 checks (and `needs: gate` and `FROM_A_PUSH` in `release.yml`), rendered from
 one shared expression. When the condition is false, `private-sources` is
 skipped, no copy will exist, and the job must not wait for one: it skips those
-steps and takes today's tokenless path, the restores and then `cargo fetch
---locked --offline`, which can still succeed for a root with no private
-dependency. The Sources restore itself keeps its own privacy gate in both
-branches.
+steps and takes today's tokenless path, `cargo fetch --locked --offline`,
+which can still succeed for a root with no private dependency. The gate also
+needs the job to be in the recipient set, which a running consumer always is,
+because it is selected by the plan, so no separate recipient-set term is added
+to the consumer condition.
+
+The privacy-gated Sources restore passes on a push, a schedule, a manual run, a
+same-repository pull request whose author is not a bot, and a merge queue
+entry, and only while `private=true`; it skips a pull request from a fork and a
+pull request opened or pushed by a bot, the conditions that withhold the
+token. The tokenless fallback therefore restores Sources only where the
+restore's own gate passes and the trust condition failed for another reason (a
+merge queue entry that `private-token-allowed` refused, or a `release.yml` run
+not from a push); on a fork or bot pull request it restores nothing private and
+builds only what the non-private caches and the network provide.
 
 The fetch runs `cargo fetch --locked` online with the guarded
 environment of today's fetch and no token: crates.io sources come from the
@@ -245,8 +272,8 @@ Sources and not on the network fails the fetch. The fetch is not "no
 repository code": cargo reads the checkout's manifests, and `fetch_home.rs`
 vets `.cargo/config.toml` (and the other cargo config files) before cargo
 runs. Every later cargo command runs offline, as today. When the bundle is
-empty, the job takes today's tokenless path: the restores, then `cargo fetch
---locked --offline`.
+empty (a trusted event where the token was withheld), the job takes today's
+tokenless path: the restores, then `cargo fetch --locked --offline`.
 
 No job other than `private-sources` references `private_key` or
 `sources_signing_key`, and no compiling job references any secret for this
