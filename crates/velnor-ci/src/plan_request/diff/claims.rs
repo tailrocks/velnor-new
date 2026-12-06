@@ -82,7 +82,7 @@ impl<'a> Ownership<'a> {
                     let prefix = if glob == "**" {
                         Some("")
                     } else {
-                        glob.strip_suffix("/**")
+                        glob.strip_suffix("/**").filter(|prefix| !prefix.is_empty())
                     };
                     prefix.is_some_and(|prefix| {
                         !prefix.contains(['*', '?', '[', '{'])

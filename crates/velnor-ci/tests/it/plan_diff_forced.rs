@@ -17,6 +17,7 @@ const WALK: &str = "use std::path::Path;\nfn walk() -> usize {\n    let root = P
 const CHAIN: &str = "use std::path::{Path, PathBuf};\nfn root() -> Option<PathBuf> {\n    let manifest = PathBuf::from(env!(\"CARGO_MANIFEST_DIR\"));\n    manifest.parent().and_then(Path::parent).map(Path::to_path_buf)\n}\n";
 const COMPARED: &str = "fn dots(parts: &[&str]) -> usize {\n    let own = env!(\"CARGO_MANIFEST_DIR\");\n    parts.iter().filter(|part| **part == \"..\").count() + own.len()\n}\n";
 const PARENT_DIR: &str = "use std::path::Path;\nfn crates() -> usize {\n    let dir = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"..\");\n    std::fs::read_dir(dir).map(|entries| entries.count()).unwrap_or(0)\n}\n";
+const READ_DIR: &str = "fn list() -> usize {\n    std::fs::read_dir(\"../other\").map(|entries| entries.count()).unwrap_or(0)\n}\n";
 const PATH_READ: &str = "const DATA: &str = include_str!(\"../../other/data.txt\");\n";
 
 const CONFIG: &str = r#"[stacks]
@@ -82,6 +83,21 @@ packages = ["glued-base"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = ["/**"]
+packages = ["slash-base"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/other"]
+packages = ["dir-named"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/other/**"]
+packages = ["dir-tree"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = ["crates/outside-build/**"]
 packages = ["outside-build"]
 complete = true
@@ -119,7 +135,7 @@ packages = ["compared"]
 complete = true
 "#;
 
-const NAMES: [&str; 22] = [
+const NAMES: [&str; 25] = [
     "leaf",
     "other",
     "sealed",
@@ -142,6 +158,9 @@ const NAMES: [&str; 22] = [
     "glued-base",
     "outside-build",
     "custom-build",
+    "slash-base",
+    "dir-named",
+    "dir-tree",
 ];
 
 fn files() -> BTreeMap<String, String> {
@@ -210,6 +229,9 @@ fn files() -> BTreeMap<String, String> {
         ("named-base", PARENT_DIR),
         ("tree-base", PARENT_DIR),
         ("glued-base", PARENT_DIR),
+        ("slash-base", PARENT_DIR),
+        ("dir-named", READ_DIR),
+        ("dir-tree", READ_DIR),
         ("joined", JOINED_READ),
         ("joined-listed", JOINED_READ),
         ("rooted", ROOTED_READ),
@@ -315,6 +337,9 @@ fn a_rule_naming_the_walked_directory_without_its_subtree_does_not_cover_the_wal
     assert!(planned.skips("tree-base"), "{}", planned.stderr);
     assert!(!planned.skips("named-base"), "{}", planned.stderr);
     assert!(!planned.skips("glued-base"), "{}", planned.stderr);
+    assert!(!planned.skips("slash-base"), "{}", planned.stderr);
+    assert!(!planned.skips("dir-named"), "{}", planned.stderr);
+    assert!(planned.skips("dir-tree"), "{}", planned.stderr);
 }
 
 #[test]

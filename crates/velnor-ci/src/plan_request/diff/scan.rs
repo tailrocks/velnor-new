@@ -259,7 +259,13 @@ impl Scan<'_> {
         if let Some(Token::Str(body)) = self.tokens.get(at + 2)
             && body.split('/').next() == Some("..")
         {
-            self.targets.push((resolve(self.package_dir, body), false));
+            let target = match (self.tokens.get(at), resolve(self.package_dir, body)) {
+                (Some(Token::Ident(word)), ReadTarget::Path(path)) if word == "read_dir" => {
+                    ReadTarget::Walk(path)
+                }
+                (_, target) => target,
+            };
+            self.targets.push((target, false));
         }
     }
 }
