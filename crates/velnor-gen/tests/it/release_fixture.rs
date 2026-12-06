@@ -262,6 +262,16 @@ pub(crate) fn conjuncts(job: &Node) -> BTreeSet<String> {
     })
 }
 
+pub(crate) fn below_app_mint(error: &velnor_gen::GenerateError) -> bool {
+    matches!(
+        error,
+        velnor_gen::GenerateError::Rules(violations)
+            if violations.iter().all(|violation| {
+                matches!(violation.rule, velnor_render::Rule::ReleaseAppKeyHelperTooOld(_))
+            })
+    )
+}
+
 pub(crate) fn is_app_token(step: &Node) -> bool {
     step.get("run")
         .and_then(Node::text)

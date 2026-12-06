@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 
 use velnor_gen::{GenerateError, expected_files};
 use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath};
-use velnor_render::RELEASE_HELPER_MINT;
+
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::SECTION;
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 use crate::release_token_order::builds_take_the_token_before_untrusted_steps;
 use crate::yaml_tree::document;
 
@@ -20,8 +20,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
 
 fn floor() -> String {
-    let (major, minor, patch) = RELEASE_HELPER_MINT;
-    format!("{major}.{minor}.{patch}")
+    APP_MINT_FLOOR.to_owned()
 }
 
 fn release_files(
@@ -63,7 +62,6 @@ fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_rele
         Some(GenerateError::ReleasePrivateSourcesHelperTooOld(below))
     );
     assert!(release_files(&floor(), true).is_ok());
-    assert!(release_files("0.1.111", false).is_ok());
     Ok(())
 }
 

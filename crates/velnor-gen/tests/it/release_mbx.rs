@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, LOCK, TOOLS, jobs, release_view, steps, uses};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, TOOLS, jobs, release_view, steps, uses};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_family::{FAMILY, release_plz};
 use crate::yaml_tree::{Node, parse};
@@ -32,7 +32,7 @@ fn release_yml(mise: Option<&str>, config: Option<&[u8]>) -> Result<Node, Box<dy
         view.files
             .insert(RepoPath::new(".velnor/rust-ci.toml")?, bytes.to_vec());
         // `[cache] mbx` needs the helper that reads it.
-        crate::pipeline::pin_helper(&mut view, "0.1.109")?;
+        crate::pipeline::pin_helper(&mut view, APP_MINT_FLOOR)?;
     }
     let mut files = expected_release(&view)?;
     let text = files
@@ -138,7 +138,7 @@ fn a_wrapper_that_is_not_the_exact_mbx_command_never_selects_the_full_install_un
 fn family_yml() -> Result<Node, Box<dyn Error>> {
     let mut view = release_view(&[APP, TOOLS], Some(FAMILY))?;
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.85").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
     view.files.insert(
         RepoPath::new("release-plz.toml")?,
         release_plz(&APP, false).into_bytes(),

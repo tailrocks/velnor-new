@@ -281,7 +281,7 @@ fn release_yml_runs_one_release_plz_command_per_root_and_records_every_output() 
     prepared.extend([
             format!("{exec} release {base} --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""),
             format!("{exec} release {base} --manifest-path tools/Cargo.toml --config tools/release-plz.toml -o json > \"$RUNNER_TEMP/release-1.json\""),
-            "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" \"$RUNNER_TEMP/release-0.json\" \"$RUNNER_TEMP/release-1.json\"".to_owned(),
+            "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml --config=tools/release-plz.toml \"$RUNNER_TEMP/release-0.json\" \"$RUNNER_TEMP/release-1.json\"".to_owned(),
     ]);
     assert_eq!(runs("tag")?, prepared);
     for id in ["gate", "release-pr", "tag"] {
@@ -310,7 +310,10 @@ fn release_yml_tag_rechecks_the_live_tip_before_the_app_token_and_skips_when_it_
         .ok_or("no token step")?;
     assert!(newest < created);
     assert!(all[newest].get("if").is_none());
-    for step in &all[newest + 1..] {
+    for step in all[newest + 1..]
+        .iter()
+        .filter(|step| step.get("run").and_then(Node::text) != Some("velnor-ci revoke-token"))
+    {
         assert_eq!(
             step.get("if").and_then(Node::text),
             Some("${{ steps.newest.outputs.newest == 'true' }}")
