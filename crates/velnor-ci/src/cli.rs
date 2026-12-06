@@ -24,7 +24,7 @@ pub use crate::cli_args::{
     RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
-pub use crate::cli_homebrew::{HomebrewCommand, UpdateArgs};
+pub use crate::cli_homebrew::{CheckDetectedArgs, HomebrewCommand, UpdateArgs, VerifyArgs};
 pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
 pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;

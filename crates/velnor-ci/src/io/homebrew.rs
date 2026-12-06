@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod candidate;
+mod check_detected;
+mod homebrew_verify;
+mod snapshot;
 mod source;
+mod stage;
 mod verifier;
 
 use std::fmt::Write;
@@ -31,6 +35,8 @@ const CONFIG_LIMIT: u64 = 1 << 20;
 pub(super) fn run(command: HomebrewCommand) -> Result<String, CiError> {
     match command {
         HomebrewCommand::Update(args) => update(&args),
+        HomebrewCommand::Verify(args) => homebrew_verify::verify(&args),
+        HomebrewCommand::CheckDetectedVersions(args) => check_detected::check(&args),
     }
 }
 

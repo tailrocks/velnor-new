@@ -31,6 +31,7 @@ pub mod event;
 pub mod gate;
 pub mod github;
 pub mod homebrew;
+pub mod homebrew_verify;
 pub mod image_candidate;
 pub mod image_deploy;
 pub mod image_publish;

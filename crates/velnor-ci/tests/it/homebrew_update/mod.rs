@@ -9,13 +9,13 @@ mod archives_headers;
 mod cli_candidate;
 mod cli_listing;
 mod cli_run;
-mod cli_server;
+pub(crate) mod cli_server;
 mod cli_workspace;
-mod fakes;
+pub(crate) mod fakes;
 mod limits;
 mod refusals;
 mod refusals_assets;
-mod world;
+pub(crate) mod world;
 
 use self::fakes::{Call, FakeVerifier, none};
 use self::world::{COMMIT, RENDER_ORDER, World};
