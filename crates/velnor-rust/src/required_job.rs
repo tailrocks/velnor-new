@@ -85,6 +85,8 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         When::Success
         | When::NotCancelled
         | When::NotCancelledPostMerge
+        | When::NotCancelledVerifiedTools
+        | When::NotCancelledPostMergeVerifiedTools
         | When::Finalizer
         | When::FinalizerAfterProducer
         | When::SaveBase

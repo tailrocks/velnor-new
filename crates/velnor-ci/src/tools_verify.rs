@@ -8,6 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::error::CiError;
+use crate::tools_home::{Refusal, roots};
 use crate::tools_local::HOME_PATHS;
 use crate::tree_removal::remove_tree;
 
@@ -176,13 +177,12 @@ pub fn digest(home: &Path) -> Result<String, String> {
 pub fn digest_within(home: &Path, limits: &Limits) -> Result<String, String> {
     let mut spent = 0;
     let mut hasher = blake3::Hasher::new();
-    for path in HOME_PATHS {
-        let root = home.join(path);
+    let found = roots(home).map_err(|refusal| refusal.to_string())?;
+    for (path, root) in found.all().map_err(|refusal| refusal.to_string())? {
         field(&mut hasher, path.as_bytes());
-        if fs::symlink_metadata(&root).is_err() {
-            field(&mut hasher, b"absent");
-        } else {
-            entry(&mut hasher, home, &root, limits, &mut spent)?;
+        match root {
+            None => field(&mut hasher, b"absent"),
+            Some(root) => entry(&mut hasher, &found.home, &root, limits, &mut spent)?,
         }
     }
     Ok(hasher.finalize().to_hex().to_string())
@@ -247,13 +247,38 @@ fn compare(home: &Path, anchor: &Anchor<'_>) -> Result<(), Discard> {
     }
 }
 
+fn refuse_unsupported(home: &Path) -> Result<(), CiError> {
+    let found = roots(home).map_err(|refusal| CiError::new(refusal.to_string()))?;
+    match found.found.iter().find_map(|(_, located)| {
+        located
+            .as_ref()
+            .err()
+            .filter(|refusal| matches!(refusal, Refusal::Parent(_) | Refusal::Unreadable(..)))
+    }) {
+        Some(refusal) => Err(CiError::new(refusal.to_string())),
+        None => Ok(()),
+    }
+}
+
 fn discard(home: &Path) -> Result<(), CiError> {
-    for path in HOME_PATHS {
-        let root = home.join(path);
-        remove_tree(&root).map_err(|error| {
+    let Ok(found) = roots(home) else {
+        return Ok(());
+    };
+    for (_, located) in &found.found {
+        let (target, unlink) = match located {
+            Ok(Some(root)) => (root, false),
+            Err(Refusal::Leaf(link)) => (link, true),
+            _ => continue,
+        };
+        let removed = if unlink {
+            fs::remove_file(target)
+        } else {
+            remove_tree(target)
+        };
+        removed.map_err(|error| {
             CiError::new(format!(
                 "cannot discard the restored {}: {error}",
-                root.display()
+                target.display()
             ))
         })?;
     }
@@ -269,6 +294,7 @@ fn anchor_unusable(anchor: &Anchor<'_>, file: &Path) -> bool {
 }
 
 pub fn check(home: &Path, anchor: &Anchor<'_>, file: &Path) -> Result<Verdict, CiError> {
+    refuse_unsupported(home)?;
     let unusable = anchor_unusable(anchor, file);
     if HOME_PATHS
         .iter()

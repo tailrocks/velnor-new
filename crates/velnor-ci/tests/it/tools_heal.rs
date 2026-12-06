@@ -282,10 +282,7 @@ fn save_in_a_working_directory(name: &str, runner_temp: Option<&str>, marker_dir
     let event = root.join("event.json");
     fs::create_dir_all(&store).unwrap_or_else(|e| unreachable!("{e}"));
     fs::create_dir_all(home.join(".local/share/mise")).unwrap_or_else(|e| unreachable!("{e}"));
-    fs::create_dir_all(home.join(".rustup/toolchains/stable"))
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    fs::write(home.join(".rustup/toolchains/stable/rustc"), "rustc")
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    crate::tools_rust_fixture::rust_tools(&home);
     fs::write(&event, r#"{"repository":{"default_branch":"main"}}"#)
         .unwrap_or_else(|e| unreachable!("{e}"));
     let marker = root.join(marker_dir).join("velnor-tools-discarded");
