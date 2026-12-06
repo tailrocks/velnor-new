@@ -74,13 +74,21 @@ that job as a sealed artifact and never references `private_key`.
   path filter or matrix `if:`: the plan output says which jobs run, and
   `private-sources` seals only to those.
 - `runs-on` is rendered as for the plan job of the same workflow, with the
-  same fork fence. A non-ephemeral self-hosted runner is refused, see
-  "Preconditions". Permissions: `contents: read`, `pull-requests: read` and
+  same fork fence, but on hosted capacity separate from the compiling jobs. It
+  never shares a pool with them: a consumer that holds the only slot of a pool
+  while it waits for its copy would keep the producer from starting. A
+  self-hosted runner is allowed only if it is ephemeral and in a pool of its
+  own, see "Preconditions". Permissions: `contents: read`, `pull-requests: read` and
   `actions: read`.
 - Steps, in order: checkout with `persist-credentials: false`; the helper
   setup; `velnor-ci private-token-allowed` on `merge_group`; `velnor-ci
   app-token`; `velnor-ci fetch` with the token for every Cargo root of the
-  workflow, which revokes the token as it does today; for `[[release_assets]]`
+  workflow, which revokes the token as it does today. Before the token steps it
+  restores the privacy-gated Sources cache of each Cargo root, with the keys and
+  the privacy condition of today's restore, and the token and fetch steps carry
+  `private_steps::unless_hit` over those restores: on an exact hit for every
+  root it mints no token and downloads nothing, and `seal` seals the cached
+  sources. The cache saves stay where they are; for `[[release_assets]]`
   the asset fetch with a second `velnor-ci app-token` and `velnor-ci
   fetch-assets` (no cache restore or save); then `velnor-ci sources seal`,
   which waits for the public keys, seals one copy to each and uploads it. There
@@ -88,8 +96,8 @@ that job as a sealed artifact and never references `private_key`.
   fetch uses the toolchain of the runner image, as it does today.
 - The token steps keep their conditions: no token for a fork pull request, a
   pull request opened or pushed by a bot, or a merge queue entry that
-  `private-token-allowed` did not allow. Then the job seals an empty bundle to
-  each selected job's key, and the compiling jobs take the tokenless path.
+  `private-token-allowed` did not allow. Then, with no cache hit, the job seals an
+  empty bundle to each selected job's key, and the compiling jobs take the tokenless path.
 
 Asset restore precedence: the open bundle wins. The asset cache restores and
 saves are removed from the compiling jobs, so `velnor-ci sources open` is the
@@ -111,14 +119,16 @@ sealed copies are signed, so a compiling job can trust only what
    key is unique in the run. An upload to a name that exists fails the job
    (upload-artifact v4).
 2. `private-sources` takes the selected jobs from the plan output and lists
-   the run's artifacts until it has a public key for each, for at most 15
-   minutes, through the run token's artifact and jobs API (`actions: read`).
+   the run's artifacts for the public keys, for at most 15 minutes, through the run token's artifact and jobs API (`actions: read`).
    Polls back off exponentially with jitter, from 5 seconds doubling to a 60
    second ceiling. The first step of the job reads `GET /rate_limit` and fails
    fast, naming the cause, when the remaining budget cannot cover the expected
-   waits (see "Request count"). A key still missing at the deadline fails only that
-   job's copy: `private-sources` seals and uploads the others, and then fails
-   with the missing job names. A job that the plan does not select is not expected. A selected job that the
+   waits (see "Request count"). It builds the bundle once, then seals and uploads each
+   copy as soon as its key arrives, not after all keys have arrived. A consumer
+   that is waiting therefore never holds a runner that the producer needs for a
+   key that has not arrived yet. A key still missing at the deadline fails only
+   that job's copy: the others are already uploaded, and `private-sources` then
+   fails with the missing job names. A job that the plan does not select is not expected. A selected job that the
    jobs API reports as skipped, cancelled or completed without a key stops being
    waited for at once, so it cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
