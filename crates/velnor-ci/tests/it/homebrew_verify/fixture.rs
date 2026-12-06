@@ -285,7 +285,11 @@ impl Harness {
     }
 
     pub(super) fn nothing_written(&self) {
-        assert!(!self.taps().exists(), "staged under {:?}", self.taps());
+        assert!(
+            !self.taps().exists(),
+            "staged under {}",
+            self.taps().display()
+        );
         assert!(!self.record().exists(), "record written");
         assert_eq!(self.outputs(), "");
     }

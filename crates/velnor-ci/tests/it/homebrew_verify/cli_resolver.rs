@@ -28,7 +28,7 @@ const ROWS: [Row; 10] = [
             repo.write(
                 "formula_renames.json",
                 "{\"taskrock\":\"acme/tap/other\"}\n",
-            )
+            );
         },
     },
     Row {

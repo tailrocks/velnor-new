@@ -73,7 +73,7 @@ impl Shim {
     }
 }
 
-fn row(asset: &str, version_dir: &str, expected: &str, tag: Value) -> Value {
+fn row(asset: &str, version_dir: &str, expected: &str, tag: &Value) -> Value {
     json!({
         "formula": "widget",
         "asset": asset,
@@ -86,7 +86,7 @@ fn row(asset: &str, version_dir: &str, expected: &str, tag: Value) -> Value {
 #[test]
 fn cli_check_detected_passes_the_ordinary_linux_row_alone_without_a_token_or_a_hint() {
     let shim = Shim::new("ordinary");
-    let rows = json!([row(ORDINARY, "v1.2.3", "1.2.3", Value::Null)]);
+    let rows = json!([row(ORDINARY, "v1.2.3", "1.2.3", &Value::Null)]);
     let output = shim.run(&rows, false);
     assert!(output.status.success(), "{}", text(&output));
     let log = shim.log();
@@ -101,8 +101,8 @@ fn cli_check_detected_passes_the_ordinary_linux_row_alone_without_a_token_or_a_h
 fn cli_check_detected_exits_one_naming_the_dated_arm64_row() {
     let shim = Shim::new("dated");
     let rows = json!([
-        row(ORDINARY, "v1.2.3", "1.2.3", Value::Null),
-        row(DATED, "v1.2.2026", "1.2.2026", Value::Null),
+        row(ORDINARY, "v1.2.3", "1.2.3", &Value::Null),
+        row(DATED, "v1.2.2026", "1.2.2026", &Value::Null),
     ]);
     let output = shim.run(&rows, false);
     assert_eq!(output.status.code(), Some(1), "{}", text(&output));
@@ -116,7 +116,7 @@ fn cli_check_detected_exits_one_naming_the_dated_arm64_row() {
 #[test]
 fn cli_check_detected_passes_the_hint_and_fails_on_a_failed_subprocess() {
     let shim = Shim::new("hint");
-    let rows = json!([row(ORDINARY, "v1.2.3", "1.2.3", json!("1.2.3"))]);
+    let rows = json!([row(ORDINARY, "v1.2.3", "1.2.3", &json!("1.2.3"))]);
     let output = shim.run(&rows, false);
     assert!(output.status.success(), "{}", text(&output));
     assert!(shim.log().contains("tag:1.2.3\n"));

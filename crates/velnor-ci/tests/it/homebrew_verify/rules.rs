@@ -16,6 +16,9 @@ use super::fixture::{VELNOR_GEN_IDENTITY, taskrock_config, two_formula_config, w
 use crate::homebrew_update::fakes::FakeVerifier;
 use crate::homebrew_update::world::{COMMIT, TASKROCK_IDENTITY, World, sha256_hex};
 
+type Expect = fn(&HomebrewVerifyError) -> bool;
+type Case<'a> = (&'a str, &'a str, &'a str, Expect);
+
 fn change(kind: ChangeKind, path: &str) -> Change {
     Change {
         kind,
@@ -54,7 +57,7 @@ fn a_downgrade_a_same_version_edit_and_a_rerender_of_the_base_are_refused() {
     let sha = sha256_hex(&world.bodies[&world.id_of(ReleaseTarget::LinuxX64)]);
     let edited = newer.replacen(&sha, &"f".repeat(64), 1);
     let ahead = newer.replace("v0.4.1", "v0.4.2");
-    let rows: [(&str, &str, &str, fn(&HomebrewVerifyError) -> bool); 4] = [
+    let rows: [Case<'_>; 4] = [
         ("downgrade", &ahead, &newer, |error| {
             matches!(
                 error,
