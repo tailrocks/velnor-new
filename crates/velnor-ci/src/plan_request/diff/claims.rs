@@ -79,9 +79,11 @@ impl<'a> Ownership<'a> {
         self.rules.iter().any(|(rule, ids)| {
             ids.contains(id)
                 && rule.globs.iter().any(|glob| {
-                    let prefix = glob
-                        .strip_suffix("**")
-                        .map(|rest| rest.trim_end_matches('/'));
+                    let prefix = if glob == "**" {
+                        Some("")
+                    } else {
+                        glob.strip_suffix("/**")
+                    };
                     prefix.is_some_and(|prefix| {
                         !prefix.contains(['*', '?', '[', '{'])
                             && (prefix.is_empty() || owns(prefix, base))

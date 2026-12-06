@@ -16,7 +16,10 @@ pub(super) fn forced_packages(
 ) -> BTreeSet<String> {
     let mut forced: BTreeSet<String> = units
         .iter()
-        .filter(|unit| unit.build_script && !ownership.declares_complete_inputs(&unit.dir))
+        .filter(|unit| {
+            unit.build_script
+                && (unit.build_outside || !ownership.declares_complete_inputs(&unit.dir))
+        })
         .map(|unit| unit.dir.clone())
         .collect();
     let mut by_package: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();

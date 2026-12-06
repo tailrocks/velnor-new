@@ -77,6 +77,16 @@ packages = ["tree-base"]
 complete = true
 
 [[stacks.rust.inputs]]
+globs = ["crates**"]
+packages = ["glued-base"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/outside-build/**"]
+packages = ["outside-build"]
+complete = true
+
+[[stacks.rust.inputs]]
 globs = ["crates/walker/**"]
 packages = ["walker"]
 complete = true
@@ -104,7 +114,7 @@ packages = ["compared"]
 complete = true
 "#;
 
-const NAMES: [&str; 19] = [
+const NAMES: [&str; 21] = [
     "leaf",
     "other",
     "sealed",
@@ -124,6 +134,8 @@ const NAMES: [&str; 19] = [
     "compared",
     "named-base",
     "tree-base",
+    "glued-base",
+    "outside-build",
 ];
 
 fn files() -> BTreeMap<String, String> {
@@ -148,6 +160,14 @@ fn files() -> BTreeMap<String, String> {
         );
     }
     files.insert("crates/other/data.txt".to_owned(), "data\n".to_owned());
+    files.insert(
+        "crates/outside-build/Cargo.toml".to_owned(),
+        "[package]\nname = \"outside-build\"\nversion = \"0.0.0\"\nedition = \"2024\"\nbuild = \"../build-support/build.rs\"\n".to_owned(),
+    );
+    files.insert(
+        "crates/build-support/build.rs".to_owned(),
+        BENIGN_BUILD.to_owned(),
+    );
     files.insert(
         "crates/sealed/build.rs".to_owned(),
         UNBOUNDED_READ.to_owned(),
@@ -175,6 +195,7 @@ fn files() -> BTreeMap<String, String> {
         ("compared", COMPARED),
         ("named-base", PARENT_DIR),
         ("tree-base", PARENT_DIR),
+        ("glued-base", PARENT_DIR),
         ("joined", JOINED_READ),
         ("joined-listed", JOINED_READ),
         ("rooted", ROOTED_READ),
@@ -279,6 +300,14 @@ fn a_rule_naming_the_walked_directory_without_its_subtree_does_not_cover_the_wal
     let planned = plan_after_changing("named-base", "shared/config.toml");
     assert!(planned.skips("tree-base"), "{}", planned.stderr);
     assert!(!planned.skips("named-base"), "{}", planned.stderr);
+    assert!(!planned.skips("glued-base"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_build_script_outside_the_package_keeps_it_forced_under_a_complete_rule() {
+    let planned = plan_after_changing("outside-build", "crates/leaf/src/lib.rs");
+    assert!(!planned.skips("outside-build"), "{}", planned.stderr);
+    assert!(planned.skips("sealed"), "{}", planned.stderr);
 }
 
 #[test]
