@@ -46,14 +46,11 @@ fn build_command() -> Result<(String, Env), Box<dyn std::error::Error>> {
         .to_owned();
     let env = ["MISE_NO_CONFIG", "MISE_NO_ENV", "MISE_NO_HOOKS"]
         .iter()
-        .map(|name| {
-            let value = job
-                .at(&["env", name])
-                .and_then(Node::text)
-                .ok_or(format!("the job does not set {name}"))?;
-            Ok(((*name).to_owned(), value.to_owned()))
+        .filter_map(|name| {
+            let value = job.at(&["env", name]).and_then(Node::text)?;
+            Some(((*name).to_owned(), value.to_owned()))
         })
-        .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
+        .collect();
     Ok((run, env))
 }
 
@@ -92,6 +89,7 @@ fn planted_config_loaded(run: &str, env: &[(String, String)]) -> Result<bool, st
 #[test]
 fn the_rendered_cargo_step_keeps_a_command_wrapper_from_loading_the_checkout_config() -> TestResult {
     let (run, env) = build_command()?;
+    assert_eq!(env.len(), 3, "the job does not set the three variables");
     assert!(!planted_config_loaded(&run, &env)?);
     Ok(())
 }
