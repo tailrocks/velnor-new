@@ -6,7 +6,7 @@ use std::path::Path;
 use velnor_runner_host::HostError;
 
 use super::super::connect::{ConnectError, connect_with_store};
-use super::{FakeKeychain, SERVICE, connect, policy_file, request};
+use super::{FakeKeychain, INVENTORY, SERVICE, SOURCE_SHA, connect, policy_file, request};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -147,6 +147,35 @@ fn interrupted_write_after_a_failed_credential_store_keeps_the_old_policy_and_a_
         connect(&keychain, &request(&state, Some(&second)), "token-2"),
         Ok(())
     );
+    assert!(host_toml(&state)?.contains("generation = 2"));
+    Ok(())
+}
+
+#[test]
+fn connect_with_an_inventory_refuses_generation_plus_three_and_names_the_cause() -> TestResult {
+    let temp = tempfile::tempdir()?;
+    let state = temp.path().canonicalize()?;
+    let keychain = FakeKeychain::default();
+    assert_eq!(connect(&keychain, &request(&state, None), "token"), Ok(()));
+    let inventory = state.join("inventory.json");
+    std::fs::write(&inventory, INVENTORY)?;
+    let artifact = "b".repeat(64);
+    let with_generation = |generation| super::super::connect::ConnectRequest {
+        job_authority_inventory: Some(&inventory),
+        job_authority_generator_source_sha: Some(SOURCE_SHA),
+        job_authority_generator_artifact_sha256: Some(&artifact),
+        job_authority_generation: Some(generation),
+        ..request(&state, None)
+    };
+    assert_eq!(connect(&keychain, &with_generation(1), "token"), Ok(()));
+    let before = host_toml(&state)?;
+
+    assert_eq!(
+        connect(&keychain, &with_generation(4), "token-2"),
+        rotation(1, 4)
+    );
+    assert_eq!(host_toml(&state)?, before);
+    assert_eq!(connect(&keychain, &with_generation(2), "token-2"), Ok(()));
     assert!(host_toml(&state)?.contains("generation = 2"));
     Ok(())
 }
