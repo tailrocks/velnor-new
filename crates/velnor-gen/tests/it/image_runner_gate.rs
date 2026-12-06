@@ -26,6 +26,23 @@ pub(crate) fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult 
 const BELOW: [&str; 2] = ["0.1.123", "0.1.124"];
 const AT_OR_ABOVE: [&str; 2] = ["0.1.125", "0.1.200"];
 
+fn without_private_sources(text: &str) -> String {
+    let mut skipping = false;
+    let mut kept = String::new();
+    for line in text.lines() {
+        if line.starts_with("[private_sources]") {
+            skipping = true;
+        } else if skipping && (line.is_empty() || line.starts_with('[')) {
+            skipping = false;
+        }
+        if !skipping {
+            kept.push_str(line);
+            kept.push('\n');
+        }
+    }
+    kept
+}
+
 fn hosted(pin: &str) -> String {
     if AT_OR_ABOVE.contains(&pin) {
         "ubuntu-26.04".to_owned()
@@ -40,7 +57,10 @@ fn the_image_jobs_that_take_the_control_runner_follow_the_gate_at_every_pin() ->
     for pin in BELOW.into_iter().chain(AT_OR_ABOVE) {
         for sample in SAMPLES {
             let mut view = edited(sample, |text| {
-                text.replace("attestations = false\n", "attestations = false\npr_only_checks = [\"DCO\"]\n")
+                without_private_sources(&text.replace(
+                    "attestations = false\n",
+                    "attestations = false\npr_only_checks = [\"DCO\"]\n",
+                ))
             })?;
             repin(&mut view, pin)?;
             let workflow = image(&view)?;

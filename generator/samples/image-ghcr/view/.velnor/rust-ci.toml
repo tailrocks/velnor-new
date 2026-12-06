@@ -6,6 +6,8 @@ mbx_shared_store = true
 [private_sources]
 app_id = "vars.VELNOR_DEPS_APP_ID"
 private_key = "secrets.VELNOR_DEPS_APP_PRIVATE_KEY"
+environment = "private-sources"
+signing_public_key = "abababababababababababababababababababababababababababababababab"
 repositories = ["acme/shared-proto"]
 
 [[image]]

@@ -183,7 +183,7 @@ fn only_the_unused_declarations_are_named() -> TestResult {
 #[test]
 fn a_repository_cannot_be_both_private_and_public() -> TestResult {
     let both = format!(
-        "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['ACME/Shared-Lib']\n"
+        "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['ACME/Shared-Lib']\n"
     );
     let error = render(&locked(&pinned_source(), &both, "0.1.111")?)
         .err()
@@ -195,7 +195,7 @@ fn a_repository_cannot_be_both_private_and_public() -> TestResult {
         "{error}"
     );
     let apart = format!(
-        "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
+        "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/other']\n"
     );
     let outcome = render(&locked(&pinned_source(), &apart, "0.1.111")?);
     assert!(
@@ -225,7 +225,7 @@ fn the_remote_mbx_cache_follows_the_declaration() -> TestResult {
 fn the_remote_mbx_cache_is_refused_when_private_credentials_sit_beside_a_public_declaration()
 -> TestResult {
     let both = format!(
-        "{DECLARED}[cache]\nmbx_remote = \"github-actions\"\n[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
+        "{DECLARED}[cache]\nmbx_remote = \"github-actions\"\n[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/other']\n"
     );
     let refused = render(&locked(&pinned_source(), &both, "0.1.111")?)
         .err()
@@ -242,9 +242,9 @@ fn the_remote_mbx_cache_is_refused_when_private_credentials_sit_beside_a_public_
 fn private_credentials_beside_a_public_declaration_keep_the_base_caches_off_without_the_remote_cache()
 -> TestResult {
     let both = format!(
-        "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
+        "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/other']\n"
     );
-    let output = render(&locked(&pinned_source(), &both, "0.1.111")?)?;
+    let output = render(&locked(&pinned_source(), &both, "0.1.125")?)?;
     assert!(!output.saves_bases(), "{}", output.workflow);
     assert!(
         output.note("private submodule").is_some(),

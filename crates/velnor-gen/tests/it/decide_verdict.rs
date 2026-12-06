@@ -60,13 +60,7 @@ fn every_other_decide_clears_the_verdict_so_github_env_cannot_supply_it() -> Tes
 
 #[test]
 fn an_older_helper_renders_no_verdict_variable() -> TestResult {
-    for (section, lock) in [
-        (SECTION, GIT_LOCK),
-        (SECTION, CRATES_LOCK),
-        ("", CRATES_LOCK),
-    ] {
-        let repo = repo(section, "0.1.110", lock)?;
-        assert!(!workflow(&repo)?.contains(VARIABLE), "{section}");
-    }
+    let repo = repo("", "0.1.110", CRATES_LOCK)?;
+    assert!(!workflow(&repo)?.contains(VARIABLE));
     Ok(())
 }

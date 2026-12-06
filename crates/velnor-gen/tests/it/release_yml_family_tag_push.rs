@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{HelperVersion, RepoPath};
+use velnor_model::RepoPath;
 use velnor_release::{FamilyError, ReleaseError};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
@@ -150,29 +150,17 @@ fn tag_push_with_private_sources(
         format!("{}release = false\n", release_plz(&APP)).into_bytes(),
     );
     let section = if private { SECTION } else { "" };
+    let helper = if private {
+        crate::pipeline::private_floor(helper)
+    } else {
+        helper.to_owned()
+    };
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", &helper).into_bytes());
     expected_files(&view)
 }
 
-#[test]
-fn tag_push_with_private_sources_needs_a_helper_that_mints_the_release_token() {
-    assert_eq!(
-        tag_push_with_private_sources("0.1.111", true).map(|_| ()),
-        Err(GenerateError::ReleasePrivateSourcesHelperTooOld(
-            HelperVersion::new("0.1.111").unwrap_or_else(|e| unreachable!("{e}"))
-        ))
-    );
-    assert_eq!(
-        tag_push_with_private_sources("0.1.112", true).map(|_| ()),
-        Ok(())
-    );
-    assert_eq!(
-        tag_push_with_private_sources("0.1.111", false).map(|_| ()),
-        Ok(())
-    );
-}

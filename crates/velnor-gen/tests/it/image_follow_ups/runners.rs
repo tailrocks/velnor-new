@@ -31,7 +31,7 @@ fn the_polling_gate_and_the_authority_job_never_hold_a_payload_runner() -> TestR
     assert_eq!(ghcr["jobs"]["image-gate"]["runs-on"], "ubuntu-slim");
     assert_eq!(
         ghcr["jobs"]["image-cluster-svc-authority"]["runs-on"],
-        LEGACY_HOSTED
+        "ubuntu-26.04"
     );
     Ok(())
 }

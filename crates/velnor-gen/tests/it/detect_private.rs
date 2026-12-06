@@ -10,7 +10,7 @@ use crate::facts::TestResult;
 const SUGGESTION: &str = "add a [private_sources] table to .velnor/rust-ci.toml";
 
 fn with_source(source: &str, owner: Option<&str>) -> Result<RepoView, Box<dyn std::error::Error>> {
-    let mut view = pinned("0.1.88", "")?;
+    let mut view = pinned("0.1.125", "")?;
     if let Some(name) = owner {
         view.repository = RepositoryIdentity::Named(name.to_owned());
     }
@@ -108,7 +108,7 @@ fn a_repository_with_the_section_is_not_told_to_add_it() -> TestResult {
     let mut view = with_source("registry+https://registry.example.invalid/index", None)?;
     view.files.insert(
         RepoPath::new(".velnor/rust-ci.toml")?,
-        b"[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nrepositories = ['acme/lib']\n".to_vec(),
+        b"[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/lib']\n".to_vec(),
     );
     assert_eq!(suggestions(&view)?, Vec::<String>::new());
     Ok(())
@@ -116,7 +116,7 @@ fn a_repository_with_the_section_is_not_told_to_add_it() -> TestResult {
 
 #[test]
 fn a_locked_url_with_credentials_is_refused_because_the_token_cannot_replace_it() -> TestResult {
-    let section = b"[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nrepositories = ['acme/lib']\n".to_vec();
+    let section = b"[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/lib']\n".to_vec();
     for (source, refused) in [
         ("git+https://deploy@github.com/acme/lib#abc", true),
         ("git+https://deploy:hunter2@github.com/acme/lib#abc", true),

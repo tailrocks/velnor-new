@@ -1,0 +1,187 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::fs::{self, File};
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use x25519_dalek::StaticSecret;
+
+use super::api::{COPY_LIMIT, RunApi};
+use super::bundle::{extract, sha256_file, staged_path};
+use super::install::replace_database;
+use crate::cli::SourcesOpenArgs;
+use crate::error::CiError;
+use crate::handoff::{
+    JobKey, KEY_WAIT_MINUTES, PRIVATE_SOURCES_JOB, SEALED_FILE, SIGNATURE_FILE, Target, poll_delay,
+    producer_ended, signing_message,
+};
+use crate::handoff_crypto::{OpenReader, verify};
+use crate::io::release_assets_files::Entry;
+
+const RERUN_MESSAGE: &str =
+    "re-run all jobs: private-sources must run again to seal to this job's new key";
+const SIGNATURE_LENGTH: u64 = 64;
+
+struct Staging(PathBuf);
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        drop(fs::remove_dir_all(&self.0));
+    }
+}
+
+pub(super) fn run(args: &SourcesOpenArgs) -> Result<String, CiError> {
+    let temp = super::runner_temp()?;
+    let secret = super::keygen::load_private(&temp)?;
+    let entries = args
+        .asset
+        .iter()
+        .map(|text| Entry::parse(text))
+        .collect::<Result<Vec<_>, _>>()?;
+    let api = RunApi::from_env()?;
+    download_copy(&api, &args.job_key, &args.from, &temp)?;
+    verify_copy(&api, args, &args.from)?;
+    let staging = Staging(create_staging(&temp)?);
+    extract_copy(&args.from, &secret, &staging.0, &entries)?;
+    install(&staging.0, &entries)?;
+    Ok("Opened the sealed private sources\n".to_owned())
+}
+
+fn create_staging(temp: &Path) -> Result<PathBuf, CiError> {
+    use std::os::unix::fs::DirBuilderExt;
+    let path = temp.join(super::unique("velnor-open"));
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&path)
+        .map_err(|e| CiError::new(format!("cannot create {}: {e}", path.display())))?;
+    Ok(path)
+}
+
+fn download_copy(api: &RunApi, job: &JobKey, from: &Path, temp: &Path) -> Result<(), CiError> {
+    let name = job.sources_artifact(api.ctx.attempt);
+    let deadline = Instant::now() + Duration::from_secs(u64::from(KEY_WAIT_MINUTES) * 60);
+    for round in 0_u32.. {
+        if let Some(found) = find(api, &name)? {
+            return fetch_into(api, found, from, temp);
+        }
+        let ended = api
+            .jobs()?
+            .get(PRIVATE_SOURCES_JOB)
+            .and_then(producer_ended);
+        if let Some(reason) = ended {
+            return match find(api, &name)? {
+                Some(found) => fetch_into(api, found, from, temp),
+                None => Err(CiError::new(reason)),
+            };
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        std::thread::sleep(poll_delay(round, super::jitter()).min(remaining));
+    }
+    Err(CiError::new(RERUN_MESSAGE))
+}
+
+fn find(api: &RunApi, name: &str) -> Result<Option<u64>, CiError> {
+    let listing = api.artifacts(Some(name))?;
+    let mut live = listing
+        .iter()
+        .filter(|artifact| artifact.name == name && !artifact.expired);
+    match (live.next(), live.next()) {
+        (Some(only), None) => Ok(Some(only.id)),
+        (None, _) => Ok(None),
+        _ => Err(CiError::new(format!(
+            "more than one live artifact is named {name}"
+        ))),
+    }
+}
+
+fn fetch_into(api: &RunApi, id: u64, from: &Path, temp: &Path) -> Result<(), CiError> {
+    fs::create_dir_all(from)
+        .map_err(|e| CiError::new(format!("cannot create {}: {e}", from.display())))?;
+    for name in [SEALED_FILE, SIGNATURE_FILE] {
+        drop(fs::remove_file(from.join(name)));
+    }
+    let scratch = temp.join(super::unique(".velnor-copy"));
+    let archive = api.download(id, &scratch, COPY_LIMIT)?;
+    let mut zip = zip::ZipArchive::new(archive)
+        .map_err(|e| CiError::new(format!("the sealed copy is not a zip archive: {e}")))?;
+    for (name, limit) in [
+        (SEALED_FILE, COPY_LIMIT),
+        (SIGNATURE_FILE, SIGNATURE_LENGTH),
+    ] {
+        let member = zip
+            .by_name(name)
+            .map_err(|_| CiError::new(format!("the sealed copy has no {name}")))?;
+        let partial = from.join(super::unique(".partial"));
+        let copied = File::create(&partial)
+            .and_then(|mut file| std::io::copy(&mut member.take(limit + 1), &mut file))
+            .map_err(|e| CiError::new(format!("cannot extract {name}: {e}")))?;
+        if copied > limit {
+            drop(fs::remove_file(&partial));
+            return Err(CiError::new(format!("{name} is larger than {limit} bytes")));
+        }
+        fs::rename(&partial, from.join(name))
+            .map_err(|e| CiError::new(format!("cannot place {name}: {e}")))?;
+    }
+    Ok(())
+}
+
+fn verify_copy(api: &RunApi, args: &SourcesOpenArgs, from: &Path) -> Result<(), CiError> {
+    let signature = fs::read(from.join(SIGNATURE_FILE))
+        .map_err(|e| CiError::new(format!("cannot read {SIGNATURE_FILE}: {e}")))?;
+    let digest = sha256_file(&from.join(SEALED_FILE))?;
+    let digest = crate::handoff::decode_hex::<32>(&digest)
+        .ok_or_else(|| CiError::new("the sealed file has no digest"))?;
+    let message = signing_message(&args.job_key, api.ctx.run_id, api.ctx.attempt, &digest);
+    verify(&args.public_key.0, &message, &signature)
+}
+
+fn extract_copy(
+    from: &Path,
+    secret: &StaticSecret,
+    staging: &Path,
+    entries: &[Entry],
+) -> Result<(), CiError> {
+    let file = File::open(from.join(SEALED_FILE))
+        .map_err(|e| CiError::new(format!("cannot read {SEALED_FILE}: {e}")))?;
+    let mut reader = OpenReader::new(BufReader::new(file), secret)?;
+    let names: Vec<&str> = entries.iter().map(Entry::name).collect();
+    extract(&mut reader, staging, &names)?;
+    for (index, entry) in entries.iter().enumerate() {
+        let staged = staged_path(staging, &Target::Asset(index), &names);
+        if staged.is_file() {
+            entry.expect_digest(&sha256_file(&staged)?)?;
+        }
+    }
+    Ok(())
+}
+
+fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
+    let names: Vec<&str> = entries.iter().map(Entry::name).collect();
+    let root = std::env::current_dir()
+        .and_then(fs::canonicalize)
+        .map_err(|e| CiError::new(format!("cannot read the workspace directory: {e}")))?;
+    let placements = entries
+        .iter()
+        .map(|entry| entry.place(&root, false))
+        .collect::<Result<Vec<_>, _>>()?;
+    let database = staging.join("git/db");
+    if database.is_dir() {
+        replace_database(&database, &super::cargo_home()?.join("git/db"))?;
+    }
+    for (index, entry) in entries.iter().enumerate() {
+        let staged = staged_path(staging, &Target::Asset(index), &names);
+        if staged.is_file() {
+            let placement = entry.place(&root, true)?;
+            let file = File::open(&staged)
+                .map_err(|e| CiError::new(format!("cannot read {}: {e}", staged.display())))?;
+            placement.store(file, |actual| entry.expect_digest(actual))?;
+        }
+    }
+    drop(placements);
+    Ok(())
+}

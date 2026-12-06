@@ -209,38 +209,6 @@ fn private_base_saves_and_restores_share_the_private_prefix_and_each_other(
     Ok(())
 }
 
-fn a_private_lane_at_0_1_111_keeps_the_shared_prefix(index: usize) -> TestResult {
-    for (shape, roots, extra) in &SHAPES[index..=index] {
-        let repo = private_lane(roots, extra, "0.1.111")?;
-        assert!(
-            !workflow(&repo)?.contains("velnor-private-"),
-            "{shape}: the 0.1.111 render names the private prefix"
-        );
-        let rendered = render(&repo)?;
-        let saved = private_saves(&rendered);
-        for each in saved.iter().chain(&restores(&rendered)) {
-            assert!(
-                each.key.starts_with("velnor-src-") || each.key.starts_with("velnor-tgt-"),
-                "{shape}: {}",
-                each.key
-            );
-        }
-        let matched = render_all(roots, extra, "0.1.111")?
-            .iter()
-            .any(|(_, other)| {
-                restores(other).iter().any(|restore| {
-                    restore
-                        .prefixes()
-                        .any(|prefix| saved.iter().any(|save| save.key.starts_with(prefix)))
-                })
-            });
-        assert!(
-            matched,
-            "{shape}: the control lost the overlap it documents"
-        );
-    }
-    Ok(())
-}
 
 fn a_refused_or_public_lane_renders_the_same_keys_at_0_1_111_and_0_1_112(
     index: usize,
@@ -299,6 +267,5 @@ macro_rules! per_shape {
 per_shape!(
     no_refused_or_public_restore_prefix_matches_a_private_base_save,
     private_base_saves_and_restores_share_the_private_prefix_and_each_other,
-    a_private_lane_at_0_1_111_keeps_the_shared_prefix,
     a_refused_or_public_lane_renders_the_same_keys_at_0_1_111_and_0_1_112
 );

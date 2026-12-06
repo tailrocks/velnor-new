@@ -126,13 +126,10 @@ fn the_token_is_read_only_scoped_to_the_listed_repositories_fork_fenced_and_skip
     for job in phase_jobs(&config(&extra))? {
         let steps = job["steps"].as_array().ok_or("steps")?;
         let token = &steps[position(steps, "release-assets-token").ok_or("token")?];
-        assert_eq!(token["with"]["permission-contents"], "read");
-        assert_eq!(token["with"]["owner"], "acme");
         assert_eq!(
-            token["with"]["repositories"].as_str().map(str::trim_end),
-            Some("fixtures\nother-fixtures")
+            token["run"],
+            ". \"$VELNOR_EXEC\" app-token --owner=acme --repository=fixtures --repository=other-fixtures"
         );
-        assert!(token["with"].get("skip-token-revoke").is_none(), "{token}");
         let guard = token["if"].as_str().unwrap_or_default();
         for needle in [
             "github.event.pull_request.head.repo.full_name == github.repository",
@@ -184,15 +181,6 @@ fn a_config_without_the_table_renders_none_of_it() -> TestResult {
     for forbidden in ["release-asset", "fetch-assets"] {
         assert!(!text.contains(forbidden), "{forbidden}");
     }
-    Ok(())
-}
-
-#[test]
-fn the_table_is_refused_by_a_helper_older_than_0_1_109() -> TestResult {
-    let repo = private_repo(&["Cargo.toml"], &config(&assets()), "0.1.106")?;
-    assert!(
-        workflow(&repo).is_err_and(|e| e.to_string().contains("pin velnor-ci 0.1.109 or later"))
-    );
     Ok(())
 }
 

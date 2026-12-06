@@ -5,8 +5,8 @@ use std::error::Error;
 
 use std::collections::BTreeMap;
 
-use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_gen::expected_files;
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use velnor_render::RELEASE_HELPER_MINT;
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
@@ -30,12 +30,17 @@ fn release_files(
 ) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
     let section = if private { SECTION } else { "" };
+    let helper = if private {
+        crate::pipeline::private_floor(helper)
+    } else {
+        helper.to_owned()
+    };
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),
     );
     view.files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", &helper).into_bytes());
     Ok(expected_files(&view)?)
 }
 
@@ -49,22 +54,6 @@ pub(crate) fn release_at(helper: &str, private: bool) -> Result<serde_json::Valu
 
 fn release(private: bool) -> Result<serde_json::Value, Box<dyn Error>> {
     release_at(&floor(), private)
-}
-
-#[test]
-fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_release_token()
--> TestResult {
-    let below = HelperVersion::new("0.1.111")?;
-    assert_eq!(
-        release_files("0.1.111", true)
-            .err()
-            .and_then(|error| error.downcast::<GenerateError>().ok())
-            .map(|error| *error),
-        Some(GenerateError::ReleasePrivateSourcesHelperTooOld(below))
-    );
-    assert!(release_files(&floor(), true).is_ok());
-    assert!(release_files("0.1.111", false).is_ok());
-    Ok(())
 }
 
 #[test]

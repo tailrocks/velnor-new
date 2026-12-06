@@ -249,7 +249,7 @@ fn looks_private(view: &RepoView, roots: &[RustRoot]) -> Option<String> {
         .find(|(_, _, source)| crate::private_lock::github_repository(source).is_some())
     {
         return Some(format!(
-            "{lock} locks {name} from a source that looks private; to build it, add a [private_sources] table to .velnor/rust-ci.toml with app_id = 'vars.<NAME>', private_key = 'secrets.<NAME>' and repositories = ['owner/name'] (see CONFIG.md)"
+            "{lock} locks {name} from a source that looks private; to build it, add a [private_sources] table to .velnor/rust-ci.toml with app_id = 'vars.<NAME>', private_key = 'secrets.<NAME>', environment = '<NAME>', signing_public_key = '<64 hex characters>' and repositories = ['owner/name'] (see CONFIG.md)"
         ));
     }
     looking.first().map(|(lock, name, _)| {

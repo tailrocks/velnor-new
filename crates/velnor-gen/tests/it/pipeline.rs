@@ -68,11 +68,36 @@ pub(crate) fn view(roots: &[&str], config: Option<&[u8]>) -> Result<RepoView, Bo
     Ok(view)
 }
 
+const PRIVATE_KEYS_PIN: u64 = 125;
+
+fn names_private_sources(view: &RepoView) -> bool {
+    view.files
+        .get(&velnor_rust::CONFIG_PATH)
+        .is_some_and(|bytes| String::from_utf8_lossy(bytes).contains("[private_sources]"))
+}
+
+pub(crate) fn private_floor(version: &str) -> String {
+    let below = version
+        .strip_prefix("0.1.")
+        .and_then(|patch| patch.parse::<u64>().ok())
+        .is_some_and(|patch| patch < PRIVATE_KEYS_PIN);
+    if below {
+        format!("0.1.{PRIVATE_KEYS_PIN}")
+    } else {
+        version.to_owned()
+    }
+}
+
 pub(crate) fn pin_helper(view: &mut RepoView, version: &str) -> Result<(), Box<dyn Error>> {
+    let version = if names_private_sources(view) {
+        private_floor(version)
+    } else {
+        version.to_owned()
+    };
     view.files.insert(
         velnor_rust::LOCK_PATH,
         String::from_utf8(HELPER_LOCK.to_vec())?
-            .replace("0.1.81", version)
+            .replace("0.1.81", &version)
             .into_bytes(),
     );
     Ok(())

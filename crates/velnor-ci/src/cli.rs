@@ -24,6 +24,9 @@ pub use crate::cli_args::{
     RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
+pub use crate::cli_handoff::{
+    SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs,
+};
 pub use crate::cli_homebrew::{HomebrewCommand, UpdateArgs};
 pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
 pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
@@ -232,6 +235,22 @@ pub enum SourcesCommand {
         about = "Run cargo fetch --locked in each Cargo root, in order, as velnor-ci run does for one command, so the cache report sees every fetch. Refuses a missing or duplicate root before any fetch, and stops at the first failing fetch, naming its root and exiting with cargo's exit code; after the last fetch it leaves out the hooks, reflogs, remotes, branches, FETCH_HEAD and http-alternates of the saved git databases under $HOME/.cargo and exits 1 when they hold a credential or HOME is not set"
     )]
     Fetch(SourcesFetchArgs),
+    #[command(
+        about = "Run first in a job that compiles, before any step that runs repository code: generate this job's X25519 key pair, keep the private key in $RUNNER_TEMP/velnor-sources-key with mode 0600, and write only the public key to --into/public.key. Never prints the private key; a second run keeps the same key"
+    )]
+    Keygen(SourcesKeygenArgs),
+    #[command(
+        about = "Run in the private-sources job, which runs no repository code: bundle $CARGO_HOME/git/db and the --asset files once (a symbolic link under git/db fails the command), wait with exponential backoff for the public key of each --expect job through the run's artifact API, and as each key arrives encrypt a copy to it (X25519, HKDF-SHA256, AES-256-GCM in 64 KiB STREAM chunks), sign the ciphertext with the Ed25519 key in VELNOR_SOURCES_SIGNING_KEY over the domain tag, job key, run id, run attempt and ciphertext digest, write --into/velnor-sources-<job key>-<run_attempt>/ and upload it with retention-days 1. Stops waiting for a job that was skipped, cancelled or completed without a key, or whose deadline passed, and then fails naming the jobs without a copy"
+    )]
+    Seal(SourcesSealArgs),
+    #[command(
+        about = "Run in a job that compiles, after keygen: wait for at most 15 minutes for this job's sealed copy (and stop early when private-sources ended without one), download it into --from, verify its signature against --public-key and this job's key, run id and attempt before decrypting anything, decrypt it with the job's private key, check every entry, then replace $CARGO_HOME/git/db and place each --asset. A wrong key, a changed byte, a truncated file, a link, a device file, an absolute or .. path, an entry outside git/db/ and assets/<index>/ or a digest mismatch fails and leaves no file at the destinations; an empty bundle succeeds"
+    )]
+    Open(SourcesOpenArgs),
+    #[command(
+        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below 2 per minute of the longest wait (the longest timeout-minutes plus 15, at most 60 minutes) plus 18 per --expect job"
+    )]
+    Budget(SourcesBudgetArgs),
 }
 
 #[derive(Debug, Args)]
@@ -248,6 +267,11 @@ pub struct SourcesFetchArgs {
 
 #[derive(Debug, Args)]
 pub struct FetchArgs {
+    #[arg(
+        long,
+        help = "Run cargo fetch --locked online with the guarded git and cargo environment and no token and no revocation, for a job that compiles: git dependencies already in $CARGO_HOME/git/db need no network, and a missing one is fetched over https without credentials, so a private one fails. Refuses a non-empty VELNOR_PRIVATE_TOKEN"
+    )]
+    pub anonymous: bool,
     #[arg(
         long,
         required_unless_present = "manifests_env",

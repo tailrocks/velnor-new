@@ -137,7 +137,6 @@ mod io_files;
 mod io_freshness;
 mod io_generated_check_repo;
 mod io_git;
-mod io_helper_warning_cli;
 mod io_homebrew_workflow;
 mod io_identity;
 mod io_manifests;

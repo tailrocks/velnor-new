@@ -1,0 +1,131 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::path::Path;
+
+use serde::Deserialize;
+
+use super::RunContext;
+use crate::cli::SourcesBudgetArgs;
+use crate::error::CiError;
+use crate::handoff::{JobState, required_requests};
+use crate::io::artifact_api::{ArtifactApi, Bound};
+use crate::reports::Listed;
+use crate::time::parse_utc;
+
+const JOB_PAGE: usize = 100;
+const JOB_PAGES: usize = 20;
+pub(super) const COPY_LIMIT: u64 = 16 << 30;
+
+#[derive(Debug)]
+pub(super) struct RunApi {
+    api: ArtifactApi,
+    pub(super) ctx: RunContext,
+}
+
+#[derive(Deserialize)]
+struct Jobs {
+    jobs: Vec<Job>,
+}
+
+#[derive(Deserialize)]
+struct Job {
+    name: String,
+    status: String,
+    conclusion: Option<String>,
+    started_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RateLimit {
+    resources: Resources,
+}
+
+#[derive(Deserialize)]
+struct Resources {
+    core: Core,
+}
+
+#[derive(Deserialize)]
+struct Core {
+    remaining: u64,
+}
+
+fn state_of(job: &Job) -> JobState {
+    match job.status.as_str() {
+        "completed" => JobState::Finished {
+            conclusion: job
+                .conclusion
+                .clone()
+                .unwrap_or_else(|| "no conclusion".to_owned()),
+        },
+        "in_progress" => job
+            .started_at
+            .as_deref()
+            .and_then(parse_utc)
+            .map_or(JobState::Queued, |started_at| JobState::Running {
+                started_at,
+            }),
+        _ => JobState::Queued,
+    }
+}
+
+impl RunApi {
+    pub(super) fn from_env() -> Result<Self, CiError> {
+        Ok(Self {
+            api: ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::DEFAULT),
+            ctx: RunContext::from_env()?,
+        })
+    }
+
+    pub(super) fn artifacts(&self, name: Option<&str>) -> Result<Vec<Listed>, CiError> {
+        self.api.list_named(&self.ctx.repo, self.ctx.run_id, name)
+    }
+
+    pub(super) fn jobs(&self) -> Result<BTreeMap<String, JobState>, CiError> {
+        let mut states = BTreeMap::new();
+        for page in 1..=JOB_PAGES {
+            let path = format!(
+                "/repos/{}/actions/runs/{}/attempts/{}/jobs?per_page={JOB_PAGE}&page={page}",
+                self.ctx.repo, self.ctx.run_id, self.ctx.attempt
+            );
+            let parsed: Jobs = serde_json::from_slice(&self.api.json(&path)?)
+                .map_err(|e| CiError::new(format!("GET {path}: not a job listing: {e}")))?;
+            let count = parsed.jobs.len();
+            states.extend(
+                parsed
+                    .jobs
+                    .iter()
+                    .map(|job| (job.name.clone(), state_of(job))),
+            );
+            if count < JOB_PAGE {
+                break;
+            }
+        }
+        Ok(states)
+    }
+
+    pub(super) fn download(&self, id: u64, scratch: &Path, limit: u64) -> Result<File, CiError> {
+        self.api
+            .download_limited(&self.ctx.repo, id, scratch, limit)
+    }
+}
+
+pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
+    let api = ArtifactApi::new(crate::io::api_url(), crate::io::token()?, Bound::DEFAULT);
+    let limits: RateLimit = serde_json::from_slice(&api.json("/rate_limit")?)
+        .map_err(|e| CiError::new(format!("GET /rate_limit: not a rate limit: {e}")))?;
+    let remaining = limits.resources.core.remaining;
+    let needed = required_requests(&args.expect);
+    if remaining < needed {
+        return Err(CiError::new(format!(
+            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} expected jobs (2 per minute of the longest wait, at most 60 minutes, plus 18 per job); wait for the hourly reset or run fewer jobs",
+            args.expect.len()
+        )));
+    }
+    Ok(format!(
+        "{remaining} API requests remain; the hand-off needs at most {needed}\n"
+    ))
+}

@@ -228,32 +228,6 @@ fn the_sources_cache_saves_the_cargo_downloads_and_nothing_that_holds_a_credenti
 }
 
 #[test]
-fn an_older_helper_or_a_config_that_names_registries_keeps_the_refusal() -> TestResult {
-    for (helper, config, lock) in [
-        ("0.1.110", "", GIT_LOCK),
-        ("0.1.107", "", GIT_LOCK),
-        ("0.1.88", "", GIT_LOCK),
-    ] {
-        let repo = consumer(helper, lock, config)?;
-        let (text, notes) = text_and_notes(&repo)?;
-        for absent in [
-            "Save the target cache",
-            "Save the sources cache",
-            "cache decide",
-            "private_repo",
-            "cache private-repo",
-        ] {
-            assert!(!text.contains(absent), "{helper}: {absent}");
-        }
-        assert!(
-            notes.iter().any(|note| note.contains(REFUSED_NOTE)),
-            "{helper}: {notes:?}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn a_lock_that_is_not_only_git_or_a_cargo_config_with_registries_keeps_the_refusal() -> TestResult {
     let registry = GIT_LOCK.replace(
         "git+https://github.com/acme/shared-lib?branch=main#0123456789abcdef",

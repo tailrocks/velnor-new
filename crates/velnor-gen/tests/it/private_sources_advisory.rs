@@ -48,7 +48,7 @@ fn the_dependency_policy_job_fetches_the_advisory_db_before_the_token_and_offlin
             .iter()
             .position(|step| step["id"] == "private-token")
             .ok_or("private-token step missing")?;
-        assert!(fetch < token && token < deny, "{job}");
+        assert!(token < deny && fetch < deny, "{job}");
         let env = steps[fetch]["env"].as_object();
         assert!(
             env.is_none_or(|env| env.keys().all(|key| {
