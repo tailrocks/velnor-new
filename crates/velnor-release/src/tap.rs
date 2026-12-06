@@ -7,6 +7,12 @@ const TAP_PREFIX: &str = "homebrew-";
 const FOREIGN_PREFIXES: [&str; 2] = ["homebrew-", "linuxbrew-"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrewPath {
+    pub tap: String,
+    pub directory: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TapRepo {
     owner: String,
     name: String,
@@ -43,6 +49,15 @@ impl TapRepo {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    #[must_use]
+    pub fn brew_path(&self) -> BrewPath {
+        let short = self.name.strip_prefix(TAP_PREFIX).unwrap_or(&self.name);
+        BrewPath {
+            tap: format!("{}/{short}", self.owner).to_ascii_lowercase(),
+            directory: format!("{}/{}", self.owner, self.name).to_ascii_lowercase(),
+        }
     }
 
     #[must_use]
