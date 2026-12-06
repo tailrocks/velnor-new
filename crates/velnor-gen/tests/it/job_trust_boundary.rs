@@ -299,7 +299,7 @@ fn a_refusal_that_is_an_echo_argument_conditional_or_allowed_to_fail_does_not_gu
 
 #[test]
 fn an_opaque_command_in_a_token_job_counts_as_release_plz() -> TestResult {
-    let workflow = job(&[("tag", "\"\\" release --config release-plz.toml")]);
+    let workflow = job(&[("tag", "\"$BIN\" release --config release-plz.toml")]);
     assert_eq!(violations(&workflow)?, flagged());
     Ok(())
 }
