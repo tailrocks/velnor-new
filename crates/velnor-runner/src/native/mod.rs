@@ -32,6 +32,7 @@ pub(crate) fn registry(store: StoreWriter, umask: Umask) -> AdapterRegistry {
     mise::register(&mut registry, &store);
     registry.register(Box::new(checkout::Checkout {
         store: store.clone(),
+        lease: std::sync::Mutex::default(),
     }));
     registry.register(Box::new(cache::CacheAdapter::new(store, umask)));
     registry.register(Box::new(artifact::ArtifactAdapter));

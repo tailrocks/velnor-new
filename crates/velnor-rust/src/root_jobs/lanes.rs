@@ -50,6 +50,7 @@ impl RootJobs<'_> {
                 }
                 if let Some(runner) = runner {
                     job.runs_on = runner.clone();
+                    job.machine = lane.apart.then(|| runner.clone());
                 }
                 jobs.push(job);
             }

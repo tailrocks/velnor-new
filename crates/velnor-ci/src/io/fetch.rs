@@ -5,6 +5,9 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use crate::cli::FetchArgs;
 use crate::error::CiError;
 use crate::github::GitHubWrite;
@@ -30,6 +33,7 @@ const GUARDED_GIT_SETTINGS: &[(&str, &str)] = &[
     ("core.sshCommand", "ssh"),
     ("protocol.ext.allow", "never"),
     ("credential.helper", ""),
+    ("http.followRedirects", "false"),
 ];
 const COMPILER_SELECTORS: &[(&str, &str)] = &[
     ("RUSTC", "rustc"),
@@ -51,14 +55,13 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
         .filter(|token| !token.is_empty());
     let client = token
         .clone()
-        .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT));
+        .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT))
+        .transpose()?;
     let outcome = fetch_with(args, token.as_deref());
-    let revocation = client.map_or(Ok(()), |client| {
-        client
-            .and_then(|github| github.delete(REVOKE_PATH))
-            .map_err(|e| {
-                e.context("the fetch token could not be revoked; it expires within the hour")
-            })
+    let revocation = client.map_or(Ok(()), |github| {
+        github.delete(REVOKE_PATH).map_err(|e| {
+            e.context("the fetch token could not be revoked; it expires within the hour")
+        })
     });
     let scratch = outcome?;
     revocation?;
@@ -350,15 +353,18 @@ impl Trusted {
                     .map(|(name, value)| (OsString::from(name), OsString::from(value))),
             );
             environment.push(("GIT_ALLOW_PROTOCOL".into(), TOKEN_GIT_PROTOCOLS.into()));
-            let base = format!(
-                "url.https://x-access-token:{token}@{}/.insteadOf",
-                server.authority
-            );
+            let origin = format!("https://{}", server.authority);
+            let rewrite = format!("url.{origin}/.insteadOf");
+            let credential = STANDARD.encode(format!("x-access-token:{token}"));
             let mut settings: Vec<(String, String)> = server
                 .forms
                 .iter()
-                .map(|form| (base.clone(), form.clone()))
+                .map(|form| (rewrite.clone(), form.clone()))
                 .collect();
+            settings.push((
+                format!("http.{origin}/.extraheader"),
+                format!("AUTHORIZATION: basic {credential}"),
+            ));
             settings.extend(
                 GUARDED_GIT_SETTINGS
                     .iter()

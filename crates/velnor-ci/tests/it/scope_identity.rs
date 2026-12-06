@@ -38,6 +38,7 @@ fn facts() -> RepoFacts {
         rust_roots: vec![util("a"), util("b")],
         toolchain: None,
         tools: ToolPins {
+            lockfile_disabled: Vec::new(),
             configs: Vec::new(),
             locked_file: true,
             tools: BTreeMap::new(),

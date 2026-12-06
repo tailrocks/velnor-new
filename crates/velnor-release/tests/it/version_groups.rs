@@ -159,11 +159,14 @@ fn groups_in_one_root_still_may_not_share_a_tag_with_another_group_or_package() 
 fn real_files(
     release_toml: &str,
 ) -> Result<velnor_release::ReleaseFiles, Box<dyn std::error::Error>> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../release-plz.toml");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = files();
-    files
-        .release_plz_toml
-        .insert(".".to_owned(), std::fs::read_to_string(path)?);
+    files.release_plz_toml.insert(
+        ".".to_owned(),
+        std::fs::read_to_string(root.join("release-plz.toml"))?,
+    );
+    files.mise_tomls = vec![std::fs::read_to_string(root.join("mise.toml"))?];
+    files.mise_lock = std::fs::read_to_string(root.join("mise.lock"))?;
     files.release_toml = Some(release_toml.to_owned());
     Ok(files)
 }

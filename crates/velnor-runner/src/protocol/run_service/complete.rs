@@ -9,14 +9,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use super::super::error::{
-    BrokerErrorCategory, ServiceErrorKind, github_api_error_categorized, github_api_error_with,
-    service_error_kind,
+    BrokerErrorCategory, ServiceErrorKind, broker_error_category, github_api_error_categorized,
+    github_api_error_with, service_error_kind,
 };
 use super::super::http::github_json_request;
 use super::super::timeline::{TaskResult, TimelineRecordState};
 use super::{Failure, REQUEST_TIMEOUT, RunServiceClient, is_run_service_job_not_found};
 
 const ACTION: &str = "complete run-service job";
+const COMPLETE_OUTER_ATTEMPTS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompletionAcknowledgement {
@@ -139,6 +140,11 @@ pub enum RunServiceAnnotationLevel {
     Failure,
 }
 
+fn is_terminal(error: &anyhow::Error) -> bool {
+    broker_error_category(error) == Some(BrokerErrorCategory::Terminal)
+        || service_error_kind(error) == Some(ServiceErrorKind::JobNotFound)
+}
+
 impl RunServiceClient {
     pub async fn complete_job(
         &self,
@@ -147,8 +153,21 @@ impl RunServiceClient {
     ) -> Result<()> {
         let url = Self::job_url(run_service_url, "completejob")?;
         let body = serde_json::to_string(completion).context("serialize complete job request")?;
-        self.with_retries(|| self.complete_once(url.as_str(), &body))
-            .await
+        let mut outer = 1;
+        loop {
+            match self
+                .with_retries(|| self.complete_once(url.as_str(), &body))
+                .await
+            {
+                Ok(()) => return Ok(()),
+                Err(error) if is_terminal(&error) || outer >= COMPLETE_OUTER_ATTEMPTS => {
+                    return Err(error);
+                }
+                Err(_) => {}
+            }
+            tokio::time::sleep(self.delays.delay()).await;
+            outer += 1;
+        }
     }
 
     pub async fn complete_job_with_acknowledgement(

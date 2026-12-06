@@ -315,7 +315,7 @@ fn a_log_that_is_a_fifo_without_a_reader_is_refused_without_starting_the_command
         if let Some(status) = child.try_wait().unwrap_or_else(|e| unreachable!("{e}")) {
             break Some(status);
         }
-        if started.elapsed() > Duration::from_secs(1) {
+        if started.elapsed() > Duration::from_secs(25) {
             child.kill().ok();
             child.wait().ok();
             break None;

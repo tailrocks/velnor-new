@@ -32,6 +32,8 @@ mod tests_events;
 #[cfg(test)]
 mod tests_gc;
 #[cfg(test)]
+mod tests_growth;
+#[cfg(test)]
 mod tests_live;
 #[cfg(test)]
 mod tests_owner;
@@ -55,7 +57,8 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 
-use mirror::Repair;
+pub(crate) use mirror::Lease;
+use mirror::{Repair, RepairPlan};
 
 pub(crate) use facts::TrustedFacts;
 pub(crate) use git::{TREE_PROBE, git_args, isolate};
@@ -107,6 +110,7 @@ pub(crate) struct Broker {
     layout: Layout,
     repair_cap: Duration,
     fetch_cap: Duration,
+    mirror_limits: mirror::Limits,
 }
 
 impl Broker {
@@ -116,12 +120,19 @@ impl Broker {
             layout: Layout::new(root),
             repair_cap: REPAIR_CAP,
             fetch_cap: FETCH_CAP,
+            mirror_limits: mirror::Limits::default(),
         }
     }
 
     #[cfg(test)]
     fn with_repair_cap(mut self, cap: Duration) -> Self {
         self.repair_cap = cap;
+        self
+    }
+
+    #[cfg(test)]
+    fn with_mirror_limits(mut self, limits: mirror::Limits) -> Self {
+        self.mirror_limits = limits;
         self
     }
 
@@ -178,15 +189,50 @@ impl Broker {
         }
     }
 
+    async fn fetch_mirror(&self, token: Option<&str>, all_refs: bool) -> Reply {
+        let fetched = mirror::fetch(
+            &self.layout.root,
+            &self.facts,
+            token,
+            self.fetch_cap,
+            all_refs,
+            self.mirror_limits,
+        )
+        .await;
+        mirrored(fetched.map(|notices| Response::Done { notices }))
+    }
+
+    async fn repair_mirror(
+        &self,
+        token: Option<&str>,
+        window: Window,
+        failed: FailedStep,
+        all_refs: bool,
+    ) -> Reply {
+        let repaired = mirror::repair(
+            &self.layout.root,
+            &self.facts,
+            token,
+            RepairPlan {
+                window,
+                failed,
+                all_refs,
+            },
+            self.repair_cap,
+            self.mirror_limits,
+        )
+        .await;
+        mirrored(repaired.map(|repair| match repair {
+            Repair::Sound => Response::Sound,
+            Repair::Repaired(notices) => Response::Done { notices },
+        }))
+    }
+
     pub(crate) async fn handle(&self, slot: &mut Option<Session>, request: Request) -> Reply {
         match request {
-            Request::FetchMirror { token } => {
-                let token = token.as_ref().map(Token::expose);
-                mirrored(
-                    mirror::fetch(&self.layout.root, &self.facts, token, self.fetch_cap)
-                        .await
-                        .map(|notices| Response::Done { notices }),
-                )
+            Request::FetchMirror { token, all_refs } => {
+                self.fetch_mirror(token.as_ref().map(Token::expose), all_refs)
+                    .await
             }
             Request::VerifyPin { token, pin, path } => {
                 let token = token.as_ref().map(Token::expose);
@@ -207,17 +253,10 @@ impl Broker {
                 token,
                 window,
                 failed,
+                all_refs,
             } => {
-                let token = token.as_ref().map(Token::expose);
-                let cap = self.repair_cap;
-                mirrored(
-                    mirror::repair(&self.layout.root, &self.facts, token, window, failed, cap)
-                        .await
-                        .map(|repair| match repair {
-                            Repair::Sound => Response::Sound,
-                            Repair::Repaired(notices) => Response::Done { notices },
-                        }),
-                )
+                self.repair_mirror(token.as_ref().map(Token::expose), window, failed, all_refs)
+                    .await
             }
             Request::BeginCache { key, version } => {
                 if slot.is_some() {

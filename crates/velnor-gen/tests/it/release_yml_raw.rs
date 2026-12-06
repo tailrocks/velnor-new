@@ -7,7 +7,7 @@ use std::error::Error;
 use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
-use crate::release_fixture::{APP, jobs, render, render_pinned, steps};
+use crate::release_fixture::{APP, jobs, macho_pin, render, render_pinned, steps};
 use crate::release_yml_binaries::{job, runs as run_steps};
 use crate::yaml_tree::Node;
 
@@ -117,8 +117,16 @@ fn raw_format_names_the_arm_and_macos_assets() -> TestResult {
             .contains(&"cp target/aarch64-unknown-linux-gnu/release/rg rg-linux-arm64".to_owned())
     );
 
-    let mac = job(&tree, "build-app-macos-arm64")?;
-    let mac_runs = runs(mac);
+    let linux_built = runs(job(&tree, "build-app-macos-arm64")?);
+    assert!(
+        linux_built.contains(&"sha256sum rg-macos-arm64 > rg-macos-arm64.sha256".to_owned())
+    );
+    assert!(!linux_built.iter().any(|run| run.starts_with("shasum")));
+    let (_, native) = render(
+        &[APP],
+        Some("[[binaries]]\npackage = \"app\"\nbin = \"rg\"\nformat = \"raw\"\nmacos_runner = true\n"),
+    )?;
+    let mac_runs = runs(job(&native, "build-app-macos-arm64")?);
     assert!(mac_runs.contains(&"shasum -a 256 rg-macos-arm64 > rg-macos-arm64.sha256".to_owned()));
     assert!(
         mac_runs.contains(&"cp target/aarch64-apple-darwin/release/rg rg-macos-arm64".to_owned())
@@ -131,12 +139,12 @@ fn archive_format_stays_the_default_and_can_be_named() -> TestResult {
     let (default_text, _) = render_pinned(
         &[APP],
         Some("[[binaries]]\npackage = \"app\"\nbin = \"rg\"\n"),
-        "0.1.88",
+        &macho_pin(),
     )?;
     let (named_text, _) = render_pinned(
         &[APP],
         Some("[[binaries]]\npackage = \"app\"\nbin = \"rg\"\nformat = \"archive\"\n"),
-        "0.1.88",
+        &macho_pin(),
     )?;
     assert_eq!(default_text, named_text);
     assert!(default_text.contains("rg-x86_64-unknown-linux-musl.tar.gz"));
