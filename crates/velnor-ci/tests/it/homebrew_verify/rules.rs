@@ -5,9 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_ci::homebrew::UpdateError;
 use velnor_ci::homebrew_verify::{
-    Change, ChangeKind, Classification, HomebrewVerifyError, Tree, Verified, admit, check_layout,
-    check_proposal, classify, detect_rows, linux_packages, rename_keys, same_repository_head,
-    verify_formula,
+    Change, ChangeKind, Classification, HomebrewVerifyError, Tree, Verified, admit,
+    check_case_collisions, check_layout, check_proposal, classify, detect_rows, linux_packages,
+    rename_keys, same_repository_head, verify_formula,
 };
 use velnor_release::homebrew::Version;
 use velnor_release::{FormulaName, HomebrewError, ReleaseTarget, parse_config};
@@ -120,20 +120,37 @@ fn a_tag_that_moves_during_verification_is_refused() {
 }
 
 #[test]
-fn only_formula_files_and_paths_outside_the_resolver_classify() {
+fn only_allowlisted_paths_classify_and_case_variants_are_refused() {
     let refused = [
         "Formula/sub/x.rb",
         "Formula/x.txt",
         "Formula/.rb",
         "Formula/Widget.rb",
         "Formula",
+        "formula",
+        "FORMULA",
+        "formula/w.rb",
+        "FORMULA/w.rb",
         "Aliases",
         "Aliases/widget",
+        "ALIASES/widget",
         "formula_renames.json",
         "tap_migrations.json",
+        "TAP_MIGRATIONS.json",
+        "Formula_Renames.json",
         "HomebrewFormula",
         "HomebrewFormula/a.rb",
+        "homebrewformula/a.rb",
         "widget.rb",
+        "Widget.RB",
+        "cmd/x.rb",
+        "Casks/x.rb",
+        "docs/a.rb",
+        "docs/a.RB",
+        "src/Aliases/x",
+        "Readme.md",
+        ".GitHub/workflows/ci.yml",
+        ".VELNOR/homebrew.toml",
     ];
     for path in refused {
         let result = classify(&[change(ChangeKind::Added, path)]);
@@ -141,11 +158,12 @@ fn only_formula_files_and_paths_outside_the_resolver_classify() {
     }
     for path in [
         "README.md",
+        "LICENSE",
+        ".gitignore",
         "Formula/widget.rb",
         ".velnor/homebrew.toml",
         ".github/workflows/ci.yml",
-        "docs/a.rb",
-        "src/Aliases/x",
+        "docs/a.md",
     ] {
         let result = classify(&[change(ChangeKind::Modified, path)]);
         assert!(result.is_ok(), "{path}");
@@ -223,7 +241,11 @@ fn admission_follows_the_base_config_the_gates_and_the_co_change_rule() {
 fn a_layout_that_would_resolve_a_managed_name_elsewhere_is_refused() {
     let widget = name("widget");
     let none = BTreeMap::new();
-    let refused: [&[(&str, &str)]; 9] = [
+    let refused: [&[(&str, &str)]; 13] = [
+        &[("100644", "formula/a/widget.rb")],
+        &[("100644", "HOMEBREWFORMULA/widget.rb")],
+        &[("100644", "ALIASES/widget")],
+        &[("100644", "Widget.rb")],
         &[("100644", "Aliases/widget")],
         &[("100644", "Formula/a/widget.rb")],
         &[("100644", "widget.rb")],
@@ -262,6 +284,35 @@ fn a_layout_that_would_resolve_a_managed_name_elsewhere_is_refused() {
         Ok(BTreeSet::from(["widget".to_owned()]))
     );
     assert!(rename_keys("x.json", b"[1]").is_err());
+}
+
+#[test]
+fn a_tree_with_two_entries_that_differ_only_in_case_is_refused() {
+    let collisions: [&[(&str, &str)]; 4] = [
+        &[("100644", "Formula/a.rb"), ("100644", "formula/a.rb")],
+        &[("100644", "Formula/a.rb"), ("100644", "formula/b.rb")],
+        &[("100644", "README.md"), ("100644", "readme.md")],
+        &[("100644", "notes"), ("100644", "Notes/x")],
+    ];
+    for entries in collisions {
+        let result = check_case_collisions(&tree(entries));
+        assert!(
+            matches!(result, Err(HomebrewVerifyError::CaseCollision { .. })),
+            "{entries:?}"
+        );
+    }
+    let fine: [&[(&str, &str)]; 3] = [
+        &[],
+        &[("100644", "Formula/a.rb"), ("100644", "Formula/b.rb")],
+        &[
+            ("100644", "docs/a.md"),
+            ("100644", "docs/b/c.md"),
+            ("100644", "README.md"),
+        ],
+    ];
+    for entries in fine {
+        assert_eq!(check_case_collisions(&tree(entries)), Ok(()), "{entries:?}");
+    }
 }
 
 #[test]

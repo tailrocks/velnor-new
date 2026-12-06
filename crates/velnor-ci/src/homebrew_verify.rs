@@ -17,14 +17,18 @@ pub use self::change::{Change, ChangeKind, parse_changes};
 pub use self::error::HomebrewVerifyError;
 pub use self::proposal::{check_proposal, same_repository_head};
 pub use self::record::{DetectRow, detect_rows};
-pub use self::resolver::{RENAME_FILES, check_layout, is_resolver_path, rename_keys};
+use self::resolver::{FORMULA_ROOT, under};
+pub use self::resolver::{
+    check_case_collisions, check_layout, is_resolver_path, rename_file_paths, rename_keys,
+};
 pub use self::tree::{EntryKind, Tree};
 use crate::homebrew::{
     AttestationVerifier, Limits, Outcome, TapSource, UpdateError, UpdateMode, update_formula,
 };
 
-const FORMULA_ROOT: &str = "Formula";
+const FORMULA_DIRECTORY: &str = "Formula";
 const GUARDED_ROOTS: [&str; 2] = [".velnor/", ".github/"];
+const ALLOWED_FILES: [&str; 3] = ["README.md", "LICENSE", ".gitignore"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Classification {
@@ -33,18 +37,17 @@ pub struct Classification {
 }
 
 fn formula_name(path: &str) -> Result<Option<FormulaName>, HomebrewVerifyError> {
-    if path == FORMULA_ROOT {
+    if path.eq_ignore_ascii_case(FORMULA_DIRECTORY) {
         return Err(HomebrewVerifyError::NotRegularFile {
             path: path.to_owned(),
         });
     }
-    let Some(rest) = path
-        .strip_prefix(FORMULA_ROOT)
-        .and_then(|rest| rest.strip_prefix('/'))
-    else {
+    if !under(path, FORMULA_ROOT) {
         return Ok(None);
-    };
-    rest.strip_suffix(".rb")
+    }
+    path.strip_prefix(FORMULA_DIRECTORY)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .and_then(|rest| rest.strip_suffix(".rb"))
         .and_then(|name| FormulaName::parse(name).ok())
         .map(Some)
         .ok_or_else(|| HomebrewVerifyError::UnexpectedChange {
@@ -52,34 +55,49 @@ fn formula_name(path: &str) -> Result<Option<FormulaName>, HomebrewVerifyError> 
         })
 }
 
+fn allowed_elsewhere(path: &str) -> bool {
+    GUARDED_ROOTS.iter().any(|root| path.starts_with(root))
+        || ALLOWED_FILES.contains(&path)
+        || (path.starts_with("docs/") && path.to_ascii_lowercase().strip_suffix(".rb").is_none())
+}
+
 pub fn classify(changes: &[Change]) -> Result<Classification, HomebrewVerifyError> {
     let mut formulas = BTreeMap::new();
+    let mut others = Vec::new();
     for change in changes {
-        if let Some(name) = formula_name(&change.path)? {
-            formulas.insert(name, change.kind);
+        match formula_name(&change.path)? {
+            Some(name) => {
+                formulas.insert(name, change.kind);
+            }
+            None => others.push(change),
         }
     }
-    if let Some(change) = changes.iter().find(|change| is_resolver_path(&change.path)) {
-        return Err(HomebrewVerifyError::ResolverChange {
-            path: change.path.clone(),
-        });
+    let mut guarded = BTreeSet::new();
+    for change in others {
+        if is_resolver_path(&change.path) {
+            return Err(HomebrewVerifyError::ResolverChange {
+                path: change.path.clone(),
+            });
+        }
+        if !allowed_elsewhere(&change.path) {
+            return Err(HomebrewVerifyError::UnexpectedChange {
+                path: change.path.clone(),
+            });
+        }
+        if GUARDED_ROOTS
+            .iter()
+            .any(|root| change.path.starts_with(root))
+        {
+            guarded.insert(change.path.clone());
+        }
     }
-    let guarded = changes
-        .iter()
-        .filter(|change| {
-            GUARDED_ROOTS
-                .iter()
-                .any(|root| change.path.starts_with(root))
-        })
-        .map(|change| change.path.clone())
-        .collect();
     Ok(Classification { formulas, guarded })
 }
 
 impl Classification {
     pub fn check_regular(&self, tree: &Tree) -> Result<(), HomebrewVerifyError> {
         for (name, kind) in &self.formulas {
-            let path = format!("{FORMULA_ROOT}/{name}.rb");
+            let path = format!("{FORMULA_DIRECTORY}/{name}.rb");
             if *kind != ChangeKind::Deleted && tree.get(&path) != Some(EntryKind::File) {
                 return Err(HomebrewVerifyError::NotRegularFile { path });
             }

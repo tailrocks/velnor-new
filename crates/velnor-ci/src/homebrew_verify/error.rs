@@ -18,6 +18,7 @@ pub enum HomebrewVerifyError {
     Differs { name: String, tag: String },
     NothingNew { name: String, tag: String },
     ResolverChange { path: String },
+    CaseCollision { first: String, second: String },
     ResolverShadow { path: String, name: String },
     ProposalScope { head_ref: String, name: String },
     Update { name: String, error: UpdateError },
@@ -29,7 +30,7 @@ impl fmt::Display for HomebrewVerifyError {
             Self::Malformed(what) => f.write_str(what),
             Self::UnexpectedChange { path } => write!(
                 f,
-                "unexpected change {path}: only Formula/<name>.rb may change under Formula"
+                "unexpected change {path}: only Formula/<name>.rb, the tap configuration, the workflows, README.md, LICENSE, .gitignore and non-Ruby files under docs may change"
             ),
             Self::NotRegularFile { path } => write!(f, "{path} is not a regular file"),
             Self::NotUtf8 { path } => write!(f, "{path} is not UTF-8"),
@@ -58,6 +59,10 @@ impl fmt::Display for HomebrewVerifyError {
             Self::ResolverChange { path } => write!(
                 f,
                 "{path} can change which formula an install name resolves to; change it in a pull request of its own that the owner reviews outside this gate"
+            ),
+            Self::CaseCollision { first, second } => write!(
+                f,
+                "{first} and {second} differ only in case, so they are one path on a case-insensitive file system"
             ),
             Self::ResolverShadow { path, name } => write!(
                 f,

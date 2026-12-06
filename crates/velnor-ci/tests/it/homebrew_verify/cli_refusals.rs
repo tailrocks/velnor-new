@@ -4,8 +4,8 @@
 use super::cli_verified::text;
 use super::edited_newer;
 use super::fixture::{
-    CONFIG_PATH, FORMULA, Harness, Scene, WORKFLOW, base_files, gitlink, newer, older, remove,
-    symlink, taskrock_config,
+    CONFIG_PATH, FORMULA, Harness, Scene, WORKFLOW, add_blob, base_files, gitlink, newer, older,
+    remove, symlink, taskrock_config,
 };
 use crate::homebrew_update::world::World;
 use crate::io::Repo;
@@ -35,7 +35,7 @@ fn base_of(base: Base) -> Vec<(&'static str, String)> {
     }
 }
 
-const REFUSALS: [Row; 15] = [
+const REFUSALS: [Row; 19] = [
     Row {
         label: "a stray file under Formula",
         base: Base::Older,
@@ -163,6 +163,37 @@ const REFUSALS: [Row; 15] = [
         gated: "taskrock",
         expect: "taskrock",
         edit: |repo| repo.write(FORMULA, &newer()),
+    },
+    Row {
+        label: "a lower-case formula directory",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: "formula/w.rb",
+        edit: |repo| add_blob(repo, "formula/w.rb", "class W < Formula\nend\n"),
+    },
+    Row {
+        label: "a Ruby file under cmd",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: "cmd/x.rb",
+        edit: |repo| repo.write("cmd/x.rb", "puts 1\n"),
+    },
+    Row {
+        label: "a Ruby file under Casks",
+        base: Base::Older,
+        gated: "taskrock",
+        expect: "Casks/x.rb",
+        edit: |repo| repo.write("Casks/x.rb", "cask \"x\"\n"),
+    },
+    Row {
+        label: "a formula and its lower-case twin",
+        base: Base::Empty,
+        gated: "taskrock",
+        expect: "formula/a.rb",
+        edit: |repo| {
+            repo.write("Formula/a.rb", "class A < Formula\nend\n");
+            add_blob(repo, "formula/a.rb", "class A < Formula\nend\n");
+        },
     },
 ];
 

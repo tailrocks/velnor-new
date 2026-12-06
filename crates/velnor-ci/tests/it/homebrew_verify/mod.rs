@@ -116,6 +116,7 @@ fn cli_help_lists_the_new_commands_and_flags() {
     for flag in ["--gated", "--stage-taps-under", "--detect-record"] {
         assert!(verify.contains(flag), "{flag}");
     }
+    assert!(verify.contains("deferred"));
     let homebrew = help(&["homebrew", "--help"]);
     for command in ["update", "verify", "check-detected-versions"] {
         assert!(homebrew.contains(command), "{command}");

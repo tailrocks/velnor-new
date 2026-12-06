@@ -12,7 +12,7 @@ pub enum HomebrewCommand {
     )]
     Update(UpdateArgs),
     #[command(
-        about = "In a pull request check of a tap, repeat the verification and rendering of update for the tag that the url of every changed Formula/<name>.rb names, and require byte equality; refuse anything the updater would not write. Reads .velnor/homebrew.toml and the formulas from the git objects of the pull request merge commit (HEAD, its first parent is the base), never from the working tree. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_EVENT_PATH, GITHUB_OUTPUT (appends formula-<name>=changed, tap, tap_dir, linux_packages and detect_record) and VELNOR_GH_VERSION. Runs no brew. Prints no formula changed when no formula changed. Exit 1 when any check fails"
+        about = "In a pull request check of a tap, repeat the verification and rendering of update for the tag that the url of every changed Formula/<name>.rb names, and require byte equality; refuse anything the updater would not write. Reads .velnor/homebrew.toml and the formulas from the git objects of the pull request merge commit (HEAD, its first parent is the base), never from the working tree. Reads GITHUB_TOKEN, GITHUB_REPOSITORY (the tap), GITHUB_API_URL, GITHUB_EVENT_PATH, GITHUB_OUTPUT (appends formula-<name>=changed, tap, tap_dir, linux_packages and detect_record) and VELNOR_GH_VERSION. Runs no brew. Preview formulas are deferred: a changed formula of the preview channel is refused until they are supported. Prints no formula changed when no formula changed. Exit 1 when any check fails"
     )]
     Verify(VerifyArgs),
     #[command(

@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use crate::homebrew_update::cli_server::{
     GH_VERSION, Routes, SHIM, Server, TOKEN, add_world, start,
@@ -87,6 +88,32 @@ pub(super) fn symlink(repo: &Repo, target: &str, path: &str) {
         fs::remove_file(&full).unwrap_or_else(|e| unreachable!("{e}"));
     }
     repo.link(target, path);
+}
+
+pub(super) fn add_blob(repo: &Repo, path: &str, text: &str) {
+    let mut hash = Command::new("git")
+        .arg("-C")
+        .arg(repo.root())
+        .args(["hash-object", "-w", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    hash.stdin
+        .take()
+        .unwrap_or_else(|| unreachable!("stdin"))
+        .write_all(text.as_bytes())
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let output = hash
+        .wait_with_output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let sha = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    repo.git(&[
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        &format!("100644,{sha},{path}"),
+    ]);
 }
 
 pub(super) fn gitlink(repo: &Repo, path: &str) {

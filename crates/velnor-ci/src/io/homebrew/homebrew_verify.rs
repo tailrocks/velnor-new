@@ -17,9 +17,9 @@ use super::{CONFIG_LIMIT, Environment, environment};
 use crate::cli::VerifyArgs;
 use crate::error::CiError;
 use crate::homebrew_verify::{
-    Change, ChangeKind, Classification, EntryKind, HomebrewVerifyError, RENAME_FILES, Tree,
-    Verified, admit, check_layout, check_proposal, classify, detect_rows, linux_packages,
-    rename_keys, same_repository_head, verify_formula,
+    Change, ChangeKind, Classification, EntryKind, HomebrewVerifyError, Tree, Verified, admit,
+    check_case_collisions, check_layout, check_proposal, classify, detect_rows, linux_packages,
+    rename_file_paths, rename_keys, same_repository_head, verify_formula,
 };
 use crate::io::http::{DEFAULT_TIMEOUT, HttpGitHub};
 use crate::io::{append_outputs, current_dir, open_regular, read_limited};
@@ -62,6 +62,7 @@ fn guard(changes: &[Change], tree: &Tree, repository: &str) -> Result<Classifica
     classification
         .check_regular(tree)
         .map_err(|error| failure(&error))?;
+    check_case_collisions(tree).map_err(|error| failure(&error))?;
     Ok(classification)
 }
 
@@ -82,7 +83,7 @@ fn check_resolvers(
     config: &HomebrewConfig,
 ) -> Result<(), CiError> {
     let mut keys = BTreeMap::new();
-    for path in RENAME_FILES {
+    for path in rename_file_paths(tree) {
         if matches!(
             tree.get(path),
             Some(EntryKind::File | EntryKind::Executable)

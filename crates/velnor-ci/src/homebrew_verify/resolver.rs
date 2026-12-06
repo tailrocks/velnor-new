@@ -8,22 +8,32 @@ use velnor_release::FormulaName;
 use super::error::HomebrewVerifyError;
 use super::tree::{EntryKind, Tree};
 
-pub const RENAME_FILES: [&str; 2] = ["formula_renames.json", "tap_migrations.json"];
-const FORMULA_ROOT: &str = "Formula";
-const ALIAS_ROOT: &str = "Aliases";
-const LEGACY_ROOT: &str = "HomebrewFormula";
+const RENAME_FILES: [&str; 2] = ["formula_renames.json", "tap_migrations.json"];
+const ALIAS_ROOT: &str = "aliases";
+const LEGACY_ROOT: &str = "homebrewformula";
+pub(super) const FORMULA_ROOT: &str = "formula";
 
-fn under(path: &str, root: &str) -> bool {
-    path.strip_prefix(root)
+pub(super) fn under(path: &str, root: &str) -> bool {
+    path.to_ascii_lowercase()
+        .strip_prefix(root)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 #[must_use]
 pub fn is_resolver_path(path: &str) -> bool {
-    RENAME_FILES.contains(&path)
+    let folded = path.to_ascii_lowercase();
+    RENAME_FILES.contains(&folded.as_str())
         || under(path, ALIAS_ROOT)
         || under(path, LEGACY_ROOT)
-        || (!path.contains('/') && path.strip_suffix(".rb").is_some())
+        || (!folded.contains('/') && folded.strip_suffix(".rb").is_some())
+}
+
+#[must_use]
+pub fn rename_file_paths(tree: &Tree) -> Vec<&str> {
+    tree.entries()
+        .map(|(path, _)| path)
+        .filter(|path| RENAME_FILES.contains(&path.to_ascii_lowercase().as_str()))
+        .collect()
 }
 
 fn shadow(path: &str, name: &FormulaName) -> HomebrewVerifyError {
@@ -34,12 +44,15 @@ fn shadow(path: &str, name: &FormulaName) -> HomebrewVerifyError {
 }
 
 fn shadows(path: &str, name: &FormulaName) -> bool {
-    if path == format!("{ALIAS_ROOT}/{name}") {
+    let folded = path.to_ascii_lowercase();
+    if folded == format!("{ALIAS_ROOT}/{name}") {
         return true;
     }
     let file = format!("{name}.rb");
-    let searched = !path.contains('/') || under(path, FORMULA_ROOT) || under(path, LEGACY_ROOT);
-    searched && path.rsplit('/').next() == Some(file.as_str()) && path != format!("Formula/{file}")
+    let searched = !folded.contains('/') || under(path, FORMULA_ROOT) || under(path, LEGACY_ROOT);
+    searched
+        && folded.rsplit('/').next() == Some(file.as_str())
+        && path != format!("Formula/{file}")
 }
 
 pub fn rename_keys(path: &str, bytes: &[u8]) -> Result<BTreeSet<String>, HomebrewVerifyError> {
@@ -68,6 +81,28 @@ pub fn check_layout(
         }
         if let Some((path, _)) = keys.iter().find(|(_, set)| set.contains(name.as_str())) {
             return Err(shadow(path, name));
+        }
+    }
+    Ok(())
+}
+
+pub fn check_case_collisions(tree: &Tree) -> Result<(), HomebrewVerifyError> {
+    let mut seen: BTreeMap<String, &str> = BTreeMap::new();
+    for (path, _) in tree.entries() {
+        let prefixes = path
+            .match_indices('/')
+            .map(|(index, _)| &path[..index])
+            .chain(std::iter::once(path));
+        for original in prefixes {
+            let known = *seen
+                .entry(original.to_ascii_lowercase())
+                .or_insert(original);
+            if known != original {
+                return Err(HomebrewVerifyError::CaseCollision {
+                    first: known.to_owned(),
+                    second: original.to_owned(),
+                });
+            }
         }
     }
     Ok(())
