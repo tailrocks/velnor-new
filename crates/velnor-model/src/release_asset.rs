@@ -15,15 +15,25 @@ pub struct ReleaseAsset {
     pub dest: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetCache {
+    Private,
+    Off,
+}
+
 /// The steps of the release asset phase of a job; every step knows all the assets of the job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReleaseAssetPart {
     /// Restore the cache entry of the asset at this index.
     Restore(usize),
     /// Merge queue only: decide whether the queue entry may get a token.
-    Check,
+    Check(AssetCache),
     /// The read-only App token for the repositories of the assets.
-    Token(crate::repo::PrivateSources, crate::repo::TokenMint),
+    Token(
+        crate::repo::PrivateSources,
+        crate::repo::TokenMint,
+        AssetCache,
+    ),
     /// Download, verify and revoke, or verify the restored files.
     Fetch,
     /// Save the verified asset at this index.
