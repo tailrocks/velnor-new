@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "generator_source_sha": "4652dfef59d5f2a3e2a8e963067e4df98aa0bafd",
-  "inventory_sha256": "d2778ed97c334f7bfc27244cff59313e1d0d2fc9bba0a267457ac36a27969477",
+  "inventory_sha256": "6d3b0fe880c6b206795c36c5edaa5f3b5fa5ed6955ca5610728c9f5675de9396",
   "workflows": [
     {
       "path": ".github/workflows/ci.yml",
-      "content_sha256": "c1c3646a67b5f83c8b60f4b29a529b90f5f21ead25906afcae154a826ac12836",
+      "content_sha256": "58308c3e47eca48103a3f3104c2dd2f53138cb01e5acf811faadd804b80f61c5",
       "calls": [],
       "jobs": [
         {
@@ -50,6 +50,7 @@
             "lint-generated-check",
             "policy",
             "rust",
+            "rust-lane-local-mode",
             "rust-trim"
           ]
         },
@@ -428,6 +429,7 @@
             "lint-validate-hk",
             "policy",
             "rust",
+            "rust-lane-local-mode",
             "rust-plan"
           ]
         },
@@ -513,6 +515,48 @@
           "concurrency": null,
           "needs": [
             "required",
+            "rust-plan"
+          ]
+        },
+        {
+          "root_path": ".github/workflows/ci.yml",
+          "workflow_path": ".github/workflows/ci.yml",
+          "job_key": "rust-lane-local-mode",
+          "role": "verification",
+          "contexts": [
+            {
+              "event": "pull_request",
+              "branch_filters": [],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "push",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            },
+            {
+              "event": "merge_group",
+              "branch_filters": [
+                "main"
+              ],
+              "tag_filters": [],
+              "pull_request_base_branches": []
+            }
+          ],
+          "permissions_declared": true,
+          "permissions": {
+            "actions": "read",
+            "contents": "read"
+          },
+          "secrets": [],
+          "environments": [],
+          "condition_sha256": null,
+          "concurrency": null,
+          "needs": [
             "rust-plan"
           ]
         },
