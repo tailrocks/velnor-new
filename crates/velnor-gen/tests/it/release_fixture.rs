@@ -55,6 +55,18 @@ pub(crate) const SPACED: Root = Root {
     publishes: false,
 };
 
+pub(crate) const ISOLATED: &str = "mise --no-config --no-env --no-hooks";
+pub(crate) const MBX_REQUESTS: &str = "'rust[mr_boxington=true]@1.99.1' 'mr-boxington@v1.30.0'";
+pub(crate) const ZIGBUILD_REQUESTS: &str = "'rust[mr_boxington=true]@1.99.1' 'mr-boxington@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1'";
+
+pub(crate) fn installed(requests: &str) -> String {
+    format!("{ISOLATED} install {requests}")
+}
+
+pub(crate) fn executed(requests: &str, command: &str) -> String {
+    format!("{ISOLATED} exec {requests} -- {command}")
+}
+
 pub(crate) fn dashed() -> Result<(String, Node), Box<dyn Error>> {
     render(&[DASHED], Some("[[binaries]]\npackage = \"my-app\"\n"))
 }
