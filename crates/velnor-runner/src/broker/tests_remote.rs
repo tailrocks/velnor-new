@@ -22,6 +22,7 @@ use super::{
     Broker, BrokerClient, CacheUpload, RemoteError, StoreWriter, TrustedFacts, mirror_path, serve,
 };
 
+mod abandon;
 mod oversize;
 mod upstream;
 

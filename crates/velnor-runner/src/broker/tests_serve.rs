@@ -277,26 +277,30 @@ fn frames_round_trip_and_enforce_the_size_bounds() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_descriptor_attached_by_the_peer_is_discarded() -> Result<()> {
+async fn a_descriptor_trickled_with_a_frame_ends_the_connection() -> Result<()> {
     let fixture = Fixture::new()?;
     let (mut raw, server) = Raw::open(&fixture).await?;
-    let (reader, pipe) = std::io::pipe()?;
     let frame = encode(&Request::AbortCache)?;
-    let sent = raw
-        .stream
-        .async_io(Interest::WRITABLE, || pass(&raw.stream, &frame, &pipe))
-        .await?;
-    assert_eq!(sent, frame.len());
-    drop(pipe);
-    assert_eq!(raw.answer().await?, done());
-    assert!(closed(&reader).await?, "the server kept the descriptor");
-    raw.request(&Request::AbortCache).await?;
-    assert_eq!(raw.answer().await?, done());
-    drop(raw);
-    returned(server).await?;
-    assert!(
-        closed(&reader).await?,
-        "the server kept the descriptor after the connection ended"
-    );
+    raw.bytes(&frame[..4]).await?;
+    let mut readers = Vec::new();
+    for fragment in frame[4..].chunks(2) {
+        let (reader, pipe) = std::io::pipe()?;
+        let sent = raw
+            .stream
+            .async_io(Interest::WRITABLE, || pass(&raw.stream, fragment, &pipe))
+            .await;
+        readers.push(reader);
+        if sent.is_err() {
+            break;
+        }
+    }
+    let outcome = bounded("serve to end", server).await?;
+    assert!(outcome.is_err(), "{outcome:?}");
+    for reader in &readers {
+        assert!(closed(reader).await?, "the server kept a descriptor");
+    }
+    let mut byte = [0_u8; 1];
+    let read = bounded("the end of the stream", raw.stream.read(&mut byte)).await;
+    assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
     Ok(())
 }

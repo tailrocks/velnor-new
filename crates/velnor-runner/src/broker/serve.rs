@@ -39,9 +39,9 @@ fn ended(error: RemoteError) -> io::Result<Incoming> {
 }
 
 async fn read_frame(stream: &UnixStream) -> io::Result<Incoming> {
-    let mut discarded = Vec::new();
+    let mut none = Vec::new();
     let mut prefix = [0_u8; 4];
-    if let Err(error) = fill(stream, &mut prefix, &mut discarded).await {
+    if let Err(error) = fill(stream, &mut prefix, &mut none, 0).await {
         return ended(error);
     }
     let length = usize::try_from(u32::from_be_bytes(prefix)).unwrap_or(usize::MAX);
@@ -49,9 +49,22 @@ async fn read_frame(stream: &UnixStream) -> io::Result<Incoming> {
         return Ok(Incoming::Refused);
     }
     let mut body = vec![0_u8; length];
-    match fill(stream, &mut body, &mut discarded).await {
+    match fill(stream, &mut body, &mut none, 0).await {
         Ok(()) => Ok(Incoming::Body(body)),
         Err(error) => ended(error),
+    }
+}
+
+async fn gone(stream: &UnixStream) {
+    let mut byte = [0_u8; 1];
+    loop {
+        if stream.readable().await.is_err() {
+            return;
+        }
+        match stream.try_read(&mut byte) {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+            _ => return,
+        }
     }
 }
 
@@ -101,7 +114,10 @@ pub(crate) async fn serve(socket: OwnedFd, broker: &Broker) -> io::Result<()> {
                 return Ok(());
             }
             Incoming::Body(body) => match decode::<Request>(&body) {
-                Ok(request) => broker.handle(&mut slot, request).await,
+                Ok(request) => tokio::select! {
+                    reply = broker.handle(&mut slot, request) => reply,
+                    () = gone(&stream) => return Ok(()),
+                },
                 Err(_) => failed(NOT_A_REQUEST),
             },
         };

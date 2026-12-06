@@ -86,12 +86,16 @@ pub(super) async fn fill(
     stream: &UnixStream,
     buffer: &mut [u8],
     descriptors: &mut Vec<OwnedFd>,
+    allowed: usize,
 ) -> Result<(), RemoteError> {
     let mut filled = 0;
     while filled < buffer.len() {
         let (count, mut received) = receive(stream, &mut buffer[filled..]).await?;
         if count == 0 {
             return Err(RemoteError::Closed);
+        }
+        if descriptors.len() + received.len() > allowed {
+            return Err(RemoteError::Unexpected("descriptor"));
         }
         descriptors.append(&mut received);
         filled += count;
@@ -104,13 +108,13 @@ pub(super) async fn read_reply(
 ) -> Result<(Response, Vec<OwnedFd>), RemoteError> {
     let mut descriptors = Vec::new();
     let mut prefix = [0_u8; 4];
-    fill(stream, &mut prefix, &mut descriptors).await?;
+    fill(stream, &mut prefix, &mut descriptors, 1).await?;
     let length = usize::try_from(u32::from_be_bytes(prefix)).unwrap_or(usize::MAX);
     if !(1..=MAX_FRAME).contains(&length) {
         return Err(FrameError::Size.into());
     }
     let mut body = vec![0_u8; length];
-    fill(stream, &mut body, &mut descriptors).await?;
+    fill(stream, &mut body, &mut descriptors, 1).await?;
     Ok((decode(&body)?, descriptors))
 }
 
@@ -189,12 +193,23 @@ impl BrokerClient {
     pub(crate) async fn call(&self, request: Request) -> Result<Reply, RemoteError> {
         let frame = encode(&request)?;
         let begins = matches!(request, Request::BeginCache { .. });
+        let seals = matches!(request, Request::SealCache { .. });
         let shared = self.shared.clone();
-        let (answer, answered) = oneshot::channel();
+        let (mut answer, answered) = oneshot::channel();
         tokio::spawn(async move {
             let mut stream = shared.link.lock().await;
             settle(&shared, &mut stream).await;
-            let reply = exchange(&mut stream, &frame, begins).await;
+            let reply = if seals {
+                tokio::select! {
+                    reply = exchange(&mut stream, &frame, begins) => reply,
+                    () = answer.closed() => {
+                        let _ = shutdown(&*stream, Shutdown::Both);
+                        Err(RemoteError::Closed)
+                    }
+                }
+            } else {
+                exchange(&mut stream, &frame, begins).await
+            };
             let holds_upload = matches!(&reply, Ok(Reply { pipe: Some(_), .. }));
             let (received, received_rx) = oneshot::channel::<()>();
             let delivered = answer.send((reply, received)).is_ok();
