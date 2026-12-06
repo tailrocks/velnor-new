@@ -43,10 +43,17 @@ fn in_another_directory(step: &Value, job: &Value, workflow: &Value) -> bool {
         || !workflow["defaults"]["run"]["working-directory"].is_null()
 }
 
-fn runs_unrefused_release_plz(step: &Value, refused: &[String], moved: bool) -> bool {
+fn runs_unrefused_release_plz(step: &Value, refused: &[(String, Value)], moved: bool) -> bool {
     release_plz_configs(step["run"].as_str().unwrap_or_default())
         .iter()
-        .any(|config| moved || config.as_ref().is_none_or(|path| !refused.contains(path)))
+        .any(|config| {
+            moved
+                || config.as_ref().is_none_or(|path| {
+                    !refused.iter().any(|(refused_path, condition)| {
+                        refused_path == path && (condition.is_null() || *condition == step["if"])
+                    })
+                })
+        })
 }
 
 fn needs_a_clean_job(step: &Value, inherited: &str) -> Option<&'static str> {
@@ -71,7 +78,7 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
         let inherited = format!("{workflow_env}{}", text(&job["env"]));
         let mut executed = false;
-        let mut refused: Vec<String> = Vec::new();
+        let mut refused: Vec<(String, Value)> = Vec::new();
         for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
             let moved = in_another_directory(step, job, &parsed);
             let runs_code =
@@ -82,9 +89,13 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
             executed |= runs_code;
-            let unconditional = step["continue-on-error"].is_null() && step["if"].is_null();
-            if !moved && unconditional {
-                refused.extend(refused_configs(step["run"].as_str().unwrap_or_default()));
+            if !moved && step["continue-on-error"].is_null() {
+                let condition = step["if"].clone();
+                refused.extend(
+                    refused_configs(step["run"].as_str().unwrap_or_default())
+                        .into_iter()
+                        .map(|path| (path, condition.clone())),
+                );
             }
         }
     }

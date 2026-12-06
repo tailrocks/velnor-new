@@ -20,9 +20,10 @@ fn a_tag_template_without_a_version_is_refused() -> TestResult {
 
 #[test]
 fn a_tag_template_without_a_version_is_refused_on_an_unreleased_package() -> TestResult {
+    let from = "[[package]]\nname = \"app\"\n";
     let to =
-        "[workspace]\n\n[[package]]\nname = \"tool\"\nrelease = false\ngit_tag_name = \"tool\"\n";
-    let error = plz_refusal_of("[workspace]\n", to)?;
+        format!("{from}\n[[package]]\nname = \"tool\"\nrelease = false\ngit_tag_name = \"tool\"\n");
+    let error = plz_refusal_of(from, &to)?;
     assert!(
         matches!(error, Some(ReleaseError::TagTemplateWithoutVersion { .. })),
         "{error:?}"
