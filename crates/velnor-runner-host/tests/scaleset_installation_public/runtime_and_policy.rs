@@ -251,6 +251,39 @@ fn public_persisted_execution_source_normalizes_merge_group_queue_ref_to_base_br
 }
 
 #[test]
+fn public_a_workflow_ref_whose_ref_contains_an_at_sign_passes_the_root_workflow_check()
+-> TestResult<()> {
+    let connection = sample_connection(vec![WorkflowEvent::Push], Vec::new())?;
+    let inventory_json = inventory_json_for_contexts(&[TestInventoryContext {
+        event: "push",
+        branch_filters: vec!["main"],
+        tag_filters: Vec::new(),
+        pull_request_base_branches: Vec::new(),
+    }])?;
+    let policy_json = build_job_authority_policy_json(
+        &connection,
+        &inventory_json,
+        SOURCE_SHA,
+        &"d".repeat(64),
+        1,
+    )?;
+    let policy: ApprovedJobAuthorityPolicy = serde_json::from_str(&policy_json)?;
+    let reference = "refs/heads/release@2";
+    let source_json = persisted_execution_source_json("push", reference, reference)?;
+    assert_eq!(
+        verify_persisted_execution_source_role(&source_json, &policy, &connection)?,
+        None
+    );
+    let other_revision =
+        persisted_execution_source_json("push", reference, "refs/heads/release@3")?;
+    assert!(matches!(
+        verify_persisted_execution_source_role(&other_revision, &policy, &connection),
+        Err(HostError::Identity)
+    ));
+    Ok(())
+}
+
+#[test]
 fn public_job_authority_policy_admits_release_and_workflow_dispatch_tags_under_scoped_prefix()
 -> TestResult<()> {
     let connection = sample_connection(

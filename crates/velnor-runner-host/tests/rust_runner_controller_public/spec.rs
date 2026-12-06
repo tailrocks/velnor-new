@@ -4,11 +4,14 @@
 const MERGE_GROUP_POLICY: &str = "mode = \"repository\"\nbranches = []\ntag_prefixes = []\nevents = [\"push\", \"merge_group\"]\npull_request_rules = []";
 const REPOSITORY_PULL_REQUEST_POLICY: &str = "mode = \"repository\"\nbranches = []\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = []";
 
+const RELEASE_BRANCH_POLICY: &str = "mode = \"branch_restricted\"\nbranches = [\"main\", \"release.yml\"]\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = [{ base_repository_id = 42, base_branch = \"main\", head_repository_id = 42, head_branch = \"feature\" }]";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Policy {
     Branch,
     MergeGroup,
     RepositoryPullRequest,
+    ReleaseBranch,
 }
 
 #[derive(Clone, Copy)]
@@ -72,6 +75,7 @@ impl<'a> Spec<'a> {
         let policy = match selected {
             Policy::MergeGroup => MERGE_GROUP_POLICY.to_owned(),
             Policy::RepositoryPullRequest => REPOSITORY_PULL_REQUEST_POLICY.to_owned(),
+            Policy::ReleaseBranch => RELEASE_BRANCH_POLICY.to_owned(),
             Policy::Branch => format!(
                 "mode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\", \"pull_request\"]\npull_request_rules = [{{ base_repository_id = {rid}, base_branch = \"main\", head_repository_id = {rid}, head_branch = \"feature\" }}, {{ base_repository_id = {rid}, base_branch = \"main\", head_repository_id = {next}, head_branch = \"feature\" }}]",
                 next = rid + 1,

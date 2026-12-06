@@ -34,6 +34,7 @@ pub(crate) fn job(name: &str) -> Job {
     let toolchain = home.join(".rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin");
     fs::create_dir_all(&toolchain).unwrap_or_else(|e| unreachable!("{e}"));
     fs::write(toolchain.join("rustc"), "rustc binary").unwrap_or_else(|e| unreachable!("{e}"));
+    crate::tools_rust_fixture::proxies(&home);
     Job {
         _repo: repo,
         anchor: root.join("velnor-tools-anchor/digest"),
@@ -56,6 +57,7 @@ pub(crate) fn recording<'a>(job: &'a Job, anchor: &'a str, verified: bool) -> Re
     Recording {
         anchor: Anchor(anchor),
         file: &job.anchor,
+        runner_temp: Some(&job.root),
         trusted: true,
         verified,
     }
@@ -69,13 +71,15 @@ pub(crate) fn recorded(job: &Job) -> String {
 }
 
 pub(crate) fn checked(job: &Job, anchor: &str) -> Verdict {
-    check(&job.home, &Anchor(anchor), &job.anchor).unwrap_or_else(|e| unreachable!("{e}"))
+    check(&job.home, &job.root, &Anchor(anchor), &job.anchor)
+        .unwrap_or_else(|e| unreachable!("{e}"))
 }
 
 pub(crate) fn discarded(job: &Job) -> bool {
     [".local/share/mise", ".rustup"]
         .iter()
         .all(|path| fs::symlink_metadata(job.home.join(path)).is_err())
+        && fs::symlink_metadata(job.root.join(velnor_model::TOOLS_STAGE_DIR)).is_err()
 }
 
 #[test]
@@ -174,7 +178,7 @@ fn a_special_file_in_the_restore_is_discarded_unread() {
 #[test]
 fn a_home_without_tool_directories_has_nothing_to_verify() {
     let job = job("tools-verify-nothing");
-    for path in [".local/share/mise", ".rustup"] {
+    for path in [".local/share/mise", ".rustup", ".cargo/bin"] {
         fs::remove_dir_all(job.home.join(path)).unwrap_or_else(|e| unreachable!("{e}"));
     }
     assert_eq!(checked(&job, ""), Verdict::NothingRestored);
@@ -219,7 +223,7 @@ fn a_discard_that_cannot_delete_fails_the_step() {
     let share = job.home.join(".local/share");
     fs::set_permissions(&share, fs::Permissions::from_mode(0o555))
         .unwrap_or_else(|e| unreachable!("{e}"));
-    let result = check(&job.home, &Anchor(&anchor), &job.anchor);
+    let result = check(&job.home, &job.root, &Anchor(&anchor), &job.anchor);
     fs::set_permissions(&share, fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(result.is_err());
