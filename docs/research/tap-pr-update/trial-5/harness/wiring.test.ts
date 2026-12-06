@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { probeSites } from "./probes.ts";
 import { adapterShapeProblems } from "./shape.ts";
 
 const read = (name: string): string => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
@@ -8,32 +9,9 @@ const decisionsSource = read("decisions.ts");
 const MODULES = ["owned.ts", "dispatch.ts", "lab.ts", "measurements.ts", "controls.ts", "trial.ts"];
 const moduleSource = (name: string): string => read(name);
 const waitSources = MODULES.map(moduleSource).join("\n");
-
-function waitSiteProblems(source: string): string[] {
-  const lines = source.split("\n");
-  const calls = (source.match(/\bwaitFor(?:<[^(]*?>)?\(/g) ?? []).length;
-  const bodies: string[] = [];
-  lines.forEach((line, index) => {
-    if (!/\bprobe:\s/.test(line)) return;
-    const indent = line.length - line.trimStart().length;
-    if (!line.trimEnd().endsWith("{")) {
-      bodies.push(line);
-      return;
-    }
-    const body = [line];
-    for (let next = index + 1; next < lines.length; next++) {
-      body.push(lines[next]!);
-      if (lines[next]!.startsWith(`${" ".repeat(indent)}}`)) break;
-    }
-    bodies.push(body.join("\n"));
-  });
-  const problems: string[] = [];
-  if (calls !== bodies.length) problems.push(`found ${calls} waitFor calls and ${bodies.length} probes`);
-  bodies.forEach((body, number) => {
-    if (!/\b[a-z][A-Za-z]*Probe\(/.test(body)) problems.push(`probe ${number + 1} does not return a decision from decisions.ts: ${body.split("\n")[0]!.trim()}`);
-  });
-  return problems;
-}
+const DECISIONS = new Set(new Bun.Transpiler({ loader: "ts" }).scan(decisionsSource).exports.filter((name) => name.endsWith("Probe") || name === "withValue"));
+const problemsOf = (source: string): string[] => probeSites(source, DECISIONS).problems;
+const waitCall = (probe: string): string => `await waitFor({ name: "x", measures: "m", intervalMs: 1, bound: "queue", probe: ${probe} });\n`;
 
 function earlyReturnProblems(source: string): string[] {
   const problems: string[] = [];
@@ -70,32 +48,110 @@ describe("measurement completion", () => {
 });
 
 describe("waitFor call sites", () => {
-  test("every waitFor probe returns a decision from decisions.ts", () => {
-    expect(waitSiteProblems(waitSources)).toEqual([]);
+  test("every waitFor probe of every module returns exactly one call of a decision from decisions.ts", () => {
+    let sites = 0;
+    for (const name of MODULES) {
+      const checked = probeSites(moduleSource(name), DECISIONS);
+      expect([name, checked.problems]).toEqual([name, []]);
+      sites += checked.sites;
+    }
+    expect(sites).toBe(14);
   });
 
   test("every decision exported by decisions.ts is used by a module", () => {
     const names = [...decisionsSource.matchAll(/export (?:async )?function ([a-z][A-Za-z]*(?:Probe|WhenAllowed|Request|Inventory|Branch|Stop|Terminal|Workflow))\(/g)].map((match) => match[1]!);
     expect(names.length).toBeGreaterThan(12);
-    for (const name of names) expect(waitSources).toContain(`${name}(`);
+    for (const name of names) expect([name, waitSources.includes(`${name}(`) || decisionsSource.split(`${name}(`).length > 2]).toEqual([name, true]);
   });
 
   test("a merge wait that decides inline is detected", () => {
     const source = read("dispatch.ts");
     const mutated = source.replace(/return mergeProbe\([^\n]*\n/, "return { done: rest.merged === true, value: rest.merged === true };\n");
     expect(mutated).not.toBe(source);
-    expect(waitSiteProblems(`${mutated}\n${waitSources.replace(source, "")}`).length).toBeGreaterThan(0);
+    expect(problemsOf(mutated).length).toBeGreaterThan(0);
   });
 
   test("a probe in owned.ts that decides inline is detected", () => {
     const source = read("owned.ts");
     const mutated = source.replace("return disabledProbe(await io.readTimeline(pr), head1, (startedAt - completedAt) / 1000);", "return { done: true, value: null };");
     expect(mutated).not.toBe(source);
-    expect(waitSiteProblems(waitSources.replace(source, mutated)).length).toBeGreaterThan(0);
+    expect(problemsOf(mutated).length).toBeGreaterThan(0);
   });
 
-  test("a waitFor call without a probe is detected", () => {
-    expect(waitSiteProblems(`${waitSources}\nawait waitFor({ name: "x" });\n`).length).toBeGreaterThan(0);
+  test("a probe that spreads a decision and overrides done is detected", () => {
+    for (const probe of [
+      "async () => ({ ...mergedProbe(rest), done: true })",
+      "async () => { return { ...mergedProbe(rest), done: true }; }",
+      "async () => {return{...mergedProbe(rest),done:true}}",
+      "async () => { const decision = mergedProbe(rest); return { ...decision, done: true }; }",
+    ]) expect([probe, problemsOf(waitCall(probe)).length > 0]).toEqual([probe, true]);
+  });
+
+  test("the real approval wait turned into a spread that overrides done is detected", () => {
+    const source = read("owned.ts");
+    const mutated = source.replace('return withValue(reviewVisibleProbe(listOf(rec), head1, "APPROVED"), Date.parse(rec.at));', 'return { ...reviewVisibleProbe(listOf(rec), head1, "APPROVED"), done: true, value: Date.parse(rec.at) };');
+    expect(mutated).not.toBe(source);
+    expect(problemsOf(mutated).length).toBe(1);
+  });
+
+  test("a probe that returns a variable, a literal, or a literal inside a branch is detected", () => {
+    for (const probe of [
+      "async () => { const decision = mergedProbe(rest); return decision; }",
+      "async () => ({ done: true, value: null })",
+      "async () => { if (rest.merged) { return { done: true, value: null }; } return mergedProbe(rest); }",
+      "async () => mergedProbe(rest) ?? { done: true, value: null }",
+      "async () => (await mergedProbe(rest))",
+    ]) expect([probe, problemsOf(waitCall(probe)).length > 0]).toEqual([probe, true]);
+  });
+
+  test("a withValue that wraps a literal decision is detected", () => {
+    expect(problemsOf(waitCall("async () => withValue({ done: true, value: null }, 1)")).length).toBeGreaterThan(0);
+  });
+
+  test("a call of a decision, one carrying a value, and one inside a block are accepted whatever the formatting", () => {
+    for (const probe of [
+      "async () => mergedProbe(rest)",
+      "async () => { const rest = await read(`pulls/${pr}`, /a}b/); return mergedProbe(rest, async () => [], clock.now(), \"queue\"); }",
+      "async () => { const reads = []; return withValue(bothCleanProbe(reads.map((read) => str(read))), [reads[0]!]); }",
+      "async () => {return mergedProbe(rest)}",
+    ]) expect([probe, problemsOf(waitCall(probe))]).toEqual([probe, []]);
+  });
+
+  test("decisions.ts is checked as well, and its terminal wait decides through a decision", () => {
+    const checked = probeSites(decisionsSource, DECISIONS, { owner: true });
+    expect(checked.problems).toEqual([]);
+    expect(checked.sites).toBe(1);
+    const mutated = decisionsSource.replace("return terminalProbe(read);", "return { done: read.status === \"completed\", value: read };");
+    expect(mutated).not.toBe(decisionsSource);
+    expect(probeSites(mutated, DECISIONS, { owner: true }).problems.length).toBe(1);
+  });
+
+  test("a waitOn alias under any name is checked like waitFor", () => {
+    const source = `const poll = waitOn(env);\nawait poll({ name: "x", measures: "m", intervalMs: 1, bound: "queue", probe: async () => ({ done: true, value: null }) });\n`;
+    expect(problemsOf(source).length).toBe(1);
+    const wired = `const poll = waitOn(env);\nawait poll({ name: "x", probe: async () => mergedProbe(rest) });\n`;
+    expect(problemsOf(wired)).toEqual([]);
+  });
+
+  test("a spread in the waitFor options that could replace the probe is detected", () => {
+    expect(problemsOf('await waitFor({ probe: async () => mergedProbe(rest), ...overrides });\n').length).toBe(1);
+    expect(problemsOf('await waitFor({ ...overrides, probe: async () => mergedProbe(rest) });\n').length).toBe(1);
+  });
+
+  test("a local function or constant with a decision's name is detected", () => {
+    expect(problemsOf('function mergedProbe(rest) { return { done: true, value: null }; }\nawait waitFor({ probe: async () => mergedProbe(rest) });\n').length).toBeGreaterThan(0);
+    expect(problemsOf('const mergedProbe = (rest) => ({ done: true, value: null });\nawait waitFor({ probe: async () => mergedProbe(rest) });\n').length).toBeGreaterThan(0);
+  });
+
+  test("a waitFor call without a probe, with a shorthand probe, or with a probe that is not an arrow is detected", () => {
+    expect(problemsOf('await waitFor({ name: "x" });\n').length).toBeGreaterThan(0);
+    expect(problemsOf('await waitFor({ name: "x", probe });\n').length).toBeGreaterThan(0);
+    expect(problemsOf('await waitFor({ name: "x", probe: decide });\n').length).toBeGreaterThan(0);
+  });
+
+  test("one unwired call among wired calls is detected", () => {
+    const mixed = `${waitCall("async () => mergedProbe(rest)")}${waitCall("async () => ({ ...mergedProbe(rest), done: true })")}`;
+    expect(problemsOf(mixed).length).toBe(1);
   });
 });
 
@@ -155,6 +211,20 @@ describe("real-env.ts is an I/O adapter by structure", () => {
     const mutated = source.replace("print: (text) => console.log(text),", "print: (text) => [1].some((value) => value === 1) && console.log(text),");
     expect(mutated).not.toBe(source);
     expect(adapterShapeProblems(mutated).length).toBeGreaterThan(0);
+  });
+});
+
+describe("no reader turns an unreadable list into an empty one", () => {
+  const transpiler = new Bun.Transpiler({ loader: "ts" });
+
+  test("lib.ts exports no flatten reader", () => {
+    expect(transpiler.scan(read("lib.ts")).exports.filter((name) => name.startsWith("flatten"))).toEqual([]);
+  });
+
+  test("evaluate.ts exports its list readers and no silent page flattener", () => {
+    const exports = transpiler.scan(read("evaluate.ts")).exports;
+    for (const name of ["listOf", "keyedPagesOf", "readList", "readKeyed", "listed", "listsReadable"]) expect(exports).toContain(name);
+    expect(exports).not.toContain("pagesOf");
   });
 });
 
