@@ -22,7 +22,7 @@ value = "build.artifact_id"
 [[workflow.job]]
 id = "build"
 timeout_minutes = 20
-permissions = { contents = "read", id-token = "write", attestations = "write" }
+permissions = { contents = "read" }
 outputs = { artifact_id = "steps.upload.outputs.artifact-id" }
 
 [[workflow.job.step]]
@@ -40,6 +40,16 @@ env = { VERSION = "${{ inputs.version }}" }
 id = "upload"
 uses = "upload-artifact"
 with = { name = "assets", path = "target/release/app" }
+
+[[workflow.job]]
+id = "attest"
+needs = ["build"]
+timeout_minutes = 10
+permissions = { contents = "read", id-token = "write", attestations = "write" }
+
+[[workflow.job.step]]
+uses = "download-artifact"
+with = { name = "assets", path = "target/release" }
 
 [[workflow.job.step]]
 uses = "attest"

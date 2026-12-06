@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{ReleaseRunners, looks_github_hosted};
 
+use crate::attestation::provenance_job_runs_only_plain_commands;
 use crate::call::call;
 use crate::cases::cases;
 use crate::check_jobs::{
@@ -240,6 +241,7 @@ fn job(mut raw: RawJob, ctx: &Context<'_>, earlier: &[Job]) -> Result<Job, Workf
             ctx,
             &scope,
         )?);
+        provenance_job_runs_only_plain_commands(&job, &[])?;
         if let Some(call) = &job.call {
             refuse_shared_group(
                 &job.id,
@@ -278,6 +280,7 @@ fn fill_steps(
     }
     require_permissions(&job.id, &steps, &job.permissions)?;
     job_limits::write_token(&job.id, &steps, &job.permissions)?;
+    provenance_job_runs_only_plain_commands(job, &steps)?;
     let saving_job = scope
         .events
         .iter()
