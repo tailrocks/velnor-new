@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Instant;
+
 use velnor_runner_github::{
     RunnerGroup, ScaleSetById, ScaleSetByName, ScaleSetFound, Transport, get_runner_scale_set,
     get_runner_scale_set_by_id, list_runner_groups, list_scale_set_runners,
@@ -32,7 +34,7 @@ use support::{
     revalidate_repository_scope, selected_group_id, selector_valid,
 };
 
-pub(crate) use support::{create_labels, map_session};
+pub(crate) use support::{Recording, create_labels, map_session};
 
 const GITHUB_API: &str = "https://api.github.com";
 
@@ -117,7 +119,7 @@ pub(crate) async fn ensure_connection_scale_set(
     }
     let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
     let scope = binding_scope(&mut identity_transport, binding, pat)?;
-    let (mut transport, admin) = open_admin(pat, &scope, binding)?;
+    let (mut transport, admin) = open_admin(pat, &scope, binding, None)?;
     let groups = list_runner_groups(&mut transport, admin.expose_token())
         .map_err(|error| map_session(error, &transport))?;
     let group_id = selected_group_id(binding, &groups)?;
@@ -289,17 +291,18 @@ pub(crate) fn open_binding_admin(
     admin_preconditions(pat, binding)?;
     let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
     let scope = binding_scope(&mut identity_transport, binding, pat)?;
-    open_admin(pat, &scope, binding)
+    open_admin(pat, &scope, binding, None)
 }
 
 pub(crate) fn open_removed_binding_admin(
     pat: &str,
     binding: &RepositoryConnection,
+    deadline: Option<Instant>,
 ) -> Result<(support::Recording, velnor_runner_github::AdminConnection), EnsureError> {
     admin_preconditions(pat, binding)?;
-    let mut identity_transport = HttpsTransport::new(GITHUB_API).map_err(map_host)?;
+    let mut identity_transport = HttpsTransport::until(GITHUB_API, deadline).map_err(map_host)?;
     let identity = removed_binding_identity(&mut identity_transport, binding, pat)?;
-    open_admin(pat, &identity, binding)
+    open_admin(pat, &identity, binding, deadline)
 }
 
 /// Whether `binding`'s selector owns `scale_set_id`.
@@ -358,7 +361,7 @@ pub fn product_runner_groups(
         return Err(EnsureError::Rejected);
     }
     revalidate_repository_scope(pat, scope)?;
-    let (mut transport, admin) = open_admin(pat, scope, binding)?;
+    let (mut transport, admin) = open_admin(pat, scope, binding, None)?;
     list_runner_groups(&mut transport, admin.expose_token())
         .map_err(|err| map_session(err, &transport))
 }
