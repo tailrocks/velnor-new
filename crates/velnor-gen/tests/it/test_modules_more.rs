@@ -175,6 +175,7 @@ mod tools_verified_gate;
 mod tools_clear;
 mod tools_local;
 mod tools_node_first;
+mod tools_path_exposure;
 mod tools_saved_key;
 mod tools_verify;
 mod trim_job;

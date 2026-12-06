@@ -32,6 +32,74 @@ fn fixtures() -> Result<Vec<(&'static str, RepoView)>, Box<dyn std::error::Error
     ])
 }
 
+fn cancel_tolerant(when: When) -> bool {
+    match when {
+        When::NotCancelled
+        | When::NotCancelledPostMerge
+        | When::NotCancelledVerifiedTools
+        | When::NotCancelledPostMergeVerifiedTools
+        | When::Finalizer
+        | When::FinalizerAfterProducer
+        | When::Always
+        | When::Failure
+        | When::CacheDebug
+        | When::DefaultBranchPushAfterNeeds
+        | When::ScheduledOrDefaultBranchPushAfterNeeds
+        | When::SaveBase
+        | When::SaveBaseDecided
+        | When::SaveSources
+        | When::FetchSources
+        | When::SaveDelta
+        | When::SaveDeltaDecided => true,
+        When::Success
+        | When::Scheduled
+        | When::ScheduledOrPush
+        | When::DefaultBranchPush
+        | When::SaveToolsOnDefaultBranch
+        | When::RestoreToolsUnlessLocal
+        | When::SaveToolsUnlessLocal
+        | When::LookupToolsOnNodeHit
+        | When::PrimeToolsFromNetwork
+        | When::SaveVerifiedTools(_)
+        | When::FullAudit
+        | When::FullAuditOrPush
+        | When::FullAuditOrPullRequest
+        | When::FullAuditOrPushOrPullRequest
+        | When::PullRequest
+        | When::BaseExpired
+        | When::SavingRun
+        | When::ClearRunLabel => false,
+    }
+}
+
+fn verified(when: When) -> bool {
+    matches!(
+        when,
+        When::NotCancelledVerifiedTools | When::NotCancelledPostMergeVerifiedTools
+    )
+}
+
+fn runs_toolchain(kind: &StepKind) -> bool {
+    matches!(
+        kind,
+        StepKind::Cargo(_)
+            | StepKind::Lint(_)
+            | StepKind::TestSetup { .. }
+            | StepKind::Prepare(_)
+            | StepKind::RustComponents(_)
+            | StepKind::RustTargets(_)
+            | StepKind::ToolsComponents
+            | StepKind::SourcesFetch { .. }
+            | StepKind::SourcesFetchAll { .. }
+            | StepKind::PrivateFetch { .. }
+            | StepKind::AdvisoryFetch { .. }
+            | StepKind::DeltaStage(..)
+            | StepKind::TestGroupsCheck(_)
+            | StepKind::InstallTools { .. }
+            | StepKind::InstallMise
+    )
+}
+
 fn checks_tools(kind: &StepKind) -> bool {
     matches!(kind, StepKind::ToolsLocal(verb, _) if verb.checks_tools())
 }
@@ -53,9 +121,12 @@ fn from_0_1_125_no_cancel_tolerant_step_follows_the_verify_step_unguarded() -> T
                 jobs_checked += 1;
                 for step in &job.steps[verify + 1..] {
                     assert!(
-                        !matches!(step.when, When::NotCancelled | When::NotCancelledPostMerge),
-                        "{name} {pin} {}: {:?}",
+                        !(cancel_tolerant(step.when)
+                            && !verified(step.when)
+                            && runs_toolchain(&step.kind)),
+                        "{name} {pin} {}: {:?} {:?}",
                         job.id,
+                        step.when,
                         step.kind
                     );
                 }
