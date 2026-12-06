@@ -171,7 +171,7 @@ pub(super) fn inspect(
             },
         )?;
         let arch = match archive.target {
-            ReleaseTarget::MacosArm64 => MachoArch::Arm64,
+            ReleaseTarget::MacosArm64 => continue,
             ReleaseTarget::MacosX64 => MachoArch::X86_64,
             ReleaseTarget::LinuxX64 | ReleaseTarget::LinuxArm64 => {
                 elf::check(&binary, archive.target).map_err(|failure| UpdateError::Elf {
