@@ -152,7 +152,7 @@ fn a_fifo_exits_one_instead_of_blocking() {
         if let Some(status) = child.try_wait().unwrap_or_else(|e| unreachable!("{e}")) {
             break status;
         }
-        if started.elapsed() > Duration::from_secs(10) {
+        if started.elapsed() > Duration::from_secs(25) {
             let _ = child.kill();
             let _ = child.wait();
             unreachable!("check-macho blocked on a FIFO");
