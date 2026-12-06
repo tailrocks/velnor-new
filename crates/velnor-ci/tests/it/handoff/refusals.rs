@@ -174,6 +174,22 @@ fn handoff_a_symbolic_link_entry_and_a_parent_entry_are_refused_before_anything_
 }
 
 #[test]
+fn handoff_a_declared_asset_the_bundle_lacks_is_refused_and_leaves_git_db_alone() -> TestResult {
+    let f = fixture("handoff-asset-missing")?;
+    let output = f.world.seal(&f.sealer, &["test-a=30"], &[])?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let opened = f.open_a()?;
+    assert!(!opened.status.success());
+    assert!(
+        stderr(&opened).contains("lacks the declared asset"),
+        "{}",
+        stderr(&opened)
+    );
+    assert_untouched(&f.a);
+    Ok(())
+}
+
+#[test]
 fn handoff_an_asset_with_the_wrong_digest_is_refused_and_leaves_git_db_alone() -> TestResult {
     let f = fixture("handoff-asset-digest")?;
     f.sealed()?;

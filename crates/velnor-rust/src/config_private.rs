@@ -10,8 +10,8 @@ use velnor_model::PrivateSources;
 pub(crate) struct RawPrivateSources {
     app_id: String,
     private_key: String,
-    environment: String,
-    signing_public_key: String,
+    environment: Option<String>,
+    signing_public_key: Option<String>,
     repositories: Vec<String>,
 }
 
@@ -25,14 +25,33 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
         .ok_or_else(|| invalid("private_sources.app_id", raw.app_id.clone()))?;
     let private_key = context_name(&raw.private_key, "secrets")
         .ok_or_else(|| invalid("private_sources.private_key", raw.private_key.clone()))?;
-    let environment = environment_name(&raw.environment)
-        .ok_or_else(|| invalid("private_sources.environment", raw.environment.clone()))?;
-    let signing_public_key = public_key(&raw.signing_public_key).ok_or_else(|| {
-        invalid(
+    let environment = raw
+        .environment
+        .as_deref()
+        .map(|text| {
+            environment_name(text)
+                .ok_or_else(|| invalid("private_sources.environment", text.to_owned()))
+        })
+        .transpose()?;
+    let signing_public_key = raw
+        .signing_public_key
+        .as_deref()
+        .map(|text| {
+            public_key(text)
+                .ok_or_else(|| invalid("private_sources.signing_public_key", text.to_owned()))
+        })
+        .transpose()?;
+    for (key, missing) in [
+        ("private_sources.environment", environment.is_none()),
+        (
             "private_sources.signing_public_key",
-            raw.signing_public_key.clone(),
-        )
-    })?;
+            signing_public_key.is_none(),
+        ),
+    ] {
+        if missing && (environment.is_some() || signing_public_key.is_some()) {
+            return Err(invalid(key, String::new()));
+        }
+    }
     let mut owner = None;
     let mut repositories = Vec::new();
     for entry in &raw.repositories {
@@ -51,7 +70,7 @@ pub(crate) fn private_sources(raw: &RawPrivateSources) -> Result<PrivateSources,
     Ok(PrivateSources {
         app_id: app_id.to_owned(),
         private_key: private_key.to_owned(),
-        environment: environment.to_owned(),
+        environment: environment.map(str::to_owned),
         signing_public_key,
         owner,
         repositories: repositories.into_iter().map(str::to_owned).collect(),

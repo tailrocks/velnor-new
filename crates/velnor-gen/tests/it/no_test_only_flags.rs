@@ -165,7 +165,7 @@ fn no_private_sources_workflow_carries_the_test_only_fetch_flags() -> TestResult
     );
     release
         .files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.125").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.112").into_bytes());
     let files = expected_files(&release)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     assert!(

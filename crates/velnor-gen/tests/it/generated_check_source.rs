@@ -18,7 +18,6 @@ pub(crate) const FROM_SOURCE: &str = "[[lint]]\nkind = 'generated-check'\nfrom_s
 const ID: &str = "lint-generated-check";
 pub(crate) const RUN_FROM_SOURCE: &str = "cargo run --locked";
 pub(crate) const FIRST: &str = "0.1.112";
-const PRIVATE_FIRST: &str = "0.1.125";
 const STORE: &str = "MBX_CACHE_DIR=$RUNNER_TEMP/mbx";
 const MIRROR: &str = "[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
 
@@ -329,10 +328,10 @@ fn from_source_refuses_a_velnor_gen_package_without_a_binary() -> TestResult {
 }
 
 pub(crate) fn private_generator() -> Result<RepoView, Box<dyn std::error::Error>> {
-    let mut repo = private_repo(&["Cargo.toml"], &format!("{SECTION}{FROM_SOURCE}"), PRIVATE_FIRST)?;
+    let mut repo = private_repo(&["Cargo.toml"], &format!("{SECTION}{FROM_SOURCE}"), FIRST)?;
     repo.tracked_paths.insert(LOCK_PATH);
     repo.files
-        .insert(LOCK_PATH, archive_lock_at(PRIVATE_FIRST)?.into_bytes());
+        .insert(LOCK_PATH, archive_lock_at(FIRST)?.into_bytes());
     repo.files
         .insert(RepoPath::new("mise.toml")?, MISE.as_bytes().to_vec());
     let member = &mut repo
@@ -385,7 +384,7 @@ fn from_source_fetches_the_nested_generator_workspace_dependencies() -> TestResu
         ("Cargo.toml", "velnor-ci-app"),
         ("tools/gen/Cargo.toml", "velnor-gen"),
     ];
-    let repo = packages(&format!("{SECTION}{FROM_SOURCE}"), PRIVATE_FIRST, &roots)?;
+    let repo = packages(&format!("{SECTION}{FROM_SOURCE}"), FIRST, &roots)?;
     let job = job(&workflow(&repo)?)?;
     let fetch =
         position(&job, |step| run_contains(step, "\"$VELNOR_EXEC\" fetch ")).ok_or("no fetch")?;

@@ -212,7 +212,7 @@ fn pr_only_checks_are_verified_by_hosted_jobs_with_the_app_key_and_waited_for_wi
     let workflow = rendered("image-ghcr")?;
     for id in ["image-exemptions", "image-cluster-svc-authority"] {
         let job = &workflow["jobs"][id];
-        assert_eq!(job["runs-on"], "ubuntu-26.04", "{id}");
+        assert_eq!(job["runs-on"], LEGACY_HOSTED, "{id}");
         assert_eq!(job["environment"], "release", "{id}");
         let app = step_named(job, "Create the release App token")?;
         let run = app["run"].as_str().ok_or("no app step")?;

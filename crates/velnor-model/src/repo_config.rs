@@ -336,8 +336,8 @@ pub enum TokenMint {
 pub struct PrivateSources {
     pub app_id: String,
     pub private_key: String,
-    pub environment: String,
-    pub signing_public_key: String,
+    pub environment: Option<String>,
+    pub signing_public_key: Option<String>,
     pub owner: String,
     pub repositories: Vec<String>,
 }

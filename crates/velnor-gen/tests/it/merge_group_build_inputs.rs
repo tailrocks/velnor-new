@@ -165,6 +165,8 @@ fn setup_skipped(helper: &str, lib: &str) -> Result<bool, Box<dyn std::error::Er
 
 #[test]
 fn a_setup_waits_for_a_post_merge_compile_of_its_own_root_from_helper_0_1_112() -> TestResult {
+    assert!(!setup_skipped("0.1.109", "tools/b/Cargo.toml")?);
+    assert!(!setup_skipped("0.1.111", "tools/b/Cargo.toml")?);
     assert!(setup_skipped("0.1.112", "tools/b/Cargo.toml")?);
     assert!(!setup_skipped("0.1.112", "tools/a/Cargo.toml")?);
     Ok(())

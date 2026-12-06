@@ -248,7 +248,7 @@ pub enum SourcesCommand {
     )]
     Open(SourcesOpenArgs),
     #[command(
-        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below 2 per minute of the longest wait (the longest timeout-minutes plus 15, at most 60 minutes) plus 18 per --expect job"
+        about = "Run first in the private-sources job: read GET /rate_limit and fail, naming the cause, when the remaining requests are below the polls that the shortest backoff allows in the longest wait (the longest timeout-minutes plus 15, at most 60 minutes) at 2 requests each, plus 2, plus 18 per --expect job"
     )]
     Budget(SourcesBudgetArgs),
 }

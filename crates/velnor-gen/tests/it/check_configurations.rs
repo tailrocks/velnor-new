@@ -344,9 +344,9 @@ fn a_repeated_check_entry_is_refused_so_the_check_runs_once() -> TestResult {
 #[test]
 fn in_a_private_sources_job_the_check_runs_offline_after_the_token_is_revoked() -> TestResult {
     let config = format!(
-        "{KEY}[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/lib']\n"
+        "{KEY}[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nrepositories = ['acme/lib']\n"
     );
-    let steps = found(&jobs_of(&config, "0.1.125")?);
+    let steps = found(&jobs_of(&config, NEXT)?);
     assert_eq!(steps.len(), 1, "{steps:?}");
     assert_eq!(steps[0].3["env"]["CARGO_NET_OFFLINE"], "true", "{steps:?}");
     Ok(())
@@ -356,9 +356,9 @@ fn in_a_private_sources_job_the_check_runs_offline_after_the_token_is_revoked() 
 fn a_private_sources_job_makes_only_the_check_offline_not_the_repositorys_own_setup() -> TestResult
 {
     let config = format!(
-        "{KEY}[[test_setup]]\nroot = '.'\nname = 'Prepare the fixture'\nrun = 'bash scripts/prepare-fixture.sh'\n[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/lib']\n"
+        "{KEY}[[test_setup]]\nroot = '.'\nname = 'Prepare the fixture'\nrun = 'bash scripts/prepare-fixture.sh'\n[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nrepositories = ['acme/lib']\n"
     );
-    let jobs = jobs_of(&config, "0.1.125")?;
+    let jobs = jobs_of(&config, NEXT)?;
     let mut setups = 0;
     for (id, job) in jobs.as_object().into_iter().flatten() {
         for step in job["steps"].as_array().into_iter().flatten() {

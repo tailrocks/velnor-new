@@ -153,9 +153,13 @@ fn extract_copy(
     extract(&mut reader, staging, &names)?;
     for (index, entry) in entries.iter().enumerate() {
         let staged = staged_path(staging, &Target::Asset(index), &names);
-        if staged.is_file() {
-            entry.expect_digest(&sha256_file(&staged)?)?;
+        if !staged.is_file() {
+            return Err(CiError::new(format!(
+                "the sealed bundle lacks the declared asset {}",
+                entry.name()
+            )));
         }
+        entry.expect_digest(&sha256_file(&staged)?)?;
     }
     Ok(())
 }
@@ -175,12 +179,10 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
     }
     for (index, entry) in entries.iter().enumerate() {
         let staged = staged_path(staging, &Target::Asset(index), &names);
-        if staged.is_file() {
-            let placement = entry.place(&root, true)?;
-            let file = File::open(&staged)
-                .map_err(|e| CiError::new(format!("cannot read {}: {e}", staged.display())))?;
-            placement.store(file, |actual| entry.expect_digest(actual))?;
-        }
+        let placement = entry.place(&root, true)?;
+        let file = File::open(&staged)
+            .map_err(|e| CiError::new(format!("cannot read {}: {e}", staged.display())))?;
+        placement.store(file, |actual| entry.expect_digest(actual))?;
     }
     drop(placements);
     Ok(())

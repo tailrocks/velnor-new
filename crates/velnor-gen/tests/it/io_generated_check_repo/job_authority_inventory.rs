@@ -22,7 +22,7 @@ use crate::yaml_tree::document;
 
 pub(super) const CI: &str = ".github/workflows/ci.yml";
 pub(super) const GATED: &str = ".github/workflows/gated.yml";
-pub(super) const HELPER: &str = "0.1.125";
+pub(super) const HELPER: &str = "0.1.111";
 
 const GATED_JOBS: &str = r#"
 [[workflow]]

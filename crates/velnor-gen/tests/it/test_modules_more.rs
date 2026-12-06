@@ -26,6 +26,7 @@ mod private_sources;
 mod private_sources_advisory;
 mod private_sources_keys;
 mod private_sources_phase;
+mod private_sources_status;
 mod public_sources;
 mod public_verdicts;
 mod purge_private_no_roots;

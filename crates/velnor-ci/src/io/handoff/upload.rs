@@ -10,7 +10,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Value, json};
 
 use crate::error::CiError;
-use crate::handoff::rfc3339_utc;
+use crate::handoff::{blob_refusal, rfc3339_utc};
 
 const SERVICE: &str = "twirp/github.actions.results.api.v1.ArtifactService";
 const SCOPE_PREFIX: &str = "Actions.Results:";
@@ -111,6 +111,9 @@ impl Uploader {
             .metadata()
             .map_err(|e| CiError::new(format!("cannot size the archive: {e}")))?
             .len();
+        if let Some(refusal) = blob_refusal(size) {
+            return Err(CiError::new(refusal));
+        }
         let created = self.call(
             "CreateArtifact",
             json!({

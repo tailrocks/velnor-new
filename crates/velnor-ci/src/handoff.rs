@@ -16,9 +16,10 @@ const CEILING_SECONDS: u64 = 60;
 const MIN_JITTER: f64 = 0.75;
 const MAX_TIMEOUT_MINUTES: u32 = 10_080;
 const BUDGET_WINDOW_MINUTES: u64 = 60;
-const REQUESTS_PER_WAIT_MINUTE: u64 = 2;
+const REQUESTS_PER_POLL: u64 = 2;
 const REQUESTS_PER_JOB: u64 = 18;
 const NAME_LIMIT: usize = 200;
+const MAX_BLOB_BYTES: u64 = 5000 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct JobKey(String);
@@ -152,7 +153,19 @@ pub fn required_requests(expect: &[Expectation]) -> u64 {
         .max()
         .unwrap_or(0)
         .min(BUDGET_WINDOW_MINUTES);
-    REQUESTS_PER_WAIT_MINUTE * longest + REQUESTS_PER_JOB * expect.len() as u64
+    REQUESTS_PER_POLL * (polls_within(longest * 60) + 1) + REQUESTS_PER_JOB * expect.len() as u64
+}
+
+fn polls_within(seconds: u64) -> u64 {
+    let (mut elapsed, mut polls, mut round) = (Duration::ZERO, 1, 0);
+    loop {
+        elapsed += poll_delay(round, 0.0);
+        if elapsed > Duration::from_secs(seconds) {
+            return polls;
+        }
+        polls += 1;
+        round += 1;
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -287,6 +300,15 @@ pub fn classify(path: &[u8], kind: EntryKind, assets: &[&str]) -> Result<Target,
 }
 
 #[must_use]
+pub fn blob_refusal(size: u64) -> Option<String> {
+    (size > MAX_BLOB_BYTES).then(|| {
+        format!(
+            "the sealed copy is {size} bytes, over the {MAX_BLOB_BYTES} bytes that one blob upload takes; fetch fewer or smaller private release assets"
+        )
+    })
+}
+
+#[must_use]
 pub fn rfc3339_utc(epoch: i64) -> String {
     let days = epoch.div_euclid(86_400);
     let seconds = epoch.rem_euclid(86_400);
@@ -334,7 +356,7 @@ mod tests {
     #[test]
     fn a_long_deadline_cannot_price_a_run_out_of_the_hourly_budget() {
         let expect = [Expectation::parse("a=360").unwrap_or_else(|e| unreachable!("{e}"))];
-        assert_eq!(required_requests(&expect), 2 * 60 + 18);
+        assert_eq!(required_requests(&expect), 2 * (83 + 1) + 18);
     }
 
     #[test]
@@ -344,6 +366,12 @@ mod tests {
             .collect();
         assert_eq!(seconds, [5, 10, 20, 40, 60, 60]);
         assert!(poll_delay(9, 0.0) >= Duration::from_secs(45));
+    }
+
+    #[test]
+    fn a_copy_over_the_single_blob_limit_is_refused_with_its_size() {
+        assert!(blob_refusal(5000 << 20).is_none());
+        assert!(blob_refusal((5000 << 20) + 1).is_some_and(|text| text.contains("5242880001")));
     }
 
     #[test]

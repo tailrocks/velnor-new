@@ -15,7 +15,7 @@ fn locked(
     sources: &[(&str, &str)],
     listed: &[&str],
 ) -> Result<RepoView, Box<dyn std::error::Error>> {
-    let mut view = pinned("0.1.125", "")?;
+    let mut view = pinned("0.1.88", "")?;
     let mut lock =
         "version = 4\n\n[[package]]\nname = \"package-0\"\nversion = \"0.1.0\"\n".to_owned();
     for (name, source) in sources {
@@ -30,7 +30,7 @@ fn locked(
     view.files.insert(
         RepoPath::new(".velnor/rust-ci.toml")?,
         format!(
-            "[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = [{}]\n",
+            "[private_sources]\napp_id = 'vars.A'\nprivate_key = 'secrets.K'\nrepositories = [{}]\n",
             repositories.join(", ")
         )
         .into_bytes(),

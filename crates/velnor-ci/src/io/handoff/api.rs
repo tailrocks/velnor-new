@@ -121,7 +121,7 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
     let needed = required_requests(&args.expect);
     if remaining < needed {
         return Err(CiError::new(format!(
-            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} expected jobs (2 per minute of the longest wait, at most 60 minutes, plus 18 per job); wait for the hourly reset or run fewer jobs",
+            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} expected jobs (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus 18 per job); wait for the hourly reset or run fewer jobs",
             args.expect.len()
         )));
     }
