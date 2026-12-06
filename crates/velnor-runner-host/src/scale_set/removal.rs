@@ -41,7 +41,7 @@ pub(crate) struct RemovedRunnerProver {
 
 impl RemovedRunnerProver {
     pub(crate) fn open(pat: &str, binding: &RepositoryConnection) -> Result<Self, EnsureError> {
-        let (transport, admin) = open_removed_binding_admin(pat, binding)?;
+        let (transport, admin) = open_removed_binding_admin(pat, binding, None)?;
         Ok(Self {
             binding: binding.clone(),
             transport,
