@@ -64,10 +64,9 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
 fn runs_more_than_plain_commands(step: &Step) -> bool {
     match &step.body {
         Body::Run(run) => !is_plain_command(run),
-        Body::Local(_) | Body::Helper(_) => true,
         Body::Uses(Action::DownloadArtifact) => !download_is_confined(&step.with),
         Body::Uses(Action::AttestBuildProvenance) => false,
-        Body::Uses(_) => true,
+        Body::Local(_) | Body::Helper(_) | Body::Uses(_) => true,
     }
 }
 
