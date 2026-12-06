@@ -3,6 +3,8 @@
 
 use serde::Deserialize;
 
+use crate::error::ReleaseError;
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct Settings {
     pub(crate) git_tag_name: Option<String>,
@@ -36,6 +38,71 @@ pub(crate) struct Document {
 }
 
 const EXECUTABLE_KEYS: &[&str] = &["replace_command", "changelog_config"];
+
+const TOP_LEVEL_KEYS: &[&str] = &["workspace", "package", "changelog"];
+const SHARED_KEYS: &[&str] = &[
+    "git_tag_name",
+    "git_tag_enable",
+    "git_release_enable",
+    "git_release_draft",
+    "git_release_type",
+    "semver_check",
+    "publish",
+    "git_only",
+    "publish_no_verify",
+    "release",
+    "changelog_update",
+];
+const WORKSPACE_KEYS: &[&str] = &["release_always", "pr_branch_prefix", "publish_timeout"];
+const PACKAGE_KEYS: &[&str] = &["name", "version_group"];
+const CHANGELOG_KEYS: &[&str] = &[
+    "trim",
+    "commit_preprocessors",
+    "postprocessors",
+    "sort_commits",
+    "link_parsers",
+    "commit_parsers",
+    "protect_breaking_commits",
+    "tag_pattern",
+];
+
+fn outside(table: &toml::Table, allowed: &[&[&str]], scope: &str) -> Option<String> {
+    table
+        .keys()
+        .find(|key| !allowed.iter().any(|keys| keys.contains(&key.as_str())))
+        .map(|key| format!("{scope}{key}"))
+}
+
+fn unlisted_key(document: &toml::Table) -> Option<String> {
+    let tables = |key: &str| -> Vec<&toml::Table> {
+        match document.get(key) {
+            Some(toml::Value::Table(table)) => vec![table],
+            Some(toml::Value::Array(items)) => {
+                items.iter().filter_map(toml::Value::as_table).collect()
+            }
+            _ => Vec::new(),
+        }
+    };
+    let scoped = |key: &str, allowed: &[&[&str]]| {
+        tables(key)
+            .into_iter()
+            .find_map(|table| outside(table, allowed, &format!("{key}.")))
+    };
+    outside(document, &[TOP_LEVEL_KEYS], "")
+        .or_else(|| scoped("workspace", &[SHARED_KEYS, WORKSPACE_KEYS]))
+        .or_else(|| scoped("package", &[SHARED_KEYS, PACKAGE_KEYS]))
+        .or_else(|| scoped("changelog", &[CHANGELOG_KEYS]))
+}
+
+pub(crate) fn refuse_unlisted_key(root: &str, raw: &toml::Value) -> Result<(), ReleaseError> {
+    match raw.as_table().and_then(unlisted_key) {
+        Some(key) => Err(ReleaseError::UnlistedConfigKey {
+            root: root.to_owned(),
+            key,
+        }),
+        None => Ok(()),
+    }
+}
 
 pub(crate) fn executable_key(value: &toml::Value) -> Option<&'static str> {
     match value {
