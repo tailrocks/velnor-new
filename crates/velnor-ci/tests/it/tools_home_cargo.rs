@@ -34,3 +34,20 @@ fn a_restore_replaces_the_baked_proxies_and_leaves_the_cargo_caches() {
     assert!(!baked.join(".cargo/registry/saved").exists());
     assert!(!baked.join(".cargo/git/saved").exists());
 }
+
+#[test]
+fn a_save_never_copies_through_a_symlinked_parent() {
+    let node = node("tools-home-cargo-save-link");
+    let stored = node.root.join("stored");
+    stored_tools(&stored);
+    let outside = node.root.join("outside");
+    fs::create_dir_all(&outside).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::rename(stored.join(".cargo"), outside.join(".cargo"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    std::os::unix::fs::symlink(outside.join(".cargo"), stored.join(".cargo"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let saved = go(&node, Verb::Save, &stored);
+    assert!(matches!(saved, Outcome::Failed(_)), "{saved:?}");
+    let baked = node.root.join("baked");
+    assert_eq!(go(&node, Verb::Restore, &baked), Outcome::Miss);
+}

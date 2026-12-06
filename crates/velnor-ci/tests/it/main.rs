@@ -267,6 +267,7 @@ mod tools_verify_anchor;
 mod tools_verify_bounds;
 mod tools_verify_notice;
 mod tools_verify_proxies;
+mod tools_verify_symlink;
 mod trusted_event_parity;
 mod trusted_roots;
 mod unit_test_targets;
