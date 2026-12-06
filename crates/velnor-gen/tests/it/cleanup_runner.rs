@@ -295,3 +295,16 @@ fn a_linux_cleanup_runner_is_served_by_a_linux_only_helper_lock() -> TestResult 
     assert!(generated.contains_key(&DELTA_CLEANUP_PATH));
     Ok(())
 }
+
+#[test]
+fn an_undeclared_github_hosted_cleanup_runner_is_accepted_with_a_plain_runs_on() -> TestResult {
+    let config = "runner = 'ubuntu-26.04-scale-set'\ncleanup_runner = 'ubuntu-26.04'\n";
+    let cleanup = trim(GATE, config)?;
+    assert!(cleanup.contains("    runs-on: ubuntu-26.04\n"), "{cleanup}");
+    assert!(!cleanup.contains("${{ (!startsWith"), "{cleanup}");
+    assert!(
+        run(GATE, "runner = 'ubuntu-26.04'\n")?.is_err(),
+        "the same label as `runner` needs a hosted declaration"
+    );
+    Ok(())
+}
