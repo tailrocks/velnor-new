@@ -24,7 +24,7 @@ fn workflow(step: RenderedStep) -> RenderedWorkflow {
     RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "format".to_owned(),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             steps: vec![step],
             ..RenderedJob::default()
@@ -78,8 +78,8 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
         },
         concurrency: Concurrency::CancelOlderPullRequestRuns,
         permissions: Permissions::default(),
-        fork_runner: RunnerLabel::new("ubuntu-latest")?,
-        hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-latest")?]),
+        fork_runner: RunnerLabel::new("ubuntu-26.04")?,
+        hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-26.04")?]),
         trusted_runners: velnor_model::TrustedRunners::default(),
         jobs: vec![Job {
             id: JobId::new("format")?,
@@ -88,7 +88,7 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
             needs: Vec::new(),
             when: When::Success,
             pr: PrRun::Always,
-            runs_on: RunnerLabel::new("ubuntu-latest")?,
+            runs_on: RunnerLabel::new("ubuntu-26.04")?,
             permissions: Permissions::default(),
             timeout_minutes: 10,
             gate: None,
@@ -102,6 +102,7 @@ pub(crate) fn plan(kinds: Vec<StepKind>) -> Result<WorkflowPlan, Box<dyn Error>>
             chained_saves: false,
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
+            machine: None,
             steps: kinds
                 .into_iter()
                 .map(|kind| Step {

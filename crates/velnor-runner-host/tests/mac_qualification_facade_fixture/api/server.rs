@@ -201,6 +201,6 @@ fn sleep_unless_stopping(duration: Duration, stopping: &AtomicBool) -> bool {
 
 fn configure_stream(stream: &UnixStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+    stream.set_read_timeout(Some(Duration::from_secs(3600)))?;
     stream.set_write_timeout(Some(Duration::from_secs(10)))
 }

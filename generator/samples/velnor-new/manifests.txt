@@ -16,5 +16,7 @@ crates/velnor-runner-github/Cargo.toml
 crates/velnor-runner-host/Cargo.toml
 crates/velnor-runner-image-manifest/Cargo.toml
 crates/velnor-runner-qualification/Cargo.toml
+crates/velnor-runner/Cargo.toml
 crates/velnor-rust/Cargo.toml
+crates/velnor-test-support/Cargo.toml
 crates/velnor-workflows/Cargo.toml

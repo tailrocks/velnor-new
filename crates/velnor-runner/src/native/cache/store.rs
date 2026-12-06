@@ -15,7 +15,7 @@ use velnor_cache_rules::{Access, Entry, Scope, Timestamp, lookup};
 
 use super::archive::checkpoint;
 use crate::broker::cache::{
-    CacheOwner, DATA, KEY, MARKER, VERSION, entry_dir, live_access, scope_dir,
+    CacheOwner, DATA, KEY, MARKER, VERSION, entry_dir, is_whole, scope_dir,
 };
 use crate::broker::safe_fs::{open_path, open_regular};
 use crate::exec::JobCancel;
@@ -78,7 +78,7 @@ fn read_entry(dir: &Path, scope: &Scope, now: u64) -> Result<Option<Entry>> {
     let nanos = u64::try_from(completed.duration_since(UNIX_EPOCH)?.as_nanos())?;
     let Some(accessed) = open_path(dir)
         .ok()
-        .and_then(|entry| live_access(entry.as_fd(), now))
+        .and_then(|entry| is_whole(entry.as_fd(), now))
     else {
         return Ok(None);
     };
@@ -98,7 +98,13 @@ fn read_entry(dir: &Path, scope: &Scope, now: u64) -> Result<Option<Entry>> {
     }))
 }
 
-fn read_scope(root: &Path, owner: &CacheOwner, scope: &Scope, now: u64) -> Result<Vec<Entry>> {
+fn read_scope(
+    root: &Path,
+    owner: &CacheOwner,
+    scope: &Scope,
+    now: u64,
+    cancel: Option<&JobCancel>,
+) -> Result<Vec<Entry>> {
     let directory = scope_dir(root, owner, scope);
     let items = match fs::read_dir(&directory) {
         Ok(items) => items,
@@ -107,6 +113,7 @@ fn read_scope(root: &Path, owner: &CacheOwner, scope: &Scope, now: u64) -> Resul
     };
     let mut entries = Vec::new();
     for item in items {
+        checkpoint(cancel)?;
         let item = item.with_context(|| format!("read {}", directory.display()))?;
         entries.extend(read_entry(&item.path(), scope, now)?);
     }
@@ -124,7 +131,7 @@ pub(super) fn exists(
         return false;
     };
     open_path(&entry_dir(root, owner, scope, version, key))
-        .is_ok_and(|entry| live_access(entry.as_fd(), now).is_some())
+        .is_ok_and(|entry| is_whole(entry.as_fd(), now).is_some())
 }
 
 pub(super) fn find(
@@ -139,7 +146,7 @@ pub(super) fn find(
     let now = seconds(SystemTime::now())?;
     let mut entries = Vec::new();
     for scope in &access.read {
-        entries.extend(read_scope(root, owner, scope, now)?);
+        entries.extend(read_scope(root, owner, scope, now, cancel)?);
     }
     checkpoint(cancel)?;
     Ok(

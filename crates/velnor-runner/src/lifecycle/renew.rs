@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
@@ -37,16 +36,12 @@ fn retry_delay(failures: u32) -> Duration {
         .min(RETRY_CAP)
 }
 
-fn until_lock_expires(locked_until: &str) -> Option<Duration> {
-    let until = OffsetDateTime::parse(locked_until, &Rfc3339).ok()?;
-    Some(Duration::try_from(until - OffsetDateTime::now_utc()).unwrap_or(Duration::ZERO))
+fn until_lock_expires(locked_until: OffsetDateTime) -> Duration {
+    Duration::try_from(locked_until - OffsetDateTime::now_utc()).unwrap_or(Duration::ZERO)
 }
 
-fn next_delay(interval: Duration, remaining: Option<Duration>) -> Duration {
-    let floor = interval.min(MIN_GAP);
-    remaining
-        .map_or(interval, |remaining| interval.min(remaining / 2))
-        .max(floor)
+fn next_delay(interval: Duration, remaining: Duration) -> Duration {
+    interval.min(remaining / 2).max(interval.min(MIN_GAP))
 }
 
 fn give_up(
@@ -86,8 +81,8 @@ pub(super) fn spawn_renew(
                         let _ = first_renewed.send(Ok(()));
                     }
                     failures = 0;
-                    let remaining = until_lock_expires(&renewed.locked_until);
-                    give_up_at = Instant::now() + remaining.unwrap_or(interval) + lock_grace;
+                    let remaining = until_lock_expires(renewed.locked_until);
+                    give_up_at = Instant::now() + remaining + lock_grace;
                     next_delay(interval, remaining)
                 }
                 Err(error) if renew_failure_is_job_gone(&error) => {

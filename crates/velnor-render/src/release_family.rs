@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources};
-use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan, TAG_JOB_BASE_MINUTES};
+use velnor_release::{
+    BinaryPlan, FamilyPlan, ReleaseCargo, ReleasePlan, TAG_JOB_BASE_MINUTES, ZigbuildTools,
+};
 
 use crate::install_steps::install_tools;
 use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
-use crate::release_binaries::{
-    BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, target, upload,
-};
+use crate::release_binaries::{BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, upload};
 use crate::release_checks::tag_needs;
 use crate::release_context::{BuildContext, Private, private_mbx_store};
 use crate::release_family_publish::{publish, sums, verify};
@@ -40,10 +40,17 @@ pub(crate) fn family_jobs(
         tag_job(plan, family, helper, &source),
     ];
     jobs.extend(plan.binaries.iter().flat_map(|binary| {
-        binary
-            .platforms
-            .iter()
-            .map(|platform| build(binary, *platform, helper, private, &source, plan.mbx))
+        binary.platforms.iter().map(|platform| {
+            build(
+                binary,
+                *platform,
+                helper,
+                private,
+                &source,
+                plan.mbx,
+                plan.zigbuild_tools.as_ref(),
+            )
+        })
     }));
     jobs.push(sums(plan, family, &source));
     if family.attest {
@@ -117,7 +124,8 @@ fn versions_job(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) -> 
             ..command(
                 format!("Read the versions of the binaries of {root}"),
                 format!(
-                    "cargo metadata --no-deps --locked --format-version 1 --manifest-path {} > {file}",
+                    "cargo {} --no-deps --locked --format-version 1 --manifest-path {} > {file}",
+                    ReleaseCargo::Metadata.subcommand(),
                     shell_word(&join(root, "Cargo.toml"))
                 ),
             )
@@ -135,7 +143,7 @@ fn versions_job(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) -> 
         timeout_minutes: TAG_JOB_BASE_MINUTES,
         steps,
         environment: None,
-        ..after_the_gate_with(VERSIONS_JOB, source.passed)
+        ..after_the_gate_with(VERSIONS_JOB, source.passed, source.runners)
     }
 }
 
@@ -208,19 +216,20 @@ fn tag_job(
                 format_args!("{before}*{after}")
             )
         }),
-        ..after_the_gate_with("family", source.passed)
+        ..after_the_gate_with("family", source.passed, source.runners)
     }
 }
 
 fn build(
     binary: &BinaryPlan,
-    platform: velnor_model::Platform,
+    platform: velnor_release::ReleaseTarget,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
     source: &Source,
     mbx: bool,
+    zigbuild_tools: Option<&ZigbuildTools>,
 ) -> RenderedJob {
-    let (runner, _) = target(platform, binary);
+    let runner = binary.runner(platform, source.runners);
     let reference = format!("refs/tags/${{{{ {TAG_OUTPUT} }}}}");
     let tag = format!("${{{{ {TAG_OUTPUT} }}}}");
     let check = RenderedStep {
@@ -248,7 +257,9 @@ fn build(
                 same_commit: check,
                 tag: &tag,
                 private: private.map(|sources| Private { helper, sources }),
+                helper,
                 mbx,
+                zigbuild_tools,
             },
         ),
         ..after_the_family(

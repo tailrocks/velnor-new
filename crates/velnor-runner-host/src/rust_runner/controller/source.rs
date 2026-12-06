@@ -16,6 +16,7 @@ use crate::launch::execution_authorization::{
     PullClaim, SourceClaim, SourceFault, VerifiedWorkflowIdentity, verify_source_claim,
 };
 use crate::launch::steps::source::{SourceBlock, authorize_source};
+use crate::rust_runner::{PullRequestHead, TrustedEvent, TrustedFacts, Verified};
 
 const GITHUB_API: &str = "https://api.github.com";
 const GITHUB_SERVER_URL: &str = "https://github.com";
@@ -26,17 +27,14 @@ const IDENTITY: Refusal = Refusal::Blocked("identity");
 pub(super) enum Refusal {
     Blocked(&'static str),
     Unavailable(&'static str),
+    Unreadable(&'static str),
 }
 
 impl Refusal {
     pub(super) const fn code(self) -> &'static str {
         match self {
-            Self::Blocked(code) | Self::Unavailable(code) => code,
+            Self::Blocked(code) | Self::Unavailable(code) | Self::Unreadable(code) => code,
         }
-    }
-
-    pub(super) const fn is_unavailable(self) -> bool {
-        matches!(self, Self::Unavailable(_))
     }
 
     const fn blocked(error: HostError) -> Self {
@@ -52,6 +50,7 @@ impl From<SourceFault> for Refusal {
     fn from(fault: SourceFault) -> Self {
         match fault {
             SourceFault::Retryable(code) => Self::Unavailable(code),
+            SourceFault::Unreadable => Self::Unreadable(SourceBlock::ResponseUnreadable.code()),
             SourceFault::Final(error) => Self::blocked(error),
         }
     }
@@ -87,6 +86,48 @@ impl LaunchGrant {
 
     pub(super) const fn fetched_default_branch(&self) -> bool {
         self.fetched_default_branch
+    }
+
+    fn pull_request_head(&self, pull: &GrantedPull) -> Option<PullRequestHead> {
+        (u64::try_from(pull.head_repository_id).ok() == Some(self.repository_id))
+            .then_some(PullRequestHead::SameRepository)
+    }
+
+    pub(super) fn trusted_facts(&self) -> Option<TrustedFacts> {
+        let event = match (self.event.as_str(), &self.pull_request) {
+            ("pull_request", Some(pull)) => TrustedEvent::PullRequest {
+                number: pull.number,
+                base_branch: pull.base_ref.clone(),
+                head: self.pull_request_head(pull)?,
+            },
+            ("pull_request", None) => return None,
+            ("merge_group", _) => TrustedEvent::MergeGroup {
+                queue_branch: self.event_ref.strip_prefix("refs/heads/")?.to_owned(),
+            },
+            _ => match (
+                self.event_ref.strip_prefix("refs/tags/"),
+                self.event_ref.strip_prefix("refs/heads/"),
+            ) {
+                (Some(name), _) => TrustedEvent::Tag {
+                    name: name.to_owned(),
+                },
+                (None, Some(branch)) => TrustedEvent::Branch {
+                    branch: branch.to_owned(),
+                },
+                (None, None) => return None,
+            },
+        };
+        Some(TrustedFacts::new(Verified {
+            repository_id: self.repository_id,
+            repository: self.repository.clone(),
+            server_url: self.server_url.to_owned(),
+            default_branch: self.default_branch.clone(),
+            sha: self.tested_sha.clone(),
+            run_id: self.run_id,
+            run_attempt: self.run_attempt,
+            event_name: self.event.clone(),
+            event,
+        }))
     }
 
     pub(super) fn describe(&self) -> String {
@@ -127,14 +168,13 @@ pub(super) fn check_offer(
 ) -> Result<LaunchGrant, Refusal> {
     let mut transport = HttpsTransport::with_deadline(GITHUB_API, deadline)
         .map_err(|_| Refusal::Unavailable("transport"))?;
-    let verified =
-        authorize_source(connection, source, token, &mut transport).map_err(|block| {
-            if matches!(block, SourceBlock::ApiUnavailable) {
-                Refusal::Unavailable(block.code())
-            } else {
-                Refusal::Blocked(block.code())
-            }
-        })?;
+    let verified = authorize_source(connection, source, token, &mut transport).map_err(
+        |block| match block {
+            SourceBlock::ApiUnavailable => Refusal::Unavailable(block.code()),
+            SourceBlock::ResponseUnreadable => Refusal::Unreadable(block.code()),
+            _ => Refusal::Blocked(block.code()),
+        },
+    )?;
     verify_launch_source(
         connection,
         policy,
@@ -317,6 +357,33 @@ fn root_workflow_path(path: &str, repository: &str) -> Result<String, HostError>
         .and_then(|(segment, _)| segment.rfind('@'))
         .map_or(rest, |at| &rest[..at]);
     Ok(format!("{DIRECTORY}{name}"))
+}
+
+#[cfg(test)]
+pub(super) fn grant_for_tests(
+    event: &str,
+    event_ref: &str,
+    head_repository_id: Option<i64>,
+) -> LaunchGrant {
+    LaunchGrant {
+        repository_id: 42,
+        repository: "owner/repo".to_owned(),
+        server_url: GITHUB_SERVER_URL,
+        default_branch: "main".to_owned(),
+        fetched_default_branch: false,
+        event: event.to_owned(),
+        event_ref: event_ref.to_owned(),
+        tested_sha: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+        run_id: 7,
+        run_attempt: 2,
+        pull_request: head_repository_id.map(|head_repository_id| GrantedPull {
+            number: 7,
+            base_ref: "main".to_owned(),
+            head_repository_id,
+            head_repository: "fork/repo".to_owned(),
+        }),
+        workflow_closure: Vec::new(),
+    }
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 use velnor_model::HelperRelease;
 use velnor_release::ReleasePlan;
 
-use crate::release::{ENVIRONMENT, HOSTED_RUNNER};
+use crate::release::ENVIRONMENT;
 use crate::release_source::Source;
 use crate::release_steps::{
     APP_TOKEN_OUTPUT, app_token, expression, permissions, shell_word, variables,
@@ -40,7 +40,7 @@ fn on_the_default_branch_only(source: &Source) -> RenderedJob {
         condition: Some(expression(source.passed)),
         permissions: permissions(&[("contents", "read")]),
         outputs: vec![("ready".to_owned(), "true".to_owned())],
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: GATE_TIMEOUT_MINUTES,
         steps: vec![on_the_default_branch(source)],
         ..RenderedJob::default()
@@ -97,7 +97,7 @@ pub(crate) fn gate(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) 
             "ready".to_owned(),
             "${{ steps.gate.outputs.ready }}".to_owned(),
         )],
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: GATE_TIMEOUT_MINUTES,
         steps,
         ..RenderedJob::default()
