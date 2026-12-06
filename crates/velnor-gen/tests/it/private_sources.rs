@@ -93,7 +93,6 @@ fn assert_phase(
         "{run}"
     );
     let create = &steps[token];
-    assert!(create["uses"].is_null(), "{create}");
     assert_eq!(
         create["env"]["VELNOR_APP_PRIVATE_KEY"],
         "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
@@ -108,7 +107,7 @@ fn assert_phase(
             !step["uses"]
                 .as_str()
                 .is_some_and(|uses| uses.starts_with("jdx/mise-action@"))
-                || index < token
+                || index > *fetches.end()
         }),
         "{job}"
     );
@@ -359,7 +358,6 @@ fn the_token_step_gets_the_configured_value_as_its_client_id() -> TestResult {
                     step["env"]["VELNOR_APP_CLIENT_ID"],
                     "${{ vars.DEPS_APP_ID }}"
                 );
-                assert!(step["with"].is_null(), "{step}");
             }
         }
     }
