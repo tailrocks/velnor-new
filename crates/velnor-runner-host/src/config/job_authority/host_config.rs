@@ -29,19 +29,27 @@ impl super::super::HostConfig {
         if policy.connection_id() != connection_id {
             return Err(HostError::Config);
         }
-        if let Some(stored) = self
+        let mut candidate = self.clone();
+        if let Some(stored) = candidate
             .job_authority_policies
-            .iter()
+            .iter_mut()
             .find(|stored| stored.connection_id() == connection_id)
         {
-            return if *stored == policy {
-                Ok(self.clone())
-            } else {
-                Err(HostError::Config)
-            };
+            if *stored == policy {
+                return Ok(candidate);
+            }
+            if stored.generation().checked_add(1) != Some(policy.generation())
+                || stored.binding_sha256() != policy.binding_sha256()
+            {
+                return Err(HostError::JobAuthorityRotation {
+                    connected: stored.generation(),
+                    requested: policy.generation(),
+                });
+            }
+            *stored = policy;
+        } else {
+            candidate.job_authority_policies.push(policy);
         }
-        let mut candidate = self.clone();
-        candidate.job_authority_policies.push(policy);
         candidate.validate()?;
         Ok(candidate)
     }

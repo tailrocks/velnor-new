@@ -191,6 +191,11 @@ pub enum HostError {
     JobAuthorityPolicySchema { found: u32, expected: u32 },
 
     #[error(
+        "the connection has a job-authority policy at generation {connected}; connect replaces it only with generation {connected} plus one and the same binding, not generation {requested}"
+    )]
+    JobAuthorityRotation { connected: u64, requested: u64 },
+
+    #[error(
         "the journal launch.db holds a job-authority policy of schema {found}, expected {expected}; remove launch.db from the state directory, then reconnect"
     )]
     JournalPolicySchema { found: u32, expected: u32 },
@@ -317,6 +322,7 @@ impl HostError {
             Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
             Self::TooManyConnections { .. } => "too_many_connections",
             Self::JobAuthorityPolicySchema { .. } => "job_authority_policy_schema",
+            Self::JobAuthorityRotation { .. } => "job_authority_rotation",
             Self::JournalPolicySchema { .. } => "journal_policy_schema",
             Self::PlatformSelector => "platform_selector",
             Self::DeveloperImages => "developer_images",
