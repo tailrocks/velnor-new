@@ -172,8 +172,9 @@ sealed copies are signed, so a compiling job can trust only what
    jobs API reports as skipped, cancelled or completed without a key stops being
    waited for at once, so it cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
-   `$CARGO_HOME/git/db`, the registry `$CARGO_HOME/registry/cache` and
-   `$CARGO_HOME/registry/src` that the producer fetched, and the fetched
+   `$CARGO_HOME/git/db`, the registry `$CARGO_HOME/registry/index`, `registry/cache` and
+   `registry/src` that the producer fetched (an offline fetch needs the index
+   cache entries to resolve crates), and the fetched
    release-asset files, encrypted
    with HPKE (X25519, HKDF-SHA256, AES-256-GCM) in the STREAM construction of
    the `aead` crate (64 KiB chunks). It signs the ciphertext with Ed25519,
@@ -193,8 +194,8 @@ sealed copies are signed, so a compiling job can trust only what
    job's own id, matrix key, run id and attempt. A bad or missing signature
    fails the step before anything is decrypted or extracted. It then decrypts
    with the job's private key and extracts only regular files and directories to
-   relative paths under `$CARGO_HOME/git/db`, `$CARGO_HOME/registry/cache`,
-   `$CARGO_HOME/registry/src` and under the declared
+   relative paths under `$CARGO_HOME/git/db`, `$CARGO_HOME/registry/index`,
+   `registry/cache`, `registry/src` and under the declared
    `<dest>/<asset>` of each release asset. A link, an absolute path, a `..`
    part or a changed byte fails the step and extracts nothing. It checks the
    SHA-256 of each asset again. An empty bundle means the tokenless path.
@@ -281,7 +282,7 @@ two tokens are independent.
 
 The fetch runs `cargo fetch --locked --offline` with the guarded
 environment of today's fetch and no token: registry crates come from the opened
-registry `cache` and `src` (or the restored Sources), and git sources come from
+registry `index`, `cache` and `src` (or the restored Sources), and git sources come from
 the opened `git/db`, so a consumer downloads nothing again. A crate or private
 git dependency that the bundle and the restore both lack fails closed. The
 bundle is larger by the registry crates; it is still one artifact per job with
