@@ -505,6 +505,105 @@ whatever runners the workflow already uses.
   by hard links for the read-only parts, or seal the restore once and send
   each job only its own fetch on top.
 
+## Decision: the release App key in `release-pr` and `tag`
+
+The `release-pr` and `tag` jobs reference `RELEASE_APP_PRIVATE_KEY` and run
+release-plz. They stay one job each, and the key stays in them. This is a
+classification, not an exception: while the refusals below hold, release-plz
+runs no repository code, so the rule "a job that references a secret runs no
+repository code" is met. Repository code is any program whose bytes come from
+the checkout or from a dependency: a build script, a proc macro, a test, a mise
+task, a cargo wrapper, credential provider or alias, a changelog template
+function (`get_env`) and a `replace_command`.
+
+The classification and the reviewed-version list are enforced by the secret-job
+rule of `job_trust_boundary.rs` (#3536) and by the release-plz version check and
+the refusals listed below (#3547). The decision holds only once both have
+landed; until then it describes the target. Until then the exception named
+in "Rule" and the last gap below stand, and #3536 rewords them. The classifier already counts a
+release-plz step as repository code unless the config refusal runs first, as
+"What velnor-gen enforces" says; #3536 extends that to every job that
+references a secret.
+
+### Why
+
+- The checkout is the verified default-branch commit. Both jobs run only for
+  `workflow_run.event == 'push'` on the default branch, so no pull request,
+  fork or merge-queue code reaches them, and first-party code could already edit
+  the workflow file they run from. What is left is dependency code, which runs
+  only in a build, and these jobs build nothing. The private-sources build jobs
+  differ on both counts: they run on pull requests and they compile.
+- release-plz 0.4.3 starts only `cargo metadata`, `cargo update --workspace`,
+  `cargo package --list`, `cargo locate-project`, `cargo info`, `cargo publish`,
+  `cargo-semver-checks` and `git` (read from its source, `release_plz_core`:
+  `cargo.rs`, `package_compare.rs`, `semver_check.rs`, `command/release.rs`).
+  `check-config` refuses `semver_check` other than `false`, and refuses a
+  crates.io publish without `publish_no_verify = true`, so `cargo publish` gets
+  `--no-verify`. None of the rest compiles or runs a build script.
+- `check-config` runs before the token exists and refuses every setting that
+  names a program: external commands, `rustc-wrapper`, credential providers,
+  `include` and any key off the allowlist. It also refuses a `.cargo/config` or
+  `.cargo/config.toml` anywhere in the checkout, and a symlinked `.cargo`
+  directory at any depth, not only on the ancestors of the release root, because
+  release-plz runs `cargo package --list` in each member directory.
+- The release-plz jobs pin the reviewed Rust toolchain, 1.100.0, instead of
+  `stable`, and
+  the step `env` sets `RUSTUP_TOOLCHAIN` to it and clears the compiler wrappers,
+  so `rust-toolchain.toml` and a wrapper in the checkout are not read. The jobs
+  use no mise.
+- No workflow that holds the App key is rendered below helper 0.1.114: generation
+  refuses it, so `actions/create-github-app-token` never receives the key in
+  `with:`. From 0.1.114 the key reaches only the environment of the
+  `velnor-ci app-token` step.
+- The key is already an environment secret of `release`: in every generated
+  sample, each job that references it names an `environment`.
+
+The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100.0 (cargo
+1.100.0), the versions that were read and run. A version can start
+another program, so `velnor-release` refuses a release-plz version outside the
+reviewed list. A version joins the list after every `Command::new` and
+`run_cargo` call of its source, and every in-process path below, is shown to be
+one of the commands above or refused by `check-config`.
+
+In-process paths of 0.4.3. They run inside the release-plz process, so they
+are not in the spawn list, and each reaches a child process only through a
+setting that `check-config` refuses:
+
+- release-plz links the `cargo` library and runs it in its own process
+  (`GlobalContext`, `SourceConfigMap`). Cargo's registry and credential-provider
+  resolution reads the cargo configuration there. The refusals of credential
+  providers, registry redirects and every cargo config file cover it.
+- release-plz links `git-cliff-core`, which runs `sh -c` for a changelog
+  postprocessor. It is reached only through `replace_command` and
+  `changelog_config`, which `check-config` refuses.
+
+### Ruled out
+
+- Mint the token in a keyless job and hand it to the release-plz job. GitHub
+  redacts a masked output ("Outputs containing secrets are redacted on the
+  runner and not sent to GitHub Actions"); a re-run of the failed job keeps the
+  earlier attempt's output ("Jobs that aren't included keep their outputs from
+  the previous attempt"), which holds a revoked token; and the token reaches
+  release-plz anyway, so only the key would move. The sealed exchange of
+  private-sources fixes the redaction, and adds a job, a wait and a key
+  exchange to every release for a job that runs no repository code.
+- Run release-plz with `GITHUB_TOKEN` and do the App writes later. The
+  `release-tags` ruleset lets only the App create a tag, and an event made by
+  `GITHUB_TOKEN` "will not create a new workflow run", so a release pull request
+  gets no required checks. The later job would reimplement release-plz's push,
+  pull request, tag and release in a key-holding helper, a larger surface than
+  the one it removes.
+
+### Tripwires
+
+- A release-plz or cargo version, or a config route, that runs checkout or
+  dependency code: drop the version from the reviewed list, or close the route,
+  and if a second route is found, move the writes to the split in the second
+  option.
+- `release-pr` or `tag` runs for a pull request, fork or merge-queue event:
+  the first reason fails. Mint in a keyless job and seal the token as
+  private-sources does.
+
 ## Remaining same-job gaps
 
 These steps follow repository code in the same job. The test does not flag
