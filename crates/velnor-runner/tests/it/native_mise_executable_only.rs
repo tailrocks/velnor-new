@@ -62,6 +62,7 @@ fn mise_action_takes_the_runner_temp_directory_as_an_expression() -> Result<()> 
         job = world.with_input(&job, name, "false")?;
     }
     let job = world.with_input(&job, "working_directory", "${{ runner.temp }}")?;
+    let job = world.only_first_step(&job)?;
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert_eq!(world.mise_calls(), Vec::<String>::new());
