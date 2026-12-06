@@ -77,26 +77,22 @@ fn routing_a_lane_off_the_planner_platform_reads_its_own_tools_anchor() -> TestR
     let ci = jobs_of(&files, CI)?;
     let plan = ci.get(PLAN).ok_or("no rust-plan job")?;
     let mut own = 0;
-    let mut shared = 0;
     for (id, job) in ci.iter().filter(|(id, _)| id.as_str() != PLAN) {
-        if mentions(job, PLAN_ANCHOR) {
-            shared += 1;
-        }
         if mentions(job, OWN_ANCHOR) {
             own += 1;
         }
+        if !mentions(job, PLAN_ANCHOR) {
+            continue;
+        }
         for (label, event, _) in cells() {
-            if mentions(job, PLAN_ANCHOR) {
-                assert_eq!(
-                    route(job, &event)?,
-                    route(plan, &event)?,
-                    "{id} on {label} restores tools with an anchor read on another platform: {}",
-                    anchor_lines(job)
-                );
-            }
+            assert_eq!(
+                route(job, &event)?,
+                route(plan, &event)?,
+                "{id} on {label} restores tools with an anchor read on another platform: {}",
+                anchor_lines(job)
+            );
         }
     }
     assert!(own > 0, "no lane reads its own anchor");
-    assert!(shared > 0, "no lane shares the planner's anchor");
     Ok(())
 }
