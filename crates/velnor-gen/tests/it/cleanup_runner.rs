@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{RepoPath, RepoView, WORKFLOW_PATH};
+use velnor_model::{RepoPath, RepoView, WORKFLOW_PATH, WORKFLOWS_CONFIG_PATH};
 use velnor_render::DELTA_CLEANUP_PATH;
 use velnor_rust::{DetectError, LOCK_PATH, Reason, pin_lock};
 
@@ -306,5 +306,38 @@ fn an_undeclared_github_hosted_cleanup_runner_is_accepted_with_a_plain_runs_on()
         run(GATE, "runner = 'ubuntu-26.04'\n")?.is_err(),
         "the same label as `runner` needs a hosted declaration"
     );
+    Ok(())
+}
+
+const DEPLOY: &str = "[[workflow]]\nfile = \"deploy\"\nname = \"Deploy\"\nrunner = \"velnor-box\"\ntrusted_runner = \"velnor-box-trusted\"\n\n[workflow.on.workflow_dispatch]\n\n[[workflow.job]]\nid = \"check\"\n\n[[workflow.job.step]]\nname = \"Check\"\nrun = \"echo ok\"\n";
+
+fn with_deploy(config: &str) -> Result<RepoView, Box<dyn Error>> {
+    let mut repo = pinned(GATE, config)?;
+    repo.files
+        .insert(WORKFLOWS_CONFIG_PATH, DEPLOY.as_bytes().to_vec());
+    Ok(repo)
+}
+
+#[test]
+fn a_cleanup_runner_equal_to_a_workflow_trusted_pool_is_refused() -> TestResult {
+    for label in ["velnor-box-trusted", "VELNOR-BOX-TRUSTED"] {
+        let config = format!("cleanup_runner = {}\n", quoted(label));
+        let error = expected_files(&with_deploy(&config)?)
+            .err()
+            .ok_or_else(|| format!("{label}: accepted"))?;
+        let GenerateError::Workflows(inner) = &error else {
+            return Err(format!("{label}: unexpected error: {error}").into());
+        };
+        let text = inner.to_string();
+        assert!(text.contains("velnor-box-trusted"), "{label}: {text}");
+        assert!(text.contains("runs pull request code"), "{label}: {text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cleanup_runner_other_than_a_workflow_trusted_pool_is_accepted() -> TestResult {
+    let generated = expected_files(&with_deploy("cleanup_runner = \"velnor-box\"\n")?)?;
+    assert!(generated.contains_key(&DELTA_CLEANUP_PATH));
     Ok(())
 }

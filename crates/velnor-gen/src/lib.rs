@@ -84,16 +84,21 @@ pub fn expected_over(
     let mise = mise_version::read(view)?;
     let (plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
     let (reusable_notes, release_notes) = if let Some(helper) = helper {
-        let (reusable, reusable_notes) = reusable::reusable_workflows(view, helper, &plan)?;
-        files.extend(reusable);
-        if plan
+        let saves_deltas = plan
             .jobs
             .iter()
             .flat_map(|job| &job.steps)
-            .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })))
-            && let Some(runner) =
-                plan_render::cleanup_runner(&plan, helper, facts.config.cleanup_runner.as_ref())?
-            && let Some(cleanup) = velnor_render::delta_cleanup(helper, &plan.name, &runner)
+            .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })));
+        let cleanup_runner = if saves_deltas {
+            plan_render::cleanup_runner(&plan, helper, facts.config.cleanup_runner.as_ref())?
+        } else {
+            None
+        };
+        let (reusable, reusable_notes) =
+            reusable::reusable_workflows(view, helper, &plan, cleanup_runner.as_ref())?;
+        files.extend(reusable);
+        if let Some(runner) = &cleanup_runner
+            && let Some(cleanup) = velnor_render::delta_cleanup(helper, &plan.name, runner)
         {
             files.insert(velnor_render::DELTA_CLEANUP_PATH, cleanup);
         }
