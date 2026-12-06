@@ -12,7 +12,17 @@ const BELOW: [&str; 3] = ["0.1.81", "0.1.109", "0.1.124"];
 const AT_OR_ABOVE: [&str; 3] = ["0.1.125", "0.1.126", "0.1.200"];
 const SHAPES: [&str; 2] = ["", "runner = 'ubuntu-26.04-scale-set'\n"];
 const STANDARD: [&str; 2] = ["~/.local/share/mise", "~/.rustup"];
-const WITH_PROXIES: [&str; 3] = ["~/.local/share/mise", "~/.rustup", "~/.cargo/bin"];
+fn staged() -> String {
+    format!("${{{{ runner.temp }}}}/{}", velnor_model::TOOLS_STAGE_DIR)
+}
+
+fn with_proxies() -> Vec<String> {
+    vec![
+        "~/.local/share/mise".to_owned(),
+        "~/.rustup".to_owned(),
+        staged(),
+    ]
+}
 const SOURCES: [&str; 3] = [
     "~/.cargo/registry/index",
     "~/.cargo/registry/cache",
@@ -95,7 +105,7 @@ fn version(pin: &str) -> (u64, u64, u64) {
 fn every_site_of(
     kind: Kind,
     pins: &[&str],
-    expected: &[&str],
+    expected: &[String],
 ) -> TestResult {
     for pin in pins {
         for shape in SHAPES {
@@ -113,17 +123,17 @@ fn every_site_of(
 
 #[test]
 fn from_0_1_125_the_tools_restore_lists_the_cargo_proxies() -> TestResult {
-    every_site_of(Kind::Restore, &AT_OR_ABOVE, &WITH_PROXIES)
+    every_site_of(Kind::Restore, &AT_OR_ABOVE, &with_proxies())
 }
 
 #[test]
 fn from_0_1_125_the_tools_save_lists_the_cargo_proxies() -> TestResult {
-    every_site_of(Kind::Save, &AT_OR_ABOVE, &WITH_PROXIES)
+    every_site_of(Kind::Save, &AT_OR_ABOVE, &with_proxies())
 }
 
 #[test]
 fn from_0_1_125_the_tools_lookup_lists_the_cargo_proxies() -> TestResult {
-    every_site_of(Kind::Lookup, &AT_OR_ABOVE, &WITH_PROXIES)
+    every_site_of(Kind::Lookup, &AT_OR_ABOVE, &with_proxies())
 }
 
 #[test]
@@ -143,7 +153,7 @@ fn every_tools_cache_site_of_a_job_carries_the_same_list() -> TestResult {
                 assert_eq!(lists.len(), 1, "{pin} {shape:?} {job}: {lists:?}");
             }
             let line = |wanted: &str| rendered.text.lines().filter(|l| l.trim() == wanted).count();
-            assert_eq!(line("~/.cargo/bin"), rendered.sites.len(), "{pin} {shape:?}");
+            assert_eq!(line(&staged()), rendered.sites.len(), "{pin} {shape:?}");
             assert_eq!(line("~/.rustup"), rendered.sites.len(), "{pin} {shape:?}");
         }
     }
@@ -187,7 +197,10 @@ fn the_gate_is_exactly_0_1_125_and_moves_nothing_but_the_paths() -> TestResult {
         };
         assert_eq!(shape_of(&below.sites), shape_of(&at.sites), "{shape:?}");
         assert!(below.sites.iter().all(|s| s.paths == STANDARD), "{shape:?}");
-        assert!(at.sites.iter().all(|s| s.paths == WITH_PROXIES), "{shape:?}");
+        assert!(
+            at.sites.iter().all(|s| s.paths == with_proxies()),
+            "{shape:?}"
+        );
     }
     Ok(())
 }
@@ -205,7 +218,7 @@ fn the_sources_family_keeps_its_paths_and_no_bare_cargo_directory_appears() -> T
             assert!(cargo.contains(path), "{pin}: {path} missing from {cargo:?}");
         }
         assert!(!cargo.contains("~/.cargo"), "{pin}: {cargo:?}");
-        let allowed: BTreeSet<&str> = SOURCES.iter().copied().chain(["~/.cargo/bin"]).collect();
+        let allowed: BTreeSet<&str> = SOURCES.iter().copied().collect();
         assert!(cargo.is_subset(&allowed), "{pin}: {cargo:?}");
     }
     Ok(())

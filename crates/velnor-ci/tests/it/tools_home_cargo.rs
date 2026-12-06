@@ -24,11 +24,16 @@ fn a_restore_replaces_the_baked_proxies_and_leaves_the_cargo_caches() {
     write(&baked.join(".cargo/git/keep"), "git");
     let restored = go(&node, Verb::Restore, &baked);
     assert!(restored.hit(), "{restored:?}");
+    assert!(
+        !baked.join(".cargo/bin").exists(),
+        "the restore wrote the proxies where PATH finds them before the check"
+    );
+    let staged = node.root.join("temp").join(velnor_model::TOOLS_STAGE_DIR);
     assert_eq!(
-        fs::read_to_string(baked.join(".cargo/bin/cargo")).unwrap_or_default(),
+        fs::read_to_string(staged.join("cargo")).unwrap_or_default(),
         "cargo"
     );
-    assert!(!baked.join(".cargo/bin/stale").exists());
+    assert!(!staged.join("stale").exists());
     assert!(baked.join(".cargo/registry/keep").is_file());
     assert!(baked.join(".cargo/git/keep").is_file());
     assert!(!baked.join(".cargo/registry/saved").exists());

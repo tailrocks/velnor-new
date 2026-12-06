@@ -23,11 +23,7 @@ const PARENTS: [(&str, &str, &str); 3] = [
         ".local/share/mise/installs/cosign/3.0.0/bin/cosign",
     ),
 ];
-const LEAVES: [(&str, &str); 3] = [
-    ("cargo", ".cargo/bin"),
-    ("rustup", ".rustup"),
-    ("mise", ".local/share/mise"),
-];
+const LEAVES: [(&str, &str); 2] = [("rustup", ".rustup"), ("mise", ".local/share/mise")];
 const TOOL_ROOTS: [&str; 3] = [".local/share/mise", ".rustup", ".cargo/bin"];
 
 fn linked_parent(job: &Job, parent: &str) -> PathBuf {
@@ -84,12 +80,16 @@ fn a_symlinked_leaf_is_unlinked_not_followed_and_the_notice_says_so() {
             "EVIL",
             "{leaf}"
         );
-        for root in TOOL_ROOTS {
+        for root in [".local/share/mise", ".rustup"] {
             assert!(
                 fs::symlink_metadata(job.home.join(root)).is_err(),
                 "{leaf}: {root} stays"
             );
         }
+        assert!(
+            !job.root.join(velnor_model::TOOLS_STAGE_DIR).exists(),
+            "{leaf}: the stage stays"
+        );
         let written = fs::read_to_string(job.root.join("github_output")).unwrap_or_default();
         assert!(written.contains("verified=false"), "{leaf}: {written}");
     }
@@ -164,4 +164,25 @@ fn a_record_never_blesses_tools_behind_a_symlinked_parent() {
             "{parent}: {verdict:?}"
         );
     }
+}
+
+#[test]
+fn a_symlinked_stage_is_unlinked_not_followed_and_the_notice_says_so() {
+    let job = job("tools-verify-leaf-stage");
+    let anchor = recorded(&job);
+    let stage = job.root.join(velnor_model::TOOLS_STAGE_DIR);
+    let outside = job.root.join("attacker");
+    fs::create_dir_all(&outside).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::write(outside.join("git"), "EVIL").unwrap_or_else(|e| unreachable!("{e}"));
+    fs::remove_dir_all(&stage).unwrap_or_else(|e| unreachable!("{e}"));
+    symlink(&outside, &stage).unwrap_or_else(|e| unreachable!("{e}"));
+    let notice =
+        run(Verb::Check, &context(&job, &anchor, "push")).unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(notice.contains("unlinked"), "{notice}");
+    assert!(fs::symlink_metadata(&stage).is_err(), "the link stays");
+    assert_eq!(
+        fs::read_to_string(outside.join("git")).unwrap_or_default(),
+        "EVIL"
+    );
+    assert!(!job.home.join(".cargo/bin/git").exists());
 }

@@ -5,8 +5,15 @@ use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use velnor_model::TOOLS_STAGE_DIR;
 
 use crate::tools_local::HOME_PATHS;
+use crate::tree_removal::remove_tree;
+
+const COPY: &str = "/bin/cp";
+pub(crate) const CARGO_BIN: &str = ".cargo/bin";
 
 const UNSAFE_PATH: &str =
     "a tool directory or one of its parents is a symlink or leaves HOME, so it is left alone";
@@ -78,7 +85,7 @@ pub(crate) fn check_home(home: &Path) -> Result<PathBuf, Refusal> {
     Ok(home)
 }
 
-fn locate(home: &Path, relative: &str) -> Located {
+pub(crate) fn locate(home: &Path, relative: &str) -> Located {
     let parts: Vec<_> = Path::new(relative).components().collect();
     let mut path = home.to_path_buf();
     for (index, part) in parts.iter().enumerate() {
@@ -122,4 +129,39 @@ impl Roots {
             .map(|(path, located)| located.clone().map(|root| (*path, root)))
             .collect()
     }
+}
+
+pub(crate) fn stage_dir(temp: &Path) -> PathBuf {
+    temp.join(TOOLS_STAGE_DIR)
+}
+
+pub(crate) fn locate_stage(temp: &Path) -> Located {
+    locate(temp, TOOLS_STAGE_DIR)
+}
+
+pub(crate) fn clear_stage(temp: &Path) -> Result<(), Refusal> {
+    let (target, link) = match locate_stage(temp) {
+        Ok(Some(stage)) => (stage, false),
+        Ok(None) => return Ok(()),
+        Err(Refusal::Leaf(stage)) => (stage, true),
+        Err(other) => return Err(other),
+    };
+    let removed = if link {
+        fs::remove_file(&target)
+    } else {
+        remove_tree(&target)
+    };
+    removed.map_err(|_| Refusal::Unreadable(target, "it could not be removed"))
+}
+
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> bool {
+    fs::create_dir_all(to).is_ok()
+        && Command::new(COPY)
+            .arg("-a")
+            .arg(format!("{}/.", from.display()))
+            .arg(to)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
 }

@@ -104,6 +104,8 @@ pub enum ToolsAnchor {
     Recorded,
 }
 
+pub const TOOLS_STAGE_DIR: &str = "velnor-tools/cargo-bin";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ToolsTree {
     Standard,
@@ -146,7 +148,7 @@ pub enum CacheKey {
 pub enum CachePath {
     MiseData,
     RustupHome,
-    CargoBin,
+    CargoBinStage,
     CargoRegistryIndex,
     CargoRegistryCache,
     CargoGitDb,
@@ -171,7 +173,7 @@ impl CacheKey {
             Self::Tools { tree, .. } => {
                 let mut paths = vec![CachePath::MiseData, CachePath::RustupHome];
                 if *tree == ToolsTree::WithCargoProxies {
-                    paths.push(CachePath::CargoBin);
+                    paths.push(CachePath::CargoBinStage);
                 }
                 paths
             }

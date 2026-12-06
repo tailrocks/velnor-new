@@ -192,11 +192,12 @@ pub(crate) fn condition(
                 parts.push(format!("steps.{BASE_STEP}.outputs.save == 'true'"));
             }
         }
-        When::FetchSources => {
+        When::FetchSources | When::FetchSourcesVerifiedTools => {
             parts.push(NOT_CANCELLED.to_owned());
             if setup != Setup::Before {
                 parts.push(SETUP_DONE.to_owned());
             }
+            parts.extend(crate::not_cancelled_gate::verified_term(when));
             // The base decision only exists once the compile steps passed, so a fetch
             // that follows it needs no compile step of its own (one fetch per root).
             parts.extend(saved_after.is_empty().then(|| "success()".to_owned()));

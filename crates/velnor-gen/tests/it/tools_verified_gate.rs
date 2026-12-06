@@ -38,6 +38,7 @@ fn cancel_tolerant(when: When) -> bool {
         | When::NotCancelledPostMerge
         | When::NotCancelledVerifiedTools
         | When::NotCancelledPostMergeVerifiedTools
+        | When::FetchSourcesVerifiedTools
         | When::Finalizer
         | When::FinalizerAfterProducer
         | When::Always
@@ -75,7 +76,9 @@ fn cancel_tolerant(when: When) -> bool {
 fn verified(when: When) -> bool {
     matches!(
         when,
-        When::NotCancelledVerifiedTools | When::NotCancelledPostMergeVerifiedTools
+        When::NotCancelledVerifiedTools
+            | When::NotCancelledPostMergeVerifiedTools
+            | When::FetchSourcesVerifiedTools
     )
 }
 
@@ -107,6 +110,7 @@ fn checks_tools(kind: &StepKind) -> bool {
 #[test]
 fn from_0_1_125_no_cancel_tolerant_step_follows_the_verify_step_unguarded() -> TestResult {
     let mut jobs_checked = 0;
+    let mut unguarded = Vec::new();
     for (name, base) in fixtures()? {
         for pin in AT_OR_ABOVE {
             let mut repo = base.clone();
@@ -120,20 +124,21 @@ fn from_0_1_125_no_cancel_tolerant_step_follows_the_verify_step_unguarded() -> T
                 };
                 jobs_checked += 1;
                 for step in &job.steps[verify + 1..] {
-                    assert!(
-                        !(cancel_tolerant(step.when)
-                            && !verified(step.when)
-                            && runs_toolchain(&step.kind)),
-                        "{name} {pin} {}: {:?} {:?}",
-                        job.id,
-                        step.when,
-                        step.kind
-                    );
+                    if cancel_tolerant(step.when)
+                        && !verified(step.when)
+                        && runs_toolchain(&step.kind)
+                    {
+                        unguarded.push(format!(
+                            "{name} {pin} {}: {:?} {:?}",
+                            job.id, step.when, step.kind
+                        ));
+                    }
                 }
             }
         }
     }
     assert!(jobs_checked > 0);
+    assert!(unguarded.is_empty(), "{unguarded:#?}");
     Ok(())
 }
 

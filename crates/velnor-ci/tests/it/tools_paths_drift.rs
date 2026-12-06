@@ -22,7 +22,7 @@ fn tools_cache_paths(workflow: &str) -> Vec<BTreeSet<String>> {
         let paths: BTreeSet<String> = lines[index + 1..]
             .iter()
             .map(|line| line.trim())
-            .take_while(|line| line.starts_with("~/"))
+            .take_while(|line| line.starts_with("~/") || line.starts_with("${{ runner.temp }}/"))
             .map(str::to_owned)
             .collect();
         if paths.contains("~/.local/share/mise") {
@@ -38,7 +38,13 @@ fn the_generated_tools_cache_path_is_the_set_the_helper_stores() -> Result<(), B
     let workflow = files
         .get(&RepoPath::new(".github/workflows/ci.yml")?)
         .ok_or("the workflow was not rendered")?;
-    let stored: BTreeSet<String> = HOME_PATHS.iter().map(|path| format!("~/{path}")).collect();
+    let stored: BTreeSet<String> = HOME_PATHS
+        .iter()
+        .map(|path| match *path {
+            ".cargo/bin" => format!("${{{{ runner.temp }}}}/{}", velnor_model::TOOLS_STAGE_DIR),
+            other => format!("~/{other}"),
+        })
+        .collect();
     let generated = tools_cache_paths(workflow);
     assert!(
         !generated.is_empty(),

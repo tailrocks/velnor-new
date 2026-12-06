@@ -32,6 +32,7 @@ pub(crate) fn save_as(store: &Path, home: &Path, key: &str, replace: bool) -> Ou
         shared_dir: Some(&store),
         seed_dir: Some(&store),
         home,
+        runner_temp: None,
         replace,
     })
 }

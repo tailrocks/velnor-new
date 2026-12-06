@@ -11,8 +11,14 @@ use crate::tools_verify::{Job, checked, discarded, job, recorded, recording};
 
 const OLD_HELPER_ANCHOR: &str = "212d25899d7d7010bac3ecaa200e94d78edfd4c875e5c9d8901617fff2c70329";
 
-fn proxy(job: &Job) -> std::path::PathBuf {
-    job.home.join(".cargo/bin/cargo")
+fn stage(job: &Job) -> std::path::PathBuf {
+    job.root.join(velnor_model::TOOLS_STAGE_DIR)
+}
+
+fn restored(job: &Job) -> String {
+    let anchor = recorded(job);
+    fs::remove_dir_all(job.home.join(".cargo")).unwrap_or_else(|e| unreachable!("{e}"));
+    anchor
 }
 
 fn two_old_directories(home: &Path) {
@@ -46,30 +52,34 @@ fn reinstalled(job: &Job) {
 }
 
 #[test]
-fn an_untampered_restore_with_the_cargo_proxies_is_verified() {
+fn an_untampered_restore_with_the_staged_proxies_is_verified_and_promoted() {
     let job = job("tools-verify-proxies-clean");
-    let anchor = recorded(&job);
+    let anchor = restored(&job);
+    assert!(!job.home.join(".cargo/bin").exists());
     assert_eq!(checked(&job, &anchor), Verdict::Verified);
-    assert!(proxy(&job).is_file());
+    assert!(job.home.join(".cargo/bin/cargo").is_file());
+    assert!(!stage(&job).exists());
 }
 
 #[test]
-fn tampered_cargo_proxies_discard_the_whole_restore() {
+fn tampered_staged_proxies_discard_the_whole_restore_and_never_reach_home() {
     let job = job("tools-verify-proxies-tampered");
-    let anchor = recorded(&job);
-    fs::write(proxy(&job), "evil proxy").unwrap_or_else(|e| unreachable!("{e}"));
+    let anchor = restored(&job);
+    fs::write(stage(&job).join("cargo"), "evil proxy").unwrap_or_else(|e| unreachable!("{e}"));
+    fs::write(stage(&job).join("bash"), "evil shell").unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(
         checked(&job, &anchor),
         Verdict::Discarded(Discard::Mismatch)
     );
     assert!(discarded(&job));
+    assert!(!job.home.join(".cargo/bin").exists());
 }
 
 #[test]
-fn a_restore_without_the_cargo_proxies_is_discarded() {
+fn a_restore_without_the_staged_proxies_is_discarded() {
     let job = job("tools-verify-proxies-partial");
-    let anchor = recorded(&job);
-    fs::remove_dir_all(job.home.join(".cargo")).unwrap_or_else(|e| unreachable!("{e}"));
+    let anchor = restored(&job);
+    fs::remove_dir_all(stage(&job)).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(
         checked(&job, &anchor),
         Verdict::Discarded(Discard::Mismatch)
@@ -78,9 +88,9 @@ fn a_restore_without_the_cargo_proxies_is_discarded() {
 }
 
 #[test]
-fn a_home_holding_only_the_cargo_proxies_is_checked_and_discarded() {
+fn a_home_holding_only_the_staged_proxies_is_checked_and_discarded() {
     let job = job("tools-verify-proxies-only");
-    let anchor = recorded(&job);
+    let anchor = restored(&job);
     for path in [".local", ".rustup"] {
         fs::remove_dir_all(job.home.join(path)).unwrap_or_else(|e| unreachable!("{e}"));
     }
@@ -92,9 +102,28 @@ fn a_home_holding_only_the_cargo_proxies_is_checked_and_discarded() {
 }
 
 #[test]
+fn the_images_own_cargo_bin_survives_a_discard() {
+    let job = job("tools-verify-proxies-baked");
+    let anchor = restored(&job);
+    fs::create_dir_all(job.home.join(".cargo/bin")).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::write(job.home.join(".cargo/bin/bash"), "the image's bash")
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    fs::write(stage(&job).join("cargo"), "evil proxy").unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(
+        checked(&job, &anchor),
+        Verdict::Discarded(Discard::Mismatch)
+    );
+    assert_eq!(
+        fs::read_to_string(job.home.join(".cargo/bin/bash")).unwrap_or_default(),
+        "the image's bash"
+    );
+}
+
+#[test]
 fn an_anchor_of_the_two_directory_digest_is_discarded_once_and_then_replaced() {
     let job = job("tools-verify-proxies-old-anchor");
     reinstalled(&job);
+    fs::remove_dir_all(stage(&job)).ok();
     assert_eq!(
         checked(&job, OLD_HELPER_ANCHOR),
         Verdict::Discarded(Discard::Mismatch)

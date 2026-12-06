@@ -96,6 +96,7 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
         | When::SaveDelta
         | When::SaveDeltaDecided
         | When::FetchSources
+        | When::FetchSourcesVerifiedTools
         | When::BaseExpired
         | When::SavingRun
         | When::Always

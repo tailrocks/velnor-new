@@ -65,6 +65,7 @@ fn go(node: &Node, verb: Verb, key: &str, event: &str, home: &str) -> Outcome {
         shared_dir: Some(&store),
         seed_dir: Some(&store),
         home: &node.root.join(home),
+        runner_temp: Some(&node.root.join("temp")),
         replace: false,
     })
 }
@@ -117,6 +118,7 @@ fn a_push_to_a_non_default_branch_never_saves() {
             shared_dir: Some(&store),
             seed_dir: Some(&store),
             home: &home,
+            runner_temp: None,
             replace: false,
         });
         assert_eq!(outcome, Outcome::Untrusted, "{event}");

@@ -70,6 +70,7 @@ pub(crate) fn go(node: &Node, verb: Verb, home: &Path) -> Outcome {
         shared_dir: Some(&store),
         seed_dir: Some(&store),
         home,
+        runner_temp: Some(&node.root.join("temp")),
         replace: false,
     })
 }
@@ -91,6 +92,7 @@ fn a_restore_over_a_baked_home_leaves_exactly_the_stored_tree() {
     let recording = Recording {
         anchor: Anchor(""),
         file: &file,
+        runner_temp: None,
         trusted: true,
         verified: false,
     };
@@ -101,7 +103,11 @@ fn a_restore_over_a_baked_home_leaves_exactly_the_stored_tree() {
     assert!(restored.hit(), "{restored:?}");
     let anchor = Anchor(&anchor);
     let file = baked.join("velnor-tools-anchor/digest");
-    assert_eq!(check(&baked, &anchor, &file).ok(), Some(Verdict::Verified));
+    let temp = node.root.join("temp");
+    assert_eq!(
+        check(&baked, &temp, &anchor, &file).ok(),
+        Some(Verdict::Verified)
+    );
     assert_eq!(digest(&baked), digest(&node.root.join("stored")));
     assert!(
         !baked

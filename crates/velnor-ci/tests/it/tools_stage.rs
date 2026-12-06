@@ -8,7 +8,7 @@ use std::process::{Command, Output};
 
 use crate::tools_verify::{Job, job, recorded_digest, step_output};
 
-const STAGE: &str = "velnor-tools/cargo-bin";
+const STAGE: &str = velnor_model::TOOLS_STAGE_DIR;
 const KEY: &str = "velnor-tools-Linux-X64-mise2026.11.10-abc123";
 
 fn stage(job: &Job) -> PathBuf {
@@ -78,9 +78,7 @@ fn a_node_store_restore_stages_the_proxies_and_never_writes_them_under_home() {
         fs::read_to_string(&staged).unwrap_or_default(),
         "cargo proxy"
     );
-    let mode = fs::metadata(&staged)
-        .map(|m| m.permissions().mode() & 0o777)
-        .unwrap_or(0);
+    let mode = fs::metadata(&staged).map_or(0, |m| m.permissions().mode() & 0o777);
     assert_eq!(mode, 0o755);
 }
 

@@ -8,7 +8,13 @@ use super::super::slot;
 use super::{CARGO, RUSTC, RUSTUP, node};
 use crate::tools_local::Outcome;
 
+const STAGED: &str = velnor_model::TOOLS_STAGE_DIR;
+
 const KEY: &str = "proxies";
+
+fn staged(node: &super::Node, name: &str) -> std::path::PathBuf {
+    node.temp.join(STAGED).join(name)
+}
 
 fn mode(path: &std::path::Path) -> u32 {
     fs::metadata(path)
@@ -29,16 +35,20 @@ fn a_restore_brings_back_the_cargo_proxies() {
     let restored = node.restore(KEY, |_| {});
     assert!(restored.hit(), "{restored:?}");
     let fresh = node.root.join("fresh");
+    assert!(
+        !fresh.join(".cargo").exists(),
+        "the proxies were restored under HOME, where PATH finds them before the check"
+    );
     assert_eq!(
-        fs::read_to_string(fresh.join(RUSTUP)).expect("rustup"),
+        fs::read_to_string(staged(&node, "rustup")).expect("rustup"),
         "rustup"
     );
     assert_eq!(
-        fs::read_to_string(fresh.join(CARGO)).expect("cargo"),
+        fs::read_to_string(staged(&node, "cargo")).expect("cargo"),
         "cargo"
     );
-    assert_eq!(mode(&fresh.join(RUSTUP)), 0o755);
-    assert_eq!(mode(&fresh.join(CARGO)), 0o644);
+    assert_eq!(mode(&staged(&node, "rustup")), 0o755);
+    assert_eq!(mode(&staged(&node, "cargo")), 0o644);
 }
 
 #[test]
@@ -59,7 +69,7 @@ fn an_entry_saved_before_the_proxies_were_stored_is_a_miss_and_the_next_save_reb
     assert!(restored.hit(), "{restored:?}");
     let fresh = node.root.join("fresh");
     assert_eq!(
-        fs::read_to_string(fresh.join(CARGO)).expect("cargo"),
+        fs::read_to_string(staged(&node, "cargo")).expect("cargo"),
         "cargo"
     );
     assert_eq!(
@@ -89,9 +99,8 @@ fn a_failed_replacing_save_leaves_the_good_entry_in_place() {
     assert_eq!(node.listed(), [KEY]);
     let restored = node.restore(KEY, |_| {});
     assert!(restored.hit(), "{restored:?}");
-    let fresh = node.root.join("fresh");
     assert_eq!(
-        fs::read_to_string(fresh.join(CARGO)).expect("cargo"),
+        fs::read_to_string(staged(&node, "cargo")).expect("cargo"),
         "cargo"
     );
 }

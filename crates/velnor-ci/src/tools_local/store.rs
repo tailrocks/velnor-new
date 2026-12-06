@@ -4,14 +4,13 @@
 use std::fs::{self, File, TryLockError};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use super::clear::clear_home;
 use super::lease::{Identity, identity, open_entry, published};
 use super::{HOME_PATHS, Inputs, KEEP_KEYS, Outcome, TOOLS_DIR, valid_key};
 use crate::mbx_store::{random_u64, writable_by_job};
-use crate::tools_home::{check_home, roots};
+use crate::tools_home::{CARGO_BIN, check_home, clear_stage, copy_tree, roots, stage_dir};
 use crate::tree_removal::remove_tree;
 use lock::{Claim, Lock, claim};
 
@@ -20,7 +19,6 @@ const STAGING_PREFIX: &str = ".staging-";
 const RETIRED_PREFIX: &str = "retired-";
 const LOCK_PREFIX: &str = ".lock-";
 const STALE_AFTER: Duration = Duration::from_hours(1);
-const COPY: &str = "/bin/cp";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -87,18 +85,6 @@ fn lease(entry: &Path, owner: u32) -> Option<(File, bool)> {
     (published(&held, entry) && complete(entry, owner)).then_some((held, leased))
 }
 
-fn copy_tree(from: &Path, to: &Path) -> bool {
-    fs::create_dir_all(to).is_ok()
-        && Command::new(COPY)
-            .arg("-a")
-            .arg(format!("{}/.", from.display()))
-            .arg(to)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-}
-
 pub(super) fn restore(
     inputs: &Inputs<'_>,
     dir: Option<&str>,
@@ -108,6 +94,9 @@ pub(super) fn restore(
     if let Err(refusal) = check_home(inputs.home) {
         return Outcome::Rejected(refusal.reason());
     }
+    let Some(temp) = inputs.runner_temp else {
+        return Outcome::Rejected("RUNNER_TEMP is not set, so the proxies cannot be staged");
+    };
     let base = match base(dir, owner, read_only) {
         Ok(base) => base,
         Err(outcome) => return outcome,
@@ -119,8 +108,16 @@ pub(super) fn restore(
     if let Err(reason) = clear_home(inputs.home) {
         return Outcome::Rejected(reason);
     }
+    if let Err(refusal) = clear_stage(temp) {
+        return Outcome::Rejected(refusal.reason());
+    }
     for path in HOME_PATHS {
-        if !copy_tree(&entry.join(slot(path)), &inputs.home.join(path)) {
+        let target = if *path == CARGO_BIN {
+            stage_dir(temp)
+        } else {
+            inputs.home.join(path)
+        };
+        if !copy_tree(&entry.join(slot(path)), &target) {
             return Outcome::Rejected("a copy failed, so the cache action restores instead");
         }
         step(Step::Copied);

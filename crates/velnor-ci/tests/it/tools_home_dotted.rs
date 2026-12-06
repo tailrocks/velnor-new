@@ -46,6 +46,7 @@ fn a_record_never_anchors_a_home_that_climbs_through_a_symlink() {
         &Recording {
             anchor: Anchor(""),
             file: &file,
+            runner_temp: None,
             trusted: true,
             verified: false,
         },
@@ -62,7 +63,13 @@ fn a_record_never_anchors_a_home_that_climbs_through_a_symlink() {
 fn a_check_fails_on_a_home_that_climbs_through_a_symlink() {
     let (node, home, outside) = layout("tools-home-dotted-check");
     let anchor = "a".repeat(64);
-    let verdict = check(&home, &Anchor(&anchor), &node.root.join("anchor/digest"));
+    let temp = node.root.join("temp");
+    let verdict = check(
+        &home,
+        &temp,
+        &Anchor(&anchor),
+        &node.root.join("anchor/digest"),
+    );
     assert!(verdict.is_err(), "{verdict:?}");
     intact(&outside);
 }
