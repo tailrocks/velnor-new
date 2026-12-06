@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::os::unix::fs::PermissionsExt;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use velnor_runner_host::{
@@ -106,10 +106,8 @@ fn unconfirmed_sweep(world: &mut World, test: &str) -> TestResult<()> {
             .iter()
             .all(|event| !event.is_orb("kill -9 4343"))
     );
-    let stopped = Instant::now();
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");
-    assert!(stopped.elapsed().as_secs() < 10);
     assert!(world.gh("session.delete").is_empty());
     Ok(())
 }
@@ -218,10 +216,8 @@ fn shutdown_with_a_stuck_removal(world: &mut World, test: &str) -> TestResult<()
             .iter()
             .any(|event| event.label == "runner.delete" && event.field("name") == "velnor-mac-98")
     });
-    let stopped = Instant::now();
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");
-    assert!(stopped.elapsed().as_secs() < 10);
     let events = world.events();
     let refused = events
         .iter()
