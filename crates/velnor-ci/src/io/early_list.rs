@@ -108,7 +108,7 @@ impl EarlyList {
             }
             State::Taken => return None,
         };
-        let deadline = ended + self.grace;
+        let deadline = ended.checked_add(self.grace).unwrap_or(ended);
         let reason = format!(
             "it did not finish within {} ms of the run ending",
             self.grace.as_millis()

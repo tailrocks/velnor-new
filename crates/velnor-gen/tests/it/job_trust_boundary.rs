@@ -82,7 +82,8 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
             executed |= runs_code;
-            if !moved {
+            let unconditional = step["continue-on-error"].is_null() && step["if"].is_null();
+            if !moved && unconditional {
                 refused.extend(refused_configs(step["run"].as_str().unwrap_or_default()));
             }
         }
@@ -279,6 +280,27 @@ fn a_config_refusal_listing_several_files_guards_each_config_it_lists() -> TestR
     let run = "release-plz release --config tools/release-plz.toml";
     let workflow = job(&[("refuse", refusal), ("tag", run)]);
     assert_eq!(violations(&workflow)?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_refusal_that_is_an_echo_argument_conditional_or_allowed_to_fail_does_not_guard_release_plz()
+-> TestResult {
+    let echoed = "echo velnor-ci release check-config release-plz.toml";
+    let workflow = job(&[("refuse", echoed), ("tag", TAG_SPELLINGS[0])]);
+    assert_eq!(violations(&workflow)?, flagged());
+    for key in ["continue-on-error", "if"] {
+        let mut guarded: Value = serde_json::from_str(&job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]))?;
+        guarded["jobs"]["j"]["steps"][0][key] = true.into();
+        assert_eq!(violations(&guarded.to_string())?, flagged(), "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_opaque_command_in_a_token_job_counts_as_release_plz() -> TestResult {
+    let workflow = job(&[("tag", "\"\\" release --config release-plz.toml")]);
+    assert_eq!(violations(&workflow)?, flagged());
     Ok(())
 }
 
