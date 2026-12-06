@@ -77,15 +77,6 @@ fn at_helper_0_1_112_only_the_helper_mint_step_before_checkout_code_receives_the
     Ok(())
 }
 
-#[test]
-fn before_helper_0_1_112_the_token_still_comes_from_the_action() -> TestResult {
-    let repo = private_repo(&["Cargo.toml"], &format!("{SECTION}{ASSETS}"), "0.1.111")?;
-    let text = workflow(&repo)?;
-    assert!(text.contains("actions/create-github-app-token@"), "{text}");
-    assert!(!text.contains(" app-token "), "{text}");
-    Ok(())
-}
-
 fn release(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
     let mut view = release_view(
         &[APP],
