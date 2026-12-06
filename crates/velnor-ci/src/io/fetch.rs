@@ -61,7 +61,7 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
             .clone()
             .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT)),
         "the fetch token could not be revoked; it expires within the hour",
-    );
+    )?;
     let outcome = fetch_with(args, token.as_deref());
     let revoked = revocation.revoke();
     let scratch = outcome?;

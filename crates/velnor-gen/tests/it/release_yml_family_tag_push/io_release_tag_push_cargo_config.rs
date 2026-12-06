@@ -11,6 +11,8 @@ use super::release_tag_push_cargo_config::{
     holders_without_release_plz, token_comes_before_untrusted_steps,
 };
 use crate::golden::{sample_dirs, samples};
+use crate::release_token_order::builds_take_the_token_before_untrusted_steps;
+use crate::release_yml_private::release_at;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -50,4 +52,10 @@ fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_
     let (major, minor, patch) = PRIVATE_SOURCES_HELPER;
     token_comes_before_untrusted_steps(&format!("{major}.{minor}.{patch}"))?;
     token_comes_before_untrusted_steps(&pin()?)
+}
+
+#[test]
+fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_pin()
+-> TestResult {
+    builds_take_the_token_before_untrusted_steps(&release_at(&pin()?, true)?)
 }

@@ -13,17 +13,18 @@ type Live<G> = Arc<Mutex<Option<Arc<G>>>>;
 
 pub(super) struct Revocation<G: GitHubWrite + Send + Sync + 'static> {
     live: Live<G>,
-    refused: Option<CiError>,
     context: &'static str,
 }
 
 impl<G: GitHubWrite + Send + Sync + 'static> Revocation<G> {
-    pub(super) fn new(client: Option<Result<G, CiError>>, context: &'static str) -> Self {
-        let (client, refused) = match client {
-            None => (None, None),
-            Some(Ok(client)) => (Some(Arc::new(client)), None),
-            Some(Err(error)) => (None, Some(error)),
-        };
+    pub(super) fn new(
+        client: Option<Result<G, CiError>>,
+        context: &'static str,
+    ) -> Result<Self, CiError> {
+        let client = client
+            .transpose()
+            .map_err(|error| error.context(context))?
+            .map(Arc::new);
         let live: Live<G> = Arc::new(Mutex::new(client));
         if lock(&live).is_some() {
             let hooked = Arc::clone(&live);
@@ -33,21 +34,14 @@ impl<G: GitHubWrite + Send + Sync + 'static> Revocation<G> {
                 drop_token(&hooked);
             }));
         }
-        Self {
-            live,
-            refused,
-            context,
-        }
+        Ok(Self { live, context })
     }
 
     pub(super) fn client(&self) -> Option<Arc<G>> {
         lock(&self.live).clone()
     }
 
-    pub(super) fn revoke(mut self) -> Result<(), CiError> {
-        if let Some(error) = self.refused.take() {
-            return Err(error.context(self.context));
-        }
+    pub(super) fn revoke(self) -> Result<(), CiError> {
         match lock(&self.live).take() {
             Some(client) => client
                 .delete(REVOKE_PATH)

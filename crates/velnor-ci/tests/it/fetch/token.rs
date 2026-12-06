@@ -80,7 +80,7 @@ fn git_under_the_token_never_starts_automatic_gc_or_maintenance() -> TestResult 
 }
 
 #[test]
-fn a_malformed_api_url_still_runs_the_fetch_and_reports_the_missing_revocation() -> TestResult {
+fn an_untrusted_api_url_with_a_token_starts_no_cargo_and_fails() -> TestResult {
     let fixture = Fixture::new("fetch-bad-api", 0)?;
     let api = serve(204)?;
     let output = fixture.run_with(
@@ -91,12 +91,10 @@ fn a_malformed_api_url_still_runs_the_fetch_and_reports_the_missing_revocation()
         &[("VELNOR_API_URL", "ftp://not-the-api.invalid")],
     );
     assert!(!output.status.success());
-    assert!(!fixture.log("cargo.args").is_empty(), "the fetch never ran");
+    assert_eq!(fixture.log("cargo.args"), "");
+    assert_eq!(fixture.log("git.env"), "");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("revoked") && stderr.contains("VELNOR_API_URL"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("VELNOR_API_URL"), "{stderr}");
     assert!(api.requests.lock().map_err(|e| e.to_string())?.is_empty());
     Ok(())
 }

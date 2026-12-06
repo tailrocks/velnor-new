@@ -28,7 +28,7 @@ pub(super) fn fetch_assets(args: &FetchAssetsArgs) -> Result<String, CiError> {
             .clone()
             .map(|token| api_client(token, DOWNLOAD_TIMEOUT)),
         "the release asset token could not be revoked; it expires within the hour",
-    );
+    )?;
     let outcome = run(args, revocation.client().as_deref());
     let revoked = revocation.revoke();
     outcome?;

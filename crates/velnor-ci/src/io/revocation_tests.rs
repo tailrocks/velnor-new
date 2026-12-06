@@ -49,6 +49,7 @@ fn deleted(recorder: &Recorder) -> Vec<String> {
 
 fn armed(recorder: &Arc<Recorder>) -> Revocation<Arc<Recorder>> {
     Revocation::new(Some(Ok(Arc::clone(recorder))), "context")
+        .unwrap_or_else(|error| unreachable!("{error}"))
 }
 
 #[test]
@@ -78,17 +79,17 @@ fn an_unwinding_panic_deletes_the_token_once() {
 
 #[test]
 fn a_run_without_a_token_deletes_nothing_and_revokes_cleanly() {
-    let revocation: Revocation<Arc<Recorder>> = Revocation::new(None, "context");
+    let revocation: Revocation<Arc<Recorder>> =
+        Revocation::new(None, "context").unwrap_or_else(|error| unreachable!("{error}"));
     assert!(revocation.client().is_none());
     assert_eq!(revocation.revoke(), Ok(()));
 }
 
 #[test]
-fn a_client_that_could_not_be_built_reports_the_missing_revocation() {
-    let revocation: Revocation<Arc<Recorder>> =
-        Revocation::new(Some(Err(CiError::new("no api"))), "context");
+fn a_client_that_could_not_be_built_refuses_the_run_before_any_token_use() {
+    let refused = Revocation::<Arc<Recorder>>::new(Some(Err(CiError::new("no api"))), "context");
     assert_eq!(
-        revocation.revoke(),
-        Err(CiError::new("no api").context("context"))
+        refused.err(),
+        Some(CiError::new("no api").context("context"))
     );
 }
