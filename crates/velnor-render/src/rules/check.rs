@@ -106,7 +106,7 @@ fn unparsable_twins(job: &RenderedJob) -> impl Iterator<Item = RuleViolation> + 
         })
 }
 
-fn holds_app_token(job: &RenderedJob) -> bool {
+pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
     job.steps.iter().any(|step| {
         ![
             crate::private_steps::TOKEN_STEP,

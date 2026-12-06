@@ -113,7 +113,7 @@ fn archives_produced(
     let built = build_runs(workflow)?;
     let added: BTreeSet<String> = built
         .iter()
-        .filter_map(|run| run.strip_prefix("rustup target add "))
+        .filter_map(|run| run.split_once(" -- rustup target add ").map(|(_, target)| target))
         .map(str::to_owned)
         .collect();
     assert_eq!(&added, targets);

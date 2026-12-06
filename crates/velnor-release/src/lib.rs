@@ -3,7 +3,9 @@
 
 mod asset_name;
 mod binary_platforms;
+mod build_lock;
 mod build_setup;
+mod build_tools;
 mod bundle;
 mod cargo_allowlist;
 mod check;
@@ -44,6 +46,7 @@ mod zigbuild_tools;
 
 pub use asset_name::{asset_name_uses_version, expand_asset_name};
 pub use build_setup::build_setup_paths;
+pub use build_tools::{BuildFiles, BuildTools};
 pub use bundle::ExtraBin;
 pub use check::{CheckArtifact, CheckPlan, CheckProblem, CheckStage};
 pub use error::ReleaseError;

@@ -12,7 +12,9 @@ use velnor_release::{
     ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
 };
 use velnor_render::{MiseBinary, Owner, RELEASE_HELPER_MINT, owner_of, render_release_with_mise};
-use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
+use velnor_rust::{
+    MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks, reject_release_mise_wrappers,
+};
 
 use crate::GenerateError;
 
@@ -63,11 +65,8 @@ pub(crate) fn release_workflow(
         return Err(GenerateError::ReleaseToolchainPath);
     }
     let reality = Reality { facts, generated };
-    let plan = read_plan(&release_files(
-        view,
-        Some(&reality),
-        release_runners(helper),
-    )?)?;
+    let files = release_files(view, Some(&reality), release_runners(helper))?;
+    let plan = read_plan(&files)?;
     if !plan.runs_release_plz()
         && facts.config.private_sources.is_some()
         && !helper.version().at_least(RELEASE_HELPER_MINT)
@@ -81,6 +80,9 @@ pub(crate) fn release_workflow(
     }
     let lock = view.files.get(&MISE_LOCK).map_or(&[][..], Vec::as_slice);
     crate::zigbuild::check_release_tools(facts, &plan, lock)?;
+    let tools = plan
+        .build_tools(&files.mise_tomls, &files.mise_lock)
+        .map_err(GenerateError::Release)?;
     check_publish_budget(&plan.roots).map_err(GenerateError::Release)?;
     let grouped = plan
         .roots
@@ -92,6 +94,7 @@ pub(crate) fn release_workflow(
         ));
     }
     check_macho_helper(&plan, helper, facts.config.private_sources.is_some())?;
+    reject_release_mise_wrappers(view)?;
     for root in &plan.roots {
         let manifest = if root.root == "." {
             "Cargo.toml".to_owned()
@@ -112,6 +115,7 @@ pub(crate) fn release_workflow(
         &facts.config.default_branch,
         facts.config.private_sources.as_ref(),
         mise,
+        &tools,
     )
     .map_err(GenerateError::Rules)?;
     Ok((files, Vec::new()))

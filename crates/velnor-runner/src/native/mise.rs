@@ -275,11 +275,44 @@ async fn export(
     append(Path::new(&github_env), variables.as_bytes()).await
 }
 
+async fn binary_only(
+    inputs: &MiseInputs,
+    directory: &str,
+    ctx: &mut StepContext<'_>,
+) -> Result<StepResult, ExecError> {
+    if Path::new(directory) != ctx.temp {
+        return Err(ExecError::Unsupported(
+            "jdx/mise-action input 'working_directory' must be the runner temp directory in velnor-runner"
+                .to_owned(),
+        ));
+    }
+    let tools = resolve(&store_root().join("tools"));
+    let binary = locate_binary(inputs, &tools).await?;
+    let github_path = ctx.env.get("GITHUB_PATH").cloned().unwrap_or_default();
+    let github_env = ctx.env.get("GITHUB_ENV").cloned().unwrap_or_default();
+    let dir = binary.parent().map_or_default(Path::to_path_buf);
+    let line = format!("{}\n", dir.to_string_lossy());
+    let data = data_dir(&tools, &[]).to_string_lossy().into_owned();
+    let variables = [
+        ("MISE_DATA_DIR", data.as_str()),
+        ("MISE_AUTO_INSTALL", "false"),
+    ]
+    .iter()
+    .map(|(name, value)| env_command(name, value))
+    .collect::<String>();
+    append(Path::new(&github_path), line.as_bytes()).await?;
+    append(Path::new(&github_env), variables.as_bytes()).await?;
+    Ok(StepResult::Succeeded)
+}
+
 async fn mise_action(
     inputs: &MiseInputs,
     facts: &TrustedFacts,
     ctx: &mut StepContext<'_>,
 ) -> Result<StepResult, ExecError> {
+    if let Some(directory) = &inputs.binary_only {
+        return binary_only(inputs, directory, ctx).await;
+    }
     let tools = resolve(&store_root().join("tools"));
     let binary = locate_binary(inputs, &tools).await?;
     let accepted = enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?;

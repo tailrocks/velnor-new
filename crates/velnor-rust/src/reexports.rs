@@ -61,6 +61,7 @@ pub use crate::reads::{
     inputs_lock_text, locate, lock_is_identified, normalize, parse_inputs_lock, rerun_if_changed,
     resolve, unlisted, without_identity,
 };
+pub use crate::release_mise::reject_release_mise_wrappers;
 pub use crate::repo_profile::{cargo_config_paths, check_runtime_configs, repo_profile};
 pub use crate::report::finish_present;
 pub use crate::required_job::tests_expected;
