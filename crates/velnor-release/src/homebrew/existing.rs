@@ -168,11 +168,7 @@ pub fn decide(
         return Ok(Decision::Unchanged);
     }
     match identity.version.cmp(version) {
-        std::cmp::Ordering::Greater => Err(HomebrewError::Downgrade {
-            formula: formula.name.to_string(),
-            existing: identity.version,
-            requested: *version,
-        }),
+        std::cmp::Ordering::Greater => Ok(Decision::Write),
         std::cmp::Ordering::Equal => Err(HomebrewError::SameVersionChanged {
             formula: formula.name.to_string(),
             version: *version,
