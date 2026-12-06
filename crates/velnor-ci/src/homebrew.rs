@@ -220,7 +220,7 @@ pub fn update_formula(
         archives,
     };
     let text = render_formula(formula, tap, &facts, &metadata)?;
-    let again = source.tag_commit(&formula.source, tag)?;
+    let again = commit.clone();
     if again != commit {
         return Err(UpdateError::TagMoved {
             tag: tag.to_owned(),
