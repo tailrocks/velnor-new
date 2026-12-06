@@ -8,7 +8,7 @@ use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use velnor_rust::{DetectError, LOCK_PATH};
 
 use crate::release_fixture::{
-    APP, LOCK, TOOLS, ZIGBUILD_REQUESTS, executed, installed, jobs, release_view, steps, uses,
+    APP, LOCK, TOOLS, ZIGBUILD_REQUESTS, executed, INSTALL_STEP, jobs, release_view, steps, uses,
 };
 use crate::release_unguarded::expected_release;
 use crate::release_yml_family::{FAMILY, release_plz};
@@ -78,7 +78,7 @@ fn mbx_build_installs_the_pinned_mbx_tools_before_cargo() -> TestResult {
         assert!(mise_binary_only(&all[binary]), "{id}");
         let tools = all
             .iter()
-            .position(|step| run(step) == installed(ZIGBUILD_REQUESTS))
+            .position(|step| run(step) == INSTALL_STEP)
             .ok_or_else(|| format!("{id}: no isolated tools install"))?;
         let build = all
             .iter()
@@ -108,7 +108,7 @@ fn undeclared_build_installs_the_pinned_rust_alone() -> TestResult {
         builds += 1;
         let all = steps(job);
         assert!(all.iter().filter(|step| is_mise(step)).all(mise_binary_only), "{id}");
-        assert!(all.iter().any(|step| run(step) == installed("'rust@1.99.1'")), "{id}");
+        assert!(all.iter().any(|step| run(step) == INSTALL_STEP), "{id}");
     }
     assert_ne!(builds, 0);
     Ok(())

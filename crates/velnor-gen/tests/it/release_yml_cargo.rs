@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use crate::release_fixture::{
-    APP, LINUX_BINARIES, SPACED, TOOLS, ZIGBUILD_REQUESTS, executed, installed, render, steps,
+    APP, LINUX_BINARIES, SPACED, TOOLS, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, render, steps,
     two_binaries,
 };
 use crate::yaml_tree::Node;
@@ -69,7 +69,10 @@ fn release_yml_quotes_a_root_with_a_space_in_the_build_commands() -> TestResult 
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
-            installed(ZIGBUILD_REQUESTS).as_str(),
+            FOLDER_STEP,
+            CONFIG_STEP,
+            LOCK_STEP,
+            INSTALL_STEP,
             executed(ZIGBUILD_REQUESTS, "rustup target add x86_64-unknown-linux-musl").as_str(),
             executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-x86_64-unknown-linux-musl.tar.gz -C 'my tools/target/x86_64-unknown-linux-musl/release' tools",

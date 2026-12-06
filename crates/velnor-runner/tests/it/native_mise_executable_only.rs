@@ -17,12 +17,13 @@ fn mise_action_installs_only_the_executable_when_every_switch_is_off() -> Result
     job = world.with_input(&job, "working_directory", &world.temp().to_string_lossy())?;
     let job = world.with_final_script(
         &job,
-        "echo \"search=$PATH\"; echo \"data=${MISE_DATA_DIR:-unset}\"",
+        "echo \"search=$PATH\"; echo \"data=${MISE_DATA_DIR:-unset} auto=${MISE_AUTO_INSTALL:-unset}\"",
     )?;
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    assert!(ran.has_line("data=unset"), "{}", ran.stdout);
+    let data = format!("data={}/tools/data auto=false", world.store.display());
+    assert!(ran.has_line(&data), "{data}\n{}", ran.stdout);
     let search = ran
         .stdout
         .lines()
@@ -47,6 +48,22 @@ fn mise_action_refuses_a_working_directory_other_than_the_runner_temp() -> Resul
     let job = world.with_input(&job, "working_directory", "sub")?;
     let ran = world.run(&job, &[])?;
     assert!(!ran.has_line("job succeeded"), "{}", ran.stdout);
+    assert_eq!(world.mise_calls(), Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn mise_action_takes_the_runner_temp_directory_as_an_expression() -> Result<()> {
+    let world = World::new()?;
+    world.install_mise()?;
+    world.init_workspace(true)?;
+    let mut job = job_fixture("mise_action_ok");
+    for name in ["install", "env", "export_path", "add_shims_to_path"] {
+        job = world.with_input(&job, name, "false")?;
+    }
+    let job = world.with_input(&job, "working_directory", "${{ runner.temp }}")?;
+    let ran = world.run(&job, &[])?;
+    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert_eq!(world.mise_calls(), Vec::<String>::new());
     Ok(())
 }

@@ -148,6 +148,14 @@ impl ReleaseError {
                 f,
                 "mise.toml: the release build jobs install `{tool}` from its pinned version, which must be exact such as 1.2.3, not {version}"
             ),
+            Self::BuildToolNotLocked { tool, runner } => write!(
+                f,
+                "mise.lock: `{tool}` has no locked row for `{runner}` that the release build jobs can install from; run `mise lock` again"
+            ),
+            Self::BuildToolOrigin { tool, field, value } => write!(
+                f,
+                "mise.lock: the {field} of `{tool}` is {value:?}, which is not the checksum or canonical origin of that tool, and the release build jobs install only from checked rows"
+            ),
             Self::ReleasePlzArtifactElsewhere { tool, url } => write!(
                 f,
                 "mise.lock: {tool} downloads from {url}, which is not the release-plz archive of the configured version, so the downloaded program would run with the release App token in scope; run `mise lock` again"

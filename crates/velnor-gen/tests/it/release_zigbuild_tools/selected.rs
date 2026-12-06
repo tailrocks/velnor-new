@@ -5,7 +5,7 @@ use super::{
     BOTH, CARGO_ZIG, RUST, RUST_ZIG, TestResult, ZIG, ZIG_ARM, ZIG_ROWS, build, change, fixture,
     workflow, zig_arm_refused,
 };
-use crate::release_fixture::{executed, installed};
+use crate::release_fixture::{INSTALL_STEP, executed};
 use crate::tool_lock_edit::{append_lock_rows, rekey_lock};
 use crate::release_fixture::steps;
 use crate::yaml_tree::Node;
@@ -68,7 +68,7 @@ fn a_selected_task_installs_its_two_tools_and_activates_them_for_the_zigbuild_co
         };
         let setup = at("Install mise")?;
         let install = at("Install the build tools")?;
-        assert_eq!(found[install].1, Some(installed(RUST_ZIG)));
+        assert_eq!(found[install].1, Some(INSTALL_STEP.to_owned()));
         let compile = found
             .iter()
             .position(|(_, run)| {
@@ -278,7 +278,7 @@ fn a_task_defined_in_the_second_mise_config_alone_is_used() -> TestResult {
     with_dot_mise(&mut view, TASK)?;
     assert_eq!(
         install_step(&view, "build-app-linux-x64")?.as_deref(),
-        Some(installed(RUST_ZIG).as_str())
+        Some(INSTALL_STEP)
     );
     Ok(())
 }

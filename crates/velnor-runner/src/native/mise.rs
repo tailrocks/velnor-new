@@ -289,9 +289,19 @@ async fn binary_only(
     let tools = resolve(&store_root().join("tools"));
     let binary = locate_binary(inputs, &tools).await?;
     let github_path = ctx.env.get("GITHUB_PATH").cloned().unwrap_or_default();
+    let github_env = ctx.env.get("GITHUB_ENV").cloned().unwrap_or_default();
     let dir = binary.parent().map_or_default(Path::to_path_buf);
     let line = format!("{}\n", dir.to_string_lossy());
+    let data = data_dir(&tools, &[]).to_string_lossy().into_owned();
+    let variables = [
+        ("MISE_DATA_DIR", data.as_str()),
+        ("MISE_AUTO_INSTALL", "false"),
+    ]
+    .iter()
+    .map(|(name, value)| env_command(name, value))
+    .collect::<String>();
     append(Path::new(&github_path), line.as_bytes()).await?;
+    append(Path::new(&github_env), variables.as_bytes()).await?;
     Ok(StepResult::Succeeded)
 }
 

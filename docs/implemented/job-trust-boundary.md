@@ -37,8 +37,8 @@ local action.
 
 ## Release build jobs never load the repository's mise config
 
-The release `build-*` jobs and the `family-versions` job check out the
-repository and build it, and `family-versions` feeds the jobs that hold the
+The release `build-*` jobs and the `family-versions` job (with mbx) check out
+the repository and build it, and `family-versions` feeds the jobs that hold the
 release App token. mise loads its configuration while it reads any file it
 finds, so a template in `[vars]`, a `path:` tool or idiomatic version file, an
 `asdf:` or `vfox:` plugin backend, a lock URL from any origin and a config file
@@ -50,21 +50,35 @@ the config at all.
 - `jdx/mise-action` only installs the mise executable (`install`, `cache`,
   `env`, `export_path` and `add_shims_to_path` are `false`, `sha256` pins the
   binary) and runs in `${{ runner.temp }}`, a directory with no configuration.
-- The tools come from requests that velnor-gen renders, never from the
-  repository's `[tools]` table at run time: `rust` (with `mr_boxington=true`
-  when mbx is on), `mr-boxington` and, for a zigbuild target, `zig` and
-  `cargo-zigbuild`, each at the exact version `mise.toml` pins. Every `mise`
-  command is `mise --no-config --no-env --no-hooks install` or `... exec`, and
-  `rustup`, `cargo` and `rustc` run inside `exec`.
-- `release_isolation` in `velnor-render` fails rendering when one of these jobs
-  has a `jdx/mise-action` step that is not set up that way, or a `mise` command
-  without the three flags.
+- The jobs set `MISE_NO_CONFIG`, `MISE_NO_ENV` and `MISE_NO_HOOKS` to `1` in
+  their job `env`. With mbx, `cargo` is a mise command wrapper that reads only
+  those variables and ignores the command-line flags, so without them it loads
+  the checkout's `mise.toml` when the build runs `cargo`.
+- The tools are requests that velnor-gen renders from the exact versions
+  `mise.toml` pins: `rust` (with `mr_boxington=true` when mbx is on),
+  `mr-boxington` and, for a zigbuild target, `zig` and `cargo-zigbuild`. They
+  are installed with `mise -C "$RUNNER_TEMP/mise-release" --no-env --no-hooks
+  install --locked` from a config and a lock that velnor-gen writes there. The
+  lock holds only the row of each pinned version for the runner's platform,
+  taken from `mise.lock` when its `url` is the canonical origin of the tool and
+  its `checksum` a `sha256:` digest; velnor-gen writes the backend and every
+  other field itself. Every other `mise` command is `mise --no-config
+  --no-env --no-hooks exec`, and `rustup`, `cargo` and `rustc` run inside it.
+- `release_isolation` in `velnor-render` selects the jobs by what they do (a
+  checkout or the release App token), not by name. It fails rendering when
+  such a job uses mise and lacks the three variables, has a `jdx/mise-action`
+  step that is not set up that way, or runs a `mise` command without the three
+  flags (the one install step above excepted).
 - `release_mise_isolation.rs` renders a release with each hostile config above
-  and checks every mise step of these jobs. The refusals of `.miserc.toml`
-  files, of every wrapper except the exact mbx cargo wrapper, and of config
-  names in any case stay as defence in depth.
+  and checks every mise step and the job `env`; `release_mise_shim.rs` runs the
+  rendered `mise exec ... -- cargo` step through a stand-in command wrapper and
+  shows that a planted config is loaded when the job `env` is missing and not
+  with it. The refusals of `.miserc.toml` files, of every wrapper except the
+  exact mbx cargo wrapper, and of config names in any case stay as defence in
+  depth.
 
-A `build_setup` script runs without the repository's other mise tools.
+Every step of these jobs loses the repository's mise tools, not only the build:
+a `build_setup` script runs without the tools that only `mise.toml` declares.
 
 ## Remaining same-job gaps
 

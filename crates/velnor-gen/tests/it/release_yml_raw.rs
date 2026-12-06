@@ -8,7 +8,7 @@ use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
 use crate::release_fixture::{
-    APP, MBX_REQUESTS, executed, installed, jobs, macho_pin, render, render_pinned, steps,
+    APP, MBX_REQUESTS, executed, CONFIG_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, jobs, macho_pin, render, render_pinned, steps,
 };
 use crate::release_yml_binaries::{job, runs as run_steps};
 use crate::yaml_tree::Node;
@@ -58,7 +58,10 @@ fn raw_format_publishes_the_bare_binary_with_a_checksum_and_provenance_per_platf
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-x64\" >> \"$GITHUB_ENV\"".to_owned(),
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"".to_owned(),
-            installed(MBX_REQUESTS),
+            FOLDER_STEP.to_owned(),
+            CONFIG_STEP.to_owned(),
+            LOCK_STEP.to_owned(),
+            INSTALL_STEP.to_owned(),
             executed(MBX_REQUESTS, "rustup target add x86_64-unknown-linux-gnu"),
             executed(MBX_REQUESTS, "cargo build --release --locked --manifest-path Cargo.toml --package app --bin rg --target x86_64-unknown-linux-gnu --target-dir target"),
             "cp target/x86_64-unknown-linux-gnu/release/rg rg-linux-x64".to_owned(),

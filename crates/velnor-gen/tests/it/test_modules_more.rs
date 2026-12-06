@@ -44,6 +44,7 @@ mod release_hyphen_prefix;
 mod release_inputs;
 mod release_mbx;
 mod release_mise_isolation;
+mod release_mise_shim;
 mod release_nested_root;
 mod release_nested_toolchain;
 mod release_pr_only;

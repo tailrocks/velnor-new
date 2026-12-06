@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_gen::{GenerateError, expected_files};
+use velnor_release::ReleaseError;
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::DetectError;
 
 use crate::facts::TestResult;
 use crate::tool_lock_edit::append_lock_rows;
-use crate::release_fixture::{APP, ISOLATED, LOCK, TOOLS, jobs, release_view, steps, uses};
+use crate::release_fixture::{
+    APP, INSTALL_STEP, ISOLATED, LOCK, TOOLS, jobs, release_view, steps, uses,
+};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_family::{FAMILY, release_plz};
 use velnor_rust::LOCK_PATH;
@@ -61,25 +64,29 @@ fn hostile_plugin_backends(view: &mut RepoView) -> TestResult {
     append_lock_rows(view, "vfox:evil", "1.0.0")
 }
 
-fn hostile_lock_url(view: &mut RepoView) -> TestResult {
+fn edit_lock(view: &mut RepoView, from: &str, to: &str) -> TestResult {
     let lock = RepoPath::new("mise.lock")?;
     let text = String::from_utf8(view.files.get(&lock).cloned().unwrap_or_default())?;
-    view.files.insert(
-        lock,
-        text.replace(
-            "https://example.invalid/mbx",
-            "https://attacker.example/mbx",
-        )
-        .into_bytes(),
-    );
+    assert!(text.contains(from), "the fixture lock lacks {from}");
+    view.files.insert(lock, text.replacen(from, to, 1).into_bytes());
     Ok(())
 }
+
+const MBX_X64_URL: &str =
+    "https://github.com/jdx/mr-boxington/releases/download/v1.30.0/mbx-x86_64-unknown-linux-gnu.tar.gz";
 
 fn assert_isolated(tree: &Node, route: &str) -> TestResult {
     let mut checked = 0;
     for (id, job) in jobs(tree)? {
         if !id.starts_with("build-") && id != "family-versions" {
             continue;
+        }
+        for name in ["MISE_NO_CONFIG", "MISE_NO_ENV", "MISE_NO_HOOKS"] {
+            assert_eq!(
+                job.at(&["env", name]).and_then(Node::text),
+                Some("1"),
+                "{route}: {id} {name}"
+            );
         }
         for step in steps(job) {
             if uses(step).is_some_and(|used| used.starts_with("jdx/mise-action@")) {
@@ -96,9 +103,12 @@ fn assert_isolated(tree: &Node, route: &str) -> TestResult {
                 checked += 1;
             }
             if let Some(run) = step.get("run").and_then(Node::text)
-                && run.contains("mise")
+                && run.starts_with("mise ")
             {
-                assert!(run.starts_with(ISOLATED), "{route}: {id}: {run}");
+                assert!(
+                    run.starts_with(ISOLATED) || run == INSTALL_STEP,
+                    "{route}: {id}: {run}"
+                );
                 checked += 1;
             }
         }
@@ -162,7 +172,53 @@ fn an_asdf_or_vfox_plugin_backend_never_reaches_a_release_build() -> TestResult 
 
 #[test]
 fn a_lock_url_from_any_origin_never_reaches_a_release_build() -> TestResult {
-    isolated_after("lock url", hostile_lock_url)
+    for url in [
+        "https://attacker.example/mbx.tar.gz",
+        "https://github.com/attacker/mr-boxington/releases/download/v1.30.0/mbx-x86_64-unknown-linux-gnu.tar.gz",
+        "https://github.com/jdx/mr-boxington/releases/download/v9.9.9/mbx-x86_64-unknown-linux-gnu.tar.gz",
+    ] {
+        let mut view = release_view(&[APP], Some(BINARY))?;
+        edit_lock(&mut view, MBX_X64_URL, url)?;
+        let result = render(&view);
+        assert!(
+            matches!(
+                result.as_ref().err().and_then(|error| error.downcast_ref::<GenerateError>()),
+                Some(GenerateError::Release(ReleaseError::BuildToolOrigin { field, .. })) if field == "url"
+            ),
+            "{url}: {result:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_malformed_checksum_never_reaches_a_release_build() -> TestResult {
+    let mut view = release_view(&[APP], Some(BINARY))?;
+    edit_lock(&mut view, &format!("sha256:{}", "2".repeat(64)), "sha256:abcd")?;
+    let result = render(&view);
+    assert!(
+        matches!(
+            result.as_ref().err().and_then(|error| error.downcast_ref::<GenerateError>()),
+            Some(GenerateError::Release(ReleaseError::BuildToolOrigin { field, .. })) if field == "checksum"
+        ),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_changed_checksum_reaches_the_rendered_lock_for_mise_to_verify() -> TestResult {
+    let (old, new) = ("2".repeat(64), "9".repeat(64));
+    let mut view = release_view(&[APP], Some(BINARY))?;
+    edit_lock(&mut view, &format!("sha256:{old}"), &format!("sha256:{new}"))?;
+    let files = expected_release(&view)?;
+    let text = files
+        .get(&RELEASE_WORKFLOW_PATH)
+        .ok_or("release.yml was not rendered")?;
+    assert!(text.contains(&format!("sha256:{new}")));
+    assert!(!text.contains(&old));
+    assert!(text.contains("--locked"));
+    Ok(())
 }
 
 #[test]

@@ -9,8 +9,19 @@ use crate::rules::{RenderedStep, Value};
 use crate::steps::{MISE, MISE_VERSION};
 
 pub(crate) const ISOLATION: &str = "--no-config --no-env --no-hooks";
+pub(crate) const ISOLATION_ENV: [&str; 3] = ["MISE_NO_CONFIG", "MISE_NO_ENV", "MISE_NO_HOOKS"];
+pub(crate) const INSTALL: &str =
+    "mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked";
+const FOLDER: &str = "$RUNNER_TEMP/mise-release";
 
-pub(crate) fn install_mise_binary() -> RenderedStep {
+pub(crate) fn isolation_env() -> Vec<(String, Value)> {
+    ISOLATION_ENV
+        .iter()
+        .map(|name| ((*name).to_owned(), Value::Text("1".to_owned())))
+        .collect()
+}
+
+fn install_mise_binary() -> RenderedStep {
     let off = |name: &str| (name.to_owned(), Value::Bool(false));
     RenderedStep {
         name: "Install mise".to_owned(),
@@ -40,12 +51,51 @@ fn words(requests: &[&str]) -> String {
         .join(" ")
 }
 
-pub(crate) fn install_build_tools(requests: &[&str]) -> RenderedStep {
+fn write(name: &str, variable: &str, content: String, command: String) -> RenderedStep {
     RenderedStep {
-        name: "Install the build tools".to_owned(),
-        run: Some(format!("mise {ISOLATION} install {}", words(requests))),
+        name: name.to_owned(),
+        env: vec![(variable.to_owned(), Value::Text(content))],
+        run: Some(command),
         ..RenderedStep::default()
     }
+}
+
+pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Vec<RenderedStep> {
+    let files = tools.files(zigbuild, runner);
+    vec![
+        install_mise_binary(),
+        RenderedStep {
+            name: "Make the build tools folder".to_owned(),
+            run: Some(format!("mkdir \"{FOLDER}\"")),
+            ..RenderedStep::default()
+        },
+        write(
+            "Write the build tools config",
+            "VELNOR_MISE_CONFIG",
+            files.config,
+            format!("printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"{FOLDER}/mise.toml\""),
+        ),
+        write(
+            "Write the build tools lock",
+            "VELNOR_MISE_LOCK",
+            files.lock,
+            format!(
+                "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"{FOLDER}/mise.lock\""
+            ),
+        ),
+        RenderedStep {
+            name: "Install the build tools".to_owned(),
+            env: vec![
+                ("MISE_NO_CONFIG".to_owned(), Value::Text("false".to_owned())),
+                (
+                    "MISE_TRUSTED_CONFIG_PATHS".to_owned(),
+                    Value::Expr("${{ runner.temp }}/mise-release".to_owned()),
+                ),
+            ],
+            run: Some(INSTALL.to_owned()),
+            ..RenderedStep::default()
+        },
+    ]
 }
 
 pub(crate) fn exec(requests: &[&str], command: &str) -> String {
