@@ -54,7 +54,7 @@ const SHARED_KEYS: &[&str] = &[
     "changelog_update",
 ];
 const WORKSPACE_KEYS: &[&str] = &["release_always", "pr_branch_prefix", "publish_timeout"];
-const PACKAGE_KEYS: &[&str] = &["name", "version_group"];
+const PACKAGE_KEYS: &[&str] = &["name", "version_group", "release_always"];
 const CHANGELOG_KEYS: &[&str] = &[
     "trim",
     "commit_preprocessors",

@@ -68,7 +68,10 @@ fn release_plz_keys_off_the_allowlist_are_refused_at_every_level() -> TestResult
             package("git_release_name = \"x\""),
             "package.git_release_name",
         ),
-        (package("release_always = false"), "package.release_always"),
+        (
+            package("pr_branch_prefix = \"x-\""),
+            "package.pr_branch_prefix",
+        ),
         (format!("{PLZ}\n[git]\nx = 1\n"), "git"),
     ];
     for (text, key) in cases {

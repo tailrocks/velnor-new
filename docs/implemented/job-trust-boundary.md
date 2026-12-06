@@ -40,6 +40,9 @@ script the test cannot read. It stops counting only when an earlier step of the
 same job runs `velnor-ci release check-config` with a file list that contains
 the `--config` path of that release-plz command. A release-plz command without
 `--config`, or with a path the refusal does not list, stays repository code.
+So does one that runs after `cd`, `pushd` or `popd` in the same script, or in a
+step, job or workflow with a `working-directory`, because its relative
+`--config` path then names a file the refusal may not have read.
 
 ## Where the generated workflows put the boundary
 

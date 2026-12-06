@@ -37,10 +37,16 @@ fn runs_repository_code(step: &Value) -> bool {
         || step["uses"].as_str().is_some_and(|u| u.starts_with("./"))
 }
 
-fn runs_unrefused_release_plz(step: &Value, refused: &[String]) -> bool {
+fn in_another_directory(step: &Value, job: &Value, workflow: &Value) -> bool {
+    !step["working-directory"].is_null()
+        || !job["defaults"]["run"]["working-directory"].is_null()
+        || !workflow["defaults"]["run"]["working-directory"].is_null()
+}
+
+fn runs_unrefused_release_plz(step: &Value, refused: &[String], moved: bool) -> bool {
     release_plz_configs(step["run"].as_str().unwrap_or_default())
         .iter()
-        .any(|config| config.as_ref().is_none_or(|path| !refused.contains(path)))
+        .any(|config| moved || config.as_ref().is_none_or(|path| !refused.contains(path)))
 }
 
 fn needs_a_clean_job(step: &Value, inherited: &str) -> Option<&'static str> {
@@ -67,14 +73,18 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         let mut executed = false;
         let mut refused: Vec<String> = Vec::new();
         for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
-            let runs_code = runs_repository_code(step) || runs_unrefused_release_plz(step, &refused);
+            let moved = in_another_directory(step, job, &parsed);
+            let runs_code =
+                runs_repository_code(step) || runs_unrefused_release_plz(step, &refused, moved);
             if (executed || runs_code)
                 && let Some(why) = needs_a_clean_job(step, &inherited)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
             executed |= runs_code;
-            refused.extend(refused_configs(step["run"].as_str().unwrap_or_default()));
+            if !moved {
+                refused.extend(refused_configs(step["run"].as_str().unwrap_or_default()));
+            }
         }
     }
     Ok(found)
@@ -168,14 +178,18 @@ fn a_verdict_step_injected_after_the_tests_of_a_generated_workflow_is_a_violatio
 
 const REFUSAL: &str = "velnor-ci release check-config release-plz.toml --repo=\"$REPOSITORY\"";
 const TOKEN: &str = "${{ steps.app.outputs.token }}";
-const TAG_SPELLINGS: [&str; 7] = [
+const TAG_SPELLINGS: [&str; 6] = [
     "\"$RUNNER_TEMP/release-plz\" release --config release-plz.toml",
     "RUST_LOG=debug \"$RUNNER_TEMP/release-plz\" release --config release-plz.toml",
     "env RUST_LOG=debug release-plz release --config release-plz.toml",
     "timeout 60 release-plz release --config release-plz.toml",
     "bash -c 'release-plz release --config release-plz.toml'",
-    "cd app\nrelease-plz release --config release-plz.toml",
     "true && release-plz release --config=release-plz.toml",
+];
+const MOVED_SPELLINGS: [&str; 3] = [
+    "cd app\nrelease-plz release --config release-plz.toml",
+    "cd app && release-plz release --config release-plz.toml",
+    "pushd app\nrelease-plz release --config release-plz.toml",
 ];
 
 fn job(steps: &[(&str, &str)]) -> String {
@@ -231,6 +245,30 @@ fn a_config_refusal_that_does_not_list_the_config_release_plz_reads_does_not_gua
     ] {
         let workflow = job(&[("refuse", refusal), ("tag", run)]);
         assert_eq!(violations(&workflow)?, flagged(), "{refusal} / {run}");
+    }
+    Ok(())
+}
+
+#[test]
+fn release_plz_in_another_directory_is_not_guarded_by_a_refusal_of_the_root_config() -> TestResult {
+    for run in MOVED_SPELLINGS {
+        let workflow = job(&[("refuse", REFUSAL), ("tag", run)]);
+        assert_eq!(violations(&workflow)?, flagged(), "{run}");
+    }
+    let moved_refusal = "cd tools\nvelnor-ci release check-config release-plz.toml";
+    let workflow = job(&[("refuse", moved_refusal), ("tag", TAG_SPELLINGS[0])]);
+    assert_eq!(violations(&workflow)?, flagged());
+    let guarded = job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]);
+    assert_eq!(violations(&guarded)?, Vec::<String>::new());
+    let directory = serde_json::json!({ "run": { "working-directory": "app" } });
+    let mut by_step: Value = serde_json::from_str(&guarded)?;
+    by_step["jobs"]["j"]["steps"][1]["working-directory"] = "app".into();
+    let mut by_job: Value = serde_json::from_str(&guarded)?;
+    by_job["jobs"]["j"]["defaults"] = directory.clone();
+    let mut by_workflow: Value = serde_json::from_str(&guarded)?;
+    by_workflow["defaults"] = directory;
+    for workflow in [by_step, by_job, by_workflow] {
+        assert_eq!(violations(&workflow.to_string())?, flagged(), "{workflow}");
     }
     Ok(())
 }
