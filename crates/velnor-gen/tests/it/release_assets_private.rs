@@ -9,7 +9,8 @@ use crate::private_base_caches::GIT_LOCK;
 use crate::private_sources::{SECTION, jobs, private_repo};
 
 const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
-const PRIVATE: &str = "steps.private_repo.outputs.private == 'true'";
+const RESTORE_IF: &str = "${{ steps.private_repo.outputs.private == 'true' }}";
+const SAVE_IF: &str = "${{ steps.private_repo.outputs.private == 'true' && steps.release-asset-0.outputs.cache-hit != 'true' }}";
 const MISS: &str = "steps.release-asset-0.outputs.cache-hit != 'true'";
 
 fn asset_jobs(helper: &str, git_lock: bool) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
@@ -61,16 +62,8 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
             .ok_or("no save")?;
             let token = index(steps, |s| s["id"] == "release-assets-token").ok_or("no token")?;
             assert!(privacy < restore, "{helper}: {job}");
-            assert!(
-                condition(&steps[restore]).contains(PRIVATE),
-                "{helper}: {}",
-                steps[restore]
-            );
-            let guard = condition(&steps[save]);
-            assert!(
-                guard.contains(PRIVATE) && guard.contains(MISS),
-                "{helper}: {guard}"
-            );
+            assert_eq!(condition(&steps[restore]), RESTORE_IF, "{helper}");
+            assert_eq!(condition(&steps[save]), SAVE_IF, "{helper}");
             assert!(
                 condition(&steps[token]).contains(MISS),
                 "{helper}: {}",

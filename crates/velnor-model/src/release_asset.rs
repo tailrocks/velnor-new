@@ -15,8 +15,6 @@ pub struct ReleaseAsset {
     pub dest: String,
 }
 
-/// Whether the phase restores and saves the assets through the Actions cache, which only a
-/// repository GitHub reports private may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetCache {
     Private,
