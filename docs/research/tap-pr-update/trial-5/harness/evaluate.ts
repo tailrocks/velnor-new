@@ -1,4 +1,4 @@
-import { BOT_EMAIL, BOT_LOGIN, SIGNOFF, flattenKey, isSha, now, obj, arr, str, same, stable } from "./lib.ts";
+import { BOT_EMAIL, BOT_LOGIN, SIGNOFF, isSha, now, obj, arr, parse, str, same, stable } from "./lib.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 export type Predicate = { value: boolean; evaluated_at: string; rule: string; inputs: string[] };
@@ -49,6 +49,34 @@ export function listOf(cmd: CommandRecord): Read<Obj[]> {
       if (typeof item !== "object" || item === null || Array.isArray(item)) return { ok: false, reason: `${tag} returned an entry that is not an object` };
       items.push(item);
     }
+  }
+  return { ok: true, value: items };
+}
+
+export function readKeyed(cmds: CommandRecord[], tag: string, key: string): Read<Obj[]> {
+  const cmd = latest(cmds, tag);
+  return cmd === undefined ? { ok: false, reason: `${tag} was not read` } : keyedPagesOf(cmd, key);
+}
+
+export function listed(read: Read<Obj[]>, unreadable: string[]): Obj[] {
+  if (read.ok) return read.value;
+  unreadable.push(read.reason);
+  return [];
+}
+
+export function listsReadable(unreadable: string[], at: string): Predicate {
+  return pred("every list the evaluation reads was readable; an unreadable list fails the measurement and is never read as an empty list", unreadable, unreadable.length === 0, at);
+}
+
+export function keyedPagesOf(cmd: CommandRecord, key: string): Read<Obj[]> {
+  if (cmd.exit_code !== 0) return { ok: false, reason: `${cmd.tag} exited ${cmd.exit_code}` };
+  const pages = parse(cmd);
+  if (!Array.isArray(pages)) return { ok: false, reason: `${cmd.tag} did not return a list of pages` };
+  const items: Obj[] = [];
+  for (const page of pages) {
+    const entries = (page as Obj | null)?.[key];
+    if (!Array.isArray(entries)) return { ok: false, reason: `${cmd.tag} returned a page without ${key}` };
+    items.push(...(entries as Obj[]));
   }
   return { ok: true, value: items };
 }
@@ -132,12 +160,6 @@ export function requiredAllCompleted(runs: Obj[]): { all_completed: boolean; max
   return { all_completed: all, max_completed: max };
 }
 
-export function pagesOf(value: Json): Obj[] {
-  return arr(value)
-    .flatMap((page) => (Array.isArray(page) ? page : [page]))
-    .map(obj);
-}
-
 const ACTIONS_WORKFLOW_OF_CHECK: Record<string, string> = { "Formula checks": "Tap experiment check", "Other required": "Tap experiment other" };
 
 export function requiredGreen(checks: Obj[], workflowRuns: Obj[], head: string): { success: boolean; at: number } {
@@ -198,8 +220,8 @@ export function squashShape(commit: Obj, subject: string): boolean {
   return arr(commit.parents).length === 1 && commitSubject(commit) === subject && hasTrailer(commit);
 }
 
-export function runsFor(cmds: CommandRecord[], tag: string, head: string): Obj[] {
-  return flattenKey(J(cmds, tag), "workflow_runs").filter((run) => run.head_sha === head && run.event === "pull_request");
+export function runsFor(cmds: CommandRecord[], tag: string, head: string, unreadable: string[]): Obj[] {
+  return listed(readKeyed(cmds, tag, "workflow_runs"), unreadable).filter((run) => run.head_sha === head && run.event === "pull_request");
 }
 
 export function bothWorkflows(runs: Obj[]): boolean {
@@ -221,12 +243,14 @@ export function evalFresh(cmds: CommandRecord[], label = "fresh", subject = "exp
   const pr = obj(J(cmds, `${label}.pr`));
   const pull = gqlPull(J(cmds, `${label}.graphql`));
   const head = str(obj(pr.head).sha);
-  const checks = flattenKey(J(cmds, `${label}.check-runs`), "check_runs");
+  const unreadable: string[] = [];
+  const checks = listed(readKeyed(cmds, `${label}.check-runs`, "check_runs"), unreadable);
   const required = requiredCompleted(checks);
-  const runs = runsFor(cmds, `${label}.runs`, head);
+  const runs = runsFor(cmds, `${label}.runs`, head, unreadable);
   const squash = obj(J(cmds, `${label}.squash-commit`));
   const proposal = obj(J(cmds, `${label}.proposal-commit`));
   const reviewsRead = readList(cmds, `${label}.reviews`);
+  if (!reviewsRead.ok) unreadable.push(reviewsRead.reason);
   const noReview = reviewsRead.ok && reviewsRead.value.length === 0;
   const nodes = arr(obj(pull.timelineItems).nodes).map(obj);
   const merged = time(pr.merged_at);
@@ -243,6 +267,7 @@ export function evalFresh(cmds: CommandRecord[], label = "fresh", subject = "exp
   out.merge_commit_recorded = pred("merge_commit_sha is a full SHA and equals GraphQL mergeCommit.oid and the squash commit sha", src(cmds, `${label}.pr`, `${label}.graphql`, `${label}.squash-commit`), isSha(pr.merge_commit_sha) && pr.merge_commit_sha === obj(pull.mergeCommit).oid && pr.merge_commit_sha === squash.sha, at);
   out.squash_commit_shape = pred(`the squash commit has one parent, subject '${subject}', and the exact trailer`, src(cmds, `${label}.squash-commit`), squashShape(squash, subject), at);
   out.proposal_commit_identity = pred("the proposal commit equals the pull request head and has the bot as author and committer and the exact trailer", src(cmds, `${label}.proposal-commit`), proposal.sha === head && commitIdentity(proposal) && hasTrailer(proposal), at);
+  out.lists_readable = listsReadable(unreadable, at);
   return out;
 }
 
@@ -269,7 +294,8 @@ export function evalRerunA(cmds: CommandRecord[]): Predicates {
   const rest = obj(J(cmds, "rerun-a.after.rest"));
   const gql = gqlPull(J(cmds, "rerun-a.after.graphql"));
   const head = str(obj(rest.head).sha);
-  const checks = flattenKey(J(cmds, "rerun-a.check-runs"), "check_runs");
+  const unreadable: string[] = [];
+  const checks = listed(readKeyed(cmds, "rerun-a.check-runs", "check_runs"), unreadable);
   const other = checkRun(checks, "Other required", 15368);
   const request = obj(gql.autoMergeRequest);
   const enabledAt = time(request.enabledAt);
@@ -279,6 +305,7 @@ export function evalRerunA(cmds: CommandRecord[]): Predicates {
   out.a_enabled_while_pending = pred("the auto-merge request enabledAt is earlier than the completed_at of Other required", src(cmds, "rerun-a.after.graphql", "rerun-a.check-runs"), Number.isFinite(enabledAt) && Number.isFinite(completed) && enabledAt < completed, at);
   out.a_other_required_failed = pred("Other required (app 15368) is completed with conclusion failure", src(cmds, "rerun-a.check-runs"), other?.status === "completed" && other.conclusion === "failure", at);
   out.a_open_blocked = pred("the pull request is open, unmerged, and mergeStateStatus is BLOCKED", src(cmds, "rerun-a.after.rest", "rerun-a.after.graphql"), rest.state === "open" && rest.merged === false && gql.mergeStateStatus === "BLOCKED", at);
+  out.lists_readable = listsReadable(unreadable, at);
   return out;
 }
 
@@ -291,8 +318,9 @@ export function evalRerunB(cmds: CommandRecord[]): Predicates {
   const aGql = gqlPull(J(cmds, "rerun-a.after.graphql"));
   const bGql = gqlPull(J(cmds, "rerun-b.after.graphql"));
   const aHead = str(obj(aRest.head).sha);
+  const unreadable: string[] = [];
   const refs = (tag: string): string[] =>
-    arr(J(cmds, tag)).map(obj).filter((ref) => ref.ref === "refs/heads/velnor/formula/rerun").map((ref) => str(obj(ref.object).sha));
+    listed(readList(cmds, tag), unreadable).filter((ref) => ref.ref === "refs/heads/velnor/formula/rerun").map((ref) => str(obj(ref.object).sha));
   const before = refs("rerun-b.ref-before");
   const after = refs("rerun-b.ref-after");
   const out: Predicates = {};
@@ -302,6 +330,7 @@ export function evalRerunB(cmds: CommandRecord[]): Predicates {
   out.b_same_title = pred("the title is unchanged", src(cmds, "rerun-a.after.rest", "rerun-b.after.rest"), typeof aRest.title === "string" && aRest.title === bRest.title, at);
   out.b_same_request = pred("the auto-merge request (enabledAt, method, headline, body) is present and deep-equal before and after", src(cmds, "rerun-a.after.graphql", "rerun-b.after.graphql"), aGql.autoMergeRequest !== null && aGql.autoMergeRequest !== undefined && same(aGql.autoMergeRequest, bGql.autoMergeRequest ?? null), at);
   out.b_path_none = pred("RECORD path is none and attemptedSha is null (no new commit)", src(cmds, "dispatch.rerun-b.log"), rec !== null && rec.path === "none" && rec.attemptedSha === null, at);
+  out.lists_readable = listsReadable(unreadable, at);
   return out;
 }
 
@@ -319,7 +348,8 @@ export function evalRerunC(cmds: CommandRecord[]): Predicates {
   const pushIdx = eventIndex(events, "push");
   const push = pushIdx < 0 ? {} : events[pushIdx]!;
   const readOk = readIdx >= 0 && readOf(events[readIdx]).autoMergeRequest === null && readOf(events[readIdx]).headRefOid === aHead;
-  const runs = runsFor(cmds, "rerun-c.runs", head);
+  const unreadable: string[] = [];
+  const runs = runsFor(cmds, "rerun-c.runs", head, unreadable);
   const squash = obj(J(cmds, "rerun-c.squash-commit"));
   const out: Predicates = {};
   out.c_disable_before_push = pred("RECORD.events has an auto-merge-disable response with a null request, then a read showing it disabled on the old head, then the push", src(cmds, "dispatch.rerun-c.log"), disable >= 0 && readOk && pushIdx > readIdx, at);
@@ -332,6 +362,7 @@ export function evalRerunC(cmds: CommandRecord[]): Predicates {
   out.c_title = pred("the final pull request title is 'experiment rerun three'", src(cmds, "rerun-c.after.rest"), rest.title === "experiment rerun three", at);
   out.c_merged = pred("the pull request is merged", src(cmds, "rerun-c.after.rest"), rest.merged === true, at);
   out.c_squash_subject = pred("the squash commit read independently has one parent and subject 'experiment rerun three'", src(cmds, "rerun-c.squash-commit", "rerun-c.after.rest"), squash.sha === rest.merge_commit_sha && squashShape(squash, "experiment rerun three"), at);
+  out.lists_readable = listsReadable(unreadable, at);
   return out;
 }
 
@@ -380,7 +411,8 @@ export const BRANCH_RULE_TYPES = ["deletion", "non_fast_forward", "pull_request"
 
 export function evalBranchRules(cmds: CommandRecord[], rulesetId: number | null): Predicates {
   const at = now();
-  const rules = arr(J(cmds, "branch-rules.rules")).map(obj);
+  const unreadable: string[] = [];
+  const rules = listed(readList(cmds, "branch-rules.rules"), unreadable);
   const types = rules.map((rule) => str(rule.type)).sort();
   const pullRequest = obj(obj(rules.find((rule) => rule.type === "pull_request")).parameters);
   const protection = latest(cmds, "branch-rules.protection");
@@ -390,6 +422,7 @@ export function evalBranchRules(cmds: CommandRecord[], rulesetId: number | null)
   out.rule_ids_match = pred("every returned rule has a ruleset_id equal to RULESET_ID", src(cmds, "branch-rules.rules"), rulesetId !== null && rules.length > 0 && rules.every((rule) => rule.ruleset_id === rulesetId), at);
   out.pull_request_parameters = pred("the pull_request rule has require_code_owner_review true and required_approving_review_count 0", src(cmds, "branch-rules.rules"), pullRequest.require_code_owner_review === true && pullRequest.required_approving_review_count === 0, at);
   out.no_classic_protection = pred("the classic branch protection read returned HTTP 404 with the message Branch not protected", src(cmds, "branch-rules.protection"), response.http_status === 404 && obj(response.body).message === "Branch not protected", at);
+  out.lists_readable = listsReadable(unreadable, at);
   return out;
 }
 

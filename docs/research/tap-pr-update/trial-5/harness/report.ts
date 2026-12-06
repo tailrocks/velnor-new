@@ -1,5 +1,5 @@
 import { allTrue, failedNames, pred } from "./evaluate.ts";
-import type { Predicates } from "./evaluate.ts";
+import type { Predicate, Predicates } from "./evaluate.ts";
 import { WAIT_BOUNDS, arr, now, obj, str } from "./lib.ts";
 import type { Json, Ledger, Obj, WaitRecord } from "./lib.ts";
 
@@ -17,8 +17,16 @@ export const MEASUREMENT_NAMES: Record<number, string> = {
 export type MResult = { status: "pass" | "fail"; reason?: string; observed: Obj; failed_predicates?: string[] };
 export type MeasurementFile = { status: "pass" | "fail" | "not_run"; reason?: string; observed: Obj | null };
 
-export function fail(reason: string, observed: Obj, failed?: string[]): MResult {
-  return { status: "fail", reason, observed, failed_predicates: failed };
+export function completion(stops: string[]): Predicate {
+  return pred("every planned step of the measurement ran; an early return names the step it stopped at", stops, stops.length === 0);
+}
+
+export function fail(reason: string, observed: Obj): MResult {
+  return { status: "fail", reason, observed: { ...observed, predicates: { measurement_complete: completion([reason]) } as unknown as Json }, failed_predicates: ["measurement_complete"] };
+}
+
+function expiredLabel(name: string, boundSeconds: Json | undefined, lastUnreadable: Json | undefined): string {
+  return `${name} (${String(boundSeconds)} seconds)${typeof lastUnreadable === "string" ? `, last poll unreadable: ${lastUnreadable}` : ""}`;
 }
 
 export function stripWait(entry: Obj): Obj {
@@ -27,7 +35,7 @@ export function stripWait(entry: Obj): Obj {
 }
 
 export function finish(reason: string, planned: Predicates, waits: WaitRecord[], extra: Obj, commands: Json, stoppedAt: string | null, dispatchWaits: WaitRecord[] = []): MResult {
-  const predicates: Predicates = { ...planned, measurement_complete: pred("every planned step of the measurement ran; an early return names the step it stopped at", stoppedAt === null ? [] : [stoppedAt], stoppedAt === null) };
+  const predicates: Predicates = { ...planned, measurement_complete: completion(stoppedAt === null ? [] : [stoppedAt]) };
   const expiredDispatch = dispatchWaits.filter((wait) => wait.outcome === "expired");
   const expired = [...expiredDispatch, ...waits.filter((wait) => wait.outcome === "expired")];
   const failed = failedNames(predicates);
@@ -35,7 +43,7 @@ export function finish(reason: string, planned: Predicates, waits: WaitRecord[],
   if (failed.length === 0 && expired.length === 0 && allTrue(predicates)) return { status: "pass", observed };
   const parts: string[] = [];
   if (failed.length > 0) parts.push(`${reason}: ${failed.join(", ")}`);
-  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => `${wait.name} (${wait.bound_seconds} seconds)`).join(", ")}`);
+  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => expiredLabel(wait.name, wait.bound_seconds, wait.last_unreadable)).join(", ")}`);
   return { status: "fail", reason: parts.join("; "), observed, failed_predicates: failed };
 }
 
@@ -70,7 +78,7 @@ export function expiredDispatchWaits(dispatchFile: MeasurementFile | undefined):
     if (owner === null) continue;
     for (const wait of [obj(entry.wait), obj(entry.log_wait)]) {
       if (wait.outcome !== "expired") continue;
-      const expired: Json = { name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json };
+      const expired: Json = { name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json, ...(wait.last_unreadable === undefined ? {} : { last_unreadable: wait.last_unreadable as Json }) };
       (byMeasurement[owner] ??= []).push(expired);
       (byMeasurement[2] ??= []).push(expired);
     }
@@ -85,13 +93,13 @@ function entryOf(number: number, files: MeasurementFile[], dispatchExpired: Json
     arr(file.observed?.waits)
       .map(obj)
       .filter((wait) => wait.outcome === "expired")
-      .map((wait): Json => ({ name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json })),
+      .map((wait): Json => ({ name: wait.name as Json, waited_seconds: wait.waited_seconds as Json, bound_seconds: wait.bound_seconds as Json, ...(wait.last_unreadable === undefined ? {} : { last_unreadable: wait.last_unreadable as Json }) })),
   )];
   const status = failedFiles.length > 0 || dispatchExpired.length > 0 ? "fail" : files.some((file) => file.status === "not_run") ? "not_run" : "pass";
   const reasons = files.filter((file) => file.status !== "pass").map((file) => str(file.reason));
   const parts: string[] = [];
   if (failedPredicates.length > 0) parts.push(`failed predicates: ${failedPredicates.join(", ")}`);
-  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => `${str(obj(wait).name)} (${String(obj(wait).bound_seconds)} seconds)`).join(", ")}`);
+  if (expired.length > 0) parts.push(`expired waits: ${expired.map((wait) => expiredLabel(str(obj(wait).name), obj(wait).bound_seconds, obj(wait).last_unreadable)).join(", ")}`);
   if (status === "fail" && parts.length === 0) parts.push(reasons.filter((reason) => reason !== "").join("; "));
   return {
     name: MEASUREMENT_NAMES[number] ?? "",
@@ -186,9 +194,9 @@ export function dispatchEntries(steps: DispatchSteps, receipt: (label: string) =
     });
 }
 
-export function dispatchFile(entries: Json[], failedAt: number | null): Json {
+export function dispatchFile(entries: Json[], failedAt: number | null, stoppedAt: string | null): Json {
   const first = obj(entries[0]);
-  return { first_dispatch: entries.length === 0 ? null : { label: first.label as Json, http_status: first.http_status as Json, body: first.body as Json, accepted: first.accepted as Json }, dispatches: entries, failed_at_measurement: failedAt };
+  return { first_dispatch: entries.length === 0 ? null : { label: first.label as Json, http_status: first.http_status as Json, body: first.body as Json, accepted: first.accepted as Json }, dispatches: entries, failed_at_measurement: failedAt, predicates: { measurement_complete: completion(stoppedAt === null ? [] : [stoppedAt]) } as unknown as Json };
 }
 
 const CACHED_AFTER_MEASUREMENTS = ["queue-times", "cleanup"];
