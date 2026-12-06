@@ -258,6 +258,7 @@ mod tools_heal;
 mod tools_heal_leftovers;
 mod tools_home_cargo;
 mod tools_home_clear;
+mod tools_home_dotted;
 mod tools_local;
 mod tools_paths_drift;
 mod tools_prune;
