@@ -4,7 +4,8 @@ import { nextStop, recoveredProbe, watchdogProbe, watchdogVerdict } from "./deci
 import type { WatchdogState, WatchdogVerdict } from "./decisions.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { SETUP_SHA, WAIT_BOUNDS, arr, flattenKey, now, obj, parse, str } from "./lib.ts";
+import { EXPERIMENT_WORKFLOW_PREFIX, SETUP_SHA, WAIT_BOUNDS, arr, now, obj, parse, str } from "./lib.ts";
+import { keyedPagesOf } from "./evaluate.ts";
 import type { Json, Obj } from "./lib.ts";
 import { commandsIn, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -39,21 +40,23 @@ export function makeTrial(env: Env) {
   async function queueTimes(): Promise<Json> {
     useLog("queue");
     const ids = new Set<number>(L.created.runs);
+    const unreadable: string[] = [];
     for (const log of ["fresh", "rerun", "strict", "owned", "direct"]) {
       for (const cmd of readLog(log)) {
         if (!/\.runs$/.test(cmd.tag)) continue;
-        try {
-          for (const entry of flattenKey(JSON.parse(cmd.stdout) as Json, "workflow_runs")) if (str(entry.name).startsWith("Tap experiment")) ids.add(Number(entry.id));
-        } catch {
-          continue;
-        }
+        const read = keyedPagesOf(cmd, "workflow_runs");
+        if (!read.ok) unreadable.push(read.reason);
+        else for (const entry of read.value) if (str(entry.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX)) ids.add(Number(entry.id));
       }
     }
     const rows: Json[] = [];
     for (const id of [...ids].sort((a, b) => a - b)) {
-      const runState = obj(parse(await api(`queue.run.${id}`, repoPath(`actions/runs/${id}`))));
-      const jobs = flattenKey(parse(await list(`queue.jobs.${id}`, repoPath(`actions/runs/${id}/jobs?per_page=100`))), "jobs");
-      for (const job of jobs) {
+      const runRead = await api(`queue.run.${id}`, repoPath(`actions/runs/${id}`));
+      if (runRead.exit_code !== 0) unreadable.push(`${runRead.tag} exited ${runRead.exit_code}`);
+      const runState = obj(parse(runRead));
+      const jobsRead = keyedPagesOf(await list(`queue.jobs.${id}`, repoPath(`actions/runs/${id}/jobs?per_page=100`)), "jobs");
+      if (!jobsRead.ok) unreadable.push(jobsRead.reason);
+      for (const job of jobsRead.ok ? jobsRead.value : []) {
         const created = Date.parse(str(job.created_at));
         const started = Date.parse(str(job.started_at));
         rows.push({ run_id: id, workflow: runState.name as Json, event: runState.event as Json, job: job.name as Json, created_at: job.created_at as Json, started_at: job.started_at as Json, queued_minutes: Number.isFinite(created) && Number.isFinite(started) ? Math.round(((started - created) / 60000) * 10) / 10 : null });
@@ -63,6 +66,7 @@ export function makeTrial(env: Env) {
     return {
       note: "Deviation record, not a measurement. queued_minutes is a job's started_at minus its created_at as the jobs API reports them. No wait field is derived from it.",
       max_queued_minutes: values.length === 0 ? null : Math.max(...values),
+      unreadable,
       rows,
       commands: commandsOf("queue"),
     };
@@ -144,11 +148,13 @@ export function makeTrial(env: Env) {
         const rec = latest(allCommands, `dispatch.${label}`);
         return rec === undefined ? null : { argv: rec.argv, exit_code: rec.exit_code, stdout: rec.stdout, stderr: rec.stderr, body: parseDispatch(rec.stdout).body as Json };
       });
-      const dispatchBody: Obj = ds.status === "not_run" ? { status: "not_run", reason: ds.reason ?? "", observed: null } : { status: ds.status, ...(ds.status === "pass" ? {} : { reason: ds.reason ?? "" }), observed: dispatchFile(entries, failedAt) as Json };
+      const dispatchBody: Obj = ds.status === "not_run" ? { status: "not_run", reason: ds.reason ?? "", observed: null } : { status: ds.status, ...(ds.status === "pass" ? {} : { reason: ds.reason ?? "" }), observed: dispatchFile(entries, failedAt, ds.status === "pass" ? null : (ds.reason ?? "")) as Json };
       if (ds.status === "fail" && !dispatchFailed) failedAt = failedAt ?? 2;
       writeJson(join(RAW, "dispatch.json"), dispatchBody);
       if (wrote) {
-        writeJson(join(RAW, "queue-times.json"), { status: "pass", observed: await step("queue-times", queueTimes) });
+        const queued = (await step("queue-times", queueTimes)) as unknown as Obj;
+        const queueUnreadable = arr(queued.unreadable).map(str);
+        writeJson(join(RAW, "queue-times.json"), { status: queueUnreadable.length === 0 ? "pass" : "fail", ...(queueUnreadable.length === 0 ? {} : { reason: `unreadable: ${queueUnreadable.join("; ")}` }), observed: queued as Json });
         const cleaned = (await step("cleanup", async () => cleanup("cleanup") as unknown as Promise<Json>)) as unknown as Obj;
         const ok = cleanupOk(cleaned);
         writeJson(join(RAW, "cleanup.json"), { status: ok ? "pass" : "fail", ...(ok ? {} : { reason: "cleanup did not restore the lab" }), observed: cleaned as Json });
