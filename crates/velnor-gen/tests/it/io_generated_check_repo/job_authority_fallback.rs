@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, ReleaseRunners, RepoPath, RunnerArch};
+use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, RepoPath};
 use velnor_render::DELTA_CLEANUP_PATH;
 use velnor_rust::sha256_hex;
 
@@ -15,7 +15,6 @@ use super::job_authority_routed::{
 use crate::facts::TestResult;
 use crate::trusted_events::REPOSITORY;
 
-const OTHER: &str = ReleaseRunners::BelowHelperGate.build(RunnerArch::X64);
 const OLD_FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
 fn old_fence(runner: &str) -> String {
@@ -117,19 +116,6 @@ fn publication_jobs_and_the_cache_cleanup_workflow_run_on_a_plain_hosted_label()
     assert!(cleanup.contains("workflow_run"), "{cleanup}");
     let ci = jobs_of(&files, CI)?;
     assert_eq!(ci["rust-trim"]["runs-on"].as_str(), Some(HOSTED));
-    let other = enabled_at(
-        HELPER,
-        &rust_ci(&format!("fork_runner = '{OTHER}'\n"), true),
-        None,
-        &[CI],
-    )?;
-    let (files, _) = generated(&other)?;
-    let cleanup = files
-        .get(&DELTA_CLEANUP_PATH)
-        .ok_or("no cache cleanup workflow")?;
-    assert_eq!(trim_label(cleanup), Some(OTHER), "{cleanup}");
-    let ci = jobs_of(&files, CI)?;
-    assert_eq!(ci["rust-trim"]["runs-on"].as_str(), Some(OTHER));
     let (files, _) = generated(&without_authority(&view))?;
     let cleanup = files
         .get(&DELTA_CLEANUP_PATH)

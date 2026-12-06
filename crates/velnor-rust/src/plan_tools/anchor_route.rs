@@ -5,12 +5,31 @@ use velnor_model::{
     AnchorSource, CacheKey, Job, JobId, RepoFacts, Route, Step, StepKind, ToolsAnchor,
 };
 
-fn anchor_of(step: &mut Step) -> Option<&mut ToolsAnchor> {
-    match &mut step.kind {
-        StepKind::ToolsLocal(_, anchor)
-        | StepKind::CacheRestore(CacheKey::Tools { anchor, .. })
-        | StepKind::CacheSave(CacheKey::Tools { anchor, .. }) => Some(anchor),
+fn anchor_of(key: &mut CacheKey) -> Option<&mut ToolsAnchor> {
+    match key {
+        CacheKey::Tools { anchor, .. } => Some(anchor),
         _ => None,
+    }
+}
+
+fn anchors(kind: &mut StepKind) -> Vec<&mut ToolsAnchor> {
+    match kind {
+        StepKind::ToolsLocal(_, anchor) => vec![anchor],
+        StepKind::CacheRestore(key) | StepKind::CacheLookup(key) | StepKind::CacheSave(key) => {
+            anchor_of(key).into_iter().collect()
+        }
+        StepKind::ReportCaches {
+            caches,
+            saved,
+            unsuppressed,
+            ..
+        } => caches
+            .iter_mut()
+            .chain(saved)
+            .chain(unsuppressed)
+            .filter_map(anchor_of)
+            .collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -19,17 +38,16 @@ pub fn read_own_anchors(facts: &RepoFacts, jobs: &mut [Job], route: impl Fn(&Job
         let own = route(&job.id);
         let mut first = None;
         for (index, step) in job.steps.iter_mut().enumerate() {
-            let Some(anchor) = anchor_of(step) else {
-                continue;
-            };
-            let ToolsAnchor::Restored(AnchorSource::Job(source)) = anchor else {
-                continue;
-            };
-            if route(source) == own {
-                continue;
+            for anchor in anchors(&mut step.kind) {
+                let ToolsAnchor::Restored(AnchorSource::Job(source)) = anchor else {
+                    continue;
+                };
+                if route(source) == own {
+                    continue;
+                }
+                *anchor = ToolsAnchor::Restored(AnchorSource::ThisJob);
+                first.get_or_insert(index);
             }
-            *anchor = ToolsAnchor::Restored(AnchorSource::ThisJob);
-            first.get_or_insert(index);
         }
         if let Some(index) = first {
             let gate = job.steps[index].gate.clone();

@@ -13,7 +13,7 @@ use super::job_authority_routed::{
 use crate::facts::TestResult;
 use crate::trusted_events::runs_on;
 
-const MATRIX_JOB: &str = "[[workflow]]\nfile = \"routed\"\nname = \"routed\"\nrunner = \"velnor-mac\"\nhosted = false\n\n[workflow.on.workflow_dispatch]\n\n[[workflow.job]]\nid = \"build\"\nrunner = \"${{ matrix.runner }}\"\nrunner_labels = { \"macos-15\" = true, \"velnor-arm\" = false }\npermissions = { contents = \"write\" }\n\n[workflow.job.matrix]\naxes = { runner = [\"macos-15\", \"velnor-arm\"] }\n\n[[workflow.job.step]]\nname = \"Build\"\nrun = \"echo ok\"\n";
+const MATRIX_JOB: &str = "[[workflow]]\nfile = \"routed\"\nname = \"routed\"\nrunner = \"velnor-mac\"\nhosted = false\n\n[workflow.on]\nmerge_group = true\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[workflow.on.pull_request]\ntypes = [\"opened\"]\n\n[workflow.on.workflow_dispatch]\n\n[[workflow.job]]\nid = \"build\"\nrunner = \"${{ matrix.runner }}\"\nrunner_labels = { \"macos-15\" = true, \"velnor-arm\" = false }\npermissions = { contents = \"write\" }\n\n[workflow.job.matrix]\naxes = { runner = [\"macos-15\", \"velnor-arm\"] }\n\n[[workflow.job.step]]\nname = \"Build\"\nrun = \"echo ok\"\n";
 
 const PLAN: &str = "rust-plan";
 const PLAN_ANCHOR: &str = "needs.rust-plan.outputs.tools_anchor";
@@ -53,6 +53,14 @@ fn routing_a_matrix_publication_job_hosted_keeps_its_hosted_legs() -> TestResult
     Ok(())
 }
 
+fn anchor_lines(job: &Value) -> String {
+    job.to_string()
+        .split('"')
+        .filter(|part| part.contains(PLAN_ANCHOR))
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
 fn mentions(job: &Value, needle: &str) -> bool {
     job.to_string().contains(needle)
 }
@@ -82,7 +90,8 @@ fn routing_a_lane_off_the_planner_platform_reads_its_own_tools_anchor() -> TestR
                 assert_eq!(
                     route(job, &event)?,
                     route(plan, &event)?,
-                    "{id} on {label} restores tools with an anchor read on another platform"
+                    "{id} on {label} restores tools with an anchor read on another platform: {}",
+                    anchor_lines(job)
                 );
             }
         }
