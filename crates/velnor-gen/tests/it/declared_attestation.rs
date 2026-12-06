@@ -66,6 +66,26 @@ fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> Te
 }
 
 #[test]
+fn environment_cannot_redirect_the_commands_of_a_provenance_job() -> TestResult {
+    let sums = run("sha256sum target/release/app");
+    let sums_with_path = sums.replace("run = ", "env = { PATH = \"bin:/usr/bin\" }\nrun = ");
+    let attest_with_options = ATTEST.replace(
+        "with = ",
+        "env = { NODE_OPTIONS = \"--require ./hook.js\" }\nwith = ",
+    );
+    let bodies = [
+        format!("env = {{ BASH_ENV = \"scripts/hook.sh\" }}\n{DOWNLOAD}{sums}{ATTEST}"),
+        format!("{DOWNLOAD}{sums_with_path}{ATTEST}"),
+        format!("{DOWNLOAD}{sums}{attest_with_options}"),
+    ];
+    for body in &bodies {
+        refusal(&single_job(PROVENANCE, body))?;
+    }
+    rendered(&single_job(PROVENANCE, &format!("{DOWNLOAD}{sums}{ATTEST}")))?;
+    Ok(())
+}
+
+#[test]
 fn a_job_that_attests_and_runs_only_plain_commands_is_accepted() -> TestResult {
     rendered(&single_job(PROVENANCE, &format!("{DOWNLOAD}{ATTEST}")))?;
     let plain = [

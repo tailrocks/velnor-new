@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::error::{WorkflowsError, refuse};
-use crate::plan::{Action, Body, Step};
+use crate::plan::{Action, Body, Job, Step};
 use crate::wrappers::{Invoked, invoked};
 
 const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
@@ -22,11 +22,11 @@ const PLAIN_COMMANDS: &[&str] = &[
 ];
 
 pub(crate) fn provenance_job_runs_only_plain_commands(
-    job: &str,
+    job: &Job,
     steps: &[Step],
-    permissions: &[(String, String)],
 ) -> Result<(), WorkflowsError> {
-    let grants: Vec<String> = permissions
+    let grants: Vec<String> = job
+        .permissions
         .iter()
         .filter(|(scope, level)| level == "write" && PROVENANCE_SCOPES.contains(&scope.as_str()))
         .map(|(scope, _)| format!("{scope}: write"))
@@ -34,14 +34,19 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
     if grants.is_empty() {
         return Ok(());
     }
-    if let Some(step) = steps
-        .iter()
-        .find(|step| runs_more_than_plain_commands(step))
-    {
+    let culprit = if job.env.is_empty() {
+        steps
+            .iter()
+            .find(|step| !step.env.is_empty() || runs_more_than_plain_commands(step))
+            .map(|step| format!("step {:?}", step.name))
+    } else {
+        Some("the job env".to_owned())
+    };
+    if let Some(culprit) = culprit {
         return refuse(format!(
-            "job {job} grants {} and runs more than plain commands in step {:?}; a job with these scopes runs only {PLAIN_COMMANDS:?} and the attest and download actions, so split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
+            "job {} grants {}, and {culprit} sets env or runs more than plain commands; a job with these scopes sets no env and runs only {PLAIN_COMMANDS:?} and the attest and download actions, because BASH_ENV, PATH or NODE_OPTIONS can make any command run repository code. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
+            job.id,
             grants.join(" and "),
-            step.name,
         ));
     }
     Ok(())

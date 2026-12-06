@@ -279,7 +279,7 @@ fn fill_steps(
     }
     require_permissions(&job.id, &steps, &job.permissions)?;
     job_limits::write_token(&job.id, &steps, &job.permissions)?;
-    provenance_job_runs_only_plain_commands(&job.id, &steps, &job.permissions)?;
+    provenance_job_runs_only_plain_commands(job, &steps)?;
     let saving_job = scope
         .events
         .iter()
