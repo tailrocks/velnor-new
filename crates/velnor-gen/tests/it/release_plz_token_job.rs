@@ -12,13 +12,44 @@ use crate::release_unguarded::expected_release;
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-fn generated(from: &str, to: &str) -> Result<Result<(), GenerateError>, Box<dyn Error>> {
+fn generated_from(text: String) -> Result<Result<(), GenerateError>, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some("[[binaries]]\npackage = \"app\"\n"))?;
-    view.files.insert(
-        RepoPath::new("release-plz.toml")?,
-        release_plz(&APP).replace(from, to).into_bytes(),
-    );
+    view.files
+        .insert(RepoPath::new("release-plz.toml")?, text.into_bytes());
     Ok(expected_release(&view).map(drop))
+}
+
+fn generated(from: &str, to: &str) -> Result<Result<(), GenerateError>, Box<dyn Error>> {
+    generated_from(release_plz(&APP).replace(from, to))
+}
+
+#[test]
+fn release_plz_changelog_templates_and_unlisted_keys_are_not_generated() -> TestResult {
+    let call = "{{ get_env(name=\\\"GIT_TOKEN\\\") }}";
+    let escaped = "{{ \\u0067et_env(name=\\\"GIT_TOKEN\\\") }}";
+    for extra in [
+        format!("\n[changelog]\nbody = \"{call}\"\n"),
+        format!("\n[changelog]\nbody = \"{escaped}\"\n"),
+        "\n[changelog]\nheader = \"x\"\n".to_owned(),
+        "\n[git]\nx = 1\n".to_owned(),
+    ] {
+        let refused = generated_from(format!("{}{extra}", release_plz(&APP)))?;
+        assert!(
+            matches!(
+                refused,
+                Err(GenerateError::Release(
+                    ReleaseError::UnlistedConfigKey { .. }
+                ))
+            ),
+            "{extra}"
+        );
+    }
+    let allowed = generated_from(format!(
+        "{}\n[changelog]\nprotect_breaking_commits = true\n",
+        release_plz(&APP)
+    ))?;
+    assert_eq!(allowed, Ok(()));
+    Ok(())
 }
 
 #[test]

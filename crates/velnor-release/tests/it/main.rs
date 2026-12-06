@@ -28,6 +28,7 @@ mod publishing_shared;
 mod refs;
 mod refusals;
 mod registry;
+mod release_plz_keys;
 mod release_versions;
 mod shipped_crates;
 mod sources;
