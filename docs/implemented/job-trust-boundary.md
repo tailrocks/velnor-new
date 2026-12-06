@@ -172,7 +172,9 @@ sealed copies are signed, so a compiling job can trust only what
    jobs API reports as skipped, cancelled or completed without a key stops being
    waited for at once, so it cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
-   `$CARGO_HOME/git/db` and of the fetched release-asset files, encrypted
+   `$CARGO_HOME/git/db`, the registry `$CARGO_HOME/registry/cache` and
+   `$CARGO_HOME/registry/src` that the producer fetched, and the fetched
+   release-asset files, encrypted
    with HPKE (X25519, HKDF-SHA256, AES-256-GCM) in the STREAM construction of
    the `aead` crate (64 KiB chunks). It signs the ciphertext with Ed25519,
    using `sources_signing_key`, over a domain tag
@@ -191,7 +193,8 @@ sealed copies are signed, so a compiling job can trust only what
    job's own id, matrix key, run id and attempt. A bad or missing signature
    fails the step before anything is decrypted or extracted. It then decrypts
    with the job's private key and extracts only regular files and directories to
-   relative paths under `$CARGO_HOME/git/db` and under the declared
+   relative paths under `$CARGO_HOME/git/db`, `$CARGO_HOME/registry/cache`,
+   `$CARGO_HOME/registry/src` and under the declared
    `<dest>/<asset>` of each release asset. A link, an absolute path, a `..`
    part or a changed byte fails the step and extracts nothing. It checks the
    SHA-256 of each asset again. An empty bundle means the tokenless path.
@@ -241,7 +244,7 @@ sources open`, then `velnor-ci fetch --anonymous`. The restore is today's
 with today's keys and privacy condition; the `actions/cache/save` of the same
 job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
 `VELNOR_SOURCES_RESTORED` reads the same step. On a hit the restored registry
-leaves nothing to download, and `fetch --anonymous` runs offline for it.
+leaves nothing to download, and `fetch --anonymous` finds it all offline.
 
 The `keygen`, public-key upload, `open` and `fetch --anonymous` steps carry the
 same trust condition as the `private-sources` gate: the event, fork and bot
@@ -276,11 +279,13 @@ root hit; one missing root mints it. The asset token is skipped only when every
 asset hit (`release_asset_steps` `any_miss`); one missing asset mints it. The
 two tokens are independent.
 
-The fetch runs `cargo fetch --locked` online with the guarded
-environment of today's fetch and no token: crates.io sources come from the
-network, and git sources come from the opened `git/db`. A private git
-dependency that the bundle lacks fails closed. A crate not in the restored
-Sources and not on the network fails the fetch. The fetch is not "no
+The fetch runs `cargo fetch --locked --offline` with the guarded
+environment of today's fetch and no token: registry crates come from the opened
+registry `cache` and `src` (or the restored Sources), and git sources come from
+the opened `git/db`, so a consumer downloads nothing again. A crate or private
+git dependency that the bundle and the restore both lack fails closed. The
+bundle is larger by the registry crates; it is still one artifact per job with
+1 day of retention. The fetch is not "no
 repository code": cargo reads the checkout's manifests, and `fetch_home.rs`
 vets `.cargo/config.toml` (and the other cargo config files) before cargo
 runs. Every later cargo command runs offline, as today. When the bundle is
