@@ -276,15 +276,15 @@ Observed from public repositories with `Accept: application/vnd.github+json` and
 - **Cross-check.** After dropping a leading `./` and the connected repository's own `owner/repo/` prefix once, the run's `path` must equal that workflow path exactly (case-sensitive), or equal it plus `@<revision>` for a revision the host already knows: the event ref or hook ref, the job ref, or the run's own branch or tag name (`head_branch`, `refs/heads/<head_branch>`, `refs/tags/<head_branch>`). Any other `path` is refused. A workflow whose id now names a different file (renamed or replaced) therefore refuses the run. A deleted workflow answers with an API error (404), which is refused with the mapping of the run fetch (a 404 is `source_mismatch`, a 5xx or timeout defers, an unreadable body is `source_response_unreadable`); there is no fallback to the run's `path`.
 - **Referenced workflows.** The `path` of `referenced_workflows[]` must end in `@<revision>` for a known revision: the `ref` field, its name, the job ref, or the `sha`. A path with no such suffix is refused, and the first matching candidate is not assumed to be the right one: each candidate is tried until both the file identity and the revision agree, so a branch named `release@<its own sha>` still matches. A referenced file named like its own revision (`approved.yml@release.yml` called at branch `release.yml`, appended as `@refs/heads/release.yml` or `@release.yml`) keeps its whole name.
 
-Shapes of `referenced_workflows[]` and of a root `path` seen on live runs by the reviews of #3303 (not re-observed by the author, and not guaranteed by the schema, where `path` is a plain string):
+Shapes of `referenced_workflows[]` and of a root `path` that GitHub returns, and what the host does with them (the schema types `path` as a plain string, so none of these is guaranteed):
 
 | Shape | `path` | `ref` | Host |
 |---|---|---|---|
 | pinned by commit | `…/.github/workflows/<file>@<sha>` | absent | accepted when the job ref is that sha |
 | branch | `…/.github/workflows/<file>@main` | `refs/heads/main` | accepted |
-| local reusable workflow, pinned by commit (`apache/arrow` `check.yml`) | `…/.github/workflows/<file>@<sha>` | `refs/heads/main` | accepted when the job ref is that `ref` and the `sha` of the entry is the pinned commit |
+| local reusable workflow, pinned by commit | `…/.github/workflows/<file>@<sha>` | `refs/heads/main` | accepted when the job ref is that `ref` and the `sha` of the entry is the pinned commit |
 | the same, called from a pull request run | `…/.github/workflows/<file>@<sha>` | `refs/pull/<number>/merge` | accepted on the same rule (the job ref is `refs/pull/<number>/merge`); refused when the `ref` is not the job ref or the pinned commit is not the `sha` of the entry |
-| root of a feature-branch run | `.github/workflows/ci.yml`, path-only, equal to the workflow path (workflow id `371301839`) | not applicable | accepted: equal to the API path |
+| root of a feature-branch run | `.github/workflows/ci.yml`, path-only, equal to the workflow path | not applicable | accepted: equal to the API path |
 
 The documented example of `GET /repos/{owner}/{repo}/actions/runs/{run}` lists `…@main` with `refs/heads/main`, `…@v2` with `refs/tags/v2` and `…@<sha>` with no `ref`; the host's tests pin those three.
 
