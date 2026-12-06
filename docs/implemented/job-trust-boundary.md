@@ -119,14 +119,19 @@ sealed copies are signed, so a compiling job can trust only what
    key is unique in the run. An upload to a name that exists fails the job
    (upload-artifact v4).
 2. `private-sources` takes the selected jobs from the plan output and lists
-   the run's artifacts for the public keys, for at most 15 minutes, through the run token's artifact and jobs API (`actions: read`).
+   the run's artifacts for the public keys through the run token's artifact and
+   jobs API (`actions: read`). The deadline is per job, from the jobs API: while
+   a selected job is queued, `private-sources` keeps waiting, up to that job's
+   `timeout-minutes` (rendered by the generator next to the job key); once the
+   job runs, it gives the job 15 minutes from its `started_at` to upload its key.
+   A job that is still queued at its `timeout-minutes` is treated as lost.
    Polls back off exponentially with jitter, from 5 seconds doubling to a 60
    second ceiling. The first step of the job reads `GET /rate_limit` and fails
    fast, naming the cause, when the remaining budget cannot cover the expected
    waits (see "Request count"). It builds the bundle once, then seals and uploads each
    copy as soon as its key arrives, not after all keys have arrived. A consumer
    that is waiting therefore never holds a runner that the producer needs for a
-   key that has not arrived yet. A key still missing at the deadline fails only
+   key that has not arrived yet. A key still missing at that job's deadline fails only
    that job's copy: the others are already uploaded, and `private-sources` then
    fails with the missing job names. A job that the plan does not select is not expected. A selected job that the
    jobs API reports as skipped, cancelled or completed without a key stops being
@@ -173,6 +178,15 @@ typical wait of under a minute costs about 4 requests per job. The first step of
 when the remaining budget is below that figure for the jobs the plan selected,
 before it mints any token. There is no fixed cap on jobs.
 
+Cost of a long-lived producer. Because the deadline follows each job's queue
+time, `private-sources` can stay alive for up to the longest
+`timeout-minutes` of a selected job plus 15 minutes, for example on a
+serialized pool. It holds one hosted runner for that time, which counts against
+the account's hosted concurrency and bills its minutes, and it polls about once
+a minute at the backoff ceiling, two requests per poll. The budget check
+prices that worst case: 2 requests per minute of the longest deadline, plus 18
+per selected job.
+
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
 `private-sources` to run again. A compiling job that re-runs alone times out
@@ -185,11 +199,17 @@ retention expires.
 Each job that fetches private sources today loses the check, token and fetch
 steps and gains no `needs: private-sources`. After the checkout and the helper
 setup, and before every step that runs checkout code, it runs `velnor-ci
-sources keygen`, then `velnor-ci sources open`, then `velnor-ci fetch
---anonymous`. That fetch runs `cargo fetch --locked` online with the guarded
+sources keygen`, then the privacy-gated Sources restore, then `velnor-ci
+sources open`, then `velnor-ci fetch --anonymous`. The restore is today's
+`actions/cache/restore` step with id `sources_<slug>` (`gate::sources_step`),
+with today's keys and privacy condition; the `actions/cache/save` of the same
+job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
+`VELNOR_SOURCES_RESTORED` reads the same step. On a hit the restored registry
+leaves nothing to download, and `fetch --anonymous` runs offline for it. That fetch runs `cargo fetch --locked` online with the guarded
 environment of today's fetch and no token: crates.io sources come from the
 network, and git sources come from the opened `git/db`. A private git
-dependency that the bundle lacks fails closed. The fetch is not "no
+dependency that the bundle lacks fails closed. A crate not in the restored
+Sources and not on the network fails the fetch. The fetch is not "no
 repository code": cargo reads the checkout's manifests, and `fetch_home.rs`
 vets `.cargo/config.toml` (and the other cargo config files) before cargo
 runs. Every later cargo command runs offline, as today. When the bundle is
@@ -305,6 +325,16 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
+- Hosted concurrency is a per-account limit, not a per-job one. The producer's
+  hosted runner can queue behind the compiling jobs when the account is at its
+  limit. The compiling jobs then wait out their 15 minutes and fail, and the
+  run is re-run. Separate capacity is a request, not a guarantee.
+- A signed poisoned cache hit: on a warm hit `private-sources` seals the cached
+  sources and signs them. A Sources entry that repository code saved in an
+  earlier run (see the cache publication gap above) is therefore signed, and
+  every consumer trusts it. The signature proves the copy came from
+  `private-sources`, not that its bytes are clean. The restore is exact-key and
+  privacy-gated, as today.
 - Runner-injected credentials: `actions/upload-artifact`, `actions/cache/save`
   and `actions/cache/restore` run as JavaScript actions that receive
   `ACTIONS_RUNTIME_TOKEN`. The generated lane jobs run them after Cargo, so a
