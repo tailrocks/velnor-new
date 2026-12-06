@@ -84,12 +84,15 @@ that job as a sealed artifact and never references `private_key`.
   of that environment, and no other job references either.
   `deployment: false` creates no deployment record. See "Environment
   requirements" below.
-- Trigger gate: the trust condition of the jobs it feeds and nothing else:
+- Trigger gate: the trust condition of the jobs it feeds, and a non-empty
+  recipient set:
   the event, fork and bot checks of the plan job, plus `needs: gate` and
   `FROM_A_PUSH` in `release.yml` (`workflow_run`), so a fork's CI completion
   never runs it against fork-controlled manifests. It does not copy a job's
   path filter or matrix `if:`: the plan output says which jobs run, and
-  `private-sources` seals only to those.
+  `private-sources` seals only to those. Its `if:` also requires that the plan
+  selects at least one compiling job that needs private sources, so a run with
+  no Rust changes mints no token and fetches nothing.
 - `runs-on` is rendered as for the plan job of the same workflow, with the
   same fork fence, but on hosted capacity separate from the compiling jobs. It
   never shares a pool with them: a consumer that holds the only slot of a pool
