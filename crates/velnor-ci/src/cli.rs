@@ -24,7 +24,9 @@ pub use crate::cli_args::{
     RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
+pub use crate::cli_homebrew::{HomebrewCommand, UpdateArgs};
 pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;
 pub use report::ReportArgs;
 pub use resolve_qualification::ResolveQualificationArgs;
@@ -79,6 +81,11 @@ pub enum Command {
         about = "Record what release-plz released, and publish a release's draft"
     )]
     Release(ReleaseCommand),
+    #[command(
+        subcommand,
+        about = "Update the formulas of a Homebrew tap from releases, verify them, propose them as pull requests and start the update from a release workflow"
+    )]
+    Homebrew(HomebrewCommand),
     #[command(
         about = "Select the Rust packages the changed files affect, and write rust_<root>_mode, rust_<root>_packages, rust_<root>_test_filter, rust_<root>_package_args (the package selection for cargo doc: --workspace for all, -p <name> for each selected package, empty for none), rust_<root>_doctests and rust_<root>_docs (run or skip; both run when GITHUB_EVENT_NAME is schedule) and rust_<root>_doctests_known (true when a fenced doctest was found, false otherwise) for each Cargo root to $GITHUB_OUTPUT; run in the checkout. Reads .velnor/rust-metadata.json instead of running cargo and fails when a Cargo.toml changed after velnor-gen generate wrote it. Fails when default_branch in .velnor/rust-ci.toml differs from repository.default_branch of the event payload. On a pull_request event, and on a push or merge_group event when on_main is \"affected\", it lists the changed files with git diff between the parents of the merge commit that is checked out (fetch-depth: 2, HEAD must be GITHUB_SHA) and reads the base text of a changed Cargo.lock or root Cargo.toml from the first parent with git show; it needs no token and no network, and selects everything when git cannot tell. Any other event, and a push or merge_group event when on_main is \"everything\", selects everything. --changed replaces the git listing"
     )]
@@ -311,50 +318,6 @@ pub struct ArtifactsStageArgs {
         help = "A repository path or glob that the upload names, relative to the workspace; repeat for each path"
     )]
     pub paths: Vec<String>,
-}
-
-#[derive(Debug, Subcommand)]
-pub enum TestGroupsCommand {
-    #[command(
-        about = "Run in the directory of a Cargo root after the tests are built: exit 1 and name every test that two or more groups select. Lists the workspace once per group with cargo-nextest, under the group's filter unchanged and with the --features the build used, so the filter means what the group job runs and the listing reuses that build; ignored tests are exempt, and a listing error fails the check"
-    )]
-    Check(TestGroupsCheckArgs),
-}
-
-#[derive(Debug, Args)]
-pub struct TestGroupsCheckArgs {
-    #[arg(
-        long = "group",
-        required = true,
-        value_name = "NAME=FILTER",
-        value_parser = group_filter,
-        help = "A group's name, an equals sign and its nextest filter; repeat for each group"
-    )]
-    pub groups: Vec<GroupFilter>,
-    #[arg(
-        long,
-        value_parser = clap::builder::NonEmptyStringValueParser::new(),
-        help = "Comma-separated features the build of the tests used; every listing passes them to cargo-nextest"
-    )]
-    pub features: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-pub struct GroupFilter {
-    pub name: String,
-    pub filter: String,
-}
-
-fn group_filter(text: &str) -> Result<GroupFilter, String> {
-    match text.split_once('=') {
-        Some((name, filter)) if !name.trim().is_empty() && !filter.trim().is_empty() => {
-            Ok(GroupFilter {
-                name: name.to_owned(),
-                filter: filter.to_owned(),
-            })
-        }
-        _ => Err("expected NAME=FILTER with a name and a filter".to_owned()),
-    }
 }
 
 #[derive(Debug, Args)]
