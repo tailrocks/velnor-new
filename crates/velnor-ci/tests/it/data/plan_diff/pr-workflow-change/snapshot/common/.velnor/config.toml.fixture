@@ -94,6 +94,7 @@ complete = true
 globs = [".velnor/config.toml"]
 packages = ["velnor-gen"]
 complete = true
+walks = ["."]
 
 [[stacks.rust.inputs]]
 globs = [
