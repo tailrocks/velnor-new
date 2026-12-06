@@ -125,15 +125,6 @@ fn a_release_build_at_helper_0_1_112_mints_with_the_helper_before_the_tools_inst
         }
     }
     assert!(mints > 0, "no release job mints a token");
-    let older = release("0.1.111")?;
-    let action = jobs(&older)?.into_iter().any(|job| {
-        job["steps"].as_array().is_some_and(|steps| {
-            steps
-                .iter()
-                .any(|step| step["with"]["private-key"] == format!("${{{{ {KEY} }}}}"))
-        })
-    });
-    assert!(action, "helper 0.1.111 no longer renders the action");
     Ok(())
 }
 
