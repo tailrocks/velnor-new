@@ -159,8 +159,8 @@ public_test!(
 );
 public_test!(rust_runner_controller_stops_jobs_on_shutdown, shutdown::run);
 public_test!(
-    rust_runner_controller_stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall,
-    shutdown::stops_within_the_budget_while_a_job_an_acquire_and_a_cleanup_stall
+    rust_runner_controller_stop_gives_up_on_each_stalled_reservation,
+    shutdown::stop_gives_up_on_each_stalled_reservation
 );
 public_test!(
     rust_runner_controller_proves_cleanup_after_a_failed_launch,
