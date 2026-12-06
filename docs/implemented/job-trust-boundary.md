@@ -59,20 +59,21 @@ that job as a sealed artifact and never references `private_key`.
 ### The `private-sources` job
 
 - One job per generated workflow that has a job which fetches private
-  sources: `ci.yml`, `release.yml` and `image.yml`. It runs in parallel with
-  the jobs that compile and does not wait for them through `needs`, because it
-  waits for their public keys (see "The seal").
+  sources: `ci.yml`, `release.yml` and `image.yml`. It has `needs: plan` and
+  nothing else: it does not wait for the compiling jobs through `needs`,
+  because it waits for their public keys (see "The seal").
 - `environment: { name: <environment>, deployment: false }`, where
   `<environment>` is the new required key `[private_sources].environment`.
-  The `private_key` secret is an environment secret of that environment.
+  The `private_key` and `sources_signing_key` secrets are environment secrets
+  of that environment, and no other job references either.
   `deployment: false` creates no deployment record. See "Environment
   requirements" below.
 - Trigger gate: the trust condition of the jobs it feeds and nothing else:
   the event, fork and bot checks of the plan job, plus `needs: gate` and
   `FROM_A_PUSH` in `release.yml` (`workflow_run`), so a fork's CI completion
   never runs it against fork-controlled manifests. It does not copy a job's
-  path filter or matrix `if:`. It needs the plan job only where a compiling
-  job's matrix comes from the plan's output, to list the expected keys.
+  path filter or matrix `if:`: the plan output says which jobs run, and
+  `private-sources` seals only to those.
 - `runs-on` is rendered as for the plan job of the same workflow, with the
   same fork fence. A non-ephemeral self-hosted runner is refused, see
   "Preconditions". Permissions: `contents: read`, `pull-requests: read` and
@@ -89,7 +90,7 @@ that job as a sealed artifact and never references `private_key`.
 - The token steps keep their conditions: no token for a fork pull request, a
   pull request opened or pushed by a bot, or a merge queue entry that
   `private-token-allowed` did not allow. Then the job seals an empty bundle to
-  each key, and the compiling jobs take the tokenless path.
+  each selected job's key, and the compiling jobs take the tokenless path.
 
 Asset restore precedence: the open bundle wins. The asset cache restores and
 saves are removed from the compiling jobs, so `velnor-ci sources open` is the
@@ -97,50 +98,68 @@ only source of the asset files there, and it checks their SHA-256 again.
 
 ### The seal
 
-No standing secret exists. Each run exchanges keys, and a leak of one run's
-keys decrypts nothing else.
+No standing secret reaches a compiling job. Each run exchanges keys, and the
+sealed copies are signed, so a compiling job can trust only what
+`private-sources` produced.
 
-1. Each job that compiles runs `velnor-ci sources keygen` as its first step
-   after the helper setup and before any step that runs repository code. It
-   generates an X25519 key pair, keeps the private key in the memory of one
-   background helper process or, where that is not possible, in a file under
-   `$RUNNER_TEMP` with mode 0600, and uploads only the public key as the run
-   artifact `velnor-key-<job id>[-<matrix key>]-<run_attempt>`. The job id plus
-   matrix key is unique in the run, so one artifact belongs to exactly one job.
-   An upload to a name that exists fails the job (upload-artifact v4), so a
-   second job cannot replace the key.
-2. `private-sources` lists the run's artifacts through the run's artifact API
-   (`actions: read`) until it has a public key for every expected job, for at
-   most 15 minutes, polling every 5 seconds. A missing key at the deadline
-   fails the job. The expected jobs are rendered by the generator from the
-   compiling jobs and their matrix keys.
+1. Each job that compiles and that the plan selects runs `velnor-ci sources
+   keygen` as its first step after the helper setup and before any step that
+   runs repository code. It generates an X25519 key pair, keeps the private key
+   in the memory of one background helper process or, where that is not
+   possible, in a file under `$RUNNER_TEMP` with mode 0600, and uploads only
+   the public key as the run artifact
+   `velnor-key-<job id>[-<matrix key>]-<run_attempt>`. The job id plus matrix
+   key is unique in the run. An upload to a name that exists fails the job
+   (upload-artifact v4).
+2. `private-sources` takes the selected jobs from the plan output and lists
+   the run's artifacts until it has a public key for each, for at most 15
+   minutes, polling every 15 seconds through the run token's artifact API
+   (`actions: read`). A key still missing at the deadline fails only that
+   job's copy: `private-sources` seals and uploads the others, and then fails
+   with the missing job names. A job that the plan skips is not expected, so
+   a skipped or lost job cannot hold the others up.
 3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
-   `$CARGO_HOME/git/db` and of the fetched release-asset files, encrypted with
-   HPKE (X25519, HKDF-SHA256, AES-256-GCM) in the STREAM construction of the
-   `aead` crate (64 KiB chunks), and uploads each as
+   `$CARGO_HOME/git/db` and of the fetched release-asset files, encrypted
+   with HPKE (X25519, HKDF-SHA256, AES-256-GCM) in the STREAM construction of
+   the `aead` crate (64 KiB chunks). It signs the ciphertext with Ed25519,
+   using `sources_signing_key`, over the job id, matrix key, run id, run
+   attempt and the ciphertext digest, and uploads the copy and the signature as
    `velnor-sources-<job id>[-<matrix key>]-<run_attempt>` with
    `retention-days: 1`. When nothing was fetched it seals an empty bundle.
-4. A compiling job polls for its own copy for at most 15 minutes and downloads
-   it. `velnor-ci sources open --from <dir>` decrypts it with its private key
-   and extracts only regular files and directories to relative paths under
-   `$CARGO_HOME/git/db` and under the declared `<dest>/<asset>` of each release
-   asset. A link, an absolute path, a `..` part, a wrong key or a changed byte
-   fails the step and extracts nothing. It checks the SHA-256 of each asset
-   again. An empty bundle means the tokenless path.
+4. A compiling job polls for its own copy, every 15 seconds for at most 15
+   minutes, and downloads it. `velnor-ci sources open --from <dir>` first
+   verifies the signature against the public key pinned in
+   `.velnor/rust-ci.toml` (`[private_sources].signing_public_key`) and the
+   job's own id, matrix key, run id and attempt. A bad or missing signature
+   fails the step before anything is decrypted or extracted. It then decrypts
+   with the job's private key and extracts only regular files and directories to
+   relative paths under `$CARGO_HOME/git/db` and under the declared
+   `<dest>/<asset>` of each release asset. A link, an absolute path, a `..`
+   part or a changed byte fails the step and extracts nothing. It checks the
+   SHA-256 of each asset again. An empty bundle means the tokenless path.
 
-Nothing secret travels through a job output or an expression. Repository code
-in a compiling job can read that job's private key and so decrypt that job's
-copy, which it already holds in plaintext. It cannot decrypt another job's
-copy or another run's. A job that uploads a key under another job's name only
-gets a copy of sources that every compiling job of the run holds anyway; the
-other job then fails closed on the existing name.
+The signing key lives only in `private-sources`, whose memory repository code
+never reaches. Repository code in job A can upload a forged copy under job B's
+name before `private-sources` does, but B rejects it: the signature does not
+verify, so B fails closed instead of building from forged sources. Repository
+code can read its own job's private key and decrypt its own copy, which it
+already holds in plaintext, and cannot decrypt another job's copy or another
+run's. Nothing secret travels through a job output or an expression.
+
+Request count. Each waiter issues one list request per poll, at most 60 in 15
+minutes, plus one download. The run therefore issues at most 60 requests for
+`private-sources` and 60 for each compiling job. The limit is 1000 requests
+per hour per repository for the run token, so a run with up to 15 compiling
+jobs stays under it in the worst case (960), and a typical wait of under a
+minute costs about 4 requests per job. `seal` refuses a plan that selects more than 15 jobs that need private sources,
+with a message that names the limit.
 
 Re-runs. A re-run of a compiling job generates a new key pair, and the copy
 sealed in the earlier attempt is not sealed to it. The re-run therefore needs
-`private-sources` to run again: re-run all jobs, or re-run `private-sources`
-together with the job. A compiling job that re-runs alone times out after 15
-minutes with a message that says so. The same holds after the artifacts'
-retention expires: re-run the whole workflow.
+`private-sources` to run again. A compiling job that re-runs alone times out
+after 15 minutes with the message "re-run all jobs: private-sources must run
+again to seal to this job's new key". The same holds after the artifacts'
+retention expires.
 
 ### The jobs that compile
 
@@ -158,8 +177,9 @@ runs. Every later cargo command runs offline, as today. When the bundle is
 empty, the job takes today's tokenless path: the restores, then `cargo fetch
 --locked --offline`.
 
-No job other than `private-sources` references `private_key`, and no job
-references another secret for this hand-off. The release App key is not covered
+No job other than `private-sources` references `private_key` or
+`sources_signing_key`, and no compiling job references any secret for this
+hand-off. The release App key is not covered
 by this decision.
 
 ### Environment requirements
@@ -168,11 +188,16 @@ by this decision.
   repository on the GitHub Free plan cannot use. Generation cannot see the
   plan, so `doctor` checks it and the `velnor-ci app-token` step fails with a
   message that names the cause when the secret is missing.
+- `sources_signing_key` is an Ed25519 private key, an environment secret of the
+  same environment. Its public half is pinned in `.velnor/rust-ci.toml` as
+  `[private_sources].signing_public_key`, and `doctor` checks that the two match
+  where it can.
 - The environment has no custom protection rules and no required reviewers: a
   job that waits for approval would hold `private-sources` past the compiling
   jobs' wait. Any deployment branch policy must admit the refs the workflow
   runs on, `refs/pull/*/merge` and `gh-readonly-queue/*` included.
-- Delete any repository or organization secret named `private_key`: it would be
+- Delete any repository or organization secret named `private_key` or
+  `sources_signing_key`: it would be
   reachable from every job that references it, outside the environment fence.
   `doctor` warns when it finds one.
 
@@ -203,7 +228,7 @@ earlier job left running could read the App key.
 - `generator/CONFIG.md` forbids an artifact that holds private sources in a
   form that a reader of the repository can use, because anyone who can read
   the repository can download its artifacts. The sealed artifact holds them
-  only encrypted, one copy to each job's per-run public key.
+  only encrypted, one signed copy to each job's per-run public key.
 - `docs/goals.md` promise 4, "Secrets never reach the build", is met in
   full only when no long-lived secret is in the memory of a job that builds.
 
@@ -221,6 +246,8 @@ earlier job left running could read the App key.
 - A plain artifact or a cache for the hand-off. A reader of a public
   repository can download the artifact, and a fork pull request can restore a
   cache of the default branch.
+- Unsigned copies. Any job of the run can upload an artifact under another
+  job's name, so a copy must prove it came from `private-sources`.
 - A long-lived passphrase, as an environment secret, to derive the seal key.
   One exfiltration by repository code decrypts every later run's artifact
   until the secret is rotated.
@@ -243,7 +270,9 @@ earlier job left running could read the App key.
   job wait only for the roots it builds.
 - The compiling jobs wait for `private-sources` (or the reverse) past the 15
   minute bound often, for example on a busy self-hosted pool. Then raise the
-  bound or seal per Cargo root.
+  bound within the request budget, or seal per Cargo root.
+- A run exhausts the 1000 requests per hour limit of the run token. Then poll
+  less often or move the exchange to a different run-scoped channel.
 - GitHub's artifact API lists a same-run artifact late. Then replace the poll
   with a cache or a different run-scoped channel.
 
