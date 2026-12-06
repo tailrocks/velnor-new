@@ -94,17 +94,24 @@ export function makeTrial(env: Env) {
         writeMeasurement("ruleset.json", { status: "not_run", reason, observed: null });
         writeMeasurement("branch-rules.json", { status: "not_run", reason, observed: null });
       } else {
-        await step("arm", async () => {
+        const armed = await step("arm", async () => {
           const heartbeat = join(STATE, "watchdog.hb");
           if (!existsSync(heartbeat) || clock.now() - Date.parse(readFileSync(heartbeat, "utf8")) > 120_000) throw new Error("the watchdog is not running; start it before the first write");
           const exercised = await cleanup("armed");
           writeJson(join(RAW, "cleanup-armed.json"), { status: cleanupOk(exercised) ? "pass" : "fail", observed: exercised as Json });
           return { armed_at: now(), cleanup_exercised_against_empty_ledger: cleanupOk(exercised), watchdog_heartbeat_at: readFileSync(heartbeat, "utf8") };
         });
-        const m1 = (await step("m1", async () => (await setup(pre.before as Obj)) as unknown as Json)) as unknown as { ruleset: MResult; branchRules: MeasurementFile };
-        writeMeasurement("ruleset.json", m1.ruleset);
-        writeMeasurement("branch-rules.json", m1.branchRules);
-        if (m1.ruleset.status === "fail" || m1.branchRules.status === "fail") failedAt = 1;
+        if (armed.cleanup_exercised_against_empty_ledger !== true) {
+          failedAt = 1;
+          const reason = "The armed cleanup could not read the lab or its projection differs from the preflight; nothing was written.";
+          writeMeasurement("ruleset.json", { status: "not_run", reason, observed: null });
+          writeMeasurement("branch-rules.json", { status: "not_run", reason, observed: null });
+        } else {
+          const m1 = (await step("m1", async () => (await setup(pre.before as Obj)) as unknown as Json)) as unknown as { ruleset: MResult; branchRules: MeasurementFile };
+          writeMeasurement("ruleset.json", m1.ruleset);
+          writeMeasurement("branch-rules.json", m1.branchRules);
+          if (m1.ruleset.status === "fail" || m1.branchRules.status === "fail") failedAt = 1;
+        }
       }
       const chain: Array<{ n: number; file: string; fn: () => Promise<MResult | "dispatch-failed"> }> = [
         { n: 3, file: "fresh.json", fn: mFresh },

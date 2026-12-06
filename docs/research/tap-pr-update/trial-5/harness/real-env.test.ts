@@ -1,40 +1,41 @@
 import { describe, expect, test } from "bun:test";
 import type * as nodeFs from "node:fs";
 import { buildRealEnv } from "./real-env.ts";
-import type * as lib from "./lib.ts";
-import type { Ledger } from "./lib.ts";
+import * as real from "./lib.ts";
+import type { Json, Ledger, LedgerStore } from "./lib.ts";
 
 type Call = { name: string; args: unknown[] };
 
-function recorder() {
+function lowestIo() {
   const calls: Call[] = [];
   const spy = (name: string, result: unknown = undefined) => (...args: unknown[]): unknown => {
     calls.push({ name, args });
     return result;
   };
-  const ledger = { version: 1, intents: {}, steps: {}, created: { branches: [], prs: [], runs: [], heads: [], ruleset: null } } as unknown as Ledger;
+  const files = new Map<string, string>();
+  const store: LedgerStore = { read: () => files.get("/state/ledger.json") ?? null, write: (text) => void files.set("/state/ledger.json", text) };
   const primitives = {
+    ...real,
     requireEnv: spy("requireEnv"),
-    loadLedger: spy("loadLedger", ledger),
-    saveLedger: spy("saveLedger"),
+    loadLedger: (s: LedgerStore = store) => real.loadLedger(s),
+    saveLedger: (ledger: Ledger, s: LedgerStore = store) => real.saveLedger(ledger, s),
+    step: <T extends Json>(ledger: Ledger, name: string, fn: () => Promise<T>, s: LedgerStore = store) => real.step(ledger, name, fn, s),
+    record: <T>(ledger: Ledger, kind: "branches" | "prs" | "runs" | "heads", value: T, s: LedgerStore = store) => real.record(ledger, kind, value, s),
     api: spy("api", "api-result"),
     list: spy("list", "list-result"),
     graphql: spy("graphql", "graphql-result"),
     run: spy("run", "run-result"),
     ghToken: async (...args: unknown[]) => (calls.push({ name: "ghToken", args }), "example-token"),
-    gitAuthEnv: spy("gitAuthEnv", { GIT_CONFIG_COUNT: "1" }),
     useLog: spy("useLog"),
     readLog: spy("readLog", []),
     appendRecord: spy("appendRecord"),
-    step: spy("step", "step-result"),
-    record: spy("record"),
     sleep: spy("sleep"),
     writeJson: spy("writeJson"),
     writeAtomic: spy("writeAtomic"),
     startHeartbeat: spy("startHeartbeat", () => undefined),
     STATE: "/state-path",
     RAW: "/raw-path",
-  } as unknown as typeof lib;
+  } as unknown as typeof real;
   const fs = {
     existsSync: spy("existsSync", true),
     mkdirSync: spy("mkdirSync", "created"),
@@ -42,18 +43,24 @@ function recorder() {
     writeFileSync: spy("writeFileSync"),
     readFileSync: spy("readFileSync", "text"),
   } as unknown as typeof nodeFs;
-  return { calls, ledger, primitives, fs };
+  const stored = (): Ledger => JSON.parse(files.get("/state/ledger.json") ?? "null") as Ledger;
+  return { calls, files, primitives, fs, stored };
 }
 
-describe("the real Env reaches the lib and fs primitives with its arguments unchanged", () => {
-  test("building it checks the environment once and loads the ledger once", () => {
-    const { calls, primitives, fs } = recorder();
-    buildRealEnv(primitives, fs);
-    expect(calls.map((call) => call.name)).toEqual(["requireEnv", "loadLedger"]);
+const header = (token: string): string => `Authorization: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+
+describe("the real Env over the real ledger and auth functions, with only the lowest I/O faked", () => {
+  test("building it checks the environment once and persists a fresh ledger through the real saveLedger", () => {
+    const { calls, primitives, fs, stored } = lowestIo();
+    const env = buildRealEnv(primitives, fs);
+    expect(calls.map((call) => call.name)).toEqual(["requireEnv"]);
+    expect(stored()).toEqual(env.ledger);
+    expect(stored().version).toBe(1);
+    expect(stored().created).toEqual({ ruleset: null, ruleset_intent: false, auto_merge_intent: false, branches: [], prs: [], runs: [], heads: [] });
   });
 
   test("the members that bind a primitive are that primitive", () => {
-    const { primitives, fs } = recorder();
+    const { primitives, fs } = lowestIo();
     const env = buildRealEnv(primitives, fs);
     expect(env.api).toBe(primitives.api);
     expect(env.list).toBe(primitives.list);
@@ -74,47 +81,68 @@ describe("the real Env reaches the lib and fs primitives with its arguments unch
     expect(env.paths).toEqual({ state: "/state-path", raw: "/raw-path" });
   });
 
-  test("the ledger is the one that loadLedger returned, and save saves exactly it", () => {
-    const { calls, ledger, primitives, fs } = recorder();
+  test("step persists a completed step through the real ledger and a reload does not run it again", async () => {
+    const { primitives, fs, stored } = lowestIo();
     const env = buildRealEnv(primitives, fs);
-    expect(env.ledger).toBe(ledger);
-    env.save();
-    expect(calls.at(-1)).toEqual({ name: "saveLedger", args: [ledger] });
+    let runs = 0;
+    const work = async (): Promise<{ n: number }> => ({ n: ++runs });
+    expect(await env.step("first", work)).toEqual({ n: 1 });
+    expect(stored().steps).toEqual({ first: { n: 1 } });
+    expect(await env.step("first", work)).toEqual({ n: 1 });
+    expect(runs).toBe(1);
+    const reloaded = env.loadLedger();
+    expect(reloaded).not.toBe(env.ledger);
+    expect(reloaded.steps).toEqual({ first: { n: 1 } });
   });
 
-  test("step and record forward the ledger first and then their arguments unchanged", async () => {
-    const { calls, ledger, primitives, fs } = recorder();
+  test("record persists the resource once, and save persists a direct change of the ledger", () => {
+    const { primitives, fs, stored } = lowestIo();
     const env = buildRealEnv(primitives, fs);
-    const work = async (): Promise<string> => "done";
-    expect(env.step("name", work)).toBe("step-result" as never);
-    expect(calls.at(-1)).toEqual({ name: "step", args: [ledger, "name", work] });
     env.record("heads", "abc");
-    expect(calls.at(-1)).toEqual({ name: "record", args: [ledger, "heads", "abc"] });
+    env.record("heads", "abc");
+    env.record("prs", 7);
+    expect(stored().created.heads).toEqual(["abc"]);
+    expect(stored().created.prs).toEqual([7]);
+    env.ledger.created.auto_merge_intent = true;
+    expect(stored().created.auto_merge_intent).toBe(false);
+    env.save();
+    expect(stored().created.auto_merge_intent).toBe(true);
   });
 
-  test("git runs its tag and argv unchanged with the token header and the step's env, and the token is never in the arguments", async () => {
-    const { calls, primitives, fs } = recorder();
+  test("setId writes the id into the persisted ledger", () => {
+    const { primitives, fs, stored } = lowestIo();
+    const env = buildRealEnv(primitives, fs);
+    env.setId("RULESET_ID", 7);
+    expect((stored().intents.ids as Record<string, unknown>).RULESET_ID).toBe(7);
+  });
+
+  test("git runs its tag and argv unchanged with the exact auth header env and the step's env, and the token is never in the arguments", async () => {
+    const { calls, primitives, fs } = lowestIo();
     const env = buildRealEnv(primitives, fs);
     const result = await env.git({ tag: "t", argv: ["git", "push"], env: { A: "1" } });
     expect(result).toBe("run-result" as never);
     expect(calls.filter((call) => call.name === "ghToken").length).toBe(1);
-    expect(calls.find((call) => call.name === "gitAuthEnv")!.args).toEqual(["example-token"]);
     const run = calls.at(-1)!;
     expect(run.name).toBe("run");
-    expect(run.args).toEqual(["t", ["git", "push"], { env: { GIT_CONFIG_COUNT: "1", A: "1" } }]);
-    expect(JSON.stringify(run.args[1])).not.toContain("example-token");
+    expect(run.args).toEqual([
+      "t",
+      ["git", "push"],
+      { env: { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0: header("example-token"), A: "1" } },
+    ]);
+    const argv = JSON.stringify(run.args[1]);
+    expect(argv).not.toContain("example-token");
+    expect(argv).not.toContain(Buffer.from("x-access-token:example-token").toString("base64"));
   });
 
-  test("setId writes the id into the ledger and saves it", () => {
-    const { calls, ledger, primitives, fs } = recorder();
+  test("an env entry of the step overrides an auth header variable of the same name, because it is spread after it", async () => {
+    const { calls, primitives, fs } = lowestIo();
     const env = buildRealEnv(primitives, fs);
-    env.setId("RULESET_ID", 7);
-    expect((ledger.intents.ids as Record<string, unknown>).RULESET_ID).toBe(7);
-    expect(calls.at(-1)).toEqual({ name: "saveLedger", args: [ledger] });
+    await env.git({ tag: "t", argv: ["git", "fetch"], env: { GIT_CONFIG_COUNT: "0" } });
+    expect((calls.at(-1)!.args[2] as { env: Record<string, string> }).env.GIT_CONFIG_COUNT).toBe("0");
   });
 
   test("the clock reads the system time, and mkdirSync forwards its path and options unchanged", () => {
-    const { calls, primitives, fs } = recorder();
+    const { calls, primitives, fs } = lowestIo();
     const env = buildRealEnv(primitives, fs);
     const before = Date.now();
     expect(env.clock.now()).toBeGreaterThanOrEqual(before);
@@ -123,7 +151,7 @@ describe("the real Env reaches the lib and fs primitives with its arguments unch
   });
 
   test("print writes its text unchanged to the console", () => {
-    const { primitives, fs } = recorder();
+    const { primitives, fs } = lowestIo();
     const env = buildRealEnv(primitives, fs);
     const lines: unknown[][] = [];
     const original = console.log;

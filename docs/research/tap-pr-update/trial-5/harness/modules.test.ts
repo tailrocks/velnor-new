@@ -58,6 +58,46 @@ describe("preflight and the trial before the first write", () => {
   });
 });
 
+describe("setup starts only when the armed cleanup read the lab and matches the preflight", () => {
+  const armedLab = (overrides: Parameters<typeof healthyLab>[0] = []) => {
+    const lab = fakeEnv(healthyLab(overrides));
+    lab.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
+    return lab;
+  };
+  const summaryOf = (lab: ReturnType<typeof fakeEnv>) => JSON.parse(String(lab.files.get("/raw/summary.json"))) as { verdict: string; measurements: Record<string, { status: string; reason: string | null }> };
+
+  test("a failing cleanup.after.repo read in the armed cleanup stops the trial before setup, with no write at all", async () => {
+    const lab = armedLab([[tagIs(/^cleanup\.after\.repo$/), { exit_code: 1, stdout: { message: "Server Error" } }]]);
+    await makeTrial(lab.env).trial();
+    expect(lab.writes()).toEqual([]);
+    expect(lab.env.ledger.created.auto_merge_intent).toBe(false);
+    expect(lab.env.ledger.created.branches).toEqual([]);
+    const armed = JSON.parse(String(lab.files.get("/raw/cleanup-armed.json"))) as { status: string };
+    expect(armed.status).toBe("fail");
+    const summary = summaryOf(lab);
+    expect(summary.verdict).toBe("FAIL");
+    expect(summary.measurements["1"]!.status).toBe("not_run");
+    expect(String(summary.measurements["1"]!.reason)).toContain("armed cleanup");
+    expect(summary.measurements["3"]!.status).toBe("not_run");
+  });
+
+  test("an armed cleanup whose projection differs from the preflight stops the trial before setup, with no write", async () => {
+    let reads = 0;
+    const lab = armedLab([[(call) => call.tag === "cleanup.after.repo", () => ((reads += 1), { stdout: { permissions: { admin: true }, allow_auto_merge: true, default_branch: "main", delete_branch_on_merge: true, visibility: "private", allow_squash_merge: true, allow_merge_commit: false, allow_rebase_merge: false } })]]);
+    await makeTrial(lab.env).trial();
+    expect(reads).toBe(1);
+    expect(lab.writes()).toEqual([]);
+    expect(String(summaryOf(lab).measurements["1"]!.reason)).toContain("armed cleanup");
+  });
+
+  test("an armed cleanup that read the lab and matches the preflight lets setup start its first write", async () => {
+    const lab = armedLab();
+    await makeTrial(lab.env).trial();
+    expect(lab.writes().length).toBeGreaterThan(0);
+    expect(lab.env.ledger.created.auto_merge_intent).toBe(true);
+  });
+});
+
 describe("a measurement concludes through its dispatch waits", () => {
   const passing = { a: pred("r", [], true) };
 
