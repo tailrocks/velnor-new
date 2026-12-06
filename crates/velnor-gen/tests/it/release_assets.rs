@@ -26,7 +26,7 @@ fn position(steps: &[serde_json::Value], id_or_name: &str) -> Option<usize> {
 }
 
 fn phase_jobs(config: &str) -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error>> {
-    let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], config, "0.1.109")?;
+    let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], config, "0.1.111")?;
     Ok(jobs(&workflow(&repo)?)?
         .into_iter()
         .filter(|job| {
@@ -58,7 +58,7 @@ fn every_job_that_compiles_has_the_prelude_before_its_first_cargo_invocation() -
         let repo = private_repo(
             &["Cargo.toml", "tools/Cargo.toml"],
             &format!("{shape}{}", config(&format!("{}{SETUP}", assets()))),
-            "0.1.109",
+            "0.1.111",
         )?;
         let mut compiling_jobs = 0;
         for job in jobs(&workflow(&repo)?)? {
@@ -249,7 +249,7 @@ fn the_prelude_precedes_clippy_doc_check_alone_the_tests_and_the_lane_steps() ->
         let mut repo = private_repo(
             &["Cargo.toml", "tools/Cargo.toml"],
             &format!("{shape}{}", config(&format!("{}{LANE}", assets()))),
-            "0.1.109",
+            "0.1.111",
         )?;
         let root = crate::facts::path("Cargo.toml")?;
         let member = repo
