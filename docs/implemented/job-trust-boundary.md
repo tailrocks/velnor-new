@@ -64,9 +64,15 @@ that job as a sealed artifact and never references `private_key`.
 - `environment: { name: <environment>, deployment: false }`, where
   `<environment>` is the new required key `[private_sources].environment`.
   The `private_key` secret is an environment secret of that environment.
-  `deployment: false` creates no deployment record.
+  `deployment: false` creates no deployment record. See "Environment
+  requirements" below.
+- Trigger gate: `private-sources` carries exactly the `if:` and the checkout
+  ref of the jobs it feeds, including `needs: gate` and `FROM_A_PUSH` in
+  `release.yml`. In `release.yml` (`workflow_run`) a fork's CI completion
+  therefore never runs it with the key against fork-controlled manifests.
 - `runs-on` is rendered as for the plan job of the same workflow, with the
-  same fork fence. Permissions: `contents: read` and `pull-requests: read`.
+  same fork fence. A non-ephemeral self-hosted runner is refused, see
+  "Preconditions". Permissions: `contents: read` and `pull-requests: read`.
 - Steps, in order: checkout with `persist-credentials: false`; the helper
   setup; `velnor-ci private-token-allowed` on `merge_group`; `velnor-ci
   app-token`; `velnor-ci fetch` with the token for every Cargo root of the
@@ -80,28 +86,46 @@ that job as a sealed artifact and never references `private_key`.
 - The token steps keep their conditions: no token for a fork pull request, a
   pull request opened or pushed by a bot, or a merge queue entry that
   `private-token-allowed` did not allow. Then the job seals nothing.
-- Outputs: `handoff` is `sealed` or `none`; `handoff_key` is the per-run key.
+- Outputs: `handoff` is `sealed` or `none`, and `attempt` is the `github.run_attempt` of the
+  run that sealed. Neither is secret. No key is an output.
+
+Asset restore precedence: the open bundle wins. The asset restores and saves
+move into `private-sources` and are removed from the compiling jobs, so
+`velnor-ci sources open` is the only source of the asset files there, and
+it checks their SHA-256 again.
 
 ### The seal
 
 `velnor-ci sources seal --into <dir>` writes a tar of `$CARGO_HOME/git/db`
 and of the fetched release-asset files, encrypted with AES-256-GCM in the
 STREAM construction of the `aead` crate (`aes-gcm`, 64 KiB chunks), under a
-random 32-byte key that is new for each run. It writes the key in hex as
-`handoff_key` to `$GITHUB_OUTPUT`. It does not mask the key, because GitHub
-drops a job output that contains a masked value.
+32-byte key derived with HKDF-SHA256 from the environment secret
+`sources_passphrase` (input key material), with `github.run_id` and
+`github.run_attempt` as the salt and info. The key is not written anywhere:
+no job output, no expression, no file.
 
-`velnor-ci sources open --from <dir>` reads the key from `VELNOR_HANDOFF_KEY`
-in its own step environment, masks it, decrypts, and extracts only regular
+`sources_passphrase` is an environment secret of `[private_sources].environment`.
+Only the compiling jobs and `private-sources` reference it; each passes it to
+the `velnor-ci sources` step through `env` as `VELNOR_SOURCES_PASSPHRASE`.
+
+`velnor-ci sources open --from <dir>` derives the same key from
+`VELNOR_SOURCES_PASSPHRASE` in its own step environment, the run id and the
+sealing attempt (`needs.private-sources.outputs.attempt`), decrypts, and extracts only regular
 files and directories to relative paths under `$CARGO_HOME/git/db` and under
 the declared `<dest>/<asset>` of each release asset. A link, an absolute
 path, a `..` part, a wrong key or a changed byte fails the step and extracts
 nothing. It checks the SHA-256 of each asset again.
 
-The key is safe in a job output. It decrypts only the bundle of its own run,
-and the only jobs that receive it are the jobs that receive the decrypted
-sources. Repository code in those jobs can read the sources on disk anyway.
-A reader of the repository who downloads the artifact cannot decrypt it.
+Why the compiling jobs may hold the passphrase: repository code in those jobs
+already holds the plaintext sources it builds, so the passphrase exposes
+nothing new there. A reader of the repository who downloads the artifact does
+not have the secret and cannot decrypt it. A passphrase from a job output or an
+expression would appear in the step environment that the runner logs before any
+mask applies, which is why no key travels that way.
+
+Each run and attempt derives a different key, so a bundle from another run
+does not open. A re-run of a failed compiling job has a new `github.run_attempt`
+but re-uses the sealing attempt from the output, so it still opens the bundle.
 
 ### The jobs that compile
 
@@ -113,12 +137,39 @@ setup, and before every step that runs checkout code, it downloads
 --anonymous`. That fetch runs `cargo fetch --locked` online with the guarded
 environment of today's fetch and no token: crates.io sources come from the
 network, and git sources come from the opened `git/db`. A private git
-dependency that the bundle lacks fails closed. Every later cargo command runs
+dependency that the bundle lacks fails closed. The fetch is not "no repository code": cargo reads the
+checkout's manifests, and `fetch_home.rs` vets `.cargo/config.toml` (and the
+other cargo config files) before cargo runs. Every later cargo command runs
 offline, as today. When the hand-off is `none`, the job keeps today's
 tokenless path: the restores, then `cargo fetch --locked --offline`.
 
-No job other than `private-sources` references `private_key`. The release
-App key is not covered by this decision.
+A re-run after the artifact's retention expired (`retention-days: 1`) must run
+the whole workflow again, not only the failed jobs, because `download-artifact`
+finds nothing. The compiling job fails with that message when `handoff` is
+`sealed` and the artifact is gone.
+
+No job other than `private-sources` and the compiling jobs references
+`sources_passphrase`, and only `private-sources` references `private_key`.
+
+The release App key is not covered by this decision.
+
+### Environment requirements
+
+- A private repository on the GitHub Free plan cannot use environment
+  secrets, so generation refuses `[private_sources]` there.
+- The environment needs protection rules (for example required reviewers or a
+  branch policy) combined with `deployment: false`.
+- Delete any repository or organization secret with the same name
+  (`private_key`, `sources_passphrase`): it would be reachable from every
+  job that references it, outside the environment fence. `doctor` warns when
+  it finds one.
+
+### Preconditions
+
+`private-sources` runs only on an ephemeral runner (GitHub-hosted, or a
+self-hosted runner with `ephemeral = true`). Generation refuses a
+non-ephemeral self-hosted runner for `private-sources`, because a process an
+earlier job left running could read the passphrase.
 
 ### Why this design
 
@@ -131,13 +182,15 @@ App key is not covered by this decision.
   workflow, so the design does not rely on that.
 - Each GitHub-hosted job runs on a fresh virtual machine, so repository code
   in a compiling job cannot reach the memory of the `private-sources` job.
-- A re-run of failed jobs keeps the outputs of the jobs it does not re-run.
-  A handed-over token would be revoked or expired by then. Sealed sources and
-  their key stay valid, so a re-run of a compiling job still works.
+  It can read `sources_passphrase`, which gives it only what it already has.
+- A re-run of failed jobs keeps the artifact of the jobs it does not re-run.
+  A handed-over token would be revoked or expired by then. The sealed sources
+  and the key derived from the passphrase and the run id and attempt stay
+  valid until the retention ends, so a re-run of a compiling job still works.
 - `generator/CONFIG.md` forbids an artifact that holds private sources in a
   form that a reader of the repository can use, because anyone who can read
   the repository can download its artifacts. The sealed artifact holds them
-  only encrypted, under a key that never leaves the run.
+  only encrypted, under a key that is never written out.
 - `docs/goals.md` promise 4, "Secrets never reach the build", is met in
   full only when the key is not in the memory of a job that builds.
 
@@ -169,16 +222,12 @@ App key is not covered by this decision.
   reaches each of its jobs, or that environment secrets reach jobs that do not
   name the environment. Then the job boundary is not a boundary, and an OIDC
   broker is the next design.
-- A self-hosted runner that is not ephemeral runs `private-sources`. A
-  process that an earlier job left running can read the key. Then generation
-  must refuse `[private_sources]` unless the plan job's runner is
-  `hosted = true` or ephemeral.
 - The `private-sources` job makes the critical path of a run measurably
   longer than the plan job. Then seal per Cargo root, and let each compiling
   job wait only for the roots it builds.
 - An artifact uploaded in an earlier attempt is not visible to a re-run of a
-  compiling job. Then the re-run argument fails, and the seal must be bound
-  to `github.run_attempt`.
+  compiling job. Then the re-run argument fails, and the seal must
+  not rely on an artifact of an earlier attempt.
 
 ## Remaining same-job gaps
 
