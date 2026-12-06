@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{ADMITTED_EVENTS, Route, Routing, StepKind};
+use velnor_model::{ADMITTED_EVENTS, Route, Routing, StepKind, TRUSTED_EVENT};
 
 use crate::rules::RenderedJob;
 
@@ -37,6 +37,20 @@ pub(crate) fn hosted_legs(job: &RenderedJob) -> String {
         .map(|leg| format!("matrix.{axis} == '{}'", leg.replace('\'', "''")))
         .collect();
     format!("!({})", legs.join(" || "))
+}
+
+pub(crate) fn admitted_for(job: &RenderedJob) -> String {
+    match job.runs_on_axis {
+        Some(_) => format!("({} || {})", admitted(), hosted_legs(job)),
+        None => admitted(),
+    }
+}
+
+pub(crate) fn trusted_event(job: &RenderedJob) -> String {
+    match job.fence {
+        Fence::AdmittedEvents => format!("{} && {TRUSTED_EVENT}", admitted()),
+        _ => TRUSTED_EVENT.to_owned(),
+    }
 }
 
 pub(crate) fn routed(mut job: RenderedJob, route: Route) -> RenderedJob {
