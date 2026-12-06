@@ -72,6 +72,14 @@ describe("preflight and the trial before the first write", () => {
     }
   }
 
+  test("an installed tap workflow on ubuntu-24.04 fails the preflight", async () => {
+    const onMain24 = Buffer.from("name: Tap experiment\njobs:\n  a:\n    runs-on: ubuntu-24.04\n").toString("base64");
+    const lab = fakeEnv(healthyLab([[tagIs(/^preflight\.blob-main\.tap-experiment-check$/), { stdout: { sha: "b".repeat(40), content: onMain24 } }]]));
+    const result = await makeLab(lab.env).preflight();
+    expect(result.status).toBe("fail");
+    expect(result.reasons).toEqual(["tap-experiment-check workflow on main is not the setup commit's workflow on ubuntu-26.04"]);
+  });
+
   test("an existing tap-experiment branch is a collision", async () => {
     const lab = fakeEnv(healthyLab([[endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [ref("tap-experiment")] }]]));
     const result = await makeLab(lab.env).preflight();

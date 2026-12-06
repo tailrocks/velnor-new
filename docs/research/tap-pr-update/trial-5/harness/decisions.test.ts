@@ -188,9 +188,15 @@ describe("installed workflow comparison", () => {
   const b64 = (text: string): string => Buffer.from(text).toString("base64");
   const setup = "name: Tap experiment check\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps: []\n";
 
-  test("workflows that differ only by the Ubuntu runner label are the same installed workflow", () => {
-    expect(sameWorkflow(b64(setup.replace("ubuntu-24.04", "ubuntu-26.04")), b64(setup))).toBe(true);
-    expect(sameWorkflow(b64(setup), b64(setup))).toBe(true);
+  test("an installed workflow on ubuntu-26.04 is the setup workflow whichever 2x.04 label the setup commit names", () => {
+    const on26 = setup.replace("ubuntu-24.04", "ubuntu-26.04");
+    expect(sameWorkflow(b64(on26), b64(setup))).toBe(true);
+    expect(sameWorkflow(b64(on26), b64(on26))).toBe(true);
+  });
+
+  test("an installed workflow on ubuntu-24.04 is refused", () => {
+    expect(sameWorkflow(b64(setup), b64(setup))).toBe(false);
+    expect(sameWorkflow(b64(setup), b64(setup.replace("ubuntu-24.04", "ubuntu-26.04")))).toBe(false);
   });
 
   test("any other difference is not the same workflow", () => {

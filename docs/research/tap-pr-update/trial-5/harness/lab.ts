@@ -139,7 +139,7 @@ export function makeLab(env: Env) {
     if (obj(prs["428"]).merged !== true || obj(issues["427"]).state !== "closed") reasons.push("velnor-lab pull request 428 (issue 427) is not merged and closed");
     for (const [name, status] of Object.entries(compare)) if (status !== "identical" && status !== "ahead") reasons.push(`merge commit of ${name} is not an ancestor of lab main (${String(status)})`);
     if (!Object.values(markers).every(Boolean)) reasons.push("lab main tap-experiment.yml lacks a fix marker");
-    for (const name of ["tap-experiment-check", "tap-experiment-other"]) if (!sameWorkflow(str(mainContent[name]), str(setupContent[name]))) reasons.push(`${name} workflow on main differs from the setup commit by more than its Ubuntu runner label`);
+    for (const name of ["tap-experiment-check", "tap-experiment-other"]) if (!sameWorkflow(str(mainContent[name]), str(setupContent[name]))) reasons.push(`${name} workflow on main is not the setup commit's workflow on ubuntu-26.04`);
     if (bot.id !== 362544673 || bot.login !== "tailrocks-lab-tap-bot[bot]") reasons.push("bot identity differs from the plan");
     const secretNames = arr(secrets.secrets).map((entry) => str(obj(entry).name));
     if (!secretNames.includes("TAP_BOT_APP_ID") || !secretNames.includes("TAP_BOT_APP_PRIVATE_KEY")) reasons.push("App secrets are missing");

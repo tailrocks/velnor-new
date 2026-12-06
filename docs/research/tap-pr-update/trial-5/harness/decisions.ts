@@ -84,14 +84,14 @@ export function mergedProbe(rest: Obj): Probe<null> {
   return { done: rest.merged === true, value: null, ended_by: "the pull request API reported merged" };
 }
 
-function runnerNeutral(contentBase64: string): string | null {
+function runnerNeutral(contentBase64: string, label: RegExp): string | null {
   if (contentBase64 === "") return null;
-  return Buffer.from(contentBase64, "base64").toString("utf8").replace(/ubuntu-2[46]\.04/g, "ubuntu-RUNNER");
+  return Buffer.from(contentBase64, "base64").toString("utf8").replace(label, "ubuntu-RUNNER");
 }
 
 export function sameWorkflow(mainBase64: string, setupBase64: string): boolean {
-  const main = runnerNeutral(mainBase64.replace(/\s/g, ""));
-  const setup = runnerNeutral(setupBase64.replace(/\s/g, ""));
+  const main = runnerNeutral(mainBase64.replace(/\s/g, ""), /ubuntu-26\.04/g);
+  const setup = runnerNeutral(setupBase64.replace(/\s/g, ""), /ubuntu-2[46]\.04/g);
   return main !== null && setup !== null && main === setup;
 }
 
