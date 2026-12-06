@@ -71,8 +71,9 @@ fn a_job_that_holds_provenance_write_and_runs_repository_code_is_refused() -> Te
 }
 
 #[test]
-fn a_pinned_action_that_can_run_repository_code_is_refused_in_a_provenance_job() -> TestResult {
+fn a_pinned_action_outside_download_and_attest_is_refused_in_a_provenance_job() -> TestResult {
     let actions = [
+        ("upload-artifact", "with = { path = \"dist\" }"),
         ("cache-restore", "with = { path = \"x\", key = \"k\" }"),
         ("github-script", "with = { script = \"console.log('one')\" }"),
         ("docker-build-push", "with = { push = \"false\" }"),
@@ -84,6 +85,11 @@ fn a_pinned_action_that_can_run_repository_code_is_refused_in_a_provenance_job()
         refusal(&single_job(PROVENANCE, &body))?;
         rendered(&single_job(READ, &body))?;
     }
+    refusal(&single_job(
+        PROVENANCE,
+        &format!("{CHECKOUT}{DOWNLOAD}{ATTEST}"),
+    ))?;
+    rendered(&single_job(READ, &format!("{CHECKOUT}{DOWNLOAD}")))?;
     Ok(())
 }
 
