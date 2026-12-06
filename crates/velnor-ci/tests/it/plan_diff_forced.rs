@@ -63,6 +63,7 @@ complete = true
 globs = ["crates/rooted-listed/**", "shared/config.toml"]
 packages = ["rooted-listed"]
 complete = true
+walks = ["."]
 
 [[stacks.rust.inputs]]
 globs = ["crates/walker/**"]
