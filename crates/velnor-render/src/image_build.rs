@@ -19,7 +19,7 @@ use crate::image_stage::{member_steps, stage_step, sums_output};
 use crate::install_steps::{install_helper, install_tools};
 use crate::mbx_out_dirs::mbx_out_dirs_step;
 use crate::pinned_actions::DOCKER_SETUP_BUILDX;
-use crate::private_steps::{CHECK_STEP, queued_phase, release_mint};
+use crate::private_steps::{CHECK_STEP, queued_phase};
 use crate::release_binaries::command;
 use crate::release_steps::{expression, join, permissions, shell_word};
 use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
@@ -264,20 +264,16 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
         let unless_hit =
             hit_id.map(|id| expression(&format!("steps.{id}.outputs.cache-hit != 'true'")));
         steps.extend(
-            queued_phase(
-                sources,
-                &join(first.root, "Cargo.toml"),
-                release_mint(workflow.helper),
-            )
-            .into_iter()
-            .map(|step| RenderedStep {
-                condition: if step.id.as_deref() == Some(CHECK_STEP) {
-                    step.condition
-                } else {
-                    and_condition(step.condition, unless_hit.as_deref())
-                },
-                ..step
-            }),
+            queued_phase(sources, &join(first.root, "Cargo.toml"))
+                .into_iter()
+                .map(|step| RenderedStep {
+                    condition: if step.id.as_deref() == Some(CHECK_STEP) {
+                        step.condition
+                    } else {
+                        and_condition(step.condition, unless_hit.as_deref())
+                    },
+                    ..step
+                }),
         );
     }
     steps.push(install_tools(None));

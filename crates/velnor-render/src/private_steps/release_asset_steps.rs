@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart, TokenMint};
+use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
 use crate::private_steps::{app_token, token_allowed};
 use crate::release_steps::shell_word;
@@ -15,7 +15,7 @@ pub(crate) fn render(assets: &[ReleaseAsset], part: &ReleaseAssetPart) -> Render
     match part {
         ReleaseAssetPart::Restore(index) => restore(&assets[*index], *index),
         ReleaseAssetPart::Check => check(assets),
-        ReleaseAssetPart::Token(sources, mint) => token(sources, *mint, assets),
+        ReleaseAssetPart::Token(sources) => token(sources, assets),
         ReleaseAssetPart::Fetch => fetch(assets),
         ReleaseAssetPart::Save(index) => save(&assets[*index], *index),
     }
@@ -79,7 +79,7 @@ fn check(assets: &[ReleaseAsset]) -> RenderedStep {
     step
 }
 
-fn token(sources: &PrivateSources, mint: TokenMint, assets: &[ReleaseAsset]) -> RenderedStep {
+fn token(sources: &PrivateSources, assets: &[ReleaseAsset]) -> RenderedStep {
     let mut repositories: Vec<&str> = Vec::new();
     for asset in assets {
         if !repositories.contains(&asset.repo.as_str()) {
@@ -94,7 +94,7 @@ fn token(sources: &PrivateSources, mint: TokenMint, assets: &[ReleaseAsset]) -> 
             any_miss(assets),
             token_allowed(CHECK_STEP)
         )),
-        ..app_token(sources, &assets[0].owner, &repositories, mint)
+        ..app_token(sources, &assets[0].owner, &repositories)
     }
 }
 

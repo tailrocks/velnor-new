@@ -21,7 +21,7 @@ pub use model::{
 
 pub const SETUP_VELNOR_ACTION: &str = "tailrocks/velnor-new/actions/setup-velnor";
 
-pub const APP_TOKEN_ACTION: &str = "actions/create-github-app-token";
+pub use velnor_model::APP_TOKEN_ACTION;
 
 pub const ALLOWED_ACTIONS: &[&str] = &[
     "actions/checkout",

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::release_steps::APP_TOKEN_COMMIT;
+use velnor_model::APP_TOKEN_COMMIT;
+
 use crate::rules::{APP_TOKEN_ACTION, RenderedStep, Rule, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

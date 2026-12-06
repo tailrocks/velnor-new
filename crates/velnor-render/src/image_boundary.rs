@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::APP_TOKEN_ACTION;
+
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
 
 const SECRET_NAMES: &[&str] = &["TOKEN", "PASSWORD", "SECRET", "CREDENTIAL", "AUTH", "KEY"];
@@ -40,9 +42,10 @@ fn carries_a_secret(step: &RenderedStep) -> bool {
                     .iter()
                     .any(|marker| text(value).contains(marker))
         })
-        || step.uses.as_deref().is_some_and(|uses| {
-            uses.contains("login-action") || uses.contains("create-github-app-token")
-        })
+        || step
+            .uses
+            .as_deref()
+            .is_some_and(|uses| uses.contains("login-action") || uses.contains(APP_TOKEN_ACTION))
 }
 
 fn violation(job: &RenderedJob, step: usize, why: &'static str) -> RuleViolation {

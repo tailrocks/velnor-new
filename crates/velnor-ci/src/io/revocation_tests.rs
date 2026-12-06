@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use super::*;
+use crate::github::GitHub;
+
+#[derive(Default)]
+struct Recorder {
+    deleted: Mutex<Vec<String>>,
+}
+
+impl GitHub for Arc<Recorder> {
+    fn get(&self, _path: &str) -> Result<String, CiError> {
+        Err(CiError::new("unused"))
+    }
+}
+
+impl GitHubWrite for Arc<Recorder> {
+    fn wait(&self, _duration: Duration) {}
+
+    fn upload(&self, _url: &str, _bytes: &[u8]) -> Result<String, CiError> {
+        Err(CiError::new("unused"))
+    }
+
+    fn patch(&self, _path: &str, _json: &str) -> Result<String, CiError> {
+        Err(CiError::new("unused"))
+    }
+
+    fn delete(&self, path: &str) -> Result<(), CiError> {
+        self.deleted
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(path.to_owned());
+        Ok(())
+    }
+}
+
+fn deleted(recorder: &Recorder) -> Vec<String> {
+    recorder
+        .deleted
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+fn armed(recorder: &Arc<Recorder>) -> Revocation<Arc<Recorder>> {
+    Revocation::new(Some(Ok(Arc::clone(recorder))), "context")
+}
+
+#[test]
+fn an_explicit_revoke_deletes_the_token_once_and_the_drop_adds_nothing() {
+    let recorder = Arc::new(Recorder::default());
+    assert_eq!(armed(&recorder).revoke(), Ok(()));
+    assert_eq!(deleted(&recorder), [REVOKE_PATH]);
+}
+
+#[test]
+fn a_return_that_skips_the_explicit_revoke_still_deletes_the_token() {
+    let recorder = Arc::new(Recorder::default());
+    drop(armed(&recorder));
+    assert_eq!(deleted(&recorder), [REVOKE_PATH]);
+}
+
+#[test]
+fn an_unwinding_panic_deletes_the_token_once() {
+    let recorder = Arc::new(Recorder::default());
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+        let _guard = armed(&recorder);
+        panic::panic_any("the fetch panicked");
+    }));
+    assert!(outcome.is_err());
+    assert_eq!(deleted(&recorder), [REVOKE_PATH]);
+}
+
+#[test]
+fn a_run_without_a_token_deletes_nothing_and_revokes_cleanly() {
+    let revocation: Revocation<Arc<Recorder>> = Revocation::new(None, "context");
+    assert!(revocation.client().is_none());
+    assert_eq!(revocation.revoke(), Ok(()));
+}
+
+#[test]
+fn a_client_that_could_not_be_built_reports_the_missing_revocation() {
+    let revocation: Revocation<Arc<Recorder>> =
+        Revocation::new(Some(Err(CiError::new("no api"))), "context");
+    assert_eq!(
+        revocation.revoke(),
+        Err(CiError::new("no api").context("context"))
+    );
+}

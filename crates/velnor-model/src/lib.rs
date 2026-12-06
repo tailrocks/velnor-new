@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod app_token;
 mod artifact_paths;
 mod budget_mode;
 mod cache;
@@ -41,6 +42,7 @@ mod token_permission;
 mod trusted;
 mod verdict;
 
+pub use app_token::{APP_TOKEN_ACTION, APP_TOKEN_COMMIT, APP_TOKEN_VERSION};
 pub use artifact_paths::{
     Case, FILESYSTEM_CASE, aliased_secret, path_matches, secret_like, secret_path, segment_matches,
     selects,
@@ -96,12 +98,12 @@ pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain, PackageDependency,
-    PolicyTable, PolicyTools, PrCi, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts,
-    RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember,
-    RustMetadata, RustPackage, RustRoot, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup,
-    Timings, TokenMint, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage,
-    Unread, Weakening, WorkspaceGroup,
+    InputRule, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain, PRIVATE_SOURCES_HELPER,
+    PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateSources, PublicSources,
+    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase, SpeedBudget, Target,
+    TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain,
+    UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;

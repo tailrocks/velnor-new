@@ -163,7 +163,7 @@ fn tag_push_with_private_sources(
 fn tag_push_with_private_sources_needs_a_helper_that_mints_the_release_token() {
     assert_eq!(
         tag_push_with_private_sources("0.1.111", true).map(|_| ()),
-        Err(GenerateError::TagPushPrivateSourcesHelperTooOld(
+        Err(GenerateError::PrivateSourcesHelperTooOld(
             HelperVersion::new("0.1.111").unwrap_or_else(|e| unreachable!("{e}"))
         ))
     );

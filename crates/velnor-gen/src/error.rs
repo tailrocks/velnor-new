@@ -3,9 +3,9 @@
 
 use std::fmt;
 
-use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath};
+use velnor_model::{HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath};
 use velnor_release::{HomebrewError, ReleaseError};
-use velnor_render::{RELEASE_HELPER_MINT, RuleViolation};
+use velnor_render::RuleViolation;
 use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
 use velnor_workflows::WorkflowsError;
 
@@ -79,7 +79,7 @@ pub enum GenerateError {
     },
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
-    TagPushPrivateSourcesHelperTooOld(HelperVersion),
+    PrivateSourcesHelperTooOld(HelperVersion),
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -93,11 +93,11 @@ pub enum GenerateError {
     HomebrewHelperTooOld(HelperVersion),
 }
 
-fn fmt_tag_push_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    let (major, minor, patch) = RELEASE_HELPER_MINT;
+fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
+    let (major, minor, patch) = PRIVATE_SOURCES_HELPER;
     write!(
         f,
-        "release: tag-push with [private_sources] requires velnor-ci {major}.{minor}.{patch} or later because older helpers run repository code before the private App key is used"
+        "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
     )
 }
 
@@ -192,7 +192,7 @@ impl fmt::Display for GenerateError {
                 f,
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
-            Self::TagPushPrivateSourcesHelperTooOld(_) => fmt_tag_push_floor(f),
+            Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"
