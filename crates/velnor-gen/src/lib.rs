@@ -44,7 +44,7 @@ pub use velnor_workflows::HELPER_COMMANDS;
 use std::collections::BTreeMap;
 use std::io::Write;
 
-use velnor_model::{CacheKey, RepoPath, RepoView, StepKind};
+use velnor_model::{RepoPath, RepoView};
 use velnor_rust::{detect, source_roots_over_limit};
 
 use crate::plan_render::plan_and_render;
@@ -84,16 +84,8 @@ pub fn expected_over(
     let mise = mise_version::read(view)?;
     let (plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
     let (reusable_notes, release_notes) = if let Some(helper) = helper {
-        let saves_deltas = plan
-            .jobs
-            .iter()
-            .flat_map(|job| &job.steps)
-            .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })));
-        let cleanup_runner = if saves_deltas {
-            plan_render::cleanup_runner(&plan, helper, facts.config.cleanup_runner.as_ref())?
-        } else {
-            None
-        };
+        let cleanup_runner =
+            plan_render::cleanup_runner(&plan, helper, facts.config.cleanup_runner.as_ref())?;
         let (reusable, reusable_notes) =
             reusable::reusable_workflows(view, helper, &plan, cleanup_runner.as_ref())?;
         files.extend(reusable);

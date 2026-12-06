@@ -98,6 +98,14 @@ pub(crate) fn cleanup_runner(
     helper: &HelperRelease,
     configured: Option<&RunnerLabel>,
 ) -> Result<Option<RunnerLabel>, GenerateError> {
+    let saves_deltas = plan
+        .jobs
+        .iter()
+        .flat_map(|job| &job.steps)
+        .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })));
+    if !saves_deltas {
+        return Ok(None);
+    }
     let gated = helper.version().at_least(crate::CLEANUP_RUNNER_HELPER);
     let runner = configured.filter(|_| gated).cloned().or_else(|| {
         plan.jobs
