@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{HelperRelease, PrivateSources, TokenMint};
+use velnor_model::{HelperRelease, PrivateSources};
 use velnor_release::{
     BinaryFormat, BinaryPlan, BuildPath, BuildTools, ReleasePlan, ReleaseRunners, ReleaseTarget,
 };
@@ -175,10 +175,7 @@ pub(crate) fn build_steps(
         steps.push(private_mbx_store(&build_id(&binary.package, platform)));
     }
     steps.push(same_commit);
-    let minted = private
-        .as_ref()
-        .is_some_and(|private| release_mint(private.helper) == TokenMint::Helper);
-    if let Some(private) = private.as_ref().filter(|_| minted) {
+    if let Some(private) = private.as_ref() {
         steps.extend(private_steps(binary, private));
     }
     steps.extend(tool_steps(tools, zigbuild, runner));
@@ -186,9 +183,6 @@ pub(crate) fn build_steps(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
     ));
-    if let Some(private) = private.as_ref().filter(|_| !minted) {
-        steps.extend(private_steps(binary, private));
-    }
     if let Some(script) = binary
         .build_setup
         .as_deref()

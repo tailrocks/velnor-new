@@ -67,11 +67,8 @@ pub(crate) fn release_workflow(
     let reality = Reality { facts, generated };
     let files = release_files(view, Some(&reality), release_runners(helper))?;
     let plan = read_plan(&files)?;
-    if !plan.runs_release_plz()
-        && facts.config.private_sources.is_some()
-        && !helper.version().at_least(RELEASE_HELPER_MINT)
-    {
-        return Err(GenerateError::TagPushPrivateSourcesHelperTooOld(
+    if facts.config.private_sources.is_some() && !helper.version().at_least(RELEASE_HELPER_MINT) {
+        return Err(GenerateError::ReleasePrivateSourcesHelperTooOld(
             helper.version().clone(),
         ));
     }
