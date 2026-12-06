@@ -4,9 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    DenyChecks, DenyLane, InputOwner, JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, PackageName,
-    PolicyTools, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView,
-    RepositoryIdentity, RootSlug, RustCiConfig, RustRoot, ToolPins, WORKFLOWS_CONFIG_PATH,
+    DenyChecks, DenyLane, HOMEBREW_CONFIG_PATH, InputOwner, JOB_AUTHORITY_CONFIG_PATH,
+    MISE_VERSION_PATH, PackageName, PolicyTools, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts,
+    RepoPath, RepoView, RepositoryIdentity, RootSlug, RustCiConfig, RustRoot, ToolPins,
+    WORKFLOWS_CONFIG_PATH,
 };
 
 use crate::config::{CONFIG_PATH, excluded, parse};
@@ -33,6 +34,7 @@ pub fn wanted_files(tracked: &BTreeSet<RepoPath>) -> Vec<RepoPath> {
     [
         CONFIG_PATH,
         RELEASE_CONFIG_PATH,
+        HOMEBREW_CONFIG_PATH,
         WORKFLOWS_CONFIG_PATH,
         JOB_AUTHORITY_CONFIG_PATH,
         MISE_VERSION_PATH,
@@ -292,10 +294,11 @@ fn unknown_owner<'p>(
 }
 
 pub(crate) fn config(view: &RepoView) -> Result<RustCiConfig, DetectError> {
-    let config = view
-        .files
-        .get(&CONFIG_PATH)
-        .map_or_else(|| Ok(RustCiConfig::default()), |bytes| parse(bytes))?;
+    let runners = crate::lock::release_runners_of(view);
+    let config = view.files.get(&CONFIG_PATH).map_or_else(
+        || Ok(RustCiConfig::default_for(runners)),
+        |bytes| parse(bytes, runners),
+    )?;
     let manifests: Vec<&RepoPath> = tracked_manifests(&view.tracked_paths).collect();
     match config
         .exclude

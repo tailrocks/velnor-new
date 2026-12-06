@@ -237,7 +237,7 @@ optional diagnostics.
 
 ## Worked example
 
-A repository with the root `lab/Cargo.toml` and the job `rust-lint`, on `ubuntu-latest` (X64), at commit `c0ffee`, run `42`, compat `9f3a1c5e7b2d4a60`:
+A repository with the root `lab/Cargo.toml` and the job `rust-lint`, on `ubuntu-26.04` (X64), at commit `c0ffee`, run `42`, compat `9f3a1c5e7b2d4a60`:
 
 - Sources: `velnor-src-Linux-X64-lab-<hash of lab/Cargo.lock>`
 - Target: `velnor-tgt-rust-lint.lab.Linux-X64-9f3a1c5e7b2d4a60-<hash of lab/Cargo.lock>-c0ffee-42`

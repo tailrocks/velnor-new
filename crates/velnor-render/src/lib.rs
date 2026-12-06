@@ -26,6 +26,7 @@ mod gate;
 mod gate_needs;
 mod helper_integrity;
 mod helper_steps;
+mod homebrew;
 mod image;
 mod image_advance;
 mod image_boundary;
@@ -86,6 +87,7 @@ pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
 pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
 use crate::document::document;
 pub use crate::document::{render, render_with_mise, rendered_workflow};
+pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
     IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,
     ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,

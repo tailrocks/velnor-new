@@ -23,10 +23,12 @@ mod plan_gate;
 mod policy_table;
 mod public_sources;
 mod release_asset;
+mod release_runners;
 mod repo;
 mod repo_config;
 mod reuse;
 mod runner_protocol;
+mod runner_refusal;
 mod sealed;
 mod selection;
 mod setup_phase;
@@ -90,6 +92,7 @@ pub use plan::{
 };
 pub use plan_gate::{FetchedManifest, Gate, GateNeed, PlanFrom, group_output_name, mode_env};
 pub use release_asset::{ReleaseAsset, ReleaseAssetError, ReleaseAssetPart};
+pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
@@ -102,9 +105,11 @@ pub use repo::{
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
+pub use runner_refusal::{RUNNER_ARM64, RUNNER_X64, refused_runner_label};
 pub use sealed::{Owner, VELNOR_GEN_MARKER, lf_normalized, owner_of, seal, sha256_hex};
 pub use selection::{
-    AllTrigger, CACHE_TRIM_WORKFLOW_PATH, ChangeSet, EventKind, JOB_AUTHORITY_CONFIG_PATH,
+    AllTrigger, CACHE_TRIM_WORKFLOW_PATH, ChangeSet, EventKind, HOMEBREW_CHECK_WORKFLOW_PATH,
+    HOMEBREW_CONFIG_PATH, HOMEBREW_WORKFLOW_PATH, JOB_AUTHORITY_CONFIG_PATH,
     JOB_AUTHORITY_INVENTORY_PATH, MISE_VERSION_PATH, OptionalSteps, RELEASE_CONFIG_PATH,
     RELEASE_PLZ_FILE, RELEASE_WORKFLOW_PATH, RustSelection, SAMPLES, SelectionReason, SkipReason,
     StepNeed, WORKFLOW_NAME, WORKFLOW_PATH, WORKFLOWS_CONFIG_PATH,

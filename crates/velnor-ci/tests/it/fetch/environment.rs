@@ -50,19 +50,20 @@ fn every_github_url_form_a_lock_file_records_is_authenticated_and_nothing_else()
     let api = serve(204)?;
     let output = fixture.run(&api, Some(TOKEN), None);
     assert!(output.status.success(), "{output:?}");
-    let authenticated = format!("https://x-access-token:{TOKEN}@github.com/acme/private.git");
+    let private = authenticated("https://github.com/acme/private.git");
     let urls = fixture.log("cargo.urls");
     assert_eq!(
         urls.lines().collect::<Vec<_>>(),
         [
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            "https://example.invalid/acme/public.git"
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            untouched("https://example.invalid/acme/public.git").as_str()
         ]
     );
+    assert!(!urls.contains(TOKEN));
     Ok(())
 }
 

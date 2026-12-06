@@ -4,7 +4,7 @@
 use std::fmt;
 
 use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath};
-use velnor_release::ReleaseError;
+use velnor_release::{HomebrewError, ReleaseError};
 use velnor_render::{RELEASE_HELPER_MINT, RuleViolation};
 use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
 use velnor_workflows::WorkflowsError;
@@ -89,6 +89,8 @@ pub enum GenerateError {
     ExcludedLockRun(velnor_rust::ExcludedLockFinding),
     Image(crate::ImageError),
     JobAuthority(crate::JobAuthorityError),
+    Homebrew(HomebrewError),
+    HomebrewHelperTooOld(HelperVersion),
 }
 
 fn fmt_release_mint_floor(f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -107,6 +109,8 @@ impl fmt::Display for GenerateError {
             Self::ExternalWorkflow(error) => error.fmt(f),
             Self::Image(error) => error.fmt(f),
             Self::JobAuthority(error) => error.fmt(f),
+            Self::Homebrew(error) => error.fmt(f),
+            Self::HomebrewHelperTooOld(version) => fmt_homebrew_floor(f, version),
             Self::DeltaStagingCollision(path) => write!(f, "tracked path {path} collides with delta cache staging"),
             Self::Detect(error) => error.fmt(f),
             Self::ExcludedLockRun(finding) => f.write_str(&finding.message()),
@@ -195,15 +199,24 @@ impl fmt::Display for GenerateError {
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),
-            Self::Rules(violations) => {
-                f.write_str("the generated workflow breaks the YAML rules:")?;
-                for violation in violations {
-                    write!(f, "\n  {violation}")?;
-                }
-                Ok(())
-            }
+            Self::Rules(violations) => fmt_rules(f, violations),
         }
     }
+}
+
+fn fmt_rules(f: &mut fmt::Formatter<'_>, violations: &[RuleViolation]) -> fmt::Result {
+    f.write_str("the generated workflow breaks the YAML rules:")?;
+    for violation in violations {
+        write!(f, "\n  {violation}")?;
+    }
+    Ok(())
+}
+
+fn fmt_homebrew_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
+    write!(
+        f,
+        "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+    )
 }
 
 impl std::error::Error for GenerateError {}
@@ -271,6 +284,12 @@ impl fmt::Display for ExternalWorkflowError {
                 "external_workflows names {path}, which velnor-gen writes; a generated file cannot be external"
             ),
         }
+    }
+}
+
+impl From<HomebrewError> for GenerateError {
+    fn from(error: HomebrewError) -> Self {
+        Self::Homebrew(error)
     }
 }
 
