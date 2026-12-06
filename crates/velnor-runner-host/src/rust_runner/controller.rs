@@ -267,10 +267,11 @@ impl Run<'_> {
                 Some(joined) = self.tasks.join_next() => self.handle(joined)?,
                 _ = polls.tick() => {}
                 _ = tick.tick() => {
-                    self.retire_removed();
+                    let snapshot = crate::readiness_scan::controller_config(&self.cx.state);
+                    self.retire_removed(&snapshot);
                     self.on_tick()?;
                     self.close_retired();
-                    if self.restart_due() && self.slots.only_quarantined() && self.idle() {
+                    if self.restart_due(&snapshot) && self.slots.only_quarantined() && self.idle() {
                         self.close_sessions().await;
                         return Ok(RustRunnerExit::ConfigChanged);
                     }
