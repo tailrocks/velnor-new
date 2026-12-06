@@ -101,7 +101,7 @@ pub(crate) fn planned(repo: &Path, request: &str) -> Planned {
 }
 
 pub(crate) fn plan_change(repo: &Path, packages: &[Package], base: &str, changed: &str) -> Planned {
-    git(repo, &["checkout", "-q", "--detach", base]);
+    git(repo, &["checkout", "-q", "-f", "--detach", base]);
     let path = repo.join(changed);
     let mut bytes = fs::read(&path).unwrap_or_else(|e| unreachable!("{changed}: {e}"));
     bytes.push(b'\n');
@@ -109,7 +109,7 @@ pub(crate) fn plan_change(repo: &Path, packages: &[Package], base: &str, changed
     git(repo, &["add", changed]);
     let head = commit(repo, "change");
     let result = planned(repo, &request(packages, base, &head));
-    git(repo, &["checkout", "-q", "--detach", base]);
+    git(repo, &["checkout", "-q", "-f", "--detach", base]);
     result
 }
 
