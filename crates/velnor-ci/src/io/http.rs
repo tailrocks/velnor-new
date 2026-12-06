@@ -187,6 +187,24 @@ impl GitHub for HttpGitHub {
     }
 }
 
+impl HttpGitHub {
+    pub(super) fn get_page(&self, path: &str) -> Result<(String, bool), CiError> {
+        let url = format!("{}{path}", self.api);
+        let response = self.signed(self.agent.get(&url)).call();
+        let next = response.as_ref().is_ok_and(has_next_page);
+        body(&format!("GET {path}"), response).map(|text| (text, next))
+    }
+}
+
+fn has_next_page(response: &Response<ureq::Body>) -> bool {
+    response
+        .headers()
+        .get_all("link")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| value.contains("rel=\"next\""))
+}
+
 impl GitHubPost for HttpGitHub {
     fn post(&self, path: &str, json: &str) -> Result<String, CiError> {
         let url = format!("{}{path}", self.api);
