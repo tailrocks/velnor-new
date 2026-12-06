@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 use crate::yaml_tree::{Node, parse};
 use std::error::Error;
 use velnor_gen::expected_files;
@@ -21,7 +21,7 @@ fn render(helper: &str, config: &str) -> Result<String, Box<dyn Error>> {
 
 #[test]
 fn absent_and_empty_pr_only_checks_preserve_release_output_for_every_helper() -> TestResult {
-    for helper in ["0.1.81", "0.1.82"] {
+    for helper in [APP_MINT_FLOOR, "0.1.125"] {
         let tree = parse(&render(helper, "")?)?;
         let gate = tree.at(&["jobs", "gate"]).ok_or("no gate")?;
         assert!(gate.get("environment").is_none());
@@ -38,7 +38,7 @@ fn absent_and_empty_pr_only_checks_preserve_release_output_for_every_helper() ->
 
 #[test]
 fn pr_only_checks_are_explicit_literal_repeated_flags_in_the_release_gate() -> TestResult {
-    let text = render("0.1.82", "pr_only_checks = [\"DCO\", \"-team's check\"]\n")?;
+    let text = render(APP_MINT_FLOOR, "pr_only_checks = [\"DCO\", \"-team's check\"]\n")?;
     let tree = parse(&text)?;
     assert!(tree.scalars().contains(&"velnor-ci release-gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --pr-only-check=DCO --pr-only-check='-team'\\''s check'"));
     let permissions = tree
@@ -57,22 +57,27 @@ fn pr_only_checks_are_explicit_literal_repeated_flags_in_the_release_gate() -> T
         .iter()
         .find(|step| step.get("id").and_then(Node::text) == Some("app"))
         .ok_or("exemptions require a release App token")?;
-    assert_eq!(
-        app.get("uses").and_then(Node::text),
-        Some("actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510")
-    );
+    assert!(app.get("uses").is_none());
     for (input, value) in [
-        ("client-id", "${{ secrets.RELEASE_APP_ID }}"),
-        ("private-key", "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"),
-        ("owner", "${{ github.repository_owner }}"),
-        ("repositories", "${{ github.event.repository.name }}"),
-        ("permission-administration", "write"),
-        ("permission-actions", "read"),
-        ("permission-contents", "read"),
-        ("permission-statuses", "read"),
-        ("permission-checks", "read"),
+        ("VELNOR_APP_CLIENT_ID", "${{ secrets.RELEASE_APP_ID }}"),
+        (
+            "VELNOR_APP_PRIVATE_KEY",
+            "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+        ),
+        ("OWNER", "${{ github.repository_owner }}"),
+        ("REPOSITORY", "${{ github.event.repository.name }}"),
     ] {
-        assert_eq!(app.at(&["with", input]).and_then(Node::text), Some(value));
+        assert_eq!(app.at(&["env", input]).and_then(Node::text), Some(value));
+    }
+    let run = app.get("run").and_then(Node::text).unwrap_or_default();
+    for permission in [
+        "administration:write",
+        "actions:read",
+        "contents:read",
+        "statuses:read",
+        "checks:read",
+    ] {
+        assert!(run.contains(&format!("--permission={permission}")), "{run}");
     }
     assert_eq!(
         gate.get("environment").and_then(Node::text),
@@ -93,7 +98,7 @@ fn pr_only_checks_are_explicit_literal_repeated_flags_in_the_release_gate() -> T
             && step
                 .get("run")
                 .and_then(Node::text)
-                .is_none_or(|run| run.starts_with("velnor-ci release-gate "))
+                .is_none_or(|run| run.starts_with("velnor-ci "))
     }));
     Ok(())
 }

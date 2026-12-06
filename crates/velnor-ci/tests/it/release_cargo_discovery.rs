@@ -127,16 +127,41 @@ fn a_cargo_config_on_the_path_that_runs_a_program_or_redirects_is_refused() {
 }
 
 #[test]
-fn a_clean_path_a_builtin_provider_and_a_config_off_the_path_pass() {
+fn a_clean_path_and_a_builtin_provider_pass() {
     let checkout = Checkout::new("clean");
     checkout.write("tools/release-plz.toml", COMPLIANT);
     checkout.write(
         ".cargo/config.toml",
         "[registry]\ncredential-provider = \"cargo:token\"\n[build]\njobs = 2\n",
     );
-    checkout.write("other/.cargo/config.toml", PROVIDER);
-    checkout.link("other/.cargo/config", "config.toml");
     assert_eq!(checkout.check("tools/release-plz.toml").0, Some(0));
+}
+
+#[test]
+fn a_cargo_config_or_symlink_off_the_path_of_a_root_is_refused() {
+    let clean = Checkout::new("off-path-clean");
+    clean.write("tools/release-plz.toml", COMPLIANT);
+    clean.write("other/.cargo/config", "[build]\njobs = 2\n");
+    assert_eq!(clean.check("tools/release-plz.toml").0, Some(0));
+
+    let config = Checkout::new("off-path-config");
+    config.write("tools/release-plz.toml", COMPLIANT);
+    config.write("other/member/.cargo/config.toml", PROVIDER);
+    refused(
+        &config,
+        "tools/release-plz.toml",
+        "other/member/.cargo/config.toml",
+    );
+
+    let link = Checkout::new("off-path-link");
+    link.write("tools/release-plz.toml", COMPLIANT);
+    link.write("elsewhere/config.toml", PROVIDER);
+    link.link("other/member/.cargo", "../../elsewhere");
+    refused(
+        &link,
+        "tools/release-plz.toml",
+        "other/member/.cargo: a symbolic link",
+    );
 }
 
 #[test]

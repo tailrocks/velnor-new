@@ -249,9 +249,9 @@ pub enum ReleaseError {
         minutes: u64,
         limit: u64,
     },
-    ReleasePlzVersionTooOld {
+    ReleasePlzVersionNotReviewed {
         version: String,
-        minimum: String,
+        reviewed: Vec<String>,
     },
     PackageNotInRoot {
         root: String,
