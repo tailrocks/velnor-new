@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::error::{WorkflowsError, refuse};
-use crate::plan::{Action, Body, CallTarget, Job, Step};
+use crate::plan::{Action, Body, CallTarget, Env, Job, Step};
 
 const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
+
+const DOWNLOAD_INPUTS: &[&str] = &["name", "path", "pattern", "merge-multiple"];
 
 const PLAIN_COMMANDS: &[&str] = &[
     "test",
@@ -51,7 +53,7 @@ pub(crate) fn provenance_job_runs_only_plain_commands(
     };
     if let Some(culprit) = culprit {
         return refuse(format!(
-            "job {} grants {}, and {culprit} is not allowed; a job with these scopes has no container, sets no env, calls only a workflow that this file declares, and runs only one simple command per step, starting with one of {PLAIN_COMMANDS:?}, and the download-artifact and attest actions, because BASH_ENV, PATH or NODE_OPTIONS can make any command run repository code. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
+            "job {} grants {}, and {culprit} is not allowed; a job with these scopes has no container, sets no env, calls only a workflow that this file declares, and runs only one simple command per step, starting with one of {PLAIN_COMMANDS:?}, and the attest action and a download-artifact step whose inputs are only name, path, pattern and merge-multiple and whose path is relative, without a .. part or an expression, because BASH_ENV, PATH or NODE_OPTIONS can make any command run repository code. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
             job.id,
             grants.join(" and "),
         ));
@@ -63,10 +65,9 @@ fn runs_more_than_plain_commands(step: &Step) -> bool {
     match &step.body {
         Body::Run(run) => !is_plain_command(run),
         Body::Local(_) | Body::Helper(_) => true,
-        Body::Uses(action) => !matches!(
-            action,
-            Action::DownloadArtifact | Action::AttestBuildProvenance
-        ),
+        Body::Uses(Action::DownloadArtifact) => !download_is_confined(&step.with),
+        Body::Uses(Action::AttestBuildProvenance) => false,
+        Body::Uses(_) => true,
     }
 }
 
@@ -77,4 +78,21 @@ fn is_plain_command(run: &str) -> bool {
         .split_whitespace()
         .next()
         .is_some_and(|word| PLAIN_COMMANDS.contains(&word))
+}
+
+fn download_is_confined(with: &[(String, Env)]) -> bool {
+    with.iter().all(|(key, value)| {
+        let key = key.to_ascii_lowercase();
+        DOWNLOAD_INPUTS.contains(&key.as_str()) && (key != "path" || is_relative_path(value))
+    })
+}
+
+fn is_relative_path(value: &Env) -> bool {
+    matches!(
+        value,
+        Env::Text(path)
+            if !path.starts_with(['/', '~', '\\'])
+                && !path.contains(':')
+                && path.split(['/', '\\']).all(|part| part != "..")
+    )
 }
