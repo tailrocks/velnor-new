@@ -160,7 +160,8 @@ impl Scene {
         edit(&repo);
         repo.commit();
         repo.git(&["checkout", "--quiet", "main"]);
-        repo.write("later.txt", "later\n");
+        repo.write_unstaged("later.txt", "later\n");
+        repo.git(&["add", "later.txt"]);
         repo.commit();
         identity_git(
             &repo,
