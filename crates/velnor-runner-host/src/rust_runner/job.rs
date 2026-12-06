@@ -78,7 +78,7 @@ impl RustRunnerLauncher {
         if !self.launch_open {
             return Err(failure(RustRunnerFailure::LaunchClosed));
         }
-        runner_binary::open(&self.runner_binary)?;
+        runner_binary::open(&self.runner_binary, &self.lister, self.budget())?;
         let paths = JobPaths::of(reservation);
         let binary = self.installed_runner_digest()?;
         let frames = frames::encode(jit.expose(), &facts.to_file())
@@ -201,7 +201,7 @@ impl RustRunnerLauncher {
     fn read_record(&self, guest_file: &str) -> Result<Option<Vec<u8>>, RustRunnerFailure> {
         let mut command = self.guest();
         command.arg("/usr/bin/cat").arg(guest_file);
-        let finished = orb::run(command, self.deadline, true)?;
+        let finished = orb::run(command, self.budget(), true)?;
         Ok(finished.status.success().then_some(finished.stdout))
     }
 
