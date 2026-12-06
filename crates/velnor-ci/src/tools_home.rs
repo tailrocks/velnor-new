@@ -4,14 +4,13 @@
 use std::fmt;
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::tools_local::HOME_PATHS;
 
 const UNSAFE_PATH: &str =
     "a tool directory or one of its parents is a symlink or leaves HOME, so it is left alone";
-const UNSAFE_HOME: &str =
-    "HOME is a symlink, not absolute or the filesystem root, so no tool directory is touched";
+const UNSAFE_HOME: &str = "HOME is a symlink, not absolute, dotted or the filesystem root, so no tool directory is touched";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Refusal {
@@ -34,7 +33,7 @@ impl fmt::Display for Refusal {
         match self {
             Self::Home(path) => write!(
                 out,
-                "tools caching does not support a symlinked, relative or root HOME ({}); make it a real directory",
+                "tools caching does not support a symlinked, relative, root or dotted (`.` or `..`) HOME ({}); make it a real directory",
                 path.display()
             ),
             Self::Parent(path) => write!(
@@ -62,7 +61,11 @@ pub(crate) fn check_home(home: &Path) -> Result<PathBuf, Refusal> {
     let home: PathBuf = home.components().collect();
     let linked =
         fs::symlink_metadata(&home).map_or(true, |metadata| metadata.file_type().is_symlink());
+    let dotted = home
+        .components()
+        .any(|part| matches!(part, Component::ParentDir | Component::CurDir));
     if !home.is_absolute()
+        || dotted
         || linked
         || fs::canonicalize(&home).map_or(true, |real| real.parent().is_none())
     {
