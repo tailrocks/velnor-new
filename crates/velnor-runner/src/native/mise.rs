@@ -10,6 +10,7 @@ use futures_util::FutureExt;
 use uuid::Uuid;
 
 mod binary;
+mod executable_only;
 mod inputs;
 mod isolation;
 mod mounts;
@@ -20,6 +21,7 @@ mod tools;
 mod walk;
 
 use self::binary::locate_binary;
+use self::executable_only::binary_only;
 use self::inputs::MiseInputs;
 use self::isolation::{Isolation, StoreEnv};
 use self::paths::require_confined;
@@ -38,13 +40,6 @@ use crate::store::store_root;
 const ACTION: &str = "jdx/mise-action";
 const PREFIX: &str = "jdx/mise-action@";
 const NOT_IN_STORE: &str = "tool is not installed in the tools store";
-const EXECUTABLE_ONLY_EXPORTS: [&str; 5] = [
-    "MISE_DATA_DIR",
-    "MISE_SHIMS_DIR",
-    "MISE_AUTO_INSTALL",
-    "MISE_CARGO_HOME",
-    "MISE_RUSTUP_HOME",
-];
 
 pub(super) fn register(registry: &mut AdapterRegistry, store: &Arc<StoreWriter>) {
     registry.register(Box::new(MiseAction {
@@ -280,34 +275,6 @@ async fn export(
     )
     .await?;
     append(Path::new(&github_env), variables.as_bytes()).await
-}
-
-async fn binary_only(
-    inputs: &MiseInputs,
-    directory: &str,
-    ctx: &mut StepContext<'_>,
-) -> Result<StepResult, ExecError> {
-    if Path::new(directory) != ctx.temp {
-        return Err(ExecError::Unsupported(
-            "jdx/mise-action input 'working_directory' must be the runner temp directory in velnor-runner"
-                .to_owned(),
-        ));
-    }
-    let tools = resolve(&store_root().join("tools"));
-    let binary = locate_binary(inputs, &tools).await?;
-    let install = Install::new(ctx, &tools, "", binary);
-    let github_path = ctx.env.get("GITHUB_PATH").cloned().unwrap_or_default();
-    let github_env = ctx.env.get("GITHUB_ENV").cloned().unwrap_or_default();
-    let line = format!("{}\n", install.store.bin.to_string_lossy());
-    let variables = install
-        .exports
-        .iter()
-        .filter(|(name, _)| EXECUTABLE_ONLY_EXPORTS.contains(&name.as_str()))
-        .map(|(name, value)| env_command(name, value))
-        .collect::<String>();
-    append(Path::new(&github_path), line.as_bytes()).await?;
-    append(Path::new(&github_env), variables.as_bytes()).await?;
-    Ok(StepResult::Succeeded)
 }
 
 async fn mise_action(

@@ -364,38 +364,6 @@ fn two_exact_requests_each_match_their_own_locked_row() -> TestResult {
 }
 
 #[test]
-fn a_platform_filtered_table_request_is_installed_on_its_own_runner_only() -> TestResult {
-    let mut view = fixture(BOTH)?;
-    change(
-        &mut view,
-        "mise.toml",
-        ZIG,
-        "zig = [{ version = \"0.17.1\", os = [\"linux/x64\"] }, { version = \"0.17.1\", os = [\"linux/arm64\"] }]\n",
-    )?;
-    let tree = workflow(&view)?;
-    for id in ["build-app-linux-x64", "build-app-linux-arm64"] {
-        build(&tree, id, "cargo zigbuild ", RUST_ZIG)?;
-    }
-    Ok(())
-}
-
-#[test]
-fn a_string_form_os_filter_names_its_runners_like_the_array_form() -> TestResult {
-    let mut view = fixture(BOTH)?;
-    change(
-        &mut view,
-        "mise.toml",
-        ZIG,
-        "zig = { version = \"0.17.1\", os = \"linux\" }\n",
-    )?;
-    let tree = workflow(&view)?;
-    for id in ["build-app-linux-x64", "build-app-linux-arm64"] {
-        build(&tree, id, "cargo zigbuild ", RUST_ZIG)?;
-    }
-    Ok(())
-}
-
-#[test]
 fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
     assert!(matches!(
         expected_files(&two_zig_versions("0.16.0.5")?),
@@ -405,5 +373,6 @@ fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
 }
 
 mod exact;
+mod os_filters;
 mod selected;
 mod top_level;
