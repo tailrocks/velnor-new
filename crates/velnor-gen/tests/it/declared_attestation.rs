@@ -79,13 +79,13 @@ fn a_provenance_job_has_no_helper_service_or_container() -> TestResult {
 fn a_provenance_job_runs_on_a_hosted_runner() -> TestResult {
     let body = format!("{DOWNLOAD}{ATTEST}");
     let self_hosted = workflow(
-        "runner = \"velnor-linux-x64\"\nfork_runner = \"ubuntu-latest\"",
+        "runner = \"velnor-linux-x64\"\nfork_runner = \"ubuntu-26.04\"",
         "",
         &job_with("build", PROVENANCE, &body),
     );
     refusal(&self_hosted)?;
     let read_only = workflow(
-        "runner = \"velnor-linux-x64\"\nfork_runner = \"ubuntu-latest\"",
+        "runner = \"velnor-linux-x64\"\nfork_runner = \"ubuntu-26.04\"",
         "",
         &job_with("build", READ, DOWNLOAD),
     );
