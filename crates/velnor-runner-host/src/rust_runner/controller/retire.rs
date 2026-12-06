@@ -7,19 +7,24 @@ use super::connection::Service;
 use super::sessions::{Cause, Closing, Unclosed, close_renewing};
 use super::{Event, Run};
 use crate::config::{ConnectionId, HostConfig};
-use crate::readiness_scan::controller_config;
 
 const CLOSE_RETRY: Duration = Duration::from_secs(5);
 
+pub(super) type Snapshot = Option<(HostConfig, String)>;
+
 impl Run<'_> {
-    pub(super) fn retire_removed(&mut self) {
-        if !self.config_changed() {
+    fn changed_since(&self, snapshot: &Snapshot) -> bool {
+        snapshot.as_ref().map(|(_, sha256)| sha256.as_str()) != Some(self.cx.config_sha256.as_str())
+    }
+
+    pub(super) fn retire_removed(&mut self, snapshot: &Snapshot) {
+        if !self.changed_since(snapshot) {
             return;
         }
-        let Some((next, config_sha256)) = controller_config(&self.cx.state) else {
+        let Some((next, config_sha256)) = snapshot else {
             return;
         };
-        let removed = removed_ids(&self.config, &next);
+        let removed = removed_ids(&self.config, next);
         if removed.is_empty() {
             return;
         }
@@ -28,13 +33,13 @@ impl Run<'_> {
                 live.service = Service::Retired;
             }
         }
-        if only_removes(&self.config, &removed, &next) {
-            self.config = next;
-            self.cx.config_sha256 = config_sha256;
+        if only_removes(&self.config, &removed, next) {
+            self.config = next.clone();
+            self.cx.config_sha256.clone_from(config_sha256);
         }
     }
 
-    pub(super) fn restart_due(&self) -> bool {
+    pub(super) fn restart_due(&self, snapshot: &Snapshot) -> bool {
         let retiring = self
             .connections
             .iter()
@@ -46,7 +51,7 @@ impl Run<'_> {
                     .connection(&live.binding.connection_id)
                     .is_some()
         });
-        (self.config_changed() || stranded) && !retiring
+        (self.changed_since(snapshot) || stranded) && !retiring
     }
 
     pub(super) fn close_retired(&mut self) {

@@ -204,6 +204,8 @@ fn released_packages(root: &str, document: &Document) -> Result<Vec<Released>, R
         let effective = entry.settings.over(&document.workspace);
         if effective.release != Some(false) {
             released.push((entry.name.clone(), effective, entry.version_group.clone()));
+        } else if let Some(template) = effective.git_tag_name.as_deref() {
+            checked(template, &entry.name, root, Some(&entry.name))?;
         }
     }
     Ok(released)

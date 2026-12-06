@@ -8,13 +8,13 @@ use velnor_ci::error::CiError;
 use velnor_ci::homebrew::{ApiRelease, AttestationVerifier, TapSource};
 use velnor_release::SourceRepo;
 
-pub(super) fn none<T: std::fmt::Debug>(items: impl AsRef<[T]>) {
+pub(crate) fn none<T: std::fmt::Debug>(items: impl AsRef<[T]>) {
     let items = items.as_ref();
     assert_eq!(items.len(), 0, "{items:?}");
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Call {
+pub(crate) enum Call {
     Releases,
     Release(String),
     TagCommit(String),
@@ -22,28 +22,28 @@ pub(super) enum Call {
     File(String),
 }
 
-pub(super) struct FakeSource {
-    pub(super) releases: Vec<ApiRelease>,
-    pub(super) assets: BTreeMap<u64, Vec<u8>>,
-    pub(super) files: BTreeMap<String, String>,
-    pub(super) commits: Vec<String>,
-    pub(super) answer_as: Option<String>,
-    pub(super) calls: RefCell<Vec<Call>>,
+pub(crate) struct FakeSource {
+    pub(crate) releases: Vec<ApiRelease>,
+    pub(crate) assets: BTreeMap<u64, Vec<u8>>,
+    pub(crate) files: BTreeMap<String, String>,
+    pub(crate) commits: Vec<String>,
+    pub(crate) answer_as: Option<String>,
+    pub(crate) calls: RefCell<Vec<Call>>,
 }
 
 impl FakeSource {
-    pub(super) fn calls(&self) -> Vec<Call> {
+    pub(crate) fn calls(&self) -> Vec<Call> {
         self.calls.borrow().clone()
     }
 
-    pub(super) fn requests_beyond_the_listing(&self) -> usize {
+    pub(crate) fn requests_beyond_the_listing(&self) -> usize {
         self.calls()
             .iter()
             .filter(|call| !matches!(call, Call::Releases | Call::Release(_)))
             .count()
     }
 
-    pub(super) fn asset_requests(&self) -> Vec<(u64, u64)> {
+    pub(crate) fn asset_requests(&self) -> Vec<(u64, u64)> {
         self.calls()
             .into_iter()
             .filter_map(|call| match call {
@@ -53,14 +53,14 @@ impl FakeSource {
             .collect()
     }
 
-    pub(super) fn tag_requests(&self) -> usize {
+    pub(crate) fn tag_requests(&self) -> usize {
         self.calls()
             .iter()
             .filter(|call| matches!(call, Call::TagCommit(_)))
             .count()
     }
 
-    pub(super) fn file_requests(&self) -> Vec<String> {
+    pub(crate) fn file_requests(&self) -> Vec<String> {
         self.calls()
             .into_iter()
             .filter_map(|call| match call {
@@ -129,22 +129,22 @@ impl TapSource for FakeSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Verified {
-    pub(super) name: String,
-    pub(super) source: String,
-    pub(super) signer: String,
-    pub(super) commit: String,
+pub(crate) struct Verified {
+    pub(crate) name: String,
+    pub(crate) source: String,
+    pub(crate) signer: String,
+    pub(crate) commit: String,
 }
 
 #[derive(Default)]
-pub(super) struct FakeVerifier {
-    pub(super) reject: Option<String>,
-    pub(super) trusted_commit: Option<String>,
-    pub(super) seen: RefCell<Vec<Verified>>,
+pub(crate) struct FakeVerifier {
+    pub(crate) reject: Option<String>,
+    pub(crate) trusted_commit: Option<String>,
+    pub(crate) seen: RefCell<Vec<Verified>>,
 }
 
 impl FakeVerifier {
-    pub(super) fn names(&self) -> Vec<String> {
+    pub(crate) fn names(&self) -> Vec<String> {
         self.seen
             .borrow()
             .iter()

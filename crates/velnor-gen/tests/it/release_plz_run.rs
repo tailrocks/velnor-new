@@ -52,7 +52,12 @@ pub(crate) fn release_plz_configs(run: &str) -> Vec<Option<String>> {
             let words = words(call);
             let runs = match call {
                 Invoked::Command(_) => words.first().is_some_and(|word| is_release_plz(word)),
-                Invoked::Opaque(_) => words.iter().any(|word| is_release_plz(word)),
+                Invoked::Opaque(_) => {
+                    words.iter().any(|word| is_release_plz(word))
+                        || words
+                            .first()
+                            .is_some_and(|word| word.starts_with('$') && !word.contains("VELNOR_EXEC"))
+                }
             };
             runs.then(|| config_of(&words).filter(|_| !moved))
         })
@@ -67,17 +72,17 @@ pub(crate) fn refused_configs(run: &str) -> Vec<String> {
     calls
         .iter()
         .filter_map(|call| {
+            let Invoked::Command(_) = call else {
+                return None;
+            };
             let words = words(call);
-            let start = words
-                .windows(REFUSAL.len())
-                .position(|window| window == REFUSAL)?;
-            Some(
-                words[start + REFUSAL.len()..]
+            words.starts_with(&REFUSAL.map(str::to_owned)).then(|| {
+                words[REFUSAL.len()..]
                     .iter()
                     .take_while(|word| !word.starts_with("--"))
                     .cloned()
-                    .collect::<Vec<_>>(),
-            )
+                    .collect::<Vec<_>>()
+            })
         })
         .flatten()
         .collect()

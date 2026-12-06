@@ -89,6 +89,7 @@ mod pinned_image;
 mod group_runs;
 mod helper_commands;
 mod homebrew_update;
+mod homebrew_verify;
 mod http_errors;
 mod image_candidate;
 mod image_deploy;
