@@ -1,9 +1,9 @@
-import { latest, parseDispatch, parseRecord } from "./evaluate.ts";
+import { keyedPagesOf, latest, parseDispatch, parseRecord } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { checksProbe, dispatchProbe, logProbe, mergedProbe, mergeProbe, refInventory } from "./decisions.ts";
 import { finish, measurementOfDispatch, stripWait } from "./report.ts";
 import type { MResult } from "./report.ts";
-import { API_VERSION, REPO, arr, flattenKey, isSha, now, obj, parse, str } from "./lib.ts";
+import { API_VERSION, REPO, arr, isSha, now, obj, parse, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -144,7 +144,7 @@ export function makeDispatch(env: Env) {
       probe: async () => {
         const rest = obj(parse(await api(`poll.${prefix}.pr`, repoPath(`pulls/${pr}`), [], { log: "polls" })));
         const head = str(obj(rest.head).sha);
-        return mergeProbe(rest, async () => flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs"), clock.now(), mergeWindowOf(prefix));
+        return mergeProbe(rest, async () => keyedPagesOf(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" }), "check_runs"), clock.now(), mergeWindowOf(prefix));
       },
     });
     return { wait: result.wait, merged: result.value };
@@ -157,8 +157,7 @@ export function makeDispatch(env: Env) {
       intervalMs: 15_000,
       bound: "queue",
       probe: async () => {
-        const checks = flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs");
-        return checksProbe(checks, only);
+        return checksProbe(keyedPagesOf(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" }), "check_runs"), only);
       },
     });
     return { wait: result.wait };
