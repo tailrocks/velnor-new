@@ -7,7 +7,7 @@
 
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::install_guard::{KILL_GROUP, Running, WATCHDOG};
@@ -83,13 +83,22 @@ fn dropping_a_finished_run_does_not_wait_for_the_watchdog_deadline() -> TestResu
     let mut running = Running::start(
         Command::new(program("true")),
         &work,
-        Duration::from_secs(30),
+        Duration::from_secs(300),
     )?;
     assert!(running.wait()?.success());
-    let started = Instant::now();
+    let watchdog = running.watchdog_id().to_string();
     drop(running);
-    let waited = started.elapsed();
+    let alive = Command::new(program("kill"))
+        .args(["-0", &watchdog])
+        .stderr(Stdio::null())
+        .status()?
+        .success();
+    if alive {
+        Command::new(program("kill"))
+            .args(["-s", "KILL", &watchdog])
+            .status()?;
+    }
     std::fs::remove_dir_all(&work).ok();
-    assert!(waited < Duration::from_secs(10), "drop took {waited:?}");
+    assert!(!alive, "dropping a finished run left its watchdog running");
     Ok(())
 }
