@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BUDGET_JOB_NAME, BUDGET_STEP_NAME, GateNeed, Job, Selection, SelectionName};
+use velnor_model::{
+    BUDGET_JOB_NAME, BUDGET_STEP_NAME, GateNeed, Job, PrRun, Selection, SelectionName,
+};
 
 use crate::event_gate::event_gate;
-use crate::gate::{ACTIVE_EVENT, Setup, check_name, merge_group_skipped, pr_parts};
+use crate::gate::{ACTIVE_EVENT, RELATED_EVENT, Setup, merge_group_skipped, pr_parts};
 
 /// The expression for the title of a job, when it needs one: the title of the
 /// job that records the selection of its run, or the title of a job whose check
@@ -14,6 +16,14 @@ pub(crate) fn title(job: &Job) -> Option<String> {
         Some(name) => Some(expression(name, job)),
         None => check_name(job.name.as_ref(), job.pr),
     }
+}
+
+fn check_name(name: Option<&String>, pr: PrRun) -> Option<String> {
+    let name = name.filter(|_| pr == PrRun::Related)?;
+    let quoted = name.replace('\'', "''");
+    Some(format!(
+        "${{{{ {RELATED_EVENT} && '{quoted}' || '{quoted} (ignored event)' }}}}"
+    ))
 }
 
 fn guard(job: &Job) -> String {

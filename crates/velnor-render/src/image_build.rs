@@ -79,7 +79,13 @@ fn sources_restores(steps: &[Step]) -> Vec<RenderedStep> {
         .iter()
         .filter_map(|step| match &step.kind {
             StepKind::SourcesLocks(locks) => Some(sources_locks(locks)),
-            StepKind::CacheRestore(key) => Some(cache_step(CACHE_RESTORE, "Restore", key, true)),
+            StepKind::CacheRestore(key) => Some(cache_step(
+                CACHE_RESTORE,
+                "Restore",
+                key,
+                true,
+                crate::steps::MISE_VERSION,
+            )),
             _ => None,
         })
         .collect()
@@ -182,6 +188,7 @@ pub(crate) fn build_job(
         concurrency: Some(RenderedConcurrency {
             group: format!("{id}-{}", sha_scope()),
             cancel_in_progress: true,
+            queue: None,
         }),
         outputs: [(
             LIVE_OUTPUT.to_owned(),

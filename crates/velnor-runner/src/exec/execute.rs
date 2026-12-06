@@ -47,9 +47,8 @@ impl Job<'_> {
             ))
         };
         let watcher = stop_unless_surviving(self.cancel.clone(), halt.clone(), survival.as_ref());
-        let signal = survival.is_some().then_some(&halt);
         tokio::select! {
-            executed = self.execute(step, step_env, env, (signal, survival.as_ref()), out) => executed,
+            executed = self.execute(step, step_env, env, (Some(&halt), survival.as_ref()), out) => executed,
             never = watcher => match never {},
         }
     }
@@ -64,7 +63,7 @@ impl Job<'_> {
     ) -> Result<Executed, ExecError> {
         let timeout = Timeout::start(step_timeout(step, env, out).await);
         let files = FileCommands::create(&self.options.temp).await?;
-        let process_env = self.ctx.process_env(&step_env, &files.variables());
+        let process_env = self.ctx.process_env(&step_env, &files.variables()?);
         let limits = Limits {
             timeout,
             cancel,
@@ -159,6 +158,7 @@ impl Job<'_> {
             timeout: limits.timeout,
             groups: limits.groups,
             results: ResultsScope::from_message(self.message),
+            stuck: self.stuck.clone(),
         };
         invoke(adapter, call, out).await
     }

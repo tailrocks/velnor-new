@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::SystemTime;
 
@@ -45,9 +46,12 @@ fn repos_with_the_same_name_in_one_run_do_not_share_a_folder() {
 
 #[test]
 fn a_folder_left_by_an_earlier_run_is_not_removed_by_a_new_repo() {
-    let leftover = Repo(velnor_test_support::ScratchDir::adopt(
-        std::env::temp_dir().join(format!("velnor-ci-inputs-{}-audit", std::process::id())),
-    ));
+    let leftover = Repo(
+        velnor_test_support::ScratchDir::adopt(
+            std::env::temp_dir().join(format!("velnor-ci-inputs-{}-audit", std::process::id())),
+        ),
+        None,
+    );
     fs::create_dir_all(leftover.root()).unwrap_or_else(|e| unreachable!("{e}"));
     fs::write(leftover.root().join("marker.txt"), "left behind\n")
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -57,7 +61,7 @@ fn a_folder_left_by_an_earlier_run_is_not_removed_by_a_new_repo() {
 }
 
 fn isolated_root(label: &str) -> Repo {
-    Repo(fresh_dir("velnor-ci-test-root", label))
+    Repo(fresh_dir("velnor-ci-test-root", label), None)
 }
 
 fn sweep_in(root: &Repo) -> PathBuf {
@@ -156,11 +160,14 @@ fn a_name_taken_by_a_folder_is_skipped_and_the_folder_is_left_untouched() {
     );
 }
 
-pub(crate) struct Repo(velnor_test_support::ScratchDir);
+pub(crate) struct Repo(
+    velnor_test_support::ScratchDir,
+    Option<velnor_test_support::ScratchDir>,
+);
 
 impl Repo {
     pub(crate) fn empty(name: &str) -> Self {
-        Self(fresh_dir("velnor-ci-inputs", name))
+        Self(fresh_dir("velnor-ci-inputs", name), None)
     }
 
     pub(crate) fn new(name: &str) -> Self {
@@ -171,14 +178,23 @@ impl Repo {
     }
 
     pub(crate) fn new_under(parent: &Path, name: &str) -> Self {
-        let repo = Self(velnor_test_support::ScratchDir::adopt(fresh_dir_in(
-            parent,
-            &AtomicU64::new(0),
-            "velnor-ci-inputs",
-            name,
-        )));
+        let repo = Self(
+            velnor_test_support::ScratchDir::adopt(fresh_dir_in(
+                parent,
+                &AtomicU64::new(0),
+                "velnor-ci-inputs",
+                name,
+            )),
+            None,
+        );
         repo.git(&["init", "--quiet", "--object-format=sha1"]);
         repo.write_unstaged(".gitignore", "/target/\n");
+        repo
+    }
+
+    pub(crate) fn new_under_scratch(parent: velnor_test_support::ScratchDir, name: &str) -> Self {
+        let mut repo = Self::new_under(parent.path(), name);
+        repo.1 = Some(parent);
         repo
     }
 
@@ -297,6 +313,14 @@ pub(crate) fn serve(responses: BTreeMap<String, String>) -> String {
 }
 
 pub(crate) fn serve_with_status(responses: BTreeMap<String, (u16, String)>) -> String {
+    serve_recording(responses).0
+}
+
+pub(crate) fn serve_recording(
+    responses: BTreeMap<String, (u16, String)>,
+) -> (String, Arc<Mutex<Vec<String>>>) {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&log);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
     let address = listener
         .local_addr()
@@ -310,6 +334,9 @@ pub(crate) fn serve_with_status(responses: BTreeMap<String, (u16, String)>) -> S
             }
             let text = String::from_utf8_lossy(&request).into_owned();
             let path = text.split_whitespace().nth(1).unwrap_or_default();
+            seen.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(path.to_owned());
             let (code, body) = responses
                 .get(path)
                 .map_or((404, String::new()), |(code, body)| (*code, body.clone()));
@@ -325,5 +352,5 @@ pub(crate) fn serve_with_status(responses: BTreeMap<String, (u16, String)>) -> S
             stream.write_all(reply.as_bytes()).ok();
         }
     });
-    format!("http://{address}")
+    (format!("http://{address}"), log)
 }

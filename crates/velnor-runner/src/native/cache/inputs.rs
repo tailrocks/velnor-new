@@ -113,13 +113,16 @@ pub(super) fn invalid(message: impl Into<String>) -> ExecError {
 
 impl CacheInputs {
     pub(super) fn parse(inputs: &Inputs, kind: CacheKind) -> Result<Self, ExecError> {
+        if let Some(problem) = inputs
+            .iter()
+            .find_map(|(name, _)| input_problem(kind, name))
+        {
+            return Err(ExecError::Unsupported(problem));
+        }
         let inputs: BTreeMap<String, &String> = inputs
             .iter()
             .map(|(name, value)| (name.to_ascii_lowercase(), value))
             .collect();
-        if let Some(problem) = inputs.keys().find_map(|name| input_problem(kind, name)) {
-            return Err(ExecError::Unsupported(problem));
-        }
         let key = inputs.get("key").map_or("", |key| key.trim()).to_owned();
         if key.is_empty() {
             return Err(invalid(match kind {

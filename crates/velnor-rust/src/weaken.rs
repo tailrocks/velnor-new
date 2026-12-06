@@ -86,7 +86,7 @@ fn in_file(file: &RepoPath, bytes: &[u8]) -> Vec<Weakening> {
         effect,
     };
     if *file == CONFIG_PATH {
-        return parse(bytes).map_or_else(
+        return parse(bytes, velnor_model::ReleaseRunners::Ubuntu2604).map_or_else(
             |_| Vec::new(),
             |config| {
                 let globs =

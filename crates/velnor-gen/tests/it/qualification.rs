@@ -11,6 +11,8 @@ use serde_json::Value;
 use crate::declared_fixture::{TestResult, rendered_text};
 use crate::yaml_tree::document;
 
+mod token_arguments;
+
 /// Jobs whose commands are a call of a checked-in script under `qualification/`: velnor-gen
 /// refuses a multi-line `run`, a loop, a pipe, a `shell` key and a job `env`.
 pub(super) const SCRIPTED: &[&str] = &[

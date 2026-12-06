@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{CacheKey, RepoFacts, RepoPath, RepoView, StepKind, WorkflowPlan};
-use velnor_render::{MAX_WORKFLOW_BYTES, Rule, RuleViolation, render};
+use velnor_render::{MAX_WORKFLOW_BYTES, MiseBinary, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
     attach_ansible, check_required_check, check_reuse, finish_present, plan, plan_without_deltas,
 };
@@ -32,12 +32,13 @@ fn prepared(
 pub(crate) fn plan_and_render(
     view: &RepoView,
     facts: &RepoFacts,
+    mise: Option<&MiseBinary>,
 ) -> Result<RenderedPlan, GenerateError> {
     let full = prepared(view, facts, plan(facts))?;
     if full.jobs.is_empty() {
         return Ok((full, BTreeMap::new(), Vec::new()));
     }
-    let violations = match render(&full) {
+    let violations = match render_with_mise(&full, mise) {
         Ok(files) => return Ok((full, files, Vec::new())),
         Err(violations) => violations,
     };
@@ -52,7 +53,7 @@ pub(crate) fn plan_and_render(
     if reduced.jobs.is_empty() {
         return Ok((reduced, BTreeMap::new(), Vec::new()));
     }
-    let files = render(&reduced)
+    let files = render_with_mise(&reduced, mise)
         .map_err(|violations| GenerateError::Rules(with_roots(violations, roots)))?;
     let note = format!(
         "the delta cache layer was left out because the workflow with it would be {bytes} bytes, above the {MAX_WORKFLOW_BYTES}-byte limit GitHub sets on a workflow file"
@@ -90,12 +91,9 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
     })
 }
 
-pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> velnor_model::RunnerLabel {
+pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<velnor_model::RunnerLabel> {
     plan.jobs
         .iter()
         .find(|job| job.id.as_str() == "rust-trim")
-        .map_or_else(
-            || velnor_model::RunnerLabel::from_static("ubuntu-latest"),
-            |job| job.runs_on.clone(),
-        )
+        .map(|job| job.runs_on.clone())
 }

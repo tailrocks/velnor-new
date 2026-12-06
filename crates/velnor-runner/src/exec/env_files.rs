@@ -8,6 +8,7 @@ use rustix::fs::OFlags;
 use tokio::io::AsyncReadExt;
 use uuid::Uuid;
 
+use super::contexts::utf8;
 use super::lines::split_lines;
 use super::output::Output;
 use super::private;
@@ -100,6 +101,11 @@ async fn read_text(path: &Path, kind: Kind) -> Result<String, ExecError> {
     read_raw(path, kind).await.map(|bytes| decode(&bytes))
 }
 
+pub(crate) async fn reject_malformed(path: &Path) -> Result<(), ExecError> {
+    let text = read_text(path, Kind::Command).await?;
+    parse(&text).1.map_or(Ok(()), Err)
+}
+
 pub(super) fn failure(context: &str, error: &ExecError) -> [String; 2] {
     [
         format!("Unable to process file command '{context}' successfully."),
@@ -134,16 +140,14 @@ impl FileCommands {
         })
     }
 
-    pub(super) fn variables(&self) -> [(&'static str, String); 4] {
-        [
-            ("GITHUB_ENV", self.env.to_string_lossy().into_owned()),
-            ("GITHUB_OUTPUT", self.output.to_string_lossy().into_owned()),
-            ("GITHUB_PATH", self.path.to_string_lossy().into_owned()),
-            (
-                "GITHUB_STEP_SUMMARY",
-                self.summary.to_string_lossy().into_owned(),
-            ),
-        ]
+    pub(super) fn variables(&self) -> Result<[(&'static str, String); 4], ExecError> {
+        let text = |path: &Path| utf8("file command", path).map(str::to_owned);
+        Ok([
+            ("GITHUB_ENV", text(&self.env)?),
+            ("GITHUB_OUTPUT", text(&self.output)?),
+            ("GITHUB_PATH", text(&self.path)?),
+            ("GITHUB_STEP_SUMMARY", text(&self.summary)?),
+        ])
     }
 
     pub(super) async fn collect(self) -> Collected {

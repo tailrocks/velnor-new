@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::Duration;
+
 use tokio::sync::oneshot;
 use velnor_runner_github::EncodedJit;
 
@@ -15,11 +17,21 @@ async fn supervise(
     reservation: ReservationId,
     mut job: RunningJob,
     stop: oneshot::Receiver<()>,
+    max_runtime: Duration,
 ) -> Event {
     let binary = job.binary().to_owned();
     let exit = tokio::select! {
         status = job.wait() => if let Ok(status) = status {
-            JobExit::Exited(status)
+            let exit = match job.breach(status).await {
+                Some(breach) => JobExit::Breached(breach),
+                None if !status.success() && job.started().await => JobExit::RanAndFailed(status),
+                None => JobExit::Exited(status),
+            };
+            let diagnostics = job.diagnostics().await;
+            if !diagnostics.is_empty() {
+                eprintln!("rust_runner_job=output reservation={reservation} {diagnostics:?}");
+            }
+            exit
         } else {
             let _ = job.stop().await;
             JobExit::Stopped
@@ -27,6 +39,10 @@ async fn supervise(
         _ = stop => {
             let _ = job.stop().await;
             JobExit::Stopped
+        }
+        () = tokio::time::sleep(max_runtime) => {
+            let _ = job.stop().await;
+            JobExit::TimedOut
         }
     };
     Event::Ended {
@@ -46,12 +62,24 @@ impl Run<'_> {
     }
 
     pub(super) fn launch(&mut self, reservation: ReservationId, jit: &EncodedJit) {
-        match self.cx.launcher.start_job(reservation, jit) {
+        let Some(facts) = self.slots.launching_facts(reservation) else {
+            eprintln!("rust-runner has no trusted facts for reservation {reservation}");
+            self.machine_ok = false;
+            self.begin_proof(reservation, JobExit::SpawnFailed);
+            return;
+        };
+        match self
+            .cx
+            .launcher
+            .start_job(reservation, jit, &facts, &self.guest)
+        {
             Ok(job) => {
                 let (stop, stopped) = oneshot::channel();
                 if self.slots.start_running(reservation, stop) {
                     eprintln!("rust_runner_job=started reservation={reservation}");
-                    self.tasks.spawn(supervise(reservation, job, stopped));
+                    let max_runtime = Duration::from_secs(self.config.host.max_job_runtime_secs);
+                    self.tasks
+                        .spawn(supervise(reservation, job, stopped, max_runtime));
                 }
             }
             Err(error) => {
@@ -63,10 +91,12 @@ impl Run<'_> {
     }
 
     pub(super) fn note_exit(&mut self, exit: &JobExit, binary: &str) {
-        let JobExit::Exited(status) = exit else {
-            return;
+        let healthy = match exit {
+            JobExit::Exited(status) => status.success(),
+            JobExit::RanAndFailed(_) => true,
+            _ => return,
         };
-        if let Some(failures) = self.runner.exited(status.success(), binary) {
+        if let Some(failures) = self.runner.exited(healthy, binary) {
             eprintln!(
                 "rust-runner closing admission after {failures} consecutive failed runner exits until the runner binary changes or the daemon restarts"
             );
@@ -119,6 +149,7 @@ impl Run<'_> {
                         "rust_runner_job=cleaned reservation={reservation} exit={}",
                         exit.describe()
                     );
+                    self.publish_census();
                 }
             }
             Err(error) => {
@@ -159,8 +190,7 @@ impl Run<'_> {
         self.machine_checking = true;
         let launcher = self.cx.launcher.clone();
         self.tasks.spawn(async move {
-            let result =
-                blocking(move || launcher.ensure_machine().map(drop).map_err(Into::into)).await;
+            let result = blocking(move || launcher.ensure_machine().map_err(Into::into)).await;
             Event::Machine(result)
         });
     }

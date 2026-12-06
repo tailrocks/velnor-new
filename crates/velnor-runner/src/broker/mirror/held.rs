@@ -39,6 +39,8 @@ impl Held {
             match file.try_lock() {
                 Ok(()) => return Ok(Self(Arc::new(file))),
                 Err(TryLockError::WouldBlock) => {
+                    #[cfg(feature = "test-support")]
+                    announce_lock_wait();
                     tokio::time::sleep(backoff).await;
                     backoff = (backoff * 2).min(Duration::from_millis(100));
                 }
@@ -65,6 +67,17 @@ impl Held {
         })
         .await
         .context("wait for the mirror cleanup")
+    }
+}
+
+#[cfg(feature = "test-support")]
+fn announce_lock_wait() {
+    if let Some(marker) = std::env::var_os("VELNOR_TEST_LOCK_WAIT_MARKER") {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(marker)
+            .ok();
     }
 }
 

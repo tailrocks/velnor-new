@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::borrow::Cow;
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
@@ -9,6 +8,9 @@ use url::Url;
 
 use crate::context_value::{ContextValue, ordinal_ignore_case_eq};
 use crate::job_message::AgentJobRequestMessage;
+use crate::ref_name::qualified_ref;
+
+use super::location::{is_loopback, server_key};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum FactsError {
@@ -22,6 +24,8 @@ pub(crate) enum FactsError {
         "trusted facts: sha '{0}' is a SHA-256 commit id; SHA-256 repositories are not supported by velnor-runner"
     )]
     Sha256(String),
+    #[error("{0}")]
+    MirrorKey(String),
 }
 
 fn valid_part(part: &str) -> bool {
@@ -126,8 +130,14 @@ impl TryFrom<String> for ServerUrl {
                     Err(invalid(format!(
                         "{origin} (a query or a fragment is not allowed)"
                     )))
+                } else if url.scheme() == "http" && !is_loopback(&url) {
+                    Err(invalid(format!(
+                        "the server URL {origin} uses http; the checkout token is sent only over https"
+                    )))
                 } else {
-                    Ok(Self(url))
+                    server_key(&url)
+                        .map(|_| Self(url))
+                        .map_err(|error| FactsError::MirrorKey(error.to_string()))
                 }
             }
             _ => Err(invalid("not an http, https or file URL".to_owned())),
@@ -243,11 +253,7 @@ fn event_of(
     repository: &RepoName,
 ) -> Result<TrustedEvent, FactsError> {
     let raw = required(github, "ref")?;
-    let git_ref = if raw.is_empty() || raw.starts_with("refs/") {
-        Cow::Borrowed(raw)
-    } else {
-        Cow::Owned(format!("refs/heads/{raw}"))
-    };
+    let git_ref = qualified_ref(raw);
     let pull = git_ref
         .strip_prefix("refs/pull/")
         .and_then(|rest| rest.strip_suffix("/merge"))
@@ -363,14 +369,23 @@ impl TrustedFacts {
         }
     }
 
-    pub(crate) fn refspecs(&self) -> Vec<String> {
-        let mut specs = vec!["+refs/heads/*:refs/heads/*".to_owned()];
-        match &self.event {
-            TrustedEvent::PullRequest { number, .. } => {
-                specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
-            }
-            TrustedEvent::Tag { name } => specs.push(format!("+refs/tags/{name}:refs/tags/{name}")),
-            TrustedEvent::Branch { .. } | TrustedEvent::MergeGroup { .. } => {}
+    pub(crate) fn refspecs(&self, all_refs: bool) -> Vec<String> {
+        let branch = |name: &str| format!("+refs/heads/{name}:refs/heads/{name}");
+        let mut specs = match &self.event {
+            _ if all_refs => vec![
+                "+refs/heads/*:refs/heads/*".to_owned(),
+                "+refs/tags/*:refs/tags/*".to_owned(),
+            ],
+            TrustedEvent::Branch { branch: name }
+            | TrustedEvent::MergeGroup { queue_branch: name } => vec![branch(name)],
+            TrustedEvent::PullRequest { base_branch, .. } => (!base_branch.is_empty())
+                .then(|| branch(base_branch))
+                .into_iter()
+                .collect(),
+            TrustedEvent::Tag { name } => vec![format!("+refs/tags/{name}:refs/tags/{name}")],
+        };
+        if let TrustedEvent::PullRequest { number, .. } = &self.event {
+            specs.push(format!("+{}:refs/pull/{number}/merge", self.sha.as_str()));
         }
         specs
     }
