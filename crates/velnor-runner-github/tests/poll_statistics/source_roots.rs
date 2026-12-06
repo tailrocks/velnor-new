@@ -253,3 +253,25 @@ fn a_workflow_id_that_names_another_file_is_refused_by_the_pull_request_executio
         ))
     );
 }
+
+#[test]
+fn a_branch_named_after_its_own_commit_sha_still_matches_its_referenced_workflow() {
+    let branch = format!("release@{OTHER_SHA}");
+    let reference = format!("refs/heads/{branch}");
+    let job = format!("owner/repo/.github/workflows/deploy.yml@{reference}");
+    let referenced_path = format!("owner/repo/.github/workflows/deploy.yml@{branch}");
+    let run = run_referencing(
+        ".github/workflows/ci.yml",
+        &branch,
+        &referenced_path,
+        Some(&reference),
+    );
+    let source = verified(&job, ".github/workflows/ci.yml", &run)
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    assert_eq!(source.workflow_source_sha.as_deref(), Some(OTHER_SHA));
+    let other_job = format!("owner/repo/.github/workflows/other.yml@{reference}");
+    assert_eq!(
+        verified(&other_job, ".github/workflows/ci.yml", &run),
+        Err(SourceMismatch::WorkflowRef)
+    );
+}

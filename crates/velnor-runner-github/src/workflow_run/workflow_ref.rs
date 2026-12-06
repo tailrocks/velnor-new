@@ -115,18 +115,22 @@ fn referenced_matches(
     explicit_reference: Option<&str>,
     source_sha: &str,
 ) -> bool {
-    let known = known_revisions(job_ref, explicit_reference, source_sha);
-    let Some(api_path) = strip_known_revision(api_ref, &known) else {
-        return false;
-    };
-    let revision = &api_ref[api_path.len() + 1..];
-    let Some((api_owner, api_repository, api_workflow_path)) = api_identity(api_path, None) else {
-        return false;
-    };
-    api_owner.eq_ignore_ascii_case(job_ref.owner_name)
-        && api_repository.eq_ignore_ascii_case(job_ref.repository_name)
-        && api_workflow_path == job_ref.workflow_path
-        && ref_matches_api_path(job_ref, revision, explicit_reference)
+    known_revisions(job_ref, explicit_reference, source_sha)
+        .into_iter()
+        .any(|revision| {
+            strip_known_revision(api_ref, &[revision]).is_some_and(|api_path| {
+                names_job_workflow(job_ref, api_path)
+                    && ref_matches_api_path(job_ref, revision, explicit_reference)
+            })
+        })
+}
+
+fn names_job_workflow(job_ref: &ParsedWorkflowRef<'_>, api_path: &str) -> bool {
+    api_identity(api_path, None).is_some_and(|(owner, repository, workflow_path)| {
+        owner.eq_ignore_ascii_case(job_ref.owner_name)
+            && repository.eq_ignore_ascii_case(job_ref.repository_name)
+            && workflow_path == job_ref.workflow_path
+    })
 }
 
 fn known_revisions<'a>(
