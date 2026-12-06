@@ -1,21 +1,19 @@
 {
+  "forced": ["velnor-ci", "velnor-gen", "velnor-local"],
   "scenarios": [
     {
       "changed": "scripts/archive-guard-build-namespace.sh",
-      "selected": ["velnor-archive-guard"]
+      "selected": ["velnor-archive-guard", "velnor-runner-cli"]
     },
     {
       "changed": "crates/velnor-runner-attestation/src/main.rs",
-      "selected": [
-        "velnor-archive-guard",
-        "velnor-ci",
-        "velnor-gen",
-        "velnor-runner-attestation",
-        "velnor-runner-cli"
-      ]
+      "selected": ["velnor-archive-guard", "velnor-runner-attestation", "velnor-runner-cli"]
     }
   ],
   "reads": [
+    {"package": "velnor-ci", "changed": "crates/velnor-workflows/src/lib.rs"},
+    {"package": "velnor-gen", "changed": "crates/velnor-runner-attestation/src/main.rs"},
+    {"package": "velnor-local", "changed": "crates/velnor-workflows/src/lib.rs"},
     {"package": "velnor-ci", "changed": ".mise-version"},
     {"package": "velnor-ci", "changed": "generator/samples/helper-lock/view/mise.toml"},
     {"package": "velnor-ci", "changed": "mise.toml"},

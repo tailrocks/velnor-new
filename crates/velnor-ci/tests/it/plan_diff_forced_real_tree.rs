@@ -39,13 +39,12 @@ fn manifest_files(tree: &RealTree) -> BTreeSet<String> {
             continue;
         };
         let under = format!("{path}/");
-        if let Some(file) = tree
-            .tracked
-            .iter()
-            .find(|file| *file == path || file.starts_with(&under))
-        {
-            found.insert(file.clone());
-        }
+        found.extend(
+            tree.tracked
+                .iter()
+                .filter(|file| *file == path || file.starts_with(&under))
+                .cloned(),
+        );
     }
     found
         .into_iter()
@@ -54,12 +53,14 @@ fn manifest_files(tree: &RealTree) -> BTreeSet<String> {
 }
 
 #[test]
-fn a_change_skips_every_package_it_does_not_reach_and_forces_none_in_the_real_tree() {
+fn a_change_skips_every_package_it_does_not_reach_except_the_declared_repository_walkers() {
     let tree = real_tree("forced-skip");
     let mut failures = Vec::new();
-    for scenario in rows()["scenarios"].as_array().into_iter().flatten() {
+    let rows = rows();
+    for scenario in rows["scenarios"].as_array().into_iter().flatten() {
         let changed = text(scenario, "changed");
-        let selected = names(&scenario["selected"]);
+        let mut selected = names(&scenario["selected"]);
+        selected.extend(names(&rows["forced"]));
         let planned = plan_change(&tree.repo, &tree.packages, &tree.base, changed);
         for package in &tree.packages {
             if planned.skips(&package.name) == selected.contains(&package.name) {

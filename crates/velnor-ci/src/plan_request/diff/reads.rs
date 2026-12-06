@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use super::claims::Ownership;
-use super::scan::{ReadTarget, SourceRead, resolve, scan_source};
+use super::scan::{FileReads, ReadTarget, SourceRead, resolve, scan_source};
 use super::units::Unit;
 
 pub(super) fn forced_packages(
@@ -48,6 +48,9 @@ fn covered(ownership: &Ownership<'_>, id: &str, target: &ReadTarget) -> bool {
             ownership.claim(path).contains(id)
                 || (!ownership.is_owned(path) && !ownership.has_claims_below(path))
         }
+        ReadTarget::Walk(base) => {
+            ownership.claim(base).contains(id) || ownership.declares_walk(id, base)
+        }
         ReadTarget::Outside => true,
         ReadTarget::Unbounded(_) => ownership.declares_complete_inputs(id),
     }
@@ -73,7 +76,7 @@ fn package_reads(
             anchor = Some(file.clone());
         }
         escapes |= scanned.escapes;
-        reads.extend(literal_reads(tracked, dir, &file, &scanned.literals));
+        reads.extend(literal_reads(tracked, dir, &file, &scanned));
         for read in scanned.reads {
             if let ReadTarget::Path(target) = &read.target
                 && read.compiled
@@ -99,30 +102,41 @@ fn literal_reads(
     tracked: &BTreeSet<String>,
     dir: &str,
     file: &str,
-    literals: &[String],
+    scanned: &FileReads,
 ) -> Vec<SourceRead> {
+    let literals = &scanned.literals;
     let relative = |literal: &String| literal.split('/').next() == Some("..");
-    let ancestors: Vec<String> = literals
+    let mut bases: BTreeSet<String> = literals
         .iter()
-        .filter(|literal| relative(literal))
+        .filter(|literal| scanned.anchored && relative(literal))
         .filter_map(|literal| match resolve(dir, literal) {
             ReadTarget::Path(base) if is_ancestor(&base, dir) => Some(base),
             _ => None,
         })
         .collect();
-    let mut found = Vec::new();
+    if scanned.anchored && scanned.parent_chain >= 2 {
+        bases.insert(climb(dir, scanned.parent_chain));
+    }
+    let mut found: Vec<SourceRead> = bases
+        .iter()
+        .map(|base| SourceRead {
+            file: file.to_owned(),
+            target: ReadTarget::Walk(base.clone()),
+            compiled: false,
+        })
+        .collect();
     for literal in literals.iter().filter(|literal| !literal.is_empty()) {
-        let bases = if relative(literal) {
-            vec![dir.to_owned()]
+        let targets: Vec<ReadTarget> = if relative(literal) {
+            vec![resolve(dir, literal)]
         } else {
-            ancestors
+            bases
                 .iter()
                 .filter(|base| base.is_empty() || literal.contains(['/', '.']))
-                .cloned()
+                .map(|base| resolve(base, literal))
                 .collect()
         };
-        for base in bases {
-            if let ReadTarget::Path(target) = resolve(&base, literal)
+        for target in targets {
+            if let ReadTarget::Path(target) = target
                 && !is_ancestor(&target, dir)
                 && exists(tracked, &target)
             {
@@ -135,6 +149,11 @@ fn literal_reads(
         }
     }
     found
+}
+
+fn climb(dir: &str, steps: usize) -> String {
+    let parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
+    parts[..parts.len().saturating_sub(steps)].join("/")
 }
 
 fn is_ancestor(path: &str, dir: &str) -> bool {

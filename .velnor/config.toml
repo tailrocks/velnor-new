@@ -25,6 +25,7 @@ complete = true
 globs = ["crates/velnor-runner/tests/fixtures/trusted/pull_request.json", "mise.toml"]
 packages = ["velnor-runner-host"]
 complete = true
+walks = ["."]
 
 [[stacks.rust.inputs]]
 globs = [
@@ -74,6 +75,7 @@ complete = true
 globs = [".velnor/version-policy.toml", "actions/setup-velnor/action.yml", "crates/velnor-ci/tests/it/data/app_token/TEST-ONLY-not-a-secret-rsa-pkcs1.pem", "generator/samples/**", "mise.lock", "mise.toml"]
 packages = ["velnor-runner"]
 complete = true
+walks = ["."]
 
 [[stacks.rust.inputs]]
 globs = [".mise-version"]
@@ -89,6 +91,7 @@ complete = true
 globs = [".velnor/rust-metadata.json", "mise.lock", "mise.toml"]
 packages = ["velnor-release"]
 complete = true
+walks = ["."]
 
 [[stacks.rust.inputs]]
 globs = ["actions/setup-velnor/action.yml"]
@@ -136,3 +139,4 @@ globs = [
 ]
 packages = ["velnor-archive-guard"]
 complete = true
+walks = ["."]

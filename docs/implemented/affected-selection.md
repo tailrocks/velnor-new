@@ -206,9 +206,12 @@ packages = ["lightdash-csv-delivery-app"]
 Globs support `**`, `*`, `?`, `[...]`, and `{a,b}`. Packages are exact Cargo
 package names. `complete = true` on a rule states that the named packages'
 rules list all their out-of-directory inputs (see the read scan below).
+`walks` on a rule lists the base directories (`.` for the repository root) whose
+tree the named packages' tests or build script walk; see the walk reads below.
 
-velnor-new declares every package whose tests read the repository with
-`complete = true` rules. `complete = true` covers a package's unbounded reads
+velnor-new declares the packages whose tests read the repository with
+`complete = true` rules. `velnor-ci`, `velnor-gen` and `velnor-local` walk the
+whole repository and declare no walk, so they stay forced. `complete = true` covers a package's unbounded reads
 and its build script. It never covers a read of a literal path or directory:
 that read is covered only when a glob of a rule naming the package claims it,
 so each such path is listed in a rule of the package that reads it. A package
@@ -227,8 +230,9 @@ file and attribute it to its deepest package. Detected reads:
 | `#[path = "..."]` | resolved from the file's directory; the target is scanned as part of the package |
 | `read`, `read_to_string`, `read_dir`, `open`, `metadata`, `symlink_metadata`, `canonicalize`, `copy` with a literal starting `..` | resolved from the package directory (Cargo's test and build-script cwd) |
 | a string literal starting `..` that names a tracked file or directory outside the package | resolved from the package directory |
-| a string literal starting `..` that resolves to an ancestor of the package (the repository root, `crates`), with another literal of the same file that names a tracked path under that ancestor | the other literal, resolved from the ancestor (below the root only for a literal containing `/` or `.`) |
-| `CARGO_MANIFEST_DIR` or `current_dir` plus a literal with a `..` component, or `parent()`/`ancestors()`, in one file | unbounded (`manifest_dir_escape`) |
+| a string literal starting `..` that resolves to an ancestor of the package (the repository root, `crates`), in a file that mentions `CARGO_MANIFEST_DIR` or `current_dir` | a walk of that ancestor, and every other literal of the file that names a tracked path under it (below the root only a literal containing `/` or `.`) is a read |
+| two `parent()` calls within a dozen tokens (for example `.parent().and_then(Path::parent)`), or any `ancestors()` call, in such a file | a walk of the ancestor that many steps up (`ancestors()`: the root) |
+| `CARGO_MANIFEST_DIR` or `current_dir` plus a literal with a `..` component, or `parent()`/`ancestors()`, in one file | unbounded (`manifest_dir_escape`); a literal that is only compared (`== ".."`, `".." =>`) is not a read |
 | an include whose argument is not a literal or manifest-dir `concat!` | unbounded (`include_argument`) |
 
 `include!` and `#[path]` targets are compiled into the package: each tracked
@@ -243,15 +247,20 @@ read outside the repository can never change with a pull request and is
 ignored. An unbounded read is covered only once a `[[stacks.rust.inputs]]`
 rule naming the package sets `complete = true`: the owner's statement that the
 package's rules, together, list every path it reads outside its directory. A
-rule without `complete` adds claims but never silences an unbounded read. Every uncovered package records
+rule without `complete` adds claims but never silences an unbounded read. A walk of
+an ancestor is a read of every file beneath it, which no rule can bound by trust:
+it is covered only when a rule naming the package claims the whole ancestor (for
+example `crates/**` for `crates`) or lists the base in `walks = ["."]`, the
+owner's statement that the package walks that base and that the rule's globs list
+exactly what it reads there. A package that walks the repository without either
+stays forced. Every uncovered package records
 `undeclared_reads:<package>:<file>:<reason>` and counts as changed.
 
 Limits, by construction of a static scan: a read through a computed path with
 none of these anchors, an environment variable other than `CARGO_MANIFEST_DIR`,
 a spawned process (`git rev-parse --show-toplevel`, a script), a non-Rust file,
-a macro that expands to a read, or a repository root built in one file and
-joined with a literal in another is invisible, and a declared input is not
-verified. These are the residual false negatives that phase 1b's in-job read
+a macro that expands to a read, or a single `parent()` step from the manifest
+directory is invisible, and a declared input is not verified. These are the residual false negatives that phase 1b's in-job read
 verification closes; `push` and `merge_group` full runs remain the backstop.
 
 ## Dependency graph

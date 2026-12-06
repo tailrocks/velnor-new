@@ -13,6 +13,9 @@ const BENIGN_BUILD: &str = "fn main() {}\n";
 const UNBOUNDED_READ: &str = "use std::path::Path;\nfn read() -> Option<String> {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).parent()?;\n    std::fs::read_to_string(root.join(\"notes\")).ok()\n}\n";
 const JOINED_READ: &str = "use std::path::Path;\nfn read() -> String {\n    let path = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../other/data.txt\");\n    std::fs::read_to_string(path).unwrap_or_default()\n}\n";
 const ROOTED_READ: &str = "use std::path::Path;\nfn read() -> String {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../..\");\n    std::fs::read_to_string(root.join(\"shared/config.toml\")).unwrap_or_default()\n}\n";
+const WALK: &str = "use std::path::Path;\nfn walk() -> usize {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../..\");\n    std::fs::read_dir(root).map(|entries| entries.count()).unwrap_or(0)\n}\n";
+const CHAIN: &str = "use std::path::{Path, PathBuf};\nfn root() -> Option<PathBuf> {\n    let manifest = PathBuf::from(env!(\"CARGO_MANIFEST_DIR\"));\n    manifest.parent().and_then(Path::parent).map(Path::to_path_buf)\n}\n";
+const COMPARED: &str = "fn dots(parts: &[&str]) -> usize {\n    let own = env!(\"CARGO_MANIFEST_DIR\");\n    parts.iter().filter(|part| **part == \"..\").count() + own.len()\n}\n";
 const PATH_READ: &str = "const DATA: &str = include_str!(\"../../other/data.txt\");\n";
 
 const CONFIG: &str = r#"[stacks]
@@ -60,9 +63,36 @@ complete = true
 globs = ["crates/rooted-listed/**", "shared/config.toml"]
 packages = ["rooted-listed"]
 complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/walker/**"]
+packages = ["walker"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/walker-declared/**"]
+packages = ["walker-declared"]
+complete = true
+walks = ["."]
+
+[[stacks.rust.inputs]]
+globs = ["crates/chain/**"]
+packages = ["chain"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/chain-declared/**"]
+packages = ["chain-declared"]
+complete = true
+walks = ["."]
+
+[[stacks.rust.inputs]]
+globs = ["crates/compared/**"]
+packages = ["compared"]
+complete = true
 "#;
 
-const NAMES: [&str; 12] = [
+const NAMES: [&str; 17] = [
     "leaf",
     "other",
     "sealed",
@@ -75,6 +105,11 @@ const NAMES: [&str; 12] = [
     "joined-listed",
     "rooted",
     "rooted-listed",
+    "walker",
+    "walker-declared",
+    "chain",
+    "chain-declared",
+    "compared",
 ];
 
 fn files() -> BTreeMap<String, String> {
@@ -119,6 +154,11 @@ fn files() -> BTreeMap<String, String> {
     files.insert("crates/listed/tests/t.rs".to_owned(), PATH_READ.to_owned());
     files.insert("shared/config.toml".to_owned(), "key = 1\n".to_owned());
     for (name, text) in [
+        ("walker", WALK),
+        ("walker-declared", WALK),
+        ("chain", CHAIN),
+        ("chain-declared", CHAIN),
+        ("compared", COMPARED),
         ("joined", JOINED_READ),
         ("joined-listed", JOINED_READ),
         ("rooted", ROOTED_READ),
@@ -201,4 +241,19 @@ fn a_change_to_a_file_a_joined_literal_names_selects_the_package_that_lists_it()
     let planned = plan_after_changing("joined-change", "shared/config.toml");
     assert!(!planned.skips("rooted-listed"), "{}", planned.stderr);
     assert!(planned.skips("joined-listed"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_repository_walk_forces_its_package_unless_a_rule_declares_the_base() {
+    let planned = plan_after_changing("walk", "crates/leaf/src/lib.rs");
+    assert!(planned.skips("walker-declared"), "{}", planned.stderr);
+    assert!(!planned.skips("walker"), "{}", planned.stderr);
+    assert!(planned.skips("chain-declared"), "{}", planned.stderr);
+    assert!(!planned.skips("chain"), "{}", planned.stderr);
+}
+
+#[test]
+fn a_literal_that_is_only_compared_with_dots_is_not_a_walk() {
+    let planned = plan_after_changing("compared", "crates/leaf/src/lib.rs");
+    assert!(planned.skips("compared"), "{}", planned.stderr);
 }
