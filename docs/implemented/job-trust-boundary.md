@@ -44,6 +44,14 @@ So does one that runs after `cd`, `pushd` or `popd` in the same script, or in a
 step, job or workflow with a `working-directory`, because its relative
 `--config` path then names a file the refusal may not have read.
 
+A job that holds `id-token: write` or `attestations: write` is also a token
+marker: a declared job with these scopes runs on a GitHub-hosted runner, has no
+`run` step, helper, service or container, and only `download-artifact` (with a
+plain path) and `attest` steps, because any shell there could use the OIDC
+request variables to mint a token that the attest step then signs an artifact
+for. `velnor-gen` refuses a declared job that does not meet this, and the test
+fails on a generated job that runs repository code with these scopes.
+
 ## Where the generated workflows put the boundary
 
 | Concern | Job |
