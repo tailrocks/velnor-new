@@ -5,7 +5,8 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use super::image::Image;
+use super::image::{Image, LC_BUILD_VERSION, LC_CODE_SIGNATURE, LC_SOURCE_VERSION};
+use super::signature::{arm64, edited};
 use super::{ARM64_LD64, ARM64_ZIG, X86_64_ZIG};
 
 fn velnor_ci(args: &[&str], file: &Path) -> Output {
@@ -78,6 +79,69 @@ fn a_refused_file_exits_one_with_the_message_on_stderr() {
     );
     assert_eq!(too_new.status.code(), Some(1));
     assert!(stderr(&too_new).starts_with("velnor-ci: the Mach-O requires macOS 11.0 or newer"));
+}
+
+#[test]
+fn a_universal_binary_is_refused() {
+    let dir = crate::scratch_path("velnor-ci-macho", "fat");
+    let mut fat = Image::fixture(X86_64_ZIG);
+    fat.set(0, &[0xca, 0xfe, 0xba, 0xbe]);
+    let path = fat.write(dir.path(), "fat");
+    let output = velnor_ci(&["--arch", "x86_64", "--deployment-target", "11.0"], &path);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        "velnor-ci: universal (fat) Mach-O files are not supported; build one architecture per archive\n"
+    );
+}
+
+#[test]
+fn a_binary_without_a_minimum_macos_version_is_refused() {
+    let dir = crate::scratch_path("velnor-ci-macho", "no-minos");
+    let mut image = Image::fixture(X86_64_ZIG);
+    image.retag(LC_BUILD_VERSION, LC_SOURCE_VERSION);
+    let path = image.write(dir.path(), "no-minos");
+    let output = velnor_ci(&["--arch", "x86_64", "--deployment-target", "11.0"], &path);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(stderr(&output), "velnor-ci: the Mach-O declares no minimum macOS version\n");
+}
+
+#[test]
+fn a_deployment_target_below_the_declared_minimum_is_refused_naming_both_versions() {
+    let output = velnor_ci(
+        &["--arch", "x86_64", "--deployment-target", "10.15"],
+        &Image::path(X86_64_ZIG),
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        "velnor-ci: the Mach-O requires macOS 11.0 or newer, above the deployment target 10.15\n"
+    );
+}
+
+#[test]
+fn an_arm64_binary_without_a_valid_adhoc_signature_is_refused() {
+    let dir = crate::scratch_path("velnor-ci-macho", "unsigned-arm64");
+    let mut unsigned = arm64();
+    unsigned.retag(LC_CODE_SIGNATURE, LC_SOURCE_VERSION);
+    let unsigned_path = unsigned.write(dir.path(), "unsigned");
+    let output = velnor_ci(&["--arch", "arm64", "--deployment-target", "11.0"], &unsigned_path);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(stderr(&output), "velnor-ci: the Mach-O has no embedded code signature, which arm64 macOS requires; the linker did not sign it\n");
+
+    let not_adhoc = edited(&arm64(), |parts| parts.set_cd32(12, 0x2_0000));
+    let not_adhoc_path = not_adhoc.write(dir.path(), "not-adhoc");
+    let output = velnor_ci(&["--arch", "arm64", "--deployment-target", "11.0"], &not_adhoc_path);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(
+        stderr(&output),
+        "velnor-ci: the code signature layout is not supported: the code directory is not ad-hoc signed\n"
+    );
 }
 
 #[test]

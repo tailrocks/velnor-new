@@ -10,6 +10,7 @@ mod cli_check_detected;
 mod cli_refusals;
 mod cli_resolver;
 mod cli_verified;
+mod update_interop;
 mod fixture;
 mod rules;
 mod rules_paths;
