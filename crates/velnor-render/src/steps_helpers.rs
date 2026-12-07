@@ -155,6 +155,11 @@ pub(super) fn extra_conditions(
 
 pub(super) fn leading_steps(step: &Step, audit: bool, lane: CargoLane) -> Vec<RenderedStep> {
     match &step.kind {
+        StepKind::PrivateFetch {
+            anonymous: true,
+            rust_toolchain: Some(toolchain),
+            ..
+        } => vec![crate::private_steps::install_rust_toolchain(toolchain)],
         StepKind::Cargo(CargoCommand::Doctest) if audit => vec![cargo_step(
             &CargoCommand::BuildAll,
             step.manifest.as_ref(),

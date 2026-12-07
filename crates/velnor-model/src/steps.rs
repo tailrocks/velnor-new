@@ -132,6 +132,7 @@ pub enum StepKind {
         filled_private: bool,
         listed: bool,
         anonymous: bool,
+        rust_toolchain: Option<String>,
     },
     Handoff(crate::handoff::HandoffStep),
     ReleaseAssets {

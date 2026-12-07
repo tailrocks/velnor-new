@@ -200,24 +200,59 @@ fn a_fork_or_bot_pull_request_run_waits_for_no_copy() -> TestResult {
 
 #[test]
 fn a_compiling_job_opens_its_copy_before_any_checkout_code_and_holds_no_token() -> TestResult {
-    let tree = ci(&["Cargo.toml"], HANDOFF_SECTION)?;
-    for (id, job) in consumers(&tree) {
-        let keygen = position(job, "sources keygen")?;
-        let open = position(job, "sources open")?;
-        let fetch = position(job, "fetch --anonymous")?;
-        let mise = steps(job)
-            .iter()
-            .position(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("jdx/mise-action")))
-            .ok_or("no mise")?;
-        let key = steps(job)
-            .iter()
-            .position(|step| step["name"].as_str().is_some_and(|name| name.starts_with("velnor-key")))
-            .ok_or("no velnor-key step")?;
-        assert!(keygen < key && key < open && open < fetch && fetch < mise, "{id}");
-        assert!(steps(job).iter().any(|step| step["id"] == "private-check"), "{id}");
-        let text = job.to_string();
-        for forbidden in ["app-token", "private-token\"", "VELNOR_PRIVATE_TOKEN", "secrets."] {
-            assert!(!text.contains(forbidden), "{id}: {forbidden}");
+    for channel in [Some("1.99.1"), None] {
+        let mut repo = private_repo(&["Cargo.toml"], HANDOFF_SECTION, "0.1.125")?;
+        if let Some(channel) = channel {
+            let toolchain = RepoPath::new("rust-toolchain.toml")?;
+            repo.tracked_paths.insert(toolchain.clone());
+            repo.files.insert(
+                toolchain,
+                format!("[toolchain]\nchannel = \"{channel}\"\n").into_bytes(),
+            );
+        }
+        let tree = document(&workflow(&repo)?)?;
+        for (id, job) in consumers(&tree) {
+            let keygen = position(job, "sources keygen")?;
+            let open = position(job, "sources open")?;
+            let install = position(job, "rustup toolchain install")?;
+            let fetch = position(job, "fetch --anonymous")?;
+            let mise = steps(job)
+                .iter()
+                .position(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("jdx/mise-action")))
+                .ok_or("no mise")?;
+            let key = steps(job)
+                .iter()
+                .position(|step| step["name"].as_str().is_some_and(|name| name.starts_with("velnor-key")))
+                .ok_or("no velnor-key step")?;
+            assert!(
+                keygen < key && key < open && open < install && install < fetch && fetch < mise,
+                "{id} {channel:?}"
+            );
+            assert_eq!(
+                steps(job)[install]["run"],
+                "rustup toolchain install 1.99.1 --profile minimal --no-self-update",
+                "{id} {channel:?}"
+            );
+            assert!(
+                steps(job)[install]["env"].is_null(),
+                "{id} {channel:?}"
+            );
+            assert_eq!(
+                steps(job)[fetch]["env"]["RUSTUP_TOOLCHAIN"],
+                "1.99.1",
+                "{id} {channel:?}"
+            );
+            assert!(
+                steps(job).iter().any(|step| step["id"] == "private-check"),
+                "{id} {channel:?}"
+            );
+            let text = job.to_string();
+            for forbidden in ["app-token", "private-token\"", "VELNOR_PRIVATE_TOKEN", "secrets."] {
+                assert!(
+                    !text.contains(forbidden),
+                    "{id} {channel:?}: {forbidden}"
+                );
+            }
         }
     }
     Ok(())
