@@ -103,7 +103,12 @@ fn building_invocation_fallback_progress_still_reports_repeated_compiles() -> Re
     )?;
     let findings = velnor_ci::report::check(std::slice::from_ref(&metrics))
         .expect_err("repeated fallback compilations must fail the cache report");
-    assert!(findings.to_string().contains("demo v0.1.0 compiled 3 times"), "{findings}");
+    assert!(
+        findings
+            .to_string()
+            .contains("demo v0.1.0 compiled 3 times"),
+        "{findings}"
+    );
     Ok(())
 }
 

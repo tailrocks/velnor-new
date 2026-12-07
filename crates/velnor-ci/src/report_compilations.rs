@@ -73,11 +73,12 @@ fn archive_nextest_run(argv: &[String]) -> bool {
         .map(String::as_str)
         .take_while(|argument| *argument != "--")
         .collect::<Vec<_>>();
-    let is_nextest_run = match (program, arguments.as_slice()) {
+    let is_nextest_run = matches!(
+        (program, arguments.as_slice()),
         (Some("cargo"), ["nextest", "run", ..])
-        | (Some("cargo-nextest"), ["nextest", "run", ..] | ["run", ..]) => true,
-        _ => false,
-    };
+            | (Some("cargo-nextest"), ["nextest", "run", ..])
+            | (Some("cargo-nextest"), ["run", ..])
+    );
     is_nextest_run
         && arguments.iter().enumerate().any(|(index, argument)| {
             (*argument == "--archive-file" && arguments.get(index + 1).is_some())
