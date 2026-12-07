@@ -22,7 +22,7 @@ export const MEASUREMENT_OF_LOG: Record<string, number> = { fresh: 3, rerun: 4, 
 
 export const mergeWindowOf = (prefix: string): "merge_observation" | "queue" => (prefix === "fresh" ? "merge_observation" : "queue");
 
-export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned" };
+export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned", "negative-control": "velnor/formula/negative-control" };
 
 export const BRANCH_MEASUREMENT: Record<string, number> = { "velnor/formula/fresh": 3, "velnor/formula/rerun": 4, "velnor/formula/strict-a": 5, "velnor/formula/strict-b": 5, "velnor/formula/owned": 6, "velnor/formula/negative-control": 6 };
 

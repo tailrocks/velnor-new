@@ -11,7 +11,7 @@ use crate::private_sources::{SECTION, jobs, private_repo};
 const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const NAME: &str = "Prepare the fixture";
 const ROOTS: [&str; 3] = ["Cargo.toml", "tools/a/Cargo.toml", "tools/b/Cargo.toml"];
-const HELPERS: [&str; 2] = ["0.1.109", "0.1.112"];
+const HELPERS: [&str; 2] = ["0.1.112", "0.1.116"];
 
 const GROUP: &str = "[[workspace_groups]]\nname = \"tools\"\nroots = [\"tools/a\", \"tools/b\"]\n";
 
@@ -165,8 +165,6 @@ fn setup_skipped(helper: &str, lib: &str) -> Result<bool, Box<dyn std::error::Er
 
 #[test]
 fn a_setup_waits_for_a_post_merge_compile_of_its_own_root_from_helper_0_1_112() -> TestResult {
-    assert!(!setup_skipped("0.1.109", "tools/b/Cargo.toml")?);
-    assert!(!setup_skipped("0.1.111", "tools/b/Cargo.toml")?);
     assert!(setup_skipped("0.1.112", "tools/b/Cargo.toml")?);
     assert!(!setup_skipped("0.1.112", "tools/a/Cargo.toml")?);
     Ok(())

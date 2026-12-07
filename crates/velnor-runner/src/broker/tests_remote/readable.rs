@@ -11,6 +11,7 @@ use velnor_cache_rules::Scope;
 use super::super::cache::{CacheOwner, owner_hash, scope_dir};
 use super::super::proto::{Request, Response};
 use super::super::tests::{Fixture, TAR, facts_of};
+use super::super::tests_entry::wait_until;
 use super::super::{TrustedFacts, mirror_path};
 use super::upstream::{Upstream, refs};
 use super::{Side, bounded, done, put};
@@ -104,5 +105,47 @@ fn a_fork_pull_request_gets_no_git_and_no_cache_directory() -> Result<()> {
     assert_eq!(fixture.broker.read_only_dirs()?, Vec::<PathBuf>::new());
     assert!(!mirror_path(&root, &fixture.facts)?.exists());
     assert!(!root.join("cache").exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fetch_through_the_broker_leases_the_mirror_until_the_connection_ends() -> Result<()> {
+    let upstream = Upstream::new()?;
+    let facts = upstream.facts()?;
+    let side = Side::remote(facts.clone()).await?;
+    let mut lease = mirror_path(&side.fixture.root(), &facts)?.into_os_string();
+    lease.push(".lease");
+    let response = bounded(
+        "the fetch",
+        side.store.request(Request::FetchMirror {
+            token: None,
+            all_refs: false,
+        }),
+    )
+    .await;
+    assert_eq!(response, done());
+    let probe = fs::OpenOptions::new().write(true).open(&lease)?;
+    assert!(
+        matches!(probe.try_lock(), Err(fs::TryLockError::WouldBlock)),
+        "the broker holds no lease for the job"
+    );
+    drop(side);
+    wait_until("the lease to end with the connection", || {
+        probe.try_lock().is_ok()
+    })
+    .await
+}
+
+#[tokio::test]
+async fn only_an_in_process_store_takes_the_mirror_lease_itself() -> Result<()> {
+    let absent =
+        std::env::temp_dir().join(format!("velnor-no-parent-{}/m.git", uuid::Uuid::new_v4()));
+    let remote = Side::remote(facts_of(super::super::tests::BRANCH)?).await?;
+    assert!(remote.store.lease(&absent).await?.is_none());
+    let local = Side::local(facts_of(super::super::tests::BRANCH)?)?;
+    assert!(local.store.lease(&absent).await.is_err());
+    let present = local.fixture.root().join("m.git");
+    fs::create_dir_all(local.fixture.root())?;
+    assert!(local.store.lease(&present).await?.is_some());
     Ok(())
 }

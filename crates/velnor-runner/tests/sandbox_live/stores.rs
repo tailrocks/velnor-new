@@ -32,7 +32,6 @@ fn a_job_reads_only_the_mirror_it_was_given_and_cannot_write_it() {
     assert!(sibling.contains("No such file or directory"), "{sibling}");
     let listing = succeeded(&sandbox.shell(&format!("ls {SERVER}/tailrocks")));
     assert_eq!(listing.trim(), "velnor-lab", "{listing}");
-    let _ = std::fs::remove_dir_all(SERVER);
 }
 
 #[test]
@@ -45,7 +44,6 @@ fn step_user_cannot_write_host_stores() {
     )));
     assert_eq!(log.matches("Read-only file system").count(), 3, "{log}");
     assert!(log.ends_with("wrote\n"), "{log}");
-    let _ = std::fs::remove_dir_all(SERVER);
 }
 
 #[test]
@@ -69,7 +67,6 @@ fn a_step_cannot_create_anything_under_var_lib_velnor() {
         "for d in $(find /var/lib/velnor -type d); do touch $d/velnor-probe 2>/dev/null && echo \"wrote $d\"; done; echo end",
     ));
     assert_eq!(log, "end\n");
-    let _ = std::fs::remove_dir_all(SERVER);
 }
 
 #[test]

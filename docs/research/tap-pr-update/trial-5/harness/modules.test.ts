@@ -20,6 +20,14 @@ describe("preflight and the trial before the first write", () => {
     expect(result.status).toBe("pass");
   });
 
+  test("a lab workflow without the negative-control case and the workflows token fails the preflight", async () => {
+    const stale = "settle_pr_read() { :; }\nread_pr_settled\nread_rest_settled\njq 'try fromjson catch {}'\nif [ attempt < 7 ]; then :; fi";
+    const { env } = fakeEnv(healthyLab([[tagIs(/^preflight\.workflow-tap-experiment$/), { stdout: stale }]]));
+    const result = await makeLab(env).preflight();
+    expect(result.status).toBe("fail");
+    expect(result.reasons).toContain("lab main tap-experiment.yml lacks a fix marker");
+  });
+
   for (const [name, answer] of [
     ["a failed read", { exit_code: 1, stdout: { message: "Server Error" } }],
     ["an error object read with exit 0", { exit_code: 0, stdout: { message: "Not Found" } }],

@@ -14,6 +14,7 @@ use super::connect::{ConnectError, ConnectRequest, connect_with_store, persist_r
 use super::connection_state::{connection_absence_record, connection_drain_marker};
 use super::marker::write_marker;
 
+mod job_authority_rotation;
 mod public_repository;
 mod rust_runner_options;
 
@@ -144,34 +145,6 @@ fn repeat_connect_with_the_same_job_authority_policy_stores_the_new_credential()
         Ok(())
     );
     assert_eq!(keychain.stored(), vec![b"token-2".to_vec()]);
-    assert_eq!(
-        std::fs::read_to_string(state.join("host.toml"))?,
-        configured
-    );
-    Ok(())
-}
-
-#[test]
-fn repeat_connect_with_a_different_job_authority_policy_is_rejected_without_storing_the_credential()
--> Result<(), Box<dyn std::error::Error>> {
-    let temp = tempfile::tempdir()?;
-    let state = temp.path().canonicalize()?;
-    let keychain = FakeKeychain::default();
-    assert_eq!(
-        connect(&keychain, &request(&state, None), "token-0"),
-        Ok(())
-    );
-    let first = policy_file(&state, "first.json", 1)?;
-    let second = policy_file(&state, "second.json", 2)?;
-    assert_eq!(
-        connect(&keychain, &request(&state, Some(&first)), "token-1"),
-        Ok(())
-    );
-    let configured = std::fs::read_to_string(state.join("host.toml"))?;
-
-    let rejected = connect(&keychain, &request(&state, Some(&second)), "token-2");
-    assert_eq!(rejected, Err(ConnectError::Config));
-    assert_eq!(keychain.stored(), vec![b"token-1".to_vec()]);
     assert_eq!(
         std::fs::read_to_string(state.join("host.toml"))?,
         configured

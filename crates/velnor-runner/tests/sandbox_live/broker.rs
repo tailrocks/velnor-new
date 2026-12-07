@@ -82,7 +82,7 @@ fn mirror_of_the_job() -> String {
                 "-name",
                 "42.git",
                 "-path",
-                "*velnor-lab*",
+                "*velnor-live-up*",
             ])
             .output(),
     );
@@ -97,25 +97,18 @@ fn actions_checkout_succeeds_through_the_broker() {
     let installed = install_runner("velnor-runner-broker-checkout");
     assert!(std::fs::write(JOB_PATH, job(&sha)).is_ok());
     let sandbox = Sandbox::new("broker-checkout").with_frames(b"jit", facts(&sha).as_bytes());
-    let output = sandbox.run(&[
-        &installed,
-        "exec",
-        "--job",
-        JOB_PATH,
-        "--workspace",
-        "/work/checkout",
-    ]);
+    let script = format!(
+        "\"$0\" exec --job {JOB_PATH} --workspace /work/checkout && cat /work/checkout/from-the-broker.txt"
+    );
+    let output = sandbox.run(&["/bin/sh", "-c", &script, &installed]);
     let _ = std::fs::remove_file(&installed);
     let _ = std::fs::remove_file(JOB_PATH);
     let log = text(&output);
     assert!(output.status.success(), "{log}");
     assert!(log.contains("job succeeded"), "{log}");
-    let checked_out = sandbox.work_dir().join("checkout/from-the-broker.txt");
-    assert_eq!(
-        std::fs::read_to_string(&checked_out).ok().as_deref(),
-        Some("brokered\n"),
-        "{}",
-        checked_out.display()
+    assert!(
+        String::from_utf8_lossy(&output.stdout).ends_with("brokered\n"),
+        "{log}"
     );
     assert!(cleanup(&sandbox).status.success());
     let mirror = mirror_of_the_job();
@@ -131,9 +124,10 @@ fn actions_checkout_succeeds_through_the_broker() {
     );
     let writes =
         Sandbox::new("broker-checkout-read-only").with_frames(b"jit", facts(&sha).as_bytes());
-    let log = text(&writes.shell(&format!(
+    let output = writes.shell(&format!(
         "touch {mirror}/velnor-probe 2>&1; touch /work/x && echo wrote"
-    )));
+    ));
+    let log = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(log.contains("Read-only file system"), "{log}");
     assert!(log.ends_with("wrote\n"), "{log}");
     assert!(cleanup(&writes).status.success());

@@ -85,7 +85,7 @@ fn assert_native_build(tree: &Node, platform: &str, runner: &str, triple: &str) 
         assert!(setup[0].1.get(key).is_none(), "{id}: {key}");
     }
     let command = run_of(build[0].1);
-    assert!(command.starts_with("cargo build "), "{id}: {command}");
+    assert!(command.contains("-- cargo build "), "{id}: {command}");
     assert!(
         command.contains(&format!("--target {triple} ")),
         "{id}: {command}"
@@ -136,7 +136,7 @@ fn a_macos_target_of_the_same_entry_builds_with_zigbuild_and_gets_no_script() ->
     assert_eq!(macos.get("runs-on").and_then(Node::text), Some("ubuntu-26.04"));
     assert_eq!(count(macos, SETUP), 0);
     let build = named(macos, "Build app for macos-arm64");
-    assert!(run_of(build[0].1).starts_with("cargo zigbuild "));
+    assert!(run_of(build[0].1).contains("-- cargo zigbuild "));
     Ok(())
 }
 

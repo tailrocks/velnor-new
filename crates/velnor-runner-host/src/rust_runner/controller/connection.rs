@@ -189,6 +189,9 @@ impl Live {
         self.queue = QueueAccess::of(&session, &admin)?;
         self.admin = admin;
         self.session = session;
+        if self.session_failures >= 2 {
+            self.poll_retry_at = Some(now + crate::launch::steady::RETRY);
+        }
         self.admin_due = now + self.renewal;
         Ok(())
     }

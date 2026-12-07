@@ -10,10 +10,11 @@ use sha2::{Digest, Sha256};
 
 use crate::cli::FetchAssetsArgs;
 use crate::error::CiError;
-use crate::github::{GitHub, GitHubWrite};
+use crate::github::GitHub;
 
-use super::fetch::{REVOKE_PATH, TOKEN_VARIABLE, api_client};
+use super::fetch::{TOKEN_VARIABLE, api_client};
 use super::release_assets_files::{Entry, Placement};
+use super::revocation::Revocation;
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_mins(30);
 const FORK_HINT: &str = "no token was created: a pull request from a fork gets none, and the cache did not hold the asset";
@@ -22,24 +23,16 @@ pub(super) fn fetch_assets(args: &FetchAssetsArgs) -> Result<String, CiError> {
     let token = std::env::var(TOKEN_VARIABLE)
         .ok()
         .filter(|token| !token.is_empty());
-    let client = token
-        .clone()
-        .map(|token| api_client(token, DOWNLOAD_TIMEOUT));
-    let outcome = run(
-        args,
-        client.as_ref().and_then(|client| client.as_ref().ok()),
-    );
-    let revocation = client.map_or(Ok(()), |client| {
-        client
-            .and_then(|github| github.delete(REVOKE_PATH))
-            .map_err(|e| {
-                e.context(
-                    "the release asset token could not be revoked; it expires within the hour",
-                )
-            })
-    });
+    let revocation = Revocation::new(
+        token
+            .clone()
+            .map(|token| api_client(token, DOWNLOAD_TIMEOUT)),
+        "the release asset token could not be revoked; it expires within the hour",
+    )?;
+    let outcome = run(args, revocation.client().as_deref());
+    let revoked = revocation.revoke();
     outcome?;
-    revocation?;
+    revoked?;
     Ok(if token.is_some() {
         "Downloaded the release assets, verified their digests and revoked the token\n".to_owned()
     } else {

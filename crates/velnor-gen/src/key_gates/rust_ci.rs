@@ -199,10 +199,12 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "public_sources.git", (0, 1, 111)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.app_id", (0, 1, 88)),
+    gate(RustCi, "private_sources.environment", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.private_key", (0, 1, 88)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.repositories", (0, 1, 88)),
+    gate(RustCi, "private_sources.signing_public_key", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.109 via 202c8c0ed6
     gate(RustCi, "release_assets", (0, 1, 109)),
     // helper-gate: first in tools-v0.1.109 via 202c8c0ed6
