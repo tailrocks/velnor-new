@@ -59,7 +59,7 @@ impl RootJobs<'_> {
                     if lane.packages.is_empty() || !crate::lane::pr_lane_packages(self.facts) {
                         Vec::new()
                     } else {
-                        crate::lane_cover::gated_packages(&member.root, &lane)
+                        crate::lane::cover::gated_packages(&member.root, &lane)
                     };
                 let mut steps = self.setup_on(&id, runner.unwrap_or(&self.facts.config.runner));
                 let mut tests: Vec<Step> = self

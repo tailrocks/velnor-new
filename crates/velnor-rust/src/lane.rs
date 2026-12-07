@@ -11,6 +11,8 @@ use velnor_model::{
 use crate::plan::{CHECKOUT_DEPTH, PLAN_DEPTH, RUST_JOB, head, job, mbx, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
 
+pub(crate) mod cover;
+
 pub(crate) const PLAN_JOB: JobId = JobId::from_static("rust-plan");
 pub(crate) const POLICY_JOB: JobId = JobId::from_static("policy");
 // helper-gate: first in tools-v0.1.110 via 9c258dd24a
