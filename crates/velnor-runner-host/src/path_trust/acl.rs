@@ -163,7 +163,7 @@ mod tests {
     fn a_plus_in_the_mode_column_alone_is_an_acl_that_grants_no_write() {
         let marked = "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /x\n";
         let entries = parse(marked).expect("parse");
-        assert!(entries.is_empty());
+        assert_eq!(entries, Vec::new());
         assert!(!allows_writing(&entries));
         assert!(has_any_acl(marked));
     }
