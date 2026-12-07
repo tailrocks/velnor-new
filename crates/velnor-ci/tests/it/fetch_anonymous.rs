@@ -74,11 +74,21 @@ fn fetch_anonymous_a_git_dependency_and_a_registry_crate_in_the_home_fetch_with_
     ] {
         assert!(environment.contains(wanted), "{wanted}\n{environment}");
     }
-    for forbidden in ["extraheader", "insteadOf", "AUTHORIZATION", "RUSTC="] {
+    for forbidden in ["extraheader", "insteadOf", "AUTHORIZATION"] {
         assert!(
             !environment.contains(forbidden),
             "{forbidden}\n{environment}"
         );
+    }
+    for wanted in [
+        "RUSTC=rustc",
+        "CARGO_BUILD_RUSTC=rustc",
+        "RUSTC_WRAPPER=\n",
+        "RUSTC_WORKSPACE_WRAPPER=\n",
+        "CARGO_BUILD_RUSTC_WRAPPER=\n",
+        "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER=\n",
+    ] {
+        assert!(environment.contains(wanted), "{wanted}\n{environment}");
     }
     assert!(
         api.requests.lock().map_err(|e| e.to_string())?.is_empty(),
