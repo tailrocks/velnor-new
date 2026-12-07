@@ -136,7 +136,7 @@ fn a_provenance_job_uses_only_download_artifact_and_attest() -> TestResult {
 }
 
 #[test]
-fn a_download_in_a_provenance_job_takes_a_plain_path_and_four_plain_inputs() -> TestResult {
+fn a_download_in_a_provenance_job_takes_an_exact_name_and_a_plain_path_only() -> TestResult {
     let refused = [
         "{ name = \"assets\", path = \"../../_actions/actions/attest/x/dist\" }",
         "{ name = \"assets\", path = \"/tmp/dist\" }",
@@ -149,14 +149,20 @@ fn a_download_in_a_provenance_job_takes_a_plain_path_and_four_plain_inputs() -> 
         "{ name = \"assets\", path = \"dist/${{ github.run_id }}\" }",
         "{ name = \"as\\u0085sets\", path = \"dist\" }",
         "{ name = \"assets\", path = \"dist\", skip-decompress = \"true\" }",
+        "{ pattern = \"assets-*\", merge-multiple = \"true\", path = \"dist\" }",
+        "{ pattern = \"assets-*\", path = \"dist\" }",
+        "{ name = \"assets\", merge-multiple = \"true\", path = \"dist\" }",
+        "{ name = \"assets\", merge-multiple = \"false\", path = \"dist\" }",
+        "{ name = \"assets\", pattern = \"assets-*\", path = \"dist\" }",
+        "{ name = \"assets\" }",
+        "{ path = \"dist\" }",
     ];
     for with in refused {
         refused_with_both_scopes(&download(with))?;
     }
     let accepted = [
-        "{ name = \"assets\" }",
+        "{ name = \"assets\", path = \"dist\" }",
         "{ name = \"assets\", path = \"dist/out_1.2-x\" }",
-        "{ pattern = \"assets-*\", merge-multiple = \"true\", path = \"dist\" }",
     ];
     for with in accepted {
         rendered(&single_job(
