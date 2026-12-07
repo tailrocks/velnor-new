@@ -106,11 +106,9 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
     let Some(sources) = facts.config.private_sources.as_ref() else {
         return Ok(());
     };
-    if sources.handoff().is_some()
-        && let Some(label) = self_hosted_producer_label(facts)
-    {
+    if sources.handoff().is_some() && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64) {
         return Err(GenerateError::PrivateSources(
-            PrivateSourcesRefusal::ProducerNotHosted(label),
+            PrivateSourcesRefusal::ProducerNotHosted(RUNNER_X64.to_owned()),
         ));
     }
     if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {
@@ -129,31 +127,6 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
         )),
         _ => Ok(()),
     }
-}
-
-fn self_hosted_producer_label(facts: &RepoFacts) -> Option<String> {
-    let config = &facts.config;
-    let mut labels: Vec<&RunnerLabel> = vec![&config.runner];
-    labels.extend(config.crates_mirror.iter().map(|mirror| &mirror.runner));
-    labels.extend(
-        config
-            .test_groups
-            .iter()
-            .filter_map(|group| group.runner.as_ref()),
-    );
-    labels.extend(
-        config
-            .test_lanes
-            .iter()
-            .filter_map(|lane| Some(&lane.job.parallel()?.runner.as_ref()?.label)),
-    );
-    labels
-        .into_iter()
-        .find(|label| {
-            label.as_str().eq_ignore_ascii_case(RUNNER_X64)
-                && !config.hosted_runners.contains(label)
-        })
-        .map(ToString::to_string)
 }
 
 fn require_generator_digests(

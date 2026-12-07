@@ -88,3 +88,30 @@ fn fixed(
         Some(label) => resolve(&format!("job {id}"), label, declared),
     }
 }
+
+impl crate::plan::WorkflowsPlan {
+    /// The labels that `workflows.toml` declares self-hosted, on a workflow, a job, a matrix
+    /// axis or a `scale_set_runner` case.
+    #[must_use]
+    pub fn self_hosted_labels(&self) -> Vec<&str> {
+        let mut labels = Vec::new();
+        for workflow in &self.workflows {
+            if !workflow.hosted {
+                labels.push(workflow.runner.as_str());
+            }
+            for job in &workflow.jobs {
+                if let (Some(runner), false) = (job.runner.as_deref(), job.hosted) {
+                    labels.push(runner);
+                }
+                labels.extend(
+                    job.matrix_runner
+                        .iter()
+                        .flat_map(|matrix| &matrix.labels)
+                        .filter(|(_, hosted)| !hosted)
+                        .map(|(label, _)| label.as_str()),
+                );
+            }
+        }
+        labels
+    }
+}

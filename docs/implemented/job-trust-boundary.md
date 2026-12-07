@@ -443,10 +443,12 @@ by this decision.
 `private-sources` runs only on an ephemeral runner. Generation puts it on the
 GitHub-hosted label `ubuntu-26.04` and refuses the hand-off when `rust-ci.toml`
 declares that label self-hosted (`hosted = false`, on `runner`, the crates
-mirror, a test group or a lane), because a process an earlier job left running
-could read the App key. It cannot see what a host maps the label to: on a
-GitHub Enterprise Server host, or where an administrator routes the label to a
-self-hosted pool without declaring it, the precondition is not checked. It
+mirror, a test group or a lane), or `workflows.toml` does (a workflow or job
+runner, a `runner_labels` entry or a `scale_set_runner`), because a process an
+earlier job left running could read the App key. It cannot see what a host maps
+the label to: on a GitHub Enterprise Server host, or where an administrator
+routes the label to a self-hosted pool without declaring it anywhere, the
+precondition is not checked. It
 also refuses `[private_sources]` together with a `trusted_runner`: remove that refusal only
 with an issue that shows `private-sources` must run there. These shared-host
 preconditions apply only to `private-sources`; the compiling jobs run on
