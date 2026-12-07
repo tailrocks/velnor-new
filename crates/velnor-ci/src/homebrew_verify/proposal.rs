@@ -12,7 +12,7 @@ const PROPOSAL_PREFIX: &str = "velnor/formula/";
 
 #[derive(Deserialize)]
 struct Event {
-    pull_request: Option<PullRequest>,
+    pull_request: PullRequest,
 }
 
 #[derive(Deserialize)]
@@ -51,22 +51,26 @@ pub fn same_repository_head(
     repository: &str,
 ) -> Result<Option<PullRequestEvent>, HomebrewVerifyError> {
     let event: Event = serde_json::from_str(event).map_err(|_| {
-        HomebrewVerifyError::Malformed("GITHUB_EVENT_PATH is not a JSON event".to_owned())
+        HomebrewVerifyError::Malformed(
+            "GITHUB_EVENT_PATH is not a pull request event with base.sha and head.sha".to_owned(),
+        )
     })?;
-    Ok(event
-        .pull_request
-        .map(|request| (request.head, request.base))
-        .map(|(head, base)| {
-            let same_repository = head.repo
-                .as_ref()
-                .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository));
-            (head, base, same_repository)
-        })
-        .map(|(head, base, same_repository)| PullRequestEvent {
-            head_ref: same_repository.then_some(head.name),
-            base_sha: base.sha,
-            head_sha: head.sha,
-        }))
+    let request = event.pull_request;
+    if request.base.sha.is_empty() || request.head.sha.is_empty() {
+        return Err(HomebrewVerifyError::Malformed(
+            "pull request event is missing its base.sha or head.sha".to_owned(),
+        ));
+    }
+    let PullRequest { head, base } = request;
+    let same_repository = head
+        .repo
+        .as_ref()
+        .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository));
+    Ok(Some(PullRequestEvent {
+        head_ref: same_repository.then_some(head.name),
+        base_sha: base.sha,
+        head_sha: head.sha,
+    }))
 }
 
 pub fn check_proposal(
@@ -92,5 +96,16 @@ pub fn check_proposal(
             Ok(())
         }
         _ => Err(scope()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_repository_head;
+
+    #[test]
+    fn refuses_event_without_pull_request() {
+        assert!(same_repository_head(r#"{"action":"opened"}"#, "owner/repo").is_err());
+        assert!(same_repository_head(r#"{"pull_request":null}"#, "owner/repo").is_err());
     }
 }

@@ -12,6 +12,14 @@ const HEAD: &str = "HEAD";
 const MERGE_PARENT: &str = "HEAD^2";
 const LISTING_LIMIT: usize = 64 << 20;
 
+fn matches_sha(actual: &str, expected: &str) -> bool {
+    let actual = actual.to_ascii_lowercase();
+    let expected = expected.to_ascii_lowercase();
+    (expected.len() == 40 || expected.len() == 64)
+        && expected.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && actual == expected
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Side {
     Base,
@@ -52,7 +60,7 @@ impl Snapshot {
             {
                 let actual = snapshot.git(&["rev-parse", "--verify", "--quiet", revision])?;
                 let actual = String::from_utf8_lossy(&actual).trim().to_owned();
-                if actual != expected {
+                if !matches_sha(&actual, expected) {
                     return Err(CiError::new(format!(
                         "pull request {side} SHA does not match the checkout {revision}"
                     )));
@@ -147,5 +155,24 @@ impl Snapshot {
             )));
         }
         self.git(&["show", &object]).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_sha;
+
+    #[test]
+    fn accepts_an_uppercase_matching_sha() {
+        let actual = "a".repeat(40);
+        let expected = "A".repeat(40);
+        assert!(matches_sha(&actual, &expected));
+    }
+
+    #[test]
+    fn refuses_a_non_hex_sha() {
+        let actual = "a".repeat(40);
+        let expected = format!("{}g", "a".repeat(39));
+        assert!(!matches_sha(&actual, &expected));
     }
 }
