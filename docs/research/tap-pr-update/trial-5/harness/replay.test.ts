@@ -113,7 +113,7 @@ describe("replay of the trial-4 code-owner controls (raw/owned.json)", () => {
   });
 
   test("the negative control produced no pull request because its push exited 128", () => {
-    expect(predicates.neg_git_steps_succeeded!.value).toBe(false);
+    expect(predicates.neg_dispatch_succeeded!.value).toBe(false);
     expect(predicates.neg_pull_request_created!.value).toBe(false);
     expect(owned.find((cmd) => cmd.tag === "neg.push")!.exit_code).toBe(128);
   });
