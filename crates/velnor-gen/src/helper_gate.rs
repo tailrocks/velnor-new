@@ -4,8 +4,8 @@
 use velnor_model::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
     HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
-    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts,
-    RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
+    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64,
+    RepoFacts, RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
@@ -106,6 +106,13 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
     let Some(sources) = facts.config.private_sources.as_ref() else {
         return Ok(());
     };
+    if sources.handoff().is_some()
+        && let Some(label) = self_hosted_producer_label(facts)
+    {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::ProducerNotHosted(label),
+        ));
+    }
     if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {
         return Err(GenerateError::PrivateSources(
             PrivateSourcesRefusal::CratesMirror,
@@ -122,6 +129,31 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
         )),
         _ => Ok(()),
     }
+}
+
+fn self_hosted_producer_label(facts: &RepoFacts) -> Option<String> {
+    let config = &facts.config;
+    let mut labels: Vec<&RunnerLabel> = vec![&config.runner];
+    labels.extend(config.crates_mirror.iter().map(|mirror| &mirror.runner));
+    labels.extend(
+        config
+            .test_groups
+            .iter()
+            .filter_map(|group| group.runner.as_ref()),
+    );
+    labels.extend(
+        config
+            .test_lanes
+            .iter()
+            .filter_map(|lane| Some(&lane.job.parallel()?.runner.as_ref()?.label)),
+    );
+    labels
+        .into_iter()
+        .find(|label| {
+            label.as_str().eq_ignore_ascii_case(RUNNER_X64)
+                && !config.hosted_runners.contains(label)
+        })
+        .map(ToString::to_string)
 }
 
 fn require_generator_digests(

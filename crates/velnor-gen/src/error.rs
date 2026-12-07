@@ -111,6 +111,7 @@ pub enum PrivateSourcesRefusal {
     TrustedRunner,
     CratesMirror,
     DuplicateJobName(String),
+    ProducerNotHosted(String),
 }
 
 impl fmt::Display for PrivateSourcesRefusal {
@@ -123,6 +124,10 @@ impl fmt::Display for PrivateSourcesRefusal {
             Self::DuplicateJobName(name) => write!(
                 f,
                 "two jobs that compile private sources can be named `{name}` in one run: the sealed hand-off finds each job by its name, so give them different names"
+            ),
+            Self::ProducerNotHosted(label) => write!(
+                f,
+                "the private-sources job runs on the GitHub-hosted label {label}, but rust-ci.toml declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, or declare it `hosted = true`"
             ),
             Self::CratesMirror => f.write_str(
                 "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",
