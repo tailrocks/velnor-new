@@ -3,13 +3,13 @@
 
 use super::{HANDOFF_SECTION, PRODUCER, runs, steps};
 use crate::facts::TestResult;
-use crate::generated_check_source::{FIRST, FROM_SOURCE, locked};
+use crate::generated_check_source::{FROM_SOURCE, locked};
 use crate::pipeline::workflow;
 use crate::yaml_tree::document;
 
 #[test]
 fn generated_check_private_fetch_stages_an_empty_cargo_home() -> TestResult {
-    let repo = locked(&format!("{HANDOFF_SECTION}{FROM_SOURCE}"), FIRST)?;
+    let repo = locked(&format!("{HANDOFF_SECTION}{FROM_SOURCE}"), "0.1.125")?;
     let tree = document(&workflow(&repo)?)?;
     let producer = &tree["jobs"][PRODUCER];
     let stage = steps(producer)

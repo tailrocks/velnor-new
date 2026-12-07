@@ -290,11 +290,12 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
                     .find(|arguments| arguments[0] == "--job-key")
                     .map(|arguments| arguments[1])
                     .ok_or("sources stage has no --job-key")?;
-                let expects_empty = !tree["jobs"][job_key]["steps"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .any(|step| runs(step, "sources open"));
+                let expects_empty = !steps(&tree["jobs"][job_key]).iter().any(|step| {
+                    step["id"].as_str().is_some_and(|id| id.starts_with("sources_"))
+                        && step["uses"]
+                            .as_str()
+                            .is_some_and(|uses| uses.starts_with("actions/cache/restore@"))
+                });
                 assert_eq!(
                     arguments.iter().filter(|arg| **arg == "--empty").count(),
                     usize::from(expects_empty),
