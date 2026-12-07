@@ -129,9 +129,6 @@ struct Generated {
     writers: BTreeSet<String>,
 }
 
-/// The generated workflows of one sample: its committed expected files, which
-/// `every_sample_repository_renders_exactly_its_expected_files` pins byte for byte to the
-/// generator's output, or a fresh render while `UPDATE_GOLDENS=1` rewrites them.
 fn sample_workflows(
     sample: &Path,
     updating: bool,
