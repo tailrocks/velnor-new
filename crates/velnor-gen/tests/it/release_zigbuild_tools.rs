@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::release_fixture::{APP, release_view, steps};
+use crate::release_fixture::{APP, INSTALL_STEP, executed, release_view, steps};
 use crate::yaml_tree::{Node, parse};
 use std::error::Error;
 use velnor_gen::{GenerateError, expected_files};
@@ -53,35 +53,41 @@ fn workflow(view: &RepoView) -> Result<Node, Box<dyn Error>> {
     )?)
 }
 
-fn build(tree: &Node, id: &str, command: &str, args: Option<&str>) -> TestResult {
+pub(super) const RUST: &str = "'rust@1.99.1'";
+pub(super) const RUST_ZIG: &str =
+    "'rust@1.99.1' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1'";
+
+fn build(tree: &Node, id: &str, command: &str, requests: &str) -> TestResult {
     let job = tree.at(&["jobs", id]).ok_or("missing job")?;
     let steps = steps(job);
-    let install = steps
+    let binary = steps
         .iter()
         .position(|s| {
-            s.get("name")
+            s.get("uses")
                 .and_then(Node::text)
-                .is_some_and(|n| n.starts_with("Install "))
-                && s.get("uses")
-                    .and_then(Node::text)
-                    .is_some_and(|u| u.starts_with("jdx/mise-action@"))
+                .is_some_and(|u| u.starts_with("jdx/mise-action@"))
         })
+        .ok_or("missing mise")?;
+    assert_eq!(
+        steps[binary].at(&["with", "install"]).and_then(Node::text),
+        Some("false")
+    );
+    assert_eq!(
+        steps[binary]
+            .at(&["with", "working_directory"])
+            .and_then(Node::text),
+        Some("${{ runner.temp }}")
+    );
+    let run_of = |s: &Node| s.get("run").and_then(Node::text).map(str::to_owned);
+    let install = steps
+        .iter()
+        .position(|s| run_of(s) == Some(INSTALL_STEP.to_owned()))
         .ok_or("missing install")?;
     let compile = steps
         .iter()
-        .position(|s| {
-            s.get("run")
-                .and_then(Node::text)
-                .is_some_and(|r| r.starts_with(command))
-        })
+        .position(|s| run_of(s).is_some_and(|r| r.starts_with(&executed(requests, command))))
         .ok_or("missing compile")?;
-    assert!(install < compile);
-    assert_eq!(
-        steps[install]
-            .at(&["with", "install_args"])
-            .and_then(Node::text),
-        args
-    );
+    assert!(binary < install && install < compile);
     Ok(())
 }
 
@@ -89,7 +95,7 @@ fn build(tree: &Node, id: &str, command: &str, args: Option<&str>) -> TestResult
 fn musl_installs_all_tools_before_zigbuild_on_both_runners() -> TestResult {
     let tree = workflow(&fixture(BOTH)?)?;
     for id in ["build-app-linux-x64", "build-app-linux-arm64"] {
-        build(&tree, id, "cargo zigbuild ", None)?;
+        build(&tree, id, "cargo zigbuild ", RUST_ZIG)?;
     }
     Ok(())
 }
@@ -125,7 +131,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
     change(
         &mut view,
         "mise.lock",
-        "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n",
+        "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz\"\nchecksum = \"sha256:5555555555555555555555555555555555555555555555555555555555555555\"\n",
         "",
     )?;
     assert!(matches!(
@@ -145,7 +151,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
     change(
         &mut view,
         "mise.lock",
-        "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n",
+        "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz\"\nchecksum = \"sha256:5555555555555555555555555555555555555555555555555555555555555555\"\n",
         "",
     )?;
     assert!(matches!(
@@ -165,7 +171,7 @@ fn gnu_without_zig_pins_installs_rust_and_builds_natively() -> TestResult {
     change(&mut view, "mise.toml", CARGO_ZIG, "")?;
     let tree = workflow(&view)?;
     for id in ["build-app-linux-x64", "build-app-linux-arm64"] {
-        build(&tree, id, "cargo build ", Some("rust"))?;
+        build(&tree, id, "cargo build ", RUST)?;
     }
     assert!(!format!("{tree:?}").contains("cargo zigbuild"));
     Ok(())
@@ -216,7 +222,7 @@ fn unrelated_tool_requires_arm_lock_unless_restricted_to_x64() -> TestResult {
     Ok(())
 }
 
-const ZIG_ARM: &str = "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n";
+const ZIG_ARM: &str = "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz\"\nchecksum = \"sha256:5555555555555555555555555555555555555555555555555555555555555555\"\n";
 const EXTRA: &str = "additional_artifacts = [{ url = \"https://example.invalid/extra\" }]\n";
 
 fn zig_arm_refused(view: &RepoView) -> bool {
@@ -234,16 +240,16 @@ fn a_defective_arm_lock_row_is_refused_until_repaired() -> TestResult {
     let defects = [
         (
             "no url",
-            "[tools.zig.\"platforms.linux-arm64\"]\nchecksum = \"sha256:abcd\"\n".to_owned(),
+            "[tools.zig.\"platforms.linux-arm64\"]\nchecksum = \"sha256:5555555555555555555555555555555555555555555555555555555555555555\"\n".to_owned(),
         ),
         (
             "no checksum",
-            "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\n"
+            "[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://ziglang.org/download/0.17.1/zig-aarch64-linux-0.17.1.tar.xz\"\n"
                 .to_owned(),
         ),
         (
             "malformed checksum",
-            ZIG_ARM.replace("sha256:abcd", "invalid"),
+            ZIG_ARM.replace("sha256:5555555555555555555555555555555555555555555555555555555555555555", "invalid"),
         ),
         ("unchecked additional artifact", format!("{ZIG_ARM}{EXTRA}")),
     ];
@@ -284,7 +290,7 @@ fn a_disabled_lockfile_is_refused_until_the_setting_is_removed() -> TestResult {
     Ok(())
 }
 
-const ZIG_ROWS: &str = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n\n";
+const ZIG_ROWS: &str = "[tools.zig.\"platforms.linux-x64\"]\nurl = \"https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz\"\nchecksum = \"sha256:4444444444444444444444444444444444444444444444444444444444444444\"\n\n[tools.zig.\"platforms.linux-arm64\"]\nurl = \"https://ziglang.org/download/0.16.0/zig-aarch64-linux-0.16.0.tar.xz\"\nchecksum = \"sha256:5555555555555555555555555555555555555555555555555555555555555555\"\n\n";
 
 const MACOS: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"macos-arm64\"]\n";
 
@@ -295,8 +301,14 @@ fn macos_fixture(config: &str) -> Result<RepoView, Box<dyn Error>> {
 }
 
 fn zig_row(platform: &str) -> String {
+    let (arch, digit) = if platform == "linux-x64" {
+        ("x86_64", "4")
+    } else {
+        ("aarch64", "5")
+    };
     format!(
-        "[tools.zig.\"platforms.{platform}\"]\nurl = \"https://example.invalid/tool\"\nchecksum = \"sha256:abcd\"\n"
+        "[tools.zig.\"platforms.{platform}\"]\nurl = \"https://ziglang.org/download/0.17.1/zig-{arch}-linux-0.17.1.tar.xz\"\nchecksum = \"sha256:{}\"\n",
+        digit.repeat(64)
     )
 }
 
@@ -310,7 +322,7 @@ fn a_macos_target_built_on_ubuntu_needs_the_x64_zig_row() -> TestResult {
     let mut view = macos_fixture(MACOS)?;
     change(&mut view, "mise.lock", &zig_row("linux-arm64"), "")?;
     let tree = workflow(&view)?;
-    build(&tree, "build-app-macos-arm64", "cargo zigbuild ", None)?;
+    build(&tree, "build-app-macos-arm64", "cargo zigbuild ", RUST_ZIG)?;
     Ok(())
 }
 
@@ -322,8 +334,8 @@ fn a_native_macos_entry_with_a_gnu_linux_platform_needs_no_zig_pins() -> TestRes
     change(&mut view, "mise.toml", ZIG, "")?;
     change(&mut view, "mise.toml", CARGO_ZIG, "")?;
     let tree = workflow(&view)?;
-    build(&tree, "build-app-macos-arm64", "cargo build ", Some("rust"))?;
-    build(&tree, "build-app-linux-x64", "cargo build ", Some("rust"))?;
+    build(&tree, "build-app-macos-arm64", "cargo build ", RUST)?;
+    build(&tree, "build-app-linux-x64", "cargo build ", RUST)?;
     assert!(!format!("{tree:?}").contains("cargo zigbuild"));
     Ok(())
 }
@@ -361,5 +373,6 @@ fn a_locked_row_equal_to_none_of_the_exact_requests_is_refused() -> TestResult {
 }
 
 mod exact;
+mod os_filters;
 mod selected;
 mod top_level;

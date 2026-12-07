@@ -203,6 +203,7 @@ mod native_mise_admission;
 mod native_mise_ancestors;
 mod native_mise_attack;
 mod native_mise_defaults;
+mod native_mise_executable_only;
 mod native_mise_homes;
 mod native_mise_include;
 mod native_mise_inputs;
