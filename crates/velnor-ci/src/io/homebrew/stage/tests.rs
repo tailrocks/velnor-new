@@ -3,11 +3,11 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::{open_directory, write_record_at};
+use super::{FILE_MODE, open_directory, write_record_at};
 
 static NEXT_TEMP_DIRECTORY: AtomicU64 = AtomicU64::new(0);
 
@@ -52,6 +52,13 @@ fn writing_uses_the_open_parent_after_its_path_is_replaced_with_a_symlink()
     assert_eq!(
         fs::read_to_string(held_directory.join("record.json"))?,
         "verified\n"
+    );
+    assert_eq!(
+        fs::metadata(held_directory.join("record.json"))?
+            .permissions()
+            .mode()
+            & 0o777,
+        FILE_MODE
     );
     assert!(!outside_directory.join("record.json").exists());
     fs::remove_dir_all(root)?;
