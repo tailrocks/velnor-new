@@ -95,6 +95,19 @@ impl Upstream {
         .expect("facts")
     }
 
+    fn pull_request_facts(&self, number: u64, sha: &str) -> TrustedFacts {
+        TrustedFacts::parse(
+            format!(
+                r#"{{"repository_id": 1, "repository": "tailrocks/velnor-new",
+"server_url": "file://{}", "default_branch": "main", "sha": "{sha}", "run_id": 1,
+"run_attempt": 1, "event_name": "pull_request", "event": {{"kind": "pull_request", "number": {number}, "base_branch": "main", "head": "same_repository"}}}}"#,
+                self.root.join("up").display()
+            )
+            .as_bytes(),
+        )
+        .expect("facts")
+    }
+
     fn store(&self) -> PathBuf {
         self.root.join("store")
     }
@@ -128,6 +141,75 @@ async fn fetch(
         panic!("{:?}", reply.response);
     };
     (mirror, notices)
+}
+
+async fn fetch_pull_request(upstream: &Upstream, number: u64, sha: &str) -> PathBuf {
+    let facts = upstream.pull_request_facts(number, sha);
+    let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
+    let broker = Broker::new(facts, upstream.store()).with_mirror_limits(EAGER);
+    let reply = broker
+        .handle(
+            &mut None,
+            Request::FetchMirror {
+                token: None,
+                all_refs: false,
+            },
+        )
+        .await;
+    let Response::Done { .. } = reply.response else {
+        panic!("{:?}", reply.response);
+    };
+    mirror
+}
+
+#[tokio::test]
+async fn earlier_pull_request_refs_do_not_accumulate_in_the_mirror() {
+    let upstream = Upstream::new("pullrefs");
+    let mut mirror = PathBuf::new();
+    for number in 1..=3 {
+        let sha = upstream.commit_blob(&format!("pull-{number}"), number as usize);
+        git(
+            &upstream.work(),
+            &[
+                "push",
+                "-q",
+                "origin",
+                &format!("{sha}:refs/pull/{number}/merge"),
+            ],
+        );
+        mirror = fetch_pull_request(&upstream, number, &sha).await;
+    }
+    let refs = git(
+        &mirror,
+        &[
+            "--git-dir",
+            ".",
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/pull",
+        ],
+    );
+    assert_eq!(refs, "refs/pull/3/merge");
+}
+
+#[tokio::test]
+async fn earlier_sha_refs_do_not_accumulate_in_the_mirror() {
+    let upstream = Upstream::new("sharefs");
+    let first = upstream.commit_blob("reachable-one", 1);
+    let (mirror, _) = fetch(&upstream, "missing-one", &first, EAGER).await;
+    let second = upstream.commit_blob("reachable-two", 2);
+    let (mirror, _) = fetch(&upstream, "missing-two", &second, EAGER).await;
+    let refs = git(
+        &mirror,
+        &[
+            "--git-dir",
+            ".",
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/velnor/sha",
+        ],
+    );
+    assert_eq!(refs, format!("refs/velnor/sha/{second}"));
 }
 
 fn plant(mirror: &Path) -> String {

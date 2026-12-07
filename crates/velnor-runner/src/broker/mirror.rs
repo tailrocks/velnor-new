@@ -16,7 +16,7 @@ use super::git::{HELD_LOCK, fetch_env, git, git_args, has_commit, has_tree};
 use super::location::mirror_path;
 use super::proto::{FailedStep, Window};
 use super::repair::{Scan, drop_broken_refs, holds_commit, quarantine_corrupt};
-use super::transfer::{Transfer, fetch_wanted};
+use super::transfer::{Transfer, fetch_wanted, prune_job_refs};
 use super::within;
 
 mod dirty;
@@ -196,6 +196,7 @@ async fn fetch_locked(
     let sha = facts.sha.as_str();
     refs::tidy(mirror, &held).await?;
     let notices = drop_broken_refs(mirror).await?;
+    prune_job_refs(mirror, facts).await?;
     if !all_refs && has_tree(mirror, sha).await {
         return Ok(notices);
     }

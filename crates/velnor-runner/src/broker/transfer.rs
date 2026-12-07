@@ -4,17 +4,48 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use tokio::io::AsyncReadExt;
 
 use super::facts::{CommitId, TrustedFacts};
-use super::git::{git, git_args, has_tree, output};
+use super::git::{git, git_args, has_tree, output, update};
+use super::repair::refs;
 use super::trusted::TrustedRef;
 
 #[derive(Clone, Copy)]
 pub(super) enum Transfer {
     Incremental,
     Refetch,
+}
+
+pub(super) async fn prune_job_refs(mirror: &Path, facts: &TrustedFacts) -> Result<()> {
+    let mut keep = vec![facts.git_ref()];
+    if let Some((_, destination)) = facts
+        .sha_refspec()
+        .as_deref()
+        .and_then(|spec| spec.rsplit_once(':'))
+    {
+        keep.push(destination.to_owned());
+    }
+    let deletions = refs(mirror)
+        .await?
+        .into_iter()
+        .map(|(_, name)| name)
+        .filter(|name| {
+            (name.starts_with("refs/pull/") || name.starts_with("refs/velnor/sha/"))
+                && !keep.contains(name)
+        })
+        .map(|name| format!("delete {name}\n"))
+        .collect::<String>();
+    if deletions.is_empty() {
+        return Ok(());
+    }
+    let args = git_args(Some(mirror), &["update-ref", "--stdin"]);
+    let deleted = update(&args, &deletions).await?;
+    if !deleted.succeeded {
+        bail!("git update-ref: {}", deleted.stderr);
+    }
+    Ok(())
 }
 
 pub(super) async fn fetch_wanted(
