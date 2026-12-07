@@ -55,6 +55,12 @@ impl RootJobs<'_> {
                 let timeout = lane.timeout_minutes;
                 let quick = lane.commands.iter().any(CargoCommand::is_compile_check);
                 let runner = lane.job.runner.as_ref().map(|runner| &runner.label);
+                let gated =
+                    if lane.packages.is_empty() || !crate::lane::pr_lane_packages(self.facts) {
+                        Vec::new()
+                    } else {
+                        crate::lane::cover::gated_packages(&member.root, &lane)
+                    };
                 let mut steps = self.setup_on(&id, runner.unwrap_or(&self.facts.config.runner));
                 let mut tests: Vec<Step> = self
                     .cargo(member, lane.commands)
@@ -74,6 +80,9 @@ impl RootJobs<'_> {
                         job.pr = crate::plan::quick(self.facts);
                     }
                     job.build_record = BuildRecord::TestsAndLanes;
+                }
+                if !gated.is_empty() {
+                    job.gate = self.lane.job_of_packages(&gated).or(job.gate);
                 }
                 if let Some(minutes) = timeout {
                     job.timeout_minutes = minutes;
