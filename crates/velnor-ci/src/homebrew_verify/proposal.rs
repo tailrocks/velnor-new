@@ -41,6 +41,13 @@ pub struct PullRequestEvent {
     pub head_sha: String,
 }
 
+fn valid_event_sha(sha: &str) -> bool {
+    sha.len() == 40
+        && sha
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
 #[derive(Deserialize)]
 struct HeadRepo {
     full_name: String,
@@ -56,10 +63,15 @@ pub fn same_repository_head(
         )
     })?;
     let request = event.pull_request;
-    if request.base.sha.is_empty() || request.head.sha.is_empty() {
-        return Err(HomebrewVerifyError::Malformed(
-            "pull request event is missing its base.sha or head.sha".to_owned(),
-        ));
+    for (name, sha) in [
+        ("base.sha", &request.base.sha),
+        ("head.sha", &request.head.sha),
+    ] {
+        if !valid_event_sha(sha) {
+            return Err(HomebrewVerifyError::Malformed(format!(
+                "pull request event has malformed {name}"
+            )));
+        }
     }
     let PullRequest { head, base } = request;
     let same_repository = head
