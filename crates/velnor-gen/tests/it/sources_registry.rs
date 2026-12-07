@@ -121,3 +121,23 @@ fn below_the_helper_that_parses_the_direct_key_a_bypassing_lane_restores_no_sour
     assert!(!caches.contains("\"sources\""), "{caches}");
     Ok(())
 }
+
+#[test]
+fn below_the_helper_a_root_job_on_a_runner_that_bypasses_the_mirror_restores_no_sources_entry()
+-> TestResult {
+    let config = "runner = 'ubuntu-26.04'\nhosted = true\n[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
+    let jobs = jobs(config, BELOW_HELPER)?;
+    let root = &jobs["rust-root"];
+    for name in [
+        "Hash the sources lockfiles",
+        "Restore the sources cache",
+        "Save the sources cache",
+        "Fetch the sources of every root",
+    ] {
+        assert!(step(root, name).is_none(), "{name}");
+    }
+    assert!(!root.to_string().contains("sources_root"), "{root}");
+    let direct = self::jobs(config, DIRECT_HELPER)?;
+    assert!(restored_key(&direct["rust-root"])?.contains("-all.roots.direct-"));
+    Ok(())
+}
