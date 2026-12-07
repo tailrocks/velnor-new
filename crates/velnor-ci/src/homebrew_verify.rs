@@ -99,7 +99,10 @@ impl Classification {
         for (name, kind) in &self.formulas {
             let path = format!("{FORMULA_DIRECTORY}/{name}.rb");
             if *kind != ChangeKind::Deleted
-                && !matches!(tree.get(&path), Some(EntryKind::File | EntryKind::Executable))
+                && !matches!(
+                    tree.get(&path),
+                    Some(EntryKind::File | EntryKind::Executable)
+                )
             {
                 return Err(HomebrewVerifyError::NotRegularFile { path });
             }

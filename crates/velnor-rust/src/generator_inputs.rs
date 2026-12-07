@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    CheckConfigurations, DependencyKind, InputKey, MemberDependency, PackageName, RepoFacts,
-    RepoPath, RustCiConfig, RustRoot, Target, TargetKind, UnownedPackage,
+    CheckConfigurations, InputKey, MemberDependency, PackageName, RepoFacts, RepoPath,
+    RustCiConfig, RustRoot, Target, TargetKind, UnownedPackage,
 };
 
 use crate::audit_job::audited_on_pull_requests;
@@ -86,12 +86,6 @@ fn generator_closure<'a>(
             pending.extend(
                 node.dependencies
                     .iter()
-                    .filter(|dependency| {
-                        matches!(
-                            dependency.kind,
-                            DependencyKind::Normal | DependencyKind::Build
-                        )
-                    })
                     .map(|dependency| &dependency.manifest),
             );
         }

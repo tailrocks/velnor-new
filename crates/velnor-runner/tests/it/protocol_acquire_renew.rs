@@ -33,7 +33,7 @@ pub(super) async fn acquire(server: &TestServer, os: &str) -> Result<AcquireJobO
 }
 
 pub(super) fn acquired_job() -> Value {
-    json!({"planId": PLAN_ID, "jobId": JOB_ID, "jobName": "test", "steps": [{"type": "action"}]})
+    json!({"planId": PLAN_ID, "jobId": JOB_ID, "jobName": "test"})
 }
 
 #[tokio::test]
@@ -82,18 +82,6 @@ async fn acquire_job_gives_up_as_transient_after_five_attempts() -> Result<()> {
         (
             "a 200 JSON object that fails the typed parse",
             vec![Scripted::Json(200, json!({"steps": "not-a-list"}))],
-        ),
-        (
-            "a 200 empty JSON object",
-            vec![Scripted::Json(200, json!({}))],
-        ),
-        (
-            "a 200 job message without a job id",
-            vec![Scripted::Json(200, json!({"steps": [{"type": "action"}]}))],
-        ),
-        (
-            "a 200 job message without steps",
-            vec![Scripted::Json(200, json!({"jobId": JOB_ID, "steps": []}))],
         ),
     ] {
         server.reset()?;

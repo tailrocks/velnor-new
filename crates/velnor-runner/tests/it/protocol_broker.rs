@@ -65,7 +65,7 @@ fn mount_run_service_routes(server: &TestServer) -> Result<()> {
     server.respond("POST", "/run/jobs/123/acquirejob", |_| {
         Reply::json(
             200,
-            &json!({"planId": PLAN_ID, "jobId": JOB_ID, "jobName": "test", "steps": [{"type": "action"}]}),
+            &json!({"planId": PLAN_ID, "jobId": JOB_ID, "jobName": "test"}),
         )
     })?;
     server.respond("POST", "/run/jobs/123/completejob", |_| Reply::status(204))

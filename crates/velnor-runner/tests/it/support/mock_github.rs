@@ -337,10 +337,7 @@ fn mount_run_service(server: &TestServer, job: Value, behavior: &Behavior) -> Re
         if is_stale(seen) {
             Reply::status(401)
         } else if unusable_job {
-            Reply::json(
-                200,
-                &json!({"jobId": JOB_ID, "steps": [{"type": "action"}]}),
-            )
+            Reply::json(200, &json!({"unexpected": "not a job message"}))
         } else {
             Reply::json(200, &job).after(acquire_delay)
         }

@@ -91,6 +91,43 @@ fn cli_a_changed_formula_committed_as_executable_is_verified() {
 }
 
 #[test]
+fn cli_a_formula_proposal_committed_as_executable_is_verified() {
+    let world = World::taskrock();
+    let mut harness = Harness::new("executable-proposal", &[&world]);
+    harness.write_event("velnor/formula/taskrock", "tailrocks/homebrew-tap");
+    let scene = Scene::merged("executable-proposal", &base_files(Some(&older())), |repo| {
+        repo.write(FORMULA, &newer());
+        repo.make_executable(FORMULA);
+    });
+    let output = harness.verify(&scene, "taskrock");
+    assert!(output.status.success(), "{}", text(&output));
+}
+
+#[test]
+fn cli_a_symlinked_base_formula_is_refused_even_when_its_target_is_valid() {
+    use super::fixture::symlink;
+
+    let world = World::taskrock();
+    let harness = Harness::new("symlinked-base-formula", &[&world]);
+    let scene = Scene::merged_over(
+        "symlinked-base-formula",
+        &base_files(Some(&older())),
+        |repo| {
+            repo.write("Formula/prior.rb", &older());
+            symlink(repo, "Formula/prior.rb", FORMULA);
+        },
+        |repo| {
+            fs::remove_file(repo.root().join(FORMULA)).unwrap_or_else(|e| unreachable!("{e}"));
+            repo.write(FORMULA, &newer());
+        },
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(text(&output).contains(FORMULA), "{}", text(&output));
+    harness.nothing_written();
+}
+
+#[test]
 fn cli_a_formula_named_tap_keeps_the_formula_output_and_the_tap_output() {
     let world = taskrock_named("tap");
     let harness = Harness::new("named-tap", &[&world]);

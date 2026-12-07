@@ -248,6 +248,8 @@ fn a_formula_proposal_may_change_only_its_own_formula() {
     assert!(check_proposal("velnor/formula/Bad Name", &only, &formula_tree).is_err());
     let linked = tree(&[("120000", "Formula/widget.rb")]);
     assert!(check_proposal(proposal, &only, &linked).is_err());
+    let executable = tree(&[("100755", "Formula/widget.rb")]);
+    assert_eq!(check_proposal(proposal, &only, &executable), Ok(()));
 }
 
 #[test]

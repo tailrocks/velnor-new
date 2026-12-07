@@ -15,7 +15,7 @@ use super::{
     Failure, REQUEST_TIMEOUT, RetryDelays, RetryEnd, RunServiceClient, retry,
     run_service_error_code,
 };
-use crate::job_message::{AgentJobRequestMessage, wire::NIL_GUID};
+use crate::job_message::AgentJobRequestMessage;
 use crate::secret::Secret;
 
 const ACTION: &str = "acquire run-service job";
@@ -186,12 +186,6 @@ fn decode_acquired(response: &GithubHttpResponse) -> Result<AcquireJobOutcome, S
     let mut deserializer = serde_json::Deserializer::from_str(response.body.expose());
     let message: AgentJobRequestMessage = serde_path_to_error::deserialize(&mut deserializer)
         .map_err(|error| describe_parse_error(error.inner(), Some(error.path())))?;
-    if message.job_id == NIL_GUID {
-        return Err("acquired job has no job id".to_owned());
-    }
-    if message.steps.is_empty() {
-        return Err("acquired job has no steps".to_owned());
-    }
     Ok(acquired(Secret::new(raw), message))
 }
 
