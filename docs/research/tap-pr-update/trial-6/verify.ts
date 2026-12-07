@@ -263,6 +263,10 @@ function idProblems(files: Record<string, Evidence>, ids: Record<string, string>
 }
 
 function failureCause(name: string, file: Evidence): string | undefined {
+  if ((name === "preflight.json" || name === "cleanup-armed.json" || name === "collision-recheck.json") && unmet(name, file)) {
+    const reason = arr(file.observed?.reasons).map(str).find((entry) => entry !== "");
+    return reason ?? (file.reason || undefined);
+  }
   const predicate = falsePredicates(file)[0];
   if (predicate !== undefined) return predicate;
   const observed = file.observed ?? {};
