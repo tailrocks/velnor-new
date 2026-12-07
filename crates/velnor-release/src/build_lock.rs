@@ -93,7 +93,7 @@ fn text<'a>(table: &'a Table, field: &str, role: Role) -> Result<&'a str, Releas
         .ok_or_else(|| origin(role, field, ""))
 }
 
-fn row<'a>(lock: &'a Table, key: &str, version: &str) -> Option<&'a Table> {
+fn row<'a>(lock: &'a Table, key: &str, version: &str, platform: &str) -> Option<&'a Table> {
     let bare = version.strip_prefix('v').unwrap_or(version);
     let tool = lock.get("tools")?.as_table()?.get(key)?;
     let rows: Vec<&Table> = match tool {
@@ -102,10 +102,12 @@ fn row<'a>(lock: &'a Table, key: &str, version: &str) -> Option<&'a Table> {
         _ => Vec::new(),
     };
     rows.into_iter().find(|row| {
-        row.get("specifiers")
-            .and_then(Value::as_array)
-            .is_some_and(|found| found.iter().any(|item| item.as_str() == Some(version)))
-            || row.get("version").and_then(Value::as_str) == Some(bare)
+        row.contains_key(platform)
+            && (row
+                .get("specifiers")
+                .and_then(Value::as_array)
+                .is_some_and(|found| found.iter().any(|item| item.as_str() == Some(version)))
+                || row.get("version").and_then(Value::as_str) == Some(bare))
     })
 }
 
@@ -188,8 +190,9 @@ pub(crate) fn lock_entry(
     let platform_key = MisePlatform::runner(runner)
         .ok_or_else(not_locked)?
         .lock_key();
-    let table = row(lock, key, version)
-        .and_then(|found| found.get(&format!("platforms.{platform_key}")))
+    let platform_name = format!("platforms.{platform_key}");
+    let table = row(lock, key, version, &platform_name)
+        .and_then(|found| found.get(&platform_name))
         .and_then(Value::as_table)
         .ok_or_else(not_locked)?;
     let fields = platform_fields(role, version, table)?.join(", ");

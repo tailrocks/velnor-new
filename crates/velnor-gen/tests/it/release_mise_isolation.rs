@@ -125,7 +125,7 @@ fn render(view: &RepoView) -> Result<Node, Box<dyn std::error::Error>> {
     Ok(parse(text)?)
 }
 
-fn family_view() -> Result<RepoView, Box<dyn std::error::Error>> {
+pub(crate) fn family_view() -> Result<RepoView, Box<dyn std::error::Error>> {
     let mut view = release_view(&[APP, TOOLS], Some(FAMILY))?;
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.85").into_bytes());
