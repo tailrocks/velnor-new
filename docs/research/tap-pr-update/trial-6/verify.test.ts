@@ -349,6 +349,14 @@ describe("a mid-trial FAIL", () => {
     expectRejected(verify(fixture), "does not name the failed predicate of measurement 5");
   });
 
+  test("is rejected when a measurement failure has only a general reason", () => {
+    const fixture = failingAt(5);
+    (obj(obj(fixture.files["strict.json"]!.observed).predicates)[REQUIRED_PREDICATES["strict.json"]![0]!] as Obj).value = true;
+    obj(fixture.files["strict.json"]!.observed).reasons = ["general reason"];
+    fixture.result = "Verdict: FAIL\nFailed predicate: measurement 5 (general reason)\n";
+    expectRejected(verify(fixture), "does not name the failed predicate of measurement 5");
+  });
+
   test("is rejected when cleanup did not pass after the lab was written", () => {
     const fixture = failingAt(5);
     fixture.files["cleanup.json"] = { status: "fail", reason: "cleanup did not restore the lab", observed: { ...cleanObserved(), remaining_recorded_refs: [{ ref: "refs/heads/velnor/formula/owned" }] } };

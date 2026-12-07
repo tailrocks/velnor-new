@@ -270,15 +270,12 @@ function failureCause(name: string, file: Evidence): string | undefined {
   const predicate = falsePredicates(file)[0];
   if (predicate !== undefined) return predicate;
   const observed = file.observed ?? {};
-  const reason = arr(observed.reasons).map(str).find((entry) => entry !== "");
-  if (reason !== undefined) return reason;
   const expired = arr(observed.waits).map(obj).find((wait) => wait.outcome !== "satisfied");
   if (expired !== undefined) return str(expired.name) || file.reason;
   if (arr(observed.expired_dispatch_waits).length > 0) return str(observed.expired_dispatch_waits[0]) || file.reason;
   const failedDispatch = arr(observed.dispatches).map(obj).find((entry) => entry.accepted !== true);
   if (failedDispatch !== undefined) return str(failedDispatch.label) || file.reason;
-  if ((name === "cleanup.json" || name === "cleanup-armed.json") && !cleanupOk(observed)) return file.reason;
-  return file.reason || undefined;
+  return undefined;
 }
 
 function dispatchPrefixProblems(files: Record<string, Evidence>, verdict: "PASS" | "FAIL", firstFailed: number | undefined): string[] {
