@@ -209,65 +209,6 @@ fn private_base_saves_and_restores_share_the_private_prefix_and_each_other(
     Ok(())
 }
 
-fn a_private_lane_at_0_1_111_keeps_the_shared_prefix(index: usize) -> TestResult {
-    for (shape, roots, extra) in &SHAPES[index..=index] {
-        let repo = private_lane(roots, extra, "0.1.111")?;
-        assert!(
-            !workflow(&repo)?.contains("velnor-private-"),
-            "{shape}: the 0.1.111 render names the private prefix"
-        );
-        let rendered = render(&repo)?;
-        let saved = private_saves(&rendered);
-        for each in saved.iter().chain(&restores(&rendered)) {
-            assert!(
-                each.key.starts_with("velnor-src-") || each.key.starts_with("velnor-tgt-"),
-                "{shape}: {}",
-                each.key
-            );
-        }
-        let matched = render_all(roots, extra, "0.1.111")?
-            .iter()
-            .any(|(_, other)| {
-                restores(other).iter().any(|restore| {
-                    restore
-                        .prefixes()
-                        .any(|prefix| saved.iter().any(|save| save.key.starts_with(prefix)))
-                })
-            });
-        assert!(
-            matched,
-            "{shape}: the control lost the overlap it documents"
-        );
-    }
-    Ok(())
-}
-
-fn a_refused_or_public_lane_renders_the_same_keys_at_0_1_111_and_0_1_112(
-    index: usize,
-) -> TestResult {
-    for (shape, roots, extra) in &SHAPES[index..=index] {
-        let before = render_all(roots, extra, "0.1.111")?;
-        let after = render_all(roots, extra, "0.1.112")?;
-        for ((kind, old), (_, new)) in before.iter().zip(&after) {
-            for (verb, family) in [
-                ("Restore", "sources"),
-                ("Restore", "target"),
-                ("Save", "sources"),
-                ("Save", "target"),
-            ] {
-                let old = cached(old, verb, family);
-                let new = cached(new, verb, family);
-                assert_eq!(old.len(), new.len(), "{shape} {kind} {verb} {family}");
-                for (old, new) in old.iter().zip(&new) {
-                    assert_eq!(old.key, new.key, "{shape} {kind}");
-                    assert_eq!(old.restore_keys, new.restore_keys, "{shape} {kind}");
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 macro_rules! per_shape {
     ($($check:ident),*) => {
         $(
@@ -298,7 +239,5 @@ macro_rules! per_shape {
 
 per_shape!(
     no_refused_or_public_restore_prefix_matches_a_private_base_save,
-    private_base_saves_and_restores_share_the_private_prefix_and_each_other,
-    a_private_lane_at_0_1_111_keeps_the_shared_prefix,
-    a_refused_or_public_lane_renders_the_same_keys_at_0_1_111_and_0_1_112
+    private_base_saves_and_restores_share_the_private_prefix_and_each_other
 );

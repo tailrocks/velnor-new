@@ -60,12 +60,14 @@ mod release_family;
 mod release_family_publish;
 mod release_finalize;
 mod release_gate;
+mod release_isolation;
 mod release_macho;
 mod release_optional;
 mod release_outputs;
 mod release_raw;
 mod release_source;
 mod release_steps;
+mod release_tools;
 mod rendered_pins;
 mod reusable;
 mod reusable_on;
@@ -102,7 +104,6 @@ pub use crate::pinned_actions::{
     ACTIONS_CACHE, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, DOCKER_SETUP_BUILDX,
     GITHUB_SCRIPT, MR_BOXINGTON, PINNED_ACTIONS, PinnedAction,
 };
-pub use crate::private_steps::RELEASE_HELPER_MINT;
 pub use crate::release::{RELEASE_HEADER, render_release, render_release_with_mise};
 pub use crate::rendered_pins::{RenderedPin, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};

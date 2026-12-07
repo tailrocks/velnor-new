@@ -158,6 +158,22 @@ pub enum ReleaseError {
         file: String,
         key: String,
     },
+    BuildToolNotPinned {
+        tool: String,
+    },
+    BuildToolNotExact {
+        tool: String,
+        version: String,
+    },
+    BuildToolNotLocked {
+        tool: String,
+        runner: String,
+    },
+    BuildToolOrigin {
+        tool: String,
+        field: String,
+        value: String,
+    },
     ReleasePlzArtifactElsewhere {
         tool: String,
         url: String,

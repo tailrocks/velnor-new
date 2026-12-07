@@ -148,7 +148,7 @@ fn no_private_sources_workflow_carries_the_test_only_fetch_flags() -> TestResult
         let repo = private_repo(
             &["Cargo.toml"],
             &format!("shape = '{shape}'\n{SECTION}"),
-            "0.1.88",
+            "0.1.112",
         )?;
         let text = workflow(&repo)?;
         fetched |= text.contains("fetch --manifest-path");

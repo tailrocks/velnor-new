@@ -175,15 +175,33 @@ export function probeSites(source: string, decisions: Set<string>, options: { ow
   const tokens = tokenize(new Bun.Transpiler({ loader: "ts" }).transformSync(source));
   const problems: string[] = [];
   const waiters = new Set(["waitFor"]);
+  const declarations = ["const", "let", "var"];
+  const isWaiter = (index: number): boolean => tokens[index]?.kind === "id" && (tokens[index]!.text === "waitOn" ? tokens[index + 1]?.text === "(" : waiters.has(tokens[index]!.text));
+  for (let grown = true; grown; ) {
+    grown = false;
+    tokens.forEach((token, index) => {
+      if (token.kind !== "id" || waiters.has(token.text) || !["=", ":"].includes(tokens[index + 1]?.text ?? "") || !isWaiter(index + 2)) return;
+      waiters.add(token.text);
+      grown = true;
+    });
+  }
   tokens.forEach((token, index) => {
-    if (token.kind === "id" && tokens[index + 1]?.text === "=" && tokens[index + 2]?.text === "waitOn" && tokens[index + 3]?.text === "(") waiters.add(token.text);
     if (options.owner || token.kind !== "id" || !decisions.has(token.text)) return;
-    const declared = tokens[index - 1]?.text === "function" || (["const", "let", "var"].includes(tokens[index - 1]?.text ?? "") && tokens[index + 1]?.text === "=");
-    if (declared) problems.push(`${token.text} is declared outside decisions.ts`);
+    let depth = 0;
+    let open = index;
+    while (open >= 0 && depth >= 0) {
+      open -= 1;
+      const text = tokens[open]?.kind === "punct" ? tokens[open]!.text : "";
+      if (CLOSE.has(text)) depth += 1;
+      if (OPEN.has(text)) depth -= 1;
+    }
+    const destructured = open >= 0 && declarations.includes(tokens[open - 1]?.text ?? "");
+    const declared = tokens[index - 1]?.text === "function" || declarations.includes(tokens[index - 1]?.text ?? "");
+    if (declared || destructured) problems.push(`${token.text} is declared outside decisions.ts`);
   });
   let sites = 0;
   tokens.forEach((token, index) => {
-    if (token.kind !== "id" || !waiters.has(token.text) || tokens[index + 1]?.text !== "(") return;
+    if (token.kind !== "id" || !waiters.has(token.text) || tokens[index + 1]?.text !== "(" || tokens[index - 1]?.text === "function") return;
     sites += 1;
     const body = probeBody(tokens, index + 1);
     if (body === null) {

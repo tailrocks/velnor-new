@@ -16,6 +16,9 @@ const SECRET_MARKERS: &[&str] = &[
     "ACTIONS_RUNTIME_TOKEN",
     "secrets.",
 ];
+const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
+const PROVENANCE_VIOLATION: &str =
+    "runs repository code in a job that holds id-token or attestations write";
 const VERDICT_MARKERS: &[&str] = &[
     "velnor-ci verify",
     "velnor-ci gate",
@@ -37,16 +40,29 @@ fn runs_repository_code(step: &Value) -> bool {
         || step["uses"].as_str().is_some_and(|u| u.starts_with("./"))
 }
 
+fn holds_provenance_write(job: &Value) -> bool {
+    PROVENANCE_SCOPES
+        .iter()
+        .any(|scope| job["permissions"][scope] == "write")
+}
+
 fn in_another_directory(step: &Value, job: &Value, workflow: &Value) -> bool {
     !step["working-directory"].is_null()
         || !job["defaults"]["run"]["working-directory"].is_null()
         || !workflow["defaults"]["run"]["working-directory"].is_null()
 }
 
-fn runs_unrefused_release_plz(step: &Value, refused: &[String], moved: bool) -> bool {
+fn runs_unrefused_release_plz(step: &Value, refused: &[(String, Value)], moved: bool) -> bool {
     release_plz_configs(step["run"].as_str().unwrap_or_default())
         .iter()
-        .any(|config| moved || config.as_ref().is_none_or(|path| !refused.contains(path)))
+        .any(|config| {
+            moved
+                || config.as_ref().is_none_or(|path| {
+                    !refused.iter().any(|(refused_path, condition)| {
+                        refused_path == path && (condition.is_null() || *condition == step["if"])
+                    })
+                })
+        })
 }
 
 fn needs_a_clean_job(step: &Value, inherited: &str) -> Option<&'static str> {
@@ -70,8 +86,9 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
     let workflow_env = text(&parsed["env"]);
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
         let inherited = format!("{workflow_env}{}", text(&job["env"]));
+        let provenance = holds_provenance_write(job);
         let mut executed = false;
-        let mut refused: Vec<String> = Vec::new();
+        let mut refused: Vec<(String, Value)> = Vec::new();
         for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
             let moved = in_another_directory(step, job, &parsed);
             let runs_code =
@@ -81,9 +98,17 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
             }
+            if provenance && runs_code {
+                found.push(format!("{id}: {} {PROVENANCE_VIOLATION}", step["name"]));
+            }
             executed |= runs_code;
-            if !moved {
-                refused.extend(refused_configs(step["run"].as_str().unwrap_or_default()));
+            if !moved && step["continue-on-error"].is_null() {
+                let condition = step["if"].clone();
+                refused.extend(
+                    refused_configs(step["run"].as_str().unwrap_or_default())
+                        .into_iter()
+                        .map(|path| (path, condition.clone())),
+                );
             }
         }
     }
@@ -172,6 +197,38 @@ fn a_verdict_step_injected_after_the_tests_of_a_generated_workflow_is_a_violatio
     assert_eq!(
         violations(&injected)?,
         vec!["rust-root: \"Verify\" produces a verdict".to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_job_that_holds_provenance_write_and_runs_repository_code_is_a_violation() -> TestResult {
+    for scope in PROVENANCE_SCOPES {
+        let workflow = format!(
+            "jobs:\n  j:\n    permissions:\n      {scope}: write\n    steps:\n      - name: build\n        run: cargo build\n      - name: after\n        run: echo\n"
+        );
+        assert_eq!(
+            violations(&workflow)?,
+            vec![format!("j: \"build\" {PROVENANCE_VIOLATION}")]
+        );
+    }
+    let read_only = "jobs:\n  j:\n    permissions:\n      id-token: read\n      contents: read\n    steps:\n      - name: build\n        run: cargo build\n";
+    assert_eq!(violations(read_only)?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestResult {
+    let path = samples().join("release-bin-attest/expected/.github/workflows/release.yml");
+    let marker = "      - name: Write SHA256SUMS\n";
+    let injected = fs::read_to_string(path)?.replacen(
+        marker,
+        &format!("      - name: Build\n        run: cargo build\n{marker}"),
+        1,
+    );
+    assert_eq!(
+        violations(&injected)?,
+        vec![format!("sums-app: \"Build\" {PROVENANCE_VIOLATION}")]
     );
     Ok(())
 }
@@ -279,6 +336,27 @@ fn a_config_refusal_listing_several_files_guards_each_config_it_lists() -> TestR
     let run = "release-plz release --config tools/release-plz.toml";
     let workflow = job(&[("refuse", refusal), ("tag", run)]);
     assert_eq!(violations(&workflow)?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_refusal_that_is_an_echo_argument_conditional_or_allowed_to_fail_does_not_guard_release_plz()
+-> TestResult {
+    let echoed = "echo velnor-ci release check-config release-plz.toml";
+    let workflow = job(&[("refuse", echoed), ("tag", TAG_SPELLINGS[0])]);
+    assert_eq!(violations(&workflow)?, flagged());
+    for key in ["continue-on-error", "if"] {
+        let mut guarded: Value = serde_json::from_str(&job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]))?;
+        guarded["jobs"]["j"]["steps"][0][key] = true.into();
+        assert_eq!(violations(&guarded.to_string())?, flagged(), "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_opaque_command_in_a_token_job_counts_as_release_plz() -> TestResult {
+    let workflow = job(&[("tag", "\"$BIN\" release --config release-plz.toml")]);
+    assert_eq!(violations(&workflow)?, flagged());
     Ok(())
 }
 

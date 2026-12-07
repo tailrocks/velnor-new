@@ -72,16 +72,20 @@ pub(crate) fn expected_release_nested(
     view: &RepoView,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let helper = helper(view).map_err(|_| GenerateError::HelperNotPinned)?;
-    let plan = ReleasePlan::read(&ReleaseFiles {
+    let files = ReleaseFiles {
         runners: velnor_rust::release_runners_for(&helper),
         ..release_files(view)
-    })
-    .map_err(GenerateError::Release)?;
+    };
+    let plan = ReleasePlan::read(&files).map_err(GenerateError::Release)?;
+    let pins = velnor_rust::tool_pins(&view.files).map_err(GenerateError::Detect)?;
+    let tools = plan
+        .build_tools(&pins, &files.mise_lock)
+        .map_err(GenerateError::Release)?;
     if !helper.version().at_least(velnor_gen::HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;
-    let mut files = render_release(&plan, &helper, "main", None).map_err(GenerateError::Rules)?;
+    let mut files = render_release(&plan, &helper, "main", None, &tools).map_err(GenerateError::Rules)?;
     files.retain(|path, _| *path == RELEASE_WORKFLOW_PATH);
     Ok(files)
 }

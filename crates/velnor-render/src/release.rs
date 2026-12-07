@@ -7,7 +7,7 @@ use velnor_model::{
     HelperRelease, PrivateSources, RELEASE_PLZ_FILE, RELEASE_WORKFLOW_PATH, RepoPath,
 };
 use velnor_release::{
-    DEFAULT_RELEASE_APP_SLUG, ReleasePlan, ReleaseRunners, TAG_JOB_BASE_MINUTES,
+    BuildTools, DEFAULT_RELEASE_APP_SLUG, ReleasePlan, ReleaseRunners, TAG_JOB_BASE_MINUTES,
     publish_budget_minutes,
 };
 
@@ -51,8 +51,9 @@ pub fn render_release(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
+    tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_release_with_mise(plan, helper, branch, private, None)
+    render_release_with_mise(plan, helper, branch, private, None, tools)
 }
 
 pub fn render_release_with_mise(
@@ -61,6 +62,7 @@ pub fn render_release_with_mise(
     branch: &str,
     private: Option<&PrivateSources>,
     mise: Option<&crate::MiseBinary>,
+    tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
     let mut collisions = output_collisions(plan, "tag");
@@ -77,8 +79,8 @@ pub fn render_release_with_mise(
         jobs.push(tag(plan, helper));
     }
     jobs.extend(match &plan.family {
-        Some(family) => family_jobs(plan, family, helper, private),
-        None => binary_jobs(plan, helper, private),
+        Some(family) => family_jobs(plan, family, helper, private, tools),
+        None => binary_jobs(plan, helper, private, tools),
     });
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));
@@ -91,6 +93,10 @@ pub fn render_release_with_mise(
     };
     check_rules(&rendered)?;
     require_app_token_helper(&rendered.jobs, helper)?;
+    let isolation = crate::release_isolation::violations(&rendered);
+    if !isolation.is_empty() {
+        return Err(isolation);
+    }
     let workflow = [
         entry("name", text("Release")),
         entry("on", trigger(plan, branch, &source)),

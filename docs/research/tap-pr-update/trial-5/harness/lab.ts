@@ -108,6 +108,8 @@ export function makeLab(env: Env) {
       read_rest_settled: text.includes("read_rest_settled"),
       lagging_read_object: text.includes("try fromjson catch"),
       unknown_retry_seven_attempts: /attempt < 7/.test(text),
+      negative_control_case: text.includes("NEGATIVE_BRANCH=velnor/formula/negative-control"),
+      workflows_permission_token: text.includes("permission-workflows: write"),
     };
     const bot = obj(parse(await api("preflight.bot", "users/tailrocks-lab-tap-bot%5Bbot%5D")));
     const secrets = obj(parse(await api("preflight.secrets", repoPath("actions/secrets"))));

@@ -59,7 +59,7 @@ fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_rele
             .err()
             .and_then(|error| error.downcast::<GenerateError>().ok())
             .map(|error| *error),
-        Some(GenerateError::ReleasePrivateSourcesHelperTooOld(below))
+        Some(GenerateError::PrivateSourcesHelperTooOld(below))
     );
     assert!(release_files(&floor(), true).is_ok());
     Ok(())
@@ -84,7 +84,7 @@ fn build_index(steps: &[serde_json::Value]) -> Result<usize, Box<dyn Error>> {
         .position(|step| {
             step["run"]
                 .as_str()
-                .is_some_and(|run| run.starts_with("cargo "))
+                .is_some_and(|run| run.contains("-- cargo "))
         })
         .ok_or_else(|| "no cargo build".into())
 }
@@ -124,6 +124,16 @@ fn a_release_build_fetches_the_private_sources_before_an_offline_build() -> Test
     );
     let command = steps[build]["run"].as_str().ok_or("no command")?;
     assert!(command.contains(" --locked --offline "), "{command}");
+    Ok(())
+}
+
+#[test]
+fn a_private_sources_release_renders_no_app_token_action_for_the_private_token() -> TestResult {
+    let files = release_files("0.1.114", true)?;
+    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+    assert!(!text.contains("create-github-app-token"), "{text}");
+    let at_the_floor = release(true)?["jobs"]["build-app-linux-x64"].to_string();
+    assert!(!at_the_floor.contains("create-github-app-token"), "{at_the_floor}");
     Ok(())
 }
 
