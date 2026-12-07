@@ -133,8 +133,9 @@ from that job as a sealed artifact and never references `private_key`.
   because it waits for their public keys (see "The seal").
 - `environment: { name: <environment>, deployment: false }`, where
   `<environment>` is the new required key `[private_sources].environment`, with
-  `signing_public_key`, from helper 0.1.125; below it the table keeps the
-  per-job token.
+  `signing_public_key`, accepted from helper 0.1.125; the sealed hand-off
+  requires helper 0.1.126. Without these keys, the table keeps the per-job
+  token below that helper version.
   The `private_key` and `sources_signing_key` secrets are environment secrets
   of that environment, and no other job references either.
   `deployment: false` creates no deployment record. See "Environment

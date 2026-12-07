@@ -83,6 +83,7 @@ pub enum GenerateError {
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
     PrivateSourcesHelperTooOld(HelperVersion),
+    PrivateHandoffHelperTooOld(HelperVersion),
     PrivateSources(PrivateSourcesRefusal),
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
@@ -102,6 +103,14 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
     write!(
         f,
         "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
+    )
+}
+
+fn fmt_private_handoff_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
+    let (major, minor, patch) = velnor_model::PRIVATE_HANDOFF_HELPER;
+    write!(
+        f,
+        "the sealed private-sources hand-off requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned; pin a newer release with velnor-gen pin-helper"
     )
 }
 
@@ -232,6 +241,7 @@ impl fmt::Display for GenerateError {
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
+            Self::PrivateHandoffHelperTooOld(version) => fmt_private_handoff_floor(f, version),
             Self::PrivateSources(refusal) => refusal.fmt(f),
             Self::MacosRunnerHelperMissing => write!(
                 f,
