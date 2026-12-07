@@ -171,7 +171,6 @@ fn writes_private_handoff(view: &RepoView) -> bool {
         })
 }
 
-/// The first `velnor-ci` that supports every configured helper feature and config key.
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
