@@ -84,7 +84,7 @@ fn cli_a_gitlink_at_the_base_config_path_is_refused() {
     assert_eq!(output.status.code(), Some(1), "{}", text(&output));
     assert!(
         text(&output).contains(&format!(
-            "{CONFIG_PATH} has unsupported Git mode 160000 base"
+            "{CONFIG_PATH} has unsupported Git mode 160000 at the base of the pull request"
         )),
         "{}",
         text(&output)
