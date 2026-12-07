@@ -5,7 +5,7 @@ use crate::declared_fixture::{TestResult, job, refusal, rendered, workflow};
 use crate::yaml_tree::Node;
 
 const RUN_STEP: &str = "[[workflow.job.step]]\nname = \"Publish\"\nrun = \"echo publish\"\n";
-const ATTEST_STEPS: &str = "[[workflow.job.step]]\nuses = \"download-artifact\"\nwith = { name = \"images\" }\n\n[[workflow.job.step]]\nuses = \"attest\"\nwith = { subject-path = \"images\" }\n";
+const ATTEST_STEPS: &str = "[[workflow.job.step]]\nuses = \"download-artifact\"\nwith = { name = \"images\", path = \"images\" }\n\n[[workflow.job.step]]\nuses = \"attest\"\nwith = { subject-path = \"images\" }\n";
 
 fn image_job_with(extra: &str, steps: &str) -> String {
     workflow(
