@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BaseScope, CacheKey, Host, JobId};
+use velnor_model::{BaseScope, SourcesRegistry, CacheKey, Host, JobId};
 use velnor_rust::{CacheEntry, CacheFamily, cache_family, target_family_prefix};
 
 use crate::cache_budget::{base, cache_root, plan, resolve_cache_key};
@@ -19,6 +19,7 @@ fn scoped(family: &str) -> CacheKey {
             host: Host,
             lane: cache_root("Cargo.toml"),
             scope,
+            registry: SourcesRegistry::Primary,
         },
         _ => CacheKey::Target {
             job: JobId::new("rust-test").unwrap_or_else(|e| unreachable!("{e}")),
