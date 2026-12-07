@@ -149,7 +149,7 @@ fn missing_or_unparsable_lock_selects_all_members_of_only_the_patched_root() {
 }
 
 #[test]
-fn pre_gate_helper_keeps_conservative_selection_for_every_member_of_the_root() {
+fn pre_gate_helper_selects_only_the_patched_package_and_direct_workspace_consumer() {
     let repo = patch_repo("patch-old-helper", Some(transitive_lock()), &helper_pin("0.1.125"));
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched/src/lib.rs"])
@@ -157,8 +157,15 @@ fn pre_gate_helper_keeps_conservative_selection_for_every_member_of_the_root() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
     let output = selected(&output);
-    assert!(output.contains("Cargo.toml: all:most-packages:"), "{output}");
-    assert!(output.contains("  unrelated "), "{output}");
+    let selected_members: String = output
+        .lines()
+        .filter(|line| line.starts_with("  "))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    assert_eq!(
+        selected_members,
+        "  direct depends-on:patched\n  patched changed:patched/src/lib.rs\n"
+    );
     assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
 }
 

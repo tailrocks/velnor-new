@@ -90,22 +90,15 @@ pub(crate) fn rust_roots(
                     manifest: (*manifest).clone(),
                 });
             }
-            if !patch_targets.is_empty() {
-                let possible_consumers = if patch_consumers_enabled {
-                    view.files
-                        .get(&lockfile)
-                        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-                        .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok())
-                        .and_then(|lock| {
-                            crate::cargo_lock::possible_patch_consumers(
-                                metadata,
-                                &patch_targets,
-                                &lock,
-                            )
-                        })
-                } else {
-                    None
-                };
+            if patch_consumers_enabled && !patch_targets.is_empty() {
+                let possible_consumers = view
+                    .files
+                    .get(&lockfile)
+                    .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                    .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok())
+                    .and_then(|lock| {
+                        crate::cargo_lock::possible_patch_consumers(metadata, &patch_targets, &lock)
+                    });
                 local_patches.insert((*manifest).clone(), LocalPatches {
                     targets: patch_targets,
                     possible_consumers,
