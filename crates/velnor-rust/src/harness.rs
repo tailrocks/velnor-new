@@ -33,7 +33,7 @@ pub(crate) fn custom_harnesses(
     };
     let manifest =
         table(bytes).map_err(|reason| DetectError::invalid(&package.manifest, reason))?;
-    let defaults = enabled_features(&manifest, &requested_by_siblings(view, package));
+    let defaults = enabled_features(&manifest, &requested_by_siblings(view, package)?);
     let mut found = Vec::new();
     for (entry, kind) in declared_targets(&manifest) {
         if entry.get("harness").and_then(toml::Value::as_bool) != Some(false)

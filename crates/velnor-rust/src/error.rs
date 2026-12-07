@@ -122,6 +122,10 @@ pub enum Reason {
         package: String,
         target: String,
     },
+    FeatureForwardedThroughTargetTable {
+        dependency: String,
+        feature: String,
+    },
     Lint(crate::lint_error::LintFault),
     LintDuplicate(String),
     LintKeyForeign {
