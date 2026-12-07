@@ -8,24 +8,48 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use rustix::fs::OFlags;
+use rustix::io::Errno;
 
 #[derive(Clone)]
 pub(super) struct Held(Arc<File>);
 
 impl Held {
     pub(super) async fn acquire(path: &Path) -> Result<Self> {
-        let file = tokio::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .custom_flags(
-                (OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC)
-                    .bits()
-                    .cast_signed(),
-            )
-            .open(path)
-            .await
-            .with_context(|| format!("open {}", path.display()))?;
+        let mut attempts = 0;
+        let file = loop {
+            match tokio::fs::symlink_metadata(path).await {
+                Ok(meta) if !meta.is_file() => super::remove_entry(path).await?,
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(error).with_context(|| format!("inspect {}", path.display()));
+                }
+            }
+            match tokio::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .custom_flags(
+                    (OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC)
+                        .bits()
+                        .cast_signed(),
+                )
+                .open(path)
+                .await
+            {
+                Ok(file) => break file,
+                Err(error)
+                    if attempts < 2
+                        && matches!(error.raw_os_error(), Some(code) if code == Errno::LOOP.raw_os_error() || code == Errno::ISDIR.raw_os_error()) =>
+                {
+                    attempts += 1;
+                    super::remove_entry(path).await?;
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("open {}", path.display()));
+                }
+            }
+        };
         let meta = file
             .metadata()
             .await

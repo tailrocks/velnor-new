@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs::{File, TryLockError};
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::symlink;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -10,6 +12,12 @@ use super::Held;
 fn is_locked(path: &std::path::Path) -> bool {
     let file = File::open(path).expect("open the lock file");
     matches!(file.try_lock(), Err(TryLockError::WouldBlock))
+}
+
+fn is_regular_file(path: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(path)
+        .expect("inspect lock entry")
+        .is_file()
 }
 
 #[tokio::test]
@@ -44,4 +52,69 @@ async fn a_cleanup_that_outlives_its_future_keeps_the_lock_until_it_returns() {
     let released = !is_locked(&path);
     let _ = std::fs::remove_file(&path);
     assert!(released, "the lock was never released");
+}
+
+#[tokio::test]
+async fn a_lock_entry_that_is_not_a_regular_file_is_replaced() {
+    let root = tempfile::tempdir().expect("create temporary directory");
+    let path = root.path().join("mirror.lock");
+    std::fs::create_dir(&path).expect("create lock directory");
+    std::fs::write(path.join("entry"), "data").expect("write lock directory entry");
+    let held = Held::acquire(&path).await.expect("replace lock directory");
+    assert!(is_regular_file(&path));
+    assert!(is_locked(&path));
+    drop(held);
+    std::fs::remove_file(&path).expect("remove lock file");
+    symlink(root.path().join("target-directory"), &path).expect("create directory symlink");
+    std::fs::create_dir(root.path().join("target-directory")).expect("create target directory");
+    let held = Held::acquire(&path)
+        .await
+        .expect("replace directory symlink");
+    assert!(is_regular_file(&path));
+    assert!(is_locked(&path));
+    assert!(root.path().join("target-directory").is_dir());
+    drop(held);
+    std::fs::remove_file(&path).expect("remove lock file");
+    symlink(root.path().join("missing-target"), &path).expect("create dangling symlink");
+    let held = Held::acquire(&path)
+        .await
+        .expect("replace dangling symlink");
+    assert!(is_regular_file(&path));
+    assert!(is_locked(&path));
+}
+
+#[tokio::test]
+async fn a_symlinked_lock_entry_target_is_left_alone() {
+    let root = tempfile::tempdir().expect("create temporary directory");
+    let target_directory = root.path().join("target-directory");
+    std::fs::create_dir(&target_directory).expect("create target directory");
+    let target = target_directory.join("target");
+    std::fs::write(&target, "preserved").expect("write target");
+    let path = root.path().join("mirror.lock");
+    symlink(&target, &path).expect("create file symlink");
+    let held = Held::acquire(&path).await.expect("replace lock symlink");
+    assert!(is_regular_file(&path));
+    assert_eq!(
+        std::fs::read_to_string(&target).expect("read target"),
+        "preserved"
+    );
+    assert!(is_locked(&path));
+    drop(held);
+}
+
+#[tokio::test]
+async fn a_regular_lock_entry_is_kept() {
+    let root = tempfile::tempdir().expect("create temporary directory");
+    let path = root.path().join("mirror.lock");
+    std::fs::write(&path, "existing").expect("write regular lock");
+    let before = std::fs::metadata(&path).expect("inspect regular lock");
+    let held = Held::acquire(&path).await.expect("acquire regular lock");
+    let after = std::fs::metadata(&path).expect("inspect acquired lock");
+    assert_eq!(before.ino(), after.ino());
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("read lock"),
+        "existing"
+    );
+    assert!(is_locked(&path));
+    drop(held);
 }
