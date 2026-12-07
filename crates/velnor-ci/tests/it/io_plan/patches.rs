@@ -26,6 +26,7 @@ fn changing_a_local_patch_selects_workspace_consumers_through_registry_dependenc
     let repo = Repo::new("transitive-local-patch");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &include_str!("../../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock").replace("0.1.81", "0.1.126")),
         (
             "Cargo.toml",
             "[workspace]\nmembers = [\"app\", \"direct\", \"patched\", \"unrelated\", \"other*\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n",
@@ -132,6 +133,42 @@ dependencies = ["patched"]
     repo.write("Cargo.lock", "version = 4\n");
     let output = plan_values(&repo, stale_plan_command(&repo), "patched/src/lib.rs");
     assert!(output.contains(expected), "{output}");
+}
+
+#[test]
+fn changing_a_local_patch_does_not_select_a_same_name_different_version_package() {
+    let repo = Repo::new("same-name-local-package");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        ("Cargo.toml", "[workspace]\nmembers = [\"patched\", \"same-name\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n"),
+        ("Cargo.lock", "version = 4\n\n[[package]]\nname = \"patched\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched\"\nversion = \"2.0.0\"\n"),
+        ("patched/Cargo.toml", "[package]\nname = \"patched\"\nversion = \"1.0.0\"\nedition = \"2024\"\n"),
+        ("patched/src/lib.rs", ""),
+        ("same-name/Cargo.toml", "[package]\nname = \"patched\"\nversion = \"2.0.0\"\nedition = \"2024\"\n"),
+        ("same-name/src/lib.rs", ""),
+    ]);
+    let output = plan_values(&repo, plan_command(&repo), "patched/src/lib.rs");
+    assert_eq!(output.matches("-p patched").count(), 1, "{output}");
+}
+
+#[test]
+fn a_0_1_125_helper_pin_keeps_broad_local_patch_selection() {
+    let repo = Repo::new("legacy-local-patch-selection");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &include_str!("../../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock").replace("0.1.81", "0.1.125")),
+        ("Cargo.toml", "[workspace]\nmembers = [\"patched\", \"unrelated\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n"),
+        ("Cargo.lock", "version = 4\n\n[[package]]\nname = \"patched\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"unrelated\"\nversion = \"1.0.0\"\n"),
+        ("patched/Cargo.toml", "[package]\nname = \"patched\"\nversion = \"1.0.0\"\nedition = \"2024\"\n"),
+        ("patched/src/lib.rs", ""),
+        ("unrelated/Cargo.toml", "[package]\nname = \"unrelated\"\nversion = \"1.0.0\"\nedition = \"2024\"\n"),
+        ("unrelated/src/lib.rs", ""),
+    ]);
+    let output = plan_values(&repo, plan_command(&repo), "patched/src/lib.rs");
+    assert!(
+        output.contains("rust_root_package_args=-p patched -p unrelated\n"),
+        "{output}"
+    );
 }
 
 fn nested_patch_repo() -> Repo {

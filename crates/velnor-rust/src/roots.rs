@@ -20,6 +20,7 @@ const NEXTEST_CONFIG: RepoPath = RepoPath::from_static(".config/nextest.toml");
 
 type Candidate<'a> = (&'a RepoPath, &'a RustMetadata);
 pub(crate) type Targets = BTreeMap<PackageName, BTreeSet<RepoPath>>;
+const PATCH_CONSUMERS_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) struct RootDiscovery {
     pub(crate) roots: Vec<RustRoot>,
@@ -30,6 +31,7 @@ pub(crate) struct RootDiscovery {
 pub(crate) fn rust_roots(
     view: &RepoView,
     config: &RustCiConfig,
+    patch_consumers_enabled: bool,
 ) -> Result<RootDiscovery, DetectError> {
     let candidates: Vec<Candidate<'_>> = view
         .rust_metadata
@@ -78,13 +80,20 @@ pub(crate) fn rust_roots(
                 }
             }
             if !patch_targets.is_empty() {
-                let possible_consumers = view
-                    .files
-                    .get(&lockfile)
-                    .and_then(|bytes| std::str::from_utf8(bytes).ok())
-                    .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok())
-                    .map(|lock| possible_patch_consumers(metadata, &patch_targets, &lock))
-                    .unwrap_or_default();
+                let possible_consumers = if patch_consumers_enabled {
+                    view.files
+                        .get(&lockfile)
+                        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                        .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok())
+                        .map(|lock| possible_patch_consumers(metadata, &patch_targets, &lock))
+                        .unwrap_or_default()
+                } else {
+                    metadata
+                        .members
+                        .iter()
+                        .map(|member| member.manifest.clone())
+                        .collect()
+                };
                 local_patches.insert(
                     (*manifest).clone(),
                     LocalPatches {
@@ -103,23 +112,44 @@ pub(crate) fn rust_roots(
     })
 }
 
+pub(crate) fn patch_consumers_enabled(helper: Option<&velnor_model::HelperRelease>) -> bool {
+    helper.is_some_and(|helper| helper.version().at_least(PATCH_CONSUMERS_HELPER))
+}
+
 fn possible_patch_consumers(
     metadata: &RustMetadata,
     patch_targets: &BTreeMap<RepoPath, PackageName>,
     lock: &crate::cargo_lock::CargoLock,
 ) -> Vec<RepoPath> {
-    let patched: BTreeSet<&str> = patch_targets.values().map(PackageName::as_str).collect();
+    let patched: BTreeSet<(&str, &str)> = patch_targets
+        .iter()
+        .filter_map(|(manifest, name)| {
+            metadata
+                .members
+                .iter()
+                .find(|member| &member.manifest == manifest)
+                .and_then(|member| member.version.as_deref())
+                .map(|version| (name.as_str(), version))
+        })
+        .collect();
     let mut reaches_patch: BTreeSet<usize> = lock
         .packages
         .iter()
         .enumerate()
-        .filter(|(_, package)| package.source.is_none() && patched.contains(package.name.as_str()))
+        .filter(|(_, package)| {
+            package.source.is_none()
+                && patched.contains(&(package.name.as_str(), package.version.as_str()))
+        })
         .map(|(index, _)| index)
         .collect();
     loop {
         let previous_len = reaches_patch.len();
         for (index, package) in lock.packages.iter().enumerate() {
-            if package.dependencies.iter().any(|dependency| reaches_patch.contains(dependency)) {
+            if package
+                .dependencies
+                .iter()
+                .any(|dependency| reaches_patch.contains(dependency))
+            {
                 reaches_patch.insert(index);
             }
         }

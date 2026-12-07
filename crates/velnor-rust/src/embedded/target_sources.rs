@@ -29,7 +29,7 @@ pub(super) fn manifest_sources<'a>(view: &'a RepoView, manifest: &RepoPath) -> V
 pub fn target_source_files(view: &RepoView) -> Vec<RepoPath> {
     if !view.rust_metadata.is_empty()
         && let Ok(config) = crate::detect::config(view)
-        && let Ok(discovery) = crate::roots::rust_roots(view, &config)
+        && let Ok(discovery) = crate::roots::rust_roots(view, &config, false)
         && !discovery.roots.is_empty()
     {
         let unowned = crate::unowned::unowned(

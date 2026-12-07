@@ -126,11 +126,16 @@ pub fn metadata_roots(view: &RepoView) -> Result<Vec<RepoPath>, DetectError> {
 
 pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let config = config(view)?;
+    let helper = helper_release(view)?;
     let RootDiscovery {
         roots: rust_roots,
         targets,
         local_patches,
-    } = rust_roots(view, &config)?;
+    } = rust_roots(
+        view,
+        &config,
+        crate::roots::patch_consumers_enabled(helper.as_ref()),
+    )?;
     let unowned = unowned(view, &rust_roots, &targets, &local_patches);
     let local_inputs =
         crate::local_inputs::local_inputs(view, &rust_roots, &unowned, &local_patches);
@@ -158,7 +163,6 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     crate::config_test_groups::check_tests(&config, &rust_roots)?;
     crate::groups::check(view, &config, &rust_roots)?;
     crate::groups::check_shape(&config)?;
-    let helper = helper_release(view)?;
     crate::config_test_lane::check(&config, &rust_roots)?;
     crate::config_workspace_features::check(view, &config, &rust_roots)?;
     crate::config_root_timeouts::check(&config, &rust_roots)?;
