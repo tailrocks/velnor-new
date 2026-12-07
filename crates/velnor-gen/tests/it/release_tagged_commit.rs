@@ -65,6 +65,7 @@ fn the_tag_job_records_the_commit_each_tag_is_on_and_requires_it_to_equal_the_ve
         ("GITHUB_TOKEN", "${{ github.token }}"),
         ("REPOSITORY", "${{ github.repository }}"),
         ("COMMIT", "${{ github.event.workflow_run.head_sha }}"),
+        ("RUSTUP_TOOLCHAIN", "1.100.0"),
     ] {
         assert_eq!(
             record.at(&["env", key]).and_then(Node::text),
@@ -72,7 +73,7 @@ fn the_tag_job_records_the_commit_each_tag_is_on_and_requires_it_to_equal_the_ve
             "{key}"
         );
     }
-    assert_eq!(record.get("env").map(Node::keys).map(|k| k.len()), Some(3));
+    assert_eq!(record.get("env").map(Node::keys).map(|k| k.len()), Some(4));
     assert_eq!(
         record.get("if").and_then(Node::text),
         Some("${{ steps.newest.outputs.newest == 'true' }}")
