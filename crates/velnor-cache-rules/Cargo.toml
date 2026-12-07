@@ -19,7 +19,7 @@ test = false
 doctest = false
 
 [dev-dependencies]
-serde_json = { version = "=1.0.154" }
+serde_json = { version = "=1.0.157" }
 
 [[test]]
 name = "it"
