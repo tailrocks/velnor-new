@@ -93,7 +93,10 @@ impl Transport for GitHub {
         assert_eq!(request.method, Method::Get);
         let body = if request.path.ends_with("/repos/owner/repo/actions/runs/1") {
             RUN
-        } else if request.path.ends_with("/repos/owner/repo/actions/workflows/9") {
+        } else if request
+            .path
+            .ends_with("/repos/owner/repo/actions/workflows/9")
+        {
             WORKFLOW
         } else {
             panic!("unexpected GitHub request {}", request.path);
