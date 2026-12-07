@@ -1,18 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
 use std::fs;
-use std::path::PathBuf;
 
 use serde_json::Value;
-use velnor_model::PRIVATE_HANDOFF_HELPER;
 
 use crate::facts::TestResult;
-use crate::golden::{load, sample_dirs, samples};
+use crate::golden::{sample_dirs, samples};
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const SECRET_VALUE: &str = "secrets.";
+const SECRET_REFERENCES: [&str; 3] = [SECRET_VALUE, "secrets[", "tojson(secrets)"];
 const SECRET_MARKERS: &[&str] = &[
     "GITHUB_TOKEN",
     "GH_TOKEN",
@@ -130,6 +130,10 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
     Ok(found)
 }
 
+fn secret_violation(job: &str, step: &str) -> String {
+    format!("{job}: references a secret and runs repository code in \"{step}\"")
+}
+
 pub(crate) fn secret_job_violations(
     workflow: &str,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
@@ -137,15 +141,13 @@ pub(crate) fn secret_job_violations(
     let mut found = Vec::new();
     let workflow_env = text(&parsed["env"]);
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
-        if !format!("{workflow_env}{}", text(job)).contains(SECRET_VALUE) {
+        let referenced = format!("{workflow_env}{}", text(job)).to_lowercase();
+        if !SECRET_REFERENCES.iter().any(|form| referenced.contains(form)) {
             continue;
         }
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if runs_code {
-                found.push(format!(
-                    "{id}: references a secret and runs repository code in {}",
-                    step["name"]
-                ));
+                found.push(secret_violation(id, step["name"].as_str().unwrap_or_default()));
             }
         }
     }
@@ -171,41 +173,60 @@ fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestRes
     Ok(())
 }
 
-fn samples_at_the_handoff_pin() -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
-    let mut at_the_pin = Vec::new();
-    for dir in sample_dirs(&samples())? {
-        let facts = velnor_rust::detect(&load(&dir)?)?;
-        if facts
-            .helper
-            .is_some_and(|helper| helper.version().at_least(PRIVATE_HANDOFF_HELPER))
-        {
-            at_the_pin.push(dir);
-        }
-    }
-    Ok(at_the_pin)
-}
+const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 6] = [
+    (
+        "image-ghcr/image.yml",
+        "image-cluster-svc-build",
+        "Compile cluster-svc with zigbuild",
+    ),
+    ("image-ghcr/ci.yml", "rust", "Format"),
+    ("image-ghcr/ci.yml", "rust", "Lint"),
+    ("image-ghcr/ci.yml", "rust", "Documentation"),
+    ("image-ghcr/ci.yml", "rust", "Check cluster-svc alone"),
+    ("image-ghcr/ci.yml", "rust", "Test"),
+];
 
 #[test]
 fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
-    let at_the_pin = samples_at_the_handoff_pin()?;
-    assert!(
-        at_the_pin.iter().any(|dir| dir.ends_with("image-private-handoff")),
-        "{at_the_pin:?}"
-    );
-    let mut all = Vec::new();
-    for dir in at_the_pin {
-        let workflows = dir.join("expected/.github/workflows");
-        let Ok(entries) = fs::read_dir(&workflows) else {
+    let mut found = BTreeSet::new();
+    for dir in sample_dirs(&samples())? {
+        let sample = dir.file_name().ok_or("sample")?.to_string_lossy().into_owned();
+        let Ok(entries) = fs::read_dir(dir.join("expected/.github/workflows")) else {
             continue;
         };
         for entry in entries {
             let path = entry?.path();
-            for found in secret_job_violations(&fs::read_to_string(&path)?)? {
-                all.push(format!("{}: {found}", path.display()));
+            let file = path.file_name().ok_or("workflow")?.to_string_lossy().into_owned();
+            for violation in secret_job_violations(&fs::read_to_string(&path)?)? {
+                found.insert(format!("{sample}/{file}: {violation}"));
             }
         }
     }
-    assert!(all.is_empty(), "{}", all.join("\n"));
+    let listed: BTreeSet<String> = LEGACY_PER_JOB_TOKEN
+        .iter()
+        .map(|(file, job, step)| format!("{file}: {}", secret_violation(job, step)))
+        .collect();
+    let unlisted: Vec<_> = found.difference(&listed).collect();
+    let stale: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        unlisted.is_empty() && stale.is_empty(),
+        "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
+    for reference in ["secrets['KEY']", "toJSON(secrets)"] {
+        let workflow = format!(
+            "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          KEY: ${{{{ {reference} }}}}\n        run: echo\n      - name: build\n        run: cargo build\n"
+        );
+        assert_eq!(
+            secret_job_violations(&workflow)?,
+            vec![secret_violation("j", "build")],
+            "{reference}"
+        );
+    }
     Ok(())
 }
 

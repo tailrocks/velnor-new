@@ -60,18 +60,20 @@ value, in the job, in the job `env` or in the workflow `env`, and has a step
 that runs repository code at any position, before or after the step that uses
 the secret. It counts repository code as above, so a release-plz step that an
 earlier step of the same job guards with `velnor-ci release check-config` is
-not repository code. No job is excepted by name.
+not repository code. The rule matches `secrets.`, `secrets[` and
+`toJSON(secrets)`. No job is excepted by name, with one temporary exception
+for the legacy path below.
 
-The sample test of this rule reads only the samples whose locked helper
-(`.velnor/rust-ci.lock`, read as the generator reads it) is 0.1.125 or later,
-the first helper with the private-sources hand-off, and fails if that set is
-empty or lacks `image-private-handoff`. A pin below 0.1.125 is the legacy path:
-a `[private_sources]` table there still mints the App token inside each
-compiling job, so a sample at such a pin (`image-ghcr`) references the key in
-a job that runs repository code. The legacy path is removed when the samples'
-pin is bumped after the `tools-v0.1.125` release; from then on the test reads
-every sample. The table tests show that the rule catches the shape of the
-legacy jobs at any pin.
+The sample test runs the rule over every sample. A pin below helper 0.1.125,
+the first helper with the private-sources hand-off, is the legacy path: a
+`[private_sources]` table there still mints the App token inside each compiling
+job, so the sample `image-ghcr` references the key in the jobs `rust` of
+`ci.yml` and `image-cluster-svc-build` of `image.yml` and runs repository code
+in them. The test lists those six (workflow, job, step) triples in
+`LEGACY_PER_JOB_TOKEN`. It fails on any violation outside the list, and it
+fails when a listed triple no longer occurs, so the list cannot go stale. The
+list is removed when the samples' pin is bumped after the `tools-v0.1.125`
+release.
 
 ## Where the generated workflows put the boundary
 
