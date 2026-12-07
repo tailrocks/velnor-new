@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
+use velnor_model::{PackageName, RepoPath, RustMetadata};
 
 use crate::lock::LockError;
 
@@ -89,6 +90,106 @@ impl CargoLock {
             packages,
         })
     }
+}
+
+pub(crate) fn possible_patch_consumers(
+    metadata: &RustMetadata,
+    patch_targets: &BTreeMap<RepoPath, PackageName>,
+    lock: &CargoLock,
+) -> Option<Vec<RepoPath>> {
+    let identities: Option<BTreeSet<(&str, &str)>> = patch_targets
+        .iter()
+        .map(|(manifest, name)| {
+            let mut packages = metadata
+                .members
+                .iter()
+                .filter(|package| &package.manifest == manifest);
+            let package = packages.next()?;
+            if packages.next().is_some() || package.name.as_str() != name.as_str() {
+                return None;
+            }
+            Some((name.as_str(), package.version.as_deref()?))
+        })
+        .collect();
+    let identities = identities?;
+    if identities.len() != patch_targets.len() {
+        return None;
+    }
+    let mut reached = patch_entries(lock, &identities)?;
+    close_patch_dependencies(lock, &mut reached);
+    patch_consumers(metadata, lock, &reached)
+}
+
+fn patch_entries(
+    lock: &CargoLock,
+    identities: &BTreeSet<(&str, &str)>,
+) -> Option<BTreeSet<usize>> {
+    let mut reached = BTreeSet::new();
+    for (name, version) in identities {
+        let mut found = lock.packages.iter().enumerate().filter(|(_, package)| {
+            package.source.is_none()
+                && package.name.as_str() == *name
+                && package.version.as_str() == *version
+        });
+        let (index, _) = found.next()?;
+        if found.next().is_some() {
+            return None;
+        }
+        reached.insert(index);
+    }
+    Some(reached)
+}
+
+fn close_patch_dependencies(lock: &CargoLock, reached: &mut BTreeSet<usize>) {
+    loop {
+        let previous = reached.len();
+        for (index, package) in lock.packages.iter().enumerate() {
+            if package.dependencies.iter().any(|dependency| reached.contains(dependency)) {
+                reached.insert(index);
+            }
+        }
+        if reached.len() == previous {
+            return;
+        }
+    }
+}
+
+fn patch_consumers(
+    metadata: &RustMetadata,
+    lock: &CargoLock,
+    reached: &BTreeSet<usize>,
+) -> Option<Vec<RepoPath>> {
+    let mut consumers = Vec::new();
+    for member in &metadata.members {
+        let matches: Vec<usize> = lock
+            .packages
+            .iter()
+            .enumerate()
+            .filter(|(_, package)| {
+                package.source.is_none()
+                    && package.name == member.name.as_str()
+                    && member.version.as_deref() == Some(package.version.as_str())
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if matches.len() > 1 {
+            return None;
+        }
+        let identity_members = metadata.members.iter().filter(|candidate| {
+            candidate.name == member.name && candidate.version == member.version
+        });
+        if identity_members.count() > 1
+            && matches
+                .first()
+                .is_some_and(|index| reached.contains(index))
+        {
+            return None;
+        }
+        if matches.first().is_some_and(|index| reached.contains(index)) {
+            consumers.push(member.manifest.clone());
+        }
+    }
+    Some(consumers)
 }
 
 fn resolve(

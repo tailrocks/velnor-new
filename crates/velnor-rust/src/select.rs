@@ -12,58 +12,14 @@ pub(crate) use crate::select_paths::relative;
 use crate::select_paths::{contains, depth};
 use velnor_model::{
     AllTrigger, ChangeSet, CompileInputs, InputKey, InputOwner, MemberDependency, PackageName,
-    RepoFacts, RepoPath, RustCiConfig, RustRoot, RustSelection, SelectionReason, Unread,
+    RepoFacts, RepoPath, RustCiConfig, RustRoot, SelectionReason,
 };
 
+mod api;
+mod walk_impl;
+pub use api::{select, unknown_paths, unread_packages};
+
 type Pick<'p> = &'p dyn Fn(&PackageName, &RepoPath) -> bool;
-
-#[must_use]
-pub fn select(facts: &RepoFacts, changes: &ChangeSet) -> BTreeMap<RepoPath, RustSelection> {
-    let walk = walk(facts, changes);
-    facts
-        .rust_roots
-        .iter()
-        .zip(walk.triggers)
-        .map(|(root, trigger)| {
-            let selection = match trigger {
-                Some(trigger) => RustSelection::All(trigger),
-                None => RustSelection::of(
-                    root.members
-                        .iter()
-                        .filter_map(|member| {
-                            let reason = walk.reasons.get(&member.manifest)?;
-                            Some((member.name.clone(), reason.clone()))
-                        })
-                        .collect(),
-                    root.members.len(),
-                ),
-            };
-            (root.manifest.clone(), selection)
-        })
-        .collect()
-}
-
-#[must_use]
-pub fn unknown_paths(facts: &RepoFacts, changes: &ChangeSet) -> BTreeSet<RepoPath> {
-    walk(facts, changes).unknown.into_iter().cloned().collect()
-}
-
-#[must_use]
-pub fn unread_packages(facts: &RepoFacts, changes: &ChangeSet) -> BTreeMap<RepoPath, Unread> {
-    let walk = walk(facts, changes);
-    walk.unread
-        .into_iter()
-        .filter(|manifest| walk.reached.contains(manifest))
-        .map(|manifest| {
-            let unread = facts
-                .unowned
-                .get(manifest)
-                .and_then(|package| package.unread.clone())
-                .unwrap_or(Unread::Missing);
-            (manifest.clone(), unread)
-        })
-        .collect()
-}
 
 fn walk<'a>(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Walk<'a> {
     let graph = Graph::new(facts, changes);
@@ -84,6 +40,12 @@ fn walk<'a>(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Walk<'a> {
         for dependent in graph.dependents.get(manifest).into_iter().flatten() {
             walk.seed(dependent, reason.clone());
         }
+        for dependent in graph.patch_dependents.get(manifest).into_iter().flatten() {
+            walk.seed(
+                dependent,
+                SelectionReason::PossiblePatchDependency(name.clone()),
+            );
+        }
         for unread in &graph.unread {
             walk.seed(unread, SelectionReason::DependsOn(name.clone()));
         }
@@ -91,7 +53,6 @@ fn walk<'a>(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Walk<'a> {
     walk.unread = graph.unread;
     walk
 }
-
 const OWN_FOLDERS: &[&str] = &["src/", "tests/", "benches/", "examples/"];
 const BUILD_SCRIPT: &str = "build.rs";
 
@@ -116,6 +77,7 @@ struct Graph<'a> {
     inputs: &'a CompileInputs,
     nodes: BTreeMap<&'a RepoPath, Node<'a>>,
     dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
+    patch_dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
     unread: BTreeSet<&'a RepoPath>,
 }
 
@@ -139,6 +101,7 @@ impl<'a> Graph<'a> {
             inputs: &facts.compile_inputs,
             nodes: BTreeMap::new(),
             dependents: BTreeMap::new(),
+            patch_dependents: BTreeMap::new(),
             unread: BTreeSet::new(),
         };
         for (index, root) in roots.iter().enumerate() {
@@ -176,15 +139,45 @@ impl<'a> Graph<'a> {
                 graph.depend(manifest, dependency);
             }
         }
+        for (root_manifest, patches) in &facts.local_patches {
+            let consumers = patches.possible_consumers.as_ref().map_or_else(
+                || {
+                    roots
+                        .iter()
+                        .find(|root| root.manifest == *root_manifest)
+                        .into_iter()
+                        .flat_map(|root| root.members.iter().map(|member| &member.manifest))
+                        .collect::<Vec<_>>()
+                },
+                |consumers| consumers.iter().collect(),
+            );
+            for (manifest, name) in &patches.targets {
+                graph.nodes.entry(manifest).or_insert(Node {
+                    root: None,
+                    name,
+                    directory: manifest.parent(),
+                    whole: true,
+                    sources: Vec::new(),
+                });
+                graph
+                    .patch_dependents
+                    .entry(manifest)
+                    .or_default()
+                    .extend(consumers.iter().copied());
+            }
+        }
         graph.unread = graph
             .nodes
             .iter()
             .filter(|(manifest, node)| {
+                let patched = facts
+                    .local_patches
+                    .values()
+                    .any(|patches| patches.targets.contains_key(*manifest));
                 node.root.is_none()
-                    && facts
-                        .unowned
-                        .get(*manifest)
-                        .is_none_or(|package| package.unread.is_some())
+                    && facts.unowned.get(*manifest).map_or(!patched, |package| {
+                        package.unread.is_some()
+                    })
             })
             .map(|(manifest, _)| *manifest)
             .collect();
@@ -230,6 +223,9 @@ impl<'a> Graph<'a> {
             &SelectionReason::UnresolvedInclude,
             walk,
         );
+        if self.place_patch(path, walk) {
+            return;
+        }
         if self.place_lock(path, walk) {
             return;
         }
@@ -294,6 +290,19 @@ impl<'a> Graph<'a> {
                 walk.trigger(&AllTrigger::UnknownPath(path.clone()));
             }
         }
+    }
+
+    fn place_patch(&self, path: &'a RepoPath, walk: &mut Walk<'a>) -> bool {
+        let Some(manifest) = self.nodes.iter().find_map(|(manifest, node)| {
+            (node.root.is_none()
+                && self.patch_dependents.contains_key(manifest)
+                && contains(node.directory.as_ref(), path))
+                .then_some(*manifest)
+        }) else {
+            return false;
+        };
+        walk.seed(manifest, SelectionReason::Changed(path.clone()));
+        true
     }
 
     fn ruled_by_user(&self, path: &RepoPath) -> bool {
@@ -377,24 +386,5 @@ impl<'a> Graph<'a> {
                 .nodes
                 .values()
                 .any(|node| node.directory.is_some() && contains(node.directory.as_ref(), path))
-    }
-}
-
-impl<'a> Walk<'a> {
-    fn seed(&mut self, manifest: &'a RepoPath, reason: SelectionReason) {
-        self.reasons.entry(manifest).or_insert(reason);
-        self.reach(manifest);
-    }
-
-    fn reach(&mut self, manifest: &'a RepoPath) {
-        if self.reached.insert(manifest) {
-            self.queue.push(manifest);
-        }
-    }
-
-    fn trigger(&mut self, trigger: &AllTrigger) {
-        for slot in &mut self.triggers {
-            slot.get_or_insert_with(|| trigger.clone());
-        }
     }
 }

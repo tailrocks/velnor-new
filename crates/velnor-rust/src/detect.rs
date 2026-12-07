@@ -27,6 +27,7 @@ use crate::weaken::{is_nextest_config, weakenings};
 
 pub(crate) const HELPER_PACKAGE: &str = "velnor-ci";
 pub(crate) const GENERATOR_PACKAGE: &str = "velnor-gen";
+const PATCH_CONSUMERS_HELPER: (u64, u64, u64) = (0, 1, 126);
 const CARGO_MANIFEST: &str = "Cargo.toml";
 
 #[must_use]
@@ -128,7 +129,22 @@ pub fn metadata_roots(view: &RepoView) -> Result<Vec<RepoPath>, DetectError> {
 
 pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let config = config(view)?;
-    let (rust_roots, targets) = rust_roots(view, &config)?;
+    let helper = view
+        .files
+        .get(&LOCK_PATH)
+        .map(|bytes| {
+            parse_lock(bytes)
+                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
+        })
+        .transpose()?;
+    let discovery = rust_roots(
+        view,
+        &config,
+        helper.is_some_and(|helper| helper.version().at_least(PATCH_CONSUMERS_HELPER)),
+    )?;
+    let rust_roots = discovery.roots;
+    let targets = discovery.targets;
+    let local_patches = discovery.local_patches;
     let unowned = unowned(view, &rust_roots, &targets);
     let mut slugs = BTreeMap::new();
     for root in &rust_roots {
@@ -162,14 +178,6 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     crate::config_test_groups::check_tests(&config, &rust_roots)?;
     crate::groups::check(view, &config, &rust_roots)?;
     crate::groups::check_shape(&config)?;
-    let helper = view
-        .files
-        .get(&LOCK_PATH)
-        .map(|bytes| {
-            parse_lock(bytes)
-                .map_err(|error| DetectError::invalid(&LOCK_PATH, Reason::HelperLock(error)))
-        })
-        .transpose()?;
     crate::config_test_lane::check(&config, &rust_roots)?;
     crate::config_os::check(&config)?;
     crate::config_workspace_features::check(view, &config, &rust_roots)?;
@@ -210,6 +218,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
             && crate::private_sources::only_private_git(view, &rust_roots, helper.as_ref()),
         private_sources,
         private_suggestion: private_suggestion(view, &config, &rust_roots),
+        local_patches,
         weakenings,
         rust_roots,
         toolchain,

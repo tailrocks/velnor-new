@@ -102,7 +102,8 @@ pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain,
+    InputRule, JobAuthorityRouting, LaneFeatures, LocalPatches, MbxRemote, MbxStore,
+    MemberDependency, OnMain,
     PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateSources,
     PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature,
     ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase,
