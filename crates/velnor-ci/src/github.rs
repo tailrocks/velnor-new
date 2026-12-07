@@ -66,17 +66,8 @@ impl Repo {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::Repo;
-
-    #[test]
-    fn repository_names_allow_leading_dots_except_dot_segments() {
-        assert!(Repo::parse("owner/.github").is_ok());
-        assert!(Repo::parse("owner/.github-private").is_ok());
-        assert!(Repo::parse("owner/.").is_err());
-        assert!(Repo::parse("owner/..").is_err());
-    }
-}
+#[path = "github_tests.rs"]
+mod tests;
 
 impl fmt::Display for Repo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
