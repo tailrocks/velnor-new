@@ -3,7 +3,9 @@
 
 use std::fs;
 
-use crate::homebrew_update::cli_server::{Routes, Run, add_recorded_taskrock_files, add_world, start, text};
+use crate::homebrew_update::cli_server::{
+    Routes, Run, add_recorded_taskrock_files, add_world, start, text,
+};
 use crate::homebrew_update::world::{TASKROCK_IDENTITY, World, document, platforms};
 
 use super::fixture::{FORMULA, Harness, Scene, base_files};
@@ -14,10 +16,7 @@ fn generated_candidate(name: &str) -> (World, String) {
     add_world(&mut routes, &world);
     add_recorded_taskrock_files(&mut routes);
     let server = start(routes);
-    let update = Run::new(
-        name,
-        &document(TASKROCK_IDENTITY, &platforms("taskrock")),
-    );
+    let update = Run::new(name, &document(TASKROCK_IDENTITY, &platforms("taskrock")));
     let output = update.go_to_candidate(&server, &["--formula", "taskrock", "--tag", "v0.4.1"]);
     assert!(output.status.success(), "{}", text(&output));
     let candidate = update
@@ -36,9 +35,19 @@ fn cli_homebrew_update_candidate_is_verified_after_becoming_a_pull_request_merge
 
     let output = harness.verify(&scene, "taskrock");
 
-    assert!(output.status.success(), "{}", super::cli_verified::text(&output));
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "taskrock: verified 0.4.1\n");
-    assert_eq!(fs::read(scene.root().join(FORMULA)).unwrap(), candidate.as_bytes());
+    assert!(
+        output.status.success(),
+        "{}",
+        super::cli_verified::text(&output)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "taskrock: verified 0.4.1\n"
+    );
+    assert_eq!(
+        fs::read(scene.root().join(FORMULA)).unwrap(),
+        candidate.as_bytes()
+    );
 }
 
 #[test]
@@ -54,7 +63,12 @@ fn cli_homebrew_verify_refuses_a_one_byte_change_to_the_update_candidate() {
 
     let output = harness.verify(&scene, "taskrock");
 
-    assert_eq!(output.status.code(), Some(1), "{}", super::cli_verified::text(&output));
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{}",
+        super::cli_verified::text(&output)
+    );
     assert!(
         super::cli_verified::text(&output).contains("differs"),
         "{}",

@@ -105,7 +105,10 @@ fn a_binary_without_a_minimum_macos_version_is_refused() {
     let output = velnor_ci(&["--arch", "x86_64", "--deployment-target", "11.0"], &path);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(stdout(&output), "");
-    assert_eq!(stderr(&output), "velnor-ci: the Mach-O declares no minimum macOS version\n");
+    assert_eq!(
+        stderr(&output),
+        "velnor-ci: the Mach-O declares no minimum macOS version\n"
+    );
 }
 
 #[test]
@@ -128,14 +131,23 @@ fn an_arm64_binary_without_a_valid_adhoc_signature_is_refused() {
     let mut unsigned = arm64();
     unsigned.retag(LC_CODE_SIGNATURE, LC_SOURCE_VERSION);
     let unsigned_path = unsigned.write(dir.path(), "unsigned");
-    let output = velnor_ci(&["--arch", "arm64", "--deployment-target", "11.0"], &unsigned_path);
+    let output = velnor_ci(
+        &["--arch", "arm64", "--deployment-target", "11.0"],
+        &unsigned_path,
+    );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(stdout(&output), "");
-    assert_eq!(stderr(&output), "velnor-ci: the Mach-O has no embedded code signature, which arm64 macOS requires; the linker did not sign it\n");
+    assert_eq!(
+        stderr(&output),
+        "velnor-ci: the Mach-O has no embedded code signature, which arm64 macOS requires; the linker did not sign it\n"
+    );
 
     let not_adhoc = edited(&arm64(), |parts| parts.set_cd32(12, 0x2_0000));
     let not_adhoc_path = not_adhoc.write(dir.path(), "not-adhoc");
-    let output = velnor_ci(&["--arch", "arm64", "--deployment-target", "11.0"], &not_adhoc_path);
+    let output = velnor_ci(
+        &["--arch", "arm64", "--deployment-target", "11.0"],
+        &not_adhoc_path,
+    );
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert_eq!(stdout(&output), "");
     assert_eq!(
