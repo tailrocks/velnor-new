@@ -7,6 +7,8 @@ use velnor_runner_github::workflow_run::{
 };
 use velnor_runner_github::{Exchange, SessionRequest, Transport, TransportFail};
 
+mod workflow_content;
+
 struct Reply(String);
 
 impl Transport for Reply {

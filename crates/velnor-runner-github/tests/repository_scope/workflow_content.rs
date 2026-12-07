@@ -26,8 +26,8 @@ fn replies(filename: &str) -> Replies {
         r#"{"sha":"1111111111111111111111111111111111111111","message":"commit","tree":{"sha":"2222222222222222222222222222222222222222"},"parents":[]}"#.to_owned(),
         r#"{"sha":"2222222222222222222222222222222222222222","tree":[{"path":".github","mode":"040000","type":"tree","sha":"3333333333333333333333333333333333333333"}],"truncated":false}"#.to_owned(),
         r#"{"sha":"3333333333333333333333333333333333333333","tree":[{"path":"workflows","mode":"040000","type":"tree","sha":"4444444444444444444444444444444444444444"}],"truncated":false}"#.to_owned(),
-        format!(r#"{{"sha":"4444444444444444444444444444444444444444","tree":[{{"path":"{filename}","mode":"100644","type":"blob","sha":"86f7e437faa5a7fce15d1ddcb9eaeaea377667b8","size":1}}],"truncated":false}}"#),
-        r#"{"sha":"86f7e437faa5a7fce15d1ddcb9eaeaea377667b8","encoding":"base64","size":1,"content":"YQ=="}"#.to_owned(),
+        format!(r#"{{"sha":"4444444444444444444444444444444444444444","tree":[{{"path":"{filename}","mode":"100644","type":"blob","sha":"2e65efe2a145dda7ee51d1741299f848e5bf752e","size":1}}],"truncated":false}}"#),
+        r#"{"sha":"2e65efe2a145dda7ee51d1741299f848e5bf752e","encoding":"base64","size":1,"content":"YQ=="}"#.to_owned(),
     ]))
 }
 
