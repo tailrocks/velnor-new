@@ -8,6 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
+use super::facts::TrustedFacts;
 use super::git::{Output, git, git_args, has_commit, line_per, output, pipe};
 use super::proto::Window;
 use super::walk::{Walk, walk};
