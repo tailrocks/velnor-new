@@ -112,9 +112,8 @@ pub(crate) fn workflow(
         &triggers,
         runners,
     )?;
-    let declared_from = raw_jobs.len();
     raw_jobs.extend(raw.job);
-    let jobs = read_jobs(raw_jobs, declared_from, &ctx, trusted.is_some())?;
+    let jobs = read_jobs(raw_jobs, &ctx, trusted.is_some())?;
     if jobs.is_empty() {
         return refuse(format!(
             "the workflow {file} needs at least one [[workflow.job]]"
@@ -142,16 +141,13 @@ pub(crate) fn workflow(
 
 fn read_jobs(
     raw_jobs: Vec<RawJob>,
-    declared_from: usize,
     ctx: &Context<'_>,
     trusted_pool: bool,
 ) -> Result<Vec<Job>, WorkflowsError> {
     let mut jobs: Vec<Job> = Vec::new();
-    for (index, raw) in raw_jobs.into_iter().enumerate() {
+    for raw in raw_jobs {
         let checked = job(raw, ctx, &jobs)?;
-        if index >= declared_from || ctx.triggers.workflow_call.is_some() {
-            provenance_job_is_confined(&checked, trusted_pool)?;
-        }
+        provenance_job_is_confined(&checked, trusted_pool)?;
         jobs.push(checked);
     }
     Ok(jobs)

@@ -167,15 +167,42 @@ fn a_download_in_a_provenance_job_takes_a_plain_path_and_four_plain_inputs() -> 
     Ok(())
 }
 
+fn case_config(on: &str, permissions: &str, steps: &str) -> String {
+    format!(
+        "[[workflow]]\nfile = \"checks\"\nname = \"CI\"\nrunner = \"ubuntu-26.04\"\nhosted = true\nfork_runner = \"ubuntu-26.04\"\nhosted_runner = \"ubuntu-26.04\"\nscale_set_runner = \"ubuntu-26.04-scale-set\"\n\n[workflow.on]\n{on}\n[workflow.on.workflow_dispatch]\n\n[[workflow.on.workflow_dispatch.input]]\nname = \"mode\"\ntype = \"choice\"\ndefault = \"both\"\noptions = [\"both\", \"oidc\"]\n\n[[workflow.case]]\nid = \"oidc\"\ntitle = \"OIDC\"\ntimeout_minutes = 5\npermissions = {permissions}\n\n{steps}"
+    )
+}
+
 #[test]
-fn a_case_of_a_callable_workflow_is_confined_like_a_declared_job() -> TestResult {
-    let config = |permissions: &str| {
+fn every_case_is_confined_like_a_declared_job_except_the_exact_oidc_probe() -> TestResult {
+    let code = "[[workflow.case.step]]\nuses = \"checkout\"\n\n[[workflow.case.step]]\nname = \"Check\"\nrun = \"echo ok\"\n";
+    let probe = "[[workflow.case.step]]\nname = \"Probe\"\nrun = '''test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\"'''\n";
+    let near_probe = "[[workflow.case.step]]\nname = \"Probe\"\nrun = '''test -n \"$ACTIONS_ID_TOKEN_REQUEST_TOKEN\"'''\n";
+    for on in ["", "workflow_call = true\n"] {
+        refusal(&case_config(on, PROVENANCE, code))?;
+        refusal(&case_config(on, PROVENANCE, near_probe))?;
+        rendered(&case_config(on, READ, code))?;
+        rendered(&case_config(on, PROVENANCE, probe))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn an_interpolated_value_of_a_provenance_job_holds_no_control_character() -> TestResult {
+    let attest = |value: &str| {
         format!(
-            "[[workflow]]\nfile = \"checks\"\nname = \"CI\"\nrunner = \"ubuntu-26.04\"\nhosted = true\nfork_runner = \"ubuntu-26.04\"\nhosted_runner = \"ubuntu-26.04\"\nscale_set_runner = \"ubuntu-26.04-scale-set\"\n\n[workflow.on]\nworkflow_call = true\n\n[workflow.on.workflow_dispatch]\n\n[[workflow.on.workflow_dispatch.input]]\nname = \"mode\"\ntype = \"choice\"\ndefault = \"both\"\noptions = [\"both\", \"oidc\"]\n\n[[workflow.case]]\nid = \"oidc\"\ntitle = \"OIDC\"\ntimeout_minutes = 5\npermissions = {permissions}\n\n[[workflow.case.step]]\nname = \"Check\"\nrun = \"echo ok\"\n"
+            "{DOWNLOAD}[[workflow.job.step]]\nuses = \"attest\"\nwith = {{ subject-path = \"{value}\" }}\n"
         )
     };
-    refusal(&config(PROVENANCE))?;
-    rendered(&config(READ))?;
+    for value in [
+        "dist/${{ github.run_id }}\\n\\r  env:\\r    LD_PRELOAD: x",
+        "dist/${{ github.run_id }}\\r",
+        "dist/${{ github.run_id }}\\u0085",
+        "dist/${{ github.run_id }}\\u2028",
+    ] {
+        refusal(&single_job(PROVENANCE, &attest(value)))?;
+    }
+    rendered(&single_job(PROVENANCE, &attest("dist/${{ github.run_id }}")))?;
     Ok(())
 }
 

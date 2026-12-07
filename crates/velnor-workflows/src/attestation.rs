@@ -5,6 +5,7 @@ use crate::error::{WorkflowsError, refuse};
 use crate::plan::{Action, Body, CallTarget, Env, Job, Step};
 
 const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
+const OIDC_PROBE: &str = "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\"";
 
 pub(crate) fn provenance_job_is_confined(
     job: &Job,
@@ -16,7 +17,7 @@ pub(crate) fn provenance_job_is_confined(
         .filter(|(scope, level)| level == "write" && PROVENANCE_SCOPES.contains(&scope.as_str()))
         .map(|(scope, _)| format!("{scope}: write"))
         .collect();
-    if grants.is_empty() {
+    if grants.is_empty() || is_oidc_probe(job) {
         return Ok(());
     }
     let culprit = if job.call.is_none() && (trusted_pool || !job.hosted) {
@@ -49,6 +50,20 @@ pub(crate) fn provenance_job_is_confined(
         ));
     }
     Ok(())
+}
+
+fn is_oidc_probe(job: &Job) -> bool {
+    job.call.is_none()
+        && !job.helper
+        && job.services.is_empty()
+        && job.container.is_none()
+        && job.env.is_empty()
+        && matches!(
+            job.steps.as_slice(),
+            [step] if step.env.is_empty()
+                && step.with.is_empty()
+                && matches!(&step.body, Body::Run(run) if run == OIDC_PROBE)
+        )
 }
 
 fn is_confined(step: &Step) -> bool {

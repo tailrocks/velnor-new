@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-const OTHER_LINE_BREAKS: [char; 4] = ['\r', '\u{85}', '\u{2028}', '\u{2029}'];
 const UNREAD_IGNORE: &str = "# jactionlint ignore=unused-job-output";
 
 use std::collections::BTreeMap;
@@ -68,7 +67,7 @@ fn comment(out: &mut String, note: &str, indent: usize) {
     for line in note.lines() {
         out.push_str(&" ".repeat(indent));
         out.push_str("# ");
-        out.push_str(line);
+        out.push_str(&comment_text(line));
         out.push('\n');
     }
 }
@@ -123,11 +122,18 @@ fn nested(out: &mut String, value: &Yaml, indent: usize, shared: &mut Anchors) {
             }
             out.push('\n');
         }
-        Yaml::Block(text) => block(out, &text.replace("${{", "${{ '${{' }}"), indent),
-        Yaml::Str(text) if text.contains('\n') && !text.contains(OTHER_LINE_BREAKS) => {
+        Yaml::Block(text) if is_plain(text) => {
             block(out, &text.replace("${{", "${{ '${{' }}"), indent);
         }
-        Yaml::Expr(text) if text.contains('\n') => block(out, text, indent),
+        Yaml::Block(text) => {
+            out.push(' ');
+            out.push_str(&scalar(&text.replace("${{", "${{ '${{' }}")));
+            out.push('\n');
+        }
+        Yaml::Str(text) if text.contains('\n') && is_plain(text) => {
+            block(out, &text.replace("${{", "${{ '${{' }}"), indent);
+        }
+        Yaml::Expr(text) if text.contains('\n') && is_plain(text) => block(out, text, indent),
         _ => {
             out.push(' ');
             out.push_str(&inline(value));
@@ -145,8 +151,14 @@ fn inline(value: &Yaml) -> String {
         Yaml::Seq(_) => "[]".to_owned(),
         Yaml::Map(_) => "{}".to_owned(),
         Yaml::Noted(_, inner) | Yaml::Shared(inner) => inline(inner),
-        Yaml::Trailed(note, inner) => format!("{}  # {note}", inline(inner)),
+        Yaml::Trailed(note, inner) => format!("{}  # {}", inline(inner), comment_text(note)),
     }
+}
+
+fn comment_text(note: &str) -> String {
+    note.chars()
+        .map(|c| if printable(c) { c } else { ' ' })
+        .collect()
 }
 
 fn key_text(key: &str) -> String {
@@ -189,6 +201,10 @@ fn plain(text: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || " _./@-".contains(c))
         && !RESERVED.contains(&text.to_ascii_lowercase().as_str())
+}
+
+fn is_plain(text: &str) -> bool {
+    text.chars().all(printable)
 }
 
 fn printable(c: char) -> bool {
