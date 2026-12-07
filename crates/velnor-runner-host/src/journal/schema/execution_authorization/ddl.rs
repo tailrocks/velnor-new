@@ -8,7 +8,7 @@ mod upgrade_v28;
 
 use crate::error::HostError;
 
-const POLICY_TABLE: &str = r"CREATE TABLE IF NOT EXISTS connection_job_authority_policies (
+pub(super) const POLICY_TABLE: &str = r"CREATE TABLE IF NOT EXISTS connection_job_authority_policies (
     connection_id TEXT NOT NULL REFERENCES connection_scopes(connection_id),
     generation INTEGER NOT NULL CHECK (generation > 0),
     binding_digest TEXT NOT NULL CHECK (length(binding_digest) = 64 AND binding_digest NOT GLOB '*[^0-9a-f]*'),
