@@ -129,9 +129,8 @@ fn updater_refuses_sha256sums_rows_swapped_between_platforms() {
         &FakeVerifier::default(),
     );
 
-    let error = match result {
-        Ok(_) => panic!("updater accepted swapped SHA256SUMS rows"),
-        Err(error) => error,
+    let Err(error) = result else {
+        panic!("updater accepted swapped SHA256SUMS rows");
     };
     assert_eq!(
         error.to_string(),
