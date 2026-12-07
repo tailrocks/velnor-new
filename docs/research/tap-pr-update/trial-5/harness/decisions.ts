@@ -1,7 +1,7 @@
 import { parseRecord, requiredAllCompleted } from "./evaluate.ts";
 import type { Read } from "./evaluate.ts";
 import { approvalAllowed, approvedPass, isCounted, ownerReview } from "./evaluate-owned.ts";
-import { API_VERSION, REPO, WAIT_BOUNDS, obj, waitFor } from "./lib.ts";
+import { API_VERSION, BASE_BRANCH, REPO, WAIT_BOUNDS, obj, waitFor } from "./lib.ts";
 import { dispatchStatus } from "./report.ts";
 import type { Clock, CommandRecord, Json, Obj, WaitBound, WaitRecord } from "./lib.ts";
 
@@ -107,6 +107,10 @@ export function sameWorkflow(mainBase64: string, setupBase64: string): boolean {
   const main = runnerNeutral(mainBase64.replace(/\s/g, ""), /ubuntu-26\.04/g);
   const setup = runnerNeutral(setupBase64.replace(/\s/g, ""), /ubuntu-2[46]\.04/g);
   return main !== null && setup !== null && main === setup;
+}
+
+export function deletableBranch(branch: string, sha: string, pushedHeads: string[]): boolean {
+  return branch === BASE_BRANCH || pushedHeads.includes(sha);
 }
 
 export type Inventory = { ok: true; refs: Obj[] } | { ok: false; reason: string };

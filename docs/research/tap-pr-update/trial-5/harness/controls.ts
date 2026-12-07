@@ -15,8 +15,6 @@ import type { Dispatch } from "./dispatch.ts";
 
 export const OWNER_ENV = { GIT_AUTHOR_NAME: OWNER_NAME, GIT_AUTHOR_EMAIL: OWNER_EMAIL, GIT_COMMITTER_NAME: OWNER_NAME, GIT_COMMITTER_EMAIL: OWNER_EMAIL };
 
-const NEGATIVE_BRANCH = "velnor/formula/negative-control";
-
 export function gqlPullOf(rec: CommandRecord): Obj {
   return obj(obj(obj(obj(parse(rec)).data).repository).pullRequest);
 }
@@ -131,7 +129,6 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     const tipRead = await api("neg.tip", refPath(BASE_BRANCH));
     const tipInventory = refInventory(tipRead, BASE_BRANCH);
     const tip = tipInventory.ok ? str(obj(obj(tipInventory.refs[0]).object).sha) : "";
-    record("branches", NEGATIVE_BRANCH);
     const sent = await proposal(log, NEG_LABEL, "negative-control", "one", "no");
     const pr = sent.rec === null ? NaN : Number(sent.rec.pullRequestNumber);
     if (sent.rec === null || !Number.isInteger(pr)) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
@@ -155,8 +152,9 @@ export function makeControls(env: Env, dispatch: Dispatch) {
       if (latestRun !== undefined) await list(tag, repoPath(`actions/runs/${String(latestRun.id)}/jobs?per_page=100`));
     }
     await api("neg.pr", repoPath(`pulls/${pr}`));
-    const gate = { ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) };
-    const gating = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_pushed_commit", "neg_author_is_app", "neg_base_is_tap_experiment"];
+    await api("neg.tip-now", refPath(BASE_BRANCH));
+    const gate ={ ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) };
+    const gating = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_pushed_commit", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_base_not_drifted"];
     if (gating.every((name) => gate[name]?.value === true)) {
       await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", pushedCommit]);
       waits.push(await waitMergedVisible("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", pr));

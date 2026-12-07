@@ -8,7 +8,7 @@ export const TIP = "3".repeat(40);
 export const NEG_BRANCH = "velnor/formula/negative-control";
 const suites: Record<string, number> = { "Formula checks": 101, "Other required": 102, DCO: 103 };
 
-export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; failedRunKeepsRecord?: boolean; prAuthor?: string };
+export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; failedRunKeepsRecord?: boolean; prAuthor?: string; tipNow?: string; prBaseSha?: string; mergedBy?: string };
 export type Routes = Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]>;
 
 export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
@@ -23,10 +23,10 @@ export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
     [endpointIs(/actions\/runs\/200$/), () => ({ stdout: { status: "completed", conclusion: scenario.runConclusion ?? "success", event: "workflow_dispatch", head_sha: "m".repeat(40), created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" } })],
     [endpointIs(/actions\/runs\/200\/jobs/), { stdout: [[]] }],
     [(call) => call.kind === "run" && call.tag === "dispatch.owned-neg.log", () => ({ stdout: scenario.failedRunKeepsRecord === true || scenario.runConclusion === undefined || scenario.runConclusion === "success" ? `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify({ pullRequestNumber: 9, previousHead: "", resultingHead: LOCAL, attemptedSha: LOCAL, path: "none" })}\n` : "" })],
-    [endpointIs(/matching-refs\/heads\/tap-experiment$/), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: TIP } }] }],
+    [endpointIs(/matching-refs\/heads\/tap-experiment$/), (call) => ({ stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: call.tag === "neg.tip-now" ? (scenario.tipNow ?? TIP) : TIP } }] })],
     [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ({ exit_code: scenario.branchReadExit, stdout: scenario.branchReadExit === undefined ? [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: scenario.branchSha ?? LOCAL } }] : { message: "Server Error" } })],
     [endpointIs(/pulls\/9\/reviews/), { stdout: [[]] }],
-    [(call) => call.kind === "api" && /pulls\/9$/.test(call.endpoint), (call) => ((prReads += call.tag === "neg.pr" ? 1 : 0), { stdout: { merged, user: { login: scenario.prAuthor ?? "tailrocks-lab-tap-bot[bot]" }, base: { ref: call.tag === "neg.pr" && prReads > 1 ? (scenario.prBase ?? "tap-experiment") : "tap-experiment" }, head: { sha: call.tag === "neg.pr" && prReads > 1 ? (scenario.secondPrHead ?? prHead) : prHead } } })],
+    [(call) => call.kind === "api" && /pulls\/9$/.test(call.endpoint), (call) => ((prReads += call.tag === "neg.pr" ? 1 : 0), { stdout: { merged, merged_by: merged ? { login: scenario.mergedBy ?? "donbeave" } : null, user: { login: scenario.prAuthor ?? "tailrocks-lab-tap-bot[bot]" }, base: { ref: call.tag === "neg.pr" && prReads > 1 ? (scenario.prBase ?? "tap-experiment") : "tap-experiment", sha: scenario.prBaseSha ?? TIP }, head: { sha: call.tag === "neg.pr" && prReads > 1 ? (scenario.secondPrHead ?? prHead) : prHead } } })],
     [(call) => call.kind === "graphql" && call.endpoint === "9", () => ({ stdout: { data: { repository: { pullRequest: { mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: scenario.secondPrHead ?? prHead } } } } })],
     [endpointIs(new RegExp(`commits/${prHead}/check-runs`)), { stdout: [{ check_runs: [check("Formula checks", 15368, 1), check("Other required", 15368, 2), check("DCO", 974774, 3)] }] }],
     [endpointIs(new RegExp(`actions/runs\\?event=pull_request&head_sha=${prHead}`)), { stdout: [{ workflow_runs: [workflow("Tap experiment check", 7, 101), workflow("Tap experiment other", 8, 102)] }] }],

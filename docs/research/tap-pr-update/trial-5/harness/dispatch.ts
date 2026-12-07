@@ -183,6 +183,9 @@ export function makeDispatch(env: Env) {
       return "unreadable";
     }
     if (found.refs.length !== 1 || obj(found.refs[0]!.object).sha !== head) return "not_ours";
+    const pushed = obj(L.intents.pushed_heads);
+    L.intents.pushed_heads = { ...pushed, [branch]: [...new Set([...arr(pushed[branch]), head])] };
+    save();
     record("branches", branch);
     return "recorded";
   }

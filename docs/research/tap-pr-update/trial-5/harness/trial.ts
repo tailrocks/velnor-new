@@ -4,7 +4,7 @@ import { nextStop, recoveredProbe, watchdogProbe, watchdogVerdict } from "./deci
 import type { WatchdogState, WatchdogVerdict } from "./decisions.ts";
 import { MEASUREMENT_NAMES, continuePast, dispatchEntries, dispatchFile, dispatchStatus, summarize } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { EXPERIMENT_WORKFLOW_PREFIX, SETUP_SHA, WAIT_BOUNDS, arr, now, obj, parse, str } from "./lib.ts";
+import { EXPERIMENT_WORKFLOW_PREFIX, SETUP_SHA, WAIT_BOUNDS, arr, now, obj, parse, same, str } from "./lib.ts";
 import { keyedPagesOf } from "./evaluate.ts";
 import type { Json, Obj } from "./lib.ts";
 import { commandsIn, repoPath, waitOn } from "./env.ts";
@@ -94,7 +94,7 @@ export function makeTrial(env: Env) {
       const continuedPast = arr(L.intents.continue_past) as number[];
       if (pre.status !== "pass") {
         failedAt = 1;
-        const reason = `A prerequisite failed (${(pre.reasons as string[]).join("; ")}); nothing was written.`;
+        const reason = `Measurement 1 failed (${MEASUREMENT_NAMES[1]}): a prerequisite failed (${(pre.reasons as string[]).join("; ")}); nothing was written.`;
         writeMeasurement("ruleset.json", { status: "not_run", reason, observed: null });
         writeMeasurement("branch-rules.json", { status: "not_run", reason, observed: null });
       } else {
@@ -102,16 +102,26 @@ export function makeTrial(env: Env) {
           const heartbeat = join(STATE, "watchdog.hb");
           if (!existsSync(heartbeat) || clock.now() - Date.parse(readFileSync(heartbeat, "utf8")) > 120_000) throw new Error("the watchdog is not running; start it before the first write");
           const exercised = await cleanup("armed");
-          writeJson(join(RAW, "cleanup-armed.json"), { status: cleanupOk(exercised) ? "pass" : "fail", observed: exercised as Json });
+          writeJson(join(RAW, "cleanup-armed.json"), { status: cleanupOk(exercised) ? "pass" : "fail", ...(cleanupOk(exercised) ? {} : { reason: "the armed cleanup could not read the lab or its projection differs from the preflight" }), observed: exercised as Json });
           return { armed_at: now(), cleanup_exercised_against_empty_ledger: cleanupOk(exercised), watchdog_heartbeat_at: readFileSync(heartbeat, "utf8") };
+        });
+        const rechecked = armed.cleanup_exercised_against_empty_ledger !== true ? null : await step("recheck", async () => {
+          const result = await lab.recheck();
+          writeJson(join(RAW, "collision-recheck.json"), { status: result.status, ...(result.status === "pass" ? {} : { reason: result.reasons.join("; ") }), observed: result.observed });
+          return { status: result.status, reasons: result.reasons };
         });
         if (armed.cleanup_exercised_against_empty_ledger !== true) {
           failedAt = 1;
-          const reason = "The armed cleanup could not read the lab or its projection differs from the preflight; nothing was written.";
+          const reason = `Measurement 1 failed (${MEASUREMENT_NAMES[1]}): the armed cleanup could not read the lab or its projection differs from the preflight; nothing was written.`;
+          writeMeasurement("ruleset.json", { status: "not_run", reason, observed: null });
+          writeMeasurement("branch-rules.json", { status: "not_run", reason, observed: null });
+        } else if (rechecked?.status !== "pass") {
+          failedAt = 1;
+          const reason = `Measurement 1 failed (${MEASUREMENT_NAMES[1]}): the collision check repeated right before the first write failed (${(rechecked?.reasons as string[]).join("; ")}); nothing was written.`;
           writeMeasurement("ruleset.json", { status: "not_run", reason, observed: null });
           writeMeasurement("branch-rules.json", { status: "not_run", reason, observed: null });
         } else {
-          const m1 = (await step("m1", async () => (await setup(pre.before as Obj)) as unknown as Json)) as unknown as { ruleset: MResult; branchRules: MeasurementFile };
+          const m1 =(await step("m1", async () => (await setup(pre.before as Obj)) as unknown as Json)) as unknown as { ruleset: MResult; branchRules: MeasurementFile };
           writeMeasurement("ruleset.json", m1.ruleset);
           writeMeasurement("branch-rules.json", m1.branchRules);
           if (m1.ruleset.status === "fail" || m1.branchRules.status === "fail") failedAt = 1;
@@ -160,14 +170,21 @@ export function makeTrial(env: Env) {
         writeJson(join(RAW, "cleanup.json"), { status: ok ? "pass" : "fail", ...(ok ? {} : { reason: "cleanup did not restore the lab" }), observed: cleaned as Json });
         writeJson(join(RAW, "lab-after.json"), { status: ok ? "pass" : "fail", ...(ok ? {} : { reason: "after projection differs or recorded resources remain" }), observed: { captured_at: cleaned.finished_at as Json, projection: cleaned.projection_after as Json, projection_before: L.original.projection, projections_equal: cleaned.projections_equal as Json, commands: readLog("cleanup").filter((cmd) => cmd.tag.startsWith("cleanup.after.")) as unknown as Json } });
       } else {
-        const reason = "A prerequisite failed before any write; nothing was created, so there is nothing to clean up.";
+        const reason = `Measurement ${failedAt ?? 1} failed (${MEASUREMENT_NAMES[failedAt ?? 1]}) before any write; nothing was created, so there is nothing to clean up.`;
         writeJson(join(RAW, "cleanup.json"), { status: "not_run", reason, observed: null });
-        writeJson(join(RAW, "lab-after.json"), { status: "not_run", reason, observed: null });
+        const unchanged = (await step("unchanged", async () => {
+          useLog("unchanged");
+          const snapshot = await lab.capture("unchanged");
+          return { captured_at: now(), projection: projectionOf(snapshot), unreadable: snapshot.unreadable as Json, commands: commandsOf("unchanged") };
+        })) as unknown as Obj;
+        const equal = same(unchanged.projection ?? null, L.original.projection);
+        const readable = arr(unchanged.unreadable).length === 0;
+        writeJson(join(RAW, "lab-after.json"), { status: equal && readable ? "pass" : "fail", ...(equal && readable ? {} : { reason: "the lab read after the aborted trial is unreadable or differs from the lab before it" }), observed: { captured_at: unchanged.captured_at ?? null, projection: unchanged.projection ?? null, projection_before: L.original.projection, projections_equal: equal && readable, unreadable: unchanged.unreadable ?? null, commands: unchanged.commands ?? null } });
       }
       writeAtomic(join(RAW, "ids.env"), idsEnv());
       const readFile = (name: string): MeasurementFile => JSON.parse(readFileSync(join(RAW, name), "utf8")) as MeasurementFile;
       const summary = summarize(
-        { 1: [readFile("ruleset.json"), readFile("branch-rules.json")], 2: [readFile("dispatch.json")], 3: [readFile("fresh.json")], 4: [readFile("rerun.json")], 5: [readFile("strict.json")], 6: [readFile("owned.json")], 7: [readFile("direct.json")], 8: [readFile("cleanup.json"), readFile("lab-after.json")] },
+        { 1: [readFile("preflight.json"), ...["cleanup-armed.json", "collision-recheck.json"].filter((name) => existsSync(join(RAW, name))).map(readFile), readFile("ruleset.json"), readFile("branch-rules.json")], 2: [readFile("dispatch.json")], 3: [readFile("fresh.json")], 4: [readFile("rerun.json")], 5: [readFile("strict.json")], 6: [readFile("owned.json")], 7: [readFile("direct.json")], 8: [readFile("cleanup.json"), readFile("lab-after.json")] },
         { continued_past: continuedPast, deviations: arr(L.intents.deviations), summarized_at: now() },
       );
       writeJson(join(RAW, "summary.json"), summary as Json);

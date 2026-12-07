@@ -1,9 +1,9 @@
 import { join } from "node:path";
-import { evalBranchRules, expectedReadback, failedNames, listOf, normPolicy, keyedPagesOf, listed } from "./evaluate.ts";
-import { confirmTerminal, createBaseBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
+import { APP_LOGIN, evalBranchRules, expectedReadback, failedNames, listOf, normPolicy, keyedPagesOf, listed } from "./evaluate.ts";
+import { confirmTerminal, createBaseBranch, deletableBranch, headOf, isOnlyCodeownersChange, refInventory, sameWorkflow } from "./decisions.ts";
 import { completion, fail } from "./report.ts";
 import type { MResult, MeasurementFile } from "./report.ts";
-import { BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
+import { BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_LOGIN, OWNER_NAME, PLANNED_BRANCHES, REPO, RULESET_PAYLOAD, SETUP_SHA, WORKFLOW_FIX_PULL_REQUEST, arr, isSha, now, obj, parse, same, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -75,12 +75,40 @@ export function makeLab(env: Env) {
     };
   }
 
+  async function readInflight(prefix: string): Promise<Obj> {
+    const inflight: Obj = {};
+    for (const status of ["queued", "in_progress", "waiting", "requested", "pending"]) {
+      inflight[status] = obj(parse(await api(`${prefix}.inflight-${status}`, repoPath(`actions/workflows/tap-experiment.yml/runs?status=${status}&per_page=100`)))).total_count as Json;
+    }
+    return inflight;
+  }
+
+  function collisionReasons(snapshot: Obj, inflight: Obj): { reasons: string[]; experimentPulls: Obj[] } {
+    const reasons: string[] = [];
+    for (const reason of arr(snapshot.unreadable)) reasons.push(`the lab inventory could not be read, so no collision check passed: ${str(reason)}`);
+    const experimentPulls = arr(snapshot.open_pull_requests).map(obj).filter((pull) => pull.base === BASE_BRANCH || pull.head === BASE_BRANCH || str(pull.head).startsWith("velnor/formula/"));
+    if (arr(snapshot.rulesets).some((entry) => obj(entry).name === "tap-experiment")) reasons.push("collision: a ruleset named tap-experiment exists");
+    for (const [branch, found] of Object.entries(obj(snapshot.experiment_refs))) if (arr(found).length > 0) reasons.push(`collision: branch ${branch} exists`);
+    if (experimentPulls.length > 0) reasons.push("collision: an experiment pull request is open");
+    for (const [status, count] of Object.entries(inflight)) if (count !== 0) reasons.push(`collision: ${String(count)} tap-experiment.yml run(s) are ${status}`);
+    return { reasons, experimentPulls };
+  }
+
+  async function recheck(): Promise<{ status: "pass" | "fail"; reasons: string[]; observed: Obj }> {
+    useLog("recheck");
+    const inflight = await readInflight("recheck");
+    const snapshot = await capture("recheck");
+    const { reasons, experimentPulls } = collisionReasons(snapshot, inflight);
+    const observed: Obj = { checked_at: now(), in_flight_tap_experiment_runs: inflight, rulesets: snapshot.rulesets as Json, branch_refs: snapshot.experiment_refs as Json, experiment_open_pull_requests: experimentPulls as unknown as Json, reasons, commands: commandsOf("recheck") };
+    return { status: reasons.length === 0 ? "pass" : "fail", reasons, observed };
+  }
+
   async function preflight(): Promise<{ status: "pass" | "fail"; reasons: string[]; observed: Obj; before: Obj }> {
     useLog("preflight");
     const reasons: string[] = [];
     const main = obj(parse(await api("preflight.main-ref", repoPath("git/ref/heads/main"))));
     const prs: Obj = {};
-    for (const number of [414, 426, 428]) prs[String(number)] = obj(parse(await api(`preflight.pull-${number}`, repoPath(`pulls/${number}`))));
+    for (const number of [414, 426, 428, WORKFLOW_FIX_PULL_REQUEST]) prs[String(number)] = obj(parse(await api(`preflight.pull-${number}`, repoPath(`pulls/${number}`))));
     const issues: Obj = {};
     for (const number of [425, 427]) issues[String(number)] = obj(parse(await api(`preflight.issue-${number}`, repoPath(`issues/${number}`))));
     const mergeShas = { fix_425: str(obj(prs["426"]).merge_commit_sha), fix_427: str(obj(prs["428"]).merge_commit_sha) };
@@ -102,6 +130,8 @@ export function makeLab(env: Env) {
       setupBlobs[name] = read.sha as Json;
       setupContent[name] = read.content as Json;
     }
+    const fixMerge = str(obj(prs[String(WORKFLOW_FIX_PULL_REQUEST)]).merge_commit_sha);
+    const fixBlob = obj(parse(await api("preflight.blob-fix", repoPath(`contents/.github/workflows/tap-experiment.yml?ref=${fixMerge}`)))).sha;
     const markers = {
       settle_pr_read: text.includes("settle_pr_read()"),
       read_pr_settled: text.includes("read_pr_settled"),
@@ -115,15 +145,13 @@ export function makeLab(env: Env) {
     const secrets = obj(parse(await api("preflight.secrets", repoPath("actions/secrets"))));
     const repo = obj(parse(await api("preflight.repo-permissions", `repos/${REPO}`)));
     const setupSha = obj(parse(await api("preflight.setup-compare", repoPath(`compare/${SETUP_SHA}...main`)))).status;
-    const inflight: Obj = {};
-    for (const status of ["queued", "in_progress", "waiting", "requested", "pending"]) {
-      inflight[status] = obj(parse(await api(`preflight.inflight-${status}`, repoPath(`actions/workflows/tap-experiment.yml/runs?status=${status}&per_page=100`)))).total_count as Json;
-    }
+    const user = obj(parse(await api("preflight.user", "user")));
+    const installations = keyedPagesOf(await list("preflight.installations", `orgs/${REPO.split("/")[0]}/installations?per_page=100`), "installations");
+    const installation = installations.ok ? installations.value.find((entry) => entry.app_slug === APP_LOGIN) : undefined;
+    const permissions = obj(installation?.permissions);
+    const inflight = await readInflight("preflight");
     const before = await capture("before");
-    for (const reason of arr(before.unreadable)) reasons.push(`the lab inventory could not be read, so no collision check passed: ${str(reason)}`);
-    const experimentPulls = arr(before.open_pull_requests).map(obj).filter((pull) => pull.base === BASE_BRANCH || pull.head === BASE_BRANCH || str(pull.head).startsWith("velnor/formula/"));
-    const refs = obj(before.experiment_refs);
-    const rulesetNames = arr(before.rulesets).map((entry) => str(obj(entry).name));
+    const collision = collisionReasons(before, inflight);
     if (obj(prs["426"]).merged !== true || obj(issues["425"]).state !== "closed") reasons.push("velnor-lab pull request 426 (issue 425) is not merged and closed");
     if (obj(prs["428"]).merged !== true || obj(issues["427"]).state !== "closed") reasons.push("velnor-lab pull request 428 (issue 427) is not merged and closed");
     for (const [name, status] of Object.entries(compare)) if (status !== "identical" && status !== "ahead") reasons.push(`merge commit of ${name} is not an ancestor of lab main (${String(status)})`);
@@ -133,10 +161,16 @@ export function makeLab(env: Env) {
     const secretNames = arr(secrets.secrets).map((entry) => str(obj(entry).name));
     if (!secretNames.includes("TAP_BOT_APP_ID") || !secretNames.includes("TAP_BOT_APP_PRIVATE_KEY")) reasons.push("App secrets are missing");
     if (obj(repo.permissions).admin !== true) reasons.push("the owner credential is not an administrator of the lab");
-    if (rulesetNames.includes("tap-experiment")) reasons.push("collision: a ruleset named tap-experiment exists");
-    for (const [branch, found] of Object.entries(refs)) if (arr(found).length > 0) reasons.push(`collision: branch ${branch} exists`);
-    if (experimentPulls.length > 0) reasons.push("collision: an experiment pull request is open");
-    for (const [status, count] of Object.entries(inflight)) if (count !== 0) reasons.push(`collision: ${String(count)} tap-experiment.yml run(s) are ${status}`);
+    if (user.login !== OWNER_LOGIN) reasons.push(`the owner credential is ${str(user.login) === "" ? "an unreadable user" : str(user.login)}, not ${OWNER_LOGIN}, so the administrator merge would not be the owner's`);
+    if (!installations.ok) reasons.push(`the lab App installation could not be read: ${installations.reason}`);
+    else if (installation === undefined) reasons.push(`no installation of ${APP_LOGIN} is visible to the owner credential`);
+    else {
+      if (installation.suspended_at !== null) reasons.push(`the installation of ${APP_LOGIN} is suspended`);
+      for (const name of ["contents", "pull_requests", "workflows"]) if (permissions[name] !== "write") reasons.push(`the installation of ${APP_LOGIN} is granted ${name} ${str(permissions[name]) === "" ? "none" : str(permissions[name])}, not write`);
+    }
+    if (obj(prs[String(WORKFLOW_FIX_PULL_REQUEST)]).merged !== true) reasons.push(`velnor-lab pull request ${WORKFLOW_FIX_PULL_REQUEST} is not merged`);
+    else if (!isSha(fixBlob) || fixBlob !== blobs["tap-experiment"]) reasons.push(`the installed tap-experiment.yml is not the file at the merge commit of velnor-lab pull request ${WORKFLOW_FIX_PULL_REQUEST}`);
+    reasons.push(...collision.reasons);
     if (setupSha !== "identical" && setupSha !== "ahead") reasons.push("setup SHA is not reachable from lab main");
     const observed: Obj = {
       checked_at: now(),
@@ -154,11 +188,14 @@ export function makeLab(env: Env) {
         bot: { id: bot.id as Json, login: bot.login as Json, type: bot.type as Json },
         owner_permissions: obj(repo.permissions) as Json,
         in_flight_tap_experiment_runs: inflight,
+        owner_user: { login: user.login as Json, id: user.id as Json },
+        lab_app_installation: installation === undefined ? null : { app_slug: installation.app_slug as Json, suspended_at: installation.suspended_at as Json, repository_selection: installation.repository_selection as Json, permissions: { contents: permissions.contents as Json, pull_requests: permissions.pull_requests as Json, workflows: permissions.workflows as Json } },
+        workflow_identity: { pull_request: WORKFLOW_FIX_PULL_REQUEST, merged: obj(prs[String(WORKFLOW_FIX_PULL_REQUEST)]).merged as Json, merge_commit_sha: fixMerge, installed_blob: blobs["tap-experiment"] as Json, merge_commit_blob: fixBlob as Json },
       },
       collision_check: {
         rulesets: before.rulesets as Json,
-        branch_refs: refs,
-        experiment_open_pull_requests: experimentPulls as unknown as Json,
+        branch_refs: before.experiment_refs as Json,
+        experiment_open_pull_requests: collision.experimentPulls as unknown as Json,
       },
       reasons,
       commands: commandsOf("preflight"),
@@ -204,8 +241,6 @@ export function makeLab(env: Env) {
       runStates.push({ id, status: confirmed.state.status as Json, conclusion: confirmed.state.conclusion as Json });
     }
     const prNumbers = new Set<number>(ledger.created.prs);
-    const open = listItems(await list("cleanup.open-pulls", repoPath("pulls?state=open&per_page=100")), unreadable);
-    for (const pull of open) if (recordedBranches.has(str(obj(pull.head).ref)) && obj(pull.base).ref === BASE_BRANCH) prNumbers.add(Number(pull.number));
     const prStates: Json[] = [];
     for (const number of [...prNumbers].sort((a, b) => a - b)) {
       const before = obj(parse(await api(`cleanup.pr.${number}`, repoPath(`pulls/${number}`))));
@@ -253,6 +288,12 @@ export function makeLab(env: Env) {
         continue;
       }
       if (found.refs.length > 0) {
+        const sha = str(obj(found.refs[0]!.object).sha);
+        const pushed = [...arr(obj(ledger.intents.pushed_heads)[branch]), ...unconfirmed.filter((entry) => entry.branch === branch).map((entry) => entry.head)].map(str);
+        if (!deletableBranch(branch, sha, pushed)) {
+          actions.push({ action: "keep branch", branch, head: sha, reason: "its head is not a commit that this trial pushed" });
+          continue;
+        }
         const removed = await api(`cleanup.delete-ref.${branch}`, repoPath(`git/refs/heads/${branch}`), ["--method", "DELETE"]);
         actions.push({ action: "delete branch", branch, exit_code: removed.exit_code });
       }
@@ -412,5 +453,5 @@ export function makeLab(env: Env) {
     return failed.length === 0 ? { status: "pass", observed } : { status: "fail", reason: `branch rules predicate failed: ${failed.join(", ")}`, observed };
   }
 
-  return { capture, preflight, cleanup, setup };
+  return { capture, preflight, recheck, cleanup, setup };
 }

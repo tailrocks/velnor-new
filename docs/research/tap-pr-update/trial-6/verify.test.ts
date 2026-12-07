@@ -1,0 +1,497 @@
+import { describe, expect, test } from "bun:test";
+import { fileURLToPath } from "node:url";
+import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC } from "../trial-5/harness/evaluate.ts";
+import type { Predicates } from "../trial-5/harness/evaluate.ts";
+import { evalDirect, evalNegative, evalNegativeCreation, evalStrict } from "../trial-5/harness/evaluate-controls.ts";
+import { evalOwned } from "../trial-5/harness/evaluate-owned.ts";
+import { endpointIs, fakeEnv, tagIs } from "../trial-5/harness/fake-env.ts";
+import { healthyLab } from "../trial-5/harness/healthy-lab.ts";
+import { PLANNED_BRANCHES, SETUP_SHA } from "../trial-5/harness/lib.ts";
+import type { Json, Obj } from "../trial-5/harness/lib.ts";
+import { summarize } from "../trial-5/harness/report.ts";
+import type { MeasurementFile } from "../trial-5/harness/report.ts";
+import { makeTrial } from "../trial-5/harness/trial.ts";
+import { REQUIRED_PREDICATES, verifyTrial } from "./verify.ts";
+
+const SHA = (digit: string): string => digit.repeat(40);
+const PASS_RESULT = "# Trial 6\n\nVerdict: PASS\n";
+
+function predicates(names: string[]): Json {
+  return Object.fromEntries(names.map((name) => [name, { value: true, rule: name, inputs: [], evaluated_at: "2026-12-08T00:00:00Z" }]));
+}
+
+const satisfied: Json = { name: "wait", outcome: "satisfied", bound: "queue", bound_seconds: 21600 };
+const lab: Obj = {
+  settings: { allow_auto_merge: false, default_branch: "main" },
+  actions: { enabled: true },
+  rulesets: [{ id: 5, name: "protect-main" }],
+  ruleset_inventory: [{ id: 5, name: "protect-main" }],
+  open_pull_requests: [],
+  experiment_refs: Object.fromEntries(PLANNED_BRANCHES.map((branch) => [branch, []])),
+};
+const noInflight: Json = { queued: 0, in_progress: 0, waiting: 0, requested: 0, pending: 0 };
+const cleanObserved = (): Obj => ({
+  created: { ruleset: 77, branches: ["tap-experiment", "velnor/formula/fresh"], prs: [11, 12, 13, 14, 15, 16], runs: [1, 2], heads: [] },
+  actions: [],
+  waits: [],
+  unreadable: [],
+  runs_terminal: true,
+  prs_not_open: true,
+  ruleset_deleted: true,
+  remaining_recorded_refs: [],
+  projection_compared: true,
+  projections_equal: true,
+  projection_after: projectionOfLab(),
+  predicates: predicates(["measurement_complete"]),
+});
+
+function projectionOfLab(): Json {
+  return { settings: lab.settings!, actions: lab.actions!, rulesets: lab.rulesets!, ruleset_inventory: lab.ruleset_inventory!, open_pull_requests: lab.open_pull_requests!, experiment_refs: lab.experiment_refs! };
+}
+
+function measured(names: string[]): Obj {
+  return { predicates: predicates(names), waits: [satisfied], expired_dispatch_waits: [] };
+}
+
+const pass = (observed: Obj): Obj => ({ status: "pass", observed });
+
+type Fixture = { files: Record<string, Obj>; ids: Record<string, string>; result: string; summary?: Obj };
+
+function passing(): Fixture {
+  const files: Record<string, Obj> = {
+    "preflight.json": pass({
+      checked_at: "2026-12-08T00:00:00Z",
+      prerequisites: {
+        owner_user: { login: "donbeave", id: 139017 },
+        lab_app_installation: { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", pull_requests: "write", workflows: "write" } },
+        workflow_identity: { pull_request: 442, merged: true, merge_commit_sha: SHA("c"), installed_blob: SHA("b"), merge_commit_blob: SHA("b") },
+        fix_markers_on_main: { settle_pr_read: true, read_pr_settled: true, read_rest_settled: true, lagging_read_object: true, unknown_retry_seven_attempts: true, negative_control_case: true, workflows_permission_token: true },
+        in_flight_tap_experiment_runs: noInflight,
+      },
+      collision_check: { rulesets: lab.rulesets!, branch_refs: lab.experiment_refs!, experiment_open_pull_requests: [] },
+      reasons: [],
+      commands: [],
+    }),
+    "lab-before.json": pass({ ...lab, captured_at: "2026-12-08T00:00:00Z", commands: [] }),
+    "cleanup-armed.json": pass(cleanObserved()),
+    "collision-recheck.json": pass({ checked_at: "2026-12-08T00:00:00Z", in_flight_tap_experiment_runs: noInflight, rulesets: lab.rulesets!, branch_refs: lab.experiment_refs!, experiment_open_pull_requests: [], reasons: [], commands: [] }),
+    "ruleset.json": pass({ assertions: { active: true, ref_exact: true, tuple_ok: true, norm_equal: true, base_head_is_codeowners_commit: true, base_change_is_codeowners_only: true }, predicates: predicates(["measurement_complete"]) }),
+    "branch-rules.json": pass({ predicates: predicates(REQUIRED_PREDICATES["branch-rules.json"]!) }),
+    "dispatch.json": pass({
+      first_dispatch: { label: "fresh", http_status: 200, body: { workflow_run_id: 1, run_url: "u", html_url: "h" }, accepted: true },
+      dispatches: ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-open", "strict-b-open", "strict-a-merge", "strict-b-merge", "owned-1", "owned-2", "owned-3", "owned-neg", "direct-control"].map((label) => ({ label, accepted: true, run: { status: "completed", conclusion: "success" }, wait: satisfied, log_wait: satisfied })),
+      predicates: predicates(["measurement_complete"]),
+    }),
+    "fresh.json": pass(measured(REQUIRED_PREDICATES["fresh.json"]!)),
+    "rerun.json": pass(measured(REQUIRED_PREDICATES["rerun.json"]!)),
+    "strict.json": pass(measured(REQUIRED_PREDICATES["strict.json"]!)),
+    "owned.json": pass(measured(REQUIRED_PREDICATES["owned.json"]!)),
+    "direct.json": pass(measured(REQUIRED_PREDICATES["direct.json"]!)),
+    "cleanup.json": pass(cleanObserved()),
+    "lab-after.json": pass({ projection: projectionOfLab(), projection_before: projectionOfLab(), projections_equal: true }),
+  };
+  const ids: Record<string, string> = {
+    SETUP_SHA,
+    RULESET_ID: "77",
+    FIRST_RUN: "1",
+    FRESH_RUN: "1",
+    FRESH_PR: "11",
+    FRESH_HEAD: SHA("1"),
+    FRESH_MERGE: SHA("2"),
+    RERUN_PR: "12",
+    RERUN_RUN_C: "3",
+    STRICT_A_PR: "13",
+    STRICT_A_RUN: "4",
+    STRICT_A_MERGE: SHA("3"),
+    STRICT_B_PR: "14",
+    STRICT_B_RUN: "5",
+    STRICT_B_HEAD_NEW: SHA("4"),
+    OWNED_PR: "15",
+    NEG_PR: "16",
+    NEG_HEAD: SHA("5"),
+    DIRECT_RUN: "6",
+  };
+  return { files, ids, result: PASS_RESULT };
+}
+
+function failingAt(measurement: 3 | 4 | 5 | 6 | 7): Fixture {
+  const fixture = passing();
+  const names: Record<number, string> = { 3: "fresh.json", 4: "rerun.json", 5: "strict.json", 6: "owned.json", 7: "direct.json" };
+  const failedName = names[measurement]!;
+  const broken = structuredClone(fixture.files[failedName]!) as Obj;
+  const observed = broken.observed as Obj;
+  const first = REQUIRED_PREDICATES[failedName]![0]!;
+  (obj(observed.predicates)[first] as Obj).value = false;
+  fixture.files[failedName] = { status: "fail", reason: `predicate failed: ${first}`, observed };
+  for (const later of [3, 4, 5, 6, 7].filter((number) => number > measurement)) fixture.files[names[later]!] = { status: "not_run", reason: `Measurement ${measurement} failed; this measurement was not run.`, observed: null };
+  const unreached: Record<number, string[]> = { 3: ["RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 4: ["STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 5: ["OWNED_PR", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 6: ["NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 7: [] };
+  for (const key of unreached[measurement]!) delete fixture.ids[key];
+  const created = obj(obj(fixture.files["cleanup.json"]!.observed).created);
+  created.prs = Object.entries(fixture.ids).filter(([key]) => key.endsWith("_PR")).map(([, value]) => Number(value));
+  fixture.result = `# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement ${measurement} (${first})\n`;
+  return fixture;
+}
+
+function obj(value: Json | undefined): Obj {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+
+function summaryOf(files: Record<string, Obj>): Obj {
+  const file = (name: string): MeasurementFile => (files[name] ?? { status: "not_run", reason: "absent", observed: null }) as unknown as MeasurementFile;
+  const optional = ["cleanup-armed.json", "collision-recheck.json"].filter((name) => files[name] !== undefined).map(file);
+  return summarize(
+    { 1: [file("preflight.json"), ...optional, file("ruleset.json"), file("branch-rules.json")], 2: [file("dispatch.json")], 3: [file("fresh.json")], 4: [file("rerun.json")], 5: [file("strict.json")], 6: [file("owned.json")], 7: [file("direct.json")], 8: [file("cleanup.json"), file("lab-after.json")] },
+    { continued_past: [], deviations: [], summarized_at: "2026-12-08T00:00:00Z" },
+  );
+}
+
+function render(fixture: Fixture): Record<string, string> {
+  const texts: Record<string, string> = Object.fromEntries(Object.entries(fixture.files).map(([name, value]) => [name, JSON.stringify(value)]));
+  texts["summary.json"] = JSON.stringify(fixture.summary ?? summaryOf(fixture.files));
+  texts["ids.env"] = `${Object.entries(fixture.ids).map(([key, value]) => `${key}=${value}`).join("\n")}\n`;
+  return texts;
+}
+
+function verify(fixture: Fixture, change: (texts: Record<string, string>) => void = () => undefined): ReturnType<typeof verifyTrial> {
+  const texts = render(fixture);
+  change(texts);
+  return verifyTrial(texts, fixture.result);
+}
+
+function problemsOf(outcome: ReturnType<typeof verifyTrial>): string[] {
+  return outcome.ok ? [] : outcome.problems;
+}
+
+function expectRejected(outcome: ReturnType<typeof verifyTrial>, fragment: string): void {
+  expect(outcome.ok).toBe(false);
+  expect(problemsOf(outcome).some((problem) => problem.includes(fragment))).toBe(true);
+}
+
+describe("a complete PASS", () => {
+  test("is accepted when measurements 1 to 8 pass", () => {
+    expect(verify(passing())).toEqual({ ok: true, verdict: "PASS" });
+  });
+
+  test("is rejected when result.md says FAIL or carries no single verdict line", () => {
+    for (const result of ["Verdict: FAIL\n", "no verdict\n", "Verdict: PASS\nVerdict: PASS\n"]) expectRejected(verify({ ...passing(), result }), "Verdict: PASS");
+  });
+
+  test("is rejected without the ids of the resources it created", () => {
+    const fixture = passing();
+    delete fixture.ids.NEG_HEAD;
+    expectRejected(verify(fixture), "ids.env lacks NEG_HEAD");
+  });
+});
+
+describe("the evidence files a PASS requires", () => {
+  for (const name of ["preflight.json", "lab-before.json", "ruleset.json", "branch-rules.json", "dispatch.json", "fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json", "cleanup.json", "lab-after.json", "summary.json", "ids.env", "cleanup-armed.json"]) {
+    test(`${name} is required`, () => {
+      expectRejected(verify(passing(), (texts) => void delete texts[name]), name);
+    });
+  }
+
+  test("a file the plan does not name is rejected", () => {
+    expectRejected(verify(passing(), (texts) => void (texts["extra.json"] = "{}")), "extra.json is not an evidence file");
+  });
+
+  test("a file that is not JSON, has no status, or has a status without its reason or observed value is rejected", () => {
+    expectRejected(verify(passing(), (texts) => void (texts["fresh.json"] = "{not json")), "fresh.json is not JSON");
+    expectRejected(verify(passing(), (texts) => void (texts["fresh.json"] = JSON.stringify({ observed: {} }))), "fresh.json has no status");
+    const fixture = passing();
+    fixture.files["fresh.json"] = { status: "fail", observed: {} };
+    expectRejected(verify(fixture), "fresh.json is fail without a reason");
+    fixture.files["fresh.json"] = { status: "not_run", reason: "Measurement 1 failed", observed: {} };
+    expectRejected(verify(fixture), "observed value that does not fit status not_run");
+  });
+
+  test("a credential anywhere in the raw evidence is rejected", () => {
+    expectRejected(verify(passing(), (texts) => void (texts["lab-before.json"] = `{"status":"pass","observed":{"token":"ghp_${"a".repeat(30)}"}}`)), "lab-before.json contains a credential");
+  });
+});
+
+describe("missing or contradictory measurement evidence", () => {
+  test("a pass file whose predicate is false is rejected", () => {
+    const fixture = passing();
+    (obj(obj(fixture.files["owned.json"]!.observed).predicates).neg_author_is_app as Obj).value = false;
+    expectRejected(verify(fixture), "owned.json is pass although its evidence records an unmet");
+  });
+
+  test("a pass file without a predicate the plan requires is rejected", () => {
+    for (const [name, predicate] of [["owned.json", "neg_merged_by_owner"], ["owned.json", "neg_base_not_drifted"], ["strict.json", "b_merged"], ["fresh.json", "measurement_complete"], ["branch-rules.json", "no_classic_protection"]] as const) {
+      const fixture = passing();
+      delete obj(obj(fixture.files[name]!.observed).predicates)[predicate];
+      expectRejected(verify(fixture), `${name} is pass without true evidence for ${predicate}`);
+    }
+  });
+
+  test("a pass file whose wait expired is rejected", () => {
+    const fixture = passing();
+    obj(fixture.files["fresh.json"]!.observed).waits = [{ name: "fresh:merge", outcome: "expired", bound: "queue", bound_seconds: 21600 }];
+    expectRejected(verify(fixture), "fresh.json is pass although");
+  });
+
+  test("a pass dispatch.json with a rejected dispatch or a missing label is rejected", () => {
+    const rejected = passing();
+    ((obj(rejected.files["dispatch.json"]!.observed).dispatches as Json[])[3] as Obj).accepted = false;
+    expectRejected(verify(rejected), "dispatch.json is pass although");
+    const missing = passing();
+    (obj(missing.files["dispatch.json"]!.observed).dispatches as Json[]).pop();
+    expectRejected(verify(missing), "dispatch.json does not list every planned dispatch");
+  });
+
+  test("a pass ruleset.json without every readback assertion is rejected", () => {
+    const fixture = passing();
+    delete obj(obj(fixture.files["ruleset.json"]!.observed).assertions).norm_equal;
+    expectRejected(verify(fixture), "ruleset.json is pass without every readback assertion true");
+  });
+
+  test("a fail file that records no unmet predicate, wait or prerequisite is rejected", () => {
+    const fixture = failingAt(5);
+    (obj(obj(fixture.files["strict.json"]!.observed).predicates)[REQUIRED_PREDICATES["strict.json"]![0]!] as Obj).value = true;
+    expectRejected(verify(fixture), "strict.json is fail although its evidence records no unmet");
+  });
+
+  test("a summary that says PASS over a failed file, or FAIL over passing files, is rejected", () => {
+    const failed = failingAt(5);
+    failed.summary = { ...summaryOf(passing().files) };
+    expectRejected(verify(failed), "summary.json verdict PASS contradicts");
+    const passed = passing();
+    passed.summary = { ...summaryOf(failingAt(5).files) };
+    expectRejected(verify(passed), "summary.json verdict FAIL contradicts");
+  });
+
+  test("a summary entry or failed-measurement list that differs from the files is rejected", () => {
+    const fixture = failingAt(5);
+    const summary = summaryOf(fixture.files);
+    obj(obj(summary.measurements)["5"]).status = "pass";
+    fixture.summary = summary;
+    expectRejected(verify(fixture), "summary.json entry 5 contradicts");
+    const lists = failingAt(5);
+    lists.summary = { ...summaryOf(lists.files), first_failed_measurement: 4 };
+    expectRejected(verify(lists), "summary.json lists failed or not_run measurements that differ");
+  });
+
+  test("a summary that records a continue-past deviation or other wait bounds is rejected", () => {
+    const deviated = passing();
+    deviated.summary = { ...summaryOf(deviated.files), continued_past: [5] };
+    expectRejected(verify(deviated), "continue-past deviation");
+    const bounds = passing();
+    bounds.summary = { ...summaryOf(bounds.files), bounds: {} };
+    expectRejected(verify(bounds), "wait bounds of the plan");
+  });
+});
+
+describe("a mid-trial FAIL", () => {
+  for (const measurement of [3, 4, 5, 6, 7] as const) {
+    test(`at measurement ${measurement} is accepted when every later measurement is not_run and cleanup passed`, () => {
+      expect(verify(failingAt(measurement))).toEqual({ ok: true, verdict: "FAIL" });
+    });
+  }
+
+  test("is rejected when a later measurement ran", () => {
+    const fixture = failingAt(5);
+    fixture.files["owned.json"] = passing().files["owned.json"]!;
+    expectRejected(verify(fixture), "measurement 6 ran after measurement 5 stopped the trial");
+  });
+
+  test("is rejected when a not_run reason names no earlier failed measurement", () => {
+    for (const reason of ["skipped", "Measurement 7 failed", "Measurement 3 failed (fresh proposal)"]) {
+      const fixture = failingAt(5);
+      fixture.files["owned.json"] = { status: "not_run", reason, observed: null };
+      expectRejected(verify(fixture), "owned.json is not_run without naming an earlier failed measurement");
+    }
+  });
+
+  test("is rejected when result.md names another measurement or no failed predicate", () => {
+    const other = failingAt(5);
+    other.result = "Verdict: FAIL\nFailed predicate: measurement 4\n";
+    expectRejected(verify(other), "does not name the failed predicate of measurement 5");
+    const none = failingAt(5);
+    none.result = "Verdict: FAIL\n";
+    expectRejected(verify(none), "does not name the failed predicate of measurement 5");
+  });
+
+  test("is rejected when cleanup did not pass after the lab was written", () => {
+    const fixture = failingAt(5);
+    fixture.files["cleanup.json"] = { status: "fail", reason: "cleanup did not restore the lab", observed: { ...cleanObserved(), remaining_recorded_refs: [{ ref: "refs/heads/velnor/formula/owned" }] } };
+    fixture.files["lab-after.json"] = { status: "fail", reason: "after projection differs", observed: { projection: projectionOfLab(), projection_before: projectionOfLab(), projections_equal: false } };
+    expectRejected(verify(fixture), "cleanup did not pass after a write to the lab");
+  });
+
+  test("is rejected when cleanup claims a pass while a recorded branch remains or the lab differs", () => {
+    const remaining = failingAt(5);
+    (remaining.files["cleanup.json"]!.observed as Obj).remaining_recorded_refs = [{ ref: "refs/heads/velnor/formula/owned" }];
+    expectRejected(verify(remaining), "cleanup.json is pass although");
+    const differs = failingAt(5);
+    (differs.files["lab-after.json"]!.observed as Obj).projection = { ...projectionOfLab() as Obj, rulesets: [] };
+    expectRejected(verify(differs), "the lab after cleanup differs from the lab before the trial");
+    const afterCleanup = failingAt(5);
+    (afterCleanup.files["cleanup.json"]!.observed as Obj).projection_after = { ...projectionOfLab() as Obj, settings: { allow_auto_merge: true } };
+    expectRejected(verify(afterCleanup), "the lab after cleanup differs from the lab before the trial");
+  });
+});
+
+describe("cleanup ownership", () => {
+  test("a pull request that cleanup closed but no dispatch RECORD named is rejected", () => {
+    const fixture = failingAt(5);
+    (obj(obj(fixture.files["cleanup.json"]!.observed).created).prs as Json[]).push(99);
+    expectRejected(verify(fixture), "closed pull requests that are not exactly the pull requests of the dispatch RECORDs");
+  });
+
+  test("a RECORD pull request that cleanup did not close is rejected", () => {
+    const fixture = failingAt(5);
+    obj(obj(fixture.files["cleanup.json"]!.observed).created).prs = [11, 12, 13];
+    expectRejected(verify(fixture), "closed pull requests that are not exactly the pull requests of the dispatch RECORDs");
+  });
+
+  test("a branch the plan does not name, or a kept branch, is rejected", () => {
+    const foreign = failingAt(5);
+    (obj(obj(foreign.files["cleanup.json"]!.observed).created).branches as Json[]).push("main");
+    expectRejected(verify(foreign), "deleted a branch that the plan does not name");
+    const kept = failingAt(5);
+    (kept.files["cleanup.json"]!.observed as Obj).actions = [{ action: "keep branch", branch: "velnor/formula/negative-control" }];
+    expectRejected(verify(kept), "kept a recorded branch");
+  });
+
+  test("a ruleset ID that cleanup and ids.env disagree on is rejected", () => {
+    const fixture = failingAt(5);
+    fixture.ids.RULESET_ID = "78";
+    expectRejected(verify(fixture), "disagree on the ruleset ID");
+  });
+});
+
+describe("the guards of the preflight", () => {
+  function preflightOf(fixture: Fixture): Obj {
+    return obj(obj(fixture.files["preflight.json"]!.observed).prerequisites);
+  }
+
+  test("a credential of another user is rejected", () => {
+    const fixture = passing();
+    obj(preflightOf(fixture).owner_user).login = "someone-else";
+    expectRejected(verify(fixture), "does not record the credential as donbeave");
+  });
+
+  for (const name of ["contents", "pull_requests", "workflows"]) {
+    test(`an installation granted ${name} read only is rejected`, () => {
+      const fixture = passing();
+      obj(obj(preflightOf(fixture).lab_app_installation).permissions)[name] = "read";
+      expectRejected(verify(fixture), "does not record the lab App installation as active");
+    });
+  }
+
+  test("an installed workflow that differs from the file at the merge commit of pull request 442 is rejected", () => {
+    const fixture = passing();
+    obj(preflightOf(fixture).workflow_identity).merge_commit_blob = SHA("d");
+    expectRejected(verify(fixture), "equal to the file at the merge commit of pull request 442");
+    const unmerged = passing();
+    obj(preflightOf(unmerged).workflow_identity).merged = false;
+    expectRejected(verify(unmerged), "equal to the file at the merge commit of pull request 442");
+  });
+
+  test("a preflight that passes while recording a collision is rejected", () => {
+    const fixture = passing();
+    obj(preflightOf(fixture).in_flight_tap_experiment_runs).queued = 1;
+    expectRejected(verify(fixture), "passes although it records a collision");
+    const branch = passing();
+    obj(obj(obj(branch.files["preflight.json"]!.observed).collision_check).branch_refs)["velnor/formula/negative-control"] = [{ ref: "refs/heads/velnor/formula/negative-control" }];
+    expectRejected(verify(branch), "passes although it records a collision");
+  });
+
+  test("a repeated collision check that records a collision, or is missing, is rejected", () => {
+    const collided = passing();
+    collided.files["collision-recheck.json"]!.observed = { ...(collided.files["collision-recheck.json"]!.observed as Obj), experiment_open_pull_requests: [{ number: 3 }] };
+    expectRejected(verify(collided), "collision-recheck.json passes although it records a collision");
+    const missing = passing();
+    delete missing.files["collision-recheck.json"];
+    expectRejected(verify(missing), "collision-recheck.json exists exactly when the armed cleanup passed");
+  });
+});
+
+describe("a trial that aborted before any write", () => {
+  const FAIL_RESULT = "# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (lab state and ruleset)\n";
+
+  const collision = [endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: SHA("a") } }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
+
+  async function evidence(overrides: NonNullable<Parameters<typeof healthyLab>[0]>, armed = false): Promise<Record<string, string>> {
+    const trial = fakeEnv(healthyLab(overrides));
+    if (armed) trial.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
+    await makeTrial(trial.env).trial();
+    expect(trial.writes()).toEqual([]);
+    return Object.fromEntries([...trial.files.entries()].filter(([path]) => path.startsWith("/raw/")).map(([path, value]) => [path.slice("/raw/".length), String(value)]));
+  }
+
+  test("a preflight collision is accepted as a FAIL when the lab is shown unchanged", async () => {
+    const texts = await evidence([collision]);
+    expect(verifyTrial(texts, FAIL_RESULT)).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
+  test("a failing armed cleanup is accepted as a FAIL when the lab is shown unchanged", async () => {
+    const texts = await evidence([[tagIs(/^cleanup\.after\.repo$/), { exit_code: 1, stdout: { message: "Server Error" } }]], true);
+    expect(verifyTrial(texts, FAIL_RESULT)).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
+  test("a collision that appeared after the preflight is accepted as a FAIL when the lab is shown unchanged", async () => {
+    const texts = await evidence([[tagIs(/^recheck\.refs\.velnor\/formula\/negative-control$/), { stdout: [{ ref: "refs/heads/velnor/formula/negative-control", object: { sha: SHA("a") } }] }]], true);
+    expect(verifyTrial(texts, FAIL_RESULT)).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
+  test("an abort whose lab-after.json shows another lab than lab-before.json is rejected", async () => {
+    const texts = await evidence([collision]);
+    const after = JSON.parse(texts["lab-after.json"]!) as Obj;
+    (after.observed as Obj).projection = { ...((after.observed as Obj).projection as Obj), settings: { allow_auto_merge: true } };
+    texts["lab-after.json"] = JSON.stringify(after);
+    expectRejected(verifyTrial(texts, FAIL_RESULT), "lab-after.json");
+  });
+
+  test("an abort that recorded no read of the lab after it is rejected", async () => {
+    const texts = await evidence([collision]);
+    texts["lab-after.json"] = JSON.stringify({ status: "not_run", reason: "Measurement 1 failed", observed: null });
+    expectRejected(verifyTrial(texts, FAIL_RESULT), "lab-after.json");
+  });
+
+  test("an abort whose lab changed is recorded by the harness as a failing lab-after.json, which is rejected", async () => {
+    const texts = await evidence([collision, [tagIs(/^unchanged\.repo$/), { stdout: { permissions: { admin: true }, allow_auto_merge: true, default_branch: "main" } }]]);
+    expect((JSON.parse(texts["lab-after.json"]!) as Obj).status).toBe("fail");
+    expectRejected(verifyTrial(texts, FAIL_RESULT), "lab-after.json");
+  });
+
+  test("an abort that names a resource in ids.env, or reports a write, is rejected", async () => {
+    const texts = await evidence([collision]);
+    texts["ids.env"] = `${texts["ids.env"]}RULESET_ID=77\n`;
+    expectRejected(verifyTrial(texts, FAIL_RESULT), "ids.env names a resource");
+  });
+
+  test("an abort whose later measurement claims to have run is rejected", async () => {
+    const texts = await evidence([collision]);
+    texts["fresh.json"] = JSON.stringify({ status: "pass", observed: {} });
+    expectRejected(verifyTrial(texts, FAIL_RESULT), "measurement 3 ran after measurement 1 stopped the trial");
+  });
+
+  test("an abort verdict of PASS is rejected", async () => {
+    expectRejected(verifyTrial(await evidence([collision]), PASS_RESULT), "Verdict: FAIL");
+  });
+});
+
+describe("the required predicates are the ones the harness evaluators emit", () => {
+  const names = (...parts: Predicates[]): string[] => [...new Set(parts.flatMap((part) => Object.keys(part)))].sort();
+  const withComplete = (...parts: Predicates[]): string[] => [...names(...parts), "measurement_complete"].sort();
+  const sorted = (file: string): string[] => [...REQUIRED_PREDICATES[file]!].sort();
+
+  test("fresh, re-proposal, strict, owned, direct and branch-rules", () => {
+    expect(sorted("fresh.json")).toEqual(withComplete(evalFresh([])));
+    expect(sorted("rerun.json")).toEqual(withComplete(evalRerunA([]), evalRerunB([]), evalRerunC([])));
+    expect(sorted("strict.json")).toEqual(withComplete(evalStrict([])));
+    expect(sorted("owned.json")).toEqual(withComplete(evalOwned([]), evalNegativeCreation([]), evalNegative([], "")));
+    expect(sorted("direct.json")).toEqual(withComplete(evalDirect([], 1)));
+    expect(sorted("branch-rules.json")).toEqual(names(evalBranchRules([], 1)));
+  });
+});
+
+describe("the command line", () => {
+  test("exits non-zero with a diagnostic on stderr when the raw evidence is absent", () => {
+    const result = Bun.spawnSync({ cmd: [process.execPath, fileURLToPath(new URL("./verify.ts", import.meta.url))], stdout: "pipe", stderr: "pipe" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toContain("evidence could not be read");
+  });
+});

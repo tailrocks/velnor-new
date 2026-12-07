@@ -1,6 +1,6 @@
 import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, listed, listsReadable, parseRecord, pred, readKeyed, readList, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { BOT_EMAIL, BOT_LOGIN, arr, isSha, now, obj, str } from "./lib.ts";
+import { BOT_EMAIL, BOT_LOGIN, OWNER_LOGIN, arr, isSha, now, obj, str } from "./lib.ts";
 import type { CommandRecord, Obj } from "./lib.ts";
 
 const TIP_REF = "refs/heads/tap-experiment";
@@ -128,8 +128,11 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.neg_author_is_app = pred("the pull request read just before the admin merge was opened by the non-owner App identity, so the code-owner rule applies to it", src(cmds, "neg.pr"), obj(pr.user).login === BOT_LOGIN, at);
   out.neg_base_is_tap_experiment = pred("the pull request read just before the admin merge has base.ref tap-experiment", src(cmds, "neg.pr"), obj(pr.base).ref === "tap-experiment", at);
   out.neg_head_is_pushed_commit = pred("the pull request head read just before the admin merge equals the commit that the dispatch RECORD reported as pushed", src(cmds, `dispatch.${NEG_LABEL}.log`, "neg.pr"), isSha(pushedCommit) && head === pushedCommit, at);
-  out.neg_based_on_tip = pred("the negative-control head has one parent, the tap-experiment tip", src(cmds, "neg.head-commit"), isSha(baseTip) && headCommit.sha === head && parentOf(headCommit) === baseTip, at);
+  const tipNow = refSha(cmds, "neg.tip-now", TIP_REF, unreadable);
+  out.neg_base_not_drifted = pred("the tap-experiment ref and the pull request's base.sha, both read immediately before the admin merge, equal the tip read before the dispatch, so the BLOCKED read is the code-owner rule and not a base that moved", src(cmds, "neg.tip-now", "neg.pr"), isSha(baseTip) && tipNow === baseTip && obj(pr.base).sha === baseTip, at);
+  out.neg_based_on_tip =pred("the negative-control head has one parent, the tap-experiment tip", src(cmds, "neg.head-commit"), isSha(baseTip) && headCommit.sha === head && parentOf(headCommit) === baseTip, at);
   out.neg_admin_merged = pred("the owner's admin squash merge with --match-head-commit merged the pull request on the observed head", src(cmds, "neg.admin-merge", "neg.after-merge.pr"), latest(cmds, "neg.admin-merge")?.exit_code === 0 && merged.merged === true && obj(merged.head).sha === head, at);
+  out.neg_merged_by_owner = pred("the pull request read after the admin merge was merged by the owner, whose administrator bypass the merge needs", src(cmds, "neg.after-merge.pr"), merged.merged === true && obj(merged.merged_by).login === OWNER_LOGIN, at);
   out.lists_readable = listsReadable(unreadable, at);
   return out;
 }
