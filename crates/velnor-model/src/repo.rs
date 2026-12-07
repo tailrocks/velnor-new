@@ -136,7 +136,12 @@ pub struct RepoFacts {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalPatches {
-    pub targets: BTreeMap<RepoPath, PackageName>,
+    pub targets: BTreeMap<RepoPath, LocalPatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPatch {
+    pub name: PackageName,
     pub possible_consumers: Option<Vec<RepoPath>>,
 }
 

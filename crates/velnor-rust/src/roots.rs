@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    DependencyKind, LocalPatches, MemberDependency, PackageName, RepoPath, RepoView, RustCiConfig,
-    RustMember, RustMetadata, RustPackage, RustRoot,
+    DependencyKind, LocalPatch, LocalPatches, MemberDependency, PackageName, RepoPath, RepoView,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot,
 };
 
 use crate::cargo_flags::flag_tokens;
@@ -91,18 +91,28 @@ pub(crate) fn rust_roots(
                 });
             }
             if patch_consumers_enabled && !patch_targets.is_empty() {
-                let possible_consumers = view
+                let lock = view
                     .files
                     .get(&lockfile)
                     .and_then(|bytes| std::str::from_utf8(bytes).ok())
-                    .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok())
-                    .and_then(|lock| {
-                        crate::cargo_lock::possible_patch_consumers(metadata, &patch_targets, &lock)
-                    });
-                local_patches.insert((*manifest).clone(), LocalPatches {
-                    targets: patch_targets,
-                    possible_consumers,
-                });
+                    .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok());
+                let targets = patch_targets
+                    .into_iter()
+                    .map(|(manifest, name)| {
+                        let target = BTreeMap::from([(manifest.clone(), name.clone())]);
+                        let possible_consumers = lock.as_ref().and_then(|lock| {
+                            crate::cargo_lock::possible_patch_consumers(metadata, &target, lock)
+                        });
+                        (
+                            manifest,
+                            LocalPatch {
+                                name,
+                                possible_consumers,
+                            },
+                        )
+                    })
+                    .collect();
+                local_patches.insert((*manifest).clone(), LocalPatches { targets });
             }
             root(manifest, metadata, &owner, &targets, view)
         })

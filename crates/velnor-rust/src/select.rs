@@ -140,21 +140,21 @@ impl<'a> Graph<'a> {
             }
         }
         for (root_manifest, patches) in &facts.local_patches {
-            let consumers = patches.possible_consumers.as_ref().map_or_else(
-                || {
-                    roots
-                        .iter()
-                        .find(|root| root.manifest == *root_manifest)
-                        .into_iter()
-                        .flat_map(|root| root.members.iter().map(|member| &member.manifest))
-                        .collect::<Vec<_>>()
-                },
-                |consumers| consumers.iter().collect(),
-            );
-            for (manifest, name) in &patches.targets {
+            for (manifest, patch) in &patches.targets {
+                let consumers = patch.possible_consumers.as_ref().map_or_else(
+                    || {
+                        roots
+                            .iter()
+                            .find(|root| root.manifest == *root_manifest)
+                            .into_iter()
+                            .flat_map(|root| root.members.iter().map(|member| &member.manifest))
+                            .collect::<Vec<_>>()
+                    },
+                    |consumers| consumers.iter().collect(),
+                );
                 graph.nodes.entry(manifest).or_insert(Node {
                     root: None,
-                    name,
+                    name: &patch.name,
                     directory: manifest.parent(),
                     whole: true,
                     sources: Vec::new(),
@@ -223,9 +223,7 @@ impl<'a> Graph<'a> {
             &SelectionReason::UnresolvedInclude,
             walk,
         );
-        if self.place_patch(path, walk) {
-            return;
-        }
+        self.place_patch(path, walk);
         if self.place_lock(path, walk) {
             return;
         }
@@ -292,17 +290,14 @@ impl<'a> Graph<'a> {
         }
     }
 
-    fn place_patch(&self, path: &'a RepoPath, walk: &mut Walk<'a>) -> bool {
-        let Some(manifest) = self.nodes.iter().find_map(|(manifest, node)| {
-            (node.root.is_none()
-                && self.patch_dependents.contains_key(manifest)
-                && contains(node.directory.as_ref(), path))
-                .then_some(*manifest)
-        }) else {
-            return false;
-        };
-        walk.seed(manifest, SelectionReason::Changed(path.clone()));
-        true
+    fn place_patch(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
+        for (manifest, node) in &self.nodes {
+            if self.patch_dependents.contains_key(manifest)
+                && contains(node.directory.as_ref(), path)
+            {
+                walk.seed(manifest, SelectionReason::Changed(path.clone()));
+            }
+        }
     }
 
     fn ruled_by_user(&self, path: &RepoPath) -> bool {

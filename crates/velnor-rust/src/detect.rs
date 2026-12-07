@@ -140,7 +140,9 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
     let discovery = rust_roots(
         view,
         &config,
-        helper.is_some_and(|helper| helper.version().at_least(PATCH_CONSUMERS_HELPER)),
+        helper
+            .as_ref()
+            .is_some_and(|helper| helper.version().at_least(PATCH_CONSUMERS_HELPER)),
     )?;
     let rust_roots = discovery.roots;
     let targets = discovery.targets;

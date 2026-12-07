@@ -116,6 +116,88 @@ dependencies = ["patched 1.0.0"]
 "#
 }
 
+fn independent_patch_repo(name: &str) -> Repo {
+    let repo = Repo::new(name);
+    let helper = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &helper),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app-a\", \"app-b\", \"patch-a\", \"patch-b\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatch-a = { path = \"patch-a\" }\npatch-b = { path = \"patch-b\" }\n",
+        ),
+        (
+            "app-a/Cargo.toml",
+            "[package]\nname = \"app-a\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatch-a = \"1.0\"\n",
+        ),
+        (
+            "app-b/Cargo.toml",
+            "[package]\nname = \"app-b\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatch-b = \"1.0\"\n",
+        ),
+        (
+            "patch-a/Cargo.toml",
+            "[package]\nname = \"patch-a\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "patch-b/Cargo.toml",
+            "[package]\nname = \"patch-b\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"app-a\"\nversion = \"1.0.0\"\ndependencies = [\"patch-a 1.0.0\"]\n\n[[package]]\nname = \"app-b\"\nversion = \"1.0.0\"\ndependencies = [\"patch-b 1.0.0\"]\n\n[[package]]\nname = \"patch-a\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patch-b\"\nversion = \"1.0.0\"\n",
+        ),
+        ("app-a/src/lib.rs", ""),
+        ("app-b/src/lib.rs", ""),
+        ("patch-a/src/lib.rs", ""),
+        ("patch-b/src/lib.rs", ""),
+    ]);
+    repo
+}
+
+fn nested_patch_repo(name: &str) -> Repo {
+    let repo = Repo::new(name);
+    let helper = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &helper),
+        (".velnor/rust-ci.toml", "exclude = [\"vendor/patch/Cargo.toml\"]\n"),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\"]\nexclude = [\"vendor/patch\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatch-lib = { path = \"vendor/patch\" }\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatch-lib = \"1.0\"\n",
+        ),
+        (
+            "vendor/patch/Cargo.toml",
+            "[package]\nname = \"patch-lib\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "vendor/patch/tools/Cargo.toml",
+            "[workspace]\nmembers = [\"b\", \"c\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "vendor/patch/tools/b/Cargo.toml",
+            "[package]\nname = \"tool-b\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "vendor/patch/tools/c/Cargo.toml",
+            "[package]\nname = \"tool-c\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"patch-lib 1.0.0\"]\n\n[[package]]\nname = \"patch-lib\"\nversion = \"1.0.0\"\n",
+        ),
+        ("vendor/patch/tools/Cargo.lock", "version = 4\n"),
+        ("app/src/lib.rs", ""),
+        ("vendor/patch/src/lib.rs", ""),
+        ("vendor/patch/tools/b/src/lib.rs", ""),
+        ("vendor/patch/tools/c/src/lib.rs", ""),
+    ]);
+    repo
+}
+
 #[test]
 fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
     let repo = patch_repo("patch-consumers", Some(transitive_lock()), &helper_pin("0.1.126"));
@@ -130,6 +212,49 @@ fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
     assert!(!output.contains("  other "), "{output}");
     assert!(!output.contains("  unrelated "), "{output}");
     assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
+}
+
+#[test]
+fn independent_patch_targets_select_only_their_own_consumers() {
+    let repo = independent_patch_repo("independent-patches");
+    let output = stale_plan_command(&repo)
+        .args(["plan", "--explain", "--changed", "patch-a/src/lib.rs"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    let output = selected(&output);
+    assert!(output.starts_with("Cargo.toml: some\n"), "{output}");
+    assert!(output.contains("  app-a "), "{output}");
+    assert!(output.contains("  patch-a "), "{output}");
+    assert!(!output.contains("  app-b "), "{output}");
+    assert!(!output.contains("  patch-b "), "{output}");
+}
+
+#[test]
+fn patch_seeding_preserves_ownership_for_a_nested_root() {
+    let repo = nested_patch_repo("nested-patch-root");
+    let output = stale_plan_command(&repo)
+        .args([
+            "plan",
+            "--explain",
+            "--changed",
+            "vendor/patch/tools/b/src/lib.rs",
+        ])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    let output = selected(&output);
+    assert!(output.contains("  app "), "{output}");
+    assert!(
+        output.contains("vendor/patch/tools/Cargo.toml:"),
+        "{output}"
+    );
+    assert!(
+        output.contains("  tool-b changed:vendor/patch/tools/b/src/lib.rs\n"),
+        "{output}"
+    );
+    assert!(!output.contains("  tool-c "), "{output}");
+    assert!(!output.contains("vendor/patch/tools/Cargo.toml: none\n"), "{output}");
 }
 
 #[test]
