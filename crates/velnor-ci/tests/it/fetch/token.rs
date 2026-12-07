@@ -61,6 +61,25 @@ fn git_under_the_token_never_follows_a_redirect() -> TestResult {
 }
 
 #[test]
+fn git_under_the_token_never_starts_automatic_gc_or_maintenance() -> TestResult {
+    let fixture = Fixture::new("fetch-maintenance", 0)?;
+    let root = fs::canonicalize(fixture.repo.root())?;
+    let out = root.join("log/maintenance.out");
+    script(
+        &root.join("trusted/bin/cargo"),
+        &format!(
+            "for key in gc.auto maintenance.auto; do /usr/bin/git config --get $key >> {out} 2>&1; done",
+            out = out.display()
+        ),
+    )?;
+    let api = serve(204)?;
+    let output = fixture.run(&api, Some(TOKEN), None);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(fixture.log("maintenance.out"), "0\nfalse\n");
+    Ok(())
+}
+
+#[test]
 fn an_untrusted_api_url_with_a_token_starts_no_cargo_and_fails() -> TestResult {
     let fixture = Fixture::new("fetch-bad-api", 0)?;
     let api = serve(204)?;

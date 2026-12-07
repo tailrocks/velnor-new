@@ -169,3 +169,21 @@ fn rule_6_tags_and_merge_groups_by_event() {
          queue:q8; #7|k||1; k; -; v1; -",
     );
 }
+
+#[test]
+fn a_prefix_restore_with_equal_creation_times_returns_the_last_published_entry() {
+    found_table(
+        "push:main; main|p-a||5|1|5|2 main|p-b||5|1|5|1; zzz; p-; v1; main|p-a
+         push:main; main|p-b||5|1|5|1 main|p-a||5|1|5|2; zzz; p-; v1; main|p-a
+         push:main; main|p-a||5|1|5|2 main|p-b||5|1|5|1; p-; -; v1; main|p-a
+         push:main; main|p-b||5|1|5|1 main|p-a||5|1|5|2; p-; -; v1; main|p-a",
+    );
+}
+
+#[test]
+fn equal_creation_time_and_sequence_falls_back_to_the_id() {
+    found_table(
+        "push:main; main|p-a||5|1|5|1 main|p-b||5|1|5|1; zzz; p-; v1; main|p-b
+         push:main; main|p-b||5|1|5|1 main|p-a||5|1|5|1; zzz; p-; v1; main|p-b",
+    );
+}

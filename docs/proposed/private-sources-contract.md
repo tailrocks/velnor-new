@@ -111,9 +111,8 @@ selects every job that consumes it.
 For a job whose lock closure is non-empty, after tools are prepared and before
 any repository-controlled step:
 
-1. **Mint**: the pinned `actions/create-github-app-token` with `owner`,
-   the literal `repositories` allowlist, `permission-contents: read`, and
-   `skip-token-revoke: false`.
+1. **Mint**: `velnor-ci app-token` with `--owner`, the literal
+   `--repository` allowlist and the default `contents: read` permission.
 2. **Fetch**: the Velnor-owned fetch step (credential policy `PrivateFetch`),
    SHA-256 verified.
 3. **Revoke**: `DELETE /installation/token`, `if: always()`.

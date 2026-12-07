@@ -18,21 +18,21 @@ use velnor_release::{FormulaConfig, ReleaseTarget, TapRepo, parse_config};
 use super::fakes::{FakeSource, FakeVerifier};
 use crate::image_candidate::fixture::{gzip, member_mode, tar_members};
 
-pub(super) const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
-pub(super) const SUMS_ID: u64 = 1;
+pub(crate) const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+pub(crate) const SUMS_ID: u64 = 1;
 
-pub(super) fn data(name: &str) -> PathBuf {
+pub(crate) fn data(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/it/data")
         .join(name)
 }
 
-pub(super) fn recorded_json(name: &str) -> String {
+pub(crate) fn recorded_json(name: &str) -> String {
     std::fs::read_to_string(data("homebrew").join(name))
         .unwrap_or_else(|e| unreachable!("recorded {name}: {e}"))
 }
 
-pub(super) fn recorded_text(name: &str) -> String {
+pub(crate) fn recorded_text(name: &str) -> String {
     let value: serde_json::Value = serde_json::from_str(&recorded_json(name))
         .unwrap_or_else(|e| unreachable!("recorded {name}: {e}"));
     let wrapped = value["content"]
@@ -45,12 +45,12 @@ pub(super) fn recorded_text(name: &str) -> String {
     String::from_utf8(bytes).unwrap_or_else(|e| unreachable!("recorded {name}: {e}"))
 }
 
-pub(super) fn formula_text(name: &str) -> String {
+pub(crate) fn formula_text(name: &str) -> String {
     std::fs::read_to_string(data("homebrew/Formula").join(format!("{name}.rb")))
         .unwrap_or_else(|e| unreachable!("expected {name}: {e}"))
 }
 
-pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .fold(String::new(), |mut text, byte| {
@@ -59,15 +59,15 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
         })
 }
 
-pub(super) const TASKROCK_IDENTITY: &str = "name = \"taskrock\"\nsource = \"tailrocks/taskrock\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\nmanifest = \"crates/taskrock/Cargo.toml\"\ndepends_on = [\"gh\"]\n\n[formula.test]\nargs = [\"template\", \"Bug\"]\nexpect = \"## What happens\"\n";
+pub(crate) const TASKROCK_IDENTITY: &str = "name = \"taskrock\"\nsource = \"tailrocks/taskrock\"\nsigner = \".github/workflows/release.yml\"\ntag = \"v{{ version }}\"\nmanifest = \"crates/taskrock/Cargo.toml\"\ndepends_on = [\"gh\"]\n\n[formula.test]\nargs = [\"template\", \"Bug\"]\nexpect = \"## What happens\"\n";
 
-pub(super) fn document(identity: &str, platforms: &str) -> String {
+pub(crate) fn document(identity: &str, platforms: &str) -> String {
     format!(
         "schema = 1\nbot_app = \"acme-tap-bot\"\n\n[[formula]]\n{identity}\n[formula.platforms]\n{platforms}"
     )
 }
 
-pub(super) fn config(identity: &str, platforms: &str) -> FormulaConfig {
+pub(crate) fn config(identity: &str, platforms: &str) -> FormulaConfig {
     parse_config(&document(identity, platforms))
         .unwrap_or_else(|e| unreachable!("{e}"))
         .formulas
@@ -76,13 +76,13 @@ pub(super) fn config(identity: &str, platforms: &str) -> FormulaConfig {
         .unwrap_or_else(|| unreachable!("one formula"))
 }
 
-pub(super) fn platforms(name: &str) -> String {
+pub(crate) fn platforms(name: &str) -> String {
     format!(
         "macos-arm64 = \"{name}-aarch64-apple-darwin.tar.gz\"\nmacos-x64 = \"{name}-x86_64-apple-darwin.tar.gz\"\nlinux-arm64 = \"{name}-aarch64-unknown-linux-musl.tar.gz\"\nlinux-x64 = \"{name}-x86_64-unknown-linux-musl.tar.gz\"\n"
     )
 }
 
-pub(super) fn elf(machine: u16) -> Vec<u8> {
+pub(crate) fn elf(machine: u16) -> Vec<u8> {
     let mut bytes = vec![0_u8; 64];
     bytes[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1]);
     bytes[18..20].copy_from_slice(&machine.to_le_bytes());
@@ -99,34 +99,34 @@ fn binary(target: ReleaseTarget) -> Vec<u8> {
     std::fs::read(data("macho").join(file)).unwrap_or_else(|e| unreachable!("{file}: {e}"))
 }
 
-pub(super) fn archive_of(bin: &str, content: &[u8], mode: u32) -> Vec<u8> {
+pub(crate) fn archive_of(bin: &str, content: &[u8], mode: u32) -> Vec<u8> {
     gzip(&tar_members(vec![member_mode(bin, content, b'0', mode)]))
 }
 
-pub(super) const RENDER_ORDER: [ReleaseTarget; 4] = [
+pub(crate) const RENDER_ORDER: [ReleaseTarget; 4] = [
     ReleaseTarget::MacosArm64,
     ReleaseTarget::MacosX64,
     ReleaseTarget::LinuxArm64,
     ReleaseTarget::LinuxX64,
 ];
 
-pub(super) struct World {
-    pub(super) formula: FormulaConfig,
-    pub(super) tap: TapRepo,
-    pub(super) tag: String,
-    pub(super) release: ApiRelease,
-    pub(super) bodies: BTreeMap<u64, Vec<u8>>,
-    pub(super) files: BTreeMap<String, String>,
-    pub(super) archives: Vec<(ReleaseTarget, String, u64)>,
-    pub(super) commits: Vec<String>,
+pub(crate) struct World {
+    pub(crate) formula: FormulaConfig,
+    pub(crate) tap: TapRepo,
+    pub(crate) tag: String,
+    pub(crate) release: ApiRelease,
+    pub(crate) bodies: BTreeMap<u64, Vec<u8>>,
+    pub(crate) files: BTreeMap<String, String>,
+    pub(crate) archives: Vec<(ReleaseTarget, String, u64)>,
+    pub(crate) commits: Vec<String>,
 }
 
-pub(super) fn tap() -> TapRepo {
+pub(crate) fn tap() -> TapRepo {
     TapRepo::parse("tailrocks/homebrew-tap").unwrap_or_else(|| unreachable!("a tap"))
 }
 
 impl World {
-    pub(super) fn new(formula: FormulaConfig, tag: &str, version: &str) -> Self {
+    pub(crate) fn new(formula: FormulaConfig, tag: &str, version: &str) -> Self {
         let parsed = Version::parse(version).unwrap_or_else(|| unreachable!("a version"));
         let mut bodies = BTreeMap::new();
         let mut archives = Vec::new();
@@ -159,7 +159,7 @@ impl World {
         world
     }
 
-    pub(super) fn taskrock() -> Self {
+    pub(crate) fn taskrock() -> Self {
         let formula = config(TASKROCK_IDENTITY, &platforms("taskrock"));
         let mut world = Self::new(formula, "v0.4.1", "0.4.1");
         world.files.insert(
@@ -173,7 +173,7 @@ impl World {
         world
     }
 
-    pub(super) fn velnor_gen() -> Self {
+    pub(crate) fn velnor_gen() -> Self {
         let formula = config(
             "name = \"velnor-gen\"\nsource = \"tailrocks/velnor-new\"\nsigner = \".github/workflows/release.yml\"\ntag = \"tools-v{{ version }}\"\nmanifest = \"crates/velnor-gen/Cargo.toml\"\ndepends_on = [\"zstd\", \"gh\"]\n",
             &platforms("velnor-gen"),
@@ -186,7 +186,7 @@ impl World {
         world
     }
 
-    pub(super) fn publish(&mut self) {
+    pub(crate) fn publish(&mut self) {
         let mut sums = String::new();
         let mut assets = vec![ApiAsset {
             id: SUMS_ID,
@@ -204,21 +204,21 @@ impl World {
         self.release.assets = assets;
     }
 
-    pub(super) fn name_of(&self, target: ReleaseTarget) -> String {
+    pub(crate) fn name_of(&self, target: ReleaseTarget) -> String {
         self.archives
             .iter()
             .find(|(candidate, _, _)| *candidate == target)
             .map_or_else(String::new, |(_, name, _)| name.clone())
     }
 
-    pub(super) fn id_of(&self, target: ReleaseTarget) -> u64 {
+    pub(crate) fn id_of(&self, target: ReleaseTarget) -> u64 {
         self.archives
             .iter()
             .find(|(candidate, _, _)| *candidate == target)
             .map_or(0, |(_, _, id)| *id)
     }
 
-    pub(super) fn source(&self) -> FakeSource {
+    pub(crate) fn source(&self) -> FakeSource {
         FakeSource {
             releases: vec![self.release.clone()],
             assets: self.bodies.clone(),
@@ -229,7 +229,7 @@ impl World {
         }
     }
 
-    pub(super) fn expected(&self, name: &str) -> String {
+    pub(crate) fn expected(&self, name: &str) -> String {
         let mut text = formula_text(name);
         for (target, placeholder) in RENDER_ORDER.into_iter().zip(["a", "b", "c", "d"]) {
             let actual = sha256_hex(&self.bodies[&self.id_of(target)]);
@@ -238,7 +238,7 @@ impl World {
         text
     }
 
-    pub(super) fn run(
+    pub(crate) fn run(
         &self,
         mode: UpdateMode<'_>,
         existing: &Existing,
@@ -248,7 +248,7 @@ impl World {
         self.run_with(mode, existing, source, verifier, &Limits::RELEASE)
     }
 
-    pub(super) fn run_with(
+    pub(crate) fn run_with(
         &self,
         mode: UpdateMode<'_>,
         existing: &Existing,
@@ -267,7 +267,7 @@ impl World {
         )
     }
 
-    pub(super) fn updated_text(&self) -> String {
+    pub(crate) fn updated_text(&self) -> String {
         let report = self
             .run(
                 UpdateMode::Dispatch(&self.tag),
