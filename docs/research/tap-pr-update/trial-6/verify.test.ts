@@ -29,7 +29,8 @@ const lab: Obj = {
   open_pull_requests: [],
   experiment_refs: Object.fromEntries(PLANNED_BRANCHES.map((branch) => [branch, []])),
 };
-const noInflight: Json = { queued: 0, in_progress: 0, waiting: 0, requested: 0, pending: 0 };
+const noInflight = (): Json => ({ queued: 0, in_progress: 0, waiting: 0, requested: 0, pending: 0 });
+const emptyExperimentRefs = (): Obj => Object.fromEntries(PLANNED_BRANCHES.map((branch) => [branch, []]));
 const cleanObserved = (): Obj => ({
   created: { ruleset: 77, branches: ["tap-experiment", "velnor/formula/fresh"], prs: [11, 12, 13, 14, 15, 16], runs: [1, 2], heads: [] },
   actions: [],
@@ -66,15 +67,15 @@ function passing(): Fixture {
         lab_app_installation: { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", pull_requests: "write", workflows: "write" } },
         workflow_identity: { pull_request: 442, merged: true, merge_commit_sha: SHA("c"), installed_blob: SHA("b"), merge_commit_blob: SHA("b") },
         fix_markers_on_main: { settle_pr_read: true, read_pr_settled: true, read_rest_settled: true, lagging_read_object: true, unknown_retry_seven_attempts: true, negative_control_case: true, workflows_permission_token: true },
-        in_flight_tap_experiment_runs: noInflight,
+        in_flight_tap_experiment_runs: noInflight(),
       },
-      collision_check: { rulesets: lab.rulesets!, branch_refs: lab.experiment_refs!, experiment_open_pull_requests: [] },
+      collision_check: { rulesets: lab.rulesets!, branch_refs: emptyExperimentRefs(), experiment_open_pull_requests: [] },
       reasons: [],
       commands: [],
     }),
-    "lab-before.json": pass({ ...lab, captured_at: "2026-12-08T00:00:00Z", commands: [] }),
+    "lab-before.json": pass({ ...lab, experiment_refs: emptyExperimentRefs(), captured_at: "2026-12-08T00:00:00Z", commands: [] }),
     "cleanup-armed.json": pass(cleanObserved()),
-    "collision-recheck.json": pass({ checked_at: "2026-12-08T00:00:00Z", in_flight_tap_experiment_runs: noInflight, rulesets: lab.rulesets!, branch_refs: lab.experiment_refs!, experiment_open_pull_requests: [], reasons: [], commands: [] }),
+    "collision-recheck.json": pass({ checked_at: "2026-12-08T00:00:00Z", in_flight_tap_experiment_runs: noInflight(), rulesets: lab.rulesets!, branch_refs: emptyExperimentRefs(), experiment_open_pull_requests: [], reasons: [], commands: [] }),
     "ruleset.json": pass({ ruleset_id: 77, assertions: { active: true, ref_exact: true, tuple_ok: true, norm_equal: true, base_head_is_codeowners_commit: true, base_change_is_codeowners_only: true }, predicates: predicates(["measurement_complete"]) }),
     "branch-rules.json": pass({ predicates: predicates(REQUIRED_PREDICATES["branch-rules.json"]!) }),
     "dispatch.json": pass({
