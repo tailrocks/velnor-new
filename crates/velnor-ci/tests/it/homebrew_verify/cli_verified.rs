@@ -75,6 +75,22 @@ fn cli_a_verified_formula_is_staged_reported_and_recorded_in_the_lower_case_tap(
 }
 
 #[test]
+fn cli_a_changed_formula_committed_as_executable_is_verified() {
+    let world = World::taskrock();
+    let harness = Harness::new("executable-formula", &[&world]);
+    let scene = Scene::merged("executable-formula", &base_files(Some(&older())), |repo| {
+        repo.write(FORMULA, &newer());
+        repo.make_executable(FORMULA);
+    });
+    let output = harness.verify(&scene, "taskrock");
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "taskrock: verified 0.4.1\n"
+    );
+}
+
+#[test]
 fn cli_a_formula_named_tap_keeps_the_formula_output_and_the_tap_output() {
     let world = taskrock_named("tap");
     let harness = Harness::new("named-tap", &[&world]);
