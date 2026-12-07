@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::path::PathBuf;
 
 use serde_json::Value;
+use velnor_model::PRIVATE_HANDOFF_HELPER;
 
 use crate::facts::TestResult;
-use crate::golden::{sample_dirs, samples};
+use crate::golden::{load, sample_dirs, samples};
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const SECRET_VALUE: &str = "secrets.";
@@ -166,10 +168,29 @@ fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestRes
     Ok(())
 }
 
+fn samples_at_the_handoff_pin() -> Result<Vec<PathBuf>, Box<dyn std::error::Error>> {
+    let mut at_the_pin = Vec::new();
+    for dir in sample_dirs(&samples())? {
+        let facts = velnor_rust::detect(&load(&dir)?)?;
+        if facts
+            .helper
+            .is_some_and(|helper| helper.version().at_least(PRIVATE_HANDOFF_HELPER))
+        {
+            at_the_pin.push(dir);
+        }
+    }
+    Ok(at_the_pin)
+}
+
 #[test]
 fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
+    let at_the_pin = samples_at_the_handoff_pin()?;
+    assert!(
+        at_the_pin.iter().any(|dir| dir.ends_with("image-private-handoff")),
+        "{at_the_pin:?}"
+    );
     let mut all = Vec::new();
-    for dir in sample_dirs(&samples())? {
+    for dir in at_the_pin {
         let workflows = dir.join("expected/.github/workflows");
         let Ok(entries) = fs::read_dir(&workflows) else {
             continue;

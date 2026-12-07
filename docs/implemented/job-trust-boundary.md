@@ -62,6 +62,17 @@ the secret. It counts repository code as above, so a release-plz step that an
 earlier step of the same job guards with `velnor-ci release check-config` is
 not repository code. No job is excepted by name.
 
+The sample test of this rule reads only the samples whose locked helper
+(`.velnor/rust-ci.lock`, read as the generator reads it) is 0.1.125 or later,
+the first helper with the private-sources hand-off, and fails if that set is
+empty or lacks `image-private-handoff`. A pin below 0.1.125 is the legacy path:
+a `[private_sources]` table there still mints the App token inside each
+compiling job, so a sample at such a pin (`image-ghcr`) references the key in
+a job that runs repository code. The legacy path is removed when the samples'
+pin is bumped after the `tools-v0.1.125` release; from then on the test reads
+every sample. The table tests show that the rule catches the shape of the
+legacy jobs at any pin.
+
 ## Where the generated workflows put the boundary
 
 | Concern | Job |
