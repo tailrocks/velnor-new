@@ -141,7 +141,7 @@ fn cli_rejects_detect_record_paths_containing_parent_components() {
 }
 
 #[test]
-fn cli_rejects_a_detect_record_beneath_a_symlinked_parent() {
+fn cli_rejects_a_detect_record_parent_replaced_with_a_symlink_to_outside_runner_temp() {
     let world = World::taskrock();
     let harness = Harness::new("record-symlink-parent", &[&world]);
     let scene = Scene::merged(
@@ -153,9 +153,12 @@ fn cli_rejects_a_detect_record_beneath_a_symlinked_parent() {
     );
     let outside = harness.root().join("outside-records");
     fs::create_dir_all(&outside).unwrap_or_else(|e| unreachable!("{e}"));
-    let linked_parent = harness.runner_temp().join("linked-parent");
-    symlink(&outside, &linked_parent).unwrap_or_else(|e| unreachable!("{e}"));
-    let path = format!("{}/record.json", linked_parent.display());
+    let checked_parent = harness.runner_temp().join("checked-parent");
+    fs::create_dir(&checked_parent).unwrap_or_else(|e| unreachable!("{e}"));
+    let held_parent = harness.runner_temp().join("held-parent");
+    fs::rename(&checked_parent, &held_parent).unwrap_or_else(|e| unreachable!("{e}"));
+    symlink(&outside, &checked_parent).unwrap_or_else(|e| unreachable!("{e}"));
+    let path = format!("{}/record.json", checked_parent.display());
     let output = harness
         .command(&scene, &["--gated=taskrock", "--detect-record", &path])
         .output()

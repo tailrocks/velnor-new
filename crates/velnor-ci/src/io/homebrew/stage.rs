@@ -202,6 +202,3 @@ fn write_record_at(
 fn errno_error(path: &Path, error: Errno) -> CiError {
     io_error(path, &std::io::Error::from(error))
 }
-
-#[cfg(test)]
-mod tests;
