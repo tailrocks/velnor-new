@@ -16,7 +16,7 @@ pub use crate::compat::{
 pub use crate::config::{CONFIG_PATH, budget, ci_debuginfo, declared_public_sources};
 pub use crate::config_budget::BUDGET_KEYS;
 pub use crate::config_keys::KEYS;
-pub use crate::credentials::reject_release_credential_hooks;
+pub use crate::credentials::{reject_release_credential_hooks, reject_release_mise_wrappers};
 pub use crate::detect::{cargo_files, detect, manifests, metadata_roots, wanted_files};
 pub use crate::doc_steps::{member_sources, optional_steps, root_sources};
 pub use crate::docs_post_merge::defer_post_merge_docs;
@@ -53,7 +53,6 @@ pub use crate::owners::{Owner, Owners, add_reads};
 pub use crate::plan::{plan, plan_without_deltas};
 pub use crate::plan_check::check_required_check;
 pub use crate::policy::{DENY_OFF_NOTE, PolicyRuns, deny_off_note, policy_runs, policy_unread};
-pub use crate::private_fetch::TOKEN_FIRST_HELPER;
 pub use crate::private_sources::{base_cache_note, cacheable_config, cacheable_private_lock};
 pub use crate::public_git::{LockAdmission, PinnedGit, lock_admission, merge_pinned};
 pub use crate::reads::{

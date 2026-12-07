@@ -26,7 +26,7 @@ fn position(steps: &[serde_json::Value], id_or_name: &str) -> Option<usize> {
 }
 
 fn phase_jobs(config: &str) -> Result<Vec<serde_json::Value>, Box<dyn std::error::Error>> {
-    let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], config, "0.1.109")?;
+    let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], config, "0.1.112")?;
     Ok(jobs(&workflow(&repo)?)?
         .into_iter()
         .filter(|job| {
@@ -58,7 +58,7 @@ fn every_job_that_compiles_has_the_prelude_before_its_first_cargo_invocation() -
         let repo = private_repo(
             &["Cargo.toml", "tools/Cargo.toml"],
             &format!("{shape}{}", config(&format!("{}{SETUP}", assets()))),
-            "0.1.109",
+            "0.1.112",
         )?;
         let mut compiling_jobs = 0;
         for job in jobs(&workflow(&repo)?)? {
@@ -126,13 +126,16 @@ fn the_token_is_read_only_scoped_to_the_listed_repositories_fork_fenced_and_skip
     for job in phase_jobs(&config(&extra))? {
         let steps = job["steps"].as_array().ok_or("steps")?;
         let token = &steps[position(steps, "release-assets-token").ok_or("token")?];
-        assert_eq!(token["with"]["permission-contents"], "read");
-        assert_eq!(token["with"]["owner"], "acme");
+        assert!(token["uses"].is_null(), "{token}");
         assert_eq!(
-            token["with"]["repositories"].as_str().map(str::trim_end),
-            Some("fixtures\nother-fixtures")
+            token["env"]["VELNOR_APP_PRIVATE_KEY"],
+            "${{ secrets.DEPS_APP_PRIVATE_KEY }}"
         );
-        assert!(token["with"].get("skip-token-revoke").is_none(), "{token}");
+        let mint = token["run"].as_str().ok_or("mint run")?;
+        assert!(
+            mint.ends_with("app-token --owner=acme --repository=fixtures --repository=other-fixtures"),
+            "{mint}"
+        );
         let guard = token["if"].as_str().unwrap_or_default();
         for needle in [
             "github.event.pull_request.head.repo.full_name == github.repository",
@@ -179,20 +182,11 @@ fn the_token_is_read_only_scoped_to_the_listed_repositories_fork_fenced_and_skip
 
 #[test]
 fn a_config_without_the_table_renders_none_of_it() -> TestResult {
-    let repo = private_repo(&["Cargo.toml"], SECTION, "0.1.109")?;
+    let repo = private_repo(&["Cargo.toml"], SECTION, "0.1.112")?;
     let text = workflow(&repo)?;
     for forbidden in ["release-asset", "fetch-assets"] {
         assert!(!text.contains(forbidden), "{forbidden}");
     }
-    Ok(())
-}
-
-#[test]
-fn the_table_is_refused_by_a_helper_older_than_0_1_109() -> TestResult {
-    let repo = private_repo(&["Cargo.toml"], &config(&assets()), "0.1.106")?;
-    assert!(
-        workflow(&repo).is_err_and(|e| e.to_string().contains("pin velnor-ci 0.1.109 or later"))
-    );
     Ok(())
 }
 
@@ -231,10 +225,10 @@ fn every_misconfiguration_is_refused() -> TestResult {
         ),
     ];
     for table in bad {
-        let repo = private_repo(&["Cargo.toml"], &config(&table), "0.1.109")?;
+        let repo = private_repo(&["Cargo.toml"], &config(&table), "0.1.112")?;
         assert!(workflow(&repo).is_err(), "{table}");
     }
-    let without_credentials = private_repo(&["Cargo.toml"], &good, "0.1.109")?;
+    let without_credentials = private_repo(&["Cargo.toml"], &good, "0.1.112")?;
     assert!(workflow(&without_credentials).is_err());
     Ok(())
 }
@@ -249,7 +243,7 @@ fn the_prelude_precedes_clippy_doc_check_alone_the_tests_and_the_lane_steps() ->
         let mut repo = private_repo(
             &["Cargo.toml", "tools/Cargo.toml"],
             &format!("{shape}{}", config(&format!("{}{LANE}", assets()))),
-            "0.1.109",
+            "0.1.112",
         )?;
         let root = crate::facts::path("Cargo.toml")?;
         let member = repo

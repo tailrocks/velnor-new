@@ -36,7 +36,11 @@ struct Saveable {
 fn is_save(step: &Step) -> bool {
     matches!(
         step.when,
-        When::SaveBase | When::SaveBaseDecided | When::SaveSources | When::FetchSources
+        When::SaveBase
+            | When::SaveBaseDecided
+            | When::SaveSources
+            | When::FetchSources
+            | When::FetchSourcesVerifiedTools
     )
 }
 

@@ -139,3 +139,20 @@ fn a_late_finalize_from_a_replaced_writer_finds_no_reservation() {
         Some("second".to_owned())
     );
 }
+
+#[test]
+fn a_prefix_restore_prefers_the_entry_saved_later_in_the_same_second() {
+    let access = main_access();
+    let mut index = Index::default();
+    for (key, blob) in [("cache-b", "earlier"), ("cache-a", "later")] {
+        let (id, _) = reserve(&mut index, key, blob, SAVED).unwrap_or_default();
+        assert_eq!(
+            index.commit(id, 10, SAVED, REPOSITORY_LIMIT_BYTES),
+            Vec::new()
+        );
+    }
+
+    let restored = index.restore(&at(&access, "cache-x"), &["cache-".to_owned()], SAVED);
+
+    assert_eq!(restored.map(|record| record.blob), Some("later".to_owned()));
+}

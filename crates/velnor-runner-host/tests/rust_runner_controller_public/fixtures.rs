@@ -145,11 +145,11 @@ struct InventoryEnvelope<'a> {
     workflows: &'a [InventoryWorkflow],
 }
 
-fn inventory(merge_group: bool) -> TestResult<String> {
+fn inventory(merge_group: bool, push_branches: Vec<&'static str>) -> TestResult<String> {
     let contexts = vec![
         Context {
             event: "push",
-            branch_filters: vec!["main"],
+            branch_filters: push_branches,
             tag_filters: Vec::new(),
             pull_request_base_branches: Vec::new(),
         },
@@ -223,6 +223,10 @@ pub(super) fn organization_host_toml(max_jobs: u32) -> TestResult<String> {
     host_toml_of(max_jobs, &[Spec::lab(KEYCHAIN_REFERENCE).in_organization()])
 }
 
+pub(super) fn release_branch_host_toml() -> TestResult<String> {
+    host_toml_with(1, &[Spec::lab(KEYCHAIN_REFERENCE)], Policy::ReleaseBranch)
+}
+
 pub(super) fn merge_group_host_toml() -> TestResult<String> {
     host_toml_with(1, &[Spec::lab(KEYCHAIN_REFERENCE)], Policy::MergeGroup)
 }
@@ -282,7 +286,14 @@ fn host_toml_with(max_jobs: u32, specs: &[Spec<'_>], policy: Policy) -> TestResu
         let connection = config.connection(&id).ok_or("connection")?;
         let authority = build_job_authority_policy_json(
             connection,
-            &inventory(policy == Policy::MergeGroup)?,
+            &inventory(
+                policy == Policy::MergeGroup,
+                if policy == Policy::ReleaseBranch {
+                    vec!["main", "release.yml"]
+                } else {
+                    vec!["main"]
+                },
+            )?,
             SOURCE_SHA,
             &"d".repeat(64),
             1,

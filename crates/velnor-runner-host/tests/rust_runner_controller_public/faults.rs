@@ -49,7 +49,9 @@ pub(super) fn degraded_session(test: &str) -> TestResult<()> {
         world.heartbeat_phase().as_deref() == Some("session_failing")
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Degraded);
-    assert!(world.gh("session.refresh").len() >= 3);
+    wait_for("the third failed session refresh", 30, || {
+        world.gh("session.refresh").len() >= 3
+    });
     std::fs::write(world.seen.join("release-expired"), "")?;
     wait_for("the ready heartbeat after a good poll", 60, || {
         world.heartbeat_phase().as_deref() == Some("ready")

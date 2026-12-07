@@ -13,8 +13,24 @@ mod location;
 mod mirror;
 pub(crate) mod proto;
 mod publish;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the remote transport tests use it until the sandbox launches jobs through it"
+    )
+)]
+mod remote;
 mod repair;
 pub(crate) mod safe_fs;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the remote transport tests use it until the sandbox launches jobs through it"
+    )
+)]
+mod serve;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -36,9 +52,15 @@ mod tests_growth;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
+mod tests_owner;
+#[cfg(test)]
 mod tests_purge;
 #[cfg(test)]
+mod tests_remote;
+#[cfg(test)]
 mod tests_repair;
+#[cfg(test)]
+mod tests_serve;
 #[cfg(test)]
 mod tests_swap;
 #[cfg(test)]
@@ -47,6 +69,7 @@ mod transfer;
 mod trusted;
 mod upload;
 mod walk;
+mod writer;
 
 use std::future::Future;
 use std::io::PipeWriter;
@@ -63,7 +86,18 @@ pub(crate) use git::{TREE_PROBE, git_args, isolate};
 use layout::Layout;
 pub(crate) use location::mirror_path;
 pub(crate) use proto::{FailedStep, Request, Response, Token, Window};
+pub(crate) use remote::{BrokerClient, RemoteError};
+#[cfg_attr(
+    not(test),
+    expect(
+        unused_imports,
+        reason = "only the remote transport tests use it until the sandbox launches jobs through it"
+    )
+)]
+pub(crate) use serve::serve;
 use upload::Session;
+use writer::Via;
+pub(crate) use writer::{CacheUpload, StoreWriter};
 
 const REPAIR_CAP: Duration = Duration::from_mins(10);
 const FETCH_CAP: Duration = Duration::from_mins(30);
@@ -179,8 +213,10 @@ impl Broker {
                 response: Response::Ready,
                 pipe: Some(writer),
             } => Ok(CacheUpload {
-                broker: self,
-                slot,
+                via: Via::InProcess {
+                    broker: self,
+                    slot: Box::new(slot),
+                },
                 writer: Some(writer),
             }),
             Reply { response, .. } => Err(response),
@@ -300,67 +336,5 @@ impl Broker {
 impl Drop for Broker {
     fn drop(&mut self) {
         self.layout.remove_all();
-    }
-}
-
-pub(crate) struct CacheUpload<'a> {
-    broker: &'a Broker,
-    slot: Option<Session>,
-    writer: Option<PipeWriter>,
-}
-
-impl CacheUpload<'_> {
-    pub(crate) fn take_writer(&mut self) -> Option<PipeWriter> {
-        self.writer.take()
-    }
-
-    pub(crate) async fn seal(mut self, bytes: u64) -> Response {
-        self.broker
-            .handle(&mut self.slot, Request::SealCache { bytes })
-            .await
-            .response
-    }
-
-    pub(crate) async fn abort(mut self) -> Response {
-        self.broker
-            .handle(&mut self.slot, Request::AbortCache)
-            .await
-            .response
-    }
-}
-
-pub(crate) enum StoreWriter {
-    InProcess(Broker),
-    Unavailable(String),
-}
-
-impl StoreWriter {
-    pub(crate) fn facts(&self) -> Result<&TrustedFacts, String> {
-        match self {
-            Self::InProcess(broker) => Ok(&broker.facts),
-            Self::Unavailable(reason) => Err(reason.clone()),
-        }
-    }
-
-    pub(crate) async fn request(&self, request: Request) -> Response {
-        match self {
-            Self::InProcess(broker) => broker.handle(&mut None, request).await.response,
-            Self::Unavailable(reason) => Response::Failed {
-                message: reason.clone(),
-            },
-        }
-    }
-
-    pub(crate) async fn begin_cache(
-        &self,
-        key: &str,
-        version: &str,
-    ) -> Result<CacheUpload<'_>, Response> {
-        match self {
-            Self::InProcess(broker) => broker.begin_cache(key, version).await,
-            Self::Unavailable(reason) => Err(Response::Failed {
-                message: reason.clone(),
-            }),
-        }
     }
 }

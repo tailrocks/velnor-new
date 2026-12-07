@@ -120,13 +120,10 @@ pub enum StepKind {
     TestGroupsCheck(Vec<GroupFilter>),
     CratesMirror(crate::repo::CratesMirror),
     RepositoryPrivacy,
-    PrivateCheck {
-        cached: Vec<crate::ids::RootSlug>,
-    },
+    PrivateCheck,
     PrivateToken {
         sources: crate::repo::PrivateSources,
         cached: Vec<crate::ids::RootSlug>,
-        mint: crate::repo::TokenMint,
     },
     PrivateFetch {
         manifests: Vec<FetchedManifest>,
@@ -266,7 +263,7 @@ impl StepKind {
             | Self::TestGroupsCheck(_)
             | Self::CratesMirror(_)
             | Self::RepositoryPrivacy
-            | Self::PrivateCheck { .. }
+            | Self::PrivateCheck
             | Self::PrivateToken { .. }
             | Self::PrivateFetch { .. }
             | Self::MbxRemote { .. }

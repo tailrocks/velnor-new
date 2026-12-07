@@ -49,6 +49,20 @@ describe("wait bounds", () => {
     for (const [name, bound] of Object.entries(WAIT_BOUNDS)) expect(plan).toContain(`| ${name} | ${bound.seconds} |`);
   });
 
+  test("every bound's plan row starts with the harness's own description of what it applies to", () => {
+    for (const [name, bound] of Object.entries(WAIT_BOUNDS)) {
+      const row = plan.split("\n").find((line) => line.startsWith(`| ${name} | ${bound.seconds} |`));
+      expect([name, row?.replaceAll("`", "").includes(`| ${bound.applies_to}`)]).toEqual([name, true]);
+    }
+  });
+
+  test("the watchdog_recheck bound names both waits that run under it, the outer poll and the second check", () => {
+    const row = plan.split("\n").find((line) => line.startsWith("| watchdog_recheck |"))!;
+    for (const text of [WAIT_BOUNDS.watchdog_recheck.applies_to, row]) {
+      expect([text.includes("outer watchdog poll"), text.includes("second heartbeat check")]).toEqual([true, true]);
+    }
+  });
+
   test("the queue, reporting and window bounds are the plan's 21600, 900 and 1500 seconds", () => {
     expect([WAIT_BOUNDS.queue.seconds, WAIT_BOUNDS.reporting.seconds, WAIT_BOUNDS.window.seconds]).toEqual([21600, 900, 1500]);
   });

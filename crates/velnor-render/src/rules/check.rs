@@ -106,7 +106,7 @@ fn unparsable_twins(job: &RenderedJob) -> impl Iterator<Item = RuleViolation> + 
         })
 }
 
-fn holds_app_token(job: &RenderedJob) -> bool {
+pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
     job.steps.iter().any(|step| {
         ![
             crate::private_steps::TOKEN_STEP,
@@ -216,7 +216,7 @@ fn longest_env(step: &RenderedStep) -> Option<usize> {
 }
 
 fn run_rules(run: &str, rules: &mut Vec<Rule>) {
-    if run.contains('\n') {
+    if run.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
         rules.push(Rule::MultiLineRun);
     }
     let command = run

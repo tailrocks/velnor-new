@@ -10,7 +10,9 @@
 mod release;
 mod rust_ci;
 
-use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath, RepoView};
+use velnor_model::{
+    HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath, RepoView,
+};
 use velnor_rust::CONFIG_PATH;
 
 use crate::GenerateError;
@@ -144,10 +146,20 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
     newest
 }
 
+fn writes_private_sources(view: &RepoView) -> bool {
+    view.files
+        .get(&ConfigFile::RustCi.path())
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| toml::from_str::<toml::Table>(text).ok())
+        .is_some_and(|table| table.contains_key("private_sources"))
+}
+
 /// The first `velnor-ci` that parses every key the repository's config writes.
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
-    newest(view, |_| false).map(|row| row.first)
+    newest(view, |_| false)
+        .map(|row| row.first)
+        .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER))
 }
 
 /// Refuses a pin older than the newest key the repository's config writes.

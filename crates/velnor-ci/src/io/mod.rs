@@ -42,6 +42,7 @@ mod early_list;
 mod early_list_child;
 mod early_list_dir;
 mod fetch;
+mod fetch_access;
 mod fetch_credentials;
 mod fetch_fixed;
 mod fetch_git;
@@ -49,9 +50,12 @@ mod fetch_home;
 mod fetch_real_cargo;
 mod fetch_reports;
 mod fetch_run;
+mod fetch_server;
 mod fetch_toolchain;
 mod git;
 mod git_witness;
+mod handoff;
+mod homebrew;
 mod http;
 mod image_candidate;
 pub mod image_deploy;
@@ -93,6 +97,7 @@ mod resolve_qualification;
 mod restored;
 mod restored_targets;
 mod restored_units;
+mod revocation;
 mod run;
 mod run_signals;
 mod runner_drift;
@@ -130,8 +135,7 @@ pub use self::version::{parse_cli, version_text};
 use crate::artifact_stage;
 use crate::cli::{
     ArtifactsCommand, AuditArgs, BenchCommand, CacheCommand, CheckTagArgs, Cli, Command,
-    InputsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs, SourcesCommand,
-    TestGroupsCommand,
+    InputsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs, TestGroupsCommand,
 };
 use crate::error::CiError;
 use crate::escape::stderr_line;
@@ -167,8 +171,8 @@ pub fn main() -> ExitCode {
     if let Command::Run(args) = &cli.command {
         return run::run(args);
     }
-    if let Command::Sources(SourcesCommand::Fetch(args)) = &cli.command {
-        return sources::fetch(args);
+    if let Command::Sources(command) = &cli.command {
+        return sources::run(command);
     }
     if let Command::RunnerDrift(args) = &cli.command {
         return runner_drift::run(args);
@@ -197,6 +201,7 @@ pub fn main() -> ExitCode {
 fn run(cli: Cli) -> Result<String, CiError> {
     match cli.command {
         Command::Delta(command) => delta::run(command),
+        Command::Homebrew(command) => homebrew::run(command),
         Command::Report(args) => report::run_report(&args),
         Command::Bench(BenchCommand::Collect(args)) => bench::run_collect(&args),
         Command::Bench(BenchCommand::Compare(args)) => bench::run_compare(&args),

@@ -50,6 +50,7 @@ platform = "linux/amd64"
 endpoint = "unix:///docker.sock"
 "#;
 const BINDING: &str = "INSERT INTO connection_runtime_bindings (connection_id, scale_set_id, scale_set_name, set_ownership, engine_id, docker_endpoint, platform) VALUES ('conn-test-1', 7, 'ubuntu-26.04-scale-set', 'created', 'engine-test', 'unix:///docker.sock', 'linux/amd64')";
+const WORKFLOW: &str = r#"{"id":9,"path":".github/workflows/ci.yml"}"#;
 const RUN: &str = r#"{"id":1,"event":"push","path":".github/workflows/ci.yml","head_branch":"main","head_sha":"1111111111111111111111111111111111111111","workflow_id":9,"run_attempt":1,"repository":{"id":42,"name":"repo","full_name":"owner/repo","private":true,"owner":{"login":"owner"}}}"#;
 
 pub(super) struct RecordingLane {
@@ -90,10 +91,16 @@ struct GitHub;
 impl Transport for GitHub {
     fn exchange(&mut self, request: &SessionRequest) -> Result<Exchange, TransportFail> {
         assert_eq!(request.method, Method::Get);
-        assert!(request.path.ends_with("/repos/owner/repo/actions/runs/1"));
+        let body = if request.path.ends_with("/repos/owner/repo/actions/runs/1") {
+            RUN
+        } else if request.path.ends_with("/repos/owner/repo/actions/workflows/9") {
+            WORKFLOW
+        } else {
+            panic!("unexpected GitHub request {}", request.path);
+        };
         Ok(Exchange {
             status: 200,
-            body: RUN.as_bytes().to_vec(),
+            body: body.as_bytes().to_vec(),
         })
     }
 }

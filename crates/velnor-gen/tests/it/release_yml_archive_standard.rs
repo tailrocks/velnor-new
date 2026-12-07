@@ -264,7 +264,7 @@ fn an_archive_may_name_the_gnu_target() -> TestResult {
     )?;
     let build = job(&tree, "build-app-linux-arm64")?;
     let commands = runs(build);
-    assert!(commands.contains(&"rustup target add aarch64-unknown-linux-gnu"));
+    assert!(commands.iter().any(|run| run.ends_with("-- rustup target add aarch64-unknown-linux-gnu")));
     assert!(commands.contains(
         &"tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app-aarch64-unknown-linux-gnu.tar.gz -C target/aarch64-unknown-linux-gnu/release app"
     ));

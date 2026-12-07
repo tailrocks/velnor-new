@@ -3,7 +3,9 @@
 
 mod asset_name;
 mod binary_platforms;
+mod build_lock;
 mod build_setup;
+mod build_tools;
 mod bundle;
 mod cargo_allowlist;
 mod check;
@@ -36,6 +38,7 @@ mod settings;
 mod shipped;
 mod tag;
 mod tag_push_cargo;
+mod tap;
 mod target;
 mod timeout;
 mod velnor_config;
@@ -44,6 +47,7 @@ mod zigbuild_tools;
 
 pub use asset_name::{asset_name_uses_version, expand_asset_name};
 pub use build_setup::build_setup_paths;
+pub use build_tools::{BuildFiles, BuildTools};
 pub use bundle::ExtraBin;
 pub use check::{CheckArtifact, CheckPlan, CheckProblem, CheckStage};
 pub use error::ReleaseError;
@@ -75,6 +79,7 @@ pub use ruleset::{
 pub use shipped::ShippedError;
 pub use tag::{TagPattern, is_tag_name};
 pub use tag_push_cargo::ReleaseCargo;
+pub use tap::{BrewPath, TapRepo};
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS};

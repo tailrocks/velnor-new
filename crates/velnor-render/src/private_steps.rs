@@ -1,21 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{
-    HelperRelease, PrivateSources, PrivateVerdict, RepoPath, RootSlug, Step, StepKind, TokenMint,
-};
+use velnor_model::{PrivateSources, PrivateVerdict, RepoPath, RootSlug, Step, StepKind};
 
 use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS, sources_step};
-use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION, shell_word};
-use crate::rules::{APP_TOKEN_ACTION, RenderedStep, Value};
+use crate::release_steps::shell_word;
+use crate::rules::{RenderedStep, Value};
 use crate::steps::RUN;
 
 pub(crate) const TOKEN_STEP: &str = "private-token";
 pub(crate) const CHECK_STEP: &str = "private-check";
 pub(crate) const PRIVACY_STEP: &str = "private_repo";
-const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
-// helper-gate: first in tools-v0.1.112 via 17c0699cb6
-pub const RELEASE_HELPER_MINT: (u64, u64, u64) = (0, 1, 112);
+pub(crate) const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
 mod fetch_step;
 pub(crate) mod release_asset_steps;
 
@@ -30,8 +26,8 @@ pub(crate) fn token_allowed(check: &str) -> String {
 pub(crate) fn render(kind: &StepKind) -> RenderedStep {
     match kind {
         StepKind::RepositoryPrivacy => privacy(),
-        StepKind::PrivateCheck { .. } => check(),
-        StepKind::PrivateToken { sources, mint, .. } => token(sources, *mint),
+        StepKind::PrivateCheck => check(),
+        StepKind::PrivateToken { sources, .. } => token(sources),
         StepKind::PrivateFetch {
             manifests,
             filled,
@@ -131,34 +127,18 @@ pub(crate) fn unless_hit(cached: &[RootSlug]) -> Vec<String> {
     vec![format!("({})", misses.join(" || "))]
 }
 
-pub(crate) fn release_mint(helper: &HelperRelease) -> TokenMint {
-    if helper.version().at_least(RELEASE_HELPER_MINT) {
-        TokenMint::Helper
-    } else {
-        TokenMint::Action
-    }
-}
-
-pub(crate) fn release_phase(
-    sources: &PrivateSources,
-    manifest: &str,
-    mint: TokenMint,
-) -> [RenderedStep; 2] {
+pub(crate) fn release_phase(sources: &PrivateSources, manifest: &str) -> [RenderedStep; 2] {
     [
         RenderedStep {
             condition: None,
-            ..token(sources, mint)
+            ..token(sources)
         },
         fetch_step::one(manifest),
     ]
 }
 
-pub(crate) fn queued_phase(
-    sources: &PrivateSources,
-    manifest: &str,
-    mint: TokenMint,
-) -> [RenderedStep; 3] {
-    [check(), token(sources, mint), fetch_step::one(manifest)]
+pub(crate) fn queued_phase(sources: &PrivateSources, manifest: &str) -> [RenderedStep; 3] {
+    [check(), token(sources), fetch_step::one(manifest)]
 }
 
 pub(crate) fn check() -> RenderedStep {
@@ -185,13 +165,13 @@ pub(crate) fn check() -> RenderedStep {
     }
 }
 
-fn token(sources: &PrivateSources, mint: TokenMint) -> RenderedStep {
+fn token(sources: &PrivateSources) -> RenderedStep {
     let repositories: Vec<&str> = sources.repositories.iter().map(String::as_str).collect();
     RenderedStep {
         id: Some(TOKEN_STEP.to_owned()),
         name: "Create a read-only token for the private repositories".to_owned(),
         condition: Some(format!("${{{{ {} }}}}", token_allowed(CHECK_STEP))),
-        ..app_token(sources, &sources.owner, &repositories, mint)
+        ..app_token(sources, &sources.owner, &repositories)
     }
 }
 
@@ -199,48 +179,31 @@ pub(crate) fn app_token(
     sources: &PrivateSources,
     owner: &str,
     repositories: &[&str],
-    mint: TokenMint,
 ) -> RenderedStep {
-    let client_id = Value::Expr(format!("${{{{ vars.{} }}}}", sources.app_id));
-    let private_key = Value::Expr(format!("${{{{ secrets.{} }}}}", sources.private_key));
-    if mint == TokenMint::Helper {
-        let names: Vec<String> = repositories
-            .iter()
-            .map(|name| format!("--repository={}", shell_word(name)))
-            .collect();
-        return RenderedStep {
-            env: vec![
-                ("VELNOR_APP_CLIENT_ID".to_owned(), client_id),
-                ("VELNOR_APP_PRIVATE_KEY".to_owned(), private_key),
-                (
-                    "VELNOR_API_URL".to_owned(),
-                    Value::Expr("${{ github.api_url }}".to_owned()),
-                ),
-            ],
-            run: Some(format!(
-                "velnor-ci app-token --owner={} {}",
-                shell_word(owner),
-                names.join(" ")
-            )),
-            ..RenderedStep::default()
-        };
-    }
+    let names: Vec<String> = repositories
+        .iter()
+        .map(|name| format!("--repository={}", shell_word(name)))
+        .collect();
     RenderedStep {
-        uses: Some(format!("{APP_TOKEN_ACTION}@{APP_TOKEN_COMMIT}")),
-        uses_comment: Some(APP_TOKEN_VERSION.to_owned()),
-        with: vec![
-            ("client-id".to_owned(), client_id),
-            ("private-key".to_owned(), private_key),
-            ("owner".to_owned(), Value::Text(owner.to_owned())),
+        env: vec![
             (
-                "repositories".to_owned(),
-                Value::Text(repositories.join("\n")),
+                "VELNOR_APP_CLIENT_ID".to_owned(),
+                Value::Expr(format!("${{{{ vars.{} }}}}", sources.app_id)),
             ),
             (
-                "permission-contents".to_owned(),
-                Value::Text("read".to_owned()),
+                "VELNOR_APP_PRIVATE_KEY".to_owned(),
+                Value::Expr(format!("${{{{ secrets.{} }}}}", sources.private_key)),
+            ),
+            (
+                "VELNOR_API_URL".to_owned(),
+                Value::Expr("${{ github.api_url }}".to_owned()),
             ),
         ],
+        run: Some(format!(
+            "velnor-ci app-token --owner={} {}",
+            shell_word(owner),
+            names.join(" ")
+        )),
         ..RenderedStep::default()
     }
 }

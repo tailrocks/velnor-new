@@ -1,7 +1,7 @@
 import { evalFresh, evalRerunA, evalRerunB, evalRerunC, J } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { evalStrict } from "./evaluate-controls.ts";
-import { bothCleanProbe } from "./decisions.ts";
+import { bothCleanProbe, withValue } from "./decisions.ts";
 import { fail } from "./report.ts";
 import type { MResult } from "./report.ts";
 import { BASE_BRANCH, SAMPLE_INTERVAL_SECONDS, arr, isSha, now, obj, parse, str } from "./lib.ts";
@@ -117,7 +117,7 @@ export function makeMeasurements(env: Env, dispatch: Dispatch) {
       probe: async () => {
         const reads: CommandRecord[] = [];
         for (const pr of [prA, prB]) reads.push(await graphql(`poll.strict.${pr}`, pr, { retry: false, log: "polls" }));
-        return { ...bothCleanProbe(reads.map((read) => str(gqlStatus(read)))), value: [reads[0]!, reads[1]!] as [CommandRecord, CommandRecord] };
+        return withValue(bothCleanProbe(reads.map((read) => str(gqlStatus(read)))), [reads[0]!, reads[1]!] as [CommandRecord, CommandRecord]);
       },
     });
     waits.push(cleanWait.wait);

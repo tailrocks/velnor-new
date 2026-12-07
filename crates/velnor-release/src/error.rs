@@ -146,6 +146,10 @@ pub enum ReleaseError {
         root: String,
         key: &'static str,
     },
+    UnlistedConfigKey {
+        root: String,
+        key: String,
+    },
     ReleasePlzToolOverride {
         tool: String,
         field: String,
@@ -153,6 +157,22 @@ pub enum ReleaseError {
     MiseRedirectsInstall {
         file: String,
         key: String,
+    },
+    BuildToolNotPinned {
+        tool: String,
+    },
+    BuildToolNotExact {
+        tool: String,
+        version: String,
+    },
+    BuildToolNotLocked {
+        tool: String,
+        runner: String,
+    },
+    BuildToolOrigin {
+        tool: String,
+        field: String,
+        value: String,
     },
     ReleasePlzArtifactElsewhere {
         tool: String,
