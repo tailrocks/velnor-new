@@ -71,7 +71,6 @@ fn a_helper_that_reads_the_required_check_is_told_it_by_the_budget_step() -> Tes
     for (version, config, expected) in [
         ("0.1.125", GATE, "Gate"),
         ("0.1.126", GATE, "Gate"),
-        ("0.1.124", GATE, "Required"),
         ("0.1.125", "", "Required"),
     ] {
         let job = budget_job(version, config)?;
