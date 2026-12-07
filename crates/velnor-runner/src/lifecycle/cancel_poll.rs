@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use super::BackgroundTask;
-use super::session::{MessageKind, Session, retry_poll};
+use super::session::{MessageKind, Polled, Session, retry_poll};
 use crate::exec::JobCancel;
 use crate::protocol::{RunnerStatus, TaskAgentMessage};
 
@@ -72,8 +72,9 @@ pub(super) fn spawn_cancel_poll(
     BackgroundTask::spawn(async move {
         let mut streak = 0_u32;
         loop {
-            match session.poll(RunnerStatus::Busy).await {
-                Ok(Some(message)) => {
+            match session.poll(RunnerStatus::Busy, &cancel).await {
+                Ok(Polled::Stopped) => return,
+                Ok(Polled::Message(Some(message))) => {
                     streak = 0;
                     if MessageKind::of(&message) == MessageKind::HostedRunnerShutdown {
                         cancel.shutdown();
@@ -89,7 +90,7 @@ pub(super) fn spawn_cancel_poll(
                         return;
                     }
                 }
-                Ok(None) => streak = 0,
+                Ok(Polled::Message(None)) => streak = 0,
                 Err(error) => {
                     streak += 1;
                     if let Err(lost) = retry_poll(error, streak, error_delay).await {

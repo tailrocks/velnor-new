@@ -97,6 +97,12 @@ pub(super) enum Assignment {
     Shutdown,
 }
 
+#[derive(Debug)]
+pub(super) enum Polled {
+    Message(Option<TaskAgentMessage>),
+    Stopped,
+}
+
 fn api_status(error: &anyhow::Error) -> Option<u16> {
     error
         .chain()
@@ -258,27 +264,38 @@ impl Session {
     pub(super) async fn poll(
         &self,
         status: RunnerStatus,
-    ) -> anyhow::Result<Option<TaskAgentMessage>> {
+        stop: &JobCancel,
+    ) -> anyhow::Result<Polled> {
         loop {
             let id = self.auth().id.clone();
             let id = &id;
-            let polled = self
-                .with_fresh_token(|broker| async move {
+            let polled = tokio::select! {
+                biased;
+                () = stop.cancelled() => return Ok(Polled::Stopped),
+                polled = self.with_fresh_token(|broker| async move {
                     broker.get_runner_message(id, status, true).await
-                })
-                .await;
+                }) => polled,
+            };
             match polled {
                 Err(error)
                     if self.recovery == SessionRecovery::Recreate && is_session_expired(&error) =>
                 {
-                    let unstoppable = JobCancel::new();
-                    if let Err(failure) = self.establish(Token::Held, &unstoppable).await {
-                        return Err(error
-                            .context(format!("recreate the expired broker session: {failure:#}")));
+                    match self.establish(Token::Held, stop).await {
+                        Ok(Established::Created) => {
+                            eprintln!("warning: the broker session expired, recreated it");
+                            if stop.is_cancelled() {
+                                return Ok(Polled::Stopped);
+                            }
+                        }
+                        Ok(Established::Shutdown) => return Ok(Polled::Stopped),
+                        Err(failure) => {
+                            return Err(error.context(format!(
+                                "recreate the expired broker session: {failure:#}"
+                            )));
+                        }
                     }
-                    eprintln!("warning: the broker session expired, recreated it");
                 }
-                other => return self.settle(other?.message).await,
+                other => return self.settle(other?.message).await.map(Polled::Message),
             }
         }
     }
@@ -316,21 +333,26 @@ impl Session {
         error_delay: Duration,
         shutdown: &JobCancel,
     ) -> Result<Assignment, LifecycleError> {
-        tokio::select! {
-            biased;
-            () = shutdown.cancelled() => Ok(Assignment::Shutdown),
-            assignment = self.next_assignment(error_delay) => assignment,
-        }
+        self.next_assignment(error_delay, shutdown).await
     }
 
-    async fn next_assignment(&self, error_delay: Duration) -> Result<Assignment, LifecycleError> {
+    async fn next_assignment(
+        &self,
+        error_delay: Duration,
+        shutdown: &JobCancel,
+    ) -> Result<Assignment, LifecycleError> {
         let mut streak = 0_u32;
         loop {
-            let message = match self.poll(RunnerStatus::Online).await {
-                Ok(message) => message,
+            let message = match self.poll(RunnerStatus::Online, shutdown).await {
+                Ok(Polled::Message(message)) => message,
+                Ok(Polled::Stopped) => return Ok(Assignment::Shutdown),
                 Err(error) => {
                     streak += 1;
-                    retry_poll(error, streak, error_delay).await?;
+                    tokio::select! {
+                        biased;
+                        () = shutdown.cancelled() => return Ok(Assignment::Shutdown),
+                        retried = retry_poll(error, streak, error_delay) => retried?,
+                    }
                     continue;
                 }
             };

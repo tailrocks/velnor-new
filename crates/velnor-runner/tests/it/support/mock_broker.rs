@@ -182,11 +182,13 @@ fn mount_session(
             }
             SessionCreate::Created
             | SessionCreate::Slow(_)
+            | SessionCreate::SlowWhenRecreated(_)
             | SessionCreate::ConflictsFirst(_)
             | SessionCreate::Fails { .. } => {}
         }
         let delay = match create {
             SessionCreate::Slow(delay) => delay,
+            SessionCreate::SlowWhenRecreated(delay) if attempt > 0 => delay,
             _ => Duration::ZERO,
         };
         let created = if created.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -303,6 +305,7 @@ pub(super) fn mount_broker(
     let online = behavior.online;
     let refresh_pending = AtomicBool::new(matches!(online, Online::ForceTokenRefreshThenJob));
     let delivered = AtomicBool::new(false);
+    let online_polls = AtomicUsize::new(0);
     let busy_polls = Arc::new(AtomicUsize::new(0));
     server.respond("GET", "/broker/message", move |seen| {
         match seen.query("status") {
@@ -312,10 +315,22 @@ pub(super) fn mount_broker(
             Some("Online") if refresh_pending.swap(false, Ordering::SeqCst) => {
                 Reply::json(200, &refresh)
             }
+            Some("Online")
+                if matches!(online, Online::SessionExpiresOnce)
+                    && online_polls.fetch_add(1, Ordering::SeqCst) == 0 =>
+            {
+                session_invalid.clone()
+            }
             Some("Online") if matches!(online, Online::Idle) => {
                 Reply::status(204).after(POLL_STALL)
             }
-            Some("Online") => Reply::json(200, &request),
+            Some("Online") => match online {
+                Online::Fails(status) => Reply::status(status),
+                _ => {
+                    online_polls.fetch_add(1, Ordering::SeqCst);
+                    Reply::json(200, &request)
+                }
+            },
             Some("Busy") => {
                 let number = busy_polls.fetch_add(1, Ordering::SeqCst);
                 if let Some(failure) = &busy_failure {
