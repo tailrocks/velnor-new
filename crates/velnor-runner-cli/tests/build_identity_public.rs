@@ -4,6 +4,8 @@
 use std::error::Error;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
 
 struct ChildGuard(Child);
 
@@ -52,9 +54,15 @@ fn build_identity_is_visible_on_version_status_and_daemon_start() -> Result<(), 
             .spawn()?,
     );
     let stdout = child.0.stdout.take().ok_or("daemon stdout was not piped")?;
-    let mut reader = BufReader::new(stdout);
-    let mut startup = String::new();
-    reader.read_line(&mut startup)?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut startup = String::new();
+        let result = BufReader::new(stdout)
+            .read_line(&mut startup)
+            .map(|_| startup);
+        let _ = sender.send(result);
+    });
+    let startup = receiver.recv_timeout(Duration::from_secs(10))??;
     assert_eq!(startup, format!("velnor-host {version} starting\n"));
     Ok(())
 }
