@@ -236,7 +236,10 @@ fn a_nested_package_is_not_charged_with_its_ancestors_scan() -> TestResult {
     assert_eq!(owners("docs/top.md"), Some(vec!["top".to_owned()]));
     assert_eq!(owners("docs/inner.md"), Some(vec!["inner".to_owned()]));
     assert!(
-        !facts.compile_inputs.contains_key(&InputKey::Unresolved),
+        !facts
+            .compile_inputs
+            .keys()
+            .any(|key| matches!(key, InputKey::Unresolved(_))),
         "{:?}",
         facts.compile_inputs
     );
@@ -296,11 +299,11 @@ fn a_symlinked_rust_source_fails_closed_instead_of_being_skipped() -> TestResult
     )?;
     let linked = path("crates/app/src/lib.rs");
     view.tracked_paths.insert(linked.clone());
-    view.symlinks.insert(linked);
+    view.symlinks.insert(linked.clone());
     let facts = detect(&view)?;
     let app = InputOwner::at(name("app"), path("crates/app/Cargo.toml"));
     assert_eq!(
-        facts.compile_inputs.get(&InputKey::Unresolved),
+        facts.compile_inputs.get(&InputKey::Unresolved(linked)),
         Some(&BTreeSet::from([app]))
     );
     Ok(())

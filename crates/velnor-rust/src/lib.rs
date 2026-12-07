@@ -71,6 +71,7 @@ mod group_runs;
 mod groups;
 mod harness;
 mod image_sources;
+mod include_scan;
 mod lane;
 mod lint_error;
 mod lint_inputs;

@@ -5,7 +5,6 @@ mod changes;
 mod claims;
 mod config;
 mod glob;
-mod lex;
 mod reads;
 mod scan;
 mod units;
