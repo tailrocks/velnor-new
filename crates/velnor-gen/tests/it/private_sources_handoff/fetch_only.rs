@@ -16,9 +16,9 @@ fn generated_check_private_fetch_stages_an_empty_cargo_home() -> TestResult {
         .iter()
         .find(|step| runs(step, "sources stage --job-key lint-generated-check"))
         .ok_or("generated-check has no staged source directory")?;
-    assert_eq!(
-        stage["run"],
-        "velnor-ci sources stage --job-key lint-generated-check --empty"
+    assert!(
+        runs(stage, "sources stage --job-key lint-generated-check --empty"),
+        "{stage}"
     );
     let fetch = steps(producer)
         .iter()
