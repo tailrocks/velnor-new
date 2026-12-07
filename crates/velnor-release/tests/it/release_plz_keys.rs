@@ -91,3 +91,36 @@ fn release_plz_keys_on_the_allowlist_are_accepted() -> TestResult {
     assert_eq!(refusal(&files), None);
     Ok(())
 }
+
+#[test]
+fn release_plz_unknown_key_in_array_table_entry_is_refused_with_full_path() {
+    let text = format!(
+        "{PLZ}\n[changelog]\ncommit_parsers = [{{ message = \"feat\", group = \"Added\", foo = true }}]\n"
+    );
+    assert_eq!(
+        refused_key(&text).as_deref(),
+        Some("changelog.commit_parsers[0].foo")
+    );
+}
+
+#[test]
+fn release_plz_unknown_key_in_inline_table_is_refused_with_full_path() {
+    let text = format!(
+        "{PLZ}\n[changelog]\nlink_parsers = [{{ pattern = \"#(\\\\d+)\", href = \"https://example.invalid/$1\", extra = true }}]\n"
+    );
+    assert_eq!(
+        refused_key(&text).as_deref(),
+        Some("changelog.link_parsers[0].extra")
+    );
+}
+
+#[test]
+fn release_plz_allowed_nested_key_is_accepted() -> TestResult {
+    let text = format!(
+        "{PLZ}\n[changelog]\ncommit_parsers = [{{ message = \"feat\", group = \"Added\" }}]\n"
+    );
+    let mut files = files();
+    files.release_plz_toml.insert(".".to_owned(), text);
+    assert_eq!(refusal(&files), None);
+    Ok(())
+}

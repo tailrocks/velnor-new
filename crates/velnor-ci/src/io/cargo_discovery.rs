@@ -15,7 +15,7 @@ const CONFIG_ENTRIES: &[(&str, bool)] = &[
     (".cargo/config.toml", true),
 ];
 
-const SKIPPED_DIRECTORIES: &[&str] = &[".git", ".cargo"];
+const SKIPPED_DIRECTORIES: &[&str] = &[".git"];
 
 pub(super) fn discovery(top: &Path, file: &Path) -> Result<Vec<CargoPathEntry>, CiError> {
     let relative = file.strip_prefix(top).unwrap_or(file);

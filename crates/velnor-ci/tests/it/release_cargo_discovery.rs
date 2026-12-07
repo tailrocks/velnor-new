@@ -309,6 +309,42 @@ fn net_offline_counts_only_in_the_config_file_cargo_reads() {
 }
 
 #[test]
+fn nested_workspace_cargo_config_is_discovered_without_following_symlinked_cargo_directories() {
+    let clean = Checkout::new("nested-member-clean");
+    clean.write("release-plz.toml", COMPLIANT);
+    clean.write(".cargo/config.toml", "[build]\njobs = 2\n");
+    clean.write(".cargo/member/.cargo/config.toml", "[build]\njobs = 2\n");
+    assert_eq!(clean.check("release-plz.toml").0, Some(0));
+
+    let config = Checkout::new("nested-member-config");
+    config.write("release-plz.toml", COMPLIANT);
+    config.write(".cargo/config.toml", "[build]\njobs = 2\n");
+    config.write(".cargo/member/.cargo/config.toml", PROVIDER);
+    refused(
+        &config,
+        "release-plz.toml",
+        ".cargo/member/.cargo/config.toml",
+    );
+
+    let link = Checkout::new("nested-member-link");
+    link.write("release-plz.toml", COMPLIANT);
+    link.write("elsewhere/config.toml", PROVIDER);
+    link.link(".cargo/member/.cargo", "../../elsewhere");
+    refused(
+        &link,
+        "release-plz.toml",
+        ".cargo/member/.cargo: a symbolic link",
+    );
+
+    let outside = Checkout::new("nested-member-outside");
+    outside.write(".cargo/config.toml", PROVIDER);
+    let followed = Checkout::new("nested-member-not-followed");
+    followed.write("release-plz.toml", COMPLIANT);
+    followed.link(".cargo/member", &outside.0.path().to_string_lossy());
+    assert_eq!(followed.check("release-plz.toml").0, Some(0));
+}
+
+#[test]
 fn net_offline_in_a_lone_config_toml_is_refused() {
     let checkout = Checkout::new("offline-lone");
     checkout.write("release-plz.toml", COMPLIANT);
