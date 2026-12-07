@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_ci::homebrew::{ApiRelease, Outcome, UpdateMode, UpdateReport, select_release};
-use velnor_release::homebrew::Existing;
+use velnor_release::homebrew::{Archive, CrateMetadata, Existing, ReleaseFacts, Version};
 
 mod archives;
 mod archives_headers;
@@ -77,14 +77,109 @@ fn rendered_formula_checksums_match_the_sha256sums_rows() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     let text = updated(&report).unwrap_or_default();
     let sums = String::from_utf8_lossy(&world.bodies[&world::SUMS_ID]);
-    for line in sums.lines() {
-        let Some((sha256, name)) = line.split_once("  ") else {
-            unreachable!("invalid fixture sums row: {line}");
+    for target in RENDER_ORDER {
+        let name = world.name_of(target);
+        let suffix = format!("  {name}");
+        let row = sums
+            .lines()
+            .find(|line| line.ends_with(suffix.as_str()))
+            .unwrap_or_else(|| unreachable!("missing fixture sums row: {name}"));
+        let Some((sha256, _)) = row.split_once("  ") else {
+            unreachable!("invalid fixture sums row: {row}");
         };
-        if name.ends_with(".tar.gz") {
-            assert!(text.contains(&format!("sha256 \"{sha256}\"")), "{name}");
-        }
+        assert_formula_platform_block(text, &world, target, sha256);
     }
+}
+
+#[test]
+fn rendered_formula_keeps_swapped_sha256sums_digests_in_their_platform_blocks() {
+    let world = World::taskrock();
+    let sums = String::from_utf8_lossy(&world.bodies[&world::SUMS_ID]).into_owned();
+    let arm = world.name_of(velnor_release::ReleaseTarget::MacosArm64);
+    let intel = world.name_of(velnor_release::ReleaseTarget::MacosX64);
+    let arm_suffix = format!("  {arm}");
+    let intel_suffix = format!("  {intel}");
+    let arm_row = sums
+        .lines()
+        .find(|line| line.ends_with(arm_suffix.as_str()))
+        .unwrap_or_else(|| unreachable!("missing fixture sums row: {arm}"));
+    let intel_row = sums
+        .lines()
+        .find(|line| line.ends_with(intel_suffix.as_str()))
+        .unwrap_or_else(|| unreachable!("missing fixture sums row: {intel}"));
+    let Some((arm_sha256, _)) = arm_row.split_once("  ") else {
+        unreachable!("invalid fixture sums row: {arm_row}");
+    };
+    let Some((intel_sha256, _)) = intel_row.split_once("  ") else {
+        unreachable!("invalid fixture sums row: {intel_row}");
+    };
+    let swapped_arm_row = format!("{intel_sha256}  {arm}");
+    let swapped_intel_row = format!("{arm_sha256}  {intel}");
+    let swapped = sums
+        .replace(arm_row, swapped_arm_row.as_str())
+        .replace(intel_row, swapped_intel_row.as_str());
+    let mut archives = std::collections::BTreeMap::new();
+    for target in RENDER_ORDER {
+        let name = world.name_of(target);
+        let suffix = format!("  {name}");
+        let row = swapped
+            .lines()
+            .find(|line| line.ends_with(suffix.as_str()))
+            .unwrap_or_else(|| unreachable!("missing fixture sums row: {name}"));
+        let Some((sha256, _)) = row.split_once("  ") else {
+            unreachable!("invalid fixture sums row: {row}");
+        };
+        archives.insert(
+            target,
+            Archive {
+                name,
+                sha256: sha256.to_owned(),
+            },
+        );
+    }
+    let release = ReleaseFacts {
+        tag: world.tag.clone(),
+        commit: COMMIT.to_owned(),
+        version: Version::parse("0.4.1").unwrap_or_else(|| unreachable!("a version")),
+        archives,
+    };
+    let metadata = CrateMetadata::from_manifests(
+        "crates/taskrock/Cargo.toml",
+        &world.files["crates/taskrock/Cargo.toml"],
+        Some(("Cargo.toml", &world.files["Cargo.toml"])),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let text =
+        velnor_release::homebrew::render_formula(&world.formula, &world.tap, &release, &metadata)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+
+    assert_formula_platform_block(
+        &text,
+        &world,
+        velnor_release::ReleaseTarget::MacosArm64,
+        intel_sha256,
+    );
+    assert_formula_platform_block(
+        &text,
+        &world,
+        velnor_release::ReleaseTarget::MacosX64,
+        arm_sha256,
+    );
+}
+
+fn assert_formula_platform_block(
+    text: &str,
+    world: &World,
+    target: velnor_release::ReleaseTarget,
+    sha256: &str,
+) {
+    let name = world.name_of(target);
+    let url = format!(
+        "https://github.com/{}/releases/download/{}/{}",
+        world.formula.source, world.tag, name
+    );
+    let block = format!("      url \"{url}\"\n      sha256 \"{sha256}\"\n    end");
+    assert!(text.contains(&block), "expected platform block for {name}");
 }
 
 #[test]
