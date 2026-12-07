@@ -7,6 +7,7 @@ use velnor_release::homebrew::Existing;
 mod archives;
 mod archives_headers;
 mod cli_candidate;
+mod cli_case;
 mod cli_listing;
 mod cli_run;
 pub(crate) mod cli_server;

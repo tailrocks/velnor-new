@@ -131,12 +131,14 @@ fn managed_paths(root: &Path) -> Result<Vec<String>, CiError> {
     for entry in entries {
         let entry = entry
             .map_err(|error| CiError::new(format!("cannot read {}: {error}", root.display())))?;
-        let name = entry.file_name().into_string().map_err(|_| {
-            CiError::new(format!("{} has a non-UTF-8 path", entry.path().display()))
-        })?;
-        if name.eq_ignore_ascii_case(FORMULA_DIRECTORY)
-            || name.eq_ignore_ascii_case(ALIAS_DIRECTORY)
+        let file_name = entry.file_name();
+        let encoded_name = file_name.as_encoded_bytes();
+        if encoded_name.eq_ignore_ascii_case(FORMULA_DIRECTORY.as_bytes())
+            || encoded_name.eq_ignore_ascii_case(ALIAS_DIRECTORY.as_bytes())
         {
+            let name = file_name.into_string().map_err(|_| {
+                CiError::new(format!("{} has a non-UTF-8 path", entry.path().display()))
+            })?;
             let path = entry.path();
             let file_type = entry.file_type().map_err(|error| {
                 CiError::new(format!("cannot read {}: {error}", path.display()))
