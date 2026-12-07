@@ -24,6 +24,7 @@ pub(crate) fn raw_packaging(
     triple: &str,
     release_dir: &str,
     tag: &str,
+    rustc: &str,
 ) -> Vec<RenderedStep> {
     let checksum = if binary.on_macos_runner(platform) {
         "shasum -a 256"
@@ -47,7 +48,7 @@ pub(crate) fn raw_packaging(
             let name = stem(binary, bin, platform);
             let file = word(binary, &name);
             let sum = word(binary, &format!("{name}.sha256"));
-            let rustc = word(binary, &format!("{name}.rustc"));
+            let rustc_file = word(binary, &format!("{name}.rustc"));
             let provenance = word(binary, &format!("{name}.provenance.json"));
             let copy_to = word(
                 binary,
@@ -58,7 +59,7 @@ pub(crate) fn raw_packaging(
                 },
             );
             let record = format!(
-                "jq -e -R -s --arg repository \"$REPOSITORY\" --arg commit \"$COMMIT\" --arg tag \"$TAG\" --arg target {triple} --arg asset {file} --rawfile rust {rustc} '{{schema: 1}} + capture({SIDECAR_PATTERN}) + {{tag: $tag, version: {version}, repository: $repository, commit: $commit, target: $target, asset: $asset, toolchain: {{rust: $rust[0:-1]}}}}' {sum} > {provenance}"
+                "jq -e -R -s --arg repository \"$REPOSITORY\" --arg commit \"$COMMIT\" --arg tag \"$TAG\" --arg target {triple} --arg asset {file} --rawfile rust {rustc_file} '{{schema: 1}} + capture({SIDECAR_PATTERN}) + {{tag: $tag, version: {version}, repository: $repository, commit: $commit, target: $target, asset: $asset, toolchain: {{rust: $rust[0:-1]}}}}' {sum} > {provenance}"
             );
             let in_folder = |step: RenderedStep| RenderedStep {
                 working_directory: folder.clone(),
@@ -75,7 +76,7 @@ pub(crate) fn raw_packaging(
                 )),
                 in_folder(command(
                     format!("Record the rustc version for {name}"),
-                    format!("rustc --version > {rustc}"),
+                    format!("{rustc} > {rustc_file}"),
                 )),
                 RenderedStep {
                     env: variables(&[

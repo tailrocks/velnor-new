@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use velnor_model::{ReleaseRunners, looks_github_hosted};
 
+use crate::attestation::provenance_job_is_confined;
 use crate::call::call;
 use crate::cases::cases;
 use crate::check_jobs::{
@@ -103,7 +104,6 @@ pub(crate) fn workflow(
         hosted,
         runners,
     };
-    let mut jobs: Vec<Job> = Vec::new();
     let mut raw_jobs = cases(
         &file,
         raw.hosted_runner.as_deref(),
@@ -113,10 +113,7 @@ pub(crate) fn workflow(
         runners,
     )?;
     raw_jobs.extend(raw.job);
-    for job in raw_jobs {
-        let checked = self::job(job, &ctx, &jobs)?;
-        jobs.push(checked);
-    }
+    let jobs = read_jobs(raw_jobs, &ctx, trusted.is_some())?;
     if jobs.is_empty() {
         return refuse(format!(
             "the workflow {file} needs at least one [[workflow.job]]"
@@ -141,6 +138,20 @@ pub(crate) fn workflow(
         jobs,
         file,
     })
+}
+
+fn read_jobs(
+    raw_jobs: Vec<RawJob>,
+    ctx: &Context<'_>,
+    trusted_pool: bool,
+) -> Result<Vec<Job>, WorkflowsError> {
+    let mut jobs: Vec<Job> = Vec::new();
+    for raw in raw_jobs {
+        let checked = job(raw, ctx, &jobs)?;
+        provenance_job_is_confined(&checked, trusted_pool)?;
+        jobs.push(checked);
+    }
+    Ok(jobs)
 }
 
 pub(crate) fn runner_label_of(

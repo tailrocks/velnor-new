@@ -17,9 +17,9 @@ pub(crate) fn reusable_workflows(
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
     listed: &[RepoPath],
-) -> Result<(BTreeMap<RepoPath, String>, Vec<String>), GenerateError> {
+) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let Some(bytes) = view.files.get(&WORKFLOWS_CONFIG_PATH) else {
-        return Ok((BTreeMap::new(), Vec::new()));
+        return Ok(BTreeMap::new());
     };
     let text = std::str::from_utf8(bytes)
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
@@ -50,7 +50,7 @@ pub(crate) fn reusable_workflows(
         .into_iter()
         .map(|(path, text)| Ok((repo_path(&path)?, text)))
         .collect::<Result<BTreeMap<_, _>, GenerateError>>()?;
-    Ok((files, plan.warnings()))
+    Ok(files)
 }
 
 fn repo_path(path: &str) -> Result<RepoPath, GenerateError> {

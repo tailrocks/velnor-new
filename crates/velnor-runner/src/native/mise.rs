@@ -10,6 +10,7 @@ use futures_util::FutureExt;
 use uuid::Uuid;
 
 mod binary;
+mod executable_only;
 mod inputs;
 mod isolation;
 mod mounts;
@@ -20,6 +21,7 @@ mod tools;
 mod walk;
 
 use self::binary::locate_binary;
+use self::executable_only::binary_only;
 use self::inputs::MiseInputs;
 use self::isolation::{Isolation, StoreEnv};
 use self::paths::require_confined;
@@ -280,6 +282,9 @@ async fn mise_action(
     facts: &TrustedFacts,
     ctx: &mut StepContext<'_>,
 ) -> Result<StepResult, ExecError> {
+    if let Some(directory) = &inputs.binary_only {
+        return binary_only(inputs, directory, ctx).await;
+    }
     let tools = resolve(&store_root().join("tools"));
     let binary = locate_binary(inputs, &tools).await?;
     let accepted = enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?;

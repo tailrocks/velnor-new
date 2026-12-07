@@ -162,8 +162,9 @@ impl PersistedExecutionSource {
         }
         for file in &self.workflow_closure {
             let repository_id = i64::try_from(file.repository_id).ok()?;
-            if policy.workflow_content_sha256(repository_id, file.path())
-                != Some(file.content_sha256())
+            if !policy
+                .workflow_content_sha256(repository_id, file.path())
+                .is_some_and(|approved| approved.admits(file.content_sha256()))
             {
                 return None;
             }

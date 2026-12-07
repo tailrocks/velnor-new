@@ -74,6 +74,7 @@ mod delta_trim;
 mod docs_only_plan;
 mod event;
 mod fetch;
+mod fetch_anonymous;
 mod fetch_git_home;
 mod fetch_git_links;
 mod fetch_real_cargo;
@@ -82,6 +83,7 @@ mod fetch_server;
 mod fetch_unpinned;
 mod fresh_dir_sweep;
 mod gate;
+mod handoff;
 mod pinned_image;
 
 mod group_runs;

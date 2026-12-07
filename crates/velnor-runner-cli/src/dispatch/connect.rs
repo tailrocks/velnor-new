@@ -274,6 +274,15 @@ fn candidate_config(
         return Err(ConnectError::Rejected);
     }
     let candidate = authority::apply(candidate, request, connection)?;
+    if let Some(current) = existing {
+        current
+            .ensure_job_authority_rotation_settled(
+                &candidate,
+                request.state,
+                &connection.connection_id,
+            )
+            .map_err(ConnectError::Policy)?;
+    }
     candidate.to_toml().map_err(|_| ConnectError::Config)
 }
 

@@ -44,6 +44,14 @@ So does one that runs after `cd`, `pushd` or `popd` in the same script, or in a
 step, job or workflow with a `working-directory`, because its relative
 `--config` path then names a file the refusal may not have read.
 
+A job that holds `id-token: write` or `attestations: write` is also a token
+marker: a declared job with these scopes runs on a GitHub-hosted runner, has no
+`run` step, helper, service or container, and only `download-artifact` (with a
+plain path) and `attest` steps, because any shell there could use the OIDC
+request variables to mint a token that the attest step then signs an artifact
+for. `velnor-gen` refuses a declared job that does not meet this, and the test
+fails on a generated job that runs repository code with these scopes.
+
 ## Where the generated workflows put the boundary
 
 | Concern | Job |
@@ -51,6 +59,51 @@ step, job or workflow with a `working-directory`, because its relative
 | Required verdict | `required`, which runs no repository code |
 | Upload verification, cache waste check (token) | `rust-trim` and `cache`, which run no repository code |
 | Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts; the `release-pr` and `tag` jobs are the exception and run release-plz only after `velnor-ci release check-config` (see the gaps below) |
+
+## Release build jobs never load the repository's mise config
+
+The release `build-*` jobs and the `family-versions` job (with mbx) check out
+the repository and build it, and `family-versions` feeds the jobs that hold the
+release App token. mise loads its configuration while it reads any file it
+finds, so a template in `[vars]`, a `path:` tool or idiomatic version file, an
+`asdf:` or `vfox:` plugin backend, a lock URL from any origin and a config file
+named in another case (`Mise.toml` on macOS) can each run code or change `PATH`
+in a job that uses `jdx/mise-action` with the repository's config. Checking each
+route in the generator does not close the next one, so these jobs do not read
+the config at all.
+
+- `jdx/mise-action` only installs the mise executable (`install`, `cache`,
+  `env`, `export_path` and `add_shims_to_path` are `false`, `sha256` pins the
+  binary) and runs in `${{ runner.temp }}`, a directory with no configuration.
+- The jobs set `MISE_NO_CONFIG`, `MISE_NO_ENV` and `MISE_NO_HOOKS` to `1` in
+  their job `env`. With mbx, `cargo` is a mise command wrapper that reads only
+  those variables and ignores the command-line flags, so without them it loads
+  the checkout's `mise.toml` when the build runs `cargo`.
+- The tools are requests that velnor-gen renders from the exact versions
+  `mise.toml` pins: `rust` (with `mr_boxington=true` when mbx is on),
+  `mr-boxington` and, for a zigbuild target, `zig` and `cargo-zigbuild`. They
+  are installed with `mise -C "$RUNNER_TEMP/mise-release" --no-env --no-hooks
+  install --locked` from a config and a lock that velnor-gen writes there. The
+  lock holds only the row of each pinned version for the runner's platform,
+  taken from `mise.lock` when its `url` is the canonical origin of the tool and
+  its `checksum` a `sha256:` digest; velnor-gen writes the backend and every
+  other field itself. Every other `mise` command is `mise --no-config
+  --no-env --no-hooks exec`, and `rustup`, `cargo` and `rustc` run inside it.
+- `release_isolation` in `velnor-render` selects the jobs by what they do (a
+  checkout or the release App token), not by name. It fails rendering when
+  such a job uses mise and lacks the three variables, has a `jdx/mise-action`
+  step that is not set up that way, or runs a `mise` command without the three
+  flags (the one install step above excepted).
+- `release_mise_isolation.rs` renders a release with each hostile config above
+  and checks every mise step and the job `env`; `release_mise_shim.rs` runs the
+  rendered `mise exec ... -- cargo` step through a stand-in command wrapper and
+  shows that a planted config is loaded when the job `env` is missing and not
+  with it. The refusals of `.miserc.toml` files, of every wrapper except the
+  exact mbx cargo wrapper, and of config names in any case stay as defence in
+  depth.
+
+Every step of these jobs loses the repository's mise tools, not only the build:
+a `build_setup` script runs without the tools that only `mise.toml` declares.
 
 ## A secret is held for the whole job
 
@@ -459,6 +512,105 @@ whatever runners the workflow already uses.
   `private-sources` measurably slower than today's slowest fetch. Then stage
   by hard links for the read-only parts, or seal the restore once and send
   each job only its own fetch on top.
+
+## Decision: the release App key in `release-pr` and `tag`
+
+The `release-pr` and `tag` jobs reference `RELEASE_APP_PRIVATE_KEY` and run
+release-plz. They stay one job each, and the key stays in them. This is a
+classification, not an exception: while the refusals below hold, release-plz
+runs no repository code, so the rule "a job that references a secret runs no
+repository code" is met. Repository code is any program whose bytes come from
+the checkout or from a dependency: a build script, a proc macro, a test, a mise
+task, a cargo wrapper, credential provider or alias, a changelog template
+function (`get_env`) and a `replace_command`.
+
+The classification and the reviewed-version list are enforced by the secret-job
+rule of `job_trust_boundary.rs` (#3536) and by the release-plz version check and
+the refusals listed below (#3547). The decision holds only once both have
+landed; until then it describes the target. Until then the exception named
+in "Rule" and the last gap below stand, and #3536 rewords them. The classifier already counts a
+release-plz step as repository code unless the config refusal runs first, as
+"What velnor-gen enforces" says; #3536 extends that to every job that
+references a secret.
+
+### Why
+
+- The checkout is the verified default-branch commit. Both jobs run only for
+  `workflow_run.event == 'push'` on the default branch, so no pull request,
+  fork or merge-queue code reaches them, and first-party code could already edit
+  the workflow file they run from. What is left is dependency code, which runs
+  only in a build, and these jobs build nothing. The private-sources build jobs
+  differ on both counts: they run on pull requests and they compile.
+- release-plz 0.4.3 starts only `cargo metadata`, `cargo update --workspace`,
+  `cargo package --list`, `cargo locate-project`, `cargo info`, `cargo publish`,
+  `cargo-semver-checks` and `git` (read from its source, `release_plz_core`:
+  `cargo.rs`, `package_compare.rs`, `semver_check.rs`, `command/release.rs`).
+  `check-config` refuses `semver_check` other than `false`, and refuses a
+  crates.io publish without `publish_no_verify = true`, so `cargo publish` gets
+  `--no-verify`. None of the rest compiles or runs a build script.
+- `check-config` runs before the token exists and refuses every setting that
+  names a program: external commands, `rustc-wrapper`, credential providers,
+  `include` and any key off the allowlist. It also refuses a `.cargo/config` or
+  `.cargo/config.toml` anywhere in the checkout, and a symlinked `.cargo`
+  directory at any depth, not only on the ancestors of the release root, because
+  release-plz runs `cargo package --list` in each member directory.
+- The release-plz jobs pin the reviewed Rust toolchain, 1.100.0, instead of
+  `stable`, and
+  the step `env` sets `RUSTUP_TOOLCHAIN` to it and clears the compiler wrappers,
+  so `rust-toolchain.toml` and a wrapper in the checkout are not read. The jobs
+  use no mise.
+- No workflow that holds the App key is rendered below helper 0.1.114: generation
+  refuses it, so `actions/create-github-app-token` never receives the key in
+  `with:`. From 0.1.114 the key reaches only the environment of the
+  `velnor-ci app-token` step.
+- The key is already an environment secret of `release`: in every generated
+  sample, each job that references it names an `environment`.
+
+The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100.0 (cargo
+1.100.0), the versions that were read and run. A version can start
+another program, so `velnor-release` refuses a release-plz version outside the
+reviewed list. A version joins the list after every `Command::new` and
+`run_cargo` call of its source, and every in-process path below, is shown to be
+one of the commands above or refused by `check-config`.
+
+In-process paths of 0.4.3. They run inside the release-plz process, so they
+are not in the spawn list, and each reaches a child process only through a
+setting that `check-config` refuses:
+
+- release-plz links the `cargo` library and runs it in its own process
+  (`GlobalContext`, `SourceConfigMap`). Cargo's registry and credential-provider
+  resolution reads the cargo configuration there. The refusals of credential
+  providers, registry redirects and every cargo config file cover it.
+- release-plz links `git-cliff-core`, which runs `sh -c` for a changelog
+  postprocessor. It is reached only through `replace_command` and
+  `changelog_config`, which `check-config` refuses.
+
+### Ruled out
+
+- Mint the token in a keyless job and hand it to the release-plz job. GitHub
+  redacts a masked output ("Outputs containing secrets are redacted on the
+  runner and not sent to GitHub Actions"); a re-run of the failed job keeps the
+  earlier attempt's output ("Jobs that aren't included keep their outputs from
+  the previous attempt"), which holds a revoked token; and the token reaches
+  release-plz anyway, so only the key would move. The sealed exchange of
+  private-sources fixes the redaction, and adds a job, a wait and a key
+  exchange to every release for a job that runs no repository code.
+- Run release-plz with `GITHUB_TOKEN` and do the App writes later. The
+  `release-tags` ruleset lets only the App create a tag, and an event made by
+  `GITHUB_TOKEN` "will not create a new workflow run", so a release pull request
+  gets no required checks. The later job would reimplement release-plz's push,
+  pull request, tag and release in a key-holding helper, a larger surface than
+  the one it removes.
+
+### Tripwires
+
+- A release-plz or cargo version, or a config route, that runs checkout or
+  dependency code: drop the version from the reviewed list, or close the route,
+  and if a second route is found, move the writes to the split in the second
+  option.
+- `release-pr` or `tag` runs for a pull request, fork or merge-queue event:
+  the first reason fails. Mint in a keyless job and seal the token as
+  private-sources does.
 
 ## Remaining same-job gaps
 

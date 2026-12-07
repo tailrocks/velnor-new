@@ -13,9 +13,9 @@ use std::collections::HashSet;
 
 use super::{
     ApprovedEventContext, ApprovedJobAuthorityEntry, ApprovedJobAuthorityPolicy, ApprovedWorkflow,
-    JobAuthorityRole, MAX_CALLS, MAX_CONTEXTS, MAX_ENVIRONMENTS, MAX_JOBS, MAX_NEEDS,
-    MAX_POLICY_BYTES, MAX_REFS, MAX_SECRETS, MAX_WORKFLOWS, POLICY_SCHEMA, PermissionLevel,
-    PullRequestAdmission, WorkflowEvent,
+    ContentDigests, JobAuthorityRole, MAX_CALLS, MAX_CONTEXTS, MAX_ENVIRONMENTS, MAX_JOBS,
+    MAX_NEEDS, MAX_POLICY_BYTES, MAX_REFS, MAX_SECRETS, MAX_WORKFLOWS, POLICY_SCHEMA,
+    PermissionLevel, PullRequestAdmission, WorkflowEvent,
 };
 use crate::config::{RepositoryConnection, SourcePolicy, SourcePolicyMode};
 use crate::error::HostError;
@@ -104,6 +104,10 @@ fn validate_content(
     validate_workflows(policy, scope)
 }
 
+fn valid_digests(digests: &ContentDigests) -> bool {
+    digests.is_ordered() && digests.as_slice().iter().all(|digest| is_sha256(digest))
+}
+
 fn validate_workflows(
     policy: &ApprovedJobAuthorityPolicy,
     scope: Scope<'_>,
@@ -113,7 +117,7 @@ fn validate_workflows(
     for workflow in &policy.workflows {
         if workflow.repository_id != scope.repository_id
             || !valid_workflow_path(&workflow.path)
-            || !is_sha256(&workflow.content_sha256)
+            || !valid_digests(&workflow.content_sha256)
             || workflow.calls.len() > MAX_CALLS
             || workflow.calls.windows(2).any(|pair| pair[0] >= pair[1])
             || !workflow_ids.insert((workflow.repository_id, workflow.path.as_str()))
@@ -123,7 +127,7 @@ fn validate_workflows(
         for call in &workflow.calls {
             if call.repository_id != scope.repository_id
                 || !valid_workflow_path(&call.path)
-                || !is_sha256(&call.content_sha256)
+                || !valid_digests(&call.content_sha256)
             {
                 return Err(HostError::Config);
             }

@@ -388,6 +388,11 @@
               ]
             },
             {
+              "name": "tar",
+              "kind": "normal",
+              "manifest": null
+            },
+            {
               "name": "toml",
               "kind": "normal",
               "manifest": null
@@ -419,6 +424,15 @@
               "name": "velnor-rust",
               "kind": "normal",
               "manifest": "crates/velnor-rust/Cargo.toml"
+            },
+            {
+              "name": "x25519-dalek",
+              "kind": "normal",
+              "manifest": null,
+              "features": [
+                "static_secrets",
+                "zeroize"
+              ]
             },
             {
               "name": "zeroize",
@@ -2661,7 +2675,7 @@
     "Cargo.toml": "6330f3ca4756ab18283617b5ea7b41104587e9805d290d29ea735be204877ae3",
     "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
     "crates/velnor-cache-rules/Cargo.toml": "b1f91a7da1743297b500893e7ce85fb1cfb03f2f854c757beabba023089930e2",
-    "crates/velnor-ci/Cargo.toml": "c243f10ce4dff7036fe0fb40286face7a50b8290c129afe3e9eccc479781e84c",
+    "crates/velnor-ci/Cargo.toml": "e200f7744b26ae00d7e27ee6efc923fabc6733be50c28f368f333db08b407bb2",
     "crates/velnor-gen/Cargo.toml": "79e4a4630d8caf367e81e5241ba89b64afc9fde78080809435f1d88aa229b472",
     "crates/velnor-local/Cargo.toml": "1470c2291ff92dd6e29e0a46c2e638d28f04b836cec601f1b305dafad3202d01",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
