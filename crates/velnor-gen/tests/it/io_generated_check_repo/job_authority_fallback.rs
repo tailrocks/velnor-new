@@ -120,7 +120,7 @@ fn publication_jobs_and_the_cache_cleanup_workflow_run_on_a_plain_hosted_label()
     let cleanup = files
         .get(&DELTA_CLEANUP_PATH)
         .ok_or("no cache cleanup workflow")?;
-    assert_eq!(trim_label(cleanup), Some(MAC), "{cleanup}");
+    assert_eq!(trim_label(cleanup), Some(HOSTED), "{cleanup}");
     Ok(())
 }
 
@@ -140,7 +140,7 @@ fn byte_identical_without_a_job_authority_file() -> TestResult {
     let cleanup = files
         .get(&DELTA_CLEANUP_PATH)
         .ok_or("no cache cleanup workflow")?;
-    assert_eq!(trim_label(cleanup), Some(MAC), "{cleanup}");
+    assert_eq!(trim_label(cleanup), Some(HOSTED), "{cleanup}");
     for step in ci["rust-trim"]["steps"].as_array().ok_or("steps")? {
         let condition = step["if"].as_str().unwrap_or("");
         assert!(!condition.contains("== 'merge_group'"), "{condition}");

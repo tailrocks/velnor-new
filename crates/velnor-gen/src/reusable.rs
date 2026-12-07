@@ -16,6 +16,7 @@ pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
+    cleanup_runner: Option<&RunnerLabel>,
     listed: &[RepoPath],
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let Some(bytes) = view.files.get(&WORKFLOWS_CONFIG_PATH) else {
@@ -29,6 +30,7 @@ pub(crate) fn reusable_workflows(
         .jobs
         .iter()
         .map(|job| job.runs_on.as_str())
+        .chain(cleanup_runner.map(RunnerLabel::as_str))
         .collect();
     let trusted: Vec<&str> = rust_ci
         .trusted_runners

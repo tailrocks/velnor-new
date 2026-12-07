@@ -47,6 +47,18 @@ fn step_user_cannot_write_host_stores() {
 }
 
 #[test]
+fn a_fork_pull_request_job_has_no_git_and_no_cache_mount() {
+    plant(MIRROR);
+    let fork = TRUSTED.replace("same_repository", "fork");
+    let sandbox = Sandbox::new("stores-fork").with_frames(b"jit", fork.as_bytes());
+    let log = succeeded(
+        &sandbox.shell("ls /var/lib/velnor/git 2>&1; ls /var/lib/velnor/cache 2>&1; echo end"),
+    );
+    assert_eq!(log.matches("No such file or directory").count(), 2, "{log}");
+    assert!(log.ends_with("end\n"), "{log}");
+}
+
+#[test]
 fn a_step_cannot_create_anything_under_var_lib_velnor() {
     plant(MIRROR);
     let sandbox = Sandbox::new("stores-probe").with_jit("jit");

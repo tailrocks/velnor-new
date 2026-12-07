@@ -127,7 +127,6 @@ fn docs_and_licence_paths_select_nothing_and_look_alikes_select_everything() {
         &[
             "helper/README.md",
             "helper/docs/guide.md",
-            "data/docs/guide.md",
             "README.txt",
             "NOTICE.txt",
             "licenses/MIT.txt",

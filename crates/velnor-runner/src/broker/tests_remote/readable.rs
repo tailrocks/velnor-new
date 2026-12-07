@@ -74,11 +74,7 @@ fn expected_scopes(facts: &TrustedFacts, root: &std::path::Path) -> BTreeSet<Pat
 
 #[test]
 fn read_only_dirs_cover_the_mirror_and_the_readable_scopes() -> Result<()> {
-    for event in [
-        super::super::tests::BRANCH,
-        SAME_REPOSITORY,
-        super::super::tests::FORK,
-    ] {
+    for event in [super::super::tests::BRANCH, SAME_REPOSITORY] {
         let fixture = Fixture::with(event, |broker| broker)?;
         let root = fixture.root();
         let dirs = fixture.broker.read_only_dirs()?;
@@ -115,12 +111,13 @@ async fn only_an_in_process_store_takes_the_mirror_lease_itself() -> Result<()> 
     Ok(())
 }
 
-const FORK_OF_RELEASE: &str =
-    r#"{"kind": "pull_request", "number": 7, "base_branch": "release", "head": "fork"}"#;
+const SAME_REPOSITORY_OF_RELEASE: &str =
+    r#"{"kind": "pull_request", "number": 7, "base_branch": "release", "head": "same_repository"}"#;
 
 #[test]
-fn a_fork_pull_requests_dirs_are_exactly_its_pull_base_and_default_scopes() -> Result<()> {
-    let fixture = Fixture::with(FORK_OF_RELEASE, |broker| broker)?;
+fn a_same_repository_pull_requests_dirs_are_exactly_its_pull_base_and_default_scopes() -> Result<()>
+{
+    let fixture = Fixture::with(SAME_REPOSITORY_OF_RELEASE, |broker| broker)?;
     let root = fixture.root();
     let owner = CacheOwner::of(&fixture.facts);
     let literal: BTreeSet<PathBuf> = ["refs/pull/7/merge", "refs/heads/release", "refs/heads/main"]
@@ -134,5 +131,15 @@ fn a_fork_pull_requests_dirs_are_exactly_its_pull_base_and_default_scopes() -> R
         literal
     );
     assert_eq!(dirs.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn a_fork_pull_request_gets_no_git_and_no_cache_directory() -> Result<()> {
+    let fixture = Fixture::with(super::super::tests::FORK, |broker| broker)?;
+    let root = fixture.root();
+    assert_eq!(fixture.broker.read_only_dirs()?, Vec::<PathBuf>::new());
+    assert!(!mirror_path(&root, &fixture.facts)?.exists());
+    assert!(!root.join("cache").exists());
     Ok(())
 }
