@@ -84,8 +84,18 @@ added_line_exactly() {
   return 1
 }
 
+added_gate_at_floor() {
+  local commit=$1 file=$2 gate_line=$3 path
+  while IFS= read -r path; do
+    if added_line_exactly "$commit" "$path" "$gate_line"; then
+      return 0
+    fi
+  done < <(git log --follow --format= --name-only HEAD -- "$file" | awk 'NF && !seen[$0]++')
+  return 1
+}
+
 verify_correction() {
-  local file=$1 gate=$2 n=$3 commit=$4 gate_line=$5 tag prev ref prev_ref introducing candidate
+  local file=$1 gate=$2 n=$3 commit=$4 gate_line=$5 tag prev ref prev_ref
   ref=$(release_ref "$n")
   prev_ref=$(release_ref "$((n - 1))")
   tag=${ref#refs/tags/}
@@ -117,23 +127,12 @@ verify_correction() {
     return 1
   fi
   if git merge-base --is-ancestor "$commit" "$prev_ref"; then
-    echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
-    return 1
-  fi
-  introducing=""
-  while IFS= read -r candidate; do
-    if added_line_exactly "$candidate" "$file" "$gate_line"; then
-      introducing=$candidate
-      break
+    if ! added_gate_at_floor "$commit" "$file" "$gate_line"; then
+      echo "$file: $commit is in $prev but did not add gate $gate at that floor, so it was not reserved for $tag" >&2
+      return 1
     fi
-  done < <(git log --reverse --format=%H -S"$gate_line" "$ref" -- "$file")
-  if [ -z "$introducing" ]; then
-    echo "$file: cannot find the commit that introduced gate $gate in $tag" >&2
-    return 1
-  fi
-  if [ "$commit" != "$introducing" ]; then
-    echo "$file: marker commit '$commit' does not introduce gate $gate; introducing commit is $introducing" >&2
-    return 1
+    echo "helper gate correction: OK ($gate reserved for $tag via $commit)"
+    return 0
   fi
   echo "helper gate correction: OK ($gate first in $tag via $commit)"
 }
