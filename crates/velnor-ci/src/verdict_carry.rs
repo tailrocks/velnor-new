@@ -54,13 +54,7 @@ pub fn carried_run(jobs: &[JobEvidence], required: &str) -> bool {
     let step_ran = job.steps.iter().any(|(name, conclusion)| {
         name == CARRY_VERDICT_STEP && conclusion.as_deref().is_some_and(|text| text != "skipped")
     });
-    let mut others = jobs
-        .iter()
-        .filter(|other| other.name != required)
-        .peekable();
     step_ran
-        || (others.peek().is_some()
-            && others.all(|other| other.conclusion.as_deref() == Some("skipped")))
 }
 
 pub fn delays(initial: u64) -> impl Iterator<Item = u64> {
@@ -181,6 +175,7 @@ impl<'a> Carrier<'a> {
             ))
         });
         let mut skipped = 0;
+        let mut newest_real: Option<(String, Verdict, String)> = None;
         for run in runs {
             let Kind::Real(verdict) = self.kind(run)? else {
                 skipped += 1;
@@ -192,10 +187,25 @@ impl<'a> Carrier<'a> {
                 }
                 continue;
             };
+            if let Some((newest_started, newest_verdict, _)) = newest_real.as_ref() {
+                if run.started.as_deref() == Some(newest_started) {
+                    if !same_verdict(&verdict, newest_verdict) {
+                        return Err(CiError::new(format!(
+                            "real runs of this commit started at the same time ({newest_started}) with different conclusions; no {} verdict can be carried",
+                            self.check
+                        )));
+                    }
+                    continue;
+                }
+                break;
+            }
             let url = run.html_url.clone().unwrap_or_else(|| run.id.to_string());
             if run.status != "completed" || run.started.is_none() {
                 return Ok(Carry::Running(url));
             }
+            newest_real = Some((run.started.clone().unwrap_or_default(), verdict, url));
+        }
+        if let Some((_, verdict, url)) = newest_real {
             return match verdict {
                 Verdict::Missing => Err(CiError::new(format!(
                     "the newest real run of this commit has no {} job: {url}",
@@ -221,5 +231,13 @@ impl<'a> Carrier<'a> {
             "no real {} run of this commit yet; add the ci:run label to start a run",
             self.check
         )))
+    }
+}
+
+fn same_verdict(left: &Verdict, right: &Verdict) -> bool {
+    match (left, right) {
+        (Verdict::Missing, Verdict::Missing) | (Verdict::Open, Verdict::Open) => true,
+        (Verdict::Done(left), Verdict::Done(right)) => left == right,
+        _ => false,
     }
 }

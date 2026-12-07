@@ -78,13 +78,13 @@ fn a_run_that_met_a_transient_error_leaves_no_verdict_behind() {
 }
 
 #[test]
-fn a_carry_cancelled_before_its_step_started_is_not_a_verdict() {
+fn a_cancelled_required_job_without_a_ran_carry_step_is_a_real_failure() {
     let cancelled = jobs(&[
         job("rust-plan", Some("skipped"), &[]),
         job("Required", Some("cancelled"), &[]),
     ]);
     let carried = carried_over_success(cancelled);
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
 }
 
 #[test]
@@ -143,9 +143,10 @@ fn a_later_start_wins_whatever_the_ids() {
 }
 
 #[test]
-fn equal_starts_are_broken_by_the_run_id() {
+fn same_second_tie_with_different_conclusions_fails_closed() {
     assert!(pair((10, 4, "success"), (11, 4, "failure")).failed());
-    assert_eq!(pair((10, 4, "failure"), (11, 4, "success")).code, Some(0));
+    assert!(pair((10, 4, "failure"), (11, 4, "success")).failed());
+    assert_eq!(pair((10, 4, "success"), (11, 4, "success")).code, Some(0));
 }
 
 #[test]
@@ -223,7 +224,7 @@ fn a_real_run_whose_test_jobs_were_skipped_is_still_real() {
 }
 
 #[test]
-fn a_draft_style_run_is_a_carry_run_by_decision() {
+fn a_draft_style_run_without_a_ran_carry_step_is_real() {
     let draft = jobs(&[
         job("rust-plan", Some("skipped"), &[]),
         job(
@@ -243,5 +244,5 @@ fn a_draft_style_run_is_a_carry_run_by_decision() {
         ),
     ]);
     let carried = carried_over_success(draft);
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
 }

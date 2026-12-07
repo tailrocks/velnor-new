@@ -155,7 +155,7 @@ fn a_thirty_first_carried_run_ends_the_search() {
 }
 
 #[test]
-fn a_draft_style_run_is_a_carry_run_and_never_reused() {
+fn a_draft_style_run_with_a_skipped_carry_step_is_not_a_cache_carry() {
     let mut world = World::new();
     world.routes.insert(runs_key(), runs_body(&[100, 101]));
     world.routes.insert(
@@ -166,8 +166,7 @@ fn a_draft_style_run_is_a_carry_run_and_never_reused() {
         ]),
     );
     let result = world.run();
-    assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
-    assert!(result.outputs["reuse_run"].ends_with("/100"));
+    assert_eq!(result.outputs["reuse"], "false", "{}", result.stdout());
 }
 
 #[test]
