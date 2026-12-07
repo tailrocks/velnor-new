@@ -26,7 +26,8 @@ fn generated_candidate(name: &str) -> (World, String) {
 }
 
 #[test]
-fn cli_homebrew_update_candidate_is_verified_after_becoming_a_pull_request_merge() {
+fn cli_homebrew_update_candidate_is_verified_after_becoming_a_pull_request_merge()
+-> Result<(), Box<dyn std::error::Error>> {
     let (world, candidate) = generated_candidate("interop-verified");
     let harness = Harness::new("interop-verified", &[&world]);
     let scene = Scene::merged("interop-verified", &base_files(None), |repo| {
@@ -44,10 +45,8 @@ fn cli_homebrew_update_candidate_is_verified_after_becoming_a_pull_request_merge
         String::from_utf8_lossy(&output.stdout),
         "taskrock: verified 0.4.1\n"
     );
-    assert_eq!(
-        fs::read(scene.root().join(FORMULA)).unwrap(),
-        candidate.as_bytes()
-    );
+    assert_eq!(fs::read(scene.root().join(FORMULA))?, candidate.as_bytes());
+    Ok(())
 }
 
 #[test]
