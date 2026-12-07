@@ -157,6 +157,7 @@ mod native_cache_job;
 mod native_cache_links;
 mod native_cache_modes;
 mod native_cache_readers;
+mod native_cache_sequence;
 mod native_cache_support;
 mod native_cache_tar;
 mod native_cache_whole;

@@ -6,7 +6,7 @@ use velnor_release::{
     BinaryFormat, BinaryPlan, BuildPath, BuildTools, ReleasePlan, ReleaseRunners, ReleaseTarget,
 };
 
-use crate::private_steps::{release_mint, release_phase as private_phase};
+use crate::private_steps::release_phase as private_phase;
 use crate::release::{FROM_A_PUSH, GATE_IS_READY};
 use crate::release_assets::{
     STAGE_SHELL, archive_packaging, asset, bind_version, read_version, selection, uploaded,
@@ -292,7 +292,6 @@ fn private_steps(binary: &BinaryPlan, private: &Private<'_>) -> Vec<RenderedStep
     steps.extend(private_phase(
         private.sources,
         &join(&binary.root, "Cargo.toml"),
-        release_mint(private.helper),
     ));
     steps
 }

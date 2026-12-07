@@ -6,8 +6,7 @@ use std::error::Error;
 use std::collections::BTreeMap;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath};
-use velnor_render::RELEASE_HELPER_MINT;
+use velnor_model::{HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_WORKFLOW_PATH, RepoPath};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::SECTION;
@@ -20,7 +19,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
 
 fn floor() -> String {
-    let (major, minor, patch) = RELEASE_HELPER_MINT;
+    let (major, minor, patch) = PRIVATE_SOURCES_HELPER;
     format!("{major}.{minor}.{patch}")
 }
 
@@ -60,7 +59,7 @@ fn a_release_plz_release_with_private_sources_needs_a_helper_that_mints_the_rele
             .err()
             .and_then(|error| error.downcast::<GenerateError>().ok())
             .map(|error| *error),
-        Some(GenerateError::ReleasePrivateSourcesHelperTooOld(below))
+        Some(GenerateError::PrivateSourcesHelperTooOld(below))
     );
     assert!(release_files(&floor(), true).is_ok());
     assert!(release_files("0.1.111", false).is_ok());
@@ -126,6 +125,16 @@ fn a_release_build_fetches_the_private_sources_before_an_offline_build() -> Test
     );
     let command = steps[build]["run"].as_str().ok_or("no command")?;
     assert!(command.contains(" --locked --offline "), "{command}");
+    Ok(())
+}
+
+#[test]
+fn a_private_sources_release_renders_no_app_token_action_for_the_private_token() -> TestResult {
+    let files = release_files("0.1.114", true)?;
+    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+    assert!(!text.contains("create-github-app-token"), "{text}");
+    let at_the_floor = release(true)?["jobs"]["build-app-linux-x64"].to_string();
+    assert!(!at_the_floor.contains("create-github-app-token"), "{at_the_floor}");
     Ok(())
 }
 
