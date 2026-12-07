@@ -12,6 +12,11 @@ use super::git::{Output, git, git_args, has_commit, line_per, output, pipe};
 use super::proto::Window;
 use super::walk::{Walk, walk};
 
+pub(super) fn tag_ref(facts: &TrustedFacts) -> Option<String> {
+    let reference = facts.git_ref();
+    reference.starts_with("refs/tags/").then_some(reference)
+}
+
 const MAX_ROUNDS: usize = 64;
 
 async fn list_refs(mirror: &Path) -> Result<Output> {
@@ -110,9 +115,21 @@ struct Verified {
     stderr: String,
 }
 
-async fn scope(mirror: &Path, sha: &str, window: Window) -> Result<Scope> {
+async fn scope(mirror: &Path, sha: &str, window: Window, tag_ref: Option<&str>) -> Result<Scope> {
     Ok(match window {
-        Window::Last(count) => Scope::Walked(walk(mirror, sha, count).await?),
+        Window::Last(count) => {
+            let mut walked = walk(mirror, sha, count).await?;
+            if let Some(tag_ref) = tag_ref {
+                if let Ok(refs) = refs(mirror).await {
+                    walked.tags = refs
+                        .into_iter()
+                        .find_map(|(id, name)| (name == tag_ref).then_some(id))
+                        .into_iter()
+                        .collect();
+                }
+            }
+            Scope::Walked(walked)
+        }
         Window::All => Scope::History,
     })
 }
@@ -123,7 +140,10 @@ async fn verify(mirror: &Path, sha: &str, scope: &Scope) -> Result<Verified> {
         Scope::Walked(walk) => {
             words.extend(["--no-walk", "--stdin"]);
             let intact = walk.commits.iter().filter(|id| !walk.damaged.contains(*id));
-            (Some(line_per(intact.map(String::as_str))), Some(walk))
+            let roots = intact
+                .map(String::as_str)
+                .chain(walk.tags.iter().map(String::as_str));
+            (Some(line_per(roots)), Some(walk))
         }
         Scope::History => {
             words.extend([sha, "--branches", "--tags"]);
@@ -267,10 +287,11 @@ pub(super) async fn quarantine_corrupt(
     mirror: &Path,
     sha: &str,
     window: Window,
+    tag_ref: Option<&str>,
 ) -> Result<Scanned> {
     let mut scan = Scan::Sound;
     let mut packed = BTreeSet::new();
-    let scope = scope(mirror, sha, window).await?;
+    let scope = scope(mirror, sha, window, tag_ref).await?;
     for _ in 0..MAX_ROUNDS {
         let verified = verify(mirror, sha, &scope).await?;
         let found = reported(&verified.stderr);
@@ -324,7 +345,10 @@ pub(super) async fn patch_packed(stage: &Path, mirror: &Path, ids: &[String]) ->
         }
         let kind = typed.stdout.trim();
         let read = git_args(Some(stage), &["cat-file", kind, id]);
-        let write = git_args(Some(stage), &["hash-object", "-w", "-t", kind, "--stdin"]);
+        let write = git_args(
+            Some(stage),
+            &["hash-object", "-q", "-w", "-t", kind, "--stdin"],
+        );
         pipe(&read, &write, &env).await?;
         let (fan_out, rest) = id.split_at(2);
         let dir = mirror.join("objects").join(fan_out);

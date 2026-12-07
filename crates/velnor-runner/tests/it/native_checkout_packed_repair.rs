@@ -39,6 +39,9 @@ fn a_second_damage_after_a_repair_keeps_the_first_repair() -> Result<()> {
     );
     git(&live.workspace(), &["cat-file", "-p", &first.id])?;
     assert_mirror_verifies(&mirror, &rig.head)?;
+    let mut lock = mirror.clone().into_os_string();
+    lock.push(".lock");
+    assert_eq!(std::fs::metadata(lock)?.len(), 0);
     assert_workspace_intact(&live)
 }
 

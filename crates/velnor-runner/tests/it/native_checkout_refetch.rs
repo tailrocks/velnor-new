@@ -6,6 +6,7 @@ use anyhow::Result;
 use crate::exec_support::{Ran, Scratch};
 use crate::native_checkout::{Rig, finish, git};
 use crate::native_checkout_env::wrapper_env;
+use crate::native_checkout_packed::{corrupt_packed, damage_packed, loose_of};
 
 fn said(ran: &Ran, text: &str) -> bool {
     ran.stdout.contains(text) || ran.stderr.contains(text)
@@ -121,6 +122,31 @@ fn a_commit_only_an_annotated_tag_reaches_is_repaired_by_a_refetch() -> Result<(
     assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
     assert_eq!(git(&scratch.workspace(), &["rev-parse", "HEAD"])?, first);
     git(&mirror, &["cat-file", "-e", &id])?;
+    Ok(())
+}
+
+#[test]
+fn a_corrupt_annotated_tag_object_is_repaired_by_a_refetch() -> Result<()> {
+    let rig = Rig::new()?;
+    let work = rig.root.join("work");
+    let first = git(&work, &["rev-parse", &format!("{}~1", rig.head)])?;
+    git(&work, &["tag", "-a", "-m", "v1", "v1", &first])?;
+    let upstream = rig.root.join("up/tailrocks/velnor-new.git");
+    git(&work, &["push", "-q", &upstream.to_string_lossy(), "v1"])?;
+    let edits = [("\"s\": \"refs/heads/main\"", "\"s\": \"refs/tags/v1\"")];
+    let job = rig.job_edit("checkout_depth1", &first, &rig.server_url(), &edits)?;
+    let warm = finish(rig.start(&job, &Scratch::new()?)?)?;
+    assert_eq!(warm.code, Some(0), "{}\n{}", warm.stdout, warm.stderr);
+    let mirror = rig.mirror();
+    let tag = git(&mirror, &["rev-parse", "refs/tags/v1"])?;
+    corrupt_packed(&mirror, &tag, 3)?;
+    damage_packed(&mirror, &format!("{first}:first"), 3)?;
+    let scratch = Scratch::new()?;
+    let ran = finish(rig.start(&job, &scratch)?)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(loose_of(&mirror, &tag).is_file());
+    let resolved = git(&mirror, &["rev-parse", "refs/tags/v1^{commit}"])?;
+    assert_eq!(resolved, first);
     Ok(())
 }
 
