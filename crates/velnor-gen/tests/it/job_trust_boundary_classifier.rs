@@ -153,9 +153,10 @@ fn release_checksum_generation_accepts_only_the_renderer_command_shape() -> Test
         .values()
         .flat_map(|job| job["steps"].as_array().into_iter().flatten())
         .find(|step| {
-            step["run"]
-                .as_str()
-                .is_some_and(|run| run.starts_with("sha256sum "))
+            step["name"] == "Write SHA256SUMS"
+                && step["run"]
+                    .as_str()
+                    .is_some_and(|run| run.starts_with("sha256sum "))
         })
         .cloned()
         .ok_or("checksum step")?;
@@ -179,6 +180,34 @@ fn release_checksum_generation_accepts_only_the_renderer_command_shape() -> Test
             vec!["j: \"publish\" carries a token".to_owned()]
         );
     }
+    Ok(())
+}
+
+#[test]
+fn release_plz_preparation_scripts_are_safe_only_at_the_renderer_shape() -> TestResult {
+    let path = samples().join("release-bin/expected/.github/workflows/release.yml");
+    let original = fs::read_to_string(path)?;
+    let mut workflow = crate::yaml_tree::document(&original)?;
+    let steps = workflow["jobs"]["release-pr"]["steps"]
+        .as_array_mut()
+        .ok_or("release-pr steps")?;
+    let download = steps
+        .iter_mut()
+        .find(|step| step["name"] == "Download release-plz")
+        .ok_or("release-plz download")?;
+    let run = download["run"]
+        .as_str()
+        .ok_or("release-plz download run")?
+        .to_owned();
+    download["run"] = format!("{run}; make test").into();
+    let found = violations(&workflow.to_string())?;
+    assert!(
+        found.iter().any(|violation| {
+            violation
+                == "release-pr: \"Create the release App token\" carries a token"
+        }),
+        "{found:?}"
+    );
     Ok(())
 }
 

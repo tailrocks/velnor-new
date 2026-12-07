@@ -15,6 +15,13 @@ pub(crate) const INSTALL_LAUNCHER: &str = "directory=\"$RUNNER_TEMP/velnor-trust
 const INSTALL_TOOLS_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";
 const INSTALL_LAUNCHER_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"";
 const SOURCED_HELPER: &str = ". \"$VELNOR_EXEC\" ";
+const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
+    "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
+    "rustup toolchain install stable --profile minimal --no-self-update",
+    "git switch --force-create \"$BRANCH\"",
+    r#"gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH" --jq '"newest=\(.object.sha == env.COMMIT)"' >> "$GITHUB_OUTPUT""#,
+    r#"gh api "repos/$REPOSITORY/compare/$DEFAULT_BRANCH...$COMMIT" --jq '.status == "behind" or .status == "identical" or error("the tagged commit is not on the default branch")'"#,
+];
 const RELEASE_PLZ_ARCHIVES: &[&str] = &[
     "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz",
     "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
@@ -64,6 +71,32 @@ pub(crate) fn safe_generated_invocation(step: &Value) -> bool {
 
 pub(crate) fn safe_release_plz_archive(run: &str) -> bool {
     RELEASE_PLZ_ARCHIVES.contains(&run)
+}
+
+pub(crate) fn safe_release_helper_script(run: &str) -> bool {
+    SAFE_RELEASE_HELPER_SCRIPTS.contains(&run)
+        || safe_release_plz_download(run)
+        || safe_release_plz_digest_write(run)
+}
+
+fn safe_release_plz_download(run: &str) -> bool {
+    const PREFIX: &str = "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/release-plz.tar.gz\" 'https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/";
+    const SUFFIX: &str = "'";
+    run.strip_prefix(PREFIX)
+        .and_then(|asset| asset.strip_suffix(SUFFIX))
+        == Some("release-plz-x86_64-unknown-linux-gnu.tar.gz")
+}
+
+fn safe_release_plz_digest_write(run: &str) -> bool {
+    const PREFIX: &str = "printf '%s  %s/release-plz.tar.gz\\n' ";
+    const SUFFIX: &str = " \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\"";
+    let Some(digest) = run
+        .strip_prefix(PREFIX)
+        .and_then(|run| run.strip_suffix(SUFFIX))
+    else {
+        return false;
+    };
+    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 pub(crate) fn safe_echo(run: &str) -> bool {
