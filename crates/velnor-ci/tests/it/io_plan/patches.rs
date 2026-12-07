@@ -284,7 +284,7 @@ fn patch_seeding_preserves_ownership_for_a_nested_root() {
 }
 
 #[test]
-fn non_input_patch_paths_do_not_seed_consumers_but_patch_sources_still_do() {
+fn non_inputs_excluded_file_in_unowned_local_patch_directory_selects_nothing() {
     let repo = nested_patch_repo("non-input-patch");
     repo.write("vendor/patch/notes/README.md", "ignored\n");
     let ignored = stale_plan_command(&repo)
@@ -301,6 +301,11 @@ fn non_input_patch_paths_do_not_seed_consumers_but_patch_sources_still_do() {
         selected(&ignored),
         "Cargo.toml: none\nvendor/patch/tools/Cargo.toml: none\n"
     );
+}
+
+#[test]
+fn source_file_in_unowned_local_patch_directory_selects_patch_consumers() {
+    let repo = nested_patch_repo("non-input-patch");
     let source = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "vendor/patch/src/lib.rs"])
         .output()
