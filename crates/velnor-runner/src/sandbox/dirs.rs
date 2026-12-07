@@ -59,7 +59,7 @@ pub(super) fn provisioned(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn is_store_scope(path: &Path) -> bool {
+pub(super) fn is_store_scope(path: &Path) -> bool {
     normalized(path)
         && STORE_SCOPES.iter().any(|scope| {
             path.strip_prefix(Path::new(STORE_ROOT).join(scope))

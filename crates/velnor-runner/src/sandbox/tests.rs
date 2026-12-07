@@ -304,18 +304,28 @@ fn seccomp_programs_compile_for_vsock_user_namespaces_absent_calls_and_xattrs() 
 
 #[test]
 fn derived_read_only_dirs_outside_the_cache_and_git_stores_are_refused() {
-    for (name, path) in [
-        ("the whole cache store", "/var/lib/velnor/cache"),
-        ("the whole git store", "/var/lib/velnor/git"),
-        (
-            "a scope that climbs out of the cache store",
-            "/var/lib/velnor/cache/../tools/key",
-        ),
-        ("the tools store as a scope", "/var/lib/velnor/tools/key"),
-        ("a relative path", "var/lib/velnor/cache/v1/owner"),
+    for path in [
+        "/var/lib/velnor/cache",
+        "/var/lib/velnor/git",
+        "/var/lib/velnor/cache/../tools/key",
+        "/var/lib/velnor/tools/key",
+        "/var/lib/velnor/bin",
+        "/var/lib/velnor/cachefoo/x",
+        "/etc/passwd",
+        "var/lib/velnor/cache/v1/owner",
+        "/var/lib/velnor/cache/./v1/owner",
     ] {
-        let refused = dirs::layout(&arguments(|_| {}), vec![PathBuf::from(path)]);
-        assert!(refused.is_err(), "{name}");
+        assert!(!dirs::is_store_scope(Path::new(path)), "{path}");
+    }
+}
+
+#[test]
+fn derived_read_only_dirs_under_the_cache_and_git_stores_are_accepted() {
+    for path in [
+        "/var/lib/velnor/cache/v1/x",
+        "/var/lib/velnor/git/github.com/o/n/1.git",
+    ] {
+        assert!(dirs::is_store_scope(Path::new(path)), "{path}");
     }
 }
 

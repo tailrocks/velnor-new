@@ -114,3 +114,25 @@ async fn only_an_in_process_store_takes_the_mirror_lease_itself() -> Result<()> 
     assert!(local.store.lease(&present).await?.is_some());
     Ok(())
 }
+
+const FORK_OF_RELEASE: &str =
+    r#"{"kind": "pull_request", "number": 7, "base_branch": "release", "head": "fork"}"#;
+
+#[test]
+fn a_fork_pull_requests_dirs_are_exactly_its_pull_base_and_default_scopes() -> Result<()> {
+    let fixture = Fixture::with(FORK_OF_RELEASE, |broker| broker)?;
+    let root = fixture.root();
+    let owner = CacheOwner::of(&fixture.facts);
+    let literal: BTreeSet<PathBuf> = ["refs/pull/7/merge", "refs/heads/release", "refs/heads/main"]
+        .into_iter()
+        .map(|scope| scope_dir(&root, &owner, &Scope(scope.to_owned())))
+        .collect();
+    let dirs = fixture.broker.read_only_dirs()?;
+    assert_eq!(dirs.first(), Some(&mirror_path(&root, &fixture.facts)?));
+    assert_eq!(
+        dirs.iter().skip(1).cloned().collect::<BTreeSet<_>>(),
+        literal
+    );
+    assert_eq!(dirs.len(), 4);
+    Ok(())
+}
