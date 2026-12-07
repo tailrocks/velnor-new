@@ -74,6 +74,7 @@ fn metadata(
             }
         }
     }
+    crate::cargo_run::leave_cargo_run(&mut command);
     let output = command
         .args([
             "metadata",
