@@ -14,6 +14,7 @@ mod check;
 mod model;
 
 pub use check::check_rules;
+pub(crate) use check::holds_app_token;
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
@@ -73,6 +74,7 @@ pub enum Rule {
     },
     MiseActionInTokenJob,
     MiseReadsRepositoryConfig,
+    MiseLoadsRepositoryConfigInBuildJob,
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
@@ -137,6 +139,9 @@ impl fmt::Display for RuleViolation {
             Rule::MiseReadsRepositoryConfig => f.write_str(
                 "a job that holds the release App token runs mise without --no-config --no-env --no-hooks",
             ),
+            Rule::MiseLoadsRepositoryConfigInBuildJob => f.write_str(
+                "a job that checks out the repository or holds the release App token runs mise without --no-config --no-env --no-hooks, sets up jdx/mise-action in a way that reads the repository's mise config, lacks MISE_NO_CONFIG, MISE_NO_ENV and MISE_NO_HOOKS set to 1 or MISE_AUTO_INSTALL set to 0 in its env, or overrides MISE_NO_CONFIG, MISE_NO_ENV or MISE_NO_HOOKS in a step other than the install step",
+            ),
             Rule::UnreadableCommandInTokenJob => f.write_str(
                 "a job that holds the release App token runs a command that cannot be read, which may run mise with the repository config",
             ),
@@ -176,7 +181,7 @@ impl fmt::Display for RuleViolation {
             ),
             Rule::TokenJobRunnerNotX64(runner) => write!(
                 f,
-                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner to ubuntu-latest or another ubuntu x64 label for releases"
+                "runner {runner:?} is not a linux x64 runner, and the pinned mise digest is for linux x64 only; set rust-ci runner to ubuntu-26.04 or another ubuntu x64 label for releases"
             ),
         }
     }

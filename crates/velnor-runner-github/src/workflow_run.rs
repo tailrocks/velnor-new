@@ -11,10 +11,11 @@ mod nonce_commit;
 mod reference;
 mod source;
 mod timeline;
+mod workflow;
 mod workflow_content;
 mod workflow_ref;
 
-use source::{verify_repository_identity, verify_repository_scope};
+use source::{RepositoryScopeMismatch, verify_repository_identity, verify_repository_scope};
 
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -42,15 +43,16 @@ pub use hook_source::{
 pub use nonce_commit::{PullRequestNonceCommitReceipt, create_pull_request_nonce_commit};
 pub use reference::{GitReference, GitReferenceObject, publish_pull_request_nonce_commit};
 pub use source::{
-    PullRequestMismatch, RepositoryTarget, SourceMismatch, VerifiedPullRequest,
-    VerifiedPullRequestRunAssociation, VerifiedRepositoryIdentity, VerifiedRepositoryScope,
-    VerifiedWorkflowSource, verify_pull_request, verify_pull_request_run_association,
-    verify_workflow_source,
+    PullRequestMismatch, RepositoryTarget, RepositoryVisibility, SourceMismatch,
+    VerifiedPullRequest, VerifiedPullRequestRunAssociation, VerifiedRepositoryIdentity,
+    VerifiedRepositoryScope, VerifiedWorkflowSource, verify_pull_request,
+    verify_pull_request_run_association, verify_workflow_source,
 };
 pub use timeline::{
     BaseRefChangedEvent, PullRequestBaseHistory, get_pull_request_base_history, new_retarget_event,
     ordered_base_changes, retarget_event_after_acknowledgement,
 };
+pub use workflow::{RootWorkflowPath, VerifiedWorkflow, get_workflow};
 pub use workflow_content::{VerifiedWorkflowContent, get_workflow_content};
 pub use workflow_ref::{VerifiedJobWorkflowRef, WorkflowRefKind};
 
@@ -76,6 +78,9 @@ pub enum WorkflowRunError {
 
     #[error("GitHub repository identity did not match")]
     RepositoryMismatch,
+
+    #[error("GitHub repository visibility did not match")]
+    VisibilityMismatch,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -240,7 +245,12 @@ where
     }
     let path = repository_path(expected.owner, expected.name, "")?;
     let repository: GitHubRepository = get_json(transport, path, token)?;
-    verify_repository_scope(&repository, expected).map_err(|_| WorkflowRunError::RepositoryMismatch)
+    verify_repository_scope(&repository, expected).map_err(|mismatch| match mismatch {
+        RepositoryScopeMismatch::Visibility => WorkflowRunError::VisibilityMismatch,
+        RepositoryScopeMismatch::Id | RepositoryScopeMismatch::Name => {
+            WorkflowRunError::RepositoryMismatch
+        }
+    })
 }
 
 pub fn get_repository_identity<T>(

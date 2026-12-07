@@ -40,6 +40,9 @@ fn a_name_that_mise_loads_and_velnor_does_not_model_is_still_refused() -> TestRe
         ".mise/config.toml",
         "rtx/config.toml",
         ".rtx/config.toml",
+        ".miserc.toml",
+        ".miserc.local.toml",
+        ".config/miserc.toml",
     ] {
         let file = RepoPath::new(name)?;
         assert!(

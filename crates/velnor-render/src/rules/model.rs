@@ -41,6 +41,7 @@ pub struct RenderedReuse {
 pub struct RenderedConcurrency {
     pub group: String,
     pub cancel_in_progress: bool,
+    pub queue: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,7 +95,9 @@ pub struct RenderedJob {
     /// When set, `runs-on` is `matrix.<axis>` and `runs_on` is unused.
     pub runs_on_axis: Option<String>,
     pub fork_runner: Option<String>,
+    pub self_hosted_legs: Vec<String>,
     pub trusted_runner: Option<RenderedTrusted>,
+    pub fence: crate::routed::Fence,
     pub timeout_minutes: u16,
     pub continue_on_error: bool,
     pub env: Vec<(String, Value)>,

@@ -5,6 +5,7 @@ use std::fs::DirBuilder;
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rustix::fs::{AtFlags, FileType, FlockOperation, Mode, OFlags, flock, fstat, openat, unlinkat};
 use rustix::io::Errno;
@@ -14,6 +15,7 @@ use rustix::process::geteuid;
 use self::remove::bounds_on;
 use super::OBSOLETE_DIRECTORIES;
 use super::machine::failure;
+use super::orb;
 use crate::error::{HostError, RustRunnerFailure};
 
 mod remove;
@@ -73,8 +75,12 @@ impl Store {
         }
     }
 
-    pub(super) fn require_no_acl(&self) -> Result<(), HostError> {
-        require_no_acl(&self.path, RustRunnerFailure::StoreUnsafe)
+    pub(super) fn require_no_acl(
+        &self,
+        lister: &Path,
+        deadline: Duration,
+    ) -> Result<(), HostError> {
+        require_no_acl(lister, &self.path, RustRunnerFailure::StoreUnsafe, deadline)
     }
 
     pub(super) fn remove_obsolete(&self) -> Result<(), HostError> {
@@ -123,11 +129,19 @@ fn require_directory(
     Ok(())
 }
 
-pub(super) fn require_no_acl(path: &Path, refusal: RustRunnerFailure) -> Result<(), HostError> {
-    if crate::path_trust::acl::has_any_acl(path) {
-        Err(failure(refusal))
-    } else {
+pub(super) fn require_no_acl(
+    lister: &Path,
+    path: &Path,
+    refusal: RustRunnerFailure,
+    deadline: Duration,
+) -> Result<(), HostError> {
+    let command = crate::path_trust::acl::command(lister, path);
+    let output = orb::run(command, deadline, true).map_err(|_| failure(refusal))?;
+    let text = String::from_utf8(output.stdout).map_err(|_| failure(refusal))?;
+    if output.status.success() && !crate::path_trust::acl::has_any_acl(&text) {
         Ok(())
+    } else {
+        Err(failure(refusal))
     }
 }
 

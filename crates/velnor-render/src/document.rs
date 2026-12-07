@@ -3,14 +3,19 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{WorkflowPlan, seal};
+use velnor_model::{RepoPath, WorkflowPlan, seal};
 
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
+use crate::routed;
 use crate::rules::RenderedWorkflow;
+use crate::steps::rendered_job;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
-use crate::{GENERATED_HEADER, env, helper_integrity};
+use crate::{
+    GENERATED_HEADER, MiseBinary, RuleViolation, env, helper_integrity, render_workflow,
+    verdict_steps,
+};
 
 pub(crate) fn document(
     plan: &WorkflowPlan,
@@ -40,4 +45,35 @@ pub(crate) fn document(
     .flatten()
     .collect();
     seal(GENERATED_HEADER, &emit(&workflow))
+}
+
+pub fn render(plan: &WorkflowPlan) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    render_with_mise(plan, None)
+}
+
+pub fn render_with_mise(
+    plan: &WorkflowPlan,
+    mise: Option<&MiseBinary>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    render_workflow(plan, &rendered_workflow_with_mise(plan, mise))
+}
+
+#[must_use]
+pub fn rendered_workflow(plan: &WorkflowPlan) -> RenderedWorkflow {
+    rendered_workflow_with_mise(plan, None)
+}
+
+fn rendered_workflow_with_mise(plan: &WorkflowPlan, mise: Option<&MiseBinary>) -> RenderedWorkflow {
+    let mut jobs: Vec<_> = plan
+        .jobs
+        .iter()
+        .map(|job| {
+            routed::routed(
+                rendered_job(job, plan, mise),
+                plan.routing.route(job.id.as_str()),
+            )
+        })
+        .collect();
+    verdict_steps::fill_reusable(&plan.jobs, &mut jobs);
+    RenderedWorkflow { jobs }
 }

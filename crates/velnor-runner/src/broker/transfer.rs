@@ -23,8 +23,13 @@ pub(super) async fn fetch_wanted(
     facts: &TrustedFacts,
     env: &[(OsString, OsString)],
     transfer: Transfer,
+    all_refs: bool,
 ) -> Result<()> {
-    let mut fetched = fetch_refs(mirror, clone_url, facts.refspecs(), None, env, transfer).await;
+    let specs = facts.refspecs(all_refs);
+    let mut fetched = fetch_refs(mirror, clone_url, specs, None, env, transfer).await;
+    if all_refs && fetched.is_err() {
+        return fetched;
+    }
     if !has_tree(mirror, facts.sha.as_str()).await
         && let Some(spec) = facts.sha_refspec()
     {

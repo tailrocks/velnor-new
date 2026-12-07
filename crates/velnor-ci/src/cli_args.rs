@@ -127,7 +127,7 @@ pub enum BenchCommand {
     #[command(about = "Print a markdown table comparing two metrics files")]
     Compare(CompareArgs),
     #[command(
-        about = "Compare the speed budget of .velnor/rust-ci.toml with the last successful runs of the generated workflow: read the budget, collect the last --last successful attempt-1 runs of each event, compare their medians and their latest run with the budget, print the three jobs whose duration is furthest above their median, and exit 1 on a breach or on a measurement the budget needs but the runs do not have. Reads GITHUB_TOKEN, which needs actions: read; run in the checkout"
+        about = "Compare the speed budget of .velnor/rust-ci.toml with the last passed runs of the generated workflow: read the budget, collect the last --last passed attempt-1 runs of each event (a run passed when it concluded success or failure and every job named by VELNOR_REQUIRED_CHECK, default Required, succeeded; cancelled and timed-out runs are never measured), compare their medians and their latest run with the budget, print the three jobs whose duration is furthest above their median, and exit 1 on a breach or on a measurement the budget needs but the runs do not have. Reads GITHUB_TOKEN, which needs actions: read; run in the checkout"
     )]
     Budget(BudgetArgs),
 }
@@ -137,7 +137,7 @@ pub struct BudgetArgs {
     #[arg(
         long,
         default_value_t = 10,
-        help = "How many successful runs of each event to measure"
+        help = "How many passed runs of each event to measure"
     )]
     pub last: usize,
     #[arg(long, help = "Repository as owner/name")]

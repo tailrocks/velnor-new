@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use crate::exec_support::{Ran, Scratch};
 use crate::mise_world::{SHA_PLACEHOLDER, World, job_fixture};
 use crate::native_checkout::{Rig, finish, git};
-use crate::native_checkout_mirror::exits_cancelled_while_the_mirror_lock_is_held;
+use crate::native_checkout_hangup::exits_cancelled_while_the_mirror_lock_is_held;
 
 const ACTION: &str = "name: pinned
 description: pinned

@@ -49,14 +49,16 @@ pub(super) fn degraded_session(test: &str) -> TestResult<()> {
         world.heartbeat_phase().as_deref() == Some("session_failing")
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Degraded);
-    assert!(world.gh("session.refresh").len() >= 3);
+    wait_for("the third failed session refresh", 30, || {
+        world.gh("session.refresh").len() >= 3
+    });
     std::fs::write(world.seen.join("release-expired"), "")?;
     wait_for("the ready heartbeat after a good poll", 60, || {
         world.heartbeat_phase().as_deref() == Some("ready")
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -67,7 +69,7 @@ pub(super) fn cleans_up_after_an_error(test: &str) -> TestResult<()> {
         "poll.expired": {"statuses": [401], "repeat_last": false},
         "session.refreshed": {"replies": [{"patch": {"messageQueueUrl": "http://queue.invalid/messages"}}]}
     }))?;
-    let exit = world.finish(60)?;
+    let exit = world.finish()?;
     assert!(exit.starts_with("Err("), "{exit}");
     wait_for("the runner process to end", 10, || {
         !process_exists(&pid) && !process_exists(&child)
@@ -97,7 +99,7 @@ pub(super) fn finishes_a_stop_after_a_handler_fails(test: &str) -> TestResult<()
     world.stop()?;
     std::thread::sleep(Duration::from_secs(3));
     std::fs::write(world.seen.join("release-refresh"), "")?;
-    let exit = world.finish(90)?;
+    let exit = world.finish()?;
     assert!(exit.starts_with("Err("), "{exit}");
     assert_eq!(registered_runners(&world)?, 0, "a runner stayed registered");
     assert!(
@@ -112,7 +114,7 @@ pub(super) fn leaves_everything_after_a_lost_lock(test: &str) -> TestResult<()> 
     let mut world = World::new("T16", 1, true)?;
     held_job(&mut world, test, HELD)?;
     std::fs::remove_file(world.state.join("daemon.lock"))?;
-    let exit = world.finish(30)?;
+    let exit = world.finish()?;
     assert_eq!(exit, "Err(daemon lock held)", "{exit}");
     assert!(
         world.gh("session.delete").is_empty() && world.gh("runner.delete").is_empty(),
@@ -133,7 +135,7 @@ fn degraded_then_recovered(world: &mut World) -> TestResult<()> {
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -212,7 +214,7 @@ fn rust_runner_controller_recovers_once_a_refused_message_is_gone() -> TestResul
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }
 
@@ -250,6 +252,45 @@ fn rust_runner_controller_reports_repeated_401_polls_as_degraded() -> TestResult
         &[401],
         true,
     )
+}
+
+#[test]
+fn rust_runner_controller_backs_off_between_repeated_401_polls() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T50", 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {
+            "statuses": [401],
+            "repeat_last": true,
+            "until": "seen/release-polls"
+        }
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_backs_off_between_repeated_401_polls",
+        &[],
+    )?;
+    wait_for("four refreshes that succeed", 90, || {
+        successful_refreshes(&world) >= 4
+    });
+    let at: Vec<u64> = world
+        .gh("session.refresh")
+        .iter()
+        .filter(|event| event.field("status") == "200")
+        .map(|event| event.ms)
+        .collect();
+    assert!(
+        at[1] - at[0] < 2000,
+        "the refresh after the first 401 was delayed: {at:?}"
+    );
+    assert!(
+        at[2] - at[1] >= 4500,
+        "the refresh after the second consecutive 401 came too soon: {at:?}"
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    Ok(())
 }
 
 #[test]
@@ -301,6 +342,6 @@ fn rust_runner_controller_keeps_an_isolated_token_expiry_out_of_session_failing(
     );
     assert_eq!(controller_readiness(&world.state), Readiness::Ready);
     world.stop()?;
-    assert_eq!(world.finish(30)?, "Ok(Shutdown)");
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
     Ok(())
 }

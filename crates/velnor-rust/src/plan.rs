@@ -19,7 +19,7 @@ use crate::lane::{
 };
 use crate::mbx_steps::MBX_OUT_DIR_HELPER;
 use crate::plan_budget::{draft_guard, expose_selection, workflow};
-use crate::plan_tools::{mirror_step_on, tools_save, tools_tree};
+use crate::plan_tools::{mirror_step_on, sources_registry, tools_save, tools_tree};
 use crate::required_job::{expose_in_single, gate_outputs};
 use crate::root_jobs::{lane_jobs, root_jobs};
 use crate::shape::{decisions, helper_root, single_job};
@@ -121,6 +121,7 @@ fn apply_extensions(facts: &RepoFacts, jobs: &mut [Job], single: bool) {
     }
     crate::docs_post_merge::apply(facts, jobs);
     crate::verdict_reuse::apply(facts, jobs);
+    crate::plan_tools_key::require_verified_tools(facts, jobs);
 }
 
 fn helper_job(facts: &RepoFacts, root: &RustRoot, deltas: bool) -> Job {
@@ -276,7 +277,7 @@ pub(crate) fn setup_units(
             });
         }
         let cache_root = unit.cache_root(facts);
-        if index == 0 {
+        if let (0, Some(registry)) = (index, sources_registry(facts, runner)) {
             toolchain.push(sources_locks(facts));
             toolchain.push(crate::base_cache::private_only(
                 facts,
@@ -284,6 +285,7 @@ pub(crate) fn setup_units(
                     host: Host,
                     lane: cache_root.clone(),
                     scope: crate::base_cache::base_scope(facts),
+                    registry,
                 })),
             ));
         }
@@ -358,6 +360,7 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
         anchor_key_output: false,
         mbx_stats: velnor_model::MbxStats::Summary,
         selection_name: None,
+        machine: None,
         steps: Vec::new(),
     }
 }

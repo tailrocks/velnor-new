@@ -43,14 +43,7 @@ fn allows_writing(entries: &[AclEntry]) -> bool {
     })
 }
 
-pub(crate) fn has_any_acl(path: &Path) -> bool {
-    if cfg!(target_os = "macos") {
-        return acl_entries(path).map_or(true, |entries| !entries.is_empty());
-    }
-    listing("-ld", path).map_or(true, |text| has_plus_marker(&text))
-}
-
-fn has_plus_marker(text: &str) -> bool {
+pub(crate) fn has_any_acl(text: &str) -> bool {
     let mut lines = text.lines().filter(|line| !line.trim().is_empty());
     let marker = lines
         .next()
@@ -59,20 +52,26 @@ fn has_plus_marker(text: &str) -> bool {
     marker == Some(b'+') || lines.next().is_some()
 }
 
+pub(crate) fn command(lister: &Path, path: &Path) -> Command {
+    let mut command = Command::new(lister);
+    command
+        .env_clear()
+        .env("LC_ALL", "C")
+        .arg(if cfg!(target_os = "macos") {
+            "-lde"
+        } else {
+            "-ld"
+        })
+        .arg("--")
+        .arg(path);
+    command
+}
+
 pub(crate) fn acl_entries(path: &Path) -> Result<Vec<AclEntry>, AclError> {
     if !cfg!(target_os = "macos") {
         return Ok(Vec::new());
     }
-    parse(&listing("-lde", path)?)
-}
-
-fn listing(flags: &str, path: &Path) -> Result<String, AclError> {
-    let output = Command::new(LS)
-        .arg(flags)
-        .arg("--")
-        .arg(path)
-        .env_clear()
-        .env("LC_ALL", "C")
+    let output = command(Path::new(LS), path)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
@@ -80,7 +79,7 @@ fn listing(flags: &str, path: &Path) -> Result<String, AclError> {
     if !output.status.success() {
         return Err(AclError::Listing);
     }
-    String::from_utf8(output.stdout).map_err(|_| AclError::NotUtf8)
+    parse(&String::from_utf8(output.stdout).map_err(|_| AclError::NotUtf8)?)
 }
 
 fn parse(listing: &str) -> Result<Vec<AclEntry>, AclError> {
@@ -147,10 +146,10 @@ mod tests {
         let plain = "drwxr-xr-x  5 user  staff  160 Nov 29 10:00 /x\n";
         let marked = "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /x\n";
         let plus_in_name = "drwxr-xr-x  5 user  staff  160 Nov 29 10:00 /a+b\n";
-        assert!(!has_plus_marker(plain));
-        assert!(!has_plus_marker(plus_in_name));
-        assert!(has_plus_marker(marked));
-        assert!(has_plus_marker(&format!("{plain}{plain}")));
+        assert!(!has_any_acl(plain));
+        assert!(!has_any_acl(plus_in_name));
+        assert!(has_any_acl(marked));
+        assert!(has_any_acl(&format!("{plain}{plain}")));
     }
 
     #[test]

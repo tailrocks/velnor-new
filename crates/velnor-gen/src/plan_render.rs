@@ -3,14 +3,19 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{CacheKey, RepoFacts, RepoPath, RepoView, StepKind, WorkflowPlan};
-use velnor_render::{MAX_WORKFLOW_BYTES, Rule, RuleViolation, render};
+use velnor_model::{
+    CacheKey, HelperRelease, RepoFacts, RepoPath, RepoView, Route, Routing, RunnerLabel, StepKind,
+    WORKFLOW_PATH, WorkflowPlan,
+};
+use velnor_render::{MAX_WORKFLOW_BYTES, MiseBinary, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
     attach_ansible, check_required_check, check_reuse, finish_present, plan, plan_without_deltas,
+    read_own_anchors,
 };
 
 use crate::GenerateError;
 use crate::delta_cache;
+use crate::job_authority;
 
 pub(crate) type RenderedPlan = (WorkflowPlan, BTreeMap<RepoPath, String>, Vec<String>);
 
@@ -32,12 +37,13 @@ fn prepared(
 pub(crate) fn plan_and_render(
     view: &RepoView,
     facts: &RepoFacts,
+    mise: Option<&MiseBinary>,
 ) -> Result<RenderedPlan, GenerateError> {
     let full = prepared(view, facts, plan(facts))?;
     if full.jobs.is_empty() {
         return Ok((full, BTreeMap::new(), Vec::new()));
     }
-    let violations = match render(&full) {
+    let violations = match render_with_mise(&full, mise) {
         Ok(files) => return Ok((full, files, Vec::new())),
         Err(violations) => violations,
     };
@@ -52,7 +58,7 @@ pub(crate) fn plan_and_render(
     if reduced.jobs.is_empty() {
         return Ok((reduced, BTreeMap::new(), Vec::new()));
     }
-    let files = render(&reduced)
+    let files = render_with_mise(&reduced, mise)
         .map_err(|violations| GenerateError::Rules(with_roots(violations, roots)))?;
     let note = format!(
         "the delta cache layer was left out because the workflow with it would be {bytes} bytes, above the {MAX_WORKFLOW_BYTES}-byte limit GitHub sets on a workflow file"
@@ -90,12 +96,63 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
     })
 }
 
-pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> velnor_model::RunnerLabel {
-    plan.jobs
+pub(crate) fn routed(
+    view: &RepoView,
+    facts: &RepoFacts,
+    plan: &mut WorkflowPlan,
+    files: &mut BTreeMap<RepoPath, String>,
+    mise: Option<&MiseBinary>,
+) -> Result<Vec<RepoPath>, GenerateError> {
+    let listed =
+        job_authority::routed_workflows(view, facts).map_err(GenerateError::JobAuthority)?;
+    let Some(text) = files.get(&WORKFLOW_PATH) else {
+        return Ok(listed);
+    };
+    let routing = job_authority::routing(&listed, &WORKFLOW_PATH, text);
+    if routing != Routing::Unchanged {
+        read_own_anchors(facts, &mut plan.jobs, |job| routing.route(job.as_str()));
+        plan.routing = routing;
+        files.extend(render_with_mise(plan, mise).map_err(GenerateError::Rules)?);
+    }
+    Ok(listed)
+}
+
+pub(crate) fn cleanup_runner(
+    plan: &WorkflowPlan,
+    helper: &HelperRelease,
+    configured: Option<&RunnerLabel>,
+) -> Result<Option<RunnerLabel>, GenerateError> {
+    let saves_deltas = plan
+        .jobs
         .iter()
-        .find(|job| job.id.as_str() == "rust-trim")
-        .map_or_else(
-            || velnor_model::RunnerLabel::from_static("ubuntu-latest"),
-            |job| job.runs_on.clone(),
-        )
+        .flat_map(|job| &job.steps)
+        .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })));
+    if !saves_deltas {
+        return Ok(None);
+    }
+    let gated = helper.version().at_least(crate::CLEANUP_RUNNER_HELPER);
+    let runner = configured.filter(|_| gated).cloned().or_else(|| {
+        plan.jobs
+            .iter()
+            .find(|job| job.id.as_str() == "rust-trim")
+            .map(|job| match plan.routing.route(job.id.as_str()) {
+                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+                    plan.fork_runner.clone()
+                }
+                _ => job.runs_on.clone(),
+            })
+    });
+    match runner {
+        Some(runner) if gated && never_admits_workflow_run(&runner) => {
+            Err(GenerateError::CleanupRunnerNeverAdmitsWorkflowRun {
+                runner: runner.as_str().to_owned(),
+            })
+        }
+        other => Ok(other),
+    }
+}
+
+fn never_admits_workflow_run(runner: &RunnerLabel) -> bool {
+    let label = runner.as_str().to_ascii_lowercase();
+    label == "velnor-mac" || label.starts_with("velnor-mac-")
 }

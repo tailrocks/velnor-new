@@ -9,10 +9,11 @@ use zeroize::Zeroizing;
 use super::batch::Batch;
 use super::cursor::Cursor;
 use super::github::{Admin, QueueAccess};
+use super::sessions::CloseHistory;
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
 use crate::launch_blocking::ListenFault;
 
-pub(super) const ADMIN_RENEWAL: Duration = Duration::from_mins(20);
+pub(in crate::rust_runner) const ADMIN_RENEWAL: Duration = Duration::from_mins(20);
 const ADMIN_RETRY: Duration = Duration::from_secs(30);
 const DEFAULT_BRANCH_TTL: Duration = Duration::from_mins(5);
 const SESSION_FAILURE_LIMIT: u32 = 3;
@@ -38,9 +39,18 @@ pub(super) struct Pending {
     pub(super) renew: bool,
     pub(super) session: Option<QueueSession>,
     pub(super) cleared: bool,
+    pub(super) set_held: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Service {
+    Serving,
+    Retired,
+    Closed,
 }
 
 pub(super) struct Live {
+    pub(super) service: Service,
     pub(super) binding: RepositoryConnection,
     pub(super) pat: Zeroizing<String>,
     pub(super) policy: ApprovedJobAuthorityPolicy,
@@ -56,11 +66,19 @@ pub(super) struct Live {
     pub(super) refreshing: bool,
     session_failures: u32,
     ack_refusals: u32,
+    pub(super) closing: bool,
+    pub(super) close_due: Instant,
+    pub(super) close_history: CloseHistory,
     pub(super) admin_due: Instant,
+    renewal: Duration,
 }
 
 impl Pending {
-    pub(super) fn into_live(self) -> Result<Live, ListenFault> {
+    pub(super) fn into_live(
+        self,
+        redelivery: Duration,
+        renewal: Duration,
+    ) -> Result<Live, ListenFault> {
         let (Some((admin, scale_set_id)), Some(session)) = (self.set, self.session) else {
             return Err(crate::error::HostError::RustRunner(
                 crate::error::RustRunnerFailure::TaskFailed,
@@ -69,6 +87,7 @@ impl Pending {
         };
         let queue = QueueAccess::of(&session, &admin)?;
         Ok(Live {
+            service: Service::Serving,
             binding: self.binding,
             pat: self.pat,
             policy: self.policy,
@@ -77,14 +96,18 @@ impl Pending {
             scale_set_id,
             session,
             queue,
-            cursor: Cursor::default(),
+            cursor: Cursor::new(redelivery),
             polling: false,
             poll_retry_at: None,
             batch: None,
             refreshing: false,
             session_failures: 0,
             ack_refusals: 0,
-            admin_due: self.admin_at + ADMIN_RENEWAL,
+            closing: false,
+            close_due: Instant::now(),
+            close_history: CloseHistory::Untried,
+            admin_due: self.admin_at + renewal,
+            renewal,
         })
     }
 
@@ -133,6 +156,10 @@ impl Live {
         self.ack_refusals = self.ack_refusals.saturating_add(1);
     }
 
+    pub(super) fn pollable(&self) -> bool {
+        self.service == Service::Serving && !self.polling && !self.refreshing
+    }
+
     pub(super) const fn session_failing(&self) -> bool {
         self.session_failures >= SESSION_FAILURE_LIMIT || self.ack_refusals >= SESSION_FAILURE_LIMIT
     }
@@ -142,7 +169,7 @@ impl Live {
         match admin {
             Some(admin) => {
                 self.admin = admin;
-                self.admin_due = now + ADMIN_RENEWAL;
+                self.admin_due = now + self.renewal;
             }
             None => self.admin_due = now + ADMIN_RETRY,
         }
@@ -162,7 +189,10 @@ impl Live {
         self.queue = QueueAccess::of(&session, &admin)?;
         self.admin = admin;
         self.session = session;
-        self.admin_due = now + ADMIN_RENEWAL;
+        if self.session_failures >= 2 {
+            self.poll_retry_at = Some(now + crate::launch::steady::RETRY);
+        }
+        self.admin_due = now + self.renewal;
         Ok(())
     }
 }

@@ -1,0 +1,128 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use crate::error::CiError;
+use crate::homebrew_verify::{Change, Tree, parse_changes};
+
+const BASE: &str = "HEAD^1";
+const HEAD: &str = "HEAD";
+const MERGE_PARENT: &str = "HEAD^2";
+const LISTING_LIMIT: usize = 64 << 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Side {
+    Base,
+    Head,
+}
+
+impl Side {
+    fn revision(self) -> &'static str {
+        match self {
+            Self::Base => BASE,
+            Self::Head => HEAD,
+        }
+    }
+
+    pub(super) fn describe(self) -> &'static str {
+        match self {
+            Self::Base => "at the base of the pull request",
+            Self::Head => "in the pull request merge commit",
+        }
+    }
+}
+
+pub(super) struct Snapshot {
+    root: PathBuf,
+}
+
+impl Snapshot {
+    pub(super) fn open(root: &Path) -> Result<Self, CiError> {
+        let snapshot = Self {
+            root: root.to_path_buf(),
+        };
+        snapshot
+            .git(&["rev-parse", "--verify", "--quiet", MERGE_PARENT])
+            .map_err(|_| CiError::new("the checkout is not a pull request merge commit"))?;
+        Ok(snapshot)
+    }
+
+    fn git(&self, args: &[&str]) -> Result<Vec<u8>, CiError> {
+        let output = Command::new("git")
+            .args(["-c", "core.hooksPath=/dev/null", "-C"])
+            .arg(&self.root)
+            .args(args)
+            .env_remove("GITHUB_TOKEN")
+            .env_remove("GH_TOKEN")
+            .output()
+            .map_err(|error| CiError::new(format!("cannot run git: {error}")))?;
+        if !output.status.success() {
+            return Err(CiError::new(format!(
+                "git {} failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        Ok(output.stdout)
+    }
+
+    fn listing(&self, args: &[&str]) -> Result<Vec<u8>, CiError> {
+        let bytes = self.git(args)?;
+        if bytes.len() > LISTING_LIMIT {
+            return Err(CiError::new(format!(
+                "git {} printed more than {LISTING_LIMIT} bytes",
+                args.join(" ")
+            )));
+        }
+        Ok(bytes)
+    }
+
+    pub(super) fn changes(&self) -> Result<Vec<Change>, CiError> {
+        let bytes = self.listing(&[
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=none",
+            BASE,
+            HEAD,
+            "--",
+        ])?;
+        parse_changes(&bytes).map_err(|error| CiError::new(error.to_string()))
+    }
+
+    pub(super) fn tree(&self) -> Result<Tree, CiError> {
+        let bytes = self.listing(&["ls-tree", "-r", "-z", HEAD])?;
+        Tree::parse(&bytes).map_err(|error| CiError::new(error.to_string()))
+    }
+
+    pub(super) fn show(
+        &self,
+        side: Side,
+        path: &str,
+        limit: u64,
+    ) -> Result<Option<Vec<u8>>, CiError> {
+        let revision = side.revision();
+        if self
+            .git(&["ls-tree", "-z", revision, "--", path])?
+            .is_empty()
+        {
+            return Ok(None);
+        }
+        let object = format!("{revision}:{path}");
+        let printed = self.git(&["cat-file", "-s", &object])?;
+        let length: u64 = String::from_utf8_lossy(&printed)
+            .trim()
+            .parse()
+            .map_err(|_| CiError::new(format!("git printed no size for {object}")))?;
+        if length > limit {
+            return Err(CiError::new(format!(
+                "{path} is larger than {limit} bytes {}",
+                side.describe()
+            )));
+        }
+        self.git(&["show", &object]).map(Some)
+    }
+}

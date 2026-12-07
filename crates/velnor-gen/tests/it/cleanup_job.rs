@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::legacy_label::legacy;
 use crate::base_save::pinned;
 use crate::facts::TestResult;
 use velnor_gen::expected_files;
@@ -35,10 +36,10 @@ fn the_cleanup_job_runs_on_the_configured_runner_and_hosted_only_when_nothing_is
         configured.contains("    runs-on: ubuntu-26.04-scale-set\n"),
         "{configured}"
     );
-    assert!(!configured.contains("ubuntu-latest"), "{configured}");
+    assert!(!configured.contains("runs-on: ubuntu-26.04\n"), "{configured}");
     let default = cleanup("")?;
     assert!(
-        default.contains("    runs-on: ubuntu-latest\n"),
+        default.contains(&legacy("    runs-on: ubuntu-26.04\n")),
         "{default}"
     );
     Ok(())

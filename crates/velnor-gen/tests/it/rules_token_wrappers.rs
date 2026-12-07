@@ -17,7 +17,7 @@ fn token_job(command: &str) -> RenderedWorkflow {
     RenderedWorkflow {
         jobs: vec![RenderedJob {
             id: "tag".to_owned(),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             steps: vec![step(Some(command), None), step(None, Some(TOKEN_ACTION))],
             ..RenderedJob::default()

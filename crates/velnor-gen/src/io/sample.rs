@@ -11,6 +11,7 @@ use velnor_rust::{cargo_files, is_plain_source, manifests, wanted_files};
 
 use crate::expected_with_notes;
 
+use super::tracked::build_setup_of;
 use super::{Error, read_view, regular_file, replace, toplevel};
 use staged::StagedSample;
 
@@ -52,6 +53,7 @@ pub fn recording_of(
     let symlinks = view.symlinks.iter().cloned().collect();
     let mut manifests = cargo_files(&view.tracked_paths);
     manifests.extend(image_inputs(&view)?);
+    manifests.extend(build_setup_inputs(&view)?);
     manifests.sort();
     manifests.dedup();
     Ok(Recording {
@@ -63,6 +65,13 @@ pub fn recording_of(
             .map(|(workspace, json)| Ok((workspace, relocate_metadata(checkout, &json)?)))
             .collect::<Result<_, Error>>()?,
     })
+}
+
+fn build_setup_inputs(view: &RepoView) -> Result<Vec<RepoPath>, Error> {
+    build_setup_of(&view.files)
+        .into_iter()
+        .map(|path| RepoPath::new(path).map_err(|e| Error::Repository(e.to_string())))
+        .collect()
 }
 
 fn image_inputs(view: &RepoView) -> Result<Vec<RepoPath>, Error> {

@@ -15,7 +15,7 @@ fn every_pinned_action_renders_its_tag_as_a_trailing_comment_from_its_pin() -> T
         let workflow = RenderedWorkflow {
             jobs: vec![RenderedJob {
                 id: "publish".to_owned(),
-                runs_on: "ubuntu-latest".to_owned(),
+                runs_on: "ubuntu-26.04".to_owned(),
                 timeout_minutes: 10,
                 steps: vec![pin.step("step".to_owned())],
                 ..RenderedJob::default()

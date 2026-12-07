@@ -1,6 +1,38 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum RepositoryVisibility {
+    #[default]
+    Private,
+    Public,
+}
+
+impl RepositoryVisibility {
+    #[must_use]
+    pub const fn is_private(self) -> bool {
+        matches!(self, Self::Private)
+    }
+
+    #[must_use]
+    pub const fn from_private(private: bool) -> Self {
+        if private { Self::Private } else { Self::Public }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RepositoryTarget<'a> {
     pub id: i64,
@@ -8,6 +40,8 @@ pub struct RepositoryTarget<'a> {
     pub owner: &'a str,
 
     pub name: &'a str,
+
+    pub visibility: RepositoryVisibility,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +49,7 @@ pub struct VerifiedRepositoryScope {
     id: i64,
     owner: String,
     name: String,
+    visibility: RepositoryVisibility,
 }
 
 impl VerifiedRepositoryScope {
@@ -31,6 +66,11 @@ impl VerifiedRepositoryScope {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    #[must_use]
+    pub const fn visibility(&self) -> RepositoryVisibility {
+        self.visibility
     }
 }
 
@@ -68,7 +108,7 @@ impl VerifiedRepositoryIdentity {
 pub(super) enum RepositoryScopeMismatch {
     Id,
     Name,
-    Public,
+    Visibility,
 }
 
 pub(super) fn verify_repository_scope(
@@ -87,13 +127,15 @@ pub(super) fn verify_repository_scope(
     {
         return Err(RepositoryScopeMismatch::Name);
     }
-    if !repository.private {
-        return Err(RepositoryScopeMismatch::Public);
+    let live = RepositoryVisibility::from_private(repository.private);
+    if live != expected.visibility {
+        return Err(RepositoryScopeMismatch::Visibility);
     }
     Ok(VerifiedRepositoryScope {
         id: repository.id,
         owner: repository.owner.login.clone(),
         name: repository.name.clone(),
+        visibility: live,
     })
 }
 

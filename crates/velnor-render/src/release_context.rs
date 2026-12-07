@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources};
-use velnor_release::BinaryPlan;
+use velnor_release::{BinaryPlan, BuildTools};
 
 use crate::rules::RenderedStep;
 
@@ -16,7 +16,10 @@ pub(crate) struct BuildContext<'a> {
     pub(crate) same_commit: RenderedStep,
     pub(crate) tag: &'a str,
     pub(crate) private: Option<Private<'a>>,
+    pub(crate) helper: &'a HelperRelease,
     pub(crate) mbx: bool,
+    pub(crate) tools: &'a BuildTools,
+    pub(crate) runner: &'a str,
 }
 
 pub(crate) fn package_tag(binary: &BinaryPlan) -> String {

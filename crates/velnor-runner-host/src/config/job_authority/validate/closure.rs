@@ -13,14 +13,13 @@ pub(super) fn validate_closure(policy: &ApprovedJobAuthorityPolicy) -> Result<()
         .map(|workflow| {
             (
                 (workflow.repository_id, workflow.path.as_str()),
-                workflow.content_sha256.as_str(),
+                &workflow.content_sha256,
             )
         })
         .collect();
     for workflow in &policy.workflows {
         for call in &workflow.calls {
-            if content.get(&(call.repository_id, call.path.as_str()))
-                != Some(&call.content_sha256.as_str())
+            if content.get(&(call.repository_id, call.path.as_str())) != Some(&&call.content_sha256)
             {
                 return Err(HostError::Config);
             }

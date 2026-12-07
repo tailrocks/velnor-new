@@ -8,6 +8,8 @@ use velnor_model::{
     Step,
 };
 
+use velnor_release::ReleaseRunners;
+
 use crate::helper_integrity::{defaults, secure_with};
 use crate::image_advance::advance_job;
 use crate::image_boundary::check_image_boundary;
@@ -20,7 +22,6 @@ mod pinned;
 
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
-use crate::release::HOSTED_RUNNER;
 use crate::release_steps::revoke_app_token;
 use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
@@ -64,12 +65,13 @@ pub struct ImageWorkflow<'a> {
     pub sources: Vec<Step>,
     pub mbx: ImageMbx,
     pub skip_draft_pull_requests: bool,
+    pub runners: ReleaseRunners,
 }
 
 impl ImageWorkflow<'_> {
     pub(crate) fn control_runner(&self) -> String {
         self.control_runner
-            .map_or_else(|| HOSTED_RUNNER.to_owned(), ToString::to_string)
+            .map_or_else(|| self.runners.hosted().to_owned(), ToString::to_string)
     }
 
     pub(crate) fn publish_runner(&self, build: &ImageBuild<'_>) -> String {
@@ -200,7 +202,19 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
 pub fn render_image(
     workflow: &ImageWorkflow<'_>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    let jobs = image_jobs(workflow);
+    render_image_with_mise(workflow, None)
+}
+
+pub fn render_image_with_mise(
+    workflow: &ImageWorkflow<'_>,
+    mise: Option<&crate::MiseBinary>,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let mut jobs = image_jobs(workflow);
+    if let Some(binary) = mise {
+        for job in &mut jobs {
+            crate::mise_digest::select_for_job(job, binary);
+        }
+    }
     let boundary = check_image_boundary(&jobs);
     if !boundary.is_empty() {
         return Err(boundary);

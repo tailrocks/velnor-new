@@ -1,0 +1,14 @@
+schema = 1
+bot_app = "acme-tap-bot"
+
+[[formula]]
+name = "widget"
+source = "acme/widget"
+signer = ".github/workflows/release.yml"
+tag = "v{{ version }}"
+
+[formula.platforms]
+linux-x64 = "widget-x86_64-unknown-linux-musl.tar.gz"
+linux-arm64 = "widget-aarch64-unknown-linux-musl.tar.gz"
+macos-arm64 = "widget-aarch64-apple-darwin.tar.gz"
+macos-x64 = "widget-x86_64-apple-darwin.tar.gz"
