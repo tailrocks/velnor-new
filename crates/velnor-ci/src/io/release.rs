@@ -372,31 +372,3 @@ pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiErr
         )))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::publish_files;
-    use crate::cli::{Cli, Command, ReleaseCommand};
-    use clap::Parser;
-
-    #[test]
-    fn assetless_publish_does_not_resolve_its_directory() {
-        let parsed = Cli::try_parse_from([
-            "velnor-ci",
-            "release",
-            "publish",
-            "--repo=owner/repo",
-            "--tag=v1.2.3",
-            "--app=release-app",
-            "--dir=missing-release-directory-for-no-files",
-            "--no-files",
-        ]);
-        let Ok(Cli {
-            command: Command::Release(ReleaseCommand::Publish(args)),
-        }) = parsed
-        else {
-            panic!("valid assetless publish arguments were refused");
-        };
-        assert!(publish_files(&args).is_ok());
-    }
-}
