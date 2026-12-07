@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::resolve_wire::zip_of;
 use crate::verdict_world::{
-    BASE, HEAD, PLAN, World, checkout, jobs, jobs_on, json_body, path, recorded, tree,
+    BASE, HEAD, PLAN, World, checkout, jobs, jobs_on, json_body, path, recorded,
 };
 
 const RUN_URL: &str = "https://github.com/tailrocks/velnor-new/actions/runs/100";
@@ -30,8 +30,18 @@ fn artifact_zip(world: &mut World, bytes: Vec<u8>) {
         .insert(path("/actions/artifacts/5000/zip"), bytes);
 }
 
+fn recorded_with(world: &mut World, field: &str, value: Value) {
+    let mut verdict: Value = serde_json::from_str(&recorded(&world.checkout, PLAN))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    verdict[field] = value;
+    artifact_zip(
+        world,
+        zip_of("verdict.json", verdict.to_string().as_bytes()),
+    );
+}
+
 #[test]
-fn a_green_pull_request_run_of_the_same_tree_and_plan_is_reused() {
+fn a_green_pull_request_run_with_equal_bound_inputs_is_reused() {
     let result = World::new().run();
     assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
     assert_eq!(result.outputs["reuse_run"], RUN_URL);
@@ -169,15 +179,8 @@ fn a_verdict_that_is_missing_or_unreadable_is_refused() {
     artifact_zip(&mut garbage, zip_of("verdict.json", b"not json"));
     refused(&garbage, "the run has no usable velnor-verdict");
     let mut other_format = World::new();
-    let format_one = format!(
-        r#"{{"format":1,"attempt":1,"tree":"{}","plan":{PLAN}}}"#,
-        tree(&other_format.checkout)
-    );
-    artifact_zip(
-        &mut other_format,
-        zip_of("verdict.json", format_one.as_bytes()),
-    );
-    refused(&other_format, "format 1 is not 2");
+    recorded_with(&mut other_format, "format", json!(1));
+    refused(&other_format, "format 1 is not 3");
 }
 
 #[test]
@@ -189,6 +192,35 @@ fn a_verdict_of_another_tree_is_refused() {
         zip_of("verdict.json", recorded(&elsewhere, PLAN).as_bytes()),
     );
     refused(&world, "the verdict is for another tree");
+}
+
+#[test]
+fn every_bound_execution_input_must_match() {
+    for (field, reason, value) in [
+        ("workflow_sha256", "workflow_sha256", json!("a".repeat(64))),
+        ("helper_version", "helper_version", json!("0.0.0")),
+        ("config_digest", "config_digest", json!("b".repeat(64))),
+    ] {
+        let mut world = World::new();
+        recorded_with(&mut world, field, value);
+        refused(&world, reason);
+    }
+}
+
+#[test]
+fn a_format_two_verdict_is_refused() {
+    let mut world = World::new();
+    let legacy = json!({
+        "format": 2,
+        "attempt": 1,
+        "tree": crate::verdict_world::tree(&world.checkout),
+        "plan": serde_json::from_str::<Value>(PLAN).unwrap_or_default()
+    });
+    artifact_zip(
+        &mut world,
+        zip_of("verdict.json", legacy.to_string().as_bytes()),
+    );
+    refused(&world, "format 2 is not 3");
 }
 
 #[test]
@@ -276,8 +308,9 @@ fn a_jobs_listing_without_run_attempt_is_refused() {
 #[test]
 fn a_latest_attempt_of_zero_is_refused_even_for_a_verdict_of_attempt_zero() {
     let mut world = World::new();
-    let verdict = json!({"format": 2, "attempt": 0, "tree": tree(&world.checkout),
-        "plan": serde_json::from_str::<serde_json::Value>(PLAN).unwrap_or_default()});
+    let mut verdict: Value = serde_json::from_str(&recorded(&world.checkout, PLAN))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    verdict["attempt"] = json!(0);
     artifact_zip(
         &mut world,
         zip_of("verdict.json", verdict.to_string().as_bytes()),
@@ -335,10 +368,16 @@ fn record_writes_the_attempt_tree_and_plan_and_is_repeatable() {
     assert_eq!(first, again);
     let parsed: serde_json::Value =
         serde_json::from_str(&first).unwrap_or_else(|e| unreachable!("{e}"));
-    assert_eq!(parsed["format"], 2);
+    assert_eq!(parsed["format"], 3);
     assert_eq!(parsed["attempt"], 1);
     assert_eq!(parsed["tree"], crate::verdict_world::tree(&world.checkout));
     assert_eq!(parsed["plan"]["rust_root_mode"], "some");
+    assert_eq!(parsed["workflow_sha256"].as_str().map(str::len), Some(64));
+    assert_eq!(
+        parsed["helper_version"].as_str(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(parsed["config_digest"].as_str().map(str::len), Some(64));
     assert!(parsed.get("runner").is_none());
     let temp = world.checkout.root().join("runner-temp/velnor-verdict");
     let files: Vec<_> = std::fs::read_dir(&temp)

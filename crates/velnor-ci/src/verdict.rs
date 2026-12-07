@@ -9,7 +9,7 @@ use velnor_model::REUSE_RUN_MAX_BYTES;
 
 use crate::error::CiError;
 
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 pub const ARTIFACT_NAME: &str = "velnor-verdict";
 pub const FILE_NAME: &str = "verdict.json";
 
@@ -20,16 +20,29 @@ pub struct VerdictMatch {
     pub attempt: u32,
     pub tree: String,
     pub plan: BTreeMap<String, String>,
+    pub workflow_sha256: String,
+    pub helper_version: String,
+    pub config_digest: String,
 }
 
 impl VerdictMatch {
     #[must_use]
-    pub fn new(attempt: u32, tree: String, plan: BTreeMap<String, String>) -> Self {
+    pub fn new(
+        attempt: u32,
+        tree: String,
+        plan: BTreeMap<String, String>,
+        workflow_sha256: String,
+        helper_version: String,
+        config_digest: String,
+    ) -> Self {
         Self {
             format: FORMAT,
             attempt,
             tree,
             plan,
+            workflow_sha256,
+            helper_version,
+            config_digest,
         }
     }
 
@@ -42,12 +55,15 @@ impl VerdictMatch {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
-        let parsed: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if parsed.format == FORMAT {
-            Ok(parsed)
-        } else {
-            Err(format!("format {} is not {FORMAT}", parsed.format))
+        #[derive(Deserialize)]
+        struct Header {
+            format: u32,
         }
+        let header: Header = serde_json::from_str(text).map_err(|error| error.to_string())?;
+        if header.format != FORMAT {
+            return Err(format!("format {} is not {FORMAT}", header.format));
+        }
+        serde_json::from_str(text).map_err(|error| error.to_string())
     }
 
     pub fn text(&self) -> Result<String, CiError> {
@@ -110,6 +126,9 @@ pub enum Refusal {
     OtherAttempt { recorded: u32, latest: u32 },
     OtherTree,
     OtherPlan,
+    OtherWorkflow,
+    OtherHelperVersion,
+    OtherConfigDigest,
     NoAttempt,
     RunUrlTooLong,
     AmbiguousJob(String),
@@ -144,6 +163,9 @@ impl fmt::Display for Refusal {
             ),
             Self::OtherTree => f.write_str("the verdict is for another tree"),
             Self::OtherPlan => f.write_str("the verdict is for another plan"),
+            Self::OtherWorkflow => f.write_str("the verdict has a different workflow_sha256"),
+            Self::OtherHelperVersion => f.write_str("the verdict has a different helper_version"),
+            Self::OtherConfigDigest => f.write_str("the verdict has a different config_digest"),
             Self::NoAttempt => f.write_str("the run's jobs report no run attempt"),
             Self::RunUrlTooLong => f.write_str("the run URL is longer than the output allows"),
             Self::AmbiguousJob(job) => write!(
@@ -238,6 +260,15 @@ pub fn decide(
     }
     if recorded.plan != own.plan {
         return Err(Refusal::OtherPlan);
+    }
+    if recorded.workflow_sha256 != own.workflow_sha256 {
+        return Err(Refusal::OtherWorkflow);
+    }
+    if recorded.helper_version != own.helper_version {
+        return Err(Refusal::OtherHelperVersion);
+    }
+    if recorded.config_digest != own.config_digest {
+        return Err(Refusal::OtherConfigDigest);
     }
     if run.url.len() > REUSE_RUN_MAX_BYTES {
         return Err(Refusal::RunUrlTooLong);

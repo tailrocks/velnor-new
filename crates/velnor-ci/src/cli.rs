@@ -1,9 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::PathBuf;
-
-use clap::{Args, Parser, Subcommand};
+use clap::{Parser, Subcommand};
 
 mod app_token;
 mod fetch_reports;
@@ -14,6 +12,7 @@ pub use crate::cli_inputs::{
 mod gate;
 mod report;
 mod resolve_qualification;
+mod standalone_args;
 pub use app_token::AppTokenArgs;
 pub use fetch_reports::FetchReportsArgs;
 mod write_request;
@@ -33,6 +32,10 @@ pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCom
 pub use gate::GateArgs;
 pub use report::ReportArgs;
 pub use resolve_qualification::ResolveQualificationArgs;
+pub use standalone_args::{
+    ArtifactsStageArgs, CheckTagArgs, FetchArgs, FetchAssetsArgs, RunArgs, SourcesFetchArgs,
+    TimingsArgs,
+};
 pub use write_request::WriteRequestArgs;
 
 #[derive(Debug, Parser)]
@@ -216,11 +219,29 @@ pub enum Command {
 #[derive(Debug, Subcommand)]
 pub enum VerdictCommand {
     #[command(
-        about = "On a pull_request run, write $RUNNER_TEMP/velnor-verdict/verdict.json for the artifact velnor-verdict: GITHUB_RUN_ATTEMPT, the checkout's HEAD^{tree}, and the plan outputs of the run (PLAN_JSON, a JSON object of strings). The file is written to a temporary path and renamed into place"
+        about = "On a pull_request run, write $RUNNER_TEMP/velnor-verdict/verdict.json \
+                 for the artifact velnor-verdict: format 3 records GITHUB_RUN_ATTEMPT, the \
+                 checkout's HEAD^{tree}, PLAN_JSON, the workflow file SHA-256, this helper's \
+                 version and a digest of the workflow and Cargo/Rust environment settings. The \
+                 file is written to a temporary path and renamed into place"
     )]
     Record,
     #[command(
-        about = "On a merge_group run, write the step outputs reuse, reuse_run and reused to $GITHUB_OUTPUT. reuse=true only when the queue entry's pull request (VELNOR_MERGE_GROUP_HEAD_REF) is from this repository, its head commit is not behind VELNOR_MERGE_GROUP_BASE_SHA and has this checkout's tree, the branch the queue entry targets has an active non_fast_forward rule, a pull_request run of this workflow on that head passed the job named by VELNOR_REQUIRED_CHECK, and that run's velnor-verdict artifact names the run's latest attempt, this tree, and these plan outputs (PLAN_JSON). reused lists, space-delimited, the ids of VELNOR_REUSABLE (a JSON list of id, job and optional step) whose job, or step of that job, concluded success in that run, unless that run's job has more than one step of that name, which refuses the reuse. Fails safe: every error or refusal writes reuse=false and exits 0, printing the first reason. Reads GITHUB_TOKEN, which needs actions: read, contents: read and pull-requests: read"
+        about = "On a merge_group run, write the step outputs reuse, reuse_run and reused to \
+                 $GITHUB_OUTPUT. reuse=true only when the queue entry's pull request \
+                 (VELNOR_MERGE_GROUP_HEAD_REF) is from this repository, its head commit is not \
+                 behind VELNOR_MERGE_GROUP_BASE_SHA and has this checkout's tree, the branch the \
+                 queue entry targets has an active non_fast_forward rule, a pull_request run of \
+                 this workflow on that head passed the job named by VELNOR_REQUIRED_CHECK, and \
+                 that run's format-3 velnor-verdict artifact names the run's latest attempt, this \
+                 tree, these plan outputs (PLAN_JSON), this workflow file digest, the helper \
+                 version and the digest of its Cargo/Rust environment. reused lists, \
+                 space-delimited, the ids of \
+                 VELNOR_REUSABLE (a JSON list of id, job and optional step) whose job, or step of \
+                 that job, concluded success in that run, unless that run's job has more than one \
+                 step of that name, which refuses the reuse. Fails safe: every error or refusal \
+                 writes reuse=false and exits 0, printing the first reason. Reads GITHUB_TOKEN, \
+                 which needs actions: read, contents: read and pull-requests: read"
     )]
     Reuse,
     #[command(
@@ -257,130 +278,12 @@ pub enum SourcesCommand {
     Budget(SourcesBudgetArgs),
 }
 
-#[derive(Debug, Args)]
-pub struct SourcesFetchArgs {
-    #[arg(
-        long,
-        required = true,
-        num_args = 1..,
-        value_name = "DIR",
-        help = "Cargo root directories, relative to the working directory or absolute, fetched in the order given"
-    )]
-    pub roots: Vec<PathBuf>,
-}
-
-#[derive(Debug, Args)]
-pub struct FetchArgs {
-    #[arg(
-        long,
-        help = "Run cargo fetch --locked --offline with the guarded git and cargo environment and no token and no revocation, for a job that compiles: registry crates and git dependencies come from $CARGO_HOME, so one that registry/index, registry/cache, registry/src and git/db lack fails closed and nothing is downloaded. Refuses a non-empty VELNOR_PRIVATE_TOKEN"
-    )]
-    pub anonymous: bool,
-    #[arg(
-        long,
-        required_unless_present = "manifests_env",
-        conflicts_with = "manifests_env",
-        help = "Cargo manifest to fetch; repeat for each Cargo root"
-    )]
-    pub manifest_path: Vec<PathBuf>,
-    #[arg(
-        long,
-        help = "Environment variable containing JSON [[hex manifest path, fetch]] pairs; a pair whose fetch is false is left out"
-    )]
-    pub manifests_env: Option<String>,
-    #[arg(
-        long,
-        hide = true,
-        help = "An extra absolute directory whose programs and CARGO_HOME count as installed by the runner"
-    )]
-    pub trusted_dir: Vec<PathBuf>,
-    #[arg(
-        long,
-        hide = true,
-        help = "An absolute home directory used in place of the runner account's own"
-    )]
-    pub home: Option<PathBuf>,
-    #[arg(
-        long,
-        hide = true,
-        requires = "trusted_dir",
-        help = "Never look for the sealed runner toolchain under /opt/rust; find cargo only through --trusted-dir and the runner's own tool directories, as on a runner without one"
-    )]
-    pub no_fixed_toolchain: bool,
-}
-
-#[derive(Debug, Args)]
-pub struct FetchAssetsArgs {
-    #[arg(
-        long,
-        required = true,
-        help = "owner/name,tag,asset,sha256,dest of one release asset; repeat for each asset"
-    )]
-    pub asset: Vec<String>,
-}
-
 #[derive(Debug, Subcommand)]
 pub enum ArtifactsCommand {
     #[command(
         about = "Run in the workspace (GITHUB_WORKSPACE, else the current directory) right before an actions/upload-artifact step, which follows symbolic links and so can publish files from outside the workspace, and which reads the workspace later than this step runs. Walks each --path without following links, copies only the regular files that the path selects into a fresh --into directory (any earlier content is removed) with their paths relative to the workspace, and the upload then publishes only that directory. Symbolic links, devices, sockets and pipes are skipped, as is every file whose path has a part that looks like a secret (a .env file, a key, a token, a password, credentials) and, without a warning, every hidden file, printing one ::warning:: per skipped entry, so nothing that changes in the workspace after this step can change what is uploaded; a path that does not exist selects nothing, and an --into directory that cannot be created or a copy that cannot be written fails the step with exit 1"
     )]
     Stage(ArtifactsStageArgs),
-}
-
-#[derive(Debug, Args)]
-pub struct ArtifactsStageArgs {
-    #[arg(
-        long,
-        required = true,
-        allow_hyphen_values = true,
-        value_name = "DIR",
-        help = "The staging directory, under RUNNER_TEMP; it is emptied first and the upload step names exactly this directory"
-    )]
-    pub into: std::path::PathBuf,
-    #[arg(
-        long = "path",
-        required = true,
-        allow_hyphen_values = true,
-        value_name = "PATH",
-        value_parser = clap::builder::NonEmptyStringValueParser::new(),
-        help = "A repository path or glob that the upload names, relative to the workspace; repeat for each path"
-    )]
-    pub paths: Vec<String>,
-}
-
-#[derive(Debug, Args)]
-pub struct RunArgs {
-    #[arg(
-        long,
-        num_args = 0..=1,
-        require_equals = true,
-        default_missing_value = "true",
-        default_value = "false",
-        value_parser = clap::value_parser!(bool),
-        value_name = "BOOL",
-        help = "Exit 1 when the command succeeds but its output reports no doctest ran; --require-doctests=false turns the check off"
-    )]
-    pub require_doctests: bool,
-    #[arg(
-        last = true,
-        required = true,
-        num_args = 1..,
-        value_name = "COMMAND",
-        help = "The command and its arguments, after --"
-    )]
-    pub command: Vec<String>,
-}
-
-#[derive(Debug, Args)]
-pub struct TimingsArgs {
-    #[arg(long, help = "Repository as owner/name")]
-    pub repo: String,
-}
-
-#[derive(Debug, Args)]
-pub struct CheckTagArgs {
-    #[arg(help = "The release tag")]
-    pub tag: String,
 }
 
 pub use crate::cli_release::{

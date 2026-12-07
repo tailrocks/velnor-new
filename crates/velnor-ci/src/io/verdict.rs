@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
@@ -12,6 +13,8 @@ use super::{EVENT_VARIABLE, api_url, append_outputs, http, read_limited};
 use crate::cli::VerdictCommand;
 use crate::error::CiError;
 use crate::github::Repo;
+use crate::image_candidate::hashing::sha256_hex;
+use crate::merge_group::workflow_file;
 use crate::verdict::{ARTIFACT_NAME, FILE_NAME, Reusable, VerdictMatch};
 use crate::verdict_gather::{Artifacts, Context, evaluate};
 
@@ -32,6 +35,43 @@ fn required(name: &str) -> Result<String, CiError> {
         .ok_or_else(|| CiError::new(format!("{name} is not set")))
 }
 
+fn workflow_sha256() -> Result<String, CiError> {
+    let repository = required("GITHUB_REPOSITORY")?;
+    let workflow_ref = required("GITHUB_WORKFLOW_REF")?;
+    let file = workflow_file(&repository, &workflow_ref).ok_or_else(|| {
+        CiError::new("GITHUB_WORKFLOW_REF does not name a workflow of this repository")
+    })?;
+    let path = PathBuf::from(".github/workflows").join(file);
+    let bytes = fs::read(&path)
+        .map_err(|error| CiError::new(format!("cannot read {}: {error}", path.display())))?;
+    Ok(sha256_hex(&bytes))
+}
+
+fn config_digest(workflow_sha256: &str) -> Result<String, CiError> {
+    let mut manifest = BTreeMap::from([("workflow_sha256".to_owned(), workflow_sha256.to_owned())]);
+    for (key, value) in std::env::vars_os() {
+        let recognized = {
+            let name = key.to_string_lossy();
+            name.starts_with("CARGO_") || name.starts_with("RUST")
+        };
+        if recognized {
+            let key_text = key
+                .into_string()
+                .map_err(|_| CiError::new("Cargo/Rust setting name is not valid Unicode"))?;
+            let value = value.into_string().map_err(|_| {
+                CiError::new(format!(
+                    "Cargo/Rust setting {key_text} is not valid Unicode"
+                ))
+            })?;
+            manifest.insert(format!("env:{key_text}"), value);
+        }
+    }
+    let bytes = serde_json::to_vec(&manifest).map_err(|error| {
+        CiError::new(format!("cannot encode the configuration manifest: {error}"))
+    })?;
+    Ok(sha256_hex(&bytes))
+}
+
 fn own() -> Result<VerdictMatch, CiError> {
     let output = Command::new("git")
         .args(["rev-parse", "--verify", "HEAD^{tree}"])
@@ -46,10 +86,15 @@ fn own() -> Result<VerdictMatch, CiError> {
     let attempt = required("GITHUB_RUN_ATTEMPT")?
         .parse()
         .map_err(|e| CiError::new(format!("GITHUB_RUN_ATTEMPT is not a number: {e}")))?;
+    let workflow_sha256 = workflow_sha256()?;
+    let config_digest = config_digest(&workflow_sha256)?;
     Ok(VerdictMatch::new(
         attempt,
         String::from_utf8_lossy(&output.stdout).trim().to_owned(),
         VerdictMatch::parse_plan(&required("PLAN_JSON")?)?,
+        workflow_sha256,
+        env!("CARGO_PKG_VERSION").to_owned(),
+        config_digest,
     ))
 }
 
