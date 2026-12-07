@@ -10,11 +10,11 @@ mod runner;
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, ImageConfig, ImageHost, ImageOpenssl, MbxStore, MisePlatform, RepoFacts,
-    RepoPath, RepoView, RepositoryIdentity, RustRoot,
+    HelperRelease, ImageConfig, ImageHost, ImageOpenssl, MbxStore, MiseBinary, MisePlatform,
+    RepoFacts, RepoPath, RepoView, RepositoryIdentity, RustRoot,
 };
 use velnor_render::{
-    IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, MiseBinary, render_image_with_mise,
+    IMAGE_WORKFLOW_PATH, ImageBuild, ImageMbx, ImageWorkflow, render_image_with_mise,
 };
 
 use crate::{GenerateError, ImageError};

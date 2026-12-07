@@ -27,7 +27,7 @@ const GROUP: &str = "${{ inputs.formula && format('update-formula-formula-{0}', 
 pub fn render_homebrew(
     _config: &HomebrewConfig,
     helper: &HelperRelease,
-    mise: Option<&crate::MiseBinary>,
+    mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let job = crate::mise_digest::pin_to_runner_platform(update_job(helper), Some(helper), mise);
     let rendered = RenderedWorkflow { jobs: vec![job] };

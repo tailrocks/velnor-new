@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{RepoPath, WorkflowPlan, seal};
+use velnor_model::{MiseBinary, RepoPath, WorkflowPlan, seal};
 
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
@@ -13,8 +13,7 @@ use crate::steps::rendered_job;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
 use crate::{
-    GENERATED_HEADER, MiseBinary, RuleViolation, env, helper_integrity, render_workflow,
-    verdict_steps,
+    GENERATED_HEADER, RuleViolation, env, helper_integrity, render_workflow, verdict_steps,
 };
 
 pub(crate) fn document(

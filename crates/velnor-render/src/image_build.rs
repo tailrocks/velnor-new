@@ -84,7 +84,7 @@ fn sources_restores(steps: &[Step]) -> Vec<RenderedStep> {
                 "Restore",
                 key,
                 true,
-                crate::steps::MISE_VERSION,
+                velnor_model::MISE_VERSION,
             )),
             _ => None,
         })
