@@ -31,6 +31,26 @@ fn cli_a_symlinked_config_blob_is_refused() {
 }
 
 #[test]
+fn cli_a_gitlink_at_the_base_config_path_is_refused() {
+    let world = World::taskrock();
+    let harness = Harness::new("gitlink-config", &[&world]);
+    let scene = Scene::merged_over(
+        "gitlink-config",
+        &base_files(Some(&older())),
+        |repo| gitlink(repo, CONFIG_PATH),
+        |repo| repo.write(FORMULA, &newer()),
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(
+        text(&output).contains(&format!("{CONFIG_PATH} has unsupported Git mode 160000 base")),
+        "{}",
+        text(&output)
+    );
+    harness.nothing_written();
+}
+
+#[test]
 fn cli_a_base_formula_symlink_is_refused() {
     let world = World::taskrock();
     let harness = Harness::new("symlinked-base-formula", &[&world]);
@@ -52,6 +72,25 @@ fn cli_a_base_formula_symlink_is_refused() {
         text(&output)
     );
     harness.nothing_written();
+}
+
+#[test]
+fn cli_accepts_an_executable_base_config_as_a_regular_file() {
+    let world = World::taskrock();
+    let harness = Harness::new("executable-config", &[&world]);
+    let scene = Scene::merged_over(
+        "executable-config",
+        &base_files(Some(&older())),
+        |repo| repo.make_executable(CONFIG_PATH),
+        |repo| repo.write(FORMULA, &newer()),
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "taskrock: verified 0.4.1\n"
+    );
+    assert!(harness.outputs().contains("formula-taskrock=changed\n"));
 }
 
 #[derive(Clone, Copy)]

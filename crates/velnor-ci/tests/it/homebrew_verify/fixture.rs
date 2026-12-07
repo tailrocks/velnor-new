@@ -123,7 +123,11 @@ pub(super) fn gitlink(repo: &Repo, path: &str) {
         .args(["rev-parse", "HEAD"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
-    let sha = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    let sha = if head.status.success() {
+        String::from_utf8_lossy(&head.stdout).trim().to_owned()
+    } else {
+        "0".repeat(40)
+    };
     repo.git(&[
         "update-index",
         "--add",
