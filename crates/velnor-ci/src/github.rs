@@ -50,8 +50,8 @@ impl Repo {
                     && name.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
                     })
-                    && !name.ends_with('.')
-                    && !name.contains("..") =>
+                    && name != "."
+                    && name != ".." =>
             {
                 Ok(Self {
                     owner: owner.to_owned(),

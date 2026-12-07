@@ -7,6 +7,7 @@ use super::Repo;
 fn repository_names_allow_leading_dots_except_dot_segments() {
     assert!(Repo::parse("owner/.github").is_ok());
     assert!(Repo::parse("owner/.github-private").is_ok());
+    assert!(Repo::parse("owner/repo..name").is_ok());
     assert!(Repo::parse("owner/.").is_err());
     assert!(Repo::parse("owner/..").is_err());
 }
