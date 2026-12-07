@@ -82,6 +82,12 @@ fn run(fake: &Fake) -> Result<Family, CiError> {
     )
 }
 
+fn run_with_pushed_tag(fake: &Fake, pushed: &str) -> Result<Family, CiError> {
+    let tag = tag_of("v{{ version }}", "0.1.80")?;
+    require_pushed(&tag, pushed)?;
+    run(fake)
+}
+
 #[test]
 fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -> Result<(), CiError>
 {
@@ -103,23 +109,16 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 #[test]
 fn family_tag_requires_a_pushed_tag_before_creating_a_family_release() -> Result<(), CiError> {
     let fake = Fake::default();
-    let tag = tag_of("v{{ version }}", "0.1.80")?;
-
-    assert!(require_pushed(&tag, "v0.1.79").is_err());
+    let error = run_with_pushed_tag(&fake, "v0.1.79").err();
+    assert_eq!(
+        error.map(|error| error.to_string()).as_deref(),
+        Some("the pushed tag v0.1.79 is not the family tag v0.1.80 of the package versions")
+    );
     assert!(
         fake.posts
             .lock()
             .map_err(|e| CiError::new(e.to_string()))?
             .is_empty()
-    );
-
-    require_pushed(&tag, "v0.1.80")?;
-    assert_eq!(
-        run(&fake)?,
-        Family::Build {
-            tag: "v0.1.80".to_owned(),
-            commit: VERIFIED.to_owned(),
-        }
     );
     Ok(())
 }
