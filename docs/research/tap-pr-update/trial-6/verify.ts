@@ -25,10 +25,11 @@ const OPTIONAL_FILES = new Set(["cleanup-armed.json", "collision-recheck.json", 
 const REQUIRED_FILES = ["lab-before.json", "summary.json", "ids.env", ...Object.values(MEASUREMENT_FILES).flat().filter((name) => !OPTIONAL_FILES.has(name))];
 const KNOWN_FILES = new Set([...REQUIRED_FILES, ...OPTIONAL_FILES]);
 
-const ID_KEYS = ["SETUP_SHA", "RULESET_ID", "FIRST_RUN", "FRESH_RUN", "FRESH_PR", "FRESH_HEAD", "FRESH_MERGE", "RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "OWNED_RUN_STALE", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"];
-const PASS_ID_KEYS = ID_KEYS.filter((key) => key !== "OWNED_RUN_STALE");
+const ID_KEYS = ["SETUP_SHA", "RULESET_ID", "FIRST_RUN", "FRESH_RUN", "FRESH_PR", "FRESH_HEAD", "FRESH_MERGE", "RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"];
+const PASS_ID_KEYS = ID_KEYS;
 const PULL_REQUEST_KEYS = ["FRESH_PR", "RERUN_PR", "STRICT_A_PR", "STRICT_B_PR", "OWNED_PR", "NEG_PR"];
 const DISPATCH_LABELS = ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-open", "strict-b-open", "strict-a-merge", "strict-b-merge", "owned-1", "owned-2", "owned-3", "owned-neg", "direct-control"];
+const ID_DISPATCHES: Record<string, string> = { FIRST_RUN: "fresh", FRESH_RUN: "fresh", FRESH_PR: "fresh", RERUN_PR: "rerun-a", RERUN_RUN_C: "rerun-c", STRICT_A_PR: "strict-a-open", STRICT_A_RUN: "strict-a-open", STRICT_B_PR: "strict-b-open", STRICT_B_RUN: "strict-b-open", OWNED_PR: "owned-1", NEG_PR: "owned-neg", DIRECT_RUN: "direct-control" };
 const NEGATIVE_PREDICATES = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_head_is_pushed_commit", "neg_base_not_drifted", "neg_based_on_tip", "neg_admin_merged", "neg_merged_by_owner"];
 
 export const REQUIRED_PREDICATES: Record<string, string[]> = {
@@ -140,8 +141,149 @@ function dispatchProblems(file: Evidence): string[] {
   const labels = arr(observed.dispatches).map((entry) => str(obj(entry).label));
   const problems: string[] = [];
   if (first.http_status !== 200 || first.accepted !== true || typeof obj(first.body).workflow_run_id !== "number" || typeof obj(first.body).run_url !== "string" || typeof obj(first.body).html_url !== "string") problems.push("dispatch.json does not show the first dispatch accepted with HTTP 200, workflow_run_id, run_url and html_url");
-  if (!same(labels, DISPATCH_LABELS)) problems.push("dispatch.json does not list every planned dispatch once, in order");
+  if (labels.some((label, index) => label !== DISPATCH_LABELS[index]) || labels.length > DISPATCH_LABELS.length) problems.push("dispatch.json does not list the reached dispatches once, in order");
   return problems;
+}
+
+function commandJson(file: Evidence | undefined, tag: string): Obj | null {
+  const command = arr(file?.observed?.commands).map(obj).find((entry) => entry.tag === tag);
+  if (command === undefined || typeof command.stdout !== "string") return null;
+  try {
+    return obj(JSON.parse(command.stdout) as Json);
+  } catch {
+    return null;
+  }
+}
+
+function commandRecord(file: Evidence | undefined, label: string): Obj | null {
+  const command = arr(file?.observed?.commands).map(obj).find((entry) => entry.tag === `dispatch.${label}.log`);
+  if (typeof command?.stdout !== "string") return null;
+  for (const line of command.stdout.split(/\r?\n/)) {
+    const match = /Z RECORD (\{.*\})\s*$/.exec(line);
+    if (match === null) continue;
+    try {
+      return obj(JSON.parse(match[1]!) as Json);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function measurementDispatch(file: Evidence | undefined, key: string): Obj | null {
+  const value = obj(file?.observed?.[key]);
+  return Object.keys(value).length === 0 ? null : value;
+}
+
+function idProblems(files: Record<string, Evidence>, ids: Record<string, string>, verdict: "PASS" | "FAIL", firstFailed: number | undefined): string[] {
+  const problems: string[] = [];
+  const dispatchFile = files["dispatch.json"];
+  const entries = arr(dispatchFile?.observed?.dispatches).map(obj);
+  const byLabel = new Map(entries.map((entry) => [str(entry.label), entry]));
+  const reachedCount = verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : firstFailed === 2 ? DISPATCH_LABELS.length : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  const measurementDispatches: Record<string, Obj | null> = {
+    FIRST_RUN: measurementDispatch(files["fresh.json"], "dispatch"),
+    FRESH_RUN: measurementDispatch(files["fresh.json"], "dispatch"),
+    FRESH_PR: measurementDispatch(files["fresh.json"], "dispatch"),
+    FRESH_HEAD: measurementDispatch(files["fresh.json"], "dispatch"),
+    RERUN_PR: measurementDispatch(files["rerun.json"], "a"),
+    RERUN_RUN_C: measurementDispatch(files["rerun.json"], "c"),
+    STRICT_A_PR: measurementDispatch(files["strict.json"], "strict_a_open"),
+    STRICT_A_RUN: measurementDispatch(files["strict.json"], "strict_a_open"),
+    STRICT_B_PR: measurementDispatch(files["strict.json"], "strict_b_open"),
+    STRICT_B_RUN: measurementDispatch(files["strict.json"], "strict_b_open"),
+    DIRECT_RUN: measurementDispatch(files["direct.json"], "app"),
+  };
+  const propertyFor: Record<string, "run_id" | "pullRequestNumber" | "resultingHead"> = {
+    FIRST_RUN: "run_id", FRESH_RUN: "run_id", FRESH_PR: "pullRequestNumber", RERUN_PR: "pullRequestNumber", RERUN_RUN_C: "run_id", STRICT_A_PR: "pullRequestNumber", STRICT_A_RUN: "run_id", STRICT_B_PR: "pullRequestNumber", STRICT_B_RUN: "run_id", OWNED_PR: "pullRequestNumber", NEG_PR: "pullRequestNumber", DIRECT_RUN: "run_id",
+  };
+  for (const [key, label] of Object.entries(ID_DISPATCHES)) {
+    const value = ids[key];
+    if (value === undefined) continue;
+    const index = DISPATCH_LABELS.indexOf(label);
+    if (index >= reachedCount) continue;
+    const entry = byLabel.get(label);
+    const prop = propertyFor[key];
+    const dispatchValue = prop === "run_id" ? obj(entry?.run).id : obj(entry?.record)[prop ?? ""];
+    if (entry === undefined || String(dispatchValue) !== value) problems.push(`ids.env ${key} disagrees with dispatch.json ${label}`);
+    const measured = measurementDispatches[key];
+    const measuredValue = prop === "run_id" ? measured?.run_id : obj(measured?.record)[prop ?? ""];
+    if (measured !== null && measured !== undefined && String(measuredValue) !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
+  }
+  const recordGroups: Record<string, string[]> = {
+    FRESH_PR: ["fresh"],
+    RERUN_PR: ["rerun-a", "rerun-b", "rerun-c"],
+    STRICT_A_PR: ["strict-a-open", "strict-a-merge"],
+    STRICT_B_PR: ["strict-b-open", "strict-b-merge"],
+    OWNED_PR: ["owned-1", "owned-2", "owned-3"],
+    NEG_PR: ["owned-neg"],
+  };
+  for (const [key, labels] of Object.entries(recordGroups)) {
+    const value = ids[key];
+    if (value === undefined) continue;
+    for (const label of labels) {
+      if (DISPATCH_LABELS.indexOf(label) >= reachedCount) continue;
+      const record = obj(byLabel.get(label)?.record);
+      if (record.pullRequestNumber !== undefined && String(record.pullRequestNumber) !== value) problems.push(`ids.env ${key} disagrees with dispatch.json ${label}`);
+      const measuredRecord = label.startsWith("owned-") ? commandRecord(files["owned.json"], label) : null;
+      if (measuredRecord !== null && measuredRecord.pullRequestNumber !== undefined && String(measuredRecord.pullRequestNumber) !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
+    }
+  }
+  const headBindings: Record<string, { label: string; file: string; tag: string; path: string }> = {
+    FRESH_HEAD: { label: "fresh", file: "fresh.json", tag: "fresh.pr", path: "head" },
+    NEG_HEAD: { label: "owned-neg", file: "owned.json", tag: "neg.created", path: "head" },
+    STRICT_B_HEAD_NEW: { label: "strict-b-merge", file: "strict.json", tag: "strict-b.pr", path: "head" },
+  };
+  for (const [key, binding] of Object.entries(headBindings)) {
+    const value = ids[key];
+    if (value === undefined) continue;
+    const index = DISPATCH_LABELS.indexOf(binding.label);
+    if (index >= reachedCount) continue;
+    const entry = byLabel.get(binding.label);
+    const dispatchHead = obj(entry?.record).resultingHead;
+    if (entry === undefined || dispatchHead !== value) problems.push(`ids.env ${key} disagrees with dispatch.json ${binding.label}`);
+    const measured = commandJson(files[binding.file], binding.tag);
+    if (measured === null || obj(measured[binding.path]).sha !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
+    if (key === "NEG_HEAD") {
+      const record = commandRecord(files["owned.json"], "owned-neg");
+      if (record !== null && record.resultingHead !== value) problems.push("ids.env NEG_HEAD disagrees with its measurement evidence");
+    }
+  }
+  const mergeBindings: Record<string, { file: string; tag: string }> = {
+    FRESH_MERGE: { file: "fresh.json", tag: "fresh.pr" },
+    STRICT_A_MERGE: { file: "strict.json", tag: "strict-a.pr" },
+  };
+  for (const [key, binding] of Object.entries(mergeBindings)) {
+    const value = ids[key];
+    if (value === undefined) continue;
+    const command = commandJson(files[binding.file], binding.tag);
+    if (command === null || command.merge_commit_sha !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
+  }
+  return problems;
+}
+
+function failureCause(name: string, file: Evidence): string | undefined {
+  const predicate = falsePredicates(file)[0];
+  if (predicate !== undefined) return predicate;
+  const observed = file.observed ?? {};
+  const reason = arr(observed.reasons).map(str).find((entry) => entry !== "");
+  if (reason !== undefined) return reason;
+  const expired = arr(observed.waits).map(obj).find((wait) => wait.outcome !== "satisfied");
+  if (expired !== undefined) return str(expired.name) || file.reason;
+  if (arr(observed.expired_dispatch_waits).length > 0) return str(observed.expired_dispatch_waits[0]) || file.reason;
+  const failedDispatch = arr(observed.dispatches).map(obj).find((entry) => entry.accepted !== true);
+  if (failedDispatch !== undefined) return str(failedDispatch.label) || file.reason;
+  if ((name === "cleanup.json" || name === "cleanup-armed.json") && !cleanupOk(observed)) return file.reason;
+  return file.reason || undefined;
+}
+
+function dispatchPrefixProblems(files: Record<string, Evidence>, verdict: "PASS" | "FAIL", firstFailed: number | undefined): string[] {
+  const file = files["dispatch.json"];
+  if (file === undefined || file.status === "not_run") return [];
+  const labels = arr(file.observed?.dispatches).map((entry) => str(obj(entry).label));
+  const count = verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : firstFailed === 2 ? DISPATCH_LABELS.length : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  if (!same(labels, DISPATCH_LABELS.slice(0, count))) return [verdict === "PASS" ? "dispatch.json does not list every planned dispatch once, in order" : `dispatch.json does not list exactly the dispatch prefix through measurement ${String(firstFailed)}`];
+  return [];
 }
 
 function passProblems(name: string, file: Evidence): string[] {
@@ -159,7 +301,6 @@ function passProblems(name: string, file: Evidence): string[] {
   if (name === "lab-before.json" && !LAB_PROJECTION_KEYS.every((key) => Object.hasOwn(observed, key))) problems.push("lab-before.json does not hold the lab projection");
   if (name === "preflight.json") problems.push(...preflightProblems(file));
   if (name === "collision-recheck.json") problems.push(...recheckProblems(file));
-  if (name === "dispatch.json") problems.push(...dispatchProblems(file));
   return problems;
 }
 
@@ -263,30 +404,32 @@ export function verifyTrial(texts: Record<string, string>, result: string): Veri
   if (problems.length > 0) return { ok: false, problems };
 
   const statuses = Object.fromEntries(Object.keys(MEASUREMENT_NAMES).map((number) => [Number(number), statusOf(Number(number), files)])) as Record<number, Status>;
+  const verdict = Object.values(statuses).every((status) => status === "pass") ? "PASS" : "FAIL";
+  const firstFailed = Object.keys(MEASUREMENT_NAMES).map(Number).find((number) => statuses[number] === "fail");
   const wrote = files["ruleset.json"]!.status !== "not_run";
   problems.push(...armingProblems(files), ...sequenceProblems(files, statuses, wrote), ...summaryProblems(summary, statuses));
   for (const [name, file] of Object.entries(files)) {
     if (file.status === "pass") problems.push(...passProblems(name, file));
     if (file.status === "fail" && !unmet(name, file)) problems.push(`${name} is fail although its evidence records no unmet predicate, wait or prerequisite`);
   }
+  if (files["dispatch.json"] !== undefined && files["dispatch.json"]!.status !== "not_run") problems.push(...dispatchProblems(files["dispatch.json"]!));
+  problems.push(...dispatchPrefixProblems(files, verdict, firstFailed), ...idProblems(files, ids, verdict, firstFailed));
   if (files["lab-before.json"]?.status !== "pass") problems.push("lab-before.json is not a pass: the lab before the trial was not recorded");
   if (ids.SETUP_SHA !== SETUP_SHA) problems.push("ids.env does not name the setup commit of the plan");
   if (wrote) problems.push(...cleanupProblems(files, ids));
   else problems.push(...unchangedProblems(files), ...(Object.keys(ids).length > 1 ? ["ids.env names a resource although no write to the lab was made"] : []));
 
-  const verdict = Object.values(statuses).every((status) => status === "pass") ? "PASS" : "FAIL";
   const verdicts = result.split(/\r?\n/).filter((line) => line.startsWith("Verdict:"));
   if (verdicts.length !== 1 || verdicts[0] !== `Verdict: ${verdict}`) problems.push(`result.md does not carry exactly one line Verdict: ${verdict}`);
   if (verdict === "PASS") {
     const missing = PASS_ID_KEYS.filter((key) => ids[key] === undefined);
     if (missing.length > 0) problems.push(`ids.env lacks ${missing.join(", ")} for a PASS`);
   } else {
-    const first = Object.keys(MEASUREMENT_NAMES).map(Number).find((number) => statuses[number] === "fail");
-    const evidenceFiles = MEASUREMENT_FILES[first ?? 0] ?? [];
-    const failedPredicate = evidenceFiles.flatMap((name) => files[name] === undefined ? [] : falsePredicates(files[name]!))[0];
-    const expectedLine = `Failed predicate: measurement ${String(first)} (${failedPredicate ?? ""})`;
+    const evidenceFiles = MEASUREMENT_FILES[firstFailed ?? 0] ?? [];
+    const failedCause = evidenceFiles.flatMap((name) => files[name] === undefined ? [] : [failureCause(name, files[name]!)].filter((cause): cause is string => cause !== undefined))[0];
+    const expectedLine = `Failed predicate: measurement ${String(firstFailed)} (${failedCause ?? ""})`;
     const resultLines = result.split(/\r?\n/).filter((line) => line.startsWith("Failed predicate:"));
-    if (failedPredicate === undefined || resultLines.length !== 1 || resultLines[0] !== expectedLine) problems.push(`result.md does not name the failed predicate of measurement ${String(first)}`);
+    if (failedCause === undefined || resultLines.length !== 1 || resultLines[0] !== expectedLine) problems.push(`result.md does not name the failed predicate of measurement ${String(firstFailed)}`);
   }
   return problems.length === 0 ? { ok: true, verdict } : { ok: false, problems };
 }

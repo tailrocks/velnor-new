@@ -79,14 +79,25 @@ function passing(): Fixture {
     "branch-rules.json": pass({ predicates: predicates(REQUIRED_PREDICATES["branch-rules.json"]!) }),
     "dispatch.json": pass({
       first_dispatch: { label: "fresh", http_status: 200, body: { workflow_run_id: 1, run_url: "u", html_url: "h" }, accepted: true },
-      dispatches: ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-open", "strict-b-open", "strict-a-merge", "strict-b-merge", "owned-1", "owned-2", "owned-3", "owned-neg", "direct-control"].map((label) => ({ label, accepted: true, run: { status: "completed", conclusion: "success" }, wait: satisfied, log_wait: satisfied })),
+      dispatches: ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-open", "strict-b-open", "strict-a-merge", "strict-b-merge", "owned-1", "owned-2", "owned-3", "owned-neg", "direct-control"].map((label, index) => {
+        const runIds: Record<string, number> = { fresh: 1, "rerun-c": 3, "strict-a-open": 4, "strict-b-open": 5, "direct-control": 6 };
+        const pullRequests: Record<string, number> = { fresh: 11, "rerun-a": 12, "rerun-b": 12, "rerun-c": 12, "strict-a-open": 13, "strict-a-merge": 13, "strict-b-open": 14, "strict-b-merge": 14, "owned-1": 15, "owned-2": 15, "owned-3": 15, "owned-neg": 16 };
+        const heads: Record<string, string> = { fresh: SHA("1"), "strict-b-merge": SHA("4"), "owned-neg": SHA("5") };
+        return { label, accepted: true, run: { id: runIds[label] ?? index + 20, status: "completed", conclusion: "success" }, record: { pullRequestNumber: pullRequests[label] ?? null, resultingHead: heads[label] ?? SHA("a") }, wait: satisfied, log_wait: satisfied };
+      }),
       predicates: predicates(["measurement_complete"]),
     }),
-    "fresh.json": pass(measured(REQUIRED_PREDICATES["fresh.json"]!)),
-    "rerun.json": pass(measured(REQUIRED_PREDICATES["rerun.json"]!)),
-    "strict.json": pass(measured(REQUIRED_PREDICATES["strict.json"]!)),
-    "owned.json": pass(measured(REQUIRED_PREDICATES["owned.json"]!)),
-    "direct.json": pass(measured(REQUIRED_PREDICATES["direct.json"]!)),
+    "fresh.json": pass({ ...measured(REQUIRED_PREDICATES["fresh.json"]!), dispatch: { run_id: 1, record: { pullRequestNumber: 11, resultingHead: SHA("1") } }, commands: [{ tag: "fresh.pr", stdout: JSON.stringify({ number: 11, head: { sha: SHA("1") }, merge_commit_sha: SHA("2") }) }] }),
+    "rerun.json": pass({ ...measured(REQUIRED_PREDICATES["rerun.json"]!), a: { run_id: 2, record: { pullRequestNumber: 12, resultingHead: SHA("a") } }, c: { run_id: 3, record: { pullRequestNumber: 12, resultingHead: SHA("a") } } }),
+    "strict.json": pass({ ...measured(REQUIRED_PREDICATES["strict.json"]!), strict_a_open: { run_id: 4, record: { pullRequestNumber: 13, resultingHead: SHA("a") } }, strict_b_open: { run_id: 5, record: { pullRequestNumber: 14, resultingHead: SHA("a") } }, commands: [{ tag: "strict-a.pr", stdout: JSON.stringify({ number: 13, head: { sha: SHA("a") }, merge_commit_sha: SHA("3") }) }, { tag: "strict-b.pr", stdout: JSON.stringify({ number: 14, head: { sha: SHA("4") }, merge_commit_sha: SHA("b") }) }] }),
+    "owned.json": pass({ ...measured(REQUIRED_PREDICATES["owned.json"]!), commands: [
+      { tag: "dispatch.owned-1.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
+      { tag: "dispatch.owned-2.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
+      { tag: "dispatch.owned-3.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
+      { tag: "dispatch.owned-neg.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":16,"resultingHead":"${SHA("5")}"}` },
+      { tag: "neg.created", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") } }) },
+    ] }),
+    "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!), app: { run_id: 6 } }),
     "cleanup.json": pass(cleanObserved()),
     "lab-after.json": pass({ projection: projectionOfLab(), projection_before: projectionOfLab(), projections_equal: true }),
   };
@@ -124,6 +135,10 @@ function failingAt(measurement: 3 | 4 | 5 | 6 | 7): Fixture {
   (obj(observed.predicates)[first] as Obj).value = false;
   fixture.files[failedName] = { status: "fail", reason: `predicate failed: ${first}`, observed };
   for (const later of [3, 4, 5, 6, 7].filter((number) => number > measurement)) fixture.files[names[later]!] = { status: "not_run", reason: `Measurement ${measurement} failed; this measurement was not run.`, observed: null };
+  const dispatchCount: Record<number, number> = { 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 };
+  const dispatchObserved = obj(fixture.files["dispatch.json"]!.observed);
+  dispatchObserved.dispatches = (dispatchObserved.dispatches as Json[]).slice(0, dispatchCount[measurement]!);
+  fixture.files["dispatch.json"]!.observed = dispatchObserved;
   const unreached: Record<number, string[]> = { 3: ["RERUN_PR", "RERUN_RUN_C", "STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 4: ["STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW", "OWNED_PR", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 5: ["OWNED_PR", "NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 6: ["NEG_PR", "NEG_HEAD", "DIRECT_RUN"], 7: [] };
   for (const key of unreached[measurement]!) delete fixture.ids[key];
   const created = obj(obj(fixture.files["cleanup.json"]!.observed).created);
@@ -180,6 +195,13 @@ describe("a complete PASS", () => {
     const fixture = passing();
     delete fixture.ids.NEG_HEAD;
     expectRejected(verify(fixture), "ids.env lacks NEG_HEAD");
+  });
+
+  test("a run ID or pull request number that contradicts dispatch and measurement evidence is rejected", () => {
+    expectRejected(verify(passing(), (texts) => { texts["ids.env"] = texts["ids.env"]!.replace("FRESH_RUN=1", "FRESH_RUN=999999"); }), "ids.env FRESH_RUN disagrees with dispatch.json fresh");
+    const fixture = passing();
+    fixture.ids.FRESH_PR = "99";
+    expectRejected(verify(fixture), "ids.env FRESH_PR disagrees with dispatch.json fresh");
   });
 });
 
@@ -292,6 +314,16 @@ describe("a mid-trial FAIL", () => {
     const fixture = failingAt(5);
     fixture.files["owned.json"] = passing().files["owned.json"]!;
     expectRejected(verify(fixture), "measurement 6 ran after measurement 5 stopped the trial");
+  });
+
+  test("requires exactly the dispatch prefix reached through the failed measurement", () => {
+    const missing = failingAt(5);
+    (obj(missing.files["dispatch.json"]!.observed).dispatches as Json[]).pop();
+    expectRejected(verify(missing), "dispatch.json does not list exactly the dispatch prefix through measurement 5");
+    const extra = failingAt(5);
+    const dispatches = obj(extra.files["dispatch.json"]!.observed).dispatches as Json[];
+    dispatches.push((obj(passing().files["dispatch.json"]!.observed).dispatches as Json[])[8]!);
+    expectRejected(verify(extra), "dispatch.json does not list exactly the dispatch prefix through measurement 5");
   });
 
   test("is rejected when a not_run reason names no earlier failed measurement", () => {
@@ -418,10 +450,11 @@ describe("a trial that aborted before any write", () => {
     for (const name of ["preflight.json", "cleanup-armed.json", "collision-recheck.json"]) {
       const entry = JSON.parse(texts[name]!) as Obj;
       const observed = obj(entry.observed as Json);
-      const predicate = Object.entries(obj(observed.predicates)).find(([, value]) => obj(value as Json).value !== true)?.[0];
-      if (predicate !== undefined) return `# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (${predicate})\n`;
+      if (entry.status !== "fail") continue;
+      const reason = (observed.reasons as string[] | undefined)?.[0] ?? String(entry.reason);
+      return `# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (${reason})\n`;
     }
-    throw new Error("aborted evidence has no failed predicate");
+    throw new Error("aborted evidence has no failed prerequisite");
   };
 
   const collision = [endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: SHA("a") } }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
@@ -435,11 +468,7 @@ describe("a trial that aborted before any write", () => {
     const failed = armed && JSON.parse(texts["cleanup-armed.json"]!).status === "fail"
       ? "cleanup-armed.json"
       : JSON.parse(texts["preflight.json"]!).status === "fail" ? "preflight.json" : "collision-recheck.json";
-    const measured = JSON.parse(texts[failed]!) as Obj;
-    const observed = obj(measured.observed as Json);
-    observed.predicates = { [failed === "cleanup-armed.json" ? "armed_cleanup_succeeded" : "collision_check_clear"]: { value: false } };
-    measured.observed = observed;
-    texts[failed] = JSON.stringify(measured);
+    expect((JSON.parse(texts[failed]!) as Obj).status).toBe("fail");
     return texts;
   }
 
@@ -456,6 +485,12 @@ describe("a trial that aborted before any write", () => {
   test("a collision that appeared after the preflight is accepted as a FAIL when the lab is shown unchanged", async () => {
     const texts = await evidence([[tagIs(/^recheck\.refs\.velnor\/formula\/negative-control$/), { stdout: [{ ref: "refs/heads/velnor/formula/negative-control", object: { sha: SHA("a") } }] }]], true);
     expect(verifyTrial(texts, failResult(texts))).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
+  test("a prerequisite FAIL is rejected when result.md names a cause absent from the evidence", async () => {
+    const texts = await evidence([collision]);
+    const result = "# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (synthetic predicate)\n";
+    expectRejected(verifyTrial(texts, result), "does not name the failed predicate of measurement 1");
   });
 
   test("an abort whose lab-after.json shows another lab than lab-before.json is rejected", async () => {
