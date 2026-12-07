@@ -7,7 +7,7 @@ mod selector;
 const PROFILES: [&str; 2] = ["default", "ci"];
 const EFFECTIVE_PROFILES: [&str; 3] = ["default", "ci", "slow"];
 const APPROVED_DEFAULT_TIMEOUTS: &str = r"
-package(=velnor-ci) and test(/^plan_generator_check::/)	-	120s	3	-
+package(=velnor-ci) and test(/^(plan_generator_check|plan_diff_forced_real_tree)::/)	-	120s	3	-
 package(=velnor-ci) and (test(io_restore_cargo::) | test(io_restore_cargo_dirs::) | test(io_restore_cold_cargo::) | test(io_raw_paths::) | test(io_cold_targets::) | test(io_shared_targets::) | test(io_foreign_targets::) | test(io_restored_targets::) | test(io_nested_targets::) | test(io_snapshot_storage::) | test(io_inputs_scope::) | test(io_inputs_batch::) | test(io_inputs_spec::) | test(io_scope_cache::) | test(io_scope_cache_races::) | test(io_scope_cache_paths::)) and not (test(=io_scope_cache::changed_checkout_inputs_or_identity_refuse_scope_reuse) | test(=io_scope_cache::malformed_or_missing_scope_caches_refuse_save_and_remove_the_old_snapshot))	-	60s	1	-
 package(=velnor-ci) and (test(=audit::migration::targets::a_cross_target_created_by_cargo_at_the_source_root_does_not_hide_source_changes) | test(=audit::migration::nextest_discovery_compiles_first_and_executes_the_tests_once) | test(=audit::stale_run::an_input_changed_after_its_run_names_the_input_and_the_stale_unit))	-	60s	1	-
 package(=velnor-ci) and test(audit::build_script_source::)	-	60s	4	-
@@ -33,7 +33,7 @@ package(=velnor-ci) and test(=io::early_list_dir::tests::the_real_probe_is_not_d
 package(=velnor-ci) or package(=velnor-gen) or package(=velnor-model) or package(=velnor-release) or package(=velnor-render) or package(=velnor-rust)	-	60s	1	-
 ";
 const APPROVED_CI_TIMEOUTS: &str = r"
-package(=velnor-ci) and test(/^plan_generator_check::/)	-	120s	3	-
+package(=velnor-ci) and test(/^(plan_generator_check|plan_diff_forced_real_tree)::/)	-	120s	3	-
 package(=velnor-ci) and (test(=audit::migration::targets::a_cross_target_created_by_cargo_at_the_source_root_does_not_hide_source_changes) | test(=audit::migration::nextest_discovery_compiles_first_and_executes_the_tests_once) | test(=audit::stale_run::an_input_changed_after_its_run_names_the_input_and_the_stale_unit))	-	60s	1	-
 package(=velnor-ci) and test(audit::build_script_source::)	-	60s	4	-
 package(=velnor-ci) and test(crates_mirror)	-	60s	4	priority,success-output,threads-required
@@ -65,10 +65,10 @@ const INTEGRATION_FILTER: &str = "package(=velnor-ci) and binary(=it)";
 const INTEGRATION_PLATFORM: &str = "cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))";
 const SLOW_PROFILE_FILTER: &str =
     "test(=audit::bounds::limit_env::a_tree_above_100000_entries_passes_under_the_default_limit)";
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+const NEXTEST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.config/nextest.toml"));
+const CI_TESTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/velnor-ci/tests/it");
 fn overrides(profile: &str) -> Result<Vec<toml::Table>, Box<dyn std::error::Error>> {
-    let text = fs::read_to_string(Path::new(ROOT).join(".config/nextest.toml"))?;
-    overrides_in(&toml::from_str(&text)?, profile)
+    overrides_in(&toml::from_str(NEXTEST)?, profile)
 }
 #[rustfmt::skip]
 fn profile_overrides(config: &toml::Table, profile: &str) -> Result<Vec<toml::Table>, Box<dyn std::error::Error>> {
@@ -198,7 +198,7 @@ fn overrides_in(config: &toml::Table, profile: &str) -> Result<Vec<toml::Table>,
 #[rustfmt::skip]
 fn filter(e: &toml::Table) -> &str { e.get("filter").and_then(toml::Value::as_str).unwrap_or("") }
 fn tests_of(file: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
-    let text = fs::read_to_string(Path::new(ROOT).join("crates/velnor-ci/tests/it").join(file))?;
+    let text = fs::read_to_string(Path::new(CI_TESTS).join(file))?;
     let module = file.trim_end_matches(".rs");
     Ok(text
         .lines()

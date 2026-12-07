@@ -11,7 +11,7 @@ use velnor_model::{
 };
 
 use crate::audit_job::{AuditLocation, audits_per_root};
-use crate::base_cache::{save_steps, saving_run};
+use crate::base_cache::saving_run;
 use crate::lane::Lane;
 use crate::members::{Member, check_alone, lint};
 use crate::plan::{LINT_JOB, RUST_JOB, TEST_JOB, job, step};
@@ -126,10 +126,6 @@ impl RootJobs<'_> {
                 [Some(step), skipped].into_iter().flatten()
             })
             .collect()
-    }
-
-    fn saves(&self, job: &JobId, archive: Option<RepoPath>, sources: bool) -> Vec<Step> {
-        save_steps(self.facts, self.unit, self.lane, job, archive, sources)
     }
 
     fn setup(&self, job: &JobId) -> Vec<Step> {
