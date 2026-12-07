@@ -1,0 +1,231 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::error::Error;
+
+use serde_json::Value;
+use velnor_gen::{GenerateError, expected_files};
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_rust::{CONFIG_PATH, LOCK_PATH};
+
+use crate::facts::TestResult;
+use crate::image_workflow::{edited, image};
+use crate::pipeline::workflow;
+use crate::private_base_caches::GIT_LOCK;
+use crate::private_sources::{HANDOFF_SECTION, SECTION, private_repo};
+use crate::release_fixture::{APP, LOCK, release_view};
+use crate::yaml_tree::document;
+
+const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
+const TRUSTED_PULL_REQUEST: &str = "github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')";
+const BINARY: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
+const PRODUCER: &str = "private-sources";
+
+fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
+    let mut repo = private_repo(roots, config, "0.1.125")?;
+    for root in roots {
+        let lock = RepoPath::new(*root)?.sibling(&RepoPath::new("Cargo.lock")?);
+        repo.files.insert(lock, GIT_LOCK.as_bytes().to_vec());
+    }
+    Ok(document(&workflow(&repo)?)?)
+}
+
+fn release(config: &str) -> Result<Value, Box<dyn Error>> {
+    let mut view = release_view(&[APP], Some(BINARY))?;
+    view.files.insert(
+        CONFIG_PATH,
+        format!("full_run = \"off\"\n{config}").into_bytes(),
+    );
+    view.files
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.125").into_bytes());
+    let mut files = expected_files(&view)?;
+    let text = files
+        .remove(&RELEASE_WORKFLOW_PATH)
+        .ok_or("no release.yml")?;
+    Ok(document(&text)?)
+}
+
+fn image_with_assets() -> Result<Value, Box<dyn Error>> {
+    image(&edited("image-private-handoff", |text| format!("{text}\n{ASSET}"))?)
+}
+
+fn steps(job: &Value) -> &[Value] {
+    job["steps"].as_array().map_or(&[], Vec::as_slice)
+}
+
+fn runs(step: &Value, needle: &str) -> bool {
+    step["run"].as_str().is_some_and(|run| run.contains(needle))
+}
+
+fn position(job: &Value, needle: &str) -> Result<usize, Box<dyn Error>> {
+    steps(job)
+        .iter()
+        .position(|step| runs(step, needle))
+        .ok_or_else(|| format!("no step runs {needle}").into())
+}
+
+fn consumers(tree: &Value) -> Vec<(&str, &Value)> {
+    tree["jobs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(_, job)| steps(job).iter().any(|step| runs(step, "sources open")))
+        .map(|(id, job)| (id.as_str(), job))
+        .collect()
+}
+
+#[test]
+fn only_the_private_sources_job_references_the_app_private_key() -> TestResult {
+    let config = format!("{HANDOFF_SECTION}{ASSET}");
+    let trees = [
+        ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
+        release(&config)?,
+        image_with_assets()?,
+    ];
+    for tree in &trees {
+        assert!(tree["jobs"][PRODUCER].is_object(), "{tree}");
+        for (id, job) in tree["jobs"].as_object().ok_or("no jobs")? {
+            for secret in ["DEPS_APP_PRIVATE_KEY", "sources_signing_key"] {
+                assert_eq!(
+                    job.to_string().contains(secret),
+                    id == PRODUCER,
+                    "{secret} in {id}"
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn each_private_sources_fetch_names_only_its_jobs_roots() -> TestResult {
+    let config = HANDOFF_SECTION.to_owned();
+    let tree = ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?;
+    let consumers = consumers(&tree);
+    assert!(consumers.len() >= 2, "{tree}");
+    let mut named = Vec::new();
+    for (id, job) in consumers {
+        let anonymous = steps(job)
+            .iter()
+            .find(|step| runs(step, "fetch --anonymous"))
+            .ok_or("no anonymous fetch")?;
+        let stage = format!("/velnor-sources/{id}");
+        let produced: Vec<&Value> = steps(&tree["jobs"][PRODUCER])
+            .iter()
+            .filter(|step| {
+                step["env"]["CARGO_HOME"]
+                    .as_str()
+                    .is_some_and(|home| home.ends_with(&stage))
+            })
+            .collect();
+        assert!(!produced.is_empty(), "{id}");
+        let wanted = anonymous["run"]
+            .as_str()
+            .ok_or("no run")?
+            .replace("fetch --anonymous", "fetch");
+        let own: Vec<&&Value> = produced
+            .iter()
+            .filter(|fetch| fetch["run"].as_str() == Some(wanted.as_str()))
+            .collect();
+        assert_eq!(own.len(), 1, "{id}: {wanted}");
+        assert_eq!(
+            own[0]["env"]["VELNOR_FETCH_MANIFESTS"],
+            anonymous["env"]["VELNOR_FETCH_MANIFESTS"],
+            "{id}"
+        );
+        for fill in produced.iter().filter(|fetch| fetch["run"].as_str() != Some(wanted.as_str())) {
+            assert!(
+                fill["if"].as_str().is_some_and(|text| text.contains("default_branch")),
+                "{id}: {fill}"
+            );
+        }
+        named.push(wanted);
+    }
+    named.sort();
+    named.dedup();
+    assert!(named.len() >= 2, "{named:?}");
+    for text in [tree.to_string(), release(&config)?.to_string()] {
+        assert!(!text.contains("velnor-key-"), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_fork_or_bot_pull_request_run_waits_for_no_copy() -> TestResult {
+    let tree = ci(&["Cargo.toml"], HANDOFF_SECTION)?;
+    assert!(
+        tree["jobs"][PRODUCER]["if"]
+            .as_str()
+            .is_some_and(|text| text.contains(TRUSTED_PULL_REQUEST)),
+        "{tree}"
+    );
+    let consumers = consumers(&tree);
+    if consumers.is_empty() {
+        return Err("no job opens a copy".into());
+    }
+    for (id, job) in consumers {
+        for needle in ["sources keygen", "sources open"] {
+            let step = &steps(job)[position(job, needle)?];
+            assert!(
+                step["if"]
+                    .as_str()
+                    .is_some_and(|text| text.contains(TRUSTED_PULL_REQUEST)),
+                "{id} {needle}"
+            );
+        }
+        let key = steps(job)
+            .iter()
+            .find(|step| step["name"].as_str().is_some_and(|name| name.starts_with("velnor-key")))
+            .ok_or("no velnor-key step")?;
+        assert!(
+            key["if"]
+                .as_str()
+                .is_some_and(|text| text.contains(TRUSTED_PULL_REQUEST)),
+            "{id}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_compiling_job_opens_its_copy_before_any_checkout_code_and_holds_no_token() -> TestResult {
+    let tree = ci(&["Cargo.toml"], HANDOFF_SECTION)?;
+    for (id, job) in consumers(&tree) {
+        let keygen = position(job, "sources keygen")?;
+        let open = position(job, "sources open")?;
+        let fetch = position(job, "fetch --anonymous")?;
+        let mise = steps(job)
+            .iter()
+            .position(|step| step["uses"].as_str().is_some_and(|uses| uses.starts_with("jdx/mise-action")))
+            .ok_or("no mise")?;
+        let key = steps(job)
+            .iter()
+            .position(|step| step["name"].as_str().is_some_and(|name| name.starts_with("velnor-key")))
+            .ok_or("no velnor-key step")?;
+        assert!(keygen < key && key < open && open < fetch && fetch < mise, "{id}");
+        assert!(steps(job).iter().any(|step| step["id"] == "private-check"), "{id}");
+        let text = job.to_string();
+        for forbidden in ["app-token", "private-token\"", "VELNOR_PRIVATE_TOKEN", "secrets."] {
+            assert!(!text.contains(forbidden), "{id}: {forbidden}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_hand_off_helper_needs_both_keys_and_refuses_a_trusted_runner() -> TestResult {
+    let refused = |config: String| -> Result<GenerateError, Box<dyn Error>> {
+        let repo = private_repo(&["Cargo.toml"], &config, "0.1.125")?;
+        let error = workflow(&repo).err().ok_or("accepted")?;
+        Ok(*error.downcast::<GenerateError>().map_err(|_| "not a generate error")?)
+    };
+    assert!(matches!(
+        refused(SECTION.to_owned())?,
+        GenerateError::PrivateSourcesHandoffKeys(_)
+    ));
+    let trusted = format!(
+        "runner = 'ubuntu-26.04-scale-set'\ntrusted_runner = 'ubuntu-26.04-scale-set-trusted'\n{HANDOFF_SECTION}"
+    );
+    assert_eq!(refused(trusted)?, GenerateError::PrivateSourcesTrustedRunner);
+    Ok(())
+}

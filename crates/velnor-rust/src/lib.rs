@@ -103,6 +103,7 @@ mod plan_tools;
 mod plan_tools_key;
 mod policy;
 mod private_fetch;
+mod private_handoff;
 mod private_lock;
 mod private_sources;
 mod public_advice;

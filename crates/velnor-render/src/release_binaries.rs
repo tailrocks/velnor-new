@@ -6,7 +6,8 @@ use velnor_release::{
     BinaryFormat, BinaryPlan, BuildPath, BuildTools, ReleasePlan, ReleaseRunners, ReleaseTarget,
 };
 
-use crate::private_steps::release_phase as private_phase;
+use crate::private_handoff::consumer_steps;
+use crate::private_steps::{anonymous_fetch, release_phase as private_phase};
 use crate::release::{FROM_A_PUSH, GATE_IS_READY};
 use crate::release_assets::{
     STAGE_SHELL, archive_packaging, asset, bind_version, read_version, selection, uploaded,
@@ -107,7 +108,7 @@ fn build(
 ) -> RenderedJob {
     let runner = binary.runner(platform, runners);
     RenderedJob {
-        permissions: permissions(&[("contents", "read")]),
+        permissions: build_permissions(private.is_some()),
         env: isolation_env(),
         runs_on: runner.to_owned(),
         timeout_minutes: BUILD_TIMEOUT_MINUTES,
@@ -176,7 +177,7 @@ pub(crate) fn build_steps(
     }
     steps.push(same_commit);
     if let Some(private) = private.as_ref() {
-        steps.extend(private_steps(binary, private));
+        steps.extend(private_steps(binary, platform, private));
     }
     steps.extend(tool_steps(tools, zigbuild, runner));
     steps.push(command(
@@ -287,13 +288,32 @@ fn build_env(binary: &BinaryPlan, platform: ReleaseTarget) -> Vec<(String, Value
         .collect()
 }
 
-fn private_steps(binary: &BinaryPlan, private: &Private<'_>) -> Vec<RenderedStep> {
+fn private_steps(
+    binary: &BinaryPlan,
+    platform: ReleaseTarget,
+    private: &Private<'_>,
+) -> Vec<RenderedStep> {
+    let manifest = join(&binary.root, "Cargo.toml");
     let mut steps = vec![install_helper(private.helper)];
-    steps.extend(private_phase(
-        private.sources,
-        &join(&binary.root, "Cargo.toml"),
-    ));
+    match private.sources.handoff() {
+        Some(handoff) => steps.extend(consumer_steps(
+            &build_id(&binary.package, platform),
+            handoff.signing_public_key,
+            anonymous_fetch(&manifest),
+            None,
+        )),
+        None => steps.extend(private_phase(private.sources, &manifest)),
+    }
     steps
+}
+
+pub(crate) fn build_permissions(private: bool) -> Vec<(String, String)> {
+    let scopes: &[(&str, &str)] = if private {
+        &[("actions", "read"), ("contents", "read")]
+    } else {
+        &[("contents", "read")]
+    };
+    permissions(scopes)
 }
 
 fn tag_commit(binary: &BinaryPlan) -> String {

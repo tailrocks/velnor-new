@@ -81,6 +81,7 @@ pub struct RenderedJob {
     pub condition: Option<String>,
     pub environment: Option<String>,
     pub environment_note: Option<String>,
+    pub no_deployment: bool,
     pub permissions: Vec<(String, String)>,
     pub no_permissions: bool,
     pub concurrency: Option<RenderedConcurrency>,

@@ -131,7 +131,9 @@ pub enum StepKind {
         filled: Vec<RepoPath>,
         filled_private: bool,
         listed: bool,
+        anonymous: bool,
     },
+    Handoff(crate::handoff::HandoffStep),
     ReleaseAssets {
         assets: Vec<crate::release_asset::ReleaseAsset>,
         part: crate::release_asset::ReleaseAssetPart,
@@ -266,6 +268,7 @@ impl StepKind {
             | Self::PrivateCheck
             | Self::PrivateToken { .. }
             | Self::PrivateFetch { .. }
+            | Self::Handoff(_)
             | Self::MbxRemote { .. }
             | Self::MbxPin
             | Self::MbxPrivate

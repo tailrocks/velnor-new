@@ -6,6 +6,8 @@ use crate::pipeline::{view, workflow};
 
 pub(crate) const SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
 
+pub(crate) const HANDOFF_SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
+
 pub(crate) fn private_repo(
     roots: &[&str],
     section: &str,

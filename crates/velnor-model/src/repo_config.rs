@@ -327,6 +327,8 @@ pub struct CratesMirror {
 }
 
 pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
+// helper-gate: first in tools-v0.1.125 via 4d1c3aee51
+pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateSources {
@@ -336,6 +338,22 @@ pub struct PrivateSources {
     pub signing_public_key: Option<String>,
     pub owner: String,
     pub repositories: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrivateHandoff<'a> {
+    pub environment: &'a str,
+    pub signing_public_key: &'a str,
+}
+
+impl PrivateSources {
+    #[must_use]
+    pub fn handoff(&self) -> Option<PrivateHandoff<'_>> {
+        Some(PrivateHandoff {
+            environment: self.environment.as_deref()?,
+            signing_public_key: self.signing_public_key.as_deref()?,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

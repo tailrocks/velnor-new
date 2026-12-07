@@ -9,6 +9,7 @@ mod cache_outputs;
 mod cargo_build;
 mod check_configurations;
 mod cron;
+mod handoff;
 mod helper;
 mod hosted;
 mod ids;
@@ -65,6 +66,7 @@ pub use cache_outputs::{
 pub use cargo_build::BuildRecord;
 pub use check_configurations::CheckConfigurations;
 pub use cron::CronExpr;
+pub use handoff::{HandoffStep, PRIVATE_SOURCES_JOB, PrivateProducer};
 pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{
@@ -97,12 +99,12 @@ pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain, PRIVATE_SOURCES_HELPER,
-    PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateSources, PublicSources,
-    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
-    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase, SpeedBudget, Target,
-    TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain,
-    UnownedPackage, Unread, Weakening, WorkspaceGroup,
+    InputRule, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain, PRIVATE_HANDOFF_HELPER,
+    PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateHandoff,
+    PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity,
+    RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot,
+    SetupPhase, SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins,
+    ToolRequest, Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;

@@ -81,6 +81,14 @@ pub fn render_release_with_mise(
         Some(family) => family_jobs(plan, family, helper, private, tools),
         None => binary_jobs(plan, helper, private, tools),
     });
+    if let Some(sources) = private {
+        crate::private_handoff::derived::release(
+            &mut jobs,
+            sources,
+            plan.runners.hosted(),
+            (source.verified, helper),
+        );
+    }
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));
     let jobs = jobs

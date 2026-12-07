@@ -1,0 +1,161 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use velnor_model::{
+    CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
+};
+
+use super::producer::{Candidate, Name, any_selected, steps, timeout_minutes};
+use crate::event_gate::event_gate;
+use crate::gate::{ACTIVE_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts};
+use crate::rules::{RenderedJob, RenderedStep};
+
+pub(crate) fn candidates(producer: &PrivateProducer, plan: &WorkflowPlan) -> Vec<Candidate> {
+    producer
+        .recipients
+        .iter()
+        .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
+        .map(|job| candidate(job, producer))
+        .collect()
+}
+
+pub(crate) fn job_condition(candidates: &[Candidate]) -> String {
+    let mut parts = vec![ACTIVE_EVENT.to_owned(), super::trusted_run()];
+    parts.extend(any_selected(candidates));
+    format!("${{{{ {} }}}}", parts.join(" && "))
+}
+
+pub(crate) fn extra_steps(
+    producer: &PrivateProducer,
+    plan: &WorkflowPlan,
+    job: &Job,
+) -> Vec<RenderedStep> {
+    let restore = job.steps.iter().find_map(|step| match &step.kind {
+        StepKind::CacheRestore(CacheKey::Sources { lane, .. }) => {
+            Some(crate::gate::sources_step(lane.slug()))
+        }
+        _ => None,
+    });
+    steps(
+        &producer.sources,
+        &producer.assets,
+        &candidates(producer, plan),
+        restore.as_deref(),
+        true,
+    )
+}
+
+pub(crate) fn into_producer(
+    rendered: &mut RenderedJob,
+    producer: &PrivateProducer,
+    plan: &WorkflowPlan,
+) {
+    let candidates = candidates(producer, plan);
+    rendered.name = Some("Private sources".to_owned());
+    rendered.condition = Some(job_condition(&candidates));
+    rendered
+        .environment
+        .clone_from(&producer.sources.environment);
+    rendered.no_deployment = true;
+    rendered.fork_runner = None;
+    rendered.trusted_runner = None;
+    rendered.timeout_minutes = timeout_minutes(&candidates);
+}
+
+fn candidate(job: &Job, producer: &PrivateProducer) -> Candidate {
+    let fetch = job.steps.iter().find_map(|step| match &step.kind {
+        StepKind::PrivateFetch {
+            manifests,
+            filled,
+            filled_private,
+            listed,
+            ..
+        } => Some(crate::private_steps::token_fetches(
+            manifests,
+            filled,
+            *filled_private,
+            *listed,
+        )),
+        _ => None,
+    });
+    let cached = job
+        .steps
+        .iter()
+        .any(|step| matches!(step.kind, StepKind::CacheRestore(CacheKey::Sources { .. })));
+    let assets = job.steps.iter().any(
+        |step| matches!(&step.kind, StepKind::Handoff(HandoffStep::Open { assets, .. }) if !assets.is_empty()),
+    );
+    Candidate {
+        key: job.id.to_string(),
+        name: name(job),
+        timeout_minutes: job.timeout_minutes,
+        selected: selected(job),
+        fetches: fetch.unwrap_or_default(),
+        cached,
+        assets: assets && !producer.assets.is_empty(),
+    }
+}
+
+fn name(job: &Job) -> Name {
+    match crate::selection_name::title(job) {
+        Some(expression) => Name::Expression(bare(&expression)),
+        None => Name::Plain(job.name.clone().unwrap_or_else(|| job.id.to_string())),
+    }
+}
+
+fn bare(expression: &str) -> String {
+    expression
+        .trim_start_matches("${{ ")
+        .trim_end_matches(" }}")
+        .to_owned()
+}
+
+fn selected(job: &Job) -> Vec<String> {
+    let mut parts = Vec::new();
+    if matches!(
+        job.when,
+        When::Scheduled
+            | When::ScheduledOrPush
+            | When::DefaultBranchPush
+            | When::DefaultBranchPushAfterNeeds
+            | When::ScheduledOrDefaultBranchPushAfterNeeds
+    ) {
+        parts.push(event_gate(job.when));
+    }
+    parts.extend(
+        job.skip_after_merge_group
+            .as_ref()
+            .map(|from| merge_group_skipped(from, Setup::Before)),
+    );
+    parts.extend(pr_parts(job.pr));
+    if let Some(gate) = job
+        .gate
+        .as_ref()
+        .filter(|gate| gate.from != PlanFrom::ThisJob)
+    {
+        parts.extend(gate_parts(gate, false));
+    }
+    if let Some(step) = job
+        .steps
+        .iter()
+        .find(|step| step.kind == StepKind::Handoff(HandoffStep::Keygen))
+    {
+        parts.extend(step_parts(step));
+    }
+    let mut unique: Vec<String> = Vec::new();
+    for part in parts {
+        if !unique.contains(&part) {
+            unique.push(part);
+        }
+    }
+    unique
+}
+
+fn step_parts(step: &Step) -> Option<String> {
+    let gate = step
+        .gate
+        .as_ref()
+        .filter(|gate| gate.from != PlanFrom::ThisJob);
+    condition(When::Success, gate, Setup::Before, step.pr, &[], &[])
+        .map(|text| format!("({})", bare(&text)))
+}
