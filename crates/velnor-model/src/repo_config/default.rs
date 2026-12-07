@@ -35,6 +35,7 @@ impl RustCiConfig {
             check_alone_run: DocsRun::Always,
             timeout_minutes: 30,
             root_timeouts: BTreeMap::new(),
+            nested_target_dirs: Vec::new(),
             exclude: Vec::new(),
             non_inputs: Vec::new(),
             inputs: Vec::new(),

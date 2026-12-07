@@ -2,135 +2,77 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use velnor_model::RepoPath;
+use velnor_rust::{NestedTargetDirFault, Reason};
+
 use super::UnitFile;
-
-const DEP_INFO_LIMIT: u64 = 1 << 20;
-
-pub(super) fn markers(directory: &Path) -> bool {
-    ["CACHEDIR.TAG", ".rustc_info.json"]
-        .into_iter()
-        .all(|marker| {
-            fs::symlink_metadata(directory.join(marker))
-                .is_ok_and(|metadata| metadata.is_file())
-        })
-}
+use crate::error::CiError;
 
 pub(super) fn roots(
     target: &Path,
-    candidates: Vec<PathBuf>,
+    declared: &[RepoPath],
     found: &[(UnitFile, PathBuf)],
-    source_roots: &[PathBuf],
-) -> Vec<PathBuf> {
-    if source_roots.is_empty() {
-        return Vec::new();
-    }
-    let source_roots: Vec<PathBuf> = source_roots
-        .iter()
-        .map(|root| super::physical(velnor_rust::normalize(root)))
-        .collect();
-    let mut foreign_by_sources: Vec<PathBuf> = candidates
-        .into_iter()
-        .filter(|candidate| foreign_sources(candidate, found, &source_roots))
-        .collect();
-    foreign_by_sources.sort_by_key(|directory| directory.components().count());
-    let audited_fingerprints: BTreeSet<(String, String, String)> = found
-        .iter()
-        .filter_map(|(unit, path)| {
-            (!foreign_by_sources
-                .iter()
-                .any(|root| path.starts_with(root)))
-            .then(|| fingerprint_key(unit))
-            .flatten()
-        })
-        .collect();
-    let foreign: Vec<PathBuf> = foreign_by_sources
-        .into_iter()
-        .filter(|candidate| !fingerprints_match(candidate, found, &audited_fingerprints))
-        .collect();
-    let mut foreign = foreign;
-    foreign.sort_by_key(|directory| directory.components().count());
-    let mut roots = Vec::new();
-    for directory in foreign {
-        if directory.starts_with(target)
-            && !roots
-                .iter()
-                .any(|root: &PathBuf| directory.starts_with(root))
+) -> Result<Vec<PathBuf>, CiError> {
+    let profiles = profile_directories(target, found);
+    let mut roots = BTreeSet::new();
+    for entry in declared {
+        let path = target.join(entry.as_str());
+        if profiles
+            .iter()
+            .any(|profile| path.starts_with(profile))
         {
-            roots.push(directory);
+            return Err(CiError::new(
+                Reason::InvalidNestedTargetDir {
+                    value: entry.to_string(),
+                    fault: NestedTargetDirFault::Profile,
+                }
+                .to_string(),
+            ));
+        }
+        if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_dir()) {
+            roots.insert(path);
         }
     }
-    roots
+    let mut declared: Vec<PathBuf> = roots.into_iter().collect();
+    declared.sort_by_key(|path| path.components().count());
+    let mut roots = Vec::new();
+    for path in declared {
+        if !roots.iter().any(|parent| path.starts_with(parent)) {
+            roots.push(path);
+        }
+    }
+    Ok(roots)
 }
 
-fn foreign_sources(
-    candidate: &Path,
-    found: &[(UnitFile, PathBuf)],
-    source_roots: &[PathBuf],
-) -> bool {
-    let dep_info: Vec<&Path> = found
+fn profile_directories(target: &Path, found: &[(UnitFile, PathBuf)]) -> BTreeSet<PathBuf> {
+    found
         .iter()
-        .filter_map(|(unit, path)| {
-            (path.starts_with(candidate) && is_dep_info(unit)).then_some(path.as_path())
-        })
-        .collect();
-    if dep_info.is_empty() {
-        return false;
-    }
-    dep_info.iter().all(|file| {
-        let Some(paths) = read_paths(file) else {
-            return false;
-        };
-        !paths.is_empty()
-            && paths
-                .iter()
-                .all(|path| source_match(path, source_roots) == Some(false))
-    })
+        .filter_map(|(unit, path)| configuration(unit, path, target))
+        .filter(|configuration| (1..=2).contains(&Path::new(configuration).components().count()))
+        .map(|configuration| target.join(configuration))
+        .collect()
 }
 
-fn is_dep_info(unit: &UnitFile) -> bool {
-    matches!(unit, UnitFile::DepInfo { .. } | UnitFile::Script { .. })
-}
-
-fn read_paths(file: &Path) -> Option<Vec<String>> {
-    let metadata = fs::metadata(file).ok()?;
-    if metadata.len() > DEP_INFO_LIMIT {
-        return None;
-    }
-    let text = fs::read_to_string(file).ok()?;
-    Some(velnor_rust::dep_info_paths(&text))
-}
-
-fn source_match(source: &str, source_roots: &[PathBuf]) -> Option<bool> {
-    let source = Path::new(source);
-    if !source.is_absolute() {
-        return None;
-    }
-    let source = super::physical(velnor_rust::normalize(source));
-    Some(source_roots.iter().any(|root| source.starts_with(root)))
-}
-
-fn fingerprints_match(
-    candidate: &Path,
-    found: &[(UnitFile, PathBuf)],
-    audited: &BTreeSet<(String, String, String)>,
-) -> bool {
-    found.iter().any(|(unit, path)| {
-        path.starts_with(candidate)
-            && fingerprint_key(unit).is_some_and(|key| audited.contains(&key))
-    })
-}
-
-fn fingerprint_key(unit: &UnitFile) -> Option<(String, String, String)> {
+fn configuration(unit: &UnitFile, path: &Path, target: &Path) -> Option<String> {
     match unit {
-        UnitFile::Fingerprint {
-            package,
-            hash,
-            name,
-            ..
-        } => Some((package.clone(), hash.clone(), name.clone())),
-        _ => None,
+        UnitFile::Fingerprint { configuration, .. }
+        | UnitFile::DepInfo { configuration, .. }
+        | UnitFile::BuildOutput { configuration, .. } => Some(configuration.clone()),
+        UnitFile::Script { .. } => script_configuration(path, target),
+        UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot => None,
     }
+}
+
+fn script_configuration(path: &Path, target: &Path) -> Option<String> {
+    let relative = path.strip_prefix(target).ok()?;
+    let parts: Vec<&OsStr> = relative.iter().collect();
+    let build = parts.iter().position(|part| part.to_str() == Some("build"))?;
+    (build > 0)
+        .then(|| parts[..build].iter().map(|part| part.to_str()).collect::<Option<Vec<_>>>())
+        .flatten()
+        .map(|parts| parts.join("/"))
 }

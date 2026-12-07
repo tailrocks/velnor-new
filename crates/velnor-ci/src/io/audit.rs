@@ -110,7 +110,6 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
     )?;
     let gathered = setup::gathered_files(
         &facts,
-        &checkout.root,
         &workspaces,
         &shared,
         &groups,

@@ -43,6 +43,7 @@ pub struct RustCiConfig {
     /// `[root_timeouts]`: the time limit of the jobs of one root, keyed by its folder (`None` is the
     /// repository root). A root without an entry keeps `timeout_minutes`.
     pub root_timeouts: BTreeMap<Option<RepoPath>, u16>,
+    pub nested_target_dirs: Vec<RepoPath>,
     pub exclude: Vec<PathGlob>,
     pub non_inputs: Vec<PathGlob>,
     pub inputs: Vec<InputRule>,

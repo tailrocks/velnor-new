@@ -179,7 +179,7 @@ impl Builder<'_> {
         invalidate: bool,
     ) -> Result<(), Stop> {
         self.targets.extend(timing::phase("proven", || {
-            generated::proven(&self.workspaces)
+            generated::proven(&self.workspaces, &self.facts.config.nested_target_dirs)
         })?);
         for _ in 0..if replayable { 2 } else { 1 } {
             let declared = timing::phase("declared", || self.declared())?;
@@ -270,7 +270,7 @@ impl Builder<'_> {
 
     fn identities(&self) -> Result<Identities, CiError> {
         let mut before = BTreeMap::new();
-        let roots = Roots::new(&self.workspaces);
+        let roots = Roots::new(&self.workspaces, &self.facts.config.nested_target_dirs);
         for directory in &self.directories {
             for (unit, path) in roots.unit_files(directory)? {
                 if output(&unit) {
@@ -351,9 +351,14 @@ impl Builder<'_> {
         if compiler && status.success() {
             evidence
                 .targets
-                .extend(generated::targets(&self.workspaces, entries, before)?);
+                .extend(generated::targets(
+                    &self.workspaces,
+                    &self.facts.config.nested_target_dirs,
+                    entries,
+                    before,
+                )?);
         }
-        let roots = Roots::new(&self.workspaces);
+        let roots = Roots::new(&self.workspaces, &self.facts.config.nested_target_dirs);
         let scan = |directory: &PathBuf| roots.scan(directory, status.success());
         let scanned = self.directories.iter().map(scan).collect::<Result<Vec<_>, _>>()?;
         evidence.foreign_nested_targets = inventory::foreign_nested_targets(&scanned);

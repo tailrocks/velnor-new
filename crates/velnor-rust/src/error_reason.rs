@@ -6,6 +6,23 @@ use std::fmt;
 use crate::error::Reason;
 
 impl Reason {
+    fn fmt_nested_target_dir(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidNestedTargetDir { value, fault } => {
+                let issue = match fault {
+                    crate::error::NestedTargetDirFault::Absolute => "must be relative",
+                    crate::error::NestedTargetDirFault::ParentTraversal => "must not contain `..`",
+                    crate::error::NestedTargetDirFault::NotNormalized => "must be normalized",
+                    crate::error::NestedTargetDirFault::TargetRoot => "must be below the target root",
+                    crate::error::NestedTargetDirFault::Profile => "must not name a Cargo profile directory",
+                    crate::error::NestedTargetDirFault::Duplicate => "is duplicated",
+                };
+                write!(f, "nested_target_dirs entry {value:?} {issue}")
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn fmt_build_target(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UndeclaredTarget(target) => write!(
@@ -171,6 +188,7 @@ impl fmt::Display for Reason {
             Self::NotUtf8 => f.write_str("is not UTF-8"),
             Self::Syntax(message) => f.write_str(message.trim_end()),
             Self::UnknownKey(key) => write!(f, "unknown key {key}"),
+            Self::InvalidNestedTargetDir { .. } => self.fmt_nested_target_dir(f),
             Self::MissingTable(table) => write!(f, "missing table [{table}]"),
             Self::MissingKey(key) => write!(f, "missing key {key}"),
             Self::InvalidValue { key, value } => invalid_value(f, key, value),

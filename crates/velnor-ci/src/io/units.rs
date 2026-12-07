@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use velnor_model::RepoPath;
 use velnor_rust::NESTED_ROOTS_FOLDER;
 
 use crate::cache_prune::is_hash;
@@ -47,7 +48,6 @@ pub(super) struct Workspace {
     pub(super) root: PathBuf,
     pub(super) target_directory: PathBuf,
     pub(super) build_directory: PathBuf,
-    pub(super) package_directories: Vec<PathBuf>,
     pub(super) shared_build: bool,
 }
 
@@ -85,11 +85,11 @@ pub(super) fn unit_files(target: &Path) -> Result<Vec<(UnitFile, PathBuf)>, CiEr
     unit_files_within(target, directory_limit()?)
 }
 
-pub(super) fn unit_files_with_sources(
+pub(super) fn unit_files_with_nested_targets(
     target: &Path,
-    source_roots: &[PathBuf],
+    nested_target_dirs: &[RepoPath],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    unit_files_within_and_sources(target, directory_limit()?, source_roots)
+    unit_files_within_declared(target, directory_limit()?, nested_target_dirs)
 }
 
 fn directory_limit() -> Result<usize, CiError> {
@@ -113,15 +113,15 @@ fn limit_from(value: Option<&OsStr>) -> Result<usize, CiError> {
 }
 
 fn unit_files_within(target: &Path, limit: usize) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    unit_files_within_and_sources(target, limit, &[])
+    unit_files_within_declared(target, limit, &[])
 }
 
-fn unit_files_within_and_sources(
+fn unit_files_within_declared(
     target: &Path,
     limit: usize,
-    source_roots: &[PathBuf],
+    nested_target_dirs: &[RepoPath],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    let Scanned { found, built, artifacts } = scan(target, limit, None, source_roots)?;
+    let Scanned { found, built, artifacts } = scan(target, limit, None, nested_target_dirs)?;
     built::refuse_without_units(target, built, &found)?;
     built::refuse_orphan(target, &found, &artifacts)?;
     Ok(found)
@@ -137,18 +137,14 @@ fn scan(
     target: &Path,
     limit: usize,
     skip: Option<&Path>,
-    source_roots: &[PathBuf],
+    nested_target_dirs: &[RepoPath],
 ) -> Result<Scanned, CiError> {
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
     let mut output_directories = BTreeSet::new();
-    let mut candidates = Vec::new();
     let mut pending = vec![(target.to_path_buf(), 0)];
     let mut directories = 1;
     while let Some((directory, depth)) = pending.pop() {
-        if depth > 0 && foreign::markers(&directory) {
-            candidates.push(directory.clone());
-        }
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -205,25 +201,23 @@ fn scan(
             }
         }
     }
-    Ok(finish_scan(
+    finish_scan(
         target,
-        candidates,
         found,
         artifacts,
         output_directories,
-        source_roots,
-    ))
+        nested_target_dirs,
+    )
 }
 
 fn finish_scan(
     target: &Path,
-    candidates: Vec<PathBuf>,
     mut found: Vec<(UnitFile, PathBuf)>,
     mut artifacts: Vec<PathBuf>,
     output_directories: BTreeSet<PathBuf>,
-    source_roots: &[PathBuf],
-) -> Scanned {
-    let foreign = foreign::roots(target, candidates, &found, source_roots);
+    nested_target_dirs: &[RepoPath],
+) -> Result<Scanned, CiError> {
+    let foreign = foreign::roots(target, nested_target_dirs, &found)?;
     found.retain(|(_, path)| !foreign.iter().any(|root| path.starts_with(root)));
     artifacts.retain(|path| !foreign.iter().any(|root| path.starts_with(root)));
     let built = output_directories
@@ -234,11 +228,11 @@ fn finish_scan(
             .into_iter()
             .map(|path| (UnitFile::ForeignTargetRoot, path)),
     );
-    Scanned {
+    Ok(Scanned {
         found,
         built,
         artifacts,
-    }
+    })
 }
 
 fn directory_limit_exceeded(path: &Path, limit: usize) -> CiError {

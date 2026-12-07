@@ -171,6 +171,16 @@ The cleanup workflow triggers on `workflow_run` and runs on the `runner` of the 
 
 A Cargo root at the repository root builds into `target`. A root in a subdirectory builds into `target/velnor-roots/<root>` of the repository, where `<root>` is its directory lower-cased, with every character other than an ASCII letter or digit replaced by `_` (the same slug as in the Target key), so no build writes into a package directory that Cargo walks for its fingerprint. A `build.target-dir` in a Cargo configuration still decides the folder. The rule needs a locked `velnor-ci` 0.1.107 or later, because the helper works out the same folder for its cache cleanup. With an earlier helper a subdirectory root keeps `<dir>/target`. Pinning 0.1.107 changes the Target and Delta cache paths of each subdirectory root once, so that root's next run builds cold.
 
+## Nested Cargo target roots
+
+`nested_target_dirs` explicitly names nested Cargo target directories relative to each Cargo root's target directory. For example, trybuild can build fixtures under `target/tests/trybuild`:
+
+```toml
+nested_target_dirs = ["tests/trybuild"]
+```
+
+The inputs audit reports and skips only these declared directories. Cargo marker files do not declare a directory. Entries must be normalized relative paths below the target root; the target root, parent traversal, absolute paths, profile directories and duplicate entries are refused. The audit reads `.velnor/rust-ci.toml` directly, so generated audit commands need no extra argument. The key needs `velnor-ci` 0.1.126 or later, and the generator refuses an older helper.
+
 ## Optional crates mirror
 
 The new generator accepts an explicit mirror in `.velnor/rust-ci.toml`. It is off when the table is absent. It applies only when the configured job runner exactly matches the mirror's runner label. Every emitted mirror step requires the actual runner context to report `runner.environment == 'self-hosted'` and excludes fork pull requests. Hosted runners do not use the mirror, regardless of their label; a missing or unrecognized runner environment also skips setup.

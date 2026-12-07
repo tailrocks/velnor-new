@@ -22,6 +22,7 @@ pub const KEYS: &[&str] = &[
     "root_timeouts",
     "exclude",
     "non_inputs",
+    "nested_target_dirs",
     "inputs",
     "default_ignores",
     "shape",

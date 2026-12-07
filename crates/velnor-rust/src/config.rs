@@ -21,6 +21,7 @@ use crate::toml_file::table;
 use values::{checkout_scope, required_check};
 
 mod values;
+mod nested_target_dirs;
 
 pub const CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/rust-ci.toml");
 
@@ -53,6 +54,8 @@ struct RawConfig {
     exclude: Vec<String>,
     #[serde(default)]
     non_inputs: Vec<String>,
+    #[serde(default)]
+    nested_target_dirs: Vec<String>,
     #[serde(default)]
     inputs: Vec<RawInput>,
     default_ignores: Option<bool>,
@@ -113,6 +116,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
     let defaults = RustCiConfig::default_for(runners);
     let timeout_minutes =
         timeout(raw.timeout_minutes, defaults.timeout_minutes).map_err(invalid)?;
+    let nested_target_dirs = nested_target_dirs::parse(raw.nested_target_dirs).map_err(invalid)?;
     let (non_inputs, inputs) = rules(raw.non_inputs, raw.inputs).map_err(invalid)?;
     let shape = parse_shape(raw.shape.as_deref()).map_err(invalid)?;
     let required_check =
@@ -206,6 +210,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         fork_runner: runners.fork,
         timeout_minutes,
         root_timeouts: crate::config_root_timeouts::parse(raw.root_timeouts).map_err(invalid)?,
+        nested_target_dirs,
         exclude: crate::config_exclude::excludes(raw.exclude).map_err(invalid)?,
     })
 }

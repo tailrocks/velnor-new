@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use velnor_model::RepoPath;
 
 use super::{UnitFile, Workspace, built, directory_limit, scan};
 use crate::error::CiError;
@@ -15,29 +15,22 @@ pub(super) struct Printed {
     workspace_root: PathBuf,
     target_directory: PathBuf,
     build_directory: Option<PathBuf>,
-    #[serde(default)]
-    packages: Vec<Package>,
-}
-
-#[derive(Deserialize)]
-struct Package {
-    manifest_path: PathBuf,
 }
 
 pub(in crate::io) fn unchecked_unit_files(
     target: &Path,
-    source_roots: &[PathBuf],
+    nested_target_dirs: &[RepoPath],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    Ok(scan(target, directory_limit()?, None, source_roots)?.found)
+    Ok(scan(target, directory_limit()?, None, nested_target_dirs)?.found)
 }
 
 pub(in crate::io) struct Roots {
     resolved: Vec<[PathBuf; 2]>,
-    source_roots: Vec<PathBuf>,
+    nested_target_dirs: Vec<RepoPath>,
 }
 
 impl Roots {
-    pub(in crate::io) fn new(workspaces: &[Workspace]) -> Self {
+    pub(in crate::io) fn new(workspaces: &[Workspace], nested_target_dirs: &[RepoPath]) -> Self {
         Self {
             resolved: workspaces
                 .iter()
@@ -46,13 +39,7 @@ impl Roots {
                         .map(|directory| physical(directory.clone()))
                 })
                 .collect(),
-            source_roots: workspaces
-                .iter()
-                .flat_map(|workspace| &workspace.package_directories)
-                .map(|directory| physical(directory.clone()))
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
+            nested_target_dirs: nested_target_dirs.to_vec(),
         }
     }
 
@@ -64,7 +51,7 @@ impl Roots {
         if checked {
             self.unit_files(directory)
         } else {
-            unchecked_unit_files(directory, &self.source_roots)
+            unchecked_unit_files(directory, self.declarations(directory))
         }
     }
 
@@ -83,9 +70,29 @@ impl Roots {
                 .iter()
                 .all(|resolved| resolved.iter().all(|path| *path == wanted));
         if plain {
-            return super::unit_files_with_sources(directory, &self.source_roots);
+            return super::unit_files_with_nested_targets(
+                directory,
+                self.declarations(directory),
+            );
         }
-        unchecked_unit_files(directory, &self.source_roots)
+        unchecked_unit_files(directory, self.declarations(directory))
+    }
+
+    fn declarations(&self, directory: &Path) -> &[RepoPath] {
+        let wanted = physical(directory.to_path_buf());
+        let target = self.resolved.iter().any(|resolved| {
+            resolved[0] == wanted
+                && self
+                    .resolved
+                    .iter()
+                    .filter(|candidate| candidate.contains(&wanted))
+                    .all(|candidate| candidate[0] == wanted)
+        });
+        if target {
+            &self.nested_target_dirs
+        } else {
+            &[]
+        }
     }
 }
 
@@ -104,11 +111,16 @@ struct Apart {
 fn apart(
     target: &Path,
     build: &Path,
-    source_roots: &[PathBuf],
+    nested_target_dirs: &[RepoPath],
 ) -> Result<Apart, CiError> {
     let limit = directory_limit()?;
-    let in_target = scan(target, limit, inside(target, build).as_deref(), source_roots)?;
-    let in_build = scan(build, limit, inside(build, target).as_deref(), source_roots)?;
+    let in_target = scan(
+        target,
+        limit,
+        inside(target, build).as_deref(),
+        nested_target_dirs,
+    )?;
+    let in_build = scan(build, limit, inside(build, target).as_deref(), &[])?;
     let (target_built, build_built) = (in_target.built, in_build.built);
     let mut found = in_build.found;
     found.extend(
@@ -131,12 +143,12 @@ fn apart(
 pub(in crate::io) fn unit_files_apart(
     target: &Path,
     build: &Path,
-    source_roots: &[PathBuf],
+    nested_target_dirs: &[RepoPath],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
     if same(target, build) {
-        return super::unit_files_with_sources(target, source_roots);
+        return super::unit_files_with_nested_targets(target, nested_target_dirs);
     }
-    let Apart { found, built } = apart(target, build, source_roots)?;
+    let Apart { found, built } = apart(target, build, nested_target_dirs)?;
     built::refuse_without_units(build, built, &found)?;
     Ok(found)
 }
@@ -151,11 +163,6 @@ fn same(left: &Path, right: &Path) -> bool {
 
 impl From<Printed> for Workspace {
     fn from(printed: Printed) -> Self {
-        let package_directories = printed
-            .packages
-            .iter()
-            .filter_map(|package| package.manifest_path.parent().map(Path::to_path_buf))
-            .collect();
         let build_directory = printed
             .build_directory
             .unwrap_or_else(|| printed.target_directory.clone());
@@ -164,7 +171,6 @@ impl From<Printed> for Workspace {
             build_directory,
             root: printed.workspace_root,
             target_directory: printed.target_directory,
-            package_directories,
         }
     }
 }
@@ -193,11 +199,16 @@ impl Workspace {
     pub(in crate::io) fn build_units(
         &self,
         workspaces: &[Workspace],
+        nested_target_dirs: &[RepoPath],
     ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
         if self.shares_build_directory() {
-            return Roots::new(workspaces).unit_files(&self.build_directory);
+            return Roots::new(workspaces, nested_target_dirs).unit_files(&self.build_directory);
         }
-        let sources = Roots::new(workspaces).source_roots;
-        Ok(apart(&self.target_directory, &self.build_directory, &sources)?.found)
+        Ok(apart(
+            &self.target_directory,
+            &self.build_directory,
+            nested_target_dirs,
+        )?
+        .found)
     }
 }
