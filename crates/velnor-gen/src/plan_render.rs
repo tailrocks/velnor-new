@@ -44,22 +44,10 @@ fn check_recipient_names(plan: &WorkflowPlan) -> Result<(), GenerateError> {
         .iter()
         .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
         .map(|job| job.name.clone().unwrap_or_else(|| job.id.to_string()));
-    match first_duplicate(names) {
+    match velnor_model::first_duplicate(names) {
         Some(name) => Err(GenerateError::DuplicateCompilingJobName(name)),
         None => Ok(()),
     }
-}
-
-fn first_duplicate(names: impl Iterator<Item = String>) -> Option<String> {
-    let mut seen: Vec<String> = Vec::new();
-    for name in names {
-        let folded = name.to_lowercase();
-        if seen.contains(&folded) {
-            return Some(name);
-        }
-        seen.push(folded);
-    }
-    None
 }
 
 pub(crate) fn plan_and_render(
@@ -183,26 +171,4 @@ pub(crate) fn cleanup_runner(
 fn never_admits_workflow_run(runner: &RunnerLabel) -> bool {
     let label = runner.as_str().to_ascii_lowercase();
     label == "velnor-mac" || label.starts_with("velnor-mac-")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::first_duplicate;
-
-    #[test]
-    fn two_jobs_whose_names_can_be_equal_are_found_without_regard_to_case() {
-        let names = |list: &[&str]| {
-            list.iter()
-                .map(|name| (*name).to_owned())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            first_duplicate(names(&["Rust test", "Lint", "rust TEST"]).into_iter()),
-            Some("rust TEST".to_owned())
-        );
-        assert_eq!(
-            first_duplicate(names(&["Rust test", "Lint"]).into_iter()),
-            None
-        );
-    }
 }

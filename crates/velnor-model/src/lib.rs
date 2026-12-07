@@ -67,7 +67,7 @@ pub use cache_outputs::{
 pub use cargo_build::BuildRecord;
 pub use check_configurations::CheckConfigurations;
 pub use cron::CronExpr;
-pub use handoff::{HandoffStep, PRIVATE_SOURCES_JOB, PrivateProducer};
+pub use handoff::{HandoffStep, PRIVATE_SOURCES_JOB, PrivateProducer, first_duplicate};
 pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{
