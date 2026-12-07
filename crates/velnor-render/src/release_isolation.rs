@@ -52,7 +52,7 @@ fn overrides_isolation(step: &RenderedStep) -> bool {
         && step
             .env
             .iter()
-            .any(|(key, _)| ISOLATION_ENV.contains(&key.as_str()))
+            .any(|(key, _)| key == AUTO_INSTALL_ENV || ISOLATION_ENV.contains(&key.as_str()))
 }
 
 fn breaks(step: &RenderedStep) -> bool {
@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn a_step_other_than_the_install_step_cannot_override_the_isolation_variables() {
         let isolated = "mise --no-config --no-env --no-hooks exec rust -- cargo build";
-        for name in ISOLATION_ENV {
+        for name in ISOLATION_ENV.into_iter().chain([AUTO_INSTALL_ENV]) {
             assert_eq!(violations(&job(name, isolated)).len(), 1, "{name}");
         }
         assert_eq!(violations(&job("OTHER", isolated)).len(), 0);

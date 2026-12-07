@@ -5,6 +5,7 @@ use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 
 use crate::facts::TestResult;
 use crate::release_fixture::{APP, jobs, pin_at_least, release_view, steps};
+use crate::release_mise_isolation::family_view;
 use crate::release_unguarded::expected_release;
 use crate::yaml_tree::{Node, parse};
 
@@ -41,7 +42,11 @@ fn the_release_install_step_reads_no_host_or_parent_mise_config() -> TestResult 
             let empty = "${{ runner.temp }}/mise-release/empty.toml";
             assert_eq!(env("MISE_GLOBAL_CONFIG_FILE"), Some(empty), "{id}");
             assert_eq!(env("MISE_SYSTEM_CONFIG_FILE"), Some(empty), "{id}");
-            assert_eq!(env("MISE_CEILING_PATHS"), Some("${{ runner.temp }}"), "{id}");
+            assert_eq!(
+                env("MISE_CEILING_PATHS"),
+                Some("${{ runner.temp }}"),
+                "{id}"
+            );
             checked += 1;
         }
     }
@@ -51,17 +56,18 @@ fn the_release_install_step_reads_no_host_or_parent_mise_config() -> TestResult 
 
 #[test]
 fn release_build_jobs_never_auto_install_outside_the_lock() -> TestResult {
-    let view = release_view(&[APP], Some(BINARY))?;
-    let tree = parse(&rendered(&view)?)?;
     let mut checked = 0;
-    for (id, job) in jobs(&tree)? {
-        if id.starts_with("build-") {
-            assert_eq!(
-                job.at(&["env", "MISE_AUTO_INSTALL"]).and_then(Node::text),
-                Some("0"),
-                "{id}"
-            );
-            checked += 1;
+    for view in [release_view(&[APP], Some(BINARY))?, family_view()?] {
+        let tree = parse(&rendered(&view)?)?;
+        for (id, job) in jobs(&tree)? {
+            if id.starts_with("build-") || id == "family-versions" {
+                assert_eq!(
+                    job.at(&["env", "MISE_AUTO_INSTALL"]).and_then(Node::text),
+                    Some("0"),
+                    "{id}"
+                );
+                checked += 1;
+            }
         }
     }
     assert_ne!(checked, 0);
