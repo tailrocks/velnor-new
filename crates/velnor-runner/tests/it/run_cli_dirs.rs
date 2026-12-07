@@ -11,7 +11,7 @@ use rustix::process::Signal;
 use super::exec_builder::BACKGROUND_SLEEP;
 use super::exec_support::Scratch;
 use super::lifecycle_support::{fixture_job, job_replacing};
-use super::run_cli::{signal_and_wait, start_runner_with, until};
+use super::run_cli::{signal_and_wait, start_runner_with, temp_directory, temp_file, until};
 use super::support::mock_github::{Behavior, MockGithub, Renew};
 
 const EXIT_BUDGET: Duration = Duration::from_secs(20);
@@ -31,24 +31,23 @@ async fn run_cli_gives_the_work_directories_fixed_modes_whatever_the_umask() -> 
     let scratch = Scratch::new()?;
     let started = start_runner_with(&mock, &scratch, Some("000"), &[])?;
     let work_dir = started.work_dir.clone();
-    until("the step started", || {
-        Ok(work_dir.join("temp").join("bg.pid").exists().then_some(()))
-    })
-    .await?;
+    let pid_file = until("the step started", || temp_file(&work_dir, "bg.pid")).await?;
+    let run_temp = pid_file.parent().context("the run temp directory")?;
 
     let modes = [
         mode_of(&work_dir)?,
         mode_of(&work_dir.join("workspace"))?,
         mode_of(&work_dir.join("_tool"))?,
         mode_of(&work_dir.join("temp"))?,
+        mode_of(run_temp)?,
         mode_of(&work_dir.join("logs"))?,
     ];
     signal_and_wait(started, Signal::TERM).await?;
 
     assert_eq!(
         modes,
-        [0o755, 0o755, 0o755, 0o700, 0o700],
-        "work, workspace, tool cache, temp and logs"
+        [0o755, 0o755, 0o755, 0o700, 0o700, 0o700],
+        "work, workspace, tool cache, temp root, run temp and logs"
     );
     Ok(())
 }
@@ -65,13 +64,16 @@ async fn run_cli_gives_the_job_directories_their_owner_bits_whatever_the_umask()
     let work_dir = started.work_dir.clone();
 
     let modes = until("the job directories had their modes", || {
-        let modes: Result<Vec<u32>> = ["", "workspace", "temp", "logs"]
+        let Some(run_temp) = temp_directory(&work_dir)? else {
+            return Ok(None);
+        };
+        let mut paths: Vec<_> = ["", "workspace", "temp", "logs"]
             .into_iter()
-            .map(|name| mode_of(&work_dir.join(name)))
+            .map(|name| work_dir.join(name))
             .collect();
-        Ok(modes
-            .ok()
-            .filter(|modes| modes[..] == [0o755, 0o755, 0o700, 0o700]))
+        paths.push(run_temp);
+        let modes: Result<Vec<u32>> = paths.iter().map(|path| mode_of(path)).collect();
+        Ok(modes.ok().filter(|modes| modes[..] == [0o755, 0o755, 0o700, 0o700, 0o700]))
     })
     .await;
     signal_and_wait(started, Signal::TERM).await?;

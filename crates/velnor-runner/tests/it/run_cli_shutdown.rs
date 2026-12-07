@@ -10,7 +10,7 @@ use rustix::process::Signal;
 use super::exec_builder::BACKGROUND_SLEEP;
 use super::exec_support::Scratch;
 use super::lifecycle_support::{fixture_job, job_replacing};
-use super::run_cli::{signal_and_wait, start_runner, until};
+use super::run_cli::{signal_and_wait, start_runner, temp_file, until};
 use super::support::mock_github::{Behavior, MockGithub};
 
 const DIRECTORIES: usize = 250;
@@ -87,7 +87,7 @@ async fn run_cli_clears_the_temp_directory_on_shutdown_though_it_skips_the_works
     let started = start_runner(&mock, &scratch)?;
     let work_dir = started.work_dir.clone();
     until("the step started", || {
-        Ok(work_dir.join("temp").join("bg.pid").exists().then_some(()))
+        Ok(temp_file(&work_dir, "bg.pid")?.is_some().then_some(()))
     })
     .await?;
 
@@ -101,8 +101,8 @@ async fn run_cli_clears_the_temp_directory_on_shutdown_though_it_skips_the_works
     );
     assert_eq!(mock.complete_request()?["conclusion"], "canceled");
     assert!(
-        !work_dir.join("temp").exists(),
-        "the temp directory holds the file commands of the job"
+        std::fs::read_dir(work_dir.join("temp"))?.next().is_none(),
+        "a run-owned temp directory survived shutdown"
     );
     assert!(
         work_dir.join("workspace").exists(),
@@ -120,7 +120,7 @@ async fn run_cli_keeps_the_tool_cache_on_shutdown() -> Result<()> {
     let started = start_runner(&mock, &scratch)?;
     let work_dir = started.work_dir.clone();
     until("the step started", || {
-        Ok(work_dir.join("temp").join("bg.pid").exists().then_some(()))
+        Ok(temp_file(&work_dir, "bg.pid")?.is_some().then_some(()))
     })
     .await?;
 
@@ -132,7 +132,7 @@ async fn run_cli_keeps_the_tool_cache_on_shutdown() -> Result<()> {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!work_dir.join("temp").exists());
+    assert!(std::fs::read_dir(work_dir.join("temp"))?.next().is_none());
     assert_eq!(
         std::fs::read_to_string(work_dir.join("_tool").join("marker"))?,
         "kept\n"

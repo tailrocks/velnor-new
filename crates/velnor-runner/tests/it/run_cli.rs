@@ -103,8 +103,36 @@ pub(crate) async fn signal_and_wait(started: Started, signal: Signal) -> Result<
         .context("wait for the runner")
 }
 
-fn pid_file(work_dir: &Path) -> PathBuf {
-    work_dir.join("temp").join("bg.pid")
+pub(crate) fn temp_file(work_dir: &Path, name: &str) -> Result<Option<PathBuf>> {
+    let root = work_dir.join("temp");
+    let entries = match std::fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("read {}", root.display())),
+    };
+    for entry in entries {
+        let path = entry?.path().join(name);
+        if path.exists() {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn temp_directory(work_dir: &Path) -> Result<Option<PathBuf>> {
+    let root = work_dir.join("temp");
+    let entries = match std::fs::read_dir(&root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).with_context(|| format!("read {}", root.display())),
+    };
+    for entry in entries {
+        let path = entry?.path();
+        if path.is_dir() {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 #[tokio::test]
@@ -237,12 +265,8 @@ async fn signal_cancels_the_running_job(signal: Signal) -> Result<()> {
     let mock = MockGithub::start(job, Behavior::default()).await?;
     let scratch = Scratch::new()?;
     let started = start_runner(&mock, &scratch)?;
-    let pid_file = pid_file(&started.work_dir);
     let step_process = until("the step started", || {
-        Ok(pid_file
-            .exists()
-            .then(|| pid_from(&pid_file).ok())
-            .flatten())
+        Ok(temp_file(&started.work_dir, "bg.pid")?.and_then(|path| pid_from(&path).ok()))
     })
     .await?;
     assert!(!started.jit_file.exists());

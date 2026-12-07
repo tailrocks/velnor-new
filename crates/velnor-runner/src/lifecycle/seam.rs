@@ -8,6 +8,7 @@ use std::sync::Arc;
 pub enum Stage {
     Assigned,
     WorkspaceReady,
+    Prepared,
 }
 
 type Hook = Arc<dyn Fn(Stage) + Send + Sync>;
