@@ -120,10 +120,7 @@ pub(crate) fn possible_patch_consumers(
     patch_consumers(metadata, lock, &reached)
 }
 
-fn patch_entries(
-    lock: &CargoLock,
-    identities: &BTreeSet<(&str, &str)>,
-) -> Option<BTreeSet<usize>> {
+fn patch_entries(lock: &CargoLock, identities: &BTreeSet<(&str, &str)>) -> Option<BTreeSet<usize>> {
     let mut reached = BTreeSet::new();
     for (name, version) in identities {
         let mut found = lock.packages.iter().enumerate().filter(|(_, package)| {
@@ -144,7 +141,11 @@ fn close_patch_dependencies(lock: &CargoLock, reached: &mut BTreeSet<usize>) {
     loop {
         let previous = reached.len();
         for (index, package) in lock.packages.iter().enumerate() {
-            if package.dependencies.iter().any(|dependency| reached.contains(dependency)) {
+            if package
+                .dependencies
+                .iter()
+                .any(|dependency| reached.contains(dependency))
+            {
                 reached.insert(index);
             }
         }
@@ -179,9 +180,7 @@ fn patch_consumers(
             candidate.name == member.name && candidate.version == member.version
         });
         if identity_members.count() > 1
-            && matches
-                .first()
-                .is_some_and(|index| reached.contains(index))
+            && matches.first().is_some_and(|index| reached.contains(index))
         {
             return None;
         }

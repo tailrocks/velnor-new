@@ -162,29 +162,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         .files
         .get(&INPUTS_LOCK)
         .is_some_and(|bytes| crate::reads::lock_is_identified(bytes));
-    let named = config.inputs.iter().flat_map(|input| &input.packages);
-    if let Some(package) = unknown_package(&rust_roots, named) {
-        return Err(DetectError::invalid(
-            &CONFIG_PATH,
-            Reason::UnknownInputPackage(package),
-        ));
-    }
-    if let Some(package) = unknown_owner(&rust_roots, compile_inputs.values().flatten()) {
-        return Err(DetectError::invalid(
-            &INPUTS_LOCK,
-            Reason::UnknownLockedPackage(package),
-        ));
-    }
-    check_nextest_harnesses(&config, &rust_roots)?;
-    crate::detect_checks::check_packages(&config, &rust_roots)?;
-    crate::config_test_groups::check_tests(&config, &rust_roots)?;
-    crate::groups::check(view, &config, &rust_roots)?;
-    crate::groups::check_shape(&config)?;
-    crate::config_test_lane::check(&config, &rust_roots)?;
-    crate::config_os::check(&config)?;
-    crate::config_workspace_features::check(view, &config, &rust_roots)?;
-    crate::config_root_timeouts::check(&config, &rust_roots)?;
-    crate::config_check_configurations::check(view, &config, &rust_roots, helper.as_ref())?;
+    validate_detect_configuration(view, &config, &rust_roots, &compile_inputs, helper.as_ref())?;
     let toolchain = toolchain(&view.files)?;
     let tools = pinned_tools(view, &config, &rust_roots)?;
     check_setup_files(view, &rust_roots)?;
@@ -231,6 +209,39 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
         inputs_lock_identified,
         unowned,
     })
+}
+
+fn validate_detect_configuration(
+    view: &RepoView,
+    config: &RustCiConfig,
+    rust_roots: &[RustRoot],
+    compile_inputs: &BTreeMap<RepoPath, BTreeSet<PackageName>>,
+    helper: Option<&crate::lock::HelperRelease>,
+) -> Result<(), DetectError> {
+    let named = config.inputs.iter().flat_map(|input| &input.packages);
+    if let Some(package) = unknown_package(rust_roots, named) {
+        return Err(DetectError::invalid(
+            &CONFIG_PATH,
+            Reason::UnknownInputPackage(package),
+        ));
+    }
+    if let Some(package) = unknown_owner(rust_roots, compile_inputs.values().flatten()) {
+        return Err(DetectError::invalid(
+            &INPUTS_LOCK,
+            Reason::UnknownLockedPackage(package),
+        ));
+    }
+    check_nextest_harnesses(config, rust_roots)?;
+    crate::detect_checks::check_packages(config, rust_roots)?;
+    crate::config_test_groups::check_tests(config, rust_roots)?;
+    crate::groups::check(view, config, rust_roots)?;
+    crate::groups::check_shape(config)?;
+    crate::config_test_lane::check(config, rust_roots)?;
+    crate::config_os::check(config)?;
+    crate::config_workspace_features::check(view, config, rust_roots)?;
+    crate::config_root_timeouts::check(config, rust_roots)?;
+    crate::config_check_configurations::check(view, config, rust_roots, helper)?;
+    Ok(())
 }
 
 fn pinned_tools(

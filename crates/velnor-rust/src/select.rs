@@ -175,9 +175,10 @@ impl<'a> Graph<'a> {
                     .values()
                     .any(|patches| patches.targets.contains_key(*manifest));
                 node.root.is_none()
-                    && facts.unowned.get(*manifest).map_or(!patched, |package| {
-                        package.unread.is_some()
-                    })
+                    && facts
+                        .unowned
+                        .get(*manifest)
+                        .map_or(!patched, |package| package.unread.is_some())
             })
             .map(|(manifest, _)| *manifest)
             .collect();

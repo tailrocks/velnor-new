@@ -83,7 +83,7 @@ pub(crate) fn rust_roots(
                 }
             }
             if !view.tracked_paths.contains(&lockfile)
-                && !(patch_consumers_enabled && !patch_targets.is_empty())
+                && (!patch_consumers_enabled || patch_targets.is_empty())
             {
                 return Err(DetectError::MissingLockfile {
                     path: lockfile,
@@ -117,7 +117,11 @@ pub(crate) fn rust_roots(
             root(manifest, metadata, &owner, &targets, view)
         })
         .collect::<Result<_, _>>()?;
-    Ok(RootDiscovery { roots, targets: every, local_patches })
+    Ok(RootDiscovery {
+        roots,
+        targets: every,
+        local_patches,
+    })
 }
 
 fn root(

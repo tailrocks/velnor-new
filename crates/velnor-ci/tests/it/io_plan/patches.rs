@@ -56,7 +56,17 @@ fn patch_repo(name: &str, lock: Option<&str>, pin: &str) -> Repo {
         ),
         ("independent/Cargo.lock", "version = 4\n"),
     ]);
-    for member in ["app", "direct", "patched", "unrelated", "spare1", "spare2", "spare3", "other", "independent"] {
+    for member in [
+        "app",
+        "direct",
+        "patched",
+        "unrelated",
+        "spare1",
+        "spare2",
+        "spare3",
+        "other",
+        "independent",
+    ] {
         repo.write(&format!("{member}/src/lib.rs"), "");
     }
     if let Some(lock) = lock {
@@ -200,18 +210,28 @@ fn nested_patch_repo(name: &str) -> Repo {
 
 #[test]
 fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
-    let repo = patch_repo("patch-consumers", Some(transitive_lock()), &helper_pin("0.1.126"));
+    let repo = patch_repo(
+        "patch-consumers",
+        Some(transitive_lock()),
+        &helper_pin("0.1.126"),
+    );
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched/src/lib.rs"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
     let output = selected(&output);
-    assert!(output.contains("  app possible-patch-dependency:patched\n"), "{output}");
+    assert!(
+        output.contains("  app possible-patch-dependency:patched\n"),
+        "{output}"
+    );
     assert!(output.contains("  direct depends-on:patched\n"), "{output}");
     assert!(!output.contains("  other "), "{output}");
     assert!(!output.contains("  unrelated "), "{output}");
-    assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
+    assert!(
+        output.contains("independent/Cargo.toml: none\n"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -254,12 +274,18 @@ fn patch_seeding_preserves_ownership_for_a_nested_root() {
         "{output}"
     );
     assert!(!output.contains("  tool-c "), "{output}");
-    assert!(!output.contains("vendor/patch/tools/Cargo.toml: none\n"), "{output}");
+    assert!(
+        !output.contains("vendor/patch/tools/Cargo.toml: none\n"),
+        "{output}"
+    );
 }
 
 #[test]
 fn missing_or_unparsable_lock_selects_all_members_of_only_the_patched_root() {
-    for (name, lock) in [("patch-no-lock", None), ("patch-invalid-lock", Some("not a lock"))] {
+    for (name, lock) in [
+        ("patch-no-lock", None),
+        ("patch-invalid-lock", Some("not a lock")),
+    ] {
         let repo = patch_repo(name, lock, &helper_pin("0.1.126"));
         let output = stale_plan_command(&repo)
             .args(["plan", "--explain", "--changed", "patched/src/lib.rs"])
@@ -267,15 +293,25 @@ fn missing_or_unparsable_lock_selects_all_members_of_only_the_patched_root() {
             .unwrap_or_else(|e| unreachable!("{e}"));
         assert!(output.status.success(), "{output:?}");
         let output = selected(&output);
-        assert!(output.contains("Cargo.toml: all:most-packages:"), "{output}");
+        assert!(
+            output.contains("Cargo.toml: all:most-packages:"),
+            "{output}"
+        );
         assert!(output.contains("  unrelated "), "{output}");
-        assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
+        assert!(
+            output.contains("independent/Cargo.toml: none\n"),
+            "{output}"
+        );
     }
 }
 
 #[test]
 fn pre_gate_helper_selects_only_the_patched_package_and_direct_workspace_consumer() {
-    let repo = patch_repo("patch-old-helper", Some(transitive_lock()), &helper_pin("0.1.125"));
+    let repo = patch_repo(
+        "patch-old-helper",
+        Some(transitive_lock()),
+        &helper_pin("0.1.125"),
+    );
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched/src/lib.rs"])
         .output()
@@ -291,12 +327,19 @@ fn pre_gate_helper_selects_only_the_patched_package_and_direct_workspace_consume
         selected_members,
         "  direct depends-on:patched\n  patched changed:patched/src/lib.rs\n"
     );
-    assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
+    assert!(
+        output.contains("independent/Cargo.toml: none\n"),
+        "{output}"
+    );
 }
 
 #[test]
 fn changing_an_unread_file_outside_the_patch_directory_keeps_unknown_path_behavior() {
-    let repo = patch_repo("patch-unread-control", Some(transitive_lock()), &helper_pin("0.1.126"));
+    let repo = patch_repo(
+        "patch-unread-control",
+        Some(transitive_lock()),
+        &helper_pin("0.1.126"),
+    );
     repo.write("scripts/unread.sh", "printf unused\n");
     let output = plan_command(&repo)
         .args(["plan", "--explain", "--changed", "scripts/unread.sh"])
