@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+const OTHER_LINE_BREAKS: [char; 4] = ['\r', '\u{85}', '\u{2028}', '\u{2029}'];
 const UNREAD_IGNORE: &str = "# jactionlint ignore=unused-job-output";
 
 use std::collections::BTreeMap;
@@ -123,7 +124,7 @@ fn nested(out: &mut String, value: &Yaml, indent: usize, shared: &mut Anchors) {
             out.push('\n');
         }
         Yaml::Block(text) => block(out, &text.replace("${{", "${{ '${{' }}"), indent),
-        Yaml::Str(text) if text.contains('\n') => {
+        Yaml::Str(text) if text.contains('\n') && !text.contains(OTHER_LINE_BREAKS) => {
             block(out, &text.replace("${{", "${{ '${{' }}"), indent);
         }
         Yaml::Expr(text) if text.contains('\n') => block(out, text, indent),

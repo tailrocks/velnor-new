@@ -35,3 +35,11 @@ fn a_run_value_with_any_yaml_line_break_is_refused() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_carriage_return_after_a_line_feed_in_a_step_name_cannot_reach_a_block_scalar() -> TestResult {
+    let config = step("run = \"echo ok\"\nname = \"a\\n\\r  env:\\r    X: y\"\n");
+    let text = rendered_text(&config, DECLARED_FILE)?;
+    assert!(!text.contains('\r'), "{text}");
+    Ok(())
+}

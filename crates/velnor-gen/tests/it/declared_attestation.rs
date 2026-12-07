@@ -168,6 +168,18 @@ fn a_download_in_a_provenance_job_takes_a_plain_path_and_four_plain_inputs() -> 
 }
 
 #[test]
+fn a_case_of_a_callable_workflow_is_confined_like_a_declared_job() -> TestResult {
+    let config = |permissions: &str| {
+        format!(
+            "[[workflow]]\nfile = \"checks\"\nname = \"CI\"\nrunner = \"ubuntu-26.04\"\nhosted = true\nfork_runner = \"ubuntu-26.04\"\nhosted_runner = \"ubuntu-26.04\"\nscale_set_runner = \"ubuntu-26.04-scale-set\"\n\n[workflow.on]\nworkflow_call = true\n\n[workflow.on.workflow_dispatch]\n\n[[workflow.on.workflow_dispatch.input]]\nname = \"mode\"\ntype = \"choice\"\ndefault = \"both\"\noptions = [\"both\", \"oidc\"]\n\n[[workflow.case]]\nid = \"oidc\"\ntitle = \"OIDC\"\ntimeout_minutes = 5\npermissions = {permissions}\n\n[[workflow.case.step]]\nname = \"Check\"\nrun = \"echo ok\"\n"
+        )
+    };
+    refusal(&config(PROVENANCE))?;
+    rendered(&config(READ))?;
+    Ok(())
+}
+
+#[test]
 fn a_build_job_and_an_attest_job_render_with_the_scopes_only_on_the_attest_job() -> TestResult {
     let build = format!(
         "{CHECKOUT}{}{UPLOAD}",

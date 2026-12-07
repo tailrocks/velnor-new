@@ -149,7 +149,7 @@ fn read_jobs(
     let mut jobs: Vec<Job> = Vec::new();
     for (index, raw) in raw_jobs.into_iter().enumerate() {
         let checked = job(raw, ctx, &jobs)?;
-        if index >= declared_from {
+        if index >= declared_from || ctx.triggers.workflow_call.is_some() {
             provenance_job_is_confined(&checked, trusted_pool)?;
         }
         jobs.push(checked);
