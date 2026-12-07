@@ -41,8 +41,10 @@ const CLEARED_VARIABLES: [&str; 10] = [
 const UNIONED: &str = "a_root_in_ssl_cert_dir_and_a_root_in_ssl_cert_file_are_both_trusted";
 #[cfg(target_os = "linux")]
 const EMPTY: &str = "an_empty_ssl_cert_file_leaves_the_roots_in_ssl_cert_dir_trusted";
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const SECOND: &str = "a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted";
+#[cfg(target_os = "linux")]
+const SYSTEM_AND_FILE: &str = "a_system_bundle_and_ssl_cert_file_are_both_trusted";
 const TRUSTED: &str = "https_and_wss_both_complete_a_handshake_with_a_root_from_ssl_cert_file";
 const REFUSED: &str = "https_and_wss_both_refuse_a_certificate_from_an_unknown_ca";
 
@@ -347,6 +349,48 @@ async fn a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted() -> Result<(
     let dirs = std::env::join_paths([first.path(), second.path()])?;
     let (report, served) =
         run_scenario(SECOND, &pki, &[("SSL_CERT_DIR", dirs.as_os_str())]).await?;
+    assert!(report.contains("https=ok"), "{report}");
+    assert!(report.contains("wss=ok"), "{report}");
+    assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(served.wss_upgrades.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_system_bundle_and_ssl_cert_file_are_both_trusted() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (system, configured) = (pki()?, pki()?);
+    let (system_dir, configured_dir) = (Scratch::new()?, Scratch::new()?);
+    write_pem(system_dir.path(), "system.pem", &system.ca_pem)?;
+    let configured_file = write_pem(configured_dir.path(), "configured.pem", &configured.ca_pem)?;
+    let env = [
+        ("SSL_CERT_DIR", system_dir.path().as_os_str()),
+        ("SSL_CERT_FILE", configured_file.as_os_str()),
+    ];
+    for pki in [&system, &configured] {
+        let (report, served) = run_scenario(SYSTEM_AND_FILE, pki, &env).await?;
+        assert!(report.contains("https=ok"), "{report}");
+        assert!(report.contains("wss=ok"), "{report}");
+        assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
+        assert_eq!(served.wss_upgrades.load(Ordering::SeqCst), 1);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (pki, first, second) = (pki()?, Scratch::new()?, Scratch::new()?);
+    write_pem(second.path(), "a.pem", &pki.ca_pem)?;
+    std::fs::remove_dir(first.path())?;
+    let dirs = std::env::join_paths([first.path(), second.path()])?;
+    let (report, served) = run_scenario(SECOND, &pki, &[("SSL_CERT_DIR", dirs.as_os_str())]).await?;
     assert!(report.contains("https=ok"), "{report}");
     assert!(report.contains("wss=ok"), "{report}");
     assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
