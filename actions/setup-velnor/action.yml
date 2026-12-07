@@ -171,7 +171,8 @@ runs:
           mkdir -p "$dir" 2> /dev/null || dir=
         fi
         staging="$(mktemp -d "$RUNNER_TEMP/velnor-ci-staging.XXXXXX")"
-        trap 'rm -rf "$staging"' EXIT
+        bin=
+        trap 'status=$?; rm -rf "$staging" || true; if [ "$status" -ne 0 ] && [ -n "$bin" ]; then rm -rf "$bin" || true; fi; exit "$status"' EXIT
         verified=
         archive_file=
         last=

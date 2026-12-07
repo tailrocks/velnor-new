@@ -614,6 +614,21 @@ class SetupVelnorInstallTests(unittest.TestCase):
         ]
         self.assertEqual(exported, [str(directory) for directory in directories])
 
+    def test_a_failed_binary_write_removes_its_new_install_directory(self):
+        cp = self.stub_bin / "cp"
+        cp.write_text(
+            "#!/bin/sh\n"
+            "for arg; do destination=$arg; done\n"
+            "case $destination in */velnor-ci-bin.*/velnor-ci) exit 23 ;; esac\n"
+            "exec \"$REAL_CP\" \"$@\"\n"
+        )
+        cp.chmod(0o755)
+        result = self.install(
+            sha256(self.archive), extra_env={"REAL_CP": shutil.which("cp")}
+        )
+        self.assertEqual(result.returncode, 23, result.output)
+        self.assertEqual(list(self.runner_temp.glob("velnor-ci-bin.*")), [])
+
     def test_an_unset_or_empty_runner_temp_is_refused_before_installing(self):
         for runner_temp in (False, ""):
             with self.subTest(runner_temp=runner_temp):
