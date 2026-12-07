@@ -19,6 +19,7 @@ mod mbx;
 mod mbx_config;
 mod mise;
 mod mise_binary;
+mod os;
 mod plan;
 mod plan_gate;
 mod policy_table;
@@ -85,6 +86,7 @@ pub use mbx_config::{
 };
 pub use mise::MisePlatform;
 pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
+pub use os::Os;
 pub use plan::{
     Access, BUILD_TESTS_STEP, BUILT_OUTPUT, CACHE_KEY_MAX_UNITS, CARRY_VERDICT_STEP, CI_AUTO_LABEL,
     CI_RUN_LABEL, CargoCommand, Concurrency, EMPTY_PACKAGE_MAP, FilterRef, JSON_UNIT_MAX_BYTES,

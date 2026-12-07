@@ -9,6 +9,7 @@ use crate::hosted::HostedRunners;
 use crate::ids::{PackageName, PathGlob, RepoPath, RootSlug, RunnerLabel, TargetName};
 use crate::lint::LintJob;
 use crate::mbx::MbxMode;
+use crate::os::Os;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
 use crate::shape::Shape;
@@ -24,6 +25,7 @@ use crate::trusted::TrustedRunners;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
     pub runner: RunnerLabel,
+    pub os: Option<Os>,
     pub fork_runner: RunnerLabel,
     pub cleanup_runner: Option<RunnerLabel>,
     /// Labels declared `hosted = true`; every other runner is self-hosted and fenced.
