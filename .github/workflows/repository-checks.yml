@@ -168,6 +168,7 @@ jobs:
             echo "the check let a lowered head version hide a released gate" >&2
             exit 1
           fi
+          bun test scripts/check-helper-gates-marker.test.ts
       - name: Test the gate check against a release cut before the queue entry
         run: bash scripts/test-helper-gates-merge-queue.sh
       - name: Check the added gates against the base

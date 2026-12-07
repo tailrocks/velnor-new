@@ -26,6 +26,10 @@ vmax() {
   printf '%s\n' "$@" | { grep -v '^$' || true; } | sort -V | tail -n1
 }
 
+make_temp() {
+  mktemp "${TMPDIR:-/tmp}/helper-gates.XXXXXX"
+}
+
 gate_dirs="crates/velnor-gen crates/velnor-model crates/velnor-render crates/velnor-rust"
 if [ -z "$head_version" ]; then
   [ -n "$base" ] || { echo "usage: $0 <base-ref> | --diff FILE --current 0.1.N [--base-version V] [--tag-version V] [--tree FILE]" >&2; exit 2; }
@@ -40,10 +44,10 @@ if [ -n "$base_version" ] && [ "$(vmax "$base_version" "$head_version")" = "$hea
   scan_tree=1
 fi
 if [ -z "$diff_file" ]; then
-  diff_file=$(mktemp)
+  diff_file=$(make_temp)
   trap 'rm -f "$diff_file" "$tree_file"' EXIT
   git diff "$base...HEAD" -- $gate_dirs >"$diff_file"
-  tree_file=$(mktemp)
+  tree_file=$(make_temp)
   if [ "$scan_tree" = 1 ]; then
     git ls-files -- $(printf '%s/src ' $gate_dirs) | while IFS= read -r f; do
       printf 'diff --git a/%s b/%s\n@@ -0,0 +1 @@\n' "$f" "$f"
@@ -73,8 +77,29 @@ release_ref() {
   fi
 }
 
+added_line_exactly() {
+  local commit=$1 file=$2 line=$3 added
+  while IFS= read -r added; do
+    added=${added#+}
+    added=${added#"${added%%[![:space:]]*}"}
+    added=${added%"${added##*[![:space:]]}"}
+    [ "$added" = "$line" ] && return 0
+  done < <(git show --format= --no-color --unified=0 "$commit" -- "$file" | grep -e "^+" | grep -v -e "^+++")
+  return 1
+}
+
+added_gate_at_floor() {
+  local commit=$1 file=$2 gate_line=$3 path
+  while IFS= read -r path; do
+    if added_line_exactly "$commit" "$path" "$gate_line"; then
+      return 0
+    fi
+  done < <(git log --follow --format= --name-only HEAD -- "$file" | awk 'NF && !seen[$0]++')
+  return 1
+}
+
 verify_correction() {
-  local file=$1 gate=$2 n=$3 commit=$4 tag prev ref prev_ref
+  local file=$1 gate=$2 n=$3 commit=$4 gate_line=$5 tag prev ref prev_ref
   ref=$(release_ref "$n")
   prev_ref=$(release_ref "$((n - 1))")
   tag=${ref#refs/tags/}
@@ -106,8 +131,12 @@ verify_correction() {
     return 1
   fi
   if git merge-base --is-ancestor "$commit" "$prev_ref"; then
-    echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
-    return 1
+    if ! added_gate_at_floor "$commit" "$file" "$gate_line"; then
+      echo "$file: $commit is in $prev but did not add gate $gate at that floor, so it was not reserved for $tag" >&2
+      return 1
+    fi
+    echo "helper gate correction: OK ($gate reserved for $tag via $commit)"
+    return 0
   fi
   echo "helper gate correction: OK ($gate first in $tag via $commit)"
 }
@@ -149,7 +178,9 @@ scan() {
   }
   function strip(line,    s) {
     s = line
-    sub(/helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+/, "", s)
+    sub(/[ \t]*(\/\/|\/\*|\*)[ \t]*helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ \t*\/]+([ \t]*\*\/)?/, "", s)
+    sub(/^[ \t]+/, "", s)
+    sub(/[ \t]+$/, "", s)
     return s
   }
   /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|model|render|rust)\/src\//); prevnew = ""; prevadded = 0; blk++; last = ""; next }
@@ -186,15 +217,15 @@ scan() {
       blkOf[count] = blk
       markN[count] = am["n"]
       markC[count] = am["commit"]
-      ctx[count] = 1
       delete am
       next
     }
     if (!tree && tolower(text) ~ /^[ \t]*(\/\/|\/\*|\*).*(first released in|not tagged yet)/) { printf "PROSE\t%s\t%s\n", file, text; next }
+    if (marker(text, inline_mk) && versions(strip(text), inline_v) > 0) { printf "INLINE_MARKER\t%s\t%s\n", file, text; next }
     if (!tree && text ~ /^[ \t]*(\/\/|\/\*|\*).*helper-gate:|[;,{}][ \t]*\/\/.*helper-gate:/ && !marker(text, probe_mk)) { printf "MARKER\t%s\t%s\n", file, text; next }
     if (!counted) next
     stripped = strip(text)
-    has = marker(text, mk) || marker(above, mk)
+    has = marker(above, mk)
     markN_now = has ? mk["n"] : ""
     markC_now = has ? mk["commit"] : ""
     delete mk
@@ -251,7 +282,7 @@ scan() {
           if (tv[1] "." tv[2] != series || tv[3] + 0 <= lo + 0 || tv[3] + 0 > patch) continue
         }
         if (markN[i] != "") {
-          printf "VERIFY\t%s\t%s\t%s\t%s\n", parts[1], found[k], markN[i], markC[i]
+          printf "VERIFY\t%s\t%s\t%s\t%s\t%s\n", parts[1], found[k], markN[i], markC[i], parts[2]
           continue
         }
         split(found[k], v, ".")
@@ -269,11 +300,21 @@ if [ -n "$tree_file" ] && [ "$scan_tree" = 1 ]; then
 fi
 
 bad=0
-while IFS=$'\t' read -r kind f1 f2 f3 f4; do
+while IFS= read -r row; do
+  kind=${row%%$'\t'*}
+  fields=${row#*$'\t'}
+  f1=${fields%%$'\t'*}
+  fields=${fields#*$'\t'}
+  f2=${fields%%$'\t'*}
+  fields=${fields#*$'\t'}
+  f3=${fields%%$'\t'*}
+  fields=${fields#*$'\t'}
+  f4=${fields%%$'\t'*}
+  f5=${fields#*$'\t'}
   case "$kind" in
     VERIFY)
       if is_released "$f2"; then
-        verify_correction "$f1" "$f2" "$f3" "$f4" || bad=1
+        verify_correction "$f1" "$f2" "$f3" "$f4" "$f5" || bad=1
       else
         printf '%s: gate %s is unreleased (tools-v%s is the latest tag) and must carry no marker\n' "$f1" "$f2" "$current" >&2
         bad=1
@@ -283,6 +324,9 @@ while IFS=$'\t' read -r kind f1 f2 f3 f4; do
       bad=1 ;;
     MARKER)
       printf '%s: helper-gate marker is not the released form: %s\n  use `// helper-gate: first in tools-v0.1.N via <commit>` on a released gate; leave unreleased gates unmarked\n' "$f1" "$f2" >&2
+      bad=1 ;;
+    INLINE_MARKER)
+      printf '%s: helper-gate marker must be on its own line directly above the gate\n' "$f1" >&2
       bad=1 ;;
     BAD)
       printf '%s: gate %s, but tools-v%s is already released; use %s\n  %s\n' "$f1" "$f2" "$f2" "$next" "$f3" >&2
