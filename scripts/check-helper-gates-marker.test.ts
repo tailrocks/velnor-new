@@ -7,7 +7,7 @@ import { join } from "node:path";
 const checker = new URL("./check-helper-gates.sh", import.meta.url).pathname;
 
 async function run(command: string[], directory: string): Promise<{ status: number; output: string }> {
-  const child = Bun.spawn(command, { cwd: directory, stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn(command, { cwd: directory, env: { ...process.env, TMPDIR: process.env.TMPDIR ?? tmpdir() }, stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, status] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -16,7 +16,7 @@ async function run(command: string[], directory: string): Promise<{ status: numb
   return { status, output: `${stdout}${stderr}` };
 }
 
-async function history(nonIntroducingMarker: boolean): Promise<{ directory: string; result: { status: number; output: string } }> {
+async function history(nonIntroducingMarker: boolean, sameLineMarker = false): Promise<{ directory: string; result: { status: number; output: string } }> {
   const directory = await mkdtemp(join(tmpdir(), "helper-gate-marker-"));
   const git = async (...args: string[]) => {
     const result = await run(["git", ...args], directory);
@@ -46,7 +46,10 @@ async function history(nonIntroducingMarker: boolean): Promise<{ directory: stri
   const nonIntroducing = await git("rev-parse", "HEAD");
   await git("tag", "tools-v0.1.117");
   const markerCommit = nonIntroducingMarker ? nonIntroducing : introducing;
-  await writeFile(gateFile, `const HELPER_GATE: (u64, u64, u64) = (0, 1, 117); // helper-gate: first in tools-v0.1.117 via ${markerCommit}\n`);
+  const marker = `// helper-gate: first in tools-v0.1.117 via ${markerCommit}`;
+  await writeFile(gateFile, sameLineMarker
+    ? `const HELPER_GATE: (u64, u64, u64) = (0, 1, 117); ${marker}\n`
+    : `${marker}\nconst HELPER_GATE: (u64, u64, u64) = (0, 1, 117);\n`);
   await git("add", "crates/velnor-rust/src/gate.rs");
   await git("commit", "-qm", "mark released helper gate");
   const result = await run(["bash", checker, "tools-v0.1.116"], directory);
@@ -90,7 +93,7 @@ async function prefixHistory(wrongMarker: boolean): Promise<{
   await git("commit", "-qm", "bump package version");
   await git("tag", "tools-v0.1.117");
   const markerCommit = wrongMarker ? earlier : introducing;
-  await writeFile(gateFile, `${gateLine} // helper-gate: first in tools-v0.1.117 via ${markerCommit}\n`);
+  await writeFile(gateFile, `// helper-gate: first in tools-v0.1.117 via ${markerCommit}\n${gateLine}\n`);
   await git("add", "crates/velnor-rust/src/gate.rs");
   await git("commit", "-qm", "mark exact helper gate line");
   const result = await run(["bash", checker, "tools-v0.1.116"], directory);
@@ -141,7 +144,7 @@ async function sameVersionHistory(secondMarker: "second" | "first" | "unrelated"
   await git("commit", "-qm", "bump package version");
   await git("tag", "tools-v0.1.117");
 
-  const marker = (line: string, commit: string) => `${line} // helper-gate: first in tools-v0.1.117 via ${commit}`;
+  const marker = (line: string, commit: string) => `// helper-gate: first in tools-v0.1.117 via ${commit}\n${line}`;
   const secondCommit = secondMarker === "second"
     ? secondIntroducing
     : secondMarker === "first"
@@ -165,6 +168,18 @@ test("the checker accepts first-release commits even when they added a different
     expect(nonIntroducing.result.status).toBe(0);
   } finally {
     await Promise.all([rm(accepted.directory, { recursive: true, force: true }), rm(nonIntroducing.directory, { recursive: true, force: true })]);
+  }
+});
+
+test("the checker requires a marker on its own line directly above the gate", async () => {
+  const sameLine = await history(false, true);
+  const above = await history(false);
+  try {
+    expect(sameLine.result.status).not.toBe(0);
+    expect(sameLine.result.output).toContain("helper-gate marker must be on its own line directly above the gate");
+    expect(above.result.status).toBe(0);
+  } finally {
+    await Promise.all([rm(sameLine.directory, { recursive: true, force: true }), rm(above.directory, { recursive: true, force: true })]);
   }
 });
 
@@ -220,7 +235,7 @@ async function reservedHistory(options: {
   const markerFile = options.rename ? currentFile : oldFile;
   await writeFile(
     markerFile,
-    `const HELPER_GATE: (u64, u64, u64) = (0, 1, 117); // helper-gate: first in tools-v0.1.117 via ${markerCommit}\n`,
+    `// helper-gate: first in tools-v0.1.117 via ${markerCommit}\nconst HELPER_GATE: (u64, u64, u64) = (0, 1, 117);\n`,
   );
   await git("add", options.rename ? "crates/velnor-rust/src/gate.rs" : "crates/velnor-rust/src/old_gate.rs");
   await git("commit", "-qm", "mark helper gate");
@@ -332,7 +347,7 @@ async function backslashHistory(wrongMarker: boolean): Promise<{
   await git("commit", "-qm", "bump package version");
   await git("tag", "tools-v0.1.117");
   const markerCommit = wrongMarker ? earlier : introducing;
-  await writeFile(gateFile, `${backslashLine} // helper-gate: first in tools-v0.1.117 via ${markerCommit}\n`);
+  await writeFile(gateFile, `// helper-gate: first in tools-v0.1.117 via ${markerCommit}\n${backslashLine}\n`);
   await git("add", "crates/velnor-rust/src/gate.rs");
   await git("commit", "-qm", "mark the gate line");
   const result = await run(["bash", checker, "tools-v0.1.116"], directory);

@@ -26,6 +26,10 @@ vmax() {
   printf '%s\n' "$@" | { grep -v '^$' || true; } | sort -V | tail -n1
 }
 
+make_temp() {
+  mktemp "${TMPDIR:-/tmp}/helper-gates.XXXXXX"
+}
+
 gate_dirs="crates/velnor-gen crates/velnor-model crates/velnor-render crates/velnor-rust"
 if [ -z "$head_version" ]; then
   [ -n "$base" ] || { echo "usage: $0 <base-ref> | --diff FILE --current 0.1.N [--base-version V] [--tag-version V] [--tree FILE]" >&2; exit 2; }
@@ -40,10 +44,10 @@ if [ -n "$base_version" ] && [ "$(vmax "$base_version" "$head_version")" = "$hea
   scan_tree=1
 fi
 if [ -z "$diff_file" ]; then
-  diff_file=$(mktemp)
+  diff_file=$(make_temp)
   trap 'rm -f "$diff_file" "$tree_file"' EXIT
   git diff "$base...HEAD" -- $gate_dirs >"$diff_file"
-  tree_file=$(mktemp)
+  tree_file=$(make_temp)
   if [ "$scan_tree" = 1 ]; then
     git ls-files -- $(printf '%s/src ' $gate_dirs) | while IFS= read -r f; do
       printf 'diff --git a/%s b/%s\n@@ -0,0 +1 @@\n' "$f" "$f"
@@ -213,15 +217,15 @@ scan() {
       blkOf[count] = blk
       markN[count] = am["n"]
       markC[count] = am["commit"]
-      ctx[count] = 1
       delete am
       next
     }
     if (!tree && tolower(text) ~ /^[ \t]*(\/\/|\/\*|\*).*(first released in|not tagged yet)/) { printf "PROSE\t%s\t%s\n", file, text; next }
+    if (marker(text, inline_mk) && versions(strip(text), inline_v) > 0) { printf "INLINE_MARKER\t%s\t%s\n", file, text; next }
     if (!tree && text ~ /^[ \t]*(\/\/|\/\*|\*).*helper-gate:|[;,{}][ \t]*\/\/.*helper-gate:/ && !marker(text, probe_mk)) { printf "MARKER\t%s\t%s\n", file, text; next }
     if (!counted) next
     stripped = strip(text)
-    has = marker(text, mk) || marker(above, mk)
+    has = marker(above, mk)
     markN_now = has ? mk["n"] : ""
     markC_now = has ? mk["commit"] : ""
     delete mk
@@ -320,6 +324,9 @@ while IFS= read -r row; do
       bad=1 ;;
     MARKER)
       printf '%s: helper-gate marker is not the released form: %s\n  use `// helper-gate: first in tools-v0.1.N via <commit>` on a released gate; leave unreleased gates unmarked\n' "$f1" "$f2" >&2
+      bad=1 ;;
+    INLINE_MARKER)
+      printf '%s: helper-gate marker must be on its own line directly above the gate\n' "$f1" >&2
       bad=1 ;;
     BAD)
       printf '%s: gate %s, but tools-v%s is already released; use %s\n  %s\n' "$f1" "$f2" "$f2" "$next" "$f3" >&2
