@@ -341,19 +341,35 @@ async fn insert_live(
 }
 
 #[cfg(test)]
-#[tokio::test]
-async fn public_journal_open_sets_busy_timeout_on_cached_and_reopened_connections()
+#[tokio::test(flavor = "multi_thread")]
+async fn public_journal_write_waits_for_competing_connection_lock()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = tempfile::tempdir()?;
     let journal = Journal::open(&dir.path().join("journal.db")).await?;
-    for _ in 0..2 {
-        let connection = journal.connection().await?;
-        let mut rows = connection.query("PRAGMA busy_timeout", ()).await?;
-        let row = rows.next().await?.ok_or("missing busy_timeout")?;
-        let timeout: i64 = row.get(0)?;
-        let configured = i64::try_from(crate::journal::JOURNAL_BUSY_TIMEOUT.as_millis())?;
-        assert_eq!(timeout, configured);
-    }
+    let blocker = journal.connection().await?;
+    blocker.execute("BEGIN IMMEDIATE", ()).await?;
+
+    let writer_journal = journal.clone();
+    let (attempted, attempt) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("writer runtime should start");
+        attempted
+            .send(())
+            .expect("test should receive write attempt");
+        runtime.block_on(writer_journal.begin("busy-timeout", "lock-release"))
+    });
+
+    let attempt = attempt.recv_timeout(std::time::Duration::from_secs(1));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let rollback = blocker.execute("ROLLBACK", ()).await;
+    let write = writer.join().map_err(|_| "journal writer thread panicked");
+    attempt?;
+    rollback?;
+    let id = write??;
+    assert_eq!(journal.read(id).await?, IntentState::Pending);
     Ok(())
 }
 
