@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Output;
 
 use super::edited_newer;
@@ -72,6 +72,59 @@ fn cli_a_verified_formula_is_staged_reported_and_recorded_in_the_lower_case_tap(
     assert_eq!(rows.len(), 4);
     assert!(rows.iter().all(|row| row["tag"].is_null()));
     assert!(rows.iter().all(|row| row["expected"] == "0.4.1"));
+}
+
+#[test]
+fn cli_rejects_a_detect_record_outside_runner_temp() {
+    let world = World::taskrock();
+    let harness = Harness::new("record-outside-runner-temp", &[&world]);
+    let scene = Scene::merged("record-outside-runner-temp", &base_files(Some(&older())), |repo| {
+        repo.write(FORMULA, &newer());
+    });
+    let outside = harness.root().join("outside.json");
+    let output = harness
+        .command(
+            &scene,
+            &[
+                "--gated=taskrock",
+                "--detect-record",
+                &outside.to_string_lossy(),
+            ],
+        )
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(!outside.exists());
+}
+
+#[test]
+fn cli_rejects_a_symlink_detect_record_destination() {
+    let world = World::taskrock();
+    let harness = Harness::new("record-symlink", &[&world]);
+    let scene = Scene::merged("record-symlink", &base_files(Some(&older())), |repo| {
+        repo.write(FORMULA, &newer());
+    });
+    let target = harness.runner_temp().join("target.json");
+    fs::write(&target, "preserve").unwrap_or_else(|e| unreachable!("{e}"));
+    symlink(&target, harness.record()).unwrap_or_else(|e| unreachable!("{e}"));
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert_eq!(fs::read_to_string(&target).unwrap_or_default(), "preserve");
+}
+
+#[test]
+fn cli_accepts_the_workflow_detect_record_path_under_runner_temp() {
+    let world = World::taskrock();
+    let harness = Harness::new("record-workflow-path", &[&world]);
+    let scene = Scene::merged("record-workflow-path", &base_files(Some(&older())), |repo| {
+        repo.write(FORMULA, &newer());
+    });
+    let output = harness.verify(&scene, "taskrock");
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(harness.record().is_file());
+    assert!(harness
+        .outputs()
+        .contains(&format!("detect_record={}\n", harness.record().display())));
 }
 
 #[test]
