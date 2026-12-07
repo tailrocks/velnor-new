@@ -129,8 +129,9 @@ fn candidate_steps(
         name: format!("Stage the sources of {}", candidate.key),
         condition: condition(&candidate.selected),
         run: Some(format!(
-            "velnor-ci sources stage --job-key {}",
-            candidate.key
+            "velnor-ci sources stage --job-key {}{}",
+            candidate.key,
+            if candidate.cached { "" } else { " --empty" }
         )),
         ..RenderedStep::default()
     };

@@ -167,8 +167,10 @@ from that job as a sealed artifact and never references `private_key`.
   by every root (`velnor-src-<os>-<arch>-all.roots-<locks>`), with today's key,
   restore keys and privacy condition. Then, for each compiling job the plan
   selects (see "One bundle per job"): that job's own `velnor-ci app-token`
-  step, then `velnor-ci sources stage --job-key <job key>`, which copies the restored `registry/index`, `registry/cache`,
-  `registry/src` and `git/db` into `$RUNNER_TEMP/velnor-sources/<job key>`,
+  step, then `velnor-ci sources stage --job-key <job key>`, which copies the
+  restored `registry/index`, `registry/cache`, `registry/src` and `git/db`
+  into `$RUNNER_TEMP/velnor-sources/<job key>` when the job has a Sources
+  restore, and uses `--empty` when it does not,
   then that job's own `velnor-ci app-token` and `velnor-ci fetch` steps,
   rendered as today's steps of that job, with the same `if:` on the plan's
   `*_mode` outputs, and run with `CARGO_HOME` set to its stage directory.
@@ -217,20 +219,22 @@ a compiling job, and it checks their SHA-256 again.
 
 ### One bundle per job
 
-A job's bundle holds nothing that the job does not hold today. Today every
-compiling job mints its own token, fetches only its own roots and revokes the
-token before it builds. What it then holds is the privacy-gated Sources
+A job's bundle holds nothing that the job does not hold today. A compiling
+job mints its own token, fetches only its own roots and revokes the token
+before it builds. A job with a Sources restore holds the privacy-gated
 restore, one entry shared by every root and restored by exact key or by its
 restore-key prefix, plus what its own fetch adds. Its bundle is its stage
-directory: a copy of the same restore under the same privacy condition, plus
-the same fetch with the same arguments. It also holds the release assets that
-the job declares, and no asset of another job.
+directory: when the job has a Sources restore, a copy of that restore under
+the same privacy condition plus the same fetch with the same arguments; when
+it has no Sources restore, an empty stage plus only its own fetch output. It
+also holds the release assets that the job declares, and no asset of another
+job.
 
 So a dependency's build script in job A reads job B's private sources only
 where it can today: when both are in the shared Sources cache, which a private
-repository restores into every compiling job. In a public repository, where no
-Sources cache holds private sources, and on a run that restores nothing, A's
-bundle holds only what A's own fetch fetched.
+repository restores into every compiling job with a Sources restore. In a
+public repository, where no Sources cache holds private sources, and on a run
+that restores nothing, A's bundle holds only what A's own fetch fetched.
 
 The cost is one copy of the restored Sources for each selected job, and, on a
 miss, one token and one fetch for each job, as today. On an exact hit no token
