@@ -44,7 +44,7 @@ pub(crate) fn provenance_job_is_confined(
     };
     if let Some(culprit) = culprit {
         return refuse(format!(
-            "job {} grants {} and has {culprit}; a job with these scopes runs on a GitHub-hosted runner with no helper, service, container or env, calls only a workflow that this file declares, has no run step, and has only download-artifact steps (name, path, pattern and merge-multiple, with plain values) and attest steps. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
+            "job {} grants {} and has {culprit}; a job with these scopes runs on a GitHub-hosted runner with no helper, service, container or env, calls only a workflow that this file declares, has no run step, and has only download-artifact steps (an exact name and a path, both with plain values, and no pattern or merge-multiple) and attest steps. Split the build and the attest into separate jobs, like the sums-family job of release.yml: the build job keeps contents: read and uploads the artifact, and the attest job holds id-token and attestations write, downloads the artifact and runs no repository code",
             job.id,
             grants.join(" and "),
         ));
@@ -69,7 +69,14 @@ fn is_oidc_probe(job: &Job) -> bool {
 fn is_confined(step: &Step) -> bool {
     step.env.is_empty()
         && match &step.body {
-            Body::Uses(Action::DownloadArtifact) => step.with.iter().all(download_input),
+            Body::Uses(Action::DownloadArtifact) => {
+                step.with.iter().all(download_input)
+                    && ["name", "path"].iter().all(|required| {
+                        step.with
+                            .iter()
+                            .any(|(key, _)| key.eq_ignore_ascii_case(required))
+                    })
+            }
             Body::Uses(Action::AttestBuildProvenance) => true,
             Body::Run(_) | Body::Local(_) | Body::Helper(_) | Body::Uses(_) => false,
         }
@@ -82,8 +89,6 @@ fn download_input((key, value): &(String, Env)) -> bool {
     match key.to_ascii_lowercase().as_str() {
         "path" => text.split('/').all(is_plain_part),
         "name" => is_plain_part(text),
-        "pattern" => !text.is_empty() && text.bytes().all(|byte| byte == b'*' || is_plain(byte)),
-        "merge-multiple" => matches!(text.as_str(), "true" | "false"),
         _ => false,
     }
 }

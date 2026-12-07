@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::{DependencyKind, PackageDependency, PackageName, RepoPath, RepoView};
 use velnor_rust::detect;
 
-use super::world::{decide, put, runs, runs_every, skips_every, world};
+use super::world::{decide, decide_in_place, put, runs, runs_every, skips_every, world};
 use crate::facts::TestResult;
 
 const OUTSIDE: [&str; 3] = ["crates/other/src/lib.rs", "docs/goals.md", "README.md"];
@@ -13,6 +14,47 @@ const INSIDE: [&str; 4] = [
     "crates/core/src/lib.rs",
     "crates/core/README.md",
 ];
+
+struct Edge {
+    kind: DependencyKind,
+    platform: Option<&'static str>,
+    optional: bool,
+}
+
+const fn edge(kind: DependencyKind) -> Edge {
+    Edge {
+        kind,
+        platform: None,
+        optional: false,
+    }
+}
+
+fn with_edges(owner: &str, edges: &[Edge]) -> Result<RepoView, Box<dyn std::error::Error>> {
+    let mut view = world()?;
+    let package = view
+        .rust_metadata
+        .values_mut()
+        .flat_map(|metadata| &mut metadata.members)
+        .find(|package| package.name.to_string() == owner)
+        .ok_or("owner package missing from fixture")?;
+    for edge in edges {
+        package.dependencies.push(PackageDependency {
+            name: PackageName::new("other")?,
+            kind: edge.kind,
+            platform: edge.platform.map(str::to_owned),
+            optional: edge.optional,
+            manifest: Some(RepoPath::new("crates/other/Cargo.toml")?),
+            features: Vec::new(),
+            rename: None,
+        });
+    }
+    Ok(view)
+}
+
+fn edit_of_other_plans_the_check(view: &RepoView) -> Result<bool, Box<dyn std::error::Error>> {
+    let facts = detect(view)?;
+    decide_in_place(&facts, &view.tracked_paths, "crates/other/src/lib.rs")
+}
 
 #[test]
 fn a_change_outside_the_generator_closure_does_not_reach_the_generated_check() -> TestResult {
@@ -32,6 +74,63 @@ fn a_change_in_a_generator_dependency_reaches_the_generated_check() -> TestResul
     assert!(runs_every(&view, &INSIDE)?, "{INSIDE:?}");
     assert!(runs(&view, &[".velnor/rust-ci.toml"])?);
     assert!(skips_every(&view, &["crates/other/src/lib.rs"])?);
+    Ok(())
+}
+
+#[test]
+fn a_dev_dependency_of_the_generator_does_not_reach_the_generated_check() -> TestResult {
+    let view = with_edges("velnor-gen", &[edge(DependencyKind::Dev)])?;
+    assert!(!edit_of_other_plans_the_check(&view)?);
+    Ok(())
+}
+
+#[test]
+fn a_dev_dependency_below_the_generator_does_not_reach_the_generated_check() -> TestResult {
+    let view = with_edges("engine", &[edge(DependencyKind::Dev)])?;
+    assert!(!edit_of_other_plans_the_check(&view)?);
+    Ok(())
+}
+
+#[test]
+fn a_normal_dependency_of_the_generator_still_reaches_the_generated_check() -> TestResult {
+    let view = with_edges("velnor-gen", &[edge(DependencyKind::Normal)])?;
+    assert!(edit_of_other_plans_the_check(&view)?);
+    Ok(())
+}
+
+#[test]
+fn a_build_dependency_of_the_generator_still_reaches_the_generated_check() -> TestResult {
+    let view = with_edges("velnor-gen", &[edge(DependencyKind::Build)])?;
+    assert!(edit_of_other_plans_the_check(&view)?);
+    Ok(())
+}
+
+#[test]
+fn a_dependency_on_both_a_dev_and_a_normal_edge_still_reaches_the_generated_check() -> TestResult {
+    for edges in [
+        [edge(DependencyKind::Dev), edge(DependencyKind::Normal)],
+        [edge(DependencyKind::Normal), edge(DependencyKind::Dev)],
+    ] {
+        let view = with_edges("velnor-gen", &edges)?;
+        assert!(edit_of_other_plans_the_check(&view)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_platform_scoped_or_optional_normal_dependency_still_reaches_the_generated_check() -> TestResult {
+    let scoped = Edge {
+        platform: Some("cfg(unix)"),
+        ..edge(DependencyKind::Normal)
+    };
+    let optional = Edge {
+        optional: true,
+        ..edge(DependencyKind::Normal)
+    };
+    for edge in [scoped, optional] {
+        let view = with_edges("velnor-gen", &[edge])?;
+        assert!(edit_of_other_plans_the_check(&view)?);
+    }
     Ok(())
 }
 
