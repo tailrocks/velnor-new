@@ -60,6 +60,7 @@ pub struct RustCiConfig {
     pub mbx: MbxMode,
     pub push_after_merge_group: PushAfterMergeGroup,
     pub reuse_pr_verdict: ReusePrVerdict,
+    pub job_authority_routing: JobAuthorityRouting,
     pub test_setup: Vec<TestSetup>,
     pub check_configurations: Vec<crate::CheckConfigurations>,
     pub test_lanes: Vec<TestLane>,
@@ -267,6 +268,18 @@ pub enum ReusePrVerdict {
 impl From<bool> for ReusePrVerdict {
     fn from(reuse: bool) -> Self {
         if reuse { Self::On } else { Self::Off }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobAuthorityRouting {
+    Off,
+    On,
+}
+
+impl From<bool> for JobAuthorityRouting {
+    fn from(route: bool) -> Self {
+        if route { Self::On } else { Self::Off }
     }
 }
 

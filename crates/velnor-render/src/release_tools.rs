@@ -14,10 +14,13 @@ pub(crate) const INSTALL: &str =
     "mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked";
 const FOLDER: &str = "$RUNNER_TEMP/mise-release";
 
+pub(crate) const AUTO_INSTALL_ENV: &str = "MISE_AUTO_INSTALL";
+
 pub(crate) fn isolation_env() -> Vec<(String, Value)> {
     ISOLATION_ENV
         .iter()
         .map(|name| ((*name).to_owned(), Value::Text("1".to_owned())))
+        .chain([(AUTO_INSTALL_ENV.to_owned(), Value::Text("0".to_owned()))])
         .collect()
 }
 
@@ -69,6 +72,11 @@ pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Ve
             run: Some(format!("mkdir \"{FOLDER}\"")),
             ..RenderedStep::default()
         },
+        RenderedStep {
+            name: "Write an empty mise config".to_owned(),
+            run: Some(format!(": > \"{FOLDER}/empty.toml\"")),
+            ..RenderedStep::default()
+        },
         write(
             "Write the build tools config",
             "VELNOR_MISE_CONFIG",
@@ -90,6 +98,18 @@ pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Ve
                 (
                     "MISE_TRUSTED_CONFIG_PATHS".to_owned(),
                     Value::Expr("${{ runner.temp }}/mise-release".to_owned()),
+                ),
+                (
+                    "MISE_GLOBAL_CONFIG_FILE".to_owned(),
+                    Value::Expr("${{ runner.temp }}/mise-release/empty.toml".to_owned()),
+                ),
+                (
+                    "MISE_SYSTEM_CONFIG_FILE".to_owned(),
+                    Value::Expr("${{ runner.temp }}/mise-release/empty.toml".to_owned()),
+                ),
+                (
+                    "MISE_CEILING_PATHS".to_owned(),
+                    Value::Expr("${{ runner.temp }}".to_owned()),
                 ),
             ],
             run: Some(INSTALL.to_owned()),

@@ -141,7 +141,7 @@ impl fmt::Display for RuleViolation {
                 "a job that holds the release App token runs mise without --no-config --no-env --no-hooks",
             ),
             Rule::MiseLoadsRepositoryConfigInBuildJob => f.write_str(
-                "a job that checks out the repository or holds the release App token runs mise without --no-config --no-env --no-hooks, sets up jdx/mise-action in a way that reads the repository's mise config, or lacks MISE_NO_CONFIG, MISE_NO_ENV and MISE_NO_HOOKS set to 1 in its env",
+                "a job that checks out the repository or holds the release App token runs mise without --no-config --no-env --no-hooks, sets up jdx/mise-action in a way that reads the repository's mise config, lacks MISE_NO_CONFIG, MISE_NO_ENV and MISE_NO_HOOKS set to 1 or MISE_AUTO_INSTALL set to 0 in its env, or overrides MISE_NO_CONFIG, MISE_NO_ENV or MISE_NO_HOOKS in a step other than the install step",
             ),
             Rule::UnreadableCommandInTokenJob => f.write_str(
                 "a job that holds the release App token runs a command that cannot be read, which may run mise with the repository config",

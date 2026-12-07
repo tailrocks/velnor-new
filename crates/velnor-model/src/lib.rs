@@ -27,6 +27,7 @@ mod release_runners;
 mod repo;
 mod repo_config;
 mod reuse;
+mod routing;
 mod runner_protocol;
 mod runner_refusal;
 mod sealed;
@@ -50,13 +51,13 @@ pub use budget_mode::{
     BUDGET_STEP_NAME, ModeBudget, Selection, SelectionName,
 };
 pub use cache::{
-    AnchorSource, BaseScope, CacheKey, CachePath, CacheRoot, Host, LockIdentity, TOOLS_STAGE_DIR,
-    ToolsAnchor, ToolsTree,
+    AnchorSource, BaseScope, CacheKey, CachePath, CacheRoot, Host, LockIdentity, SourcesRegistry,
+    TOOLS_STAGE_DIR, ToolsAnchor, ToolsTree,
 };
 pub use cache_layout::{
-    CACHE_COMPAT_LENGTH, CacheKeyLayout, CacheKeySegment, LOCK_OUTPUT_PREFIX, PRIVATE_SOURCES_TAG,
-    PRIVATE_TARGET_TAG, RUNNER_ARCH_MAX_LENGTH, RUNNER_OS_MAX_LENGTH, SHARED_SOURCES_OWNER,
-    TOOLS_ANCHOR_LENGTH, json_char_bytes, json_string_bytes,
+    CACHE_COMPAT_LENGTH, CacheKeyLayout, CacheKeySegment, DIRECT_SOURCES_OWNER, LOCK_OUTPUT_PREFIX,
+    PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, RUNNER_ARCH_MAX_LENGTH, RUNNER_OS_MAX_LENGTH,
+    SHARED_SOURCES_OWNER, TOOLS_ANCHOR_LENGTH, json_char_bytes, json_string_bytes,
 };
 pub use cache_outputs::{
     BASE_PREFIX_OUTPUT, BASE_SAVE_OUTPUT, CacheLaneOutput, PUBLIC_SOURCES_STEP,
@@ -97,14 +98,15 @@ pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain, PRIVATE_SOURCES_HELPER,
-    PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateSources, PublicSources,
-    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
-    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase, SpeedBudget, Target,
-    TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain,
-    UnownedPackage, Unread, Weakening, WorkspaceGroup,
+    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain,
+    PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateSources,
+    PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature,
+    ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase,
+    SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest,
+    Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
+pub use routing::{ADMITTED_EVENTS, Route, Routing};
 pub use runner_protocol::RUNNER_PROTOCOL_VERSION;
 pub use runner_refusal::{RUNNER_ARM64, RUNNER_X64, refused_runner_label};
 pub use sealed::{Owner, VELNOR_GEN_MARKER, lf_normalized, owner_of, seal, sha256_hex};
