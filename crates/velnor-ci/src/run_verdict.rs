@@ -5,7 +5,7 @@ use velnor_model::BUDGET_JOB_NAME;
 
 use crate::github::{ApiJob, ApiJobs, GitHub, Repo, parse, run_jobs_path};
 
-const JOB_PAGES: u32 = 5;
+const JOB_PAGES: u32 = 6;
 const JOBS_PER_PAGE: usize = 100;
 const DEFAULT_REQUIRED_CHECK: &str = "Required";
 
@@ -37,7 +37,8 @@ pub fn latest_jobs(github: &dyn GitHub, repo: &Repo, run: u64) -> Option<Vec<Api
         let listed = parse::<ApiJobs>(&body, "jobs").ok()?;
         let short = listed.jobs.len() < JOBS_PER_PAGE;
         all.extend(listed.jobs);
-        if short || (page == JOB_PAGES && all.len() == listed.total_count) {
+        let counted = all.len() >= listed.total_count;
+        if (short && counted) || (page == JOB_PAGES && all.len() == listed.total_count) {
             return Some(all);
         }
     }

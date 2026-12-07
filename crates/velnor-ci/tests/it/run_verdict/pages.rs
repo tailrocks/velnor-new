@@ -38,8 +38,8 @@ fn every_page_of_jobs_is_read_before_the_verdict() {
     assert!(passed(&later));
     assert_eq!(later.verdict_lookups(), 2);
     let failed_later = pages(&[
-        filled("first", &[("Required", "success")], 150),
-        required_jobs_total(&[("Required", "failure")], 150),
+        filled("first", &[("Required", "success")], 101),
+        required_jobs_total(&[("Required", "failure")], 101),
     ]);
     assert!(!passed(&failed_later));
 }
@@ -77,40 +77,93 @@ fn a_total_count_that_is_too_low_never_hides_the_later_pages() {
 }
 
 #[test]
-fn exactly_five_hundred_jobs_are_read_and_judged() {
-    let mut bodies = full_pages(5, 500);
-    bodies[0] = filled("p0", &[("Required", "success")], 500);
-    bodies.push(required_jobs_total(&[("Required", "failure")], 500));
+fn exactly_six_hundred_jobs_are_read_and_judged() {
+    let mut bodies = full_pages(6, 600);
+    bodies[0] = filled("p0", &[("Required", "success")], 600);
+    bodies.push(required_jobs_total(&[("Required", "failure")], 600));
     let fake = pages(&bodies);
     assert!(passed(&fake));
-    assert_eq!(fake.verdict_lookups(), 5);
-    let mut failing = full_pages(5, 500);
-    failing[0] = filled("p0", &[("Required", "success")], 500);
-    failing[3] = filled("p3", &[("Required", "failure")], 500);
+    assert_eq!(fake.verdict_lookups(), 6);
+    let mut failing = full_pages(6, 600);
+    failing[0] = filled("p0", &[("Required", "success")], 600);
+    failing[3] = filled("p3", &[("Required", "failure")], 600);
     assert!(!passed(&pages(&failing)));
 }
 
 #[test]
-fn the_fifth_page_is_read_when_it_is_short() {
-    let mut bodies = full_pages(4, 401);
-    bodies.push(required_jobs_total(&[("Required", "success")], 401));
+fn the_sixth_page_is_read_when_it_is_short() {
+    let mut bodies = full_pages(5, 501);
+    bodies.push(required_jobs_total(&[("Required", "success")], 501));
     assert!(passed(&pages(&bodies)));
-    let mut early = full_pages(4, 499);
-    early[0] = filled("p0", &[("Required", "success")], 499);
-    early.push(required_jobs_total(&[("Cache", "success")], 499));
-    assert!(passed(&pages(&early)));
+    let mut early = full_pages(5, 599);
+    early[0] = filled("p0", &[("Required", "success")], 599);
+    early.push(required_jobs_total(&[("Cache", "success")], 599));
+    let fake = pages(&early);
+    assert!(!passed(&fake));
+    assert_eq!(fake.verdict_lookups(), 6);
 }
 
 #[test]
-fn a_run_with_more_than_five_hundred_jobs_fails_closed() {
-    let mut bodies = full_pages(5, 501);
-    bodies[0] = filled("p0", &[("Required", "success")], 501);
-    bodies.push(required_jobs_total(&[("Required", "success")], 501));
+fn a_run_with_more_than_six_hundred_jobs_fails_closed() {
+    let mut bodies = full_pages(6, 601);
+    bodies[0] = filled("p0", &[("Required", "success")], 601);
+    bodies.push(required_jobs_total(&[("Required", "success")], 601));
     let fake = pages(&bodies);
     assert!(!passed(&fake));
-    assert_eq!(fake.verdict_lookups(), 5);
-    let mut failing = full_pages(5, 501);
-    failing[0] = filled("p0", &[("Required", "success")], 501);
-    failing.push(required_jobs_total(&[("Required", "failure")], 501));
+    assert_eq!(fake.verdict_lookups(), 6);
+    let mut failing = full_pages(6, 601);
+    failing[0] = filled("p0", &[("Required", "success")], 601);
+    failing.push(required_jobs_total(&[("Required", "failure")], 601));
     assert!(!passed(&pages(&failing)));
+}
+
+#[test]
+fn latest_jobs_short_page() {
+    let fake = pages(&[
+        required_jobs_total(&[("Required", "success")], 2),
+        required_jobs_total(&[("Required", "failure")], 2),
+    ]);
+    assert!(!passed(&fake));
+    assert_eq!(fake.verdict_lookups(), 2);
+}
+
+#[test]
+fn latest_jobs_past_limit() {
+    let fake = pages(&full_pages(6, 700));
+    assert!(!passed(&fake));
+    assert_eq!(fake.verdict_lookups(), 6);
+}
+
+#[test]
+fn latest_jobs_lying_low_total_on_the_last_page_fails_closed() {
+    let mut bodies = full_pages(6, 550);
+    bodies[0] = filled("p0", &[("Required", "success")], 550);
+    let fake = pages(&bodies);
+    assert!(!passed(&fake));
+    assert_eq!(fake.verdict_lookups(), 6);
+}
+
+#[test]
+fn latest_jobs_total_growing_before_the_last_page_fails_closed() {
+    let mut bodies = full_pages(5, 600);
+    bodies[0] = filled("p0", &[("Required", "success")], 600);
+    bodies.push(filled("p5", &[], 601));
+    assert!(!passed(&pages(&bodies)));
+}
+
+#[test]
+fn latest_jobs_total_shrinking_before_the_last_page_uses_the_last_total() {
+    let mut bodies = full_pages(5, 700);
+    bodies[0] = filled("p0", &[("Required", "success")], 700);
+    bodies.push(filled("p5", &[], 600));
+    assert!(passed(&pages(&bodies)));
+}
+
+#[test]
+fn latest_jobs_empty_middle_page_fails_closed() {
+    let fake = pages(&[
+        filled("p0", &[("Required", "success")], 150),
+        required_jobs_total(&[], 150),
+    ]);
+    assert!(!passed(&fake));
 }
