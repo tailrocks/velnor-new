@@ -93,7 +93,7 @@ fn survivors(listing: &str) -> Result<Vec<ReservationId>, HostError> {
 
 impl RustRunnerLauncher {
     pub(super) fn clean_job(&self, reservation: ReservationId) -> Result<(), HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command
             .arg(GUEST_RUNNER)
             .args(["sandbox-cleanup", "--reservation"])
@@ -115,7 +115,7 @@ impl RustRunnerLauncher {
     }
 
     pub(super) fn clean_all_jobs(&self) -> Result<Vec<ReservationId>, HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.arg(GUEST_RUNNER).args(["sandbox-cleanup", "--all"]);
         let finished = orb::run(command, self.budget(), true).map_err(failure)?;
         removal_verdict(finished.status.code()).map_err(failure)?;
@@ -123,7 +123,7 @@ impl RustRunnerLauncher {
     }
 
     pub fn list_processes(&self) -> Result<Vec<MachineProcess>, HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(["ps", "-eo", "pid=,args="]);
         let output = orb::run(command, self.budget(), true).map_err(HostError::RustRunner)?;
         if !output.status.success() {
@@ -143,7 +143,7 @@ impl RustRunnerLauncher {
         if pids.is_empty() {
             return Ok(());
         }
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command
             .args(["kill", "-9"])
             .args(pids.iter().map(u32::to_string));

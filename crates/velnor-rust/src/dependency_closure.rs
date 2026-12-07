@@ -144,6 +144,7 @@ mod tests {
             manifest: RepoPath::from_static(manifest),
             dependencies,
             targets: Vec::new(),
+            features: Vec::new(),
         }
     }
 

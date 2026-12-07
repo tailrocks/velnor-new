@@ -220,7 +220,7 @@ pub fn render_image(
 
 pub fn render_image_with_mise(
     workflow: &ImageWorkflow<'_>,
-    mise: Option<&crate::MiseBinary>,
+    mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
     if let Some(binary) = mise {

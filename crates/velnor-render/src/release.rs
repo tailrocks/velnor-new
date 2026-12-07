@@ -60,7 +60,7 @@ pub fn render_release_with_mise(
     helper: &HelperRelease,
     branch: &str,
     private: Option<&PrivateSources>,
-    mise: Option<&crate::MiseBinary>,
+    mise: Option<&velnor_model::MiseBinary>,
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let source = source_of(plan);
