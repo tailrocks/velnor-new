@@ -17,6 +17,7 @@ pub use crate::config::{CONFIG_PATH, budget, ci_debuginfo, declared_public_sourc
 pub use crate::config_budget::BUDGET_KEYS;
 pub use crate::config_keys::KEYS;
 pub use crate::credentials::{reject_release_credential_hooks, reject_release_mise_wrappers};
+pub use crate::dependency_closure::prove_local_dependency_closure;
 pub use crate::detect::{cargo_files, detect, manifests, metadata_roots, wanted_files};
 pub use crate::doc_steps::{member_sources, optional_steps, root_sources};
 pub use crate::docs_post_merge::defer_post_merge_docs;
@@ -24,7 +25,9 @@ pub use crate::embedded::{is_plain_source, is_rust_source};
 pub use crate::error::{DetectError, Reason};
 pub use crate::excluded_lock::{ExcludedLockFinding, excluded_lock_findings};
 pub use crate::external_config::external_config_profile;
+pub use crate::generator_lock::externals_drift;
 pub use crate::group_runs::{GroupPlan, GroupRun, group_runs, plan_groups};
+pub use crate::image_sources::image_sources_restore;
 pub use crate::lint_error::LintFault;
 pub use crate::lint_inputs::{lint_runs, task_files, unmatched_entries, unmatched_inputs};
 pub use crate::lock::{
@@ -38,6 +41,7 @@ pub use crate::lock_check::{
     running_platform, verify_release,
 };
 pub use crate::lock_key::lock_key;
+pub use crate::lock_scope::SCOPED_LOCKS_HELPER;
 pub use crate::mbx_layout::{Layout, Provider, Split, check_mbx};
 pub use crate::mbx_pin::exact_release;
 pub use crate::metadata::{MetadataError, reduce_metadata};
@@ -50,9 +54,11 @@ pub use crate::mise::{
     selected_pin, tool_pins, tool_requests,
 };
 pub use crate::owners::{Owner, Owners, add_reads};
+pub use crate::plan::complete_profile;
 pub use crate::plan::{plan, plan_without_deltas};
 pub use crate::plan_check::check_required_check;
 pub use crate::plan_tools::read_own_anchors;
+pub use crate::plan_tools::{TOOLS_VERIFY_HELPER, tools_verified, unverified_tools_note};
 pub use crate::policy::{DENY_OFF_NOTE, PolicyRuns, deny_off_note, policy_runs, policy_unread};
 pub use crate::private_sources::{base_cache_note, cacheable_config, cacheable_private_lock};
 pub use crate::public_git::{LockAdmission, PinnedGit, lock_admission, merge_pinned};

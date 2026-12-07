@@ -115,14 +115,22 @@ impl TrustedFacts {
         access_for(&event, &self.default_branch)
     }
 
+    pub(crate) fn is_fork_pull_request(&self) -> bool {
+        matches!(
+            self.event,
+            TrustedEvent::PullRequest {
+                head: PullRequestHead::Fork,
+                ..
+            }
+        )
+    }
+
     pub(crate) fn cache_write_scope(&self) -> Result<Scope, Denied> {
         if !self.may_write_stores() {
-            return Err(match self.event {
-                TrustedEvent::PullRequest {
-                    head: PullRequestHead::Fork,
-                    ..
-                } => Denied::ForkPullRequest,
-                _ => Denied::ReadOnlyEvent,
+            return Err(if self.is_fork_pull_request() {
+                Denied::ForkPullRequest
+            } else {
+                Denied::ReadOnlyEvent
             });
         }
         Ok(self.cache_access().write)
