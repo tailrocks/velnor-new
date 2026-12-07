@@ -7,6 +7,7 @@ use velnor_model::{
 };
 
 use crate::event_gate::event_gate;
+use crate::gate_packages::selects_packages;
 use crate::rules::{RenderedStep, Value};
 
 pub(crate) const SETUP_DONE: &str = "steps.restored.outcome == 'success'";
@@ -368,15 +369,15 @@ pub(crate) fn gate_parts(gate: &Gate, replanned: bool) -> Vec<String> {
             runs(GateNeed::Deny),
             runs(GateNeed::Machete)
         )),
+        GateNeed::PullRequestPackages => {
+            parts.push(format!("{} != 'none'", read(GateNeed::Selected)));
+            parts.push(format!(
+                "(github.event_name != 'pull_request' || ({}))",
+                selects_packages(gate, &read(GateNeed::PackageArgs))
+            ));
+        }
         GateNeed::PackageArgs if !gate.packages.is_empty() => {
-            let args = format!("format(' {{0}} ', {})", read(GateNeed::PackageArgs));
-            let selected = gate
-                .packages
-                .iter()
-                .map(|package| format!("contains({args}, ' -p {package} ')"))
-                .chain([format!("contains({args}, ' --workspace ')")])
-                .collect::<Vec<_>>()
-                .join(" || ");
+            let selected = selects_packages(gate, &read(GateNeed::PackageArgs));
             if gate.unselected {
                 parts.push(format!("{} != 'none'", read(GateNeed::Selected)));
                 parts.push(format!("!({selected})"));

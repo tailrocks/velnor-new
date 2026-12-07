@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use crate::error::HostError;
+use crate::error::{HostError, RustRunnerFailure};
 
 mod atomic;
 mod census;
@@ -81,6 +81,26 @@ fn default_runner_binary() -> PathBuf {
         .ok()
         .and_then(|exe| exe.parent().map(|dir| dir.join(RUNNER_BINARY_NAME)))
         .unwrap_or_else(|| PathBuf::from(RUNNER_BINARY_NAME))
+}
+
+fn resolve_orb(orb: &Path) -> Option<PathBuf> {
+    if orb.components().count() != 1 {
+        return Some(orb.to_path_buf());
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|directory| directory.join(orb))
+        .find(|candidate| is_executable_file(candidate))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+        && rustix::fs::accessat(
+            rustix::fs::CWD,
+            path,
+            rustix::fs::Access::EXEC_OK,
+            rustix::fs::AtFlags::EACCESS,
+        )
+        .is_ok()
 }
 
 static INSTALLED: OnceLock<RustRunnerLauncher> = OnceLock::new();
@@ -226,22 +246,29 @@ impl RustRunnerLauncher {
         &self.host_store
     }
 
-    fn orb(&self) -> Command {
-        let mut command = Command::new(&self.orb);
+    fn orb(&self) -> Result<Command, HostError> {
+        let resolved = resolve_orb(&self.orb)
+            .filter(|path| {
+                self.launch_open
+                    || crate::path_trust::untrusted_path(path, rustix::process::geteuid().as_raw())
+                        .is_none()
+            })
+            .ok_or(HostError::RustRunner(RustRunnerFailure::OrbUnsafe))?;
+        let mut command = Command::new(resolved);
         command.env_clear();
         for name in PRESERVED_ENVIRONMENT {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
         }
-        command
+        Ok(command)
     }
 
-    fn guest(&self) -> Command {
-        let mut command = self.orb();
+    fn guest(&self) -> Result<Command, HostError> {
+        let mut command = self.orb()?;
         command
             .args(["-m", MACHINE_NAME, "-u", "root"])
             .args(GUEST_ENVIRONMENT);
-        command
+        Ok(command)
     }
 }

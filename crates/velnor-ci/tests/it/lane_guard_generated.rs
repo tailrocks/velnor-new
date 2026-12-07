@@ -28,6 +28,7 @@ pub(crate) fn view(helper: &str, config: &str) -> Result<RepoView, Box<dyn Error
         .insert(manifest.sibling(&RepoPath::new("Cargo.lock")?));
     view.tracked_paths.insert(manifest.clone());
     let member = RustPackage {
+        features: Vec::new(),
         name: PackageName::new("package")?,
         version: Some("0.1.0".to_owned()),
         manifest: manifest.clone(),
