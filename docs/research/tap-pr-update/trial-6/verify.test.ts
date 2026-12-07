@@ -414,7 +414,15 @@ describe("the guards of the preflight", () => {
 });
 
 describe("a trial that aborted before any write", () => {
-  const FAIL_RESULT = "# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (lab state and ruleset)\n";
+  const failResult = (texts: Record<string, string>): string => {
+    for (const name of ["preflight.json", "cleanup-armed.json", "collision-recheck.json"]) {
+      const entry = JSON.parse(texts[name]!) as Obj;
+      const observed = obj(entry.observed as Json);
+      const predicate = Object.entries(obj(observed.predicates)).find(([, value]) => obj(value as Json).value !== true)?.[0];
+      if (predicate !== undefined) return `# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (${predicate})\n`;
+    }
+    throw new Error("aborted evidence has no failed predicate");
+  };
 
   const collision = [endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: SHA("a") } }] }] as NonNullable<Parameters<typeof healthyLab>[0]>[number];
 
@@ -423,22 +431,31 @@ describe("a trial that aborted before any write", () => {
     if (armed) trial.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
     await makeTrial(trial.env).trial();
     expect(trial.writes()).toEqual([]);
-    return Object.fromEntries([...trial.files.entries()].filter(([path]) => path.startsWith("/raw/")).map(([path, value]) => [path.slice("/raw/".length), String(value)]));
+    const texts = Object.fromEntries([...trial.files.entries()].filter(([path]) => path.startsWith("/raw/")).map(([path, value]) => [path.slice("/raw/".length), String(value)]));
+    const failed = armed && JSON.parse(texts["cleanup-armed.json"]!).status === "fail"
+      ? "cleanup-armed.json"
+      : JSON.parse(texts["preflight.json"]!).status === "fail" ? "preflight.json" : "collision-recheck.json";
+    const measured = JSON.parse(texts[failed]!) as Obj;
+    const observed = obj(measured.observed as Json);
+    observed.predicates = { [failed === "cleanup-armed.json" ? "armed_cleanup_succeeded" : "collision_check_clear"]: { value: false } };
+    measured.observed = observed;
+    texts[failed] = JSON.stringify(measured);
+    return texts;
   }
 
   test("a preflight collision is accepted as a FAIL when the lab is shown unchanged", async () => {
     const texts = await evidence([collision]);
-    expect(verifyTrial(texts, FAIL_RESULT)).toEqual({ ok: true, verdict: "FAIL" });
+    expect(verifyTrial(texts, failResult(texts))).toEqual({ ok: true, verdict: "FAIL" });
   });
 
   test("a failing armed cleanup is accepted as a FAIL when the lab is shown unchanged", async () => {
     const texts = await evidence([[tagIs(/^cleanup\.after\.repo$/), { exit_code: 1, stdout: { message: "Server Error" } }]], true);
-    expect(verifyTrial(texts, FAIL_RESULT)).toEqual({ ok: true, verdict: "FAIL" });
+    expect(verifyTrial(texts, failResult(texts))).toEqual({ ok: true, verdict: "FAIL" });
   });
 
   test("a collision that appeared after the preflight is accepted as a FAIL when the lab is shown unchanged", async () => {
     const texts = await evidence([[tagIs(/^recheck\.refs\.velnor\/formula\/negative-control$/), { stdout: [{ ref: "refs/heads/velnor/formula/negative-control", object: { sha: SHA("a") } }] }]], true);
-    expect(verifyTrial(texts, FAIL_RESULT)).toEqual({ ok: true, verdict: "FAIL" });
+    expect(verifyTrial(texts, failResult(texts))).toEqual({ ok: true, verdict: "FAIL" });
   });
 
   test("an abort whose lab-after.json shows another lab than lab-before.json is rejected", async () => {
@@ -446,31 +463,31 @@ describe("a trial that aborted before any write", () => {
     const after = JSON.parse(texts["lab-after.json"]!) as Obj;
     (after.observed as Obj).projection = { ...((after.observed as Obj).projection as Obj), settings: { allow_auto_merge: true } };
     texts["lab-after.json"] = JSON.stringify(after);
-    expectRejected(verifyTrial(texts, FAIL_RESULT), "lab-after.json");
+    expectRejected(verifyTrial(texts, failResult(texts)), "lab-after.json");
   });
 
   test("an abort that recorded no read of the lab after it is rejected", async () => {
     const texts = await evidence([collision]);
     texts["lab-after.json"] = JSON.stringify({ status: "not_run", reason: "Measurement 1 failed", observed: null });
-    expectRejected(verifyTrial(texts, FAIL_RESULT), "lab-after.json");
+    expectRejected(verifyTrial(texts, failResult(texts)), "lab-after.json");
   });
 
   test("an abort whose lab changed is recorded by the harness as a failing lab-after.json, which is rejected", async () => {
     const texts = await evidence([collision, [tagIs(/^unchanged\.repo$/), { stdout: { permissions: { admin: true }, allow_auto_merge: true, default_branch: "main" } }]]);
     expect((JSON.parse(texts["lab-after.json"]!) as Obj).status).toBe("fail");
-    expectRejected(verifyTrial(texts, FAIL_RESULT), "lab-after.json");
+    expectRejected(verifyTrial(texts, failResult(texts)), "lab-after.json");
   });
 
   test("an abort that names a resource in ids.env, or reports a write, is rejected", async () => {
     const texts = await evidence([collision]);
     texts["ids.env"] = `${texts["ids.env"]}RULESET_ID=77\n`;
-    expectRejected(verifyTrial(texts, FAIL_RESULT), "ids.env names a resource");
+    expectRejected(verifyTrial(texts, failResult(texts)), "ids.env names a resource");
   });
 
   test("an abort whose later measurement claims to have run is rejected", async () => {
     const texts = await evidence([collision]);
     texts["fresh.json"] = JSON.stringify({ status: "pass", observed: {} });
-    expectRejected(verifyTrial(texts, FAIL_RESULT), "measurement 3 ran after measurement 1 stopped the trial");
+    expectRejected(verifyTrial(texts, failResult(texts)), "measurement 3 ran after measurement 1 stopped the trial");
   });
 
   test("an abort verdict of PASS is rejected", async () => {

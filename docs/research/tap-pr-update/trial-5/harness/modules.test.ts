@@ -1059,6 +1059,7 @@ describe("cleanup recovers an unconfirmed branch only when it is at the expected
   const unconfirmed = (...heads: string[]) => {
     const ledger = emptyLedger();
     ledger.intents.unconfirmed_branches = heads.map((entry) => ({ branch: "velnor/formula/owned", head: entry }));
+    ledger.steps["done:owned-1"] = { label: "owned-1", record: { resultingHead: head } } as never;
     return ledger;
   };
 
@@ -1097,13 +1098,17 @@ describe("cleanup recovers an unconfirmed branch only when it is at the expected
     expect(cleanupOk(result)).toBe(true);
   });
 
-  test("a branch at any of the heads that were pushed is deleted, and one at another head is left alone", async () => {
-    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head));
+  test("only the confirmed RECORD head is deleted; another pushed head is left alone", async () => {
+    let deleted = false;
+    const lab = fakeEnv(healthyLab([
+      [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+      [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref("velnor/formula/owned", head)] })],
+    ]), unconfirmed(head, "d".repeat(40)));
     await makeLab(lab.env).cleanup("cleanup");
-    expect(lab.writes()).toEqual([]);
-    const second = fakeEnv(healthyLab([[(call) => call.method === "DELETE", { stdout: {} }], [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head, "d".repeat(40)));
-    await makeLab(second.env).cleanup("cleanup");
-    expect(second.writes().map((call) => call.method)).toEqual(["DELETE"]);
+    expect(lab.writes().map((call) => call.method)).toEqual(["DELETE"]);
+    const other = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref("velnor/formula/owned", "d".repeat(40))] }]]), unconfirmed(head));
+    await makeLab(other.env).cleanup("cleanup");
+    expect(other.writes()).toEqual([]);
   });
 
   test("an inventory that is still unreadable at cleanup fails the cleanup and deletes nothing", async () => {
