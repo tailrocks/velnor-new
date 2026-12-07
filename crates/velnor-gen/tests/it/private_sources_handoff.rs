@@ -245,7 +245,14 @@ fn asset_step(step: &Value) -> Result<usize, Box<dyn Error>> {
         &["allowed == 'true'", "cache-hit != 'true'"]
     } else if id == "release-assets-check" {
         &["merge_group"]
-    } else if id.starts_with("release-asset-") || name.starts_with("Save the verified release asset") {
+    } else if name.starts_with("Save the verified release asset") {
+        &[
+            "steps.private_repo.outputs.private == 'true'",
+            "steps.release-assets-fetch.outcome == 'success'",
+            "github.event.repository.default_branch",
+            "github.event_name == 'push'",
+        ]
+    } else if id.starts_with("release-asset-") {
         &["steps.private_repo.outputs.private == 'true'"]
     } else {
         return Ok(0);
@@ -268,13 +275,14 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
     ];
     for (index, tree) in trees.iter().enumerate() {
         let producer = &tree["jobs"][PRODUCER];
-        let (mut fetched, mut staged, mut asset_steps) = (0, 0, 0);
+        let (mut fetched, mut asset_steps) = (0, 0);
+        let mut staged: Vec<String> = Vec::new();
         for step in steps(producer) {
             let run = step["run"].as_str().unwrap_or_default();
             let condition = step["if"].as_str().unwrap_or_default();
             asset_steps += asset_step(step)?;
             if run.contains("sources stage ") {
-                staged += 1;
+                staged.push(run.rsplit(' ').next().unwrap_or_default().to_owned());
                 assert!(!condition.contains(".outputs.token"), "{condition}");
             } else if run.contains("fetch-assets") {
                 assert!(
@@ -289,7 +297,15 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
                 assert_eq!(condition, "${{ !cancelled() }}");
             }
         }
-        assert!(fetched >= 1 && staged >= 1, "{producer}");
+        staged.sort();
+        let mut expected: Vec<String> = consumers(tree)
+            .into_iter()
+            .filter(|(_, job)| steps(job).iter().any(|step| runs(step, "fetch --anonymous")))
+            .map(|(id, _)| id.to_owned())
+            .collect();
+        expected.sort();
+        assert_eq!(staged, expected, "{producer}");
+        assert!(fetched >= 1, "{producer}");
         assert_eq!(asset_steps > 0, index == 0, "{producer}");
         assert!(producer["name"].is_null(), "{producer}");
     }

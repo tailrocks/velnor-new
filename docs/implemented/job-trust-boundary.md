@@ -148,8 +148,10 @@ from that job as a sealed artifact and never references `private_key`.
   `private-sources` seals only to those. Its `if:` also requires that the plan
   selects at least one compiling job that needs private sources, so a run with
   no Rust changes mints no token and fetches nothing.
-- `runs-on` is the GitHub-hosted label of the workflow (`fork_runner` in
-  `ci.yml`, the hosted release runner in `release.yml` and `image.yml`), so it
+- `runs-on` is the fixed GitHub-hosted label `ubuntu-26.04` in `ci.yml`,
+  `release.yml` and `image.yml`, independent of `fork_runner` (a GitHub
+  Enterprise Server host cannot be detected at generation, so the hand-off is
+  for github.com hosted runners), so it
   needs no fork fence and never shares a pool with a self-hosted pool of the
   compiling jobs: a consumer that holds the only slot of a pool while it waits
   for its copy would keep the producer from starting. A repository whose
@@ -163,8 +165,8 @@ from that job as a sealed artifact and never references `private_key`.
   privacy-gated restore of the Sources cache, which today is one entry shared
   by every root (`velnor-src-<os>-<arch>-all.roots-<locks>`), with today's key,
   restore keys and privacy condition. Then, for each compiling job the plan
-  selects (see "One bundle per job"): `velnor-ci sources stage --job-key <job
-  key>`, which copies the restored `registry/index`, `registry/cache`,
+  selects (see "One bundle per job"): that job's own `velnor-ci app-token`
+  step, then `velnor-ci sources stage --job-key <job key>`, which copies the restored `registry/index`, `registry/cache`,
   `registry/src` and `git/db` into `$RUNNER_TEMP/velnor-sources/<job key>`,
   then that job's own `velnor-ci app-token` and `velnor-ci fetch` steps,
   rendered as today's steps of that job, with the same `if:` on the plan's
@@ -176,16 +178,23 @@ from that job as a sealed artifact and never references `private_key`.
   fetch revokes its own token, as today. The token and fetch steps carry
   `private_steps::unless_hit` over the restore: on an exact hit they mint no
   token and download nothing, and the compiling job's own Sources restore
-  supplies the sources. The stage and the fetch of a job run only when its
-  token step produced a token (`steps.private-token-<job key>.outputs.token !=
-  ''`): a fetch without a token would run checkout code (a `build.rustc-wrapper`
-  of `.cargo/config.toml`) in a job that holds both keys, so a job whose token
-  was withheld, or whose sources hit, gets a bundle with only its own assets.
-  The cache saves stay where they are. For `[[release_assets]]` it keeps
+  supplies the sources. The stage runs by selection: it needs only that the
+  plan selects the job, and it exists only for a job with a Sources restore or
+  a private fetch, so an asset-only job gets no Cargo trees. The fetch runs
+  only when the job's token step produced a token
+  (`steps.private-token-<job key>.outputs.token != ''`): a fetch without a
+  token would run checkout code (a `build.rustc-wrapper` of
+  `.cargo/config.toml`) in a job that holds both keys, so a job whose token was
+  withheld gets the stage of the restore and nothing fetched. The cache saves
+  of the compiling jobs stay where they are. For `[[release_assets]]` it keeps
   the privacy step and, per asset, today's privacy-gated cache restore (key
   `release-asset-<sha256>`), `release-assets-check`, a second `velnor-ci
-  app-token` and `velnor-ci fetch-assets`, and the cache save when the restore
-  missed, with `release_asset_steps::token`'s skip: an exact hit for every
+  app-token` and `velnor-ci fetch-assets` (step `release-assets-fetch`, which
+  runs when every asset hit or a token exists), and the cache save when the
+  restore missed, which needs a successful `release-assets-fetch` and runs only
+  on a push, schedule or manual run on the default branch (the job then has
+  `cache-mode: write`, see decision 5 of `docs/proposed/cache-decisions.md`),
+  with `release_asset_steps::token`'s skip: an exact hit for every
   asset mints no token and makes no request, and `fetch-assets` still hashes the
   restored file again. `seal` checks each asset's SHA-256 once more before it
   seals. Then `velnor-ci sources seal`, which reads each job's public key

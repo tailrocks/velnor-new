@@ -4,6 +4,7 @@
 use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
 use super::{RECIPIENTS, SIGNING_SECRET, api_env, recipients};
+use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS};
 use crate::private_steps::release_asset_steps;
 use crate::private_steps::{CHECK_STEP, TOKEN_STEP, token, token_allowed};
 use crate::rules::{RenderedStep, Value};
@@ -81,15 +82,17 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
         .chain((0..count).map(ReleaseAssetPart::Save))
         .map(|part| {
             let step = release_asset_steps::render(assets, &part);
-            if part != ReleaseAssetPart::Fetch {
-                return step;
-            }
+            let extra = match part {
+                ReleaseAssetPart::Fetch => format!("({})", release_asset_steps::held(assets)),
+                ReleaseAssetPart::Save(_) => format!("({ON_DEFAULT_BRANCH} && {SAVING_EVENTS})"),
+                _ => return step,
+            };
             let mut parts: Vec<String> = step
                 .condition
                 .iter()
                 .map(|own| format!("({})", bare(own)))
                 .collect();
-            parts.push(format!("({})", release_asset_steps::held(assets)));
+            parts.push(extra);
             RenderedStep {
                 condition: condition(&parts),
                 ..step

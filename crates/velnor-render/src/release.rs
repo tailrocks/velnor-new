@@ -85,7 +85,7 @@ pub fn render_release_with_mise(
         crate::private_handoff::derived::release(
             &mut jobs,
             sources,
-            plan.runners.hosted(),
+            velnor_model::RUNNER_X64,
             (source.verified, helper),
         );
     }

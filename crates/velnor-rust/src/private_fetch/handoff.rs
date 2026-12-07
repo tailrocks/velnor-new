@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     Access, CacheKey, HandoffStep, Job, JobId, PRIVATE_SOURCES_JOB, PermissionScope, Permissions,
-    PrivateHandoff, PrivateProducer, RepoFacts, SetupOrder, Step, StepKind, When,
+    PrivateHandoff, PrivateProducer, RUNNER_X64, RepoFacts, RunnerLabel, SetupOrder, Step,
+    StepKind, When,
 };
 
 use crate::lane::PLAN_JOB;
@@ -58,7 +59,7 @@ pub(crate) fn insert_producer(facts: &RepoFacts, jobs: &mut Vec<Job>) {
     steps.extend(restores);
     let producer = Job {
         needs: vec![PLAN_JOB],
-        runs_on: facts.config.fork_runner.clone(),
+        runs_on: RunnerLabel::from_static(RUNNER_X64),
         permissions: Permissions(BTreeMap::from([
             (PermissionScope::Contents, Access::Read),
             (PermissionScope::PullRequests, Access::Read),
