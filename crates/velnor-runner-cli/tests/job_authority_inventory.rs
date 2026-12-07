@@ -83,8 +83,7 @@ fn connect_reports_unsupported_job_authority_inventory_schema() -> TestResult {
     std::fs::write(
         &inventory,
         format!(
-            "{{\"schema_version\":2,\"generator_source_sha\":\"{source_sha}\",\"inventory_sha256\":\"{}\",\"workflows\":[]}}",
-            "b".repeat(64)
+            "{{\"schema_version\":2,\"generator_source_sha\":\"{source_sha}\",\"inventory_sha256\":\"57308e8d75b6f5d4ea1554a9a07ad6c8aba03c66ffd4ee9f1a0871483b8358de\",\"workflows\":[]}}"
         ),
     )?;
     let output = connect(
