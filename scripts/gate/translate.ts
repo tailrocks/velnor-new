@@ -78,6 +78,14 @@ export function translate(command: string): string {
   )
 }
 
+export function shellCommand(shell: string, command: string): string[] {
+  const executable = shell.split(" ")[0]!
+  if (executable === "bash" && shell.includes("-p")) {
+    return [executable, "--noprofile", "--norc", "-p", "-eo", "pipefail", "-c", command]
+  }
+  return [executable, "-e", "-c", command]
+}
+
 export function entries(workflow: Workflow, file: string, platform: string, shallow: boolean): Entry[] {
   const shell = workflow.defaults?.run?.shell ?? "bash"
   return Object.entries(workflow.jobs ?? {}).flatMap(([job, definition]) =>
@@ -88,7 +96,7 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
       const translated = translate(step.run)
       return [
         {
-          job: translated.includes("lane-guard") ? "rust" : job,
+          job,
           step: step.name ?? "unnamed",
           command: translated,
           shell,

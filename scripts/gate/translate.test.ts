@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { entries, translate, type Workflow } from "./translate.ts"
+import { entries, shellCommand, translate, type Workflow } from "./translate.ts"
 
 describe("workflow translation", () => {
   test("applies each launcher rule and removes only JSON rendering flags", () => {
@@ -66,20 +66,7 @@ describe("workflow translation", () => {
       ...entries(ci, "ci.yml", "linux", false),
       ...entries(checks, "repository-checks.yml", "linux", false),
     ]
-    expect(local.some((entry) => entry.job === "rust" && entry.command === "cargo-fmt --all --check")).toBe(true)
-    expect(
-      local.some(
-        (entry) =>
-          entry.job === "rust" &&
-          entry.command?.startsWith("target/debug/velnor-ci inputs build -- cargo-clippy"),
-      ),
-    ).toBe(true)
-    expect(local.some((entry) => entry.job === "rust" && entry.command?.includes("$TEST_FILTER"))).toBe(true)
-    expect(
-      local.some(
-        (entry) => entry.job === "rust" && entry.command?.startsWith("target/debug/velnor-ci lane-guard"),
-      ),
-    ).toBe(true)
+    expect(local).toEqual(await Bun.file("scripts/gate/workflows.expected.json").json())
 
     const listing = Bun.spawn(["bun", "scripts/gate/main.ts", "--list"], {
       stdout: "pipe",
@@ -89,6 +76,27 @@ describe("workflow translation", () => {
     expect(await listing.exited).toBe(0)
     expect(commands).not.toContain("VELNOR_EXEC")
     expect(commands).not.toContain("cargo run")
-    expect(commands).toContain("rust: target/debug/velnor-ci lane-guard")
+    expect(commands).toContain("rust-lane-local-mode: target/debug/velnor-ci lane-guard")
+  })
+
+  test("keeps lane guards in their workflow job", () => {
+    const workflow: Workflow = {
+      jobs: { "rust-lane-local-mode": { steps: [{ name: "guard", run: "velnor-ci lane-guard --filter all()" }] } },
+    }
+    expect(entries(workflow, "ci.yml", "linux", false)).toEqual([
+      {
+        job: "rust-lane-local-mode",
+        step: "guard",
+        command: "target/debug/velnor-ci lane-guard --filter all()",
+        shell: "bash",
+      },
+    ])
+  })
+
+  test("runs bash -p steps with errexit and pipefail", async () => {
+    const args = shellCommand("bash -p {0}", "false\ntrue")
+    expect(args).toEqual(["bash", "--noprofile", "--norc", "-p", "-eo", "pipefail", "-c", "false\ntrue"])
+    const child = Bun.spawn(args, { stdout: "ignore", stderr: "ignore" })
+    expect(await child.exited).not.toBe(0)
   })
 })

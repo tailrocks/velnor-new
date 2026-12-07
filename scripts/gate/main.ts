@@ -1,4 +1,4 @@
-import { entries, type Workflow } from "./translate.ts"
+import { entries, shellCommand, type Workflow } from "./translate.ts"
 import { mkdtemp, rm } from "node:fs/promises"
 
 type Options = { list: boolean; base: string; jobs: string[] }
@@ -102,9 +102,7 @@ async function main(): Promise<void> {
     if (opts.list) console.log(`${entry.job}: ${command}`)
     else {
       console.log(`${entry.job}: ${command}`)
-      const shell = entry.shell.split(" ")[0]!
-      const flag = shell === "bash" ? (entry.shell.includes("-p") ? "-p" : "-e") : "-e"
-      const child = Bun.spawn([shell, flag, "-c", command], {
+      const child = Bun.spawn(shellCommand(entry.shell, command), {
         stdin: "inherit",
         stdout: "inherit",
         stderr: "inherit",
