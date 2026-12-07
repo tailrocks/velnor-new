@@ -63,9 +63,20 @@ fn conditions(job: &Job) -> Vec<JobCondition> {
                         .map(|name| JobCondition::Group(gate.slug.clone(), name.clone())),
                 )
                 .collect(),
+            GateNeed::PullRequestPackages => vec![JobCondition::PullRequestPackages(
+                gate.slug.clone(),
+                gate.packages.clone(),
+            )],
             GateNeed::Policy => vec![JobCondition::Policy],
             GateNeed::Lint => vec![JobCondition::Lint(gate.slug.clone())],
-            _ => Vec::new(),
+            GateNeed::Doctests
+            | GateNeed::DoctestsKnown
+            | GateNeed::Docs
+            | GateNeed::TestFilter
+            | GateNeed::PackageArgs
+            | GateNeed::Deny
+            | GateNeed::Machete
+            | GateNeed::TestsExpected => Vec::new(),
         })
         .collect();
     let skip = job

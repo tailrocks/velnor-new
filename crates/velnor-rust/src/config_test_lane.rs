@@ -222,6 +222,7 @@ pub(crate) struct LaneJobPlan {
     pub(crate) timeout_minutes: Option<u16>,
     pub(crate) job: velnor_model::ParallelLane,
     pub(crate) apart: bool,
+    pub(crate) packages: Vec<PackageName>,
     pub(crate) commands: Vec<CargoCommand>,
 }
 
@@ -237,6 +238,7 @@ pub(crate) fn parallel(
                 timeout_minutes: lane.timeout_minutes,
                 job: lane.job.parallel()?.clone(),
                 apart: lane.runs_apart(),
+                packages: lane.packages.clone(),
                 commands: lane_commands(
                     lane,
                     root,

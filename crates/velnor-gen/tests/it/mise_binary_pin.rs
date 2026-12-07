@@ -7,7 +7,8 @@ use crate::facts::TestResult;
 use crate::lint_lane::rendered;
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::release_fixture::two_binaries;
-use velnor_render::{MISE_BINARIES, UnknownMiseVersion, Value, mise_sha256_input};
+use velnor_model::{MISE_BINARIES, UnknownMiseVersion};
+use velnor_render::{Value, mise_sha256_input};
 
 const VERSION: &str = "2026.11.10";
 const DIGESTS: [(&str, &str); 4] = [

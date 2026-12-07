@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{HOMEBREW_CONFIG_PATH, HelperRelease, Owner, RepoPath, RepoView, owner_of};
+use velnor_model::{
+    HOMEBREW_CONFIG_PATH, HelperRelease, MiseBinary, Owner, RepoPath, RepoView, owner_of,
+};
 use velnor_release::{HomebrewError, parse_config};
-use velnor_render::{HOMEBREW_HEADER, MiseBinary, render_homebrew};
+use velnor_render::{HOMEBREW_HEADER, render_homebrew};
 
 use crate::GenerateError;
 

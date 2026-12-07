@@ -347,6 +347,7 @@ fn member(
             .collect(),
         targets: package.targets.clone(),
         custom_harnesses: custom_harnesses(view, package)?,
+        features: package.features.clone(),
     })
 }
 

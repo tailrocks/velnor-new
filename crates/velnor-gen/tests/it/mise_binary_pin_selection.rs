@@ -5,8 +5,9 @@ use super::{VERSION, mise_steps};
 use crate::facts::TestResult;
 use crate::pipeline::{view, workflow};
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, WORKFLOW_PATH};
-use velnor_render::UnknownMiseVersion;
+use velnor_model::{
+    JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, UnknownMiseVersion, WORKFLOW_PATH,
+};
 
 #[test]
 fn a_tracked_mise_version_selects_a_reviewed_binary_and_its_cache_keys() -> TestResult {

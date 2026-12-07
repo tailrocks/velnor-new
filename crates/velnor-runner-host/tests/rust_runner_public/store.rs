@@ -229,6 +229,43 @@ fn sweep_without_init() -> Check {
     Ok(())
 }
 
+fn lister_saying(fixture: &Fixture, listing: &str) -> Result<PathBuf, Box<dyn Error>> {
+    std::fs::write(fixture.root.join("lister.out"), listing)?;
+    let lister = fixture.root.join("lister");
+    std::fs::write(
+        &lister,
+        format!(
+            "#!/bin/sh\ncat '{}'\n",
+            fixture.root.join("lister.out").display()
+        ),
+    )?;
+    chmod(&lister, 0o755)?;
+    Ok(lister)
+}
+
+#[test]
+fn the_store_follows_the_shared_acl_rule_through_its_lister() -> Check {
+    const PLAIN: &str = "drwx------  2 user  staff  64 Nov 29 10:00 /x\n";
+    const MARKED: &str = "drwx------+ 2 user  staff  64 Nov 29 10:00 /x\n";
+    const ENTRY: &str =
+        "drwx------  2 user  staff  64 Nov 29 10:00 /x\n 0: group:everyone deny delete\n";
+    for (listing, accepted) in [(PLAIN, true), (MARKED, false), (ENTRY, false)] {
+        let fixture = fixture()?;
+        let lister = lister_saying(&fixture, listing)?;
+        let outcome = fixture.launcher().with_lister(lister).ensure_machine();
+        if accepted {
+            outcome?;
+        } else {
+            assert_eq!(
+                outcome.err(),
+                Some(refused(RustRunnerFailure::StoreUnsafe)),
+                "{listing:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn rust_runner_refuses_an_unsafe_host_store() -> Check {
     unsafe_roots()?;
