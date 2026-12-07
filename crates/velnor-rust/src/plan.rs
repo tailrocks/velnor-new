@@ -277,7 +277,7 @@ pub(crate) fn setup_units(
             });
         }
         let cache_root = unit.cache_root(facts);
-        if index == 0 {
+        if let (0, Some(registry)) = (index, sources_registry(facts, runner)) {
             toolchain.push(sources_locks(facts));
             toolchain.push(crate::base_cache::private_only(
                 facts,
@@ -285,7 +285,7 @@ pub(crate) fn setup_units(
                     host: Host,
                     lane: cache_root.clone(),
                     scope: crate::base_cache::base_scope(facts),
-                    registry: sources_registry(facts, runner),
+                    registry,
                 })),
             ));
         }

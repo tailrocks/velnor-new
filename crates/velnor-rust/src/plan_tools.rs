@@ -386,9 +386,15 @@ pub(crate) fn mirror_step_on(facts: &RepoFacts, runner: &RunnerLabel) -> Option<
         .map(|mirror| step(StepKind::CratesMirror(mirror.clone())))
 }
 
-pub(crate) fn sources_registry(facts: &RepoFacts, runner: &RunnerLabel) -> SourcesRegistry {
+const DIRECT_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 125);
+
+pub(crate) fn sources_registry(facts: &RepoFacts, runner: &RunnerLabel) -> Option<SourcesRegistry> {
     match facts.config.crates_mirror.as_ref() {
-        Some(mirror) if mirror.runner != *runner => SourcesRegistry::Direct,
-        _ => SourcesRegistry::Primary,
+        Some(mirror) if mirror.runner != *runner => facts
+            .helper
+            .as_ref()
+            .is_some_and(|helper| helper.version().at_least(DIRECT_SOURCES_HELPER))
+            .then_some(SourcesRegistry::Direct),
+        _ => Some(SourcesRegistry::Primary),
     }
 }

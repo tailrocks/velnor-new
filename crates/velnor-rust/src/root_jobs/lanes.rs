@@ -22,7 +22,7 @@ impl RootJobs<'_> {
             self.lane,
             id,
             None,
-            (own != primary).then_some(own),
+            own.filter(|own| Some(*own) != primary),
         )
     }
 

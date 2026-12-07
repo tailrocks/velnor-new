@@ -8,13 +8,14 @@ use crate::facts::TestResult;
 use crate::feature_lanes::lane_view;
 use crate::pipeline::workflow;
 
-const HELPER: &str = "0.1.123";
+const DIRECT_HELPER: &str = "0.1.125";
+const BELOW_HELPER: &str = "0.1.124";
 const LANE: &str = "rust-lane-local-mode-root";
 const MIRRORED: &str = "runner = 'mirror-box'\n[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
 const HOSTED_LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\njob = 'parallel'\nrunner = 'ubuntu-slim'\nhosted = true\n";
 
-fn jobs(config: &str) -> Result<Value, Box<dyn std::error::Error>> {
-    let repo = lane_view(HELPER, config)?;
+fn jobs(config: &str, helper: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let repo = lane_view(helper, config)?;
     Ok(crate::yaml_tree::document(&workflow(&repo)?)?["jobs"].clone())
 }
 
@@ -36,7 +37,7 @@ fn restored_key(job: &Value) -> Result<String, Box<dyn std::error::Error>> {
 #[test]
 fn a_lane_on_a_runner_that_bypasses_the_mirror_restores_and_saves_its_own_sources_entry()
 -> TestResult {
-    let jobs = jobs(&format!("{MIRRORED}{HOSTED_LANE}"))?;
+    let jobs = jobs(&format!("{MIRRORED}{HOSTED_LANE}"), DIRECT_HELPER)?;
     let primary = restored_key(&jobs["rust-root"])?;
     let lane = restored_key(&jobs[LANE])?;
     assert!(primary.contains("-all.roots-${{ steps.sources_locks"), "{primary}");
@@ -55,7 +56,7 @@ fn a_lane_on_a_runner_that_bypasses_the_mirror_restores_and_saves_its_own_source
 
 #[test]
 fn a_repository_without_a_mirror_keeps_one_sources_key_in_every_lane() -> TestResult {
-    let jobs = jobs(HOSTED_LANE)?;
+    let jobs = jobs(HOSTED_LANE, DIRECT_HELPER)?;
     let primary = restored_key(&jobs["rust-root"])?;
     assert_eq!(primary, restored_key(&jobs[LANE])?);
     assert!(!primary.contains("direct"), "{primary}");
@@ -91,4 +92,28 @@ fn the_cache_budget_classifies_the_direct_sources_key_as_sources() {
             velnor_rust::CacheFamily::Sources
         );
     }
+}
+
+#[test]
+fn below_the_helper_that_parses_the_direct_key_a_bypassing_lane_restores_no_sources_entry()
+-> TestResult {
+    let jobs = jobs(&format!("{MIRRORED}{HOSTED_LANE}"), BELOW_HELPER)?;
+    let primary = restored_key(&jobs["rust-root"])?;
+    assert!(primary.contains("-all.roots-${{ steps.sources_locks"), "{primary}");
+    assert!(step(&jobs["rust-root"], "Save the sources cache").is_some());
+    let lane = &jobs[LANE];
+    for name in [
+        "Hash the sources lockfiles",
+        "Restore the sources cache",
+        "Save the sources cache",
+        "Fetch the sources of every root",
+    ] {
+        assert!(step(lane, name).is_none(), "{name}");
+    }
+    let caches = step(lane, "Report cache telemetry").ok_or("no report")?["env"]
+        ["VELNOR_REPORT_CACHES"]
+        .as_str()
+        .ok_or("no caches")?;
+    assert!(!caches.contains("\"sources\""), "{caches}");
+    Ok(())
 }

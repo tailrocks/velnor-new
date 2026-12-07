@@ -155,31 +155,35 @@ impl RootJobs<'_> {
 
     fn cache_restores(&self, build_id: &JobId, runner: &RunnerLabel) -> Vec<Step> {
         let cache_root = self.unit.cache_root(self.facts);
-        [
-            sources_locks(self.facts),
-            step(StepKind::CacheRestore(CacheKey::Sources {
-                host: Host,
-                lane: cache_root.clone(),
-                scope: BaseScope::Shared,
-                registry: sources_registry(self.facts, runner),
-            })),
-            step(StepKind::CacheRestore(CacheKey::Target {
+        let sources = sources_registry(self.facts, runner).map(|registry| {
+            [
+                sources_locks(self.facts),
+                step(StepKind::CacheRestore(CacheKey::Sources {
+                    host: Host,
+                    lane: cache_root.clone(),
+                    scope: BaseScope::Shared,
+                    registry,
+                })),
+            ]
+        });
+        sources
+            .into_iter()
+            .flatten()
+            .chain([step(StepKind::CacheRestore(CacheKey::Target {
                 job: build_id.clone(),
                 root: cache_root,
                 host: Host,
                 scope: BaseScope::Shared,
-            })),
-        ]
-        .into_iter()
-        .chain(crate::units::restore_file_times(
-            self.facts,
-            std::slice::from_ref(self.unit),
-        ))
-        .map(|restore| Step {
-            gate: self.lane.steps(),
-            ..restore
-        })
-        .collect()
+            }))])
+            .chain(crate::units::restore_file_times(
+                self.facts,
+                std::slice::from_ref(self.unit),
+            ))
+            .map(|restore| Step {
+                gate: self.lane.steps(),
+                ..restore
+            })
+            .collect()
     }
 
     fn archive_runner(
