@@ -59,6 +59,7 @@ pub const TEST_LANE_HELPER: (u64, u64, u64) = (0, 1, 93);
 // helper-gate: first in tools-v0.1.107 via 9d5c60385d
 pub const TEST_LANE_JOB_HELPER: (u64, u64, u64) = (0, 1, 107);
 pub const SPARSE_HINT_HELPER: (u64, u64, u64) = (0, 1, 103);
+// helper-gate: first in tools-v0.1.125 via b4b3f10d8d
 pub const CLEANUP_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 pub fn expected_with_notes(
