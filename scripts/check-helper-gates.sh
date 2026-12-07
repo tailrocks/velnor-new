@@ -73,20 +73,19 @@ release_ref() {
   fi
 }
 
-escape_ere() {
-  local value=$1 escaped="" char i
-  for ((i = 0; i < ${#value}; i++)); do
-    char=${value:i:1}
-    case "$char" in
-      '.'|'['|']'|'\\'|'*'|'+'|'?'|'{'|'}'|'|'|'^'|'$'|'('|')') escaped+="\\$char" ;;
-      *) escaped+=$char ;;
-    esac
-  done
-  printf '%s' "$escaped"
+added_line_exactly() {
+  local commit=$1 file=$2 line=$3 added
+  while IFS= read -r added; do
+    added=${added#+}
+    added=${added#"${added%%[![:space:]]*}"}
+    added=${added%"${added##*[![:space:]]}"}
+    [ "$added" = "$line" ] && return 0
+  done < <(git show --format= --no-color --unified=0 "$commit" -- "$file" | grep -e "^+" | grep -v -e "^+++")
+  return 1
 }
 
 verify_correction() {
-  local file=$1 gate=$2 n=$3 commit=$4 gate_line=$5 tag prev ref prev_ref introducing
+  local file=$1 gate=$2 n=$3 commit=$4 gate_line=$5 tag prev ref prev_ref introducing candidate
   ref=$(release_ref "$n")
   prev_ref=$(release_ref "$((n - 1))")
   tag=${ref#refs/tags/}
@@ -121,7 +120,13 @@ verify_correction() {
     echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
     return 1
   fi
-  introducing=$(git log --reverse --format=%H -G"^[[:space:]]*$(escape_ere "$gate_line")[[:space:]]*$" "$ref" -- "$file" | head -n1)
+  introducing=""
+  while IFS= read -r candidate; do
+    if added_line_exactly "$candidate" "$file" "$gate_line"; then
+      introducing=$candidate
+      break
+    fi
+  done < <(git log --reverse --format=%H -S"$gate_line" "$ref" -- "$file")
   if [ -z "$introducing" ]; then
     echo "$file: cannot find the commit that introduced gate $gate in $tag" >&2
     return 1

@@ -196,3 +196,59 @@ test("the checker does not treat a longer prefixed line as the introducing gate 
     ]);
   }
 });
+
+async function backslashHistory(wrongMarker: boolean): Promise<{
+  directory: string;
+  introducing: string;
+  earlier: string;
+  result: { status: number; output: string };
+}> {
+  const directory = await mkdtemp(join(tmpdir(), "helper-gate-backslash-"));
+  const git = async (...args: string[]) => {
+    const result = await run(["git", ...args], directory);
+    if (result.status !== 0) throw new Error(result.output);
+    return result.output.trim();
+  };
+  await git("init", "-q");
+  await git("config", "user.name", "Helper gate test");
+  await git("config", "user.email", "helper-gate@example.invalid");
+  await mkdir(join(directory, "crates", "velnor-ci"), { recursive: true });
+  await mkdir(join(directory, "crates", "velnor-rust", "src"), { recursive: true });
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.116"\n');
+  const gateFile = join(directory, "crates", "velnor-rust", "src", "gate.rs");
+  await writeFile(gateFile, "\n");
+  await git("add", ".");
+  await git("commit", "-qm", "previous release");
+  await git("tag", "tools-v0.1.116");
+
+  const dotLine = "const HELPER_GATE: (u64, u64, u64) = (0, 1, 117); /* a\\xb */";
+  const backslashLine = "const HELPER_GATE: (u64, u64, u64) = (0, 1, 117); /* a\\.b */";
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.117"\n');
+  await writeFile(gateFile, `${dotLine}\n`);
+  await git("add", ".");
+  await git("commit", "-qm", "add a gate line that differs only by a backslash");
+  const earlier = await git("rev-parse", "HEAD");
+  await writeFile(gateFile, `${backslashLine}\n`);
+  await git("add", ".");
+  await git("commit", "-qm", "introduce the exact gate line");
+  const introducing = await git("rev-parse", "HEAD");
+  await git("tag", "tools-v0.1.117");
+  const markerCommit = wrongMarker ? earlier : introducing;
+  await writeFile(gateFile, `${backslashLine} // helper-gate: first in tools-v0.1.117 via ${markerCommit}\n`);
+  await git("add", "crates/velnor-rust/src/gate.rs");
+  await git("commit", "-qm", "mark the gate line");
+  const result = await run(["bash", checker, "tools-v0.1.116"], directory);
+  return { directory, introducing, earlier, result };
+}
+
+test("the checker does not let a backslash in the gate line match a different line", async () => {
+  const wrong = await backslashHistory(true);
+  const correct = await backslashHistory(false);
+  try {
+    expect(wrong.result.status).not.toBe(0);
+    expect(wrong.result.output).toContain(wrong.introducing);
+    expect(correct.result.status).toBe(0);
+  } finally {
+    await Promise.all([rm(wrong.directory, { recursive: true, force: true }), rm(correct.directory, { recursive: true, force: true })]);
+  }
+});
