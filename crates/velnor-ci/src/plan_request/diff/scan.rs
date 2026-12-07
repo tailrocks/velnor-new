@@ -82,7 +82,7 @@ enum Concat {
 }
 
 struct Scan<'a> {
-    tokens: &'a [Token],
+    tokens: &'a [Token<'a>],
     file_dir: &'a str,
     package_dir: &'a str,
     targets: Vec<(ReadTarget, bool)>,
@@ -99,17 +99,15 @@ impl Scan<'_> {
         let mut attribute_depth = 0usize;
         while let Some(token) = self.tokens.get(at) {
             match token {
-                Token::Ident(word)
-                    if self.is_macro(at) && INCLUDE_MACROS.contains(word) =>
-                {
+                Token::Ident(word) if self.is_macro(at) && INCLUDE_MACROS.contains(word) => {
                     let (args, next) = group(self.tokens, at + 2);
                     if let Some(target) = self.include_target(args) {
-                        self.targets.push((target, word == "include"));
+                        self.targets.push((target, *word == "include"));
                     }
                     at = next;
                     continue;
                 }
-                Token::Ident(word) if word == "concat" && self.is_macro(at) => {
+                Token::Ident(word) if *word == "concat" && self.is_macro(at) => {
                     let (args, next) = group(self.tokens, at + 2);
                     if let Concat::Read(target) = self.concat_target(args) {
                         self.anchored = true;
@@ -119,15 +117,15 @@ impl Scan<'_> {
                     }
                 }
                 Token::Ident(word) if FS_CALLS.contains(word) => self.fs_call(at),
-                Token::Ident(word) if word == "path" && attribute_depth > 0 => {
+                Token::Ident(word) if *word == "path" && attribute_depth > 0 => {
                     self.path_attribute(at);
                 }
-                Token::Ident(word) if word == "current_dir" => self.anchored = true,
-                Token::Ident(word) if word == "parent" || word == "ancestors" => {
+                Token::Ident(word) if *word == "current_dir" => self.anchored = true,
+                Token::Ident(word) if *word == "parent" || *word == "ancestors" => {
                     self.escapes = true;
                     if self.is_call(at) {
                         self.parent_at.push(at);
-                        self.ancestors |= word == "ancestors";
+                        self.ancestors |= *word == "ancestors";
                     }
                 }
                 Token::Str(body) if self.is_compared(at) => {
@@ -204,7 +202,7 @@ impl Scan<'_> {
         }
     }
 
-    fn include_target(&self, args: &[Token]) -> Option<ReadTarget> {
+    fn include_target(&self, args: &[Token<'_>]) -> Option<ReadTarget> {
         match include_form(args) {
             Include::Literal(body) => Some(resolve_literal(self.file_dir, body)),
             Include::ManifestDir(tail) => Some(resolve(self.package_dir, &tail)),
@@ -213,7 +211,7 @@ impl Scan<'_> {
         }
     }
 
-    fn concat_target(&self, args: &[Token]) -> Concat {
+    fn concat_target(&self, args: &[Token<'_>]) -> Concat {
         let mut argument = vec![Token::Ident("concat"), Token::Punct('!'), Token::Punct('(')];
         argument.extend_from_slice(args);
         argument.push(Token::Punct(')'));
@@ -242,7 +240,7 @@ impl Scan<'_> {
             && body.split('/').next() == Some("..")
         {
             let target = match (self.tokens.get(at), resolve(self.package_dir, body)) {
-                (Some(Token::Ident(word)), ReadTarget::Path(path)) if word == "read_dir" => {
+                (Some(Token::Ident(word)), ReadTarget::Path(path)) if *word == "read_dir" => {
                     ReadTarget::Walk(path)
                 }
                 (_, target) => target,
@@ -252,7 +250,7 @@ impl Scan<'_> {
     }
 }
 
-fn group(tokens: &[Token], open: usize) -> (&[Token], usize) {
+fn group<'t>(tokens: &'t [Token<'t>], open: usize) -> (&'t [Token<'t>], usize) {
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate().skip(open) {
         match token {

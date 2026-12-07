@@ -55,13 +55,10 @@ fn planned_at(pin: Option<&str>, file: &str, unresolved_include: bool) -> Vec<(S
 fn unresolved_include_reason_names_its_source_file() {
     let before = planned_at(Some("0.1.116"), "docs/goals.md", false);
     assert!(
-        before
-            .iter()
-            .any(|(name, reason)| {
-                name == "velnor-runner-host"
-                    && reason
-                        == "unresolved-include crates/velnor-runner-host/src/compile_identity.rs"
-            }),
+        before.iter().any(|(name, reason)| {
+            name == "velnor-runner-host"
+                && reason == "unresolved-include crates/velnor-runner-host/src/compile_identity.rs"
+        }),
         "{before:?}"
     );
     assert!(

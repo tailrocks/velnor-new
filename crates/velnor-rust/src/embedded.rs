@@ -10,8 +10,8 @@ use velnor_model::{
 
 use crate::audit_job::audited_on_pull_requests;
 use crate::doc_steps::tokens::{Token, tokens};
-use crate::include_scan::{Include, include_form};
 use crate::error::DetectError;
+use crate::include_scan::{Include, include_form};
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
 use crate::select::relative;
