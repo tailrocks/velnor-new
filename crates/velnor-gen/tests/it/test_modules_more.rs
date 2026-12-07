@@ -208,4 +208,5 @@ mod workflow_size_0110;
 mod workflow_size_report;
 mod workspace_features;
 mod workspace_groups;
+mod yaml_line_breaks;
 mod yaml_tree;
