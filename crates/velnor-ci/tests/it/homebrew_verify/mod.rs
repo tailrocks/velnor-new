@@ -9,6 +9,7 @@ use velnor_release::ReleaseTarget;
 mod cli_check_detected;
 mod cli_head_config;
 mod cli_refusals;
+mod cli_refusals_head;
 mod cli_resolver;
 mod cli_verified;
 mod event;

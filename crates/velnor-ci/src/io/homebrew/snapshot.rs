@@ -100,14 +100,14 @@ impl Snapshot {
     }
 
     pub(super) fn changes(&self) -> Result<Vec<Change>, CiError> {
-        let revisions = format!("{}...{}", self.base, self.head);
         let bytes = self.listing(&[
             "diff",
             "--name-status",
             "-z",
             "--no-renames",
             "--ignore-submodules=none",
-            &revisions,
+            "HEAD^1",
+            "HEAD",
             "--",
         ])?;
         parse_changes(&bytes).map_err(|error| CiError::new(error.to_string()))
