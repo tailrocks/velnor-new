@@ -395,8 +395,9 @@ before any repository code. The
 tokenless fallback is one sequence everywhere in this document: the
 privacy-gated restores, then `cargo fetch --locked --offline`. On a fork pull
 request, a bot's pull request and a refused merge queue entry the restores are
-skipped, so nothing private is restored and the job builds only what the
-non-private caches provide, offline. A root with no private dependency
+skipped, so when `private_base_caches` is enabled nothing private is restored
+and the job builds only what the non-private caches provide, offline. Without
+`private_base_caches`, the restore may use the shared base caches. A root with no private dependency
 succeeds only when those caches hold every crate.
 
 Token skip. Each token is skipped only when everything it covers hit. The
@@ -446,9 +447,9 @@ by this decision.
 
 `private-sources` runs only on an ephemeral runner. Generation puts it on the
 GitHub-hosted label `ubuntu-26.04` and refuses the hand-off when `rust-ci.toml`
-declares that label self-hosted (`hosted = false`, on `runner`, the crates
-mirror, a test group or a lane), or `workflows.toml` does (a workflow or job
-runner, a `runner_labels` entry or a `scale_set_runner`), because a process an
+declares that label self-hosted on `runner` or a test lane `runner`, or
+`workflows.toml` declares it on a workflow runner, job runner, matrix runner
+label or `scale_set_runner`, because a process an
 earlier job left running could read the App key. It cannot see what a host maps
 the label to: on a GitHub Enterprise Server host, or where an administrator
 routes the label to a self-hosted pool without declaring it anywhere, the

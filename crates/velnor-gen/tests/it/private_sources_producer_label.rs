@@ -34,7 +34,7 @@ fn not_hosted() -> GenerateError {
 }
 
 #[test]
-fn rust_ci_toml_declaring_the_producer_label_self_hosted_is_refused_in_every_form() -> TestResult {
+fn rust_ci_runner_and_test_lane_producer_labels_are_refused_when_self_hosted() -> TestResult {
     let box_runner = "runner = 'velnor-box'\nhosted = false\n";
     let lane = "\n[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\nhosted = false\n";
     for config in [
@@ -49,7 +49,7 @@ fn rust_ci_toml_declaring_the_producer_label_self_hosted_is_refused_in_every_for
 }
 
 #[test]
-fn workflows_toml_declaring_the_producer_label_self_hosted_is_refused_in_every_form() -> TestResult {
+fn workflows_toml_runner_job_matrix_and_scale_set_labels_are_refused_when_self_hosted() -> TestResult {
     let forms = [
         format!("{HEAD}runner = \"ubuntu-26.04\"\nhosted = false\n{DISPATCH}\n[[workflow.job]]\nid = \"a\"\n{JOB}"),
         format!("{HEAD}{DISPATCH}\n[[workflow.job]]\nid = \"a\"\nrunner = \"ubuntu-26.04\"\nhosted = false\n{JOB}"),
