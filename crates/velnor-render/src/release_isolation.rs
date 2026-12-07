@@ -51,9 +51,7 @@ fn overrides_isolation(step: &RenderedStep) -> bool {
     if step.run.as_deref() == Some(INSTALL) {
         return false;
     }
-    step.env
-        .iter()
-        .any(|(key, _)| isolation_variable(key))
+    step.env.iter().any(|(key, _)| isolation_variable(key))
         || step.run.as_deref().is_some_and(appends_isolation_variable)
 }
 
@@ -168,11 +166,7 @@ mod tests {
             assert_eq!(violations(&job("OTHER", &command)).len(), 1, "{name}");
         }
         assert_eq!(
-            violations(&job(
-                "OTHER",
-                "echo 'UNRELATED=value' >> \"$GITHUB_ENV\""
-            ))
-            .len(),
+            violations(&job("OTHER", "echo 'UNRELATED=value' >> \"$GITHUB_ENV\"")).len(),
             0
         );
     }

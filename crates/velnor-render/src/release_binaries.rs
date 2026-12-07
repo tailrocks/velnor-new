@@ -183,7 +183,10 @@ pub(crate) fn build_steps(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
     );
-    target_step.env = vec![("RUSTUP_TOOLCHAIN".to_owned(), Value::Text("stable".to_owned()))];
+    target_step.env = vec![(
+        "RUSTUP_TOOLCHAIN".to_owned(),
+        Value::Text("stable".to_owned()),
+    )];
     steps.push(target_step);
     if let Some(script) = binary
         .build_setup
