@@ -24,7 +24,6 @@ impl HostedRunners {
         }
     }
 
-    /// Records the labels that `rust-ci.toml` declares self-hosted.
     #[must_use]
     pub fn with_self_hosted(self, self_hosted: Vec<RunnerLabel>) -> Self {
         Self {
@@ -33,7 +32,6 @@ impl HostedRunners {
         }
     }
 
-    /// True when `label` was declared self-hosted. GitHub matches labels without regard to case.
     #[must_use]
     pub fn declares_self_hosted(&self, label: &str) -> bool {
         self.self_hosted

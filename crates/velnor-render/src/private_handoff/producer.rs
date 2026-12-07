@@ -144,7 +144,10 @@ fn candidate_steps(
         ..token(sources)
     };
     let stages = candidate.cached || !candidate.fetches.is_empty();
-    let mut steps = vec![token];
+    let mut steps = Vec::new();
+    if !candidate.fetches.is_empty() {
+        steps.push(token);
+    }
     steps.extend(stages.then_some(stage));
     steps.extend(candidate.fetches.iter().map(|fetch| {
         let mut parts = candidate.selected.clone();
@@ -246,5 +249,69 @@ fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
             "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env {RECIPIENTS}{assets}"
         )),
         ..RenderedStep::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use velnor_model::{PrivateSources, ReleaseAsset};
+
+    use super::{Candidate, Name, steps};
+
+    #[test]
+    fn asset_only_recipient_keeps_asset_steps_without_a_source_token() {
+        let sources = PrivateSources {
+            app_id: "app".to_owned(),
+            private_key: "key".to_owned(),
+            environment: Some("private".to_owned()),
+            signing_public_key: Some("public".to_owned()),
+            owner: "acme".to_owned(),
+            repositories: vec!["private".to_owned()],
+        };
+        let assets = [ReleaseAsset {
+            owner: "acme".to_owned(),
+            repo: "private".to_owned(),
+            tag: "v1".to_owned(),
+            name: "archive.tar".to_owned(),
+            sha256: "a".repeat(64),
+            dest: "target".to_owned(),
+        }];
+        let candidates = [Candidate {
+            key: "asset-only".to_owned(),
+            name: Name::Plain("Asset only".to_owned()),
+            timeout_minutes: 5,
+            selected: vec!["always()".to_owned()],
+            fetches: Vec::new(),
+            cached: false,
+            assets: true,
+        }];
+
+        let rendered = steps(&sources, &assets, &candidates, None, false);
+
+        assert!(
+            !rendered
+                .iter()
+                .any(|step| step.id.as_deref() == Some("private-token-asset-only"))
+        );
+        assert!(
+            rendered
+                .iter()
+                .any(|step| step.id.as_deref() == Some("release-asset-0"))
+        );
+        assert!(
+            rendered
+                .iter()
+                .any(|step| step.id.as_deref() == Some("release-assets-token"))
+        );
+        assert!(rendered.iter().any(|step| {
+            step.run
+                .as_deref()
+                .is_some_and(|run| run.starts_with("velnor-ci fetch-assets "))
+        }));
+        assert!(
+            rendered.iter().any(|step| {
+                step.name.as_str() == "Save the verified release asset archive.tar"
+            })
+        );
     }
 }

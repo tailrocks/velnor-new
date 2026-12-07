@@ -19,7 +19,10 @@ pub struct SourcesStageArgs {
         help = "The job id plus matrix key of the job whose stage directory is made under $RUNNER_TEMP/velnor-sources"
     )]
     pub job_key: JobKey,
-    #[arg(long, help = "Create an empty stage without copying restored Cargo trees")]
+    #[arg(
+        long,
+        help = "Create an empty stage without copying restored Cargo trees"
+    )]
     pub empty: bool,
 }
 

@@ -198,10 +198,13 @@ impl World {
         key: &str,
         cargo: &Path,
     ) -> Result<Output, Box<dyn Error>> {
-        run(self
-            .base(sealer)
-            .env("CARGO_HOME", cargo)
-            .args(["sources", "stage", "--job-key", key, "--empty"]))
+        run(self.base(sealer).env("CARGO_HOME", cargo).args([
+            "sources",
+            "stage",
+            "--job-key",
+            key,
+            "--empty",
+        ]))
     }
 
     pub(crate) fn seal(

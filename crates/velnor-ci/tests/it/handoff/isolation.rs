@@ -21,10 +21,7 @@ fn handoff_a_fetch_only_stage_contains_only_its_own_fetch_output() -> TestResult
         "git/db/fetched-private/HEAD",
     ] {
         write(&stage.join(output), b"fetched for this recipient")?;
-        assert_eq!(
-            fs::read(stage.join(output))?,
-            b"fetched for this recipient"
-        );
+        assert_eq!(fs::read(stage.join(output))?, b"fetched for this recipient");
     }
     for donor in [
         "git/db/donor-private",

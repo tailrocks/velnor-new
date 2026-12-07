@@ -147,7 +147,11 @@ fn fetch_with(
         .map(super::fetch_home::Scratch::path);
     let mut toolchain = None;
     let mut rustc = None;
-    if let Some(neutral) = neutral {
+    let toolchain_neutral = match access {
+        Access::Anonymous => Some(Path::new("/")),
+        Access::Offline | Access::Token(_) => neutral,
+    };
+    if let Some(neutral) = toolchain_neutral {
         let rustup_home = trusted.home_variable(
             inherited.rustup_home.as_ref(),
             home.join(".rustup"),
