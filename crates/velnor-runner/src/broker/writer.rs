@@ -83,18 +83,16 @@ impl CacheUpload<'_> {
 
 pub(crate) enum StoreWriter {
     InProcess(Broker),
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "only the remote transport tests build it until the sandbox launches jobs through it"
-        )
-    )]
     Remote(BrokerClient),
     Unavailable(String),
 }
 
 impl StoreWriter {
+    #[cfg(test)]
+    pub(super) fn local(broker: Broker) -> Self {
+        Self::InProcess(broker)
+    }
+
     pub(crate) fn facts(&self) -> Result<&TrustedFacts, String> {
         match self {
             Self::InProcess(broker) => Ok(&broker.facts),

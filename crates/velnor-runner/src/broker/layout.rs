@@ -16,7 +16,7 @@ use rustix::fs::{
 };
 use rustix::io::Errno;
 use rustix::process::geteuid;
-use velnor_cache_rules::DEFAULT_CACHE_BUDGET_BYTES;
+use velnor_cache_rules::{DEFAULT_CACHE_BUDGET_BYTES, Scope};
 
 use super::cache::{
     CacheOwner, DATA, MAX_DATA_BYTES, owner_hash, owner_parts, scope_hash, scope_parts,
@@ -198,7 +198,11 @@ impl Layout {
     }
 
     pub(super) fn open_scope(&self, target: &Target) -> Result<OwnedFd> {
-        self.open_chain(&scope_parts(&target.owner, &target.scope), SHARED)
+        self.open_scope_of(&target.owner, &target.scope)
+    }
+
+    pub(super) fn open_scope_of(&self, owner: &CacheOwner, scope: &Scope) -> Result<OwnedFd> {
+        self.open_chain(&scope_parts(owner, scope), SHARED)
     }
 
     fn open_chain(&self, parts: &[String], last: RawMode) -> Result<OwnedFd> {

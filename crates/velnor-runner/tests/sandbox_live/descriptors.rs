@@ -34,3 +34,21 @@ fn a_step_behind_the_real_runner_inherits_no_descriptor_above_2() {
     assert_eq!(listed, ["0 1 2 3"], "{}", text(&output));
     assert!(cleanup(&sandbox).status.success());
 }
+
+#[test]
+fn a_step_behind_the_runner_inherits_neither_the_broker_nor_the_started_descriptor() {
+    let installed = install_runner("velnor-runner-broker-descriptors");
+    assert!(std::fs::write(JOB_PATH, JOB).is_ok());
+    let sandbox = Sandbox::new("descriptors-broker").with_jit("jit");
+    let output = sandbox.run(&[&installed, "exec", "--job", JOB_PATH]);
+    let _ = std::fs::remove_file(&installed);
+    let _ = std::fs::remove_file(JOB_PATH);
+    assert!(output.status.success(), "{}", text(&output));
+    let listed: Vec<String> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| line.trim().to_owned())
+        .filter(|line| line.starts_with("0 "))
+        .collect();
+    assert_eq!(listed, ["0 1 2 3"], "{}", text(&output));
+    assert!(cleanup(&sandbox).status.success());
+}

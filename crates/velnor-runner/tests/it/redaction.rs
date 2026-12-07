@@ -350,7 +350,7 @@ fn run_jit_options_debug_output_hides_the_jit_configuration() {
         retry_delays: RetryDelays::default(),
         tool_cache: None,
         os: RunnerOs::Linux,
-        adapters: AdapterSource::new(|_| AdapterRegistry::empty()),
+        adapters: AdapterSource::new(|_| Ok(AdapterRegistry::empty())),
         started: Started::none(),
     };
 
