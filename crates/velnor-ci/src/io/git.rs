@@ -259,7 +259,7 @@ fn read_plain_blobs(mut stdout: impl BufRead, paths: &[RepoPath]) -> Option<BTre
         stdout.by_ref().take(size).read_to_end(&mut bytes).ok()?;
         let mut delimiter = [0];
         stdout.read_exact(&mut delimiter).ok()?;
-        if delimiter != [b'\n'] {
+        if delimiter != *b"\n" {
             return None;
         }
         if kind == "blob" && is_plain_source(path, &bytes) {
