@@ -11,6 +11,8 @@ const dispatchWorkflow = [
   "read_rest_settled",
   "jq 'try fromjson catch {}'",
   "if [ attempt < 7 ]; then :; fi",
+  "NEGATIVE_BRANCH=velnor/formula/negative-control",
+  "permission-workflows: write",
 ].join("\n");
 
 export function healthyLab(overrides: Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]> = []): Responder {

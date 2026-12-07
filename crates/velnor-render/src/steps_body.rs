@@ -96,7 +96,7 @@ pub(super) fn step_body(
         StepKind::MbxStore | StepKind::MbxPrivate => crate::helper_steps::mbx_local_step(kind),
         StepKind::MbxOutDirs => crate::mbx_out_dirs::mbx_out_dirs_step(),
         StepKind::RepositoryPrivacy
-        | StepKind::PrivateCheck { .. }
+        | StepKind::PrivateCheck
         | StepKind::PrivateToken { .. }
         | StepKind::PrivateFetch { .. }
         | StepKind::ReleaseAssets { .. } => crate::private_steps::render(kind),

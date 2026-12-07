@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    AnchorSource, CacheKey, Gate, Host, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel,
-    RustRoot, Step, StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
+    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot, Step,
+    StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
 };
 
 use crate::plan::{TOOLS_LOCAL_HELPER, complete_profile, rust_additions, step};
+use crate::plan_tools_key::tools_cache_key;
 
 mod anchor_route;
 
@@ -35,10 +36,6 @@ const TOOLS_CLEAR_HELPER: (u64, u64, u64) = (0, 1, 110);
 
 // helper-gate: first in tools-v0.1.110 via 3e56d7299d
 const TOOLS_ANCHOR_HELPER: (u64, u64, u64) = (0, 1, 110);
-
-pub(crate) fn tools_cache_key(anchor: ToolsAnchor) -> CacheKey {
-    CacheKey::Tools { host: Host, anchor }
-}
 
 fn tools_anchored(facts: &RepoFacts) -> bool {
     tools_verified(facts)
@@ -225,7 +222,10 @@ pub(crate) fn tools_restore(facts: &RepoFacts, plan: Option<&JobId>) -> Vec<Step
             When::Success
         },
         hosted_only: node_first(facts),
-        ..step(StepKind::CacheRestore(tools_cache_key(anchor.clone())))
+        ..step(StepKind::CacheRestore(tools_cache_key(
+            facts,
+            anchor.clone(),
+        )))
     };
     let local_step = |verb| step(StepKind::ToolsLocal(verb, anchor.clone()));
     let mut steps: Vec<Step> = plan
@@ -297,7 +297,7 @@ pub(crate) fn tools_save(facts: &RepoFacts, plan: Option<&JobId>) -> Vec<Step> {
             )
         },
         hosted_only: node_first(facts),
-        ..step(StepKind::CacheSave(tools_cache_key(saved.clone())))
+        ..step(StepKind::CacheSave(tools_cache_key(facts, saved.clone())))
     };
     let anchor: Vec<Step> = if tools_verified(facts) {
         vec![
@@ -338,7 +338,7 @@ pub(crate) fn tools_save(facts: &RepoFacts, plan: Option<&JobId>) -> Vec<Step> {
     let lookup = Step {
         when: When::LookupToolsOnNodeHit,
         hosted_only: node_first(facts),
-        ..step(StepKind::CacheLookup(tools_cache_key(restored)))
+        ..step(StepKind::CacheLookup(tools_cache_key(facts, restored)))
     };
     let mut steps = anchor;
     steps.extend([

@@ -19,6 +19,54 @@ async function runNegative(scenario: Scenario = {}) {
   return { lab, result, merges };
 }
 
+describe("the rule-suite wait never passes on an unreadable listing", () => {
+  const BEFORE = "a".repeat(40);
+  const AFTER = "b".repeat(40);
+  const suite = { id: 31, ref: "refs/heads/tap-experiment", before_sha: BEFORE, after_sha: AFTER };
+
+  async function suiteWaitWith(listing: { exit_code?: number; stdout: unknown }) {
+    const lab = fakeEnv(route([(call) => /rule-suites\?ref=/.test(call.endpoint), listing as { exit_code?: number; stdout: string }], [(call) => /rule-suites\/31$/.test(call.endpoint), { stdout: { id: 31 } }]));
+    const wait = await makeControls(lab.env, makeDispatch(lab.env)).suiteWait("direct-owner", "direct.suites-owner", "direct.suite-owner", BEFORE, AFTER);
+    return { lab, wait };
+  }
+
+  test("a listing that shows the suite satisfies the wait", async () => {
+    const { wait } = await suiteWaitWith({ stdout: [[suite]] });
+    expect(wait.outcome).toBe("satisfied");
+  });
+
+  for (const [name, listing] of [
+    ["a failed read", { exit_code: 1, stdout: { message: "Server Error" } }],
+    ["a body that is not a list", { exit_code: 0, stdout: { message: "not a list" } }],
+    ["a listing without the suite", { exit_code: 0, stdout: [[]] }],
+  ] as const) {
+    test(`${name} ends the wait expired at the reporting bound, which fails the measurement`, async () => {
+      const { wait, lab } = await suiteWaitWith(listing);
+      expect([wait.outcome, wait.bound, wait.bound_seconds]).toEqual(["expired", "reporting", 900]);
+      expect(lab.calls.some((call) => /rule-suites\/31$/.test(call.endpoint))).toBe(false);
+    });
+  }
+});
+
+describe("an unreadable negative-control list never reaches the administrator merge", () => {
+  test("an unreadable workflow-runs list fails lists_readable and blocks the merge", async () => {
+    const lab = fakeEnv(route([(call) => call.tag === "neg.runs", { exit_code: 1, stdout: { message: "Server Error" } }], ...negativeRoutes({}), [(call) => call.kind === "run", { stdout: "" }]));
+    const waits: WaitRecord[] = [];
+    const result = await makeControls(lab.env, makeDispatch(lab.env)).negativeControl("owned", waits);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.lists_readable!.value).toBe(false);
+    expect(result.predicates.lists_readable!.inputs).toContain("neg.runs exited 1");
+    expect(lab.calls.filter((call) => call.kind === "run" && call.argv.includes("merge"))).toEqual([]);
+  });
+
+  test("an unreadable rule-suite listing ends the suite wait expired and names the listing", async () => {
+    const lab = fakeEnv(route([(call) => /rule-suites\?ref=/.test(call.endpoint), { exit_code: 1, stdout: { message: "Server Error" } }]));
+    const wait = await makeControls(lab.env, makeDispatch(lab.env)).suiteWait("direct-owner", "direct.suites-owner", "direct.suite-owner", "a".repeat(40), "b".repeat(40));
+    expect(wait.outcome).toBe("expired");
+    expect((wait as WaitRecord & { last_unreadable?: string }).last_unreadable).toBe("poll.direct-owner.suites exited 1");
+  });
+});
+
 describe("negative control admin merge", () => {
   test("merges with --match-head-commit set to the local commit when the pull request head is that commit", async () => {
     const { result, merges, lab } = await runNegative();
@@ -35,14 +83,14 @@ describe("negative control admin merge", () => {
     const { result, merges } = await runNegative({ prHead: OTHER });
     expect(merges).toEqual([]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(false);
+    expect(result.predicates.neg_head_is_pushed_commit!.value).toBe(false);
   });
 
   test("refuses to merge when the head changes between the creation and the read just before the merge", async () => {
     const { result, merges } = await runNegative({ secondPrHead: OTHER });
     expect(merges).toEqual([]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(false);
+    expect(result.predicates.neg_head_is_pushed_commit!.value).toBe(false);
   });
 
   test("a pull request retargeted to main after its checks is never admin-merged", async () => {
@@ -57,29 +105,33 @@ describe("negative control admin merge", () => {
     const { result, merges } = await runNegative();
     expect(merges.length).toBe(1);
     expect(result.predicates.neg_base_is_tap_experiment!.value).toBe(true);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(true);
+    expect(result.predicates.neg_head_is_pushed_commit!.value).toBe(true);
   });
 
-  test("a failed git push creates no pull request, reads no check and never merges", async () => {
-    const { result, merges, lab } = await runNegative({ pushExit: 128 });
+  test("a failed negative-control dispatch run creates no pull request, reads no check and never merges", async () => {
+    const { result, merges, lab } = await runNegative({ runConclusion: "failure" });
     expect(merges).toEqual([]);
     expect(lab.calls.filter((call) => call.kind === "api" && call.method === "POST" && /\/pulls$/.test(call.endpoint))).toEqual([]);
-    expect(lab.calls.filter((call) => /check-runs|actions\/runs/.test(call.endpoint))).toEqual([]);
+    expect(lab.calls.filter((call) => /check-runs|actions\/runs\?/.test(call.endpoint))).toEqual([]);
     expect(lab.env.ledger.created.prs).toEqual([]);
-    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_git_steps_succeeded!.value).toBe(false);
+    expect(result.predicates.neg_dispatch_succeeded!.value).toBe(false);
     expect(result.predicates.neg_pull_request_created!.value).toBe(false);
   });
 
-  test("a pull request head from the API that differs from the local commit is refused before any check is read, and no merge carries the API head", async () => {
-    const { result, merges, lab } = await runNegative({ createdHead: OTHER });
+  test("a failed dispatch run that printed a valid RECORD is never admin-merged", async () => {
+    const { result, merges } = await runNegative({ runConclusion: "failure", failedRunKeepsRecord: true });
     expect(merges).toEqual([]);
-    expect(lab.calls.some((call) => call.argv.includes(OTHER))).toBe(false);
-    expect(lab.calls.filter((call) => /check-runs|actions\/runs/.test(call.endpoint))).toEqual([]);
-    expect(lab.env.ledger.created.prs).toEqual([9]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(false);
+    expect(result.predicates.neg_dispatch_succeeded!.value).toBe(false);
+  });
+
+  test("a pull request opened by the owner is never admin-merged because the code-owner rule did not apply", async () => {
+    const { result, merges } = await runNegative({ prAuthor: "donbeave" });
+    expect(merges).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_author_is_app!.value).toBe(false);
   });
 
   test("when the head matches, the merge argv carries --match-head-commit with the local commit and nothing else", async () => {
@@ -91,12 +143,12 @@ describe("negative control admin merge", () => {
 
   test("an unreadable read of the pushed branch records an unconfirmed entry with the local commit instead of dropping it", async () => {
     const { lab } = await runNegative({ branchReadExit: 1 });
-    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
     expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
   });
 
-  test("the branch is not recorded for cleanup when the read after the push shows another commit", async () => {
+  test("the fixed-name branch stays enrolled for cleanup whatever commit the read after the push shows", async () => {
     const { lab } = await runNegative({ branchSha: OTHER });
-    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
   });
 });

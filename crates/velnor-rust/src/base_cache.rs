@@ -113,7 +113,7 @@ pub(crate) fn privacy_check(facts: &RepoFacts) -> Vec<Step> {
     if private_base(facts) {
         vec![
             step(StepKind::RepositoryPrivacy),
-            step(StepKind::PrivateCheck { cached: Vec::new() }),
+            step(StepKind::PrivateCheck),
         ]
     } else {
         Vec::new()

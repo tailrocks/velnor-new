@@ -339,11 +339,7 @@ pub struct CratesMirror {
     pub cainfo: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TokenMint {
-    Action,
-    Helper,
-}
+pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateSources {

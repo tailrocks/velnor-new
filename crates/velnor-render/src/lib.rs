@@ -44,6 +44,7 @@ mod key_length;
 mod lint_steps;
 mod mbx_out_dirs;
 mod mise_digest;
+mod not_cancelled_gate;
 mod permission_yaml;
 mod pinned_actions;
 mod plan_modes;
@@ -102,7 +103,6 @@ pub use crate::pinned_actions::{
     ACTIONS_CACHE, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, DOCKER_SETUP_BUILDX,
     GITHUB_SCRIPT, MR_BOXINGTON, PINNED_ACTIONS, PinnedAction,
 };
-pub use crate::private_steps::RELEASE_HELPER_MINT;
 pub use crate::release::{RELEASE_HEADER, render_release, render_release_with_mise};
 pub use crate::rendered_pins::{RenderedPin, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};

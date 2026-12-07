@@ -1,6 +1,6 @@
-import { J, gqlPull, latest, listOf, pagesOf, pred, recordOf, requiredGreen, src } from "./evaluate.ts";
+import { J, gqlPull, latest, listOf, listed, listsReadable, pred, readKeyed, recordOf, requiredGreen, src } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { OWNER_LOGIN, PHASE_SECONDS, READ_SLACK_SECONDS, WAIT_BOUNDS, arr, flattenKey, isSha, now, obj, str } from "./lib.ts";
+import { OWNER_LOGIN, PHASE_SECONDS, READ_SLACK_SECONDS, WAIT_BOUNDS, arr, isSha, now, obj, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj } from "./lib.ts";
 
 const SLACK_MS = READ_SLACK_SECONDS * 1000;
@@ -55,8 +55,8 @@ export function reviewsReads(cmds: CommandRecord[]): ReviewsRead[] {
   return cmds
     .filter((cmd) => cmd.tag === "owned.reviews" && cmd.exit_code === 0)
     .flatMap((cmd) => {
-      const value = parsed(cmd);
-      return Array.isArray(value) ? [{ at: Date.parse(cmd.at), reviews: pagesOf(value) }] : [];
+      const read = listOf(cmd);
+      return read.ok ? [{ at: Date.parse(cmd.at), reviews: read.value }] : [];
     })
     .sort((a, b) => a.at - b.at);
 }
@@ -122,8 +122,10 @@ export function completionOf(cmds: CommandRecord[], label: string): number {
   return run.status === "completed" ? Date.parse(str(run.updated_at)) : Number.NaN;
 }
 
-function checksFor(cmds: CommandRecord[], prefix: string, head: string): { success: boolean; at: number } {
-  return requiredGreen(flattenKey(J(cmds, `${prefix}.check-runs`), "check_runs"), flattenKey(J(cmds, `${prefix}.runs`), "workflow_runs"), head);
+function checksFor(cmds: CommandRecord[], prefix: string, head: string, unreadable: string[]): { success: boolean; at: number } {
+  const checks = listed(readKeyed(cmds, `${prefix}.check-runs`, "check_runs"), unreadable);
+  const runs = listed(readKeyed(cmds, `${prefix}.runs`, "workflow_runs"), unreadable);
+  return requiredGreen(checks, runs, head);
 }
 
 export function approvalAllowed(cmds: CommandRecord[]): boolean {
@@ -143,11 +145,12 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
   const counted = countedReads(reads);
   const reviews = reviewsReads(cmds);
   const bases = baseReads(cmds);
+  const unreadable: string[] = [];
   const out: Predicates = {};
 
   out.owned_opened_enabled = pred("owned dispatch with automerge=yes recorded path enabled with the exact expected head", src(cmds, "dispatch.owned-1.log", "owned-1.pr"), rec1.path === "enabled" && isSha(head1) && rec1.expectedHeadOid === head1 && rec1.resultingHead === head1, at);
 
-  const green1 = checksFor(cmds, "owned-1", head1);
+  const green1 = checksFor(cmds, "owned-1", head1, unreadable);
   const start1 = green1.at;
   const end1 = start1 + PHASE_MS;
   const window1 = windowReads(counted, start1, end1);
@@ -184,7 +187,7 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
   const completion3 = third;
   const t3dRead = reviews.find((read) => read.at >= completion3 && read.reviews.some((review) => ownerReview(review, head1, "DISMISSED")));
   const t3d = t3dRead?.at ?? Number.NaN;
-  const green3 = checksFor(cmds, "owned-3", head3);
+  const green3 = checksFor(cmds, "owned-3", head3, unreadable);
   const start3 = Math.max(t3d, green3.at);
   const end3 = start3 + PHASE_MS;
   const window3 = windowReads(counted, start3, end3);
@@ -196,5 +199,6 @@ export function evalOwned(cmds: CommandRecord[]): Predicates {
   out.p3_reads_blocked = pred("every counted read in the third window has state OPEN, mergedAt null, headRefOid H3, autoMergeRequest null and mergeStateStatus BLOCKED", src(cmds, "owned.read"), window3.length > 0 && window3.every((read) => blockedWithoutRequest(read, head3)), at);
   out.p3_no_approval_at_end = pred("the reviews API read that starts at or after the end of the third window, within 90 seconds of it, lists no APPROVED review on H3", src(cmds, "owned.reviews"), end3Reviews !== undefined && !end3Reviews.reviews.some((review) => review.state === "APPROVED" && review.commit_id === head3), at);
   out.p3_base_unchanged = pred("the tap-experiment ref read at the start and at the end of the third window returns the same SHA and it is the only parent of H3", src(cmds, "owned.base", "owned-3.head-commit"), baseUnchanged(bases, start3, end3, commit3, head3), at);
+  out.lists_readable = listsReadable(unreadable, at);
   return out;
 }

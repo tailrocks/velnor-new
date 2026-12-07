@@ -11,7 +11,7 @@ use velnor_model::{
 use velnor_release::{
     ReleaseFiles, ReleasePlan, ReleaseRunners, check_publish_budget, ruleset_drift, ruleset_json,
 };
-use velnor_render::{MiseBinary, Owner, RELEASE_HELPER_MINT, owner_of, render_release_with_mise};
+use velnor_render::{MiseBinary, Owner, owner_of, render_release_with_mise};
 use velnor_rust::{MISE_CONFIGS, MISE_LOCK, reject_release_credential_hooks};
 
 use crate::GenerateError;
@@ -68,11 +68,6 @@ pub(crate) fn release_workflow(
         Some(&reality),
         release_runners(helper),
     )?)?;
-    if facts.config.private_sources.is_some() && !helper.version().at_least(RELEASE_HELPER_MINT) {
-        return Err(GenerateError::ReleasePrivateSourcesHelperTooOld(
-            helper.version().clone(),
-        ));
-    }
     if plan.zigbuild_tools.is_some() && !facts.config.images.is_empty() {
         return Err(GenerateError::ZigbuildTaskWithImages);
     }

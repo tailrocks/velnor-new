@@ -41,6 +41,7 @@ mod sample;
 pub mod storage_init_contract;
 mod units;
 pub mod worker_binding;
+pub mod workflow_ref;
 
 pub use cgroup::{CpuHierarchy, observe_cpu_hierarchy_in};
 pub use error::ProbeError;
