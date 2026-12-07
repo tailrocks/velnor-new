@@ -78,24 +78,18 @@ pub(crate) fn rust_roots(
                 }
             }
             if !patch_targets.is_empty() {
+                let possible_consumers = view
+                    .files
+                    .get(&lockfile)
+                    .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                    .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok())
+                    .map(|lock| possible_patch_consumers(metadata, &patch_targets, &lock))
+                    .unwrap_or_default();
                 local_patches.insert(
                     (*manifest).clone(),
                     LocalPatches {
                         targets: patch_targets,
-                        possible_consumers: metadata
-                            .members
-                            .iter()
-                            .filter(|package| {
-                                package.dependencies.iter().any(|dependency| {
-                                    dependency
-                                        .manifest
-                                        .as_ref()
-                                        .and_then(|path| owner.get(path))
-                                        != Some(manifest)
-                                })
-                            })
-                            .map(|package| package.manifest.clone())
-                            .collect(),
+                        possible_consumers,
                     },
                 );
             }
@@ -107,6 +101,45 @@ pub(crate) fn rust_roots(
         targets: every,
         local_patches,
     })
+}
+
+fn possible_patch_consumers(
+    metadata: &RustMetadata,
+    patch_targets: &BTreeMap<RepoPath, PackageName>,
+    lock: &crate::cargo_lock::CargoLock,
+) -> Vec<RepoPath> {
+    let patched: BTreeSet<&str> = patch_targets.values().map(PackageName::as_str).collect();
+    let mut reaches_patch: BTreeSet<usize> = lock
+        .packages
+        .iter()
+        .enumerate()
+        .filter(|(_, package)| package.source.is_none() && patched.contains(package.name.as_str()))
+        .map(|(index, _)| index)
+        .collect();
+    loop {
+        let previous_len = reaches_patch.len();
+        for (index, package) in lock.packages.iter().enumerate() {
+            if package.dependencies.iter().any(|dependency| reaches_patch.contains(dependency)) {
+                reaches_patch.insert(index);
+            }
+        }
+        if reaches_patch.len() == previous_len {
+            break;
+        }
+    }
+    metadata
+        .members
+        .iter()
+        .filter(|member| {
+            lock.packages.iter().enumerate().any(|(index, package)| {
+                reaches_patch.contains(&index)
+                    && package.source.is_none()
+                    && package.name == member.name.as_str()
+                    && member.version.as_deref() == Some(package.version.as_str())
+            })
+        })
+        .map(|member| member.manifest.clone())
+        .collect()
 }
 
 fn root(

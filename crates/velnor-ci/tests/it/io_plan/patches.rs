@@ -28,7 +28,7 @@ fn changing_a_local_patch_selects_workspace_consumers_through_registry_dependenc
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"app\", \"direct\", \"patched\", \"other*\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n",
+            "[workspace]\nmembers = [\"app\", \"direct\", \"patched\", \"unrelated\", \"other*\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched = { path = \"patched\" }\n",
         ),
         (
             "Cargo.lock",
@@ -62,6 +62,16 @@ name = "patched"
 version = "1.0.0"
 
 [[package]]
+name = "serde"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "unrelated"
+version = "1.0.0"
+dependencies = ["serde"]
+
+[[package]]
 name = "wrapper"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -76,6 +86,7 @@ dependencies = ["patched"]
         ),
         ("direct", "\n[build-dependencies]\npatched = \"1.0\"\n"),
         ("patched", ""),
+        ("unrelated", "\n[dependencies]\nserde = \"1.0\"\n"),
         ("other-a", ""),
         (
             "other-b",
@@ -93,6 +104,7 @@ dependencies = ["patched"]
     let expected = "rust_root_package_args=-p app -p direct -p patched\n";
     let output = plan_values(&repo, plan_command(&repo), "patched/src/lib.rs");
     assert!(output.contains(expected), "{output}");
+    assert!(!output.contains("unrelated"), "{output}");
     let explanation = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched/src/lib.rs"])
         .output()
