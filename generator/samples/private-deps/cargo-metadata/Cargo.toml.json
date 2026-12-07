@@ -66,7 +66,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -115,7 +115,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -295,7 +295,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -612,7 +612,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -756,7 +756,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -875,7 +875,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -1143,7 +1143,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -1561,7 +1561,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -1828,7 +1828,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -2133,7 +2133,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -2511,7 +2511,7 @@
           "optional": true,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
@@ -3271,7 +3271,7 @@
           "optional": false,
           "registry": null,
           "rename": null,
-          "req": "=1.0.154",
+          "req": "=1.0.157",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": null,
           "uses_default_features": true
