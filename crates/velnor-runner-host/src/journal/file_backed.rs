@@ -359,16 +359,19 @@ async fn public_journal_write_waits_for_competing_connection_lock()
         attempted
             .send(())
             .expect("test should receive write attempt");
-        runtime.block_on(writer_journal.begin("busy-timeout", "lock-release"))
+        let result = runtime.block_on(writer_journal.begin("busy-timeout", "lock-release"));
+        (std::time::Instant::now(), result)
     });
 
     let attempt = attempt.recv_timeout(std::time::Duration::from_secs(1));
-    std::thread::sleep(std::time::Duration::from_millis(100));
     let rollback = blocker.execute("ROLLBACK", ()).await;
+    let released_at = std::time::Instant::now();
     let write = writer.join().map_err(|_| "journal writer thread panicked");
     attempt?;
     rollback?;
-    let id = write??;
+    let (completed_at, write) = write?;
+    assert!(completed_at >= released_at);
+    let id = write?;
     assert_eq!(journal.read(id).await?, IntentState::Pending);
     Ok(())
 }
