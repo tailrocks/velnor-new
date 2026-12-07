@@ -254,6 +254,7 @@ fn try_list(
     for name in STEP_FILE_VARIABLES.iter().copied() {
         command.env_remove(name);
     }
+    crate::cargo_run::leave_cargo_run(&mut command);
     super::mbx_reports::assign(&mut command, &argv);
     let output = environment
         .supervisor

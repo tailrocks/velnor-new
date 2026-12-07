@@ -298,6 +298,7 @@ fn a_sysroot_the_compiler_does_not_print_never_makes_a_read_explained() {
             .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
             .env("RUSTC", &compiler)
             .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
+            .env_remove("CARGO_PKG_NAME")
             .args(["inputs", "audit", "--write"])
             .output()
             .unwrap_or_else(|e| unreachable!("{e}"));
@@ -344,6 +345,7 @@ fn the_sysroot_is_computed_once_per_audit() {
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("RUSTC", &compiler)
         .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
+        .env_remove("CARGO_PKG_NAME")
         .args(["inputs", "audit", "--write"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
@@ -370,6 +372,7 @@ fn a_sysroot_naming_a_parent_directory_never_makes_a_read_explained() {
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("RUSTC", &compiler)
         .env("CARGO", fake_cargo(&repo, NO_PACKAGES))
+        .env_remove("CARGO_PKG_NAME")
         .args(["inputs", "audit", "--write"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));

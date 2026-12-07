@@ -98,6 +98,7 @@ pub(super) fn read(top: &Path, roots: &[String]) -> Result<Workspaces, CiError> 
             .env_clear()
             .envs(std::env::vars_os().filter(|(name, _)| kept(name)))
             .env(TOOLCHAIN, &toolchain);
+        crate::cargo_run::leave_cargo_run(&mut command);
         let output = command
             .output()
             .map_err(|e| CiError::new(format!("cannot run cargo metadata for {manifest}: {e}")))?;
