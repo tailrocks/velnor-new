@@ -36,7 +36,7 @@ pub(crate) use adapter::ProcessOutcome;
 pub(crate) use adapter::Stuck;
 pub use adapter::{
     AdapterRegistry, CANCEL_GRACE, DeclaredInputs, InputValue, ResultsScope, StepAdapter,
-    StepContext, StepFuture,
+    StepContext, StepFuture, UnknownInputs,
 };
 pub use cancel::JobCancel;
 pub use facts::JobFacts;

@@ -13,7 +13,7 @@ use crate::broker::{
 };
 use crate::exec::{
     DeclaredInputs, ExecError, InputValue, Inputs, JobCancel, ProcessOutcome, StepAdapter,
-    StepContext, StepFuture, StepResult,
+    StepContext, StepFuture, StepResult, UnknownInputs,
 };
 use crate::store::store_root;
 
@@ -33,8 +33,12 @@ impl StepAdapter for Checkout {
     fn problem(&self, _reference: &str, inputs: &DeclaredInputs) -> Option<String> {
         self.store.facts().err().or_else(|| match inputs {
             DeclaredInputs::Known(inputs) => validate_inputs(inputs).err(),
-            DeclaredInputs::Unknown => Some(
+            DeclaredInputs::Unknown(UnknownInputs::Whole) => Some(
                 "actions/checkout cannot validate an expression-valued 'with:' in velnor-runner"
+                    .to_owned(),
+            ),
+            DeclaredInputs::Unknown(UnknownInputs::Name) => Some(
+                "actions/checkout cannot validate an expression-valued input name in 'with:' in velnor-runner"
                     .to_owned(),
             ),
         })

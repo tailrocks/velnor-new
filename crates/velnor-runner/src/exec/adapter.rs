@@ -61,7 +61,13 @@ pub enum InputValue {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeclaredInputs {
     Known(BTreeMap<String, InputValue>),
-    Unknown,
+    Unknown(UnknownInputs),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnknownInputs {
+    Whole,
+    Name,
 }
 
 pub trait StepAdapter: Send + Sync {

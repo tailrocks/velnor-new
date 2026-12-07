@@ -33,7 +33,7 @@ use super::mise_lock::{enforce_locked_mise_policy, require_sole_config};
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
     AdapterRegistry, DeclaredInputs, ExecError, InputValue, ProcessOutcome, StepAdapter,
-    StepContext, StepFuture, StepResult, append,
+    StepContext, StepFuture, StepResult, UnknownInputs, append,
 };
 use crate::store::store_root;
 
@@ -347,8 +347,12 @@ impl StepAdapter for MiseAction {
             DeclaredInputs::Known(inputs) => {
                 self.accepted(reference, inputs).err().map(super::reason)
             }
-            DeclaredInputs::Unknown => Some(
+            DeclaredInputs::Unknown(UnknownInputs::Whole) => Some(
                 "jdx/mise-action cannot validate an expression-valued 'with:' in velnor-runner"
+                    .to_owned(),
+            ),
+            DeclaredInputs::Unknown(UnknownInputs::Name) => Some(
+                "jdx/mise-action cannot validate an expression-valued input name in 'with:' in velnor-runner"
                     .to_owned(),
             ),
         }
