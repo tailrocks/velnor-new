@@ -111,12 +111,13 @@ async fn only_an_in_process_store_takes_the_mirror_lease_itself() -> Result<()> 
     Ok(())
 }
 
-const FORK_OF_RELEASE: &str =
-    r#"{"kind": "pull_request", "number": 7, "base_branch": "release", "head": "fork"}"#;
+const SAME_REPOSITORY_OF_RELEASE: &str =
+    r#"{"kind": "pull_request", "number": 7, "base_branch": "release", "head": "same_repository"}"#;
 
 #[test]
-fn a_fork_pull_requests_dirs_are_exactly_its_pull_base_and_default_scopes() -> Result<()> {
-    let fixture = Fixture::with(FORK_OF_RELEASE, |broker| broker)?;
+fn a_same_repository_pull_requests_dirs_are_exactly_its_pull_base_and_default_scopes() -> Result<()>
+{
+    let fixture = Fixture::with(SAME_REPOSITORY_OF_RELEASE, |broker| broker)?;
     let root = fixture.root();
     let owner = CacheOwner::of(&fixture.facts);
     let literal: BTreeSet<PathBuf> = ["refs/pull/7/merge", "refs/heads/release", "refs/heads/main"]
