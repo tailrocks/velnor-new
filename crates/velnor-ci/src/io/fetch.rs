@@ -10,8 +10,9 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::cli::FetchArgs;
 use crate::error::CiError;
-use crate::github::GitHubWrite;
 use crate::trusted_roots::BUNDLE_VARIABLE;
+
+use super::revocation::Revocation;
 
 pub(super) use super::fetch_access::Access;
 pub(super) use super::fetch_server::Server;
@@ -37,6 +38,8 @@ const GUARDED_GIT_SETTINGS: &[(&str, &str)] = &[
     ("protocol.ext.allow", "never"),
     ("credential.helper", ""),
     ("http.followRedirects", "false"),
+    ("gc.auto", "0"),
+    ("maintenance.auto", "false"),
 ];
 const COMPILER_SELECTORS: &[(&str, &str)] = &[
     ("RUSTC", "rustc"),
@@ -59,23 +62,21 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
             "fetch --anonymous refuses a non-empty {TOKEN_VARIABLE}: a job that compiles holds no token"
         )));
     }
-    let client = token
-        .clone()
-        .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT))
-        .transpose()?;
     let access = match (&token, args.anonymous) {
         (Some(token), _) => Access::Token(token),
         (None, true) => Access::Anonymous,
         (None, false) => Access::Offline,
     };
+    let revocation = Revocation::new(
+        token
+            .clone()
+            .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT)),
+        "the fetch token could not be revoked; it expires within the hour",
+    )?;
     let outcome = fetch_with(args, access);
-    let revocation = client.map_or(Ok(()), |github| {
-        github.delete(REVOKE_PATH).map_err(|e| {
-            e.context("the fetch token could not be revoked; it expires within the hour")
-        })
-    });
+    let revoked = revocation.revoke();
     let scratch = outcome?;
-    revocation?;
+    revoked?;
     if let Some(scratch) = scratch {
         scratch.keep_index()?;
     }

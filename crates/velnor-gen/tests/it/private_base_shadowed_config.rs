@@ -11,7 +11,7 @@ const MIRROR: &[u8] = b"[source.mirror]\nregistry = \"https://registry.example.i
 const HARMLESS: &[u8] = b"[build]\njobs = 2\n";
 
 fn saves_base_caches(configs: &[(&str, &[u8])]) -> Result<bool, Box<dyn std::error::Error>> {
-    let mut repo = private_repo(&["Cargo.toml"], SECTION, "0.1.111")?;
+    let mut repo = private_repo(&["Cargo.toml"], SECTION, "0.1.112")?;
     repo.files
         .insert(path("Cargo.lock")?, GIT_LOCK.as_bytes().to_vec());
     for (name, bytes) in configs {
