@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use velnor_model::HelperVersion;
+
 use crate::error::{WorkflowsError, refuse};
 use crate::expression::{
     Scope, WITH_INTERPOLATIONS, check, check_condition, check_env, check_interpolated,
@@ -16,6 +18,7 @@ use crate::raw::RawStep;
 pub(crate) fn step(
     job: &str,
     helper_installed: bool,
+    helper: &HelperVersion,
     raw: RawStep,
     scope: &Scope<'_>,
     earlier: &[Step],
@@ -48,7 +51,7 @@ pub(crate) fn step(
                 ));
             }
             if calls_velnor_ci(&run) {
-                known_command(job, subcommand(&run).as_deref().unwrap_or_default())?;
+                known_command(job, subcommand(&run).as_deref().unwrap_or_default(), helper)?;
             }
             (String::new(), Body::Run(run))
         }
@@ -71,7 +74,7 @@ pub(crate) fn step(
                     "job {job} runs the helper command {command}, so it needs helper = true"
                 ));
             }
-            known_command(job, &command)?;
+            known_command(job, &command, helper)?;
             (command.clone(), Body::Helper(command))
         }
         _ => {
@@ -174,13 +177,26 @@ fn is_log_line(script: &str) -> bool {
     })
 }
 
-fn known_command(job: &str, command: &str) -> Result<(), WorkflowsError> {
-    if HELPER_COMMANDS.contains(&command) {
+fn known_command(job: &str, command: &str, helper: &HelperVersion) -> Result<(), WorkflowsError> {
+    if let Some((_, first)) = HELPER_COMMANDS.iter().find(|(name, _)| *name == command)
+        && helper.at_least(*first)
+    {
         return Ok(());
     }
-    refuse(format!(
-        "job {job} runs velnor-ci {command:?}, which the pinned velnor-ci does not have; its commands are {HELPER_COMMANDS:?}"
-    ))
+    if let Some((_, first)) = HELPER_COMMANDS.iter().find(|(name, _)| *name == command) {
+        return refuse(format!(
+            concat!(
+                "job {job} runs velnor-ci {command:?}, which the pinned velnor-ci ",
+                "{helper} does not have; it first appears in {}.{}.{}"
+            ),
+            first.0, first.1, first.2
+        ));
+    }
+    let commands: Vec<&str> = HELPER_COMMANDS.iter().map(|(name, _)| *name).collect();
+    refuse(format!(concat!(
+        "job {job} runs velnor-ci {command:?}, which the pinned velnor-ci does not have; ",
+        "its commands are {commands:?}"
+    )))
 }
 
 fn declared_inputs(

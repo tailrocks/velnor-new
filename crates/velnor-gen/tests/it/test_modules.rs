@@ -216,4 +216,5 @@ mod patch;
 mod per_root_audit;
 mod pin_policy;
 mod pipeline;
+mod pinned_helper_commands;
 mod plan_gated;
