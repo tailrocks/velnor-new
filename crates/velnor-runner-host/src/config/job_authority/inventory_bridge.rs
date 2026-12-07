@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ApprovedEventContext, ApprovedJobAuthorityEntry, ApprovedJobAuthorityPolicy, ApprovedWorkflow,
-    ConcurrencyControl, ConcurrencyScope, GeneratorIdentity, JobAuthorityRole, POLICY_SCHEMA,
-    PermissionLevel, PullRequestAdmission, WorkflowCall, WorkflowEvent, sha256,
+    ConcurrencyControl, ConcurrencyScope, ContentDigests, GeneratorIdentity, JobAuthorityRole,
+    POLICY_SCHEMA, PermissionLevel, PullRequestAdmission, WorkflowCall, WorkflowEvent, sha256,
 };
 use crate::config::{RepositoryConnection, SourcePolicyMode};
 use crate::error::HostError;
@@ -79,14 +79,14 @@ fn convert_workflow(
     Ok(ApprovedWorkflow {
         repository_id: connection.repository_id,
         path: workflow.path.clone(),
-        content_sha256: workflow.content_sha256.clone(),
+        content_sha256: ContentDigests::one(workflow.content_sha256.clone()),
         calls: workflow
             .calls
             .iter()
             .map(|call| WorkflowCall {
                 repository_id: connection.repository_id,
                 path: call.path.clone(),
-                content_sha256: call.content_sha256.clone(),
+                content_sha256: ContentDigests::one(call.content_sha256.clone()),
             })
             .collect(),
         jobs: workflow

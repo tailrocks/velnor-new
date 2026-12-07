@@ -113,7 +113,7 @@ fn fetch_workflow_identities(
         if content.repository_id() != connection.repository_id
             || content.path() != path
             || content.commit_sha() != commit_sha
-            || content.content_sha256() != approved.content_sha256()
+            || !approved.content_sha256().admits(content.content_sha256())
         {
             return Err(HostError::Identity.into());
         }

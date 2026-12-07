@@ -83,10 +83,10 @@ pub fn expected_over(
     }
     let mise = mise_version::read(view)?;
     let (plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
-    let (reusable_notes, release_notes) = if let Some(helper) = helper {
+    let release_notes = if let Some(helper) = helper {
         let cleanup_runner =
             plan_render::cleanup_runner(&plan, helper, facts.config.cleanup_runner.as_ref())?;
-        let (reusable, reusable_notes) =
+        let reusable =
             reusable::reusable_workflows(view, helper, &plan, cleanup_runner.as_ref())?;
         files.extend(reusable);
         if let Some(runner) = &cleanup_runner
@@ -101,9 +101,9 @@ pub fn expected_over(
             view, helper, &files, on_disk, mise,
         )?);
         files.extend(image::image_workflow(view, &facts, helper, &files, mise)?);
-        (reusable_notes, release_notes)
+        release_notes
     } else {
-        (Vec::new(), Vec::new())
+        Vec::new()
     };
     let inventory_notes = job_authority::emit(view, &facts, helper, on_disk, &mut files)
         .map_err(GenerateError::JobAuthority)?;
@@ -115,7 +115,6 @@ pub fn expected_over(
         facts.policy,
         &facts.deny_configs,
     ));
-    notes.extend(reusable_notes);
     notes.extend(inventory_notes);
     notes.extend(
         excluded

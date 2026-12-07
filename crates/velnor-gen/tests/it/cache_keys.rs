@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    BaseScope, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
+    BaseScope, SourcesRegistry, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
     Permissions, PrRun, PullRequestType, RepoPath, RootSlug, RunnerLabel, SetupOrder, Step,
     StepKind, ToolsAnchor, ToolsTree, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
 };
@@ -61,6 +61,7 @@ fn each_family_renders_its_key_and_ordered_fallbacks() -> TestResult {
         host: Host,
         lane: root("lab/Cargo.toml")?,
         scope: BaseScope::Shared,
+        registry: SourcesRegistry::Primary,
     });
     assert_eq!(
         sources,
@@ -123,6 +124,7 @@ fn a_delta_key_is_never_equal_to_or_a_prefix_of_a_base_key() -> TestResult {
             host: Host,
             lane: root,
             scope: BaseScope::Shared,
+            registry: SourcesRegistry::Primary,
         });
     }
     keys.push(CacheKey::Tools {
@@ -229,6 +231,7 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
         host: Host,
         lane: root("Cargo.toml")?,
         scope: BaseScope::Shared,
+        registry: SourcesRegistry::Primary,
     };
     let plan = WorkflowPlan {
         name: "Rust CI".to_owned(),
