@@ -75,7 +75,7 @@ function passing(): Fixture {
     "lab-before.json": pass({ ...lab, captured_at: "2026-12-08T00:00:00Z", commands: [] }),
     "cleanup-armed.json": pass(cleanObserved()),
     "collision-recheck.json": pass({ checked_at: "2026-12-08T00:00:00Z", in_flight_tap_experiment_runs: noInflight, rulesets: lab.rulesets!, branch_refs: lab.experiment_refs!, experiment_open_pull_requests: [], reasons: [], commands: [] }),
-    "ruleset.json": pass({ assertions: { active: true, ref_exact: true, tuple_ok: true, norm_equal: true, base_head_is_codeowners_commit: true, base_change_is_codeowners_only: true }, predicates: predicates(["measurement_complete"]) }),
+    "ruleset.json": pass({ ruleset_id: 77, assertions: { active: true, ref_exact: true, tuple_ok: true, norm_equal: true, base_head_is_codeowners_commit: true, base_change_is_codeowners_only: true }, predicates: predicates(["measurement_complete"]) }),
     "branch-rules.json": pass({ predicates: predicates(REQUIRED_PREDICATES["branch-rules.json"]!) }),
     "dispatch.json": pass({
       first_dispatch: { label: "fresh", http_status: 200, body: { workflow_run_id: 1, run_url: "u", html_url: "h" }, accepted: true },
@@ -147,6 +147,31 @@ function failingAt(measurement: 3 | 4 | 5 | 6 | 7): Fixture {
   return fixture;
 }
 
+function failingAtFirstDispatch(): Fixture {
+  const fixture = passing();
+  const body = { message: "Validation Failed" };
+  const complete = obj(predicates(["measurement_complete"]));
+  obj(complete.measurement_complete).value = false;
+  fixture.files["dispatch.json"] = {
+    status: "fail",
+    reason: "the first dispatch was not accepted (HTTP 422)",
+    observed: {
+      first_dispatch: { label: "fresh", http_status: 422, body, accepted: false },
+      dispatches: [{ label: "fresh", http_status: 422, body, accepted: false, run: null, wait: null, log_wait: null, record: null }],
+      predicates: complete,
+    },
+  };
+  for (const name of ["fresh.json", "rerun.json", "strict.json", "owned.json", "direct.json"]) fixture.files[name] = { status: "not_run", reason: "Measurement 2 failed (dispatch contract); this measurement was not run.", observed: null };
+  fixture.ids = { SETUP_SHA, RULESET_ID: "77" };
+  const created = obj(obj(fixture.files["cleanup.json"]!.observed).created);
+  created.branches = ["tap-experiment"];
+  created.prs = [];
+  created.runs = [];
+  created.heads = [];
+  fixture.result = "# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 2 (measurement_complete)\n";
+  return fixture;
+}
+
 function obj(value: Json | undefined): Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
@@ -202,6 +227,37 @@ describe("a complete PASS", () => {
     const fixture = passing();
     fixture.ids.FRESH_PR = "99";
     expectRejected(verify(fixture), "ids.env FRESH_PR disagrees with dispatch.json fresh");
+  });
+
+  test("a ruleset ID that agrees with cleanup but contradicts its measurement is rejected", () => {
+    const fixture = passing();
+    fixture.ids.RULESET_ID = "99";
+    obj(obj(fixture.files["cleanup.json"]!.observed).created).ruleset = 99;
+    expectRejected(verify(fixture), "ids.env RULESET_ID disagrees with its measurement evidence");
+  });
+
+  test("a recorded dispatch ID is rejected when its measurement evidence is missing", () => {
+    const fixture = passing();
+    delete obj(fixture.files["fresh.json"]!.observed).dispatch;
+    expectRejected(verify(fixture), "ids.env FIRST_RUN has no matching measurement evidence");
+  });
+
+  test("a transient failed API read is superseded by the final measurement command", () => {
+    const fixture = passing();
+    (obj(fixture.files["fresh.json"]!.observed).commands as Json[]).unshift({ tag: "fresh.pr", stdout: JSON.stringify({ message: "Server Error" }) });
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
+    const finalFailure = passing();
+    (obj(finalFailure.files["fresh.json"]!.observed).commands as Json[]).push({ tag: "fresh.pr", stdout: JSON.stringify({ number: 11, head: { sha: SHA("a") }, merge_commit_sha: SHA("2") }) });
+    expectRejected(verify(finalFailure), "ids.env FRESH_HEAD disagrees with its measurement evidence");
+  });
+
+  test("an owned pull request ID uses its final log read and requires its record", () => {
+    const retried = passing();
+    (obj(retried.files["owned.json"]!.observed).commands as Json[]).unshift({ tag: "dispatch.owned-1.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":99,"resultingHead":"${SHA("a")}"}` });
+    expect(verify(retried)).toEqual({ ok: true, verdict: "PASS" });
+    const missing = passing();
+    obj(missing.files["owned.json"]!.observed).commands = (obj(missing.files["owned.json"]!.observed).commands as Json[]).filter((command) => obj(command).tag !== "dispatch.owned-1.log");
+    expectRejected(verify(missing), "ids.env OWNED_PR has no matching measurement evidence");
   });
 });
 
@@ -377,6 +433,18 @@ describe("a mid-trial FAIL", () => {
   });
 });
 
+describe("a rejected first dispatch", () => {
+  test("is accepted as a dispatch-contract FAIL with the attempted dispatch recorded", () => {
+    expect(verify(failingAtFirstDispatch())).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
+  test("is rejected without the attempted first dispatch evidence", () => {
+    const fixture = failingAtFirstDispatch();
+    obj(fixture.files["dispatch.json"]!.observed).dispatches = [];
+    expectRejected(verify(fixture), "dispatch.json does not identify the first attempted dispatch");
+  });
+});
+
 describe("cleanup ownership", () => {
   test("a pull request that cleanup closed but no dispatch RECORD named is rejected", () => {
     const fixture = failingAt(5);
@@ -434,7 +502,7 @@ describe("the guards of the preflight", () => {
     expectRejected(verify(unmerged), "equal to the file at the merge commit of pull request 442");
   });
 
-  test("a preflight that passes while recording a collision is rejected", () => {
+  test("a preflight that passes while recording a collision or an incomplete in-flight inventory is rejected", () => {
     const fixture = passing();
     obj(preflightOf(fixture).in_flight_tap_experiment_runs).queued = 1;
     expectRejected(verify(fixture), "passes although it records a collision");
@@ -442,6 +510,19 @@ describe("the guards of the preflight", () => {
     obj(obj(obj(branch.files["preflight.json"]!.observed).collision_check).branch_refs)["velnor/formula/negative-control"] = [{ ref: "refs/heads/velnor/formula/negative-control" }];
     expectRejected(verify(branch), "passes although it records a collision");
   });
+
+  for (const inventory of ["preflight", "recheck"] as const) {
+    for (const status of ["queued", "in_progress", "waiting", "requested", "pending"] as const) {
+      test(`${inventory} rejects an in-flight inventory missing ${status}`, () => {
+        const fixture = passing();
+        const inflight = inventory === "preflight"
+          ? obj(preflightOf(fixture).in_flight_tap_experiment_runs)
+          : obj(obj(fixture.files["collision-recheck.json"]!.observed).in_flight_tap_experiment_runs);
+        delete inflight[status];
+        expectRejected(verify(fixture), "passes although it records a collision");
+      });
+    }
+  }
 
   test("a repeated collision check that records a collision, or is missing, is rejected", () => {
     const collided = passing();
@@ -451,6 +532,23 @@ describe("the guards of the preflight", () => {
     delete missing.files["collision-recheck.json"];
     expectRejected(verify(missing), "collision-recheck.json exists exactly when the armed cleanup passed");
   });
+
+  test("a failed optional queue-time read is accepted as telemetry without changing the measurement verdict", () => {
+    const fixture = passing();
+    fixture.files["queue-times.json"] = { status: "fail", reason: "unreadable: queue.runs exited 1", observed: { unreadable: ["queue.runs exited 1"], commands: [] } };
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
+    const contradictory = passing();
+    contradictory.files["queue-times.json"] = { status: "fail", reason: "unreadable: read failed", observed: { unreadable: [], commands: [] } };
+    expectRejected(verify(contradictory), "queue-times.json is fail although");
+    const contradictoryMeasurement = passing();
+    (obj(obj(contradictoryMeasurement.files["fresh.json"]!.observed).predicates)[REQUIRED_PREDICATES["fresh.json"]![0]!] as Obj).value = false;
+    contradictoryMeasurement.files["queue-times.json"] = fixture.files["queue-times.json"]!;
+    expectRejected(verify(contradictoryMeasurement), "fresh.json is pass although");
+    const missingMeasurement = passing();
+    delete missingMeasurement.files["fresh.json"];
+    missingMeasurement.files["queue-times.json"] = fixture.files["queue-times.json"]!;
+    expectRejected(verify(missingMeasurement), "fresh.json is missing");
+  });
 });
 
 describe("a trial that aborted before any write", () => {
@@ -459,7 +557,10 @@ describe("a trial that aborted before any write", () => {
       const entry = JSON.parse(texts[name]!) as Obj;
       const observed = obj(entry.observed as Json);
       if (entry.status !== "fail") continue;
-      const reason = (observed.reasons as string[] | undefined)?.[0] ?? String(entry.reason);
+      const predicate = Object.entries(obj(observed.predicates as Json)).find(([, value]) => obj(value).value === false)?.[0];
+      const reason = name === "cleanup-armed.json"
+        ? predicate ?? (observed.reasons as string[] | undefined)?.[0] ?? String(entry.reason)
+        : (observed.reasons as string[] | undefined)?.[0] ?? String(entry.reason);
       return `# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (${reason})\n`;
     }
     throw new Error("aborted evidence has no failed prerequisite");
@@ -487,7 +588,12 @@ describe("a trial that aborted before any write", () => {
 
   test("a failing armed cleanup is accepted as a FAIL when the lab is shown unchanged", async () => {
     const texts = await evidence([[tagIs(/^cleanup\.after\.repo$/), { exit_code: 1, stdout: { message: "Server Error" } }]], true);
+    const cleanup = JSON.parse(texts["cleanup-armed.json"]!) as Obj;
+    const recorded = Object.entries(obj(obj(cleanup.observed as Json).predicates)).find(([, value]) => obj(value).value === false)?.[0];
+    expect(recorded).toBe("measurement_complete");
     expect(verifyTrial(texts, failResult(texts))).toEqual({ ok: true, verdict: "FAIL" });
+    const generic = `# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 1 (${String(cleanup.reason)})\n`;
+    expectRejected(verifyTrial(texts, generic), "does not name the failed predicate of measurement 1");
   });
 
   test("a collision that appeared after the preflight is accepted as a FAIL when the lab is shown unchanged", async () => {

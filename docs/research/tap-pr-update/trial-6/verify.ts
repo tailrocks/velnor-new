@@ -11,6 +11,7 @@ type Evidence = { status: Status; reason: string; observed: Obj | null };
 export type Verification = { ok: true; verdict: "PASS" | "FAIL" } | { ok: false; problems: string[] };
 
 const CHAIN = [1, 3, 4, 5, 6, 7];
+const IN_FLIGHT_STATUSES = ["queued", "in_progress", "waiting", "requested", "pending"];
 const MEASUREMENT_FILES: Record<number, string[]> = {
   1: ["preflight.json", "cleanup-armed.json", "collision-recheck.json", "ruleset.json", "branch-rules.json"],
   2: ["dispatch.json"],
@@ -95,6 +96,7 @@ function unmet(name: string, file: Evidence): boolean {
     arr(observed.waits).map(obj).some((wait) => wait.outcome !== "satisfied") ||
     arr(observed.expired_dispatch_waits).length > 0 ||
     arr(observed.reasons).length > 0 ||
+    (name === "queue-times.json" && arr(observed.unreadable).some((entry) => str(entry).trim() !== "")) ||
     dispatches.some((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || obj(entry.log_wait).outcome !== "satisfied") ||
     ((name === "cleanup.json" || name === "cleanup-armed.json") && !cleanupOk(observed)) ||
     (name === "lab-after.json" && observed.projections_equal !== true)
@@ -103,12 +105,14 @@ function unmet(name: string, file: Evidence): boolean {
 
 function noCollision(observed: Obj, refs: Json | undefined, pulls: Json | undefined, rulesets: Json | undefined, inflight: Json | undefined): boolean {
   const refEntries = Object.entries(obj(refs));
+  const inflightStatuses = obj(inflight);
   return (
     PLANNED_BRANCHES.every((branch) => Array.isArray(obj(refs)[branch])) &&
     refEntries.every(([, found]) => Array.isArray(found) && found.length === 0) &&
     Array.isArray(pulls) && pulls.length === 0 &&
     Array.isArray(rulesets) && !rulesets.some((entry) => obj(entry).name === "tap-experiment") &&
-    Object.values(obj(inflight)).length > 0 && Object.values(obj(inflight)).every((count) => count === 0) &&
+    IN_FLIGHT_STATUSES.every((status) => Object.hasOwn(inflightStatuses, status) && inflightStatuses[status] === 0) &&
+    Object.values(inflightStatuses).every((count) => count === 0) &&
     arr(observed.reasons).length === 0
   );
 }
@@ -138,15 +142,24 @@ function recheckProblems(file: Evidence): string[] {
 function dispatchProblems(file: Evidence): string[] {
   const observed = file.observed ?? {};
   const first = obj(observed.first_dispatch);
-  const labels = arr(observed.dispatches).map((entry) => str(obj(entry).label));
+  const entries = arr(observed.dispatches).map(obj);
+  const firstEntry = entries[0];
+  const labels = entries.map((entry) => str(entry.label));
   const problems: string[] = [];
-  if (first.http_status !== 200 || first.accepted !== true || typeof obj(first.body).workflow_run_id !== "number" || typeof obj(first.body).run_url !== "string" || typeof obj(first.body).html_url !== "string") problems.push("dispatch.json does not show the first dispatch accepted with HTTP 200, workflow_run_id, run_url and html_url");
+  if (firstEntry === undefined || first.label !== DISPATCH_LABELS[0] || first.accepted !== firstEntry.accepted) problems.push("dispatch.json does not identify the first attempted dispatch");
+  if (firstEntry?.http_status !== undefined && first.http_status !== firstEntry.http_status) problems.push("dispatch.json first dispatch HTTP status contradicts its dispatch entry");
+  if (firstEntry?.body !== undefined && !same(first.body as Json, firstEntry.body as Json)) problems.push("dispatch.json first dispatch body contradicts its dispatch entry");
+  if (first.accepted === true) {
+    if (first.http_status !== 200 || typeof obj(first.body).workflow_run_id !== "number" || typeof obj(first.body).run_url !== "string" || typeof obj(first.body).html_url !== "string") problems.push("dispatch.json does not show the first dispatch accepted with HTTP 200, workflow_run_id, run_url and html_url");
+  } else if (file.status !== "fail" || typeof first.http_status !== "number" || first.http_status < 400 || first.http_status > 599) {
+    problems.push("dispatch.json does not show a rejected first dispatch with an HTTP error status");
+  }
   if (labels.some((label, index) => label !== DISPATCH_LABELS[index]) || labels.length > DISPATCH_LABELS.length) problems.push("dispatch.json does not list the reached dispatches once, in order");
   return problems;
 }
 
 function commandJson(file: Evidence | undefined, tag: string): Obj | null {
-  const command = arr(file?.observed?.commands).map(obj).find((entry) => entry.tag === tag);
+  const command = arr(file?.observed?.commands).map(obj).filter((entry) => entry.tag === tag).at(-1);
   if (command === undefined || typeof command.stdout !== "string") return null;
   try {
     return obj(JSON.parse(command.stdout) as Json);
@@ -156,7 +169,7 @@ function commandJson(file: Evidence | undefined, tag: string): Obj | null {
 }
 
 function commandRecord(file: Evidence | undefined, label: string): Obj | null {
-  const command = arr(file?.observed?.commands).map(obj).find((entry) => entry.tag === `dispatch.${label}.log`);
+  const command = arr(file?.observed?.commands).map(obj).filter((entry) => entry.tag === `dispatch.${label}.log`).at(-1);
   if (typeof command?.stdout !== "string") return null;
   for (const line of command.stdout.split(/\r?\n/)) {
     const match = /Z RECORD (\{.*\})\s*$/.exec(line);
@@ -173,6 +186,11 @@ function commandRecord(file: Evidence | undefined, label: string): Obj | null {
 function measurementDispatch(file: Evidence | undefined, key: string): Obj | null {
   const value = obj(file?.observed?.[key]);
   return Object.keys(value).length === 0 ? null : value;
+}
+
+function measurementRecord(file: Evidence | undefined, label: string): Obj | null {
+  const record = commandRecord(file, label);
+  return record === null ? null : { record };
 }
 
 function idProblems(files: Record<string, Evidence>, ids: Record<string, string>, verdict: "PASS" | "FAIL", firstFailed: number | undefined): string[] {
@@ -192,6 +210,8 @@ function idProblems(files: Record<string, Evidence>, ids: Record<string, string>
     STRICT_A_RUN: measurementDispatch(files["strict.json"], "strict_a_open"),
     STRICT_B_PR: measurementDispatch(files["strict.json"], "strict_b_open"),
     STRICT_B_RUN: measurementDispatch(files["strict.json"], "strict_b_open"),
+    OWNED_PR: measurementRecord(files["owned.json"], "owned-1"),
+    NEG_PR: measurementRecord(files["owned.json"], "owned-neg"),
     DIRECT_RUN: measurementDispatch(files["direct.json"], "app"),
   };
   const propertyFor: Record<string, "run_id" | "pullRequestNumber" | "resultingHead"> = {
@@ -208,8 +228,10 @@ function idProblems(files: Record<string, Evidence>, ids: Record<string, string>
     if (entry === undefined || String(dispatchValue) !== value) problems.push(`ids.env ${key} disagrees with dispatch.json ${label}`);
     const measured = measurementDispatches[key];
     const measuredValue = prop === "run_id" ? measured?.run_id : obj(measured?.record)[prop ?? ""];
-    if (measured !== null && measured !== undefined && String(measuredValue) !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
+    if (measured === null || measured === undefined) problems.push(`ids.env ${key} has no matching measurement evidence`);
+    else if (String(measuredValue) !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
   }
+  if (ids.RULESET_ID !== undefined && String(files["ruleset.json"]?.observed?.ruleset_id) !== ids.RULESET_ID) problems.push("ids.env RULESET_ID disagrees with its measurement evidence");
   const recordGroups: Record<string, string[]> = {
     FRESH_PR: ["fresh"],
     RERUN_PR: ["rerun-a", "rerun-b", "rerun-c"],
@@ -264,8 +286,10 @@ function idProblems(files: Record<string, Evidence>, ids: Record<string, string>
 
 function failureCause(name: string, file: Evidence): string | undefined {
   if ((name === "preflight.json" || name === "cleanup-armed.json" || name === "collision-recheck.json") && unmet(name, file)) {
+    const predicate = falsePredicates(file)[0];
+    if (name === "cleanup-armed.json" && predicate !== undefined) return predicate;
     const reason = arr(file.observed?.reasons).map(str).find((entry) => entry !== "");
-    return reason ?? (file.reason || undefined);
+    return reason ?? predicate ?? (file.reason || undefined);
   }
   const predicate = falsePredicates(file)[0];
   if (predicate !== undefined) return predicate;
@@ -281,8 +305,11 @@ function failureCause(name: string, file: Evidence): string | undefined {
 function dispatchPrefixProblems(files: Record<string, Evidence>, verdict: "PASS" | "FAIL", firstFailed: number | undefined): string[] {
   const file = files["dispatch.json"];
   if (file === undefined || file.status === "not_run") return [];
-  const labels = arr(file.observed?.dispatches).map((entry) => str(obj(entry).label));
-  const count = verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : firstFailed === 2 ? DISPATCH_LABELS.length : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  const entries = arr(file.observed?.dispatches).map(obj);
+  const labels = entries.map((entry) => str(entry.label));
+  const failedDispatch = entries.findIndex((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || obj(entry.log_wait).outcome !== "satisfied");
+  if (file.status === "fail" && failedDispatch < 0) return ["dispatch.json is fail without a rejected or incomplete dispatch"];
+  const count = file.status === "fail" ? failedDispatch + 1 : verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
   if (!same(labels, DISPATCH_LABELS.slice(0, count))) return [verdict === "PASS" ? "dispatch.json does not list every planned dispatch once, in order" : `dispatch.json does not list exactly the dispatch prefix through measurement ${String(firstFailed)}`];
   return [];
 }
