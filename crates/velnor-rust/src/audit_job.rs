@@ -19,6 +19,8 @@ const PULL_REQUEST_AUDIT_HELPER: (u64, u64, u64) = (0, 1, 117);
 // helper-gate: first in tools-v0.1.116 via 3797db0eb5
 const AUDIT_BEFORE_SAVES_HELPER: (u64, u64, u64) = (0, 1, 116);
 
+const SEPARATE_AUDIT_CLIPPY_HELPER: (u64, u64, u64) = (0, 1, 126);
+
 /// Helpers from this release audit one Cargo root, or one workspace group,
 /// with `inputs audit --root`, so each lane audits what it built and no job
 /// builds every workspace again.
@@ -69,6 +71,29 @@ pub(crate) fn audit_job(facts: &RepoFacts, units: &[Unit], jobs: &[Job]) -> Opti
         .map(|unit| target_family(facts, jobs, unit).unwrap_or(AUDIT_JOB))
         .collect();
     let mut steps = setup_units(facts, units, &lane, &families, &facts.config.runner);
+    let audit_clippy = facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(SEPARATE_AUDIT_CLIPPY_HELPER));
+    if audit_clippy {
+        steps.extend(units.iter().flat_map(|unit| {
+            unit.roots.iter().map(|root| {
+                let mut inventory = lane.cargo(
+                    facts,
+                    CargoCommand::Clippy { extra: Vec::new() },
+                    Some(root),
+                );
+                if unit.grouped {
+                    inventory.directory = None;
+                    inventory.manifest = Some(root.manifest.clone());
+                    inventory.target_dir = Some(unit.target_dir.clone());
+                }
+                inventory.when = when;
+                inventory.kind = StepKind::InputsClippy;
+                inventory
+            })
+        }));
+    }
     steps.extend(units.iter().flat_map(|unit| {
         unit.roots.iter().map(|root| {
             let mut build = lane.cargo(facts, CargoCommand::BuildAll, Some(root));

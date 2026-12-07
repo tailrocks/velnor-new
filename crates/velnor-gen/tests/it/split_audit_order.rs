@@ -69,22 +69,24 @@ fn a_helper_below_0_1_116_keeps_the_audit_after_the_saves_in_the_split_test_lane
 
 #[test]
 fn the_split_audit_collects_clippy_inputs_in_its_own_job() -> TestResult {
-    let lane = test_lane("0.1.121")?;
-    let order = names(&lane);
-    let lint = lint_run("shape = 'lint-test'\n", "rust-test")?;
+    let audit = jobs("0.1.126", "shape = 'lint-test'\n")?
+        .into_iter()
+        .find(|(id, _)| id == "rust-inputs-audit")
+        .map(|(_, lane)| lane)
+        .ok_or("no separate audit job")?;
+    let order = names(&audit);
+    let lint = step(&audit, "Lint").ok_or("missing Clippy inventory in audit job")?;
     assert!(
         lint.contains("velnor-ci inputs build -- cargo-clippy clippy"),
         "{lint}"
     );
-    assert!(
-        position(&order, "Lint")? < position(&order, AUDIT)?,
-        "{order:?}"
-    );
-    let record = step(&lane, "Record that the build can be saved").ok_or("missing save gate")?;
-    assert!(
-        record.contains("steps.compile_1.outcome != ''failure''"),
-        "{record}"
-    );
+    assert!(position(&order, "Lint")? < position(&order, AUDIT)?, "{order:?}");
+    let older = jobs("0.1.125", "shape = 'lint-test'\n")?
+        .into_iter()
+        .find(|(id, _)| id == "rust-inputs-audit")
+        .map(|(_, lane)| lane)
+        .ok_or("no separate audit job for older helper")?;
+    assert!(step(&older, "Lint").is_none(), "{older}");
     Ok(())
 }
 
