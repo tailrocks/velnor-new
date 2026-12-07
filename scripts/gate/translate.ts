@@ -1,0 +1,99 @@
+export type Step = { name?: string; run?: string; uses?: string }
+export type Job = { steps?: Step[] }
+export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
+export type Entry = { job: string; step: string; command?: string; reason?: string; shell: string }
+
+const runnerSetupCommands = [
+  "prepare",
+  "delta",
+  "inputs restore-all",
+  "restored",
+  "inputs save",
+  "cache",
+  "report",
+  "tools-verify",
+  "tools-local",
+  "crates-mirror",
+  "mbx-store",
+  "sources",
+  "merge-queue-check",
+  "merge-group-passed",
+  "bench",
+  "gate",
+]
+
+export const SKIPPED = [
+  { reason: "action step", match: (step: Step) => step.uses !== undefined },
+  {
+    reason: "runner setup",
+    match: (step: Step) => {
+      const command = step.run?.trim() ?? ""
+      const prefix = '. "$VELNOR_EXEC" '
+      return (
+        /^eval "\$VELNOR_HELPER_INSTALL_/.test(command) ||
+        runnerSetupCommands.some((name) => command === prefix + name || command.startsWith(prefix + name + " "))
+      )
+    },
+  },
+  {
+    reason: "local plan output",
+    match: (step: Step) => /^\. "\$VELNOR_EXEC" plan(?: |$)/.test(step.run ?? ""),
+  },
+  {
+    reason: "rustup tool installation",
+    match: (step: Step) => /^rustup (?:component|target) add\b/.test(step.run ?? ""),
+  },
+  {
+    reason: "workflow environment output",
+    match: (step: Step) => /^(?:echo|printf)\b.*>>?\s*["']?\$GITHUB_(?:ENV|OUTPUT)/.test(step.run ?? ""),
+  },
+  {
+    reason: "Linux-only secret scanner installer",
+    match: (step: Step, job: string, workflow: string, platform: string) =>
+      workflow === "repository-checks.yml" &&
+      platform !== "linux" &&
+      job === "secret-scan" &&
+      /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run ?? ""),
+  },
+  {
+    reason: "already complete history",
+    match: (step: Step, _job: string, workflow: string, _platform: string, shallow: boolean) =>
+      workflow === "repository-checks.yml" &&
+      /git fetch --no-tags --unshallow/.test(step.run ?? "") &&
+      !shallow,
+  },
+]
+
+export function translate(command: string): string {
+  let result = command.trim()
+  const launcher = /^\. "\$VELNOR_EXEC" run --\s*/
+  const helper = /^\. "\$VELNOR_EXEC"\s+/
+  if (launcher.test(result)) result = result.replace(launcher, "")
+  else if (helper.test(result)) result = result.replace(helper, "target/debug/velnor-ci ")
+  if (result.startsWith("velnor-ci")) result = result.replace(/^velnor-ci/, "target/debug/velnor-ci")
+  result = result.replace(/ --(?:message-format|cargo-message-format)=json-render-diagnostics/g, "")
+  return result.replace(
+    /^cargo run --locked --target host-tuple --package velnor-gen --bin velnor-gen --/,
+    "target/host-tuple/debug/velnor-gen ",
+  )
+}
+
+export function entries(workflow: Workflow, file: string, platform: string, shallow: boolean): Entry[] {
+  const shell = workflow.defaults?.run?.shell ?? "bash"
+  return Object.entries(workflow.jobs ?? {}).flatMap(([job, definition]) =>
+    (definition.steps ?? []).flatMap((step) => {
+      const skipped = SKIPPED.find((item) => item.match(step, job, file, platform, shallow))
+      if (skipped) return [{ job, step: step.name ?? "unnamed", reason: skipped.reason, shell }]
+      if (!step.run) return []
+      const translated = translate(step.run)
+      return [
+        {
+          job: translated.includes("lane-guard") ? "rust" : job,
+          step: step.name ?? "unnamed",
+          command: translated,
+          shell,
+        },
+      ]
+    }),
+  )
+}

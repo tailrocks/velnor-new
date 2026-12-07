@@ -22,66 +22,11 @@ evidence to confirm that it ran.
 
 ## The Verification Suite
 
-No single script runs the full gate. The full local gate is the `run:` steps of the jobs in `.github/workflows/ci.yml` and `.github/workflows/repository-checks.yml` that the changed paths select. Read the steps from the workflow files: they are the source of truth, and `velnor-gen` generates `ci.yml`. Run them from the repo root, in a checkout where `cargo` resolves to the mbx wrapper (see [Everything goes through mbx](#everything-goes-through-mbx)). Skip a job only when the changed paths do not select it, and run every job when you are unsure.
+The full local gate comes from the `run:` steps in `.github/workflows/ci.yml` and `.github/workflows/repository-checks.yml`. Run `mise run gate` from the repository root in a checkout where cargo resolves to the mbx wrapper (see [Everything goes through mbx](#everything-goes-through-mbx)). Use `mise run gate -- --list` to print the commands without running them, `--job <id>` to select jobs, and `--base <ref>` to choose the comparison base (default `origin/main`). The tool reads each workflow's shell and applies the launcher translations, removes JSON rendering flags, skips runner setup and platform-incompatible steps, computes `$TEST_FILTER` from `velnor-ci plan`, and builds `velnor-ci` before executing commands. It runs all jobs when unsure.
 
-Run the steps with the shell the workflow sets: `bash -p {0}` for `ci.yml`, `bash -e {0}` for the jobs of `repository-checks.yml`.
+CI runs `inputs audit --root .` on a schedule, on a manual dispatch and when the restored build directory has expired. Run it after full workspace clippy and build steps; on a partial build directory it fails with `found no current dep-info`.
 
-**The translation rule.** A `ci.yml` step runs `$VELNOR_EXEC`, the released helper that only the runner has. Translate each `run:` line once, in this order:
-
-1. `. "$VELNOR_EXEC" run -- <command>` becomes `<command>`.
-2. `. "$VELNOR_EXEC" <subcommand>` becomes `target/debug/velnor-ci <subcommand>`.
-3. A `<command>` that starts with `velnor-ci`, such as `velnor-ci inputs build --` or `velnor-ci lane-guard`, runs as `target/debug/velnor-ci ...`, because `velnor-ci` is not on `PATH` in a checkout.
-4. Drop output-format flags (`--message-format=json-render-diagnostics` and `--cargo-message-format=json-render-diagnostics`) and keep every other argument.
-
-Build the binary first with `cargo build --locked -p velnor-ci --bin velnor-ci`. In a checkout that uses mbx, `target` is a symlink into the mbx store, and `target/debug/velnor-ci` works through it. `cargo run` is safe for `lane-guard` and `plan` too: it sets `CARGO` to the toolchain's cargo, so every cargo, nextest or build command that velnor-ci starts drops `CARGO` when `CARGO_PKG_NAME` is set (`crates/velnor-ci/src/cargo_run.rs`, the single place of the rule), and nested builds keep going through mbx. In CI `velnor-ci` is a released binary, never started by `cargo run`, so the `CARGO` of the crates-mirror wrapper is kept. Cargo also sets `CARGO_PKG_NAME` for build scripts and `cargo test`, so a velnor-ci started from one of those drops `CARGO` as well; this false positive is accepted. A source guard test (`cargo_run_guard`) fails on any new spawn of a build tool that skips the rule.
-
-Run the checking steps. `velnor-ci inputs build --` runs its own checks before the command starts, such as the `outside_selection` check and the build-directory declarations. `check-metadata` runs in every `rust` job. CI runs `inputs audit --root .` on a schedule, on a manual dispatch and when the restored build directory has expired. Run it for the same audit after a full `target/debug/velnor-ci inputs build -- cargo clippy --workspace --all-targets` and `target/debug/velnor-ci inputs build -- cargo build --workspace --all-targets` in the checkout. On a partial build directory it fails with `found no current dep-info`. Skip the steps that only prepare the runner: the `uses:` steps, the launcher install, and the subcommands that restore, save or report runner state (`plan` is covered below, and the others are `prepare`, `delta`, `inputs restore-all`, `restored`, `inputs save`, `cache`, `report`, `tools-verify`, `tools-local`, `crates-mirror`, `mbx-store`, `sources`, `merge-queue-check`, `merge-group-passed`, `bench` and `gate`). Skip the plain `rustup` steps that install components and targets, and the `echo` and `printf` steps that write job environment or outputs. Also skip the two `repository-checks.yml` steps that run `scripts/test-install-secret-scanners.sh` and `scripts/install-secret-scanners.sh`. Both handle Linux binaries only and fail on macOS with `no pinned secret scanner assets for Darwin/arm64`. Run the `git fetch --no-tags --unshallow` step of the `secret-scan` job only in a shallow clone, because it fails in a full clone.
-
-CI runs the helper that the `Install velnor-ci <version>` step of `ci.yml` pins, and it publishes Linux binaries only, so the pinned helper cannot run on macOS. The binary you build from the checkout reports its own version with `target/debug/velnor-ci --version`, and that version can differ from the pin. When the two differ, build the pinned release in its own worktree through mbx and run that binary from your change's own checkout:
-
-```sh
-git worktree add --detach <path> tools-v<pinned version>
-( cd <path> && export MISE_TRUSTED_CONFIG_PATHS=$PWD && mise install && git checkout -- mise.lock && mbx doctor && cargo build --locked -p velnor-ci --bin velnor-ci )
-<path>/target/debug/velnor-ci <subcommand>
-```
-
-The worktree supplies only the binary. The binary reads the checkout it runs in, so do not run it from `<path>`.
-
-A nextest step reads `-E "$TEST_FILTER"`. The skipped `velnor-ci plan` step computes that value, so take it from the local plan. Set `GITHUB_OUTPUT` to a file and run `target/debug/velnor-ci plan --explain --changed $(git diff --name-only origin/<base>...HEAD)`, with a `--base-file` argument for each changed `Cargo.lock`, `Cargo.toml` or configuration file, as the plan section below describes. Pass every changed path of the change, not one path, so that the value covers every changed crate. Then set `TEST_FILTER` to the value after `rust_root_test_filter=` in that file, not the whole line. The plan includes the packages that depend on a changed crate, so this value can be wider than the crate you changed. Use `all()` to run the whole workspace when you are unsure. Unset or empty, nextest fails with a filterset parse error.
-
-The table applies the translation rule to the steps of the `rust` job and lists the commands of the other jobs. It is not the gate and it can fall behind the workflows. When the table and a workflow step differ, the workflow step wins.
-
-| CI job | Local command |
-|---|---|
-| `rust`, metadata | `target/debug/velnor-ci check-metadata` |
-| `rust`, format | `cargo-fmt --all --check` |
-| `rust`, lint | `target/debug/velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked -- -D warnings` |
-| `rust`, docs | `target/debug/velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --config 'build.rustdocflags=["-D","warnings"]'` |
-| `rust`, per-package check | `target/debug/velnor-ci inputs build -- cargo check -p <pkg> --locked`, once for each selected package. CI runs these steps on a push, a schedule or a manual dispatch |
-| `rust`, test tool setup | `mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4` and `mise --no-config --no-env --no-hooks install gh@2.104.0` |
-| `rust`, tests | `target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E "$TEST_FILTER" --no-tests=pass` |
-| `rust`, tests with the `test-support` feature | `target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E "($TEST_FILTER) and (package(velnor-runner))" --no-tests=fail` |
-| `rust`, test lane guard with the `test-support` feature | `target/debug/velnor-ci lane-guard --features 'test-support' --filter 'package(velnor-runner)'` |
-| `rust`, lint with the `test-support` feature | `target/debug/velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --features 'test-support' -- -D warnings` |
-| `rust-lane-local-mode`, Docker check | `docker info` |
-| `rust-lane-local-mode`, tests | `target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E "($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))" --no-tests=fail` |
-| `rust-lane-local-mode`, test lane guard | `target/debug/velnor-ci lane-guard --features 'local-mode' --filter '((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local))' --exclusive --workspace-features 'local-mode,test-support'` |
-| `rust-lane-local-mode`, lint | `target/debug/velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --features 'local-mode' -- -D warnings` |
-| `rust-lane-local-mode`, docs | `target/debug/velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --config 'build.rustdocflags=["-D","warnings"]' --features 'local-mode'` |
-| `rust`, input audit | `target/debug/velnor-ci inputs audit --root .` |
-| `policy`, dependencies | `cargo deny --config deny.toml --locked check` |
-| `policy`, unused dependencies | `cargo machete` |
-| `lint-alint` | `alint validate-config && alint check --fail-on-warning`, then `bash scripts/alint-line-cap-probe.sh` |
-| `lint-jactionlint` | `jactionlint --config-file .github/jactionlint.yaml --format github --strict-exit --no-online --no-color --pyflakes= --shellcheck=shellcheck` |
-| `lint-generator-samples` | `mise run lint-generator-samples` |
-| `lint-hosted-phase-measurement` | `mise run lint-hosted-phase-measurement` |
-| `lint-mise-binary-digests` | `mise run test-mise-binary-digests` |
-| `lint-validate-hk` | `mise run validate-hk` |
-| `lint-generated-check` | `cargo run --locked -p velnor-gen --bin velnor-gen -- --root . check --verify-release` |
-| `helper-gates`, fetch and check the added gates | `git fetch --force --tags --quiet origin`, then `bash scripts/check-helper-gates.sh origin/<base>`, where `<base>` is the branch your pull request targets |
-| `helper-gates`, self-test the gate check | The `run:` block of the self-test step of the `helper-gates` job in `repository-checks.yml`, run verbatim under `bash -e` |
-| `helper-gates`, merge-queue test | `bash scripts/test-helper-gates-merge-queue.sh` |
-| `secret-scan`, scans | Every step of the job in `repository-checks.yml` except the two installers, run in this order with the scanners that `mise install` installs from `mise.toml`: `bash scripts/test-secret-scan-worktree.sh`, the `Print scanner versions` step (`gitleaks version`, `betterleaks version` and `kingfisher --version`), `bash scripts/test-secret-scan-config.sh`, `gitleaks git . --redact --no-banner --config .gitleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"`, `betterleaks git . --redact -c .betterleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"` and `bash scripts/secret-scan-worktree.sh`. The unshallow step is handled above |
+CI pins the released helper in the `Install velnor-ci <version>` step. Its published binaries are Linux-only. The local gate builds the helper from the checkout; when that version differs from the workflow pin, build the pinned release in a separate worktree through mise and mbx, then run that binary from the checkout being verified. The binary reads the checkout it runs in.
 
 `cargo doc` is the third exception in [Everything goes through mbx](#everything-goes-through-mbx).
 

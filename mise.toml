@@ -52,6 +52,10 @@ cargo.binstall = true
 idiomatic_version_file_enable_tools = ["rust"]
 lockfile = true
 
+[tasks.gate]
+description = "Run the local gate: the run steps of ci.yml and repository-checks.yml, translated for a checkout"
+run = "bun scripts/gate/main.ts"
+
 [wrappers.cargo]
 command = "mbx"
 env = { MBX_CARGO_SHIM_MODE = "1" }
