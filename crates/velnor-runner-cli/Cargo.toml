@@ -41,6 +41,10 @@ name = "daemon_environment_public"
 path = "tests/daemon_environment_public.rs"
 
 [[test]]
+name = "build_identity_public"
+path = "tests/build_identity_public.rs"
+
+[[test]]
 name = "daemon_lock_process"
 path = "tests/daemon_lock_process.rs"
 
