@@ -37,6 +37,7 @@ pub fn parse_recipients(json: &str, asset_count: usize) -> Result<Vec<Recipient>
         return Err("the recipients list is empty".to_owned());
     }
     let mut keys = BTreeSet::new();
+    let mut names = BTreeSet::new();
     raw.into_iter()
         .map(|entry| {
             let job = JobKey::parse(&entry.job_key)?;
@@ -50,6 +51,9 @@ pub fn parse_recipients(json: &str, asset_count: usize) -> Result<Vec<Recipient>
             }
             if entry.job_name.is_empty() {
                 return Err(format!("job_name of {job} is empty"));
+            }
+            if !names.insert(entry.job_name.clone()) {
+                return Err(format!("job_name {:?} is listed twice", entry.job_name));
             }
             if let Some(index) = entry.assets.iter().find(|index| **index >= asset_count) {
                 return Err(format!(

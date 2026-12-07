@@ -7,6 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use x25519_dalek::StaticSecret;
+use zeroize::Zeroizing;
 
 use crate::cli::SourcesKeygenArgs;
 use crate::error::CiError;
@@ -47,8 +48,10 @@ pub(super) fn load_private(temp: &Path) -> Result<StaticSecret, CiError> {
             path.display()
         )));
     }
-    let text = fs::read_to_string(&path)
-        .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
+    let text = Zeroizing::new(
+        fs::read_to_string(&path)
+            .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?,
+    );
     decode_hex::<32>(&text)
         .map(StaticSecret::from)
         .ok_or_else(|| CiError::new(format!("{} does not hold a key", path.display())))
@@ -69,7 +72,10 @@ fn create_private(temp: &Path) -> Result<StaticSecret, CiError> {
         .create_new(true)
         .mode(0o600)
         .open(&partial)
-        .and_then(|mut file| file.write_all(hex(secret.as_bytes()).as_bytes()))
+        .and_then(|mut file| {
+            let text = Zeroizing::new(hex(secret.as_bytes()));
+            file.write_all(text.as_bytes())
+        })
         .and_then(|()| fs::rename(&partial, private_path(temp)));
     if let Err(e) = written {
         drop(fs::remove_file(&partial));

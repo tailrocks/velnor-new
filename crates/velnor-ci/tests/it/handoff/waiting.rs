@@ -93,6 +93,57 @@ fn handoff_open_stops_waiting_when_private_sources_failed() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn handoff_open_checks_the_producer_only_on_the_rounds_the_budget_prices() -> TestResult {
+    let f = fixture("handoff-open-cadence")?;
+    f.sealed()?;
+    let copy = f
+        .world
+        .server
+        .artifact("velnor-sources-test-a-1")
+        .ok_or("no copy")?;
+    f.world
+        .server
+        .put_artifact_from_listing("velnor-sources-test-a-1", copy, 3);
+    let (lists, jobs) = (f.world.server.count("list"), f.world.server.count("jobs"));
+    let output = f.open_a()?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let polls = f.world.server.count("list") - lists;
+    let checks = (0..u32::try_from(polls)?)
+        .filter(|round| velnor_ci::handoff::producer_due(*round))
+        .count();
+    assert_eq!(polls, 3, "the copy shows on the third listing");
+    assert_eq!(f.world.server.count("jobs") - jobs, checks);
+    assert_eq!(checks, 1);
+    Ok(())
+}
+
+#[test]
+fn handoff_a_jobs_listing_error_fails_only_the_recipients_still_pending() -> TestResult {
+    let f = fixture("handoff-jobs-error")?;
+    f.world
+        .server
+        .set_job("test-b", "in_progress", None, Some(&minutes_ago(1)));
+    f.world.server.fail_jobs_from_call(2);
+    let output = f.world.seal(
+        &f.sealer,
+        &recipients(&[
+            ("test-a", "test-a", 30, &[0]),
+            ("test-b", "test-b", 30, &[]),
+        ]),
+        &["--asset", &f.asset],
+    )?;
+    assert!(!output.status.success());
+    let message = stderr(&output);
+    assert!(message.contains("sealed 1 of 2 copies"), "{message}");
+    assert!(
+        message.contains("test-b:") && !message.contains("test-a:"),
+        "{message}"
+    );
+    assert!(f.world.server.has_artifact("velnor-sources-test-a-1"));
+    Ok(())
+}
+
 fn budget(
     world: &World,
     remaining: u64,
@@ -127,7 +178,7 @@ fn handoff_a_budget_too_low_for_the_expected_jobs_is_refused_and_a_long_timeout_
         "{}",
         stderr(&low)
     );
-    let clamped = budget(&world, 200, &[("test-a", "test-a", 360, &[])])?;
+    let clamped = budget(&world, 260, &[("test-a", "test-a", 360, &[])])?;
     assert!(clamped.status.success(), "{}", stderr(&clamped));
     Ok(())
 }

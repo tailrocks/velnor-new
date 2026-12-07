@@ -8,6 +8,7 @@ use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use x25519_dalek::{PublicKey, StaticSecret};
+use zeroize::Zeroizing;
 
 use crate::error::CiError;
 use crate::handoff::DOMAIN_TAG;
@@ -19,11 +20,11 @@ const PREFIX: usize = NONCE_LEN - 5;
 const KEY_BYTES: usize = 32;
 
 pub fn random_secret() -> Result<StaticSecret, CiError> {
-    let mut bytes = [0_u8; 32];
+    let mut bytes = Zeroizing::new([0_u8; 32]);
     SystemRandom::new()
-        .fill(&mut bytes)
+        .fill(&mut *bytes)
         .map_err(|_| CiError::new("the system random source failed"))?;
-    Ok(StaticSecret::from(bytes))
+    Ok(StaticSecret::from(*bytes))
 }
 
 #[must_use]
@@ -56,10 +57,10 @@ impl Stream {
         salt.extend_from_slice(recipient);
         let prk = Salt::new(HKDF_SHA256, &salt).extract(shared);
         let fail = |_| CiError::new("the key schedule failed");
-        let mut material = [0_u8; KEY_BYTES + PREFIX];
+        let mut material = Zeroizing::new([0_u8; KEY_BYTES + PREFIX]);
         prk.expand(&[DOMAIN_TAG.as_bytes(), b" seal"], Length(material.len()))
             .map_err(fail)?
-            .fill(&mut material)
+            .fill(&mut *material)
             .map_err(fail)?;
         let key = UnboundKey::new(&AES_256_GCM, &material[..KEY_BYTES])
             .map_err(|_| CiError::new("the AES-256-GCM key was refused"))?;
@@ -274,9 +275,11 @@ impl<R: Read> Read for OpenReader<R> {
 }
 
 pub fn signing_key(seed_hex: &str) -> Result<Ed25519KeyPair, CiError> {
-    let seed = crate::handoff::decode_hex::<32>(seed_hex)
-        .ok_or_else(|| CiError::new("the signing key is 64 hexadecimal characters"))?;
-    Ed25519KeyPair::from_seed_unchecked(&seed)
+    let seed = Zeroizing::new(
+        crate::handoff::decode_hex::<32>(seed_hex)
+            .ok_or_else(|| CiError::new("the signing key is 64 hexadecimal characters"))?,
+    );
+    Ed25519KeyPair::from_seed_unchecked(&*seed)
         .map_err(|_| CiError::new("the signing key was refused"))
 }
 

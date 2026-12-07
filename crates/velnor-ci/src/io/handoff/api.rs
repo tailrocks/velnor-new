@@ -16,7 +16,7 @@ use crate::time::parse_utc;
 
 const JOB_PAGE: usize = 100;
 const JOB_PAGES: usize = 20;
-pub(super) const COPY_LIMIT: u64 = 16 << 30;
+pub(super) const COPY_LIMIT: u64 = crate::handoff::MAX_COPY_BYTES;
 
 #[derive(Debug)]
 pub(super) struct RunApi {
@@ -42,6 +42,8 @@ struct Job {
 #[derive(Deserialize)]
 struct Step {
     name: String,
+    status: Option<String>,
+    conclusion: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -107,10 +109,20 @@ impl RunApi {
             let parsed: Jobs = serde_json::from_slice(&self.api.json(&path)?)
                 .map_err(|e| CiError::new(format!("GET {path}: not a job listing: {e}")))?;
             let count = parsed.jobs.len();
-            entries.extend(parsed.jobs.iter().map(|job| JobEntry {
-                name: job.name.clone(),
-                state: state_of(job),
-                steps: job.steps.iter().map(|step| step.name.clone()).collect(),
+            entries.extend(parsed.jobs.iter().map(|job| {
+                JobEntry {
+                    name: job.name.clone(),
+                    state: state_of(job),
+                    steps: job
+                        .steps
+                        .iter()
+                        .filter(|step| {
+                            step.status.as_deref() == Some("completed")
+                                && step.conclusion.as_deref() == Some("success")
+                        })
+                        .map(|step| step.name.clone())
+                        .collect(),
+                }
             }));
             if count < JOB_PAGE {
                 break;
@@ -138,7 +150,7 @@ pub(super) fn run_budget(args: &SourcesBudgetArgs) -> Result<String, CiError> {
     let needed = required_requests(&timeouts);
     if remaining < needed {
         return Err(CiError::new(format!(
-            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus 18 per job); wait for the hourly reset or run fewer jobs",
+            "the GitHub API budget is too low for the private-sources hand-off: {remaining} requests remain and {needed} are needed for {} recipients (2 requests for each poll that the minimum backoff allows in the longest wait, at most 60 minutes, plus one more listing, plus the 15-minute wait of each job as a consumer); wait for the hourly reset or run fewer jobs",
             recipients.len()
         )));
     }

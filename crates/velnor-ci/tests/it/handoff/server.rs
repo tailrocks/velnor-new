@@ -24,6 +24,7 @@ struct FakeJob {
     conclusion: Option<String>,
     started: Option<String>,
     steps: Vec<String>,
+    early_steps: Vec<String>,
     steps_after: usize,
 }
 
@@ -33,6 +34,8 @@ struct State {
     uploading: BTreeMap<String, Vec<u8>>,
     jobs: Vec<FakeJob>,
     job_calls: usize,
+    jobs_fail_from: Option<usize>,
+    counts: BTreeMap<&'static str, usize>,
     remaining: u64,
     listings: usize,
     next_id: u64,
@@ -121,6 +124,7 @@ impl Server {
             conclusion: conclusion.map(str::to_owned),
             started: started.map(str::to_owned),
             steps: Vec::new(),
+            early_steps: Vec::new(),
             steps_after: 0,
         });
     }
@@ -133,6 +137,31 @@ impl Server {
         {
             job.steps = steps.iter().map(|step| (*step).to_owned()).collect();
             job.steps_after = visible_after_call;
+        }
+    }
+
+    pub(crate) fn set_early_steps(&self, name: &str, steps: &[&str]) {
+        for job in lock(&self.state)
+            .jobs
+            .iter_mut()
+            .filter(|job| job.name == name)
+        {
+            job.early_steps = steps.iter().map(|step| (*step).to_owned()).collect();
+        }
+    }
+
+    pub(crate) fn fail_jobs_from_call(&self, call: usize) {
+        lock(&self.state).jobs_fail_from = Some(call);
+    }
+
+    pub(crate) fn count(&self, kind: &str) -> usize {
+        lock(&self.state).counts.get(kind).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn put_artifact_from_listing(&self, name: &str, zip: Vec<u8>, listing: usize) {
+        self.put_artifact(name, zip);
+        if let Some(stored) = lock(&self.state).artifacts.get_mut(name) {
+            stored.visible_after = listing;
         }
     }
 
@@ -190,9 +219,16 @@ fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
                 format!(r#"{{"resources":{{"core":{{"remaining":{remaining}}}}}}}"#).into_bytes(),
             )
         }
-        ("GET", route) if route == format!("{runs}/artifacts") => list(state, query),
-        ("GET", route) if route.starts_with(&format!("{runs}/attempts/")) => jobs(state),
+        ("GET", route) if route == format!("{runs}/artifacts") => {
+            count(state, "list");
+            list(state, query)
+        }
+        ("GET", route) if route.starts_with(&format!("{runs}/attempts/")) => {
+            count(state, "jobs");
+            jobs(state)
+        }
         ("GET", route) if route.starts_with(&format!("/repos/{REPOSITORY}/actions/artifacts/")) => {
+            count(state, "download");
             download(state, route)
         }
         ("POST", route) if route.ends_with("/CreateArtifact") => create(base, &body),
@@ -208,15 +244,17 @@ fn answer(mut stream: TcpStream, base: &str, state: &Mutex<State>) {
     reply(&mut stream, status, &payload);
 }
 
+fn count(state: &Mutex<State>, kind: &'static str) {
+    *lock(state).counts.entry(kind).or_insert(0) += 1;
+}
+
 fn list(state: &Mutex<State>, query: &str) -> (u16, Vec<u8>) {
     let mut state = lock(state);
     let filter = query
         .split('&')
         .find_map(|pair| pair.strip_prefix("name="))
         .map(str::to_owned);
-    if filter.is_none() {
-        state.listings += 1;
-    }
+    state.listings += 1;
     let listings = state.listings;
     let visible: Vec<String> = state
         .artifacts
@@ -246,18 +284,29 @@ fn jobs(state: &Mutex<State>) -> (u16, Vec<u8>) {
     let mut state = lock(state);
     state.job_calls += 1;
     let calls = state.job_calls;
+    if state.jobs_fail_from.is_some_and(|from| calls >= from) {
+        return (500, br#"{"message":"jobs are unavailable"}"#.to_vec());
+    }
     let items: Vec<serde_json::Value> = state
         .jobs
         .iter()
         .map(|job| {
-            let steps: Vec<serde_json::Value> = if calls >= job.steps_after {
-                job.steps
-                    .iter()
-                    .map(|name| serde_json::json!({ "name": name }))
-                    .collect()
+            let listed = if calls >= job.steps_after {
+                &job.steps
             } else {
-                Vec::new()
+                &job.early_steps
             };
+            let steps: Vec<serde_json::Value> = listed
+                .iter()
+                .map(|name| match name.strip_prefix("pending:") {
+                    Some(pending) => serde_json::json!({
+                        "name": pending, "status": "pending", "conclusion": null
+                    }),
+                    None => serde_json::json!({
+                        "name": name, "status": "completed", "conclusion": "success"
+                    }),
+                })
+                .collect();
             serde_json::json!({
                 "name": job.name,
                 "status": job.status,

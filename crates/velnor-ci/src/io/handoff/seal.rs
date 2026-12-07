@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use ring::signature::Ed25519KeyPair;
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
 
 use super::api::{JobEntry, RunApi};
 use super::bundle::{AssetFile, anonymous_file, build, sha256_file};
@@ -77,7 +78,7 @@ pub(super) fn run(args: &SourcesSealArgs) -> Result<String, CiError> {
         .map_err(|e| CiError::new(format!("cannot create {}: {e}", args.into.display())))?;
     let sealer = Sealer {
         api: RunApi::from_env()?,
-        signer: signing_key(&super::required(SIGNING_KEY_VARIABLE)?)?,
+        signer: signing_key(&Zeroizing::new(super::required(SIGNING_KEY_VARIABLE)?))?,
         uploader: Uploader::from_env()?,
         into: args.into.clone(),
         temp,
@@ -135,15 +136,8 @@ impl Sealer {
         };
         let started = Instant::now();
         for round in 0_u32.. {
-            let lost = self.visit(&mut progress, &self.api.jobs()?, None, started);
-            if !lost.is_empty() {
-                let only: BTreeSet<JobKey> = lost.into_iter().map(|(job, _)| job).collect();
-                let again = self.visit(&mut progress, &self.api.jobs()?, Some(&only), started);
-                for (job, reason) in again {
-                    if progress.pending.remove(&job).is_some() {
-                        progress.failed.push(format!("{job}: {reason}"));
-                    }
-                }
+            if self.settle(&mut progress, started).is_err() {
+                break;
             }
             if progress.pending.is_empty() {
                 break;
@@ -162,6 +156,29 @@ impl Sealer {
                 progress.failed.join("; ")
             )))
         }
+    }
+
+    fn settle(&self, progress: &mut Progress, started: Instant) -> Result<(), CiError> {
+        let outcome = self.api.jobs().and_then(|jobs| {
+            let lost = self.visit(progress, &jobs, None, started);
+            if lost.is_empty() {
+                return Ok(());
+            }
+            let only: BTreeSet<JobKey> = lost.into_iter().map(|(job, _)| job).collect();
+            let again = self.api.jobs()?;
+            for (job, reason) in self.visit(progress, &again, Some(&only), started) {
+                if progress.pending.remove(&job).is_some() {
+                    progress.failed.push(format!("{job}: {reason}"));
+                }
+            }
+            Ok(())
+        });
+        if let Err(why) = &outcome {
+            for job in std::mem::take(&mut progress.pending).into_keys() {
+                progress.failed.push(format!("{job}: {why}"));
+            }
+        }
+        outcome
     }
 
     fn visit(

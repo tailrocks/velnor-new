@@ -31,6 +31,11 @@ fn handoff_a_key_that_only_another_jobs_step_names_is_never_used_for_this_job() 
         .set_steps("test-b", &[&format!("velnor-key {hostile}")], 0);
     let output = seal_a(&f)?;
     assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("no public key"),
+        "{}",
+        stderr(&output)
+    );
     assert!(!f.world.server.has_artifact("velnor-sources-test-a-1"));
     Ok(())
 }
@@ -49,7 +54,32 @@ fn handoff_a_key_artifact_is_ignored() -> TestResult {
     );
     let output = seal_a(&f)?;
     assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("no public key"),
+        "{}",
+        stderr(&output)
+    );
     assert!(!f.world.server.has_artifact("velnor-sources-test-a-1"));
+    Ok(())
+}
+
+#[test]
+fn handoff_a_pending_velnor_key_step_under_its_template_name_is_waited_for() -> TestResult {
+    let f = fixture("handoff-pending-step")?;
+    let key = encode_public(&f.public);
+    f.world.server.set_early_steps(
+        "test-a",
+        &[
+            "Check out",
+            "pending:velnor-key ${{ steps.velnor_key.outputs.public }}",
+        ],
+    );
+    f.world
+        .server
+        .set_steps("test-a", &["Check out", &format!("velnor-key {key}")], 2);
+    f.sealed()?;
+    assert!(f.world.server.has_artifact("velnor-sources-test-a-1"));
+    assert!(f.world.server.count("jobs") >= 2);
     Ok(())
 }
 

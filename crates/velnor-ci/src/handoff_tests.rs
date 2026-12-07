@@ -20,7 +20,7 @@ fn no_two_field_tuples_encode_alike() {
 
 #[test]
 fn a_long_deadline_cannot_price_a_run_out_of_the_hourly_budget() {
-    assert_eq!(required_requests(&[360]), 2 * (83 + 1) + 18);
+    assert_eq!(required_requests(&[360]), 2 * (83 + 1) + 32);
 }
 
 #[test]
@@ -82,4 +82,12 @@ fn only_git_db_and_declared_assets_are_entries() {
         assert!(classify(bad, file, &assets).is_err(), "{bad:?}");
     }
     assert!(classify(b"git/db/x", EntryKind::Other, &assets).is_err());
+}
+
+#[test]
+fn the_consumer_budget_counts_each_poll_the_producer_checks_and_the_download() {
+    let polls = 23;
+    let checks = (0..polls).filter(|round| producer_due(*round)).count();
+    assert_eq!(checks, 6);
+    assert_eq!(consumer_requests(), 23 + 6 + 3);
 }

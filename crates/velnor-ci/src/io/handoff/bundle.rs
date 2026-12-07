@@ -13,7 +13,7 @@ use crate::error::CiError;
 use crate::handoff::{CARGO_TREES, EntryKind, Target, classify};
 use crate::io::release_assets::hex;
 
-const MAX_BYTES: u64 = 16 << 30;
+const MAX_BYTES: u64 = crate::handoff::MAX_COPY_BYTES;
 const MAX_ENTRIES: u64 = 2_000_000;
 const ATTEMPTS: u32 = 16;
 

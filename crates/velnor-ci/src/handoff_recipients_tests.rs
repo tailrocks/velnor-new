@@ -10,6 +10,7 @@ fn a_recipient_list_names_each_job_once_with_assets_it_can_index() {
     for bad in [
         r#"[{"job_key":"a","job_name":"A","timeout_minutes":3},{"job_key":"a","job_name":"B","timeout_minutes":3}]"#,
         r#"[{"job_key":"a","job_name":"A","timeout_minutes":3,"assets":[1]}]"#,
+        r#"[{"job_key":"a","job_name":"A","timeout_minutes":3},{"job_key":"b","job_name":"A","timeout_minutes":3}]"#,
         r#"[{"job_key":"a","job_name":"A","timeout_minutes":0}]"#,
         "[]",
     ] {
