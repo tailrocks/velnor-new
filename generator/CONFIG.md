@@ -1205,6 +1205,14 @@ The `release-pr` job's `permissions:` shows `contents: read`, but it mints a Git
 
 `velnor-ci release publish` accepts `--repo <owner/name>`, `--tag <tag>`, `--app <slug>`, `--dir <directory>` (defaults to `.`), repeatable `--optional-asset <file>`, and positional required asset filenames. Use `--no-files` instead of asset filenames when the release must contain no assets; it conflicts with `--optional-asset`. Positional filenames are required unless `--no-files` is set. `GITHUB_TOKEN` must have `contents: write`.
 
+The generated release workflow also uses these release commands:
+
+- `velnor-ci release record <output>...` accepts optional `--repo <owner/name>` and `--verified-commit <sha>` together, repeatable `--release-config <file>` with `--verified-commit`, optional `--app <slug>` with `--config`, repeatable `--config <file>` with `--app`, and repeatable `--version-groups <file>`. Each positional output file contains JSON printed by `release-plz release -o json`. The generated workflow supplies the repository and verified commit; recovery also supplies the App slug and release configuration files.
+- `velnor-ci release verify-listed [--dir <directory>] --file <file> -- <command> [args...]` checks whether the file is listed in `SHA256SUMS` in the directory (default `.`), and runs the command only when listed. The command and its arguments are required after `--`.
+- `velnor-ci release check-macho <file> --arch <architecture> --deployment-target <MAJOR.MINOR> [--report-host-runnable]` checks one executable. The generated workflow supplies the target and deployment target; it uses `--report-host-runnable` on native macOS arm64 jobs.
+- `velnor-ci release preflight --repo <owner/name> --verified-commit <sha> --branch-prefix <prefix>...` checks the release-plz pull request commits before release publishing. The generated workflow supplies one branch prefix per release-plz root and a read-only `GITHUB_TOKEN`.
+- `velnor-ci release check-config <file>... [--tag-pattern <file> <pattern>]... [--repo <owner/name>] [--branch-prefix <file> <prefix>]... [--manifests [--released-versions]]` checks release-plz configuration. The generated workflow supplies its configuration files and the applicable tag-pattern, repository, branch-prefix, and manifest options.
+
 ## Homebrew CLI
 
 Run these commands from the tap checkout with `.velnor/homebrew.toml` present.
