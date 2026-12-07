@@ -760,6 +760,36 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     expect(result.actions).toEqual([{ action: "keep branch", branch: OWNED, head: "9".repeat(40), reason: `its current head ${"9".repeat(40)} does not match the confirmed dispatch RECORD resultingHead ${"a".repeat(40)}` }]);
   });
 
+  test("a later dispatch without a resulting commit does not hide an earlier confirmed head", async () => {
+    const head = "a".repeat(40);
+    const ledger = ledgerWith([OWNED]);
+    ledger.steps["done:owned-1"] = { label: "owned-1", record: { resultingHead: head } };
+    ledger.steps["done:owned-2"] = { label: "owned-2", record: { resultingHead: "" } };
+    let deleted = false;
+    const lab = fakeEnv(
+      healthyLab([
+        [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref(OWNED, head)] })],
+      ]),
+      ledger,
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(deleted).toBe(true);
+    expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/git/refs/heads/velnor/formula/owned"]);
+    expect(cleanupOk(result)).toBe(true);
+  });
+
+  test("dispatch records without valid resulting heads do not authorize branch deletion", async () => {
+    const ledger = ledgerWith([OWNED]);
+    ledger.steps["done:owned-1"] = { label: "owned-1", record: { resultingHead: "" } };
+    ledger.steps["done:owned-2"] = { label: "owned-2", record: { resultingHead: "" } };
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref(OWNED)] }]]), ledger);
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(false);
+    expect(result.actions).toContainEqual({ action: "keep branch", branch: OWNED, head: "a".repeat(40), reason: "no confirmed dispatch RECORD names a resultingHead for this branch" });
+  });
+
   test("a branch moved back to an earlier pushed head is kept and fails cleanup", async () => {
     const earlier = "a".repeat(40);
     const current = "b".repeat(40);

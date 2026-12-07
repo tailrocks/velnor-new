@@ -290,7 +290,7 @@ export function makeLab(env: Env) {
       }
       if (found.refs.length > 0) {
         const sha = str(obj(found.refs[0]!.object).sha);
-        const confirmedRecords = Object.values(ledger.steps).map(obj).filter((entry) => BRANCH_OF_DISPATCH_LABEL[str(entry.label)] === branch && obj(entry.record).resultingHead !== undefined);
+        const confirmedRecords = Object.values(ledger.steps).map(obj).filter((entry) => BRANCH_OF_DISPATCH_LABEL[str(entry.label)] === branch && isSha(obj(entry.record).resultingHead));
         const resultingHead = str(obj(confirmedRecords.at(-1)?.record).resultingHead);
         if (!deletableBranch(branch, sha, resultingHead)) {
           actions.push({ action: "keep branch", branch, head: sha, reason: resultingHead === "" ? "no confirmed dispatch RECORD names a resultingHead for this branch" : `its current head ${sha} does not match the confirmed dispatch RECORD resultingHead ${resultingHead}` });
