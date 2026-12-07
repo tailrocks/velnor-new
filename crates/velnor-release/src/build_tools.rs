@@ -256,6 +256,11 @@ impl ReleasePlan {
                 file: "mise.lock".to_owned(),
                 message: error.to_string(),
             })?;
+        if self.binaries.is_empty() && !(self.family.is_some() && self.mbx) {
+            return Ok(BuildTools {
+                requests: Vec::new(),
+            });
+        }
         let mut runners: BTreeSet<&'static str> = self
             .binaries
             .iter()

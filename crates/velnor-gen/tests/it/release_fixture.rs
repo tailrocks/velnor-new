@@ -60,6 +60,7 @@ pub(crate) const MBX_REQUESTS: &str = "'rust[mr_boxington=true]@1.99.1' 'mr-boxi
 pub(crate) const ZIGBUILD_REQUESTS: &str = "'rust[mr_boxington=true]@1.99.1' 'mr-boxington@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1'";
 
 pub(crate) const FOLDER_STEP: &str = "mkdir \"$RUNNER_TEMP/mise-release\"";
+pub(crate) const EMPTY_STEP: &str = ": > \"$RUNNER_TEMP/mise-release/empty.toml\"";
 pub(crate) const CONFIG_STEP: &str =
     "printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"$RUNNER_TEMP/mise-release/mise.toml\"";
 pub(crate) const LOCK_STEP: &str = "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"$RUNNER_TEMP/mise-release/mise.lock\"";
