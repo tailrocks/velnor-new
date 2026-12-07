@@ -38,6 +38,52 @@ fn archive_nextest_progress_is_not_a_duplicate_compilation() -> ResultTest {
 }
 
 #[test]
+fn direct_cargo_nextest_archive_run_is_not_a_duplicate_compilation() -> ResultTest {
+    archive_run_is_not_a_duplicate_compilation(json!([
+        "cargo-nextest",
+        "run",
+        "--archive-file",
+        "tests.tar.zst"
+    ]))
+}
+
+#[test]
+fn cargo_nextest_archive_run_with_equals_option_is_not_a_duplicate_compilation() -> ResultTest {
+    archive_run_is_not_a_duplicate_compilation(json!([
+        "/usr/bin/cargo-nextest",
+        "run",
+        "--archive-file=tests.tar.zst"
+    ]))
+}
+
+fn archive_run_is_not_a_duplicate_compilation(argv: serde_json::Value) -> ResultTest {
+    let repo = fixture("report-archive-nextest-progress")?;
+    restore(&repo);
+    let root = fs::canonicalize(repo.root())?;
+    let repeated = event(&repo, "Compiling", "demo", "0.1.0", true);
+    let mut invocation = crate::report::lane()["invocations"][0].clone();
+    invocation["argv"] = argv;
+    invocation["root"] = json!(root);
+    invocation["compilations"] = json!([]);
+    invocation["artifacts"] = json!([]);
+    invocation["progress"] = json!([repeated.clone(), repeated.clone(), repeated]);
+    fs::write(repo.root().join(INVOCATIONS), format!("{invocation}\n"))?;
+    let metrics = super::super::report(
+        &repo,
+        &cache(),
+        r#"{"restore":{"outcome":"success","outputs":{"cache-primary-key":"key","cache-matched-key":"key","cache-hit":"true"}}}"#,
+    )?;
+    let findings = velnor_ci::report::check(std::slice::from_ref(&metrics))
+        .err()
+        .map_or_else(String::new, |error| error.to_string());
+    assert!(
+        !findings.contains("demo v0.1.0 compiled 3 times"),
+        "{findings}"
+    );
+    Ok(())
+}
+
+#[test]
 fn building_invocation_fallback_progress_still_reports_repeated_compiles() -> ResultTest {
     let repo = fixture("report-building-progress-repeats")?;
     restore(&repo);

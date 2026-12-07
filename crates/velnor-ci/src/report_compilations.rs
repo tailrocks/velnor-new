@@ -67,16 +67,24 @@ fn archive_nextest_run(argv: &[String]) -> bool {
         .first()
         .and_then(|program| Path::new(program).file_name())
         .and_then(|program| program.to_str());
-    let is_nextest_run = matches!(program, Some("cargo-nextest" | "cargo"))
-        && argv.get(1).is_some_and(|argument| argument == "nextest")
-        && argv.get(2).is_some_and(|argument| argument == "run");
+    let arguments = argv
+        .iter()
+        .skip(1)
+        .map(String::as_str)
+        .take_while(|argument| *argument != "--")
+        .collect::<Vec<_>>();
+    let is_nextest_run = match (program, arguments.as_slice()) {
+        (Some("cargo"), ["nextest", "run", ..])
+        | (Some("cargo-nextest"), ["nextest", "run", ..] | ["run", ..]) => true,
+        _ => false,
+    };
     is_nextest_run
-        && argv
-            .iter()
-            .take_while(|argument| argument.as_str() != "--")
-            .any(|argument| {
-                argument == "--archive-file" || argument.starts_with("--archive-file=")
-            })
+        && arguments.iter().enumerate().any(|(index, argument)| {
+            (*argument == "--archive-file" && arguments.get(index + 1).is_some())
+                || argument
+                    .strip_prefix("--archive-file=")
+                    .is_some_and(|value| !value.is_empty())
+        })
 }
 
 fn unknown_context(
