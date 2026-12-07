@@ -8,6 +8,8 @@ use velnor_model::{
 
 use crate::plan::step;
 
+pub(crate) mod handoff;
+
 // helper-gate: first in tools-v0.1.116 via 18440c1489
 const LISTED_MANIFESTS_HELPER: (u64, u64, u64) = (0, 1, 116);
 
@@ -74,7 +76,7 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             kinds.push(StepKind::PrivateCheck);
         }
         kinds.extend(match sources.handoff() {
-            Some(handoff) => crate::private_handoff::consumer_kinds(&job.id, handoff, fetch),
+            Some(handoff) => handoff::consumer_kinds(&job.id, handoff, fetch),
             None => vec![
                 StepKind::PrivateToken {
                     sources: sources.clone(),

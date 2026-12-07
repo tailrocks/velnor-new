@@ -11,7 +11,7 @@ use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RELEASE_WORKFLOW_PATH, Re
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::pipeline::view;
-use crate::private_sources::HANDOFF_SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::release_yml_binaries::runs;
 use crate::yaml_tree::{Node, parse};

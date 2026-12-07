@@ -15,7 +15,7 @@ use crate::events::DENY_MISE;
 use crate::facts::TestResult;
 use crate::pipeline::view;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::HANDOFF_SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::public_sources::{DECLARED as PUBLIC_SOURCES, SHA, SOURCE};
 use crate::step_refs_sweep::{ROOTS, Sweep, gate_patch, gate_patches, generated, pinned};
 

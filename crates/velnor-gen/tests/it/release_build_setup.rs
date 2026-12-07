@@ -15,7 +15,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 use crate::golden::{check_sample, load, samples};
 use crate::golden_modes::copy;
 use crate::pipeline::pin_for_keys;
-use crate::private_sources::HANDOFF_SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_family_fixture::family_view;
 use crate::release_fixture::{APP, LOCK, TOOLS, release_view, steps};
 use crate::release_unguarded::expected_release;

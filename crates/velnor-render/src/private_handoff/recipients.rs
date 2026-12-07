@@ -34,7 +34,13 @@ fn group(candidate: &Candidate) -> String {
     if candidate.selected.is_empty() {
         "true".to_owned()
     } else {
-        format!("({})", candidate.selected.join(" && "))
+        let selected = candidate.selected.join(" && ");
+        format!(
+            "({})",
+            selected
+                .replace("!cancelled() && ", "")
+                .replace("!cancelled()", "true")
+        )
     }
 }
 

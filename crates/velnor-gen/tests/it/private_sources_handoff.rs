@@ -12,10 +12,11 @@ use crate::facts::TestResult;
 use crate::image_workflow::{edited, image};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::{HANDOFF_SECTION, SECTION, private_repo};
+use crate::private_sources::{SECTION, private_repo};
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
+pub(crate) const HANDOFF_SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
 const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
 const TRUSTED_PULL_REQUEST: &str = "github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')";
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
@@ -227,5 +228,24 @@ fn the_hand_off_helper_needs_both_keys_and_refuses_a_trusted_runner() -> TestRes
         "runner = 'ubuntu-26.04-scale-set'\ntrusted_runner = 'ubuntu-26.04-scale-set-trusted'\n{HANDOFF_SECTION}"
     );
     assert_eq!(refused(trusted)?, GenerateError::PrivateSourcesTrustedRunner);
+    Ok(())
+}
+
+#[test]
+fn the_recipient_list_calls_no_status_function() -> TestResult {
+    let config = format!("{HANDOFF_SECTION}{ASSET}");
+    let trees = [
+        ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
+        release(&config)?,
+        image_with_assets()?,
+    ];
+    for tree in &trees {
+        for step in steps(&tree["jobs"][PRODUCER]) {
+            let env = step["env"].to_string();
+            for status in ["cancelled()", "success()", "failure()", "always()"] {
+                assert!(!env.contains(status), "{status}: {step}");
+            }
+        }
+    }
     Ok(())
 }

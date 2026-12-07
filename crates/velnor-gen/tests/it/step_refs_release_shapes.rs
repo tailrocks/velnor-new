@@ -9,7 +9,7 @@ use velnor_model::RepoPath;
 use velnor_rust::CONFIG_PATH;
 
 use crate::facts::TestResult;
-use crate::private_sources::HANDOFF_SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_family_fixture::{generate, tools_like};
 use crate::release_fixture::{APP, Root, TOOLS, release_view};
 use crate::release_unguarded::expected_release;

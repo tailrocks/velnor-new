@@ -15,7 +15,7 @@ use velnor_model::{RepoPath, RepoView, WORKFLOWS_CONFIG_PATH};
 use crate::facts::{TestResult, lock_pinned_tools};
 use crate::lint_lane::{LINT as LINT_LANE, MISE};
 use crate::pipeline::{pin_helper, view};
-use crate::private_sources::HANDOFF_SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_fixture::{APP, Root, TOOLS, TWO_BINARIES, release_view};
 use crate::release_unguarded::expected_release;
 use crate::step_refs::{Callees, Scan, dangling_refs, scan_workflow};

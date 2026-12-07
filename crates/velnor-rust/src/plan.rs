@@ -112,7 +112,7 @@ fn apply_extensions(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     }
     crate::private_fetch::insert(facts, jobs);
     crate::release_assets::insert(facts, jobs);
-    crate::private_handoff::insert_producer(facts, jobs);
+    crate::private_fetch::handoff::insert_producer(facts, jobs);
     crate::lock_scope::apply(facts, jobs);
     crate::mbx_steps::apply(facts, jobs);
     if facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed {
