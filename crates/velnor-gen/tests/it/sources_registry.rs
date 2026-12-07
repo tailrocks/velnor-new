@@ -110,6 +110,10 @@ fn below_the_helper_that_parses_the_direct_key_a_bypassing_lane_restores_no_sour
     ] {
         assert!(step(lane, name).is_none(), "{name}");
     }
+    assert!(
+        !lane.to_string().contains("sources_root"),
+        "{lane}"
+    );
     let caches = step(lane, "Report cache telemetry").ok_or("no report")?["env"]
         ["VELNOR_REPORT_CACHES"]
         .as_str()

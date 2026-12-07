@@ -133,7 +133,9 @@ impl RootJobs<'_> {
         let registry = sources
             .then(|| sources_registry(self.facts, &self.facts.config.runner))
             .flatten();
-        save_steps(self.facts, self.unit, self.lane, job, archive, registry)
+        save_steps(
+            self.facts, self.unit, self.lane, job, archive, true, registry,
+        )
     }
 
     fn setup(&self, job: &JobId) -> Vec<Step> {

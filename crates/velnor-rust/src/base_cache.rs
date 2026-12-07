@@ -256,6 +256,7 @@ pub(crate) fn save_steps(
     lane: &Lane,
     job: &JobId,
     archive: Option<RepoPath>,
+    restores_sources: bool,
     sources: Option<SourcesRegistry>,
 ) -> Vec<Step> {
     if !writes_base(facts) {
@@ -295,8 +296,9 @@ pub(crate) fn save_steps(
                     .as_ref()
                     .map(|_| lane.plan.clone().map_or(PlanFrom::ThisJob, PlanFrom::Job)),
                 private: private_verdict(facts),
-                sources_restore: has_helper_at_least(facts, SOURCES_RESTORED_ENV_HELPER)
-                    .then(|| cache_root.slug().clone()),
+                sources_restore: (restores_sources
+                    && has_helper_at_least(facts, SOURCES_RESTORED_ENV_HELPER))
+                .then(|| cache_root.slug().clone()),
             })
         },
         Step {
