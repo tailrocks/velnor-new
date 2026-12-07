@@ -4,12 +4,12 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-export async function checkReuseRequirements(root: string): Promise<void> {
+export async function checkReuseRequirements(root: string, uv = "uv"): Promise<void> {
   const temporary = await mkdtemp(join(root, ".reuse-requirements-"));
   const compiled = join(temporary, "requirements.txt");
   try {
     const child = Bun.spawn([
-      "uv", "pip", "compile", join(root, ".config/reuse-requirements.in"),
+      uv, "pip", "compile", join(root, ".config/reuse-requirements.in"),
       "--generate-hashes", "--universal", "--no-build", "-o", compiled,
     ], { cwd: root, stdout: "inherit", stderr: "inherit" });
     if (await child.exited !== 0) throw new Error("uv pip compile failed");

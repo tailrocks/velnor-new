@@ -104,13 +104,15 @@ tools = { uv = "0.13.10" }
 run = '''
 set -eu
 ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+bun test scripts/check-reuse-requirements.test.ts
+bun x --package typescript --package @types/bun tsc --noEmit --strict --target esnext --module preserve --moduleResolution bundler --types bun scripts/check-reuse-requirements.ts scripts/check-reuse-requirements.test.ts
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 UV_PYTHON_DOWNLOADS=never
 export UV_PYTHON_DOWNLOADS
 uv venv "$TMP/venv"
 uv pip install --python "$TMP/venv/bin/python" --require-hashes --no-build -r "$ROOT/.config/reuse-requirements.txt"
-cd "$ROOT"
 "$TMP/venv/bin/reuse" lint
 '''
 
