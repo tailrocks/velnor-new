@@ -170,6 +170,7 @@ runs:
           mkdir -p "$dir" 2> /dev/null || dir=
         fi
         staging="$(mktemp -d "$RUNNER_TEMP/velnor-ci-staging.XXXXXX")"
+        chmod 700 "$staging"
         trap 'rm -rf "$staging"' EXIT
         verified=
         archive_file=
@@ -254,13 +255,26 @@ runs:
         [ -n "$verified" ] || fail "SHA-256 mismatch for velnor-ci $VERSION $platform: expected $expected, last attempt $last. velnor-ci was not installed"
         extract="$staging/extract"
         mkdir "$extract"
-        listing="$(env -u TAR_OPTIONS tar --list --gzip --file "$archive_file")" || fail "reading the members of $archive failed. velnor-ci was not installed"
+        hash_pipe="$staging/hash-pipe"
+        list_pipe="$staging/list-pipe"
+        hash_result="$staging/hash-result"
+        listing="$staging/listing"
+        mkfifo "$hash_pipe"
+        mkfifo "$list_pipe"
+        digest - < "$hash_pipe" > "$hash_result" &
+        hash_pid=$!
+        env -u TAR_OPTIONS tar --list --gzip --file - < "$list_pipe" > "$listing" &
+        list_pid=$!
+        (ulimit -f "$((MAX_BYTES / 1024 + 1))"; tee "$hash_pipe" "$list_pipe" < "$archive_file" | env -u TAR_OPTIONS tar --extract --gzip --no-same-owner --no-recursion --file - --directory "$extract" velnor-ci) || fail "extracting velnor-ci from $archive failed. velnor-ci was not installed"
+        wait "$hash_pid" || fail "hashing $archive failed. velnor-ci was not installed"
+        wait "$list_pid" || fail "reading the members of $archive failed. velnor-ci was not installed"
+        got="$(cut -d ' ' -f 1 < "$hash_result")"
+        [ "$got" = "$expected" ] || fail "SHA-256 mismatch for velnor-ci $VERSION $platform: expected $expected, received $got. velnor-ci was not installed"
         named=0
         while IFS= read -r member; do
           if [ "$member" = velnor-ci ]; then named=$((named + 1)); fi
-        done <<< "$listing"
+        done < "$listing"
         [ "$named" -eq 1 ] || fail "$archive must hold exactly one velnor-ci member, found $named. velnor-ci was not installed"
-        (ulimit -f "$((MAX_BYTES / 1024 + 1))"; env -u TAR_OPTIONS tar --extract --gzip --no-same-owner --no-recursion --file "$archive_file" --directory "$extract" velnor-ci) || fail "extracting velnor-ci from $archive failed. velnor-ci was not installed"
         [ -f "$extract/velnor-ci" ] && [ ! -L "$extract/velnor-ci" ] || fail "$archive does not hold velnor-ci as a regular file. velnor-ci was not installed"
         copy_extracted "$extract/velnor-ci" "$staging/velnor-ci" || fail "velnor-ci in $archive is larger than $MAX_BYTES bytes. velnor-ci was not installed"
         bin="$RUNNER_TEMP/velnor-ci-bin"
