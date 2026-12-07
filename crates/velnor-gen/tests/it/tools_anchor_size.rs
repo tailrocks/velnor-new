@@ -43,9 +43,12 @@ fn one_anchor_read_keeps_a_twenty_root_workflow_smaller_than_one_read_per_job() 
 }
 
 #[test]
-fn a_twenty_one_root_parallel_workflow_with_a_read_per_job_is_refused_and_one_read_renders()
--> TestResult {
+fn a_twenty_one_root_parallel_workflow_with_a_read_per_job_is_refused() {
     assert!(roots(PARALLEL_ROOTS, Some(LANE), "0.1.109").is_err());
+}
+
+#[test]
+fn a_twenty_one_root_parallel_workflow_with_one_read_renders() -> TestResult {
     let once = roots(PARALLEL_ROOTS, Some(LANE), &newest_helper()?)?;
     assert!(once < MAX_WORKFLOW_BYTES, "{once} bytes");
     Ok(())
