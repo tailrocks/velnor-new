@@ -47,8 +47,12 @@ pub(crate) fn requested_by_siblings(
                 }
                 let mut wanted = dependency.features.clone();
                 if let (Some(parsed), Some(enabled)) = (own, &enabled) {
-                    let (mut plain, conditional) =
-                        dependency_keys(parsed, dependency.name.as_str(), dependency.kind);
+                    let (mut plain, conditional) = dependency_keys(
+                        parsed,
+                        dependency.name.as_str(),
+                        dependency.kind,
+                        dependency.rename.as_deref(),
+                    );
                     if let Some(rename) = &dependency.rename {
                         if !conditional.contains(rename) {
                             plain.insert(rename.clone());
@@ -184,6 +188,7 @@ fn dependency_keys(
     manifest: &toml::Table,
     package: &str,
     kind: DependencyKind,
+    rename: Option<&str>,
 ) -> (BTreeSet<String>, BTreeSet<String>) {
     let section = match kind {
         DependencyKind::Normal => "dependencies",
@@ -203,10 +208,12 @@ fn dependency_keys(
             .into_iter()
             .flat_map(toml::Table::iter)
             .filter(|(key, spec)| {
-                spec.get("package")
-                    .and_then(toml::Value::as_str)
-                    .unwrap_or(key)
-                    == package
+                rename == Some(key.as_str())
+                    || spec
+                        .get("package")
+                        .and_then(toml::Value::as_str)
+                        .unwrap_or(key)
+                        == package
             })
             .map(|(key, _)| key.clone())
             .collect::<BTreeSet<_>>()
