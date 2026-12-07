@@ -191,9 +191,9 @@ pub enum HostError {
     TooManyConnections { limit: usize },
 
     #[error(
-        "the job-authority policy is schema {found}, expected {expected}; regenerate the job-authority policy"
+        "the job-authority {file} is schema {found}, expected {expected}; regenerate the job-authority {file}"
     )]
-    JobAuthorityPolicySchema { found: u32, expected: u32 },
+    JobAuthoritySchema { file: &'static str, found: u32, expected: u32 },
 
     #[error(
         "the connection has a job-authority policy at generation {connected}; connect replaces it only with generation {connected} plus one and the same binding, not generation {requested}"
@@ -336,7 +336,8 @@ impl HostError {
             Self::Config => "config",
             Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
             Self::TooManyConnections { .. } => "too_many_connections",
-            Self::JobAuthorityPolicySchema { .. } => "job_authority_policy_schema",
+            Self::JobAuthoritySchema { file: "inventory", .. } => "job_authority_inventory_schema",
+            Self::JobAuthoritySchema { .. } => "job_authority_policy_schema",
             Self::JobAuthorityRotation { .. } => "job_authority_rotation",
             Self::JobAuthorityChangeover => "job_authority_changeover",
             Self::JobAuthorityRotationHeld => "job_authority_rotation_held",

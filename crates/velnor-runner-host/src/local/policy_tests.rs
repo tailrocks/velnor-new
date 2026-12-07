@@ -328,7 +328,8 @@ fn a_policy_of_another_schema_asks_for_regeneration() {
     value["schema_version"] = json!(1);
     assert_eq!(
         Policy::parse(value.to_string().as_bytes()).err(),
-        Some(crate::error::HostError::JobAuthorityPolicySchema {
+        Some(crate::error::HostError::JobAuthoritySchema {
+            file: "policy",
             found: 1,
             expected: 2
         })
