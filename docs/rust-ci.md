@@ -124,7 +124,7 @@ Every key of `.velnor/rust-ci.toml`, with its default. `generator/CONFIG.md` has
 | `full_run` | `"nightly"` | `off`, `hourly`, `nightly`, `weekly` or a cron expression |
 | `pr_ci` | `"always"` | `always` or `label` |
 | `skip_draft_pull_requests` | `false` | draft pull requests run nothing |
-| `ci` | none | table; `skip_push_after_merge_group = true` skips checks and archived test jobs the merge queue already ran (needs `velnor-ci` 0.1.103); from `velnor-ci` 0.1.117, a push that changes a `Cargo.lock` is never skipped; `reuse_pr_verdict = true` lets the merge queue reuse the checks of a green pull request run on the same tree and plan (needs `velnor-ci` 0.1.118; see [the generator configuration](../generator/CONFIG.md#reuse-a-pull-request-verdict-in-the-merge-queue)); `route_by_job_authority = true` routes jobs by what `.velnor/job-authority.toml` admits (needs `velnor-ci` 0.1.125; see [the generator configuration](../generator/CONFIG.md#routing-for-the-job-authority-inventory)) |
+| `ci` | none | table; `skip_push_after_merge_group = true` skips checks and archived test jobs the merge queue already ran (needs `velnor-ci` 0.1.103); from `velnor-ci` 0.1.117, a push that changes a `Cargo.lock` is never skipped; `reuse_pr_verdict = true` lets the merge queue reuse checks from a green pull request run with the same tree, plan, workflow digest, helper version and Cargo/Rust environment (needs `velnor-ci` 0.1.126; verdict format 3; see [the generator configuration](../generator/CONFIG.md#reuse-a-pull-request-verdict-in-the-merge-queue)); `route_by_job_authority = true` routes jobs by what `.velnor/job-authority.toml` admits (needs `velnor-ci` 0.1.125; see [the generator configuration](../generator/CONFIG.md#routing-for-the-job-authority-inventory)) |
 | `docs` | `"always"` | `post_merge` runs `cargo doc` only on a `push`, `schedule` or `workflow_dispatch` run, not on a pull request or a merge queue run |
 | `check_alone` | `"always"` | `post_merge` runs the per-crate `Check <crate> alone` steps only on a `push`, `schedule` or `workflow_dispatch` run, not on a pull request or a merge queue run |
 | `sparse_checkout` | `false` | each Rust lane job checks out only the paths its lane reads |
@@ -160,3 +160,7 @@ Every key of `.velnor/rust-ci.toml`, with its default. `generator/CONFIG.md` has
 | `required_check` | `"Required"` | the name of the one required check |
 | `default_branch` | `"main"` | must equal the repository's default branch, or the run fails |
 | `helper` | none | `{ path = "..." }` builds the helper from this repository instead of a release |
+
+## Reusing a pull request verdict
+
+With `ci.reuse_pr_verdict = true`, the artifact uses format 3. It records the run attempt, tree, plan outputs, workflow file SHA-256, helper version and a configuration digest. That digest hashes a sorted manifest of the workflow digest and every present `CARGO_*` and `RUST*` environment setting. The merge queue refuses older formats and names any bound value that differs. The pull request head SHA is not part of the verdict, so a moved head with the same tree may still reuse the checks.
