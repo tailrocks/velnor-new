@@ -11,6 +11,7 @@ use futures_util::future::BoxFuture;
 
 use super::cancel::{Groups, KILL_GRACE};
 use super::contexts::set_output;
+use super::declared::DeclaredInputs;
 use super::output::Output;
 use super::step::{Limits, ProcessSpec, ScriptStep, capture, run, run_isolated, run_script};
 use super::timeout::{Timeout, interrupted, stop_result};
@@ -51,24 +52,6 @@ impl Stuck {
 }
 
 pub type StepFuture<'a> = BoxFuture<'a, Result<StepResult, ExecError>>;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum InputValue {
-    Literal(String),
-    Deferred,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DeclaredInputs {
-    Known(BTreeMap<String, InputValue>),
-    Unknown(UnknownInputs),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnknownInputs {
-    Whole,
-    Name,
-}
 
 pub trait StepAdapter: Send + Sync {
     fn handles(&self, reference: &str) -> bool;

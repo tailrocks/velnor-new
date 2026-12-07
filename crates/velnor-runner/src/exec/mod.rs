@@ -6,6 +6,7 @@ mod cancel;
 mod commands;
 mod context;
 mod contexts;
+mod declared;
 mod encode;
 pub(crate) mod env_files;
 mod evaluate;
@@ -35,10 +36,10 @@ use std::path::PathBuf;
 pub(crate) use adapter::ProcessOutcome;
 pub(crate) use adapter::Stuck;
 pub use adapter::{
-    AdapterRegistry, CANCEL_GRACE, DeclaredInputs, InputValue, ResultsScope, StepAdapter,
-    StepContext, StepFuture, UnknownInputs,
+    AdapterRegistry, CANCEL_GRACE, ResultsScope, StepAdapter, StepContext, StepFuture,
 };
 pub use cancel::JobCancel;
+pub use declared::{DeclaredInputs, InputValue, UnknownInputs};
 pub use facts::JobFacts;
 pub use inputs::Inputs;
 pub use job::run_job;
