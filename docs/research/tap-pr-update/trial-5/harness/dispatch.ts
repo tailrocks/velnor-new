@@ -1,9 +1,9 @@
-import { latest, parseDispatch, parseRecord } from "./evaluate.ts";
+import { keyedPagesOf, latest, parseDispatch, parseRecord } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
 import { checksProbe, dispatchProbe, logProbe, mergedProbe, mergeProbe, refInventory } from "./decisions.ts";
 import { finish, measurementOfDispatch, stripWait } from "./report.ts";
 import type { MResult } from "./report.ts";
-import { API_VERSION, REPO, arr, flattenKey, isSha, now, obj, parse, str } from "./lib.ts";
+import { API_VERSION, REPO, arr, isSha, now, obj, parse, str } from "./lib.ts";
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath, waitOn } from "./env.ts";
 import type { Env } from "./env.ts";
@@ -22,7 +22,7 @@ export const MEASUREMENT_OF_LOG: Record<string, number> = { fresh: 3, rerun: 4, 
 
 export const mergeWindowOf = (prefix: string): "merge_observation" | "queue" => (prefix === "fresh" ? "merge_observation" : "queue");
 
-export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned" };
+export const BRANCH_OF_CASE: Record<string, string> = { fresh: "velnor/formula/fresh", rerun: "velnor/formula/rerun", "strict-a": "velnor/formula/strict-a", "strict-b": "velnor/formula/strict-b", owned: "velnor/formula/owned", "negative-control": "velnor/formula/negative-control" };
 
 export const BRANCH_MEASUREMENT: Record<string, number> = { "velnor/formula/fresh": 3, "velnor/formula/rerun": 4, "velnor/formula/strict-a": 5, "velnor/formula/strict-b": 5, "velnor/formula/owned": 6, "velnor/formula/negative-control": 6 };
 
@@ -144,7 +144,7 @@ export function makeDispatch(env: Env) {
       probe: async () => {
         const rest = obj(parse(await api(`poll.${prefix}.pr`, repoPath(`pulls/${pr}`), [], { log: "polls" })));
         const head = str(obj(rest.head).sha);
-        return mergeProbe(rest, async () => flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs"), clock.now(), mergeWindowOf(prefix));
+        return mergeProbe(rest, async () => keyedPagesOf(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" }), "check_runs"), clock.now(), mergeWindowOf(prefix));
       },
     });
     return { wait: result.wait, merged: result.value };
@@ -157,8 +157,7 @@ export function makeDispatch(env: Env) {
       intervalMs: 15_000,
       bound: "queue",
       probe: async () => {
-        const checks = flattenKey(parse(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" })), "check_runs");
-        return checksProbe(checks, only);
+        return checksProbe(keyedPagesOf(await list(`poll.${prefix}.checks`, repoPath(`commits/${head}/check-runs?per_page=100`), { log: "polls" }), "check_runs"), only);
       },
     });
     return { wait: result.wait };

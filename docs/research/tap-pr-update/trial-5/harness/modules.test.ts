@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { makeDispatch } from "./dispatch.ts";
 import { expectedReadback, pred } from "./evaluate.ts";
 import { emptyLedger, endpointIs, fakeEnv, route, tagIs } from "./fake-env.ts";
+import type { Reply } from "./fake-env.ts";
 import { healthyLab } from "./healthy-lab.ts";
 import { cleanupOk, makeLab } from "./lab.ts";
 import { makeTrial } from "./trial.ts";
@@ -17,6 +18,14 @@ describe("preflight and the trial before the first write", () => {
     const result = await makeLab(env).preflight();
     expect(result.reasons).toEqual([]);
     expect(result.status).toBe("pass");
+  });
+
+  test("a lab workflow without the negative-control case and the workflows token fails the preflight", async () => {
+    const stale = "settle_pr_read() { :; }\nread_pr_settled\nread_rest_settled\njq 'try fromjson catch {}'\nif [ attempt < 7 ]; then :; fi";
+    const { env } = fakeEnv(healthyLab([[tagIs(/^preflight\.workflow-tap-experiment$/), { stdout: stale }]]));
+    const result = await makeLab(env).preflight();
+    expect(result.status).toBe("fail");
+    expect(result.reasons).toContain("lab main tap-experiment.yml lacks a fix marker");
   });
 
   for (const [name, answer] of [
@@ -72,6 +81,14 @@ describe("preflight and the trial before the first write", () => {
     }
   }
 
+  test("an installed tap workflow on ubuntu-24.04 fails the preflight", async () => {
+    const onMain24 = Buffer.from("name: Tap experiment\njobs:\n  a:\n    runs-on: ubuntu-24.04\n").toString("base64");
+    const lab = fakeEnv(healthyLab([[tagIs(/^preflight\.blob-main\.tap-experiment-check$/), { stdout: { sha: "b".repeat(40), content: onMain24 } }]]));
+    const result = await makeLab(lab.env).preflight();
+    expect(result.status).toBe("fail");
+    expect(result.reasons).toEqual(["tap-experiment-check workflow on main is not the setup commit's workflow on ubuntu-26.04"]);
+  });
+
   test("an existing tap-experiment branch is a collision", async () => {
     const lab = fakeEnv(healthyLab([[endpointIs(/git\/matching-refs\/heads\/tap-experiment$/), { stdout: [ref("tap-experiment")] }]]));
     const result = await makeLab(lab.env).preflight();
@@ -116,6 +133,80 @@ describe("setup starts only when the armed cleanup read the lab and matches the 
     await makeTrial(lab.env).trial();
     expect(lab.writes().length).toBeGreaterThan(0);
     expect(lab.env.ledger.created.auto_merge_intent).toBe(true);
+  });
+});
+
+describe("the queue-time record reads through the page readers and records what it could not read", () => {
+  const ledgerWithRun = () => {
+    const ledger = emptyLedger();
+    ledger.created.runs = [9];
+    return ledger;
+  };
+  const armedQueueLab = (overrides: NonNullable<Parameters<typeof healthyLab>[0]>) => {
+    const lab = fakeEnv(healthyLab([...overrides, [endpointIs(/actions\/runs\/9$/), { stdout: { status: "completed", conclusion: "success", name: "Tap experiment check", event: "pull_request" } }]]), ledgerWithRun());
+    lab.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
+    return lab;
+  };
+  const queueFile = (lab: ReturnType<typeof fakeEnv>) => JSON.parse(String(lab.files.get("/raw/queue-times.json"))) as { status: string; reason?: string; observed: { unreadable: string[]; rows: Obj[] } };
+  const jobsPage = { jobs: [{ name: "check", created_at: "2026-12-06T00:00:00Z", started_at: "2026-12-06T00:02:00Z" }] };
+
+  test("readable runs and jobs produce rows and pass", async () => {
+    const lab = armedQueueLab([[tagIs(/^queue\.jobs\.9$/), { stdout: [jobsPage] }], [tagIs(/^queue\.run\.9$/), { stdout: { name: "Tap experiment check", event: "pull_request" } }]]);
+    await makeTrial(lab.env).trial();
+    const file = queueFile(lab);
+    expect(file.status).toBe("pass");
+    expect(file.observed.unreadable).toEqual([]);
+    expect(file.observed.rows.map((row) => row.queued_minutes)).toEqual([2]);
+  });
+
+  const jobsAnswers: Array<[string, Reply, string]> = [
+    ["a failed read", { exit_code: 1, stdout: { message: "Server Error" } }, "queue.jobs.9 exited 1"],
+    ["an object that is not a list of pages", { exit_code: 0, stdout: { message: "not pages" } }, "queue.jobs.9 did not return a list of pages"],
+    ["a page without jobs", { exit_code: 0, stdout: [{ message: "no jobs" }] }, "queue.jobs.9 returned a page without jobs"],
+  ];
+  for (const [name, answer, reason] of jobsAnswers) {
+    test(`${name} of a run's jobs is recorded as unreadable and fails the record`, async () => {
+      const lab = armedQueueLab([[tagIs(/^queue\.jobs\.9$/), answer], [tagIs(/^queue\.run\.9$/), { stdout: { name: "Tap experiment check" } }]]);
+      await makeTrial(lab.env).trial();
+      const file = queueFile(lab);
+      expect(file.status).toBe("fail");
+      expect(file.observed.unreadable).toEqual([reason]);
+      expect(file.reason).toContain(reason);
+      expect(file.observed.rows).toEqual([]);
+    });
+  }
+
+  test("a run state that cannot be read is recorded as unreadable", async () => {
+    const lab = armedQueueLab([[tagIs(/^queue\.jobs\.9$/), { stdout: [jobsPage] }], [tagIs(/^queue\.run\.9$/), { exit_code: 1, stdout: { message: "Server Error" } }]]);
+    await makeTrial(lab.env).trial();
+    expect(queueFile(lab).observed.unreadable).toEqual(["queue.run.9 exited 1"]);
+  });
+});
+
+describe("a wait whose poll cannot read its list records why it ended", () => {
+  const checkRun = (name: string, app: number): Obj => ({ name, app: { id: app }, status: "completed", conclusion: "success", completed_at: "2026-12-06T00:00:00Z" });
+  const allChecks = [[...[["Formula checks", 15368], ["Other required", 15368], ["DCO", 974774]].map(([name, app]) => checkRun(name as string, app as number))]];
+
+  test("a list that stays unreadable ends the wait expired and names the last unreadable read", async () => {
+    const lab = fakeEnv(route([(call) => call.tag === "poll.x.checks", { exit_code: 1, stdout: { message: "Server Error" } }]));
+    const { wait } = await makeDispatch(lab.env).waitChecks("x", "a".repeat(40), null);
+    expect([wait.outcome, wait.bound]).toEqual(["expired", "queue"]);
+    expect((wait as WaitRecord & { last_unreadable?: string }).last_unreadable).toBe("poll.x.checks exited 1");
+    expect((wait as WaitRecord & { unreadable_polls?: number }).unreadable_polls).toBe(wait.polls);
+  });
+
+  test("a list that is unreadable once and then readable satisfies the wait and records the unreadable poll", async () => {
+    let reads = 0;
+    const lab = fakeEnv(route([(call) => call.tag === "poll.x.checks", () => ((reads += 1), reads === 1 ? { exit_code: 1, stdout: { message: "Server Error" } } : { stdout: [{ check_runs: allChecks[0] }] })]));
+    const { wait } = await makeDispatch(lab.env).waitChecks("x", "a".repeat(40), null);
+    expect(wait.outcome).toBe("satisfied");
+    expect((wait as WaitRecord & { unreadable_polls?: number }).unreadable_polls).toBe(1);
+  });
+
+  test("a readable wait records no unreadable poll", async () => {
+    const lab = fakeEnv(route([(call) => call.tag === "poll.x.checks", { stdout: [{ check_runs: allChecks[0] }] }]));
+    const { wait } = await makeDispatch(lab.env).waitChecks("x", "a".repeat(40), null);
+    expect(Object.keys(wait)).not.toContain("unreadable_polls");
   });
 });
 
@@ -302,6 +393,21 @@ describe("the watchdog waits through waitFor on the injected clock", () => {
     expect(lab.files.has("/state/watchdog-fired.json")).toBe(true);
   });
 
+  test("a heartbeat that stays fresh keeps the outer poll renewing past every watchdog_recheck bound without firing", async () => {
+    let lastSleep = T0;
+    const lab = watched((l) => l.env.fs.writeFileSync("/state/heartbeat", isoAt(T0)), {
+      onSleep: ({ now, write }) => {
+        lastSleep = now;
+        write("/state/heartbeat", isoAt(now));
+        if (now >= T0 + 600_000) write("/state/finished", "done");
+      },
+    });
+    await makeTrial(lab.env).watchdog();
+    expect(lastSleep).toBeGreaterThanOrEqual(T0 + 600_000);
+    expect(lab.files.has("/state/watchdog-fired.json")).toBe(false);
+    expect(lab.writes()).toEqual([]);
+  });
+
   test("a trial that finished ends the watchdog without any cleanup", async () => {
     const lab = watched((l) => l.env.fs.writeFileSync("/state/finished", "done"));
     await makeTrial(lab.env).watchdog();
@@ -341,6 +447,27 @@ describe("the base branch head is verified at every step of the setup", () => {
   }
 
   const assertionsOf = (result: { ruleset: { observed: Obj } }): Obj => obj(result.ruleset.observed.assertions);
+  const completeOf = (result: { ruleset: { observed: Obj } }): { value: boolean; inputs: string[] } => obj(obj(result.ruleset.observed.predicates).measurement_complete) as unknown as { value: boolean; inputs: string[] };
+
+  test("a setup that ran every step records measurement_complete true", async () => {
+    const result = await makeLab(setupLab().env).setup(before);
+    expect(result.ruleset.status).toBe("pass");
+    expect(completeOf(result)).toMatchObject({ value: true, inputs: [] });
+  });
+
+  test("a setup that stopped early records measurement_complete false naming the stop", async () => {
+    const result = await makeLab(setupLab({ afterCreate: OTHER }).env).setup(before);
+    expect(result.ruleset.status).toBe("fail");
+    expect(result.ruleset.failed_predicates).toEqual(["measurement_complete"]);
+    expect(completeOf(result).value).toBe(false);
+    expect(completeOf(result).inputs).toEqual([result.ruleset.reason!]);
+  });
+
+  test("a setup whose readback assertion fails after every step ran records measurement_complete true", async () => {
+    const result = await makeLab(setupLab({ afterRuleset: OTHER }).env).setup(before);
+    expect(result.ruleset.status).toBe("fail");
+    expect(completeOf(result).value).toBe(true);
+  });
 
   test("a setup in which nobody touched the branch asserts the exact head and the one CODEOWNERS change", async () => {
     const lab = setupLab();
@@ -459,6 +586,135 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/actions/runs/7/cancel", "repos/tailrocks/velnor-lab/actions/runs/7/force-cancel"]);
   });
 
+  const completeOf = (result: Obj): { value: boolean; inputs: string[] } => obj(obj(result.predicates).measurement_complete) as unknown as { value: boolean; inputs: string[] };
+  const intendedRuleset = () => {
+    const ledger = emptyLedger();
+    ledger.created.ruleset_intent = true;
+    return ledger;
+  };
+
+  test("a ruleset that cannot be found by name because the lookup is unreadable is never reported deleted", async () => {
+    const lab = fakeEnv(healthyLab([[(call) => call.tag === "cleanup.rulesets-by-name", { exit_code: 1, stdout: { message: "Server Error" } }]]), intendedRuleset());
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(result.ruleset_deleted).toBe(false);
+    expect(result.unreadable).toEqual(["cleanup.rulesets-by-name exited 1"]);
+    expect(cleanupOk(result)).toBe(false);
+  });
+
+  test("a ruleset lookup that finds no ruleset of that name reports it deleted", async () => {
+    const lab = fakeEnv(healthyLab([[(call) => call.tag === "cleanup.rulesets-by-name", { stdout: [[{ id: 5, name: "other" }]] }]]), intendedRuleset());
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(result.ruleset_deleted).toBe(true);
+    expect(cleanupOk(result)).toBe(true);
+  });
+
+  test("a ruleset lookup that finds two rulesets of that name cannot tell which is ours and fails the cleanup", async () => {
+    const lab = fakeEnv(healthyLab([[(call) => call.tag === "cleanup.rulesets-by-name", { stdout: [[{ id: 5, name: "tap-experiment" }, { id: 6, name: "tap-experiment" }]] }]]), intendedRuleset());
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(result.ruleset_deleted).toBe(false);
+    expect(result.unreadable).toEqual(["cleanup.rulesets-by-name matched 2 rulesets named tap-experiment"]);
+    expect(lab.writes()).toEqual([]);
+  });
+
+  test("a ruleset list that cannot be read after the delete is recorded as unreadable and the ruleset is not reported deleted", async () => {
+    const ledger = emptyLedger();
+    ledger.created.ruleset = 77;
+    const lab = fakeEnv(
+      healthyLab([
+        [endpointIs(/rulesets\/77$/), { stdout: { id: 77 } }],
+        [(call) => call.tag === "cleanup.rulesets-after", { exit_code: 1, stdout: { message: "Server Error" } }],
+      ]),
+      ledger,
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(result.unreadable).toEqual(["cleanup.rulesets-after exited 1"]);
+    expect(result.ruleset_deleted).toBe(false);
+  });
+
+  test("a head's workflow runs that cannot be read are recorded with the reason of the page check that failed", async () => {
+    const runAnswers: Array<[Reply, string]> = [
+      [{ exit_code: 1, stdout: { message: "Server Error" } }, "exited 1"],
+      [{ exit_code: 0, stdout: { total_count: 0, workflow_runs: [] } }, "did not return a list of pages"],
+      [{ exit_code: 0, stdout: [{ total_count: 0 }] }, "returned a page without workflow_runs"],
+    ];
+    for (const [answer, reason] of runAnswers) {
+      const ledger = emptyLedger();
+      ledger.created.heads = ["f".repeat(40)];
+      const lab = fakeEnv(healthyLab([[(call) => call.tag.startsWith("cleanup.runs-for-head."), answer]]), ledger);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(result.unreadable).toEqual([`cleanup.runs-for-head.${"f".repeat(12)} ${reason}`]);
+      expect(cleanupOk(result)).toBe(false);
+    }
+  });
+
+  test("a cleanup that read and cleared everything records measurement_complete true", async () => {
+    const result = await makeLab(fakeEnv(healthyLab(), ledgerWith([])).env).cleanup("cleanup");
+    expect(completeOf(result)).toMatchObject({ value: true, inputs: [] });
+  });
+
+  test("a cleanup with an unreadable inventory records measurement_complete false naming the read", async () => {
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { exit_code: 1, stdout: { message: "Server Error" } }]]), ledgerWith(["velnor/formula/owned"]));
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(completeOf(result).value).toBe(false);
+    expect(completeOf(result).inputs).toEqual(result.unreadable as string[]);
+  });
+
+  test("a cleanup whose cancel wait expired records measurement_complete false naming the wait", async () => {
+    const lab = fakeEnv(
+      healthyLab([
+        [endpointIs(/actions\/runs\/7\/(force-)?cancel$/), { stdout: {} }],
+        [endpointIs(/actions\/runs\/7$/), { stdout: { status: "in_progress" } }],
+      ]),
+      ledgerWith([], [7]),
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(completeOf(result)).toMatchObject({ value: false, inputs: ["cleanup:cancel:7", "cleanup:force-cancel:7"] });
+  });
+
+  describe("runs found at a recorded head are cancelled only when the experiment owns them", () => {
+    const HEAD = "f".repeat(40);
+    const BRANCH = "velnor/formula/owned";
+    const run = (id: number, name: string, head_branch: string): Obj => ({ id, name, head_branch, head_sha: HEAD, event: "pull_request", status: "in_progress" });
+    const labWith = (found: Obj[], recorded: number[] = []) => {
+      const cancelled = new Set<number>();
+      const ledger = ledgerWith([BRANCH], recorded);
+      ledger.created.heads = [HEAD];
+      return fakeEnv(
+        healthyLab([
+          [(call) => call.tag.startsWith("cleanup.runs-for-head."), { stdout: [{ workflow_runs: found }] }],
+          [(call) => call.method === "POST" && /actions\/runs\/(\d+)\/cancel$/.test(call.endpoint), (call) => (cancelled.add(Number(/runs\/(\d+)\//.exec(call.endpoint)![1])), { stdout: {} })],
+          [(call) => /actions\/runs\/(\d+)$/.test(call.endpoint), (call) => {
+            const id = Number(/runs\/(\d+)$/.exec(call.endpoint)![1]);
+            return { stdout: { id, status: cancelled.has(id) ? "completed" : "in_progress", conclusion: cancelled.has(id) ? "cancelled" : null } };
+          }],
+        ]),
+        ledger,
+      );
+    };
+    const cancelsOf = (lab: ReturnType<typeof fakeEnv>): string[] => lab.writes().map((call) => call.endpoint.replace("repos/tailrocks/velnor-lab/", "")).filter((endpoint) => endpoint.startsWith("actions/runs/"));
+
+    test("a run of another workflow at the same head is not cancelled", async () => {
+      const lab = labWith([run(1, "Tap experiment check", BRANCH), run(2, "Release", BRANCH)]);
+      const result = await makeLab(lab.env).cleanup("cleanup");
+      expect(cancelsOf(lab)).toEqual(["actions/runs/1/cancel"]);
+      expect(lab.calls.some((call) => call.tag === "cleanup.run.2")).toBe(false);
+      expect((result.runs as Obj[]).map((entry) => entry.id)).toEqual([1]);
+      expect(cleanupOk(result)).toBe(true);
+    });
+
+    test("an experiment-named run on a branch the experiment did not record is not cancelled", async () => {
+      const lab = labWith([run(1, "Tap experiment check", BRANCH), run(3, "Tap experiment check", "someone/else")]);
+      await makeLab(lab.env).cleanup("cleanup");
+      expect(cancelsOf(lab)).toEqual(["actions/runs/1/cancel"]);
+    });
+
+    test("a run id recorded from the experiment's own dispatch is cancelled whatever the lookup returns", async () => {
+      const lab = labWith([], [4]);
+      await makeLab(lab.env).cleanup("cleanup");
+      expect(cancelsOf(lab)).toEqual(["actions/runs/4/cancel"]);
+    });
+  });
+
   test("an unrecorded lab with nothing to undo passes", async () => {
     const lab = fakeEnv(healthyLab(), ledgerWith([]));
     expect(cleanupOk(await makeLab(lab.env).cleanup("cleanup"))).toBe(true);
@@ -540,6 +796,27 @@ describe("cleanup recovers an unconfirmed branch only when it is at the expected
     );
     const result = await makeLab(lab.env).cleanup("cleanup");
     expect(lab.writes().map((call) => call.endpoint)).toEqual(["repos/tailrocks/velnor-lab/git/refs/heads/velnor/formula/owned"]);
+    expect(cleanupOk(result)).toBe(true);
+  });
+
+  test("an in-progress check run on a recovered branch is cancelled before the branch is deleted", async () => {
+    const cancelled = new Set<number>();
+    let deleted = false;
+    const ledger = unconfirmed(head);
+    ledger.created.heads = [head];
+    const lab = fakeEnv(
+      healthyLab([
+        [(call) => call.tag.startsWith("cleanup.runs-for-head."), { stdout: [{ workflow_runs: [{ id: 31, name: "Tap experiment check", head_branch: "velnor/formula/owned", head_sha: head, event: "pull_request", status: "in_progress" }] }] }],
+        [(call) => call.method === "POST" && /actions\/runs\/31\/cancel$/.test(call.endpoint), () => (cancelled.add(31), { stdout: {} })],
+        [endpointIs(/actions\/runs\/31$/), () => ({ stdout: { id: 31, status: cancelled.has(31) ? "completed" : "in_progress", conclusion: cancelled.has(31) ? "cancelled" : null } })],
+        [(call) => call.method === "DELETE" && /heads\/velnor\/formula\/owned$/.test(call.endpoint), () => ((deleted = true), { stdout: {} })],
+        [endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), () => ({ stdout: deleted ? [] : [ref("velnor/formula/owned", head)] })],
+      ]),
+      ledger,
+    );
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes().map((call) => call.endpoint.replace("repos/tailrocks/velnor-lab/", ""))).toEqual(["actions/runs/31/cancel", "git/refs/heads/velnor/formula/owned"]);
+    expect((result.runs as Obj[]).map((entry) => entry.id)).toEqual([31]);
     expect(cleanupOk(result)).toBe(true);
   });
 

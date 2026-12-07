@@ -121,6 +121,7 @@ fn apply_extensions(facts: &RepoFacts, jobs: &mut [Job], single: bool) {
     }
     crate::docs_post_merge::apply(facts, jobs);
     crate::verdict_reuse::apply(facts, jobs);
+    crate::plan_tools_key::require_verified_tools(facts, jobs);
 }
 
 fn helper_job(facts: &RepoFacts, root: &RustRoot, deltas: bool) -> Job {

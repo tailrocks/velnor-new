@@ -10,8 +10,9 @@ use base64::engine::general_purpose::STANDARD;
 
 use crate::cli::FetchArgs;
 use crate::error::CiError;
-use crate::github::GitHubWrite;
 use crate::trusted_roots::BUNDLE_VARIABLE;
+
+use super::revocation::Revocation;
 
 pub(super) const TOKEN_VARIABLE: &str = "VELNOR_PRIVATE_TOKEN";
 const API_VARIABLE: &str = "VELNOR_API_URL";
@@ -34,6 +35,8 @@ const GUARDED_GIT_SETTINGS: &[(&str, &str)] = &[
     ("protocol.ext.allow", "never"),
     ("credential.helper", ""),
     ("http.followRedirects", "false"),
+    ("gc.auto", "0"),
+    ("maintenance.auto", "false"),
 ];
 const COMPILER_SELECTORS: &[(&str, &str)] = &[
     ("RUSTC", "rustc"),
@@ -53,18 +56,16 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
     let token = std::env::var(TOKEN_VARIABLE)
         .ok()
         .filter(|token| !token.is_empty());
-    let client = token
-        .clone()
-        .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT))
-        .transpose()?;
+    let revocation = Revocation::new(
+        token
+            .clone()
+            .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT)),
+        "the fetch token could not be revoked; it expires within the hour",
+    )?;
     let outcome = fetch_with(args, token.as_deref());
-    let revocation = client.map_or(Ok(()), |github| {
-        github.delete(REVOKE_PATH).map_err(|e| {
-            e.context("the fetch token could not be revoked; it expires within the hour")
-        })
-    });
+    let revoked = revocation.revoke();
     let scratch = outcome?;
-    revocation?;
+    revoked?;
     if let Some(scratch) = scratch {
         scratch.keep_index()?;
     }

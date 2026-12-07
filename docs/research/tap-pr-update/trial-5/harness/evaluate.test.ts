@@ -49,9 +49,50 @@ describe("an unreadable read is never evidence of absence", () => {
     }
   });
 
-  test("a missing reviews read fails them as well", () => {
-    const failed = failedNames(evalFresh(fresh.filter((cmd) => cmd.tag !== "fresh.reviews")));
-    expect(failed).toEqual(["both_workflow_runs_success_no_approval", "no_human_review"]);
+  test("a missing reviews read fails them as well, and names the list", () => {
+    const predicates = evalFresh(fresh.filter((cmd) => cmd.tag !== "fresh.reviews"));
+    expect(failedNames(predicates)).toEqual(["both_workflow_runs_success_no_approval", "no_human_review", "lists_readable"]);
+    expect(predicates.lists_readable!.inputs).toEqual(["fresh.reviews was not read"]);
+  });
+
+  for (const [name, tag, exit, body, reason] of [
+    ["a failed read", "fresh.check-runs", 1, '{"message":"Server Error"}', "fresh.check-runs exited 1"],
+    ["an object that is not a list of pages", "fresh.check-runs", 0, '{"message":"Not Found"}', "fresh.check-runs did not return a list of pages"],
+    ["a page without check_runs", "fresh.check-runs", 0, '[{"total_count":0}]', "fresh.check-runs returned a page without check_runs"],
+    ["a page without workflow_runs", "fresh.runs", 0, '[{"total_count":0}]', "fresh.runs returned a page without workflow_runs"],
+  ] as const) {
+    test(`${name} of ${tag} fails the fresh proposal with the list named and is never read as empty`, () => {
+      const predicates = evalFresh(unreadable(tag, body, exit));
+      expect(failedNames(predicates)).toContain("lists_readable");
+      expect(predicates.lists_readable!.inputs).toEqual([reason]);
+    });
+  }
+
+  test("a readable list leaves lists_readable true", () => {
+    expect(evalFresh(fresh).lists_readable).toMatchObject({ value: true, inputs: [] });
+  });
+
+  test("an unreadable check-runs list fails observation a of the re-proposal with the list named", () => {
+    const rerun = commands("rerun.json").map((cmd) => (cmd.tag === "rerun-a.check-runs" ? { ...cmd, exit_code: 1, stdout: "{}" } : cmd));
+    const predicates = evalRerunA(rerun);
+    expect(failedNames(predicates)).toContain("lists_readable");
+    expect(predicates.lists_readable!.inputs).toEqual(["rerun-a.check-runs exited 1"]);
+  });
+
+  test("an unreadable workflow-runs list fails observation c of the re-proposal with the list named", () => {
+    const rerun = commands("rerun.json").map((cmd) => (cmd.tag === "rerun-c.runs" ? { ...cmd, exit_code: 0, stdout: '[{"total_count":0}]' } : cmd));
+    const predicates = evalRerunC(rerun);
+    expect(failedNames(predicates)).toContain("lists_readable");
+    expect(failedNames(predicates)).toContain("c_both_workflows_new_head");
+    expect(predicates.lists_readable!.inputs).toEqual(["rerun-c.runs returned a page without workflow_runs"]);
+  });
+
+  test("an unreadable proposal ref list fails observation b of the re-proposal with the list named", () => {
+    const rerun = commands("rerun.json").map((cmd) => (cmd.tag === "rerun-b.ref-before" ? { ...cmd, exit_code: 1, stdout: "{}" } : cmd));
+    const predicates = evalRerunB(rerun);
+    expect(failedNames(predicates)).toContain("lists_readable");
+    expect(failedNames(predicates)).toContain("b_same_head");
+    expect(predicates.lists_readable!.inputs).toEqual(["rerun-b.ref-before exited 1"]);
   });
 
   test("a readable empty reviews list still passes", () => {
@@ -201,6 +242,19 @@ describe("branch rules measurement", () => {
   test("a code-owner rule that is off fails", () => {
     const rules = ids(7).map((rule) => (rule.type === "pull_request" ? { ...rule, parameters: { require_code_owner_review: false, required_approving_review_count: 0 } } : rule));
     expect(failedNames(evalBranchRules(cmds(rules), 7))).toEqual(["pull_request_parameters"]);
+  });
+
+  test("a rules list that cannot be read fails lists_readable and is never an empty rule set", () => {
+    for (const [exit, stdout, reason] of [
+      [1, '{"message":"Server Error"}', "branch-rules.rules exited 1"],
+      [0, '{"message":"Not Found"}', "branch-rules.rules did not return a list"],
+    ] as const) {
+      const broken = cmds(ids(7)).map((cmd) => (cmd.tag === "branch-rules.rules" ? { ...cmd, exit_code: exit, stdout } : cmd));
+      const predicates = evalBranchRules(broken, 7);
+      expect(failedNames(predicates)).toContain("lists_readable");
+      expect(predicates.lists_readable!.inputs).toEqual([reason]);
+    }
+    expect(evalBranchRules(cmds(ids(7)), 7).lists_readable).toMatchObject({ value: true, inputs: [] });
   });
 
   test("a classic protection that exists fails", () => {

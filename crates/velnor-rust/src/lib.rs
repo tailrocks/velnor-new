@@ -101,6 +101,7 @@ mod plan;
 mod plan_budget;
 mod plan_check;
 mod plan_tools;
+mod plan_tools_key;
 mod policy;
 mod private_fetch;
 mod private_lock;

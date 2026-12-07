@@ -70,6 +70,53 @@ function replace(cmds: CommandRecord[], next: CommandRecord): CommandRecord[] {
   return [...cmds.filter((entry) => entry.tag !== next.tag), next];
 }
 
+describe("an unreadable list fails the evaluator with the list named and is never an empty list", () => {
+  const unreadable = (tag: string, raw: string, exit = 0): CommandRecord => cmd(tag, null, { raw, exit });
+
+  test("strict: an unreadable check-runs or workflow-runs list fails lists_readable", () => {
+    for (const [tag, raw, exit, reason] of [
+      ["strict-b.check-runs", '{"message":"x"}', 1, "strict-b.check-runs exited 1"],
+      ["strict-b.runs", "[{}]", 0, "strict-b.runs returned a page without workflow_runs"],
+    ] as const) {
+      const predicates = evalStrict(replace(strictReceipts(), unreadable(tag, raw, exit)));
+      expect(failedNames(predicates)).toContain("lists_readable");
+      expect(predicates.lists_readable!.inputs).toEqual([reason]);
+    }
+  });
+
+  test("strict: an unreadable tip ref list fails lists_readable", () => {
+    const predicates = evalStrict(replace(strictReceipts(), unreadable("strict.tip-a", "{}", 1)));
+    expect(failedNames(predicates)).toContain("lists_readable");
+    expect(predicates.lists_readable!.inputs).toEqual(["strict.tip-a exited 1"]);
+  });
+
+  test("negative control: an unreadable runs, check-runs or jobs list fails lists_readable", () => {
+    for (const [tag, raw, exit, reason] of [
+      ["neg.runs", "[{}]", 0, "neg.runs returned a page without workflow_runs"],
+      ["neg.check-runs", "{}", 1, "neg.check-runs exited 1"],
+      ["neg.jobs-check", '{"message":"not pages"}', 0, "neg.jobs-check did not return a list of pages"],
+      ["neg.jobs-other", "[{}]", 0, "neg.jobs-other returned a page without jobs"],
+    ] as const) {
+      const predicates = evalNegative(replace(negativeReceipts(), unreadable(tag, raw, exit)), sha("d"));
+      expect(failedNames(predicates)).toContain("lists_readable");
+      expect(predicates.lists_readable!.inputs).toEqual([reason]);
+    }
+  });
+
+  test("direct push: an unreadable rule-suite listing fails lists_readable", () => {
+    const predicates = evalDirect(replace(directReceipts(), unreadable("direct.suites-app", '{"message":"x"}', 1)), 4242);
+    expect(failedNames(predicates)).toContain("lists_readable");
+    expect(failedNames(predicates)).toContain("app_rule_suite_pull_request_fail");
+    expect(predicates.lists_readable!.inputs).toEqual(["direct.suites-app exited 1"]);
+  });
+
+  test("every evaluator leaves lists_readable true when every list is readable", () => {
+    expect(evalStrict(strictReceipts()).lists_readable).toMatchObject({ value: true, inputs: [] });
+    expect(evalNegative(negativeReceipts(), sha("d")).lists_readable).toMatchObject({ value: true, inputs: [] });
+    expect(evalDirect(directReceipts(), 4242).lists_readable).toMatchObject({ value: true, inputs: [] });
+  });
+});
+
 describe("strict queue evaluator", () => {
   test("a rebuilt, merged queue passes every predicate and no opening RECORD carries a fetch_ref event", () => {
     const receipts = strictReceipts();
@@ -116,14 +163,14 @@ describe("strict queue evaluator", () => {
     for (const tag of ["strict-a.reviews", "strict-b.reviews"]) {
       for (const [exit, raw] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}'], [0, "not json"]] as const) {
         const broken = replace(strictReceipts(), cmd(tag, null, { exit, raw }));
-        expect(failedNames(evalStrict(broken))).toEqual(["no_person_update"]);
+        expect(failedNames(evalStrict(broken))).toEqual(["no_person_update", "lists_readable"]);
       }
     }
   });
 
   test("an unreadable commits listing fails the no-person-update predicate", () => {
     const broken = replace(strictReceipts(), cmd("strict-a.commits", null, { exit: 1, raw: '{"message":"Forbidden"}' }));
-    expect(failedNames(evalStrict(broken))).toEqual(["no_person_update"]);
+    expect(failedNames(evalStrict(broken))).toEqual(["no_person_update", "lists_readable"]);
   });
 
   test("a pull request that is not merged strands the queue", () => {
@@ -142,12 +189,16 @@ describe("strict queue evaluator", () => {
   });
 });
 
+function dispatchLog(head: string): CommandRecord {
+  return cmd("dispatch.owned-neg.log", null, { raw: `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify({ pullRequestNumber: 12, resultingHead: head })}\n` });
+}
+
 function negativeReceipts(): CommandRecord[] {
   const [HEAD, TIP] = [sha("c"), sha("d")];
   const negRuns = (extra: Json[] = []): Json => [{ workflow_runs: [workflowRun(7, "Tap experiment check", HEAD, "success"), workflowRun(8, "Tap experiment other", HEAD, "success"), ...extra] }];
   return [
-    cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment" } }),
-    cmd("neg.commit-sha", null, { raw: `${HEAD}\n` }),
+    cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment" }, user: { login: "tailrocks-lab-tap-bot[bot]" } }),
+    dispatchLog(HEAD),
     cmd("neg.check-runs", requiredChecks()),
     cmd("neg.runs", negRuns()),
     cmd("neg.jobs-check", [{ jobs: [{ run_id: 7, name: "Formula checks", conclusion: "success", steps: [{ name: "Negative control verifier ran", conclusion: "success" }] }] }]),
@@ -179,24 +230,24 @@ describe("negative-control evaluator", () => {
 
   test("a pull request whose base is not tap-experiment is refused, whatever its head", () => {
     for (const base of ["main", "", "tap-experiment-2"]) {
-      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: base } }));
+      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: base }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
       expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
     }
   });
 
   test("a pull request read without a base is refused", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
   });
 
   test("a pull request head that is not the local commit is refused", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") }, base: { ref: "tap-experiment" } }));
-    expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_local_commit");
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") }, base: { ref: "tap-experiment" }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+    expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_pushed_commit");
   });
 
   test("a missing local commit read is refused", () => {
-    const broken = negativeReceipts().filter((entry) => entry.tag !== "neg.commit-sha");
-    expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_local_commit");
+    const broken = negativeReceipts().filter((entry) => entry.tag !== "dispatch.owned-neg.log");
+    expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_pushed_commit");
   });
 
   test("a pull request that is already clean is not blocked", () => {
@@ -207,7 +258,7 @@ describe("negative-control evaluator", () => {
   test("an unreadable reviews listing means the block cannot be attributed to the code-owner rule", () => {
     for (const [exit, raw] of [[1, '{"message":"Forbidden"}'], [0, '{"message":"Not Found"}']] as const) {
       const broken = replace(negativeReceipts(), cmd("neg.reviews", null, { exit, raw }));
-      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval", "lists_readable"]);
     }
   });
 
@@ -216,15 +267,18 @@ describe("negative-control evaluator", () => {
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_blocked_no_approval"]);
   });
 
-  test("a push that failed leaves no pull request and the creation predicates false", () => {
-    const git = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit"].map((tag) => cmd(tag, null));
-    const receipts = [...git, cmd("neg.push", null, { exit: 128 })];
-    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_git_steps_succeeded", "neg_pull_request_created"]);
+  test("a dispatch run that failed leaves no pull request and the creation predicates false", () => {
+    const receipts = [cmd("dispatch.owned-neg.run", { conclusion: "failure" }), cmd("dispatch.owned-neg.log", null, { raw: "" })];
+    expect(failedNames(evalNegativeCreation(receipts))).toEqual(["neg_dispatch_succeeded", "neg_pull_request_created"]);
   });
 
-  test("a created pull request after six successful git steps passes the creation predicates", () => {
-    const git = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"].map((tag) => cmd(tag, null));
-    expect(failedNames(evalNegativeCreation([...git, cmd("neg.create-pr", { number: 12 })]))).toEqual([]);
+  test("a successful dispatch whose RECORD names the pull request and the pushed commit passes the creation predicates", () => {
+    expect(failedNames(evalNegativeCreation([cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))]))).toEqual([]);
+  });
+
+  test("a negative-control pull request authored by the owner fails neg_author_is_app", () => {
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: "tap-experiment" }, user: { login: "donbeave" } }));
+    expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_author_is_app"]);
   });
 });
 

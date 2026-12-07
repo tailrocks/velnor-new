@@ -12,6 +12,9 @@ use super::fixtures::{
 };
 use super::harness::World;
 
+#[path = "workflow_lookup.rs"]
+mod workflow_lookup;
+
 const FIRST_PHASE_READS: [(&str, usize); 3] = [("m19", 2), ("m20", 2), ("m24", 2)];
 
 fn feed(world: &World, phase: &str, message: u64, offer: serde_json::Value) -> TestResult<()> {
