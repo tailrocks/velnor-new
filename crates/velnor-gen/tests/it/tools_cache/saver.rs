@@ -7,7 +7,7 @@ use velnor_model::{RepoPath, RepoView};
 use crate::events::DENY_MISE;
 use crate::facts::TestResult;
 use crate::generated_check::CHECK;
-use crate::generated_check_source::{FIRST, FROM_SOURCE, locked};
+use crate::generated_check_source::{FIRST, FROM_SOURCE, locked, packages};
 
 pub(crate) const SAVERS: [&str; 3] = ["rust", "policy", "lint-generated-check"];
 const RECORD: &str = "Record anchor";
@@ -162,17 +162,47 @@ fn only_tool_steps_belong_to_the_tree() {
 #[test]
 fn every_tools_saver_builds_the_same_tree() -> TestResult {
     let fixtures = [
-        ("one job", "", None),
-        ("plan shape", "shape = \"lint-test\"\n", None),
-        ("complete profile", "", Some(COMPLETE)),
+        ("one job", "", None, false),
+        ("plan shape", "shape = \"lint-test\"\n", None, false),
+        ("complete profile", "", Some(COMPLETE), false),
         (
             "complete profile in the plan shape",
             "shape = \"lint-test\"\n",
             Some(COMPLETE),
+            false,
         ),
+        ("different root toolchains", "", None, true),
     ];
-    for (label, shape, toolchain) in fixtures {
-        let text = rendered_as(shape, toolchain, DENY_MISE)?;
+    for (label, shape, toolchain, multiple_roots) in fixtures {
+        let config = format!("mbx_shared_store = true\n{shape}{FROM_SOURCE}");
+        let mut repo = if multiple_roots {
+            packages(
+                &config,
+                FIRST,
+                &[
+                    ("Cargo.toml", "velnor-gen"),
+                    ("crates/other/Cargo.toml", "other"),
+                ],
+            )?
+        } else {
+            locked(&config, FIRST)?
+        };
+        with_files(&mut repo, &[("deny.toml", ""), ("mise.toml", DENY_MISE)])?;
+        if multiple_roots {
+            with_files(
+                &mut repo,
+                &[
+                    ("rust-toolchain.toml", "[toolchain]\nchannel = \"1.99.1\"\n"),
+                    (
+                        "crates/other/rust-toolchain.toml",
+                        "[toolchain]\nchannel = \"1.88.0\"\n",
+                    ),
+                ],
+            )?;
+        } else if let Some(toolchain) = toolchain {
+            with_files(&mut repo, &[("rust-toolchain.toml", toolchain)])?;
+        }
+        let text = crate::pipeline::workflow(&repo)?;
         let mut trees = Vec::new();
         for (id, steps) in savers(&text)? {
             let tree = tree(&steps)?;

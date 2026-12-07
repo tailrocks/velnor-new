@@ -237,12 +237,15 @@ impl RootJobs<'_> {
         steps.extend(mirror());
         if cargo {
             steps.extend(
-                rust_additions(self.facts.toolchain.as_ref(), Some(&self.member().root))
-                    .into_iter()
-                    .map(|step| Step {
-                        gate: self.lane.steps(),
-                        ..step
-                    }),
+                rust_additions(
+                    self.facts.toolchain.as_ref(),
+                    self.member().root.manifest.parent(),
+                )
+                .into_iter()
+                .map(|step| Step {
+                    gate: self.lane.steps(),
+                    ..step
+                }),
             );
             steps.push(self.gated(StepKind::Prepare(PrepareLocks::All)));
             if group.is_some_and(TestGroup::restores_cache) {
