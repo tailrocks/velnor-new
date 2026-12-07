@@ -236,3 +236,60 @@ fn mise_action_cancelled_during_the_download_leaves_nothing() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn mise_action_installs_into_the_job_home_when_the_key_directory_has_no_ready_file() -> Result<()> {
+    let world = unfilled()?;
+    world.configure_job_double(&[])?;
+    for name in ["data", "rustup", "cargo"] {
+        std::fs::create_dir_all(world.tools_dir().join(name))?;
+    }
+    world.seal_store()?;
+    let tools = world.store.join("tools");
+    let before = tree(&tools)?;
+    let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+    let ran = world.run_downloading(&job, &double_server()?)?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(ran.has_line(&installed_line(&world)), "{}", ran.stdout);
+    ensure!(
+        world.mise_installs() == vec!["argv=install --locked"],
+        "{:?}",
+        world.mise_calls()
+    );
+    ensure!(world.job_binary().is_file(), "the binary was not installed");
+    ensure!(tree(&tools)? == before, "the job changed the tools store");
+    Ok(())
+}
+
+#[test]
+fn mise_action_fails_the_step_on_an_http_error_and_leaves_nothing() -> Result<()> {
+    for status in [404, 503] {
+        let world = unfilled()?;
+        let server = Server::serve(Reply::Status(status))?;
+        let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+        let ran = world.run_downloading(&job, &server)?;
+        ensure!(
+            ran.stdout
+                .lines()
+                .any(|line| line.starts_with(&format!("mise {VERSION} download failed")))
+                && ran.has_line("step 1 failed")
+                && ran.has_line("job failed"),
+            "{status}: {}",
+            ran.stdout
+        );
+        ensure!(ran.code == Some(1), "{status}: {:?}", ran.code);
+        ensure!(
+            server.requests() == vec![request_line()],
+            "{:?}",
+            server.requests()
+        );
+        ensure!(world.calls().is_empty(), "{:?}", world.mise_calls());
+        ensure!(!world.job_binary().exists(), "the binary was installed");
+        ensure!(
+            world.job_home_leftovers().is_empty(),
+            "{status}: {:?}",
+            world.job_home_leftovers()
+        );
+    }
+    Ok(())
+}

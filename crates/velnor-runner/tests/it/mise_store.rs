@@ -143,6 +143,9 @@ impl World {
             return Ok(());
         }
         std::fs::create_dir_all(self.tools_dir()).context("create the key directory")?;
+        if self.ready_file().symlink_metadata().is_ok() {
+            return Ok(());
+        }
         std::fs::write(self.ready_file(), "").context("write .ready")
     }
 

@@ -13,7 +13,7 @@ use crate::mise_world::{
 };
 
 #[test]
-fn mise_action_runs_in_the_ready_store_without_installing() -> Result<()> {
+fn mise_action_calls_mise_with_the_environment_of_a_ready_store_run() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace(true)?;
@@ -28,7 +28,6 @@ fn mise_action_runs_in_the_ready_store_without_installing() -> Result<()> {
         calls.first().map(|call| call.argv.as_str()),
         Some("config ls --json")
     );
-    assert_eq!(world.mise_installs(), Vec::<String>::new());
     for call in &calls {
         let root = call.root();
         assert_eq!(

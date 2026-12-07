@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 pub(crate) enum Reply {
     Body(Vec<u8>),
     Stall { announced: usize, partial: Vec<u8> },
+    Status(u16),
 }
 
 pub(crate) struct Server {
@@ -45,6 +46,10 @@ fn answer(mut stream: TcpStream, reply: &Reply) {
                 .write_all(head.as_bytes())
                 .and_then(|()| stream.write_all(body))
         }
+        Reply::Status(code) => stream.write_all(
+            format!("HTTP/1.1 {code} Status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        ),
         Reply::Stall { announced, partial } => {
             let head = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {announced}\r\nConnection: close\r\n\r\n"

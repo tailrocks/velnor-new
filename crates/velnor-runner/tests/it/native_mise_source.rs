@@ -22,10 +22,12 @@ fn ready_line(world: &World) -> String {
 fn mise_action_on_a_ready_store_runs_no_install_and_exports_no_cargo_home() -> Result<()> {
     let world = prepared()?;
     world.configure_double(&[("CARGO_HOME_FROM_ENV", "1")])?;
+    let server = Server::serve(Reply::Body(Vec::new()))?;
     let job = world.with_final_script(&job_fixture("mise_action_ok"), CARGO_HOME_SCRIPT)?;
-    let ran = world.run(&job, &[])?;
+    let ran = world.run(&job, &[(BASE_URL, &server.base())])?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
     ensure!(world.mise_installs().is_empty(), "{:?}", world.mise_calls());
+    ensure!(server.requests().is_empty(), "{:?}", server.requests());
     ensure!(ran.has_line("cargo_home=unset"), "{}", ran.stdout);
     ensure!(ran.has_line(&ready_line(&world)), "{}", ran.stdout);
     Ok(())
@@ -93,5 +95,23 @@ fn mise_action_refuses_a_committed_rust_toolchain_symlink() -> Result<()> {
         "mise policy: rust-toolchain.toml is missing from the trusted commit or is not a regular file",
     );
     ensure!(world.mise_calls().is_empty(), "{:?}", world.mise_calls());
+    Ok(())
+}
+
+#[test]
+fn mise_action_counts_a_ready_file_with_any_content_as_ready() -> Result<()> {
+    let world = prepared()?;
+    world.unseal_store()?;
+    std::fs::create_dir_all(world.tools_dir())?;
+    std::fs::write(world.ready_file(), b"{ not json\0\xff arbitrary\n")?;
+    let server = Server::serve(Reply::Body(Vec::new()))?;
+    let ran = world.run(
+        &job_fixture("mise_action_ok"),
+        &[(BASE_URL, &server.base())],
+    )?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(ran.has_line(&ready_line(&world)), "{}", ran.stdout);
+    ensure!(world.mise_installs().is_empty(), "{:?}", world.mise_calls());
+    ensure!(server.requests().is_empty(), "{:?}", server.requests());
     Ok(())
 }
