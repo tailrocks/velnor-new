@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CacheKey, HelperRelease, MiseBinary, RepoFacts, RepoPath, RepoView, Route, Routing,
+    CacheKey, HelperRelease, Job, MiseBinary, RepoFacts, RepoPath, RepoView, Route, Routing,
     RunnerLabel, StepKind, WORKFLOW_PATH, WorkflowPlan,
 };
 use velnor_render::{MAX_WORKFLOW_BYTES, Rule, RuleViolation, render_with_mise};
@@ -35,21 +35,31 @@ fn prepared(
     Ok(plan)
 }
 
+fn api_name(job: &Job) -> String {
+    job.name.clone().unwrap_or_else(|| job.id.to_string())
+}
+
 fn check_recipient_names(plan: &WorkflowPlan) -> Result<(), GenerateError> {
     let Some(producer) = plan.jobs.iter().find_map(|job| job.producer.as_ref()) else {
         return Ok(());
     };
-    let names = producer
+    for recipient in producer
         .recipients
         .iter()
         .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
-        .map(|job| job.name.clone().unwrap_or_else(|| job.id.to_string()));
-    match velnor_model::first_duplicate(names) {
-        Some(name) => Err(GenerateError::PrivateSources(
-            PrivateSourcesRefusal::DuplicateJobName(name),
-        )),
-        None => Ok(()),
+    {
+        let name = api_name(recipient);
+        if plan
+            .jobs
+            .iter()
+            .any(|other| other.id != recipient.id && api_name(other).eq_ignore_ascii_case(&name))
+        {
+            return Err(GenerateError::PrivateSources(
+                PrivateSourcesRefusal::DuplicateJobName(name),
+            ));
+        }
     }
+    Ok(())
 }
 
 pub(crate) fn plan_and_render(

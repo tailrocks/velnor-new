@@ -357,3 +357,21 @@ fn the_recipient_list_calls_no_status_function() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_lint_named_like_a_compiling_job_is_refused() -> TestResult {
+    let config = format!("{HANDOFF_SECTION}[[lint]]\nkind = 'mise-task'\ntask = 'check'\nname = 'rust'\n");
+    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.125")?;
+    let mise = velnor_model::RepoPath::new("mise.toml")?;
+    let mut text = repo.files.get(&mise).cloned().ok_or("no mise.toml")?;
+    text.extend_from_slice(b"\n[tasks.check]\nrun = 'true'\n");
+    repo.files.insert(mise, text);
+    let error = workflow(&repo).err().ok_or("accepted")?;
+    assert_eq!(
+        *error
+            .downcast::<GenerateError>()
+            .map_err(|_| "not a generate error")?,
+        GenerateError::PrivateSources(PrivateSourcesRefusal::DuplicateJobName("rust".to_owned()))
+    );
+    Ok(())
+}
