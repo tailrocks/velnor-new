@@ -54,3 +54,43 @@ fn a_nested_directory_without_target_root_markers_is_still_audited() {
         "{output:?}"
     );
 }
+
+#[test]
+fn planted_markers_in_the_audited_profile_dir_do_not_exempt_its_output() {
+    let repo = workspace_below_the_root();
+    own_units(&repo, "rust/target/debug", &[]);
+    unit(&repo, "rust/target/debug/CACHEDIR.TAG", "");
+    unit(&repo, "rust/target/debug/.rustc_info.json", "{}");
+    unit(
+        &repo,
+        "rust/target/debug/deps/trybuild000-f00000000000000d.d",
+        "out.d: source.rs\n",
+    );
+
+    let output = audit(&repo, &["--write"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(UNMATCHED),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn planted_markers_in_a_deps_dir_do_not_exempt_it() {
+    let repo = workspace_below_the_root();
+    own_units(&repo, "rust/target/debug", &[]);
+    unit(&repo, "rust/target/debug/deps/CACHEDIR.TAG", "");
+    unit(&repo, "rust/target/debug/deps/.rustc_info.json", "{}");
+    unit(
+        &repo,
+        "rust/target/debug/deps/trybuild000-f00000000000000d.d",
+        "out.d: source.rs\n",
+    );
+
+    let output = audit(&repo, &["--write"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains(UNMATCHED),
+        "{output:?}"
+    );
+}

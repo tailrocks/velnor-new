@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +14,7 @@ use crate::error::CiError;
 
 mod build_dir;
 mod built;
+mod foreign;
 mod fill;
 #[cfg(test)]
 mod layout_tests;
@@ -122,13 +124,21 @@ struct Scanned {
 fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiError> {
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
+    let mut output_directories = BTreeSet::new();
+    let mut candidates = Vec::new();
+    let mut profile_evidence = BTreeSet::new();
+    let mut build_packages = BTreeSet::new();
     let mut pending = vec![(target.to_path_buf(), 0)];
     let mut directories = 1;
-    let mut built = false;
     while let Some((directory, depth)) = pending.pop() {
-        if foreign_target_root(&directory, depth)? {
-            found.push((UnitFile::ForeignTargetRoot, directory));
-            continue;
+        if let Some(profile) = foreign::profile_evidence(target, &directory, true) {
+            profile_evidence.insert(profile);
+        }
+        if depth > 0 && foreign::markers(&directory)? {
+            candidates.push(directory.clone());
+            if !foreign::may_be_audited(target, &directory) {
+                continue;
+            }
         }
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -148,6 +158,18 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
             let kind = entry
                 .file_type()
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
+            if let Some(profile) = foreign::profile_evidence(target, &path, kind.is_dir()) {
+                profile_evidence.insert(profile);
+            }
+            if kind.is_dir()
+                && foreign::build_package(target, &directory)
+                && entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(crate::cache_prune::is_hash)
+            {
+                build_packages.insert(directory.clone());
+            }
             if kind.is_dir() && skip == Some(path.as_path()) {
                 continue;
             }
@@ -175,7 +197,7 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
             {
                 found.push((unit, path));
             } else if kind.is_file() && built::output(&entry.file_name()) {
-                built = true;
+                output_directories.insert(directory.clone());
                 if built::artifact(&entry.file_name())
                     && !built::generated(&path)
                     && *places_outputs
@@ -186,29 +208,42 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
             }
         }
     }
-    Ok(Scanned {
+    Ok(finish_scan(
+        target,
+        candidates,
+        found,
+        artifacts,
+        output_directories,
+        profile_evidence,
+        build_packages,
+    ))
+}
+
+fn finish_scan(
+    target: &Path,
+    candidates: Vec<PathBuf>,
+    mut found: Vec<(UnitFile, PathBuf)>,
+    mut artifacts: Vec<PathBuf>,
+    output_directories: BTreeSet<PathBuf>,
+    profile_evidence: BTreeSet<PathBuf>,
+    build_packages: BTreeSet<PathBuf>,
+) -> Scanned {
+    let foreign = foreign::roots(target, candidates, &found, profile_evidence, build_packages);
+    found.retain(|(_, path)| !foreign.iter().any(|root| path.starts_with(root)));
+    artifacts.retain(|path| !foreign.iter().any(|root| path.starts_with(root)));
+    let built = output_directories
+        .iter()
+        .any(|directory| !foreign.iter().any(|root| directory.starts_with(root)));
+    found.extend(
+        foreign
+            .into_iter()
+            .map(|path| (UnitFile::ForeignTargetRoot, path)),
+    );
+    Scanned {
         found,
         built,
         artifacts,
-    })
-}
-
-fn foreign_target_root(directory: &Path, depth: usize) -> Result<bool, CiError> {
-    if depth == 0 {
-        return Ok(false);
     }
-    for marker in ["CACHEDIR.TAG", ".rustc_info.json"] {
-        let path = directory.join(marker);
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.is_file() => {}
-            Ok(_) => return Ok(false),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => {
-                return Err(CiError::new(format!("cannot read {}: {error}", path.display())));
-            }
-        }
-    }
-    Ok(true)
 }
 
 fn directory_limit_exceeded(path: &Path, limit: usize) -> CiError {
