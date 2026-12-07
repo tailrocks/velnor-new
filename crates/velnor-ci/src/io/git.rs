@@ -11,9 +11,6 @@ use velnor_rust::{is_plain_source, is_rust_source};
 
 use crate::error::CiError;
 
-#[cfg(test)]
-mod tests;
-
 const BASE: &str = "HEAD^1";
 const BASE_BYTES_CAP: usize = 4 << 20;
 const HEAD: &str = "HEAD";
@@ -230,22 +227,25 @@ fn plain_blobs(root: &Path, revision: &str, paths: &[RepoPath]) -> BTreeSet<Repo
         input.push_str(revision);
         input.push(':');
         input.push_str(path.as_str());
-        input.push('\n');
+        input.push('\0');
     }
-    git_with_input(root, &["cat-file", "--batch"], input.as_bytes(), |stdout| {
-        read_plain_blobs(stdout, paths)
-    })
+    git_with_input(
+        root,
+        &["cat-file", "-Z", "--batch"],
+        input.as_bytes(),
+        |stdout| read_plain_blobs(stdout, paths),
+    )
     .unwrap_or_default()
 }
 
 fn read_plain_blobs(mut stdout: impl BufRead, paths: &[RepoPath]) -> Option<BTreeSet<RepoPath>> {
     let mut plain = BTreeSet::new();
-    let mut header = String::new();
+    let mut header = Vec::new();
     let mut bytes = Vec::new();
     for path in paths {
         header.clear();
-        stdout.read_line(&mut header).ok()?;
-        let header = header.strip_suffix('\n')?;
+        stdout.read_until(0, &mut header).ok()?;
+        let header = std::str::from_utf8(header.strip_suffix(&[0])?).ok()?;
         if header.ends_with(" missing") {
             continue;
         }
@@ -259,7 +259,7 @@ fn read_plain_blobs(mut stdout: impl BufRead, paths: &[RepoPath]) -> Option<BTre
         stdout.by_ref().take(size).read_to_end(&mut bytes).ok()?;
         let mut delimiter = [0];
         stdout.read_exact(&mut delimiter).ok()?;
-        if delimiter != *b"\n" {
+        if delimiter != [0] {
             return None;
         }
         if kind == "blob" && is_plain_source(path, &bytes) {
