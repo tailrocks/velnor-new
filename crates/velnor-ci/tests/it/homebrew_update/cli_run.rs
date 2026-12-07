@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::Path;
 
+use velnor_ci::homebrew_verify::{HomebrewVerifyError, check_case_collisions};
+
 use super::cli_server::{
     GH_VERSION, Routes, Run, Server, TOKEN, add_raw, add_recorded_taskrock_files, add_world,
     contents, exists, start, text,
@@ -194,11 +196,59 @@ fn cli_a_refused_invocation_makes_no_request_and_creates_nothing() {
         tweak(&mut command, &server);
         let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(output.status.code(), Some(1), "{case}: {}", text(&output));
-        assert!(server.requests().is_empty(), "{case}");
+        assert_eq!(server.requests(), Vec::<String>::new(), "{case}");
         assert!(!exists(&run.candidate), "{case}");
         assert_nothing_in(&run.checkout.join("Formula"));
-        assert!(run.shim_calls().is_empty(), "{case}");
+        assert_eq!(run.shim_calls(), Vec::new(), "{case}");
     }
+}
+
+#[test]
+fn cli_case_collisions_are_refused_before_requests_or_writes() -> std::io::Result<()> {
+    let (run, server, _) = setup("case-collision");
+    let probe = run.root().join("case-sensitivity-probe");
+    fs::create_dir(&probe)?;
+    fs::write(probe.join("a"), "")?;
+    let case_sensitive = !probe.join("A").exists();
+    fs::remove_dir_all(&probe)?;
+
+    let colliding_paths = ["Formula/taskrock.rb", "formula/taskrock.rb"];
+    if !case_sensitive {
+        assert!(matches!(
+            check_case_collisions(colliding_paths),
+            Err(HomebrewVerifyError::CaseCollision { .. })
+        ));
+        return Ok(());
+    }
+
+    fs::create_dir(run.checkout.join("formula"))?;
+    fs::write(run.checkout.join("Formula/taskrock.rb"), "first")?;
+    fs::write(run.checkout.join("formula/taskrock.rb"), "second")?;
+    let candidate = run.candidate.to_string_lossy().into_owned();
+    let output = run
+        .command(
+            &server,
+            &[
+                "--candidate-dir",
+                &candidate,
+                "--formula",
+                "taskrock",
+                "--tag",
+                "v0.4.1",
+            ],
+        )
+        .output()?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        text(&output).contains("differ only in case"),
+        "{}",
+        text(&output)
+    );
+    assert_eq!(server.requests(), Vec::<String>::new());
+    assert!(!exists(&run.candidate));
+    assert_eq!(run.outputs(), "");
+    assert_eq!(run.shim_calls(), Vec::new());
+    Ok(())
 }
 
 #[test]
@@ -344,7 +394,7 @@ fn cli_a_formula_or_config_directory_that_is_a_symbolic_link_is_refused_before_a
         std::os::unix::fs::symlink(&outside, &inside).unwrap_or_else(|e| unreachable!("{e}"));
         let output = run.go_to_candidate(&server, &[]);
         assert_eq!(output.status.code(), Some(1), "{linked}: {}", text(&output));
-        assert!(server.requests().is_empty(), "{linked}");
+        assert_eq!(server.requests(), Vec::<String>::new(), "{linked}");
         assert!(!exists(&run.candidate), "{linked}");
     }
 }
