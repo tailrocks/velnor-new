@@ -4,10 +4,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    DenyChecks, DenyLane, HOMEBREW_CONFIG_PATH, InputOwner, JOB_AUTHORITY_CONFIG_PATH,
-    MISE_VERSION_PATH, PackageName, PolicyTools, RELEASE_CONFIG_PATH, RELEASE_PLZ_FILE, RepoFacts,
-    RepoPath, RepoView, RepositoryIdentity, RootSlug, RustCiConfig, RustRoot, ToolPins,
-    WORKFLOWS_CONFIG_PATH,
+    CompileInputs, DenyChecks, DenyLane, HelperRelease, HOMEBREW_CONFIG_PATH, InputOwner,
+    JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, PackageName, PolicyTools, RELEASE_CONFIG_PATH,
+    RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, RepositoryIdentity, RootSlug, RustCiConfig,
+    RustRoot, ToolPins, WORKFLOWS_CONFIG_PATH,
 };
 
 use crate::config::{CONFIG_PATH, excluded, parse};
@@ -215,8 +215,8 @@ fn validate_detect_configuration(
     view: &RepoView,
     config: &RustCiConfig,
     rust_roots: &[RustRoot],
-    compile_inputs: &BTreeMap<RepoPath, BTreeSet<PackageName>>,
-    helper: Option<&crate::lock::HelperRelease>,
+    compile_inputs: &CompileInputs,
+    helper: Option<&HelperRelease>,
 ) -> Result<(), DetectError> {
     let named = config.inputs.iter().flat_map(|input| &input.packages);
     if let Some(package) = unknown_package(rust_roots, named) {

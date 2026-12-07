@@ -170,7 +170,10 @@ fn nested_patch_repo(name: &str) -> Repo {
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &helper),
-        (".velnor/rust-ci.toml", "exclude = [\"vendor/patch/Cargo.toml\"]\n"),
+        (
+            ".velnor/rust-ci.toml",
+            "exclude = [\"vendor/patch/Cargo.toml\"]\nnon_inputs = [\"vendor/patch/notes/**\"]\n",
+        ),
         (
             "Cargo.toml",
             "[workspace]\nmembers = [\"app\"]\nexclude = [\"vendor/patch\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatch-lib = { path = \"vendor/patch\" }\n",
@@ -278,6 +281,32 @@ fn patch_seeding_preserves_ownership_for_a_nested_root() {
         !output.contains("vendor/patch/tools/Cargo.toml: none\n"),
         "{output}"
     );
+}
+
+#[test]
+fn non_input_patch_paths_do_not_seed_consumers_but_patch_sources_still_do() {
+    let repo = nested_patch_repo("non-input-patch");
+    repo.write("vendor/patch/notes/README.md", "ignored\n");
+    let ignored = stale_plan_command(&repo)
+        .args([
+            "plan",
+            "--explain",
+            "--changed",
+            "vendor/patch/notes/README.md",
+        ])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(ignored.status.success(), "{ignored:?}");
+    assert_eq!(
+        selected(&ignored),
+        "Cargo.toml: none\nvendor/patch/tools/Cargo.toml: none\n"
+    );
+    let source = stale_plan_command(&repo)
+        .args(["plan", "--explain", "--changed", "vendor/patch/src/lib.rs"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(source.status.success(), "{source:?}");
+    assert!(selected(&source).contains("  app "), "{}", selected(&source));
 }
 
 #[test]

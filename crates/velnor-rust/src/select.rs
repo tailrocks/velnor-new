@@ -224,7 +224,14 @@ impl<'a> Graph<'a> {
             &SelectionReason::UnresolvedInclude,
             walk,
         );
-        self.place_patch(path, walk);
+        if !self
+            .config
+            .non_inputs
+            .iter()
+            .any(|glob| rule_matches(glob, path))
+        {
+            self.place_patch(path, walk);
+        }
         if self.place_lock(path, walk) {
             return;
         }
