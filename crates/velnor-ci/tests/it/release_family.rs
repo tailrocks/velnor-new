@@ -101,6 +101,30 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 }
 
 #[test]
+fn family_tag_requires_a_pushed_tag_before_creating_a_family_release() -> Result<(), CiError> {
+    let fake = Fake::default();
+    let tag = tag_of("v{{ version }}", "0.1.80")?;
+
+    assert!(require_pushed(&tag, "v0.1.79").is_err());
+    assert!(
+        fake.posts
+            .lock()
+            .map_err(|e| CiError::new(e.to_string()))?
+            .is_empty()
+    );
+
+    require_pushed(&tag, "v0.1.80")?;
+    assert_eq!(
+        run(&fake)?,
+        Family::Build {
+            tag: "v0.1.80".to_owned(),
+            commit: VERIFIED.to_owned(),
+        }
+    );
+    Ok(())
+}
+
+#[test]
 fn a_tag_on_another_commit_is_refused_before_anything_is_created() {
     let fake = Fake {
         tag_on: Mutex::new(Some(EARLIER.to_owned())),
