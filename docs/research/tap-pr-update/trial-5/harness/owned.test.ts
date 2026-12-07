@@ -113,15 +113,15 @@ describe("owned measurement through the real orchestration, with only the I/O fa
     const { result, merges, predicates } = await measure({ negative: { prHead: OTHER } });
     expect(merges).toEqual([]);
     expect(result.status).toBe("fail");
-    expect(predicates.neg_head_is_local_commit!.value).toBe(false);
+    expect(predicates.neg_head_is_pushed_commit!.value).toBe(false);
     expect(predicates.measurement_complete!.inputs).toEqual(["the negative control did not reach its administrator merge"]);
   });
 
   test("a negative control whose push failed creates no pull request and fails the measurement", async () => {
-    const { result, lab, predicates } = await measure({ negative: { pushExit: 128 } });
+    const { result, lab, predicates } = await measure({ negative: { runConclusion: "failure" } });
     expect(lab.calls.filter((call) => call.kind === "api" && call.method === "POST" && /\/pulls$/.test(call.endpoint))).toEqual([]);
     expect(result.status).toBe("fail");
-    expect(predicates.neg_git_steps_succeeded!.value).toBe(false);
+    expect(predicates.neg_dispatch_succeeded!.value).toBe(false);
   });
 
   test("a first dispatch that the API rejects fails without any approval", async () => {

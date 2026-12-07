@@ -1,6 +1,6 @@
-import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, listed, listsReadable, pred, readKeyed, readList, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
+import { APP_LOGIN, J, bothWorkflows, checkRun, gqlPull, latest, listed, listsReadable, parseRecord, pred, readKeyed, readList, recordOf, requiredCompleted, requiredGreen, runsFor, src, time, workflowsGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { BOT_EMAIL, arr, isSha, now, obj, str } from "./lib.ts";
+import { BOT_EMAIL, BOT_LOGIN, arr, isSha, now, obj, str } from "./lib.ts";
 import type { CommandRecord, Obj } from "./lib.ts";
 
 const TIP_REF = "refs/heads/tap-experiment";
@@ -81,15 +81,19 @@ export function evalStrict(cmds: CommandRecord[]): Predicates {
   return out;
 }
 
-export const NEG_GIT_TAGS = ["neg.fetch", "neg.checkout", "neg.add", "neg.commit", "neg.commit-sha", "neg.push"];
+export const NEG_LABEL = "owned-neg";
+
+function negRecord(cmds: CommandRecord[]): Obj | null {
+  return parseRecord(str(latest(cmds, `dispatch.${NEG_LABEL}.log`)?.stdout));
+}
 
 export function evalNegativeCreation(cmds: CommandRecord[]): Predicates {
   const at = now();
-  const created = obj(J(cmds, "neg.create-pr"));
-  const steps = NEG_GIT_TAGS.map((tag) => latest(cmds, tag));
+  const rec = negRecord(cmds);
+  const run = obj(J(cmds, `dispatch.${NEG_LABEL}.run`));
   const out: Predicates = {};
-  out.neg_git_steps_succeeded = pred("the negative-control fetch, checkout, add, commit and push each exited zero", src(cmds, ...NEG_GIT_TAGS), steps.every((step) => step !== undefined && step.exit_code === 0), at);
-  out.neg_pull_request_created = pred("the negative-control pull request was created after the push succeeded", src(cmds, "neg.create-pr"), latest(cmds, "neg.create-pr")?.exit_code === 0 && Number.isInteger(created.number), at);
+  out.neg_dispatch_succeeded = pred("the negative-control dispatch run concluded success and its RECORD names the pushed commit", src(cmds, `dispatch.${NEG_LABEL}.run`, `dispatch.${NEG_LABEL}.log`), run.conclusion === "success" && isSha(rec?.resultingHead), at);
+  out.neg_pull_request_created = pred("the negative-control RECORD names the created pull request", src(cmds, `dispatch.${NEG_LABEL}.log`), Number.isInteger(rec?.pullRequestNumber), at);
   return out;
 }
 
@@ -120,9 +124,10 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.neg_required_checks_success = pred("Formula checks and Other required (app 15368) and DCO (app 974774) each succeeded on the head, each Actions check matched to the latest workflow run of its workflow on that head through the check-suite association", src(cmds, "neg.check-runs", "neg.runs"), green.success, at);
   out.neg_no_newer_pending_or_failed = pred("every pull_request workflow run of both required workflows on that head is completed and succeeded, so no newer run is pending, cancelled or failed", src(cmds, "neg.runs"), checkRuns.length >= 1 && otherRuns.length >= 1 && [...checkRuns, ...otherRuns].every((run) => run.status === "completed" && run.conclusion === "success"), at);
   out.neg_blocked_no_approval = pred("before the admin merge the timeline read has headRefOid equal to the observed head, state OPEN and mergeStateStatus BLOCKED, and the reviews API lists no APPROVED review", src(cmds, "neg.graphql", "neg.reviews"), isSha(head) && gql.mergeStateStatus === "BLOCKED" && gql.state === "OPEN" && gql.headRefOid === head && reviews.ok && !reviews.value.some((review) => review.state === "APPROVED"), at);
-  const localCommit = str(latest(cmds, "neg.commit-sha")?.stdout).trim();
+  const pushedCommit = str(negRecord(cmds)?.resultingHead);
+  out.neg_author_is_app = pred("the pull request read just before the admin merge was opened by the non-owner App identity, so the code-owner rule applies to it", src(cmds, "neg.pr"), obj(pr.user).login === BOT_LOGIN, at);
   out.neg_base_is_tap_experiment = pred("the pull request read just before the admin merge has base.ref tap-experiment", src(cmds, "neg.pr"), obj(pr.base).ref === "tap-experiment", at);
-  out.neg_head_is_local_commit = pred("the pull request head read just before the admin merge equals the commit that git rev-parse reported for the local negative-control commit", src(cmds, "neg.commit-sha", "neg.pr"), isSha(localCommit) && head === localCommit, at);
+  out.neg_head_is_pushed_commit = pred("the pull request head read just before the admin merge equals the commit that the dispatch RECORD reported as pushed", src(cmds, `dispatch.${NEG_LABEL}.log`, "neg.pr"), isSha(pushedCommit) && head === pushedCommit, at);
   out.neg_based_on_tip = pred("the negative-control head has one parent, the tap-experiment tip", src(cmds, "neg.head-commit"), isSha(baseTip) && headCommit.sha === head && parentOf(headCommit) === baseTip, at);
   out.neg_admin_merged = pred("the owner's admin squash merge with --match-head-commit merged the pull request on the observed head", src(cmds, "neg.admin-merge", "neg.after-merge.pr"), latest(cmds, "neg.admin-merge")?.exit_code === 0 && merged.merged === true && obj(merged.head).sha === head, at);
   out.lists_readable = listsReadable(unreadable, at);

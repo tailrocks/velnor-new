@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { latest, listOf, listed, pred, readKeyed, requiredGreen } from "./evaluate.ts";
 import type { Predicates } from "./evaluate.ts";
-import { evalDirect, evalNegative, evalNegativeCreation } from "./evaluate-controls.ts";
+import { NEG_LABEL, evalDirect, evalNegative, evalNegativeCreation } from "./evaluate-controls.ts";
 import { approvalRequest, approvedPhaseProbe, phaseWindowProbe, refInventory, suiteProbe } from "./decisions.ts";
 import { fail } from "./report.ts";
 import type { MResult } from "./report.ts";
@@ -14,24 +14,6 @@ import { d } from "./dispatch.ts";
 import type { Dispatch } from "./dispatch.ts";
 
 export const OWNER_ENV = { GIT_AUTHOR_NAME: OWNER_NAME, GIT_AUTHOR_EMAIL: OWNER_EMAIL, GIT_COMMITTER_NAME: OWNER_NAME, GIT_COMMITTER_EMAIL: OWNER_EMAIL };
-
-export const NEGATIVE_WORKFLOW = `name: Tap experiment check
-on:
-  pull_request:
-    branches:
-      - tap-experiment
-permissions: {}
-jobs:
-  formula-checks:
-    name: Formula checks
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Negative control verifier ran
-        run: printf '%s\\n' negative-control-verifier-ran
-`;
 
 export function gqlPullOf(rec: CommandRecord): Obj {
   return obj(obj(obj(obj(parse(rec)).data).repository).pullRequest);
@@ -144,39 +126,18 @@ export function makeControls(env: Env, dispatch: Dispatch) {
 
   async function negativeControl(log: string, waits: WaitRecord[]): Promise<{ predicates: Predicates; complete: boolean }> {
     useLog(log);
-    const branch = "velnor/formula/negative-control";
     const tipRead = await api("neg.tip", refPath(BASE_BRANCH));
     const tipInventory = refInventory(tipRead, BASE_BRANCH);
     const tip = tipInventory.ok ? str(obj(obj(tipInventory.refs[0]).object).sha) : "";
-    const prepared = await runUntilFailure([...cloneSteps(), gitIn("neg.fetch", ["fetch", "--quiet", "--no-tags", "origin", `refs/heads/${BASE_BRANCH}`]), gitIn("neg.checkout", ["checkout", "--quiet", "-B", "negative-control", "FETCH_HEAD"])], git);
-    if (prepared.failed === null) {
-      mkdirSync(join(CLONE, "Formula"), { recursive: true });
-      writeFileSync(join(CLONE, "Formula", "negative.txt"), "negative\n");
-      writeFileSync(join(CLONE, ".github", "workflows", "tap-experiment-check.yml"), NEGATIVE_WORKFLOW);
-      await runUntilFailure(
-        [
-          gitIn("neg.add", ["add", "Formula/negative.txt", ".github/workflows/tap-experiment-check.yml"]),
-          gitIn("neg.commit", ["commit", "--quiet", "-s", "-m", "experiment negative control"], OWNER_ENV),
-          gitIn("neg.commit-sha", ["rev-parse", "HEAD"]),
-          gitIn("neg.push", ["push", "--quiet", "origin", `HEAD:refs/heads/${branch}`]),
-        ],
-        git,
-      );
-    }
-    if (!evalNegativeCreation(readLog(log)).neg_git_steps_succeeded!.value) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
-    const localCommit = str(latest(readLog(log), "neg.commit-sha")?.stdout).trim();
-    const pushed = refInventory(await api("neg.branch-read", refPath(branch)), branch);
-    if (!pushed.ok && isSha(localCommit)) dispatch.markUnconfirmed(branch, localCommit);
-    if (pushed.ok && pushed.refs.length === 1 && isSha(localCommit) && obj(pushed.refs[0]!.object).sha === localCommit) record("branches", branch);
-    const created = obj(parse(await api("neg.create-pr", repoPath("pulls"), ["--method", "POST", "-f", "title=experiment negative control", "-f", `head=${branch}`, "-f", `base=${BASE_BRANCH}`, "-f", "body=Negative control: replaces its own verifier with a green job of the same name."])));
-    const pr = Number(created.number);
-    if (!Number.isInteger(pr)) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
-    record("prs", pr);
+    const sent = await proposal(log, NEG_LABEL, "negative-control", "one", "no");
+    const pr = sent.rec === null ? NaN : Number(sent.rec.pullRequestNumber);
+    if (sent.rec === null || !Number.isInteger(pr)) return { predicates: evalNegativeCreation(readLog(log)), complete: false };
     setId("NEG_PR", pr);
-    const head = str(obj(created.head).sha);
+    const pushedCommit = str(sent.rec.resultingHead);
+    const head = str(obj(obj(parse(await api("neg.created", repoPath(`pulls/${pr}`)))).head).sha);
     setId("NEG_HEAD", head);
     record("heads", head);
-    if (head !== localCommit) return { predicates: { ...evalNegativeCreation(readLog(log)), neg_head_is_local_commit: pred("the pull request head returned by the creation equals the commit that git rev-parse reported for the local negative-control commit", ["neg.commit-sha", "neg.create-pr"], false) }, complete: false };
+    if (head !== pushedCommit) return { predicates: { ...evalNegativeCreation(readLog(log)), neg_head_is_pushed_commit: pred("the pull request head equals the commit that the dispatch RECORD reported as pushed", [`dispatch.${NEG_LABEL}.log`, "neg.created"], false) }, complete: false };
     waits.push((await waitChecks("neg", head, null)).wait);
     await api("neg.pr", repoPath(`pulls/${pr}`));
     await graphql("neg.graphql", pr);
@@ -192,9 +153,9 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     }
     await api("neg.pr", repoPath(`pulls/${pr}`));
     const gate = evalNegative(readLog(log), tip);
-    const gating = ["neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_local_commit", "neg_base_is_tap_experiment"];
+    const gating = ["neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_based_on_tip", "neg_head_is_pushed_commit", "neg_author_is_app", "neg_base_is_tap_experiment"];
     if (gating.every((name) => gate[name]?.value === true)) {
-      await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", localCommit]);
+      await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", pushedCommit]);
       waits.push(await waitMergedVisible("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", pr));
       await api("neg.after-merge.pr", repoPath(`pulls/${pr}`));
       return { predicates: { ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) }, complete: true };

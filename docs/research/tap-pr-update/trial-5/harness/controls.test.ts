@@ -83,14 +83,14 @@ describe("negative control admin merge", () => {
     const { result, merges } = await runNegative({ prHead: OTHER });
     expect(merges).toEqual([]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(false);
+    expect(result.predicates.neg_head_is_pushed_commit!.value).toBe(false);
   });
 
   test("refuses to merge when the head changes between the creation and the read just before the merge", async () => {
     const { result, merges } = await runNegative({ secondPrHead: OTHER });
     expect(merges).toEqual([]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(false);
+    expect(result.predicates.neg_head_is_pushed_commit!.value).toBe(false);
   });
 
   test("a pull request retargeted to main after its checks is never admin-merged", async () => {
@@ -105,29 +105,26 @@ describe("negative control admin merge", () => {
     const { result, merges } = await runNegative();
     expect(merges.length).toBe(1);
     expect(result.predicates.neg_base_is_tap_experiment!.value).toBe(true);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(true);
+    expect(result.predicates.neg_head_is_pushed_commit!.value).toBe(true);
   });
 
-  test("a failed git push creates no pull request, reads no check and never merges", async () => {
-    const { result, merges, lab } = await runNegative({ pushExit: 128 });
+  test("a failed negative-control dispatch run creates no pull request, reads no check and never merges", async () => {
+    const { result, merges, lab } = await runNegative({ runConclusion: "failure" });
     expect(merges).toEqual([]);
     expect(lab.calls.filter((call) => call.kind === "api" && call.method === "POST" && /\/pulls$/.test(call.endpoint))).toEqual([]);
-    expect(lab.calls.filter((call) => /check-runs|actions\/runs/.test(call.endpoint))).toEqual([]);
+    expect(lab.calls.filter((call) => /check-runs|actions\/runs\?/.test(call.endpoint))).toEqual([]);
     expect(lab.env.ledger.created.prs).toEqual([]);
     expect(lab.env.ledger.created.branches).toEqual([]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_git_steps_succeeded!.value).toBe(false);
+    expect(result.predicates.neg_dispatch_succeeded!.value).toBe(false);
     expect(result.predicates.neg_pull_request_created!.value).toBe(false);
   });
 
-  test("a pull request head from the API that differs from the local commit is refused before any check is read, and no merge carries the API head", async () => {
-    const { result, merges, lab } = await runNegative({ createdHead: OTHER });
+  test("a pull request opened by the owner is never admin-merged because the code-owner rule did not apply", async () => {
+    const { result, merges } = await runNegative({ prAuthor: "donbeave" });
     expect(merges).toEqual([]);
-    expect(lab.calls.some((call) => call.argv.includes(OTHER))).toBe(false);
-    expect(lab.calls.filter((call) => /check-runs|actions\/runs/.test(call.endpoint))).toEqual([]);
-    expect(lab.env.ledger.created.prs).toEqual([9]);
     expect(result.complete).toBe(false);
-    expect(result.predicates.neg_head_is_local_commit!.value).toBe(false);
+    expect(result.predicates.neg_author_is_app!.value).toBe(false);
   });
 
   test("when the head matches, the merge argv carries --match-head-commit with the local commit and nothing else", async () => {
