@@ -15,6 +15,8 @@ import type { Dispatch } from "./dispatch.ts";
 
 export const OWNER_ENV = { GIT_AUTHOR_NAME: OWNER_NAME, GIT_AUTHOR_EMAIL: OWNER_EMAIL, GIT_COMMITTER_NAME: OWNER_NAME, GIT_COMMITTER_EMAIL: OWNER_EMAIL };
 
+const NEGATIVE_BRANCH = "velnor/formula/negative-control";
+
 export function gqlPullOf(rec: CommandRecord): Obj {
   return obj(obj(obj(obj(parse(rec)).data).repository).pullRequest);
 }
@@ -129,6 +131,7 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     const tipRead = await api("neg.tip", refPath(BASE_BRANCH));
     const tipInventory = refInventory(tipRead, BASE_BRANCH);
     const tip = tipInventory.ok ? str(obj(obj(tipInventory.refs[0]).object).sha) : "";
+    record("branches", NEGATIVE_BRANCH);
     const sent = await proposal(log, NEG_LABEL, "negative-control", "one", "no");
     const pr = sent.rec === null ? NaN : Number(sent.rec.pullRequestNumber);
     if (sent.rec === null || !Number.isInteger(pr)) return { predicates: evalNegativeCreation(readLog(log)), complete: false };

@@ -114,7 +114,7 @@ describe("negative control admin merge", () => {
     expect(lab.calls.filter((call) => call.kind === "api" && call.method === "POST" && /\/pulls$/.test(call.endpoint))).toEqual([]);
     expect(lab.calls.filter((call) => /check-runs|actions\/runs\?/.test(call.endpoint))).toEqual([]);
     expect(lab.env.ledger.created.prs).toEqual([]);
-    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
     expect(result.complete).toBe(false);
     expect(result.predicates.neg_dispatch_succeeded!.value).toBe(false);
     expect(result.predicates.neg_pull_request_created!.value).toBe(false);
@@ -136,12 +136,12 @@ describe("negative control admin merge", () => {
 
   test("an unreadable read of the pushed branch records an unconfirmed entry with the local commit instead of dropping it", async () => {
     const { lab } = await runNegative({ branchReadExit: 1 });
-    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
     expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
   });
 
-  test("the branch is not recorded for cleanup when the read after the push shows another commit", async () => {
+  test("the fixed-name branch stays enrolled for cleanup whatever commit the read after the push shows", async () => {
     const { lab } = await runNegative({ branchSha: OTHER });
-    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
   });
 });
