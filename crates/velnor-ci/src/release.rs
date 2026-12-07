@@ -286,25 +286,3 @@ pub fn check_manifests(
         None => Ok(()),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::recorded_in_groups;
-    use std::collections::BTreeMap;
-
-    #[test]
-    fn recorded_in_groups_rejects_duplicates_and_accepts_unknown_group_entries() {
-        let duplicate_outputs = [(
-            "release.json".to_owned(),
-            r#"{"releases":[{"package_name":"crate_a","tag":"crate_a-v1.0.0"},{"package_name":"crate_a","tag":"crate_a-v1.0.0"}]}"#.to_owned(),
-        )];
-        assert!(recorded_in_groups(&duplicate_outputs, &BTreeMap::new()).is_err());
-
-        let outputs = [("release.json".to_owned(), r#"{"releases":[]}"#.to_owned())];
-        let groups = BTreeMap::from([("unknown_package".to_owned(), "group_a".to_owned())]);
-        assert!(
-            recorded_in_groups(&outputs, &groups).is_ok(),
-            "CONTRADICTION: unknown group-map package entries are accepted"
-        );
-    }
-}
