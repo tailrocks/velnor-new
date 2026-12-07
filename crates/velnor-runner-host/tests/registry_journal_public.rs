@@ -1,7 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{error::Error, fs, io::Read, os::unix::fs::PermissionsExt, path::Path};
+use std::{
+    error::Error,
+    fs,
+    io::Read,
+    os::unix::fs::PermissionsExt,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::Duration,
+};
 use velnor_runner_host::{IntentState, Journal};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -124,6 +135,43 @@ async fn competing_connections_commit_only_one_unresolved_import() -> TestResult
     drop(archive);
     drop(registry);
     assert!(Journal::open(&path).await.is_ok());
+    Ok(())
+}
+
+#[tokio::test]
+async fn journal_write_waits_for_competing_connection_lock() -> TestResult {
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("journal.db");
+    let journal = Journal::open(&path).await?;
+    journal.begin("busy-timeout-prime", "prime").await?;
+    let blocker = connection(&path).await?;
+    blocker.execute("BEGIN IMMEDIATE", ()).await?;
+
+    let pending = Arc::new(AtomicUsize::new(0));
+    let writer_journal = journal.clone();
+    let writer_pending = Arc::clone(&pending);
+    let writer = tokio::spawn(async move {
+        writer_journal
+            .begin_with_pending_observer_for_test("busy-timeout", "lock-release", writer_pending)
+            .await
+    });
+    let blocked_before_release = tokio::time::timeout(Duration::from_secs(1), async {
+        while pending.load(Ordering::Acquire) < 2 && !writer.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        pending.load(Ordering::Acquire) >= 2 && !writer.is_finished()
+    })
+    .await
+    .unwrap_or(false);
+
+    blocker.execute("ROLLBACK", ()).await?;
+    let write = writer.await?;
+    assert!(
+        blocked_before_release,
+        "journal write must be pending on the held lock before it is released"
+    );
+    let id = write?;
+    assert_eq!(journal.read(id).await?, IntentState::Pending);
     Ok(())
 }
 

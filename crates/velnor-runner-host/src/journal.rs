@@ -8,6 +8,7 @@ mod connection;
 mod doctor_probe;
 pub(crate) mod execution_authorization;
 mod file_identity;
+mod pending_observer;
 mod unbound_observation;
 mod unbound_ownership;
 pub(crate) use crate::launch::bootstrap::UnboundCreationObservation;

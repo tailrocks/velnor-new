@@ -1,8 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::{ops::AsyncFnOnce, path::Path};
+use std::{
+    ops::AsyncFnOnce,
+    path::Path,
+    sync::{Arc, atomic::AtomicUsize},
+};
 
+use super::pending_observer::observe_pending;
 use crate::error::HostError;
 
 #[cfg(test)]
@@ -164,11 +169,30 @@ impl Journal {
     }
 
     pub async fn begin(&self, kind: &str, subject: &str) -> Result<i64, HostError> {
+        self.begin_inner(kind, subject, None).await
+    }
+
+    #[cfg(feature = "test-support")]
+    pub async fn begin_with_pending_observer_for_test(
+        &self,
+        kind: &str,
+        subject: &str,
+        pending: Arc<AtomicUsize>,
+    ) -> Result<i64, HostError> {
+        self.begin_inner(kind, subject, Some(pending)).await
+    }
+
+    async fn begin_inner(
+        &self,
+        kind: &str,
+        subject: &str,
+        pending: Option<Arc<AtomicUsize>>,
+    ) -> Result<i64, HostError> {
         if token_rejected(kind) || token_rejected(subject) {
             return Err(HostError::Journal);
         }
         let conn = self.connection().await?;
-        commit_live(&conn, kind, subject).await
+        commit_live(&conn, kind, subject, pending).await
     }
 
     pub async fn finish(&self, id: i64, outcome: Outcome) -> Result<(), HostError> {
@@ -309,8 +333,9 @@ async fn commit_live(
     conn: &turso::Connection,
     kind: &str,
     subject: &str,
+    pending: Option<Arc<AtomicUsize>>,
 ) -> Result<i64, HostError> {
-    conn.execute("BEGIN IMMEDIATE", ())
+    observe_pending(conn.execute("BEGIN IMMEDIATE", ()), pending)
         .await
         .map_err(|_| HostError::Journal)?;
     let result = insert_live(conn, kind, subject).await;
@@ -338,42 +363,6 @@ async fn insert_live(
     .await
     .map_err(|_| HostError::Journal)?;
     Ok(conn.last_insert_rowid())
-}
-
-#[cfg(test)]
-#[tokio::test(flavor = "multi_thread")]
-async fn public_journal_write_waits_for_competing_connection_lock()
--> Result<(), Box<dyn std::error::Error>> {
-    let dir = tempfile::tempdir()?;
-    let journal = Journal::open(&dir.path().join("journal.db")).await?;
-    let blocker = journal.connection().await?;
-    blocker.execute("BEGIN IMMEDIATE", ()).await?;
-
-    let writer_journal = journal.clone();
-    let (attempted, attempt) = std::sync::mpsc::channel();
-    let writer = std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("writer runtime should start");
-        attempted
-            .send(())
-            .expect("test should receive write attempt");
-        let result = runtime.block_on(writer_journal.begin("busy-timeout", "lock-release"));
-        (std::time::Instant::now(), result)
-    });
-
-    let attempt = attempt.recv_timeout(std::time::Duration::from_secs(1));
-    let rollback = blocker.execute("ROLLBACK", ()).await;
-    let released_at = std::time::Instant::now();
-    let write = writer.join().map_err(|_| "journal writer thread panicked");
-    attempt?;
-    rollback?;
-    let (completed_at, write) = write?;
-    assert!(completed_at >= released_at);
-    let id = write?;
-    assert_eq!(journal.read(id).await?, IntentState::Pending);
-    Ok(())
 }
 
 pub(super) async fn live_id(
