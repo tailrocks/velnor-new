@@ -48,6 +48,7 @@ pub struct RustPackage {
     pub manifest: RepoPath,
     pub dependencies: Vec<PackageDependency>,
     pub targets: Vec<Target>,
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -308,6 +309,7 @@ pub struct RustMember {
     pub dependencies: Vec<MemberDependency>,
     pub targets: Vec<Target>,
     pub custom_harnesses: Vec<CustomHarness>,
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

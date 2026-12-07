@@ -79,7 +79,15 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
             ReleaseAssetPart::Fetch,
         ])
         .chain((0..count).map(ReleaseAssetPart::Save))
-        .map(|part| release_asset_steps::render(assets, &part))
+        .map(|part| {
+            let fetches = part == ReleaseAssetPart::Fetch;
+            let step = release_asset_steps::render(assets, &part);
+            RenderedStep {
+                condition: fetches
+                    .then(|| format!("${{{{ {} }}}}", release_asset_steps::held(assets))),
+                ..step
+            }
+        })
         .collect()
 }
 
@@ -107,11 +115,9 @@ fn candidate_steps(
         .map(|id| format!("(steps.{id}.outputs.cache-hit != 'true')"))
         .into_iter()
         .collect();
-    let mut stage_parts = candidate.selected.clone();
-    stage_parts.push(held.clone());
     let stage = RenderedStep {
         name: format!("Stage the sources of {}", candidate.key),
-        condition: condition(&stage_parts),
+        condition: condition(&candidate.selected),
         run: Some(format!(
             "velnor-ci sources stage --job-key {}",
             candidate.key
@@ -126,7 +132,9 @@ fn candidate_steps(
         condition: condition(&token_parts),
         ..token(sources)
     };
-    let mut steps = vec![token, stage];
+    let stages = candidate.cached || !candidate.fetches.is_empty();
+    let mut steps = vec![token];
+    steps.extend(stages.then_some(stage));
     steps.extend(candidate.fetches.iter().map(|fetch| {
         let mut parts = candidate.selected.clone();
         parts.extend(
@@ -221,6 +229,7 @@ fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
     ]);
     RenderedStep {
         name: "Seal the private sources to each job".to_owned(),
+        condition: Some("${{ !cancelled() }}".to_owned()),
         env,
         run: Some(format!(
             "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env {RECIPIENTS}{assets}"

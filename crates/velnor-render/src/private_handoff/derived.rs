@@ -84,7 +84,6 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
     ));
     let producer = RenderedJob {
         id: velnor_model::PRIVATE_SOURCES_JOB.to_string(),
-        name: Some("Private sources".to_owned()),
         needs,
         condition: any_selected(&candidates).map(|any| format!("${{{{ {any} }}}}")),
         environment: Some(handoff.environment.to_owned()),

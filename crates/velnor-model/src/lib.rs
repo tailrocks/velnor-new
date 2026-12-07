@@ -19,6 +19,7 @@ mod lint;
 mod mbx;
 mod mbx_config;
 mod mise;
+mod mise_binary;
 mod plan;
 mod plan_gate;
 mod policy_table;
@@ -67,7 +68,9 @@ pub use cache_outputs::{
 pub use cargo_build::BuildRecord;
 pub use check_configurations::CheckConfigurations;
 pub use cron::CronExpr;
-pub use handoff::{HandoffStep, PRIVATE_SOURCES_JOB, PrivateProducer, first_duplicate};
+pub use handoff::{
+    HandoffStep, PRIVATE_SOURCES_JOB, PRIVATE_SOURCES_JOB_NAME, PrivateProducer, first_duplicate,
+};
 pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{
@@ -85,6 +88,7 @@ pub use mbx_config::{
     MBX_ACTION_RELEASE, MBX_TOOL, MbxConflict, MbxDeclaration, MbxRule, mbx_declaration,
 };
 pub use mise::MisePlatform;
+pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
 pub use plan::{
     Access, BUILD_TESTS_STEP, BUILT_OUTPUT, CACHE_KEY_MAX_UNITS, CARRY_VERDICT_STEP, CI_AUTO_LABEL,
     CI_RUN_LABEL, CargoCommand, Concurrency, EMPTY_PACKAGE_MAP, FilterRef, JSON_UNIT_MAX_BYTES,

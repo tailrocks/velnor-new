@@ -53,7 +53,7 @@ impl RustRunnerLauncher {
     }
 
     pub(super) fn machine_exists(&self) -> Result<bool, HostError> {
-        let mut command = self.orb();
+        let mut command = self.orb()?;
         command.args(["list", "-f", "json"]);
         let output = orb::run(command, self.budget(), true).map_err(failure)?;
         if !output.status.success() {
@@ -76,7 +76,7 @@ impl RustRunnerLauncher {
 
     fn create_machine(&self) -> Result<(), HostError> {
         let disk = format!("{}G", self.disk_cap_gib);
-        let mut command = self.orb();
+        let mut command = self.orb()?;
         command.args([
             "create",
             "--isolated",

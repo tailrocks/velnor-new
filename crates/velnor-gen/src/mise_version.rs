@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{MISE_VERSION_PATH, RepoView};
-use velnor_render::{MiseBinary, mise_binary};
+use velnor_model::{MISE_VERSION_PATH, MiseBinary, RepoView, mise_binary};
 
 use crate::GenerateError;
 

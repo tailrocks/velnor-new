@@ -5,7 +5,7 @@ use std::fmt;
 use std::time::Duration;
 
 pub const DOMAIN_TAG: &str = "velnor-private-sources-v1";
-pub const PRIVATE_SOURCES_JOB: &str = "private-sources";
+pub const PRIVATE_SOURCES_JOB: &str = velnor_model::PRIVATE_SOURCES_JOB_NAME;
 pub const KEY_WAIT_MINUTES: u32 = 15;
 pub const SEALED_FILE: &str = "sources.sealed";
 pub const SIGNATURE_FILE: &str = "sources.sig";

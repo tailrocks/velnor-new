@@ -5,7 +5,7 @@ use velnor_model::{CacheKey, CacheKeySegment, CachePath, Job, LOCK_OUTPUT_PREFIX
 
 use crate::gate::SOURCES_LOCKS_STEP;
 use crate::rules::{RenderedStep, Value};
-use crate::steps::{MISE_VERSION, PREPARE_STEP};
+use crate::steps::PREPARE_STEP;
 
 const HOST: &str = "${{ runner.os }}-${{ runner.arch }}";
 const COMMIT: &str = "${{ github.sha }}";
@@ -31,7 +31,7 @@ pub struct RenderedKey {
 
 #[must_use]
 pub fn render_key(key: &CacheKey) -> RenderedKey {
-    render_key_with_mise(key, MISE_VERSION)
+    render_key_with_mise(key, velnor_model::MISE_VERSION)
 }
 
 #[must_use]

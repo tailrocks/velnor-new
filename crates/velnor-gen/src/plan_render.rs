@@ -4,18 +4,18 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CacheKey, HelperRelease, RepoFacts, RepoPath, RepoView, Route, Routing, RunnerLabel, StepKind,
-    WORKFLOW_PATH, WorkflowPlan,
+    CacheKey, HelperRelease, MiseBinary, RepoFacts, RepoPath, RepoView, Route, Routing,
+    RunnerLabel, StepKind, WORKFLOW_PATH, WorkflowPlan,
 };
-use velnor_render::{MAX_WORKFLOW_BYTES, MiseBinary, Rule, RuleViolation, render_with_mise};
+use velnor_render::{MAX_WORKFLOW_BYTES, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
     attach_ansible, check_required_check, check_reuse, finish_present, plan, plan_without_deltas,
     read_own_anchors,
 };
 
-use crate::GenerateError;
 use crate::delta_cache;
 use crate::job_authority;
+use crate::{GenerateError, PrivateSourcesRefusal};
 
 pub(crate) type RenderedPlan = (WorkflowPlan, BTreeMap<RepoPath, String>, Vec<String>);
 
@@ -45,7 +45,9 @@ fn check_recipient_names(plan: &WorkflowPlan) -> Result<(), GenerateError> {
         .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
         .map(|job| job.name.clone().unwrap_or_else(|| job.id.to_string()));
     match velnor_model::first_duplicate(names) {
-        Some(name) => Err(GenerateError::DuplicateCompilingJobName(name)),
+        Some(name) => Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::DuplicateJobName(name),
+        )),
         None => Ok(()),
     }
 }

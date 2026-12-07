@@ -58,7 +58,8 @@ fn body(candidate: &Candidate, asset_count: usize) -> String {
         Name::Plain(name) => {
             let json = format!(
                 "{{\"job_key\":\"{}\",\"job_name\":\"{}\",{rest}}}",
-                candidate.key, name
+                candidate.key,
+                escape(name)
             );
             format!("'{}'", json.replace('\'', "''"))
         }
@@ -66,5 +67,30 @@ fn body(candidate: &Candidate, asset_count: usize) -> String {
             "format('{{{{\"job_key\":\"{}\",\"job_name\":\"{{0}}\",{rest}}}}}', {expression})",
             candidate.key
         ),
+    }
+}
+
+pub(crate) fn escape(text: &str) -> String {
+    let mut out = String::new();
+    for character in text.chars() {
+        match character {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            control if control < ' ' => {
+                let _ = write!(out, "\\u{:04x}", u32::from(control));
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::escape;
+
+    #[test]
+    fn a_job_name_with_a_quote_a_backslash_or_a_control_character_is_json_escaped() {
+        assert_eq!(escape("Check \"a\\b\"\n"), "Check \\\"a\\\\b\\\"\\u000a");
     }
 }
