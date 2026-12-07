@@ -3,7 +3,7 @@
 
 use velnor_gen::{GenerateError, expected_with_notes};
 use velnor_model::{
-    BaseScope, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
+    BaseScope, SourcesRegistry, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
     Permissions, PrRun, PullRequestType, RepoPath, RepoView, RootSlug, RunnerLabel, SetupOrder,
     Step, StepKind, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
 };
@@ -257,6 +257,7 @@ fn render_fetch(manifests: Vec<RepoPath>) -> Result<String, Box<dyn std::error::
                     host: Host,
                     lane: root,
                     scope: BaseScope::Shared,
+                    registry: SourcesRegistry::Primary,
                 })),
             ],
         }],
