@@ -1201,6 +1201,20 @@ The `release-pr` job's `permissions:` shows `contents: read`, but it mints a Git
 
 `.velnor/release.toml` lists the binaries that `release.yml` builds, packs and publishes, one `[[binaries]]` entry per package.
 
+`velnor-ci release family-tag` accepts `--repo <owner/name>`, `--verified-commit <sha>`, `--tag-pattern <pattern>`, optional `--pushed-tag <tag>`, and repeatable `--package <name>`. One or more positional metadata files follow; each is the output of `cargo metadata --no-deps` for a Cargo root. The generated workflow supplies these values and the `GITHUB_TOKEN` with `contents: write`.
+
+`velnor-ci release publish` accepts `--repo <owner/name>`, `--tag <tag>`, `--app <slug>`, `--dir <directory>` (defaults to `.`), repeatable `--optional-asset <file>`, and positional required asset filenames. Use `--no-files` instead of asset filenames when the release must contain no assets; it conflicts with `--optional-asset`. Positional filenames are required unless `--no-files` is set. `GITHUB_TOKEN` must have `contents: write`.
+
+## Homebrew CLI
+
+Run these commands from the tap checkout with `.velnor/homebrew.toml` present.
+
+- `velnor-ci homebrew update [--formula <name>] [--tag <tag>] [--candidate-dir <dir>]` updates one listed formula, or all formulas when `--formula` is omitted. `--tag` requires `--formula`; without it the newest release is used. The candidate directory must be absent or empty and outside the checkout; the default is `candidate` under the system temporary directory. It reads `GITHUB_TOKEN`, `GITHUB_REPOSITORY` (the tap repository), `GITHUB_API_URL`, `GITHUB_OUTPUT` and `VELNOR_GH_VERSION`. It appends `any_changed=true` or `any_changed=false` to `GITHUB_OUTPUT`.
+- `velnor-ci homebrew verify --gated <names> [--stage-taps-under <dir>] [--detect-record <file>]` verifies changed formulas from the pull request merge commit and requires their bytes to match the rendered formulas. `--gated` is a comma-separated list of formula names with generated brew checks, and may be empty. `--stage-taps-under` stages changed formulas under the given taps folder, which must not already contain the destination tap. `--detect-record` writes the stable formula version record used by the next command. It reads the same variables as `update` plus `GITHUB_EVENT_PATH`; its `GITHUB_OUTPUT` entries include formula changes, tap paths, Linux packages and the detection record.
+- `velnor-ci homebrew check-detected-versions --record <file>` runs Homebrew version detection on the URLs in the record produced by `verify`; it requires `brew` with Ruby support and exits unsuccessfully if a detected version differs from the expected version.
+
+`verify` does not run `brew`. Preview formulas are not supported by its changed-formula check.
+
 ```toml
 [[binaries]]
 package = "velnor-ci"
