@@ -150,11 +150,15 @@ fn an_opaque_command_in_a_token_job_counts_as_release_plz() -> TestResult {
 
 #[test]
 fn unpacking_the_release_plz_archive_is_not_a_release_plz_run() -> TestResult {
-    let unpack = "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz";
-    assert_eq!(
-        violations(&job(&[("unpack", unpack), ("tag", ". \"$VELNOR_EXEC\" plan")]))?,
-        Vec::<String>::new()
-    );
+    for unpack in [
+        "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz",
+        "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
+    ] {
+        assert_eq!(
+            violations(&job(&[("unpack", unpack), ("tag", ". \"$VELNOR_EXEC\" plan")]))?,
+            Vec::<String>::new()
+        );
+    }
     Ok(())
 }
 

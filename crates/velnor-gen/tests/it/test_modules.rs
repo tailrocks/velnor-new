@@ -173,6 +173,7 @@ mod job_trust_boundary;
 mod job_trust_boundary_classifier;
 mod job_trust_boundary_helpers;
 mod job_trust_boundary_release_plz;
+mod job_trust_boundary_scripts;
 mod lint_checks;
 mod lint_gate;
 mod lint_inputs;

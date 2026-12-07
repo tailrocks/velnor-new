@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fs;
+
 use serde_json::{Value, json};
 
 use crate::facts::TestResult;
+use crate::golden::samples;
 use crate::job_trust_boundary::{secret_job_violations, violations};
 
 const TOKEN: &str = "${{ github.token }}";
@@ -73,6 +76,7 @@ fn helper_allowlist_accepts_only_enumerated_single_helper_invocations() -> TestR
         ". \"$VELNOR_EXEC\" plan; make test",
         ". \"$VELNOR_EXEC\" plan\necho unsafe",
         ". \"$VELNOR_EXEC\" run -- cargo build",
+        "PATH=/tmp velnor-ci release check-config release-plz.toml",
     ] {
         let guarded = workflow_with_steps(vec![
             json!({"name": "helper", "run": run}),
@@ -80,6 +84,123 @@ fn helper_allowlist_accepts_only_enumerated_single_helper_invocations() -> TestR
         ]);
         assert_eq!(
             violations(&guarded)?,
+            vec!["j: \"publish\" carries a token".to_owned()],
+            "{run}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn helper_installer_evaluation_is_safe_only_for_the_exact_renderer_payload() -> TestResult {
+    let path = samples().join("image-private-handoff/expected/.github/workflows/ci.yml");
+    let workflow = crate::yaml_tree::document(&fs::read_to_string(path)?)?;
+    let steps: Vec<Value> = workflow["jobs"]
+        .as_object()
+        .ok_or("jobs")?
+        .values()
+        .flat_map(|job| job["steps"].as_array().into_iter().flatten())
+        .filter(|step| {
+            matches!(
+                step["run"].as_str(),
+                Some("eval \"$VELNOR_HELPER_INSTALL_TOOLS\"")
+                    | Some("eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"")
+            )
+        })
+        .cloned()
+        .collect();
+    for (run, variable) in [
+        (
+            "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"",
+            "VELNOR_HELPER_INSTALL_TOOLS",
+        ),
+        (
+            "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"",
+            "VELNOR_HELPER_INSTALL_LAUNCHER",
+        ),
+    ] {
+        let mut step = steps
+            .iter()
+            .find(|step| step["run"] == run)
+            .cloned()
+            .ok_or("installer step")?;
+        let safe = workflow_with_steps(vec![
+            step.clone(),
+            json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
+        ]);
+        assert_eq!(violations(&safe)?, Vec::<String>::new(), "{run}");
+        step["env"][variable] = "make test".into();
+        let changed = workflow_with_steps(vec![
+            step,
+            json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
+        ]);
+        assert_eq!(
+            violations(&changed)?,
+            vec!["j: \"publish\" carries a token".to_owned()],
+            "{run}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn release_checksum_generation_accepts_only_the_renderer_command_shape() -> TestResult {
+    let path = samples().join("release-bin-attest/expected/.github/workflows/release.yml");
+    let workflow = crate::yaml_tree::document(&fs::read_to_string(path)?)?;
+    let mut step = workflow["jobs"]
+        .as_object()
+        .ok_or("jobs")?
+        .values()
+        .flat_map(|job| job["steps"].as_array().into_iter().flatten())
+        .find(|step| {
+            step["run"]
+                .as_str()
+                .is_some_and(|run| run.starts_with("sha256sum "))
+        })
+        .cloned()
+        .ok_or("checksum step")?;
+    let run = step["run"].as_str().ok_or("run")?.to_owned();
+    let safe = workflow_with_steps(vec![
+        step.clone(),
+        json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
+    ]);
+    assert_eq!(violations(&safe)?, Vec::<String>::new());
+    for unsafe_run in [
+        format!("PATH=/tmp {run}"),
+        run.replacen(" > SHA256SUMS", "; make test > SHA256SUMS", 1),
+    ] {
+        step["run"] = unsafe_run.into();
+        let changed = workflow_with_steps(vec![
+            step.clone(),
+            json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
+        ]);
+        assert_eq!(
+            violations(&changed)?,
+            vec!["j: \"publish\" carries a token".to_owned()]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn restore_all_helper_accepts_only_the_renderer_root_target_pairs() -> TestResult {
+    let allowed = ". \"$VELNOR_EXEC\" inputs restore-all --root-target \"${GITHUB_WORKSPACE}\"/. \"${GITHUB_WORKSPACE}\"/target --root-target \"${GITHUB_WORKSPACE}\"/lab \"${GITHUB_WORKSPACE}\"/target/lab --scope-cache \"${RUNNER_TEMP}/scope.json\"";
+    let safe = workflow_with_steps(vec![
+        json!({"name": "helper", "run": allowed}),
+        json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
+    ]);
+    assert_eq!(violations(&safe)?, Vec::<String>::new());
+    for run in [
+        format!("{allowed} --unknown value"),
+        ". \"$VELNOR_EXEC\" inputs restore-all --root-target root target extra --scope-cache scope"
+            .to_owned(),
+    ] {
+        let unsafe_workflow = workflow_with_steps(vec![
+            json!({"name": "helper", "run": run}),
+            json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
+        ]);
+        assert_eq!(
+            violations(&unsafe_workflow)?,
             vec!["j: \"publish\" carries a token".to_owned()],
             "{run}"
         );

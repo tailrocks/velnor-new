@@ -1,0 +1,97 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use serde_json::Value;
+use velnor_workflows::{Invoked, invoked};
+
+use crate::job_trust_boundary_helpers::{
+    SAFE_HELPER_INVOCATIONS, helper_arguments_are_safe, single_shell_invocation,
+};
+
+pub(crate) const INSTALL_TOOLS: &str = "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\"";
+
+pub(crate) const INSTALL_LAUNCHER: &str = "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"";
+
+const INSTALL_TOOLS_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";
+const INSTALL_LAUNCHER_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"";
+const SOURCED_HELPER: &str = ". \"$VELNOR_EXEC\" ";
+const RELEASE_PLZ_ARCHIVES: &[&str] = &[
+    "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz",
+    "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
+];
+
+pub(crate) fn safe_generated_invocation(step: &Value) -> bool {
+    let run = step["run"].as_str().unwrap_or_default();
+    if (run == INSTALL_TOOLS_RUN && step["env"]["VELNOR_HELPER_INSTALL_TOOLS"] == INSTALL_TOOLS)
+        || (run == INSTALL_LAUNCHER_RUN
+            && step["env"]["VELNOR_HELPER_INSTALL_LAUNCHER"] == INSTALL_LAUNCHER)
+    {
+        return true;
+    }
+    if !single_shell_invocation(run) {
+        return false;
+    }
+    let sourced = run.strip_prefix(SOURCED_HELPER);
+    let invocation = sourced.unwrap_or(run);
+    let known_command = SAFE_HELPER_INVOCATIONS.iter().any(|(command, _, _)| {
+        let command = command
+            .strip_prefix(". $VELNOR_EXEC ")
+            .unwrap_or(command);
+        invocation == command
+            || invocation
+                .strip_prefix(command)
+                .is_some_and(|rest| rest.starts_with(' '))
+    });
+    if !known_command {
+        return false;
+    }
+    let calls = invoked(invocation);
+    let [Invoked::Command(arguments)] = calls.as_slice() else {
+        return false;
+    };
+    let mut words = arguments.clone();
+    if sourced.is_some() {
+        words.insert(0, "$VELNOR_EXEC".to_owned());
+        words.insert(0, ".".to_owned());
+    }
+    SAFE_HELPER_INVOCATIONS.iter().any(|(command, options, positional)| {
+        let command: Vec<&str> = command.split_whitespace().collect();
+        words.len() >= command.len()
+            && command.iter().zip(&words).all(|(expected, actual)| *expected == actual)
+            && helper_arguments_are_safe(&words[command.len()..], options, *positional)
+    })
+}
+
+pub(crate) fn safe_release_plz_archive(run: &str) -> bool {
+    RELEASE_PLZ_ARCHIVES.contains(&run)
+}
+
+pub(crate) fn safe_echo(run: &str) -> bool {
+    run == "echo"
+}
+
+pub(crate) fn safe_checksum_generation(run: &str) -> bool {
+    let Some((command, output)) = run
+        .split_once(" >> ")
+        .or_else(|| run.split_once(" > "))
+    else {
+        return false;
+    };
+    if !["SHA256SUMS", "../dist/SHA256SUMS", "../dist/BINARY-SHA256SUMS"]
+        .contains(&output)
+        || !single_shell_invocation(command)
+    {
+        return false;
+    }
+    let Some(arguments) = command.strip_prefix("sha256sum ") else {
+        return false;
+    };
+    let arguments: Vec<&str> = arguments.split_whitespace().collect();
+    !arguments.is_empty()
+        && arguments.iter().all(|argument| {
+            !argument.starts_with('-')
+                && argument
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || "./_-".contains(character))
+        })
+}

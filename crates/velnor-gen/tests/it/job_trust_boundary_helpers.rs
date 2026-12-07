@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::Value;
-use velnor_workflows::{Invoked, invoked};
 
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::release_plz_run::{refused_configs, release_plz_configs};
@@ -14,7 +13,7 @@ const SECRET_MARKERS: &[&str] = &[
     "github.token",
     "ACTIONS_RUNTIME_TOKEN",
 ];
-const SAFE_HELPER_INVOCATIONS: &[(&str, &[&str], bool)] = &[
+pub(crate) const SAFE_HELPER_INVOCATIONS: &[(&str, &[&str], bool)] = &[
     (". $VELNOR_EXEC app-token", &["--owner=", "--repository=", "--permission="], false),
     (". $VELNOR_EXEC artifacts stage", &["--into=", "--path="], false),
     (". $VELNOR_EXEC bench budget", &["--last="], false),
@@ -45,7 +44,7 @@ const SAFE_HELPER_INVOCATIONS: &[(&str, &[&str], bool)] = &[
     (". $VELNOR_EXEC image verify", &["--dir=", "--sums="], false),
     (". $VELNOR_EXEC inputs audit", &["--root="], false),
     (". $VELNOR_EXEC inputs restore", &["--target-dir="], false),
-    (". $VELNOR_EXEC inputs restore-all", &["--root-target=", "--scope-cache="], false),
+    (". $VELNOR_EXEC inputs restore-all", &["--root-target:2", "--scope-cache="], false),
     (". $VELNOR_EXEC inputs save", &["--scope-cache=", "--target-dir="], false),
     (". $VELNOR_EXEC mbx-store", &[], false),
     (". $VELNOR_EXEC merge-group-passed", &[], false),
@@ -82,7 +81,6 @@ const SAFE_HELPER_INVOCATIONS: &[(&str, &[&str], bool)] = &[
     ("velnor-ci release record", &["--repo=", "--verified-commit=", "--app=", "--config="], true),
     ("velnor-ci release-gate", &["--repo=", "--sha=", "--pr-only-check="], false),
     ("velnor-ci revoke-token", &[], false),
-    ("tar --extract --file $RUNNER_TEMP/release-plz.tar.gz release-plz", &[], false),
 ];
 pub(crate) const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
 pub(crate) const PROVENANCE_VIOLATION: &str =
@@ -100,7 +98,7 @@ pub(crate) fn text(value: &Value) -> String {
     value.to_string()
 }
 
-fn single_shell_invocation(run: &str) -> bool {
+pub(crate) fn single_shell_invocation(run: &str) -> bool {
     if run.chars().any(|character| matches!(character, '\n' | '\r' | '`'))
         || run.contains("$(")
     {
@@ -132,30 +130,11 @@ fn single_shell_invocation(run: &str) -> bool {
     quote.is_none() && !escaped
 }
 
-fn safe_helper_invocation(run: &str) -> bool {
-    if !single_shell_invocation(run) {
-        return false;
-    }
-    let calls = invoked(run);
-    if calls.len() != 1 {
-        return false;
-    }
-    let Invoked::Command(words) = &calls[0] else {
-        return false;
-    };
-    let words: Vec<String> = words
-        .iter()
-        .map(|word| word.trim_matches(|character| character == '"' || character == '\'').to_owned())
-        .collect();
-    SAFE_HELPER_INVOCATIONS.iter().any(|(command, options, positional)| {
-        let command: Vec<&str> = command.split_whitespace().collect();
-        words.len() >= command.len()
-            && command.iter().zip(&words).all(|(expected, actual)| *expected == actual)
-            && helper_arguments_are_safe(&words[command.len()..], options, *positional)
-    })
-}
-
-fn helper_arguments_are_safe(arguments: &[String], options: &[&str], positional: bool) -> bool {
+pub(crate) fn helper_arguments_are_safe(
+    arguments: &[String],
+    options: &[&str],
+    positional: bool,
+) -> bool {
     let mut index = 0;
     while index < arguments.len() {
         let argument = &arguments[index];
@@ -170,17 +149,35 @@ fn helper_arguments_are_safe(arguments: &[String], options: &[&str], positional:
             .split_once('=')
             .map_or((argument.as_str(), None), |(option, value)| (option, Some(value)));
         let Some(specification) = options.iter().find(|specification| {
-            if specification.ends_with("=*") {
-                specification.trim_end_matches("=*") == option
-            } else if specification.ends_with('=') {
-                specification.trim_end_matches('=') == option
+            let name: &str = specification
+                .split_once(':')
+                .map_or(*specification, |(name, _)| name);
+            if name.ends_with("=*") {
+                name.trim_end_matches("=*") == option
+            } else if name.ends_with('=') {
+                name.trim_end_matches('=') == option
             } else {
-                **specification == option
+                name == option
             }
         }) else {
             return false;
         };
-        if specification.ends_with("=*") {
+        if let Some((_, arity)) = specification.split_once(':') {
+            let count = arity.parse::<usize>().unwrap_or_default();
+            let Some(end) = index.checked_add(count + 1) else {
+                return false;
+            };
+            let Some(values) = arguments.get(index + 1..end) else {
+                return false;
+            };
+            if inline_value.is_some()
+                || values.is_empty()
+                || values.iter().any(|value| value.is_empty() || value.starts_with("--"))
+            {
+                return false;
+            }
+            index = end;
+        } else if specification.ends_with("=*") {
             let values = if inline_value.is_some() {
                 1
             } else {
@@ -227,7 +224,12 @@ fn safe_release_plz_invocation(run: &str) -> bool {
 
 pub(crate) fn runs_repository_code(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
-    (!run.is_empty() && !safe_helper_invocation(run) && !safe_release_plz_invocation(run))
+    (!run.is_empty()
+        && !crate::job_trust_boundary_scripts::safe_generated_invocation(step)
+        && !crate::job_trust_boundary_scripts::safe_release_plz_archive(run)
+        && !crate::job_trust_boundary_scripts::safe_echo(run)
+        && !crate::job_trust_boundary_scripts::safe_checksum_generation(run)
+        && !safe_release_plz_invocation(run))
         || step["uses"].as_str().is_some_and(|uses| uses.starts_with("./"))
         || (is_docker_build_action(step) && step["with"]["context"] == ".")
 }
