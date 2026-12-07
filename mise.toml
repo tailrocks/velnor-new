@@ -99,6 +99,7 @@ python3 scripts/hosted_phase_measurement/tests/test_report_counters.py
 
 [tasks.lint-reuse]
 description = "Check REUSE compliance: every file has copyright and license information. reuse installs from the hashed .config/reuse-requirements.txt; regenerate it with: uv pip compile .config/reuse-requirements.in --generate-hashes --universal --no-build -o .config/reuse-requirements.txt"
+depends = ["check-reuse-requirements"]
 tools = { uv = "0.13.10" }
 run = '''
 set -eu
@@ -112,6 +113,11 @@ uv pip install --python "$TMP/venv/bin/python" --require-hashes --no-build -r "$
 cd "$ROOT"
 "$TMP/venv/bin/reuse" lint
 '''
+
+[tasks.check-reuse-requirements]
+description = "Check that the compiled REUSE requirements match their input"
+tools = { uv = "0.13.10", bun = "1.4.5" }
+run = "bun run scripts/check-reuse-requirements.ts \"$(git rev-parse --show-toplevel)\""
 
 [tasks.validate-hk]
 description = "Validate hk.pkl: fail when hk cannot load the config"
