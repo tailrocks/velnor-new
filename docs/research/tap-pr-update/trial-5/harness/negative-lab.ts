@@ -9,11 +9,12 @@ export const MERGED = "4".repeat(40);
 export const NEG_BRANCH = "velnor/formula/negative-control";
 const suites: Record<string, number> = { "Formula checks": 101, "Other required": 102, DCO: 103 };
 
-export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; failedRunKeepsRecord?: boolean; prAuthor?: string; tipNow?: string; prBaseSha?: string; mergedBy?: string; baseMovesAfterFinalRead?: boolean };
+export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; failedRunKeepsRecord?: boolean; prAuthor?: string; tipNow?: string; prBaseSha?: string; mergedBy?: string; baseMovesAfterFinalRead?: boolean; mergeDetailsLag?: boolean };
 export type Routes = Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]>;
 
 export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
   let merged = false;
+  let mergedVisibilityRead = false;
   let baseTip = TIP;
   let prReads = 0;
   const prHead = scenario.prHead ?? LOCAL;
@@ -28,7 +29,12 @@ export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
     [endpointIs(/matching-refs\/heads\/tap-experiment$/), (call) => ({ stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: call.tag === "neg.tip-now" ? (scenario.tipNow ?? TIP) : call.tag === "neg.tip-after-merge" && merged ? MERGED : baseTip } }] })],
     [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ({ exit_code: scenario.branchReadExit, stdout: scenario.branchReadExit === undefined ? [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: scenario.branchSha ?? LOCAL } }] : { message: "Server Error" } })],
     [endpointIs(/pulls\/9\/reviews/), { stdout: [[]] }],
-    [(call) => call.kind === "api" && /pulls\/9$/.test(call.endpoint), (call) => ((prReads += call.tag === "neg.pr" ? 1 : 0), { stdout: { merged, merged_by: merged ? { login: scenario.mergedBy ?? "donbeave" } : null, merge_commit_sha: merged ? MERGED : null, user: { login: scenario.prAuthor ?? "tailrocks-lab-tap-bot[bot]" }, base: { ref: call.tag === "neg.pr" && prReads > 1 ? (scenario.prBase ?? "tap-experiment") : "tap-experiment", sha: scenario.prBaseSha ?? TIP }, head: { sha: call.tag === "neg.pr" && prReads > 1 ? (scenario.secondPrHead ?? prHead) : prHead } } })],
+    [(call) => call.kind === "api" && /pulls\/9$/.test(call.endpoint), (call) => {
+      prReads += call.tag === "neg.pr" ? 1 : 0;
+      const visible = merged && !(scenario.mergeDetailsLag === true && call.tag === "neg.merge-result.pr" && !mergedVisibilityRead);
+      if (call.tag === "poll.neg:merged-visible" && visible) mergedVisibilityRead = true;
+      return { stdout: { merged: visible, merged_by: visible ? { login: scenario.mergedBy ?? "donbeave" } : null, merge_commit_sha: visible ? MERGED : null, user: { login: scenario.prAuthor ?? "tailrocks-lab-tap-bot[bot]" }, base: { ref: call.tag === "neg.pr" && prReads > 1 ? (scenario.prBase ?? "tap-experiment") : "tap-experiment", sha: scenario.prBaseSha ?? TIP }, head: { sha: call.tag === "neg.pr" && prReads > 1 ? (scenario.secondPrHead ?? prHead) : prHead } } };
+    }],
     [endpointIs(new RegExp(`commits/${MERGED}$`)), () => ({ stdout: { sha: MERGED, parents: [{ sha: scenario.baseMovesAfterFinalRead === true ? OTHER : TIP }] } })],
     [(call) => call.kind === "graphql" && call.endpoint === "9", () => ({ stdout: { data: { repository: { pullRequest: { mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: scenario.secondPrHead ?? prHead } } } } })],
     [endpointIs(new RegExp(`commits/${prHead}/check-runs`)), { stdout: [{ check_runs: [check("Formula checks", 15368, 1), check("Other required", 15368, 2), check("DCO", 974774, 3)] }] }],

@@ -16,7 +16,7 @@ async function runNegative(scenario: Scenario = {}) {
   const controls = makeControls(lab.env, makeDispatch(lab.env));
   const result = await controls.negativeControl("owned", waits);
   const merges = lab.calls.filter((call) => call.kind === "run" && call.argv.includes("merge"));
-  return { lab, result, merges };
+  return { lab, result, merges, waits };
 }
 
 describe("the rule-suite wait never passes on an unreadable listing", () => {
@@ -68,6 +68,12 @@ describe("an unreadable negative-control list never reaches the administrator me
 });
 
 describe("negative control admin merge", () => {
+  test("reads the merge commit after the visibility wait has observed a delayed merge", async () => {
+    const { result, waits } = await runNegative({ mergeDetailsLag: true });
+    expect(waits.at(-1)?.outcome).toBe("satisfied");
+    expect(result.predicates.neg_base_matches_premerge_tip_after_merge!.value).toBe(true);
+  });
+
   test("merges with --match-head-commit set to the local commit when the pull request head is that commit", async () => {
     const { result, merges, lab } = await runNegative();
     expect(merges.length).toBe(1);

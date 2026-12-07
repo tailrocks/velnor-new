@@ -158,10 +158,10 @@ export function makeControls(env: Env, dispatch: Dispatch) {
     if (gating.every((name) => gate[name]?.value === true)) {
       await run("neg.admin-merge", ["gh", "pr", "merge", String(pr), "--repo", REPO, "--squash", "--admin", "--match-head-commit", pushedCommit]);
       await api("neg.tip-after-merge", refPath(BASE_BRANCH));
+      waits.push(await waitMergedVisible("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", pr));
       const mergeResult = await api("neg.merge-result.pr", repoPath(`pulls/${pr}`));
       const mergeCommit = str(obj(parse(mergeResult)).merge_commit_sha);
       if (isSha(mergeCommit)) await api("neg.merge-commit", repoPath(`commits/${mergeCommit}`));
-      waits.push(await waitMergedVisible("neg:merged-visible", "seconds until the pull request API reports the negative-control pull request merged after the owner's admin merge; GitHub propagation, not queueing", pr));
       await api("neg.after-merge.pr", repoPath(`pulls/${pr}`));
       return { predicates: { ...evalNegativeCreation(readLog(log)), ...evalNegative(readLog(log), tip) }, complete: true };
     }

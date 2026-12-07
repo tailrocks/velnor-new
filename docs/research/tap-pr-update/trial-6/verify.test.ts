@@ -20,7 +20,7 @@ function predicates(names: string[]): Json {
   return Object.fromEntries(names.map((name) => [name, { value: true, rule: name, inputs: [], evaluated_at: "2026-12-08T00:00:00Z" }]));
 }
 
-const satisfied: Json = { name: "wait", outcome: "satisfied", bound: "queue", bound_seconds: 21600 };
+const satisfied: Json = { name: "wait", outcome: "satisfied", bound: "queue", bound_seconds: 21600, waited_seconds: 12 };
 const lab: Obj = {
   settings: { allow_auto_merge: false, default_branch: "main" },
   actions: { enabled: true },
@@ -306,6 +306,20 @@ describe("missing or contradictory measurement evidence", () => {
   test("a pass file whose wait expired is rejected", () => {
     const fixture = passing();
     obj(fixture.files["fresh.json"]!.observed).waits = [{ name: "fresh:merge", outcome: "expired", bound: "queue", bound_seconds: 21600 }];
+    expectRejected(verify(fixture), "fresh.json is pass although");
+  });
+
+  test("a satisfied wait that exceeds its planned bound is rejected", () => {
+    const fixture = passing();
+    obj(fixture.files["fresh.json"]!.observed).waits = [{ ...satisfied as Obj, waited_seconds: 21601 }];
+    expectRejected(verify(fixture), "fresh.json is pass although");
+  });
+
+  test("a satisfied wait without a planned bound is rejected", () => {
+    const fixture = passing();
+    const wait = { ...satisfied as Obj };
+    delete wait.bound;
+    obj(fixture.files["fresh.json"]!.observed).waits = [wait];
     expectRejected(verify(fixture), "fresh.json is pass although");
   });
 

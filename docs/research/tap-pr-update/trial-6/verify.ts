@@ -88,16 +88,23 @@ function falsePredicates(file: Evidence): string[] {
   return [...predicates, ...assertions];
 }
 
+function waitWithinPlannedBound(value: Json): boolean {
+  const wait = obj(value);
+  if (typeof wait.bound !== "string" || !Object.hasOwn(WAIT_BOUNDS, wait.bound)) return false;
+  const seconds = WAIT_BOUNDS[wait.bound as keyof typeof WAIT_BOUNDS].seconds;
+  return wait.bound_seconds === seconds && typeof wait.waited_seconds === "number" && Number.isFinite(wait.waited_seconds) && wait.waited_seconds >= 0 && wait.waited_seconds <= seconds;
+}
+
 function unmet(name: string, file: Evidence): boolean {
   const observed = file.observed ?? {};
   const dispatches = arr(observed.dispatches).map(obj);
   return (
     falsePredicates(file).length > 0 ||
-    arr(observed.waits).map(obj).some((wait) => wait.outcome !== "satisfied") ||
+    arr(observed.waits).some((value) => obj(value).outcome !== "satisfied" || !waitWithinPlannedBound(value)) ||
     arr(observed.expired_dispatch_waits).length > 0 ||
     arr(observed.reasons).length > 0 ||
     (name === "queue-times.json" && arr(observed.unreadable).some((entry) => str(entry).trim() !== "")) ||
-    dispatches.some((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || obj(entry.log_wait).outcome !== "satisfied") ||
+    dispatches.some((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || !waitWithinPlannedBound(entry.wait) || obj(entry.log_wait).outcome !== "satisfied" || !waitWithinPlannedBound(entry.log_wait)) ||
     ((name === "cleanup.json" || name === "cleanup-armed.json") && !cleanupOk(observed)) ||
     (name === "lab-after.json" && observed.projections_equal !== true)
   );
