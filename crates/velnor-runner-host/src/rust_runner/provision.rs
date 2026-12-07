@@ -120,7 +120,7 @@ impl RustRunnerLauncher {
     }
 
     fn read(&self, args: &[&str]) -> Result<Output, HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
         let finished = orb::run(command, self.budget(), true).map_err(failure)?;
         Ok(Output {
@@ -131,7 +131,7 @@ impl RustRunnerLauncher {
     }
 
     fn apply(&self, args: &[&str]) -> Result<(), HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
         succeeds(command, self.budget(), RustRunnerFailure::MachineProvision)
     }

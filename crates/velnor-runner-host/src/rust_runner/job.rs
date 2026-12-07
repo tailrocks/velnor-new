@@ -108,7 +108,7 @@ impl RustRunnerLauncher {
                 let _ = writer.write_all(&frames);
             })
             .map_err(|_| failure(RustRunnerFailure::FrameDelivery))?;
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command
             .arg(GUEST_RUNNER)
             .args(["sandbox", "--profile", "job", "--reservation"])
@@ -199,7 +199,7 @@ fn started_from(read: Result<Option<Vec<u8>>, RustRunnerFailure>) -> bool {
 
 impl RustRunnerLauncher {
     fn read_record(&self, guest_file: &str) -> Result<Option<Vec<u8>>, RustRunnerFailure> {
-        let mut command = self.guest();
+        let mut command = self.guest().map_err(|_| RustRunnerFailure::OrbUnsafe)?;
         command.arg("/usr/bin/cat").arg(guest_file);
         let finished = orb::run(command, self.budget(), true)?;
         Ok(finished.status.success().then_some(finished.stdout))
