@@ -254,21 +254,33 @@ fn a_formula_proposal_may_change_only_its_own_formula() {
 fn only_a_pull_request_from_the_tap_itself_is_a_proposal_candidate() {
     let event = |repository: &str| {
         format!(
-            "{{\"pull_request\":{{\"head\":{{\"ref\":\"velnor/formula/widget\",\"repo\":{{\"full_name\":\"{repository}\"}}}}}}}}"
+            "{{\"pull_request\":{{\"base\":{{\"sha\":\"base\"}},\"head\":{{\"sha\":\"head\",\"ref\":\"velnor/formula/widget\",\"repo\":{{\"full_name\":\"{repository}\"}}}}}}}}"
         )
     };
     assert_eq!(
         same_repository_head(&event("Acme/homebrew-Tools"), "acme/homebrew-tools"),
-        Ok(Some("velnor/formula/widget".to_owned()))
+        Ok(Some(velnor_ci::homebrew_verify::PullRequestEvent {
+            head_ref: Some("velnor/formula/widget".to_owned()),
+            base_sha: "base".to_owned(),
+            head_sha: "head".to_owned(),
+        }))
     );
     assert_eq!(
         same_repository_head(&event("fork/homebrew-tools"), "acme/homebrew-tools"),
-        Ok(None)
+        Ok(Some(velnor_ci::homebrew_verify::PullRequestEvent {
+            head_ref: None,
+            base_sha: "base".to_owned(),
+            head_sha: "head".to_owned(),
+        }))
     );
-    let detached = r#"{"pull_request":{"head":{"ref":"velnor/formula/widget","repo":null}}}"#;
+    let detached = r#"{"pull_request":{"base":{"sha":"base"},"head":{"sha":"head","ref":"velnor/formula/widget","repo":null}}}"#;
     assert_eq!(
         same_repository_head(detached, "acme/homebrew-tools"),
-        Ok(None)
+        Ok(Some(velnor_ci::homebrew_verify::PullRequestEvent {
+            head_ref: None,
+            base_sha: "base".to_owned(),
+            head_sha: "head".to_owned(),
+        }))
     );
     assert_eq!(same_repository_head("{}", "acme/homebrew-tools"), Ok(None));
     assert!(same_repository_head("not json", "acme/homebrew-tools").is_err());

@@ -184,6 +184,16 @@ impl Scene {
     pub(super) fn root(&self) -> &Path {
         self.repo.root()
     }
+
+    pub(super) fn commit(&self, revision: &str) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(self.root())
+            .args(["rev-parse", revision])
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
 }
 
 pub(super) struct Harness {
@@ -263,10 +273,11 @@ impl Harness {
         .ok()
     }
 
-    pub(super) fn write_event(&mut self, head_ref: &str, head_repository: &str) {
+    pub(super) fn write_event(&mut self, scene: &Scene, head_ref: &str, head_repository: &str) {
         let path = self.root().join("event.json");
         let event = format!(
-            "{{\"pull_request\":{{\"head\":{{\"ref\":\"{head_ref}\",\"repo\":{{\"full_name\":\"{head_repository}\"}}}}}}}}"
+            "{{\"pull_request\":{{\"base\":{{\"sha\":\"{}\"}},\"head\":{{\"ref\":\"{head_ref}\",\"sha\":\"{}\",\"repo\":{{\"full_name\":\"{head_repository}\"}}}}}}}}",
+            scene.commit("HEAD^1"), scene.commit("HEAD^2")
         );
         fs::write(&path, event).unwrap_or_else(|e| unreachable!("{e}"));
         self.event = Some(path);

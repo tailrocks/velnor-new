@@ -10,6 +10,50 @@ use super::fixture::{
 use crate::homebrew_update::world::World;
 use crate::io::Repo;
 
+#[test]
+fn cli_a_symlinked_config_blob_is_refused() {
+    let world = World::taskrock();
+    let harness = Harness::new("symlinked-config", &[&world]);
+    let scene = Scene::merged_over(
+        "symlinked-config",
+        &base_files(Some(&older())),
+        |repo| symlink(repo, "README.md", CONFIG_PATH),
+        |repo| repo.write(FORMULA, &newer()),
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(
+        text(&output).contains(&format!("{CONFIG_PATH} has unsupported Git mode 120000")),
+        "{}",
+        text(&output)
+    );
+    harness.nothing_written();
+}
+
+#[test]
+fn cli_a_base_formula_symlink_is_refused() {
+    let world = World::taskrock();
+    let harness = Harness::new("symlinked-base-formula", &[&world]);
+    let scene = Scene::merged_over(
+        "symlinked-base-formula",
+        &base_files(Some(&older())),
+        |repo| symlink(repo, "README.md", FORMULA),
+        |repo| {
+            remove(repo, FORMULA);
+            repo.write(FORMULA, &newer());
+        },
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(text(&output).contains(FORMULA), "{}", text(&output));
+    assert!(
+        text(&output).contains("unsupported Git mode 120000"),
+        "{}",
+        text(&output)
+    );
+    harness.nothing_written();
+}
+
 #[derive(Clone, Copy)]
 enum Base {
     Empty,

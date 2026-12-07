@@ -40,7 +40,9 @@ fn parse_gated(text: &str) -> Result<BTreeSet<FormulaName>, CiError> {
         .collect()
 }
 
-fn read_event(repository: &str) -> Result<Option<String>, CiError> {
+fn read_event(
+    repository: &str,
+) -> Result<Option<crate::homebrew_verify::PullRequestEvent>, CiError> {
     let Some(path) = std::env::var_os(EVENT_VARIABLE).filter(|path| !path.is_empty()) else {
         return Ok(None);
     };
@@ -54,10 +56,16 @@ fn read_event(repository: &str) -> Result<Option<String>, CiError> {
     same_repository_head(&text, repository).map_err(|error| failure(&error))
 }
 
-fn guard(changes: &[Change], tree: &Tree, repository: &str) -> Result<Classification, CiError> {
+fn guard(
+    changes: &[Change],
+    tree: &Tree,
+    event: Option<&crate::homebrew_verify::PullRequestEvent>,
+) -> Result<Classification, CiError> {
     let classification = classify(changes).map_err(|error| failure(&error))?;
-    if let Some(head_ref) = read_event(repository)? {
-        check_proposal(&head_ref, changes, tree).map_err(|error| failure(&error))?;
+    if let Some(event) = event {
+        if let Some(head_ref) = &event.head_ref {
+            check_proposal(head_ref, changes, tree).map_err(|error| failure(&error))?;
+        }
     }
     classification
         .check_regular(tree)
@@ -203,10 +211,14 @@ fn publish(
 pub(super) fn verify(args: &VerifyArgs) -> Result<String, CiError> {
     let gated = parse_gated(&args.gated)?;
     let environment = environment()?;
-    let snapshot = Snapshot::open(&current_dir()?)?;
+    let event = read_event(&environment.tap.to_string())?;
+    let commits = event
+        .as_ref()
+        .map(|event| (event.base_sha.as_str(), event.head_sha.as_str()));
+    let snapshot = Snapshot::open(&current_dir()?, commits)?;
     let changes = snapshot.changes()?;
     let tree = snapshot.tree()?;
-    let classification = guard(&changes, &tree, &environment.tap.to_string())?;
+    let classification = guard(&changes, &tree, event.as_ref())?;
     let side = if classification.formulas.is_empty() {
         Side::Head
     } else {

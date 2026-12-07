@@ -40,6 +40,7 @@ fn cli_a_verified_formula_is_staged_reported_and_recorded_in_the_lower_case_tap(
     let scene = Scene::merged("verified", &base_files(Some(&older())), |repo| {
         repo.write(FORMULA, &head);
     });
+    harness.write_event(&scene, "feature", "Acme/homebrew-Tools");
     let output = harness.verify(&scene, "taskrock");
     assert!(output.status.success(), "{}", text(&output));
     assert_eq!(
@@ -72,6 +73,33 @@ fn cli_a_verified_formula_is_staged_reported_and_recorded_in_the_lower_case_tap(
     assert_eq!(rows.len(), 4);
     assert!(rows.iter().all(|row| row["tag"].is_null()));
     assert!(rows.iter().all(|row| row["expected"] == "0.4.1"));
+}
+
+#[test]
+fn cli_refuses_a_merge_commit_whose_parents_do_not_match_the_event_shas() {
+    let world = World::taskrock();
+    let mut harness = Harness::new("event-sha-mismatch", &[&world]);
+    let scene = Scene::merged("event-sha-mismatch", &base_files(Some(&older())), |repo| {
+        repo.write(FORMULA, &newer());
+    });
+    let path = harness.root().join("event.json");
+    fs::write(
+        &path,
+        format!(
+            "{{\"pull_request\":{{\"base\":{{\"sha\":\"{}\"}},\"head\":{{\"sha\":\"{}\",\"ref\":\"feature\",\"repo\":{{\"full_name\":\"tailrocks/homebrew-tap\"}}}}}}}}",
+            scene.commit("HEAD^1"), scene.commit("HEAD")
+        ),
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    harness.event = Some(path);
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(
+        text(&output).contains("head SHA does not match"),
+        "{}",
+        text(&output)
+    );
+    harness.nothing_written();
 }
 
 #[test]

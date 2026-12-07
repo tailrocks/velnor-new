@@ -18,6 +18,7 @@ struct Event {
 #[derive(Deserialize)]
 struct PullRequest {
     head: Head,
+    base: Commit,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +26,19 @@ struct Head {
     #[serde(rename = "ref")]
     name: String,
     repo: Option<HeadRepo>,
+    sha: String,
+}
+
+#[derive(Deserialize)]
+struct Commit {
+    sha: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct PullRequestEvent {
+    pub head_ref: Option<String>,
+    pub base_sha: String,
+    pub head_sha: String,
 }
 
 #[derive(Deserialize)]
@@ -35,19 +49,24 @@ struct HeadRepo {
 pub fn same_repository_head(
     event: &str,
     repository: &str,
-) -> Result<Option<String>, HomebrewVerifyError> {
+) -> Result<Option<PullRequestEvent>, HomebrewVerifyError> {
     let event: Event = serde_json::from_str(event).map_err(|_| {
         HomebrewVerifyError::Malformed("GITHUB_EVENT_PATH is not a JSON event".to_owned())
     })?;
     Ok(event
         .pull_request
-        .map(|request| request.head)
-        .filter(|head| {
-            head.repo
+        .map(|request| (request.head, request.base))
+        .map(|(head, base)| {
+            let same_repository = head.repo
                 .as_ref()
-                .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository))
+                .is_some_and(|repo| repo.full_name.eq_ignore_ascii_case(repository));
+            (head, base, same_repository)
         })
-        .map(|head| head.name))
+        .map(|(head, base, same_repository)| PullRequestEvent {
+            head_ref: same_repository.then_some(head.name),
+            base_sha: base.sha,
+            head_sha: head.sha,
+        }))
 }
 
 pub fn check_proposal(

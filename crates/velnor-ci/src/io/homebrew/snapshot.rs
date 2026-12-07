@@ -39,13 +39,26 @@ pub(super) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(super) fn open(root: &Path) -> Result<Self, CiError> {
+    pub(super) fn open(root: &Path, commits: Option<(&str, &str)>) -> Result<Self, CiError> {
         let snapshot = Self {
             root: root.to_path_buf(),
         };
         snapshot
             .git(&["rev-parse", "--verify", "--quiet", MERGE_PARENT])
             .map_err(|_| CiError::new("the checkout is not a pull request merge commit"))?;
+        if let Some((base, head)) = commits {
+            for (revision, expected, side) in
+                [(BASE, base, "base"), (MERGE_PARENT, head, "head")]
+            {
+                let actual = snapshot.git(&["rev-parse", "--verify", "--quiet", revision])?;
+                let actual = String::from_utf8_lossy(&actual).trim().to_owned();
+                if actual != expected {
+                    return Err(CiError::new(format!(
+                        "pull request {side} SHA does not match the checkout {revision}"
+                    )));
+                }
+            }
+        }
         Ok(snapshot)
     }
 
@@ -105,11 +118,21 @@ impl Snapshot {
         limit: u64,
     ) -> Result<Option<Vec<u8>>, CiError> {
         let revision = side.revision();
-        if self
-            .git(&["ls-tree", "-z", revision, "--", path])?
-            .is_empty()
-        {
+        let entry = self.git(&["ls-tree", "-z", revision, "--", path])?;
+        if entry.is_empty() {
             return Ok(None);
+        }
+        let mode = entry
+            .split(|byte| *byte == b'\t')
+            .next()
+            .and_then(|header| header.split(|byte| *byte == b' ').next())
+            .unwrap_or_default();
+        if mode != b"100644" && mode != b"100755" {
+            return Err(CiError::new(format!(
+                "{path} has unsupported Git mode {} {}",
+                String::from_utf8_lossy(mode),
+                side.describe()
+            )));
         }
         let object = format!("{revision}:{path}");
         let printed = self.git(&["cat-file", "-s", &object])?;
