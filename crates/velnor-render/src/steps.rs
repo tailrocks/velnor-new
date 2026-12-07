@@ -52,7 +52,7 @@ pub(crate) const CACHE_SAVE: &str = "actions/cache/save@55cc8345863c7cc4c66a329a
 pub(crate) fn rendered_job(
     job: &Job,
     plan: &WorkflowPlan,
-    mise: Option<&crate::MiseBinary>,
+    mise: Option<&velnor_model::MiseBinary>,
 ) -> RenderedJob {
     let mise_version = mise.map_or(velnor_model::MISE_VERSION, |pin| pin.version);
     let (restores, audit) = crate::base_steps::job_setup(job);

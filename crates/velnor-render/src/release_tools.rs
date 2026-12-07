@@ -6,7 +6,8 @@ use velnor_release::{BuildTools, ReleaseCargo};
 use crate::mise_digest::pinned_sha256;
 use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
-use crate::steps::{MISE, MISE_VERSION};
+use crate::steps::MISE;
+use velnor_model::MISE_VERSION;
 
 pub(crate) const ISOLATION: &str = "--no-config --no-env --no-hooks";
 pub(crate) const ISOLATION_ENV: [&str; 3] = ["MISE_NO_CONFIG", "MISE_NO_ENV", "MISE_NO_HOOKS"];

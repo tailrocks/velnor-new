@@ -7,8 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
-use velnor_model::seal;
-use velnor_render::MISE_BINARIES;
+use velnor_model::{MISE_BINARIES, seal};
 
 use crate::golden::samples;
 use crate::io_git::git;

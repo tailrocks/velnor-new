@@ -115,7 +115,6 @@ pub use crate::rules::{
 };
 use crate::workflow::ShellcheckMarks;
 use std::collections::BTreeMap;
-pub use velnor_model::{MISE_BINARIES, MiseBinary, UnknownMiseVersion, mise_binary};
 use velnor_model::{RepoPath, WORKFLOW_PATH, WorkflowPlan};
 
 pub use velnor_model::{Owner, VELNOR_GEN_MARKER, lf_normalized, owner_of, seal};

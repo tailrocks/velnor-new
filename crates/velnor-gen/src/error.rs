@@ -14,7 +14,7 @@ use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerateError {
-    MiseVersion(velnor_render::UnknownMiseVersion),
+    MiseVersion(velnor_model::UnknownMiseVersion),
     MiseVersionNotText,
     Detect(DetectError),
     IncompatibleHelper(HelperVersion),
