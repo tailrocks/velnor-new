@@ -311,3 +311,68 @@ fn action_rules(uses: &str, rules: &mut Vec<Rule>) {
         rules.push(Rule::ActionNotPinned(uses.to_owned()));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn workflow(relay_needs_recipient: bool) -> RenderedWorkflow {
+        let recipient = |id: &str| RenderedJob {
+            id: id.to_owned(),
+            steps: vec![RenderedStep {
+                id: Some(crate::private_handoff::KEY_STEP.to_owned()),
+                ..RenderedStep::default()
+            }],
+            ..RenderedJob::default()
+        };
+        let relay = RenderedJob {
+            id: "relay".to_owned(),
+            needs: relay_needs_recipient
+                .then(|| "recipient-one".to_owned())
+                .into_iter()
+                .collect(),
+            ..RenderedJob::default()
+        };
+        let producer = RenderedJob {
+            id: velnor_model::PRIVATE_SOURCES_JOB.to_string(),
+            needs: vec!["relay".to_owned()],
+            ..RenderedJob::default()
+        };
+        RenderedWorkflow {
+            jobs: vec![
+                producer,
+                relay,
+                recipient("recipient-one"),
+                recipient("recipient-two"),
+            ],
+        }
+    }
+
+    #[test]
+    fn private_sources_cycle_names_the_recipient_dependency_path() {
+        let Err(violations) = check_rules(&workflow(true)) else {
+            unreachable!("a producer that needs a recipient must be refused")
+        };
+
+        assert!(violations.iter().any(|violation| {
+            violation.job == velnor_model::PRIVATE_SOURCES_JOB_NAME
+                && violation.rule
+                    == Rule::PrivateSourcesCycle(vec![
+                        velnor_model::PRIVATE_SOURCES_JOB_NAME.to_owned(),
+                        "relay".to_owned(),
+                        "recipient-one".to_owned(),
+                    ])
+        }));
+    }
+
+    #[test]
+    fn private_sources_without_a_recipient_dependency_passes() {
+        let violations = check_rules(&workflow(false)).err().unwrap_or_default();
+        assert!(
+            !violations
+                .iter()
+                .any(|violation| matches!(violation.rule, Rule::PrivateSourcesCycle(_))),
+            "{violations:?}"
+        );
+    }
+}
