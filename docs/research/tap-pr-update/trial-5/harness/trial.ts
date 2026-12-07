@@ -105,6 +105,10 @@ export function makeTrial(env: Env) {
           writeJson(join(RAW, "cleanup-armed.json"), { status: cleanupOk(exercised) ? "pass" : "fail", ...(cleanupOk(exercised) ? {} : { reason: "the armed cleanup could not read the lab or its projection differs from the preflight" }), observed: exercised as Json });
           return { armed_at: now(), cleanup_exercised_against_empty_ledger: cleanupOk(exercised), watchdog_heartbeat_at: readFileSync(heartbeat, "utf8") };
         });
+        if (armed.cleanup_exercised_against_empty_ledger === true) {
+          delete L.steps.recheck;
+          save();
+        }
         const rechecked = armed.cleanup_exercised_against_empty_ledger !== true ? null : await step("recheck", async () => {
           const result = await lab.recheck();
           writeJson(join(RAW, "collision-recheck.json"), { status: result.status, ...(result.status === "pass" ? {} : { reason: result.reasons.join("; ") }), observed: result.observed });

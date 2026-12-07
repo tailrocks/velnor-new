@@ -242,6 +242,34 @@ describe("the collision check repeated right before the first write", () => {
     expect(lab.writes()).toEqual([]);
     expect(read(lab, "collision-recheck.json").reason).toContain("could not be read");
   });
+
+  test("a resumed trial repeats a completed recheck before setup", async () => {
+    let collisionAppeared = false;
+    let interrupted = false;
+    const healthy = healthyLab();
+    const lab = fakeEnv((call) => collisionAppeared && call.tag === "recheck.refs.velnor/formula/negative-control" ? { stdout: [ref("velnor/formula/negative-control")] } : healthy(call));
+    lab.env.fs.writeFileSync("/state/watchdog.hb", new Date(Date.parse("2026-12-06T00:00:00Z")).toISOString());
+    const step = lab.env.step;
+    lab.env.step = async <T extends Json>(name: string, fn: () => Promise<T>): Promise<T> => {
+      const result = await step(name, fn);
+      if (name === "recheck" && !interrupted) {
+        interrupted = true;
+        collisionAppeared = true;
+        throw new Error("stopped after recheck");
+      }
+      return result;
+    };
+    await expect(makeTrial(lab.env).trial()).rejects.toThrow("stopped after recheck");
+    expect(lab.env.ledger.steps.recheck).toEqual(expect.objectContaining({ status: "pass" }));
+    expect(lab.writes()).toEqual([]);
+
+    await makeTrial(lab.env).trial();
+
+    expect(lab.calls.filter((call) => call.tag === "recheck.refs.velnor/formula/negative-control")).toHaveLength(2);
+    expect(lab.writes()).toEqual([]);
+    expect(read(lab, "collision-recheck.json").status).toBe("fail");
+    expect(lab.env.ledger.created.auto_merge_intent).toBe(false);
+  });
 });
 
 describe("a trial that aborts before any write shows the lab unchanged", () => {
