@@ -132,6 +132,7 @@ pub(crate) fn workflow(
         hosted,
         fork_runner,
         trusted,
+        routing: velnor_model::Routing::default(),
         concurrency: workflow_concurrency,
         triggers,
         jobs,

@@ -6,6 +6,7 @@ use std::sync::PoisonError;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use super::job_context::default_context;
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
@@ -232,12 +233,14 @@ pub(crate) struct MockGithub {
     pub(crate) feed: Option<MockFeed>,
     held: HeldSessions,
     jit: String,
+    message: Value,
 }
 
 fn job_message(base: &str, mut job: Value, feed: Option<&MockFeed>) -> Result<Value> {
     let object = job.as_object_mut().context("job message is an object")?;
     object.insert("Plan".to_owned(), json!({"PlanId": PLAN_ID}));
     object.insert("BillingOwnerId".to_owned(), json!("owner-1"));
+    object.entry("ContextData").or_insert_with(default_context);
     if let Some(steps) = object.get_mut("Steps").and_then(Value::as_array_mut) {
         for (index, step) in steps.iter_mut().enumerate() {
             step["Id"] = json!(step_id(index + 1));
@@ -277,14 +280,20 @@ impl MockGithub {
         };
         mount_identity(&server, behavior.oauth)?;
         let held = mount_broker(&server, &base, &behavior)?;
-        mount_run_service(&server, job_message(&base, job, feed.as_ref())?, &behavior)?;
+        let message = job_message(&base, job, feed.as_ref())?;
+        mount_run_service(&server, message.clone(), &behavior)?;
         mount_results(&server, &base, &behavior)?;
         Ok(Self {
             server,
             feed,
             held,
             jit,
+            message,
         })
+    }
+
+    pub(crate) fn facts_json(&self) -> Result<String> {
+        velnor_runner::broker_testing::facts_json_of_job(&serde_json::to_string(&self.message)?)
     }
 
     pub(crate) fn jit(&self) -> &str {

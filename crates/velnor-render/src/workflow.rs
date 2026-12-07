@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::routed::Fence;
 use crate::rules::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedStep, RenderedTrusted, Value,
@@ -8,7 +9,7 @@ use crate::rules::{
 use crate::yaml::{Yaml, entry, text};
 use velnor_model::{
     Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
-    TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, TRUSTED_EVENT, WorkflowPlan,
+    TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, WorkflowPlan,
 };
 
 /// True for every event except a pull request from a fork.
@@ -251,19 +252,25 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         Some(axis) => format!("matrix.{axis}"),
         None => literal(&job.runs_on),
     };
+    let fence = match job.fence {
+        Fence::SameRepository => SAME_REPOSITORY.to_owned(),
+        Fence::AdmittedEvents => crate::routed::admitted_for(job),
+        Fence::HostedLegs => crate::routed::hosted_legs(job),
+    };
     let fenced = match &job.fork_runner {
-        Some(fork) => format!("{SAME_REPOSITORY} && {primary} || {}", literal(fork)),
+        Some(fork) => format!("{fence} && {primary} || {}", literal(fork)),
         None => primary.clone(),
     };
     match (&job.trusted_runner, &job.fork_runner, &job.runs_on_axis) {
         (Some(trusted), fork, axis) => {
             let label = literal(&trusted.label);
+            let trusted_event = crate::routed::trusted_event(job);
             let pick = match axis {
                 Some(_) => format!(
-                    "{TRUSTED_EVENT} && {primary} == {} && {label}",
+                    "{trusted_event} && {primary} == {} && {label}",
                     literal(&trusted.replaces)
                 ),
-                None => format!("{TRUSTED_EVENT} && {label}"),
+                None => format!("{trusted_event} && {label}"),
             };
             let rest = if fork.is_some() {
                 format!("({fenced})")

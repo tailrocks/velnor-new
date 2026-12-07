@@ -18,9 +18,13 @@ use crate::lock_archive::archive_lock_at;
 use crate::io_git::git;
 
 mod job_authority_crlf;
+mod job_authority_fallback;
 mod job_authority_identity;
 mod job_authority_inventory;
 mod job_authority_limits;
+mod job_authority_platform;
+mod job_authority_routed;
+mod job_authority_routing;
 mod job_authority_secrets;
 
 const WORKFLOW: &str = ".github/workflows/ci.yml";

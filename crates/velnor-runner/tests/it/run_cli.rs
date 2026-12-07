@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
@@ -8,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use rustix::process::{Pid, Signal, kill_process};
 use tokio::process::{Child, Command};
+use velnor_runner::broker_testing::{TestBroker, start as start_broker};
 
 use super::exec_builder::{BACKGROUND_SLEEP, assert_gone, pid_from};
 use super::exec_support::{Scratch, fixture_path, scrub_tool_cache};
@@ -28,6 +30,7 @@ pub(crate) async fn velnor_runner(arguments: &[&str]) -> Result<Output> {
 
 pub(crate) struct Started {
     pub(crate) child: Child,
+    pub(crate) _broker: TestBroker,
     pub(crate) jit_file: PathBuf,
     pub(crate) work_dir: PathBuf,
 }
@@ -42,9 +45,27 @@ pub(crate) fn start_runner_with(
     umask: Option<&str>,
     environment: &[(&str, &Path)],
 ) -> Result<Started> {
+    start_runner_served(scratch, umask, environment, &mock.facts_json()?, mock.jit())
+}
+
+pub(crate) fn start_runner_served(
+    scratch: &Scratch,
+    umask: Option<&str>,
+    environment: &[(&str, &Path)],
+    facts_json: &str,
+    jit: &str,
+) -> Result<Started> {
     std::fs::create_dir_all(scratch.work_dir())?;
+    let store = environment
+        .iter()
+        .find(|(name, _)| *name == "VELNOR_STORE_ROOT")
+        .map_or_else(
+            || scratch.work_dir().join("store"),
+            |(_, path)| path.to_path_buf(),
+        );
+    let (broker, socket) = start_broker(facts_json, &store)?;
     let jit_file = scratch.work_dir().join("jit.txt");
-    std::fs::write(&jit_file, mock.jit())?;
+    std::fs::write(&jit_file, jit)?;
     let work_dir = scratch.work_dir().join("job");
     let mut command = match umask {
         Some(umask) => {
@@ -60,6 +81,7 @@ pub(crate) fn start_runner_with(
     scrub_tool_cache(command.as_std_mut());
     let child = command
         .envs(environment.iter().copied())
+        .env("VELNOR_BROKER_FD", socket.as_raw_fd().to_string())
         .arg("run")
         .arg("--jit")
         .arg(format!("@{}", jit_file.display()))
@@ -70,8 +92,10 @@ pub(crate) fn start_runner_with(
         .kill_on_drop(true)
         .spawn()
         .context("start velnor-runner")?;
+    drop(socket);
     Ok(Started {
         child,
+        _broker: broker,
         jit_file,
         work_dir,
     })
@@ -121,20 +145,12 @@ async fn run_cli_runs_the_job_of_a_jit_file() -> Result<()> {
     let job = serde_json::from_str(&std::fs::read_to_string(fixture_path("hello"))?)?;
     let mock = MockGithub::start(job, Behavior::default()).await?;
     let scratch = Scratch::new()?;
-    std::fs::create_dir_all(scratch.work_dir())?;
-    let jit_file = scratch.work_dir().join("jit.txt");
-    std::fs::write(&jit_file, mock.jit())?;
-    let jit_argument = format!("@{}", jit_file.display());
-    let work_dir = scratch.work_dir().join("job");
+    let started = start_runner(&mock, &scratch)?;
+    let jit_file = started.jit_file.clone();
 
-    let output = velnor_runner(&[
-        "run",
-        "--jit",
-        &jit_argument,
-        "--work-dir",
-        &work_dir.display().to_string(),
-    ])
-    .await?;
+    let output = tokio::time::timeout(EXIT_BUDGET, started.child.wait_with_output())
+        .await
+        .context("the runner exited")??;
 
     assert_eq!(
         output.status.code(),
@@ -149,12 +165,15 @@ async fn run_cli_runs_the_job_of_a_jit_file() -> Result<()> {
 
 #[tokio::test]
 async fn run_cli_deletes_the_jit_file_once_it_is_read() -> Result<()> {
+    let mock = MockGithub::start(fixture_job("hello", None)?, Behavior::default()).await?;
     let scratch = Scratch::new()?;
-    std::fs::create_dir_all(scratch.work_dir())?;
-    let jit_file = scratch.work_dir().join("jit.txt");
-    std::fs::write(&jit_file, "not-base64")?;
+    let facts = mock.facts_json()?;
+    let started = start_runner_served(&scratch, None, &[], &facts, "not-base64")?;
+    let jit_file = started.jit_file.clone();
 
-    let output = velnor_runner(&["run", "--jit", &format!("@{}", jit_file.display())]).await?;
+    let output = tokio::time::timeout(EXIT_BUDGET, started.child.wait_with_output())
+        .await
+        .context("the runner exited")??;
 
     assert_eq!(output.status.code(), Some(1));
     assert!(

@@ -72,6 +72,7 @@ mod release_tools;
 mod rendered_pins;
 mod reusable;
 mod reusable_on;
+mod routed;
 mod rule_messages;
 mod rules;
 mod save_condition;
@@ -108,6 +109,7 @@ pub use crate::pinned_actions::{
 pub use crate::release::{RELEASE_HEADER, render_release, render_release_with_mise};
 pub use crate::rendered_pins::{RenderedPin, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};
+pub use crate::routed::Fence;
 pub use crate::rules::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, MAX_ENV_CHARACTERS, MAX_RUN_CHARACTERS, MAX_WORKFLOW_BYTES,
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
