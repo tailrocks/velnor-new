@@ -291,9 +291,10 @@ fn a_table_without_the_keys_is_refused_from_the_hand_off_helper_and_a_mirror_is_
     let self_hosted = format!("runner = 'ubuntu-26.04'\nhosted = false\n{HANDOFF_SECTION}");
     assert_eq!(
         refused(self_hosted)?,
-        GenerateError::PrivateSources(PrivateSourcesRefusal::ProducerNotHosted(
-            "ubuntu-26.04".to_owned()
-        ))
+        GenerateError::PrivateSources(PrivateSourcesRefusal::ProducerNotHosted {
+            label: "ubuntu-26.04".to_owned(),
+            source: "rust-ci.toml",
+        })
     );
     let mirror = "[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
     let both = format!("runner = 'mirror-box'\n{HANDOFF_SECTION}{mirror}");
