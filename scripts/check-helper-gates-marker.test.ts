@@ -50,6 +50,65 @@ async function history(wrongMarker: boolean): Promise<{ directory: string; intro
   return { directory, introducing, result };
 }
 
+async function sameVersionHistory(secondMarker: "second" | "first" | "unrelated"): Promise<{
+  directory: string;
+  secondIntroducing: string;
+  result: { status: number; output: string };
+}> {
+  const directory = await mkdtemp(join(tmpdir(), "helper-gate-lines-"));
+  const git = async (...args: string[]) => {
+    const result = await run(["git", ...args], directory);
+    if (result.status !== 0) throw new Error(result.output);
+    return result.output.trim();
+  };
+  await git("init", "-q");
+  await git("config", "user.name", "Helper gate test");
+  await git("config", "user.email", "helper-gate@example.invalid");
+  await mkdir(join(directory, "crates", "velnor-ci"), { recursive: true });
+  await mkdir(join(directory, "crates", "velnor-rust", "src"), { recursive: true });
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.116"\n');
+  const gateFile = join(directory, "crates", "velnor-rust", "src", "gate.rs");
+  await writeFile(gateFile, "");
+  await git("add", ".");
+  await git("commit", "-qm", "previous release");
+  await git("tag", "tools-v0.1.116");
+
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.117"\n');
+  const unrelated = "const UNRELATED_VERSION: (u64, u64, u64) = (0, 1, 117);";
+  const firstGate = "const FIRST_HELPER_GATE: (u64, u64, u64) = (0, 1, 117);";
+  const secondGate = "const SECOND_HELPER_GATE: (u64, u64, u64) = (0, 1, 117);";
+  await writeFile(gateFile, `${unrelated}\n`);
+  await git("add", ".");
+  await git("commit", "-qm", "introduce unrelated version constant");
+  const unrelatedIntroducing = await git("rev-parse", "HEAD");
+
+  await writeFile(gateFile, `${unrelated}\n${firstGate}\n`);
+  await git("add", "crates/velnor-rust/src/gate.rs");
+  await git("commit", "-qm", "introduce first helper gate");
+  const firstIntroducing = await git("rev-parse", "HEAD");
+
+  await writeFile(gateFile, `${unrelated}\n${firstGate}\n${secondGate}\n`);
+  await git("add", "crates/velnor-rust/src/gate.rs");
+  await git("commit", "-qm", "introduce second helper gate");
+  const secondIntroducing = await git("rev-parse", "HEAD");
+  await git("tag", "tools-v0.1.117");
+
+  const marker = (line: string, commit: string) => `${line} // helper-gate: first in tools-v0.1.117 via ${commit}`;
+  const secondCommit = secondMarker === "second"
+    ? secondIntroducing
+    : secondMarker === "first"
+      ? firstIntroducing
+      : unrelatedIntroducing;
+  await writeFile(
+    gateFile,
+    `${unrelated}\n${marker(firstGate, firstIntroducing)}\n${marker(secondGate, secondCommit)}\n`,
+  );
+  await git("add", "crates/velnor-rust/src/gate.rs");
+  await git("commit", "-qm", "mark released helper gates");
+  const result = await run(["bash", checker, "tools-v0.1.116"], directory);
+  return { directory, secondIntroducing, result };
+}
+
 test("the checker accepts the introducing commit and rejects a reachable non-introducing commit", async () => {
   const accepted = await history(false);
   const rejected = await history(true);
@@ -59,5 +118,24 @@ test("the checker accepts the introducing commit and rejects a reachable non-int
     expect(rejected.result.output).toContain(rejected.introducing);
   } finally {
     await Promise.all([rm(accepted.directory, { recursive: true, force: true }), rm(rejected.directory, { recursive: true, force: true })]);
+  }
+});
+
+test("the checker verifies each same-version gate against its exact introducing line", async () => {
+  const accepted = await sameVersionHistory("second");
+  const firstGateCommit = await sameVersionHistory("first");
+  const unrelatedConstantCommit = await sameVersionHistory("unrelated");
+  try {
+    expect(accepted.result.status).toBe(0);
+    expect(firstGateCommit.result.status).not.toBe(0);
+    expect(firstGateCommit.result.output).toContain(firstGateCommit.secondIntroducing);
+    expect(unrelatedConstantCommit.result.status).not.toBe(0);
+    expect(unrelatedConstantCommit.result.output).toContain(unrelatedConstantCommit.secondIntroducing);
+  } finally {
+    await Promise.all([
+      rm(accepted.directory, { recursive: true, force: true }),
+      rm(firstGateCommit.directory, { recursive: true, force: true }),
+      rm(unrelatedConstantCommit.directory, { recursive: true, force: true }),
+    ]);
   }
 });

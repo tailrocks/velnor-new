@@ -74,7 +74,7 @@ release_ref() {
 }
 
 verify_correction() {
-  local file=$1 gate=$2 n=$3 commit=$4 tag prev ref prev_ref introducing gate_version
+  local file=$1 gate=$2 n=$3 commit=$4 gate_line=$5 tag prev ref prev_ref introducing
   ref=$(release_ref "$n")
   prev_ref=$(release_ref "$((n - 1))")
   tag=${ref#refs/tags/}
@@ -109,8 +109,7 @@ verify_correction() {
     echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
     return 1
   fi
-  gate_version="(0, 1, ${gate##*.})"
-  introducing=$(git log --reverse --format=%H -S"$gate_version" "$ref" -- "$file" | head -n1)
+  introducing=$(git log --reverse --format=%H -S"$gate_line" "$ref" -- "$file" | head -n1)
   if [ -z "$introducing" ]; then
     echo "$file: cannot find the commit that introduced gate $gate in $tag" >&2
     return 1
@@ -159,7 +158,9 @@ scan() {
   }
   function strip(line,    s) {
     s = line
-    sub(/helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+/, "", s)
+    sub(/[ \t]*(\/\/|\/\*|\*)[ \t]*helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ \t*\/]+([ \t]*\*\/)?/, "", s)
+    sub(/^[ \t]+/, "", s)
+    sub(/[ \t]+$/, "", s)
     return s
   }
   /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|model|render|rust)\/src\//); prevnew = ""; prevadded = 0; blk++; last = ""; next }
@@ -261,7 +262,7 @@ scan() {
           if (tv[1] "." tv[2] != series || tv[3] + 0 <= lo + 0 || tv[3] + 0 > patch) continue
         }
         if (markN[i] != "") {
-          printf "VERIFY\t%s\t%s\t%s\t%s\n", parts[1], found[k], markN[i], markC[i]
+          printf "VERIFY\t%s\t%s\t%s\t%s\t%s\n", parts[1], found[k], markN[i], markC[i], parts[2]
           continue
         }
         split(found[k], v, ".")
@@ -279,11 +280,21 @@ if [ -n "$tree_file" ] && [ "$scan_tree" = 1 ]; then
 fi
 
 bad=0
-while IFS=$'\t' read -r kind f1 f2 f3 f4; do
+while IFS= read -r row; do
+  kind=${row%%$'\t'*}
+  fields=${row#*$'\t'}
+  f1=${fields%%$'\t'*}
+  fields=${fields#*$'\t'}
+  f2=${fields%%$'\t'*}
+  fields=${fields#*$'\t'}
+  f3=${fields%%$'\t'*}
+  fields=${fields#*$'\t'}
+  f4=${fields%%$'\t'*}
+  f5=${fields#*$'\t'}
   case "$kind" in
     VERIFY)
       if is_released "$f2"; then
-        verify_correction "$f1" "$f2" "$f3" "$f4" || bad=1
+        verify_correction "$f1" "$f2" "$f3" "$f4" "$f5" || bad=1
       else
         printf '%s: gate %s is unreleased (tools-v%s is the latest tag) and must carry no marker\n' "$f1" "$f2" "$current" >&2
         bad=1
