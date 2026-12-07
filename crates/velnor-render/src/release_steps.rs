@@ -266,7 +266,10 @@ pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep
 }
 
 pub(crate) fn release_plz_step(name: String, run: &str) -> RenderedStep {
-    let mut env = variables(&[("GITHUB_TOKEN", APP_TOKEN_OUTPUT)]);
+    let mut env = variables(&[
+        ("GITHUB_TOKEN", APP_TOKEN_OUTPUT),
+        ("GIT_TOKEN", APP_TOKEN_OUTPUT),
+    ]);
     env.push((
         "RUSTUP_TOOLCHAIN".to_owned(),
         Value::Text(TOOLCHAIN.to_owned()),
@@ -289,7 +292,7 @@ pub(crate) fn release_plz_step(name: String, run: &str) -> RenderedStep {
 
 pub(crate) fn release_plz_arguments(root: &RootPlan) -> String {
     format!(
-        "--forge github --git-token \"$GITHUB_TOKEN\" --manifest-path {} --config {}",
+        "--forge github --manifest-path {} --config {}",
         shell_word(&join(&root.root, "Cargo.toml")),
         shell_word(&join(&root.root, RELEASE_PLZ_FILE))
     )

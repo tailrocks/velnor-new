@@ -116,7 +116,13 @@ async fn fetch(
     let mirror = mirror_path(&upstream.store(), &facts).expect("mirror path");
     let broker = Broker::new(facts, upstream.store()).with_mirror_limits(limits);
     let reply = broker
-        .handle(&mut None, Request::FetchMirror { token: None })
+        .handle(
+            &mut None,
+            Request::FetchMirror {
+                token: None,
+                all_refs: false,
+            },
+        )
         .await;
     let Response::Done { notices } = reply.response else {
         panic!("{:?}", reply.response);
@@ -249,6 +255,7 @@ async fn a_repair_runs_the_maintenance() {
                 token: None,
                 window: Window::COMMIT,
                 failed: FailedStep::Other,
+                all_refs: false,
             },
         )
         .await;
@@ -299,4 +306,37 @@ async fn a_running_jobs_objects_survive_garbage_collection() {
     drop(lease);
     fetch(&upstream, "feature", &tip, EAGER).await;
     assert!(!present(&mirror, &planted), "gc never pruned afterwards");
+}
+
+#[tokio::test]
+async fn a_mirror_bound_to_a_job_survives_the_jobs_own_quota_fetch_and_its_lease_ends_with_the_broker()
+ {
+    let upstream = Upstream::new("bound");
+    let tip = upstream.commit_blob("feature", 1024);
+    let (mirror, _) = fetch(&upstream, "feature", &tip, Limits::default()).await;
+    let planted = plant(&mirror);
+    let facts = upstream.facts("feature", &tip);
+    let broker = Broker::new(facts, upstream.store()).with_mirror_limits(TINY);
+    assert_eq!(
+        broker.read_only_dirs().expect("bind").first(),
+        Some(&mirror)
+    );
+    let reply = broker
+        .handle(
+            &mut None,
+            Request::FetchMirror {
+                token: None,
+                all_refs: false,
+            },
+        )
+        .await;
+    assert!(
+        matches!(reply.response, Response::Done { .. }),
+        "{:?}",
+        reply.response
+    );
+    assert!(present(&mirror, &planted), "evicted under its own job");
+    drop(broker);
+    let (mirror, _) = fetch(&upstream, "feature", &tip, TINY).await;
+    assert!(!present(&mirror, &planted), "never evicted after the job");
 }

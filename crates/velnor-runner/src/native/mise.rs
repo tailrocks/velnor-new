@@ -11,6 +11,7 @@ use uuid::Uuid;
 use velnor_model::MisePlatform;
 
 mod binary;
+mod executable_only;
 mod inputs;
 mod isolation;
 mod key;
@@ -25,6 +26,7 @@ mod tools;
 mod walk;
 
 use self::binary::{Fetched, provision};
+use self::executable_only::{binary_only, require_runner_temp};
 use self::inputs::MiseInputs;
 use self::isolation::Isolation;
 use self::key::ToolsKey;
@@ -241,11 +243,17 @@ async fn mise_action(
     );
     let tools = resolve(&store_root().join("tools"));
     let source = select(ctx, &tools, &key, inputs).await?;
+    if let Some(directory) = &inputs.binary_only {
+        require_runner_temp(directory, ctx)?;
+    }
     if let ToolsSource::Job(install) = &source {
         if provision(ctx.cancel.as_ref(), inputs, &install.binary).await? == Fetched::Cancelled {
             return Ok(StepResult::Cancelled);
         }
         install.create_homes().await?;
+    }
+    if inputs.binary_only.is_some() {
+        return binary_only(ctx, source.install()).await;
     }
     source.require_read_only(true).await?;
     let isolation = Isolation::create(ctx.temp, ctx.workspace, &accepted).await?;

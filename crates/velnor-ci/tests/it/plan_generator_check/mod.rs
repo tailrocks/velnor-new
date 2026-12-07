@@ -11,8 +11,10 @@ use crate::plan_api::event;
 
 mod merges;
 mod oracle;
+mod prose;
 mod registry;
 mod render;
+mod rustflags;
 
 pub(super) const FLAT: &str = "";
 pub(super) const NESTED: &str = "tools/gen/";
@@ -81,6 +83,9 @@ pub(super) fn files(prefix: &str, pin: &str) -> Vec<(String, String)> {
         ("docs/goals.md".into(), "goals\n".into()),
         ("shared/borrowed.rs".into(), "pub fn n() -> u32 { 1 }\n".into()),
         ("README.md".into(), "readme\n".into()),
+        ("notes/design.md".into(), "design\n".into()),
+        ("site/guide.mdx".into(), "guide\n".into()),
+        ("renovate.json".into(), "{}\n".into()),
         (own("crates/other/src/old.rs"), "pub fn old() {}\n".into()),
     ]
 }

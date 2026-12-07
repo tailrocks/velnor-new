@@ -3,6 +3,8 @@
 
 use super::lex::{Token, tokenize};
 
+const PARENT_WINDOW: usize = 12;
+
 const INCLUDE_MACROS: &[&str] = &["include_str", "include_bytes", "include"];
 
 const FS_CALLS: &[&str] = &[
@@ -20,6 +22,7 @@ const FS_CALLS: &[&str] = &[
 pub(super) enum ReadTarget {
     Path(String),
     Outside,
+    Walk(String),
     Unbounded(&'static str),
 }
 
@@ -33,6 +36,8 @@ pub(super) struct SourceRead {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct FileReads {
     pub(super) reads: Vec<SourceRead>,
+    pub(super) literals: Vec<String>,
+    pub(super) parent_chain: usize,
     pub(super) anchored: bool,
     pub(super) escapes: bool,
 }
@@ -47,8 +52,12 @@ pub(super) fn scan_source(file: &str, package_dir: &str, text: &str) -> FileRead
         targets: Vec::new(),
         anchored: false,
         escapes: false,
+        literals: Vec::new(),
+        parent_at: Vec::new(),
+        ancestors: false,
     };
     scan.run();
+    let parent_chain = scan.parent_chain();
     FileReads {
         reads: scan
             .targets
@@ -61,6 +70,8 @@ pub(super) fn scan_source(file: &str, package_dir: &str, text: &str) -> FileRead
             .collect(),
         anchored: scan.anchored,
         escapes: scan.escapes,
+        parent_chain,
+        literals: scan.literals,
     }
 }
 
@@ -77,6 +88,9 @@ struct Scan<'a> {
     targets: Vec<(ReadTarget, bool)>,
     anchored: bool,
     escapes: bool,
+    literals: Vec<String>,
+    parent_at: Vec<usize>,
+    ancestors: bool,
 }
 
 impl Scan<'_> {
@@ -111,6 +125,13 @@ impl Scan<'_> {
                 Token::Ident(word) if word == "current_dir" => self.anchored = true,
                 Token::Ident(word) if word == "parent" || word == "ancestors" => {
                     self.escapes = true;
+                    if self.is_call(at) {
+                        self.parent_at.push(at);
+                        self.ancestors |= word == "ancestors";
+                    }
+                }
+                Token::Str(body) if self.is_compared(at) => {
+                    self.escapes |= body.split('/').any(|component| component == "..");
                 }
                 Token::Str(body) => self.literal(body),
                 Token::Punct('[') if attribute_depth > 0 || self.opens_attribute(at) => {
@@ -121,6 +142,43 @@ impl Scan<'_> {
             }
             at += 1;
         }
+    }
+
+    fn parent_chain(&self) -> usize {
+        if self.ancestors {
+            return usize::MAX;
+        }
+        let (mut best, mut run, mut last) = (0, 0, None::<usize>);
+        for &at in &self.parent_at {
+            run = if last.is_some_and(|before| at - before <= PARENT_WINDOW) {
+                run + 1
+            } else {
+                1
+            };
+            best = best.max(run);
+            last = Some(at);
+        }
+        best
+    }
+
+    fn is_call(&self, at: usize) -> bool {
+        let before = |back: usize| {
+            at.checked_sub(back)
+                .and_then(|index| self.tokens.get(index))
+        };
+        self.tokens.get(at + 1) == Some(&Token::Punct('(')) || before(1) == Some(&Token::Punct(':'))
+    }
+
+    fn is_compared(&self, at: usize) -> bool {
+        let before = |back: usize| {
+            at.checked_sub(back)
+                .and_then(|index| self.tokens.get(index))
+        };
+        let eq = Some(&Token::Punct('='));
+        let next = self.tokens.get(at + 1);
+        let after = self.tokens.get(at + 2);
+        (next == eq && (after == eq || after == Some(&Token::Punct('>'))))
+            || (before(1) == eq && (before(2) == eq || before(2) == Some(&Token::Punct('!'))))
     }
 
     fn is_macro(&self, at: usize) -> bool {
@@ -138,6 +196,7 @@ impl Scan<'_> {
     }
 
     fn literal(&mut self, body: &str) {
+        self.literals.push(body.to_owned());
         if body == "CARGO_MANIFEST_DIR" {
             self.anchored = true;
         } else if body.split('/').any(|component| component == "..") {
@@ -200,7 +259,13 @@ impl Scan<'_> {
         if let Some(Token::Str(body)) = self.tokens.get(at + 2)
             && body.split('/').next() == Some("..")
         {
-            self.targets.push((resolve(self.package_dir, body), false));
+            let target = match (self.tokens.get(at), resolve(self.package_dir, body)) {
+                (Some(Token::Ident(word)), ReadTarget::Path(path)) if word == "read_dir" => {
+                    ReadTarget::Walk(path)
+                }
+                (_, target) => target,
+            };
+            self.targets.push((target, false));
         }
     }
 }

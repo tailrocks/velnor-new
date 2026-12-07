@@ -9,6 +9,7 @@ mod entry;
 mod error;
 mod external;
 mod helper_gate;
+mod homebrew;
 mod image;
 mod image_error;
 pub mod io;
@@ -28,19 +29,22 @@ pub use entry::{build_commit, expected_files, generated_files, generated_with_no
 pub use error::{ExternalWorkflowError, GenerateError};
 pub use external::external_skips;
 pub use helper_gate::require_compatible;
+pub use homebrew::TAP_HELPER;
 pub use image_error::ImageError;
 pub use job_authority::{
     Identity as JobAuthorityIdentity, JobAuthorityError, identity_of as job_authority_identity,
     workflows as job_authority_workflows,
 };
 pub use key_gates::{ConfigFile, KeyGate, check_config_keys, key_gates, required_helper};
+pub use release::MACHO_HELPER;
 pub use tag::check_tag;
+pub use velnor_rust::UBUNTU_2604_HELPER;
 pub use velnor_workflows::HELPER_COMMANDS;
 
 use std::collections::BTreeMap;
 use std::io::Write;
 
-use velnor_model::{CacheKey, RepoPath, RepoView, StepKind};
+use velnor_model::{RepoPath, RepoView};
 use velnor_rust::{detect, source_roots_over_limit};
 
 use crate::plan_render::plan_and_render;
@@ -55,6 +59,7 @@ pub const TEST_LANE_HELPER: (u64, u64, u64) = (0, 1, 93);
 // helper-gate: first in tools-v0.1.107 via 9d5c60385d
 pub const TEST_LANE_JOB_HELPER: (u64, u64, u64) = (0, 1, 107);
 pub const SPARSE_HINT_HELPER: (u64, u64, u64) = (0, 1, 103);
+pub const CLEANUP_RUNNER_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 pub fn expected_with_notes(
     view: &RepoView,
@@ -77,30 +82,29 @@ pub fn expected_over(
         return Err(GenerateError::TooManySourceRoots(roots));
     }
     let mise = mise_version::read(view)?;
-    let (plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
-    let (reusable_notes, release_notes) = if let Some(helper) = helper {
-        let (reusable, reusable_notes) = reusable::reusable_workflows(view, helper, &plan)?;
+    let (mut plan, mut files, budget_notes) = plan_and_render(view, &facts, mise)?;
+    let listed = plan_render::routed(view, &facts, &mut plan, &mut files, mise)?;
+    let release_notes = if let Some(helper) = helper {
+        let cleanup_runner =
+            plan_render::cleanup_runner(&plan, helper, facts.config.cleanup_runner.as_ref())?;
+        let reusable =
+            reusable::reusable_workflows(view, helper, &plan, cleanup_runner.as_ref(), &listed)?;
         files.extend(reusable);
-        if plan
-            .jobs
-            .iter()
-            .flat_map(|job| &job.steps)
-            .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })))
-            && let Some(cleanup) = velnor_render::delta_cleanup(
-                helper,
-                &plan.name,
-                &plan_render::cleanup_runner(&plan),
-            )
+        if let Some(runner) = &cleanup_runner
+            && let Some(cleanup) = velnor_render::delta_cleanup(helper, &plan.name, runner)
         {
             files.insert(velnor_render::DELTA_CLEANUP_PATH, cleanup);
         }
         let (release, release_notes) =
             release::release_workflow(view, &facts, helper, &files, mise)?;
         files.extend(release);
+        files.extend(homebrew::homebrew_workflow(
+            view, helper, &files, on_disk, mise,
+        )?);
         files.extend(image::image_workflow(view, &facts, helper, &files, mise)?);
-        (reusable_notes, release_notes)
+        release_notes
     } else {
-        (Vec::new(), Vec::new())
+        Vec::new()
     };
     let inventory_notes = job_authority::emit(view, &facts, helper, on_disk, &mut files)
         .map_err(GenerateError::JobAuthority)?;
@@ -112,7 +116,6 @@ pub fn expected_over(
         facts.policy,
         &facts.deny_configs,
     ));
-    notes.extend(reusable_notes);
     notes.extend(inventory_notes);
     notes.extend(
         excluded
@@ -139,3 +142,5 @@ pub fn plan_generate(
         external::legacy_bypass(drifts, engine_configured, out),
     ))
 }
+
+mod zigbuild;

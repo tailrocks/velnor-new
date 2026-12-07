@@ -52,7 +52,7 @@ pub(crate) const CACHE_SAVE: &str = "actions/cache/save@55cc8345863c7cc4c66a329a
 pub(crate) fn rendered_job(
     job: &Job,
     plan: &WorkflowPlan,
-    mise: Option<&crate::MiseBinary>,
+    mise: Option<&velnor_model::MiseBinary>,
 ) -> RenderedJob {
     let mise_version = mise.map_or(velnor_model::MISE_VERSION, |pin| pin.version);
     let (restores, audit) = crate::base_steps::job_setup(job);
@@ -60,7 +60,13 @@ pub(crate) fn rendered_job(
     let tests = Tests::of(job);
     let mut steps = crate::helper_integrity::secure_steps(
         job,
-        job_steps(job, restores, audit, &tests, lane, mise_version),
+        job_steps(
+            job,
+            restores,
+            audit,
+            &tests,
+            (lane, mise_version, &plan.routing),
+        ),
     );
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
@@ -127,8 +133,7 @@ fn job_steps(
     restores: bool,
     audit: bool,
     tests: &Tests,
-    lane: CargoLane,
-    mise_version: &str,
+    (lane, mise_version, routing): (CargoLane, &str, &velnor_model::Routing),
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -159,6 +164,7 @@ fn job_steps(
                         .and_then(|step| step.gate.as_ref().or(job.gate.as_ref())),
                     after_setup: after_setup(step, setups),
                     mise_version,
+                    off_host: crate::routed::off_host(routing, &step.kind),
                 };
                 let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
                 let tools_key = matches!(
@@ -197,6 +203,7 @@ pub(super) struct Around<'a> {
     privacy_gate: Option<&'a velnor_model::Gate>,
     after_setup: Vec<String>,
     mise_version: &'a str,
+    off_host: Option<String>,
 }
 
 fn rendered_steps(
@@ -235,7 +242,11 @@ fn rendered_steps(
         }
         report_env(step, body, around, setup);
         let extra = crate::verdict_steps::for_body(
-            extra_conditions(step, setup, &around.after_setup),
+            extra_conditions(
+                step,
+                setup,
+                (&around.after_setup, around.off_host.as_deref()),
+            ),
             body,
             setup == Setup::Replanned,
         );

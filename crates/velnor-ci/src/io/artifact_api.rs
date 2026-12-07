@@ -36,12 +36,21 @@ impl Bound {
     };
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(super) struct ArtifactApi {
     agent: ureq::Agent,
     api: String,
     token: String,
     bound: Bound,
+}
+
+impl std::fmt::Debug for ArtifactApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArtifactApi")
+            .field("api", &self.api)
+            .field("bound", &self.bound)
+            .finish_non_exhaustive()
+    }
 }
 
 impl ArtifactApi {
@@ -130,10 +139,24 @@ impl ArtifactApi {
     }
 
     pub(super) fn list(&self, repo: &Repo, run_id: u64) -> Result<Vec<Listed>, CiError> {
+        self.list_named(repo, run_id, None)
+    }
+
+    pub(super) fn json(&self, path: &str) -> Result<Vec<u8>, CiError> {
+        self.fetch_retrying(path, LISTING_LIMIT)
+    }
+
+    pub(super) fn list_named(
+        &self,
+        repo: &Repo,
+        run_id: u64,
+        name: Option<&str>,
+    ) -> Result<Vec<Listed>, CiError> {
+        let filter = name.map_or_default(|name| format!("&name={name}"));
         let mut listed = Vec::new();
         for page in 1..=PAGE_LIMIT {
             let path = format!(
-                "/repos/{repo}/actions/runs/{run_id}/artifacts?per_page={PAGE_SIZE}&page={page}"
+                "/repos/{repo}/actions/runs/{run_id}/artifacts?per_page={PAGE_SIZE}&page={page}{filter}"
             );
             let bytes = self.fetch_retrying(&path, LISTING_LIMIT)?;
             let parsed: ListedPage = serde_json::from_slice(&bytes)
@@ -152,10 +175,18 @@ impl ArtifactApi {
 
     /// Streams the archive into `scratch`, an unlinked file, so no archive is held in memory.
     pub(super) fn download(&self, repo: &Repo, id: u64, scratch: &Path) -> Result<File, CiError> {
+        self.download_limited(repo, id, scratch, ARCHIVE_LIMIT)
+    }
+
+    pub(super) fn download_limited(
+        &self,
+        repo: &Repo,
+        id: u64,
+        scratch: &Path,
+        limit: u64,
+    ) -> Result<File, CiError> {
         let path = format!("/repos/{repo}/actions/artifacts/{id}/zip");
-        Self::retrying(self.bound, || {
-            self.fetch_to_file(&path, ARCHIVE_LIMIT, scratch)
-        })
+        Self::retrying(self.bound, || self.fetch_to_file(&path, limit, scratch))
     }
 }
 

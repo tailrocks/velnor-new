@@ -5,8 +5,8 @@ use std::time::Instant;
 
 use velnor_runner_github::SourceMetadata;
 use velnor_runner_github::workflow_run::{
-    VerifiedWorkflowSource, WorkflowRun, WorkflowRunError, get_pull_request, get_repository,
-    get_workflow_run_attempt,
+    RootWorkflowPath, VerifiedWorkflowSource, WorkflowRun, WorkflowRunError, get_pull_request,
+    get_repository, get_workflow, get_workflow_run_attempt,
 };
 
 use crate::config::{ApprovedJobAuthorityPolicy, RepositoryConnection};
@@ -27,17 +27,14 @@ const IDENTITY: Refusal = Refusal::Blocked("identity");
 pub(super) enum Refusal {
     Blocked(&'static str),
     Unavailable(&'static str),
+    Unreadable(&'static str),
 }
 
 impl Refusal {
     pub(super) const fn code(self) -> &'static str {
         match self {
-            Self::Blocked(code) | Self::Unavailable(code) => code,
+            Self::Blocked(code) | Self::Unavailable(code) | Self::Unreadable(code) => code,
         }
-    }
-
-    pub(super) const fn is_unavailable(self) -> bool {
-        matches!(self, Self::Unavailable(_))
     }
 
     const fn blocked(error: HostError) -> Self {
@@ -53,6 +50,7 @@ impl From<SourceFault> for Refusal {
     fn from(fault: SourceFault) -> Self {
         match fault {
             SourceFault::Retryable(code) => Self::Unavailable(code),
+            SourceFault::Unreadable => Self::Unreadable(SourceBlock::ResponseUnreadable.code()),
             SourceFault::Final(error) => Self::blocked(error),
         }
     }
@@ -170,14 +168,13 @@ pub(super) fn check_offer(
 ) -> Result<LaunchGrant, Refusal> {
     let mut transport = HttpsTransport::with_deadline(GITHUB_API, deadline)
         .map_err(|_| Refusal::Unavailable("transport"))?;
-    let verified =
-        authorize_source(connection, source, token, &mut transport).map_err(|block| {
-            if matches!(block, SourceBlock::ApiUnavailable) {
-                Refusal::Unavailable(block.code())
-            } else {
-                Refusal::Blocked(block.code())
-            }
-        })?;
+    let verified = authorize_source(connection, source, token, &mut transport).map_err(
+        |block| match block {
+            SourceBlock::ApiUnavailable => Refusal::Unavailable(block.code()),
+            SourceBlock::ResponseUnreadable => Refusal::Unreadable(block.code()),
+            _ => Refusal::Blocked(block.code()),
+        },
+    )?;
     verify_launch_source(
         connection,
         policy,
@@ -211,11 +208,21 @@ pub(super) fn verify_launch_source(
     if run.repository.id != connection.repository_id {
         return Err(Refusal::Blocked(CROSS_REPOSITORY));
     }
+    let target = connection.repository_target().map_err(|_| IDENTITY)?;
+    let workflow =
+        get_workflow(&mut transport, target, run.workflow_id, token).map_err(Refusal::lookup)?;
+    let root = RootWorkflowPath::from_run(
+        workflow,
+        &run,
+        target,
+        &[verified.job_workflow.reference.as_str()],
+    )
+    .ok_or(IDENTITY)?;
     let (claim, pull) = if verified.event_name == "pull_request" {
-        pull_claim(&mut transport, connection, verified, &run, token)?
+        pull_claim(&mut transport, connection, verified, &root, token)?
     } else {
         (
-            branch_claim(connection, verified, &run).map_err(Refusal::blocked)?,
+            branch_claim(connection, verified, &run, &root).map_err(Refusal::blocked)?,
             None,
         )
     };
@@ -265,7 +272,7 @@ fn default_branch(
 fn base_claim(
     connection: &RepositoryConnection,
     verified: &VerifiedWorkflowSource,
-    run: &WorkflowRun,
+    root: &RootWorkflowPath,
     event_ref: String,
     tested_sha: String,
 ) -> Result<SourceClaim, HostError> {
@@ -275,11 +282,7 @@ fn base_claim(
         run_id: u64::try_from(verified.workflow_run_id).map_err(|_| HostError::Identity)?,
         run_attempt: u32::try_from(verified.run_attempt).map_err(|_| HostError::Identity)?,
         event_name: verified.event_name.clone(),
-        workflow_ref: format!(
-            "{}/{}@{event_ref}",
-            connection.repository,
-            root_workflow_path(&run.path, &connection.repository)?
-        ),
+        workflow_ref: format!("{}/{}@{event_ref}", connection.repository, root.as_str()),
         event_ref,
         workflow_sha: tested_sha.clone(),
         tested_sha,
@@ -293,6 +296,7 @@ fn branch_claim(
     connection: &RepositoryConnection,
     verified: &VerifiedWorkflowSource,
     run: &WorkflowRun,
+    root: &RootWorkflowPath,
 ) -> Result<SourceClaim, HostError> {
     let reference = verified.job_workflow.reference.as_str();
     let queue = verified.event_name == "merge_group" && reference.starts_with("refs/merge-queue/");
@@ -302,7 +306,7 @@ fn branch_claim(
     let mut claim = base_claim(
         connection,
         verified,
-        run,
+        root,
         reference.to_owned(),
         run.head_sha.clone(),
     )?;
@@ -317,7 +321,7 @@ fn pull_claim(
     transport: &mut HttpsTransport,
     connection: &RepositoryConnection,
     verified: &VerifiedWorkflowSource,
-    run: &WorkflowRun,
+    root: &RootWorkflowPath,
     token: &str,
 ) -> Result<(SourceClaim, Option<GrantedPull>), Refusal> {
     let reference = verified.job_workflow.reference.as_str();
@@ -332,7 +336,7 @@ fn pull_claim(
     let tested_sha = pull.merge_commit_sha.clone().ok_or(IDENTITY)?;
     let head_repository = pull.head.repository.as_ref().ok_or(IDENTITY)?;
     let number = u64::try_from(number).map_err(|_| IDENTITY)?;
-    let mut claim = base_claim(connection, verified, run, reference.to_owned(), tested_sha)
+    let mut claim = base_claim(connection, verified, root, reference.to_owned(), tested_sha)
         .map_err(Refusal::blocked)?;
     claim.pull_request = Some(PullClaim {
         number,
@@ -348,18 +352,6 @@ fn pull_claim(
         head_repository: head_repository.full_name.clone(),
     };
     Ok((claim, Some(granted)))
-}
-
-fn root_workflow_path(path: &str, repository: &str) -> Result<String, HostError> {
-    const DIRECTORY: &str = ".github/workflows/";
-    let path = path.strip_prefix("./").unwrap_or(path);
-    let path = path.strip_prefix(&format!("{repository}/")).unwrap_or(path);
-    let rest = path.strip_prefix(DIRECTORY).ok_or(HostError::Identity)?;
-    let name = rest
-        .split_once('/')
-        .and_then(|(segment, _)| segment.rfind('@'))
-        .map_or(rest, |at| &rest[..at]);
-    Ok(format!("{DIRECTORY}{name}"))
 }
 
 #[cfg(test)]
@@ -391,3 +383,6 @@ pub(super) fn grant_for_tests(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod root_path_tests;

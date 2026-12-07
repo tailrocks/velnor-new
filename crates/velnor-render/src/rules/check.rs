@@ -106,7 +106,7 @@ fn unparsable_twins(job: &RenderedJob) -> impl Iterator<Item = RuleViolation> + 
         })
 }
 
-fn holds_app_token(job: &RenderedJob) -> bool {
+pub(crate) fn holds_app_token(job: &RenderedJob) -> bool {
     job.steps.iter().any(|step| {
         ![
             crate::private_steps::TOKEN_STEP,
@@ -129,7 +129,7 @@ fn holds_app_token(job: &RenderedJob) -> bool {
 }
 
 fn is_linux_x64(runner: &str) -> bool {
-    runner == "ubuntu-latest" || (runner.starts_with("ubuntu-") && !runner.contains("arm"))
+    runner.starts_with("ubuntu-") && !runner.contains("arm")
 }
 
 fn token_step_rules(step: &RenderedStep, rules: &mut Vec<Rule>) {
@@ -216,7 +216,7 @@ fn longest_env(step: &RenderedStep) -> Option<usize> {
 }
 
 fn run_rules(run: &str, rules: &mut Vec<Rule>) {
-    if run.contains('\n') {
+    if run.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
         rules.push(Rule::MultiLineRun);
     }
     let command = run

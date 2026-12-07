@@ -120,13 +120,10 @@ pub enum StepKind {
     TestGroupsCheck(Vec<GroupFilter>),
     CratesMirror(crate::repo::CratesMirror),
     RepositoryPrivacy,
-    PrivateCheck {
-        cached: Vec<crate::ids::RootSlug>,
-    },
+    PrivateCheck,
     PrivateToken {
         sources: crate::repo::PrivateSources,
         cached: Vec<crate::ids::RootSlug>,
-        mint: crate::repo::TokenMint,
     },
     PrivateFetch {
         manifests: Vec<FetchedManifest>,
@@ -167,6 +164,7 @@ pub enum StepKind {
     SayDraftFailed,
     FailOnDraftRun,
     ClearRunLabel,
+    CarryRequiredVerdict(String),
     Verdict {
         spec: VerdictSpec,
         needs_max_bytes: usize,
@@ -194,6 +192,7 @@ pub enum StepKind {
     Budget {
         last: usize,
         selection: Option<SelectionName>,
+        required_check: Option<String>,
     },
     MergeGroupPassed {
         required: String,
@@ -264,7 +263,7 @@ impl StepKind {
             | Self::TestGroupsCheck(_)
             | Self::CratesMirror(_)
             | Self::RepositoryPrivacy
-            | Self::PrivateCheck { .. }
+            | Self::PrivateCheck
             | Self::PrivateToken { .. }
             | Self::PrivateFetch { .. }
             | Self::MbxRemote { .. }
@@ -280,6 +279,7 @@ impl StepKind {
             | Self::SayDraftFailed { .. }
             | Self::FailOnDraftRun { .. }
             | Self::ClearRunLabel { .. }
+            | Self::CarryRequiredVerdict(_)
             | Self::Verdict { .. }
             | Self::UploadCargoLog { .. }
             | Self::ReportCaches { .. }

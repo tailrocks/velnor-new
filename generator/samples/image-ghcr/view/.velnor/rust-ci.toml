@@ -1,6 +1,6 @@
 runner = "ubuntu-26.04-scale-set"
 hosted = false
-fork_runner = "ubuntu-latest"
+fork_runner = "ubuntu-26.04"
 mbx_shared_store = true
 
 [private_sources]
@@ -14,7 +14,7 @@ bins = ["cluster-svc"]
 inputs = ["migrations"]
 pr_only_checks = ["DCO"]
 timeout_minutes = 60
-control_runner = "ubuntu-24.04"
+control_runner = "ubuntu-slim"
 publish_runner = "ubuntu-26.04-scale-set-publish"
 
 [[image.registry]]

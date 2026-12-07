@@ -35,7 +35,8 @@ use cancel_poll::CancelGrace;
 use logs::{GithubSink, LogFiles};
 use renew::RenewTarget;
 use report::{ReportSummary, Reporter};
-use session::{Assignment, Session};
+pub use session::SessionTimeouts;
+use session::{Assignment, Opened, Session};
 use workdir::WorkDirs;
 
 #[derive(Debug)]
@@ -49,15 +50,37 @@ pub struct RunJitOptions {
     pub upload_block_budget: Duration,
     pub cancel_poll_error_delay: Duration,
     pub session_retry_interval: Duration,
-    pub session_close_timeout: Duration,
+    pub session_timeouts: SessionTimeouts,
     pub report_budget: Duration,
     pub upload_drain_budget: Duration,
     pub feed_flush_interval: Duration,
     pub retry_delays: RetryDelays,
     pub tool_cache: Option<PathBuf>,
     pub os: RunnerOs,
-    pub adapters: AdapterRegistry,
+    pub adapters: AdapterSource,
     pub started: Started,
+}
+
+type BuildAdapters =
+    dyn Fn(&AgentJobRequestMessage) -> Result<AdapterRegistry, String> + Send + Sync;
+
+pub struct AdapterSource(Box<BuildAdapters>);
+
+impl AdapterSource {
+    pub fn new(
+        build: impl Fn(&AgentJobRequestMessage) -> Result<AdapterRegistry, String>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self(Box::new(build))
+    }
+}
+
+impl std::fmt::Debug for AdapterSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AdapterSource")
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +115,8 @@ pub enum LifecycleError {
     Renew(anyhow::Error),
     #[error("complete the job: {0:#}")]
     Complete(anyhow::Error),
+    #[error("{0}")]
+    Source(String),
 }
 
 #[derive(Debug)]
@@ -117,14 +142,21 @@ pub async fn run_jit(options: RunJitOptions) -> Result<LifecycleOutcome, Lifecyc
     let config = decode_jit_config(options.jit.expose()).map_err(LifecycleError::Config)?;
     let agent_name = config.settings.agent_name.clone().unwrap_or_default();
     let mut dirs = WorkDirs::resolve(&options, &agent_name)?;
-    let opened = tokio::select! {
-        biased;
-        () = options.shutdown.cancelled() => return Ok(LifecycleOutcome::NoJob),
-        opened = Session::open(&config, options.os, options.session_retry_interval, options.retry_delays.token) => opened?,
+    let opened = Session::open(
+        &config,
+        options.os,
+        options.session_retry_interval,
+        options.retry_delays.token,
+        &options.shutdown,
+        options.session_timeouts,
+    )
+    .await?;
+    let session = match opened {
+        Opened::Session(session) => Arc::from(session),
+        Opened::Shutdown => return Ok(LifecycleOutcome::NoJob),
     };
-    let session = Arc::new(opened);
     let outcome = serve(&options, &session, &mut dirs).await;
-    session.close(options.session_close_timeout).await;
+    session.close().await;
     outcome
 }
 
@@ -217,14 +249,9 @@ async fn acquire_and_run(
 
 fn job_cancel(shutdown: &JobCancel) -> (JobCancel, BackgroundTask) {
     let cancel = JobCancel::new();
-    if shutdown.is_cancelled() {
-        cancel.cancel();
-    }
+    cancel.adopt(shutdown);
     let (shutdown, forwarded) = (shutdown.clone(), cancel.clone());
-    let task = BackgroundTask::spawn(async move {
-        shutdown.cancelled().await;
-        forwarded.cancel();
-    });
+    let task = BackgroundTask::spawn(async move { shutdown.forward_to(&forwarded).await });
     (cancel, task)
 }
 
@@ -272,6 +299,7 @@ async fn run_and_report(
             .unwrap_or_else(|_| Err(anyhow!("the renew task stopped")))
             .map_err(LifecycleError::Renew)?,
     }
+    let adapters = (options.adapters.0)(message).map_err(LifecycleError::Source)?;
     let (mut sink, events) = GithubSink::channel(&files)?;
     let mut reporter = Reporter::new(
         connection,
@@ -285,7 +313,7 @@ async fn run_and_report(
     let mut deadline = std::pin::pin!(cancel_deadline(&cancel, &grace));
     options.started.announce();
     let run = tokio::select! {
-        run = run_job(message, run_options, &options.adapters, &mut sink, cancel.clone()) => Some(run),
+        run = run_job(message, run_options, &adapters, &mut sink, cancel.clone()) => Some(run),
         () = deadline.as_mut() => None,
     };
     drop(sink);

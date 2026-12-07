@@ -3,7 +3,7 @@
 
 use std::error::Error;
 
-use crate::release_fixture::{APP, Root, render};
+use crate::release_fixture::{APP, Root, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, EMPTY_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, render};
 use crate::release_yml_binaries::{job, runs};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -27,9 +27,13 @@ fn release_yml_quotes_a_root_with_a_single_quote_in_the_build_commands() -> Test
         [
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
-            "sudo apt-get install --yes musl-tools",
-            "rustup target add x86_64-unknown-linux-musl",
-            "cargo build --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target",
+            FOLDER_STEP,
+            EMPTY_STEP,
+            CONFIG_STEP,
+            LOCK_STEP,
+            INSTALL_STEP,
+            executed(ZIGBUILD_REQUESTS, "rustup target add x86_64-unknown-linux-musl").as_str(),
+            executed(ZIGBUILD_REQUESTS, "cargo zigbuild --release --locked --manifest-path Cargo.toml --package tools --bin tools --target x86_64-unknown-linux-musl --target-dir target").as_str(),
             "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf tools-x86_64-unknown-linux-musl.tar.gz -C 'it'\\''s/target/x86_64-unknown-linux-musl/release' tools",
         ]
     );
@@ -56,7 +60,7 @@ fn release_yml_quotes_a_root_with_a_single_quote_in_the_release_plz_runs() -> Te
             .filter(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" release"))
             .collect())
     };
-    let base = "--forge github --git-token \"$GITHUB_TOKEN\"";
+    let base = "--forge github";
     let exec = "\"$RUNNER_TEMP/release-plz\"";
     assert_eq!(
         release_plz("release-pr")?,

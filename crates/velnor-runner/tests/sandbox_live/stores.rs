@@ -9,9 +9,11 @@ use super::support::{
     Sandbox, TRUSTED, cleanup, failed, run_dir, succeeded, text, unstarted, wait_until,
 };
 
-const MIRRORS: &str = "/var/lib/velnor/git/github.com/live";
+const SERVER: &str = "/var/lib/velnor/git/https%3A%2F%2Fgithub.com";
+pub(super) const MIRROR: &str =
+    "/var/lib/velnor/git/https%3A%2F%2Fgithub.com/tailrocks/velnor-lab/42.git";
 
-fn plant(path: &str) {
+pub(super) fn plant(path: &str) {
     let directory = Path::new(path);
     assert!(std::fs::create_dir_all(directory).is_ok());
     assert!(std::fs::write(directory.join("HEAD"), "ref: refs/heads/main\n").is_ok());
@@ -19,30 +21,51 @@ fn plant(path: &str) {
 
 #[test]
 fn a_job_reads_only_the_mirror_it_was_given_and_cannot_write_it() {
-    plant(&format!("{MIRRORS}/own/1.git"));
-    plant(&format!("{MIRRORS}/other/2.git"));
-    let own = format!("{MIRRORS}/own/1.git");
-    let sandbox = Sandbox::new("mirror").with("--store-read-only", &own);
-    let read = succeeded(&sandbox.shell(&format!("cat {own}/HEAD")));
+    plant(MIRROR);
+    plant(&format!("{SERVER}/tailrocks/other/2.git"));
+    let sandbox = Sandbox::new("mirror").with_jit("jit");
+    let read = succeeded(&sandbox.shell(&format!("cat {MIRROR}/HEAD")));
     assert_eq!(read, "ref: refs/heads/main\n");
-    let write = failed(&sandbox.shell(&format!("touch {own}/x 2>&1")));
+    let write = failed(&sandbox.shell(&format!("touch {MIRROR}/x 2>&1")));
     assert!(write.contains("Read-only file system"), "{write}");
-    let sibling = failed(&sandbox.shell(&format!("ls {MIRRORS}/other 2>&1")));
+    let sibling = failed(&sandbox.shell(&format!("ls {SERVER}/tailrocks/other 2>&1")));
     assert!(sibling.contains("No such file or directory"), "{sibling}");
-    let listing = succeeded(&sandbox.shell(&format!("ls {MIRRORS}")));
-    assert_eq!(listing.trim(), "own", "{listing}");
-    let _ = std::fs::remove_dir_all("/var/lib/velnor/git/github.com/live");
+    let listing = succeeded(&sandbox.shell(&format!("ls {SERVER}/tailrocks")));
+    assert_eq!(listing.trim(), "velnor-lab", "{listing}");
 }
 
 #[test]
-fn a_scope_outside_the_cache_and_git_stores_is_refused_before_anything_starts() {
-    let sandbox = Sandbox::new("bad-scope").with("--store-read-only", "/var/lib/velnor/tools/key");
-    let refusal = failed(&sandbox.shell("true"));
-    assert!(
-        refusal.contains("not a directory under the cache or git store"),
-        "{refusal}"
+fn step_user_cannot_write_host_stores() {
+    assert!(std::fs::create_dir_all(format!("{MIRROR}/hooks")).is_ok());
+    assert!(std::fs::write(format!("{MIRROR}/config"), "[core]\n").is_ok());
+    let sandbox = Sandbox::new("stores-read-only").with_jit("jit");
+    let log = succeeded(&sandbox.shell(&format!(
+        "touch /var/lib/velnor/cache/x 2>&1; touch {MIRROR}/hooks/x 2>&1; touch {MIRROR}/config 2>&1; touch /work/x && echo wrote"
+    )));
+    assert_eq!(log.matches("Read-only file system").count(), 3, "{log}");
+    assert!(log.ends_with("wrote\n"), "{log}");
+}
+
+#[test]
+fn a_fork_pull_request_job_has_no_git_and_no_cache_mount() {
+    plant(MIRROR);
+    let fork = TRUSTED.replace("same_repository", "fork");
+    let sandbox = Sandbox::new("stores-fork").with_frames(b"jit", fork.as_bytes());
+    let log = succeeded(
+        &sandbox.shell("ls /var/lib/velnor/git 2>&1; ls /var/lib/velnor/cache 2>&1; echo end"),
     );
-    assert!(!sandbox.work_dir().exists());
+    assert_eq!(log.matches("No such file or directory").count(), 2, "{log}");
+    assert!(log.ends_with("end\n"), "{log}");
+}
+
+#[test]
+fn a_step_cannot_create_anything_under_var_lib_velnor() {
+    plant(MIRROR);
+    let sandbox = Sandbox::new("stores-probe").with_jit("jit");
+    let log = succeeded(&sandbox.shell(
+        "for d in $(find /var/lib/velnor -type d); do touch $d/velnor-probe 2>/dev/null && echo \"wrote $d\"; done; echo end",
+    ));
+    assert_eq!(log, "end\n");
 }
 
 #[test]
@@ -56,7 +79,7 @@ fn the_jit_reaches_the_command_once_through_a_pipe_and_leaves_no_file() {
         "a second read found the JIT again"
     );
     let descriptors = succeeded(&sandbox.bash(
-        "eval \"exec $VELNOR_SANDBOX_STARTED_FD>&-\"; ls /proc/self/fd | sort -n | tr '\\n' ' '",
+        "eval \"exec $VELNOR_SANDBOX_STARTED_FD>&- $VELNOR_BROKER_FD>&-\"; ls /proc/self/fd | sort -n | tr '\\n' ' '",
     ));
     assert_eq!(descriptors.trim(), "0 1 2 3", "{descriptors}");
     let init = succeeded(&sandbox.shell(
