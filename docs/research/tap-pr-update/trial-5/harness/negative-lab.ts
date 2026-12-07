@@ -8,7 +8,7 @@ export const TIP = "3".repeat(40);
 export const NEG_BRANCH = "velnor/formula/negative-control";
 const suites: Record<string, number> = { "Formula checks": 101, "Other required": 102, DCO: 103 };
 
-export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; prAuthor?: string };
+export type NegativeScenario = { branchReadExit?: number; prBase?: string; prHead?: string; secondPrHead?: string; branchSha?: string; runConclusion?: string; failedRunKeepsRecord?: boolean; prAuthor?: string };
 export type Routes = Array<[(call: Call) => boolean, Reply | ((call: Call) => Reply)]>;
 
 export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
@@ -22,7 +22,7 @@ export function negativeRoutes(scenario: NegativeScenario = {}): Routes {
     [tagIs(/^dispatch\.owned-neg$/), { stdout: `HTTP/2.0 200 OK\r\n\r\n${JSON.stringify({ workflow_run_id: 200, run_url: "u", html_url: "h" })}` }],
     [endpointIs(/actions\/runs\/200$/), () => ({ stdout: { status: "completed", conclusion: scenario.runConclusion ?? "success", event: "workflow_dispatch", head_sha: "m".repeat(40), created_at: "2026-12-06T00:00:00Z", updated_at: "2026-12-06T00:00:00Z" } })],
     [endpointIs(/actions\/runs\/200\/jobs/), { stdout: [[]] }],
-    [(call) => call.kind === "run" && call.tag === "dispatch.owned-neg.log", () => ({ stdout: scenario.runConclusion === undefined || scenario.runConclusion === "success" ? `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify({ pullRequestNumber: 9, previousHead: "", resultingHead: LOCAL, attemptedSha: LOCAL, path: "none" })}\n` : "" })],
+    [(call) => call.kind === "run" && call.tag === "dispatch.owned-neg.log", () => ({ stdout: scenario.failedRunKeepsRecord === true || scenario.runConclusion === undefined || scenario.runConclusion === "success" ? `probe\tRun\t2026-12-06T00:00:00.0000000Z RECORD ${JSON.stringify({ pullRequestNumber: 9, previousHead: "", resultingHead: LOCAL, attemptedSha: LOCAL, path: "none" })}\n` : "" })],
     [endpointIs(/matching-refs\/heads\/tap-experiment$/), { stdout: [{ ref: "refs/heads/tap-experiment", object: { sha: TIP } }] }],
     [endpointIs(/matching-refs\/heads\/velnor\/formula\/negative-control$/), () => ({ exit_code: scenario.branchReadExit, stdout: scenario.branchReadExit === undefined ? [{ ref: `refs/heads/${NEG_BRANCH}`, object: { sha: scenario.branchSha ?? LOCAL } }] : { message: "Server Error" } })],
     [endpointIs(/pulls\/9\/reviews/), { stdout: [[]] }],

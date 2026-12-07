@@ -120,6 +120,13 @@ describe("negative control admin merge", () => {
     expect(result.predicates.neg_pull_request_created!.value).toBe(false);
   });
 
+  test("a failed dispatch run that printed a valid RECORD is never admin-merged", async () => {
+    const { result, merges } = await runNegative({ runConclusion: "failure", failedRunKeepsRecord: true });
+    expect(merges).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_dispatch_succeeded!.value).toBe(false);
+  });
+
   test("a pull request opened by the owner is never admin-merged because the code-owner rule did not apply", async () => {
     const { result, merges } = await runNegative({ prAuthor: "donbeave" });
     expect(merges).toEqual([]);
