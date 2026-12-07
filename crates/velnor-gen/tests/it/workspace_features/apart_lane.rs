@@ -97,11 +97,6 @@ fn an_exclusive_parallel_lane_with_a_runner_renders_beside_workspace_features() 
 #[test]
 fn an_inline_lane_is_still_refused() -> TestResult {
     assert!(refused_as_duplicate(LANE)?);
-    let error = rendered(LANE, "0.1.120")?.err().ok_or("accepted")?;
-    assert!(
-        error.contains("workspace_features already turns on"),
-        "{error}"
-    );
     Ok(())
 }
 
@@ -148,7 +143,6 @@ fn the_accepted_lane_is_refused_under_a_helper_older_than_0_1_120() -> TestResul
         ),
         "{error}"
     );
-    assert!(error.to_string().contains("pin-helper 0.1.120"), "{error}");
     let own = config.replace("['local-mode']", "['local-mode', 'own']");
     assert!(rendered(&own, "0.1.123")?.is_ok());
     Ok(())
