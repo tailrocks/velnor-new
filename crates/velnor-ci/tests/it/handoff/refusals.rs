@@ -6,7 +6,7 @@ use std::io::Cursor;
 use velnor_ci::handoff_crypto::{CHUNK, HEADER, seal_stream};
 
 use super::world::{
-    OTHER_SEED, SIGNING_SEED, TestResult, copy_zip, recipients, resign, stderr, unzip,
+    OTHER_SEED, SIGNING_SEED, TestResult, copy_zip, recipients, resign, stderr, unzip, zip_of,
 };
 use super::{Fixture, assert_untouched, asset_argument, fixture};
 use crate::handoff::server::RUN;
@@ -202,4 +202,26 @@ fn handoff_an_asset_with_the_wrong_digest_is_refused_and_leaves_git_db_alone() -
     assert!(stderr(&output).contains("sha256"), "{}", stderr(&output));
     assert_untouched(&f.a);
     Ok(())
+}
+
+#[test]
+fn handoff_a_zip_with_too_many_entries_is_refused_before_the_signature_is_checked() -> TestResult {
+    let f = fixture("handoff-zip-entries")?;
+    let sealed = sealed_copy(&f)?;
+    let forged = resign(&sealed, OTHER_SEED, "test-a", RUN, 1);
+    let crowded = zip_of(&[
+        ("sources.sealed", &sealed),
+        ("sources.sig", &forged),
+        ("extra", b"x"),
+    ]);
+    refused(&f, crowded, "at most 2 are allowed")
+}
+
+#[test]
+fn handoff_a_zip_with_an_oversized_directory_is_refused_before_the_signature_is_checked()
+-> TestResult {
+    let f = fixture("handoff-zip-directory")?;
+    let names: Vec<String> = (0..20_000).map(|index| format!("entry-{index}")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &[][..])).collect();
+    refused(&f, zip_of(&files), "zip directory is larger than")
 }

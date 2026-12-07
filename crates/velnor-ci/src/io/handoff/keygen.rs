@@ -52,9 +52,11 @@ pub(super) fn load_private(temp: &Path) -> Result<StaticSecret, CiError> {
         fs::read_to_string(&path)
             .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?,
     );
-    decode_hex::<32>(&text)
-        .map(StaticSecret::from)
-        .ok_or_else(|| CiError::new(format!("{} does not hold a key", path.display())))
+    let bytes = Zeroizing::new(
+        decode_hex::<32>(&text)
+            .ok_or_else(|| CiError::new(format!("{} does not hold a key", path.display())))?,
+    );
+    Ok(StaticSecret::from(*bytes))
 }
 
 fn create_private(temp: &Path) -> Result<StaticSecret, CiError> {

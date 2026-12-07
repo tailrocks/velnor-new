@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cell::Cell;
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -23,6 +24,38 @@ use crate::io::release_assets_files::Entry;
 const RERUN_MESSAGE: &str =
     "re-run all jobs: private-sources must run again to seal to this job's new key";
 const SIGNATURE_LENGTH: u64 = 64;
+
+/// The sealed copy is two files, so its zip index is a few hundred bytes. The
+/// archive is unauthenticated until the signature is checked, so indexing it may
+/// read this much and no more.
+const MAX_INDEX_BYTES: u64 = 256 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 2;
+
+/// Fails reads once the shared budget is spent, which bounds what
+/// `ZipArchive::new` can allocate for a hostile central directory.
+struct IndexBudget<'a, R> {
+    inner: R,
+    left: &'a Cell<u64>,
+}
+
+impl<R: Read> Read for IndexBudget<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buf)?;
+        let left = self.left.get().checked_sub(read as u64).ok_or_else(|| {
+            std::io::Error::other(format!(
+                "the zip directory is larger than {MAX_INDEX_BYTES} bytes"
+            ))
+        })?;
+        self.left.set(left);
+        Ok(read)
+    }
+}
+
+impl<R: Seek> Seek for IndexBudget<'_, R> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.inner.seek(to)
+    }
+}
 
 struct Staging(PathBuf);
 
@@ -111,8 +144,19 @@ fn fetch_into(api: &RunApi, id: u64, from: &Path, temp: &Path) -> Result<(), CiE
     }
     let scratch = temp.join(super::unique(".velnor-copy"));
     let archive = api.download(id, &scratch, COPY_LIMIT)?;
-    let mut zip = zip::ZipArchive::new(archive)
-        .map_err(|e| CiError::new(format!("the sealed copy is not a zip archive: {e}")))?;
+    let budget = Cell::new(MAX_INDEX_BYTES);
+    let mut zip = zip::ZipArchive::new(IndexBudget {
+        inner: archive,
+        left: &budget,
+    })
+    .map_err(|e| CiError::new(format!("the sealed copy is not a zip archive: {e}")))?;
+    budget.set(u64::MAX);
+    if zip.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(CiError::new(format!(
+            "the sealed copy zip has {} entries; at most {MAX_ARCHIVE_ENTRIES} are allowed",
+            zip.len()
+        )));
+    }
     for (name, limit) in [
         (SEALED_FILE, COPY_LIMIT),
         (SIGNATURE_FILE, SIGNATURE_LENGTH),
