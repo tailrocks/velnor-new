@@ -15,6 +15,33 @@ pub(crate) const INSTALL_LAUNCHER: &str = "directory=\"$RUNNER_TEMP/velnor-trust
 const INSTALL_TOOLS_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";
 const INSTALL_LAUNCHER_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"";
 const SOURCED_HELPER: &str = ". \"$VELNOR_EXEC\" ";
+const SAFE_RELEASE_PLZ_SCRIPTS: &[&str] = &[
+    r#""$RUNNER_TEMP/release-plz" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"#,
+    r#""$RUNNER_TEMP/release-plz" release --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > "$RUNNER_TEMP/release-0.json""#,
+];
+const RELEASE_ATTESTATION_VERIFY_PREFIX: &str =
+    "mise --no-config --no-env --no-hooks exec gh@2.104.0 -- gh attestation verify ";
+const RELEASE_ATTESTATION_VERIFY_SUFFIX: &str = " --repo \"$GITHUB_REPOSITORY\" --source-digest \"$GITHUB_SHA\" --source-ref \"$GITHUB_REF\" --signer-workflow \"$GITHUB_REPOSITORY/.github/workflows/release.yml\" --signer-digest \"$GITHUB_SHA\" --deny-self-hosted-runners";
+const RELEASE_ATTESTATION_PATHS: &[&str] = &[
+    "dist/BINARY-SHA256SUMS",
+    "dist/COMMIT",
+    "dist/SHA256SUMS",
+    "dist/app-aarch64-apple-darwin.tar.gz",
+    "dist/app-aarch64-unknown-linux-musl.tar.gz",
+    "dist/app-x86_64-unknown-linux-musl.tar.gz",
+    "dist/host-aarch64-apple-darwin.tar.gz",
+    "dist/host-aarch64-apple-darwin.tar.gz.sha256",
+    "dist/host-aarch64-unknown-linux-musl.tar.gz",
+    "dist/host-aarch64-unknown-linux-musl.tar.gz.sha256",
+    "dist/host-x86_64-unknown-linux-musl.tar.gz",
+    "dist/host-x86_64-unknown-linux-musl.tar.gz.sha256",
+    "dist/tools-aarch64-unknown-linux-musl.tar.gz",
+    "dist/tools-x86_64-unknown-linux-musl.tar.gz",
+    "dist/velnor-ci-aarch64-unknown-linux-musl.tar.gz",
+    "dist/velnor-ci-x86_64-unknown-linux-musl.tar.gz",
+    "dist/velnor-gen-aarch64-unknown-linux-musl.tar.gz",
+    "dist/velnor-gen-x86_64-unknown-linux-musl.tar.gz",
+];
 const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
     "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
     "rustup toolchain install stable --profile minimal --no-self-update",
@@ -75,8 +102,24 @@ pub(crate) fn safe_release_plz_archive(run: &str) -> bool {
 
 pub(crate) fn safe_release_helper_script(run: &str) -> bool {
     SAFE_RELEASE_HELPER_SCRIPTS.contains(&run)
+        || safe_release_plz_script(run)
+        || safe_release_attestation_verification(run)
         || safe_release_plz_download(run)
         || safe_release_plz_digest_write(run)
+}
+
+pub(crate) fn safe_release_plz_script(run: &str) -> bool {
+    SAFE_RELEASE_PLZ_SCRIPTS.contains(&run)
+}
+
+fn safe_release_attestation_verification(run: &str) -> bool {
+    let Some(path) = run
+        .strip_prefix(RELEASE_ATTESTATION_VERIFY_PREFIX)
+        .and_then(|run| run.strip_suffix(RELEASE_ATTESTATION_VERIFY_SUFFIX))
+    else {
+        return false;
+    };
+    RELEASE_ATTESTATION_PATHS.contains(&path)
 }
 
 fn safe_release_plz_download(run: &str) -> bool {

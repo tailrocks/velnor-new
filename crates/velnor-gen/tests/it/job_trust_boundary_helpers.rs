@@ -258,13 +258,19 @@ fn in_another_directory(step: &Value, job: &Value, workflow: &Value) -> bool {
 }
 
 fn condition_requires_success(condition: &Value) -> bool {
+    normalized_condition(condition).as_deref() == Some("success()")
+}
+
+fn condition_is_newest(condition: &Value) -> bool {
+    normalized_condition(condition).as_deref() == Some("steps.newest.outputs.newest=='true'")
+}
+
+fn normalized_condition(condition: &Value) -> Option<String> {
     if condition.is_null() {
-        return true;
+        return Some("success()".to_owned());
     }
-    let Some(condition) = condition.as_str() else {
-        return false;
-    };
-    let condition = condition
+    let condition = condition.as_str()?;
+    Some(condition
         .trim()
         .strip_prefix("${{")
         .and_then(|condition| condition.strip_suffix("}}"))
@@ -272,21 +278,27 @@ fn condition_requires_success(condition: &Value) -> bool {
         .to_ascii_lowercase()
         .chars()
         .filter(|character| !character.is_whitespace())
-        .collect::<String>();
-    condition == "success()"
+        .collect::<String>())
 }
 
 fn runs_unrefused_release_plz(step: &Value, refused: &[(String, Value)], moved: bool) -> bool {
-    release_plz_configs(step["run"].as_str().unwrap_or_default())
+    let run = step["run"].as_str().unwrap_or_default();
+    let renderer_script = crate::job_trust_boundary_scripts::safe_release_plz_script(run);
+    release_plz_configs(run)
         .iter()
         .any(|config| {
             moved
                 || config.as_ref().is_none_or(|path| {
                     !refused.iter().any(|(refused_path, condition)| {
+                        let condition_proves_success =
+                            (condition_requires_success(condition)
+                                && condition_requires_success(&step["if"]))
+                                || (renderer_script
+                                    && condition_is_newest(condition)
+                                    && condition_is_newest(&step["if"]));
                         refused_path == path
                             && *condition == step["if"]
-                            && condition_requires_success(condition)
-                            && condition_requires_success(&step["if"])
+                            && condition_proves_success
                     })
                 })
         })
