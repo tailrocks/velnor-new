@@ -75,7 +75,7 @@ pub fn version_of(metadata: &[String], packages: &[String]) -> Result<String, Ci
         }
         match versions.as_slice() {
             [only] => {
-                stable_version(only)?;
+                stable_version(package, only)?;
                 found.insert(only.clone());
             }
             _ => {
@@ -95,7 +95,7 @@ pub fn version_of(metadata: &[String], packages: &[String]) -> Result<String, Ci
     }
 }
 
-fn stable_version(version: &str) -> Result<(), CiError> {
+fn stable_version(package: &str, version: &str) -> Result<(), CiError> {
     let components: Vec<_> = version.split('.').collect();
     if components.len() == 3
         && components.iter().all(|component| {
@@ -108,7 +108,7 @@ fn stable_version(version: &str) -> Result<(), CiError> {
         Ok(())
     } else {
         Err(CiError::new(format!(
-            "family package version `{}` must be a stable X.Y.Z version",
+            "package {package} has version `{}`; family package version must be a stable X.Y.Z version",
             version.escape_debug()
         )))
     }

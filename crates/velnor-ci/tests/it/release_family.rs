@@ -144,7 +144,9 @@ fn a_prerelease_member_version_is_refused_for_a_stable_family_tag() {
         format!(r#"{{"packages":[{{"name":"velnor-gen","version":"{version}"}}]}}"#)
     };
     let packages = vec!["velnor-gen".to_owned()];
-    assert!(version_of(&[metadata("0.1.124-rc.1")], &packages).is_err());
+    let error = version_of(&[metadata("0.1.124-rc.1")], &packages).unwrap_err();
+    assert!(error.to_string().contains("package velnor-gen"));
+    assert!(error.to_string().contains("0.1.124-rc.1"));
 }
 
 #[test]
@@ -153,7 +155,9 @@ fn a_build_metadata_member_version_is_refused_for_a_stable_family_tag() {
         format!(r#"{{"packages":[{{"name":"velnor-ci","version":"{version}"}}]}}"#)
     };
     let packages = vec!["velnor-ci".to_owned()];
-    assert!(version_of(&[metadata("0.1.124+build.1")], &packages).is_err());
+    let error = version_of(&[metadata("0.1.124+build.1")], &packages).unwrap_err();
+    assert!(error.to_string().contains("package velnor-ci"));
+    assert!(error.to_string().contains("0.1.124+build.1"));
 }
 
 #[test]
