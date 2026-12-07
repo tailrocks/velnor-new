@@ -19,8 +19,7 @@ pub(crate) fn check(
         return Ok(());
     }
     if let Some(lane) = config.test_lanes.iter().find(|lane| {
-        lane.builds_only(&config.workspace_features)
-            && !lane.runs_apart_from(&config.runner)
+        lane.builds_only(&config.workspace_features) && !lane.runs_apart_from(&config.runner)
     }) {
         return Err(invalid(Reason::TestLaneDuplicatesWorkspaceFeatures {
             features: lane.features.names.join(","),
