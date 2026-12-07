@@ -3,19 +3,18 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use velnor_model::{DependencyKind, RepoPath, RepoView, RustPackage};
+use velnor_model::{DependencyKind, RepoPath, RepoView, RustMetadata, RustPackage};
 
+use crate::error::{DetectError, Reason};
 use crate::harness::enabled_features;
 use crate::toml_file::table;
 
-pub(crate) fn requested_by_siblings(view: &RepoView, package: &RustPackage) -> Vec<String> {
-    let Some((workspace, metadata)) = view.rust_metadata.iter().find(|(_, metadata)| {
-        metadata
-            .members
-            .iter()
-            .any(|member| member.manifest == package.manifest)
-    }) else {
-        return Vec::new();
+pub(crate) fn requested_by_siblings(
+    view: &RepoView,
+    package: &RustPackage,
+) -> Result<Vec<String>, DetectError> {
+    let Some((workspace, metadata)) = workspace_metadata(view, package) else {
+        return Ok(Vec::new());
     };
     let split_build = resolver_splits_build(view, workspace);
     let manifests: BTreeMap<&RepoPath, toml::Table> = metadata
@@ -26,20 +25,13 @@ pub(crate) fn requested_by_siblings(view: &RepoView, package: &RustPackage) -> V
             Some((&member.manifest, parsed))
         })
         .collect();
+    let package_manifest = manifests.get(&package.manifest);
     let mut requested: BTreeMap<&RepoPath, BTreeSet<String>> = BTreeMap::new();
     loop {
         let mut changed = false;
         for member in &metadata.members {
             let own = manifests.get(&member.manifest);
-            let enabled = own.map(|parsed| {
-                let asked: Vec<String> = requested
-                    .get(&member.manifest)
-                    .into_iter()
-                    .flatten()
-                    .cloned()
-                    .collect();
-                enabled_features(parsed, &asked)
-            });
+            let enabled = member_features(own, &requested, &member.manifest);
             for dependency in &member.dependencies {
                 let Some(target) = dependency
                     .manifest
@@ -55,13 +47,25 @@ pub(crate) fn requested_by_siblings(view: &RepoView, package: &RustPackage) -> V
                 }
                 let mut wanted = dependency.features.clone();
                 if let (Some(parsed), Some(enabled)) = (own, &enabled) {
-                    let mut keys =
+                    let (mut plain, conditional) =
                         dependency_keys(parsed, dependency.name.as_str(), dependency.kind);
-                    keys.extend(dependency.rename.clone());
-                    if keys.is_empty() {
-                        keys.insert(dependency.name.to_string());
+                    if let Some(rename) = &dependency.rename {
+                        if !conditional.contains(rename) {
+                            plain.insert(rename.clone());
+                        }
                     }
-                    wanted.extend(forwarded_features(parsed, enabled, &keys));
+                    if plain.is_empty() && conditional.is_empty() {
+                        plain.insert(dependency.name.to_string());
+                    }
+                    wanted.extend(forwarded_features(parsed, enabled, &plain));
+                    validate_conditional_forwards(
+                        parsed,
+                        enabled,
+                        &conditional,
+                        package_manifest,
+                        &package.manifest,
+                        target == &package.manifest,
+                    )?;
                 }
                 let slot = requested.entry(target).or_default();
                 for feature in wanted {
@@ -73,11 +77,63 @@ pub(crate) fn requested_by_siblings(view: &RepoView, package: &RustPackage) -> V
             break;
         }
     }
-    requested
+    Ok(requested
         .remove(&package.manifest)
         .unwrap_or_default()
         .into_iter()
-        .collect()
+        .collect())
+}
+
+fn member_features(
+    manifest: Option<&toml::Table>,
+    requested: &BTreeMap<&RepoPath, BTreeSet<String>>,
+    member: &RepoPath,
+) -> Option<BTreeSet<String>> {
+    manifest.map(|parsed| {
+        let asked: Vec<String> = requested
+            .get(member)
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect();
+        enabled_features(parsed, &asked)
+    })
+}
+
+fn workspace_metadata<'a>(
+    view: &'a RepoView,
+    package: &RustPackage,
+) -> Option<(&'a RepoPath, &'a RustMetadata)> {
+    view.rust_metadata.iter().find(|(_, metadata)| {
+        metadata
+            .members
+            .iter()
+            .any(|member| member.manifest == package.manifest)
+    })
+}
+
+fn validate_conditional_forwards(
+    manifest: &toml::Table,
+    enabled: &BTreeSet<String>,
+    conditional: &BTreeSet<String>,
+    package_manifest: Option<&toml::Table>,
+    package_path: &RepoPath,
+    is_target: bool,
+) -> Result<(), DetectError> {
+    if is_target {
+        for (dependency, feature) in forwarded_feature_pairs(manifest, enabled, conditional) {
+            if gated_harness_requires(package_manifest, &feature) {
+                return Err(DetectError::invalid(
+                    package_path,
+                    Reason::FeatureForwardedThroughTargetTable {
+                        dependency,
+                        feature,
+                    },
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn resolver_splits_build(view: &RepoView, workspace: &RepoPath) -> bool {
@@ -128,7 +184,7 @@ fn dependency_keys(
     manifest: &toml::Table,
     package: &str,
     kind: DependencyKind,
-) -> BTreeSet<String> {
+) -> (BTreeSet<String>, BTreeSet<String>) {
     let section = match kind {
         DependencyKind::Normal => "dependencies",
         DependencyKind::Dev => "dev-dependencies",
@@ -140,18 +196,52 @@ fn dependency_keys(
         .into_iter()
         .flat_map(toml::Table::values)
         .filter_map(toml::Value::as_table);
-    std::iter::once(manifest)
-        .chain(targets)
-        .filter_map(|scope| scope.get(section)?.as_table())
-        .flat_map(toml::Table::iter)
-        .filter(|(key, spec)| {
-            spec.get("package")
-                .and_then(toml::Value::as_str)
-                .unwrap_or(key)
-                == package
+    let matching = |scope: &toml::Table| {
+        scope
+            .get(section)
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flat_map(toml::Table::iter)
+            .filter(|(key, spec)| {
+                spec.get("package")
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or(key)
+                    == package
+            })
+            .map(|(key, _)| key.clone())
+            .collect::<BTreeSet<_>>()
+    };
+    let plain = matching(manifest);
+    let conditional = targets
+        .flat_map(matching)
+        .filter(|key| !plain.contains(key))
+        .collect();
+    (plain, conditional)
+}
+
+fn gated_harness_requires(manifest: Option<&toml::Table>, feature: &str) -> bool {
+    let Some(manifest) = manifest else {
+        return false;
+    };
+    ["bin", "example", "bench", "test"]
+        .iter()
+        .flat_map(|section| {
+            manifest
+                .get(*section)
+                .and_then(toml::Value::as_array)
+                .into_iter()
+                .flatten()
         })
-        .map(|(key, _)| key.clone())
-        .collect()
+        .chain(manifest.get("lib"))
+        .any(|target| {
+            target.get("harness").and_then(toml::Value::as_bool) == Some(false)
+                && target
+                    .get("required-features")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|features| {
+                        features.iter().any(|item| item.as_str() == Some(feature))
+                    })
+        })
 }
 
 fn forwarded_features(
@@ -159,6 +249,17 @@ fn forwarded_features(
     enabled: &BTreeSet<String>,
     keys: &BTreeSet<String>,
 ) -> Vec<String> {
+    forwarded_feature_pairs(manifest, enabled, keys)
+        .into_iter()
+        .map(|(_, feature)| feature)
+        .collect()
+}
+
+fn forwarded_feature_pairs(
+    manifest: &toml::Table,
+    enabled: &BTreeSet<String>,
+    keys: &BTreeSet<String>,
+) -> Vec<(String, String)> {
     manifest
         .get("features")
         .and_then(toml::Value::as_table)
@@ -170,6 +271,6 @@ fn forwarded_features(
         .filter_map(toml::Value::as_str)
         .filter_map(|member| member.split_once('/'))
         .filter(|(name, _)| keys.contains(name.trim_end_matches('?')))
-        .map(|(_, feature)| feature.to_owned())
+        .map(|(name, feature)| (name.trim_end_matches('?').to_owned(), feature.to_owned()))
         .collect()
 }

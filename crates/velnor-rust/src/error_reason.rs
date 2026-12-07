@@ -191,6 +191,17 @@ impl fmt::Display for Reason {
             Self::UnmatchedExclude(glob) => {
                 write!(f, "exclude entry {glob} matches no tracked Cargo.toml")
             }
+            Self::FeatureForwardedThroughTargetTable { dependency, feature } => write!(
+                f,
+                concat!(
+                    "a feature of this package is turned on only through the dependency {dependency} ",
+                    "of a sibling, which is declared under a [target.*] table; cargo enables it on ",
+                    "some platforms only, so velnor-gen cannot tell whether the harness = false ",
+                    "target needing {feature} is built"
+                ),
+                dependency = dependency,
+                feature = feature,
+            ),
             Self::HelperLock(error) => error.fmt(f),
             Self::OverlappingRules { .. }
             | Self::UnknownInputPackage(_)
