@@ -274,6 +274,15 @@ fn unchanged(
             .iter()
             .map(|input| (&input.file.path, &input.file))
             .collect();
+        let root_manifest_changed = saved
+            .iter()
+            .find(|input| input.file.path == root.manifest.as_str())
+            .map(|input| &input.file)
+            != current
+                .files
+                .iter()
+                .chain(&current.links)
+                .find(|file| file.path == root.manifest.as_str());
         let changed = super::inputs::changed_packages::changed_packages(
             facts,
             root,
@@ -283,7 +292,10 @@ fn unchanged(
                 .filter(|path| saved.get(*path) != current.get(*path))
                 .map(|path| path.as_str()),
         );
-        if let Some(changed) = changed {
+        if let Some(mut changed) = changed {
+            if root_manifest_changed {
+                changed.extend(root.members.iter().map(|member| member.name.to_string()));
+            }
             for member in &root.members {
                 if !changed.contains(member.name.as_str()) {
                     unchanged.insert(member.name.to_string());
