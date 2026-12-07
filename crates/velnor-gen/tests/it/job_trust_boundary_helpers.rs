@@ -228,6 +228,7 @@ pub(crate) fn runs_repository_code(step: &Value) -> bool {
         && !crate::job_trust_boundary_scripts::safe_generated_invocation(step)
         && !crate::job_trust_boundary_scripts::safe_release_plz_archive(run)
         && !crate::job_trust_boundary_scripts::safe_release_helper_script(run)
+        && !crate::job_trust_boundary_scripts::safe_renderer_script(run)
         && !crate::job_trust_boundary_scripts::safe_echo(run)
         && !crate::job_trust_boundary_scripts::safe_checksum_generation(run)
         && !safe_release_plz_invocation(run))
