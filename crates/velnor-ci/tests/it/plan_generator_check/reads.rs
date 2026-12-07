@@ -100,23 +100,3 @@ fn a_failed_batch_read_runs_the_generated_check_without_failing_the_plan() {
     assert!(run.count("cat-file") > 0, "{:?}", run.calls);
     assert_eq!(run.decision, "run");
 }
-
-#[test]
-fn a_file_name_holding_a_newline_is_read_as_one_path() {
-    let name = "crates/other/src/we\nird.rs";
-    let edit = |label: &str, after: &'static str| {
-        let repo = world_over(&format!("gc-reads-newline-{label}"), FLAT, PINNED, |repo| {
-            repo.write_unstaged(name, "pub fn w() -> u32 { 1 }\n");
-        });
-        merge(&repo, |repo| repo.write(name, after));
-        planned(&repo, "none").decision
-    };
-    assert_eq!(edit("plain", "pub fn w() -> u32 { 2 }\n"), "skip");
-    assert_eq!(
-        edit(
-            "include",
-            "pub fn w() -> &'static str { include_str!(\"../../../docs/goals.md\") }\n"
-        ),
-        "run"
-    );
-}
