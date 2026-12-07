@@ -15,7 +15,7 @@ use velnor_cache_rules::Scope;
 use super::cache::{ACCESSED, CacheOwner, entry_dir};
 use super::proto::{Denied, FrameError, MAX_FRAME, Request, Response, Token, decode, encode};
 use super::remote::read_reply;
-use super::serve::{pass, stream};
+use super::serve::{Limits, pass, serve_with, stream};
 use super::tests::{BRANCH, FORK, Fixture, TAR, facts_of, upload, version};
 use super::tests_remote::{Server, Side, bounded, closed, done, pair, put, serving, touch};
 use super::{Broker, BrokerClient, RemoteError};
@@ -30,7 +30,13 @@ struct Raw {
 
 impl Raw {
     async fn open(fixture: &Fixture) -> Result<(Self, Server)> {
-        let (socket, server) = serving(fixture)?;
+        Self::open_within(fixture, Limits::JOB).await
+    }
+
+    async fn open_within(fixture: &Fixture, limits: Limits) -> Result<(Self, Server)> {
+        let (near, socket) = pair()?;
+        let broker = fixture.broker.clone();
+        let server = tokio::spawn(async move { serve_with(near, &broker, limits).await });
         let stream = stream(socket)?;
         let (hello, fds) = bounded("the hello", read_reply(&stream)).await?;
         assert!(fds.is_empty());
@@ -302,5 +308,77 @@ async fn a_descriptor_trickled_with_a_frame_ends_the_connection() -> Result<()> 
     let mut byte = [0_u8; 1];
     let read = bounded("the end of the stream", raw.stream.read(&mut byte)).await;
     assert!(matches!(read, Ok(0) | Err(_)), "{read:?}");
+    Ok(())
+}
+
+const QUICK: Duration = Duration::from_millis(200);
+
+#[tokio::test]
+async fn a_frame_that_stalls_after_its_prefix_ends_the_connection_but_an_idle_one_stays()
+-> Result<()> {
+    let fixture = Fixture::new()?;
+    let limits = Limits {
+        read: QUICK,
+        seal: Limits::JOB.seal,
+    };
+    let (mut raw, mut server) = Raw::open_within(&fixture, limits).await?;
+    let idle = tokio::time::timeout(QUICK * 3, &mut server).await;
+    assert!(idle.is_err(), "the idle connection was ended: {idle:?}");
+    raw.bytes(&encode(&Request::AbortCache)?[..4]).await?;
+    let outcome = bounded("serve to end", server).await?;
+    assert!(
+        matches!(&outcome, Err(error) if error.kind() == std::io::ErrorKind::TimedOut),
+        "{outcome:?}"
+    );
+    assert!(raw.ended().await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_seal_that_never_finishes_is_failed_and_ends_the_connection() -> Result<()> {
+    let fixture = Fixture::new()?;
+    let limits = Limits {
+        read: Limits::JOB.read,
+        seal: QUICK,
+    };
+    let (mut raw, server) = Raw::open_within(&fixture, limits).await?;
+    raw.request(&Request::BeginCache {
+        key: "k-1".to_owned(),
+        version: version(),
+    })
+    .await?;
+    let (response, mut fds) = raw.reply().await?;
+    assert_eq!(response, Response::Ready);
+    let writer = PipeWriter::from(fds.pop().context("the upload pipe")?);
+    raw.request(&Request::SealCache { bytes: 10 }).await?;
+    let response = raw.answer().await?;
+    assert!(
+        matches!(&response, Response::Failed { message } if message.contains("did not finish in time")),
+        "{response:?}"
+    );
+    returned(server).await?;
+    fixture.assert_nothing_published();
+    fixture.assert_no_leftover();
+    drop(writer);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_connection_that_idles_between_requests_for_longer_than_the_frame_limit_stays_open()
+-> Result<()> {
+    let fixture = Fixture::new()?;
+    let limits = Limits {
+        read: QUICK,
+        seal: Limits::JOB.seal,
+    };
+    let (mut raw, mut server) = Raw::open_within(&fixture, limits).await?;
+    for _ in 0..2 {
+        raw.request(&Request::AbortCache).await?;
+        assert_eq!(raw.answer().await?, done());
+        let idle = tokio::time::timeout(QUICK * 3, &mut server).await;
+        assert!(idle.is_err(), "the idle connection was ended: {idle:?}");
+    }
+    raw.request(&Request::AbortCache).await?;
+    assert_eq!(raw.answer().await?, done());
     Ok(())
 }

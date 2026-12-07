@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io::PipeWriter;
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{ExitCode, ExitStatus, Stdio};
 
 use anyhow::{Context, Result};
+use rustix::io::{FdFlags, fcntl_setfd};
+use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 
@@ -15,10 +17,12 @@ use super::args::SandboxArgs;
 use super::cgroup::Cgroup;
 use super::frames::Delivery;
 use super::jit::Jit;
-use super::trusted::Header;
+use super::trusted::describe;
 use super::watch::{Breach, Limits, WATCH_EVERY, Watch};
 use super::{Layout, cleanup, dirs, net, output, run_dir};
+use crate::broker::{BROKER_FD_ENV, Broker, TrustedFacts, serve};
 use crate::started::{self, FD_ENV, Watch as StartedWatch};
+use crate::store::store_root;
 
 const SETPRIV: &str = "/usr/bin/setpriv";
 const NSENTER: &str = "/usr/bin/nsenter";
@@ -125,11 +129,53 @@ fn kept_in_the_run_dir(args: &SandboxArgs) -> Result<(PipeWriter, PipeWriter, ou
     )
 }
 
+fn broker_pair() -> Result<(OwnedFd, OwnedFd)> {
+    let (parent_end, child_end) = socketpair(
+        AddressFamily::UNIX,
+        SocketType::STREAM,
+        SocketFlags::empty(),
+        None,
+    )
+    .context("create the store broker socket pair")?;
+    fcntl_setfd(&parent_end, FdFlags::CLOEXEC)
+        .context("close the store broker socket to the sandbox")?;
+    fcntl_setfd(&child_end, FdFlags::empty())
+        .context("let the runner inherit the store broker socket")?;
+    Ok((parent_end, child_end))
+}
+
+fn spawn_sandbox(
+    args: &SandboxArgs,
+    layout: &Layout,
+    stdin: Stdio,
+    announce: &PipeWriter,
+    outputs: (PipeWriter, PipeWriter),
+    brokered: bool,
+) -> Result<(tokio::process::Child, Option<OwnedFd>)> {
+    let runner = std::env::current_exe().context("find the runner binary")?;
+    let link = brokered.then(broker_pair).transpose()?;
+    let mut command = tokio::process::Command::new(SETPRIV);
+    command
+        .args(chain(layout, &runner, &args.command)?)
+        .env_clear()
+        .env(FD_ENV, announce.as_raw_fd().to_string())
+        .stdin(stdin)
+        .stdout(Stdio::from(outputs.0))
+        .stderr(Stdio::from(outputs.1))
+        .kill_on_drop(true);
+    if let Some((_, child_end)) = &link {
+        command.env(BROKER_FD_ENV, child_end.as_raw_fd().to_string());
+    }
+    let child = command.spawn().context("start the sandbox")?;
+    Ok((child, link.map(|(parent_end, _)| parent_end)))
+}
+
 async fn launch(
     args: &SandboxArgs,
     layout: &Layout,
     cgroup: &Cgroup,
     jit: Option<Jit>,
+    broker: Option<&Broker>,
 ) -> Result<Finished> {
     dirs::prepare(layout)?;
     net::up(args.reservation)?;
@@ -137,21 +183,26 @@ async fn launch(
         Some(jit) => Stdio::from(jit.pipe()?),
         None => Stdio::null(),
     };
-    let runner = std::env::current_exe().context("find the runner binary")?;
     let mut interrupts = Interrupts::listen()?;
     let (announce, started) = started::pipe(layout.uid, layout.gid)?;
     let (stdout, stderr, drained) = captured(args)?;
-    let mut child = tokio::process::Command::new(SETPRIV)
-        .args(chain(layout, &runner, &args.command)?)
-        .env_clear()
-        .env(FD_ENV, announce.as_raw_fd().to_string())
-        .stdin(stdin)
-        .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr))
-        .kill_on_drop(true)
-        .spawn()
-        .context("start the sandbox")?;
+    let (mut child, parent_end) = spawn_sandbox(
+        args,
+        layout,
+        stdin,
+        &announce,
+        (stdout, stderr),
+        broker.is_some(),
+    )?;
     drop(announce);
+    let served = async {
+        match (broker, parent_end) {
+            (Some(broker), Some(socket)) => serve(socket, broker).await,
+            _ => std::future::pending().await,
+        }
+    };
+    tokio::pin!(served);
+    let mut serving = true;
     let limits = Limits {
         disk_gib: args.disk_limit_gib,
         floor_gib: args.machine_floor_gib,
@@ -176,6 +227,12 @@ async fn launch(
                 }
                 return Ok(Finished { status, breach, started, drained });
             }
+            ended = &mut served, if serving => {
+                serving = false;
+                if let Err(error) = ended {
+                    eprintln!("velnor sandbox: the store broker ended: {error}");
+                }
+            }
             () = interrupts.next() => {
                 if asked {
                     cgroup.kill();
@@ -196,25 +253,31 @@ async fn launch(
     }
 }
 
-fn deliver(args: &SandboxArgs, delivery: Option<Delivery>) -> Result<Option<Jit>> {
+fn deliver(args: &SandboxArgs, delivery: Option<Delivery>) -> Result<Option<(Jit, Broker)>> {
     let Some(delivery) = delivery else {
         return Ok(None);
     };
+    let facts = TrustedFacts::parse(&delivery.trusted)?;
     eprintln!(
         "velnor sandbox: reservation {} {}",
         args.reservation,
-        Header::parse(&delivery.trusted)?.describe()
+        describe(&facts)
     );
     run_dir::write(args.reservation, run_dir::TRUSTED_FILE, &delivery.trusted)?;
-    Ok(Some(Jit(delivery.jit)))
+    Ok(Some((Jit(delivery.jit), Broker::new(facts, store_root()))))
 }
 
 async fn supervise(args: &SandboxArgs, delivery: Option<Delivery>) -> Result<Finished> {
-    let layout = dirs::layout(args)?;
     run_dir::create(args.reservation)?;
-    let jit = deliver(args, delivery)?;
+    let delivered = deliver(args, delivery)?;
+    let read_only = match &delivered {
+        Some((_, broker)) => broker.read_only_dirs()?,
+        None => Vec::new(),
+    };
+    let layout = dirs::layout(args, read_only)?;
     let cgroup = Cgroup::create(layout.cgroup.clone(), args.max_jobs)?;
-    launch(args, &layout, &cgroup, jit).await
+    let (jit, broker) = delivered.unzip();
+    launch(args, &layout, &cgroup, jit, broker.as_ref()).await
 }
 
 fn record(reservation: u64, breach: Option<Breach>, started: bool) {

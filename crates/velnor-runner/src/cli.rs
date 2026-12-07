@@ -5,16 +5,14 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use uuid::Uuid;
 
-use crate::broker::{Broker, StoreWriter, TrustedFacts};
+use crate::broker::{BROKER_FD_ENV, Broker, BrokerClient, StoreWriter, TrustedFacts};
 use crate::context_value::ordinal_ignore_case_eq;
-use crate::exec::{
-    AdapterRegistry, JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env,
-};
+use crate::exec::{JobCancel, JobResult, RunOptions, StdoutSink, run_job, tool_cache_from_env};
 use crate::job_message::AgentJobRequestMessage;
 use crate::lifecycle::{AdapterSource, RunJitOptions, SessionTimeouts, run_jit};
 use crate::native::Umask;
@@ -23,6 +21,9 @@ use crate::sandbox::{ApplyArgs, CleanupArgs, SandboxArgs};
 use crate::secret::Secret;
 use crate::started::Started;
 use crate::store::store_root;
+
+mod jit;
+use jit::jit_value;
 
 const USAGE_ERROR: u8 = 2;
 const FORCED_EXIT: u8 = 130;
@@ -116,27 +117,28 @@ pub struct ExecArgs {
     pub trusted: Option<PathBuf>,
 }
 
-fn message_adapters(message: &AgentJobRequestMessage, umask: Umask) -> AdapterRegistry {
-    match TrustedFacts::from_job_message(message) {
-        Ok(facts) => crate::native::registry(
-            StoreWriter::InProcess(Broker::new(facts, store_root())),
-            umask,
-        ),
-        Err(error) => crate::native::registry(StoreWriter::Unavailable(error.to_string()), umask),
-    }
-}
-
-fn adapters_for(
+async fn exec_store(
     message: &AgentJobRequestMessage,
     trusted: Option<&Path>,
-    umask: Umask,
-) -> Result<AdapterRegistry> {
-    let Some(path) = trusted else {
-        return Ok(message_adapters(message, umask));
+) -> Result<StoreWriter> {
+    if std::env::var_os(BROKER_FD_ENV).is_some() {
+        anyhow::ensure!(
+            trusted.is_none(),
+            "--trusted and {BROKER_FD_ENV} are exclusive"
+        );
+        return Ok(StoreWriter::Remote(BrokerClient::adopt().await?));
+    }
+    let facts = match trusted {
+        Some(path) => {
+            let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+            Ok(TrustedFacts::parse(&bytes)?)
+        }
+        None => TrustedFacts::from_job_message(message).map_err(|error| error.to_string()),
     };
-    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    let store = StoreWriter::InProcess(Broker::new(TrustedFacts::parse(&bytes)?, store_root()));
-    Ok(crate::native::registry(store, umask))
+    Ok(match facts {
+        Ok(facts) => StoreWriter::InProcess(Broker::new(facts, store_root())),
+        Err(reason) => StoreWriter::Unavailable(reason),
+    })
 }
 
 fn absolute(path: &Path) -> Result<PathBuf> {
@@ -229,7 +231,8 @@ async fn exec(args: &ExecArgs, umask: Umask, started: Started) -> Result<ExitCod
     let (options, _scratch) = options(args)?;
     let mut signals = Signals::listen()?;
     let cancel = JobCancel::new();
-    let adapters = adapters_for(&message, args.trusted.as_deref(), umask)?;
+    let store = exec_store(&message, args.trusted.as_deref()).await?;
+    let adapters = crate::native::registry(store, umask);
     let mut sink = StdoutSink;
     started.announce();
     let job = run_job(&message, &options, &adapters, &mut sink, cancel.clone());
@@ -250,52 +253,9 @@ async fn exec(args: &ExecArgs, umask: Umask, started: Started) -> Result<ExitCod
     }
 }
 
-fn read_jit_file(path: &str) -> Result<String> {
-    use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let opened = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
-        .open(path);
-    let mut file = match opened {
-        Ok(file) => file,
-        Err(error) => {
-            let is_link = std::fs::symlink_metadata(path)
-                .is_ok_and(|metadata| metadata.file_type().is_symlink());
-            if is_link {
-                bail!("--jit @{path}: the path is a symbolic link; pass the file itself");
-            }
-            return Err(error).with_context(|| format!("read {path}"));
-        }
-    };
-    let mut text = String::new();
-    file.read_to_string(&mut text)
-        .with_context(|| format!("read {path}"))?;
-    Ok(text)
-}
-
-fn jit_value(source: &str) -> Result<String> {
-    let text = if source == "-" {
-        let text = std::io::read_to_string(std::io::stdin())
-            .context("read the JIT configuration from standard input")?;
-        let null = std::fs::File::open("/dev/null").context("open /dev/null")?;
-        rustix::stdio::dup2_stdin(&null).context("close the standard input after the read")?;
-        text
-    } else if let Some(path) = source.strip_prefix('@') {
-        let text = read_jit_file(path)?;
-        std::fs::remove_file(path).with_context(|| format!("remove the JIT file {path}"))?;
-        text
-    } else {
-        bail!(
-            "--jit takes @FILE or - for standard input; an inline value would show the key in the process list"
-        );
-    };
-    Ok(text.trim().to_owned())
-}
-
 async fn run_command(args: &RunArgs, umask: Umask, started: Started) -> Result<ExitCode> {
     let jit = Secret::new(jit_value(args.jit.expose())?);
+    let broker = BrokerClient::adopt().await?;
     let os = RunnerOs::detect()?;
     let shutdown = cancel_on_signal()?;
     let options = RunJitOptions {
@@ -315,7 +275,15 @@ async fn run_command(args: &RunArgs, umask: Umask, started: Started) -> Result<E
         retry_delays: RetryDelays::default(),
         tool_cache: tool_cache_from_env()?,
         os,
-        adapters: AdapterSource::new(move |message| message_adapters(message, umask)),
+        adapters: AdapterSource::new(move |message| {
+            if let Some(field) = broker.facts().mismatch(message) {
+                return Err(format!("job does not match its verified source ({field})"));
+            }
+            Ok(crate::native::registry(
+                StoreWriter::Remote(broker.clone()),
+                umask,
+            ))
+        }),
         started,
     };
     Ok(match run_jit(options).await {
@@ -347,7 +315,12 @@ fn with_runtime(task: impl Future<Output = Result<ExitCode>>) -> Result<ExitCode
 )]
 fn adopt_started() -> Result<Started> {
     #[cfg(target_os = "linux")]
-    crate::hardening::close_inherited_files(crate::started::inherited_descriptor())?;
+    crate::hardening::close_inherited_files(
+        &crate::started::inherited_descriptor()
+            .into_iter()
+            .chain(crate::broker::inherited_descriptor())
+            .collect::<Vec<_>>(),
+    )?;
     Ok(Started::from_environment())
 }
 
