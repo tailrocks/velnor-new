@@ -686,7 +686,7 @@ The retired `.velnor/config.toml` still makes `velnor-gen check` skip every unow
   - A mise task in `mise.toml` or a hand-written workflow under `.github/workflows/` may run cargo against an excluded root. The text is read without a shell or YAML parser, and the job that runs it is not known, so generation prints a note with the same fix instead of refusing.
   - An excluded root that no step names produces no note.
 
-- `default_ignores` is `true` by default: documentation, licence files and root-level `*.md` files select nothing. `false` lets them select.
+- `default_ignores` is `true` by default: documentation, licence files, the root `renovate.json` and every `*.md` and `*.mdx` file outside a package directory and outside a Cargo root below the repository top select nothing. `false` lets them select.
 
 ## Cache and debug settings
 
