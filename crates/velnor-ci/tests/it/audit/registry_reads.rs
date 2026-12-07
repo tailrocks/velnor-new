@@ -17,6 +17,7 @@ fn with_cargo(repo: &Repo, cargo: &std::path::Path) -> std::process::Output {
 }
 
 const DEP: &str = "{\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/velnor-test-elsewhere/cargo-home/registry/src/index/dep-1.0.0/Cargo.toml\"}";
+const OPTIONAL: &str = "{\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"manifest_path\":\"/velnor-test-elsewhere/cargo-home/registry/src/index/optional-2.0.0/Cargo.toml\"}";
 const OWN: &str = "{\"source\":null,\"manifest_path\":\"/velnor-test-elsewhere/own/Cargo.toml\"}";
 
 fn lists(packages: &[&str]) -> String {
@@ -147,7 +148,7 @@ fn a_stale_locked_all_features_listing_does_not_retry_unlocked() {
     esac;;
 esac",
         locked = fails("stale lockfile"),
-        unlocked = lists(&[DEP, OWN]),
+        unlocked = lists(&[DEP, OPTIONAL, OWN]),
         base = lists(&[OWN]),
     );
     let cargo = fake_cargo(&repo, &all_features);
