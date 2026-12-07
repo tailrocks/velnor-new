@@ -56,7 +56,6 @@ fn a_fork_pull_request_job_has_no_git_and_no_cache_mount() {
     );
     assert_eq!(log.matches("No such file or directory").count(), 2, "{log}");
     assert!(log.ends_with("end\n"), "{log}");
-    let _ = std::fs::remove_dir_all(SERVER);
 }
 
 #[test]
