@@ -1182,6 +1182,36 @@ A re-run of only the verify or publish job can fail. The artifacts expire after 
 
 With `family_tag`, set `attest` at the top level of `release.toml` instead (see Release family tag).
 
+## Homebrew tap configuration
+
+In a Homebrew tap repository, `.velnor/homebrew.toml` configures the formulae read by `velnor-ci homebrew update` and `verify`. The file has `schema = 1`, an optional `bot_app` (default `""`), and one or more `[[formula]]` tables. Each formula requires `name`, `source` (`owner/repository`), `signer` (a workflow under `.github/workflows/`), `tag`, and `[formula.platforms]` with at least `linux-x64`; supported platform keys are `linux-x64`, `macos-x64` and `macos-arm64`. Optional formula fields are `bin` (defaults to `name`), `manifest` (defaults to `Cargo.toml`), `depends_on`, `linux_packages`, `macos_deployment_target`, `channel` (`stable` by default), and `[formula.test]` with `args` and `expect`. Asset values are archive filename templates and may use `{{ version }}`. Unknown fields and unsupported values are rejected.
+
+This valid example is the parser's documented example, checked by `the_documented_example_parses_into_its_domain_types` in [`crates/velnor-release/tests/it/homebrew_config/mod.rs`](../crates/velnor-release/tests/it/homebrew_config/mod.rs):
+
+```toml
+schema = 1
+bot_app = "tailrocks-tap-bot"
+
+[[formula]]
+name = "taskrock"
+source = "tailrocks/taskrock"
+signer = ".github/workflows/release.yml"
+tag = "v{{ version }}"
+bin = "taskrock"
+manifest = "crates/taskrock/Cargo.toml"
+depends_on = ["gh"]
+linux_packages = []
+
+[formula.platforms]
+linux-x64 = "taskrock-x86_64-unknown-linux-musl.tar.gz"
+
+[formula.test]
+args = ["template", "Bug"]
+expect = "## What happens"
+```
+
+The parser also recognizes `channel = "preview"` when `tag = "preview-{{ commit }}"`; this pairing is covered by `accepted_identities` in [`crates/velnor-release/tests/it/homebrew_config/accepted.rs`](../crates/velnor-release/tests/it/homebrew_config/accepted.rs). Recognition does not mean the current updater supports preview formulae: `velnor-ci homebrew update` and verification refuse a preview formula until that path supports it.
+
 ## Release settings
 
 These top-level keys of `.velnor/release.toml` sit beside `[[binaries]]`, `[[checks]]` and the family keys.
