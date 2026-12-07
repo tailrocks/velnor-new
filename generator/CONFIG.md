@@ -43,6 +43,20 @@ hosted = false                  # optional: an undeclared custom label is self-h
 fork_runner = "ubuntu-26.04"
 ```
 
+## Routing for the job-authority inventory
+
+`[ci] route_by_job_authority = true` in `.velnor/rust-ci.toml` turns this routing on. It is off by default, and then the generated files are byte-for-byte what they were without the key, even when `.velnor/job-authority.toml` exists. The key needs `velnor-ci` 0.1.125 or later, and the generator refuses an older pin.
+
+With the key on, a workflow that `.velnor/job-authority.toml` lists, and that also triggers on `schedule` or `workflow_dispatch`, is routed by what the inventory admits. The host registers only `pull_request`, `push` and `merge_group`, so a self-hosted runner is never offered the other events. The generator then routes each job of that workflow, in `ci.yml` and in `.velnor/workflows.toml`, by one predicate:
+
+- A job that writes, reads a secret or names an environment runs on a plain GitHub-hosted label: `fork_runner`. The cache cleanup workflow `rust-cache-trim.yml` follows `rust-trim` to that label.
+- Every other job runs on `runner` for a push, a merge group and a pull request from this repository, and on `fork_runner` for everything else, including a pull request from a fork, `pull_request_target`, `schedule` and `workflow_dispatch`.
+- A job that already runs on a plain hosted label, such as one declared `hosted = true`, keeps it.
+- The inventory lists only the jobs that run on `runner`. A workflow whose runner is `hosted = true` has no job in the inventory.
+- `rust-trim` verifies and trims a cache entry only when the lane that saved it ran on a hosted label, because a lane on `runner` saved into the runner's own store.
+
+The workflow files are byte-identical to the output without this routing when `.velnor/job-authority.toml` is absent, when it does not list the workflow, or when the workflow triggers only on events the inventory admits. The inventory is the exception: with the key on, the inventory the generator writes omits a job on a plain GitHub-hosted label even when the routing of its workflow is unchanged. The `ci.yml` of the Rust plan always triggers on `workflow_dispatch`, so for it the rule applies whenever the file lists it.
+
 ## Trusted runner pool
 
 A repository that keeps a second, trusted self-hosted pool for the default branch sets `trusted_runner` to that pool's label. Jobs of trusted events then run on the trusted label, and every other event keeps today's `runs-on`, with its fork fallback. The generator does not read the text of a `run` step, so a `run` step of a trusted workflow can still build or fetch code that an input, the matrix or a step or job output chooses (for example `env T=${{ inputs.target }}` with `docker build $T`, a `git clone` or a `curl | sh`), and that code runs on the trusted pool. `trusted_runner` is not supported for use yet. The generator cannot check the runner group, and a pull request from this repository can edit its copy of a workflow to name the trusted label, so only a runner group that is restricted to the default-branch workflow files at `refs/heads/<default branch>` keeps that job off the trusted pool. Do not set the key.

@@ -67,6 +67,15 @@ pub(super) fn enabled(
     workflows: Option<&str>,
     listed: &[&str],
 ) -> Result<RepoView, Box<dyn Error>> {
+    enabled_at(HELPER, rust_ci, workflows, listed)
+}
+
+pub(super) fn enabled_at(
+    helper: &str,
+    rust_ci: &str,
+    workflows: Option<&str>,
+    listed: &[&str],
+) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[], None)?;
     let mut put = |path: &str, text: &str| -> TestResult {
         let path = RepoPath::new(path)?;
@@ -85,7 +94,7 @@ pub(super) fn enabled(
     )?;
     view.tracked_paths.insert(LOCK_PATH);
     view.files
-        .insert(LOCK_PATH, archive_lock_at(HELPER)?.into_bytes());
+        .insert(LOCK_PATH, archive_lock_at(helper)?.into_bytes());
     crate::facts::lock_pinned_tools(&mut view)?;
     Ok(view)
 }
@@ -100,14 +109,14 @@ pub(super) fn generated(view: &RepoView) -> Result<Generated, Box<dyn Error>> {
     Ok(expected_with_notes(view)?)
 }
 
-fn inventory(files: &BTreeMap<RepoPath, String>) -> Result<Value, Box<dyn Error>> {
+pub(super) fn inventory(files: &BTreeMap<RepoPath, String>) -> Result<Value, Box<dyn Error>> {
     let text = files
         .get(&JOB_AUTHORITY_INVENTORY_PATH)
         .ok_or("no inventory was written")?;
     Ok(serde_json::from_str(text)?)
 }
 
-fn job_keys<'a>(inventory: &'a Value, workflow: &str) -> Vec<&'a str> {
+pub(super) fn job_keys<'a>(inventory: &'a Value, workflow: &str) -> Vec<&'a str> {
     inventory["workflows"]
         .as_array()
         .into_iter()
