@@ -256,7 +256,7 @@ fn a_real_run_whose_test_jobs_were_skipped_is_still_real() {
 }
 
 #[test]
-fn a_draft_style_run_is_a_carry_run_by_decision() {
+fn a_draft_style_run_without_a_ran_carry_step_is_real() {
     let draft = jobs(&[
         job("rust-plan", Some("skipped"), &[]),
         job(
@@ -273,7 +273,8 @@ fn a_draft_style_run_is_a_carry_run_by_decision() {
         ),
     ]);
     let carried = carried_over_success(draft);
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("is failure"), "{}", carried.output);
 }
 
 #[test]

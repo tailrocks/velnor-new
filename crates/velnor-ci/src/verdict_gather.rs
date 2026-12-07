@@ -160,7 +160,7 @@ fn passed_run(
         if jobs.iter().filter(|job| job.name == required).count() > 1 {
             return Ok(None);
         }
-        if carried_run(run, &jobs, required) {
+        if carried_run(&jobs, required) {
             carried += 1;
             if carried > MAX_CARRIED_RUNS {
                 break;

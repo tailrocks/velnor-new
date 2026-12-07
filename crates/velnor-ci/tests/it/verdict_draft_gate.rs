@@ -60,7 +60,7 @@ fn a_red_run_whose_draft_gate_step_did_not_fail_is_not_skipped() {
 }
 
 #[test]
-fn a_run_that_the_draft_gate_failed_is_skipped_by_the_carry() {
+fn a_run_that_the_draft_gate_failed_is_a_real_failure() {
     let carried = scene(
         vec![runs(&[run(10, "completed"), run(11, "completed")])],
         vec![
@@ -68,7 +68,9 @@ fn a_run_that_the_draft_gate_failed_is_skipped_by_the_carry() {
             one(11, carry_jobs("failure", &draft_steps())),
         ],
     );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("is failure"), "{}", carried.output);
+    assert!(!carried.output.contains("runs/10"), "{}", carried.output);
 }
 
 fn draft_gate_jobs() -> [Job<'static>; 2] {
@@ -119,10 +121,9 @@ fn reuse_does_not_skip_a_red_run_without_the_draft_gate() {
 }
 
 #[test]
-fn reuse_skips_a_run_that_the_draft_gate_failed() {
+fn reuse_does_not_skip_a_run_that_the_draft_gate_failed() {
     let world = reuse_world(&draft_gate_jobs(), "completed");
-    let result = world.run();
-    assert_eq!(result.outputs["reuse"], "true", "{}", result.stdout());
+    refused(&world, "passed its Required check");
 }
 
 #[test]

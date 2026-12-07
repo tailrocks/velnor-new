@@ -72,7 +72,7 @@ fn a_run_with_a_carry_step_that_has_not_started_is_waited_for() {
 }
 
 #[test]
-fn an_unfinished_run_is_read_on_every_poll_and_skipped_only_once_it_is_the_draft_gate() {
+fn an_unfinished_run_is_read_on_every_poll_and_fails_closed_once_it_is_the_draft_gate() {
     let carried = scene_with(
         vec![
             runs(&[run(10, "completed"), run(21, "in_progress")]),
@@ -84,8 +84,9 @@ fn an_unfinished_run_is_read_on_every_poll_and_skipped_only_once_it_is_the_draft
         ],
         &MORE_POLLS,
     );
-    assert_eq!(carried.code, Some(0), "{}", carried.output);
-    assert!(carried.output.contains("runs/10"), "{}", carried.output);
+    assert!(carried.failed(), "{}", carried.output);
+    assert!(carried.output.contains("is failure"), "{}", carried.output);
+    assert!(!carried.output.contains("runs/10"), "{}", carried.output);
     assert_eq!(carried.calls(&jobs_route(21)), 2);
-    assert_eq!(carried.calls(&jobs_route(10)), 1);
+    assert_eq!(carried.calls(&jobs_route(10)), 0);
 }
