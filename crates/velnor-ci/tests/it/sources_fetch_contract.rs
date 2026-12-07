@@ -44,6 +44,7 @@ pub(crate) fn plan(
                 .collect(),
         ),
         trusted_runners,
+        routing: velnor_model::Routing::default(),
         jobs: vec![Job {
             id: JobId::new("rust").unwrap_or_else(|e| unreachable!("{e}")),
             name: None,

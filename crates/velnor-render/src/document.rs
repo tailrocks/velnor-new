@@ -7,6 +7,7 @@ use velnor_model::{RepoPath, WorkflowPlan, seal};
 
 use crate::events::{concurrency, triggers};
 use crate::permission_yaml::permissions;
+use crate::routed;
 use crate::rules::RenderedWorkflow;
 use crate::steps::rendered_job;
 use crate::workflow::{ShellcheckMarks, yaml_job};
@@ -66,7 +67,12 @@ fn rendered_workflow_with_mise(plan: &WorkflowPlan, mise: Option<&MiseBinary>) -
     let mut jobs: Vec<_> = plan
         .jobs
         .iter()
-        .map(|job| rendered_job(job, plan, mise))
+        .map(|job| {
+            routed::routed(
+                rendered_job(job, plan, mise),
+                plan.routing.route(job.id.as_str()),
+            )
+        })
         .collect();
     verdict_steps::fill_reusable(&plan.jobs, &mut jobs);
     RenderedWorkflow { jobs }

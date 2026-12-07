@@ -15,7 +15,7 @@ use super::{Broker, Lease};
 const PRIVATE: u32 = 0o700;
 const PUBLIC: u32 = 0o755;
 
-fn create_mirror(mirror: &Path) -> Result<()> {
+fn create_parent(mirror: &Path) -> Result<()> {
     if let Some(parent) = mirror.parent() {
         DirBuilder::new()
             .recursive(true)
@@ -23,6 +23,10 @@ fn create_mirror(mirror: &Path) -> Result<()> {
             .create(parent)
             .with_context(|| format!("create {}", parent.display()))?;
     }
+    Ok(())
+}
+
+fn create_mirror(mirror: &Path) -> Result<()> {
     match DirBuilder::new().mode(PUBLIC).create(mirror) {
         Ok(()) => std::fs::set_permissions(mirror, std::fs::Permissions::from_mode(PUBLIC))
             .with_context(|| format!("set the mode of {}", mirror.display())),
@@ -32,19 +36,20 @@ fn create_mirror(mirror: &Path) -> Result<()> {
 }
 
 impl Broker {
-    pub(super) async fn lease_mirror(&self, held: &mut Option<Lease>) -> Result<()> {
-        if held.is_none() {
-            let mirror = mirror_path(&self.layout.root, &self.facts)?;
-            *held = Some(Lease::shared(&mirror).await?);
-        }
-        Ok(())
-    }
-
     pub(crate) fn read_only_dirs(&self) -> Result<Vec<PathBuf>> {
         if self.facts.is_fork_pull_request() {
             return Ok(Vec::new());
         }
         let mirror = mirror_path(&self.layout.root, &self.facts)?;
+        create_parent(&mirror)?;
+        let mut leased = self
+            .leased
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if leased.is_none() {
+            *leased = Some(Lease::shared_now(&mirror)?);
+        }
+        drop(leased);
         create_mirror(&mirror)?;
         let owner = CacheOwner::of(&self.facts);
         let mut dirs = vec![mirror];

@@ -130,6 +130,7 @@ pub(crate) struct Broker {
     repair_cap: Duration,
     fetch_cap: Duration,
     mirror_limits: mirror::Limits,
+    leased: std::sync::Mutex<Option<Lease>>,
 }
 
 impl Broker {
@@ -140,6 +141,7 @@ impl Broker {
             repair_cap: REPAIR_CAP,
             fetch_cap: FETCH_CAP,
             mirror_limits: mirror::Limits::default(),
+            leased: std::sync::Mutex::new(None),
         }
     }
 

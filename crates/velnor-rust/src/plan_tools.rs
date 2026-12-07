@@ -7,7 +7,15 @@ use velnor_model::{
 };
 
 use crate::plan::{TOOLS_LOCAL_HELPER, complete_profile, rust_additions, step};
+mod sources_registry;
+
+pub(crate) use sources_registry::sources_registry;
+
 use crate::plan_tools_key::tools_cache_key;
+
+mod anchor_route;
+
+pub use anchor_route::read_own_anchors;
 
 /// The first `velnor-ci` with `tools-verify`, which checks every tools restore against the anchor
 /// a trusted run recorded and discards a restore that differs.

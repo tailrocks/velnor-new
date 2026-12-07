@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use crate::release_fixture::{
-    APP, LINUX_BINARIES, SPACED, TOOLS, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, render, steps,
+    APP, LINUX_BINARIES, SPACED, TOOLS, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, EMPTY_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, render, steps,
     two_binaries,
 };
 use crate::yaml_tree::Node;
@@ -70,6 +70,7 @@ fn release_yml_quotes_a_root_with_a_space_in_the_build_commands() -> TestResult 
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
             FOLDER_STEP,
+            EMPTY_STEP,
             CONFIG_STEP,
             LOCK_STEP,
             INSTALL_STEP,

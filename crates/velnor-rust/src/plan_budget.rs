@@ -166,6 +166,7 @@ pub(crate) fn workflow(facts: &RepoFacts, jobs: Vec<Job>) -> WorkflowPlan {
         fork_runner: facts.config.fork_runner.clone(),
         hosted_runners: facts.config.hosted_runners.clone(),
         trusted_runners: facts.config.trusted_runners.clone(),
+        routing: velnor_model::Routing::default(),
         jobs,
     }
 }

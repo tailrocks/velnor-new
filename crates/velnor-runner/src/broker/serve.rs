@@ -14,7 +14,7 @@ use tokio::net::UnixStream;
 use super::proto::{MAX_FRAME, Request, Response, decode, encode};
 use super::remote::fill;
 use super::upload::Session;
-use super::{Broker, Lease, RemoteError, Reply, failed};
+use super::{Broker, RemoteError, Reply, failed};
 
 const EMPTY_OR_LARGE: &str = "the request is empty or larger than 65536 bytes";
 const LARGE_REPLY: &str = "the broker reply was larger than 65536 bytes";
@@ -56,16 +56,19 @@ fn ended(error: RemoteError) -> io::Result<Incoming> {
 }
 
 async fn read_frame(stream: &UnixStream, limit: Duration) -> io::Result<Incoming> {
-    stream.readable().await?;
-    tokio::time::timeout(limit, whole_frame(stream))
+    let mut none = Vec::new();
+    let mut prefix = [0_u8; 4];
+    if let Err(error) = fill(stream, &mut prefix[..1], &mut none, 0).await {
+        return ended(error);
+    }
+    tokio::time::timeout(limit, rest_of_frame(stream, prefix))
         .await
         .unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, TRICKLE)))
 }
 
-async fn whole_frame(stream: &UnixStream) -> io::Result<Incoming> {
+async fn rest_of_frame(stream: &UnixStream, mut prefix: [u8; 4]) -> io::Result<Incoming> {
     let mut none = Vec::new();
-    let mut prefix = [0_u8; 4];
-    if let Err(error) = fill(stream, &mut prefix, &mut none, 0).await {
+    if let Err(error) = fill(stream, &mut prefix[1..], &mut none, 0).await {
         return ended(error);
     }
     let length = usize::try_from(u32::from_be_bytes(prefix)).unwrap_or(usize::MAX);
@@ -130,44 +133,25 @@ pub(crate) async fn serve(socket: OwnedFd, broker: &Broker) -> io::Result<()> {
     serve_with(socket, broker, Limits::JOB).await
 }
 
-struct Held {
-    slot: Option<Session>,
-    mirror: Option<Lease>,
-}
-
 async fn answer(
     broker: &Broker,
-    held: &mut Held,
+    slot: &mut Option<Session>,
     request: Request,
     limits: Limits,
 ) -> Option<Reply> {
     if matches!(request, Request::SealCache { .. }) {
-        return tokio::time::timeout(limits.seal, broker.handle(&mut held.slot, request))
+        tokio::time::timeout(limits.seal, broker.handle(slot, request))
             .await
-            .ok();
+            .ok()
+    } else {
+        Some(broker.handle(slot, request).await)
     }
-    let mirrored = matches!(
-        request,
-        Request::FetchMirror { .. } | Request::RepairMirror { .. }
-    );
-    let reply = broker.handle(&mut held.slot, request).await;
-    let usable = matches!(reply.response, Response::Done { .. } | Response::Sound);
-    if mirrored
-        && usable
-        && let Err(error) = broker.lease_mirror(&mut held.mirror).await
-    {
-        return Some(failed(&format!("{error:#}")));
-    }
-    Some(reply)
 }
 
 pub(super) async fn serve_with(socket: OwnedFd, broker: &Broker, limits: Limits) -> io::Result<()> {
     let mut stream = stream(socket)?;
     send(&mut stream, Response::Hello(broker.facts.clone()).into()).await?;
-    let mut held = Held {
-        slot: None,
-        mirror: None,
-    };
+    let mut slot = None;
     loop {
         let reply = match read_frame(&stream, limits.read).await? {
             Incoming::Closed => return Ok(()),
@@ -177,7 +161,7 @@ pub(super) async fn serve_with(socket: OwnedFd, broker: &Broker, limits: Limits)
             }
             Incoming::Body(body) => match decode::<Request>(&body) {
                 Ok(request) => tokio::select! {
-                    reply = answer(broker, &mut held, request, limits) => {
+                    reply = answer(broker, &mut slot, request, limits) => {
                         let Some(reply) = reply else {
                             send(&mut stream, failed(SEAL_TOO_SLOW)).await?;
                             return Ok(());

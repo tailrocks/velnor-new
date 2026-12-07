@@ -86,11 +86,11 @@ filter = 'package(=velnor-gen) and binary(=it) and test(=generator_check::plain:
 slow-timeout = { period = "60s", terminate-after = 1 }
 
 [[profile.default.overrides]]
-filter = 'package(=velnor-ci) and test(/^plan_generator_check::/)'
+filter = 'package(=velnor-ci) and test(/^(plan_generator_check|plan_diff_forced_real_tree)::/)'
 slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.ci.overrides]]
-filter = 'package(=velnor-ci) and test(/^plan_generator_check::/)'
+filter = 'package(=velnor-ci) and test(/^(plan_generator_check|plan_diff_forced_real_tree)::/)'
 slow-timeout = { period = "120s", terminate-after = 3 }
 
 [[profile.ci.overrides]]

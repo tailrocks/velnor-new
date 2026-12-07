@@ -11,7 +11,6 @@ use velnor_cache_rules::Scope;
 use super::super::cache::{CacheOwner, owner_hash, scope_dir};
 use super::super::proto::{Request, Response};
 use super::super::tests::{Fixture, TAR, facts_of};
-use super::super::tests_entry::wait_until;
 use super::super::{TrustedFacts, mirror_path};
 use super::upstream::{Upstream, refs};
 use super::{Side, bounded, done, put};
@@ -98,44 +97,6 @@ fn read_only_dirs_cover_the_mirror_and_the_readable_scopes() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn a_fork_pull_request_gets_no_git_and_no_cache_directory() -> Result<()> {
-    let fixture = Fixture::with(super::super::tests::FORK, |broker| broker)?;
-    let root = fixture.root();
-    assert_eq!(fixture.broker.read_only_dirs()?, Vec::<PathBuf>::new());
-    assert!(!mirror_path(&root, &fixture.facts)?.exists());
-    assert!(!root.join("cache").exists());
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_fetch_through_the_broker_leases_the_mirror_until_the_connection_ends() -> Result<()> {
-    let upstream = Upstream::new()?;
-    let facts = upstream.facts()?;
-    let side = Side::remote(facts.clone()).await?;
-    let mut lease = mirror_path(&side.fixture.root(), &facts)?.into_os_string();
-    lease.push(".lease");
-    let response = bounded(
-        "the fetch",
-        side.store.request(Request::FetchMirror {
-            token: None,
-            all_refs: false,
-        }),
-    )
-    .await;
-    assert_eq!(response, done());
-    let probe = fs::OpenOptions::new().write(true).open(&lease)?;
-    assert!(
-        matches!(probe.try_lock(), Err(fs::TryLockError::WouldBlock)),
-        "the broker holds no lease for the job"
-    );
-    drop(side);
-    wait_until("the lease to end with the connection", || {
-        probe.try_lock().is_ok()
-    })
-    .await
-}
-
 #[tokio::test]
 async fn only_an_in_process_store_takes_the_mirror_lease_itself() -> Result<()> {
     let absent =
@@ -147,5 +108,37 @@ async fn only_an_in_process_store_takes_the_mirror_lease_itself() -> Result<()> 
     let present = local.fixture.root().join("m.git");
     fs::create_dir_all(local.fixture.root())?;
     assert!(local.store.lease(&present).await?.is_some());
+    Ok(())
+}
+
+const FORK_OF_RELEASE: &str =
+    r#"{"kind": "pull_request", "number": 7, "base_branch": "release", "head": "fork"}"#;
+
+#[test]
+fn a_fork_pull_requests_dirs_are_exactly_its_pull_base_and_default_scopes() -> Result<()> {
+    let fixture = Fixture::with(FORK_OF_RELEASE, |broker| broker)?;
+    let root = fixture.root();
+    let owner = CacheOwner::of(&fixture.facts);
+    let literal: BTreeSet<PathBuf> = ["refs/pull/7/merge", "refs/heads/release", "refs/heads/main"]
+        .into_iter()
+        .map(|scope| scope_dir(&root, &owner, &Scope(scope.to_owned())))
+        .collect();
+    let dirs = fixture.broker.read_only_dirs()?;
+    assert_eq!(dirs.first(), Some(&mirror_path(&root, &fixture.facts)?));
+    assert_eq!(
+        dirs.iter().skip(1).cloned().collect::<BTreeSet<_>>(),
+        literal
+    );
+    assert_eq!(dirs.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn a_fork_pull_request_gets_no_git_and_no_cache_directory() -> Result<()> {
+    let fixture = Fixture::with(super::super::tests::FORK, |broker| broker)?;
+    let root = fixture.root();
+    assert_eq!(fixture.broker.read_only_dirs()?, Vec::<PathBuf>::new());
+    assert!(!mirror_path(&root, &fixture.facts)?.exists());
+    assert!(!root.join("cache").exists());
     Ok(())
 }
