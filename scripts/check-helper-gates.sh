@@ -74,7 +74,7 @@ release_ref() {
 }
 
 verify_correction() {
-  local file=$1 gate=$2 n=$3 commit=$4 tag prev ref prev_ref
+  local file=$1 gate=$2 n=$3 commit=$4 tag prev ref prev_ref introducing gate_version
   ref=$(release_ref "$n")
   prev_ref=$(release_ref "$((n - 1))")
   tag=${ref#refs/tags/}
@@ -107,6 +107,16 @@ verify_correction() {
   fi
   if git merge-base --is-ancestor "$commit" "$prev_ref"; then
     echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
+    return 1
+  fi
+  gate_version="(0, 1, ${gate##*.})"
+  introducing=$(git log --reverse --format=%H -S"$gate_version" "$ref" -- "$file" | head -n1)
+  if [ -z "$introducing" ]; then
+    echo "$file: cannot find the commit that introduced gate $gate in $tag" >&2
+    return 1
+  fi
+  if [ "$commit" != "$introducing" ]; then
+    echo "$file: marker commit '$commit' does not introduce gate $gate; introducing commit is $introducing" >&2
     return 1
   fi
   echo "helper gate correction: OK ($gate first in $tag via $commit)"

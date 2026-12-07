@@ -1,0 +1,63 @@
+"use strict";
+import { expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const checker = new URL("./check-helper-gates.sh", import.meta.url).pathname;
+
+async function run(command: string[], directory: string): Promise<{ status: number; output: string }> {
+  const child = Bun.spawn(command, { cwd: directory, stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, status] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  return { status, output: `${stdout}${stderr}` };
+}
+
+async function history(wrongMarker: boolean): Promise<{ directory: string; introducing: string; result: { status: number; output: string } }> {
+  const directory = await mkdtemp(join(tmpdir(), "helper-gate-marker-"));
+  const git = async (...args: string[]) => {
+    const result = await run(["git", ...args], directory);
+    if (result.status !== 0) throw new Error(result.output);
+    return result.output.trim();
+  };
+  await git("init", "-q");
+  await git("config", "user.name", "Helper gate test");
+  await git("config", "user.email", "helper-gate@example.invalid");
+  await mkdir(join(directory, "crates", "velnor-ci"), { recursive: true });
+  await mkdir(join(directory, "crates", "velnor-rust", "src"), { recursive: true });
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.116"\n');
+  await writeFile(join(directory, "crates", "velnor-rust", "src", "gate.rs"), "");
+  await git("add", ".");
+  await git("commit", "-qm", "previous release");
+  await git("tag", "tools-v0.1.116");
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.117"\n');
+  const gateFile = join(directory, "crates", "velnor-rust", "src", "gate.rs");
+  await writeFile(gateFile, "const HELPER_GATE: (u64, u64, u64) = (0, 1, 117);\n");
+  await git("add", ".");
+  await git("commit", "-qm", "introduce helper gate");
+  const introducing = await git("rev-parse", "HEAD");
+  await git("commit", "--allow-empty", "-qm", "post-previous release change");
+  const reachableWrongCommit = await git("rev-parse", "HEAD");
+  await git("tag", "tools-v0.1.117");
+  const markerCommit = wrongMarker ? reachableWrongCommit : introducing;
+  await writeFile(gateFile, `const HELPER_GATE: (u64, u64, u64) = (0, 1, 117); // helper-gate: first in tools-v0.1.117 via ${markerCommit}\n`);
+  await git("add", "crates/velnor-rust/src/gate.rs");
+  await git("commit", "-qm", "mark released helper gate");
+  const result = await run(["bash", checker, "tools-v0.1.116"], directory);
+  return { directory, introducing, result };
+}
+
+test("the checker accepts the introducing commit and rejects a reachable non-introducing commit", async () => {
+  const accepted = await history(false);
+  const rejected = await history(true);
+  try {
+    expect(accepted.result.status).toBe(0);
+    expect(rejected.result.status).not.toBe(0);
+    expect(rejected.result.output).toContain(rejected.introducing);
+  } finally {
+    await Promise.all([rm(accepted.directory, { recursive: true, force: true }), rm(rejected.directory, { recursive: true, force: true })]);
+  }
+});
