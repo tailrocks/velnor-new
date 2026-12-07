@@ -21,6 +21,7 @@ mod links;
 mod lock_identity;
 mod managed_target;
 mod migration;
+mod nested_target;
 mod nested_roots;
 mod new_layout;
 mod optional;

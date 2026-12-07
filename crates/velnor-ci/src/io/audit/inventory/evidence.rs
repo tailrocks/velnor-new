@@ -22,6 +22,8 @@ pub(in crate::io::audit) struct Evidence {
     pub(in crate::io::audit) entries: Entries,
     pub(in crate::io::audit) declared: BTreeMap<PathBuf, State>,
     pub(in crate::io::audit) targets: BTreeSet<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::io::audit) foreign_nested_targets: Option<Vec<PathBuf>>,
 }
 
 impl Evidence {

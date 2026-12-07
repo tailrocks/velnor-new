@@ -94,7 +94,12 @@ fn apart(target: &Path, build: &Path) -> Result<Apart, CiError> {
         in_target
             .found
             .into_iter()
-            .filter(|(unit, _)| matches!(unit, UnitFile::Directory { .. })),
+            .filter(|(unit, _)| {
+                matches!(
+                    unit,
+                    UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot
+                )
+            }),
     );
     Ok(Apart {
         found,

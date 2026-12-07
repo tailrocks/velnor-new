@@ -60,6 +60,7 @@ pub(super) struct Audit<'a> {
     pub(super) placed: BTreeSet<(usize, String)>,
     pub(super) rooted: BTreeSet<(usize, String)>,
     pub(super) present: BTreeSet<(usize, String, String)>,
+    pub(super) foreign_nested_targets: BTreeSet<PathBuf>,
     pub(super) scripts: BTreeMap<(usize, String), BTreeMap<RepoPath, SystemTime>>,
     outputs: dep_info::BuildOutputs,
     targets: Vec<RepoPath>,
@@ -151,7 +152,7 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(INPUTS_IDENTITY_HELPER));
     let reads: usize = audit.found.values().map(BTreeSet::len).sum();
-    let summary = format!("{reads} reads from {} unit files", audit.units);
+    let summary = report_summary(reads, audit.units, &audit.foreign_nested_targets);
     if options.write {
         let lock = checkout.root.join(INPUTS_LOCK.as_str());
         write_lock(&lock, &audit.found, identified)?;
@@ -161,6 +162,21 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         listed = within(listed, &facts, &chosen);
     }
     compare(&audit.found, &listed, &summary, identified)
+}
+
+fn report_summary(reads: usize, units: usize, foreign_targets: &BTreeSet<PathBuf>) -> String {
+    let summary = format!("{reads} reads from {units} unit files");
+    if foreign_targets.is_empty() {
+        return summary;
+    }
+    format!(
+        "{summary}\nforeign nested Cargo target roots: {}",
+        foreign_targets
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 fn gated(facts: &RepoFacts) -> bool {

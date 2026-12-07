@@ -43,6 +43,7 @@ impl Fixture {
             entries: BTreeMap::new(),
             declared: BTreeMap::new(),
             targets,
+            foreign_nested_targets: None,
         })
         .unwrap_or_else(|e| unreachable!("{e}"));
         let digest = sha256_hex(&bytes);

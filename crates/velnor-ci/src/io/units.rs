@@ -75,6 +75,7 @@ pub(super) enum UnitFile {
         name: String,
         root: bool,
     },
+    ForeignTargetRoot,
 }
 
 pub(super) fn unit_files(target: &Path) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
@@ -125,6 +126,10 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
     let mut directories = 1;
     let mut built = false;
     while let Some((directory, depth)) = pending.pop() {
+        if foreign_target_root(&directory, depth)? {
+            found.push((UnitFile::ForeignTargetRoot, directory));
+            continue;
+        }
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -186,6 +191,24 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
         built,
         artifacts,
     })
+}
+
+fn foreign_target_root(directory: &Path, depth: usize) -> Result<bool, CiError> {
+    if depth == 0 {
+        return Ok(false);
+    }
+    for marker in ["CACHEDIR.TAG", ".rustc_info.json"] {
+        let path = directory.join(marker);
+        match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => {
+                return Err(CiError::new(format!("cannot read {}: {error}", path.display())));
+            }
+        }
+    }
+    Ok(true)
 }
 
 fn directory_limit_exceeded(path: &Path, limit: usize) -> CiError {

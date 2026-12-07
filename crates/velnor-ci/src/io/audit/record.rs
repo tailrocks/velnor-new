@@ -101,6 +101,13 @@ impl Audit<'_> {
                     self.directory(*index, name.clone(), root);
                 }
             }
+            UnitFile::ForeignTargetRoot => {
+                let path = file
+                    .strip_prefix(self.repository)
+                    .unwrap_or(file)
+                    .to_path_buf();
+                self.foreign_nested_targets.insert(path);
+            }
         }
         Ok(())
     }

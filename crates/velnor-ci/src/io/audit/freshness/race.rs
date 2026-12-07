@@ -48,6 +48,7 @@ fn declared(name: &str, build: &dyn Fn(&Path)) -> Declared {
             .unwrap_or_else(|e| unreachable!("{e}")),
         declared: BTreeMap::new(),
         targets,
+        foreign_nested_targets: None,
     };
     let bytes = serde_json::to_vec(&evidence).unwrap_or_else(|e| unreachable!("{e}"));
     let saved = base.join("inventory.json");

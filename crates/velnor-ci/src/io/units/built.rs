@@ -26,7 +26,12 @@ pub(super) fn refuse_without_units(
     built: bool,
     found: &[(UnitFile, PathBuf)],
 ) -> Result<(), CiError> {
-    let unit = |file: &UnitFile| !matches!(file, UnitFile::Directory { .. });
+    let unit = |file: &UnitFile| {
+        !matches!(
+            file,
+            UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot
+        )
+    };
     if built && !found.iter().any(|(file, _)| unit(file)) {
         return Err(CiError::new(format!(
             "found no units in {}; unknown cargo layout?",

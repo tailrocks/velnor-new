@@ -47,6 +47,7 @@ pub(super) fn begin<'a>(
         placed: BTreeSet::new(),
         rooted: BTreeSet::new(),
         present: BTreeSet::new(),
+        foreign_nested_targets: BTreeSet::new(),
         scripts: BTreeMap::new(),
         targets: workspaces
             .iter()

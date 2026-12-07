@@ -237,6 +237,7 @@ impl Builder<'_> {
             entries: BTreeMap::new(),
             declared: BTreeMap::new(),
             targets: self.targets.clone(),
+            foreign_nested_targets: None,
         };
         for path in &self.declared {
             match inventory::state(path) {
@@ -352,14 +353,12 @@ impl Builder<'_> {
                 .targets
                 .extend(generated::targets(&self.workspaces, entries, before)?);
         }
+        let roots = Roots::new(&self.workspaces);
+        let scan = |directory: &PathBuf| roots.scan(directory, status.success());
+        let scanned = self.directories.iter().map(scan).collect::<Result<Vec<_>, _>>()?;
+        evidence.foreign_nested_targets = inventory::foreign_nested_targets(&scanned);
         let bytes = serde_json::to_vec(&evidence).map_err(|e| CiError::new(e.to_string()))?;
         let digest = sha256_hex(&bytes);
-        let roots = Roots::new(&self.workspaces);
-        let scanned = self
-            .directories
-            .iter()
-            .map(|directory| roots.scan(directory, status.success()))
-            .collect::<Result<Vec<_>, _>>()?;
         for ((directory, started), units) in self.directories.iter().zip(started).zip(scanned) {
             let store = directory.join(inventory::STORE);
             let saved = store.join(format!("{digest}.json"));
