@@ -106,7 +106,7 @@ pub(crate) fn package(
     dependencies: &[(&str, DependencyKind, &str)],
     targets: &[(&str, TargetKind, bool)],
 ) -> Result<RustPackage, Box<dyn Error>> {
-    Ok(RustPackage {
+    Ok(RustPackage { features: Vec::new(),
         name: PackageName::new(name)?,
         version: Some("0.1.0".to_owned()),
         manifest: path(manifest)?,

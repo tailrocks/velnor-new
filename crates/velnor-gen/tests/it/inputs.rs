@@ -81,7 +81,7 @@ fn cargo_metadata_reduces_to_members_dependency_edges_and_targets() -> TestResul
       }]
     }"#;
     let expected = RustMetadata {
-        members: vec![RustPackage {
+        members: vec![RustPackage { features: Vec::new(),
             name: PackageName::new("app")?,
             version: Some("0.0.0".to_owned()),
             manifest: path("app/Cargo.toml")?,

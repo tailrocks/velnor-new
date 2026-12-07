@@ -71,8 +71,6 @@ pub enum GateNeed {
     Docs,
     TestFilter,
     PackageArgs,
-    /// A job gate: the root has a selected package, and on a pull request
-    /// one of `packages` or the whole workspace is selected too.
     PullRequestPackages,
     Deny,
     Machete,

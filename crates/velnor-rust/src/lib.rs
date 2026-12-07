@@ -70,6 +70,7 @@ mod groups;
 mod harness;
 mod image_sources;
 mod lane;
+mod lane_cover;
 mod lint_error;
 mod lint_inputs;
 mod lint_jobs;

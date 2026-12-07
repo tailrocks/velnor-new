@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use velnor_model::{JobCondition, JobId, VerdictSpec};
+use velnor_model::{JobCondition, JobId, RepoPath, TargetKind, VerdictSpec};
 use velnor_rust::{Need, decide};
 
 use super::{FILTERED, LANE_ID, PARALLEL};
-use crate::facts::TestResult;
+use crate::facts::{TestResult, package};
 use crate::feature_lanes::lane_view;
 use crate::gate_eval::{Context, condition_of, holds};
 use crate::pipeline::workflow;
@@ -41,6 +41,39 @@ const fn plan(event: &'static str, mode: &'static str, args: &'static str) -> Pl
 fn jobs_at(helper: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let repo = lane_view(helper, &format!("{FILTERED}{PARALLEL}"))?;
     Ok(crate::yaml_tree::document(&workflow(&repo)?)?["jobs"].clone())
+}
+
+fn jobs_in_workspace(lane: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut repo = lane_view(SELECTS, &format!("{lane}{PARALLEL}"))?;
+    let root = RepoPath::new("Cargo.toml")?;
+    let metadata = repo.rust_metadata.get_mut(&root).ok_or("no root")?;
+    for (name, features) in [("package-2", vec!["local-mode"]), ("package-3", Vec::new())] {
+        let manifest = format!("crates/{name}/Cargo.toml");
+        let tests = [("it", TargetKind::Test, true)];
+        let mut member = package(name, &manifest, &[], &tests)?;
+        member.features = features.into_iter().map(str::to_owned).collect();
+        metadata.members.push(member);
+        repo.tracked_paths.insert(RepoPath::new(manifest)?);
+    }
+    Ok(crate::yaml_tree::document(&workflow(&repo)?)?["jobs"].clone())
+}
+
+fn assert_rows(jobs: &Value, rows: &[(Plan, bool)]) -> TestResult {
+    let spec = spec_of(jobs)?;
+    for (plan, expected) in rows {
+        let label = format!("{} {} {}", plan.event, plan.mode, plan.args);
+        assert_eq!(lane_runs(jobs, plan)?, *expected, "{label}");
+        let ran = lane_findings(&spec, plan, "success")?;
+        let skipped = lane_findings(&spec, plan, "skipped")?;
+        assert!(lane_problems(&ran).is_empty(), "{label}: {}", ran.table());
+        assert_eq!(
+            lane_problems(&skipped).is_empty(),
+            !expected,
+            "{label}: {}",
+            skipped.table()
+        );
+    }
+    Ok(())
 }
 
 fn spec_of(jobs: &Value) -> Result<VerdictSpec, Box<dyn std::error::Error>> {
@@ -201,4 +234,49 @@ fn a_lane_condition_with_a_bad_package_name_is_not_a_job_condition() {
     }
     let parsed = JobCondition::parse("packages:root:a,b").map(|c| c.to_string());
     assert_eq!(parsed.as_deref(), Ok("packages:root:a,b"));
+}
+
+#[test]
+fn a_pull_request_that_selects_only_a_crate_the_lane_lints_still_runs_the_lane() -> TestResult {
+    let jobs = jobs_in_workspace(FILTERED)?;
+    assert_rows(
+        &jobs,
+        &[
+            (plan("pull_request", "some", "-p package-2"), true),
+            (plan("pull_request", "some", "-p package-0"), true),
+            (plan("pull_request", "some", "-p package-3"), false),
+            (plan("pull_request", "some", "-p package-1"), false),
+            (plan("pull_request", "all", "--workspace"), true),
+        ],
+    )
+}
+
+#[test]
+fn a_lane_with_no_lint_or_doc_is_gated_on_its_packages_alone() -> TestResult {
+    let lane = FILTERED.replace("lint = true\ndoc = true\n", "");
+    let jobs = jobs_in_workspace(&lane)?;
+    assert_rows(
+        &jobs,
+        &[
+            (plan("pull_request", "some", "-p package-2"), false),
+            (plan("pull_request", "some", "-p package-0"), true),
+        ],
+    )
+}
+
+#[test]
+fn a_lane_of_two_packages_runs_when_either_is_selected() -> TestResult {
+    let lane = FILTERED
+        .replace("lint = true\ndoc = true\n", "")
+        .replace("packages = ['package-0']", "packages = ['package-0', 'package-3']");
+    let jobs = jobs_in_workspace(&lane)?;
+    assert_rows(
+        &jobs,
+        &[
+            (plan("pull_request", "some", "-p package-0"), true),
+            (plan("pull_request", "some", "-p package-3"), true),
+            (plan("pull_request", "some", "-p package-2"), false),
+            (plan("push", "some", "-p package-2"), true),
+        ],
+    )
 }
