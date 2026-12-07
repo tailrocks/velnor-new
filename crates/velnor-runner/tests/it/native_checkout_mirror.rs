@@ -13,6 +13,7 @@ use velnor_runner::exec::CANCEL_GRACE;
 
 use crate::exec_support::Scratch;
 use crate::native_checkout::{Rig, commit, finish, git};
+use crate::native_checkout_hangup::exits_cancelled_while_the_mirror_lock_is_held;
 
 fn plant_hook(dir: &Path, name: &str, marker: &Path) -> Result<()> {
     std::fs::create_dir_all(dir)?;
@@ -256,51 +257,6 @@ fn checkout_fetch_uses_trusted_facts() -> Result<()> {
         &["for-each-ref", "--format=%(refname)", "refs/pull"],
     )?;
     assert_eq!(refs, "refs/pull/7/merge");
-    Ok(())
-}
-
-pub(crate) fn exits_cancelled_while_the_mirror_lock_is_held(rig: &Rig, job: &Path) -> Result<()> {
-    let mut lock_path = rig.mirror().into_os_string();
-    lock_path.push(".lock");
-    let lock_path = std::path::PathBuf::from(lock_path);
-    std::fs::create_dir_all(lock_path.parent().context("lock parent")?)?;
-    let holder = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&lock_path)?;
-    holder.lock()?;
-    for signal in ["-TERM", "-INT", "-HUP"] {
-        let scratch = Scratch::new()?;
-        let mut runner = rig.start(job, &scratch)?;
-        std::thread::sleep(Duration::from_secs(1));
-        assert!(runner.try_wait()?.is_none(), "the runner did not wait");
-        let signalled = Command::new("kill")
-            .args([signal, &runner.id().to_string()])
-            .status()
-            .context("run kill")?;
-        assert!(signalled.success());
-        let deadline = Instant::now() + CANCEL_GRACE.saturating_sub(Duration::from_secs(1));
-        while runner.try_wait()?.is_none() {
-            if Instant::now() > deadline {
-                let _ = runner.kill();
-                let _ = runner.wait();
-                bail!("the runner did not exit on {signal} while the mirror lock was held");
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let ran = finish(runner)?;
-        assert_eq!(
-            ran.code,
-            Some(1),
-            "{signal}: {}\n{}",
-            ran.stdout,
-            ran.stderr
-        );
-        assert!(ran.has_line("step 1 cancelled"), "{signal}: {}", ran.stdout);
-        assert!(!ran.has_line("step 1 failed"), "{signal}: {}", ran.stdout);
-    }
-    drop(holder);
     Ok(())
 }
 

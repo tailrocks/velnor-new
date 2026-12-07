@@ -13,12 +13,12 @@ use crate::io::Repo;
 
 const KEY: &str = "velnor-tools-Linux-X64-mise2026.11.10-abc123";
 
-struct Node {
+pub(crate) struct Node {
     _repo: Repo,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
 }
 
-fn node(name: &str) -> Node {
+pub(crate) fn node(name: &str) -> Node {
     let repo = Repo::empty(name);
     let root = fs::canonicalize(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
     for dir in ["store", "stored", "baked"] {
@@ -27,20 +27,21 @@ fn node(name: &str) -> Node {
     Node { _repo: repo, root }
 }
 
-fn write(path: &Path, text: &str) {
+pub(crate) fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap_or(path)).unwrap_or_else(|e| unreachable!("{e}"));
     fs::write(path, text).unwrap_or_else(|e| unreachable!("{e}"));
 }
 
-fn stored_tools(home: &Path) {
+pub(crate) fn stored_tools(home: &Path) {
     write(
         &home.join(".local/share/mise/installs/cosign/3.0.0/bin/cosign"),
         "binary",
     );
     write(&home.join(".rustup/toolchains/stable/bin/rustc"), "rustc");
+    write(&home.join(".cargo/bin/cargo"), "cargo");
 }
 
-fn baked_extras(home: &Path) {
+pub(crate) fn baked_extras(home: &Path) {
     stored_tools(home);
     write(
         &home.join(".local/share/mise/installs/cosign/2.9.0/bin/cosign"),
@@ -57,7 +58,7 @@ fn baked_extras(home: &Path) {
     );
 }
 
-fn go(node: &Node, verb: Verb, home: &Path) -> Outcome {
+pub(crate) fn go(node: &Node, verb: Verb, home: &Path) -> Outcome {
     let store = node.root.join("store").display().to_string();
     run(&Inputs {
         verb,
@@ -69,6 +70,7 @@ fn go(node: &Node, verb: Verb, home: &Path) -> Outcome {
         shared_dir: Some(&store),
         seed_dir: Some(&store),
         home,
+        runner_temp: Some(&node.root.join("temp")),
         replace: false,
     })
 }
@@ -90,6 +92,7 @@ fn a_restore_over_a_baked_home_leaves_exactly_the_stored_tree() {
     let recording = Recording {
         anchor: Anchor(""),
         file: &file,
+        runner_temp: None,
         trusted: true,
         verified: false,
     };
@@ -100,7 +103,11 @@ fn a_restore_over_a_baked_home_leaves_exactly_the_stored_tree() {
     assert!(restored.hit(), "{restored:?}");
     let anchor = Anchor(&anchor);
     let file = baked.join("velnor-tools-anchor/digest");
-    assert_eq!(check(&baked, &anchor, &file).ok(), Some(Verdict::Verified));
+    let temp = node.root.join("temp");
+    assert_eq!(
+        check(&baked, &temp, &anchor, &file).ok(),
+        Some(Verdict::Verified)
+    );
     assert_eq!(digest(&baked), digest(&node.root.join("stored")));
     assert!(
         !baked
@@ -116,15 +123,10 @@ fn a_restore_leaves_what_the_helper_does_not_own() {
     saved(&node);
     let baked = node.root.join("baked");
     baked_extras(&baked);
-    write(&baked.join(".cargo/bin/cargo"), "cargo");
     write(&baked.join(".cache/mise/keep"), "cache");
     write(&baked.join(".local/share/other/keep"), "other");
     assert!(go(&node, Verb::Restore, &baked).hit());
-    for kept in [
-        ".cargo/bin/cargo",
-        ".cache/mise/keep",
-        ".local/share/other/keep",
-    ] {
+    for kept in [".cache/mise/keep", ".local/share/other/keep"] {
         assert!(baked.join(kept).is_file(), "{kept}");
     }
 }
@@ -156,18 +158,27 @@ fn a_symlinked_tool_directory_is_refused_and_never_followed() {
 fn a_symlinked_parent_of_a_tool_directory_is_refused_and_never_followed() {
     let node = node("tools-home-clear-parent");
     saved(&node);
-    let outside = node.root.join("outside");
-    write(&outside.join("share/mise/precious"), "keep");
-    let baked = node.root.join("baked");
-    fs::create_dir_all(&baked).unwrap_or_else(|e| unreachable!("{e}"));
-    symlink(&outside, baked.join(".local")).unwrap_or_else(|e| unreachable!("{e}"));
-    let outcome = go(&node, Verb::Restore, &baked);
-    assert!(matches!(outcome, Outcome::Rejected(_)), "{outcome:?}");
-    assert_eq!(
-        fs::read_to_string(outside.join("share/mise/precious")).unwrap_or_default(),
-        "keep"
-    );
-    assert!(!outside.join("share/mise/installs").exists());
+    for (parent, owned, created) in [
+        (".local", "share/mise", "share/mise/installs"),
+        (".cargo", "bin", "bin/cargo"),
+    ] {
+        let outside = node.root.join(format!("outside{parent}"));
+        write(&outside.join(owned).join("precious"), "keep");
+        let baked = node.root.join(format!("baked{parent}"));
+        fs::create_dir_all(&baked).unwrap_or_else(|e| unreachable!("{e}"));
+        symlink(&outside, baked.join(parent)).unwrap_or_else(|e| unreachable!("{e}"));
+        let outcome = go(&node, Verb::Restore, &baked);
+        assert!(
+            matches!(outcome, Outcome::Rejected(_)),
+            "{parent}: {outcome:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(outside.join(owned).join("precious")).unwrap_or_default(),
+            "keep",
+            "{parent}"
+        );
+        assert!(!outside.join(created).exists(), "{parent}");
+    }
 }
 
 #[test]
@@ -188,13 +199,14 @@ fn clear_empties_exactly_the_restored_directories_without_a_key() {
     let node = node("tools-home-clear-verb");
     let baked = node.root.join("baked");
     baked_extras(&baked);
-    write(&baked.join(".cargo/bin/cargo"), "cargo");
+    write(&baked.join(".cargo/registry/keep"), "registry");
     write(&baked.join(".local/share/other/keep"), "other");
     let outcome = go(&node, Verb::Clear, &baked);
     assert_eq!(outcome, Outcome::Cleared);
     assert!(!baked.join(".local/share/mise").exists());
     assert!(!baked.join(".rustup").exists());
-    assert!(baked.join(".cargo/bin/cargo").is_file());
+    assert!(!baked.join(".cargo/bin").exists());
+    assert!(baked.join(".cargo/registry/keep").is_file());
     assert!(baked.join(".local/share/other/keep").is_file());
     assert_eq!(go(&node, Verb::Clear, &baked), Outcome::Cleared);
 }

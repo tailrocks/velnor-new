@@ -11,7 +11,7 @@ impl StepKind {
             | Self::InstallHelper(_)
             | Self::PublicSources { .. }
             | Self::RepositoryPrivacy
-            | Self::PrivateCheck { .. }
+            | Self::PrivateCheck
             | Self::ReleaseAssets { .. }
             | Self::MbxRemote { .. }
             | Self::MbxPin
@@ -68,6 +68,7 @@ impl StepKind {
             | Self::SayDraftFailed
             | Self::FailOnDraftRun
             | Self::ClearRunLabel
+            | Self::CarryRequiredVerdict(_)
             | Self::Verdict { .. }
             | Self::UploadCargoLog
             | Self::ReportCaches { .. }

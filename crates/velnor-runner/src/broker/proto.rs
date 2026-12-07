@@ -3,9 +3,39 @@
 
 use std::num::NonZeroU64;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::facts::{CommitId, TrustedFacts};
+
+pub(crate) const MAX_FRAME: usize = 64 * 1024;
+
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum FrameError {
+    #[error("the frame is empty or larger than 65536 bytes")]
+    Size,
+    #[error("the frame is not valid JSON for its type")]
+    Json(#[source] serde_json::Error),
+}
+
+pub(crate) fn encode<T: Serialize>(message: &T) -> Result<Vec<u8>, FrameError> {
+    let body = serde_json::to_vec(message).map_err(FrameError::Json)?;
+    if body.is_empty() || body.len() > MAX_FRAME {
+        return Err(FrameError::Size);
+    }
+    let length = u32::try_from(body.len()).map_err(|_| FrameError::Size)?;
+    let mut frame = Vec::with_capacity(body.len() + 4);
+    frame.extend_from_slice(&length.to_be_bytes());
+    frame.extend_from_slice(&body);
+    Ok(frame)
+}
+
+pub(crate) fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, FrameError> {
+    if body.is_empty() || body.len() > MAX_FRAME {
+        return Err(FrameError::Size);
+    }
+    serde_json::from_slice(body).map_err(FrameError::Json)
+}
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -57,6 +87,7 @@ impl FailedStep {
 pub(crate) enum Request {
     FetchMirror {
         token: Option<Token>,
+        all_refs: bool,
     },
     VerifyPin {
         token: Option<Token>,
@@ -67,6 +98,7 @@ pub(crate) enum Request {
         token: Option<Token>,
         window: Window,
         failed: FailedStep,
+        all_refs: bool,
     },
     BeginCache {
         key: String,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use velnor_model::{BaseScope, CacheKey, CacheRoot, Host, JobId, RepoPath, ToolsAnchor};
+use velnor_model::{BaseScope, SourcesRegistry, CacheKey, CacheRoot, Host, JobId, RepoPath, ToolsAnchor, ToolsTree};
 use velnor_render::render_key_with_mise;
 use velnor_rust::{CacheEntry, budget_plan};
 
@@ -17,6 +17,7 @@ pub(crate) fn entry(id: u64, family: &str, age: i64) -> CacheEntry {
                 host: Host,
                 lane: cache_root("Cargo.toml"),
                 scope: BaseScope::Shared,
+                registry: SourcesRegistry::Primary,
             },
             id,
         ),
@@ -24,6 +25,7 @@ pub(crate) fn entry(id: u64, family: &str, age: i64) -> CacheEntry {
             &CacheKey::Tools {
                 host: Host,
                 anchor: ToolsAnchor::Unanchored,
+                tree: ToolsTree::Standard,
             },
             id,
         ),

@@ -3,8 +3,8 @@
 
 use velnor_runner_github::SourceMetadata;
 use velnor_runner_github::workflow_run::{
-    RepositoryTarget, VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind,
-    WorkflowRunError, get_pull_request, get_workflow_run, verify_pull_request,
+    RootWorkflowPath, VerifiedPullRequest, VerifiedWorkflowSource, WorkflowRefKind,
+    WorkflowRunError, get_pull_request, get_workflow, get_workflow_run, verify_pull_request,
     verify_workflow_source,
 };
 
@@ -82,6 +82,8 @@ pub(crate) enum SourceBlock {
 
     ApiUnavailable,
 
+    ResponseUnreadable,
+
     SourceMismatch,
 
     EventDenied,
@@ -100,6 +102,7 @@ impl SourceBlock {
         match self {
             Self::Missing => "source_metadata_missing",
             Self::ApiUnavailable => "source_api_unavailable",
+            Self::ResponseUnreadable => "source_response_unreadable",
             Self::SourceMismatch => "source_mismatch",
             Self::EventDenied => "event_denied",
             Self::RefDenied => "ref_denied",
@@ -152,16 +155,17 @@ pub(crate) fn authorize_source<T: Transport + ?Sized>(
         token,
     )
     .map_err(lookup_block)?;
-    let verified = verify_workflow_source(
-        complete,
-        &run,
-        RepositoryTarget {
-            id: connection.repository_id,
-            owner,
-            name: repository,
-        },
-    )
-    .map_err(|_| SourceBlock::SourceMismatch)?;
+    let target = connection
+        .repository_target()
+        .map_err(|_| SourceBlock::SourceMismatch)?;
+    let workflow = get_workflow(transport, target, run.workflow_id, token).map_err(lookup_block)?;
+    let job_revision =
+        velnor_resource_probe::workflow_ref::split_qualified(complete.job_workflow_ref)
+            .map_or("", |(_, revision)| revision);
+    let root = RootWorkflowPath::from_run(workflow, &run, target, &[job_revision])
+        .ok_or(SourceBlock::SourceMismatch)?;
+    let verified = verify_workflow_source(complete, &run, &root, target)
+        .map_err(|_| SourceBlock::SourceMismatch)?;
     authorize_policy(&connection.source_policy, &verified)?;
     if verified.event_name == "pull_request" {
         verify_pull(connection, transport, token, &run, &verified)?;
@@ -172,6 +176,7 @@ pub(crate) fn authorize_source<T: Transport + ?Sized>(
 fn lookup_block(error: WorkflowRunError) -> SourceBlock {
     match SourceFault::lookup(error) {
         SourceFault::Retryable(_) => SourceBlock::ApiUnavailable,
+        SourceFault::Unreadable => SourceBlock::ResponseUnreadable,
         SourceFault::Final(_) => SourceBlock::SourceMismatch,
     }
 }
@@ -349,3 +354,6 @@ fn split_repository(repository: &str) -> Result<(&str, &str), SourceBlock> {
     }
     Ok((owner, name))
 }
+
+#[cfg(test)]
+mod authorize_tests;

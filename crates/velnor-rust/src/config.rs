@@ -5,8 +5,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CiDebugInfo, GitRepository, InputRule, PackageName, PathGlob, RepoPath, RunnerLabel,
-    RustCiConfig, SpeedBudget, TargetName,
+    CiDebugInfo, GitRepository, InputRule, PackageName, PathGlob, ReleaseRunners, RepoPath,
+    RunnerLabel, RustCiConfig, SpeedBudget, TargetName,
 };
 
 use crate::config_events::{docs_run, on_main};
@@ -38,6 +38,7 @@ struct RawConfig {
     hosted: Option<bool>,
     fork_runner: Option<String>,
     trusted_runner: Option<String>,
+    cleanup_runner: Option<String>,
     crates_mirror: Option<crate::config_mirror::RawCratesMirror>,
     private_sources: Option<crate::config_private::RawPrivateSources>,
     public_sources: Option<crate::config_public::RawPublicSources>,
@@ -105,10 +106,10 @@ fn raw_config(bytes: &[u8]) -> Result<RawConfig, Reason> {
         .map_err(|error: toml::de::Error| Reason::Syntax(error.message().to_owned()))
 }
 
-pub(crate) fn parse(bytes: &[u8]) -> Result<RustCiConfig, DetectError> {
+pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
     let invalid = |reason| DetectError::invalid(&CONFIG_PATH, reason);
     let raw = raw_config(bytes).map_err(invalid)?;
-    let defaults = RustCiConfig::default();
+    let defaults = RustCiConfig::default_for(runners);
     let timeout_minutes =
         timeout(raw.timeout_minutes, defaults.timeout_minutes).map_err(invalid)?;
     let (non_inputs, inputs) = rules(raw.non_inputs, raw.inputs).map_err(invalid)?;
@@ -135,15 +136,18 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<RustCiConfig, DetectError> {
     let test_lanes = crate::config_test_lane::parse(raw.test_lane).map_err(invalid)?;
     let external_workflows = config_external::parse(raw.external_workflows).map_err(invalid)?;
     let runner = runner(raw.runner.clone(), defaults.runner).map_err(invalid)?;
+    let cleanup_runner = crate::config_runner::cleanup(raw.cleanup_runner).map_err(invalid)?;
     let runners = crate::config_trusted::Declared {
         runner: &runner,
         explicit_runner: raw.runner.is_some(),
         hosted: raw.hosted,
         fork_runner: raw.fork_runner,
         trusted_runner: raw.trusted_runner,
+        cleanup_runner: cleanup_runner.as_ref(),
         crates_mirror: raw.crates_mirror,
         test_groups: &test_groups,
         test_lanes: &test_lanes,
+        runners,
     }
     .resolve()
     .map_err(invalid)?;
@@ -170,6 +174,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<RustCiConfig, DetectError> {
         mbx_remote,
         mbx,
         reuse_pr_verdict: crate::config_ci::reuse_pr_verdict(raw.ci.as_ref()),
+        job_authority_routing: crate::config_ci::job_authority_routing(raw.ci.as_ref()),
         push_after_merge_group: crate::config_ci::push_after_merge_group(raw.ci),
         crates_mirror: runners.crates_mirror,
         hosted_runners: runners.hosted,
@@ -196,6 +201,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<RustCiConfig, DetectError> {
         inputs,
         default_ignores: raw.default_ignores.unwrap_or(defaults.default_ignores),
         runner,
+        cleanup_runner,
         fork_runner: runners.fork,
         timeout_minutes,
         root_timeouts: crate::config_root_timeouts::parse(raw.root_timeouts).map_err(invalid)?,
@@ -241,27 +247,7 @@ pub(crate) fn runner(
     let Some(label) = configured else {
         return Ok(default);
     };
-    RunnerLabel::new(label.clone())
-        .ok()
-        .filter(|runner| !without_helper_build(runner.as_str()))
-        .filter(crate::config_fork::expression_safe)
-        .ok_or(Reason::InvalidValue {
-            key: "runner",
-            value: label,
-        })
-}
-
-fn without_helper_build(label: &str) -> bool {
-    let label = label.to_ascii_lowercase();
-    let Some(version) = label.strip_prefix("macos-") else {
-        return label.starts_with("windows");
-    };
-    let major: u32 = version
-        .split(|c: char| !c.is_ascii_digit())
-        .next()
-        .and_then(|digits| digits.parse().ok())
-        .unwrap_or(u32::MAX);
-    major <= 13 || version.ends_with("-large") || version.ends_with("-intel")
+    crate::config_runner::label("runner", label)
 }
 
 pub(crate) fn excluded(config: &RustCiConfig, manifest: &RepoPath) -> bool {
@@ -384,12 +370,13 @@ pub fn ci_debuginfo(
 ) -> Result<CiDebugInfo, DetectError> {
     files.get(&CONFIG_PATH).map_or_else(
         || Ok(RustCiConfig::default().ci_debuginfo),
-        |bytes| parse(bytes).map(|config| config.ci_debuginfo),
+        |bytes| parse(bytes, ReleaseRunners::Ubuntu2604).map(|config| config.ci_debuginfo),
     )
 }
 
 pub fn declared_public_sources(bytes: &[u8]) -> Result<Vec<GitRepository>, DetectError> {
-    parse(bytes).map(|config| config.public_sources.map_or_else(Vec::new, |s| s.git))
+    parse(bytes, ReleaseRunners::Ubuntu2604)
+        .map(|config| config.public_sources.map_or_else(Vec::new, |s| s.git))
 }
 
 pub fn budget(bytes: &[u8]) -> Result<Option<SpeedBudget>, DetectError> {

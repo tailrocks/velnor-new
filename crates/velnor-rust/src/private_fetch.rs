@@ -3,36 +3,13 @@
 
 use velnor_model::{
     Access, CacheKey, CargoCommand, DenyCheck, FetchedManifest, Gate, GateNeed, Job,
-    PermissionScope, PlanFrom, RepoFacts, RepoPath, RootSlug, Step, StepKind, TokenMint, When,
+    PermissionScope, PlanFrom, RepoFacts, RepoPath, RootSlug, Step, StepKind, When,
 };
 
 use crate::plan::step;
 
-// helper-gate: first in tools-v0.1.111 via 00cab67428
-pub const TOKEN_FIRST_HELPER: (u64, u64, u64) = (0, 1, 111);
-// helper-gate: first in tools-v0.1.112 via 17c0699cb6
-const HELPER_MINT: (u64, u64, u64) = (0, 1, 112);
 // helper-gate: first in tools-v0.1.116 via 18440c1489
 const LISTED_MANIFESTS_HELPER: (u64, u64, u64) = (0, 1, 116);
-
-pub(crate) fn tokens_first(facts: &RepoFacts) -> bool {
-    facts
-        .helper
-        .as_ref()
-        .is_some_and(|helper| helper.version().at_least(TOKEN_FIRST_HELPER))
-}
-
-pub(crate) fn token_mint(facts: &RepoFacts) -> TokenMint {
-    if facts
-        .helper
-        .as_ref()
-        .is_some_and(|helper| helper.version().at_least(HELPER_MINT))
-    {
-        TokenMint::Helper
-    } else {
-        TokenMint::Action
-    }
-}
 
 fn lists_manifests(facts: &RepoFacts) -> bool {
     facts
@@ -52,7 +29,6 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
     let Some(sources) = facts.config.private_sources.as_ref() else {
         return;
     };
-    let early = tokens_first(facts);
     for job in jobs {
         let Some(first) = job.steps.iter().position(compiles) else {
             continue;
@@ -73,32 +49,26 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             .collect();
         let (filled, filled_private) = filled(&job.steps, &manifests);
         let when = status(job.steps.iter().filter(|step| compiles(step)));
-        let mut kinds = advisory_fetch(&job.steps);
-        if early {
-            job.steps.splice(
-                first..first,
-                kinds.into_iter().map(|kind| Step {
-                    gate: gate.clone(),
-                    when,
-                    ..step(kind)
-                }),
-            );
-            kinds = Vec::new();
-        }
+        job.steps.splice(
+            first..first,
+            advisory_fetch(&job.steps).into_iter().map(|kind| Step {
+                gate: gate.clone(),
+                when,
+                ..step(kind)
+            }),
+        );
+        let mut kinds = Vec::new();
         if !job
             .steps
             .iter()
-            .any(|step| matches!(step.kind, StepKind::PrivateCheck { .. }))
+            .any(|step| matches!(step.kind, StepKind::PrivateCheck))
         {
-            kinds.push(StepKind::PrivateCheck {
-                cached: if early { Vec::new() } else { cached.clone() },
-            });
+            kinds.push(StepKind::PrivateCheck);
         }
         kinds.extend([
             StepKind::PrivateToken {
                 sources: sources.clone(),
                 cached: cached.clone(),
-                mint: token_mint(facts),
             },
             StepKind::PrivateFetch {
                 manifests,
@@ -108,28 +78,19 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 listed,
             },
         ]);
-        if early {
-            let at = after_trusted_setup(&job.steps[..first]);
-            let gate = job.steps.get(at).and_then(|step| step.gate.clone());
-            let restores = hoist_sources_restores(&mut job.steps, at, first);
-            let mut phase: Vec<Step> = kinds
-                .into_iter()
-                .map(|kind| Step {
-                    gate: gate.clone(),
-                    ..step(kind)
-                })
-                .collect();
-            let token = phase.len() - 2;
-            phase.splice(token..token, restores);
-            job.steps.splice(at..at, phase);
-        } else {
-            let phase = kinds.into_iter().map(|kind| Step {
+        let at = after_trusted_setup(&job.steps[..first]);
+        let gate = job.steps.get(at).and_then(|step| step.gate.clone());
+        let restores = hoist_sources_restores(&mut job.steps, at, first);
+        let mut phase: Vec<Step> = kinds
+            .into_iter()
+            .map(|kind| Step {
                 gate: gate.clone(),
-                when,
                 ..step(kind)
-            });
-            job.steps.splice(first..first, phase);
-        }
+            })
+            .collect();
+        let token = phase.len() - 2;
+        phase.splice(token..token, restores);
+        job.steps.splice(at..at, phase);
         job.permissions
             .0
             .insert(PermissionScope::PullRequests, Access::Read);

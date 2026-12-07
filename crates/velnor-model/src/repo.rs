@@ -344,6 +344,7 @@ pub struct Toolchain {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolPins {
+    pub lockfile_disabled: Vec<RepoPath>,
     pub configs: Vec<RepoPath>,
     pub locked_file: bool,
     pub tools: BTreeMap<String, ToolPin>,
@@ -370,12 +371,13 @@ pub struct ToolLock {
     pub os: Option<Vec<String>>,
     pub options: BTreeMap<String, String>,
     pub prebuilt: BTreeSet<String>,
+    pub checksummed: BTreeSet<String>,
 }
 
 pub use crate::policy_table::{DenyCheck, DenyLane, PolicyTable};
 pub use crate::repo_config::{
     CacheDebug, CheckoutScope, CiDebugInfo, CratesMirror, DocsRun, FullRun, GitRepository,
-    InputRule, LaneFeatures, MbxRemote, MbxStore, OnMain, PrCi, PrivateSources, PublicSources,
-    PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget, TestSetup,
-    TokenMint, WorkspaceGroup,
+    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain,
+    PRIVATE_SOURCES_HELPER, PrCi, PrivateSources, PublicSources, PushAfterMergeGroup,
+    ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget, TestSetup, WorkspaceGroup,
 };

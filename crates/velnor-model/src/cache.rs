@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::cache_layout::{DIRECT_SOURCES_OWNER, SHARED_SOURCES_OWNER};
 use crate::ids::{JobId, RepoPath, RootSlug};
 
 const CARGO_LOCK: RepoPath = RepoPath::from_static("Cargo.lock");
@@ -104,6 +105,14 @@ pub enum ToolsAnchor {
     Recorded,
 }
 
+pub const TOOLS_STAGE_DIR: &str = "velnor-tools/cargo-bin";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ToolsTree {
+    Standard,
+    WithCargoProxies,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BaseScope {
     #[default]
@@ -111,16 +120,35 @@ pub enum BaseScope {
     PrivateRepo,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum SourcesRegistry {
+    #[default]
+    Primary,
+    Direct,
+}
+
+impl SourcesRegistry {
+    #[must_use]
+    pub const fn owner(self) -> &'static str {
+        match self {
+            Self::Primary => SHARED_SOURCES_OWNER,
+            Self::Direct => DIRECT_SOURCES_OWNER,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CacheKey {
     Tools {
         host: Host,
         anchor: ToolsAnchor,
+        tree: ToolsTree,
     },
     Sources {
         host: Host,
         lane: CacheRoot,
         scope: BaseScope,
+        registry: SourcesRegistry,
     },
     Target {
         job: JobId,
@@ -139,6 +167,7 @@ pub enum CacheKey {
 pub enum CachePath {
     MiseData,
     RustupHome,
+    CargoBinStage,
     CargoRegistryIndex,
     CargoRegistryCache,
     CargoGitDb,
@@ -160,7 +189,13 @@ impl CacheKey {
     #[must_use]
     pub fn paths(&self) -> Vec<CachePath> {
         match self {
-            Self::Tools { .. } => vec![CachePath::MiseData, CachePath::RustupHome],
+            Self::Tools { tree, .. } => {
+                let mut paths = vec![CachePath::MiseData, CachePath::RustupHome];
+                if *tree == ToolsTree::WithCargoProxies {
+                    paths.push(CachePath::CargoBinStage);
+                }
+                paths
+            }
             Self::Sources { .. } => vec![
                 CachePath::CargoRegistryIndex,
                 CachePath::CargoRegistryCache,

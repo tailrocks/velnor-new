@@ -4,16 +4,16 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::Instant;
 
 use velnor_runner_host::{
     ConnectPlan, ConnectionId, HostConfig, HostError, KeychainReference, LaunchMode,
-    PullRequestRule, RepositoryConnection, ScaleSetSelector, SourcePolicy, WorkflowEvent,
-    connect_plan, import_secret,
+    NormalizedSecret, RepositoryConnection, RepositoryVisibility, connect_plan, import_secret,
+    lookup_repository_visibility, read_secret,
 };
 
 use super::connect_authority as authority;
 use super::connect_config::sample_config;
+use super::connect_connection::connection_from;
 pub(super) use super::connect_error::ConnectError;
 use super::connection_state::{
     admission_lock, config_lock, connect_write_error, connection_absence_record,
@@ -100,38 +100,41 @@ pub(super) fn connect_with<R: Read>(
     service: &str,
     request: &ConnectRequest<'_>,
 ) -> Result<(), ConnectError> {
-    connect_with_store(input, service, request, import_secret)
-}
-
-pub(super) fn connect_with_store<R, F>(
-    input: &mut R,
-    service: &str,
-    request: &ConnectRequest<'_>,
-    store: F,
-) -> Result<(), ConnectError>
-where
-    R: Read,
-    F: FnOnce(&str, &str, &velnor_runner_host::NormalizedSecret) -> Result<(), HostError>,
-{
-    connect_with_store_and_reactivate(input, service, request, store, |state, binding| {
-        crate::readiness_probe::reactivate_connection_until(
-            state,
-            binding,
-            Instant::now() + super::DRAIN_WAIT_BUDGET,
-        )
+    connect_with_store(input, service, request, import_secret, |secret, request| {
+        lookup_repository_visibility(secret.pat()?, request.repository_id, request.repo)
     })
 }
 
-pub(super) fn connect_with_store_and_reactivate<R, F, G>(
+pub(super) fn connect_with_store<R, F, L>(
     input: &mut R,
     service: &str,
     request: &ConnectRequest<'_>,
     store: F,
+    lookup: L,
+) -> Result<(), ConnectError>
+where
+    R: Read,
+    F: FnOnce(&str, &str, &NormalizedSecret) -> Result<(), HostError>,
+    L: FnOnce(&NormalizedSecret, &ConnectRequest<'_>) -> Result<RepositoryVisibility, HostError>,
+{
+    use super::rust_mode::{Reconnect, reactivate};
+    let reconnect = Reconnect::begin(request);
+    connect_with_store_and_reactivate(input, service, request, store, lookup, reactivate)?;
+    reconnect.map_or(Ok(()), |reconnect| reconnect.admitted(request.state))
+}
+
+pub(super) fn connect_with_store_and_reactivate<R, F, L, G>(
+    input: &mut R,
+    service: &str,
+    request: &ConnectRequest<'_>,
+    store: F,
+    lookup: L,
     reactivate: G,
 ) -> Result<(), ConnectError>
 where
     R: Read,
-    F: FnOnce(&str, &str, &velnor_runner_host::NormalizedSecret) -> Result<(), HostError>,
+    F: FnOnce(&str, &str, &NormalizedSecret) -> Result<(), HostError>,
+    L: FnOnce(&NormalizedSecret, &ConnectRequest<'_>) -> Result<RepositoryVisibility, HostError>,
     G: FnOnce(&Path, &RepositoryConnection) -> Result<bool, HostError>,
 {
     let connection_id =
@@ -142,21 +145,54 @@ where
     let existing = read_host(request.state)?;
     let marker_path = connection_drain_marker(request.state, &connection_id);
     let marker = marker_token(&marker_path).map_err(|_| ConnectError::Rejected)?;
-    let connection = requested_connection(
+    let plan = Plan {
         request,
         service,
-        existing.as_ref(),
-        &connection_id,
-        marker.as_ref(),
-    )?;
-    let text = candidate_config(existing.as_ref(), request, &connection)?;
+        existing: existing.as_ref(),
+        connection_id: &connection_id,
+        marker: marker.as_ref(),
+    };
+    let draft = plan.prepare(RepositoryVisibility::Private)?;
+    let secret = read_secret(input).map_err(ConnectError::Secret)?;
+    let visibility = lookup(&secret, request).map_err(ConnectError::Secret)?;
+    let (connection, text) = if visibility.is_private() {
+        draft
+    } else {
+        plan.prepare(visibility)?
+    };
     let credential_ref = connection.credential_ref.clone();
     authorize_reactivation(request.state, &connection, marker.as_ref(), reactivate)?;
-    store_token(input, &credential_ref, store)?;
+    store_token(&secret, &credential_ref, store)?;
     if let Some(token) = marker {
         persist_reconnected(request.state, &text, &connection, &marker_path, &token)
     } else {
         persist_host(request.state, &text)
+    }
+}
+
+struct Plan<'a> {
+    request: &'a ConnectRequest<'a>,
+    service: &'a str,
+    existing: Option<&'a HostConfig>,
+    connection_id: &'a ConnectionId,
+    marker: Option<&'a super::marker::MarkerToken>,
+}
+
+impl Plan<'_> {
+    fn prepare(
+        &self,
+        visibility: RepositoryVisibility,
+    ) -> Result<(RepositoryConnection, String), ConnectError> {
+        let connection = requested_connection(
+            self.request,
+            self.service,
+            self.existing,
+            self.connection_id,
+            self.marker,
+            visibility,
+        )?;
+        let text = candidate_config(self.existing, self.request, &connection)?;
+        Ok((connection, text))
     }
 }
 
@@ -166,13 +202,14 @@ fn requested_connection(
     existing: Option<&HostConfig>,
     connection_id: &ConnectionId,
     marker: Option<&super::marker::MarkerToken>,
+    visibility: RepositoryVisibility,
 ) -> Result<RepositoryConnection, ConnectError> {
     let snapshot = if marker.is_some() {
         let snapshot = read_connection_snapshot(request.state, connection_id)?
             .ok_or(ConnectError::Rejected)?;
         if existing
             .and_then(|config| config.connection(connection_id))
-            .is_some_and(|configured| configured != &snapshot)
+            .is_some_and(|configured| !configured.same_identity(&snapshot))
         {
             return Err(ConnectError::Rejected);
         }
@@ -195,7 +232,7 @@ fn requested_connection(
             },
             Ok,
         )?;
-    let connection = connection_from(request, connection_id.clone(), credential_ref)?;
+    let connection = connection_from(request, connection_id.clone(), credential_ref, visibility)?;
     if snapshot.as_ref().is_some_and(|snapshot| {
         !matches!(same_connection_identity(snapshot, &connection), Ok(true))
     }) {
@@ -219,7 +256,12 @@ fn candidate_config(
             }
             let mut candidate = current.clone();
             match current.connection(&connection.connection_id) {
-                Some(stored) if stored == connection => {}
+                Some(stored) if stored.same_identity(connection) => candidate
+                    .replace_connection_visibility(
+                        &connection.connection_id,
+                        connection.repository_visibility,
+                    )
+                    .map_err(ConnectError::from_config)?,
                 Some(_) => return Err(ConnectError::Rejected),
                 None => candidate
                     .add_connection(connection.clone())
@@ -232,6 +274,15 @@ fn candidate_config(
         return Err(ConnectError::Rejected);
     }
     let candidate = authority::apply(candidate, request, connection)?;
+    if let Some(current) = existing {
+        current
+            .ensure_job_authority_rotation_settled(
+                &candidate,
+                request.state,
+                &connection.connection_id,
+            )
+            .map_err(ConnectError::Policy)?;
+    }
     candidate.to_toml().map_err(|_| ConnectError::Config)
 }
 
@@ -277,85 +328,6 @@ pub(super) fn persist_reconnected(
     let _drain_proof_cleanup = remove_marker_path(&connection_drain_proof(state, id));
     let _absence_cleanup = remove_marker_path(&connection_absence_record(state, id));
     Ok(())
-}
-
-pub(super) fn connection_from(
-    request: &ConnectRequest<'_>,
-    connection_id: ConnectionId,
-    credential_ref: KeychainReference,
-) -> Result<RepositoryConnection, ConnectError> {
-    let scale_set = ScaleSetSelector::try_new(request.scale_set, &request.scale_set_labels)
-        .map_err(|_| ConnectError::Config)?;
-    let events = request
-        .events
-        .iter()
-        .map(|event| parse_event(event))
-        .collect::<Result<Vec<_>, _>>()?;
-    let pull_request_rules = request
-        .pull_request_rules
-        .iter()
-        .map(|rule| parse_pull_request_rule(rule))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mode = match request.source_policy_mode {
-        "repository" => velnor_runner_host::SourcePolicyMode::Repository,
-        "branch-restricted" => velnor_runner_host::SourcePolicyMode::BranchRestricted,
-        _ => return Err(ConnectError::Config),
-    };
-    let source_policy = SourcePolicy::try_new(
-        mode,
-        request.branches.clone(),
-        request.tag_prefixes.clone(),
-        events,
-        pull_request_rules,
-    )
-    .map_err(|_| ConnectError::Config)?;
-    let connection = RepositoryConnection::try_new(
-        connection_id,
-        request.repository_id,
-        request.repo.to_owned(),
-        credential_ref,
-        scale_set,
-        source_policy,
-    )
-    .map_err(|_| ConnectError::Config)?;
-    match request.organization {
-        Some(organization) => connection
-            .with_organization_group(organization, request.runner_group)
-            .map_err(|_| ConnectError::Config),
-        None if request.runner_group.is_some() => Err(ConnectError::Config),
-        None => Ok(connection),
-    }
-}
-
-fn parse_event(value: &str) -> Result<WorkflowEvent, ConnectError> {
-    match value {
-        "pull_request" => Ok(WorkflowEvent::PullRequest),
-        "push" => Ok(WorkflowEvent::Push),
-        "merge_group" => Ok(WorkflowEvent::MergeGroup),
-        "schedule" => Ok(WorkflowEvent::Schedule),
-        "workflow_dispatch" => Ok(WorkflowEvent::WorkflowDispatch),
-        "release" => Ok(WorkflowEvent::Release),
-        _ => Err(ConnectError::Config),
-    }
-}
-
-fn parse_pull_request_rule(value: &str) -> Result<PullRequestRule, ConnectError> {
-    let parts = value.splitn(5, ':').collect::<Vec<_>>();
-    if parts.len() != 5 {
-        return Err(ConnectError::Config);
-    }
-    let number = if parts[0] == "*" {
-        None
-    } else {
-        Some(parts[0].parse().map_err(|_| ConnectError::Config)?)
-    };
-    Ok(PullRequestRule {
-        number,
-        base_repository_id: parts[1].parse().map_err(|_| ConnectError::Config)?,
-        base_branch: parts[2].to_owned(),
-        head_repository_id: parts[3].parse().map_err(|_| ConnectError::Config)?,
-        head_branch: parts[4].to_owned(),
-    })
 }
 
 pub(super) fn same_shared_settings(current: &HostConfig, requested: &HostConfig) -> bool {

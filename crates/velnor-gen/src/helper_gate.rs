@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HelperRelease,
-    HelperVersion, LintKind, MisePlatform, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH,
-    RepoFacts, RepoView, TestLane, WORKFLOWS_CONFIG_PATH,
+    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
+    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_SOURCES_HELPER, Platform,
+    PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts, RepoView, RunnerLabel, TestLane,
+    WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
-    INPUTS_IDENTITY_HELPER, SCOPED_LOCKS_HELPER, TOKEN_FIRST_HELPER, check_lint_tools, check_mbx,
-    check_tools, complete_profile,
+    INPUTS_IDENTITY_HELPER, SCOPED_LOCKS_HELPER, check_lint_tools, check_mbx, check_tools,
+    complete_profile,
 };
 
 use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM};
@@ -27,10 +28,12 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
     if !release.version().at_least(HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(release.version().clone()));
     }
-    if is_macos(facts) && !release.digests().contains_key(&Platform::MacosArm64) {
+    if let Some(label) = macos_label(facts)
+        && !release.digests().contains_key(&Platform::MacosArm64)
+    {
         return Err(GenerateError::HelperLockLacksMacos {
             version: release.version().clone(),
-            runner: facts.config.runner.to_string(),
+            runner: label.to_string(),
         });
     }
     // helper-gate: first in tools-v0.1.97 via e25d599090
@@ -88,6 +91,12 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
             release.version().clone(),
         ));
     }
+    if facts.config.private_sources.is_some() && !release.version().at_least(PRIVATE_SOURCES_HELPER)
+    {
+        return Err(GenerateError::PrivateSourcesHelperTooOld(
+            release.version().clone(),
+        ));
+    }
     require_generator_digests(facts, release)?;
     Ok(release)
 }
@@ -128,6 +137,12 @@ fn require_generator_digests(
         });
     }
     Ok(())
+}
+
+fn macos_label(facts: &RepoFacts) -> Option<&RunnerLabel> {
+    facts.config.runner_labels().find(|label| {
+        MisePlatform::runner(label.as_str()).is_some_and(|platform| platform.matches("macos"))
+    })
 }
 
 fn is_macos(facts: &RepoFacts) -> bool {
@@ -190,6 +205,7 @@ pub(crate) fn check_stack_tools(view: &RepoView, facts: &RepoFacts) -> Result<()
 fn needs_pinned_helper(view: &RepoView, facts: &RepoFacts) -> bool {
     view.files.contains_key(&WORKFLOWS_CONFIG_PATH)
         || view.files.contains_key(&RELEASE_CONFIG_PATH)
+        || view.files.contains_key(&HOMEBREW_CONFIG_PATH)
         || facts
             .config
             .lint
@@ -202,19 +218,6 @@ fn needs_lint_tools(facts: &RepoFacts) -> bool {
         matches!(
             lint.kind,
             LintKind::Jactionlint { .. } | LintKind::Alint { .. } | LintKind::MiseTask { .. }
-        )
-    })
-}
-
-pub(crate) fn mint_note(facts: &RepoFacts) -> Option<String> {
-    let version = facts.helper.as_ref()?.version();
-    let uses_token =
-        facts.config.private_sources.is_some() || !facts.config.release_assets.is_empty();
-    (uses_token && !version.at_least(TOKEN_FIRST_HELPER)).then(|| {
-        let (major, minor, patch) = TOKEN_FIRST_HELPER;
-        format!(
-            "[private_sources] / release assets with helper {} mint the App token after repository-controlled steps; upgrade the helper to {major}.{minor}.{patch} or later",
-            version.as_str()
         )
     })
 }
