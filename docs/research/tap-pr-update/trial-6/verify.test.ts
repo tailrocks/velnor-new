@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { evalBranchRules, evalFresh, evalRerunA, evalRerunB, evalRerunC } from "../trial-5/harness/evaluate.ts";
 import type { Predicates } from "../trial-5/harness/evaluate.ts";
@@ -676,9 +679,16 @@ describe("the required predicates are the ones the harness evaluators emit", () 
 
 describe("the command line", () => {
   test("exits non-zero with a diagnostic on stderr when the raw evidence is absent", () => {
-    const result = Bun.spawnSync({ cmd: [process.execPath, fileURLToPath(new URL("./verify.ts", import.meta.url))], stdout: "pipe", stderr: "pipe" });
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout.toString()).toBe("");
-    expect(result.stderr.toString()).toContain("evidence could not be read");
+    const directory = mkdtempSync(join(tmpdir(), "trial-6-verify-"));
+    try {
+      mkdirSync(join(directory, "raw"));
+      writeFileSync(join(directory, "result.md"), "# Trial 6\n\nVerdict: FAIL\n");
+      const result = Bun.spawnSync({ cmd: [process.execPath, fileURLToPath(new URL("./verify.ts", import.meta.url)), directory], stdout: "pipe", stderr: "pipe" });
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString()).toBe("");
+      expect(result.stderr.toString()).toContain("evidence check failed");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

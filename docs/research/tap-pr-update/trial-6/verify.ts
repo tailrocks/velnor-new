@@ -474,7 +474,7 @@ export function readEvidence(directory: string): Record<string, string> {
 }
 
 if (import.meta.main) {
-  const root = fileURLToPath(new URL("./", import.meta.url));
+  const root = process.argv[2] ?? fileURLToPath(new URL("./", import.meta.url));
   try {
     const outcome = verifyTrial(readEvidence(join(root, "raw")), readFileSync(join(root, "result.md"), "utf8"));
     if (outcome.ok) console.log(`evidence ok ${outcome.verdict}`);
