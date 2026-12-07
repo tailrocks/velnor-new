@@ -108,7 +108,14 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         &groups,
         super::restored_units::head(directory).as_deref(),
     )?;
-    let gathered = setup::gathered_files(&workspaces, &shared, &groups, &chosen)?;
+    let gathered = setup::gathered_files(
+        &facts,
+        &checkout.root,
+        &workspaces,
+        &shared,
+        &groups,
+        &chosen,
+    )?;
     audit.note_build_outputs(&gathered)?;
     for (unit, file, indices) in gathered {
         audit.record(&indices, &file, unit)?;

@@ -47,6 +47,7 @@ pub(super) struct Workspace {
     pub(super) root: PathBuf,
     pub(super) target_directory: PathBuf,
     pub(super) build_directory: PathBuf,
+    pub(super) package_directories: Vec<PathBuf>,
     pub(super) shared_build: bool,
 }
 
@@ -84,6 +85,13 @@ pub(super) fn unit_files(target: &Path) -> Result<Vec<(UnitFile, PathBuf)>, CiEr
     unit_files_within(target, directory_limit()?)
 }
 
+pub(super) fn unit_files_with_sources(
+    target: &Path,
+    source_roots: &[PathBuf],
+) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
+    unit_files_within_and_sources(target, directory_limit()?, source_roots)
+}
+
 fn directory_limit() -> Result<usize, CiError> {
     limit_from(std::env::var_os(MAX_TARGET_DIRECTORIES_VARIABLE).as_deref())
 }
@@ -105,11 +113,15 @@ fn limit_from(value: Option<&OsStr>) -> Result<usize, CiError> {
 }
 
 fn unit_files_within(target: &Path, limit: usize) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    let Scanned {
-        found,
-        built,
-        artifacts,
-    } = scan(target, limit, None)?;
+    unit_files_within_and_sources(target, limit, &[])
+}
+
+fn unit_files_within_and_sources(
+    target: &Path,
+    limit: usize,
+    source_roots: &[PathBuf],
+) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
+    let Scanned { found, built, artifacts } = scan(target, limit, None, source_roots)?;
     built::refuse_without_units(target, built, &found)?;
     built::refuse_orphan(target, &found, &artifacts)?;
     Ok(found)
@@ -121,24 +133,21 @@ struct Scanned {
     artifacts: Vec<PathBuf>,
 }
 
-fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiError> {
+fn scan(
+    target: &Path,
+    limit: usize,
+    skip: Option<&Path>,
+    source_roots: &[PathBuf],
+) -> Result<Scanned, CiError> {
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
     let mut output_directories = BTreeSet::new();
     let mut candidates = Vec::new();
-    let mut profile_evidence = BTreeSet::new();
-    let mut build_packages = BTreeSet::new();
     let mut pending = vec![(target.to_path_buf(), 0)];
     let mut directories = 1;
     while let Some((directory, depth)) = pending.pop() {
-        if let Some(profile) = foreign::profile_evidence(target, &directory, true) {
-            profile_evidence.insert(profile);
-        }
-        if depth > 0 && foreign::markers(&directory)? {
+        if depth > 0 && foreign::markers(&directory) {
             candidates.push(directory.clone());
-            if !foreign::may_be_audited(target, &directory) {
-                continue;
-            }
         }
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -158,18 +167,6 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
             let kind = entry
                 .file_type()
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
-            if let Some(profile) = foreign::profile_evidence(target, &path, kind.is_dir()) {
-                profile_evidence.insert(profile);
-            }
-            if kind.is_dir()
-                && foreign::build_package(target, &directory)
-                && entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(crate::cache_prune::is_hash)
-            {
-                build_packages.insert(directory.clone());
-            }
             if kind.is_dir() && skip == Some(path.as_path()) {
                 continue;
             }
@@ -214,8 +211,7 @@ fn scan(target: &Path, limit: usize, skip: Option<&Path>) -> Result<Scanned, CiE
         found,
         artifacts,
         output_directories,
-        profile_evidence,
-        build_packages,
+        source_roots,
     ))
 }
 
@@ -225,10 +221,9 @@ fn finish_scan(
     mut found: Vec<(UnitFile, PathBuf)>,
     mut artifacts: Vec<PathBuf>,
     output_directories: BTreeSet<PathBuf>,
-    profile_evidence: BTreeSet<PathBuf>,
-    build_packages: BTreeSet<PathBuf>,
+    source_roots: &[PathBuf],
 ) -> Scanned {
-    let foreign = foreign::roots(target, candidates, &found, profile_evidence, build_packages);
+    let foreign = foreign::roots(target, candidates, &found, source_roots);
     found.retain(|(_, path)| !foreign.iter().any(|root| path.starts_with(root)));
     artifacts.retain(|path| !foreign.iter().any(|root| path.starts_with(root)));
     let built = output_directories

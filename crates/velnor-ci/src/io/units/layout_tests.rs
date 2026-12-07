@@ -220,6 +220,7 @@ fn sharing(root: &std::path::Path, build: &std::path::Path) -> Workspace {
         root: root.join("..").join(build.file_name().unwrap_or_default()),
         target_directory: root.to_owned(),
         build_directory: build.to_owned(),
+        package_directories: Vec::new(),
         shared_build: root == build,
     }
 }
@@ -290,6 +291,7 @@ fn a_build_directory_inside_a_target_reached_through_a_link_is_not_scanned_twice
             root: root.clone(),
             target_directory: target.to_owned(),
             build_directory: root.join("bd"),
+            package_directories: Vec::new(),
             shared_build: false,
         };
         workspace

@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use super::{UnitFile, Workspace, built, directory_limit, scan, unit_files};
+use super::{UnitFile, Workspace, built, directory_limit, scan};
 use crate::error::CiError;
 
 #[derive(Deserialize)]
@@ -14,16 +15,25 @@ pub(super) struct Printed {
     workspace_root: PathBuf,
     target_directory: PathBuf,
     build_directory: Option<PathBuf>,
+    #[serde(default)]
+    packages: Vec<Package>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    manifest_path: PathBuf,
 }
 
 pub(in crate::io) fn unchecked_unit_files(
     target: &Path,
+    source_roots: &[PathBuf],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    Ok(scan(target, directory_limit()?, None)?.found)
+    Ok(scan(target, directory_limit()?, None, source_roots)?.found)
 }
 
 pub(in crate::io) struct Roots {
     resolved: Vec<[PathBuf; 2]>,
+    source_roots: Vec<PathBuf>,
 }
 
 impl Roots {
@@ -36,6 +46,13 @@ impl Roots {
                         .map(|directory| physical(directory.clone()))
                 })
                 .collect(),
+            source_roots: workspaces
+                .iter()
+                .flat_map(|workspace| &workspace.package_directories)
+                .map(|directory| physical(directory.clone()))
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
         }
     }
 
@@ -47,7 +64,7 @@ impl Roots {
         if checked {
             self.unit_files(directory)
         } else {
-            unchecked_unit_files(directory)
+            unchecked_unit_files(directory, &self.source_roots)
         }
     }
 
@@ -66,9 +83,9 @@ impl Roots {
                 .iter()
                 .all(|resolved| resolved.iter().all(|path| *path == wanted));
         if plain {
-            return unit_files(directory);
+            return super::unit_files_with_sources(directory, &self.source_roots);
         }
-        unchecked_unit_files(directory)
+        unchecked_unit_files(directory, &self.source_roots)
     }
 }
 
@@ -84,10 +101,14 @@ struct Apart {
     built: bool,
 }
 
-fn apart(target: &Path, build: &Path) -> Result<Apart, CiError> {
+fn apart(
+    target: &Path,
+    build: &Path,
+    source_roots: &[PathBuf],
+) -> Result<Apart, CiError> {
     let limit = directory_limit()?;
-    let in_target = scan(target, limit, inside(target, build).as_deref())?;
-    let in_build = scan(build, limit, inside(build, target).as_deref())?;
+    let in_target = scan(target, limit, inside(target, build).as_deref(), source_roots)?;
+    let in_build = scan(build, limit, inside(build, target).as_deref(), source_roots)?;
     let (target_built, build_built) = (in_target.built, in_build.built);
     let mut found = in_build.found;
     found.extend(
@@ -110,11 +131,12 @@ fn apart(target: &Path, build: &Path) -> Result<Apart, CiError> {
 pub(in crate::io) fn unit_files_apart(
     target: &Path,
     build: &Path,
+    source_roots: &[PathBuf],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
     if same(target, build) {
-        return unit_files(target);
+        return super::unit_files_with_sources(target, source_roots);
     }
-    let Apart { found, built } = apart(target, build)?;
+    let Apart { found, built } = apart(target, build, source_roots)?;
     built::refuse_without_units(build, built, &found)?;
     Ok(found)
 }
@@ -129,6 +151,11 @@ fn same(left: &Path, right: &Path) -> bool {
 
 impl From<Printed> for Workspace {
     fn from(printed: Printed) -> Self {
+        let package_directories = printed
+            .packages
+            .iter()
+            .filter_map(|package| package.manifest_path.parent().map(Path::to_path_buf))
+            .collect();
         let build_directory = printed
             .build_directory
             .unwrap_or_else(|| printed.target_directory.clone());
@@ -137,6 +164,7 @@ impl From<Printed> for Workspace {
             build_directory,
             root: printed.workspace_root,
             target_directory: printed.target_directory,
+            package_directories,
         }
     }
 }
@@ -169,6 +197,7 @@ impl Workspace {
         if self.shares_build_directory() {
             return Roots::new(workspaces).unit_files(&self.build_directory);
         }
-        Ok(apart(&self.target_directory, &self.build_directory)?.found)
+        let sources = Roots::new(workspaces).source_roots;
+        Ok(apart(&self.target_directory, &self.build_directory, &sources)?.found)
     }
 }

@@ -34,6 +34,7 @@ impl Fixture {
             root: root.clone(),
             build_directory: target.clone(),
             target_directory: target.clone(),
+            package_directories: Vec::new(),
             shared_build: true,
         }];
         let mut targets =

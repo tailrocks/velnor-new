@@ -2,259 +2,135 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use super::UnitFile;
-use crate::error::CiError;
 
-const CARGO_DIRECTORIES: [&str; 5] = ["deps", "examples", "build", "incremental", ".fingerprint"];
+const DEP_INFO_LIMIT: u64 = 1 << 20;
 
-pub(super) fn markers(directory: &Path) -> Result<bool, CiError> {
-    for marker in ["CACHEDIR.TAG", ".rustc_info.json"] {
-        let path = directory.join(marker);
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.is_file() => {}
-            Ok(_) => return Ok(false),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => {
-                return Err(CiError::new(format!("cannot read {}: {error}", path.display())));
-            }
-        }
-    }
-    Ok(true)
-}
-
-pub(super) fn profile_evidence(target: &Path, path: &Path, directory: bool) -> Option<PathBuf> {
-    let relative = path.strip_prefix(target).ok()?;
-    let parts: Vec<Component<'_>> = relative.components().collect();
-    if directory {
-        if parts.len() == 2
-            && matches!(parts[1].as_os_str().to_str(), Some("debug" | "release"))
-        {
-            return Some(target.join(relative));
-        }
-        for (index, depth) in [(1, 1), (2, 2)] {
-            if parts.len() == depth + 1 && parts.get(index).is_some_and(non_build_cargo_directory)
-            {
-                return Some(configuration_root(target, &parts, depth));
-            }
-        }
-        return None;
-    }
-    if path.file_name() == Some(OsStr::new(".cargo-lock")) {
-        let parent = relative.parent()?;
-        return profile_root(target, parent);
-    }
-    let parent = relative.parent()?;
-    let parent_parts: Vec<Component<'_>> = parent.components().collect();
-    for (index, depth) in [(1, 1), (2, 2)] {
-        if parent_parts.len() == depth + 1
-            && parent_parts.get(index).is_some_and(|part| {
-                matches!(part.as_os_str().to_str(), Some("deps" | "examples"))
-            })
-        {
-            return Some(configuration_root(target, &parent_parts, depth));
-        }
-    }
-    None
-}
-
-pub(super) fn may_be_audited(target: &Path, directory: &Path) -> bool {
-    let Some(relative) = directory.strip_prefix(target).ok() else {
-        return false;
-    };
-    let parts: Vec<Component<'_>> = relative.components().collect();
-    parts.len() == 1
-        || parts.len() == 2
-        || [1, 2]
-            .into_iter()
-            .any(|index| parts.get(index).is_some_and(cargo_directory))
-}
-
-pub(super) fn build_package(target: &Path, directory: &Path) -> bool {
-    let Some(relative) = directory.strip_prefix(target).ok() else {
-        return false;
-    };
-    let parts: Vec<Component<'_>> = relative.components().collect();
-    [(1, 1), (2, 2)].into_iter().any(|(index, depth)| {
-        parts.len() == depth + 2
-            && parts
-                .get(index)
-                .is_some_and(|part| part.as_os_str() == OsStr::new("build"))
-    })
+pub(super) fn markers(directory: &Path) -> bool {
+    ["CACHEDIR.TAG", ".rustc_info.json"]
+        .into_iter()
+        .all(|marker| {
+            fs::symlink_metadata(directory.join(marker))
+                .is_ok_and(|metadata| metadata.is_file())
+        })
 }
 
 pub(super) fn roots(
     target: &Path,
     candidates: Vec<PathBuf>,
     found: &[(UnitFile, PathBuf)],
-    evidence: BTreeSet<PathBuf>,
-    build_packages: BTreeSet<PathBuf>,
+    source_roots: &[PathBuf],
 ) -> Vec<PathBuf> {
-    let mut profiles = BTreeSet::from([target.join("debug"), target.join("release")]);
-    profiles.extend(evidence);
-    for (unit, path) in found {
-        if let Some(configuration) = configuration(unit)
-            && let Some(profile) = profile_root(target, Path::new(configuration))
-        {
-            profiles.insert(profile);
-        }
-        if matches!(unit, UnitFile::Script { .. })
-            && let Some(profile) = script_profile(target, path)
-        {
-            profiles.insert(profile);
-        }
+    if source_roots.is_empty() {
+        return Vec::new();
     }
-    let mut foreign: Vec<PathBuf> = candidates
-        .into_iter()
-        .filter(|directory| !audited(target, directory, &profiles, &build_packages))
+    let source_roots: Vec<PathBuf> = source_roots
+        .iter()
+        .map(|root| super::physical(velnor_rust::normalize(root)))
         .collect();
+    let mut foreign_by_sources: Vec<PathBuf> = candidates
+        .into_iter()
+        .filter(|candidate| foreign_sources(candidate, found, &source_roots))
+        .collect();
+    foreign_by_sources.sort_by_key(|directory| directory.components().count());
+    let audited_fingerprints: BTreeSet<(String, String, String)> = found
+        .iter()
+        .filter_map(|(unit, path)| {
+            (!foreign_by_sources
+                .iter()
+                .any(|root| path.starts_with(root)))
+            .then(|| fingerprint_key(unit))
+            .flatten()
+        })
+        .collect();
+    let foreign: Vec<PathBuf> = foreign_by_sources
+        .into_iter()
+        .filter(|candidate| !fingerprints_match(candidate, found, &audited_fingerprints))
+        .collect();
+    let mut foreign = foreign;
     foreign.sort_by_key(|directory| directory.components().count());
     let mut roots = Vec::new();
     for directory in foreign {
-        if !roots.iter().any(|root: &PathBuf| directory.starts_with(root)) {
+        if directory.starts_with(target)
+            && !roots
+                .iter()
+                .any(|root: &PathBuf| directory.starts_with(root))
+        {
             roots.push(directory);
         }
     }
     roots
 }
 
-fn configuration(unit: &UnitFile) -> Option<&str> {
-    match unit {
-        UnitFile::Fingerprint { configuration, .. }
-        | UnitFile::DepInfo { configuration, .. }
-        | UnitFile::BuildOutput { configuration, .. } => Some(configuration),
-        UnitFile::Script { .. } | UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot => None,
-    }
-}
-
-fn script_profile(target: &Path, file: &Path) -> Option<PathBuf> {
-    let relative = file.strip_prefix(target).ok()?;
-    let parts: Vec<Component<'_>> = relative.components().collect();
-    for (index, depth) in [(1, 1), (2, 2)] {
-        if !parts
-            .get(index)
-            .is_some_and(|part| part.as_os_str() == OsStr::new("build"))
-        {
-            continue;
-        }
-        let package = parts.get(index + 1)?.as_os_str().to_str()?;
-        let old_layout = super::split(package).is_some();
-        let new_layout = parts
-            .get(index + 2)
-            .and_then(|hash| hash.as_os_str().to_str())
-            .is_some_and(crate::cache_prune::is_hash);
-        if old_layout || new_layout {
-            return Some(configuration_root(target, &parts, depth));
-        }
-    }
-    None
-}
-
-fn profile_root(target: &Path, configuration: &Path) -> Option<PathBuf> {
-    let mut parts = configuration.components();
-    let first = parts.next()?;
-    if !matches!(first, Component::Normal(_)) {
-        return None;
-    }
-    let second = parts.next();
-    if second
-        .as_ref()
-        .is_some_and(|part| !matches!(part, Component::Normal(_)))
-        || parts.next().is_some()
-    {
-        return None;
-    }
-    let mut profile = target.join(first.as_os_str());
-    if let Some(second) = second {
-        profile.push(second.as_os_str());
-    }
-    Some(profile)
-}
-
-fn configuration_root(target: &Path, parts: &[Component<'_>], depth: usize) -> PathBuf {
-    parts[..depth]
-        .iter()
-        .fold(target.to_path_buf(), |root, part| root.join(part.as_os_str()))
-}
-
-fn cargo_directory(component: &Component<'_>) -> bool {
-    CARGO_DIRECTORIES
-        .iter()
-        .any(|directory| component.as_os_str() == OsStr::new(directory))
-}
-
-fn non_build_cargo_directory(component: &Component<'_>) -> bool {
-    cargo_directory(component) && component.as_os_str() != OsStr::new("build")
-}
-
-fn audited(
-    target: &Path,
-    directory: &Path,
-    profiles: &BTreeSet<PathBuf>,
-    build_packages: &BTreeSet<PathBuf>,
+fn foreign_sources(
+    candidate: &Path,
+    found: &[(UnitFile, PathBuf)],
+    source_roots: &[PathBuf],
 ) -> bool {
-    profiles.iter().any(|profile| {
-        directory == profile
-            || profile
-                .parent()
-                .is_some_and(|parent| parent != target && directory == parent)
-            || directory.strip_prefix(profile).ok().is_some_and(|relative| {
-                cargo_subdirectory(directory, relative, build_packages)
-            })
+    let dep_info: Vec<&Path> = found
+        .iter()
+        .filter_map(|(unit, path)| {
+            (path.starts_with(candidate) && is_dep_info(unit)).then_some(path.as_path())
+        })
+        .collect();
+    if dep_info.is_empty() {
+        return false;
+    }
+    dep_info.iter().all(|file| {
+        let Some(paths) = read_paths(file) else {
+            return false;
+        };
+        !paths.is_empty()
+            && paths
+                .iter()
+                .all(|path| source_match(path, source_roots) == Some(false))
     })
 }
 
-fn cargo_subdirectory(
-    directory: &Path,
-    relative: &Path,
-    build_packages: &BTreeSet<PathBuf>,
-) -> bool {
-    let parts: Vec<Component<'_>> = relative.components().collect();
-    let Some(first) = parts.first() else {
-        return false;
-    };
-    match first.as_os_str().to_str() {
-        Some("deps" | "examples" | "incremental" | ".fingerprint") => true,
-        Some("build") if parts.len() == 1 => true,
-        Some("build") => build_layout(directory, &parts, build_packages),
-        _ => false,
-    }
+fn is_dep_info(unit: &UnitFile) -> bool {
+    matches!(unit, UnitFile::DepInfo { .. } | UnitFile::Script { .. })
 }
 
-fn build_layout(
-    directory: &Path,
-    parts: &[Component<'_>],
-    build_packages: &BTreeSet<PathBuf>,
+fn read_paths(file: &Path) -> Option<Vec<String>> {
+    let metadata = fs::metadata(file).ok()?;
+    if metadata.len() > DEP_INFO_LIMIT {
+        return None;
+    }
+    let text = fs::read_to_string(file).ok()?;
+    Some(velnor_rust::dep_info_paths(&text))
+}
+
+fn source_match(source: &str, source_roots: &[PathBuf]) -> Option<bool> {
+    let source = Path::new(source);
+    if !source.is_absolute() {
+        return None;
+    }
+    let source = super::physical(velnor_rust::normalize(source));
+    Some(source_roots.iter().any(|root| source.starts_with(root)))
+}
+
+fn fingerprints_match(
+    candidate: &Path,
+    found: &[(UnitFile, PathBuf)],
+    audited: &BTreeSet<(String, String, String)>,
 ) -> bool {
-    let Some(package) = parts.get(1) else {
-        return true;
-    };
-    if parts.len() == 2 {
-        return build_packages.contains(directory)
-            || package
-                .as_os_str()
-                .to_str()
-                .is_some_and(|name| super::split(name).is_some());
+    found.iter().any(|(unit, path)| {
+        path.starts_with(candidate)
+            && fingerprint_key(unit).is_some_and(|key| audited.contains(&key))
+    })
+}
+
+fn fingerprint_key(unit: &UnitFile) -> Option<(String, String, String)> {
+    match unit {
+        UnitFile::Fingerprint {
+            package,
+            hash,
+            name,
+            ..
+        } => Some((package.clone(), hash.clone(), name.clone())),
+        _ => None,
     }
-    if package
-        .as_os_str()
-        .to_str()
-        .is_some_and(|name| super::split(name).is_some())
-    {
-        return false;
-    }
-    if !parts
-        .get(2)
-        .and_then(|hash| hash.as_os_str().to_str())
-        .is_some_and(crate::cache_prune::is_hash)
-    {
-        return false;
-    }
-    parts.len() == 3
-        || parts.get(3).is_some_and(|kind| {
-            matches!(kind.as_os_str().to_str(), Some("out" | "fingerprint" | "run"))
-        })
 }

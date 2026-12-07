@@ -115,6 +115,8 @@ pub(super) fn restored_hashes(
 }
 
 pub(super) fn gathered_files(
+    facts: &RepoFacts,
+    repository: &Path,
     workspaces: &[Workspace],
     shared: &[Vec<usize>],
     groups: &[PathBuf],
@@ -153,8 +155,9 @@ pub(super) fn gathered_files(
     }
     let mut files: Vec<(UnitFile, PathBuf, Vec<usize>)> = Vec::new();
     for scan in scans.into_values() {
+        let source_roots = package_roots(facts, repository, &scan.indices);
         let indices: Vec<usize> = scan.indices.into_iter().collect();
-        for (unit, file) in unit_files_apart(&scan.target, &scan.build)? {
+        for (unit, file) in unit_files_apart(&scan.target, &scan.build, &source_roots)? {
             files.push((unit, file, indices.clone()));
         }
     }
@@ -165,6 +168,35 @@ pub(super) fn gathered_files(
             .then_with(|| left.2.cmp(&right.2))
     });
     Ok(files)
+}
+
+fn package_roots(
+    facts: &RepoFacts,
+    repository: &Path,
+    indices: &BTreeSet<usize>,
+) -> Vec<PathBuf> {
+    let mut selected = indices.clone();
+    let mut pending: Vec<usize> = indices.iter().copied().collect();
+    while let Some(index) = pending.pop() {
+        for manifest in &facts.rust_roots[index].depends_on {
+            if let Some(dependency) = facts
+                .rust_roots
+                .iter()
+                .position(|root| &root.manifest == manifest)
+                && selected.insert(dependency)
+            {
+                pending.push(dependency);
+            }
+        }
+    }
+    selected
+        .into_iter()
+        .flat_map(|index| &facts.rust_roots[index].members)
+        .filter_map(|member| member.manifest.parent())
+        .map(|directory| repository.join(directory.as_str()))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 fn resolved(path: &Path) -> Result<PathBuf, CiError> {
