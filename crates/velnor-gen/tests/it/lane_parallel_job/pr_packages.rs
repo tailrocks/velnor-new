@@ -13,8 +13,8 @@ use crate::feature_lanes::lane_view;
 use crate::gate_eval::{Context, condition_of, holds};
 use crate::pipeline::workflow;
 
-const SELECTS: &str = "0.1.125";
-const BEFORE: &str = "0.1.124";
+const SELECTS: &str = "0.1.126";
+const BEFORE: &str = "0.1.125";
 
 struct Plan {
     event: &'static str,

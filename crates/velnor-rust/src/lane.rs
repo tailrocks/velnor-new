@@ -20,8 +20,7 @@ pub(crate) const EARLY_POLICY_HELPER: (u64, u64, u64) = (0, 1, 110);
 // helper-gate: first in tools-v0.1.111 via 68c167d71e
 const LANE_JOB_FIXES_HELPER: (u64, u64, u64) = (0, 1, 111);
 
-// helper-gate: first in tools-v0.1.125 via 951a585bd7a60cc063d56400e8069c33bc24a87c
-const PR_LANE_PACKAGES_HELPER: (u64, u64, u64) = (0, 1, 125);
+const PR_LANE_PACKAGES_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) fn pr_lane_packages(facts: &RepoFacts) -> bool {
     facts
