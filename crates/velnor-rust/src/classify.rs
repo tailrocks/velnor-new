@@ -27,6 +27,8 @@ const TOOL_PIN_FILES: &[&str] = &["mise.toml", ".mise.toml", "mise.lock"];
 const IGNORED_FOLDERS: &[&str] = &["docs/", "LICENSES/", ".github/ISSUE_TEMPLATE/"];
 const IGNORED_ROOT_NAMES: &[&str] = &["NOTICE", "CODEOWNERS"];
 const IGNORED_ROOT_PREFIX: &str = "LICENSE";
+const PROSE_EXTENSIONS: &[&str] = &["md", "mdx"];
+const PROSE_ROOT_FILE: &str = "renovate.json";
 const PULL_REQUEST_TEMPLATE: &str = ".github/PULL_REQUEST_TEMPLATE";
 
 pub(crate) fn classify<'c>(
@@ -135,6 +137,17 @@ fn global(path: &RepoPath, is_root_manifest: bool) -> Option<AllTrigger> {
     }
 }
 
+pub(crate) fn is_prose(path: &RepoPath) -> bool {
+    path.as_str() == PROSE_ROOT_FILE
+        || Path::new(path.as_str())
+            .extension()
+            .is_some_and(|extension| {
+                PROSE_EXTENSIONS
+                    .iter()
+                    .any(|wanted| extension.eq_ignore_ascii_case(wanted))
+            })
+}
+
 fn ignored(path: &RepoPath) -> bool {
     let text = path.as_str();
     let at_root = !text.contains('/');
@@ -142,10 +155,7 @@ fn ignored(path: &RepoPath) -> bool {
         .iter()
         .any(|folder| text.starts_with(folder))
         || text.starts_with(PULL_REQUEST_TEMPLATE)
+        || is_prose(path)
         || (at_root
-            && (IGNORED_ROOT_NAMES.contains(&text)
-                || text.starts_with(IGNORED_ROOT_PREFIX)
-                || Path::new(text)
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("md"))))
+            && (IGNORED_ROOT_NAMES.contains(&text) || text.starts_with(IGNORED_ROOT_PREFIX)))
 }
