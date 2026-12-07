@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, open, openat, renameat};
-use nix::sys::stat::{Mode, fchmod, fstatat};
+use nix::sys::stat::{Mode, SFlag, fstatat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 
 use crate::error::CiError;
@@ -116,10 +116,6 @@ fn directory_flags() -> OFlag {
     OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC
 }
 
-fn record_mode() -> Mode {
-    Mode::S_IRUSR | Mode::S_IWUSR | Mode::S_IRGRP | Mode::S_IROTH
-}
-
 fn open_directory(path: &Path, shown: &Path) -> Result<std::os::fd::OwnedFd, CiError> {
     let mut directory = open(Path::new("/"), directory_flags(), Mode::empty())
         .map_err(|error| errno_error(shown, error))?;
@@ -157,7 +153,7 @@ fn write_record_at(
     text: &str,
 ) -> Result<(), CiError> {
     match fstatat(parent, name, AtFlags::AT_SYMLINK_NOFOLLOW) {
-        Ok(stat) if stat.st_mode & libc::S_IFMT == libc::S_IFLNK => {
+        Ok(stat) if SFlag::from_bits_truncate(stat.st_mode) & SFlag::S_IFMT == SFlag::S_IFLNK => {
             return Err(CiError::new(format!(
                 "{} must not be a symlink",
                 shown.display()
@@ -178,7 +174,7 @@ fn write_record_at(
             parent,
             candidate.as_os_str(),
             OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC,
-            record_mode(),
+            Mode::empty(),
         ) {
             Ok(descriptor) => break (candidate, descriptor),
             Err(Errno::EEXIST) => {}
@@ -189,7 +185,10 @@ fn write_record_at(
     let result = file
         .write_all(text.as_bytes())
         .map_err(|error| io_error(shown, &error))
-        .and_then(|()| fchmod(&file, record_mode()).map_err(|error| errno_error(shown, error)))
+        .and_then(|()| {
+            file.set_permissions(fs::Permissions::from_mode(FILE_MODE))
+                .map_err(|error| io_error(shown, &error))
+        })
         .and_then(|()| {
             renameat(parent, temporary.as_os_str(), parent, name)
                 .map_err(|error| errno_error(shown, error))
@@ -203,3 +202,6 @@ fn write_record_at(
 fn errno_error(path: &Path, error: Errno) -> CiError {
     io_error(path, &std::io::Error::from(error))
 }
+
+#[cfg(test)]
+mod tests;
