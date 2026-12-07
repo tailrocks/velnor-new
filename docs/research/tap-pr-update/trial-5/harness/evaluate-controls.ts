@@ -133,6 +133,11 @@ export function evalNegative(cmds: CommandRecord[], baseTip: string): Predicates
   out.neg_based_on_tip =pred("the negative-control head has one parent, the tap-experiment tip", src(cmds, "neg.head-commit"), isSha(baseTip) && headCommit.sha === head && parentOf(headCommit) === baseTip, at);
   out.neg_admin_merged = pred("the owner's admin squash merge with --match-head-commit merged the pull request on the observed head", src(cmds, "neg.admin-merge", "neg.after-merge.pr"), latest(cmds, "neg.admin-merge")?.exit_code === 0 && merged.merged === true && obj(merged.head).sha === head, at);
   out.neg_merged_by_owner = pred("the pull request read after the admin merge was merged by the owner, whose administrator bypass the merge needs", src(cmds, "neg.after-merge.pr"), merged.merged === true && obj(merged.merged_by).login === OWNER_LOGIN, at);
+  const mergeResult = obj(J(cmds, "neg.merge-result.pr"));
+  const mergeSha = str(mergeResult.merge_commit_sha);
+  const mergeCommit = obj(J(cmds, "neg.merge-commit"));
+  const tipAfterMerge = refSha(cmds, "neg.tip-after-merge", TIP_REF, unreadable);
+  out.neg_base_matches_premerge_tip_after_merge = pred("the base ref read immediately after the merge command points to the reported squash commit, whose only parent is the tip read before the merge", src(cmds, "neg.tip-after-merge", "neg.merge-result.pr", "neg.merge-commit"), isSha(baseTip) && mergeResult.merged === true && isSha(mergeSha) && tipAfterMerge === mergeSha && mergeCommit.sha === mergeSha && parentOf(mergeCommit) === baseTip, at);
   out.lists_readable = listsReadable(unreadable, at);
   return out;
 }

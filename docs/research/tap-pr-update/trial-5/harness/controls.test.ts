@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { makeControls } from "./controls.ts";
 import { makeDispatch } from "./dispatch.ts";
 import { fakeEnv, route } from "./fake-env.ts";
-import { LOCAL, OTHER, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
+import { LOCAL, MERGED, OTHER, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
 import type { NegativeScenario as Scenario } from "./negative-lab.ts";
 import type { WaitRecord } from "./lib.ts";
 
@@ -184,6 +184,18 @@ describe("negative control admin merge", () => {
     expect(order.lastIndexOf("neg.tip-now")).toBeLessThan(merge);
     expect(order.lastIndexOf("neg.tip-now")).toBeGreaterThan(order.indexOf("neg.check-runs"));
     expect(order.slice(0, merge).lastIndexOf("neg.pr")).toBeGreaterThan(order.indexOf("neg.check-runs"));
+  });
+
+  test("a base move during the admin merge is recorded as a failed base-continuity predicate", async () => {
+    const { result, lab } = await runNegative({ baseMovesAfterFinalRead: true });
+    const order = lab.calls.map((call) => call.tag);
+    const merge = order.indexOf("neg.admin-merge");
+    expect(order[merge + 1]).toBe("neg.tip-after-merge");
+    expect(result.predicates.neg_admin_merged!.value).toBe(true);
+    expect(result.predicates.neg_base_matches_premerge_tip_after_merge!.value).toBe(false);
+    expect(lab.calls.find((call) => call.tag === "neg.tip-after-merge")!.endpoint).toContain("matching-refs/heads/tap-experiment");
+    expect(lab.calls.find((call) => call.tag === "neg.merge-commit")!.endpoint).toContain(`commits/${MERGED}`);
+    expect(Object.values(result.predicates).every((entry) => entry.value)).toBe(false);
   });
 
   test("a merge by anyone but the owner fails neg_merged_by_owner", async () => {

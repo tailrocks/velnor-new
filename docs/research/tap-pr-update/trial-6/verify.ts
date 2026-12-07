@@ -31,7 +31,7 @@ const PASS_ID_KEYS = ID_KEYS;
 const PULL_REQUEST_KEYS = ["FRESH_PR", "RERUN_PR", "STRICT_A_PR", "STRICT_B_PR", "OWNED_PR", "NEG_PR"];
 const DISPATCH_LABELS = ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-open", "strict-b-open", "strict-a-merge", "strict-b-merge", "owned-1", "owned-2", "owned-3", "owned-neg", "direct-control"];
 const ID_DISPATCHES: Record<string, string> = { FIRST_RUN: "fresh", FRESH_RUN: "fresh", FRESH_PR: "fresh", RERUN_PR: "rerun-a", RERUN_RUN_C: "rerun-c", STRICT_A_PR: "strict-a-open", STRICT_A_RUN: "strict-a-open", STRICT_B_PR: "strict-b-open", STRICT_B_RUN: "strict-b-open", OWNED_PR: "owned-1", NEG_PR: "owned-neg", DIRECT_RUN: "direct-control" };
-const NEGATIVE_PREDICATES = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_head_is_pushed_commit", "neg_base_not_drifted", "neg_based_on_tip", "neg_admin_merged", "neg_merged_by_owner"];
+const NEGATIVE_PREDICATES = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_head_is_pushed_commit", "neg_base_not_drifted", "neg_based_on_tip", "neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge"];
 
 export const REQUIRED_PREDICATES: Record<string, string[]> = {
   "dispatch.json": ["measurement_complete"],

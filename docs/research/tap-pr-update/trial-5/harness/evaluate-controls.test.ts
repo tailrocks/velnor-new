@@ -194,7 +194,7 @@ function dispatchLog(head: string): CommandRecord {
 }
 
 function negativeReceipts(): CommandRecord[] {
-  const [HEAD, TIP] = [sha("c"), sha("d")];
+  const [HEAD, TIP, MERGE] = [sha("c"), sha("d"), sha("e")];
   const negRuns = (extra: Json[] = []): Json => [{ workflow_runs: [workflowRun(7, "Tap experiment check", HEAD, "success"), workflowRun(8, "Tap experiment other", HEAD, "success"), ...extra] }];
   return [
     cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment", sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }),
@@ -208,6 +208,9 @@ function negativeReceipts(): CommandRecord[] {
     cmd("neg.head-commit", { sha: HEAD, parents: [{ sha: TIP }] }),
     cmd("neg.tip-now", ref(TIP)),
     cmd("neg.admin-merge", null),
+    cmd("neg.tip-after-merge", ref(MERGE)),
+    cmd("neg.merge-result.pr", { merged: true, merge_commit_sha: MERGE }),
+    cmd("neg.merge-commit", { sha: MERGE, parents: [{ sha: TIP }] }),
     cmd("neg.after-merge.pr", { merged: true, merged_by: { login: "donbeave" }, head: { sha: HEAD } }),
   ];
 }
