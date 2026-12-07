@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-use super::Broker;
 use super::cache::{CacheOwner, scope_dir};
 use super::location::mirror_path;
+use super::{Broker, Lease};
 
 const PRIVATE: u32 = 0o700;
 const PUBLIC: u32 = 0o755;
@@ -32,6 +32,14 @@ fn create_mirror(mirror: &Path) -> Result<()> {
 }
 
 impl Broker {
+    pub(super) async fn lease_mirror(&self, held: &mut Option<Lease>) -> Result<()> {
+        if held.is_none() {
+            let mirror = mirror_path(&self.layout.root, &self.facts)?;
+            *held = Some(Lease::shared(&mirror).await?);
+        }
+        Ok(())
+    }
+
     pub(crate) fn read_only_dirs(&self) -> Result<Vec<PathBuf>> {
         let mirror = mirror_path(&self.layout.root, &self.facts)?;
         create_mirror(&mirror)?;

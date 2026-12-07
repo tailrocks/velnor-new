@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io::PipeWriter;
+use std::path::Path;
 
 use super::upload::Session;
-use super::{Broker, BrokerClient, RemoteError, Reply, Request, Response, TrustedFacts};
+use super::{Broker, BrokerClient, Lease, RemoteError, Reply, Request, Response, TrustedFacts};
 
 pub(super) enum Via<'a> {
     InProcess {
@@ -98,6 +99,13 @@ impl StoreWriter {
             Self::InProcess(broker) => Ok(&broker.facts),
             Self::Remote(client) => Ok(client.facts()),
             Self::Unavailable(reason) => Err(reason.clone()),
+        }
+    }
+
+    pub(crate) async fn lease(&self, mirror: &Path) -> anyhow::Result<Option<Lease>> {
+        match self {
+            Self::InProcess(_) => Ok(Some(Lease::shared(mirror).await?)),
+            Self::Remote(_) | Self::Unavailable(_) => Ok(None),
         }
     }
 
