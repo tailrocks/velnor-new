@@ -27,11 +27,7 @@ fn assert_refusal(message: &str, wanted: &str) {
         .rev()
         .find(|line| !line.trim().is_empty())
         .unwrap_or("");
-    assert_eq!(
-        line.strip_prefix("velnor-ci: velnor-ci: "),
-        Some(wanted),
-        "{message}"
-    );
+    assert_eq!(line.strip_prefix("velnor-ci: "), Some(wanted), "{message}");
 }
 
 fn refused(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
@@ -74,7 +70,11 @@ fn handoff_a_forged_copy_with_a_bad_signature_extracts_nothing() -> TestResult {
     let f = fixture("handoff-bad-signature")?;
     let sealed = sealed_copy(&f)?;
     let forged = copy_zip(&sealed, &resign(&sealed, OTHER_SEED, "test-a", RUN, 1));
-    refused(&f, forged, "signature does not verify")
+    refused(
+        &f,
+        forged,
+        "the signature does not verify for this job, attempt and run",
+    )
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn handoff_a_signature_over_another_run_or_attempt_is_refused() -> TestResult {
         refused(
             &f,
             copy_zip(&sealed, &signature),
-            "signature does not verify",
+            "the signature does not verify for this job, attempt and run",
         )?;
     }
     Ok(())
@@ -136,17 +136,25 @@ fn handoff_one_flipped_byte_and_a_truncated_file_leave_nothing() -> TestResult {
     let sealed = sealed_copy(&f)?;
     let mut flipped = sealed.clone();
     flipped[HEADER.len() + 32 + 10] ^= 1;
-    refused(&f, signed_for_a(&flipped), "does not decrypt")?;
+    refused(
+        &f,
+        signed_for_a(&flipped),
+        "the sealed bundle is damaged: the sealed file does not decrypt with this key or was changed",
+    )?;
     let boundary = HEADER.len() + 32 + CHUNK + 16;
     assert!(
         sealed.len() > boundary + 16,
         "the bundle must span several chunks"
     );
-    refused(&f, signed_for_a(&sealed[..boundary]), "does not decrypt")?;
+    refused(
+        &f,
+        signed_for_a(&sealed[..boundary]),
+        "the sealed bundle is damaged: the sealed file does not decrypt with this key or was changed",
+    )?;
     refused(
         &f,
         signed_for_a(&sealed[..sealed.len() - 20]),
-        "does not decrypt",
+        "the sealed bundle is damaged: the sealed file does not decrypt with this key or was changed",
     )
 }
 
@@ -199,12 +207,20 @@ fn handoff_a_symbolic_link_entry_and_a_parent_entry_are_refused_before_anything_
             Some("/etc"),
         );
     })?;
-    refused(&f, signed_for_a(&link), "sealed bundle holds")?;
+    refused(
+        &f,
+        signed_for_a(&link),
+        "the sealed bundle holds a link, device file or other entry that is not a regular file or directory",
+    )?;
     let parent = crafted(&f, |builder| {
         entry(builder, b"git/db/dep-1/HEAD", tar::EntryType::Regular, None);
         entry(builder, b"git/db/../evil", tar::EntryType::Regular, None);
     })?;
-    refused(&f, signed_for_a(&parent), "sealed bundle holds")
+    refused(
+        &f,
+        signed_for_a(&parent),
+        "the sealed bundle holds a path part \"..\"",
+    )
 }
 
 #[test]
@@ -249,7 +265,11 @@ fn handoff_a_zip_with_too_many_entries_is_refused_before_the_signature_is_checke
         ("sources.sig", &forged),
         ("extra", b"x"),
     ]);
-    refused_before_signature(&f, crowded, "at most 2 are allowed")
+    refused_before_signature(
+        &f,
+        crowded,
+        "the sealed copy zip has 3 entries; at most 2 are allowed",
+    )
 }
 
 #[test]
@@ -310,7 +330,7 @@ fn handoff_a_zip_directory_past_the_eocd_is_refused_before_the_signature_is_chec
     let mut zip = invalidly_signed_copy(&sealed);
     let eocd = eocd_position(&zip);
     zip[eocd + 12..eocd + 16].copy_from_slice(&1_u32.to_le_bytes());
-    zip[eocd + 16..eocd + 20].copy_from_slice(&(eocd as u32).to_le_bytes());
+    zip[eocd + 16..eocd + 20].copy_from_slice(&u32::try_from(eocd)?.to_le_bytes());
     refused_before_signature(
         &f,
         zip,
@@ -328,7 +348,8 @@ fn handoff_a_forged_eocd_in_the_zip_comment_is_refused_before_signature_verifica
     let forged = [
         0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
-    zip[actual_eocd + 20..actual_eocd + 22].copy_from_slice(&(forged.len() as u16).to_le_bytes());
+    zip[actual_eocd + 20..actual_eocd + 22]
+        .copy_from_slice(&u16::try_from(forged.len())?.to_le_bytes());
     zip.extend_from_slice(&forged);
     refused_before_signature(
         &f,
