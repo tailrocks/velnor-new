@@ -149,13 +149,7 @@ async fn a_hung_up_upload_publishes_nothing_and_the_same_key_then_publishes() ->
     let fixture = Fixture::new()?;
     let mut stream = begin(&fixture.broker, "k-1").await?;
     write_all(&mut stream, TAR.to_vec()).await?;
-    wait_until("the pump to finish the stream", || {
-        stream
-            .slot
-            .as_ref()
-            .is_some_and(super::upload::Session::pump_finished)
-    })
-    .await?;
+    wait_until("the pump to finish the stream", || stream.pump_finished()).await?;
     drop(stream);
     clean(&fixture).await?;
     fixture.assert_nothing_published();
