@@ -10,6 +10,7 @@ use velnor_model::{
 
 const SCHEDULE: &str = "schedule";
 const PUSH: &str = "push";
+const PULL_REQUEST: &str = "pull_request";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Need {
@@ -83,6 +84,17 @@ impl PlanOutput {
                                 ));
                             }
                         }
+                    }
+                    JobCondition::PullRequestPackages(slug, packages) => {
+                        let selected = read(GateNeed::Selected.output_name(slug))? != "none";
+                        let args = format!(" {} ", read(GateNeed::PackageArgs.output_name(slug))?);
+                        let own = packages
+                            .iter()
+                            .any(|package| args.contains(&format!(" -p {package} ")));
+                        selected
+                            && (!event_is(event, &[PULL_REQUEST])?
+                                || own
+                                || args.contains(" --workspace "))
                     }
                     JobCondition::Group(slug, name) => {
                         flag(group_output_name(slug, name), "run", "skip")?

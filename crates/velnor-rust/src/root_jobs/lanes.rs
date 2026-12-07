@@ -75,6 +75,9 @@ impl RootJobs<'_> {
                     }
                     job.build_record = BuildRecord::TestsAndLanes;
                 }
+                if !lane.packages.is_empty() && crate::lane::pr_lane_packages(self.facts) {
+                    job.gate = self.lane.job_of_packages(&lane.packages).or(job.gate);
+                }
                 if let Some(minutes) = timeout {
                     job.timeout_minutes = minutes;
                 }

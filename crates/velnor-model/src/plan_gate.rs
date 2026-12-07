@@ -40,6 +40,9 @@ impl Gate {
                 own(GateNeed::PackageArgs),
             ],
             GateNeed::Deny | GateNeed::Machete | GateNeed::Lint => vec![own(self.need)],
+            GateNeed::PullRequestPackages => {
+                vec![own(GateNeed::Selected), own(GateNeed::PackageArgs)]
+            }
             GateNeed::PackageArgs if self.unselected => {
                 vec![own(GateNeed::Selected), own(GateNeed::PackageArgs)]
             }
@@ -68,6 +71,9 @@ pub enum GateNeed {
     Docs,
     TestFilter,
     PackageArgs,
+    /// A job gate: the root has a selected package, and on a pull request
+    /// one of `packages` or the whole workspace is selected too.
+    PullRequestPackages,
     Deny,
     Machete,
     Policy,
@@ -90,7 +96,7 @@ impl GateNeed {
             Self::DoctestsKnown => "doctests_known",
             Self::Docs => "docs",
             Self::TestFilter => "test_filter",
-            Self::PackageArgs => "package_args",
+            Self::PackageArgs | Self::PullRequestPackages => "package_args",
             Self::Deny => "deny",
             Self::Machete => "machete",
             Self::Policy => "policy",
