@@ -237,6 +237,27 @@ fn the_hand_off_refuses_a_trusted_runner() -> TestResult {
     Ok(())
 }
 
+fn asset_step(step: &Value) -> Result<usize, Box<dyn Error>> {
+    let condition = step["if"].as_str().unwrap_or_default();
+    let id = step["id"].as_str().unwrap_or_default();
+    let name = step["name"].as_str().unwrap_or_default();
+    let needs: &[&str] = if id == "release-assets-token" {
+        &["allowed == 'true'", "cache-hit != 'true'"]
+    } else if id == "release-assets-check" {
+        &["merge_group"]
+    } else if id.starts_with("release-asset-") || name.starts_with("Save the verified release asset") {
+        &["steps.private_repo.outputs.private == 'true'"]
+    } else {
+        return Ok(0);
+    };
+    for wanted in needs {
+        if !condition.contains(wanted) {
+            return Err(format!("{name}: {wanted} is missing from {condition:?}").into());
+        }
+    }
+    Ok(1)
+}
+
 #[test]
 fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -> TestResult {
     let config = format!("{HANDOFF_SECTION}{ASSET}");
@@ -245,12 +266,13 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
         release(&config)?,
         image_with_assets()?,
     ];
-    for tree in &trees {
+    for (index, tree) in trees.iter().enumerate() {
         let producer = &tree["jobs"][PRODUCER];
-        let (mut fetched, mut staged) = (0, 0);
+        let (mut fetched, mut staged, mut asset_steps) = (0, 0, 0);
         for step in steps(producer) {
             let run = step["run"].as_str().unwrap_or_default();
             let condition = step["if"].as_str().unwrap_or_default();
+            asset_steps += asset_step(step)?;
             if run.contains("sources stage ") {
                 staged += 1;
                 assert!(!condition.contains(".outputs.token"), "{condition}");
@@ -268,6 +290,7 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
             }
         }
         assert!(fetched >= 1 && staged >= 1, "{producer}");
+        assert_eq!(asset_steps > 0, index == 0, "{producer}");
         assert!(producer["name"].is_null(), "{producer}");
     }
     assert_eq!(trees[0]["jobs"][PRODUCER]["cache-mode"], "write");

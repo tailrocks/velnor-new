@@ -80,11 +80,18 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
         ])
         .chain((0..count).map(ReleaseAssetPart::Save))
         .map(|part| {
-            let fetches = part == ReleaseAssetPart::Fetch;
             let step = release_asset_steps::render(assets, &part);
+            if part != ReleaseAssetPart::Fetch {
+                return step;
+            }
+            let mut parts: Vec<String> = step
+                .condition
+                .iter()
+                .map(|own| format!("({})", bare(own)))
+                .collect();
+            parts.push(format!("({})", release_asset_steps::held(assets)));
             RenderedStep {
-                condition: fetches
-                    .then(|| format!("${{{{ {} }}}}", release_asset_steps::held(assets))),
+                condition: condition(&parts),
                 ..step
             }
         })
