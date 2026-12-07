@@ -65,6 +65,29 @@ fn a_verified_release_renders_the_documented_formula_and_a_rerun_changes_nothing
 }
 
 #[test]
+fn rendered_formula_checksums_match_the_sha256sums_rows() {
+    let world = World::taskrock();
+    let report = world
+        .run(
+            UpdateMode::Dispatch("v0.4.1"),
+            &Existing::Absent,
+            &world.source(),
+            &FakeVerifier::default(),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let text = updated(&report).unwrap_or_default();
+    let sums = String::from_utf8_lossy(&world.bodies[&world::SUMS_ID]);
+    for line in sums.lines() {
+        let Some((sha256, name)) = line.split_once("  ") else {
+            unreachable!("invalid fixture sums row: {line}");
+        };
+        if name.ends_with(".tar.gz") {
+            assert!(text.contains(&format!("sha256 \"{sha256}\"")), "{name}");
+        }
+    }
+}
+
+#[test]
 fn every_archive_is_attested_in_render_order_against_the_one_resolved_commit() {
     let world = World::taskrock();
     let (source, verifier) = (world.source(), FakeVerifier::default());
