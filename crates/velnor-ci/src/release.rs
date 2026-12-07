@@ -293,7 +293,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[test]
-    fn recorded_in_groups_rejects_duplicate_or_unknown_group_entries() {
+    fn recorded_in_groups_rejects_duplicates_and_accepts_unknown_group_entries() {
         let duplicate_outputs = [(
             "release.json".to_owned(),
             r#"{"releases":[{"package_name":"crate_a","tag":"crate_a-v1.0.0"},{"package_name":"crate_a","tag":"crate_a-v1.0.0"}]}"#.to_owned(),

@@ -73,19 +73,12 @@ impl GitHubPost for Fake {
     }
 }
 
-fn run(fake: &Fake) -> Result<Family, CiError> {
-    family_tag(
-        fake,
-        &Repo::parse("tailrocks/velnor-new")?,
-        VERIFIED,
-        &tag_of("v{{ version }}", "0.1.80")?,
-    )
-}
-
-fn run_with_pushed_tag(fake: &Fake, pushed: &str) -> Result<Family, CiError> {
+fn run(fake: &Fake, pushed: Option<&str>) -> Result<Family, CiError> {
     let tag = tag_of("v{{ version }}", "0.1.80")?;
-    require_pushed(&tag, pushed)?;
-    run(fake)
+    if let Some(pushed) = pushed {
+        require_pushed(&tag, pushed)?;
+    }
+    family_tag(fake, &Repo::parse("tailrocks/velnor-new")?, VERIFIED, &tag)
 }
 
 #[test]
@@ -93,7 +86,7 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 {
     let fake = Fake::default();
     assert_eq!(
-        lines(&run(&fake)?),
+        lines(&run(&fake, None)?),
         format!("tag=v0.1.80\ncommit={VERIFIED}\nbuild=true\n")
     );
     assert_eq!(
@@ -109,7 +102,7 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 #[test]
 fn family_tag_requires_a_pushed_tag_before_creating_a_family_release() -> Result<(), CiError> {
     let fake = Fake::default();
-    let error = run_with_pushed_tag(&fake, "v0.1.79").err();
+    let error = run(&fake, Some("v0.1.79")).err();
     assert_eq!(
         error.map(|error| error.to_string()).as_deref(),
         Some("the pushed tag v0.1.79 is not the family tag v0.1.80 of the package versions")
@@ -129,7 +122,7 @@ fn a_tag_on_another_commit_is_refused_before_anything_is_created() {
         tag_on: Mutex::new(Some(EARLIER.to_owned())),
         ..Fake::default()
     };
-    assert!(run(&fake).is_err());
+    assert!(run(&fake, None).is_err());
     assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
 }
 
@@ -140,7 +133,7 @@ fn a_published_release_on_an_earlier_commit_is_no_release() -> Result<(), CiErro
         published: true,
         ..Fake::default()
     };
-    assert_eq!(lines(&run(&fake)?), "tag=v0.1.80\nbuild=false\n");
+    assert_eq!(lines(&run(&fake, None)?), "tag=v0.1.80\nbuild=false\n");
     Ok(())
 }
 
