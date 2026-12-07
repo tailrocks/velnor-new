@@ -308,7 +308,7 @@ async fn scan_rows(path: &Path, deadline: tokio::time::Instant) -> Result<bool, 
         .build()
         .await
         .map_err(|_| HostError::Journal)?;
-    let conn = db.connect().map_err(|_| HostError::Journal)?;
+    let conn = crate::journal::connect(&db)?;
     let mut row_count = 0_usize;
     let mut occupied = false;
     for table in ["connection_intents", "intents"] {

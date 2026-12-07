@@ -37,6 +37,20 @@ mod worker_volume;
 
 use sql::{intent_row, one_row, same_ids, token_rejected};
 
+pub(crate) const JOURNAL_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+pub(crate) fn connect(
+    database: &turso::Database,
+) -> Result<turso::Connection, crate::error::HostError> {
+    let connection = database
+        .connect()
+        .map_err(|_| crate::error::HostError::Journal)?;
+    connection
+        .busy_timeout(JOURNAL_BUSY_TIMEOUT)
+        .map_err(|_| crate::error::HostError::Journal)?;
+    Ok(connection)
+}
+
 #[path = "journal/file_backed.rs"]
 mod file_backed;
 use file_backed::live_id;

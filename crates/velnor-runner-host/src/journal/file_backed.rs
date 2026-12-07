@@ -340,6 +340,23 @@ async fn insert_live(
     Ok(conn.last_insert_rowid())
 }
 
+#[cfg(test)]
+#[tokio::test]
+async fn public_journal_open_sets_busy_timeout_on_cached_and_reopened_connections()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempfile::tempdir()?;
+    let journal = Journal::open(&dir.path().join("journal.db")).await?;
+    for _ in 0..2 {
+        let connection = journal.connection().await?;
+        let mut rows = connection.query("PRAGMA busy_timeout", ()).await?;
+        let row = rows.next().await?.ok_or("missing busy_timeout")?;
+        let timeout: i64 = row.get(0)?;
+        let configured = i64::try_from(crate::journal::JOURNAL_BUSY_TIMEOUT.as_millis())?;
+        assert_eq!(timeout, configured);
+    }
+    Ok(())
+}
+
 pub(super) async fn live_id(
     conn: &turso::Connection,
     kind: &str,

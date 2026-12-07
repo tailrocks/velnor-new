@@ -36,7 +36,7 @@ async fn read_rows(
         .build()
         .await
         .map_err(|_| HostError::Journal)?;
-    let connection = database.connect().map_err(|_| HostError::Journal)?;
+    let connection = crate::journal::connect(&database)?;
     let mut query = connection
         .query(QUERY, [reservation])
         .await
