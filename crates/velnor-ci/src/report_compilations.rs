@@ -75,8 +75,7 @@ fn archive_nextest_run(argv: &[String]) -> bool {
         .collect::<Vec<_>>();
     let is_nextest_run = matches!(
         (program, arguments.as_slice()),
-        (Some("cargo"), ["nextest", "run", ..])
-            | (Some("cargo-nextest"), ["nextest", "run", ..])
+        (Some("cargo" | "cargo-nextest"), ["nextest", "run", ..])
             | (Some("cargo-nextest"), ["run", ..])
     );
     is_nextest_run
