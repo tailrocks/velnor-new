@@ -3,10 +3,6 @@
 
 use crate::ids::RunnerLabel;
 
-/// The runner labels a repository declared `hosted = true`.
-///
-/// A job on any other label is self-hosted: the generator fences it from pull requests
-/// of forks. The decision never reads the spelling of a label.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostedRunners {
     labels: Vec<RunnerLabel>,

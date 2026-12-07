@@ -90,8 +90,6 @@ fn fixed(
 }
 
 impl crate::plan::WorkflowsPlan {
-    /// The labels that `workflows.toml` declares self-hosted, on a workflow, a job, a matrix
-    /// axis or a `scale_set_runner` case.
     #[must_use]
     pub fn self_hosted_labels(&self) -> Vec<&str> {
         let mut labels = Vec::new();
