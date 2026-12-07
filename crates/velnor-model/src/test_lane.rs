@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::ids::{PackageName, RepoPath, RunnerLabel};
+use crate::os::Os;
 use crate::repo_config::LaneFeatures;
 use crate::test_group::TestNeed;
 
@@ -14,6 +15,7 @@ pub struct TestLane {
     pub doc: bool,
     pub packages: Vec<PackageName>,
     pub job: LaneJob,
+    pub os: Option<Os>,
     /// The `timeout_minutes` key: the time limit of the lane's own job, or of the root's test job
     /// that runs an inline lane. `None` keeps the root's limit.
     pub timeout_minutes: Option<u16>,
