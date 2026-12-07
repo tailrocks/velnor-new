@@ -139,6 +139,45 @@ fn the_binaries_must_share_one_version() {
 }
 
 #[test]
+fn a_prerelease_member_version_is_refused_for_a_stable_family_tag() {
+    let metadata = |version: &str| {
+        format!(r#"{{"packages":[{{"name":"velnor-gen","version":"{version}"}}]}}"#)
+    };
+    let packages = vec!["velnor-gen".to_owned()];
+    assert!(matches!(
+        version_of(&[metadata("0.1.124-rc.1")], &packages),
+        Err(error)
+            if error.to_string().contains("package velnor-gen")
+                && error.to_string().contains("0.1.124-rc.1")
+    ));
+}
+
+#[test]
+fn a_build_metadata_member_version_is_refused_for_a_stable_family_tag() {
+    let metadata =
+        |version: &str| format!(r#"{{"packages":[{{"name":"velnor-ci","version":"{version}"}}]}}"#);
+    let packages = vec!["velnor-ci".to_owned()];
+    assert!(matches!(
+        version_of(&[metadata("0.1.124+build.1")], &packages),
+        Err(error)
+            if error.to_string().contains("package velnor-ci")
+                && error.to_string().contains("0.1.124+build.1")
+    ));
+}
+
+#[test]
+fn an_exact_stable_member_version_is_accepted() {
+    let metadata =
+        |name: &str| format!(r#"{{"packages":[{{"name":"{name}","version":"0.1.124"}}]}}"#);
+    let packages = vec!["velnor-gen".to_owned(), "velnor-ci".to_owned()];
+    let input = [metadata("velnor-gen"), metadata("velnor-ci")];
+    assert_eq!(
+        version_of(&input, &packages).ok().as_deref(),
+        Some("0.1.124")
+    );
+}
+
+#[test]
 fn a_pushed_tag_must_be_the_family_tag_of_the_versions() -> Result<(), CiError> {
     let tag = tag_of("tools-v{{ version }}", "0.1.97")?;
     assert!(require_pushed(&tag, "tools-v0.1.97").is_ok());

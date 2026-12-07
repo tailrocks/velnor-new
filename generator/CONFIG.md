@@ -1196,6 +1196,36 @@ A re-run of only the verify or publish job can fail. The artifacts expire after 
 
 With `family_tag`, set `attest` at the top level of `release.toml` instead (see Release family tag).
 
+## Homebrew tap configuration
+
+In a Homebrew tap repository, `.velnor/homebrew.toml` configures the formulae read by `velnor-ci homebrew update` and `verify`. The file has `schema = 1`, `bot_app`, and one or more `[[formula]]` tables. Although the parser defaults a missing `bot_app` to `""`, it always validates the value, so a valid bot app must be configured. Each formula requires `name`, `source` (`owner/repository`), `signer` (a workflow under `.github/workflows/`), `tag`, and `[formula.platforms]` with at least `linux-x64`; supported platform keys are `linux-x64`, `linux-arm64`, `macos-arm64` and `macos-x64`. Optional formula fields are `bin` (defaults to `name`), `manifest` (defaults to `Cargo.toml`), `depends_on`, `linux_packages`, `macos_deployment_target`, `channel` (`stable` by default; `stable` and `preview` are accepted), and `[formula.test]` with `args` and `expect`. Asset values are archive filename templates and may use `{{ version }}`. Unknown fields and unsupported values are rejected.
+
+This valid example is the parser's documented example, checked by `the_documented_example_parses_into_its_domain_types` in [`crates/velnor-release/tests/it/homebrew_config/mod.rs`](../crates/velnor-release/tests/it/homebrew_config/mod.rs):
+
+```toml
+schema = 1
+bot_app = "tailrocks-tap-bot"
+
+[[formula]]
+name = "taskrock"
+source = "tailrocks/taskrock"
+signer = ".github/workflows/release.yml"
+tag = "v{{ version }}"
+bin = "taskrock"
+manifest = "crates/taskrock/Cargo.toml"
+depends_on = ["gh"]
+linux_packages = []
+
+[formula.platforms]
+linux-x64 = "taskrock-x86_64-unknown-linux-musl.tar.gz"
+
+[formula.test]
+args = ["template", "Bug"]
+expect = "## What happens"
+```
+
+The parser accepts `channel = "preview"` when `tag = "preview-{{ commit }}"`; this pairing is covered by `accepted_identities` in [`crates/velnor-release/tests/it/homebrew_config/accepted.rs`](../crates/velnor-release/tests/it/homebrew_config/accepted.rs). The current `velnor-ci homebrew update` path does not update preview formulae: `update_formula` returns `ChannelNotSupported` for a preview channel, and the error is `formula {formula} uses channel preview, which velnor-ci homebrew update cannot update yet` ([`error_formula.rs`](../crates/velnor-release/src/homebrew/error_formula.rs#L43-L45)). Verification reuses the updater for changed formulas, so it refuses a changed preview formula as well.
+
 ## Release settings
 
 These top-level keys of `.velnor/release.toml` sit beside `[[binaries]]`, `[[checks]]` and the family keys.
@@ -1214,6 +1244,28 @@ The `release-pr` job's `permissions:` shows `contents: read`, but it mints a Git
 ## Release binaries and their Cargo profile
 
 `.velnor/release.toml` lists the binaries that `release.yml` builds, packs and publishes, one `[[binaries]]` entry per package.
+
+`velnor-ci release family-tag` accepts `--repo <owner/name>`, `--verified-commit <sha>`, `--tag-pattern <pattern>`, optional `--pushed-tag <tag>`, and repeatable `--package <name>`. One or more positional metadata files follow; each is the output of `cargo metadata --no-deps` for a Cargo root. The generated workflow supplies these values and the `GITHUB_TOKEN` with `contents: write`.
+
+`velnor-ci release publish` accepts `--repo <owner/name>`, `--tag <tag>`, `--app <slug>`, `--dir <directory>` (defaults to `.`), repeatable `--optional-asset <file>`, and positional required asset filenames. Use `--no-files` instead of asset filenames when the release must contain no assets; it conflicts with `--optional-asset`. Positional filenames are required unless `--no-files` is set. `GITHUB_TOKEN` must have `contents: write`.
+
+The generated release workflow also uses these release commands:
+
+- `velnor-ci release record <output>...` accepts optional `--repo <owner/name>` and `--verified-commit <sha>` together, repeatable `--release-config <file>` with `--verified-commit`, optional `--app <slug>` with `--config`, repeatable `--config <file>` with `--app`, and repeatable `--version-groups <file>`. Each positional output file contains JSON printed by `release-plz release -o json`. The generated workflow supplies the repository and verified commit; recovery also supplies the App slug and release configuration files.
+- `velnor-ci release verify-listed [--dir <directory>] --file <file> -- <command> [args...]` checks whether the file is listed in `SHA256SUMS` in the directory (default `.`), and runs the command only when listed. The command and its arguments are required after `--`.
+- `velnor-ci release check-macho <file> --arch <architecture> --deployment-target <MAJOR.MINOR> [--report-host-runnable]` checks one executable. The generated workflow supplies the target and deployment target; it uses `--report-host-runnable` on native macOS arm64 jobs.
+- `velnor-ci release preflight --repo <owner/name> --verified-commit <sha> --branch-prefix <prefix>...` checks the release-plz pull request commits before release publishing. The generated workflow supplies one branch prefix per release-plz root and a read-only `GITHUB_TOKEN`.
+- `velnor-ci release check-config <file>... [--tag-pattern <file> <pattern>]... [--repo <owner/name>] [--branch-prefix <file> <prefix>]... [--manifests [--released-versions]]` checks release-plz configuration. The generated workflow supplies its configuration files and the applicable tag-pattern, repository, branch-prefix, and manifest options.
+
+## Homebrew CLI
+
+Run these commands from the tap checkout with `.velnor/homebrew.toml` present.
+
+- `velnor-ci homebrew update [--formula <name>] [--tag <tag>] [--candidate-dir <dir>]` updates one listed formula, or all formulas when `--formula` is omitted. `--tag` requires `--formula`; without it the newest release is used. The candidate directory must be absent or empty and outside the checkout; the default is `candidate` under the system temporary directory. It reads `GITHUB_TOKEN`, `GITHUB_REPOSITORY` (the tap repository), `GITHUB_API_URL`, `GITHUB_OUTPUT` and `VELNOR_GH_VERSION`. It appends `any_changed=true` or `any_changed=false` to `GITHUB_OUTPUT`.
+- `velnor-ci homebrew verify --gated <names> [--stage-taps-under <dir>] [--detect-record <file>]` verifies changed formulas from the pull request merge commit and requires their bytes to match the rendered formulas. `--gated` is a comma-separated list of formula names with generated brew checks, and may be empty. `--stage-taps-under` stages changed formulas under the given taps folder, which must not already contain the destination tap. `--detect-record` writes the stable formula version record used by the next command. It reads the same variables as `update` plus `GITHUB_EVENT_PATH`; its `GITHUB_OUTPUT` entries include formula changes, tap paths, Linux packages and the detection record.
+- `velnor-ci homebrew check-detected-versions --record <file>` runs Homebrew version detection on the URLs in the record produced by `verify`; it requires `brew` with Ruby support and exits unsuccessfully if a detected version differs from the expected version.
+
+`verify` does not run `brew`. Preview formulas are not supported by its changed-formula check.
 
 ```toml
 [[binaries]]

@@ -5,7 +5,6 @@
 
 use super::{ConfigFile::RustCi, KeyGate, gate, gate_untagged, gate_value};
 use crate::{CLEANUP_RUNNER_HELPER, HELPER_MINIMUM};
-use velnor_model::PRIVATE_HANDOFF_HELPER;
 
 // helper-gate: first in tools-v0.1.116 via 1adc10de34
 const IMAGE_HELPER: (u64, u64, u64) = (0, 1, 116);
@@ -74,6 +73,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "ci", (0, 1, 88)),
     // helper-gate: first in tools-v0.1.118 via 956bb6e9fd
     gate_untagged(RustCi, "ci.reuse_pr_verdict", (0, 1, 118)),
+    // helper-gate: first in tools-v0.1.125 via 6a8b0be5f8
     gate_untagged(RustCi, "ci.route_by_job_authority", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.88 via 5e731ce593
     gate(RustCi, "ci.skip_push_after_merge_group", (0, 1, 88)),
@@ -203,20 +203,14 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "public_sources.git", (0, 1, 111)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.app_id", (0, 1, 88)),
-    gate(
-        RustCi,
-        "private_sources.environment",
-        PRIVATE_HANDOFF_HELPER,
-    ),
+    // helper-gate: first in tools-v0.1.125 via 4d1c3aee51
+    gate(RustCi, "private_sources.environment", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.private_key", (0, 1, 88)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.repositories", (0, 1, 88)),
-    gate(
-        RustCi,
-        "private_sources.signing_public_key",
-        PRIVATE_HANDOFF_HELPER,
-    ),
+    // helper-gate: first in tools-v0.1.125 via 4d1c3aee51
+    gate(RustCi, "private_sources.signing_public_key", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.109 via 202c8c0ed6
     gate(RustCi, "release_assets", (0, 1, 109)),
     // helper-gate: first in tools-v0.1.109 via 202c8c0ed6

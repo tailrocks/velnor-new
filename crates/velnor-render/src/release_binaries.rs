@@ -180,10 +180,15 @@ pub(crate) fn build_steps(
         steps.extend(private_steps(binary, platform, private));
     }
     steps.extend(tool_steps(tools, zigbuild, runner));
-    steps.push(command(
+    let mut target_step = command(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
-    ));
+    );
+    target_step.env = vec![(
+        "RUSTUP_TOOLCHAIN".to_owned(),
+        Value::Text("stable".to_owned()),
+    )];
+    steps.push(target_step);
     if let Some(script) = binary
         .build_setup
         .as_deref()
