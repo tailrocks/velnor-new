@@ -58,12 +58,6 @@ pub(crate) fn rust_roots(
         .iter()
         .map(|(manifest, metadata)| {
             let lockfile = manifest.sibling(&CARGO_LOCK);
-            if !view.tracked_paths.contains(&lockfile) {
-                return Err(DetectError::MissingLockfile {
-                    path: lockfile,
-                    manifest: (*manifest).clone(),
-                });
-            }
             let mut targets = named.clone();
             let mut patch_targets = BTreeMap::new();
             for (file, bytes, base) in patch_files(view, manifest) {
@@ -79,6 +73,14 @@ pub(crate) fn rust_roots(
                     targets.entry(name).or_default().insert(target);
                 }
             }
+            if !view.tracked_paths.contains(&lockfile)
+                && !(patch_consumers_enabled && !patch_targets.is_empty())
+            {
+                return Err(DetectError::MissingLockfile {
+                    path: lockfile,
+                    manifest: (*manifest).clone(),
+                });
+            }
             if !patch_targets.is_empty() {
                 let possible_consumers = if patch_consumers_enabled {
                     view.files
@@ -86,13 +88,12 @@ pub(crate) fn rust_roots(
                         .and_then(|bytes| std::str::from_utf8(bytes).ok())
                         .and_then(|text| crate::cargo_lock::CargoLock::parse(text).ok())
                         .map(|lock| possible_patch_consumers(metadata, &patch_targets, &lock))
-                        .unwrap_or_default()
                 } else {
-                    metadata
+                    Some(metadata
                         .members
                         .iter()
                         .map(|member| member.manifest.clone())
-                        .collect()
+                        .collect())
                 };
                 local_patches.insert(
                     (*manifest).clone(),

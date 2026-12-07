@@ -147,13 +147,24 @@ impl<'a> Graph<'a> {
                 graph.depend(manifest, dependency);
             }
         }
-        for patches in facts.local_patches.values() {
+        for (manifest, patches) in &facts.local_patches {
+            let possible_consumers = patches.possible_consumers.as_ref().map_or_else(
+                || {
+                    roots
+                        .iter()
+                        .find(|root| root.manifest == *manifest)
+                        .into_iter()
+                        .flat_map(|root| root.members.iter().map(|member| &member.manifest))
+                        .collect::<Vec<_>>()
+                },
+                |consumers| consumers.iter().collect(),
+            );
             for target in patches.targets.keys() {
                 graph
                     .patch_dependents
                     .entry(target)
                     .or_default()
-                    .extend(&patches.possible_consumers);
+                    .extend(possible_consumers.iter().copied());
             }
         }
         graph.unread = graph
