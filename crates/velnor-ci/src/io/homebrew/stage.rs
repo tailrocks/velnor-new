@@ -181,7 +181,7 @@ fn write_record_at(
             record_mode(),
         ) {
             Ok(descriptor) => break (candidate, descriptor),
-            Err(Errno::EEXIST) => continue,
+            Err(Errno::EEXIST) => {}
             Err(error) => return Err(errno_error(shown, error)),
         }
     };
