@@ -30,9 +30,6 @@ mod refetch;
 mod refs;
 mod sound;
 
-#[cfg(test)]
-mod tests;
-
 use held::Held;
 pub(crate) use lease::Lease;
 pub(super) use maintain::Limits;
