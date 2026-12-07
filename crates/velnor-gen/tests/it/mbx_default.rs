@@ -317,21 +317,49 @@ fn the_explicit_layout_with_the_shim_env_is_still_accepted() -> TestResult {
 #[test]
 fn a_shared_store_follows_the_private_store_and_a_remote_cache_keeps_its_own_wiring() -> TestResult
 {
-    for (config, wired, private) in [
+    for (config, version, wired, private) in [
         (
             &b"mbx_shared_store = true\n"[..],
+            "0.1.88",
             "velnor-ci mbx-store",
             true,
         ),
         (
             &b"[cache]\nmbx_remote = \"github-actions\"\n"[..],
+            "0.1.88",
             "jdx/mr-boxington-action@",
             false,
         ),
+        (
+            &b"[cache]\nmbx_remote = \"github-actions\"\n"[..],
+            "0.1.126",
+            "jdx/mr-boxington-action@",
+            true,
+        ),
     ] {
-        let text = workflow(&pinned(Some(config), "0.1.88")?)?;
+        let text = workflow(&pinned(Some(config), version)?)?;
         assert!(text.contains(wired), "{wired}");
         assert_eq!(text.contains(STORE), private, "{wired}");
+        if private && wired.starts_with("jdx/") {
+            let yaml = document(&text)?;
+            for (id, job) in yaml["jobs"].as_object().ok_or("no jobs")? {
+                let steps = job["steps"].as_array().ok_or("no steps")?;
+                let remote = steps.iter().position(|step| {
+                    step["uses"]
+                        .as_str()
+                        .is_some_and(|uses| uses.starts_with(wired))
+                });
+                if let Some(remote) = remote {
+                    let store = steps
+                        .iter()
+                        .position(|step| {
+                            step["run"].as_str().is_some_and(|run| run.contains(STORE))
+                        })
+                        .ok_or(format!("{id} has remote cache without private store"))?;
+                    assert!(store < remote, "{id}");
+                }
+            }
+        }
     }
     Ok(())
 }
