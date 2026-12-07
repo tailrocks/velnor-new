@@ -20,10 +20,12 @@ pub(super) const LAYOUT: &str = "ansible-configs/";
 const REQUIREMENTS_TXT: RepoPath = RepoPath::from_static("ansible-configs/requirements.txt");
 const REQUIREMENTS_YAML: RepoPath = RepoPath::from_static("ansible-configs/requirements.yaml");
 const OTHER_PINS: &str = "python3 -c 'open(__import__(\"os\").environ[\"RUNNER_TEMP\"] + \"/ansible-requirements.txt\", \"w\").write(__import__(\"re\").sub(r\"(?m)^[ \\t]*ansible-core==[^\\n]*\\n?\", \"\", __import__(\"re\").sub(r\"(?m)^[ \\t]*ansible-lint==[^\\n]*\\n?\", \"\", __import__(\"re\").sub(r\"\\\\[ \\t]*\\r?\\n\", \" \", open(\"ansible-configs/requirements.txt\").read()))))'";
+const INSTALL_OTHERS: &str = "python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible\" -r \"$RUNNER_TEMP/ansible-requirements.txt\"";
+const INSTALL_TOOLS: &str = "python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible-tools\" -r \"$RUNNER_TEMP/ansible-tools.txt\"";
 const PIP_WHEEL: &str = "https://files.pythonhosted.org/packages/62/36/a3aed958d60531cb442b7ab4596cda7b3621cfb916f8ae1d6769795c7dc1/pip-26.2-py3-none-any.whl";
 const PIP_SHA256: &str = "931c303696af6fa3417112103b1cad26890e5a07eccb5b99783700e33f2b8aad";
-const INSTALL_OTHERS: &str = "PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible\" -r \"$RUNNER_TEMP/ansible-requirements.txt\"";
-const INSTALL_TOOLS: &str = "PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible-tools\" -r \"$RUNNER_TEMP/ansible-tools.txt\"";
+const INSTALL_OTHERS_WITH_WHEEL: &str = "PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible\" -r \"$RUNNER_TEMP/ansible-requirements.txt\"";
+const INSTALL_TOOLS_WITH_WHEEL: &str = "PYTHONPATH=\"$RUNNER_TEMP/pip.whl\" python3 -m pip install --only-binary=:all: --require-hashes --no-deps --target \"$RUNNER_TEMP/ansible-tools\" -r \"$RUNNER_TEMP/ansible-tools.txt\"";
 const HOOKS: &str = "python3 -c '(lambda d: (d.mkdir(parents=True, exist_ok=True), (d/\"sitecustomize.py\").write_text(\"\"), (d/\"usercustomize.py\").write_text(\"\")))(__import__(\"pathlib\").Path(__import__(\"os\").environ[\"RUNNER_TEMP\"])/\"ansible-clean\")'";
 const PREFIX: &str = "PYTHONPATH=\"$RUNNER_TEMP/ansible-clean:$RUNNER_TEMP/ansible-tools:$RUNNER_TEMP/ansible\" PATH=\"$PATH:$RUNNER_TEMP/ansible-tools/bin:$RUNNER_TEMP/ansible/bin\"";
 const RUN_LIMIT: usize = 2000;
@@ -31,6 +33,7 @@ const RUN_LIMIT: usize = 2000;
 pub const ANSIBLE_SLUG: RootSlug = RootSlug::from_static("ansible");
 // helper-gate: first in tools-v0.1.113 via 3a4114ea3d
 pub(crate) const ANSIBLE_SELECT_HELPER: (u64, u64, u64) = (0, 1, 113);
+pub(crate) const ANSIBLE_PIP_WHEEL_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 fn yaml_name(name: &str) -> bool {
     std::path::Path::new(name)
@@ -66,6 +69,12 @@ pub fn attach_ansible(
 
 fn ansible_job(facts: &RepoFacts, playbooks: &[RepoPath], tool_pins: &str) -> Job {
     let mut ansible = job(facts, JobId::from_static("ansible"));
+    let pip_wheel = pip_wheel(facts);
+    let (install_others, install_tools) = if pip_wheel {
+        (INSTALL_OTHERS_WITH_WHEEL, INSTALL_TOOLS_WITH_WHEEL)
+    } else {
+        (INSTALL_OTHERS, INSTALL_TOOLS)
+    };
     ansible.pr = quick(facts);
     ansible.name = Some("Ansible".to_owned());
     ansible.steps.push(step(StepKind::Checkout {
@@ -80,17 +89,19 @@ fn ansible_job(facts: &RepoFacts, playbooks: &[RepoPath], tool_pins: &str) -> Jo
         name: "Write the other Ansible requirements".to_owned(),
         run: OTHER_PINS.to_owned(),
     }));
-    ansible.steps.push(step(StepKind::Ansible {
-        name: "Fetch pinned pip".to_owned(),
-        run: fetch_pip(),
-    }));
+    if pip_wheel {
+        ansible.steps.push(step(StepKind::Ansible {
+            name: "Fetch pinned pip".to_owned(),
+            run: fetch_pip(),
+        }));
+    }
     ansible.steps.push(step(StepKind::Ansible {
         name: "Install Ansible requirements".to_owned(),
-        run: INSTALL_OTHERS.to_owned(),
+        run: install_others.to_owned(),
     }));
     ansible.steps.push(step(StepKind::Ansible {
         name: "Install ansible-core and ansible-lint".to_owned(),
-        run: INSTALL_TOOLS.to_owned(),
+        run: install_tools.to_owned(),
     }));
     ansible.steps.push(step(StepKind::Ansible {
         name: "Install empty Python site hooks".to_owned(),
@@ -181,6 +192,13 @@ fn selects_ansible(facts: &RepoFacts) -> bool {
         .helper
         .as_ref()
         .is_some_and(|helper| helper.version().at_least(ANSIBLE_SELECT_HELPER))
+}
+
+fn pip_wheel(facts: &RepoFacts) -> bool {
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(ANSIBLE_PIP_WHEEL_HELPER))
 }
 
 pub(super) fn slug_collision(facts: &RepoFacts) -> Result<(), DetectError> {
