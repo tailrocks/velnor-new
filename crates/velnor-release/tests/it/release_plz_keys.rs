@@ -66,11 +66,15 @@ fn release_plz_keys_off_the_allowlist_are_refused_at_every_level() -> TestResult
         (workspace("\"pr_b\\u006fdy\" = \"x\"")?, "workspace.pr_body"),
         (
             package("git_release_name = \"x\""),
-            "package.git_release_name",
+            "package[1].git_release_name",
         ),
         (
             package("pr_branch_prefix = \"x-\""),
-            "package.pr_branch_prefix",
+            "package[1].pr_branch_prefix",
+        ),
+        (
+            format!("{PLZ}\n[[package]]\nname = \"lib\"\nunlisted = true\n"),
+            "package[1].unlisted",
         ),
         (format!("{PLZ}\n[git]\nx = 1\n"), "git"),
     ];

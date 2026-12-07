@@ -100,11 +100,7 @@ fn inspect(value: &toml::Value, allowed: &[&str], path: &str) -> Option<String> 
             nested_keys(key).and_then(|keys| inspect(child, keys, &format!("{child_path}.")))
         }),
         toml::Value::Array(items) => items.iter().enumerate().find_map(|(index, item)| {
-            let item_path = if path == "package." {
-                path.to_owned()
-            } else {
-                format!("{}[{index}].", path.trim_end_matches('.'))
-            };
+            let item_path = format!("{}[{index}].", path.trim_end_matches('.'));
             inspect(item, allowed, &item_path)
         }),
         _ => None,
