@@ -106,7 +106,9 @@ pub fn render_release_with_mise(
                     "group",
                     Yaml::Expr(format!(
                         "release-{}",
-                        if source.tag_push {
+                        if source.tag_push && plan.family.is_some() {
+                            "${{ github.ref }}"
+                        } else if source.tag_push {
                             "${{ github.sha }}"
                         } else {
                             "${{ github.event.workflow_run.head_sha }}"

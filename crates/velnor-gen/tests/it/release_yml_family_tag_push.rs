@@ -26,6 +26,10 @@ const TAG_PUSH: &str = "family_trigger = \"tag_push\"\ncommit_file = true\n";
 fn a_tag_push_family_starts_on_the_family_tag_glob_and_has_no_release_plz_jobs() -> TestResult {
     let (text, tree) = generate(HELPER, &tools_like(TAG_PUSH))?;
     assert_eq!(
+        tree.at(&["concurrency", "group"]).and_then(Node::text),
+        Some("release-${{ github.ref }}")
+    );
+    assert_eq!(
         tree.at(&["on", "push", "tags"]).map(Node::texts),
         Some(vec!["tools-v*"])
     );
