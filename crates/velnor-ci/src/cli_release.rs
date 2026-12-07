@@ -367,16 +367,18 @@ mod tests {
 
     #[test]
     fn release_publish_accepts_an_absolute_directory() {
-        assert!(Cli::try_parse_from([
-            "velnor-ci",
-            "release",
-            "publish",
-            "--repo=owner/repo",
-            "--tag=v1.2.3",
-            "--app=release-app",
-            "--dir=/tmp/release",
-            "file.tar.gz",
-        ])
-        .is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "velnor-ci",
+                "release",
+                "publish",
+                "--repo=owner/repo",
+                "--tag=v1.2.3",
+                "--app=release-app",
+                "--dir=/tmp/release",
+                "file.tar.gz",
+            ])
+            .is_ok()
+        );
     }
 }

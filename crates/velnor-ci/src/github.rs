@@ -34,9 +34,18 @@ impl Repo {
         match text.split_once('/') {
             Some((owner, name))
                 if (1..=39).contains(&owner.len())
-                    && owner.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-                    && owner.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-                    && owner.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+                    && owner
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                    && owner
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    && owner
+                        .as_bytes()
+                        .last()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    && !owner.contains("--")
                     && (1..=100).contains(&name.len())
                     && name.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')

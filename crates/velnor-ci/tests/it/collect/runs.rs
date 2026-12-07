@@ -140,6 +140,7 @@ fn repository_must_be_owner_slash_name() {
         "owner/repo\n",
         "owner name/repo",
         "-owner/repo",
+        "owner--name/repo",
         "owner-/repo",
         "owner/.repo",
         "owner/repo..name",
