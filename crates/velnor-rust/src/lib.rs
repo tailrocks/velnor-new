@@ -142,10 +142,4 @@ mod weaken_nextest;
 mod weaken_scope;
 mod weaken_targets;
 
-pub use dependency_closure::prove_local_dependency_closure;
-pub use generator_lock::externals_drift;
-pub use image_sources::image_sources_restore;
-pub use lock_scope::SCOPED_LOCKS_HELPER;
-pub use plan::complete_profile;
-pub use plan_tools::{TOOLS_VERIFY_HELPER, tools_verified, unverified_tools_note};
 pub use reexports::*;
