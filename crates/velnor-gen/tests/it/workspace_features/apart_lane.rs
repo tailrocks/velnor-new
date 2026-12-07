@@ -18,7 +18,9 @@ const MANIFEST: &str =
     "[package]\nname = \"package-0\"\n[features]\nlocal-mode = []\ntest-support = []\n";
 const LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::)'\n";
 const PARALLEL: &str = "job = 'parallel'\n";
-const RUNNER: &str = "runner = 'ubuntu-26.04'\nhosted = true\nneeds = ['docker']\n";
+const RUNNER: &str = "runner = 'ubuntu-26.04-arm'\nhosted = true\nneeds = ['docker']\n";
+const ROOT_RUNNER: &str = "runner = 'ubuntu-26.04'\nhosted = true\nneeds = ['docker']\n";
+const ROOT_RUNNER_CASED: &str = "runner = 'Ubuntu-26.04'\nhosted = true\nneeds = ['docker']\n";
 const EXCLUSIVE: &str = "exclusive = true\n";
 const LANE_JOB: &str = "rust-lane-local-mode";
 
@@ -72,7 +74,7 @@ fn runs(job: &Value, name: &str) -> Vec<String> {
 fn an_exclusive_parallel_lane_with_a_runner_renders_beside_workspace_features() -> TestResult {
     let config = format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}");
     let jobs = rendered(&config, "0.1.123")??;
-    assert_eq!(jobs[LANE_JOB]["runs-on"], "ubuntu-26.04", "{jobs}");
+    assert_eq!(jobs[LANE_JOB]["runs-on"], "ubuntu-26.04-arm", "{jobs}");
     let tests = runs(&jobs["rust"], "Test");
     assert_ne!(tests.len(), 0);
     for run in &tests {
@@ -113,6 +115,17 @@ fn a_parallel_lane_that_is_not_exclusive_is_still_refused() -> TestResult {
 fn an_exclusive_parallel_lane_without_a_runner_is_still_refused() -> TestResult {
     assert!(refused_as_duplicate(&format!(
         "{LANE}{PARALLEL}{EXCLUSIVE}"
+    ))?);
+    Ok(())
+}
+
+#[test]
+fn an_exclusive_parallel_lane_on_the_root_runner_is_refused() -> TestResult {
+    assert!(refused_as_duplicate(&format!(
+        "{LANE}{PARALLEL}{ROOT_RUNNER}{EXCLUSIVE}"
+    ))?);
+    assert!(refused_as_duplicate(&format!(
+        "{LANE}{PARALLEL}{ROOT_RUNNER_CASED}{EXCLUSIVE}"
     ))?);
     Ok(())
 }
@@ -166,7 +179,7 @@ fn only_the_report_step_of_an_apart_lane_names_its_machine() -> TestResult {
     let apart = rendered(&format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}"), "0.1.123")??;
     assert_eq!(
         machines(&apart),
-        [(LANE_JOB.to_owned(), "ubuntu-26.04".to_owned())],
+        [(LANE_JOB.to_owned(), "ubuntu-26.04-arm".to_owned())],
         "{apart}"
     );
     let own = format!("{LANE}{PARALLEL}{RUNNER}{EXCLUSIVE}").replace("['local-mode']", "['own']");

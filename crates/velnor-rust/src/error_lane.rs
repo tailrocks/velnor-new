@@ -49,7 +49,7 @@ impl Reason {
             ),
             Self::TestLaneDuplicatesWorkspaceFeatures { features } => write!(
                 f,
-                "a test_lane builds with {features}, which workspace_features already turns on for the whole workspace, so the lane would compile the workspace a second time and run tests the main Test already runs; delete the lane"
+                "a test_lane builds with {features}, which workspace_features already turns on for the whole workspace, so the lane would compile the workspace a second time on the root runner; delete the lane, or make it exclusive = true with job = \"parallel\" and a runner different from the root runner so it compiles on another machine"
             ),
             Self::GatedHarnessWithWorkspaceFeatures { package, target } => write!(
                 f,
