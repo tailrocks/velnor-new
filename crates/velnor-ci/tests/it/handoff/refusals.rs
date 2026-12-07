@@ -30,8 +30,32 @@ fn refused(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
     Ok(())
 }
 
+fn refused_before_signature(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
+    f.world.server.put_artifact("velnor-sources-test-a-1", zip);
+    let output = f.open_a()?;
+    let message = stderr(&output);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(message.contains(wanted), "{message}");
+    assert!(
+        !message.contains("signature does not verify"),
+        "{message}"
+    );
+    assert_untouched(&f.a);
+    Ok(())
+}
+
 fn signed_for_a(sealed: &[u8]) -> Vec<u8> {
     copy_zip(sealed, &resign(sealed, SIGNING_SEED, "test-a", RUN, 1))
+}
+
+fn invalidly_signed_copy(sealed: &[u8]) -> Vec<u8> {
+    copy_zip(sealed, &resign(sealed, OTHER_SEED, "test-a", RUN, 1))
+}
+
+fn eocd_position(zip: &[u8]) -> usize {
+    zip.windows(4)
+        .rposition(|window| window == [0x50, 0x4b, 0x05, 0x06])
+        .unwrap_or_else(|| unreachable!())
 }
 
 #[test]
@@ -214,14 +238,88 @@ fn handoff_a_zip_with_too_many_entries_is_refused_before_the_signature_is_checke
         ("sources.sig", &forged),
         ("extra", b"x"),
     ]);
-    refused(&f, crowded, "at most 2 are allowed")
+    refused_before_signature(&f, crowded, "at most 2 are allowed")
+}
+
+#[test]
+fn handoff_a_zip64_locator_is_refused_before_the_signature_is_checked() -> TestResult {
+    let f = fixture("handoff-zip64-locator")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    let eocd = eocd_position(&zip);
+    let mut locator = [0; 20];
+    locator[..4].copy_from_slice(&[0x50, 0x4b, 0x06, 0x07]);
+    zip.splice(eocd..eocd, locator);
+    refused_before_signature(&f, zip, "the sealed copy zip uses ZIP64")
+}
+
+#[test]
+fn handoff_a_zip_with_a_zip64_entry_count_is_refused_before_the_signature_is_checked()
+-> TestResult {
+    let f = fixture("handoff-zip64-count")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    let eocd = eocd_position(&zip);
+    zip[eocd + 10..eocd + 12].copy_from_slice(&u16::MAX.to_le_bytes());
+    refused_before_signature(&f, zip, "the sealed copy zip uses ZIP64")
+}
+
+#[test]
+fn handoff_a_multi_disk_zip_is_refused_before_the_signature_is_checked() -> TestResult {
+    let f = fixture("handoff-multi-disk-zip")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    let eocd = eocd_position(&zip);
+    zip[eocd + 4..eocd + 6].copy_from_slice(&1_u16.to_le_bytes());
+    refused_before_signature(&f, zip, "the sealed copy zip is multi-disk")
+}
+
+#[test]
+fn handoff_a_zip_with_too_many_declared_entries_is_refused_before_the_signature_is_checked()
+-> TestResult {
+    let f = fixture("handoff-zip-declared-entries")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    let eocd = eocd_position(&zip);
+    for offset in [8, 10] {
+        zip[eocd + offset..eocd + offset + 2].copy_from_slice(&3_u16.to_le_bytes());
+    }
+    refused_before_signature(
+        &f,
+        zip,
+        "the sealed copy zip has 3 entries; at most 2 are allowed",
+    )
+}
+
+#[test]
+fn handoff_a_zip_directory_past_the_eocd_is_refused_before_the_signature_is_checked()
+-> TestResult {
+    let f = fixture("handoff-zip-directory-past-eocd")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    let eocd = eocd_position(&zip);
+    zip[eocd + 12..eocd + 16].copy_from_slice(&1_u32.to_le_bytes());
+    zip[eocd + 16..eocd + 20].copy_from_slice(&(eocd as u32).to_le_bytes());
+    refused_before_signature(
+        &f,
+        zip,
+        "the sealed copy zip directory extends past the end-of-central-directory record",
+    )
 }
 
 #[test]
 fn handoff_a_zip_with_an_oversized_directory_is_refused_before_the_signature_is_checked()
 -> TestResult {
     let f = fixture("handoff-zip-directory")?;
+    let sealed = sealed_copy(&f)?;
+    let forged = resign(&sealed, OTHER_SEED, "test-a", RUN, 1);
     let names: Vec<String> = (0..20_000).map(|index| format!("entry-{index}")).collect();
-    let files: Vec<(&str, &[u8])> = names.iter().map(|name| (name.as_str(), &[][..])).collect();
-    refused(&f, zip_of(&files), "zip directory is larger than")
+    let mut files: Vec<(&str, &[u8])> =
+        vec![("sources.sealed", &sealed), ("sources.sig", &forged)];
+    files.extend(names.iter().map(|name| (name.as_str(), &[][..])));
+    refused_before_signature(
+        &f,
+        zip_of(&files),
+        "the zip directory is larger than 262144 bytes",
+    )
 }
