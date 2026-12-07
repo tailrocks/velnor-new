@@ -59,23 +59,23 @@ pub(crate) fn rendered_job(
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
-    let mut raw = job_steps(
+    let raw = job_steps(
         job,
         restores,
         audit,
         &tests,
         (lane, mise_version, &plan.routing),
     );
-    if let Some(producer) = &job.producer {
-        raw.extend(crate::private_handoff::ci::extra_steps(producer, plan, job));
-    }
-    let mut steps = crate::helper_integrity::secure_steps(job, raw);
+    let mut steps = crate::helper_integrity::secure_steps(
+        job,
+        crate::private_handoff::ci::with_producer(job, plan, raw),
+    );
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
     env.extend(crate::cargo_target::mbx_reports_env(job));
     env.extend(SaveGate::of(job).mode_env());
     crate::shared_runs::mark(job, &mut steps);
-    let mut rendered = RenderedJob {
+    let rendered = RenderedJob {
         id: job.id.to_string(),
         name: job.name.clone(),
         check_name: crate::selection_name::title(job),
@@ -124,11 +124,8 @@ pub(crate) fn rendered_job(
         steps,
         ..RenderedJob::default()
     };
-    if let Some(producer) = &job.producer {
-        crate::private_handoff::ci::into_producer(&mut rendered, producer, plan);
-    }
     crate::mise_digest::pin_to_runner_platform(
-        rendered,
+        crate::private_handoff::ci::shaped(rendered, job, plan),
         crate::job_helper::release_of(job, plan),
         mise,
     )

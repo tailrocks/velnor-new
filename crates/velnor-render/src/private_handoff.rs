@@ -5,6 +5,7 @@ use velnor_model::ReleaseAsset;
 
 use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
+use crate::yaml::{Yaml, entry, text};
 
 pub(crate) mod ci;
 pub(crate) mod derived;
@@ -18,6 +19,17 @@ const HANDOFF_DIRECTORY: &str = "\"$RUNNER_TEMP/velnor-handoff\"";
 
 pub(crate) fn trusted_run() -> String {
     "(github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')))".to_owned()
+}
+
+pub(crate) fn environment(name: &str, no_deployment: bool) -> Yaml {
+    if no_deployment {
+        Yaml::Map(vec![
+            entry("name", text(name)),
+            entry("deployment", Yaml::Bool(false)),
+        ])
+    } else {
+        text(name)
+    }
 }
 
 pub(crate) fn api_env() -> Vec<(String, Value)> {

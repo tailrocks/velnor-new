@@ -80,7 +80,6 @@ pub enum GenerateError {
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
     PrivateSourcesHelperTooOld(HelperVersion),
-    PrivateSourcesHandoffKeys(HelperVersion),
     PrivateSourcesTrustedRunner,
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
@@ -101,18 +100,6 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
         f,
         "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
     )
-}
-
-fn fmt_handoff(f: &mut fmt::Formatter<'_>, error: &GenerateError) -> fmt::Result {
-    match error {
-        GenerateError::PrivateSourcesHandoffKeys(version) => write!(
-            f,
-            "velnor-ci {version} seals the private sources of each job, so [private_sources] needs `environment` and `signing_public_key`"
-        ),
-        _ => f.write_str(
-            "[private_sources] cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
-        ),
-    }
 }
 
 impl fmt::Display for GenerateError {
@@ -207,7 +194,9 @@ impl fmt::Display for GenerateError {
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
-            Self::PrivateSourcesHandoffKeys(_) | Self::PrivateSourcesTrustedRunner => fmt_handoff(f, self),
+            Self::PrivateSourcesTrustedRunner => f.write_str(
+                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
+            ),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

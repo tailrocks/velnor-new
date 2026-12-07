@@ -5,7 +5,7 @@ use velnor_model::{
     CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
 };
 
-use super::producer::{Candidate, Name, any_selected, steps, timeout_minutes};
+use super::producer::{Candidate, Name, any_selected, steps as producer_steps, timeout_minutes};
 use crate::event_gate::event_gate;
 use crate::gate::{ACTIVE_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts};
 use crate::rules::{RenderedJob, RenderedStep};
@@ -25,31 +25,34 @@ pub(crate) fn job_condition(candidates: &[Candidate]) -> String {
     format!("${{{{ {} }}}}", parts.join(" && "))
 }
 
-pub(crate) fn extra_steps(
-    producer: &PrivateProducer,
-    plan: &WorkflowPlan,
+pub(crate) fn with_producer(
     job: &Job,
+    plan: &WorkflowPlan,
+    mut steps: Vec<RenderedStep>,
 ) -> Vec<RenderedStep> {
+    let Some(producer) = &job.producer else {
+        return steps;
+    };
     let restore = job.steps.iter().find_map(|step| match &step.kind {
         StepKind::CacheRestore(CacheKey::Sources { lane, .. }) => {
             Some(crate::gate::sources_step(lane.slug()))
         }
         _ => None,
     });
-    steps(
+    steps.extend(producer_steps(
         &producer.sources,
         &producer.assets,
         &candidates(producer, plan),
         restore.as_deref(),
         true,
-    )
+    ));
+    steps
 }
 
-pub(crate) fn into_producer(
-    rendered: &mut RenderedJob,
-    producer: &PrivateProducer,
-    plan: &WorkflowPlan,
-) {
+pub(crate) fn shaped(mut rendered: RenderedJob, job: &Job, plan: &WorkflowPlan) -> RenderedJob {
+    let Some(producer) = &job.producer else {
+        return rendered;
+    };
     let candidates = candidates(producer, plan);
     rendered.name = Some("Private sources".to_owned());
     rendered.condition = Some(job_condition(&candidates));
@@ -60,6 +63,7 @@ pub(crate) fn into_producer(
     rendered.fork_runner = None;
     rendered.trusted_runner = None;
     rendered.timeout_minutes = timeout_minutes(&candidates);
+    rendered
 }
 
 fn candidate(job: &Job, producer: &PrivateProducer) -> Candidate {

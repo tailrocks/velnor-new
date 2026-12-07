@@ -12,7 +12,7 @@ use crate::facts::TestResult;
 use crate::image_workflow::{edited, image};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::{SECTION, private_repo};
+use crate::private_sources::private_repo;
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
@@ -214,20 +214,18 @@ fn a_compiling_job_opens_its_copy_before_any_checkout_code_and_holds_no_token() 
 }
 
 #[test]
-fn the_hand_off_helper_needs_both_keys_and_refuses_a_trusted_runner() -> TestResult {
-    let refused = |config: String| -> Result<GenerateError, Box<dyn Error>> {
-        let repo = private_repo(&["Cargo.toml"], &config, "0.1.125")?;
-        let error = workflow(&repo).err().ok_or("accepted")?;
-        Ok(*error.downcast::<GenerateError>().map_err(|_| "not a generate error")?)
-    };
-    assert!(matches!(
-        refused(SECTION.to_owned())?,
-        GenerateError::PrivateSourcesHandoffKeys(_)
-    ));
+fn the_hand_off_refuses_a_trusted_runner() -> TestResult {
     let trusted = format!(
         "runner = 'ubuntu-26.04-scale-set'\ntrusted_runner = 'ubuntu-26.04-scale-set-trusted'\n{HANDOFF_SECTION}"
     );
-    assert_eq!(refused(trusted)?, GenerateError::PrivateSourcesTrustedRunner);
+    let repo = private_repo(&["Cargo.toml"], &trusted, "0.1.125")?;
+    let error = workflow(&repo).err().ok_or("accepted")?;
+    assert_eq!(
+        *error
+            .downcast::<GenerateError>()
+            .map_err(|_| "not a generate error")?,
+        GenerateError::PrivateSourcesTrustedRunner
+    );
     Ok(())
 }
 

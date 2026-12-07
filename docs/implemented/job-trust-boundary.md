@@ -132,7 +132,9 @@ from that job as a sealed artifact and never references `private_key`.
   sources: `ci.yml`, `release.yml` and `image.yml`. It has `needs: plan`, plus `needs: gate` in `release.yml`: it does not wait for the compiling jobs through `needs`,
   because it waits for their public keys (see "The seal").
 - `environment: { name: <environment>, deployment: false }`, where
-  `<environment>` is the new required key `[private_sources].environment`.
+  `<environment>` is the key `[private_sources].environment`, which with
+  `signing_public_key` opts a repository into this design: a table without
+  them keeps the per-job token.
   The `private_key` and `sources_signing_key` secrets are environment secrets
   of that environment, and no other job references either.
   `deployment: false` creates no deployment record. See "Environment

@@ -41,14 +41,7 @@ pub(crate) fn yaml_job(job: &RenderedJob, marks: ShellcheckMarks) -> Yaml {
         items.push(entry("if", Yaml::Expr(condition.clone())));
     }
     if let Some(environment) = &job.environment {
-        let value = if job.no_deployment {
-            Yaml::Map(vec![
-                entry("name", text(environment)),
-                entry("deployment", Yaml::Bool(false)),
-            ])
-        } else {
-            text(environment)
-        };
+        let value = crate::private_handoff::environment(environment, job.no_deployment);
         items.push(entry(
             "environment",
             match &job.environment_note {
