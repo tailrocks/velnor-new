@@ -68,14 +68,19 @@ fn a_helper_below_0_1_116_keeps_the_audit_after_the_saves_in_the_split_test_lane
 }
 
 #[test]
-fn the_split_audit_collects_clippy_inputs_in_its_own_job() -> TestResult {
-    let audit = jobs("0.1.126", "shape = 'lint-test'\n")?
+fn the_split_root_lane_collects_clippy_inputs_without_a_separate_audit_job() -> TestResult {
+    let lanes = jobs("0.1.126", "shape = 'lint-test'\n")?;
+    assert!(
+        lanes.iter().all(|(id, _)| id != "rust-inputs-audit"),
+        "{lanes:?}"
+    );
+    let root = lanes
         .into_iter()
-        .find(|(id, _)| id == "rust-inputs-audit")
+        .find(|(id, _)| id == "rust-root")
         .map(|(_, lane)| lane)
-        .ok_or("no separate audit job")?;
-    let order = names(&audit);
-    let lint = step(&audit, "Lint").ok_or("missing Clippy inventory in audit job")?;
+        .ok_or("no split root lane")?;
+    let order = names(&root);
+    let lint = step(&root, "Lint").ok_or("missing Clippy inventory in root lane")?;
     assert!(
         lint.contains("velnor-ci inputs build -- cargo-clippy clippy"),
         "{lint}"
