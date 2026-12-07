@@ -74,11 +74,7 @@ fn expected_scopes(facts: &TrustedFacts, root: &std::path::Path) -> BTreeSet<Pat
 
 #[test]
 fn read_only_dirs_cover_the_mirror_and_the_readable_scopes() -> Result<()> {
-    for event in [
-        super::super::tests::BRANCH,
-        SAME_REPOSITORY,
-        super::super::tests::FORK,
-    ] {
+    for event in [super::super::tests::BRANCH, SAME_REPOSITORY] {
         let fixture = Fixture::with(event, |broker| broker)?;
         let root = fixture.root();
         let dirs = fixture.broker.read_only_dirs()?;
@@ -98,5 +94,15 @@ fn read_only_dirs_cover_the_mirror_and_the_readable_scopes() -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_fork_pull_request_gets_no_git_and_no_cache_directory() -> Result<()> {
+    let fixture = Fixture::with(super::super::tests::FORK, |broker| broker)?;
+    let root = fixture.root();
+    assert_eq!(fixture.broker.read_only_dirs()?, Vec::<PathBuf>::new());
+    assert!(!mirror_path(&root, &fixture.facts)?.exists());
+    assert!(!root.join("cache").exists());
     Ok(())
 }

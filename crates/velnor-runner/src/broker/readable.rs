@@ -33,6 +33,9 @@ fn create_mirror(mirror: &Path) -> Result<()> {
 
 impl Broker {
     pub(crate) fn read_only_dirs(&self) -> Result<Vec<PathBuf>> {
+        if self.facts.is_fork_pull_request() {
+            return Ok(Vec::new());
+        }
         let mirror = mirror_path(&self.layout.root, &self.facts)?;
         create_mirror(&mirror)?;
         let owner = CacheOwner::of(&self.facts);
