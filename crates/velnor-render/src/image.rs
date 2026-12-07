@@ -22,7 +22,7 @@ mod pinned;
 
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
-use crate::release_steps::revoke_app_token;
+use crate::release_steps::{require_app_token_helper, revoke_app_token};
 use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
@@ -234,6 +234,7 @@ pub fn render_image_with_mise(
     }
     let rendered = RenderedWorkflow { jobs };
     check_rules(&rendered)?;
+    require_app_token_helper(&rendered.jobs, workflow.helper)?;
     let document = [
         Some(entry("name", text("Image"))),
         Some(entry("on", triggers(workflow))),
