@@ -14,6 +14,30 @@ use fixture::{
     source_digest,
 };
 
+#[test]
+fn the_policy_check_in_the_ddl_equals_the_policy_limit() {
+    let policy_column = super::ddl::POLICY_TABLE
+        .lines()
+        .find(|line| line.contains("policy_json TEXT NOT NULL"))
+        .expect("POLICY_TABLE has a policy_json column");
+    let limit = policy_column
+        .split_once("BETWEEN 2 AND ")
+        .expect("policy_json has a bounded size check")
+        .1
+        .split_once(')')
+        .expect("policy size check closes")
+        .0
+        .parse::<usize>()
+        .expect("policy size limit is an integer");
+
+    assert_eq!(limit, velnor_model::JobAuthorityLimit::PolicyBytes.max());
+    assert_eq!(
+        velnor_model::JobAuthorityLimit::PolicyBytes.max(),
+        262_144,
+        "changing the limit needs a schema migration decision"
+    );
+}
+
 #[tokio::test]
 async fn a_recorded_execution_source_survives_every_update() -> TestResult<()> {
     let dir = tempfile::tempdir()?;
