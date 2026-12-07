@@ -73,6 +73,18 @@ release_ref() {
   fi
 }
 
+escape_ere() {
+  local value=$1 escaped="" char i
+  for ((i = 0; i < ${#value}; i++)); do
+    char=${value:i:1}
+    case "$char" in
+      '.'|'['|']'|'\\'|'*'|'+'|'?'|'{'|'}'|'|'|'^'|'$'|'('|')') escaped+="\\$char" ;;
+      *) escaped+=$char ;;
+    esac
+  done
+  printf '%s' "$escaped"
+}
+
 verify_correction() {
   local file=$1 gate=$2 n=$3 commit=$4 gate_line=$5 tag prev ref prev_ref introducing
   ref=$(release_ref "$n")
@@ -109,7 +121,7 @@ verify_correction() {
     echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
     return 1
   fi
-  introducing=$(git log --reverse --format=%H -S"$gate_line" "$ref" -- "$file" | head -n1)
+  introducing=$(git log --reverse --format=%H -G"^[[:space:]]*$(escape_ere "$gate_line")[[:space:]]*$" "$ref" -- "$file" | head -n1)
   if [ -z "$introducing" ]; then
     echo "$file: cannot find the commit that introduced gate $gate in $tag" >&2
     return 1

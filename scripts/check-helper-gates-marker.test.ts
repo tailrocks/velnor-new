@@ -50,6 +50,47 @@ async function history(wrongMarker: boolean): Promise<{ directory: string; intro
   return { directory, introducing, result };
 }
 
+async function prefixHistory(wrongMarker: boolean): Promise<{
+  directory: string;
+  introducing: string;
+  earlier: string;
+  result: { status: number; output: string };
+}> {
+  const directory = await mkdtemp(join(tmpdir(), "helper-gate-prefix-"));
+  const git = async (...args: string[]) => {
+    const result = await run(["git", ...args], directory);
+    if (result.status !== 0) throw new Error(result.output);
+    return result.output.trim();
+  };
+  await git("init", "-q");
+  await git("config", "user.name", "Helper gate test");
+  await git("config", "user.email", "helper-gate@example.invalid");
+  await mkdir(join(directory, "crates", "velnor-ci"), { recursive: true });
+  await mkdir(join(directory, "crates", "velnor-rust", "src"), { recursive: true });
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.116"\n');
+  const gateFile = join(directory, "crates", "velnor-rust", "src", "gate.rs");
+  const gateLine = "const HELPER_GATE: (u64, u64, u64) = (0, 1, 117);";
+  await writeFile(gateFile, `${gateLine} // earlier suffix\n`);
+  await git("add", ".");
+  await git("commit", "-qm", "previous release");
+  await git("tag", "tools-v0.1.116");
+
+  await writeFile(join(directory, "crates", "velnor-ci", "Cargo.toml"), 'version = "0.1.117"\n');
+  await writeFile(gateFile, `${gateLine} // earlier suffix\n${gateLine}\n`);
+  await git("add", ".");
+  await git("commit", "-qm", "introduce exact helper gate line");
+  const introducing = await git("rev-parse", "HEAD");
+  await git("commit", "--allow-empty", "-qm", "post-introduction change");
+  const earlier = await git("rev-parse", "HEAD");
+  await git("tag", "tools-v0.1.117");
+  const markerCommit = wrongMarker ? earlier : introducing;
+  await writeFile(gateFile, `${gateLine} // helper-gate: first in tools-v0.1.117 via ${markerCommit}\n`);
+  await git("add", "crates/velnor-rust/src/gate.rs");
+  await git("commit", "-qm", "mark exact helper gate line");
+  const result = await run(["bash", checker, "tools-v0.1.116"], directory);
+  return { directory, introducing, earlier, result };
+}
+
 async function sameVersionHistory(secondMarker: "second" | "first" | "unrelated"): Promise<{
   directory: string;
   secondIntroducing: string;
@@ -136,6 +177,22 @@ test("the checker verifies each same-version gate against its exact introducing 
       rm(accepted.directory, { recursive: true, force: true }),
       rm(firstGateCommit.directory, { recursive: true, force: true }),
       rm(unrelatedConstantCommit.directory, { recursive: true, force: true }),
+    ]);
+  }
+});
+
+test("the checker does not treat a longer prefixed line as the introducing gate line", async () => {
+  const wrong = await prefixHistory(true);
+  const correct = await prefixHistory(false);
+  try {
+    expect(wrong.result.status).not.toBe(0);
+    expect(wrong.result.output).toContain(wrong.introducing);
+    expect(wrong.result.output).not.toContain(`introducing commit is ${wrong.earlier}`);
+    expect(correct.result.status).toBe(0);
+  } finally {
+    await Promise.all([
+      rm(wrong.directory, { recursive: true, force: true }),
+      rm(correct.directory, { recursive: true, force: true }),
     ]);
   }
 });
