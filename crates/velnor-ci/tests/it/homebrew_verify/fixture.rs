@@ -141,6 +141,36 @@ impl Scene {
         Self::merged_over(name, base, |_| (), edit)
     }
 
+    pub(super) fn merged_with_base_gitlink(
+        name: &str,
+        base: &[(&str, String)],
+        path: &str,
+        edit: impl FnOnce(&Repo),
+    ) -> Self {
+        let repo = Repo::new(name);
+        let files: Vec<(&str, &str)> = base
+            .iter()
+            .map(|(path, text)| (*path, text.as_str()))
+            .collect();
+        repo.write_all(&files);
+        repo.commit();
+        gitlink(&repo, path);
+        identity_git(&repo, &["commit", "--quiet", "--amend", "--no-edit"]);
+        repo.git(&["branch", "-M", "main"]);
+        repo.git(&["checkout", "--quiet", "-b", "topic"]);
+        edit(&repo);
+        repo.commit();
+        repo.git(&["checkout", "--quiet", "main"]);
+        repo.write_unstaged("later.txt", "later\n");
+        repo.git(&["add", "later.txt"]);
+        repo.commit();
+        identity_git(
+            &repo,
+            &["merge", "--quiet", "--no-ff", "--message", "merge", "topic"],
+        );
+        Self { repo }
+    }
+
     pub(super) fn merged_over(
         name: &str,
         base: &[(&str, String)],

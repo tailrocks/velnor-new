@@ -128,6 +128,25 @@ fn cli_a_symlinked_base_formula_is_refused_even_when_its_target_is_valid() {
 }
 
 #[test]
+fn cli_a_gitlink_base_formula_is_refused() {
+    let world = World::taskrock();
+    let harness = Harness::new("gitlink-base-formula", &[&world]);
+    let scene = Scene::merged_with_base_gitlink(
+        "gitlink-base-formula",
+        &base_files(Some(&older())),
+        FORMULA,
+        |repo| repo.write(FORMULA, &newer()),
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert_eq!(
+        text(&output),
+        "velnor-ci: Formula/taskrock.rb is not a regular file\n"
+    );
+    harness.nothing_written();
+}
+
+#[test]
 fn cli_a_formula_named_tap_keeps_the_formula_output_and_the_tap_output() {
     let world = taskrock_named("tap");
     let harness = Harness::new("named-tap", &[&world]);
