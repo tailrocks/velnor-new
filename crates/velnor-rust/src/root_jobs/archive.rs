@@ -3,8 +3,7 @@
 
 use velnor_model::{
     ArtifactWhen, BaseScope, CacheKey, CargoCommand, FilterRef, GroupFilter, GroupUpload, Host,
-    Job, JobId, LaneFeatures, NoTests, PrepareLocks, RunnerLabel, Step, StepKind, TestGroup,
-    TestNeed, When,
+    Job, JobId, LaneFeatures, NoTests, PrepareLocks, Step, StepKind, TestGroup, TestNeed, When,
 };
 
 use super::{ARCHIVE_FILE, ARCHIVE_ID, RootJobs};
@@ -153,9 +152,9 @@ impl RootJobs<'_> {
             .collect()
     }
 
-    fn cache_restores(&self, build_id: &JobId, runner: &RunnerLabel) -> Vec<Step> {
+    fn cache_restores(&self, build_id: &JobId) -> Vec<Step> {
         let cache_root = self.unit.cache_root(self.facts);
-        let sources = sources_registry(self.facts, runner).map(|registry| {
+        let sources = sources_registry(self.facts, &self.facts.config.runner).map(|registry| {
             [
                 sources_locks(self.facts),
                 step(StepKind::CacheRestore(CacheKey::Sources {
@@ -247,7 +246,7 @@ impl RootJobs<'_> {
             );
             steps.push(self.gated(StepKind::Prepare(PrepareLocks::All)));
             if group.is_some_and(TestGroup::restores_cache) {
-                steps.extend(self.cache_restores(build_id, &runner));
+                steps.extend(self.cache_restores(build_id));
             }
         }
         steps.push(self.gated(StepKind::DownloadArchive {

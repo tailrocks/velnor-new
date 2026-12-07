@@ -141,3 +141,39 @@ fn below_the_helper_a_root_job_on_a_runner_that_bypasses_the_mirror_restores_no_
     assert!(restored_key(&direct["rust-root"])?.contains("-all.roots.direct-"));
     Ok(())
 }
+
+#[test]
+fn a_lane_on_a_reused_self_hosted_runner_never_publishes_the_direct_sources_key() -> TestResult {
+    let lane = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\njob = 'parallel'\nrunner = 'lane-box'\n";
+    let jobs = jobs(&format!("{MIRRORED}{lane}"), DIRECT_HELPER)?;
+    assert!(
+        !jobs[LANE].to_string().contains("all.roots.direct"),
+        "{}",
+        jobs[LANE]
+    );
+    for name in [
+        "Restore the sources cache",
+        "Save the sources cache",
+        "Fetch the sources of every root",
+    ] {
+        assert!(step(&jobs[LANE], name).is_none(), "{name}");
+    }
+    assert!(step(&jobs["rust-root"], "Save the sources cache").is_some());
+    Ok(())
+}
+
+#[test]
+fn a_restoring_test_group_on_a_hosted_runner_reuses_the_build_jobs_sources_entry() -> TestResult {
+    let group = "[[test_groups]]\nname = 'shell'\nfilter = 'binary(it)'\nneeds = ['cargo']\nrestore_cache = true\nrunner = 'ubuntu-26.04'\nhosted = true\n";
+    let repo = crate::test_groups::view_with(
+        &["Cargo.toml"],
+        &format!("{MIRRORED}{group}"),
+        DIRECT_HELPER,
+    )?;
+    let jobs = crate::yaml_tree::document(&workflow(&repo)?)?["jobs"].clone();
+    let restored = restored_key(&jobs["rust-test-shell"])?;
+    assert_eq!(restored, restored_key(&jobs["rust-test"])?, "{restored}");
+    assert!(!restored.contains("direct"), "{restored}");
+    assert!(step(&jobs["rust-test-shell"], "Save the sources cache").is_none());
+    Ok(())
+}

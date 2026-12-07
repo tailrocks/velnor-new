@@ -2,11 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot,
-    SourcesRegistry, Step, StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
+    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot, Step,
+    StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
 };
 
 use crate::plan::{TOOLS_LOCAL_HELPER, complete_profile, rust_additions, step};
+mod sources_registry;
+
+pub(crate) use sources_registry::sources_registry;
+
 use crate::plan_tools_key::tools_cache_key;
 
 /// The first `velnor-ci` with `tools-verify`, which checks every tools restore against the anchor
@@ -384,17 +388,4 @@ pub(crate) fn mirror_step_on(facts: &RepoFacts, runner: &RunnerLabel) -> Option<
         .as_ref()
         .filter(|mirror| mirror.runner == *runner)
         .map(|mirror| step(StepKind::CratesMirror(mirror.clone())))
-}
-
-const DIRECT_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 125);
-
-pub(crate) fn sources_registry(facts: &RepoFacts, runner: &RunnerLabel) -> Option<SourcesRegistry> {
-    match facts.config.crates_mirror.as_ref() {
-        Some(mirror) if mirror.runner != *runner => facts
-            .helper
-            .as_ref()
-            .is_some_and(|helper| helper.version().at_least(DIRECT_SOURCES_HELPER))
-            .then_some(SourcesRegistry::Direct),
-        _ => Some(SourcesRegistry::Primary),
-    }
 }
