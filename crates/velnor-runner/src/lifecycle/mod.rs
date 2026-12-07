@@ -61,11 +61,17 @@ pub struct RunJitOptions {
     pub started: Started,
 }
 
-pub struct AdapterSource(Box<dyn Fn(&AgentJobRequestMessage) -> AdapterRegistry + Send + Sync>);
+type BuildAdapters =
+    dyn Fn(&AgentJobRequestMessage) -> Result<AdapterRegistry, String> + Send + Sync;
+
+pub struct AdapterSource(Box<BuildAdapters>);
 
 impl AdapterSource {
     pub fn new(
-        build: impl Fn(&AgentJobRequestMessage) -> AdapterRegistry + Send + Sync + 'static,
+        build: impl Fn(&AgentJobRequestMessage) -> Result<AdapterRegistry, String>
+        + Send
+        + Sync
+        + 'static,
     ) -> Self {
         Self(Box::new(build))
     }
@@ -109,6 +115,8 @@ pub enum LifecycleError {
     Renew(anyhow::Error),
     #[error("complete the job: {0:#}")]
     Complete(anyhow::Error),
+    #[error("{0}")]
+    Source(String),
 }
 
 #[derive(Debug)]
@@ -291,6 +299,7 @@ async fn run_and_report(
             .unwrap_or_else(|_| Err(anyhow!("the renew task stopped")))
             .map_err(LifecycleError::Renew)?,
     }
+    let adapters = (options.adapters.0)(message).map_err(LifecycleError::Source)?;
     let (mut sink, events) = GithubSink::channel(&files)?;
     let mut reporter = Reporter::new(
         connection,
@@ -301,7 +310,6 @@ async fn run_and_report(
         options.feed_flush_interval,
     )
     .spawn(events);
-    let adapters = (options.adapters.0)(message);
     let mut deadline = std::pin::pin!(cancel_deadline(&cancel, &grace));
     options.started.announce();
     let run = tokio::select! {

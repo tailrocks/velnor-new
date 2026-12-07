@@ -203,7 +203,7 @@ pub(crate) async fn run_in(
         },
         tool_cache: settings.tool_cache,
         os: settings.os,
-        adapters: AdapterSource::new(|_| AdapterRegistry::empty()),
+        adapters: AdapterSource::new(|_| Ok(AdapterRegistry::empty())),
         started: settings.started,
     };
     tokio::time::timeout(budget, run_jit(options))
