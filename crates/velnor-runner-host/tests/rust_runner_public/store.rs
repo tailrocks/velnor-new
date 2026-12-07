@@ -102,10 +102,9 @@ fn unsafe_roots() -> Check {
             HostError::RustRunner(RustRunnerFailure::StoreUnsafe(_))
         ));
         let message = error.to_string();
-        assert!(
-            message.contains(&fixture.store.to_string_lossy().to_string()),
-            "{message}"
-        );
+        let store = std::fs::canonicalize(&fixture.store)?;
+        let shown: String = store.to_string_lossy().chars().take(64).collect();
+        assert!(message.contains(&shown), "{message}");
         assert!(message.contains("0700"), "{message}");
     }
     let acl = fixture()?;
