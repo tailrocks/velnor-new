@@ -91,6 +91,7 @@ pub enum Rule {
     JobNameShared(String),
     BuildOnlyTwinUnparsable(String),
     PrivateSourcesCycle(Vec<String>),
+    NeedsCycle(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,6 +113,7 @@ impl fmt::Display for RuleViolation {
                 "the private-sources job would wait on recipient jobs in its dependency chain: {}",
                 jobs.join(" -> ")
             ),
+            Rule::NeedsCycle(job) => write!(f, "the needs graph contains a cycle involving {job}"),
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(

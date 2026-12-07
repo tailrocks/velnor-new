@@ -53,6 +53,7 @@ pub(crate) fn rendered_job(
     job: &Job,
     plan: &WorkflowPlan,
     mise: Option<&velnor_model::MiseBinary>,
+    budgets: &crate::private_handoff::ci::QueueBudgets,
 ) -> RenderedJob {
     let mise_version = mise.map_or(velnor_model::MISE_VERSION, |pin| pin.version);
     let (restores, audit) = crate::base_steps::job_setup(job);
@@ -67,7 +68,7 @@ pub(crate) fn rendered_job(
     );
     let mut steps = crate::helper_integrity::secure_steps(
         job,
-        crate::private_handoff::ci::with_producer(job, plan, raw),
+        crate::private_handoff::ci::with_producer(job, plan, budgets, raw),
     );
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
@@ -124,7 +125,7 @@ pub(crate) fn rendered_job(
         ..RenderedJob::default()
     };
     crate::mise_digest::pin_to_runner_platform(
-        crate::private_handoff::ci::shaped(rendered, job, plan),
+        crate::private_handoff::ci::shaped(rendered, job, plan, budgets),
         crate::job_helper::release_of(job, plan),
         mise,
     )
