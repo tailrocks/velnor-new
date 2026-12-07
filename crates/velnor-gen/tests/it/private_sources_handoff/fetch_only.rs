@@ -1,15 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{HANDOFF_SECTION, PRODUCER, ci, runs, steps};
+use super::{HANDOFF_SECTION, PRODUCER, runs, steps};
 use crate::facts::TestResult;
+use crate::generated_check_source::{FIRST, FROM_SOURCE, locked};
+use crate::pipeline::workflow;
+use crate::yaml_tree::document;
 
 #[test]
 fn generated_check_private_fetch_stages_an_empty_cargo_home() -> TestResult {
-    let config = format!(
-        "{HANDOFF_SECTION}[[lint]]\nkind = 'generated-check'\nfrom_source = true\n"
-    );
-    let tree = ci(&["Cargo.toml"], &config)?;
+    let repo = locked(&format!("{HANDOFF_SECTION}{FROM_SOURCE}"), FIRST)?;
+    let tree = document(&workflow(&repo)?)?;
     let producer = &tree["jobs"][PRODUCER];
     let stage = steps(producer)
         .iter()

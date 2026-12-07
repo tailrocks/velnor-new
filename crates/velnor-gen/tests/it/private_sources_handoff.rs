@@ -284,7 +284,23 @@ fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -
             let condition = step["if"].as_str().unwrap_or_default();
             asset_steps += asset_step(step)?;
             if run.contains("sources stage ") {
-                staged.push(run.rsplit(' ').next().unwrap_or_default().to_owned());
+                let arguments: Vec<&str> = run.split_whitespace().collect();
+                let job_key = arguments
+                    .windows(2)
+                    .find(|arguments| arguments[0] == "--job-key")
+                    .map(|arguments| arguments[1])
+                    .ok_or("sources stage has no --job-key")?;
+                let expects_empty = !tree["jobs"][job_key]["steps"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|step| runs(step, "sources open"));
+                assert_eq!(
+                    arguments.iter().filter(|arg| **arg == "--empty").count(),
+                    usize::from(expects_empty),
+                    "{run}"
+                );
+                staged.push(job_key.to_owned());
                 assert!(!condition.contains(".outputs.token"), "{condition}");
             } else if run.contains("fetch-assets") {
                 assert!(
