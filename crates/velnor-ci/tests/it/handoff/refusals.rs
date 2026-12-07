@@ -21,15 +21,25 @@ fn sealed_copy(f: &Fixture) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(unzip(&zip, "sources.sealed"))
 }
 
+fn assert_refusal(message: &str, wanted: &str) {
+    let line = message
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert_eq!(
+        line.strip_prefix("velnor-ci: velnor-ci: "),
+        Some(wanted),
+        "{message}"
+    );
+}
+
 fn refused(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
     f.world.server.put_artifact("velnor-sources-test-a-1", zip);
     let output = f.open_a()?;
     assert!(!output.status.success(), "{output:?}");
     let message = stderr(&output);
-    assert!(
-        message.lines().any(|line| line == format!("velnor-ci: {wanted}")),
-        "{message}"
-    );
+    assert_refusal(&message, wanted);
     assert_untouched(&f.a);
     Ok(())
 }
@@ -39,16 +49,8 @@ fn refused_before_signature(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResu
     let output = f.open_a()?;
     let message = stderr(&output);
     assert!(!output.status.success(), "{output:?}");
-    assert!(
-        message
-            .lines()
-            .any(|line| line == format!("velnor-ci: {wanted}")),
-        "{message}"
-    );
-    assert!(
-        !message.contains("signature does not verify"),
-        "{message}"
-    );
+    assert_refusal(&message, wanted);
+    assert!(!message.contains("signature does not verify"), "{message}");
     assert_untouched(&f.a);
     Ok(())
 }
@@ -263,8 +265,8 @@ fn handoff_a_zip64_locator_is_refused_before_the_signature_is_checked() -> TestR
 }
 
 #[test]
-fn handoff_a_zip_with_a_zip64_entry_count_is_refused_before_the_signature_is_checked()
--> TestResult {
+fn handoff_a_zip_with_a_zip64_entry_count_is_refused_before_the_signature_is_checked() -> TestResult
+{
     let f = fixture("handoff-zip64-count")?;
     let sealed = sealed_copy(&f)?;
     let mut zip = invalidly_signed_copy(&sealed);
@@ -301,8 +303,8 @@ fn handoff_a_zip_with_too_many_declared_entries_is_refused_before_the_signature_
 }
 
 #[test]
-fn handoff_a_zip_directory_past_the_eocd_is_refused_before_the_signature_is_checked()
--> TestResult {
+fn handoff_a_zip_directory_past_the_eocd_is_refused_before_the_signature_is_checked() -> TestResult
+{
     let f = fixture("handoff-zip-directory-past-eocd")?;
     let sealed = sealed_copy(&f)?;
     let mut zip = invalidly_signed_copy(&sealed);
@@ -317,8 +319,8 @@ fn handoff_a_zip_directory_past_the_eocd_is_refused_before_the_signature_is_chec
 }
 
 #[test]
-fn handoff_a_forged_eocd_in_the_zip_comment_is_refused_before_signature_verification()
--> TestResult {
+fn handoff_a_forged_eocd_in_the_zip_comment_is_refused_before_signature_verification() -> TestResult
+{
     let f = fixture("handoff-forged-eocd-comment")?;
     let sealed = sealed_copy(&f)?;
     let mut zip = invalidly_signed_copy(&sealed);
@@ -326,8 +328,7 @@ fn handoff_a_forged_eocd_in_the_zip_comment_is_refused_before_signature_verifica
     let forged = [
         0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ];
-    zip[actual_eocd + 20..actual_eocd + 22]
-        .copy_from_slice(&(forged.len() as u16).to_le_bytes());
+    zip[actual_eocd + 20..actual_eocd + 22].copy_from_slice(&(forged.len() as u16).to_le_bytes());
     zip.extend_from_slice(&forged);
     refused_before_signature(
         &f,
@@ -358,8 +359,7 @@ fn handoff_a_zip_with_an_oversized_directory_is_refused_before_the_signature_is_
     let sealed = sealed_copy(&f)?;
     let forged = resign(&sealed, OTHER_SEED, "test-a", RUN, 1);
     let names: Vec<String> = (0..20_000).map(|index| format!("entry-{index}")).collect();
-    let mut files: Vec<(&str, &[u8])> =
-        vec![("sources.sealed", &sealed), ("sources.sig", &forged)];
+    let mut files: Vec<(&str, &[u8])> = vec![("sources.sealed", &sealed), ("sources.sig", &forged)];
     files.extend(names.iter().map(|name| (name.as_str(), &[][..])));
     refused_before_signature(
         &f,
