@@ -189,7 +189,10 @@ fn check_archive_directory(archive: &mut File) -> Result<(), CiError> {
     let length = archive
         .seek(SeekFrom::End(0))
         .map_err(|e| CiError::new(format!("cannot inspect the sealed copy zip: {e}")))?;
-    let tail_length = length.min((MAX_EOCD_SEARCH + ZIP64_LOCATOR_LENGTH) as u64) as usize;
+    let tail_length = usize::try_from(length.min((MAX_EOCD_SEARCH + ZIP64_LOCATOR_LENGTH) as u64))
+        .map_err(|_| {
+            CiError::new("the sealed copy has no valid end-of-central-directory record")
+        })?;
     let tail_start = length - tail_length as u64;
     archive
         .seek(SeekFrom::Start(tail_start))
@@ -272,7 +275,11 @@ fn check_archive_directory(archive: &mut File) -> Result<(), CiError> {
         .seek(SeekFrom::Start(u64::from(directory_offset)))
         .map_err(|e| CiError::new(format!("cannot inspect the sealed copy zip: {e}")))?;
     let mut directory_signature = [0; 4];
-    if directory_size < CENTRAL_FILE_HEADER_SIGNATURE.len() as u32
+    let minimum_directory_size =
+        u32::try_from(CENTRAL_FILE_HEADER_SIGNATURE.len()).map_err(|_| {
+            CiError::new("the sealed copy zip directory does not start with a central-file header")
+        })?;
+    if directory_size < minimum_directory_size
         || archive.read_exact(&mut directory_signature).is_err()
         || directory_signature != CENTRAL_FILE_HEADER_SIGNATURE
     {
