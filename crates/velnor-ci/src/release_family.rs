@@ -75,6 +75,7 @@ pub fn version_of(metadata: &[String], packages: &[String]) -> Result<String, Ci
         }
         match versions.as_slice() {
             [only] => {
+                stable_version(only)?;
                 found.insert(only.clone());
             }
             _ => {
@@ -91,6 +92,25 @@ pub fn version_of(metadata: &[String], packages: &[String]) -> Result<String, Ci
         _ => Err(CiError::new(
             "the binaries of the family do not share one version",
         )),
+    }
+}
+
+fn stable_version(version: &str) -> Result<(), CiError> {
+    let components: Vec<_> = version.split('.').collect();
+    if components.len() == 3
+        && components.iter().all(|component| {
+            !component.is_empty()
+                && component.bytes().all(|byte| byte.is_ascii_digit())
+                && component.parse::<u64>().is_ok()
+                && (component == &"0" || !component.starts_with('0'))
+        })
+    {
+        Ok(())
+    } else {
+        Err(CiError::new(format!(
+            "family package version `{}` must be a stable X.Y.Z version",
+            version.escape_debug()
+        )))
     }
 }
 
