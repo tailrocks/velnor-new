@@ -25,6 +25,13 @@ fn cache_step(index: usize) -> String {
     format!("release-asset-{index}")
 }
 
+pub(crate) fn held(assets: &[ReleaseAsset]) -> String {
+    format!(
+        "!{} || steps.{TOKEN_STEP}.outputs.token != ''",
+        any_miss(assets)
+    )
+}
+
 fn any_miss(assets: &[ReleaseAsset]) -> String {
     let misses: Vec<String> = (0..assets.len())
         .map(|index| format!("steps.{}.outputs.cache-hit != 'true'", cache_step(index)))

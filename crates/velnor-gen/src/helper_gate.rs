@@ -13,7 +13,7 @@ use velnor_rust::{
     complete_profile,
 };
 
-use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM};
+use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM, PrivateSourcesRefusal};
 
 const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 103);
 // helper-gate: first in tools-v0.1.97 via af11477df1
@@ -106,13 +106,20 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
     let Some(sources) = facts.config.private_sources.as_ref() else {
         return Ok(());
     };
+    if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::CratesMirror,
+        ));
+    }
     match sources.handoff() {
-        None if release.version().at_least(PRIVATE_HANDOFF_HELPER) => Err(
-            GenerateError::PrivateSourcesHandoffKeys(release.version().clone()),
-        ),
-        Some(_) if !facts.config.trusted_runners.is_empty() => {
-            Err(GenerateError::PrivateSourcesTrustedRunner)
+        None if release.version().at_least(PRIVATE_HANDOFF_HELPER) => {
+            Err(GenerateError::PrivateSources(
+                PrivateSourcesRefusal::HandoffKeys(release.version().clone()),
+            ))
         }
+        Some(_) if !facts.config.trusted_runners.is_empty() => Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::TrustedRunner,
+        )),
         _ => Ok(()),
     }
 }

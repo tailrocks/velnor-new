@@ -13,9 +13,9 @@ use velnor_rust::{
     read_own_anchors,
 };
 
-use crate::GenerateError;
 use crate::delta_cache;
 use crate::job_authority;
+use crate::{GenerateError, PrivateSourcesRefusal};
 
 pub(crate) type RenderedPlan = (WorkflowPlan, BTreeMap<RepoPath, String>, Vec<String>);
 
@@ -45,7 +45,9 @@ fn check_recipient_names(plan: &WorkflowPlan) -> Result<(), GenerateError> {
         .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
         .map(|job| job.name.clone().unwrap_or_else(|| job.id.to_string()));
     match velnor_model::first_duplicate(names) {
-        Some(name) => Err(GenerateError::DuplicateCompilingJobName(name)),
+        Some(name) => Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::DuplicateJobName(name),
+        )),
         None => Ok(()),
     }
 }

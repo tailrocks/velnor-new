@@ -4,7 +4,7 @@
 use std::error::Error;
 
 use serde_json::Value;
-use velnor_gen::{GenerateError, expected_files};
+use velnor_gen::{GenerateError, PrivateSourcesRefusal, expected_files};
 use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
@@ -12,7 +12,7 @@ use crate::facts::TestResult;
 use crate::image_workflow::{edited, image};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::private_repo;
+use crate::private_sources::{SECTION, private_repo};
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
@@ -232,13 +232,13 @@ fn the_hand_off_refuses_a_trusted_runner() -> TestResult {
         *error
             .downcast::<GenerateError>()
             .map_err(|_| "not a generate error")?,
-        GenerateError::PrivateSourcesTrustedRunner
+        GenerateError::PrivateSources(PrivateSourcesRefusal::TrustedRunner)
     );
     Ok(())
 }
 
 #[test]
-fn the_private_sources_job_stages_and_fetches_only_with_a_token_in_hand() -> TestResult {
+fn the_private_sources_job_fetches_only_with_a_token_and_stages_by_selection() -> TestResult {
     let config = format!("{HANDOFF_SECTION}{ASSET}");
     let trees = [
         ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
@@ -247,25 +247,49 @@ fn the_private_sources_job_stages_and_fetches_only_with_a_token_in_hand() -> Tes
     ];
     for tree in &trees {
         let producer = &tree["jobs"][PRODUCER];
-        let mut gated = 0;
+        let (mut fetched, mut staged) = (0, 0);
         for step in steps(producer) {
             let run = step["run"].as_str().unwrap_or_default();
-            let moves = run.contains("sources stage ")
-                || (run.contains("fetch ") && !run.contains("fetch-assets"));
-            if moves {
-                gated += 1;
-                let condition = step["if"].as_str().unwrap_or_default();
+            let condition = step["if"].as_str().unwrap_or_default();
+            if run.contains("sources stage ") {
+                staged += 1;
+                assert!(!condition.contains(".outputs.token"), "{condition}");
+            } else if run.contains("fetch-assets") {
                 assert!(
-                    condition.contains(".outputs.token != ''"),
-                    "{run}: {condition}"
+                    condition.contains(".outputs.token != ''") && condition.contains("cache-hit"),
+                    "{condition}"
                 );
+            } else if run.contains("fetch ") {
+                fetched += 1;
+                assert!(condition.contains(".outputs.token != ''"), "{run}: {condition}");
             }
             if run.contains("sources seal ") {
-                assert!(step["if"].is_null(), "{step}");
+                assert_eq!(condition, "${{ !cancelled() }}");
             }
         }
-        assert!(gated >= 2, "{producer}");
+        assert!(fetched >= 1 && staged >= 1, "{producer}");
+        assert!(producer["name"].is_null(), "{producer}");
     }
+    assert_eq!(trees[0]["jobs"][PRODUCER]["cache-mode"], "write");
+    Ok(())
+}
+
+#[test]
+fn a_table_without_the_keys_is_refused_from_the_hand_off_helper_and_a_mirror_is_refused() -> TestResult {
+    let refused = |config: String| -> Result<GenerateError, Box<dyn Error>> {
+        let repo = private_repo(&["Cargo.toml"], &config, "0.1.125")?;
+        let error = workflow(&repo).err().ok_or("accepted")?;
+        Ok(*error
+            .downcast::<GenerateError>()
+            .map_err(|_| "not a generate error")?)
+    };
+    assert!(matches!(
+        refused(SECTION.to_owned())?,
+        GenerateError::PrivateSources(PrivateSourcesRefusal::HandoffKeys(_))
+    ));
+    let mirror = "[crates_mirror]\nrunner = 'mirror-box'\nregistry = 'sparse+https://crates-mirror.velnor-system.svc.cluster.local/index/'\ncainfo = '/opt/velnor/crates-mirror/ca-bundle.pem'\n";
+    let both = format!("runner = 'mirror-box'\n{HANDOFF_SECTION}{mirror}");
+    assert_eq!(refused(both)?, GenerateError::PrivateSources(PrivateSourcesRefusal::CratesMirror));
     Ok(())
 }
 

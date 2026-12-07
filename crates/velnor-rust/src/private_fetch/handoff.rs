@@ -57,7 +57,6 @@ pub(crate) fn insert_producer(facts: &RepoFacts, jobs: &mut Vec<Job>) {
     steps.extend(private_repo.then(|| step(StepKind::RepositoryPrivacy)));
     steps.extend(restores);
     let producer = Job {
-        name: Some("Private sources".to_owned()),
         needs: vec![PLAN_JOB],
         runs_on: facts.config.fork_runner.clone(),
         permissions: Permissions(BTreeMap::from([

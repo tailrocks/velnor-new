@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
+    CacheKey, HandoffStep, Job, PlanFrom, PrRun, PrivateProducer, Step, StepKind, When,
+    WorkflowPlan,
 };
 
 use super::producer::{Candidate, Name, any_selected, steps as producer_steps, timeout_minutes};
+use super::recipients::escape;
 use crate::event_gate::event_gate;
-use crate::gate::{ACTIVE_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts};
+use crate::gate::{
+    ACTIVE_EVENT, RELATED_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts,
+};
 use crate::rules::{RenderedJob, RenderedStep};
 
 pub(crate) fn candidates(producer: &PrivateProducer, plan: &WorkflowPlan) -> Vec<Candidate> {
@@ -15,7 +19,7 @@ pub(crate) fn candidates(producer: &PrivateProducer, plan: &WorkflowPlan) -> Vec
         .recipients
         .iter()
         .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
-        .map(|job| candidate(job, producer))
+        .map(|job| candidate(job, producer, plan))
         .collect()
 }
 
@@ -54,7 +58,6 @@ pub(crate) fn shaped(mut rendered: RenderedJob, job: &Job, plan: &WorkflowPlan) 
         return rendered;
     };
     let candidates = candidates(producer, plan);
-    rendered.name = Some("Private sources".to_owned());
     rendered.condition = Some(job_condition(&candidates));
     rendered
         .environment
@@ -63,10 +66,13 @@ pub(crate) fn shaped(mut rendered: RenderedJob, job: &Job, plan: &WorkflowPlan) 
     rendered.fork_runner = None;
     rendered.trusted_runner = None;
     rendered.timeout_minutes = timeout_minutes(&candidates);
+    if !producer.assets.is_empty() {
+        rendered.cache_mode = Some("write".to_owned());
+    }
     rendered
 }
 
-fn candidate(job: &Job, producer: &PrivateProducer) -> Candidate {
+fn candidate(job: &Job, producer: &PrivateProducer, plan: &WorkflowPlan) -> Candidate {
     let fetch = job.steps.iter().find_map(|step| match &step.kind {
         StepKind::PrivateFetch {
             manifests,
@@ -92,7 +98,7 @@ fn candidate(job: &Job, producer: &PrivateProducer) -> Candidate {
     Candidate {
         key: job.id.to_string(),
         name: name(job),
-        timeout_minutes: job.timeout_minutes,
+        timeout_minutes: queue_budget(job, plan, 0),
         selected: selected(job),
         fetches: fetch.unwrap_or_default(),
         cached,
@@ -101,10 +107,14 @@ fn candidate(job: &Job, producer: &PrivateProducer) -> Candidate {
 }
 
 fn name(job: &Job) -> Name {
-    match crate::selection_name::title(job) {
-        Some(expression) => Name::Expression(bare(&expression)),
-        None => Name::Plain(job.name.clone().unwrap_or_else(|| job.id.to_string())),
+    let plain = job.name.clone().unwrap_or_else(|| job.id.to_string());
+    if job.name.is_some() && job.pr == PrRun::Related {
+        let quoted = escape(&plain).replace('\'', "''");
+        return Name::Expression(format!(
+            "{RELATED_EVENT} && '{quoted}' || '{quoted} (ignored event)'"
+        ));
     }
+    Name::Plain(plain)
 }
 
 fn bare(expression: &str) -> String {
@@ -112,6 +122,18 @@ fn bare(expression: &str) -> String {
         .trim_start_matches("${{ ")
         .trim_end_matches(" }}")
         .to_owned()
+}
+
+fn queue_budget(job: &Job, plan: &WorkflowPlan, depth: usize) -> u16 {
+    let waited = job
+        .needs
+        .iter()
+        .filter_map(|id| plan.jobs.iter().find(|other| &other.id == id))
+        .filter(|_| depth < plan.jobs.len())
+        .map(|other| queue_budget(other, plan, depth + 1))
+        .max()
+        .unwrap_or(0);
+    job.timeout_minutes.saturating_add(waited)
 }
 
 fn selected(job: &Job) -> Vec<String> {

@@ -83,9 +83,7 @@ pub enum GenerateError {
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
     PrivateSourcesHelperTooOld(HelperVersion),
-    PrivateSourcesHandoffKeys(HelperVersion),
-    PrivateSourcesTrustedRunner,
-    DuplicateCompilingJobName(String),
+    PrivateSources(PrivateSourcesRefusal),
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -107,19 +105,32 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
     )
 }
 
-fn fmt_handoff(f: &mut fmt::Formatter<'_>, error: &GenerateError) -> fmt::Result {
-    match error {
-        GenerateError::PrivateSourcesHandoffKeys(version) => write!(
-            f,
-            "velnor-ci {version} seals the private sources of each job, so [private_sources] needs `environment` and `signing_public_key`"
-        ),
-        GenerateError::DuplicateCompilingJobName(name) => write!(
-            f,
-            "two jobs that compile private sources can be named `{name}` in one run: the sealed hand-off finds each job by its name, so give them different names"
-        ),
-        _ => f.write_str(
-            "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
-        ),
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrivateSourcesRefusal {
+    HandoffKeys(HelperVersion),
+    TrustedRunner,
+    CratesMirror,
+    DuplicateJobName(String),
+}
+
+impl fmt::Display for PrivateSourcesRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HandoffKeys(version) => write!(
+                f,
+                "velnor-ci {version} seals the private sources of each job, so [private_sources] needs `environment` and `signing_public_key`"
+            ),
+            Self::DuplicateJobName(name) => write!(
+                f,
+                "two jobs that compile private sources can be named `{name}` in one run: the sealed hand-off finds each job by its name, so give them different names"
+            ),
+            Self::CratesMirror => f.write_str(
+                "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",
+            ),
+            Self::TrustedRunner => f.write_str(
+                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
+            ),
+        }
     }
 }
 
@@ -216,9 +227,7 @@ impl fmt::Display for GenerateError {
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
-            Self::PrivateSourcesHandoffKeys(_)
-            | Self::PrivateSourcesTrustedRunner
-            | Self::DuplicateCompilingJobName(_) => fmt_handoff(f, self),
+            Self::PrivateSources(refusal) => refusal.fmt(f),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

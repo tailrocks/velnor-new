@@ -26,7 +26,7 @@ pub use crate::release::{release_ruleset, release_ruleset_drift};
 pub use advice::{NO_FULL_RUN_NOTE, SPARSE_SUGGESTION_BYTES, notes, sparse_note, suggest_groups};
 pub use drifts::{Drift, drift};
 pub use entry::{build_commit, expected_files, generated_files, generated_with_notes};
-pub use error::{ExternalWorkflowError, GenerateError};
+pub use error::{ExternalWorkflowError, GenerateError, PrivateSourcesRefusal};
 pub use external::external_skips;
 pub use helper_gate::require_compatible;
 pub use homebrew::TAP_HELPER;
