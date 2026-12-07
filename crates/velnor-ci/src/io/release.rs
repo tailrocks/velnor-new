@@ -289,6 +289,12 @@ fn entry(shown: &Path, real: &Path, with_text: bool) -> Result<Option<CargoPathE
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
+    let directory = fs::canonicalize(&args.dir).map_err(|error| {
+        CiError::new(format!(
+            "cannot resolve release directory {}: {error}",
+            args.dir.display()
+        ))
+    })?;
     let mut files = BTreeMap::new();
     let read: &[&str] = if args.no_files { &[] } else { &[SUMS] };
     for name in args
@@ -298,7 +304,7 @@ pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
         .map(PlainName::as_str)
         .chain(read.iter().copied())
     {
-        let path = args.dir.join(name);
+        let path = directory.join(name);
         match fs::read(&path) {
             Ok(bytes) => {
                 files.insert(name.to_owned(), bytes);

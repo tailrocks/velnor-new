@@ -129,7 +129,21 @@ fn a_missing_job_log_fails_the_collection_and_names_the_job() {
 #[test]
 fn repository_must_be_owner_slash_name() {
     assert!(Repo::parse("tailrocks/velnor-new").is_ok());
-    for bad in ["velnor-new", "/x", "x/", "a/b/c", ""] {
+    for bad in [
+        "velnor-new",
+        "/x",
+        "x/",
+        "a/b/c",
+        "",
+        "owner/repo?x",
+        "owner/repo#x",
+        "owner/repo\n",
+        "owner name/repo",
+        "-owner/repo",
+        "owner-/repo",
+        "owner/.repo",
+        "owner/repo..name",
+    ] {
         assert!(Repo::parse(bad).is_err(), "{bad}");
     }
 }

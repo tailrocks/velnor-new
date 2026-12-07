@@ -350,3 +350,33 @@ fn app(text: &str) -> Result<PlainName, CiError> {
 fn file_name(text: &str) -> Result<PlainName, CiError> {
     PlainName::new("file", text)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::file_name;
+    use crate::cli::Cli;
+    use clap::Parser;
+
+    #[test]
+    fn release_file_names_reject_paths_and_control_characters() {
+        assert!(file_name("archive.tar.gz").is_ok());
+        for name in ["dir/file", "..", "../file", "file\0name", "file\nname"] {
+            assert!(file_name(name).is_err(), "accepted {name:?}");
+        }
+    }
+
+    #[test]
+    fn release_publish_accepts_an_absolute_directory() {
+        assert!(Cli::try_parse_from([
+            "velnor-ci",
+            "release",
+            "publish",
+            "--repo=owner/repo",
+            "--tag=v1.2.3",
+            "--app=release-app",
+            "--dir=/tmp/release",
+            "file.tar.gz",
+        ])
+        .is_ok());
+    }
+}
