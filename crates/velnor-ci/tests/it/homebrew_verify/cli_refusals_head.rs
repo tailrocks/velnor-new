@@ -44,4 +44,3 @@ fn cli_a_symlinked_config_blob_is_refused() {
     );
     harness.nothing_written();
 }
-
