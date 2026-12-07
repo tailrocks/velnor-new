@@ -336,6 +336,8 @@ macro_rules! public_tests {
 
 public_tests! {
     rust_runner_retired_connection_renews_its_bearer => renewal::run,
+    rust_runner_shutdown_close_mints_an_identity_admin => renewal::shutdown_renews_with_identity_mint,
+    rust_runner_retired_failed_closes_back_off => retire::failed_retired_closes_back_off,
     rust_runner_restart_closes_a_session_whose_bearer_expired => renewal::serving_close,
     rust_runner_detach_of_a_replaced_connection_does_not_wait_for_the_held_replacement
         => claimant::held_replacement,

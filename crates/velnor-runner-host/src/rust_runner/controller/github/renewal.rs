@@ -39,7 +39,7 @@ pub(in crate::rust_runner::controller) fn renew_admin(
     deadline: Option<Instant>,
 ) -> Result<Admin, ListenFault> {
     let (_, connection) = match renewal {
-        Renewal::Visible => open_binding_admin(pat, binding)?,
+        Renewal::Visible => open_binding_admin(pat, binding, deadline)?,
         Renewal::Identity => open_removed_binding_admin(pat, binding, deadline)?,
     };
     Ok(admin_of(&connection))

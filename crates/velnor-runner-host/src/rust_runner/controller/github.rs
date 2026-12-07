@@ -86,7 +86,7 @@ pub(super) fn open_scale_set(
     binding: &RepositoryConnection,
     state: &Path,
 ) -> Result<(Admin, i64), ListenFault> {
-    let (mut transport, connection) = open_binding_admin(pat, binding)?;
+    let (mut transport, connection) = open_binding_admin(pat, binding, None)?;
     let admin = Admin {
         token: Zeroizing::new(connection.expose_token().to_owned()),
         base: connection.expose_url().to_owned(),

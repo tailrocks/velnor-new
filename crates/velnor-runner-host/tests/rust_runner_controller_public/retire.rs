@@ -283,3 +283,38 @@ pub(super) fn stop_holds_a_first_attempt_404(test: &str) -> TestResult<()> {
     );
     Ok(())
 }
+
+pub(super) fn failed_retired_closes_back_off(test: &str) -> TestResult<()> {
+    let (mut world, _) = retiring_alone(
+        test,
+        "R11",
+        &json!({"session.delete": {"statuses": [500, 500, 500], "repeat_last": true}}),
+    )?;
+    world.wait_for_event("three failed closes", 35, |events| {
+        events
+            .iter()
+            .filter(|event| event.label == "session.delete.begin" && event.field("set") == "7")
+            .count()
+            >= 3
+    });
+    let begins: Vec<u64> = world
+        .events()
+        .iter()
+        .filter(|event| event.label == "session.delete.begin" && event.field("set") == "7")
+        .map(|event| event.ms)
+        .collect();
+    let gaps: Vec<u64> = begins.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let scheduled: Vec<u64> = gaps.into_iter().filter(|gap| *gap >= 4_000).collect();
+    assert!(
+        scheduled.len() >= 2,
+        "scheduled retries were too early: {begins:?}"
+    );
+    assert!(
+        scheduled[1] >= 8_000,
+        "second retry did not back off: {begins:?}"
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Stopped)");
+    assert!(world.census_tally("lab").is_none());
+    Ok(())
+}
