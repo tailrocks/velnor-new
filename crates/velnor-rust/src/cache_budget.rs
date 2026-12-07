@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_cache_rules::DEFAULT_CACHE_BUDGET_BYTES;
-use velnor_model::{PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, SHARED_SOURCES_OWNER};
+use velnor_model::{
+    DIRECT_SOURCES_OWNER, PRIVATE_SOURCES_TAG, PRIVATE_TARGET_TAG, SHARED_SOURCES_OWNER,
+};
 
 pub type CacheId = u64;
 pub type Timestamp = i64;
@@ -198,10 +200,14 @@ fn retired_sources(key: &str) -> bool {
             .and_then(|group| group.strip_prefix('-'))
             .unwrap_or(group);
         family == CacheFamily::Sources
-            && !group
-                .strip_suffix(SHARED_SOURCES_OWNER)
-                .and_then(|platform| platform.strip_suffix('-'))
-                .is_some_and(host)
+            && ![SHARED_SOURCES_OWNER, DIRECT_SOURCES_OWNER]
+                .iter()
+                .any(|owner| {
+                    group
+                        .strip_suffix(owner)
+                        .and_then(|platform| platform.strip_suffix('-'))
+                        .is_some_and(host)
+                })
     })
 }
 
