@@ -50,7 +50,6 @@ impl Repo {
                     && name.bytes().all(|byte| {
                         byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
                     })
-                    && !name.starts_with('.')
                     && !name.ends_with('.')
                     && !name.contains("..") =>
             {
@@ -63,6 +62,19 @@ impl Repo {
                 "repository must be owner/name, got `{text}`"
             ))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Repo;
+
+    #[test]
+    fn repository_names_allow_leading_dots_except_dot_segments() {
+        assert!(Repo::parse("owner/.github").is_ok());
+        assert!(Repo::parse("owner/.github-private").is_ok());
+        assert!(Repo::parse("owner/.").is_err());
+        assert!(Repo::parse("owner/..").is_err());
     }
 }
 

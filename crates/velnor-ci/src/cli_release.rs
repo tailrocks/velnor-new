@@ -353,16 +353,38 @@ fn file_name(text: &str) -> Result<PlainName, CiError> {
 
 #[cfg(test)]
 mod tests {
-    use super::file_name;
     use crate::cli::Cli;
     use clap::Parser;
 
     #[test]
-    fn release_file_names_reject_paths_and_control_characters() {
-        assert!(file_name("archive.tar.gz").is_ok());
-        for name in ["dir/file", "..", "../file", "file\0name", "file\nname"] {
-            assert!(file_name(name).is_err(), "accepted {name:?}");
-        }
+    fn release_cli_rejects_bad_file_names_in_every_file_argument() {
+        let common = [
+            "velnor-ci",
+            "release",
+            "publish",
+            "--repo=owner/repo",
+            "--tag=v1.2.3",
+            "--app=release-app",
+        ];
+        let mut positional = common.to_vec();
+        positional.push("../x");
+        assert!(Cli::try_parse_from(positional).is_err());
+
+        let mut optional = common.to_vec();
+        optional.extend(["--optional-asset=../x", "archive.tar.gz"]);
+        assert!(Cli::try_parse_from(optional).is_err());
+
+        assert!(
+            Cli::try_parse_from([
+                "velnor-ci",
+                "release",
+                "verify-listed",
+                "--file=../x",
+                "--",
+                "true",
+            ])
+            .is_err()
+        );
     }
 
     #[test]

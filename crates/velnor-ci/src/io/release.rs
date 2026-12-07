@@ -289,6 +289,26 @@ fn entry(shown: &Path, real: &Path, with_text: bool) -> Result<Option<CargoPathE
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
+    let files = publish_files(args)?;
+    let request = Request {
+        tag: args.tag.clone(),
+        app: args.app.clone(),
+        names: args.files.clone(),
+        optional: args.optional_assets.clone(),
+        files,
+        assetless: args.no_files,
+    };
+    publish(
+        &HttpGitHub::new(super::api_url(), token, DEFAULT_TIMEOUT),
+        &repo,
+        &request,
+    )
+}
+
+fn publish_files(args: &PublishArgs) -> Result<BTreeMap<String, Vec<u8>>, CiError> {
+    if args.no_files {
+        return Ok(BTreeMap::new());
+    }
     let directory = fs::canonicalize(&args.dir).map_err(|error| {
         CiError::new(format!(
             "cannot resolve release directory {}: {error}",
@@ -296,13 +316,12 @@ pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
         ))
     })?;
     let mut files = BTreeMap::new();
-    let read: &[&str] = if args.no_files { &[] } else { &[SUMS] };
     for name in args
         .files
         .iter()
         .chain(&args.optional_assets)
         .map(PlainName::as_str)
-        .chain(read.iter().copied())
+        .chain([SUMS])
     {
         let path = directory.join(name);
         match fs::read(&path) {
@@ -318,19 +337,7 @@ pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
             }
         }
     }
-    let request = Request {
-        tag: args.tag.clone(),
-        app: args.app.clone(),
-        names: args.files.clone(),
-        optional: args.optional_assets.clone(),
-        files,
-        assetless: args.no_files,
-    };
-    publish(
-        &HttpGitHub::new(super::api_url(), token, DEFAULT_TIMEOUT),
-        &repo,
-        &request,
-    )
+    Ok(files)
 }
 
 pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiError> {
@@ -363,5 +370,33 @@ pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiErr
         Err(CiError::new(format!(
             "{program} failed for {name}: {status}"
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::publish_files;
+    use crate::cli::{Cli, Command, ReleaseCommand};
+    use clap::Parser;
+
+    #[test]
+    fn assetless_publish_does_not_resolve_its_directory() {
+        let parsed = Cli::try_parse_from([
+            "velnor-ci",
+            "release",
+            "publish",
+            "--repo=owner/repo",
+            "--tag=v1.2.3",
+            "--app=release-app",
+            "--dir=missing-release-directory-for-no-files",
+            "--no-files",
+        ]);
+        let Ok(Cli {
+            command: Command::Release(ReleaseCommand::Publish(args)),
+        }) = parsed
+        else {
+            panic!("valid assetless publish arguments were refused");
+        };
+        assert!(publish_files(&args).is_ok());
     }
 }
