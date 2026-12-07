@@ -31,6 +31,7 @@ const SIGNATURE_LENGTH: u64 = 64;
 const MAX_INDEX_BYTES: u64 = 256 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 2;
 const EOCD_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
+const CENTRAL_FILE_HEADER_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
 const ZIP64_LOCATOR_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x06, 0x07];
 const EOCD_LENGTH: usize = 22;
 const MAX_EOCD_SEARCH: usize = EOCD_LENGTH + u16::MAX as usize;
@@ -204,18 +205,26 @@ fn check_archive_directory(archive: &mut File) -> Result<(), CiError> {
         ));
     }
     let search_start = tail.len().saturating_sub(MAX_EOCD_SEARCH);
-    let eocd = (search_start..=tail.len().saturating_sub(EOCD_LENGTH))
-        .rev()
-        .find(|&position| {
+    let candidates: Vec<usize> = (search_start..=tail.len().saturating_sub(EOCD_LENGTH))
+        .filter(|&position| {
             tail.get(position..position + 4) == Some(EOCD_SIGNATURE.as_slice())
                 && u16::from_le_bytes([tail[position + 20], tail[position + 21]]) as usize
                     + position
                     + EOCD_LENGTH
                     == tail.len()
         })
-        .ok_or_else(|| {
-            CiError::new("the sealed copy has no valid end-of-central-directory record")
-        })?;
+        .collect();
+    let [eocd] = candidates.as_slice() else {
+        return Err(CiError::new(
+            "the sealed copy has no unique end-of-central-directory record",
+        ));
+    };
+    let eocd = *eocd;
+    if u16::from_le_bytes([tail[eocd + 20], tail[eocd + 21]]) != 0 {
+        return Err(CiError::new(
+            "the sealed copy zip has a non-empty end-of-central-directory comment",
+        ));
+    }
 
     let locator_start = eocd.saturating_sub(ZIP64_LOCATOR_LENGTH);
     if eocd >= ZIP64_LOCATOR_LENGTH
@@ -257,6 +266,18 @@ fn check_archive_directory(archive: &mut File) -> Result<(), CiError> {
     if directory_end > eocd_position {
         return Err(CiError::new(
             "the sealed copy zip directory extends past the end-of-central-directory record",
+        ));
+    }
+    archive
+        .seek(SeekFrom::Start(u64::from(directory_offset)))
+        .map_err(|e| CiError::new(format!("cannot inspect the sealed copy zip: {e}")))?;
+    let mut directory_signature = [0; 4];
+    if directory_size < CENTRAL_FILE_HEADER_SIGNATURE.len() as u32
+        || archive.read_exact(&mut directory_signature).is_err()
+        || directory_signature != CENTRAL_FILE_HEADER_SIGNATURE
+    {
+        return Err(CiError::new(
+            "the sealed copy zip directory does not start with a central-file header",
         ));
     }
     Ok(())

@@ -25,7 +25,11 @@ fn refused(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
     f.world.server.put_artifact("velnor-sources-test-a-1", zip);
     let output = f.open_a()?;
     assert!(!output.status.success(), "{output:?}");
-    assert!(stderr(&output).contains(wanted), "{}", stderr(&output));
+    let message = stderr(&output);
+    assert!(
+        message.lines().any(|line| line == format!("velnor-ci: {wanted}")),
+        "{message}"
+    );
     assert_untouched(&f.a);
     Ok(())
 }
@@ -35,7 +39,12 @@ fn refused_before_signature(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResu
     let output = f.open_a()?;
     let message = stderr(&output);
     assert!(!output.status.success(), "{output:?}");
-    assert!(message.contains(wanted), "{message}");
+    assert!(
+        message
+            .lines()
+            .any(|line| line == format!("velnor-ci: {wanted}")),
+        "{message}"
+    );
     assert!(
         !message.contains("signature does not verify"),
         "{message}"
@@ -304,6 +313,41 @@ fn handoff_a_zip_directory_past_the_eocd_is_refused_before_the_signature_is_chec
         &f,
         zip,
         "the sealed copy zip directory extends past the end-of-central-directory record",
+    )
+}
+
+#[test]
+fn handoff_a_forged_eocd_in_the_zip_comment_is_refused_before_signature_verification()
+-> TestResult {
+    let f = fixture("handoff-forged-eocd-comment")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    let actual_eocd = eocd_position(&zip);
+    let forged = [
+        0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    zip[actual_eocd + 20..actual_eocd + 22]
+        .copy_from_slice(&(forged.len() as u16).to_le_bytes());
+    zip.extend_from_slice(&forged);
+    refused_before_signature(
+        &f,
+        zip,
+        "the sealed copy has no unique end-of-central-directory record",
+    )
+}
+
+#[test]
+fn handoff_a_zip_directory_offset_without_a_central_file_header_is_refused_before_signature_verification()
+-> TestResult {
+    let f = fixture("handoff-zip-directory-offset")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    let eocd = eocd_position(&zip);
+    zip[eocd + 16..eocd + 20].copy_from_slice(&0_u32.to_le_bytes());
+    refused_before_signature(
+        &f,
+        zip,
+        "the sealed copy zip directory does not start with a central-file header",
     )
 }
 
