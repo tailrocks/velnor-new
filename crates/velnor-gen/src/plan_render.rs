@@ -4,15 +4,18 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CacheKey, HelperRelease, RepoFacts, RepoPath, RepoView, RunnerLabel, StepKind, WorkflowPlan,
+    CacheKey, HelperRelease, RepoFacts, RepoPath, RepoView, Route, Routing, RunnerLabel, StepKind,
+    WORKFLOW_PATH, WorkflowPlan,
 };
 use velnor_render::{MAX_WORKFLOW_BYTES, MiseBinary, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
     attach_ansible, check_required_check, check_reuse, finish_present, plan, plan_without_deltas,
+    read_own_anchors,
 };
 
 use crate::GenerateError;
 use crate::delta_cache;
+use crate::job_authority;
 
 pub(crate) type RenderedPlan = (WorkflowPlan, BTreeMap<RepoPath, String>, Vec<String>);
 
@@ -93,6 +96,27 @@ fn has_deltas(plan: &WorkflowPlan) -> bool {
     })
 }
 
+pub(crate) fn routed(
+    view: &RepoView,
+    facts: &RepoFacts,
+    plan: &mut WorkflowPlan,
+    files: &mut BTreeMap<RepoPath, String>,
+    mise: Option<&MiseBinary>,
+) -> Result<Vec<RepoPath>, GenerateError> {
+    let listed =
+        job_authority::routed_workflows(view, facts).map_err(GenerateError::JobAuthority)?;
+    let Some(text) = files.get(&WORKFLOW_PATH) else {
+        return Ok(listed);
+    };
+    let routing = job_authority::routing(&listed, &WORKFLOW_PATH, text);
+    if routing != Routing::Unchanged {
+        read_own_anchors(facts, &mut plan.jobs, |job| routing.route(job.as_str()));
+        plan.routing = routing;
+        files.extend(render_with_mise(plan, mise).map_err(GenerateError::Rules)?);
+    }
+    Ok(listed)
+}
+
 pub(crate) fn cleanup_runner(
     plan: &WorkflowPlan,
     helper: &HelperRelease,
@@ -111,7 +135,12 @@ pub(crate) fn cleanup_runner(
         plan.jobs
             .iter()
             .find(|job| job.id.as_str() == "rust-trim")
-            .map(|job| job.runs_on.clone())
+            .map(|job| match plan.routing.route(job.id.as_str()) {
+                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+                    plan.fork_runner.clone()
+                }
+                _ => job.runs_on.clone(),
+            })
     });
     match runner {
         Some(runner) if gated && never_admits_workflow_run(&runner) => {

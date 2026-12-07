@@ -8,7 +8,7 @@ use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
 use crate::release_fixture::{
-    APP, Root, TOOLS, TWO_BINARIES, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, jobs, render, steps,
+    APP, Root, TOOLS, TWO_BINARIES, ZIGBUILD_REQUESTS, executed, CONFIG_STEP, EMPTY_STEP, FOLDER_STEP, INSTALL_STEP, LOCK_STEP, jobs, render, steps,
     two_binaries, two_roots, uses,
 };
 use crate::yaml_tree::Node;
@@ -169,6 +169,7 @@ fn release_yml_build_packs_the_named_bin_and_uploads_exactly_that_file() -> Test
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-arm64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
             FOLDER_STEP,
+            EMPTY_STEP,
             CONFIG_STEP,
             LOCK_STEP,
             INSTALL_STEP,
@@ -207,6 +208,7 @@ fn release_yml_builds_a_root_package_from_its_own_manifest_and_target_directory(
             "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64\" >> \"$GITHUB_ENV\"",
             "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
             FOLDER_STEP,
+            EMPTY_STEP,
             CONFIG_STEP,
             LOCK_STEP,
             INSTALL_STEP,

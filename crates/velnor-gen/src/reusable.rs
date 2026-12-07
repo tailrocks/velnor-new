@@ -4,25 +4,27 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, RepoPath, RepoView, RunnerLabel, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
+    HelperRelease, RepoPath, RepoView, Routing, RunnerLabel, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
 };
 use velnor_render::render_reusable;
 use velnor_workflows::{WorkflowsError, WorkflowsPlan};
 
 use crate::GenerateError;
+use crate::job_authority;
 
 pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
     cleanup_runner: Option<&RunnerLabel>,
+    listed: &[RepoPath],
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
     let Some(bytes) = view.files.get(&WORKFLOWS_CONFIG_PATH) else {
         return Ok(BTreeMap::new());
     };
     let text = std::str::from_utf8(bytes)
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
-    let plan = WorkflowsPlan::read_for(text, crate::release::release_runners(helper))
+    let mut plan = WorkflowsPlan::read_for(text, crate::release::release_runners(helper))
         .map_err(GenerateError::Workflows)?;
     let runners: Vec<&str> = rust_ci
         .jobs
@@ -37,15 +39,23 @@ pub(crate) fn reusable_workflows(
         .collect();
     plan.reserve_against(&runners, &trusted)
         .map_err(GenerateError::Workflows)?;
-    let files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+    let mut files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+    let mut routed = false;
+    for (workflow, (path, text)) in plan.workflows.iter_mut().zip(&files) {
+        workflow.routing = job_authority::routing(listed, &repo_path(path)?, text);
+        routed |= workflow.routing != Routing::Unchanged;
+    }
+    if routed {
+        files = render_reusable(&plan, helper).map_err(GenerateError::Rules)?;
+    }
     let files = files
         .into_iter()
-        .map(|(path, text)| {
-            let path = RepoPath::new(path.as_str()).map_err(|error| {
-                GenerateError::Workflows(WorkflowsError::invalid(error.to_string()))
-            })?;
-            Ok((path, text))
-        })
+        .map(|(path, text)| Ok((repo_path(&path)?, text)))
         .collect::<Result<BTreeMap<_, _>, GenerateError>>()?;
     Ok(files)
+}
+
+fn repo_path(path: &str) -> Result<RepoPath, GenerateError> {
+    RepoPath::new(path)
+        .map_err(|error| GenerateError::Workflows(WorkflowsError::invalid(error.to_string())))
 }

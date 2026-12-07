@@ -16,6 +16,7 @@ pub(super) struct InputRule {
     pub(super) globs: Vec<String>,
     pub(super) packages: Vec<String>,
     pub(super) complete: bool,
+    pub(super) walks: Vec<String>,
 }
 
 impl InputRule {
@@ -86,6 +87,10 @@ pub(super) fn parse(text: &str) -> Result<Config, CiError> {
                     .get("complete")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                walks: strings(rule.get("walks"))
+                    .into_iter()
+                    .map(|base| if base == "." { String::new() } else { base })
+                    .collect(),
             });
         }
     }

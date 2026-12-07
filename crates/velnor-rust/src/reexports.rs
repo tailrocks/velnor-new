@@ -57,6 +57,7 @@ pub use crate::owners::{Owner, Owners, add_reads};
 pub use crate::plan::complete_profile;
 pub use crate::plan::{plan, plan_without_deltas};
 pub use crate::plan_check::check_required_check;
+pub use crate::plan_tools::read_own_anchors;
 pub use crate::plan_tools::{TOOLS_VERIFY_HELPER, tools_verified, unverified_tools_note};
 pub use crate::policy::{DENY_OFF_NOTE, PolicyRuns, deny_off_note, policy_runs, policy_unread};
 pub use crate::private_sources::{base_cache_note, cacheable_config, cacheable_private_lock};
