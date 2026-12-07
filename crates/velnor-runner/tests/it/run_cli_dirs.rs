@@ -73,7 +73,9 @@ async fn run_cli_gives_the_job_directories_their_owner_bits_whatever_the_umask()
             .collect();
         paths.push(run_temp);
         let modes: Result<Vec<u32>> = paths.iter().map(|path| mode_of(path)).collect();
-        Ok(modes.ok().filter(|modes| modes[..] == [0o755, 0o755, 0o700, 0o700, 0o700]))
+        Ok(modes
+            .ok()
+            .filter(|modes| modes[..] == [0o755, 0o755, 0o700, 0o700, 0o700]))
     })
     .await;
     signal_and_wait(started, Signal::TERM).await?;

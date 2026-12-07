@@ -115,8 +115,7 @@ async fn shutdown_cleanup_preserves_another_runs_temp_directory() -> Result<()> 
             if reached == Stage::Prepared {
                 std::fs::create_dir_all(&hook_sibling)
                     .expect("create the other run's temp directory");
-                std::fs::write(&hook_marker, b"active")
-                    .expect("write the other run's job file");
+                std::fs::write(&hook_marker, b"active").expect("write the other run's job file");
                 hook_shutdown.cancel();
             }
         }));
@@ -153,7 +152,11 @@ async fn lifecycle_rejects_a_symlinked_temp_parent_without_touching_its_target()
         outcome,
         Err(LifecycleError::WorkDir { ref path, .. }) if path == &temp_root
     ));
-    assert!(std::fs::symlink_metadata(&temp_root)?.file_type().is_symlink());
+    assert!(
+        std::fs::symlink_metadata(&temp_root)?
+            .file_type()
+            .is_symlink()
+    );
     assert_eq!(std::fs::read(&marker)?, b"outside");
     assert_eq!(std::fs::read_dir(&outside)?.count(), 1);
     Ok(())

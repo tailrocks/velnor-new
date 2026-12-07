@@ -185,10 +185,7 @@ async fn lifecycle_clears_a_tool_cache_inside_a_cleared_directory_with_it() -> R
         assert!(!cache.exists(), "{inside}");
     }
     let (_scratch, cache) = tool_cache_job(|scratch| scratch.work_dir().join("temp/tools")).await?;
-    assert_eq!(
-        std::fs::read_to_string(cache.join("marker"))?,
-        "kept\n"
-    );
+    assert_eq!(std::fs::read_to_string(cache.join("marker"))?, "kept\n");
     Ok(())
 }
 

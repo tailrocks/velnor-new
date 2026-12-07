@@ -120,10 +120,7 @@ impl WorkDirs {
             .await
             .map_err(|source| work_dir_error(&self.run.temp, source))?;
         self.temp_created = true;
-        tokio::fs::set_permissions(
-            &self.run.temp,
-            Permissions::from_mode(PRIVATE_DIR_MODE),
-        )
+        tokio::fs::set_permissions(&self.run.temp, Permissions::from_mode(PRIVATE_DIR_MODE))
             .await
             .map_err(|source| work_dir_error(&self.run.temp, source))?;
         if options.shutdown.is_cancelled() {
