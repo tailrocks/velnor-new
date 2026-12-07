@@ -295,8 +295,10 @@ pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiErr
         .command
         .split_first()
         .ok_or_else(|| CiError::new("name a command to run"))?;
-    let status = std::process::Command::new(program)
-        .args(rest)
+    let mut command = std::process::Command::new(program);
+    command.args(rest);
+    crate::cargo_run::leave_cargo_run(&mut command);
+    let status = command
         .status()
         .map_err(|error| CiError::new(format!("cannot run {program}: {error}")))?;
     if status.success() {
