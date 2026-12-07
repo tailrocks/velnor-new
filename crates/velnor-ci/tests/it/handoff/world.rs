@@ -153,6 +153,9 @@ impl World {
 
     pub(crate) fn keygen(&self, job: &Job) -> Result<[u8; 32], Box<dyn Error>> {
         let file = job.dir.join("github-output");
+        if file.exists() {
+            fs::remove_file(&file)?;
+        }
         let output = run(self
             .base(job)
             .env("GITHUB_OUTPUT", &file)
