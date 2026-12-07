@@ -16,8 +16,8 @@ impl<'a> Access<'a> {
         }
     }
 
-    pub(super) fn guarded(self) -> bool {
-        !matches!(self, Self::Offline)
+    pub(super) fn selects_compiler(self) -> bool {
+        !matches!(self, Self::Anonymous)
     }
 
     pub(super) fn hint(self) -> &'static str {

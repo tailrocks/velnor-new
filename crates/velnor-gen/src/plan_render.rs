@@ -31,7 +31,35 @@ fn prepared(
     delta_cache::validate_staging(view, &plan)?;
     check_required_check(facts, &plan)?;
     check_reuse(facts, &plan).map_err(GenerateError::Detect)?;
+    check_recipient_names(&plan)?;
     Ok(plan)
+}
+
+fn check_recipient_names(plan: &WorkflowPlan) -> Result<(), GenerateError> {
+    let Some(producer) = plan.jobs.iter().find_map(|job| job.producer.as_ref()) else {
+        return Ok(());
+    };
+    let names = producer
+        .recipients
+        .iter()
+        .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
+        .map(|job| job.name.clone().unwrap_or_else(|| job.id.to_string()));
+    match first_duplicate(names) {
+        Some(name) => Err(GenerateError::DuplicateCompilingJobName(name)),
+        None => Ok(()),
+    }
+}
+
+fn first_duplicate(names: impl Iterator<Item = String>) -> Option<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for name in names {
+        let folded = name.to_lowercase();
+        if seen.contains(&folded) {
+            return Some(name);
+        }
+        seen.push(folded);
+    }
+    None
 }
 
 pub(crate) fn plan_and_render(
@@ -127,4 +155,26 @@ pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<RunnerLabel> {
             }
             _ => job.runs_on.clone(),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_duplicate;
+
+    #[test]
+    fn two_jobs_whose_names_can_be_equal_are_found_without_regard_to_case() {
+        let names = |list: &[&str]| {
+            list.iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            first_duplicate(names(&["Rust test", "Lint", "rust TEST"]).into_iter()),
+            Some("rust TEST".to_owned())
+        );
+        assert_eq!(
+            first_duplicate(names(&["Rust test", "Lint"]).into_iter()),
+            None
+        );
+    }
 }

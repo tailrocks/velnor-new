@@ -130,11 +130,12 @@ fn byte_identical_without_a_job_authority_file() -> TestResult {
     let ci = jobs_of(&files, CI)?;
     assert!(ci.contains_key("rust-trim"));
     for (id, job) in &ci {
-        assert_eq!(
-            job["runs-on"].as_str(),
-            Some(old_fence(MAC).as_str()),
-            "{id}"
-        );
+        let want = if id == "private-sources" {
+            HOSTED.to_owned()
+        } else {
+            old_fence(MAC)
+        };
+        assert_eq!(job["runs-on"].as_str(), Some(want.as_str()), "{id}");
     }
     let cleanup = files
         .get(&DELTA_CLEANUP_PATH)
@@ -221,11 +222,12 @@ fn byte_identical_unless_the_repository_opts_in_to_routing() -> TestResult {
     let (without, _) = generated(&without_authority(&view))?;
     assert_eq!(without_inventory(with.clone()), without);
     for (id, job) in jobs_of(&with, CI)? {
-        assert_eq!(
-            job["runs-on"].as_str(),
-            Some(old_fence(MAC).as_str()),
-            "{id}"
-        );
+        let want = if id == "private-sources" {
+            HOSTED.to_owned()
+        } else {
+            old_fence(MAC)
+        };
+        assert_eq!(job["runs-on"].as_str(), Some(want.as_str()), "{id}");
     }
     let inventory = inventory(&with)?;
     let kept: BTreeSet<&str> = job_keys(&inventory, ROUTED).into_iter().collect();

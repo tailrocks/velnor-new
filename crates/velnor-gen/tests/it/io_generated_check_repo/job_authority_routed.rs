@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use velnor_model::{JOB_AUTHORITY_CONFIG_PATH, RepoPath, RepoView};
 
 use super::job_authority_inventory::{CI, enabled_at};
-use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::trusted_events::{Event, FORK, REPOSITORY, runs_on};
 use crate::yaml_tree::document;
 
@@ -76,7 +76,7 @@ pub(super) fn rust_ci(top: &str, opt_in: bool) -> String {
     } else {
         ""
     };
-    format!("{CONFIG}{top}\n{SECTION}{key}")
+    format!("{CONFIG}{top}\n{HANDOFF_SECTION}{key}")
 }
 
 pub(super) fn public_view() -> Result<RepoView, Box<dyn Error>> {

@@ -324,14 +324,16 @@ impl Trusted {
                 .iter()
                 .filter_map(|name| Some((OsString::from(name), non_empty_variable(name)?))),
         );
-        if access.guarded() {
+        if access.selects_compiler() {
+            environment.extend(
+                COMPILER_SELECTORS
+                    .iter()
+                    .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+            );
+        }
+        {
             let mut settings: Vec<(String, String)> = Vec::new();
             if let Some(token) = access.token() {
-                environment.extend(
-                    COMPILER_SELECTORS
-                        .iter()
-                        .map(|(name, value)| (OsString::from(name), OsString::from(value))),
-                );
                 let origin = format!("https://{}", server.authority);
                 let rewrite = format!("url.{origin}/.insteadOf");
                 let credential = STANDARD.encode(format!("x-access-token:{token}"));

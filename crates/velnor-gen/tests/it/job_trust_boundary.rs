@@ -32,6 +32,19 @@ fn text(value: &Value) -> String {
     value.to_string()
 }
 
+fn holds_the_signing_key(job: &Value) -> bool {
+    text(job).contains("secrets.sources_signing_key")
+}
+
+fn fetches_without_a_token(step: &Value) -> bool {
+    step["run"]
+        .as_str()
+        .is_some_and(|run| run.contains("$VELNOR_EXEC\" fetch "))
+        && !step["if"]
+            .as_str()
+            .is_some_and(|condition| condition.contains(".outputs.token != ''"))
+}
+
 fn runs_repository_code(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     run.contains("$VELNOR_EXEC\" run ")
@@ -87,12 +100,14 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
         let inherited = format!("{workflow_env}{}", text(&job["env"]));
         let provenance = holds_provenance_write(job);
+        let signing = holds_the_signing_key(job);
         let mut executed = false;
         let mut refused: Vec<(String, Value)> = Vec::new();
         for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
             let moved = in_another_directory(step, job, &parsed);
-            let runs_code =
-                runs_repository_code(step) || runs_unrefused_release_plz(step, &refused, moved);
+            let runs_code = runs_repository_code(step)
+                || runs_unrefused_release_plz(step, &refused, moved)
+                || (signing && fetches_without_a_token(step));
             if (executed || runs_code)
                 && let Some(why) = needs_a_clean_job(step, &inherited)
             {
@@ -394,5 +409,38 @@ fn a_generated_release_workflow_without_its_config_refusal_hands_the_app_token_t
             assert!(found.iter().any(|line| line == step), "{step}: {found:?}");
         }
     }
+    Ok(())
+}
+
+fn sealing_job(fetch_if: Option<&str>) -> String {
+    let mut fetch = serde_json::json!({
+        "name": "fetch",
+        "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml",
+    });
+    if let Some(condition) = fetch_if {
+        fetch["if"] = serde_json::json!(condition);
+    }
+    let seal = serde_json::json!({
+        "name": "seal",
+        "env": { "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}" },
+        "run": ". \"$VELNOR_EXEC\" sources seal",
+    });
+    serde_json::json!({ "jobs": { "j": { "steps": [fetch, seal] } } }).to_string()
+}
+
+#[test]
+fn a_fetch_without_a_token_gate_in_the_job_that_holds_the_signing_key_is_repository_code()
+-> TestResult {
+    assert_eq!(
+        violations(&sealing_job(None))?,
+        vec!["j: \"seal\" carries a token".to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_fetch_gated_on_its_own_token_is_not_repository_code() -> TestResult {
+    let gated = sealing_job(Some("${{ steps.private-token-a.outputs.token != '' }}"));
+    assert_eq!(violations(&gated)?, Vec::<String>::new());
     Ok(())
 }

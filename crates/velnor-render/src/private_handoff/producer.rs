@@ -101,14 +101,17 @@ fn candidate_steps(
     checked: bool,
 ) -> Vec<RenderedStep> {
     let token_id = format!("{TOKEN_STEP}-{}", candidate.key);
+    let held = format!("steps.{token_id}.outputs.token != ''");
     let unless: Vec<String> = restore
         .filter(|_| candidate.cached)
         .map(|id| format!("(steps.{id}.outputs.cache-hit != 'true')"))
         .into_iter()
         .collect();
+    let mut stage_parts = candidate.selected.clone();
+    stage_parts.push(held.clone());
     let stage = RenderedStep {
         name: format!("Stage the sources of {}", candidate.key),
-        condition: condition(&candidate.selected),
+        condition: condition(&stage_parts),
         run: Some(format!(
             "velnor-ci sources stage --job-key {}",
             candidate.key
@@ -123,7 +126,7 @@ fn candidate_steps(
         condition: condition(&token_parts),
         ..token(sources)
     };
-    let mut steps = vec![stage, token];
+    let mut steps = vec![token, stage];
     steps.extend(candidate.fetches.iter().map(|fetch| {
         let mut parts = candidate.selected.clone();
         parts.extend(
@@ -132,7 +135,7 @@ fn candidate_steps(
                 .as_deref()
                 .map(|own| format!("({})", bare(own))),
         );
-        parts.extend(unless.clone());
+        parts.push(held.clone());
         redirected(fetch, &token_id, &candidate.key, condition(&parts))
     }));
     steps

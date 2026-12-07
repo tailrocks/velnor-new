@@ -145,8 +145,16 @@ fn each_private_sources_fetch_names_only_its_jobs_roots() -> TestResult {
     named.sort();
     named.dedup();
     assert!(named.len() >= 2, "{named:?}");
-    for text in [tree.to_string(), release(&config)?.to_string()] {
-        assert!(!text.contains("velnor-key-"), "{text}");
+    for tree in [tree, release(&config)?, image_with_assets()?] {
+        for (id, job) in tree["jobs"].as_object().ok_or("no jobs")? {
+            for step in steps(job) {
+                let uploads = step["uses"]
+                    .as_str()
+                    .is_some_and(|uses| uses.starts_with("actions/upload-artifact"));
+                let named = step["with"]["name"].as_str().unwrap_or_default();
+                assert!(!(uploads && named.starts_with("velnor-key-")), "{id}: {step}");
+            }
+        }
     }
     Ok(())
 }
@@ -226,6 +234,38 @@ fn the_hand_off_refuses_a_trusted_runner() -> TestResult {
             .map_err(|_| "not a generate error")?,
         GenerateError::PrivateSourcesTrustedRunner
     );
+    Ok(())
+}
+
+#[test]
+fn the_private_sources_job_stages_and_fetches_only_with_a_token_in_hand() -> TestResult {
+    let config = format!("{HANDOFF_SECTION}{ASSET}");
+    let trees = [
+        ci(&["Cargo.toml", "tools/Cargo.toml"], &config)?,
+        release(&config)?,
+        image_with_assets()?,
+    ];
+    for tree in &trees {
+        let producer = &tree["jobs"][PRODUCER];
+        let mut gated = 0;
+        for step in steps(producer) {
+            let run = step["run"].as_str().unwrap_or_default();
+            let moves = run.contains("sources stage ")
+                || (run.contains("fetch ") && !run.contains("fetch-assets"));
+            if moves {
+                gated += 1;
+                let condition = step["if"].as_str().unwrap_or_default();
+                assert!(
+                    condition.contains(".outputs.token != ''"),
+                    "{run}: {condition}"
+                );
+            }
+            if run.contains("sources seal ") {
+                assert!(step["if"].is_null(), "{step}");
+            }
+        }
+        assert!(gated >= 2, "{producer}");
+    }
     Ok(())
 }
 

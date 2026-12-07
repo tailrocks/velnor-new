@@ -113,7 +113,10 @@ fn mentions(job: &Value, needle: &str) -> bool {
 fn routing_a_lane_off_the_planner_platform_reads_its_own_tools_anchor() -> TestResult {
     let view = enabled_at(
         HELPER,
-        &rust_ci("shape = 'lint-test'\n", true),
+        &rust_ci(
+            "shape = 'lint-test'\n\n[[test_lane]]\nroot = \".\"\nall_features = true\njob = \"parallel\"\nrunner = \"ubuntu-26.04\"\nhosted = true\n",
+            true,
+        ),
         None,
         &[CI],
     )?;

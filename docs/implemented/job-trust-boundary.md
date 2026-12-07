@@ -132,9 +132,9 @@ from that job as a sealed artifact and never references `private_key`.
   sources: `ci.yml`, `release.yml` and `image.yml`. It has `needs: plan`, plus `needs: gate` in `release.yml`: it does not wait for the compiling jobs through `needs`,
   because it waits for their public keys (see "The seal").
 - `environment: { name: <environment>, deployment: false }`, where
-  `<environment>` is the key `[private_sources].environment`, which with
-  `signing_public_key` opts a repository into this design: a table without
-  them keeps the per-job token.
+  `<environment>` is the new required key `[private_sources].environment`, with
+  `signing_public_key`, from helper 0.1.125; below it the table keeps the
+  per-job token.
   The `private_key` and `sources_signing_key` secrets are environment secrets
   of that environment, and no other job references either.
   `deployment: false` creates no deployment record. See "Environment
@@ -175,8 +175,13 @@ from that job as a sealed artifact and never references `private_key`.
   Sources cache on a run that saves it, as today's second fetch does. Each
   fetch revokes its own token, as today. The token and fetch steps carry
   `private_steps::unless_hit` over the restore: on an exact hit they mint no
-  token and download nothing, and each stage holds the restored sources. The
-  cache saves stay where they are. For `[[release_assets]]` it keeps
+  token and download nothing, and the compiling job's own Sources restore
+  supplies the sources. The stage and the fetch of a job run only when its
+  token step produced a token (`steps.private-token-<job key>.outputs.token !=
+  ''`): a fetch without a token would run checkout code (a `build.rustc-wrapper`
+  of `.cargo/config.toml`) in a job that holds both keys, so a job whose token
+  was withheld, or whose sources hit, gets a bundle with only its own assets.
+  The cache saves stay where they are. For `[[release_assets]]` it keeps
   the privacy step and, per asset, today's privacy-gated cache restore (key
   `release-asset-<sha256>`), `release-assets-check`, a second `velnor-ci
   app-token` and `velnor-ci fetch-assets`, and the cache save when the restore

@@ -3,8 +3,9 @@
 
 use velnor_model::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
-    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_SOURCES_HELPER, Platform,
-    PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts, RepoView, TestLane, WORKFLOWS_CONFIG_PATH,
+    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
+    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts,
+    RepoView, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
@@ -94,21 +95,24 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
             release.version().clone(),
         ));
     }
-    check_private_handoff(facts)?;
+    check_private_handoff(facts, release)?;
     require_generator_digests(facts, release)?;
     Ok(release)
 }
 
-fn check_private_handoff(facts: &RepoFacts) -> Result<(), GenerateError> {
-    let handoff = facts
-        .config
-        .private_sources
-        .as_ref()
-        .is_some_and(|sources| sources.handoff().is_some());
-    if handoff && !facts.config.trusted_runners.is_empty() {
-        return Err(GenerateError::PrivateSourcesTrustedRunner);
+fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(), GenerateError> {
+    let Some(sources) = facts.config.private_sources.as_ref() else {
+        return Ok(());
+    };
+    match sources.handoff() {
+        None if release.version().at_least(PRIVATE_HANDOFF_HELPER) => Err(
+            GenerateError::PrivateSourcesHandoffKeys(release.version().clone()),
+        ),
+        Some(_) if !facts.config.trusted_runners.is_empty() => {
+            Err(GenerateError::PrivateSourcesTrustedRunner)
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 fn require_generator_digests(
