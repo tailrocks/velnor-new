@@ -729,6 +729,9 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     ledger.created.branches = branches;
     ledger.created.runs = runs;
     ledger.intents.pushed_heads = pushed;
+    for (const [branch, heads] of Object.entries(pushed)) {
+      if (heads.length > 0 && branch === "velnor/formula/owned") ledger.steps["done:owned-3"] = { label: "owned-3", record: { resultingHead: heads.at(-1)! } };
+    }
     return ledger;
   };
   const OWNED = "velnor/formula/owned";
@@ -754,7 +757,20 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     expect(lab.writes()).toEqual([]);
     expect(cleanupOk(result)).toBe(false);
     expect(result.remaining_recorded_refs).toEqual([ref(OWNED, "9".repeat(40))]);
-    expect(result.actions).toEqual([{ action: "keep branch", branch: OWNED, head: "9".repeat(40), reason: "its head is not a commit that this trial pushed" }]);
+    expect(result.actions).toEqual([{ action: "keep branch", branch: OWNED, head: "9".repeat(40), reason: `its current head ${"9".repeat(40)} does not match the confirmed dispatch RECORD resultingHead ${"a".repeat(40)}` }]);
+  });
+
+  test("a branch moved back to an earlier pushed head is kept and fails cleanup", async () => {
+    const earlier = "a".repeat(40);
+    const current = "b".repeat(40);
+    const ledger = ledgerWith([OWNED], [], { [OWNED]: [earlier, current] });
+    ledger.steps["done:rerun-c"] = { label: "rerun-c", record: { resultingHead: current } };
+    const lab = fakeEnv(healthyLab([[endpointIs(/matching-refs\/heads\/velnor\/formula\/owned$/), { stdout: [ref(OWNED, earlier)] }]]), ledger);
+    const result = await makeLab(lab.env).cleanup("cleanup");
+    expect(lab.writes()).toEqual([]);
+    expect(cleanupOk(result)).toBe(false);
+    expect(result.remaining_recorded_refs).toEqual([ref(OWNED, earlier)]);
+    expect(result.actions).toEqual([{ action: "keep branch", branch: OWNED, head: earlier, reason: `its current head ${earlier} does not match the confirmed dispatch RECORD resultingHead ${current}` }]);
   });
 
   test("a recorded branch with no pushed head is kept: only tap-experiment is deleted at any head", async () => {
@@ -764,7 +780,7 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
     expect(cleanupOk(result)).toBe(false);
   });
 
-  test("an unconfirmed push head counts as a pushed head for the branch it names", async () => {
+  test("an unconfirmed push without a dispatch RECORD is kept and fails cleanup", async () => {
     let deleted = false;
     const ledger = ledgerWith([], [], {});
     ledger.intents.unconfirmed_branches = [{ branch: OWNED, head: "a".repeat(40) }];
@@ -776,8 +792,8 @@ describe("cleanup deletes only what it recorded and fails closed", () => {
       ledger,
     );
     const result = await makeLab(lab.env).cleanup("cleanup");
-    expect(deleted).toBe(true);
-    expect(cleanupOk(result)).toBe(true);
+    expect(deleted).toBe(false);
+    expect(cleanupOk(result)).toBe(false);
   });
 
   test("the tap-experiment branch is deleted whatever commit the merges left it at", async () => {

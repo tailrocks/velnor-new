@@ -311,6 +311,12 @@ describe("a mid-trial FAIL", () => {
     expectRejected(verify(none), "does not name the failed predicate of measurement 5");
   });
 
+  test("is rejected when result.md names the failed measurement with the wrong predicate", () => {
+    const fixture = failingAt(5);
+    fixture.result = "Verdict: FAIL\nFailed predicate: measurement 5 (wrong predicate)\n";
+    expectRejected(verify(fixture), "does not name the failed predicate of measurement 5");
+  });
+
   test("is rejected when cleanup did not pass after the lab was written", () => {
     const fixture = failingAt(5);
     fixture.files["cleanup.json"] = { status: "fail", reason: "cleanup did not restore the lab", observed: { ...cleanObserved(), remaining_recorded_refs: [{ ref: "refs/heads/velnor/formula/owned" }] } };

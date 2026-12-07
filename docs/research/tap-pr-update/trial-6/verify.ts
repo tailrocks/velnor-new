@@ -282,7 +282,11 @@ export function verifyTrial(texts: Record<string, string>, result: string): Veri
     if (missing.length > 0) problems.push(`ids.env lacks ${missing.join(", ")} for a PASS`);
   } else {
     const first = Object.keys(MEASUREMENT_NAMES).map(Number).find((number) => statuses[number] === "fail");
-    if (!new RegExp(`^Failed predicate: measurement ${String(first)}(?:\\D|$)`, "im").test(result)) problems.push(`result.md does not name the failed predicate of measurement ${String(first)}`);
+    const evidenceFiles = MEASUREMENT_FILES[first ?? 0] ?? [];
+    const failedPredicate = evidenceFiles.flatMap((name) => files[name] === undefined ? [] : falsePredicates(files[name]!))[0];
+    const expectedLine = `Failed predicate: measurement ${String(first)} (${failedPredicate ?? ""})`;
+    const resultLines = result.split(/\r?\n/).filter((line) => line.startsWith("Failed predicate:"));
+    if (failedPredicate === undefined || resultLines.length !== 1 || resultLines[0] !== expectedLine) problems.push(`result.md does not name the failed predicate of measurement ${String(first)}`);
   }
   return problems.length === 0 ? { ok: true, verdict } : { ok: false, problems };
 }

@@ -7,6 +7,7 @@ import { BASE_BRANCH, EXPERIMENT_WORKFLOW_PREFIX, OWNER_EMAIL, OWNER_LOGIN, OWNE
 import type { CommandRecord, Json, Obj, WaitRecord } from "./lib.ts";
 import { commandsIn, refPath, repoPath } from "./env.ts";
 import type { Env } from "./env.ts";
+import { BRANCH_OF_DISPATCH_LABEL } from "./dispatch.ts";
 
 export function cleanupOk(result: Obj): boolean {
   const waits = arr(result.waits).map(obj);
@@ -289,9 +290,10 @@ export function makeLab(env: Env) {
       }
       if (found.refs.length > 0) {
         const sha = str(obj(found.refs[0]!.object).sha);
-        const pushed = [...arr(obj(ledger.intents.pushed_heads)[branch]), ...unconfirmed.filter((entry) => entry.branch === branch).map((entry) => entry.head)].map(str);
-        if (!deletableBranch(branch, sha, pushed)) {
-          actions.push({ action: "keep branch", branch, head: sha, reason: "its head is not a commit that this trial pushed" });
+        const confirmedRecords = Object.values(ledger.steps).map(obj).filter((entry) => BRANCH_OF_DISPATCH_LABEL[str(entry.label)] === branch && obj(entry.record).resultingHead !== undefined);
+        const resultingHead = str(obj(confirmedRecords.at(-1)?.record).resultingHead);
+        if (!deletableBranch(branch, sha, resultingHead)) {
+          actions.push({ action: "keep branch", branch, head: sha, reason: resultingHead === "" ? "no confirmed dispatch RECORD names a resultingHead for this branch" : `its current head ${sha} does not match the confirmed dispatch RECORD resultingHead ${resultingHead}` });
           continue;
         }
         const removed = await api(`cleanup.delete-ref.${branch}`, repoPath(`git/refs/heads/${branch}`), ["--method", "DELETE"]);

@@ -109,8 +109,8 @@ export function sameWorkflow(mainBase64: string, setupBase64: string): boolean {
   return main !== null && setup !== null && main === setup;
 }
 
-export function deletableBranch(branch: string, sha: string, pushedHeads: string[]): boolean {
-  return branch === BASE_BRANCH || pushedHeads.includes(sha);
+export function deletableBranch(branch: string, sha: string, confirmedHead: string): boolean {
+  return branch === BASE_BRANCH || (confirmedHead !== "" && sha === confirmedHead);
 }
 
 export type Inventory = { ok: true; refs: Obj[] } | { ok: false; reason: string };
