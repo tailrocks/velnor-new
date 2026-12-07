@@ -38,7 +38,7 @@ use crate::exec::{
 use crate::store::store_root;
 
 const ACTION: &str = "jdx/mise-action";
-const PREFIX: &str = "jdx/mise-action@";
+const PREFIX: &str = "jdx/mise-action";
 const NOT_IN_STORE: &str = "tool is not installed in the tools store";
 
 pub(super) fn register(registry: &mut AdapterRegistry, store: &Arc<StoreWriter>) {
@@ -339,7 +339,7 @@ impl MiseAction {
 
 impl StepAdapter for MiseAction {
     fn handles(&self, reference: &str) -> bool {
-        reference.starts_with(PREFIX)
+        super::names_repository(reference, PREFIX)
     }
 
     fn problem(&self, reference: &str, inputs: &DeclaredInputs) -> Option<String> {

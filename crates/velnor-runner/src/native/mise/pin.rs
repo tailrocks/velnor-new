@@ -33,7 +33,10 @@ fn pinned_revision() -> Result<String, ExecError> {
 
 pub(super) fn require_pinned_revision(reference: &str) -> Result<(), ExecError> {
     let pinned = pinned_revision()?;
-    if reference.strip_prefix(PREFIX) == Some(pinned.as_str()) {
+    let revision = reference
+        .split_once('@')
+        .and_then(|(name, revision)| name.eq_ignore_ascii_case(PREFIX).then_some(revision));
+    if revision == Some(pinned.as_str()) {
         return Ok(());
     }
     Err(ExecError::Unsupported(format!(

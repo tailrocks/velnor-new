@@ -19,6 +19,12 @@ use std::sync::Arc;
 use crate::broker::StoreWriter;
 use crate::exec::{AdapterRegistry, ExecError};
 
+pub(crate) fn names_repository(reference: &str, repository: &str) -> bool {
+    reference
+        .split_once('@')
+        .is_some_and(|(name, _)| name.eq_ignore_ascii_case(repository))
+}
+
 fn reason(error: ExecError) -> String {
     match error {
         ExecError::Unsupported(text) => text,
@@ -37,4 +43,21 @@ pub(crate) fn registry(store: StoreWriter, umask: Umask) -> AdapterRegistry {
     registry.register(Box::new(cache::CacheAdapter::new(store, umask)));
     registry.register(Box::new(artifact::ArtifactAdapter));
     registry
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_repository;
+
+    #[test]
+    fn names_repository_ignores_the_case_of_the_repository_only() {
+        assert!(names_repository("actions/checkout@v7", "actions/checkout"));
+        assert!(names_repository("ACTIONS/CHECKOUT@v7", "actions/checkout"));
+        assert!(!names_repository(
+            "actions/checkout-extra@v1",
+            "actions/checkout"
+        ));
+        assert!(!names_repository("actions/checkout", "actions/checkout"));
+        assert!(names_repository("actions/checkout@V7", "actions/checkout"));
+    }
 }
