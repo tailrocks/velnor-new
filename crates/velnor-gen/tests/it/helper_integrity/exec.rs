@@ -42,6 +42,10 @@ pub(crate) fn execute_environment(
         .filter_map(|line| line.split_once('='))
         .map(|(key, value)| (key.to_owned(), value.to_owned()))
         .collect();
+    bindings.insert(
+        "VELNOR_CI_BIN".to_owned(),
+        root.join("velnor-ci-bin").display().to_string(),
+    );
     if step["run"]
         .as_str()
         .is_some_and(|run| run.contains("$VELNOR_EXEC"))

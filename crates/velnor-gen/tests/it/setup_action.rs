@@ -137,6 +137,7 @@ fn the_binary_on_path_is_a_private_copy_that_a_change_to_the_tool_cache_cannot_r
         .env("RUNNER_TOOL_CACHE", &cache)
         .env("RUNNER_TEMP", &temp)
         .env("GITHUB_PATH", &path_file)
+        .env("GITHUB_ENV", work.join("env"))
         .env("PATH", TOOLS)
         .status()?;
     assert!(status.success());
@@ -257,6 +258,7 @@ impl Install {
             .env("RUNNER_ARCH", "X64")
             .env("RUNNER_TEMP", self.work.join("temp"))
             .env("GITHUB_PATH", self.work.join("path"))
+            .env("GITHUB_ENV", self.work.join("env"))
             .env("PATH", TOOLS)
             .env_remove("RUNNER_TOOL_CACHE");
         if let Some(cache) = cache {

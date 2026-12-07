@@ -23,8 +23,16 @@ use crate::facts::TestResult;
 pub(crate) const DEFAULT_SHELL: &str = "bash -p {0}";
 
 pub(crate) fn workflow_text(digest: &str, extra: Vec<StepKind>) -> Result<String, Box<dyn Error>> {
+    workflow_text_for_version("1.2.3", digest, extra)
+}
+
+fn workflow_text_for_version(
+    version: &str,
+    digest: &str,
+    extra: Vec<StepKind>,
+) -> Result<String, Box<dyn Error>> {
     let release = HelperRelease::new(
-        HelperVersion::new("1.2.3")?,
+        HelperVersion::new(version)?,
         CommitSha::new("1793cf84b5924e2542a03b0fb2580e7395b2f4cb")?,
         Platform::ALL
             .into_iter()
@@ -74,10 +82,42 @@ pub(crate) fn workflow(digest: &str) -> Result<Value, Box<dyn Error>> {
     )?)?)
 }
 
+fn workflow_for_version(version: &str, digest: &str) -> Result<Value, Box<dyn Error>> {
+    Ok(crate::yaml_tree::document(&workflow_text_for_version(
+        version,
+        digest,
+        Vec::new(),
+    )?)?)
+}
+
 pub(crate) fn steps(workflow: &Value) -> Result<&Vec<Value>, Box<dyn Error>> {
     workflow["jobs"]["format"]["steps"]
         .as_array()
         .ok_or_else(|| "no steps".into())
+}
+
+fn launcher_install_script(workflow: &Value) -> Result<&str, Box<dyn Error>> {
+    steps(workflow)?
+        .iter()
+        .find(|step| step["name"] == "Install the released helper launcher")
+        .and_then(|step| step["env"]["VELNOR_HELPER_INSTALL_LAUNCHER"].as_str())
+        .ok_or_else(|| "no launcher install script".into())
+}
+
+#[test]
+fn helper_launcher_keeps_legacy_text_at_0_1_125() -> TestResult {
+    const LEGACY: &str = "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"";
+    let workflow = workflow_for_version("0.1.125", &"a".repeat(64))?;
+    assert_eq!(launcher_install_script(&workflow)?, LEGACY);
+    Ok(())
+}
+
+#[test]
+fn helper_launcher_uses_unique_install_path_at_0_1_126() -> TestResult {
+    const UNIQUE: &str = "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$VELNOR_CI_BIN/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"";
+    let workflow = workflow_for_version("0.1.126", &"a".repeat(64))?;
+    assert_eq!(launcher_install_script(&workflow)?, UNIQUE);
+    Ok(())
 }
 
 #[test]
