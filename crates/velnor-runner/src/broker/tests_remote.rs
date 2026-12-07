@@ -24,6 +24,7 @@ use super::{
 
 mod abandon;
 mod oversize;
+mod readable;
 mod upstream;
 
 pub(super) type Server = JoinHandle<std::io::Result<()>>;
@@ -60,7 +61,7 @@ pub(super) fn serving(fixture: &Fixture) -> Result<(OwnedFd, Server)> {
 impl Side {
     fn local(facts: TrustedFacts) -> Result<Self> {
         let fixture = Fixture::from_facts(facts, |broker| broker)?;
-        let store = StoreWriter::InProcess(Broker::new(fixture.facts.clone(), fixture.root()));
+        let store = StoreWriter::local(Broker::new(fixture.facts.clone(), fixture.root()));
         Ok(Self { fixture, store })
     }
 

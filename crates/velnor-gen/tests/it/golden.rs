@@ -57,7 +57,7 @@ fn abandoned_sample_staging_directories_are_not_golden_samples() -> TestResult {
     Ok(())
 }
 
-fn files_under(directory: &Path) -> Result<BTreeMap<RepoPath, Vec<u8>>, Box<dyn Error>> {
+pub(crate) fn files_under(directory: &Path) -> Result<BTreeMap<RepoPath, Vec<u8>>, Box<dyn Error>> {
     let mut files = BTreeMap::new();
     match fs::symlink_metadata(directory) {
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(files),

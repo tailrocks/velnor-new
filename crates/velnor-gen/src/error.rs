@@ -14,7 +14,7 @@ use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerateError {
-    MiseVersion(velnor_render::UnknownMiseVersion),
+    MiseVersion(velnor_model::UnknownMiseVersion),
     MiseVersionNotText,
     Detect(DetectError),
     IncompatibleHelper(HelperVersion),
@@ -73,6 +73,9 @@ pub enum GenerateError {
     DocsHelperTooOld(HelperVersion),
     CheckAloneHelperTooOld(HelperVersion),
     TooManySourceRoots(usize),
+    CleanupRunnerNeverAdmitsWorkflowRun {
+        runner: String,
+    },
     HelperLockLacksMacos {
         version: HelperVersion,
         runner: String,
@@ -137,6 +140,7 @@ impl fmt::Display for GenerateError {
                 f,
                 "the generated-check lint on the macOS x64 runner `{runner}` would install a velnor-gen archive, but velnor-gen ships only linux and macos-arm64 archives; use a Linux runner or a macOS arm64 runner",
             ),
+            Self::CleanupRunnerNeverAdmitsWorkflowRun { runner } => write!(f, "the cache cleanup workflow triggers on `workflow_run`, which the runner `{runner}` never admits, so its run would stay queued; set `cleanup_runner` in .velnor/rust-ci.toml to a runner that admits `workflow_run`"),
             Self::HelperNotPinned => f.write_str(
                 "velnor-ci is not pinned: every generated job runs it, so pin a release with `velnor-gen pin-helper <version>`",
             ),

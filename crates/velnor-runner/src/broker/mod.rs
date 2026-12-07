@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod access;
+mod adopt;
 mod budget;
 pub(crate) mod cache;
 pub(crate) mod facts;
@@ -11,26 +12,16 @@ mod layout;
 mod live;
 mod location;
 mod mirror;
+mod mismatch;
 pub(crate) mod proto;
 mod publish;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "only the remote transport tests use it until the sandbox launches jobs through it"
-    )
-)]
+mod readable;
 mod remote;
 mod repair;
 pub(crate) mod safe_fs;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "only the remote transport tests use it until the sandbox launches jobs through it"
-    )
-)]
 mod serve;
+#[cfg(feature = "test-support")]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -81,19 +72,15 @@ use anyhow::{Result, anyhow};
 pub(crate) use mirror::Lease;
 use mirror::{Repair, RepairPlan};
 
+pub(crate) use adopt::BROKER_FD_ENV;
+#[cfg(target_os = "linux")]
+pub(crate) use adopt::inherited_descriptor;
 pub(crate) use facts::TrustedFacts;
 pub(crate) use git::{TREE_PROBE, git_args, isolate};
 use layout::Layout;
 pub(crate) use location::mirror_path;
 pub(crate) use proto::{FailedStep, Request, Response, Token, Window};
 pub(crate) use remote::{BrokerClient, RemoteError};
-#[cfg_attr(
-    not(test),
-    expect(
-        unused_imports,
-        reason = "only the remote transport tests use it until the sandbox launches jobs through it"
-    )
-)]
 pub(crate) use serve::serve;
 use upload::Session;
 use writer::Via;
@@ -143,6 +130,7 @@ pub(crate) struct Broker {
     repair_cap: Duration,
     fetch_cap: Duration,
     mirror_limits: mirror::Limits,
+    leased: std::sync::Mutex<Option<Lease>>,
 }
 
 impl Broker {
@@ -153,6 +141,7 @@ impl Broker {
             repair_cap: REPAIR_CAP,
             fetch_cap: FETCH_CAP,
             mirror_limits: mirror::Limits::default(),
+            leased: std::sync::Mutex::new(None),
         }
     }
 

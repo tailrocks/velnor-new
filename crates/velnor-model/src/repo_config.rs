@@ -15,6 +15,7 @@ use crate::shape::Shape;
 use crate::test_lane::TestLane;
 
 mod default;
+mod labels;
 
 pub use crate::setup_phase::SetupPhase;
 use crate::test_group::TestGroup;
@@ -24,6 +25,7 @@ use crate::trusted::TrustedRunners;
 pub struct RustCiConfig {
     pub runner: RunnerLabel,
     pub fork_runner: RunnerLabel,
+    pub cleanup_runner: Option<RunnerLabel>,
     /// Labels declared `hosted = true`; every other runner is self-hosted and fenced.
     pub hosted_runners: HostedRunners,
     pub trusted_runners: TrustedRunners,
