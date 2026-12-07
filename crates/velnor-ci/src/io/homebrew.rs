@@ -31,6 +31,7 @@ use crate::homebrew_verify::check_case_collisions;
 const REPOSITORY_VARIABLE: &str = "GITHUB_REPOSITORY";
 const GH_VERSION_VARIABLE: &str = "VELNOR_GH_VERSION";
 const FORMULA_DIRECTORY: &str = "Formula";
+const ALIAS_DIRECTORY: &str = "aliases";
 const CONFIG_LIMIT: u64 = 1 << 20;
 
 pub(super) fn run(command: HomebrewCommand) -> Result<String, CiError> {
@@ -115,7 +116,7 @@ fn collect_paths(directory: &Path, prefix: &str, paths: &mut Vec<String>) -> Res
     Ok(())
 }
 
-fn tap_paths(root: &Path) -> Result<Vec<String>, CiError> {
+fn managed_paths(root: &Path) -> Result<Vec<String>, CiError> {
     let metadata = fs::symlink_metadata(root)
         .map_err(|error| CiError::new(format!("cannot read {}: {error}", root.display())))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -125,7 +126,27 @@ fn tap_paths(root: &Path) -> Result<Vec<String>, CiError> {
         )));
     }
     let mut paths = Vec::new();
-    collect_paths(root, "", &mut paths)?;
+    let entries = fs::read_dir(root)
+        .map_err(|error| CiError::new(format!("cannot read {}: {error}", root.display())))?;
+    for entry in entries {
+        let entry = entry
+            .map_err(|error| CiError::new(format!("cannot read {}: {error}", root.display())))?;
+        let name = entry.file_name().into_string().map_err(|_| {
+            CiError::new(format!("{} has a non-UTF-8 path", entry.path().display()))
+        })?;
+        if name.eq_ignore_ascii_case(FORMULA_DIRECTORY)
+            || name.eq_ignore_ascii_case(ALIAS_DIRECTORY)
+        {
+            let path = entry.path();
+            let file_type = entry.file_type().map_err(|error| {
+                CiError::new(format!("cannot read {}: {error}", path.display()))
+            })?;
+            paths.push(name.clone());
+            if file_type.is_dir() {
+                collect_paths(&path, &name, &mut paths)?;
+            }
+        }
+    }
     Ok(paths)
 }
 
@@ -203,7 +224,7 @@ fn update(args: &UpdateArgs) -> Result<String, CiError> {
         return Err(CiError::new("--tag needs --formula"));
     }
     let checkout = current_dir()?;
-    let paths = tap_paths(&checkout)?;
+    let paths = managed_paths(&checkout)?;
     check_case_collisions(paths.iter().map(String::as_str))
         .map_err(|error| CiError::new(error.to_string()))?;
     let config = read_config(&checkout)?;

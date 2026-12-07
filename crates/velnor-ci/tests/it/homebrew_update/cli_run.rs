@@ -252,6 +252,34 @@ fn cli_case_collisions_are_refused_before_requests_or_writes() -> std::io::Resul
 }
 
 #[test]
+fn cli_case_collisions_outside_managed_paths_do_not_refuse_updates() -> std::io::Result<()> {
+    let (run, server, world) = setup("unmanaged-case-collision");
+    let probe = run.root().join("case-sensitivity-probe");
+    fs::create_dir(&probe)?;
+    fs::write(probe.join("a"), "")?;
+    let case_sensitive = !probe.join("A").exists();
+    fs::remove_dir_all(&probe)?;
+    if !case_sensitive {
+        return Ok(());
+    }
+
+    fs::create_dir(run.checkout.join("Docs"))?;
+    fs::create_dir(run.checkout.join("docs"))?;
+    fs::write(run.checkout.join("Docs/guide.md"), "first")?;
+    fs::write(run.checkout.join("docs/guide.md"), "second")?;
+    let output = run
+        .command(&server, &["--formula", "taskrock", "--tag", "v0.4.1"])
+        .output()?;
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        run.candidate_formula("taskrock"),
+        Some(world.expected("taskrock"))
+    );
+    assert_eq!(run.outputs(), "any_changed=true\n");
+    Ok(())
+}
+
+#[test]
 fn cli_the_formula_installs_under_the_tap_it_runs_in() {
     let (run, server, world) = setup("other-tap");
     let output = run
