@@ -80,7 +80,10 @@ fn the_split_audit_collects_clippy_inputs_in_its_own_job() -> TestResult {
         lint.contains("velnor-ci inputs build -- cargo-clippy clippy"),
         "{lint}"
     );
-    assert!(position(&order, "Lint")? < position(&order, AUDIT)?, "{order:?}");
+    assert!(
+        position(&order, "Lint")? < position(&order, AUDIT)?,
+        "{order:?}"
+    );
     let older = jobs("0.1.125", "shape = 'lint-test'\n")?
         .into_iter()
         .find(|(id, _)| id == "rust-inputs-audit")
