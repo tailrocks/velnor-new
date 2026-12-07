@@ -282,6 +282,11 @@ fn only_a_pull_request_from_the_tap_itself_is_a_proposal_candidate() {
             head_sha: "head".to_owned(),
         }))
     );
-    assert_eq!(same_repository_head("{}", "acme/homebrew-tools"), Ok(None));
+    assert_eq!(
+        same_repository_head("{}", "acme/homebrew-tools"),
+        Err(HomebrewVerifyError::Malformed(
+            "GITHUB_EVENT_PATH is not a pull request event with base.sha and head.sha".to_owned()
+        ))
+    );
     assert!(same_repository_head("not json", "acme/homebrew-tools").is_err());
 }

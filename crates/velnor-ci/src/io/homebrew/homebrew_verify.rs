@@ -62,10 +62,10 @@ fn guard(
     event: Option<&crate::homebrew_verify::PullRequestEvent>,
 ) -> Result<Classification, CiError> {
     let classification = classify(changes).map_err(|error| failure(&error))?;
-    if let Some(event) = event {
-        if let Some(head_ref) = &event.head_ref {
-            check_proposal(head_ref, changes, tree).map_err(|error| failure(&error))?;
-        }
+    if let Some(event) = event
+        && let Some(head_ref) = &event.head_ref
+    {
+        check_proposal(head_ref, changes, tree).map_err(|error| failure(&error))?;
     }
     classification
         .check_regular(tree)

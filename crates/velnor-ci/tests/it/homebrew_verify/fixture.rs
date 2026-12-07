@@ -281,7 +281,8 @@ impl Harness {
         let path = self.root().join("event.json");
         let event = format!(
             "{{\"pull_request\":{{\"base\":{{\"sha\":\"{}\"}},\"head\":{{\"ref\":\"{head_ref}\",\"sha\":\"{}\",\"repo\":{{\"full_name\":\"{head_repository}\"}}}}}}}}",
-            scene.commit("HEAD^1"), scene.commit("HEAD^2")
+            scene.commit("HEAD^1"),
+            scene.commit("HEAD^2")
         );
         fs::write(&path, event).unwrap_or_else(|e| unreachable!("{e}"));
         self.event = Some(path);

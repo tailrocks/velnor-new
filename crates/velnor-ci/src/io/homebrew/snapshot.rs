@@ -55,9 +55,7 @@ impl Snapshot {
             .git(&["rev-parse", "--verify", "--quiet", MERGE_PARENT])
             .map_err(|_| CiError::new("the checkout is not a pull request merge commit"))?;
         if let Some((base, head)) = commits {
-            for (revision, expected, side) in
-                [(BASE, base, "base"), (MERGE_PARENT, head, "head")]
-            {
+            for (revision, expected, side) in [(BASE, base, "base"), (MERGE_PARENT, head, "head")] {
                 let actual = snapshot.git(&["rev-parse", "--verify", "--quiet", revision])?;
                 let actual = String::from_utf8_lossy(&actual).trim().to_owned();
                 if !matches_sha(&actual, expected) {
