@@ -102,6 +102,13 @@ jobs:
             exit 1
           fi
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-good.diff" --current 0.1.100
+          bash scripts/check-helper-gates.sh --diff "$fixtures/gate-non-helper-tag.diff" --current 0.1.101
+          for f in gate-model gate-min-threshold gate-since-threshold; do
+            if bash scripts/check-helper-gates.sh --diff "$fixtures/$f.diff" --current 0.1.101; then
+              echo "the check accepted $f.diff" >&2
+              exit 1
+            fi
+          done
           bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-good.diff" --current 0.1.100
           out=$(bash scripts/check-helper-gates.sh --diff "$fixtures/gate-correction-untagged.diff" --current 0.1.111)
           case "$out" in
