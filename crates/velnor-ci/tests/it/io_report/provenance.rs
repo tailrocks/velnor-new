@@ -11,6 +11,7 @@ use velnor_ci::report::LaneMetrics;
 use velnor_ci::telemetry::INVOCATIONS;
 
 mod artifacts;
+mod duplicate_compilations;
 mod downloads;
 mod links;
 mod restored_units;
