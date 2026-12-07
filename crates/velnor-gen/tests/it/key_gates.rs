@@ -264,7 +264,7 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.119",
             "0.1.118",
         ),
-        ("os = \"linux\"\n", "os", "0.1.126", "0.1.125"),
+        ("os = \"linux\"\n", "os", "0.1.125", "0.1.124"),
         (
             "nested_target_dirs = [\"tests/trybuild\"]\n",
             "nested_target_dirs",
@@ -274,8 +274,8 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
         (
             "[[test_lane]]\nroot = \".\"\nall_features = true\nos = \"linux\"\n",
             "test_lane.os",
-            "0.1.126",
             "0.1.125",
+            "0.1.124",
         ),
     ] {
         let refused = refusal(config, below)?;

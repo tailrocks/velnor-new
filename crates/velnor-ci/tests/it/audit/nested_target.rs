@@ -20,7 +20,7 @@ fn declaration(repo: &crate::io::Repo, value: &str) {
 }
 
 #[test]
-fn a_declared_trybuild_target_is_reported_and_its_unmatched_dep_info_is_exempt() {
+fn a_declared_trybuild_root_with_its_own_debug_directory_is_reported_and_exempt() {
     let repo = workspace_below_the_root();
     own_units(&repo, DEBUG, &[]);
     declaration(&repo, "\"tests/trybuild\"");
@@ -121,6 +121,10 @@ fn invalid_nested_target_declarations_are_rejected() {
             "must be relative",
         ),
         (
+            "nested_target_dirs = [\"tests//trybuild\"]\n",
+            "must be normalized",
+        ),
+        (
             "nested_target_dirs = [\".\"]\n",
             "must be below the target root",
         ),
@@ -154,6 +158,21 @@ fn invalid_nested_target_declarations_are_rejected() {
     assert!(
         String::from_utf8_lossy(&output.stderr)
             .contains("Cargo profile directory"),
+        "{output:?}"
+    );
+
+    let repo = workspace_below_the_root();
+    own_units(&repo, DEBUG, &[]);
+    declaration(&repo, "\"tests/trybuild/debug/build\"");
+    unit(
+        &repo,
+        &format!("{NESTED_TARGET}/debug/deps/trybuild000-f00000000000000d.d"),
+        "out.d: source.rs\n",
+    );
+    let output = audit(&repo, &["--write"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("Cargo profile directory"),
         "{output:?}"
     );
 }

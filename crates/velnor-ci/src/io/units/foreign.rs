@@ -52,7 +52,7 @@ fn profile_directories(target: &Path, found: &[(UnitFile, PathBuf)]) -> BTreeSet
     found
         .iter()
         .filter_map(|(unit, path)| configuration(unit, path, target))
-        .filter(|configuration| (1..=2).contains(&Path::new(configuration).components().count()))
+        .filter(|configuration| !configuration.is_empty())
         .map(|configuration| target.join(configuration))
         .collect()
 }
@@ -71,8 +71,12 @@ fn script_configuration(path: &Path, target: &Path) -> Option<String> {
     let relative = path.strip_prefix(target).ok()?;
     let parts: Vec<&OsStr> = relative.iter().collect();
     let build = parts.iter().position(|part| part.to_str() == Some("build"))?;
-    (build > 0)
-        .then(|| parts[..build].iter().map(|part| part.to_str()).collect::<Option<Vec<_>>>())
-        .flatten()
+    if build == 0 {
+        return None;
+    }
+    parts[..build]
+        .iter()
+        .map(|part| part.to_str())
+        .collect::<Option<Vec<_>>>()
         .map(|parts| parts.join("/"))
 }
