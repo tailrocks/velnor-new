@@ -222,14 +222,12 @@ impl<'a> Graph<'a> {
             &input,
             walk,
         );
-        let unresolved = self.inputs.get(&InputKey::Unresolved);
-        self.seed_where(
-            &|name, manifest| {
-                unresolved.is_some_and(|owners| owners.iter().any(|o| o.is(name, manifest)))
-            },
-            &SelectionReason::UnresolvedInclude,
-            walk,
-        );
+        for (key, owners) in self.inputs {
+            if let InputKey::Unresolved(source) = key {
+                let reason = SelectionReason::UnresolvedInclude(source.clone());
+                self.seed_where(&|n, m| owners.iter().any(|o| o.is(n, m)), &reason, walk);
+            }
+        }
         if self.place_lock(path, walk) {
             return;
         }

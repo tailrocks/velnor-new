@@ -119,7 +119,12 @@ fn a_root_package_and_a_nested_member_resolve_against_their_own_manifest_dir() -
     };
     assert_eq!(owners("README.md"), Some(vec!["top".to_owned()]));
     assert_eq!(owners("docs/inner.md"), Some(vec!["inner".to_owned()]));
-    assert!(!facts.compile_inputs.contains_key(&InputKey::Unresolved));
+    assert!(
+        !facts
+            .compile_inputs
+            .keys()
+            .any(|key| matches!(key, InputKey::Unresolved(_)))
+    );
     Ok(())
 }
 

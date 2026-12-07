@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::lex::{Token, tokenize};
+use velnor_rust::{Include, Token, include_form, tokens};
 
 const PARENT_WINDOW: usize = 12;
 
@@ -43,7 +43,7 @@ pub(super) struct FileReads {
 }
 
 pub(super) fn scan_source(file: &str, package_dir: &str, text: &str) -> FileReads {
-    let tokens = tokenize(text);
+    let tokens = tokens(text);
     let file_dir = file.rsplit_once('/').map_or("", |(dir, _)| dir);
     let mut scan = Scan {
         tokens: &tokens,
@@ -100,7 +100,7 @@ impl Scan<'_> {
         while let Some(token) = self.tokens.get(at) {
             match token {
                 Token::Ident(word)
-                    if self.is_macro(at) && INCLUDE_MACROS.contains(&word.as_str()) =>
+                    if self.is_macro(at) && INCLUDE_MACROS.contains(word) =>
                 {
                     let (args, next) = group(self.tokens, at + 2);
                     if let Some(target) = self.include_target(args) {
@@ -118,7 +118,7 @@ impl Scan<'_> {
                         continue;
                     }
                 }
-                Token::Ident(word) if FS_CALLS.contains(&word.as_str()) => self.fs_call(at),
+                Token::Ident(word) if FS_CALLS.contains(word) => self.fs_call(at),
                 Token::Ident(word) if word == "path" && attribute_depth > 0 => {
                     self.path_attribute(at);
                 }
@@ -205,42 +205,24 @@ impl Scan<'_> {
     }
 
     fn include_target(&self, args: &[Token]) -> Option<ReadTarget> {
-        match args {
-            [Token::Str(body)] => Some(resolve_literal(self.file_dir, body)),
-            [
-                Token::Ident(word),
-                Token::Punct('!'),
-                Token::Punct('('),
-                inner @ ..,
-                Token::Punct(')'),
-            ] if word == "concat" => match self.concat_target(inner) {
-                Concat::Read(target) => Some(target),
-                Concat::BuildOutput => None,
-                Concat::Unanchored => Some(ReadTarget::Unbounded("include_argument")),
-            },
-            _ => Some(ReadTarget::Unbounded("include_argument")),
+        match include_form(args) {
+            Include::Literal(body) => Some(resolve_literal(self.file_dir, body)),
+            Include::ManifestDir(tail) => Some(resolve(self.package_dir, &tail)),
+            Include::Output => None,
+            Include::Unresolved => Some(ReadTarget::Unbounded("include_argument")),
         }
     }
 
     fn concat_target(&self, args: &[Token]) -> Concat {
-        let parts: Vec<&[Token]> = args.split(|token| *token == Token::Punct(',')).collect();
-        let Some((first, rest)) = parts.split_first() else {
-            return Concat::Unanchored;
-        };
-        let base = match env_name(first) {
-            Some("CARGO_MANIFEST_DIR") => self.package_dir,
-            Some("OUT_DIR") => return Concat::BuildOutput,
-            _ => return Concat::Unanchored,
-        };
-        let mut tail = String::new();
-        for part in rest {
-            match part {
-                [Token::Str(body)] => tail.push_str(body),
-                [] => {}
-                _ => return Concat::Read(ReadTarget::Unbounded("include_argument")),
-            }
+        let mut argument = vec![Token::Ident("concat"), Token::Punct('!'), Token::Punct('(')];
+        argument.extend_from_slice(args);
+        argument.push(Token::Punct(')'));
+        match include_form(&argument) {
+            Include::ManifestDir(tail) => Concat::Read(resolve(self.package_dir, &tail)),
+            Include::Output => Concat::BuildOutput,
+            Include::Unresolved => Concat::Read(ReadTarget::Unbounded("include_argument")),
+            Include::Literal(_) => Concat::Unanchored,
         }
-        Concat::Read(resolve(base, &tail))
     }
 
     fn path_attribute(&mut self, at: usize) {
@@ -285,19 +267,6 @@ fn group(tokens: &[Token], open: usize) -> (&[Token], usize) {
         }
     }
     (tokens.get(open + 1..).unwrap_or_default(), tokens.len())
-}
-
-fn env_name(part: &[Token]) -> Option<&str> {
-    match part {
-        [
-            Token::Ident(word),
-            Token::Punct('!'),
-            Token::Punct('('),
-            Token::Str(name),
-            Token::Punct(')'),
-        ] if word == "env" => Some(name),
-        _ => None,
-    }
 }
 
 fn resolve_literal(dir: &str, literal: &str) -> ReadTarget {

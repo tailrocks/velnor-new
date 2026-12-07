@@ -10,6 +10,7 @@ use velnor_model::{
 
 use crate::audit_job::audited_on_pull_requests;
 use crate::doc_steps::tokens::{Token, tokens};
+use crate::include_scan::{Include, include_form};
 use crate::error::DetectError;
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
@@ -50,13 +51,6 @@ impl IncludeEvidence {
             Self::SourceOnly
         }
     }
-}
-
-enum Embedded<'t> {
-    Literal(&'t str),
-    ManifestDir(String),
-    Output,
-    Unresolved,
 }
 
 struct Scan<'a> {
@@ -122,7 +116,7 @@ impl<'a> Scan<'a> {
             match self.view.files.get(file) {
                 Some(bytes) => self.scan(file, &String::from_utf8_lossy(bytes)),
                 None if self.view.symlinks.contains(file) => {
-                    self.reads.insert(InputKey::Unresolved);
+                    self.reads.insert(InputKey::Unresolved(file.clone()));
                 }
                 None => {}
             }
@@ -146,21 +140,21 @@ impl<'a> Scan<'a> {
                 continue;
             };
             let audited = self.evidence == IncludeEvidence::Audited;
-            let resolved = match embedded(argument) {
-                Embedded::Literal(literal) => literal_path(literal)
+            let resolved = match include_form(argument) {
+                Include::Literal(literal) => literal_path(literal)
                     .and_then(|path| resolve(self.view, &directory_of(file), path)),
-                Embedded::ManifestDir(joined) if audited => joined
+                Include::ManifestDir(joined) if audited => joined
                     .strip_prefix('/')
                     .and_then(|path| resolve(self.view, &self.directory_parts(), path)),
-                Embedded::Output if audited => continue,
-                Embedded::ManifestDir(_) | Embedded::Output | Embedded::Unresolved => None,
+                Include::Output if audited => continue,
+                Include::ManifestDir(_) | Include::Output | Include::Unresolved => None,
             };
             let Some(resolved) = resolved else {
-                self.reads.insert(InputKey::Unresolved);
+                self.reads.insert(InputKey::Unresolved(file.clone()));
                 continue;
             };
             if *name == "include" {
-                self.follow(&resolved);
+                self.follow(file, &resolved);
             }
             self.reads.insert(InputKey::Path(resolved));
         }
@@ -172,7 +166,7 @@ impl<'a> Scan<'a> {
         })
     }
 
-    fn follow(&mut self, included: &RepoPath) {
+    fn follow(&mut self, file: &RepoPath, included: &RepoPath) {
         let held = self
             .view
             .files
@@ -186,49 +180,8 @@ impl<'a> Scan<'a> {
         match held.or(plain) {
             Some(path) => self.pending.push(path),
             None => {
-                self.reads.insert(InputKey::Unresolved);
+                self.reads.insert(InputKey::Unresolved(file.clone()));
             }
-        }
-    }
-}
-
-fn embedded<'t>(argument: &[Token<'t>]) -> Embedded<'t> {
-    match argument {
-        [Token::Str(literal), ..] => Embedded::Literal(literal),
-        [
-            Token::Ident("concat"),
-            Token::Punct('!'),
-            Token::Punct('('),
-            Token::Ident("env"),
-            Token::Punct('!'),
-            Token::Punct('('),
-            Token::Str(variable),
-            Token::Punct(')'),
-            rest @ ..,
-        ] => match (*variable, literals(rest)) {
-            ("CARGO_MANIFEST_DIR", Some(joined)) => Embedded::ManifestDir(joined),
-            ("OUT_DIR", Some(joined)) if !joined.split('/').any(|part| part == "..") => {
-                Embedded::Output
-            }
-            _ => Embedded::Unresolved,
-        },
-        _ => Embedded::Unresolved,
-    }
-}
-
-fn literals(rest: &[Token<'_>]) -> Option<String> {
-    let mut joined = String::new();
-    let mut rest = rest;
-    loop {
-        match rest {
-            [Token::Punct(','), Token::Str(literal), tail @ ..] => {
-                joined.push_str(literal_path(literal)?);
-                rest = tail;
-            }
-            [Token::Punct(')'), ..] | [Token::Punct(','), Token::Punct(')'), ..] => {
-                return Some(joined);
-            }
-            _ => return None,
         }
     }
 }

@@ -4,7 +4,7 @@
 use super::markdown::{block_lines, shape_of, unindent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Token<'a> {
+pub enum Token<'a> {
     Ident(&'a str),
     Punct(char),
     Doc { fenced: bool, tested: bool },
@@ -12,7 +12,8 @@ pub(crate) enum Token<'a> {
     Other,
 }
 
-pub(crate) fn tokens(text: &str) -> Vec<Token<'_>> {
+#[must_use]
+pub fn tokens(text: &str) -> Vec<Token<'_>> {
     let mut lexer = Lexer {
         text,
         bytes: text.as_bytes(),

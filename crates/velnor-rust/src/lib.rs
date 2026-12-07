@@ -57,6 +57,7 @@ mod detect_checks;
 mod doc_steps;
 mod docs_post_merge;
 mod embedded;
+mod include_scan;
 mod error;
 mod error_config;
 mod error_lane;
