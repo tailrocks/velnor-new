@@ -23,7 +23,8 @@ pub(crate) fn name(text: &str) -> PackageName {
 }
 
 pub(crate) fn member(package: &str, directory: &str, dependencies: &[(&str, &str)]) -> RustMember {
-    RustMember { features: Vec::new(),
+    RustMember {
+        features: Vec::new(),
         version: None,
         name: name(package),
         manifest: path(&format!("{directory}/Cargo.toml")),
