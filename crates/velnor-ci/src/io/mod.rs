@@ -20,6 +20,7 @@ pub mod cache_purge;
 mod cache_sources;
 mod cache_target_link;
 mod cache_upload;
+mod cargo_discovery;
 mod changes;
 mod cold;
 mod configurations;
