@@ -7,7 +7,9 @@ use std::process::{Command as ProcessCommand, ExitCode};
 use std::time::Duration;
 
 use clap::Parser;
-use velnor_runner_host::{LaunchMode, READINESS_BUDGET, Readiness, doctor_json, status_json};
+use velnor_runner_host::{
+    LaunchMode, READINESS_BUDGET, Readiness, controller_held, doctor_json, status_json,
+};
 
 use crate::args::{Cli, Command, CredentialAction, DaemonAction, JournalAction};
 use crate::state_directory::user_home;
@@ -163,10 +165,21 @@ pub(crate) fn home_unresolved() -> ExitCode {
 
 fn print_status(state: &Path, json: bool) -> ExitCode {
     let readiness = observe(state);
+    let held = matches!(readiness, Readiness::Reconciling | Readiness::Degraded)
+        .then(|| controller_held(state))
+        .flatten();
     if json {
-        println!("{}", status_json(readiness));
+        println!("{}", status_json(readiness, held.as_ref()));
     } else {
         println!("{}", readiness.as_str());
+        if let Some(held) = held {
+            println!(
+                "held: {} {} {}",
+                held.step,
+                held.connection.as_deref().unwrap_or("-"),
+                held.reason
+            );
+        }
     }
     ExitCode::SUCCESS
 }
@@ -184,8 +197,16 @@ fn print_doctor(state: &Path, probe: bool) -> ExitCode {
             }
         };
     }
-    println!("{}", doctor_json(observe(state), false));
-    ExitCode::SUCCESS
+    let readiness = observe(state);
+    let held = matches!(readiness, Readiness::Reconciling | Readiness::Degraded)
+        .then(|| controller_held(state))
+        .flatten();
+    println!("{}", doctor_json(readiness, false, held.as_ref()));
+    if readiness == Readiness::Ready {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }
 
 fn observe(state: &Path) -> Readiness {

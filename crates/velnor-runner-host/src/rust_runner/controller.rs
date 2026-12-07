@@ -30,7 +30,7 @@ mod jobs;
 pub(in crate::rust_runner) mod owned;
 mod pats;
 mod publish;
-mod readiness;
+pub mod readiness;
 mod retire;
 mod run_blocking;
 mod runner;
@@ -45,7 +45,7 @@ pub(in crate::rust_runner) use connection::ADMIN_RENEWAL;
 use connection::{Live, Service};
 use context::Context;
 use github::Acquisition;
-use readiness::Phase;
+use readiness::{Held, Phase};
 use runner::RunnerHealth;
 use source::{LaunchGrant, Refusal};
 use startup::Started;
@@ -206,6 +206,7 @@ async fn run_with_health(
         config_sha256,
         launcher: launcher.for_config(&config)?,
         swept: Mutex::default(),
+        held: Mutex::default(),
     };
     let (connections, _hold, wedged, guest) =
         match startup::start(&cx, &config, &pats, shutdown).await? {
@@ -330,11 +331,17 @@ impl Run<'_> {
                 self.machine_probed = Instant::now();
                 match result {
                     Ok(guest) => {
+                        self.cx.release();
                         self.guest = guest;
                         self.machine_ok = true;
                     }
                     Err(error) => {
                         eprintln!("rust-runner machine check held: {error}");
+                        self.cx.hold(Held {
+                            step: "machine_check".to_owned(),
+                            connection: None,
+                            reason: safe_reason(&error.to_string()),
+                        });
                         self.machine_ok = false;
                     }
                 }
@@ -374,4 +381,22 @@ impl Run<'_> {
     fn config_changed(&self) -> bool {
         host_toml_sha256(&self.cx.state).as_deref() != Some(self.cx.config_sha256.as_str())
     }
+}
+
+fn safe_reason(reason: &str) -> String {
+    let cleaned: String = reason
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect();
+    let mut end = cleaned.len().min(512);
+    while !cleaned.is_char_boundary(end) {
+        end -= 1;
+    }
+    cleaned[..end].to_owned()
 }

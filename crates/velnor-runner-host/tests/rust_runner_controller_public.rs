@@ -236,6 +236,11 @@ fn rust_runner_controller_reports_stale_heartbeats_as_degraded() -> TestResult<(
     heartbeat::run()
 }
 
+#[test]
+fn rust_runner_controller_reports_fresh_held_heartbeat_details() -> TestResult<()> {
+    heartbeat::held_report_and_json_shapes()
+}
+
 public_test!(
     rust_runner_controller_holds_a_same_named_organization_set_nobody_recorded,
     organization::holds_a_matching_set_nobody_recorded
@@ -255,6 +260,10 @@ public_test!(
 public_test!(
     rust_runner_controller_refuses_an_organization_set_with_other_labels,
     organization::refuses_a_set_with_other_labels
+);
+public_test!(
+    rust_runner_controller_reports_a_refused_create_in_its_heartbeat,
+    organization::reports_a_refused_create_in_the_heartbeat
 );
 public_test!(
     rust_runner_controller_leaves_a_held_startup_when_host_toml_changes,

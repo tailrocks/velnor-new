@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 use super::connection::{ADMIN_RENEWAL, Live, Pending};
 use super::github::{self, Admin, Renewal};
 use super::pats::ConnectionPats;
-use super::readiness::Phase;
+use super::readiness::{Held, Phase};
 use super::sessions::{CloseHistory, Closing, close_all};
 use super::{Context, Shutdown, TICK, blocking, host_toml_sha256};
 use crate::config::HostConfig;
@@ -39,6 +39,18 @@ enum Step {
 }
 
 impl Step {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Hold => "hold",
+            Self::Machine => "machine",
+            Self::Sweep => "sweep",
+            Self::Set(_) => "set",
+            Self::Renew(_) => "renew",
+            Self::Session(_) => "session",
+            Self::Clear(_) => "clear",
+        }
+    }
+
     const fn held_renewal(self) -> Option<usize> {
         match self {
             Self::Session(index) | Self::Clear(index) => Some(index),
@@ -116,27 +128,44 @@ pub(super) async fn start(
         let outcome = guarded(cx, shutdown, Phase::Startup, blocking(work), finish).await;
         let mut held = false;
         match outcome.value {
-            Some(Ok(done)) => match done {
-                Done::Held(acquired) => store_lock = Some(acquired),
-                Done::Machine(user) => guest = Some(user),
-                Done::Swept(wedged) => swept = Some(wedged),
-                Done::Set(index, admin, id) => {
-                    pending[index].set_held = false;
-                    pending[index].set = Some((admin, id));
-                    pending[index].admin_at = Instant::now();
-                }
-                Done::Renewed(index, admin) => {
-                    if let Some((current, _)) = pending[index].set.as_mut() {
-                        *current = admin;
+            Some(Ok(done)) => {
+                cx.release();
+                match done {
+                    Done::Held(acquired) => store_lock = Some(acquired),
+                    Done::Machine(user) => guest = Some(user),
+                    Done::Swept(wedged) => swept = Some(wedged),
+                    Done::Set(index, admin, id) => {
+                        pending[index].set_held = false;
+                        pending[index].set = Some((admin, id));
+                        pending[index].admin_at = Instant::now();
                     }
-                    pending[index].admin_at = Instant::now();
-                    pending[index].renew = false;
+                    Done::Renewed(index, admin) => {
+                        if let Some((current, _)) = pending[index].set.as_mut() {
+                            *current = admin;
+                        }
+                        pending[index].admin_at = Instant::now();
+                        pending[index].renew = false;
+                    }
+                    Done::Session(index, session) => pending[index].session = Some(session),
+                    Done::Cleared(index) => pending[index].cleared = true,
                 }
-                Done::Session(index, session) => pending[index].session = Some(session),
-                Done::Cleared(index) => pending[index].cleared = true,
-            },
+            }
             Some(Err(error)) => {
                 eprintln!("rust-runner startup held: {error}");
+                let connection = match step {
+                    Step::Set(index)
+                    | Step::Renew(index)
+                    | Step::Session(index)
+                    | Step::Clear(index) => {
+                        Some(pending[index].binding.connection_id.as_str().to_owned())
+                    }
+                    _ => None,
+                };
+                cx.hold(Held {
+                    step: step.name().to_owned(),
+                    connection,
+                    reason: safe_reason(&error.to_string()),
+                });
                 held = true;
                 if let Step::Set(index) = step {
                     pending[index].set_held = definitively_held(&error);
@@ -210,6 +239,24 @@ fn definitively_held(error: &ListenFault) -> bool {
         error,
         ListenFault::Host(HostError::RustRunner(RustRunnerFailure::SetHeld))
     )
+}
+
+fn safe_reason(reason: &str) -> String {
+    let cleaned: String = reason
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect();
+    let mut end = cleaned.len().min(512);
+    while !cleaned.is_char_boundary(end) {
+        end -= 1;
+    }
+    cleaned[..end].to_owned()
 }
 
 fn config_changed(cx: &Context) -> bool {

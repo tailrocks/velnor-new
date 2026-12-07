@@ -31,7 +31,7 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Read-only checks.
+    /// Read-only checks. Exits 1 unless the host is ready.
     Doctor {
         /// Allow a short-lived owned probe.
         #[arg(long)]

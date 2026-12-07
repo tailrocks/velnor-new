@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use velnor_runner_host::{
-    ConnectionId, wait_for_rust_runner_connection_admitted, wait_for_rust_runner_connection_drain,
+    ConnectionId, controller_held, wait_for_rust_runner_connection_admitted,
+    wait_for_rust_runner_connection_drain,
 };
 
 use super::checks::{assert_clean, heartbeat_advances};
@@ -199,6 +200,29 @@ pub(super) fn forgets_its_intent_after_a_refused_create(test: &str) -> TestResul
     assert!(
         world.gh("runner.delete").is_empty(),
         "a runner of a set made by another host was deleted"
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    Ok(())
+}
+
+pub(super) fn reports_a_refused_create_in_the_heartbeat(test: &str) -> TestResult<()> {
+    let mut world = World::new("T12-held-refusal", 1, false)?;
+    world.script_refusals(&json!({"scaleset.create": {"statuses": [409], "repeat_last": true}}))?;
+    started(&mut world, test, None)?;
+    world.wait_for_event("the refused create", 60, |events| {
+        events
+            .iter()
+            .any(|event| event.label == "scaleset.create" && event.field("status") == "409")
+    });
+    let held = controller_held(&world.state)
+        .ok_or_else(|| std::io::Error::other("held heartbeat missing"))?;
+    assert_eq!(held.step, "set");
+    assert_eq!(held.connection.as_deref(), Some("lab"));
+    assert!(
+        held.reason.contains("409"),
+        "refusal reason was: {}",
+        held.reason
     );
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");

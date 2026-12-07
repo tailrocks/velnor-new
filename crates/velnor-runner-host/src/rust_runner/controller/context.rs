@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use super::connection::Pending;
-use super::readiness::{self, Phase};
+use super::readiness::{self, Held as ReadinessHeld, Phase};
 use crate::rust_runner::census::{self, Held};
 use crate::rust_runner::{ReservationId, RustRunnerLauncher};
 
@@ -14,6 +14,7 @@ pub(super) struct Context {
     pub(super) config_sha256: String,
     pub(super) launcher: RustRunnerLauncher,
     pub(super) swept: Mutex<Option<(Vec<Held>, u32)>>,
+    pub(super) held: Mutex<Option<ReadinessHeld>>,
 }
 
 impl Context {
@@ -24,9 +25,25 @@ impl Context {
     }
 
     pub(super) fn beat(&self, phase: Phase) {
-        if let Err(error) = readiness::write(&self.state, &self.config_sha256, phase) {
+        let held = if phase == Phase::Ready {
+            None
+        } else {
+            self.held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        };
+        if let Err(error) = readiness::write(&self.state, &self.config_sha256, phase, held) {
             eprintln!("rust-runner heartbeat held: {error}");
         }
+    }
+
+    pub(super) fn hold(&self, held: ReadinessHeld) {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some(held);
+    }
+
+    pub(super) fn release(&self) {
+        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     pub(super) fn beat_idle(&self, phase: Phase) {
