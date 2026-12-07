@@ -115,12 +115,11 @@ fn release_plz_unknown_key_in_inline_table_is_refused_with_full_path() {
 }
 
 #[test]
-fn release_plz_allowed_nested_key_is_accepted() -> TestResult {
+fn release_plz_allowed_nested_key_is_accepted() {
     let text = format!(
         "{PLZ}\n[changelog]\ncommit_parsers = [{{ message = \"feat\", group = \"Added\" }}]\n"
     );
     let mut files = files();
     files.release_plz_toml.insert(".".to_owned(), text);
     assert_eq!(refusal(&files), None);
-    Ok(())
 }

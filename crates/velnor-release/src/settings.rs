@@ -100,7 +100,12 @@ fn inspect(value: &toml::Value, allowed: &[&str], path: &str) -> Option<String> 
             nested_keys(key).and_then(|keys| inspect(child, keys, &format!("{child_path}.")))
         }),
         toml::Value::Array(items) => items.iter().enumerate().find_map(|(index, item)| {
-            inspect(item, allowed, &format!("{path}[{index}]."))
+            let item_path = if path == "package." {
+                path.to_owned()
+            } else {
+                format!("{}[{index}].", path.trim_end_matches('.'))
+            };
+            inspect(item, allowed, &item_path)
         }),
         _ => None,
     }
@@ -116,8 +121,13 @@ fn unlisted_key(document: &toml::Table) -> Option<String> {
         ]
         .into_iter()
         .find_map(|(section, schemas)| {
-            let allowed = schemas.iter().flat_map(|keys| keys.iter().copied()).collect::<Vec<_>>();
-            document.get(section).and_then(|value| inspect(value, &allowed, &format!("{section}.")))
+            let allowed = schemas
+                .iter()
+                .flat_map(|keys| keys.iter().copied())
+                .collect::<Vec<_>>();
+            document
+                .get(section)
+                .and_then(|value| inspect(value, &allowed, &format!("{section}.")))
         })
     })
 }
