@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use velnor_model::{PathGlob, RepoPath};
+use velnor_model::{Os, PathGlob, RepoPath};
 
 use crate::config::CONFIG_PATH;
 use crate::lock::LockError;
@@ -33,6 +33,15 @@ pub enum ExclusiveLane {
     FeatureFlag(&'static str),
     TakesGroup(String),
     InlineJob,
+    OsMismatch {
+        lane: String,
+        lane_os: Os,
+        root_os: Os,
+    },
+    OsUndetermined {
+        key: &'static str,
+        lane: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
