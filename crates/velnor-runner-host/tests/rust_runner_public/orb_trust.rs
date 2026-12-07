@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::error::Error;
-use std::os::unix::fs::PermissionsExt;
+use std::ffi::OsStr;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -32,13 +33,24 @@ fn install_orb_with_mode(
     Ok(marker)
 }
 
-fn in_child(test: &str, search: &std::ffi::OsStr) -> Check {
-    let output = Command::new(std::env::current_exe()?)
+fn in_child(test: &str, search: &OsStr) -> Check {
+    child(test, "orb", Some(search), None)
+}
+
+fn child(test: &str, orb: &str, search: Option<&OsStr>, cwd: Option<&Path>) -> Check {
+    let mut command = Command::new(std::env::current_exe()?);
+    command
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
         .env_remove("VELNOR_ORB")
-        .env(CHILD, "1")
-        .env("PATH", search)
-        .output()?;
+        .env(CHILD, orb);
+    match search {
+        Some(search) => command.env("PATH", search),
+        None => command.env_remove("PATH"),
+    };
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    let output = command.output()?;
     assert!(
         output.status.success(),
         "{}{}",
@@ -48,15 +60,29 @@ fn in_child(test: &str, search: &std::ffi::OsStr) -> Check {
     Ok(())
 }
 
-fn ensure_machine_with_unset_orb() -> Result<Option<HostError>, Box<dyn Error>> {
+fn launcher_for(orb: PathBuf) -> Result<(RustRunnerLauncher, tempfile::TempDir), Box<dyn Error>> {
     let store = tempfile::tempdir()?;
     std::fs::set_permissions(store.path(), std::fs::Permissions::from_mode(0o700))?;
     let launcher = RustRunnerLauncher::new(
-        PathBuf::from("orb"),
+        orb,
         store.path().to_path_buf(),
         store.path().join("host-runner"),
     );
+    Ok((launcher, store))
+}
+
+fn ensure_machine_with_unset_orb() -> Result<Option<HostError>, Box<dyn Error>> {
+    let name = std::env::var(CHILD)?;
+    let (launcher, _store) = launcher_for(PathBuf::from(name))?;
     Ok(launcher.ensure_machine().err())
+}
+
+const UNSAFE: Option<HostError> = Some(HostError::RustRunner(RustRunnerFailure::OrbUnsafe));
+
+fn canonical_directory() -> Result<(tempfile::TempDir, PathBuf), Box<dyn Error>> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().canonicalize()?;
+    Ok((directory, path))
 }
 
 #[test]
@@ -108,11 +134,12 @@ fn an_orb_this_user_cannot_execute_is_skipped_for_the_next_path_entry() -> Check
         );
         return Ok(());
     }
-    assert_ne!(
-        rustix::process::geteuid().as_raw(),
-        0,
-        "this test needs an unprivileged user: root can execute a mode 0o001 file"
-    );
+    if rustix::process::geteuid().as_raw() == 0 {
+        eprintln!(
+            "skipped: root can execute a mode 0o001 file, so this row needs an unprivileged user"
+        );
+        return Ok(());
+    }
     let (first, second) = (tempfile::tempdir()?, tempfile::tempdir()?);
     let (first, second) = (first.path().canonicalize()?, second.path().canonicalize()?);
     let skipped = install_orb_with_mode(&first, 0o755, 0o001)?;
@@ -151,5 +178,91 @@ fn a_symlinked_orb_in_an_untrusted_directory_is_refused_even_when_its_target_is_
         !marker.exists(),
         "the trusted target behind the planted symlink was executed"
     );
+    Ok(())
+}
+
+#[test]
+fn an_explicit_orb_in_a_writable_directory_is_refused() -> Check {
+    let (_guard, directory) = canonical_directory()?;
+    let marker = install_orb(&directory, 0o777)?;
+    let (launcher, _store) = launcher_for(directory.join("orb"))?;
+    assert_eq!(launcher.ensure_machine().err(), UNSAFE);
+    assert!(!marker.exists(), "the planted orb was executed");
+    Ok(())
+}
+
+#[test]
+fn a_group_writable_directory_holding_the_orb_is_refused() -> Check {
+    let (_guard, directory) = canonical_directory()?;
+    if std::fs::metadata(&directory)?.gid() == 80 {
+        eprintln!("skipped: the directory group is the admin group, which the policy admits");
+        return Ok(());
+    }
+    let marker = install_orb(&directory, 0o775)?;
+    let (launcher, _store) = launcher_for(directory.join("orb"))?;
+    assert_eq!(launcher.ensure_machine().err(), UNSAFE);
+    assert!(
+        !marker.exists(),
+        "the orb in a group-writable directory was executed"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_safe_orb_below_a_writable_ancestor_is_refused() -> Check {
+    let (_guard, outer) = canonical_directory()?;
+    let inner = outer.join("inner");
+    std::fs::create_dir(&inner)?;
+    let marker = install_orb(&inner, 0o755)?;
+    std::fs::set_permissions(&outer, std::fs::Permissions::from_mode(0o777))?;
+    let (launcher, _store) = launcher_for(inner.join("orb"))?;
+    assert_eq!(launcher.ensure_machine().err(), UNSAFE);
+    assert!(
+        !marker.exists(),
+        "the orb below a writable ancestor was executed"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_relative_or_missing_search_path_never_finds_an_orb() -> Check {
+    let name = "orb_trust::a_relative_or_missing_search_path_never_finds_an_orb";
+    if std::env::var_os(CHILD).is_some() {
+        assert_eq!(ensure_machine_with_unset_orb()?, UNSAFE);
+        return Ok(());
+    }
+    let rows: [(&str, Option<&str>); 5] = [
+        ("./orb", None),
+        ("orb", Some(".")),
+        ("orb", Some("")),
+        ("orb", Some(":")),
+        ("orb", None),
+    ];
+    for (orb, search) in rows {
+        let (_guard, directory) = canonical_directory()?;
+        let marker = install_orb(&directory, 0o755)?;
+        child(name, orb, search.map(OsStr::new), Some(&directory))?;
+        assert!(
+            !marker.exists(),
+            "the orb in the working directory ran for {orb:?} with PATH {search:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn every_launcher_entry_point_refuses_an_untrusted_orb() -> Check {
+    let (_guard, directory) = canonical_directory()?;
+    let marker = install_orb(&directory, 0o777)?;
+    let (launcher, _store) = launcher_for(directory.join("orb"))?;
+    assert_eq!(launcher.ensure_machine().err(), UNSAFE, "ensure_machine");
+    assert_eq!(launcher.list_processes().err(), UNSAFE, "list_processes");
+    assert_eq!(
+        launcher.kill_processes(&[1]).err(),
+        UNSAFE,
+        "kill_processes"
+    );
+    assert_eq!(launcher.sweep().err(), UNSAFE, "sweep");
+    assert!(!marker.exists(), "the planted orb was executed");
     Ok(())
 }

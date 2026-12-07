@@ -153,6 +153,22 @@ mod tests {
     }
 
     #[test]
+    fn the_two_policies_differ_on_a_deny_delete_entry() {
+        let entries = parse(LISTING).expect("parse");
+        assert!(!allows_writing(&entries));
+        assert!(has_any_acl(LISTING));
+    }
+
+    #[test]
+    fn a_plus_in_the_mode_column_alone_is_an_acl_that_grants_no_write() {
+        let marked = "drwxr-xr-x+ 5 user  staff  160 Nov 29 10:00 /x\n";
+        let entries = parse(marked).expect("parse");
+        assert!(entries.is_empty());
+        assert!(!allows_writing(&entries));
+        assert!(has_any_acl(marked));
+    }
+
+    #[test]
     fn a_listing_without_acl_lines_has_no_entries() {
         let plain = "drwx------ 5 user  staff  160 Nov 29 10:00 /x\n";
         assert_eq!(parse(plain), Ok(Vec::new()));
