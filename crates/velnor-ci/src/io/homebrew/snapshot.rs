@@ -8,7 +8,6 @@ use crate::error::CiError;
 use crate::homebrew_verify::{Change, Tree, parse_changes};
 
 const BASE: &str = "HEAD^1";
-const HEAD: &str = "HEAD";
 const MERGE_PARENT: &str = "HEAD^2";
 const LISTING_LIMIT: usize = 64 << 20;
 
@@ -27,42 +26,44 @@ pub(super) enum Side {
 }
 
 impl Side {
-    fn revision(self) -> &'static str {
+    fn revision(self, snapshot: &Snapshot) -> &str {
         match self {
-            Self::Base => BASE,
-            Self::Head => HEAD,
+            Self::Base => &snapshot.base,
+            Self::Head => &snapshot.head,
         }
     }
 
     pub(super) fn describe(self) -> &'static str {
         match self {
             Self::Base => "at the base of the pull request",
-            Self::Head => "in the pull request merge commit",
+            Self::Head => "in the pull request",
         }
     }
 }
 
 pub(super) struct Snapshot {
     root: PathBuf,
+    base: String,
+    head: String,
 }
 
 impl Snapshot {
-    pub(super) fn open(root: &Path, commits: Option<(&str, &str)>) -> Result<Self, CiError> {
+    pub(super) fn open(root: &Path, (base, head): (&str, &str)) -> Result<Self, CiError> {
         let snapshot = Self {
             root: root.to_path_buf(),
+            base: base.to_owned(),
+            head: head.to_owned(),
         };
         snapshot
             .git(&["rev-parse", "--verify", "--quiet", MERGE_PARENT])
             .map_err(|_| CiError::new("the checkout is not a pull request merge commit"))?;
-        if let Some((base, head)) = commits {
-            for (revision, expected, side) in [(BASE, base, "base"), (MERGE_PARENT, head, "head")] {
-                let actual = snapshot.git(&["rev-parse", "--verify", "--quiet", revision])?;
-                let actual = String::from_utf8_lossy(&actual).trim().to_owned();
-                if !matches_sha(&actual, expected) {
-                    return Err(CiError::new(format!(
-                        "pull request {side} SHA does not match the checkout {revision}"
-                    )));
-                }
+        for (revision, expected, side) in [(BASE, base, "base"), (MERGE_PARENT, head, "head")] {
+            let actual = snapshot.git(&["rev-parse", "--verify", "--quiet", revision])?;
+            let actual = String::from_utf8_lossy(&actual).trim().to_owned();
+            if !matches_sha(&actual, expected) {
+                return Err(CiError::new(format!(
+                    "pull request {side} SHA does not match the checkout {revision}"
+                )));
             }
         }
         Ok(snapshot)
@@ -99,21 +100,21 @@ impl Snapshot {
     }
 
     pub(super) fn changes(&self) -> Result<Vec<Change>, CiError> {
+        let revisions = format!("{}...{}", self.base, self.head);
         let bytes = self.listing(&[
             "diff",
             "--name-status",
             "-z",
             "--no-renames",
             "--ignore-submodules=none",
-            BASE,
-            HEAD,
+            &revisions,
             "--",
         ])?;
         parse_changes(&bytes).map_err(|error| CiError::new(error.to_string()))
     }
 
     pub(super) fn tree(&self) -> Result<Tree, CiError> {
-        let bytes = self.listing(&["ls-tree", "-r", "-z", HEAD])?;
+        let bytes = self.listing(&["ls-tree", "-r", "-z", &self.head])?;
         Tree::parse(&bytes).map_err(|error| CiError::new(error.to_string()))
     }
 
@@ -123,7 +124,7 @@ impl Snapshot {
         path: &str,
         limit: u64,
     ) -> Result<Option<Vec<u8>>, CiError> {
-        let revision = side.revision();
+        let revision = side.revision(self);
         let entry = self.git(&["ls-tree", "-z", revision, "--", path])?;
         if entry.is_empty() {
             return Ok(None);

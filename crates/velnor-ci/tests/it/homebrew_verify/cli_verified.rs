@@ -11,6 +11,7 @@ use super::fixture::{
     newer, older, taskrock_named, two_formula_config, with_packages,
 };
 use crate::homebrew_update::world::{TASKROCK_IDENTITY, World};
+use crate::io::Repo;
 
 pub(super) fn text(output: &Output) -> String {
     format!(
@@ -82,16 +83,10 @@ fn cli_refuses_a_merge_commit_whose_parents_do_not_match_the_event_shas() {
     let scene = Scene::merged("event-sha-mismatch", &base_files(Some(&older())), |repo| {
         repo.write(FORMULA, &newer());
     });
-    let path = harness.root().join("event.json");
-    fs::write(
-        &path,
-        format!(
-            "{{\"pull_request\":{{\"base\":{{\"sha\":\"{}\"}},\"head\":{{\"sha\":\"{}\",\"ref\":\"feature\",\"repo\":{{\"full_name\":\"tailrocks/homebrew-tap\"}}}}}}}}",
-            scene.commit("HEAD^1"), scene.commit("HEAD")
-        ),
-    )
-    .unwrap_or_else(|e| unreachable!("{e}"));
-    harness.event = Some(path);
+    harness.write_event_text(&format!(
+        "{{\"pull_request\":{{\"base\":{{\"sha\":\"{}\"}},\"head\":{{\"sha\":\"{}\",\"ref\":\"feature\",\"repo\":{{\"full_name\":\"tailrocks/homebrew-tap\"}}}}}}}}",
+        scene.commit("HEAD^1"), scene.commit("HEAD")
+    ));
     let output = harness.verify(&scene, "taskrock");
     assert_eq!(output.status.code(), Some(1), "{}", text(&output));
     assert!(
@@ -185,6 +180,101 @@ fn cli_a_checkout_that_is_not_a_pull_request_merge_commit_is_refused() {
     assert_eq!(output.status.code(), Some(1));
     assert!(text(&output).contains("merge commit"), "{}", text(&output));
     harness.nothing_written();
+}
+
+#[test]
+fn cli_requires_an_event_before_opening_the_checkout() {
+    let world = World::taskrock();
+    let harness = Harness::new("missing-event", &[&world]);
+    let scene = Scene::single_parent("missing-event", &base_files(Some(&older())));
+    let output = harness
+        .command(&scene, &["--gated=taskrock"])
+        .env_remove("GITHUB_EVENT_PATH")
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(
+        text(&output).contains("set GITHUB_EVENT_PATH to the pull request event"),
+        "{}",
+        text(&output)
+    );
+    assert_eq!(harness.git_log(), "");
+    harness.nothing_written();
+}
+
+#[test]
+fn cli_requires_both_event_shas_before_opening_the_checkout() {
+    for missing in ["base", "head"] {
+        let world = World::taskrock();
+        let mut harness = Harness::new(&format!("missing-{missing}-sha"), &[&world]);
+        let scene = Scene::single_parent("missing-event-sha", &base_files(Some(&older())));
+        let sha = scene.commit("HEAD");
+        let event = match missing {
+            "base" => format!(
+                "{{\"pull_request\":{{\"base\":{{}},\"head\":{{\"sha\":\"{sha}\",\"ref\":\"feature\",\"repo\":{{\"full_name\":\"tailrocks/homebrew-tap\"}}}}}}}}"
+            ),
+            _ => format!(
+                "{{\"pull_request\":{{\"base\":{{\"sha\":\"{sha}\"}},\"head\":{{\"ref\":\"feature\",\"repo\":{{\"full_name\":\"tailrocks/homebrew-tap\"}}}}}}}}"
+            ),
+        };
+        harness.write_event_text(&event);
+        let output = harness
+            .command(&scene, &["--gated=taskrock"])
+            .output()
+            .unwrap_or_else(|error| unreachable!("{error}"));
+        assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+        assert!(
+            text(&output).contains(
+                "GITHUB_EVENT_PATH is not a pull request event with base.sha and head.sha"
+            ),
+            "{}",
+            text(&output)
+        );
+        assert_eq!(harness.git_log(), "");
+        harness.nothing_written();
+    }
+}
+
+#[test]
+fn cli_reads_the_pr_head_tree_without_base_only_resolver_files() {
+    let world = World::taskrock();
+    let harness = Harness::new("event-head-tree", &[&world]);
+    let repo = Repo::new("event-head-tree");
+    let base = base_files(Some(&older()));
+    let files: Vec<(&str, &str)> = base
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
+    repo.write_all(&files);
+    repo.commit();
+    repo.git(&["branch", "-M", "main"]);
+    repo.git(&["checkout", "--quiet", "-b", "topic"]);
+    repo.write(FORMULA, &newer());
+    repo.commit();
+    repo.git(&["checkout", "--quiet", "main"]);
+    repo.write("taskrock.rb", "class Taskrock < Formula\nend\n");
+    repo.commit();
+    repo.git(&[
+        "-c",
+        "user.name=lab",
+        "-c",
+        "user.email=lab@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "merge",
+        "--quiet",
+        "--no-ff",
+        "--message",
+        "merge",
+        "topic",
+    ]);
+    let scene = Scene { repo };
+    let output = harness.verify(&scene, "taskrock");
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "taskrock: verified 0.4.1\n"
+    );
 }
 
 #[test]

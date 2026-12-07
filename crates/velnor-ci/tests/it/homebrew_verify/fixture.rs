@@ -7,6 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use super::event::payload as event_payload;
 use crate::homebrew_update::cli_server::{
     GH_VERSION, Routes, SHIM, Server, TOKEN, add_world, start,
 };
@@ -190,13 +191,29 @@ impl Scene {
     }
 
     pub(super) fn commit(&self, revision: &str) -> String {
+        self.try_commit(revision).unwrap_or_default()
+    }
+
+    fn try_commit(&self, revision: &str) -> Option<String> {
         let output = Command::new("git")
             .arg("-C")
             .arg(self.root())
             .args(["rev-parse", revision])
             .output()
             .unwrap_or_else(|e| unreachable!("{e}"));
-        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    pub(super) fn event_shas(&self) -> (String, String) {
+        if let Some(head) = self.try_commit("HEAD^2") {
+            (self.commit("HEAD^1"), head)
+        } else {
+            let head = self.commit("HEAD");
+            (head.clone(), head)
+        }
     }
 }
 
@@ -204,7 +221,7 @@ pub(super) struct Harness {
     scratch: velnor_test_support::ScratchDir,
     pub(super) server: Server,
     pub(super) repository: String,
-    pub(super) event: Option<PathBuf>,
+    event: Option<PathBuf>,
 }
 
 impl Harness {
@@ -279,12 +296,14 @@ impl Harness {
 
     pub(super) fn write_event(&mut self, scene: &Scene, head_ref: &str, head_repository: &str) {
         let path = self.root().join("event.json");
-        let event = format!(
-            "{{\"pull_request\":{{\"base\":{{\"sha\":\"{}\"}},\"head\":{{\"ref\":\"{head_ref}\",\"sha\":\"{}\",\"repo\":{{\"full_name\":\"{head_repository}\"}}}}}}}}",
-            scene.commit("HEAD^1"),
-            scene.commit("HEAD^2")
-        );
-        fs::write(&path, event).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::write(&path, event_payload(scene, head_ref, head_repository))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        self.event = Some(path);
+    }
+
+    pub(super) fn write_event_text(&mut self, text: &str) {
+        let path = self.root().join("event.json");
+        fs::write(&path, text).unwrap_or_else(|e| unreachable!("{e}"));
         self.event = Some(path);
     }
 
@@ -305,9 +324,13 @@ impl Harness {
             .env("SHIM_ATTESTED_DIGEST", COMMIT)
             .env("GIT_LOG", self.root().join("git.log"))
             .env("REAL_GIT", real_git());
-        if let Some(event) = &self.event {
-            command.env("GITHUB_EVENT_PATH", event);
-        }
+        let event = self.event.clone().unwrap_or_else(|| {
+            let path = self.root().join("event.json");
+            fs::write(&path, event_payload(scene, "feature", &self.repository))
+                .unwrap_or_else(|e| unreachable!("{e}"));
+            path
+        });
+        command.env("GITHUB_EVENT_PATH", event);
         command
     }
 
