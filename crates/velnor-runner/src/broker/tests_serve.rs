@@ -362,3 +362,23 @@ async fn a_seal_that_never_finishes_is_failed_and_ends_the_connection() -> Resul
     drop(writer);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_connection_that_idles_between_requests_for_longer_than_the_frame_limit_stays_open()
+-> Result<()> {
+    let fixture = Fixture::new()?;
+    let limits = Limits {
+        read: QUICK,
+        seal: Limits::JOB.seal,
+    };
+    let (mut raw, mut server) = Raw::open_within(&fixture, limits).await?;
+    for _ in 0..2 {
+        raw.request(&Request::AbortCache).await?;
+        assert_eq!(raw.answer().await?, done());
+        let idle = tokio::time::timeout(QUICK * 3, &mut server).await;
+        assert!(idle.is_err(), "the idle connection was ended: {idle:?}");
+    }
+    raw.request(&Request::AbortCache).await?;
+    assert_eq!(raw.answer().await?, done());
+    Ok(())
+}
