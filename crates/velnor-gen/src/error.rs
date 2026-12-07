@@ -73,6 +73,9 @@ pub enum GenerateError {
     DocsHelperTooOld(HelperVersion),
     CheckAloneHelperTooOld(HelperVersion),
     TooManySourceRoots(usize),
+    CleanupRunnerNeverAdmitsWorkflowRun {
+        runner: String,
+    },
     HelperLockLacksMacos {
         version: HelperVersion,
         runner: String,
@@ -80,7 +83,9 @@ pub enum GenerateError {
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
     PrivateSourcesHelperTooOld(HelperVersion),
+    PrivateSourcesHandoffKeys(HelperVersion),
     PrivateSourcesTrustedRunner,
+    DuplicateCompilingJobName(String),
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -100,6 +105,22 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
         f,
         "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
     )
+}
+
+fn fmt_handoff(f: &mut fmt::Formatter<'_>, error: &GenerateError) -> fmt::Result {
+    match error {
+        GenerateError::PrivateSourcesHandoffKeys(version) => write!(
+            f,
+            "velnor-ci {version} seals the private sources of each job, so [private_sources] needs `environment` and `signing_public_key`"
+        ),
+        GenerateError::DuplicateCompilingJobName(name) => write!(
+            f,
+            "two jobs that compile private sources can be named `{name}` in one run: the sealed hand-off finds each job by its name, so give them different names"
+        ),
+        _ => f.write_str(
+            "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
+        ),
+    }
 }
 
 impl fmt::Display for GenerateError {
@@ -138,6 +159,7 @@ impl fmt::Display for GenerateError {
                 f,
                 "the generated-check lint on the macOS x64 runner `{runner}` would install a velnor-gen archive, but velnor-gen ships only linux and macos-arm64 archives; use a Linux runner or a macOS arm64 runner",
             ),
+            Self::CleanupRunnerNeverAdmitsWorkflowRun { runner } => write!(f, "the cache cleanup workflow triggers on `workflow_run`, which the runner `{runner}` never admits, so its run would stay queued; set `cleanup_runner` in .velnor/rust-ci.toml to a runner that admits `workflow_run`"),
             Self::HelperNotPinned => f.write_str(
                 "velnor-ci is not pinned: every generated job runs it, so pin a release with `velnor-gen pin-helper <version>`",
             ),
@@ -194,9 +216,9 @@ impl fmt::Display for GenerateError {
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
-            Self::PrivateSourcesTrustedRunner => f.write_str(
-                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
-            ),
+            Self::PrivateSourcesHandoffKeys(_)
+            | Self::PrivateSourcesTrustedRunner
+            | Self::DuplicateCompilingJobName(_) => fmt_handoff(f, self),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"

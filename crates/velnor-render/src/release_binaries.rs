@@ -108,7 +108,7 @@ fn build(
 ) -> RenderedJob {
     let runner = binary.runner(platform, runners);
     RenderedJob {
-        permissions: build_permissions(private.is_some()),
+        permissions: build_permissions(private),
         env: isolation_env(),
         runs_on: runner.to_owned(),
         timeout_minutes: BUILD_TIMEOUT_MINUTES,
@@ -307,8 +307,9 @@ fn private_steps(
     steps
 }
 
-pub(crate) fn build_permissions(private: bool) -> Vec<(String, String)> {
-    let scopes: &[(&str, &str)] = if private {
+pub(crate) fn build_permissions(private: Option<&PrivateSources>) -> Vec<(String, String)> {
+    let handoff = private.is_some_and(|sources| sources.handoff().is_some());
+    let scopes: &[(&str, &str)] = if handoff {
         &[("actions", "read"), ("contents", "read")]
     } else {
         &[("contents", "read")]

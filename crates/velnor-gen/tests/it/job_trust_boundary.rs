@@ -9,6 +9,7 @@ use velnor_model::PRIVATE_HANDOFF_HELPER;
 
 use crate::facts::TestResult;
 use crate::golden::{load, sample_dirs, samples};
+use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const SECRET_VALUE: &str = "secrets.";
@@ -90,7 +91,9 @@ fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a Value, bool
         let moved = in_another_directory(step, job, workflow);
         steps.push((
             step,
-            runs_repository_code(step) || runs_unrefused_release_plz(step, &refused, moved),
+            runs_repository_code(step)
+                || runs_unrefused_release_plz(step, &refused, moved)
+                || fetch_with_the_signing_key(job, step),
         ));
         if !moved && step["continue-on-error"].is_null() {
             let condition = step["if"].clone();

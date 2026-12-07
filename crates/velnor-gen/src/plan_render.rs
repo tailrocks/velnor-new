@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CacheKey, RepoFacts, RepoPath, RepoView, Route, Routing, RunnerLabel, StepKind, WORKFLOW_PATH,
-    WorkflowPlan,
+    CacheKey, HelperRelease, RepoFacts, RepoPath, RepoView, Route, Routing, RunnerLabel, StepKind,
+    WORKFLOW_PATH, WorkflowPlan,
 };
 use velnor_render::{MAX_WORKFLOW_BYTES, MiseBinary, Rule, RuleViolation, render_with_mise};
 use velnor_rust::{
@@ -31,7 +31,23 @@ fn prepared(
     delta_cache::validate_staging(view, &plan)?;
     check_required_check(facts, &plan)?;
     check_reuse(facts, &plan).map_err(GenerateError::Detect)?;
+    check_recipient_names(&plan)?;
     Ok(plan)
+}
+
+fn check_recipient_names(plan: &WorkflowPlan) -> Result<(), GenerateError> {
+    let Some(producer) = plan.jobs.iter().find_map(|job| job.producer.as_ref()) else {
+        return Ok(());
+    };
+    let names = producer
+        .recipients
+        .iter()
+        .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
+        .map(|job| job.name.clone().unwrap_or_else(|| job.id.to_string()));
+    match velnor_model::first_duplicate(names) {
+        Some(name) => Err(GenerateError::DuplicateCompilingJobName(name)),
+        None => Ok(()),
+    }
 }
 
 pub(crate) fn plan_and_render(
@@ -117,14 +133,42 @@ pub(crate) fn routed(
     Ok(listed)
 }
 
-pub(crate) fn cleanup_runner(plan: &WorkflowPlan) -> Option<RunnerLabel> {
-    plan.jobs
+pub(crate) fn cleanup_runner(
+    plan: &WorkflowPlan,
+    helper: &HelperRelease,
+    configured: Option<&RunnerLabel>,
+) -> Result<Option<RunnerLabel>, GenerateError> {
+    let saves_deltas = plan
+        .jobs
         .iter()
-        .find(|job| job.id.as_str() == "rust-trim")
-        .map(|job| match plan.routing.route(job.id.as_str()) {
-            Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
-                plan.fork_runner.clone()
-            }
-            _ => job.runs_on.clone(),
-        })
+        .flat_map(|job| &job.steps)
+        .any(|step| matches!(step.kind, StepKind::CacheSave(CacheKey::Delta { .. })));
+    if !saves_deltas {
+        return Ok(None);
+    }
+    let gated = helper.version().at_least(crate::CLEANUP_RUNNER_HELPER);
+    let runner = configured.filter(|_| gated).cloned().or_else(|| {
+        plan.jobs
+            .iter()
+            .find(|job| job.id.as_str() == "rust-trim")
+            .map(|job| match plan.routing.route(job.id.as_str()) {
+                Route::Hosted if !plan.hosted_runners.contains(&job.runs_on) => {
+                    plan.fork_runner.clone()
+                }
+                _ => job.runs_on.clone(),
+            })
+    });
+    match runner {
+        Some(runner) if gated && never_admits_workflow_run(&runner) => {
+            Err(GenerateError::CleanupRunnerNeverAdmitsWorkflowRun {
+                runner: runner.as_str().to_owned(),
+            })
+        }
+        other => Ok(other),
+    }
+}
+
+fn never_admits_workflow_run(runner: &RunnerLabel) -> bool {
+    let label = runner.as_str().to_ascii_lowercase();
+    label == "velnor-mac" || label.starts_with("velnor-mac-")
 }
