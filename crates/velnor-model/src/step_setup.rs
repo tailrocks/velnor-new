@@ -11,7 +11,7 @@ impl StepKind {
             | Self::InstallHelper(_)
             | Self::PublicSources { .. }
             | Self::RepositoryPrivacy
-            | Self::PrivateCheck { .. }
+            | Self::PrivateCheck
             | Self::ReleaseAssets { .. }
             | Self::MbxRemote { .. }
             | Self::MbxPin
