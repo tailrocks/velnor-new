@@ -377,8 +377,8 @@ pub struct ToolLock {
 pub use crate::policy_table::{DenyCheck, DenyLane, PolicyTable};
 pub use crate::repo_config::{
     CacheDebug, CheckoutScope, CiDebugInfo, CratesMirror, DocsRun, FullRun, GitRepository,
-    InputRule, LaneFeatures, MbxRemote, MbxStore, OnMain, PRIVATE_HANDOFF_HELPER,
-    PRIVATE_SOURCES_HELPER, PrCi, PrivateHandoff, PrivateSources, PublicSources,
-    PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget, TestSetup,
-    WorkspaceGroup,
+    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain,
+    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PrCi, PrivateHandoff, PrivateSources,
+    PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget,
+    TestSetup, WorkspaceGroup,
 };

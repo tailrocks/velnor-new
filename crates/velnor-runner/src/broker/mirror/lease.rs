@@ -30,16 +30,18 @@ pub(crate) struct Lease {
 }
 
 impl Lease {
+    pub(crate) fn shared_now(mirror: &Path) -> Result<Self> {
+        let file = open(mirror)?;
+        file.lock_shared()
+            .with_context(|| format!("lock {}", lease_path(mirror).display()))?;
+        Ok(Self { _file: file })
+    }
+
     pub(crate) async fn shared(mirror: &Path) -> Result<Self> {
         let mirror = mirror.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let file = open(&mirror)?;
-            file.lock_shared()
-                .with_context(|| format!("lock {}", lease_path(&mirror).display()))?;
-            Ok(Self { _file: file })
-        })
-        .await
-        .context("wait for the mirror lease")?
+        tokio::task::spawn_blocking(move || Self::shared_now(&mirror))
+            .await
+            .context("wait for the mirror lease")?
     }
 }
 

@@ -12,6 +12,8 @@ use super::{assignment, source_blocked};
 
 mod acquire;
 mod runner;
+#[cfg(test)]
+mod tests;
 
 pub use acquire::resume_deferred_offer_acquire_with_transport;
 pub(crate) use runner::{AcquiredProvisioning, CheckedAcquiredRecovery};

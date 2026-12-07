@@ -59,7 +59,13 @@ pub(crate) fn rendered_job(
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
-    let mut raw = job_steps(job, restores, audit, &tests, lane, mise_version);
+    let mut raw = job_steps(
+        job,
+        restores,
+        audit,
+        &tests,
+        (lane, mise_version, &plan.routing),
+    );
     if let Some(producer) = &job.producer {
         raw.extend(crate::private_handoff::ci::extra_steps(producer, plan, job));
     }
@@ -133,8 +139,7 @@ fn job_steps(
     restores: bool,
     audit: bool,
     tests: &Tests,
-    lane: CargoLane,
-    mise_version: &str,
+    (lane, mise_version, routing): (CargoLane, &str, &velnor_model::Routing),
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -165,6 +170,7 @@ fn job_steps(
                         .and_then(|step| step.gate.as_ref().or(job.gate.as_ref())),
                     after_setup: after_setup(step, setups),
                     mise_version,
+                    off_host: crate::routed::off_host(routing, &step.kind),
                 };
                 let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
                 let tools_key = matches!(
@@ -203,6 +209,7 @@ pub(super) struct Around<'a> {
     privacy_gate: Option<&'a velnor_model::Gate>,
     after_setup: Vec<String>,
     mise_version: &'a str,
+    off_host: Option<String>,
 }
 
 fn rendered_steps(
@@ -241,7 +248,11 @@ fn rendered_steps(
         }
         report_env(step, body, around, setup);
         let extra = crate::verdict_steps::for_body(
-            extra_conditions(step, setup, &around.after_setup),
+            extra_conditions(
+                step,
+                setup,
+                (&around.after_setup, around.off_host.as_deref()),
+            ),
             body,
             setup == Setup::Replanned,
         );

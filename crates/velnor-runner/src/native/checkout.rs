@@ -164,6 +164,7 @@ fn hold(lease: &Mutex<Option<Lease>>, next: Option<Lease>) {
 }
 
 async fn materialize(
+    store: &StoreWriter,
     ctx: &mut StepContext<'_>,
     lease: &Mutex<Option<Lease>>,
     mirror: &Path,
@@ -178,13 +179,13 @@ async fn materialize(
         .with_context(|| format!("resolve {}", mirror.display()))
         .map_err(invalid)?;
     let objects = mirror_abs.join("objects");
-    let leased = Lease::shared(&mirror_abs).await.map_err(invalid)?;
+    let leased = store.lease(&mirror_abs).await.map_err(invalid)?;
     let alternates = Path::new(dest_arg).join(".git/objects/info/alternates");
     tokio::fs::write(&alternates, format!("{}\n", objects.display()))
         .await
         .with_context(|| format!("write {}", alternates.display()))
         .map_err(invalid)?;
-    hold(lease, Some(leased));
+    hold(lease, leased);
     let clone_url = facts.clone_url();
     let remote = ["-C", dest_arg, "remote", "add", "origin", &clone_url];
     if let Some(ended) = require(ctx, &remote).await? {
@@ -304,7 +305,7 @@ async fn populate(
     {
         return Ok(ended);
     }
-    let mut state = materialize(ctx, lease, &mirror, facts, &dest, depth).await?;
+    let mut state = materialize(store, ctx, lease, &mirror, facts, &dest, depth).await?;
     if let Materialized::CheckoutFailed(failed) = state {
         hold(lease, None);
         ask(store, ctx, |token| Request::RepairMirror {
@@ -320,7 +321,7 @@ async fn populate(
         {
             return Ok(ended);
         }
-        state = materialize(ctx, lease, &mirror, facts, &dest, depth).await?;
+        state = materialize(store, ctx, lease, &mirror, facts, &dest, depth).await?;
     }
     match state {
         Materialized::Done => Ok(StepResult::Succeeded),
