@@ -16,7 +16,7 @@ pub use crate::compat::{
 pub use crate::config::{CONFIG_PATH, budget, ci_debuginfo, declared_public_sources};
 pub use crate::config_budget::BUDGET_KEYS;
 pub use crate::config_keys::KEYS;
-pub use crate::credentials::reject_release_credential_hooks;
+pub use crate::credentials::{reject_release_credential_hooks, reject_release_mise_wrappers};
 pub use crate::detect::{cargo_files, detect, manifests, metadata_roots, wanted_files};
 pub use crate::doc_steps::{member_sources, optional_steps, root_sources};
 pub use crate::docs_post_merge::defer_post_merge_docs;
