@@ -21,48 +21,9 @@ fn rustc_from_sysroot() -> Option<PathBuf> {
     fs::canonicalize(Path::new(sysroot.trim()).join("bin/rustc")).ok()
 }
 
-fn is_mise_front(path: &Path) -> bool {
-    path.components().any(|component| {
-        matches!(
-            component.as_os_str().to_str(),
-            Some("shims" | "command-wrappers")
-        )
-    }) || path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name == "mise" || name.starts_with("mise-"))
-}
-
 fn toolchain_binaries() -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
-    let cargo = std::env::var_os("CARGO")
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(std::iter::once(PathBuf::from(env!("CARGO"))))
-        .filter(|path| !is_mise_front(path))
-        .find_map(|path| fs::canonicalize(path).ok())
-        .filter(|path| {
-            !is_mise_front(path) && path.file_name().is_some_and(|name| name == "cargo")
-        });
-    let (cargo, rustc) = if let Some(cargo) = cargo {
-        let adjacent_rustc = cargo.with_file_name("rustc");
-        let rustc = if adjacent_rustc.is_file() {
-            fs::canonicalize(adjacent_rustc)?
-        } else {
-            rustc_from_sysroot().ok_or("could not locate the real rustc for the test cargo")?
-        };
-        if rustc.file_name().is_some_and(|name| name == "rustc") {
-            (cargo, rustc)
-        } else {
-            let rustc =
-                rustc_from_sysroot().ok_or("could not locate the real rustc for the test cargo")?;
-            let cargo = fs::canonicalize(rustc.with_file_name("cargo"))?;
-            (cargo, rustc)
-        }
-    } else {
-        let rustc = rustc_from_sysroot().ok_or("could not locate the real Rust toolchain")?;
-        let cargo = fs::canonicalize(rustc.with_file_name("cargo"))?;
-        (cargo, rustc)
-    };
+    let rustc = rustc_from_sysroot().ok_or("could not locate the real Rust toolchain")?;
+    let cargo = fs::canonicalize(rustc.with_file_name("cargo"))?;
     Ok((cargo, rustc))
 }
 
