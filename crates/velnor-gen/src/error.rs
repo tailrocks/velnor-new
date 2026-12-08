@@ -166,7 +166,7 @@ impl fmt::Display for GenerateError {
             Self::Image(error) => error.fmt(f),
             Self::JobAuthority(error) => error.fmt(f),
             Self::Homebrew(error) => error.fmt(f),
-            Self::HomebrewHelperTooOld(version) => fmt_homebrew_floor(f, version),
+            Self::HomebrewHelperTooOld(version) => display::fmt_homebrew_floor(f, version),
             Self::DeltaStagingCollision(path) => write!(f, "tracked path {path} collides with delta cache staging"),
             Self::Detect(error) => error.fmt(f),
             Self::ExcludedLockRun(finding) => f.write_str(&finding.message()),
@@ -221,11 +221,26 @@ impl fmt::Display for GenerateError {
             ),
             Self::InputsLockHelperTooOld(version) => write!(f, "velnor-ci {version} cannot read the manifest column of .velnor/rust-inputs.lock; pin velnor-ci 0.1.101 or later with `velnor-gen pin-helper 0.1.101`, or write the lock under the older pin"),
             Self::BudgetModesHelperTooOld(v) => write!(f, "{}", modes_too_old(v)),
-            Self::ApartLaneHelperTooOld(_)
-            | Self::ApartWasteHelperTooOld(_)
-            | Self::MergeGroupHelperTooOld(_)
-            | Self::DocsHelperTooOld(_)
-            | Self::CheckAloneHelperTooOld(_) => display::fmt_helper_gate(self, f),
+            Self::ApartLaneHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} refuses an exclusive test_lane with its own runner that builds only with features workspace_features already turns on; pin velnor-ci 0.1.120 or later with `velnor-gen pin-helper 0.1.120`, or add a feature of its own to the lane"
+            ),
+            Self::ApartWasteHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} counts a unit built on the runner of an exclusive test_lane and again in the root job as a repeated compilation; pin velnor-ci 0.1.123 or later with `velnor-gen pin-helper 0.1.123`"
+            ),
+            Self::MergeGroupHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} cannot tell whether a merge_group run passed, which skip_push_after_merge_group needs; pin velnor-ci 0.1.103 or later with `velnor-gen pin-helper 0.1.103`"
+            ),
+            Self::DocsHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} does not know the docs key of .velnor/rust-ci.toml; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
+            ),
+            Self::CheckAloneHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} does not know the check_alone key of .velnor/rust-ci.toml; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
+            ),
             Self::HelperLockLacksMacos { version, runner } => write!(
                 f,
                 "the runner `{runner}` is a macOS runner, but the velnor-ci {version} in .velnor/rust-ci.lock has no macos-arm64 digest, so `actions/setup-velnor` would fail before velnor-ci runs; pin a release that lists a macos-arm64 digest with `velnor-gen pin-helper <version>`, or use a Linux runner"
@@ -247,7 +262,7 @@ impl fmt::Display for GenerateError {
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),
-            Self::Rules(violations) => fmt_rules(f, violations),
+            Self::Rules(violations) => display::fmt_rules(f, violations),
         }
     }
 }
@@ -262,21 +277,6 @@ fn fmt_helper_floor(
     write!(
         f,
         "velnor-ci {version} {reason}; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
-    )
-}
-
-fn fmt_rules(f: &mut fmt::Formatter<'_>, violations: &[RuleViolation]) -> fmt::Result {
-    f.write_str("the generated workflow breaks the YAML rules:")?;
-    for violation in violations {
-        write!(f, "\n  {violation}")?;
-    }
-    Ok(())
-}
-
-fn fmt_homebrew_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
-    write!(
-        f,
-        "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
     )
 }
 
