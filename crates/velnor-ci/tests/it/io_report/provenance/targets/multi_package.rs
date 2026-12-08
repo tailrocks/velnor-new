@@ -7,7 +7,10 @@ fn nested_workspace_compile_input_matches_restored_witness() -> ResultTest {
         &format!("{NESTED_ROOT}/Cargo.toml"),
         "[workspace]\nmembers=['a','b']\nresolver='2'\n",
     );
-    repo.write(&format!("{NESTED_ROOT}/Cargo.lock"), "version = 4\n");
+    repo.write(
+        &format!("{NESTED_ROOT}/Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"a\"\nversion = \"0.1.0\"\ndependencies = [\n \"b\",\n]\n\n[[package]]\nname = \"b\"\nversion = \"0.1.0\"\n",
+    );
     repo.write(
         &format!("{NESTED_ROOT}/a/Cargo.toml"),
         "[package]\nname='a'\nversion='0.1.0'\nedition='2024'\n[dependencies]\nb={path='../b'}\n",
@@ -46,7 +49,12 @@ fn nested_workspace_compile_input_matches_restored_witness() -> ResultTest {
     assert!(saved.status.success(), "{saved:?}");
     let target = repo.root().join(NESTED_TARGET);
     restore_nested(&repo, &root, &target, &scope_cache)?;
-    run_nested_cargo(&repo, &root, &target, &["check", "--workspace"])?;
+    run_nested_cargo(
+        &repo,
+        &root,
+        &target,
+        &["check", "--workspace", "--locked", "--offline"],
+    )?;
     let witness = fs::read_to_string(target.join(witness_file(&format!("{NESTED_ROOT}/"))))?;
     assert!(
         witness.contains(&format!("{NESTED_ROOT}/b/data.txt\t")),
