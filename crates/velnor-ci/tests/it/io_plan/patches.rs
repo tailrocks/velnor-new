@@ -311,7 +311,11 @@ fn source_file_in_unowned_local_patch_directory_selects_patch_consumers() {
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(source.status.success(), "{source:?}");
-    assert!(selected(&source).contains("  app "), "{}", selected(&source));
+    assert!(
+        selected(&source).contains("  app "),
+        "{}",
+        selected(&source)
+    );
 }
 
 #[test]

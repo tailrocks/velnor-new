@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
-    CompileInputs, DenyChecks, DenyLane, HelperRelease, HOMEBREW_CONFIG_PATH, InputOwner,
+    CompileInputs, DenyChecks, DenyLane, HOMEBREW_CONFIG_PATH, HelperRelease, InputOwner,
     JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, PackageName, PolicyTools, RELEASE_CONFIG_PATH,
     RELEASE_PLZ_FILE, RepoFacts, RepoPath, RepoView, RepositoryIdentity, RootSlug, RustCiConfig,
     RustRoot, ToolPins, WORKFLOWS_CONFIG_PATH,
