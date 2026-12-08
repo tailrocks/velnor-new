@@ -1,59 +1,86 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io::Cursor;
+use super::world::TestResult;
+use super::{fixture, zip_refusals::refused_before_signature};
 
-use super::{
-    CENTRAL_FILE_HEADER_SIGNATURE, MAX_ARCHIVE_ENTRIES, MAX_INDEX_BYTES, ZIP64_EOCD_SIGNATURE,
-    check_archive_directory,
-};
+const CENTRAL_FILE_HEADER_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
+const ZIP64_EOCD_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x06, 0x06];
+const MAX_ARCHIVE_ENTRIES: u64 = 2;
+const MAX_INDEX_BYTES: u64 = 256 * 1024;
+const MAX_BLOB_BYTES: u64 = 5_000 << 20;
 
 #[test]
-fn zip64_entry_count_above_bound_is_refused() {
+fn zip64_entry_count_above_bound_is_refused() -> TestResult {
+    let f = fixture("handoff-zip64-entry-count-bound")?;
     let mut archive = zip64_archive();
     let end = find(&archive, ZIP64_EOCD_SIGNATURE);
-    set_u64(&mut archive, end + 32, MAX_ARCHIVE_ENTRIES as u64 + 1);
-    set_u64(&mut archive, end + 24, MAX_ARCHIVE_ENTRIES as u64 + 1);
-    assert!(check_archive_directory(&mut Cursor::new(archive)).is_err());
+    set_u64(&mut archive, end + 32, MAX_ARCHIVE_ENTRIES + 1);
+    set_u64(&mut archive, end + 24, MAX_ARCHIVE_ENTRIES + 1);
+    refused_before_signature(
+        &f,
+        archive,
+        "the sealed copy zip has 3 entries; at most 2 are allowed",
+    )
 }
 
 #[test]
-fn zip64_directory_size_above_bound_is_refused() {
+fn zip64_directory_size_above_bound_is_refused() -> TestResult {
+    let f = fixture("handoff-zip64-directory-size-bound")?;
     let mut archive = zip64_archive();
     let end = find(&archive, ZIP64_EOCD_SIGNATURE);
     set_u64(&mut archive, end + 40, MAX_INDEX_BYTES + 1);
-    assert!(check_archive_directory(&mut Cursor::new(archive)).is_err());
+    refused_before_signature(&f, archive, "the zip directory is larger than 262144 bytes")
 }
 
 #[test]
-fn zip64_directory_offset_above_bound_is_refused() {
+fn zip64_directory_offset_above_bound_is_refused() -> TestResult {
+    let f = fixture("handoff-zip64-directory-offset-bound")?;
     let mut archive = zip64_archive();
     let end = find(&archive, ZIP64_EOCD_SIGNATURE);
-    set_u64(&mut archive, end + 48, crate::handoff::MAX_COPY_BYTES + 1);
-    assert!(check_archive_directory(&mut Cursor::new(archive)).is_err());
+    set_u64(
+        &mut archive,
+        end + 48,
+        velnor_ci::handoff::MAX_COPY_BYTES + 1,
+    );
+    refused_before_signature(
+        &f,
+        archive,
+        "the sealed copy zip directory offset exceeds the supported payload limit",
+    )
 }
 
 #[test]
-fn zip64_entry_size_above_payload_bound_is_refused() {
+fn zip64_entry_size_above_payload_bound_is_refused() -> TestResult {
+    let f = fixture("handoff-zip64-entry-size-bound")?;
     let mut archive = zip64_archive();
     let central = find(&archive, CENTRAL_FILE_HEADER_SIGNATURE);
     let name_length = usize::from(u16_at(&archive, central + 28));
     set_u64(
         &mut archive,
         central + 46 + name_length + 4,
-        crate::handoff::MAX_BLOB_BYTES + 1,
+        MAX_BLOB_BYTES + 1,
     );
-    assert!(check_archive_directory(&mut Cursor::new(archive)).is_err());
+    refused_before_signature(
+        &f,
+        archive,
+        "the sealed copy zip entry exceeds the supported payload limit",
+    )
 }
 
 #[test]
-fn malformed_zip64_entry_extra_is_refused() {
+fn malformed_zip64_entry_extra_is_refused() -> TestResult {
+    let f = fixture("handoff-malformed-zip64-entry-extra")?;
     let mut archive = zip64_archive();
     let central = find(&archive, CENTRAL_FILE_HEADER_SIGNATURE);
     let name_length = usize::from(u16_at(&archive, central + 28));
     let extra = central + 46 + name_length;
     archive[extra + 2..extra + 4].copy_from_slice(&15_u16.to_le_bytes());
-    assert!(check_archive_directory(&mut Cursor::new(archive)).is_err());
+    refused_before_signature(
+        &f,
+        archive,
+        "the sealed copy zip has a malformed extra field",
+    )
 }
 
 fn zip64_archive() -> Vec<u8> {

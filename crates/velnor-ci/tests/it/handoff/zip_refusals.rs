@@ -28,7 +28,7 @@ fn assert_refusal(message: &str, wanted: &str) {
     assert_eq!(line.strip_prefix("velnor-ci: "), Some(wanted), "{message}");
 }
 
-fn refused_before_signature(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
+pub(super) fn refused_before_signature(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
     f.world.server.put_artifact("velnor-sources-test-a-1", zip);
     let output = f.open_a()?;
     let message = stderr(&output);

@@ -359,7 +359,3 @@ fn inspect_error(error: &std::io::Error) -> CiError {
 fn invalid_eocd() -> CiError {
     CiError::new("the sealed copy has no valid end-of-central-directory record")
 }
-
-#[cfg(test)]
-#[path = "zip_index_tests.rs"]
-mod tests;
