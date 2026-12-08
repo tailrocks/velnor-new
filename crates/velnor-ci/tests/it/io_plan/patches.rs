@@ -4,8 +4,8 @@
 use super::{plan_command, selected, stale_plan_command};
 use crate::io::Repo;
 use fixtures::{
-    direct_excluded_patch_repo, helper_pin, patch_configurations_repo, patch_repo,
-    root_patch_repo, transitive_excluded_patch_repo, transitive_lock,
+    direct_excluded_patch_repo, helper_pin, patch_configurations_repo, patch_repo, root_patch_repo,
+    transitive_excluded_patch_repo, transitive_lock,
 };
 
 mod fixtures;
@@ -331,12 +331,7 @@ fn source_in_an_excluded_transitive_patch_preserves_unknown_path_selection() {
 fn unaccounted_readme_in_an_excluded_direct_patch_preserves_unknown_selection() {
     let repo = direct_excluded_patch_repo("direct-patch-readme");
     let output = stale_plan_command(&repo)
-        .args([
-            "plan",
-            "--explain",
-            "--changed",
-            "vendor/patched/README.md",
-        ])
+        .args(["plan", "--explain", "--changed", "vendor/patched/README.md"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
