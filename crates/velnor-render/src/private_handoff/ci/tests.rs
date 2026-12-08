@@ -167,7 +167,7 @@ fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
     let mut plan = workflow_with_producer(vec![recipient]);
     plan.jobs
         .iter_mut()
-        .find(|job| job.id == "private-sources")
+        .find(|job| job.id.as_str() == "private-sources")
         .and_then(|job| job.producer.as_mut())
         .expect("producer exists")
         .assets
@@ -180,7 +180,10 @@ fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
             dest: "target".to_owned(),
         });
 
-    let yaml = render(&plan).expect("workflow renders");
+    let yaml: String = render(&plan)
+        .expect("workflow renders")
+        .into_values()
+        .collect();
 
     assert!(yaml.contains("private_asset_producer_recheck_0"), "{yaml}");
     assert!(

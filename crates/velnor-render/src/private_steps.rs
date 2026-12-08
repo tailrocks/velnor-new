@@ -114,7 +114,11 @@ pub(crate) fn guard_private_cache_save(
     {
         record.condition = save_condition;
     }
-    let suffix = if fail_unavailable { " --fail-unavailable" } else { "" };
+    let suffix = if fail_unavailable {
+        " --fail-unavailable"
+    } else {
+        ""
+    };
     steps.insert(
         index,
         RenderedStep {
