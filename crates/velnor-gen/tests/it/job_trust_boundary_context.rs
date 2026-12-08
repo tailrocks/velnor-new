@@ -28,6 +28,17 @@ pub(crate) fn unsafe_execution_context(step: &Value, job: &Value, workflow: &Val
     if !step["run"].is_string() {
         return false;
     }
+    if step["run"]
+        .as_str()
+        .is_some_and(|run| run.starts_with("tar "))
+        && [step, job, workflow].iter().any(|value| {
+            value["env"]
+                .as_object()
+                .is_some_and(|env| env.contains_key("TAR_OPTIONS"))
+        })
+    {
+        return true;
+    }
     let shell = [
         &step["shell"],
         &job["defaults"]["run"]["shell"],

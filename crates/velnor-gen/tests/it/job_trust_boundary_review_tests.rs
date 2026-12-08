@@ -125,13 +125,18 @@ fn ruleset_exception_rejects_inherited_provenance_write() -> TestResult {
 }
 
 #[test]
-fn docker_local_and_default_contexts_run_repository_code() -> TestResult {
+fn docker_contexts_including_urls_run_repository_code() -> TestResult {
     let expected = vec!["j: \"build\" carries a token".to_owned()];
     for context in [
         Value::Null,
         json!("./app"),
         json!("app"),
         json!("/workspace/app"),
+        json!("https://github.com/acme/project.git"),
+        json!("http://example.com/context.tar.gz"),
+        json!("git://github.com/acme/project.git"),
+        json!("https://github.com/acme/project.git#main"),
+        json!("${{ inputs.context }}"),
     ] {
         let mut step = json!({"name": "build", "uses": "docker/build-push-action@sha", "env": {"GITHUB_TOKEN": "${{ github.token }}"}});
         if !context.is_null() {
@@ -149,7 +154,7 @@ fn docker_local_and_default_contexts_run_repository_code() -> TestResult {
         assert_eq!(violations(&workflow.to_string())?, expected, "{run}");
     }
     let remote = json!({"jobs": {"j": {"steps": [{"name": "build", "uses": "docker/build-push-action@sha", "with": {"context": "https://github.com/acme/project.git"}, "env": {"GITHUB_TOKEN": "${{ github.token }}"}}]}}});
-    assert_eq!(violations(&remote.to_string())?, Vec::<String>::new());
+    assert_eq!(violations(&remote.to_string())?, expected);
     Ok(())
 }
 

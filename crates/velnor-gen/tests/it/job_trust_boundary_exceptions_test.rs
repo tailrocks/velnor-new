@@ -11,7 +11,7 @@ use crate::job_trust_boundary::violations;
 use crate::job_trust_boundary_exception_guards::{
     build_assets_guard, image_publish_guard, qualification_guard,
 };
-use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
+use crate::job_trust_boundary_exceptions::{Check, Guard, entries, guard, listed_and_allowed};
 
 const QUALIFICATION_JOBS: &[&str] = &[
     "oidc-hosted",
@@ -192,6 +192,55 @@ fn build_assets_exception_requires_local_call_and_attest_only_provenance_permiss
         assert!(
             !build_assets_guard(job, &workflows),
             "smoke inherits {scope}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn build_assets_exception_rejects_forwarded_credentials() -> TestResult {
+    let caller = read_sample("declared-workflows", "release-checks.yml")?;
+    let workflows = samples().join("declared-workflows/expected/.github/workflows");
+    let exceptions: Vec<_> = entries()
+        .filter(|entry| matches!(entry.guard, Guard::BuildAssets))
+        .collect();
+    assert_eq!(exceptions.len(), 2);
+    assert!(
+        exceptions
+            .iter()
+            .all(|entry| guard(&caller, entry, &workflows))
+    );
+
+    for (field, value) in [
+        ("secrets", json!("inherit")),
+        ("secrets", json!({"key": "${{ secrets.KEY }}"})),
+        ("secrets", json!({"key": "literal-secret"})),
+        (
+            "with",
+            json!({"dry_run": false, "version": "${{ github.sha }}", "token": "literal-token"}),
+        ),
+        (
+            "with",
+            json!({"dry_run": false, "version": "${{ github.sha }}", "extra": "${{ secrets.KEY }}"}),
+        ),
+        (
+            "with",
+            json!({"dry_run": false, "version": "${{ secrets.KEY }}"}),
+        ),
+    ] {
+        let mut changed = caller.clone();
+        changed["jobs"]["assets"][field] = value.clone();
+        assert!(
+            violations(&serde_json::to_string(&changed)?)?
+                .iter()
+                .any(|violation| violation == "assets: reusable workflow carries a token"),
+            "{field}: {value}"
+        );
+        assert!(
+            exceptions
+                .iter()
+                .all(|entry| !guard(&changed, entry, &workflows)),
+            "{field}: {value}"
         );
     }
     Ok(())

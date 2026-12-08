@@ -33,11 +33,41 @@ fn references_signing_key(value: &Value) -> bool {
             ]
             .iter()
             .any(|reference| normalized.contains(reference))
+                || computed_secret_index(&normalized)
         }
         Value::Array(values) => values.iter().any(references_signing_key),
         Value::Object(fields) => fields.values().any(references_signing_key),
         _ => false,
     }
+}
+
+fn computed_secret_index(value: &str) -> bool {
+    let mut remaining = value;
+    while let Some((_, index)) = remaining.split_once("secrets[") {
+        let Some(quote) = index.chars().next().filter(|c| *c == '\'' || *c == '"') else {
+            return true;
+        };
+        let mut chars = index[quote.len_utf8()..].char_indices().peekable();
+        let mut end = None;
+        while let Some((offset, character)) = chars.next() {
+            if character == quote {
+                if chars.peek().is_some_and(|(_, next)| *next == quote) {
+                    chars.next();
+                } else {
+                    end = Some(quote.len_utf8() + offset + quote.len_utf8());
+                    break;
+                }
+            }
+        }
+        let Some(rest) = end.and_then(|end| index.get(end..)) else {
+            return true;
+        };
+        let Some(rest) = rest.strip_prefix(']') else {
+            return true;
+        };
+        remaining = rest;
+    }
+    false
 }
 
 fn fetch_checks_own_token(step: &Value) -> bool {
@@ -168,6 +198,31 @@ fn signing_key_references_through_brackets_and_json_need_the_token_gate() -> Tes
     let mut no_key: Value = serde_json::from_str(&sealing_job(None))?;
     no_key["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] = "".into();
     assert_eq!(violations(&no_key.to_string())?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn computed_secret_indices_require_the_signing_key_fetch_gate() -> TestResult {
+    for reference in [
+        "${{ secrets[inputs.key] }}",
+        "${{ SeCreTs [ format('{0}', inputs.key) ] }}",
+        "${{ secrets[inputs.keys[0]] }}",
+    ] {
+        let mut workflow: Value = serde_json::from_str(&sealing_job(None))?;
+        workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] = reference.into();
+        assert_eq!(
+            violations(&workflow.to_string())?,
+            vec!["j: \"seal\" carries a token".to_owned()],
+            "{reference}"
+        );
+        workflow["jobs"]["j"]["steps"][0]["if"] =
+            "${{ steps.private-token-a.outputs.token != '' }}".into();
+        assert!(violations(&workflow.to_string())?.is_empty(), "{reference}");
+    }
+    let mut workflow: Value = serde_json::from_str(&sealing_job(None))?;
+    workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] =
+        "${{ secrets['unrelated'] }}".into();
+    assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
     Ok(())
 }
 

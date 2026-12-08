@@ -76,14 +76,7 @@ pub(crate) fn runs_repository_code(step: &Value) -> bool {
         || step["uses"]
             .as_str()
             .is_some_and(|uses| uses.starts_with("./"))
-        || (is_docker_build_action(step) && !remote_docker_context(&step["with"]["context"]))
-}
-
-fn remote_docker_context(context: &Value) -> bool {
-    context.as_str().is_some_and(|context| {
-        (context.starts_with("https://") || context.starts_with("http://"))
-            && !context.contains("${{")
-    })
+        || is_docker_build_action(step)
 }
 
 pub(crate) fn is_docker_build_action(step: &Value) -> bool {

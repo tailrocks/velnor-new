@@ -15,6 +15,7 @@ mod private_base_budget;
 mod job_trust_boundary_fetch;
 mod job_trust_boundary_exceptions_test;
 mod job_trust_boundary_review_tests;
+mod job_trust_boundary_round2_exceptions;
 mod job_trust_boundary_guard_mutations;
 mod private_base_caches;
 mod private_base_http;

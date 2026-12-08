@@ -44,6 +44,11 @@ fn writes_provenance(permissions: &Value) -> Option<bool> {
 }
 
 pub(crate) fn build_assets_guard(job: &Value, workflows: &Path) -> bool {
+    if !job["secrets"].is_null()
+        || job["with"] != json!({"dry_run": false, "version": "${{ github.sha }}"})
+    {
+        return false;
+    }
     let Some(file) = job["uses"]
         .as_str()
         .and_then(|path| path.strip_prefix("./.github/workflows/"))
@@ -105,7 +110,7 @@ pub(crate) fn image_publish_guard(step: &Value) -> bool {
         "build-args",
     ]
     .iter()
-    .any(|key| with.contains_key(*key))
+    .any(|forbidden| with.keys().any(|key| key.eq_ignore_ascii_case(forbidden)))
 }
 
 pub(crate) fn tools_operation_guard(step: &Value) -> bool {
@@ -119,6 +124,9 @@ pub(crate) fn tools_operation_guard(step: &Value) -> bool {
 pub(crate) fn ruleset_operation_guard(step: &Value, job: &Value, workflow: &Value) -> bool {
     step["run"] == "node scripts/tag-ruleset-drift.mjs"
         && step["if"].is_null()
+        && step.get("working-directory").is_none()
+        && job["defaults"]["run"].get("working-directory").is_none()
+        && workflow["defaults"]["run"].get("working-directory").is_none()
         && job["env"].is_null()
         && workflow["env"].is_null()
         && step["env"]

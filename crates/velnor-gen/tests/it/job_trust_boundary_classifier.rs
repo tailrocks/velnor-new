@@ -252,7 +252,10 @@ fn docker_builds_with_a_local_context_are_repository_code() -> TestResult {
         violations(&workflow(local))?,
         vec![EXPECTED_TOKEN.to_owned()]
     );
-    assert_eq!(violations(&workflow(remote))?, Vec::<String>::new());
+    assert_eq!(
+        violations(&workflow(remote))?,
+        vec![EXPECTED_TOKEN.to_owned()]
+    );
     Ok(())
 }
 

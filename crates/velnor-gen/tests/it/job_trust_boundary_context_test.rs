@@ -137,3 +137,25 @@ fn helper_option_values_and_tar_members_fail_closed() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn tar_options_at_any_scope_make_generated_extraction_repository_code() -> TestResult {
+    let run = "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz";
+    let base = guarded(&json!({"name": "extract", "run": run}));
+    assert_eq!(violations(&base.to_string())?, Vec::<String>::new());
+    for scope in ["step", "job", "workflow"] {
+        for value in [json!("--to-command=sh"), json!(""), Value::Null] {
+            let mut changed = base.clone();
+            match scope {
+                "step" => {
+                    changed["jobs"]["j"]["steps"][0]["env"] = json!({"TAR_OPTIONS": value});
+                }
+                "job" => changed["jobs"]["j"]["env"] = json!({"TAR_OPTIONS": value}),
+                "workflow" => changed["env"] = json!({"TAR_OPTIONS": value}),
+                _ => unreachable!(),
+            }
+            assert_token_violation(&changed, scope)?;
+        }
+    }
+    Ok(())
+}

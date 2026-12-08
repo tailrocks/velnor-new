@@ -42,8 +42,22 @@ release preparation, checksums and selected archive operations. An expression
 or unexpected option value does not match a safe command. A custom shell or
 an overridden launcher, helper variable, shell startup or executable search
 environment makes a `run` step repository code. A job container also makes
-action steps repository code. Local actions, local or default Git-context
-Docker builds and reusable workflow calls also run repository code.
+action steps repository code. Local actions, Docker builds with any context,
+and reusable workflow calls also run repository code.
+
+### Threat model
+
+The rule guards the generator's committed output against regressions that let
+repository code run in a job holding a credential, a token or provenance
+write. It fails closed on any step it cannot prove is an exact generator-emitted
+command. The regression tests reject these crafted forms:
+
+- Differently cased forbidden Docker inputs: `image_exception_rejects_case_insensitive_forbidden_inputs`.
+- Step or inherited working directories for the ruleset command: `ruleset_exception_rejects_working_directory_overrides`.
+- `TAR_OPTIONS` at step, job or workflow scope: `tar_options_at_any_scope_make_generated_extraction_repository_code`.
+- Docker URLs, paths and default contexts: `docker_contexts_including_urls_run_repository_code`.
+- Computed secret indices without the signing-key fetch gate: `computed_secret_indices_require_the_signing_key_fetch_gate`.
+- Credentials forwarded through the assets reusable workflow: `build_assets_exception_rejects_forwarded_credentials`.
 
 The reviewed release-plz binary counts as repository code unless an earlier
 step in the same job runs `velnor-ci release check-config` on the exact config
@@ -104,12 +118,13 @@ The legacy entries above are separate from these guarded exceptions.
   and that step is the sole token or secret holder in the job. It runs exactly
   `node scripts/tag-ruleset-drift.mjs` with no step-level condition and with
   only the generated repository and ruleset-token environment values, with no
-  inherited workflow or job environment.
+  inherited workflow or job environment or working-directory override.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438).
 - Class 4: the `assets` job in the `declared-workflows` sample's
   `release-checks.yml` is accepted only when its `uses` is a local reusable
   workflow path and the called workflow grants `id-token: write` and
-  `attestations: write` only to its `attest` job.
+  `attestations: write` only to its `attest` job. The caller has no secrets
+  mapping and passes exactly the generated `dry_run` and `version` inputs.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612).
 - Class 5: the `Record the tools save` step in `ci.yml` is accepted only
   when its exact condition requires an uncancelled run, a local save failure
