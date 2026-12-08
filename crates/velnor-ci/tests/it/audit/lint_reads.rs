@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use crate::io::Repo;
-use crate::io::MAX_LINT_READS_BYTES;
+use velnor_ci::io::MAX_LINT_READS_BYTES;
 
 use super::{own_units, unit, velnor_ci, workspace_below_the_root};
 
