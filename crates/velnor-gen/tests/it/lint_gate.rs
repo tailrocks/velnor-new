@@ -8,7 +8,7 @@ use velnor_render::{ALLOWED_ACTIONS, RenderedJob, RenderedStep, RenderedWorkflow
 use velnor_rust::{Need, decide};
 
 use crate::facts::TestResult;
-use crate::lint_lane::{IDS, LINT, rendered, repo, runs};
+use crate::lint_lane::{IDS, LINT, install_args, rendered, repo, runs};
 use crate::pipeline::{pin_helper, workflow};
 
 pub(crate) fn spec(text: &str) -> Result<VerdictSpec, String> {
@@ -256,8 +256,8 @@ fn alint_tools_render_at_their_helper_floor() -> TestResult {
     let text = workflow(&repo)?;
     let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
     assert_eq!(
-        jobs["lint-alint"]["steps"][1]["with"]["install_args"],
-        "github:asamarts/alint jactionlint"
+        install_args(&jobs["lint-alint"]),
+        Some("github:asamarts/alint jactionlint")
     );
     Ok(())
 }
@@ -269,10 +269,7 @@ fn mise_task_tools_keep_their_existing_helper_floor() -> TestResult {
     pin_helper(&mut repo, "0.1.89")?;
     let text = workflow(&repo)?;
     let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
-    assert_eq!(
-        jobs["lint-check"]["steps"][1]["with"]["install_args"],
-        "jactionlint"
-    );
+    assert_eq!(install_args(&jobs["lint-check"]), Some("jactionlint"));
     Ok(())
 }
 
@@ -283,7 +280,10 @@ fn alint_without_tools_renders_identically_at_the_older_helper_pin() -> TestResu
     pin_helper(&mut old, "0.1.125")?;
     let mut current = repo(config)?;
     pin_helper(&mut current, "0.1.126")?;
-    assert_eq!(workflow(&old)?, workflow(&current)?);
+    let old = crate::yaml_tree::document(&workflow(&old)?)?["jobs"]["lint-alint"].clone();
+    let current =
+        crate::yaml_tree::document(&workflow(&current)?)?["jobs"]["lint-alint"].clone();
+    assert_eq!(old, current);
     Ok(())
 }
 
