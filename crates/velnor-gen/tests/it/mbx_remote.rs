@@ -4,6 +4,7 @@
 use crate::facts::TestResult;
 use crate::pipeline::{view, workflow};
 use crate::yaml_tree::document;
+use velnor_gen::expected_files;
 use velnor_model::RepoPath;
 
 const ON: &[u8] = b"[cache]\nmbx_remote = \"github-actions\"\n";
@@ -43,6 +44,37 @@ fn the_action_pin_changes_at_helper_0_1_126() -> TestResult {
         } else {
             "88acf2bb50552c7c508cbac13e5f8c576b95b1de"
         };
+        assert!(!text.contains(absent), "helper {helper}: {text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_declared_workflow_action_pin_changes_at_helper_0_1_126() -> TestResult {
+    let config = b"[[workflow]]\nfile = \"mr-boxington\"\nname = \"Remote action\"\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[[workflow.job]]\nid = \"check\"\n\n[[workflow.job.step]]\nuses = \"mr-boxington\"\n";
+    for (helper, pin, absent) in [
+        (
+            "0.1.125",
+            "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
+            "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
+        ),
+        (
+            "0.1.126",
+            "b3ef673bd77c5426927fe8836c6185cdae04c2dd",
+            "88acf2bb50552c7c508cbac13e5f8c576b95b1de",
+        ),
+    ] {
+        let mut repo = pinned_at_helper(&["Cargo.toml"], None, helper)?;
+        repo.files
+            .insert(RepoPath::new(".velnor/workflows.toml")?, config.to_vec());
+        let files = expected_files(&repo)?;
+        let text = files
+            .get(&RepoPath::new(".github/workflows/mr-boxington.yml")?)
+            .ok_or("declared workflow was not rendered")?;
+        assert!(
+            text.contains(&format!("uses: {ACTION}{pin}")),
+            "helper {helper}: expected pin {pin} in declared workflow\n{text}"
+        );
         assert!(!text.contains(absent), "helper {helper}: {text}");
     }
     Ok(())
