@@ -5,7 +5,7 @@ use super::{plan_command, selected, stale_plan_command};
 use crate::io::Repo;
 use fixtures::{
     direct_excluded_patch_repo, helper_pin, patch_configurations_repo, patch_repo, root_patch_repo,
-    stale_patch_consumer_repo, transitive_excluded_patch_repo, transitive_lock,
+    record_metadata, stale_patch_consumer_repo, transitive_excluded_patch_repo, transitive_lock,
 };
 
 mod fixtures;
@@ -45,7 +45,7 @@ fn independent_patch_repo(name: &str) -> Repo {
         ("patch-a/src/lib.rs", ""),
         ("patch-b/src/lib.rs", ""),
     ]);
-    repo
+    record_metadata(repo)
 }
 
 fn nested_patch_repo(name: &str) -> Repo {
@@ -92,7 +92,7 @@ fn nested_patch_repo(name: &str) -> Repo {
         ("vendor/patch/tools/b/src/lib.rs", ""),
         ("vendor/patch/tools/c/src/lib.rs", ""),
     ]);
-    repo
+    record_metadata(repo)
 }
 
 #[test]
@@ -123,10 +123,9 @@ fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
 
 #[test]
 fn missing_member_in_lock() {
-    let repo = stale_patch_consumer_repo(
-        "missing-member-patch-lock",
-        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n",
-    );
+    let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n";
+    let repo = stale_patch_consumer_repo("missing-member-patch-lock", lock);
+    assert_eq!(std::fs::read(repo.root().join("Cargo.lock")).unwrap(), lock.as_bytes());
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched-dep/src/lib.rs"])
         .output()
@@ -141,10 +140,9 @@ fn missing_member_in_lock() {
 
 #[test]
 fn stale_edge_with_intact_identities() {
-    let repo = stale_patch_consumer_repo(
-        "stale-edge-patch-lock",
-        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n",
-    );
+    let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n";
+    let repo = stale_patch_consumer_repo("stale-edge-patch-lock", lock);
+    assert_eq!(std::fs::read(repo.root().join("Cargo.lock")).unwrap(), lock.as_bytes());
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched-dep/src/lib.rs"])
         .output()

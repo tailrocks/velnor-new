@@ -3,6 +3,11 @@
 
 use crate::io::Repo;
 
+pub(super) fn record_metadata(repo: Repo) -> Repo {
+    velnor_gen::io::write_metadata(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
+    repo
+}
+
 pub(super) fn helper_pin(version: &str) -> String {
     include_str!("../../../../../../generator/samples/helper-lock/view/.velnor/rust-ci.lock")
         .replace("0.1.81", version)
@@ -71,7 +76,7 @@ pub(super) fn patch_repo(name: &str, lock: Option<&str>, pin: &str) -> Repo {
     if let Some(lock) = lock {
         repo.write("Cargo.lock", lock);
     }
-    repo
+    record_metadata(repo)
 }
 
 pub(super) fn stale_patch_consumer_repo(name: &str, lock: &str) -> Repo {
@@ -101,7 +106,7 @@ pub(super) fn stale_patch_consumer_repo(name: &str, lock: &str) -> Repo {
         ("lib-consumer/src/lib.rs", ""),
         ("patched-dep/src/lib.rs", ""),
     ]);
-    repo
+    record_metadata(repo)
 }
 
 pub(super) fn transitive_lock() -> &'static str {
@@ -181,7 +186,7 @@ pub(super) fn root_patch_repo(name: &str) -> Repo {
         ("app/src/lib.rs", ""),
         ("unrelated/src/lib.rs", ""),
     ]);
-    repo
+    record_metadata(repo)
 }
 
 pub(super) fn transitive_excluded_patch_repo(name: &str) -> Repo {
@@ -220,7 +225,7 @@ pub(super) fn transitive_excluded_patch_repo(name: &str) -> Repo {
         ("vendor/patched/README.md", ""),
         ("independent/src/lib.rs", ""),
     ]);
-    repo
+    record_metadata(repo)
 }
 
 pub(super) fn direct_excluded_patch_repo(name: &str) -> Repo {
@@ -239,7 +244,7 @@ pub(super) fn direct_excluded_patch_repo(name: &str) -> Repo {
             "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"patched 1.0.0\"]\n\n[[package]]\nname = \"patched\"\nversion = \"1.0.0\"\n",
         ),
     ]);
-    repo
+    record_metadata(repo)
 }
 
 pub(super) fn patch_configurations_repo(name: &str) -> Repo {
@@ -282,5 +287,5 @@ pub(super) fn patch_configurations_repo(name: &str) -> Repo {
         ("tools/vendor/patched/src/lib.rs", ""),
         ("tools/vendor/patched/checks.json", "[]\n"),
     ]);
-    repo
+    record_metadata(repo)
 }
