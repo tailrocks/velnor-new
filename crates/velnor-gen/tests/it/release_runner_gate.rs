@@ -7,13 +7,13 @@ use velnor_model::{RELEASE_WORKFLOW_PATH, RepoView};
 use velnor_rust::LOCK_PATH;
 
 use crate::release_family_fixture::{generate, tools_like};
-use crate::release_fixture::{APP, LOCK, Root, jobs, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, Root, jobs, release_view};
 use crate::release_unguarded::expected_release;
 use crate::yaml_tree::{Node, parse};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const BELOW: [&str; 2] = ["0.1.98", "0.1.124"];
+const BELOW: [&str; 2] = [APP_MINT_FLOOR, "0.1.124"];
 const AT_OR_ABOVE: [&str; 2] = ["0.1.125", "0.1.200"];
 const LINUX: &str = "platforms = [\"linux-x64\", \"linux-arm64\"]\n";
 const CHECK: &str = "[[checks]]\nname = \"Lint the repository\"\nrun = \"bash scripts/lint.sh\"\n";
@@ -132,7 +132,7 @@ fn the_family_jobs_follow_the_gate_at_every_pin() -> TestResult {
     let listed = ["gate", "sums-family", "verify-family", "publish-family"];
     let tag_push = "family_trigger = \"tag_push\"\ncommit_file = true\nattest = true\n";
     for required_checks in ["", "family_required_checks = false\n"] {
-        for pin in ["0.1.99", "0.1.124", "0.1.125", "0.1.200"] {
+        for pin in [APP_MINT_FLOOR, "0.1.124", "0.1.125", "0.1.200"] {
             let (_, tree) = generate(pin, &tools_like(&format!("{required_checks}{tag_push}")))?;
             assert_gate(&tree, pin, false, &listed)?;
         }

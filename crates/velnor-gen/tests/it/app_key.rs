@@ -9,7 +9,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 use crate::facts::TestResult;
 use crate::pipeline::workflow;
 use crate::private_sources::{SECTION, jobs, private_repo};
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 use crate::token_order::{ASSETS, SETUP, runs_checkout_code};
 
 const KEY: &str = "secrets.DEPS_APP_PRIVATE_KEY";
@@ -94,9 +94,9 @@ fn release(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn a_release_build_at_helper_0_1_112_mints_with_the_helper_before_the_tools_install() -> TestResult
+fn a_release_build_mints_with_the_helper_before_the_tools_install() -> TestResult
 {
-    let text = release("0.1.112")?;
+    let text = release(APP_MINT_FLOOR)?;
     let mut mints = 0;
     for job in jobs(&text)? {
         let steps = job["steps"].as_array().ok_or("a job without steps")?;

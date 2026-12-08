@@ -241,6 +241,7 @@ fn every_sample_job_that_installs_tools_sets_the_mbx_cache_dir_at_0_1_112() -> T
                 | GenerateError::MachoHelperTooOld(_)
                 | GenerateError::HomebrewHelperTooOld(_),
             ) => continue,
+            Err(error) if crate::release_fixture::below_app_mint(&error) => continue,
             other => other?,
         };
         for (path, text) in files {

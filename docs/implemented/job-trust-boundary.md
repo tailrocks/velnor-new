@@ -656,6 +656,20 @@ is not met in full.
   every `replace_command` and `changelog_config`. The test checks the order and
   the file list in the generated YAML, not the content of the config; the
   content is checked at run time, in the same job, before the token is created.
+  Three more conditions hold it. `velnor-release` refuses a release-plz version
+  outside `REVIEWED_RELEASE_PLZ_VERSIONS`; a version joins the list after every
+  program its source starts is shown to be one of `cargo metadata`,
+  `cargo update`, `cargo package --list`, `cargo locate-project`, `cargo info`,
+  `cargo publish`, `cargo-semver-checks` and `git`, or to be refused by
+  `check-config`. `check-config` applies its cargo config refusals to every
+  `.cargo/config` and `.cargo/config.toml` of the checkout and refuses a
+  symbolic link named `.cargo` at any depth, because release-plz runs
+  `cargo package --list` in each member directory. The jobs install the Rust
+  toolchain `1.100.0`, not `stable`, and generation refuses a helper below
+  0.1.114 for a workflow that holds the release App key. Cargo credential
+  providers and git-cliff changelog postprocessors (`sh -c`) are child
+  processes that release-plz would start in its own process, and `check-config`
+  refuses both.
 - `check-config` reads the checkout of the verified commit. For a `git_only`
   package release-plz reads `.cargo/config` and `.cargo/config.toml` from the
   commit of the release tag instead, so a file there that differs from the
