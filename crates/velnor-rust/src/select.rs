@@ -225,7 +225,7 @@ impl<'a> Graph<'a> {
             &SelectionReason::UnresolvedInclude,
             walk,
         );
-        let patch_placed = self.place_patch(path, walk);
+        self.place_patch(path, walk);
         if self.place_lock(path, walk) {
             return;
         }
@@ -284,7 +284,7 @@ impl<'a> Graph<'a> {
                 self.seed_where(&|name, _| names.contains(&name), &input, walk);
             }
             Class::Global(trigger) => walk.trigger(&trigger),
-            Class::Unknown if !locked.is_empty() || patch_placed => {}
+            Class::Unknown if !locked.is_empty() => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
                 walk.trigger(&AllTrigger::UnknownPath(path.clone()));

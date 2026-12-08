@@ -4,7 +4,8 @@
 use super::{plan_command, selected, stale_plan_command};
 use crate::io::Repo;
 use fixtures::{
-    helper_pin, patch_repo, root_patch_repo, transitive_excluded_patch_repo, transitive_lock,
+    direct_excluded_patch_repo, helper_pin, patch_configurations_repo, patch_repo,
+    root_patch_repo, transitive_excluded_patch_repo, transitive_lock,
 };
 
 mod fixtures;
@@ -290,8 +291,12 @@ fn root_package_patch_seeding_uses_the_normal_ownership_boundary() {
 }
 
 #[test]
-fn prose_in_an_excluded_transitive_patch_selects_no_root() {
+fn explicitly_non_input_prose_in_an_excluded_transitive_patch_selects_no_root() {
     let repo = transitive_excluded_patch_repo("transitive-patch-prose");
+    repo.write(
+        ".velnor/rust-ci.toml",
+        "exclude = [\"vendor/patched/Cargo.toml\"]\nnon_inputs = [\"vendor/patched/README.md\"]\n",
+    );
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "vendor/patched/README.md"])
         .output()
@@ -304,7 +309,7 @@ fn prose_in_an_excluded_transitive_patch_selects_no_root() {
 }
 
 #[test]
-fn source_in_an_excluded_transitive_patch_selects_only_its_consumers() {
+fn source_in_an_excluded_transitive_patch_preserves_unknown_path_selection() {
     let repo = transitive_excluded_patch_repo("transitive-patch-source");
     let output = stale_plan_command(&repo)
         .args([
@@ -316,13 +321,46 @@ fn source_in_an_excluded_transitive_patch_selects_only_its_consumers() {
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
-    let output = selected(&output);
-    assert!(
-        output.contains("  app possible-patch-dependency:patched\n"),
-        "{output}"
+    assert_eq!(
+        selected(&output),
+        "Cargo.toml: all:unknown-path:vendor/patched/src/lib.rs\nindependent/Cargo.toml: all:unknown-path:vendor/patched/src/lib.rs\n"
     );
-    assert!(
-        output.contains("independent/Cargo.toml: none\n"),
-        "{output}"
+}
+
+#[test]
+fn unaccounted_readme_in_an_excluded_direct_patch_preserves_unknown_selection() {
+    let repo = direct_excluded_patch_repo("direct-patch-readme");
+    let output = stale_plan_command(&repo)
+        .args([
+            "plan",
+            "--explain",
+            "--changed",
+            "vendor/patched/README.md",
+        ])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        selected(&output),
+        "Cargo.toml: all:unknown-path:vendor/patched/README.md\nindependent/Cargo.toml: all:unknown-path:vendor/patched/README.md\n"
+    );
+}
+
+#[test]
+fn patch_placement_preserves_another_roots_configured_check_trigger() {
+    let repo = patch_configurations_repo("patch-check-configurations");
+    let output = stale_plan_command(&repo)
+        .args([
+            "plan",
+            "--explain",
+            "--changed",
+            "tools/vendor/patched/checks.json",
+        ])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        selected(&output),
+        "Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\n"
     );
 }

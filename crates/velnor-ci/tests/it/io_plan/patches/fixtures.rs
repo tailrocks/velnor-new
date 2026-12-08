@@ -192,3 +192,65 @@ pub(super) fn transitive_excluded_patch_repo(name: &str) -> Repo {
     ]);
     repo
 }
+
+pub(super) fn direct_excluded_patch_repo(name: &str) -> Repo {
+    let repo = transitive_excluded_patch_repo(name);
+    repo.write_all(&[
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatched = \"1.0\"\n",
+        ),
+        (
+            "vendor/patched/src/lib.rs",
+            "const README: &str = include_str!(\"../README.md\");\n",
+        ),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"patched 1.0.0\"]\n\n[[package]]\nname = \"patched\"\nversion = \"1.0.0\"\n",
+        ),
+    ]);
+    repo
+}
+
+pub(super) fn patch_configurations_repo(name: &str) -> Repo {
+    let repo = Repo::new(name);
+    let pin = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &pin),
+        (
+            ".velnor/rust-ci.toml",
+            "[[check_configurations]]\nroot = \".\"\nconfigurations = \"tools/vendor/patched/checks.json\"\n",
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\"]\nexclude = [\"tools\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        ("Cargo.lock", "version = 4\n"),
+        ("app/src/lib.rs", ""),
+        (
+            "tools/Cargo.toml",
+            "[workspace]\nmembers = [\"consumer\"]\nexclude = [\"vendor/patched\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched = { path = \"vendor/patched\" }\n",
+        ),
+        (
+            "tools/consumer/Cargo.toml",
+            "[package]\nname = \"consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatched = \"1.0\"\n",
+        ),
+        (
+            "tools/vendor/patched/Cargo.toml",
+            "[package]\nname = \"patched\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "tools/Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"consumer\"\nversion = \"1.0.0\"\ndependencies = [\"patched 1.0.0\"]\n\n[[package]]\nname = \"patched\"\nversion = \"1.0.0\"\n",
+        ),
+        ("tools/consumer/src/lib.rs", ""),
+        ("tools/vendor/patched/src/lib.rs", ""),
+        ("tools/vendor/patched/checks.json", "[]\n"),
+    ]);
+    repo
+}
