@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { makeControls } from "./controls.ts";
 import { makeDispatch } from "./dispatch.ts";
 import { fakeEnv, route } from "./fake-env.ts";
-import { LOCAL, OTHER, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
+import { LOCAL, MERGED, OTHER, NEG_BRANCH as BRANCH, negativeRoutes } from "./negative-lab.ts";
 import type { NegativeScenario as Scenario } from "./negative-lab.ts";
 import type { WaitRecord } from "./lib.ts";
 
@@ -16,7 +16,7 @@ async function runNegative(scenario: Scenario = {}) {
   const controls = makeControls(lab.env, makeDispatch(lab.env));
   const result = await controls.negativeControl("owned", waits);
   const merges = lab.calls.filter((call) => call.kind === "run" && call.argv.includes("merge"));
-  return { lab, result, merges };
+  return { lab, result, merges, waits };
 }
 
 describe("the rule-suite wait never passes on an unreadable listing", () => {
@@ -68,6 +68,12 @@ describe("an unreadable negative-control list never reaches the administrator me
 });
 
 describe("negative control admin merge", () => {
+  test("reads the merge commit after the visibility wait has observed a delayed merge", async () => {
+    const { result, waits } = await runNegative({ mergeDetailsLag: true });
+    expect(waits.at(-1)?.outcome).toBe("satisfied");
+    expect(result.predicates.neg_base_matches_premerge_tip_after_merge!.value).toBe(true);
+  });
+
   test("merges with --match-head-commit set to the local commit when the pull request head is that commit", async () => {
     const { result, merges, lab } = await runNegative();
     expect(merges.length).toBe(1);
@@ -114,7 +120,7 @@ describe("negative control admin merge", () => {
     expect(lab.calls.filter((call) => call.kind === "api" && call.method === "POST" && /\/pulls$/.test(call.endpoint))).toEqual([]);
     expect(lab.calls.filter((call) => /check-runs|actions\/runs\?/.test(call.endpoint))).toEqual([]);
     expect(lab.env.ledger.created.prs).toEqual([]);
-    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
+    expect(lab.env.ledger.created.branches).toEqual([]);
     expect(result.complete).toBe(false);
     expect(result.predicates.neg_dispatch_succeeded!.value).toBe(false);
     expect(result.predicates.neg_pull_request_created!.value).toBe(false);
@@ -143,12 +149,69 @@ describe("negative control admin merge", () => {
 
   test("an unreadable read of the pushed branch records an unconfirmed entry with the local commit instead of dropping it", async () => {
     const { lab } = await runNegative({ branchReadExit: 1 });
-    expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
+    expect(lab.env.ledger.created.branches).toEqual([]);
     expect(lab.env.ledger.intents.unconfirmed_branches).toEqual([{ branch: BRANCH, head: LOCAL }]);
   });
 
-  test("the fixed-name branch stays enrolled for cleanup whatever commit the read after the push shows", async () => {
-    const { lab } = await runNegative({ branchSha: OTHER });
+  test("the fixed-name branch is enrolled only after the dispatch and a read that shows its resultingHead", async () => {
+    const { lab } = await runNegative();
+    const enrolled = lab.calls.findIndex((call) => call.tag === "branch.read.velnor/formula/negative-control");
+    const dispatched = lab.calls.findIndex((call) => call.tag === "dispatch.owned-neg");
+    expect(dispatched).toBeGreaterThanOrEqual(0);
+    expect(enrolled).toBeGreaterThan(dispatched);
     expect(lab.env.ledger.created.branches).toEqual([BRANCH]);
+    expect(lab.env.ledger.intents.pushed_heads).toEqual({ [BRANCH]: [LOCAL] });
+  });
+
+  test("a branch that a read shows at another commit than the dispatch's resultingHead is never enrolled for cleanup", async () => {
+    const { lab } = await runNegative({ branchSha: OTHER });
+    expect(lab.env.ledger.created.branches).toEqual([]);
+    expect(lab.env.ledger.intents.pushed_heads).toBeUndefined();
+  });
+
+  test("a tap-experiment ref that moved after the dispatch is never admin-merged", async () => {
+    const { result, merges } = await runNegative({ tipNow: OTHER });
+    expect(merges).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_base_not_drifted!.value).toBe(false);
+  });
+
+  test("a pull request whose base.sha is not the recorded tip is never admin-merged", async () => {
+    const { result, merges } = await runNegative({ prBaseSha: OTHER });
+    expect(merges).toEqual([]);
+    expect(result.complete).toBe(false);
+    expect(result.predicates.neg_base_not_drifted!.value).toBe(false);
+  });
+
+  test("the ref and the base.sha are read after the checks and before the merge command", async () => {
+    const { lab } = await runNegative();
+    const order = lab.calls.map((call) => call.tag);
+    const merge = order.indexOf("neg.admin-merge");
+    expect(order.lastIndexOf("neg.tip-now")).toBeLessThan(merge);
+    expect(order.lastIndexOf("neg.tip-now")).toBeGreaterThan(order.indexOf("neg.check-runs"));
+    expect(order.slice(0, merge).lastIndexOf("neg.pr")).toBeGreaterThan(order.indexOf("neg.check-runs"));
+  });
+
+  test("a base move during the admin merge is recorded as a failed base-continuity predicate", async () => {
+    const { result, lab } = await runNegative({ baseMovesAfterFinalRead: true });
+    const order = lab.calls.map((call) => call.tag);
+    const merge = order.indexOf("neg.admin-merge");
+    expect(order[merge + 1]).toBe("neg.tip-after-merge");
+    expect(result.predicates.neg_admin_merged!.value).toBe(true);
+    expect(result.predicates.neg_base_matches_premerge_tip_after_merge!.value).toBe(false);
+    expect(lab.calls.find((call) => call.tag === "neg.tip-after-merge")!.endpoint).toContain("matching-refs/heads/tap-experiment");
+    expect(lab.calls.find((call) => call.tag === "neg.merge-commit")!.endpoint).toContain(`commits/${MERGED}`);
+    expect(Object.values(result.predicates).every((entry) => entry.value)).toBe(false);
+  });
+
+  test("a merge by anyone but the owner fails neg_merged_by_owner", async () => {
+    const { result, merges } = await runNegative({ mergedBy: "someone-else" });
+    expect(merges.length).toBe(1);
+    expect(result.predicates.neg_merged_by_owner!.value).toBe(false);
+  });
+
+  test("a merge by the owner passes neg_merged_by_owner", async () => {
+    const { result } = await runNegative();
+    expect(result.predicates.neg_merged_by_owner!.value).toBe(true);
   });
 });

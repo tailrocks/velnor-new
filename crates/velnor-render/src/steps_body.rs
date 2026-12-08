@@ -48,6 +48,15 @@ pub(super) fn step_body(
         StepKind::Lint(command) => crate::lint_steps::lint_step(command),
         StepKind::UploadArchive { name, file } => upload_step(name, file),
         StepKind::UploadGroupArtifact(upload) => crate::artifact_steps::group_artifact(upload),
+        StepKind::InputsReadsExport { root, output } => {
+            crate::inputs_reads_steps::export(root.as_ref(), output)
+        }
+        StepKind::UploadInputsReads { name, file } => {
+            crate::artifact_steps::upload_lint_reads(name, file)
+        }
+        StepKind::DownloadInputsReads { lint_job, file, .. } => {
+            crate::artifact_steps::download_lint_reads(lint_job, file)
+        }
         StepKind::DownloadArchive { name, into } => download_step(name, into.as_ref()),
         StepKind::CacheRestore(key) => cache_step(CACHE_RESTORE, "Restore", key, true, mise),
         StepKind::CacheLookup(key) => tools_lookup(key, mise),
@@ -72,6 +81,7 @@ pub(super) fn step_body(
         | StepKind::Prepare(_)
         | StepKind::ToolsComponents
         | StepKind::InputsAuditRoot(_)
+        | StepKind::InputsAuditRootWithLintReads { .. }
         | StepKind::MergeGroupPassed { .. }
         | StepKind::MergeQueueCheck
         | StepKind::Reuse(_)
@@ -157,6 +167,9 @@ fn step_body_rest(
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),
         StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),
+        StepKind::InputsAuditRootWithLintReads { directory, file } => {
+            crate::inputs_reads_steps::audit(directory.as_ref(), file)
+        }
         StepKind::MergeGroupPassed { required } => crate::helper_steps::merge_group_step(required),
         StepKind::MergeQueueCheck => crate::helper_steps::merge_queue_step(),
         StepKind::Reuse(step) => crate::verdict_steps::reuse_step(step),
@@ -214,6 +227,9 @@ fn step_body_rest(
         | StepKind::DownloadArchive { .. }
         | StepKind::CacheRestore(_)
         | StepKind::CacheLookup(_)
+        | StepKind::InputsReadsExport { .. }
+        | StepKind::UploadInputsReads { .. }
+        | StepKind::DownloadInputsReads { .. }
         | StepKind::CacheSave(_) => unreachable!(),
     }
 }
@@ -289,6 +305,10 @@ fn step_body_tail(
         | StepKind::Prepare(_)
         | StepKind::ToolsComponents
         | StepKind::InputsAuditRoot(_)
+        | StepKind::InputsAuditRootWithLintReads { .. }
+        | StepKind::InputsReadsExport { .. }
+        | StepKind::UploadInputsReads { .. }
+        | StepKind::DownloadInputsReads { .. }
         | StepKind::MergeGroupPassed { .. }
         | StepKind::MergeQueueCheck
         | StepKind::Reuse(_)
