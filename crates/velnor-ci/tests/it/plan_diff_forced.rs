@@ -9,6 +9,9 @@ use crate::plan_diff_forced_repo::{Package, Planned, commit, planned, request};
 use crate::plan_diff_repo::git;
 use crate::support::fresh_dir;
 
+#[path = "plan_diff_forced/external_path.rs"]
+mod external_path;
+
 const BENIGN_BUILD: &str = "fn main() {}\n";
 const UNBOUNDED_READ: &str = "use std::path::Path;\nfn read() -> Option<String> {\n    let root = Path::new(env!(\"CARGO_MANIFEST_DIR\")).parent()?;\n    std::fs::read_to_string(root.join(\"notes\")).ok()\n}\n";
 const JOINED_READ: &str = "use std::path::Path;\nfn read() -> String {\n    let path = Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"../other/data.txt\");\n    std::fs::read_to_string(path).unwrap_or_default()\n}\n";
@@ -372,18 +375,6 @@ fn a_custom_build_script_keeps_its_package_forced_under_a_complete_rule() {
     assert!(!planned.skips("outside-build"), "{}", planned.stderr);
     assert!(!planned.skips("custom-build"), "{}", planned.stderr);
     assert!(planned.skips("sealed"), "{}", planned.stderr);
-}
-
-#[test]
-fn changing_a_path_module_payload_selects_its_original_member() {
-    let planned = plan_after_changing(
-        "path-module-payload",
-        "crates/path-payload/src/payload.txt",
-    );
-    assert!(!planned.skips("path-owner"), "{}", planned.stderr);
-    assert!(!planned.skips("path-payload"), "{}", planned.stderr);
-    assert!(planned.skips("leaf"), "{}", planned.stderr);
-    assert!(planned.stderr.is_empty(), "{}", planned.stderr);
 }
 
 #[test]
