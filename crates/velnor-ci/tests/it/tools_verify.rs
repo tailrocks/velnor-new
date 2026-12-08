@@ -70,6 +70,11 @@ pub(crate) fn recorded(job: &Job) -> String {
     }
 }
 
+pub(crate) fn restore_began(job: &Job) {
+    velnor_ci::restore_clock::record(&job.root, velnor_ci::time::now_unix())
+        .unwrap_or_else(|e| unreachable!("{e}"));
+}
+
 pub(crate) fn checked(job: &Job, anchor: &str) -> Verdict {
     check(&job.home, &job.root, &Anchor(anchor), &job.anchor)
         .unwrap_or_else(|e| unreachable!("{e}"))

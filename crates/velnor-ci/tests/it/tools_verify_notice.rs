@@ -7,11 +7,6 @@ use crate::tools_verify::{Job, discarded, job, recorded, restore_began, rustc};
 
 const REPO: &str = "tailrocks/velnor-new";
 
-pub(crate) fn restore_began(job: &Job) {
-    velnor_ci::restore_clock::record(&job.root, velnor_ci::time::now_unix())
-        .unwrap_or_else(|e| unreachable!("{e}"));
-}
-
 fn run_verb(job: &Job, verb: &str, anchor: &str, env: &[(&str, &str)]) -> String {
     let event = job.root.join("event.json");
     fs::write(&event, r#"{"repository":{"default_branch":"main"}}"#).unwrap_or_default();
