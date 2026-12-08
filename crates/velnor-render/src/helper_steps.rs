@@ -94,20 +94,23 @@ pub(crate) fn restored_targets_step(
     if target_dir_hoisted && own_target.is_some() {
         rendered.run = Some("velnor-ci restored --target-dir \"$CARGO_TARGET_DIR\"".to_owned());
     } else {
+        let selected_targets = own_target.map_or(targets, std::slice::from_ref);
         let mut args = String::new();
-        for target in own_target.map_or(targets, std::slice::from_ref) {
+        for target in selected_targets {
             args.push_str(" --target-dir ");
             args.push_str(&workspace_path(target.as_str()));
         }
         rendered.run = Some(format!("velnor-ci restored{args}"));
-        if targets.iter().any(|target| target.as_str().contains("${{"))
+        if selected_targets
+            .iter()
+            .any(|target| target.as_str().contains("${{"))
             || rendered
                 .run
                 .as_ref()
                 .is_some_and(|run| run.chars().count() > MAX_RUN_CHARACTERS)
         {
             rendered.run = Some("velnor-ci restored --targets-env VELNOR_INPUT_TARGETS".to_owned());
-            let entries = targets
+            let entries = selected_targets
                 .iter()
                 .map(|target| format!("\"{}\"", hex_path(target.as_str())))
                 .collect::<Vec<_>>()
