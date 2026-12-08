@@ -8,10 +8,22 @@ use velnor_model::{RepoPath, RepoView};
 
 use super::tokens::Token;
 
+mod attributes;
+
+use self::attributes::ModulePaths;
+
+const DIRECTORY_LIMIT: usize = 256;
+
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct ModuleFile {
     pub(crate) path: RepoPath,
     flat: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct ModuleChildren {
+    pub(crate) files: Vec<(ModuleFile, bool)>,
+    pub(crate) unresolved: bool,
 }
 
 pub(crate) struct ModuleWalk<T> {
@@ -77,8 +89,8 @@ impl ModuleFile {
     pub(crate) fn children(
         &self,
         tokens: &[Token<'_>],
-        resolve: impl Fn(&[&str], &str) -> Option<RepoPath>,
-    ) -> Vec<Self> {
+        mut resolve: impl FnMut(&[&str], &str) -> Option<RepoPath>,
+    ) -> ModuleChildren {
         let directory = directory_of(&self.path);
         let mut conventional = directory.clone();
         if self.flat
@@ -89,12 +101,14 @@ impl ModuleFile {
             conventional.push(stem);
         }
         let mut scopes = vec![Scope {
-            explicit: directory,
-            conventional,
+            directories: vec![Directory {
+                explicit: directory,
+                conventional,
+                conditional: false,
+            }],
             depth: 0,
-            outside: false,
         }];
-        let mut children = Vec::new();
+        let mut children = ModuleChildren::default();
         let mut depth = 0;
         let mut resume = 0;
         for (at, token) in tokens.iter().enumerate() {
@@ -109,38 +123,28 @@ impl ModuleFile {
                     let Some((name, delimiter)) = declaration(&tokens[at + 1..]) else {
                         continue;
                     };
-                    let Some(scope) = scopes.last().filter(|scope| !scope.outside) else {
+                    let Some(scope) = scopes.last() else {
                         continue;
                     };
-                    let explicit = path_attribute(&tokens[..at]);
+                    let paths = ModulePaths::of(&tokens[..at]);
+                    children.unresolved |=
+                        paths.explicit.iter().any(|path| !relative_literal(path));
                     if delimiter == '{' {
-                        let directory = if let Some(path) = explicit {
-                            let mut directory = scope.explicit.clone();
-                            directory.extend(path.split('/'));
-                            directory
-                        } else {
-                            let mut directory = scope.conventional.clone();
-                            directory.push(name);
-                            directory
-                        };
+                        let directories =
+                            inline_directories(scope, name, &paths).unwrap_or_else(|| {
+                                children.unresolved = true;
+                                Vec::new()
+                            });
                         scopes.push(Scope {
-                            explicit: directory.clone(),
-                            conventional: directory,
+                            directories,
                             depth: depth + 1,
-                            outside: explicit.is_some_and(|path| !relative_literal(path)),
                         });
-                    } else if let Some(path) = explicit {
-                        children.extend(
-                            resolve(&scope.explicit, path).map(|path| Self { path, flat: false }),
-                        );
                     } else {
-                        children.extend(
-                            resolve(&scope.conventional, &format!("{name}.rs"))
-                                .map(|path| Self { path, flat: true }),
-                        );
-                        children.extend(
-                            resolve(&scope.conventional, &format!("{name}/mod.rs"))
-                                .map(|path| Self { path, flat: false }),
+                        children.files.extend(
+                            scope
+                                .directories
+                                .iter()
+                                .flat_map(|directory| directory.files(name, &paths, &mut resolve)),
                         );
                     }
                 }
@@ -155,6 +159,92 @@ impl ModuleFile {
             }
         }
         children
+    }
+}
+
+struct Scope<'a> {
+    directories: Vec<Directory<'a>>,
+    depth: usize,
+}
+
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct Directory<'a> {
+    explicit: Vec<&'a str>,
+    conventional: Vec<&'a str>,
+    conditional: bool,
+}
+
+fn inline_directories<'a>(
+    scope: &Scope<'a>,
+    name: &'a str,
+    paths: &ModulePaths<'a>,
+) -> Option<Vec<Directory<'a>>> {
+    let mut unique = BTreeSet::new();
+    for directory in scope
+        .directories
+        .iter()
+        .flat_map(|directory| directory.inline(name, paths))
+    {
+        unique.insert(directory);
+        if unique.len() > DIRECTORY_LIMIT {
+            return None;
+        }
+    }
+    Some(unique.into_iter().collect())
+}
+
+impl<'a> Directory<'a> {
+    fn inline(&self, name: &'a str, paths: &ModulePaths<'a>) -> Vec<Self> {
+        let mut directories: Vec<_> = paths
+            .explicit
+            .iter()
+            .copied()
+            .filter(|path| relative_literal(path))
+            .map(|path| {
+                self.explicit
+                    .iter()
+                    .copied()
+                    .chain(path.split('/'))
+                    .collect()
+            })
+            .collect();
+        if paths.conventional {
+            directories.push(self.conventional.iter().copied().chain([name]).collect());
+        }
+        directories
+            .into_iter()
+            .map(|directory: Vec<_>| Self {
+                explicit: directory.clone(),
+                conventional: directory,
+                conditional: self.conditional || paths.conditional,
+            })
+            .collect()
+    }
+
+    fn files(
+        &self,
+        name: &str,
+        paths: &ModulePaths<'_>,
+        mut resolve: impl FnMut(&[&str], &str) -> Option<RepoPath>,
+    ) -> Vec<(ModuleFile, bool)> {
+        let certain = !self.conditional && !paths.conditional;
+        let mut files: Vec<_> = paths
+            .explicit
+            .iter()
+            .filter_map(|path| resolve(&self.explicit, path))
+            .map(|path| (ModuleFile { path, flat: false }, certain))
+            .collect();
+        if paths.conventional {
+            files.extend(
+                resolve(&self.conventional, &format!("{name}.rs"))
+                    .map(|path| (ModuleFile { path, flat: true }, certain)),
+            );
+            files.extend(
+                resolve(&self.conventional, &format!("{name}/mod.rs"))
+                    .map(|path| (ModuleFile { path, flat: false }, certain)),
+            );
+        }
+        files
     }
 }
 
@@ -189,13 +279,6 @@ fn after_macro(tokens: &[Token<'_>], bang: usize) -> Option<usize> {
     None
 }
 
-struct Scope<'a> {
-    explicit: Vec<&'a str>,
-    conventional: Vec<&'a str>,
-    depth: usize,
-    outside: bool,
-}
-
 fn declaration<'a>(after: &[Token<'a>]) -> Option<(&'a str, char)> {
     match after {
         [
@@ -216,58 +299,6 @@ pub(crate) fn declares_file_module(tokens: &[Token<'_>]) -> bool {
     })
 }
 
-fn path_attribute<'a>(before: &[Token<'a>]) -> Option<&'a str> {
-    let mut before = before;
-    if matches!(before.last(), Some(Token::Punct(')'))) {
-        let start = matching_open(before, '(', ')')?;
-        if let [previous @ .., Token::Ident("pub")] = &before[..start] {
-            before = previous;
-        }
-    } else if before.last() == Some(&Token::Ident("pub")) {
-        before = &before[..before.len() - 1];
-    }
-
-    loop {
-        match before.last() {
-            Some(Token::Doc { .. }) => before = &before[..before.len() - 1],
-            Some(Token::Punct(']')) => {
-                let start = matching_open(before, '[', ']')?;
-                let (Token::Punct('#'), previous) = before[..start].split_last()? else {
-                    return None;
-                };
-                if let [
-                    Token::Ident("path"),
-                    Token::Punct('='),
-                    Token::Str(path),
-                    Token::Punct(']'),
-                ] = &before[start + 1..]
-                {
-                    return Some(path);
-                }
-                before = previous;
-            }
-            _ => return None,
-        }
-    }
-}
-
-fn matching_open(tokens: &[Token<'_>], open: char, close: char) -> Option<usize> {
-    let mut depth = 0;
-    for (at, token) in tokens.iter().enumerate().rev() {
-        match token {
-            Token::Punct(punct) if *punct == close => depth += 1,
-            Token::Punct(punct) if *punct == open => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(at);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 pub(crate) fn directory_of(file: &RepoPath) -> Vec<&str> {
     let mut parts: Vec<&str> = file.as_str().split('/').collect();
     parts.pop();
@@ -277,7 +308,7 @@ pub(crate) fn directory_of(file: &RepoPath) -> Vec<&str> {
 pub(crate) fn relative_path(
     base: &[&str],
     literal: &str,
-    allowed: impl Fn(&[&str]) -> bool,
+    mut allowed: impl FnMut(&[&str]) -> bool,
 ) -> Option<RepoPath> {
     if !relative_literal(literal) {
         return None;
@@ -302,12 +333,20 @@ fn relative_literal(literal: &str) -> bool {
     !literal.starts_with('/') && !literal.contains('\\')
 }
 
-pub(crate) fn resolve_tracked(view: &RepoView, base: &[&str], literal: &str) -> Option<RepoPath> {
-    relative_path(base, literal, |parts| {
+pub(crate) fn resolve_tracked(
+    view: &RepoView,
+    base: &[&str],
+    literal: &str,
+    on_unresolved: impl FnOnce(),
+) -> Option<RepoPath> {
+    let path = relative_path(base, literal, |parts| {
         (view.symlinks.is_empty() && view.gitlinks.is_empty())
             || RepoPath::new(parts.join("/")).is_ok_and(|prefix| {
                 !view.symlinks.contains(&prefix) && !view.gitlinks.contains(&prefix)
             })
-    })
-    .filter(|path| view.tracked_paths.contains(path))
+    });
+    if path.is_none() {
+        on_unresolved();
+    }
+    path.filter(|path| view.tracked_paths.contains(path))
 }

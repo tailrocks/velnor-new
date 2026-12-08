@@ -145,7 +145,14 @@ impl<'a> Scan<'a> {
 
     fn scan(&mut self, file: &ModuleFile, text: &str) {
         let tokens = tokens(text);
-        for child in file.children(&tokens, |base, path| resolve_tracked(self.view, base, path)) {
+        let mut unresolved = false;
+        let children = file.children(&tokens, |base, path| {
+            resolve_tracked(self.view, base, path, || unresolved = true)
+        });
+        if unresolved || children.unresolved {
+            self.reads.insert(InputKey::Unresolved);
+        }
+        for (child, _) in children.files {
             if !self.inferred.contains(&child.path) {
                 self.reads.insert(InputKey::Path(child.path.clone()));
             }
@@ -166,11 +173,14 @@ impl<'a> Scan<'a> {
             };
             let audited = self.evidence == IncludeEvidence::Audited;
             let resolved = match embedded(argument) {
-                Embedded::Literal(literal) => literal_path(literal)
-                    .and_then(|path| resolve_tracked(self.view, &directory_of(&file.path), path)),
-                Embedded::ManifestDir(joined) if audited => joined
-                    .strip_prefix('/')
-                    .and_then(|path| resolve_tracked(self.view, &self.directory_parts(), path)),
+                Embedded::Literal(literal) => literal_path(literal).and_then(|path| {
+                    resolve_tracked(self.view, &directory_of(&file.path), path, || {})
+                }),
+                Embedded::ManifestDir(joined) if audited => {
+                    joined.strip_prefix('/').and_then(|path| {
+                        resolve_tracked(self.view, &self.directory_parts(), path, || {})
+                    })
+                }
                 Embedded::Output if audited => continue,
                 Embedded::ManifestDir(_) | Embedded::Output | Embedded::Unresolved => None,
             };

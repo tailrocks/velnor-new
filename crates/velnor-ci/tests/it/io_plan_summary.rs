@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::fs;
+
+use velnor_model::{InputKey, InputOwner, PackageName, RepoPath};
 
 use crate::io::Repo;
 use crate::io_plan::{plan_command, plan_repo};
@@ -213,7 +217,7 @@ fn an_explicit_module_does_not_load_an_excluded_child_under_its_filename() {
         ],
     );
     assert_root_doctests_known(&repo, false);
-    assert!(readme_owners(&repo).is_none());
+    assert!(input_key_owners(&repo, &input_path("README.md")).is_none());
 }
 
 #[test]
@@ -228,28 +232,121 @@ fn an_excluded_module_reached_only_from_a_binary_does_not_supply_library_doctest
         ],
     );
     assert_root_doctests_known(&repo, false);
-    assert_readme_owned_by_app(&repo);
+    assert_input_owned_by_app(&repo, "README.md");
 }
 
+#[test]
+fn conditional_module_paths_keep_inputs_from_both_excluded_alternatives() {
+    assert_conditional_module_inputs("alternate.rs", &input_path("README.md"));
+}
+
+#[test]
+fn an_escaped_conditional_module_path_keeps_the_fallback_input_and_unresolved_owner() {
+    assert_conditional_module_inputs(r"alternate\u{2e}rs", &InputKey::Unresolved);
+}
+
+fn assert_conditional_module_inputs(alternate: &str, expected: &InputKey) {
+    let repo = module_repo(
+        "mod interop;\n",
+        "src/interop/Cargo.toml",
+        &[
+            ("Cargo.toml", MODULE_FEATURE_MANIFEST),
+            ("src/interop/Cargo.toml", "[package]\nname = \"other\"\n"),
+            (
+                "src/interop/mod.rs",
+                &format!(
+                    "#[cfg_attr(feature = \"alternate\", path = \"{alternate}\")]\nmod platform;\n\
+                 #[allow(unused_attributes)]\n#[path = \"chosen.rs\"]\n\
+                 #[cfg_attr(feature = \"alternate\", path = \"decoy.rs\")]\nmod fixed;\n"
+                ),
+            ),
+            ("src/interop/alternate.rs", DOCUMENTED_INPUT),
+            (
+                "src/interop/platform.rs",
+                "pub const DATA: &str = include_str!(\"../../fallback.txt\");\n",
+            ),
+            (
+                "src/interop/chosen.rs",
+                "pub const DATA: &str = include_str!(\"../../chosen.txt\");\n",
+            ),
+            (
+                "src/interop/decoy.rs",
+                "pub const DATA: &str = include_str!(\"../../decoy.txt\");\n",
+            ),
+            ("fallback.txt", "fallback"),
+            ("chosen.txt", "chosen"),
+            ("decoy.txt", "decoy"),
+        ],
+    );
+    assert_root_doctests_known(&repo, false);
+    assert_input_key_owned_by_app(&repo, expected);
+    assert_input_owned_by_app(&repo, "fallback.txt");
+    assert_input_owned_by_app(&repo, "chosen.txt");
+    assert!(input_key_owners(&repo, &input_path("decoy.txt")).is_none());
+}
+
+#[test]
+fn many_conditional_inline_paths_keep_an_unresolved_workspace_input() {
+    let repo = Repo::new("conditional-inline-paths");
+    let mut library = String::new();
+    let mut ordinary = String::from("src");
+    let mut alternate = ordinary.clone();
+    for level in 0..9 {
+        writeln!(
+            library,
+            "#[cfg_attr(feature = \"alternate\", path = \"alternate{level}\")]\nmod scope{level} {{"
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        write!(ordinary, "/scope{level}").unwrap_or_else(|e| unreachable!("{e}"));
+        write!(alternate, "/alternate{level}").unwrap_or_else(|e| unreachable!("{e}"));
+    }
+    library.push_str("mod leaf;\n");
+    library.push_str(&"}\n".repeat(9));
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.99.1\"\n"),
+        ("Cargo.toml", MODULE_FEATURE_MANIFEST),
+        ("Cargo.lock", "version = 4\n"),
+        ("src/lib.rs", &library),
+        (&format!("{ordinary}/leaf.rs"), ""),
+        (&format!("{alternate}/leaf.rs"), ""),
+    ]);
+    let outputs = root_plan_outputs(&repo);
+    assert_input_key_owned_by_app(&repo, &InputKey::Unresolved);
+    for line in [
+        "rust_root_doctests=run",
+        "rust_root_docs=run",
+        "rust_root_doctests_known=false",
+    ] {
+        assert!(outputs.lines().any(|output| output == line), "{outputs}");
+    }
+}
+
+const MODULE_FEATURE_MANIFEST: &str =
+    "[package]\nname = \"app\"\nedition = \"2024\"\n\n[workspace]\n\n[features]\nalternate = []\n";
 const DOCUMENTED_INPUT: &str = "#[doc = \"```rust\\nassert!(true);\\n```\"]\n\
                                 pub const DATA: &str = include_str!(\"../../README.md\");\n";
 
 fn assert_excluded_module(library: &str, excluded: &str, files: &[(&str, &str)]) {
     let repo = module_repo(library, excluded, files);
     assert_root_doctests_known(&repo, true);
-    assert_readme_owned_by_app(&repo);
+    assert_input_owned_by_app(&repo, "README.md");
 }
 
-fn assert_readme_owned_by_app(repo: &Repo) {
+fn assert_input_owned_by_app(repo: &Repo, path: &str) {
+    assert_input_key_owned_by_app(repo, &input_path(path));
+}
+
+fn assert_input_key_owned_by_app(repo: &Repo, input: &InputKey) {
     assert_eq!(
-        readme_owners(repo),
+        input_key_owners(repo, input),
         Some(
-            [velnor_model::InputOwner::at(
-                velnor_model::PackageName::from_static("app"),
-                velnor_model::RepoPath::from_static("Cargo.toml"),
+            [InputOwner::at(
+                PackageName::from_static("app"),
+                RepoPath::from_static("Cargo.toml"),
             )]
             .into()
-        )
+        ),
+        "{input:?}"
     );
 }
 
@@ -264,33 +361,37 @@ fn module_repo(library: &str, excluded: &str, files: &[(&str, &str)]) -> Repo {
         ("Cargo.lock", "version = 4\n"),
         ("src/lib.rs", library),
         ("README.md", "embedded text"),
+        (
+            ".velnor/rust-ci.toml",
+            &format!("exclude = [{excluded:?}]\n"),
+        ),
     ]);
-    repo.write(
-        ".velnor/rust-ci.toml",
-        &format!("exclude = [{excluded:?}]\n"),
-    );
     repo.write_all(files);
     repo
 }
 
-fn readme_owners(repo: &Repo) -> Option<std::collections::BTreeSet<velnor_model::InputOwner>> {
+fn input_path(path: &str) -> InputKey {
+    InputKey::at(path).unwrap_or_else(|| unreachable!())
+}
+
+fn input_key_owners(repo: &Repo, input: &InputKey) -> Option<BTreeSet<InputOwner>> {
     let checkout =
         velnor_gen::io::read_recorded_checkout(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
     let facts = velnor_rust::detect(&checkout.view).unwrap_or_else(|e| unreachable!("{e}"));
-    let input = velnor_model::InputKey::at("README.md").unwrap_or_else(|| unreachable!());
-    facts.compile_inputs.get(&input).cloned()
+    facts.compile_inputs.get(input).cloned()
 }
 
-fn assert_root_doctests_known(repo: &Repo, expected: bool) {
+fn root_plan_outputs(repo: &Repo) -> String {
     let output = plan_command(repo)
         .args(["plan", "--changed", "rust-toolchain.toml"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
-    let outputs = String::from_utf8(output.stdout).unwrap_or_else(|e| unreachable!("{e}"));
+    String::from_utf8(output.stdout).unwrap_or_else(|e| unreachable!("{e}"))
+}
+
+fn assert_root_doctests_known(repo: &Repo, expected: bool) {
+    let outputs = root_plan_outputs(repo);
     let expected = format!("rust_root_doctests_known={expected}");
-    assert!(
-        outputs.lines().any(|line| line == expected),
-        "expected {expected}\n{outputs}"
-    );
+    assert!(outputs.lines().any(|line| line == expected), "{outputs}");
 }

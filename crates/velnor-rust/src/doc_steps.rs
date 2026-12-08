@@ -14,7 +14,9 @@ pub(crate) mod modules;
 mod scan;
 pub(crate) mod tokens;
 
-use self::modules::{ModuleWalk, directory_of, relative_path, resolve_tracked};
+use self::modules::{
+    ModuleChildren, ModuleFile, ModuleWalk, directory_of, relative_path, resolve_tracked,
+};
 use self::scan::Found;
 use self::tokens::tokens;
 use crate::config::excluded;
@@ -69,8 +71,9 @@ pub fn load_module_sources<E>(
         }
         walk.extend(
             tracked_children(view, &file)
+                .files
                 .into_iter()
-                .map(|child| (child, ())),
+                .map(|(child, _)| (child, ())),
         );
     }
     Ok(())
@@ -171,7 +174,7 @@ fn sources_of(
         })
         .cloned()
         .collect();
-    retain_modules(view, &targets, &mut sources);
+    retain_modules(view, &targets, &mut sources)?;
     Some(sources.into_iter().collect())
 }
 
@@ -179,7 +182,7 @@ fn retain_modules(
     view: &RepoView,
     targets: &BTreeSet<&RepoPath>,
     sources: &mut BTreeSet<RepoPath>,
-) {
+) -> Option<()> {
     let mut walk = ModuleWalk::new(
         sources
             .iter()
@@ -188,28 +191,27 @@ fn retain_modules(
     );
     while let Some((file, ())) = walk.next() {
         sources.insert(file.path.clone());
-        walk.extend(
-            tracked_children(view, &file)
-                .into_iter()
-                .map(|child| (child, ())),
-        );
+        let children = tracked_children(view, &file);
+        if children.unresolved {
+            return None;
+        }
+        walk.extend(children.files.into_iter().map(|(child, _)| (child, ())));
     }
+    Some(())
 }
 
-fn tracked_children(
-    view: &RepoView,
-    file: &self::modules::ModuleFile,
-) -> Vec<self::modules::ModuleFile> {
-    view.files.get(&file.path).map_or_else(Vec::new, |bytes| {
-        let text = String::from_utf8_lossy(bytes);
-        if text.contains("mod") {
-            file.children(&tokens(&text), |base, path| {
-                resolve_tracked(view, base, path)
-            })
-        } else {
-            Vec::new()
-        }
-    })
+fn tracked_children(view: &RepoView, file: &ModuleFile) -> ModuleChildren {
+    let Some(bytes) = view.files.get(&file.path) else {
+        return ModuleChildren::default();
+    };
+    let text = String::from_utf8_lossy(bytes);
+    if text.contains("mod") {
+        file.children(&tokens(&text), |base, path| {
+            resolve_tracked(view, base, path, || {})
+        })
+    } else {
+        ModuleChildren::default()
+    }
 }
 
 fn contains(outer: Option<&RepoPath>, inner: Option<&RepoPath>) -> bool {
@@ -291,11 +293,17 @@ fn scan_sources(
                 found.scan_included(&String::from_utf8_lossy(&sources[&read]));
             }
         }
+        let children = file.children(&tokens, resolve);
         walk.extend(
-            file.children(&tokens, resolve)
+            children
+                .files
                 .into_iter()
-                .map(|child| (child, counts)),
+                .map(|(child, certain)| (child, counts && certain)),
         );
+        if children.unresolved {
+            found.docs = true;
+            found.fenced = true;
+        }
     }
 }
 
