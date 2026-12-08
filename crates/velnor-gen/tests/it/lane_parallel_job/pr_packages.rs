@@ -239,8 +239,9 @@ fn a_0_1_125_pin_mirrors_the_released_helpers_plan_for_a_package_scoped_lane() -
         .to_owned();
     assert_eq!(
         before,
-        "${{ needs.rust-plan.outputs.rust_root_mode != 'none' }}"
+        "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_root_mode != 'none') }}"
     );
+    assert!(!before.contains("packages:"), "{before}");
     assert_eq!(
         selects,
         "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && (github.event_name != 'pull_request' || (contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' -p package-0 ') || contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' --workspace '))) }}"
