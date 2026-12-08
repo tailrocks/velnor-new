@@ -48,7 +48,7 @@ fn each_private_cache_save_has_a_fresh_anonymous_visibility_check() -> TestResul
                 save["if"]
                     .as_str()
                     .is_some_and(|condition| condition.contains(&format!(
-                        "steps.{id}.outputs.private == 'true'"
+                        "steps.{id}.outputs.not_public == 'true'"
                     ))),
                 "{save}"
             );

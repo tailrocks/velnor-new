@@ -72,7 +72,7 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
                 assert_eq!(steps[recheck]["env"]["VELNOR_API_URL"], "${{ github.api_url }}");
                 assert!(steps[recheck]["env"]["GITHUB_TOKEN"].is_null());
                 assert!(condition(&steps[save]).contains(&format!(
-                    "steps.{recheck_id}.outputs.private == 'true'"
+                    "steps.{recheck_id}.outputs.not_public == 'true'"
                 )));
                 assert!(condition(&steps[save])
                     .contains("steps.private_repo.outputs.private == 'true'"));

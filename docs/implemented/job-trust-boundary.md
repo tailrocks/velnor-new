@@ -190,7 +190,11 @@ from that job as a sealed artifact and never references `private_key`.
   token would run checkout code (a `build.rustc-wrapper` of
   `.cargo/config.toml`) in a job that holds both keys, so a job whose token was
   withheld gets the stage of the restore and nothing fetched. The cache saves
-  of the compiling jobs stay where they are. For `[[release_assets]]` it keeps
+  of the compiling jobs stay where they are. Each cache save first rechecks
+  `GITHUB_REPOSITORY` anonymously; only a 404 with GitHub's `Not Found` JSON
+  message sets `not_public=true`, which permits the save. Redirects, other
+  statuses and unreadable replies refuse it. The recheck's HTTP client does
+  not follow redirects. For `[[release_assets]]` it keeps
   the privacy step and, per asset, today's privacy-gated cache restore (key
   `release-asset-<sha256>`), `release-assets-check`, a second `velnor-ci
   app-token` and `velnor-ci fetch-assets` (step `release-assets-fetch`, which

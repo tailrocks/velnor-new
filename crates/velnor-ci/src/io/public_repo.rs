@@ -20,6 +20,11 @@ struct Lookup {
 }
 
 #[derive(Deserialize)]
+struct NotFound {
+    message: String,
+}
+
+#[derive(Deserialize)]
 struct Tree {
     tree: Vec<TreeEntry>,
     truncated: bool,
@@ -86,6 +91,24 @@ pub(super) fn check(
     token: Option<&str>,
     deadline: Deadline,
 ) -> Result<Credentials, Rejection> {
+    check_with_private_response(api, repository, token, deadline, true)
+}
+
+pub(super) fn check_anonymous(
+    api: &str,
+    repository: &GitRepository,
+    deadline: Deadline,
+) -> Result<Credentials, Rejection> {
+    check_with_private_response(api, repository, None, deadline, false)
+}
+
+fn check_with_private_response(
+    api: &str,
+    repository: &GitRepository,
+    token: Option<&str>,
+    deadline: Deadline,
+    private_response_is_private: bool,
+) -> Result<Credentials, Rejection> {
     let url = format!(
         "{}/repos/{}/{}",
         api.trim_end_matches('/'),
@@ -98,7 +121,14 @@ pub(super) fn check(
     } else {
         Credentials::None
     };
-    read(&url, repository, token, credentials, deadline)
+    read(
+        &url,
+        repository,
+        token,
+        credentials,
+        deadline,
+        private_response_is_private,
+    )
 }
 
 fn read(
@@ -107,16 +137,26 @@ fn read(
     token: Option<&str>,
     credentials: Credentials,
     deadline: Deadline,
+    private_response_is_private: bool,
 ) -> Result<Credentials, Rejection> {
     let mut response = get(url, token, deadline).map_err(Rejection::Unproven)?;
     let status = response.status().as_u16();
+    if status == 404 {
+        let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
+            .map_err(|error| Rejection::Unproven(error.to_string()))?;
+        let not_found: NotFound = serde_json::from_slice(&bytes)
+            .map_err(|error| Rejection::Unproven(format!("unreadable reply: {error}")))?;
+        if not_found.message == "Not Found" {
+            return Err(Rejection::Private(refusal(status, credentials)));
+        }
+        return Err(Rejection::Unproven(format!(
+            "unexpected HTTP 404 reply: {}",
+            not_found.message
+        )));
+    }
     if status != 200 {
         let reason = refusal(status, credentials);
-        return Err(if status == 404 {
-            Rejection::Private(reason)
-        } else {
-            Rejection::Unproven(reason)
-        });
+        return Err(Rejection::Unproven(reason));
     }
     let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
         .map_err(|error| Rejection::Unproven(error.to_string()))?;
@@ -130,7 +170,12 @@ fn read(
         )));
     }
     if lookup.private {
-        return Err(Rejection::Private("the repository is private".to_owned()));
+        let rejection = if private_response_is_private {
+            Rejection::Private("the repository is private".to_owned())
+        } else {
+            Rejection::Unproven("the anonymous lookup returned a private repository".to_owned())
+        };
+        return Err(rejection);
     }
     Ok(credentials)
 }

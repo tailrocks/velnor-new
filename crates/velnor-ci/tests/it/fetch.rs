@@ -52,7 +52,20 @@ pub(crate) fn serve(status: u16) -> Result<Api, Box<dyn Error>> {
 }
 
 pub(crate) fn serve_body(status: u16, body: &str) -> Result<Api, Box<dyn Error>> {
+    serve_response(status, body, "")
+}
+
+pub(crate) fn serve_redirect(location: &str) -> Result<Api, Box<dyn Error>> {
+    serve_response(301, "", &format!("Location: {location}\r\n"))
+}
+
+fn serve_response(
+    status: u16,
+    body: &str,
+    headers: &str,
+) -> Result<Api, Box<dyn Error>> {
     let body = body.to_owned();
+    let headers = headers.to_owned();
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}", listener.local_addr()?);
     let requests = Arc::new(Mutex::new(Vec::new()));
@@ -75,7 +88,7 @@ pub(crate) fn serve_body(status: u16, body: &str) -> Result<Api, Box<dyn Error>>
             drop(
                 stream.write_all(
                     format!(
-                        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        "HTTP/1.1 {status} X\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                         body.len()
                     )
                     .as_bytes(),
