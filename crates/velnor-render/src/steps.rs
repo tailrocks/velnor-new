@@ -169,7 +169,7 @@ fn job_steps(
                     mise_version,
                     off_host: crate::routed::off_host(routing, &step.kind),
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
+                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -215,10 +215,18 @@ fn rendered_steps(
     audit: bool,
     tests: &Tests,
     lane: CargoLane,
+    job: &Job,
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
-    let mut body = step_body(step, audit, tests, lane, around.mise_version);
+    let mut body = step_body(
+        step,
+        audit,
+        tests,
+        lane,
+        around.mise_version,
+        crate::cargo_target::shared_target_dir(job).is_some(),
+    );
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);
     }
