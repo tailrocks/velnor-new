@@ -3,10 +3,7 @@
 
 use std::fmt;
 
-use velnor_model::{
-    HelperVersion, PRIVATE_CACHE_RECHECK_HELPER, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH,
-    RepoPath,
-};
+use velnor_model::{HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath};
 use velnor_release::{HomebrewError, ReleaseError};
 use velnor_render::RuleViolation;
 use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
@@ -86,7 +83,6 @@ pub enum GenerateError {
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
     PrivateSourcesHelperTooOld(HelperVersion),
-    PrivateCacheRecheckHelperTooOld(HelperVersion),
     PrivateHandoffHelperTooOld(HelperVersion),
     PrivateSources(PrivateSourcesRefusal),
     MacosRunnerHelperMissing,
@@ -107,17 +103,6 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
     write!(
         f,
         "[private_sources] requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned: older helpers run repository code before the private App key is used; pin a newer release with velnor-gen pin-helper"
-    )
-}
-
-fn fmt_private_cache_recheck_floor(
-    f: &mut fmt::Formatter<'_>,
-    version: &HelperVersion,
-) -> fmt::Result {
-    let (major, minor, patch) = PRIVATE_CACHE_RECHECK_HELPER;
-    write!(
-        f,
-        "private cache saves require velnor-ci {major}.{minor}.{patch} or later to recheck repository visibility before each save, but velnor-ci {version} is pinned; pin a newer release with velnor-gen pin-helper"
     )
 }
 
@@ -256,9 +241,6 @@ impl fmt::Display for GenerateError {
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
-            Self::PrivateCacheRecheckHelperTooOld(version) => {
-                fmt_private_cache_recheck_floor(f, version)
-            }
             Self::PrivateHandoffHelperTooOld(version) => fmt_private_handoff_floor(f, version),
             Self::PrivateSources(refusal) => refusal.fmt(f),
             Self::MacosRunnerHelperMissing => write!(
@@ -274,10 +256,27 @@ impl fmt::Display for GenerateError {
 
 fn fmt_release_tool_error(error: &GenerateError, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match error {
-        GenerateError::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
-        GenerateError::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
-        GenerateError::ReleaseToolKeyNotAccepted { tool, runner, keys } => write!(f, "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use {}", one_of(keys)),
-        GenerateError::ReleaseToolVersionNotExact { tool, runner, version } => write!(f, "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"),
+        GenerateError::ReleaseToolMissing { tool, runner } => write!(
+            f,
+            "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"
+        ),
+        GenerateError::ReleaseToolRepeated { tool, runner } => write!(
+            f,
+            "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"
+        ),
+        GenerateError::ReleaseToolKeyNotAccepted { tool, runner, keys } => write!(
+            f,
+            "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use {}",
+            one_of(keys)
+        ),
+        GenerateError::ReleaseToolVersionNotExact {
+            tool,
+            runner,
+            version,
+        } => write!(
+            f,
+            "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"
+        ),
         _ => unreachable!(),
     }
 }

@@ -84,6 +84,7 @@ fn the_token_is_sent_as_a_bearer_header_when_the_caller_passes_it() {
         Some(TOKEN),
         Credentials::Token,
         deadline(),
+        true,
     );
     assert_eq!(result, Ok(Credentials::Token));
     let requests = server.requests();
@@ -112,6 +113,7 @@ fn a_redirect_is_never_followed_so_the_token_cannot_reach_another_host() {
         Some(TOKEN),
         Credentials::Token,
         deadline(),
+        true,
     );
     let error = result
         .err()

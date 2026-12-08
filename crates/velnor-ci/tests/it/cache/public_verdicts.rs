@@ -64,7 +64,7 @@ fn the_run_wide_step_looks_each_repository_up_once_and_writes_the_verdicts() {
 
 #[test]
 fn the_run_wide_step_fails_on_a_definitive_private_verdict() {
-    let mock = serve(reply(404, String::new()));
+    let mock = serve(reply(404, r#"{"message":"Not Found"}"#.to_owned()));
     let sources = [("dep", git("acme/shared-lib", SHA))];
     let (output, _) = public_sources(&sources, &mock.url, &[]);
     assert!(!output.status.success(), "{output:?}");
