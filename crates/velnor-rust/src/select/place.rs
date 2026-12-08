@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::classify::{Class, classify, generated_workflow, is_prose};
+use crate::classify::{Class, classify, generated_workflow};
 use crate::select_paths::{contains, depth};
 use velnor_model::{AllTrigger, InputKey, InputOwner, RepoPath, SelectionReason};
 
@@ -130,7 +130,6 @@ impl<'a> Graph<'a> {
             Class::Unknown
                 if patch_target
                     && listed.is_empty()
-                    && !(self.config.default_ignores && is_prose(path))
                     && self.is_unowned_nested_patch_path(path, root) => {}
             Class::Unknown => {
                 walk.unknown.insert(path);

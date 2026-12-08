@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::config::rule_matches;
+use crate::config::{excluded, rule_matches};
 use crate::lock_affected::lock_affected;
 use crate::manifest_diff::only_dependency_versions_differ;
 use crate::roots::CARGO_LOCK;
@@ -89,6 +89,7 @@ struct Graph<'a> {
     nodes: BTreeMap<&'a RepoPath, Node<'a>>,
     dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
     patch_dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
+    unowned_packages: BTreeSet<&'a RepoPath>,
     unread: BTreeSet<&'a RepoPath>,
 }
 
@@ -110,7 +111,10 @@ impl<'a> Graph<'a> {
         walk: &mut Walk<'a>,
     ) {
         for (manifest, node) in &self.nodes {
-            if owners.clone().any(|owner| owner.is(node.name, manifest)) {
+            if (node.root.is_some() || self.unowned_packages.contains(manifest))
+                && !excluded(self.config, manifest)
+                && owners.clone().any(|owner| owner.is(node.name, manifest))
+            {
                 walk.seed(manifest, reason.clone());
             }
         }
@@ -126,6 +130,7 @@ impl<'a> Graph<'a> {
             nodes: BTreeMap::new(),
             dependents: BTreeMap::new(),
             patch_dependents: BTreeMap::new(),
+            unowned_packages: facts.unowned.keys().collect(),
             unread: BTreeSet::new(),
         };
         for (index, root) in roots.iter().enumerate() {
