@@ -243,6 +243,7 @@ def doc_line(body, state, block=False):
     ordered_continuation = continued and depth == prose_depth and ordered is not None and int(ordered.group(1)) != 1
     if item and not ordered_continuation:
         state["list"] = (depth, item.end())
+        state["prose"] = depth
     elif state["list"] is not None and (
         state["list"][0] > depth or (state["list"][0] < depth and not text.strip())
         or (
@@ -284,6 +285,9 @@ def doc_line(body, state, block=False):
         and (item is not None or item_col is None or indent - item_col + block >= 4)
     )
     footnote_prose = state["footnote"] == depth and 4 <= indent < 8
+    if footnote_prose and FENCE_START.match(text[4:]):
+        state["prose"] = None
+        return True
     if footnote_prose:
         state["prose"] = None
         return False
@@ -334,11 +338,14 @@ def doc_findings(src):
             if DOC_OPEN.match(src, i):
                 state = new_doc_state()
                 raw_lines = NEWLINE.split(src[i + 3 : end - 2])
+                lines = [BLOCK_MARGIN.sub("", line, count=1) if len(raw_lines) > 1 and index else line for index, line in enumerate(raw_lines)]
+                tab_indented = [line.startswith("\t") for line in lines]
+                lines = unindent(lines)
                 lines = [
-                    doc_text_tabs(BLOCK_MARGIN.sub("", line, count=1) if len(raw_lines) > 1 and index else line)
-                    for index, line in enumerate(raw_lines)
+                    (" " + line[1:] if tab and line.startswith("\t") else line).expandtabs(4)
+                    for tab, line in zip(tab_indented, lines)
                 ]
-                if any(doc_line(line, state, block=True) for line in unindent(lines)):
+                if any(doc_line(line, state, block=True) for line in lines):
                     yield i
             i = end
         elif c == '"':
