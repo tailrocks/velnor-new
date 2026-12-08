@@ -157,6 +157,50 @@ fn tools_entries_named_by_their_anchor_are_pruned_as_one_group() {
 }
 
 #[test]
+fn scoped_tools_generations_are_retained_per_scope_and_malformed_scopes_are_unknown() {
+    let scoped = |id: u64, scope: &str| CacheEntry {
+        key: format!(
+            "velnor-tools-Linux-X64-mise2026.11.10-scope{scope}-{:064x}",
+            id
+        ),
+        ..anchored_tools(id, 8 * DAY)
+    };
+    let entries = [
+        scoped(1, "aaaaaaaaaaaaaaaa"),
+        scoped(2, "aaaaaaaaaaaaaaaa"),
+        scoped(3, "aaaaaaaaaaaaaaaa"),
+        scoped(4, "bbbbbbbbbbbbbbbb"),
+        scoped(5, "bbbbbbbbbbbbbbbb"),
+    ];
+    assert_eq!(plan(&entries, u64::MAX), [1]);
+    for scope in [
+        "aaaaaaaaaaaaaaa",
+        "aaaaaaaaaaaaaaaaa",
+        "AAAAAAAAAAAAAAAA",
+        "aaaaaaaaaaaaaaag",
+        "",
+    ] {
+        let key = format!(
+            "velnor-tools-Linux-X64-mise2026.11.10-scope{scope}-{}",
+            "a".repeat(64)
+        );
+        assert_eq!(
+            velnor_rust::cache_family(&key),
+            velnor_rust::CacheFamily::Unknown,
+            "{scope}"
+        );
+    }
+    let scope_like_version = format!(
+        "velnor-tools-Linux-X64-mise2026.11.10-scope-{}",
+        "a".repeat(64)
+    );
+    assert_eq!(
+        velnor_rust::cache_family(&scope_like_version),
+        velnor_rust::CacheFamily::Unknown
+    );
+}
+
+#[test]
 fn groups_unknown_keys_ties_order_and_byte_overflow_keep_their_contract() {
     let mut entries = Vec::new();
     for family in ["tgt", "src", "tools"] {
