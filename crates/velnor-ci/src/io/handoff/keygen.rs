@@ -36,7 +36,19 @@ pub(super) fn run(_args: &SourcesKeygenArgs) -> Result<String, CiError> {
 
 pub(super) fn load_private(temp: &Path) -> Result<StaticSecret, CiError> {
     let path = private_path(temp);
-    let meta = fs::symlink_metadata(&path).map_err(|_| {
+    decode_private(&path, &read_private(&path)?)
+}
+
+pub(super) fn consume_private(temp: &Path) -> Result<StaticSecret, CiError> {
+    let path = private_path(temp);
+    let text = read_private(&path)?;
+    fs::remove_file(&path)
+        .map_err(|e| CiError::new(format!("cannot remove {}: {e}", path.display())))?;
+    decode_private(&path, &text)
+}
+
+fn read_private(path: &Path) -> Result<Zeroizing<String>, CiError> {
+    let meta = fs::symlink_metadata(path).map_err(|_| {
         CiError::new(format!(
             "no private key at {}: run `velnor-ci sources keygen` first in this job",
             path.display()
@@ -48,11 +60,13 @@ pub(super) fn load_private(temp: &Path) -> Result<StaticSecret, CiError> {
             path.display()
         )));
     }
-    let text = Zeroizing::new(
-        fs::read_to_string(&path)
-            .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?,
-    );
-    decode_hex::<32>(&text)
+    fs::read_to_string(path)
+        .map(Zeroizing::new)
+        .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))
+}
+
+fn decode_private(path: &Path, text: &str) -> Result<StaticSecret, CiError> {
+    decode_hex::<32>(text)
         .map(StaticSecret::from)
         .ok_or_else(|| CiError::new(format!("{} does not hold a key", path.display())))
 }
