@@ -172,6 +172,7 @@ mod detect_private_lock;
 mod job_shape;
 mod job_target_dir;
 mod job_trust_boundary;
+mod job_trust_boundary_release_plz;
 mod lint_checks;
 mod lint_gate;
 mod lint_inputs;
