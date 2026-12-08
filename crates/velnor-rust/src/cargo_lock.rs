@@ -179,11 +179,9 @@ fn patch_consumers(
         let package = &lock.packages[*matches.first()?];
         if member.dependencies.iter().any(|dependency| {
             !package.dependencies.iter().any(|index| {
-                lock.packages
-                    .get(*index)
-                    .is_some_and(|dependency_package| {
-                        dependency_package.name == dependency.name.as_str()
-                    })
+                lock.packages.get(*index).is_some_and(|dependency_package| {
+                    dependency_package.name == dependency.name.as_str()
+                })
             })
         }) {
             return None;

@@ -128,6 +128,11 @@ impl<'a> Graph<'a> {
             Class::Unknown
                 if patch_target
                     && listed.is_empty()
+                    && !self
+                        .config
+                        .check_configurations
+                        .iter()
+                        .any(|check| check.file().as_ref() == Some(path))
                     && self.is_unowned_nested_patch_path(path, root) => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
@@ -143,6 +148,7 @@ impl<'a> Graph<'a> {
         self.patch_dependents.iter().any(|(manifest, dependents)| {
             self.nodes.get(manifest).is_some_and(|patch| {
                 contains(patch.directory.as_ref(), path)
+                    && (*manifest == path || claims(patch.directory.as_ref(), false, path))
                     && self.roots.iter().enumerate().any(|(index, nested)| {
                         index != owner_root
                             && contains(patch.directory.as_ref(), &nested.manifest)
