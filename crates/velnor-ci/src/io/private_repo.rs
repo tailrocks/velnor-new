@@ -82,7 +82,7 @@ fn not_anonymously_visible() -> Result<bool, CiError> {
     }
 }
 
-pub(super) fn recheck(fail_unavailable: bool) -> Result<String, CiError> {
+pub(super) fn recheck(args: &crate::cli_cache::PrivateRecheckArgs) -> Result<String, CiError> {
     let (line, unavailable) = match not_anonymously_visible() {
         Ok(true) => ("not_public=true\n".to_owned(), false),
         Ok(false) => {
@@ -100,7 +100,7 @@ pub(super) fn recheck(fail_unavailable: bool) -> Result<String, CiError> {
         }
     };
     append_to(OUTPUT_VARIABLE, &line)?;
-    if unavailable && fail_unavailable {
+    if unavailable && args.fail_unavailable {
         return Err(CiError::new(
             "private asset producer cache save blocked: repository visibility lookup was unavailable",
         ));
