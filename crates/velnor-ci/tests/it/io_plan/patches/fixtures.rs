@@ -87,7 +87,7 @@ pub(super) fn stale_patch_consumer_repo(name: &str, lock: &str) -> Repo {
         (".velnor/rust-ci.lock", &helper),
         (
             "Cargo.toml",
-            "[workspace]\nmembers = [\"app\", \"lib-consumer\", \"patched-dep\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched-dep = { path = \"patched-dep\" }\n",
+            "[workspace]\nmembers = [\"app\", \"lib-consumer\", \"patched-dep\"]\nexclude = [\"independent\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched-dep = { path = \"patched-dep\" }\n",
         ),
         (
             "app/Cargo.toml",
@@ -95,7 +95,7 @@ pub(super) fn stale_patch_consumer_repo(name: &str, lock: &str) -> Repo {
         ),
         (
             "lib-consumer/Cargo.toml",
-            "[package]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatched-dep = \"1.0\"\n",
+            "[package]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\nwrapper = \"1.0\"\n",
         ),
         (
             "patched-dep/Cargo.toml",
@@ -105,6 +105,12 @@ pub(super) fn stale_patch_consumer_repo(name: &str, lock: &str) -> Repo {
         ("app/src/lib.rs", ""),
         ("lib-consumer/src/lib.rs", ""),
         ("patched-dep/src/lib.rs", ""),
+        (
+            "independent/Cargo.toml",
+            "[package]\nname = \"independent\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        ("independent/Cargo.lock", "version = 4\n"),
+        ("independent/src/lib.rs", ""),
     ]);
     record_metadata(repo)
 }

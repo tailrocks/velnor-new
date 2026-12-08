@@ -123,7 +123,7 @@ fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
 
 #[test]
 fn missing_member_in_lock() {
-    let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n";
+    let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"wrapper\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [\"patched-dep 1.0.0\"]\n";
     let repo = stale_patch_consumer_repo("missing-member-patch-lock", lock);
     assert_eq!(std::fs::read(repo.root().join("Cargo.lock")).unwrap(), lock.as_bytes());
     let output = stale_plan_command(&repo)
@@ -131,16 +131,19 @@ fn missing_member_in_lock() {
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
+    let output = selected(&output);
     assert!(
-        selected(&output).contains("  lib-consumer "),
-        "{}",
-        selected(&output)
+        output.contains("  lib-consumer possible-patch-dependency:patched-dep\n"),
+        "{output}"
     );
+    assert!(!output.contains("  app "), "{output}");
+    assert!(!output.contains("independent "), "{output}");
+    assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
 }
 
 #[test]
 fn stale_edge_with_intact_identities() {
-    let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n";
+    let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\ndependencies = [\"wrapper\"]\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"wrapper\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
     let repo = stale_patch_consumer_repo("stale-edge-patch-lock", lock);
     assert_eq!(std::fs::read(repo.root().join("Cargo.lock")).unwrap(), lock.as_bytes());
     let output = stale_plan_command(&repo)
@@ -148,11 +151,14 @@ fn stale_edge_with_intact_identities() {
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
+    let output = selected(&output);
     assert!(
-        selected(&output).contains("  lib-consumer "),
-        "{}",
-        selected(&output)
+        output.contains("  lib-consumer possible-patch-dependency:patched-dep\n"),
+        "{output}"
     );
+    assert!(!output.contains("  app "), "{output}");
+    assert!(!output.contains("independent "), "{output}");
+    assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
 }
 
 #[test]
