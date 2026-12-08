@@ -138,7 +138,7 @@ packages = ["compared"]
 complete = true
 
 [[stacks.rust.inputs]]
-globs = ["crates/path-owner/**"]
+globs = ["crates/path-owner/**", "crates/path-payload/src/bridge.rs"]
 packages = ["path-owner"]
 complete = true
 
