@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { entries, shellCommand, translate, type Workflow } from "./translate.ts"
+import { spawnSanitized } from "./main.ts"
 
 describe("workflow translation", () => {
   test("applies each launcher rule and removes only JSON rendering flags", () => {
@@ -66,7 +67,7 @@ describe("workflow translation", () => {
       jobs: {
         required: {
           steps: [
-            { name: "draft gate", if: "github.event.pull_request.draft != true", run: "exit 1" },
+            { name: "draft gate", if: "github.event.pull_request.draft == true", run: "exit 1" },
             { name: "failed needs", if: "contains(needs.*.result, 'failure')", run: "exit 1" },
             { name: "failure function", if: "failure()", run: "exit 1" },
             { name: "cancelled function", if: "cancelled()", run: "exit 1" },
@@ -81,8 +82,8 @@ describe("workflow translation", () => {
     expect(entries(workflow, "ci.yml", "linux", false)).toEqual([
       { job: "required", step: "draft gate", reason: "workflow condition", shell: "bash" },
       { job: "required", step: "failed needs", reason: "workflow condition", shell: "bash" },
-      { job: "required", step: "failure function", reason: "workflow condition", shell: "bash" },
-      { job: "required", step: "cancelled function", reason: "workflow condition", shell: "bash" },
+      { job: "required", step: "failure function", command: "exit 1", shell: "bash" },
+      { job: "required", step: "cancelled function", command: "exit 1", shell: "bash" },
       { job: "required", step: "uncancelled success", command: "cargo fmt --check", shell: "bash" },
       { job: "required", step: "uncancelled failure", command: "cargo clippy --workspace", shell: "bash" },
       { job: "required", step: "success function", command: "cargo check --workspace", shell: "bash" },
@@ -90,22 +91,53 @@ describe("workflow translation", () => {
     ])
   })
 
-  test("checked-in workflows retain the expected local commands", async () => {
+  test("checked-in workflows retain guarded tests and exclude CI-only mutations", async () => {
     const ci = Bun.YAML.parse(await Bun.file(".github/workflows/ci.yml").text()) as Workflow
     const checks = Bun.YAML.parse(await Bun.file(".github/workflows/repository-checks.yml").text()) as Workflow
     const local = [
       ...entries(ci, "ci.yml", "linux", false),
       ...entries(checks, "repository-checks.yml", "linux", false),
     ]
+    expect(local.find((entry) => entry.job === "rust" && entry.step === "Test")?.command)
+      .toContain("cargo-nextest nextest run")
+    expect(local.find((entry) => entry.job === "rust-lane-local-mode" && entry.step === "Test (features: local-mode)")?.command)
+      .toContain("cargo-nextest nextest run")
+    expect(local.filter((entry) => entry.job === "ci-run-label")).toEqual([
+      expect.objectContaining({ job: "ci-run-label", step: "Remove the ci:run label", reason: "CI-only label mutation" }),
+    ])
+    expect(local.find((entry) => entry.job === "ci-run-label")?.command).toBeUndefined()
     expect(local.filter((entry) => entry.job === "rust-lane-local-mode" && entry.step === "Test lane guard (features: local-mode)")[0]?.command)
       .toContain("lane-guard")
-    const listing = Bun.spawn(["bun", "scripts/gate/main.ts", "--json"], {
+    const listing = Bun.spawn(["bun", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history"], {
       stdout: "pipe",
       stderr: "ignore",
     })
     const golden = await new Response(listing.stdout).text()
     expect(await listing.exited).toBe(0)
     expect(JSON.parse(golden)).toEqual(await Bun.file("scripts/gate/workflows.expected.json").json())
+    for (const [job, step] of [["rust", "Test"], ["rust-lane-local-mode", "Test (features: local-mode)"]]) {
+      const selected = Bun.spawn(["bun", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history", "--job", job], {
+        stdout: "pipe",
+        stderr: "ignore",
+      })
+      const selectedEntries = JSON.parse(await new Response(selected.stdout).text()) as Array<{ job: string; step: string; command?: string }>
+      expect(await selected.exited).toBe(0)
+      expect(selectedEntries.find((entry) => entry.job === job && entry.step === step)?.command)
+        .toContain("cargo-nextest nextest run")
+    }
+  })
+
+  test("snapshot output is identical for the fixed platform and full history inputs", async () => {
+    const run = async () => {
+      const child = Bun.spawn(["bun", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history"], {
+        stdout: "pipe",
+        stderr: "ignore",
+      })
+      const value = await new Response(child.stdout).text()
+      expect(await child.exited).toBe(0)
+      return JSON.parse(value)
+    }
+    expect(await run()).toEqual(await run())
   })
 
   test("keeps lane guards in their workflow job", () => {
@@ -127,5 +159,41 @@ describe("workflow translation", () => {
     expect(args).toEqual(["bash", "--noprofile", "--norc", "-p", "-eo", "pipefail", "-c", "false\ntrue"])
     const child = Bun.spawn(args, { stdout: "ignore", stderr: "ignore" })
     expect(await child.exited).not.toBe(0)
+  })
+
+  test("does not pass credentials from the parent environment to children", async () => {
+    const credentials = {
+      GH_TOKEN: "sentinel-gh",
+      GITHUB_TOKEN: "sentinel-github",
+      NPM_TOKEN: "sentinel-npm",
+      NODE_AUTH_TOKEN: "sentinel-node",
+      MISE_GITHUB_TOKEN: "sentinel-mise",
+      CUSTOM_TOKEN: "sentinel-custom-token",
+      CUSTOM_SECRET: "sentinel-custom-secret",
+      AWS_ACCESS_KEY_ID: "sentinel-aws",
+      DATABASE_CREDENTIAL: "sentinel-credential",
+      USER_PASSWORD: "sentinel-password",
+      SERVICE_API_KEY: "sentinel-api-key",
+      DOCKER_AUTH_CONFIG: "sentinel-docker-auth",
+    }
+    const previous = Object.fromEntries([...Object.keys(credentials), "MISE_NO_CONFIG", "UNLISTED_ENV"].map((name) => [name, process.env[name]]))
+    Object.assign(process.env, credentials, { MISE_NO_CONFIG: "1", UNLISTED_ENV: "not-allowlisted" })
+    try {
+      const child = spawnSanitized(["env"], { stdout: "pipe", stderr: "ignore" })
+      const output = await new Response(child.stdout).text()
+      expect(await child.exited).toBe(0)
+      for (const name of [...Object.keys(credentials)]) {
+        expect(output).not.toMatch(new RegExp(`^${name}=`, "m"))
+      }
+      expect(output).not.toContain("sentinel-")
+      expect(output).toContain(`PATH=${process.env.PATH}`)
+      expect(output).toContain("MISE_NO_CONFIG=1")
+      expect(output).not.toContain("UNLISTED_ENV=")
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+    }
   })
 })

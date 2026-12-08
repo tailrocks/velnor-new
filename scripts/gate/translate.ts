@@ -24,10 +24,19 @@ const runnerSetupCommands = [
 
 export const SKIPPED = [
   {
+    reason: "CI-only label mutation",
+    match: (step: Step, job: string) =>
+      job === "ci-run-label" &&
+      step.name === "Remove the ci:run label" &&
+      /--request DELETE/.test(step.run ?? "") &&
+      /\/labels\//.test(step.run ?? ""),
+  },
+  {
     reason: "workflow condition",
     match: (step: Step) =>
-      !step.run?.includes("lane-guard") &&
-      /github\.event\.|needs\.(?:\*|[\w-]+)\.result|(?:^|[^!\w])(?:failure|cancelled)\s*\(/i.test(step.if ?? ""),
+      step.run?.trim() === "exit 1" &&
+      (/github\.event\.pull_request\.draft\s*==\s*true/.test(step.if ?? "") ||
+        /contains\(needs\.\*\.result,\s*['"]failure['"]\)/.test(step.if ?? "")),
   },
   { reason: "action step", match: (step: Step) => step.uses !== undefined },
   {

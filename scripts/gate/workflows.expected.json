@@ -38,7 +38,7 @@
   {
     "job": "rust-plan",
     "step": "velnor-ci merge-group-passed",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -92,7 +92,7 @@
   {
     "job": "rust",
     "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -134,7 +134,7 @@
   {
     "job": "rust",
     "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -158,25 +158,25 @@
   {
     "job": "rust",
     "step": "Save anchor",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Look up the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Save the tools to the node store",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Save the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
@@ -188,7 +188,7 @@
   {
     "job": "rust",
     "step": "Record the tools save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -398,19 +398,19 @@
   {
     "job": "rust",
     "step": "Prepare pinned Mac proof verifier",
-    "reason": "workflow condition",
+    "command": "mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Prepare pinned attestation verifier",
-    "reason": "workflow condition",
+    "command": "mise --no-config --no-env --no-hooks install gh@2.104.0",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Test",
-    "reason": "workflow condition",
+    "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode,test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass",
     "shell": "bash -p {0}"
   },
   {
@@ -422,13 +422,13 @@
   {
     "job": "rust",
     "step": "Record that the build can be saved",
-    "reason": "workflow condition",
+    "command": "echo 'the build can be saved'",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "velnor-ci inputs save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -440,13 +440,13 @@
   {
     "job": "rust",
     "step": "Save the target cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Record the target cache key",
-    "reason": "workflow condition",
+    "reason": "workflow environment output",
     "shell": "bash -p {0}"
   },
   {
@@ -464,31 +464,31 @@
   {
     "job": "rust",
     "step": "Save the sources cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Record the sources cache key",
-    "reason": "workflow condition",
+    "reason": "workflow environment output",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "velnor-ci inputs save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "velnor-ci delta stage",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Save the delta cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
@@ -608,25 +608,25 @@
   {
     "job": "rust-lane-local-mode",
     "step": "Save anchor",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Look up the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Save the tools to the node store",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Save the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
@@ -638,7 +638,7 @@
   {
     "job": "rust-lane-local-mode",
     "step": "Record the tools save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -704,19 +704,19 @@
   {
     "job": "rust-lane-local-mode",
     "step": "Prepare pinned Mac proof verifier",
-    "reason": "workflow condition",
+    "command": "mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Prepare pinned attestation verifier",
-    "reason": "workflow condition",
+    "command": "mise --no-config --no-env --no-hooks install gh@2.104.0",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Test (features: local-mode)",
-    "reason": "workflow condition",
+    "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=fail",
     "shell": "bash -p {0}"
   },
   {
@@ -752,13 +752,13 @@
   {
     "job": "rust-lane-local-mode",
     "step": "Record that the build can be saved",
-    "reason": "workflow condition",
+    "command": "echo 'the build can be saved'",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "velnor-ci inputs save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -770,13 +770,13 @@
   {
     "job": "rust-lane-local-mode",
     "step": "Save the target cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Record the target cache key",
-    "reason": "workflow condition",
+    "reason": "workflow environment output",
     "shell": "bash -p {0}"
   },
   {
@@ -788,19 +788,19 @@
   {
     "job": "rust-lane-local-mode",
     "step": "velnor-ci inputs save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "velnor-ci delta stage",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Save the delta cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
@@ -848,7 +848,7 @@
   {
     "job": "policy",
     "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -890,7 +890,7 @@
   {
     "job": "policy",
     "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -914,25 +914,25 @@
   {
     "job": "policy",
     "step": "Save anchor",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "policy",
     "step": "Look up the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "policy",
     "step": "Save the tools to the node store",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "policy",
     "step": "Save the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
@@ -944,7 +944,7 @@
   {
     "job": "policy",
     "step": "Record the tools save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -1160,7 +1160,7 @@
   {
     "job": "lint-generated-check",
     "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -1214,7 +1214,7 @@
   {
     "job": "lint-generated-check",
     "step": "Configure the crates mirror in $RUNNER_TEMP/velnor-cargo/config.toml",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -1238,25 +1238,25 @@
   {
     "job": "lint-generated-check",
     "step": "Save anchor",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "lint-generated-check",
     "step": "Look up the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "lint-generated-check",
     "step": "Save the tools to the node store",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "lint-generated-check",
     "step": "Save the tools cache",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
@@ -1268,7 +1268,7 @@
   {
     "job": "lint-generated-check",
     "step": "Record the tools save",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -1364,7 +1364,7 @@
   {
     "job": "required",
     "step": "Say why: CI is not requested on a draft pull request",
-    "reason": "workflow condition",
+    "command": "echo \"::error title=Draft::CI is not requested on a draft pull request, so its jobs were skipped and Required fails. Mark the pull request ready\"",
     "shell": "bash -p {0}"
   },
   {
@@ -1376,25 +1376,25 @@
   {
     "job": "required",
     "step": "Resolve released helper tools",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "required",
     "step": "Install velnor-ci 0.1.124",
-    "reason": "workflow condition",
+    "reason": "action step",
     "shell": "bash -p {0}"
   },
   {
     "job": "required",
     "step": "Install the released helper launcher",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
     "job": "required",
     "step": "velnor-ci gate",
-    "reason": "workflow condition",
+    "reason": "runner setup",
     "shell": "bash -p {0}"
   },
   {
@@ -1436,7 +1436,7 @@
   {
     "job": "ci-run-label",
     "step": "Remove the ci:run label",
-    "command": "curl --fail --silent --show-error --request DELETE --header @- --header \"Accept: application/vnd.github+json\" \"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/ci%3Arun\" <<<\"Authorization: Bearer $GH_TOKEN\"",
+    "reason": "CI-only label mutation",
     "shell": "bash -p {0}"
   },
   {

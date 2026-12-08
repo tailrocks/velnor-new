@@ -2,7 +2,7 @@ import { entries, shellCommand, type Workflow } from "./translate.ts"
 import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 
-type Options = { list: boolean; json: boolean; base: string; jobs: string[] }
+type Options = { list: boolean; json: boolean; base: string; jobs: string[]; platform?: string; shallow?: boolean }
 
 function options(args: string[]): Options {
   const result: Options = { list: false, json: false, base: "origin/main", jobs: [] }
@@ -12,13 +12,38 @@ function options(args: string[]): Options {
     else if (arg === "--json") result.json = true
     else if (arg === "--base" && args[index + 1]) result.base = args[++index]!
     else if (arg === "--job" && args[index + 1]) result.jobs.push(args[++index]!)
+    else if (arg === "--platform" && ["linux", "darwin"].includes(args[index + 1] ?? "")) result.platform = args[++index]!
+    else if (arg === "--full-history") result.shallow = false
     else throw new Error(`unknown or incomplete option: ${arg}`)
   }
   return result
 }
 
+const baseEnvironmentNames = ["PATH", "HOME", "TMPDIR", "LANG", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "CI", "TERM", "NO_COLOR", "RUSTUP_AUTO_INSTALL"]
+const workflowEnvironmentNames = ["GITHUB_WORKSPACE", "RUNNER_TEMP", "GITHUB_JOB", "GITHUB_OUTPUT"]
+const credentialName = /(?:_TOKEN|_SECRET|_API_KEY|_ACCESS_KEY|_AUTH(?:_|$)|_CREDENTIALS?|_PASSWORD|_PASSWD|_PRIVATE_KEY|_COOKIE|_CERTIFICATE)$|^AWS_|AUTHORIZATION/i
+
+function allowedEnvironmentName(name: string): boolean {
+  return baseEnvironmentNames.includes(name) || workflowEnvironmentNames.includes(name) || name.startsWith("MISE_")
+}
+
+export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {}
+  for (const [name, value] of Object.entries(source)) {
+    if (value !== undefined && allowedEnvironmentName(name) && !credentialName.test(name)) result[name] = value
+  }
+  for (const [name, value] of Object.entries(additions)) {
+    if (value !== undefined && allowedEnvironmentName(name) && !credentialName.test(name)) result[name] = value
+  }
+  return result
+}
+
+export function spawnSanitized(command: string[], options: Parameters<typeof Bun.spawn>[1] = {}) {
+  return Bun.spawn(command, { ...options, env: sanitizedEnvironment(options.env ?? process.env) })
+}
+
 async function output(command: string, args: string[], cwd?: string): Promise<string> {
-  const process = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "inherit", cwd })
+  const process = spawnSanitized([command, ...args], { stdout: "pipe", stderr: "inherit", cwd })
   const value = await new Response(process.stdout).text()
   if (await process.exited !== 0) throw new Error(`${command} failed`)
   return value.trim()
@@ -69,8 +94,8 @@ async function testFilter(base: string): Promise<string> {
       await Bun.write(file, old)
       args.push("--base-file", path + "=" + file)
     }
-    const planner = Bun.spawn(["target/debug/velnor-ci", ...args], {
-      env: { ...process.env, GITHUB_OUTPUT: temp + "/output" },
+    const planner = spawnSanitized(["target/debug/velnor-ci", ...args], {
+      env: sanitizedEnvironment(process.env, { GITHUB_OUTPUT: temp + "/output" }),
       stdout: "inherit",
       stderr: "inherit",
     })
@@ -84,17 +109,17 @@ async function testFilter(base: string): Promise<string> {
   }
 }
 
-export async function main(): Promise<void> {
-  const opts = options(Bun.argv.slice(2))
+export async function main(args = Bun.argv.slice(2)): Promise<void> {
+  const opts = options(args)
   const workflows = [".github/workflows/ci.yml", ".github/workflows/repository-checks.yml"]
-  const isShallow = (await output("git", ["rev-parse", "--is-shallow-repository"])) === "true"
+  const isShallow = opts.shallow ?? (await output("git", ["rev-parse", "--is-shallow-repository"])) === "true"
   const parsed = await Promise.all(
     workflows.map(async (file) => ({
       file,
       workflow: Bun.YAML.parse(await Bun.file(file).text()) as Workflow,
     })),
   )
-  const platform = process.platform === "linux" ? "linux" : "darwin"
+  const platform = opts.platform ?? (process.platform === "linux" ? "linux" : "darwin")
   const hasGenerator = parsed.some(({ workflow }) => Object.values(workflow.jobs ?? {}).some((job) =>
     (job.steps ?? []).some((step) => step.run?.includes("cargo run --locked --target host-tuple --package velnor-gen")),
   ))
@@ -125,7 +150,7 @@ export async function main(): Promise<void> {
         : []),
     ]
     for (const args of builds) {
-      const built = Bun.spawn(["cargo", ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" })
+      const built = spawnSanitized(["cargo", ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" })
       if (await built.exited !== 0) throw new Error(`build failed: ${args.join(" ")}`)
     }
     if (commands.some((entry) => entry.command?.includes("$TEST_FILTER"))) filter = await testFilter(opts.base)
@@ -140,11 +165,14 @@ export async function main(): Promise<void> {
     else {
       console.log(`${entry.job}: ${command}`)
       await withRunnerTemp(process.env, async (env) => {
-        const child = Bun.spawn(shellCommand(entry.shell, command), {
+        const child = spawnSanitized(shellCommand(entry.shell, command), {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",
-          env,
+          env: sanitizedEnvironment(env, {
+            GITHUB_WORKSPACE: process.cwd(),
+            GITHUB_JOB: entry.job,
+          }),
         })
         if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
       })
