@@ -58,6 +58,10 @@ git_pre tag tools-v0.1.110
 printf 'pub const PRE_GATE: (u32, u32, u32) = (0, 1, 112);\n' >> "$work/pretargeted/crates/velnor-gen/src/pre.rs"
 git_pre commit -q -am "pre-target 0.1.112 gate before 0.1.111"
 pre_sha=$(git_pre rev-parse HEAD)
+printf 'pub const DIFFERENT_GATE: (u32, u32, u32) = (0, 1, 112);\n' > "$work/pretargeted/crates/velnor-gen/src/different.rs"
+git_pre add -A
+git_pre commit -q -m "add a different gate at 0.1.112"
+different_sha=$(git_pre rev-parse HEAD)
 printf 'pub const UNRELATED: () = ();\n' > "$work/pretargeted/crates/velnor-gen/src/unrelated.rs"
 git_pre add -A
 git_pre commit -q -m "unrelated commit in 0.1.111"
@@ -82,6 +86,15 @@ set_marker "$pre_sha"
 git_pre commit -q -am "bump 0.1.112 with pre-targeted gate marker"
 if check_pre; then got=accepted; else got=rejected; fi
 expect "pre-targeted 0.1.112 gate added before tools-v0.1.111 passes when 0.1.111 is below 0.1.112" accepted "$got"
+
+cat > "$work/pretargeted/crates/velnor-gen/src/pre.rs" <<EOF
+pub const BASE: () = ();
+// helper-gate: first in tools-v0.1.112 via $different_sha
+pub const PRE_GATE: (u32, u32, u32) = (0, 1, 112);
+EOF
+git_pre commit -q --amend -m "marker cites different gate at matching version"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "commit in previous release that introduced a different gate at the same version is rejected" rejected "$got"
 
 set_marker "$other_sha"
 git_pre commit -q --amend -m "marker names commit that did not add 0.1.112"

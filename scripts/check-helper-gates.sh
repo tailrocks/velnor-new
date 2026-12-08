@@ -74,7 +74,7 @@ release_ref() {
 }
 
 verify_correction() {
-  local file=$1 gate=$2 n=$3 commit=$4 tag prev ref prev_ref
+  local file=$1 gate=$2 n=$3 commit=$4 expression=$5 tag prev ref prev_ref
   ref=$(release_ref "$n")
   prev_ref=$(release_ref "$((n - 1))")
   tag=${ref#refs/tags/}
@@ -110,7 +110,19 @@ verify_correction() {
     commit_sha=$(git rev-parse --verify "$commit^{commit}")
     prev_sha=$(git rev-parse --verify "$prev_ref^{commit}")
     prev_version=$(git show "$prev_ref:crates/velnor-ci/Cargo.toml" 2>/dev/null | manifest_version || true)
-    if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v n="$n" '/^\+/ && ($0 ~ ("\\(0, ?1, ?" n "\\)") || $0 ~ ("0\\.1\\." n "([^0-9]|$)")) { found = 1 } END { exit !found }'; then
+    if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v expected="$expression" '
+      function norm(line, s) {
+        s = line
+        gsub(/\(0, ?1, ?[0-9]+\)|0\.1\.[0-9]+/, "V", s)
+        gsub(/pub(\([a-z: ]+\))? /, "", s)
+        gsub(/[ \t]+/, " ", s)
+        sub(/^ /, "", s)
+        sub(/ $/, "", s)
+        return s
+      }
+      /^\+/ && !/^\+\+\+/ && norm(substr($0, 2)) == expected { found = 1 }
+      END { exit !found }
+    '; then
       echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
       return 1
     fi
@@ -257,7 +269,7 @@ scan() {
           if (tv[1] "." tv[2] != series || tv[3] + 0 <= lo + 0 || tv[3] + 0 > patch) continue
         }
         if (markN[i] != "") {
-          printf "VERIFY\t%s\t%s\t%s\t%s\n", parts[1], found[k], markN[i], markC[i]
+          printf "VERIFY\t%s\t%s\t%s\t%s\t%s\n", parts[1], found[k], markN[i], markC[i], norm(parts[2])
           continue
         }
         split(found[k], v, ".")
@@ -279,7 +291,7 @@ while IFS=$'\t' read -r kind f1 f2 f3 f4; do
   case "$kind" in
     VERIFY)
       if is_released "$f2"; then
-        verify_correction "$f1" "$f2" "$f3" "$f4" || bad=1
+        verify_correction "$f1" "$f2" "$f3" "$f4" "$f5" || bad=1
       else
         printf '%s: gate %s is unreleased (tools-v%s is the latest tag) and must carry no marker\n' "$f1" "$f2" "$current" >&2
         bad=1
