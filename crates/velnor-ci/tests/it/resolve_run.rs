@@ -339,20 +339,22 @@ fn the_answer_server_stops_listening_once_nobody_holds_its_log() {
 }
 
 #[test]
-fn the_answer_server_ignores_connections_without_a_request_line() {
+fn the_answer_server_ignores_connections_without_a_request_line() -> std::io::Result<()> {
     let (url, log) = serve(&World::new("warm"));
     let address = url.trim_start_matches("http://");
-    drop(TcpStream::connect(address).unwrap());
+    drop(TcpStream::connect(address)?);
 
     for path in ["/real", "/"] {
-        let mut stream = TcpStream::connect(address).unwrap();
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut stream = TcpStream::connect(address)?;
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n")?;
         let mut response = Vec::new();
-        stream.read_to_end(&mut response).unwrap();
+        stream.read_to_end(&mut response)?;
     }
 
     assert_eq!(
-        *log.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+        *log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
         ["real", ""]
     );
+    Ok(())
 }
