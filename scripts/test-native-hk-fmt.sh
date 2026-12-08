@@ -17,6 +17,7 @@ if [[ "$("$hk_bin" --version)" != 'hk 2.14.0' ]]; then
 fi
 export CARGO_NET_OFFLINE=true MISE_AUTO_INSTALL=false MISE_EXEC_AUTO_INSTALL=false
 export MISE_OFFLINE=true HK_PKL_OFFLINE=true
+base_path=$PATH
 
 tmp_root=$(mktemp -d "${TMPDIR:-/tmp}/hk native fmt.XXXXXX")
 tmp_root=$(cd "$tmp_root" && pwd -P)
@@ -221,6 +222,7 @@ if [ "${RUST_BUILD_GUARD_MODE:-allow}" = deny ]; then
   printf '%s\n' 'fixture guard denied cargo deny' >&2
   exit 125
 fi
+: >"$DENY_SCAN_DIR/guard-ran"
 if [ "$#" -eq 9 ] && [ "$1" = -- ]; then
   shift
 fi
@@ -310,6 +312,58 @@ fi
 [[ ! -e "$deny_scans/root" && ! -e "$deny_scans/nested" ]]
 cmp -s "$fixture/Cargo.lock" "$tmp_root/root-before-deny.lock"
 cmp -s "$fixture/crates/velnor-runner/Cargo.lock" "$tmp_root/nested-before-deny.lock"
+[[ "$(git -C "$fixture" write-tree)" == "$deny_staged_tree" ]]
+
+rm -f "$deny_scans/guard-ran"
+test_phase='no guard on PATH'
+noguard_bin="$tmp_root/no guard tools"
+mkdir -p "$noguard_bin"
+for tool in mise cargo cargo-deny; do
+  ln -s "$deny_bin/$tool" "$noguard_bin/$tool"
+done
+clean_path=
+clean_index=0
+IFS=: read -r -a base_entries <<<"$base_path"
+for entry in "${base_entries[@]}"; do
+  [[ -n "$entry" && -d "$entry" ]] || continue
+  if [[ -e "$entry/rust-build-guard" || -L "$entry/rust-build-guard" ]]; then
+    clean_index=$((clean_index + 1))
+    clean_dir="$tmp_root/guard-free path $clean_index"
+    mkdir -p "$clean_dir"
+    for tool in "$entry"/*; do
+      [[ -e "$tool" && "${tool##*/}" != rust-build-guard ]] || continue
+      ln -s "$tool" "$clean_dir/${tool##*/}"
+    done
+    entry=$clean_dir
+  fi
+  clean_path="${clean_path:+$clean_path:}$entry"
+done
+if PATH="$noguard_bin:$clean_path" command -v rust-build-guard >/dev/null; then
+  printf '%s\n' 'The no-guard PATH still provides rust-build-guard.' >&2
+  exit 1
+fi
+PATH="$noguard_bin:$clean_path" "$hk_bin" --cd "$fixture" check --all --step cargo_deny --no-progress >"$tmp_root/no-guard.log" 2>&1
+[[ -f "$deny_scans/root" ]]
+[[ ! -e "$deny_scans/guard-ran" ]]
+grep -Fq 'cargo deny scan passed: root' "$tmp_root/no-guard.log"
+cmp -s "$fixture/Cargo.lock" "$tmp_root/root-before-deny.lock"
+[[ "$(git -C "$fixture" write-tree)" == "$deny_staged_tree" ]]
+
+rm -f "$deny_scans/root"
+test_phase='non-regular guard on PATH'
+notreg_bin="$tmp_root/non regular guard"
+mkdir -p "$notreg_bin/rust-build-guard"
+if PATH="$notreg_bin:$noguard_bin:$clean_path" "$hk_bin" --cd "$fixture" check --all --step cargo_deny --no-progress >"$tmp_root/non-regular-guard.log" 2>&1; then
+  cat "$tmp_root/non-regular-guard.log" >&2
+  printf '%s\n' 'hk accepted a rust-build-guard that is not a regular executable.' >&2
+  exit 1
+fi
+if ! grep -Fq 'rust-build-guard is not a regular executable' "$tmp_root/non-regular-guard.log"; then
+  cat "$tmp_root/non-regular-guard.log" >&2
+  printf '%s\n' 'hk did not report the non-regular rust-build-guard.' >&2
+  exit 1
+fi
+[[ ! -e "$deny_scans/root" && ! -e "$deny_scans/guard-ran" ]]
 [[ "$(git -C "$fixture" write-tree)" == "$deny_staged_tree" ]]
 
 printf '%s\n' 'native hk fmt behavior passed'

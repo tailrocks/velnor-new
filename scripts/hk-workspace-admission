@@ -48,7 +48,10 @@ while :; do
   fi
   [[ $finished -eq 0 ]] || break
 done
-[[ -n "$guard_path" ]] || die 'rust-build-guard is required but was not found in PATH' 69
+if [[ -z "$guard_path" ]]; then
+  shift
+  exec "$@"
+fi
 [[ -f "$guard_path" && -x "$guard_path" ]] || die 'rust-build-guard is not a regular executable' 69
 
 exec "$guard_path" "$@"

@@ -34,7 +34,7 @@ impl Drop for Staging {
 
 pub(super) fn run(args: &SourcesOpenArgs) -> Result<String, CiError> {
     let temp = super::runner_temp()?;
-    let secret = super::keygen::load_private(&temp)?;
+    let secret = super::keygen::consume_private(&temp)?;
     let entries = args
         .asset
         .iter()
@@ -188,15 +188,15 @@ fn install(staging: &Path, entries: &[Entry]) -> Result<(), CiError> {
                 .map_err(|e| CiError::new(format!("cannot read {}: {e}", staged.display())))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
+        placement.store(file, |actual| entry.expect_digest(actual))?;
+    }
     let cargo = super::cargo_home()?;
     for tree in CARGO_TREES {
         let staged = staging.join(tree);
         if staged.is_dir() {
             replace_tree(&staged, &cargo.join(tree))?;
         }
-    }
-    for ((entry, placement), file) in entries.iter().zip(&placements).zip(files) {
-        placement.store(file, |actual| entry.expect_digest(actual))?;
     }
     Ok(())
 }

@@ -143,32 +143,30 @@ fn fetch_with(
     let server = Server::from_environment()?;
     let neutral = scratch
         .as_ref()
-        .filter(|_| token.is_some())
-        .map(super::fetch_home::Scratch::path);
-    let mut toolchain = None;
-    let mut rustc = None;
-    if let Some(neutral) = neutral {
-        let rustup_home = trusted.home_variable(
-            inherited.rustup_home.as_ref(),
-            home.join(".rustup"),
-            "RUSTUP_HOME",
-        )?;
-        let resolved = super::fetch_toolchain::resolve(
-            &cargo,
-            &home,
-            &rustup_home,
-            neutral,
-            &trusted,
-            fixed.as_ref(),
-        )?;
-        cargo = resolved.cargo;
-        toolchain = Some(resolved.toolchain);
-        rustc = resolved.rustc;
-    }
+        .map_or(Path::new("/"), super::fetch_home::Scratch::path);
+    let rustup_home = trusted.home_variable(
+        inherited.rustup_home.as_ref(),
+        home.join(".rustup"),
+        "RUSTUP_HOME",
+    )?;
+    let resolved = super::fetch_toolchain::resolve(
+        &cargo,
+        &home,
+        &rustup_home,
+        neutral,
+        &trusted,
+        fixed.as_ref(),
+    )?;
+    cargo = resolved.cargo;
     let mut environment = trusted.environment(&home, &cargo, &git, &inherited, access, &server)?;
-    environment.extend(toolchain.map(|name| ("RUSTUP_TOOLCHAIN".into(), name)));
+    environment.push(("RUSTUP_TOOLCHAIN".into(), resolved.toolchain));
     for name in ["RUSTC", "CARGO_BUILD_RUSTC"] {
-        environment.extend(rustc.iter().map(|rustc| (name.into(), rustc.into())));
+        environment.extend(
+            resolved
+                .rustc
+                .iter()
+                .map(|rustc| (name.into(), rustc.into())),
+        );
     }
     super::fetch_run::run_fetches(
         &cargo,
@@ -324,14 +322,14 @@ impl Trusted {
                 .iter()
                 .filter_map(|name| Some((OsString::from(name), non_empty_variable(name)?))),
         );
-        if access.guarded() {
+        environment.extend(
+            COMPILER_SELECTORS
+                .iter()
+                .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+        );
+        {
             let mut settings: Vec<(String, String)> = Vec::new();
             if let Some(token) = access.token() {
-                environment.extend(
-                    COMPILER_SELECTORS
-                        .iter()
-                        .map(|(name, value)| (OsString::from(name), OsString::from(value))),
-                );
                 let origin = format!("https://{}", server.authority);
                 let rewrite = format!("url.{origin}/.insteadOf");
                 let credential = STANDARD.encode(format!("x-access-token:{token}"));
