@@ -40,7 +40,7 @@ fn refused(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
     Ok(())
 }
 
-fn signed_for_a(sealed: &[u8]) -> Vec<u8> {
+pub(super) fn signed_for_a(sealed: &[u8]) -> Vec<u8> {
     copy_zip(sealed, &resign(sealed, SIGNING_SEED, "test-a", RUN, 1))
 }
 

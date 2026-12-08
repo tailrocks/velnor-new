@@ -1,32 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::cell::Cell;
 use std::io::Cursor;
 
 use super::{
-    CENTRAL_FILE_HEADER_SIGNATURE, IndexBudget, MAX_ARCHIVE_ENTRIES, MAX_INDEX_BYTES,
-    ZIP64_EOCD_SIGNATURE, check_archive_directory,
+    CENTRAL_FILE_HEADER_SIGNATURE, MAX_ARCHIVE_ENTRIES, MAX_INDEX_BYTES, ZIP64_EOCD_SIGNATURE,
+    check_archive_directory,
 };
-
-#[test]
-fn zip64_archive_reaches_signature_verification() {
-    let archive = zip64_archive();
-    let mut input = Cursor::new(archive);
-    check_archive_directory(&mut input).unwrap_or_else(|e| unreachable!("{e}"));
-    input.set_position(0);
-    let budget = Cell::new(MAX_INDEX_BYTES);
-    let zip = zip::ZipArchive::new(IndexBudget {
-        inner: input,
-        left: &budget,
-    })
-    .unwrap_or_else(|e| unreachable!("{e}"));
-    assert_eq!(zip.len(), 2);
-    let error = crate::handoff_crypto::verify(&[0; 32], b"invalid hand-off", &[0; 64])
-        .err()
-        .unwrap_or_else(|| unreachable!("expected an error"));
-    assert!(error.to_string().contains("signature"));
-}
 
 #[test]
 fn zip64_entry_count_above_bound_is_refused() {

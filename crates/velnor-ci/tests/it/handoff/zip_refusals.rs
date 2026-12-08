@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::world::{OTHER_SEED, TestResult, copy_zip, resign, stderr, unzip, zip_of};
+use std::fs;
+use std::io::{Cursor, Write};
+
+use super::refusals::signed_for_a;
+use super::world::{OTHER_SEED, TestResult, copy_zip, resign, stderr, unzip, write, zip_of};
 use super::{Fixture, assert_untouched, fixture};
 use crate::handoff::server::RUN;
 
@@ -44,6 +48,85 @@ fn eocd_position(zip: &[u8]) -> usize {
     zip.windows(4)
         .rposition(|window| window == [0x50, 0x4b, 0x05, 0x06])
         .unwrap_or_else(|| unreachable!())
+}
+
+fn zip64_copy(sealed: &[u8], signature: &[u8]) -> Vec<u8> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .large_file(true);
+    for (name, bytes) in [("sources.sealed", sealed), ("sources.sig", signature)] {
+        writer
+            .start_file(name, options)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        writer
+            .write_all(bytes)
+            .unwrap_or_else(|e| unreachable!("{e}"));
+    }
+    let archive = writer
+        .finish()
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .into_inner();
+    assert!(
+        archive
+            .windows(4)
+            .any(|window| window == [0x01, 0x00, 0x10, 0x00])
+    );
+    archive
+}
+
+#[test]
+fn handoff_a_valid_zip64_copy_is_opened_and_installed() -> TestResult {
+    let f = fixture("handoff-valid-zip64")?;
+    let sealed = sealed_copy(&f)?;
+    let signature = unzip(&signed_for_a(&sealed), "sources.sig");
+    f.world
+        .server
+        .put_artifact("velnor-sources-test-a-1", zip64_copy(&sealed, &signature));
+    write(
+        &f.a.cargo().join("git/db/restored/stale"),
+        b"restored by the cache",
+    )?;
+    write(
+        &f.a.cargo().join("registry/cache/idx/old-1.crate"),
+        b"restored crate",
+    )?;
+
+    let output = f.open_a()?;
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
+    let cargo = f.a.cargo();
+    let db = cargo.join("git/db");
+    assert!(
+        !db.join("restored").exists(),
+        "the restored database was replaced"
+    );
+    assert_eq!(fs::read(db.join("dep-1/HEAD"))?, b"ref: refs/heads/main\n");
+    assert_eq!(
+        fs::read(db.join("dep-1/objects/pack/big.pack"))?.len(),
+        100 * 1024
+    );
+    assert!(db.join("dep-1/refs/heads").is_dir());
+    assert_eq!(
+        fs::read(cargo.join("registry/index/idx/.cache/ab/dep-1"))?,
+        b"index entry"
+    );
+    assert_eq!(
+        fs::read(cargo.join("registry/cache/idx/dep-1-1.crate"))?,
+        b"crate archive"
+    );
+    assert_eq!(
+        fs::read(cargo.join("registry/src/idx/dep-1-1/lib.rs"))?,
+        b"pub fn f() {}"
+    );
+    assert_eq!(
+        fs::read(f.a.work().join("vendor/tool.bin"))?,
+        super::ASSET_BYTES
+    );
+    assert!(!cargo.join("registry/cache/idx/old-1.crate").exists());
+    let leftovers: Vec<_> = fs::read_dir(cargo.join("git"))?.flatten().collect();
+    assert_eq!(leftovers.len(), 1);
+    Ok(())
 }
 
 #[test]
