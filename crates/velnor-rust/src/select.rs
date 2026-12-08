@@ -15,8 +15,6 @@ use velnor_model::{
     RepoFacts, RepoPath, RustCiConfig, RustRoot, RustSelection, SelectionReason, Unread,
 };
 
-type Pick<'p> = &'p dyn Fn(&PackageName, &RepoPath) -> bool;
-
 #[must_use]
 pub fn select(facts: &RepoFacts, changes: &ChangeSet) -> BTreeMap<RepoPath, RustSelection> {
     let walk = walk(facts, changes);
@@ -215,21 +213,12 @@ impl<'a> Graph<'a> {
             .flatten()
             .collect();
         let everywhere = self.inputs.get(&InputKey::Everything).into_iter().flatten();
-        let listed: Vec<&InputOwner> = locked.iter().copied().chain(everywhere).collect();
         let input = SelectionReason::Input(path.clone());
-        self.seed_where(
-            &|name, manifest| listed.iter().any(|o| o.is(name, manifest)),
-            &input,
-            walk,
-        );
-        let unresolved = self.inputs.get(&InputKey::Unresolved);
-        self.seed_where(
-            &|name, manifest| {
-                unresolved.is_some_and(|owners| owners.iter().any(|o| o.is(name, manifest)))
-            },
-            &SelectionReason::UnresolvedInclude,
-            walk,
-        );
+        self.seed_owners(&locked.iter().copied().chain(everywhere), &input, walk);
+        if let Some(unresolved) = self.inputs.get(&InputKey::Unresolved) {
+            let reason = SelectionReason::UnresolvedInclude;
+            self.seed_owners(&unresolved.iter(), &reason, walk);
+        }
         if self.place_lock(path, walk) {
             return;
         }
@@ -285,7 +274,11 @@ impl<'a> Graph<'a> {
         ) {
             Class::Nothing => {}
             Class::Packages(names) => {
-                self.seed_where(&|name, _| names.contains(&name), &input, walk);
+                for (manifest, node) in &self.nodes {
+                    if node.root.is_some() && names.contains(&node.name) {
+                        walk.seed(manifest, input.clone());
+                    }
+                }
             }
             Class::Global(trigger) => walk.trigger(&trigger),
             Class::Unknown if !locked.is_empty() => {}
@@ -363,9 +356,14 @@ impl<'a> Graph<'a> {
             )
     }
 
-    fn seed_where(&self, pick: Pick<'_>, reason: &SelectionReason, walk: &mut Walk<'a>) {
+    fn seed_owners<'o>(
+        &self,
+        owners: &(impl Iterator<Item = &'o InputOwner> + Clone),
+        reason: &SelectionReason,
+        walk: &mut Walk<'a>,
+    ) {
         for (manifest, node) in &self.nodes {
-            if node.root.is_some() && pick(node.name, manifest) {
+            if owners.clone().any(|owner| owner.is(node.name, manifest)) {
                 walk.seed(manifest, reason.clone());
             }
         }
