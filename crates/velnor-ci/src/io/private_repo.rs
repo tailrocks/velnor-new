@@ -82,12 +82,12 @@ fn not_anonymously_visible() -> Result<bool, CiError> {
     }
 }
 
-pub(super) fn recheck() -> Result<String, CiError> {
-    let line = match not_anonymously_visible() {
-        Ok(true) => "not_public=true\n".to_owned(),
+pub(super) fn recheck(fail_unavailable: bool) -> Result<String, CiError> {
+    let (line, unavailable) = match not_anonymously_visible() {
+        Ok(true) => ("not_public=true\n".to_owned(), false),
         Ok(false) => {
             eprintln!("the repository is readable anonymously, so its private cache is not saved");
-            "not_public=false\n".to_owned()
+            ("not_public=false\n".to_owned(), false)
         }
         Err(error) => {
             eprintln!(
@@ -96,9 +96,14 @@ pub(super) fn recheck() -> Result<String, CiError> {
                     "the private cache is not saved because repository visibility is unavailable: {error}"
                 ))
             );
-            "not_public=false\nunavailable=true\n".to_owned()
+            ("not_public=false\nunavailable=true\n".to_owned(), true)
         }
     };
     append_to(OUTPUT_VARIABLE, &line)?;
+    if unavailable && fail_unavailable {
+        return Err(CiError::new(
+            "private asset producer cache save blocked: repository visibility lookup was unavailable",
+        ));
+    }
     Ok(line)
 }

@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::time::Duration;
 
 use velnor_model::{
-    BuildRecord, Concurrency, HostedRunners, Job, JobId, MbxStats, Permissions, PrRun,
-    PrivateProducer, PrivateSources, Routing, RunnerLabel, Triggers, TrustedRunners, When,
+    BuildRecord, CommitSha, Concurrency, HelperRelease, HelperVersion, HostedRunners, Job, JobId,
+    LaneFeatures, MbxStats, Permissions, Platform, PrRun, PrivateProducer, PrivateSources,
+    ReleaseAsset, Routing, RunnerLabel, Sha256, Step, StepKind, Triggers, TrustedRunners, When,
     WorkflowPlan,
 };
 
@@ -130,6 +132,65 @@ fn rendered_shared_subgraphs_reuse_queue_budgets() {
         .expect("public rendering must memoise shared queue budgets");
     assert_eq!(producer_timeout, 45);
     assert_recipient_budget(&recipients, "layer_0_0", 30);
+}
+
+#[test]
+fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
+    let helper = HelperRelease::new(
+        HelperVersion::new("0.1.126").expect("valid helper version"),
+        CommitSha::new("a".repeat(40)).expect("valid helper commit"),
+        BTreeMap::from([(
+            Platform::LinuxX64,
+            Sha256::new("b".repeat(64)).expect("valid helper digest"),
+        )]),
+    )
+    .expect("valid helper release");
+    let mut recipient = job("recipient", &[], 1);
+    recipient.steps.push(Step {
+        kind: StepKind::InstallHelper(helper),
+        directory: None,
+        manifest: None,
+        features: LaneFeatures::default(),
+        target_dir: None,
+        when: When::Success,
+        skip_after_merge_group: None,
+        reuse: None,
+        skip_when_cold: false,
+        private_repo: false,
+        pr: PrRun::Always,
+        gate: None,
+        any_gate: Vec::new(),
+        reads: None,
+        hosted_only: false,
+        setup_order: velnor_model::SetupOrder::Unordered,
+    });
+    let mut plan = workflow_with_producer(vec![recipient]);
+    plan.jobs
+        .iter_mut()
+        .find(|job| job.id == "private-sources")
+        .and_then(|job| job.producer.as_mut())
+        .expect("producer exists")
+        .assets
+        .push(ReleaseAsset {
+            owner: "acme".to_owned(),
+            repo: "private".to_owned(),
+            tag: "v1".to_owned(),
+            name: "archive.tar".to_owned(),
+            sha256: "a".repeat(64),
+            dest: "target".to_owned(),
+        });
+
+    let yaml = render(&plan).expect("workflow renders");
+
+    assert!(yaml.contains("private_asset_producer_recheck_0"), "{yaml}");
+    assert!(
+        yaml.contains("velnor-ci cache private-recheck --fail-unavailable"),
+        "{yaml}"
+    );
+    assert!(
+        yaml.contains("steps.private_asset_producer_recheck_0.outputs.not_public == 'true'"),
+        "{yaml}"
+    );
 }
 
 fn workflow_with_producer(mut jobs: Vec<Job>) -> WorkflowPlan {

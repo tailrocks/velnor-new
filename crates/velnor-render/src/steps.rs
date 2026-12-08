@@ -186,6 +186,7 @@ fn job_steps(
                     crate::private_steps::guard_private_cache_save(
                         &mut rendered,
                         format!("private_recheck_{index}"),
+                        false,
                     );
                 }
                 if private_cache_recheck
@@ -200,6 +201,7 @@ fn job_steps(
                     crate::private_steps::guard_private_cache_save(
                         &mut rendered,
                         format!("private_asset_recheck_{index}"),
+                        false,
                     );
                 }
                 let tools_key = matches!(

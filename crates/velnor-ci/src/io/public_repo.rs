@@ -230,13 +230,7 @@ fn get(
     let timeout: Duration = deadline
         .request_timeout()
         .ok_or_else(|| "the time budget for the lookups ran out".to_owned())?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .max_redirects_will_error(false)
-        .build()
-        .into();
+    let agent = super::http::agent(timeout, true);
     let mut request = agent
         .get(url)
         .header("User-Agent", "velnor-ci")

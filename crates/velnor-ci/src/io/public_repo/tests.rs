@@ -8,7 +8,7 @@ use std::thread;
 
 use velnor_model::GitRepository;
 
-use super::{Credentials, check, get, read, redact};
+use super::{Credentials, check, check_anonymous, get, read, redact};
 use crate::public_probe::{Deadline, REQUEST_TIMEOUT};
 
 const TOKEN: &str = "ghs_unit_token_must_not_leave";
@@ -97,6 +97,18 @@ fn the_token_is_sent_as_a_bearer_header_when_the_caller_passes_it() {
         "{}",
         requests[0]
     );
+}
+
+#[test]
+fn anonymous_visibility_checks_use_the_shared_configured_tls_agent_without_a_token() {
+    let server = serve(200, None, PUBLIC);
+    assert_eq!(
+        check_anonymous(&server.url, &repository(), deadline()),
+        Ok(Credentials::None)
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(!requests[0].contains("authorization"), "{}", requests[0]);
 }
 
 #[test]

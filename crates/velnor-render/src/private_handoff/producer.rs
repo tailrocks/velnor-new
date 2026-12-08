@@ -105,6 +105,7 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
                 crate::private_steps::guard_private_cache_save(
                     &mut rendered,
                     format!("private_asset_producer_recheck_{index}"),
+                    true,
                 );
             }
             rendered
@@ -323,6 +324,44 @@ mod tests {
             rendered.iter().any(|step| {
                 step.name.as_str() == "Save the verified release asset archive.tar"
             })
+        );
+    }
+
+    #[test]
+    fn producer_asset_rechecks_fail_closed_when_visibility_is_unavailable() {
+        let sources = PrivateSources {
+            app_id: "app".to_owned(),
+            private_key: "key".to_owned(),
+            environment: Some("private".to_owned()),
+            signing_public_key: Some("public".to_owned()),
+            owner: "acme".to_owned(),
+            repositories: vec!["private".to_owned()],
+        };
+        let assets = [ReleaseAsset {
+            owner: "acme".to_owned(),
+            repo: "private".to_owned(),
+            tag: "v1".to_owned(),
+            name: "archive.tar".to_owned(),
+            sha256: "a".repeat(64),
+            dest: "target".to_owned(),
+        }];
+        let rendered = steps(&sources, &assets, &[], None, false);
+        let recheck = rendered
+            .iter()
+            .find(|step| step.id.as_deref() == Some("private_asset_producer_recheck_0"))
+            .expect("producer recheck exists");
+        assert_eq!(
+            recheck.run.as_deref(),
+            Some("velnor-ci cache private-recheck --fail-unavailable")
+        );
+        let save = rendered
+            .iter()
+            .find(|step| step.name == "Save the verified release asset archive.tar")
+            .expect("producer save exists");
+        assert!(
+            save.condition
+                .as_deref()
+                .is_some_and(|condition| condition.contains("outputs.not_public == 'true'"))
         );
     }
 }
