@@ -110,7 +110,12 @@ verify_correction() {
     commit_sha=$(git rev-parse --verify "$commit^{commit}")
     prev_sha=$(git rev-parse --verify "$prev_ref^{commit}")
     prev_version=$(git show "$prev_ref:crates/velnor-ci/Cargo.toml" 2>/dev/null | manifest_version || true)
-    if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v expected="$expression" '
+    if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v expected="$expression" -v n="$n" '
+      function versioned(line, s) {
+        s = line
+        gsub(/[ \t]+/, "", s)
+        return s ~ ("\\(0,1," n "\\)") || s ~ ("0\\.1\\." n "([^0-9]|$)")
+      }
       function norm(line, s) {
         s = line
         gsub(/pub(\([a-z: ]+\))?[ \t]+/, "", s)
@@ -118,7 +123,7 @@ verify_correction() {
         gsub(/\(0,1,[0-9]+\)|0\.1\.[0-9]+/, "V", s)
         return s
       }
-      /^\+/ && !/^\+\+\+/ && norm(substr($0, 2)) == expected { found = 1 }
+      /^\+/ && !/^\+\+\+/ && norm(substr($0, 2)) == expected && versioned(substr($0, 2)) { found = 1 }
       END { exit !found }
     '; then
       echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2

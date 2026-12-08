@@ -61,6 +61,9 @@ pre_sha=$(git_pre rev-parse HEAD)
 printf 'pub const DIFFERENT_GATE: (u32, u32, u32) = (0, 1, 112);\n' >> "$work/pretargeted/crates/velnor-gen/src/pre.rs"
 git_pre commit -q -am "add a different gate at 0.1.112 in the same file"
 different_sha=$(git_pre rev-parse HEAD)
+printf 'pub const OLD_GATE: (u32, u32, u32) = (0, 1, 110);\n' >> "$work/pretargeted/crates/velnor-gen/src/pre.rs"
+git_pre commit -q -am "add a gate at 0.1.110"
+old_sha=$(git_pre rev-parse HEAD)
 printf 'pub const UNRELATED: () = ();\n' > "$work/pretargeted/crates/velnor-gen/src/unrelated.rs"
 git_pre add -A
 git_pre commit -q -m "unrelated commit in 0.1.111"
@@ -97,20 +100,29 @@ expect "a marked gate reformatted after its introducing commit still passes" acc
 
 cat > "$work/pretargeted/crates/velnor-gen/src/pre.rs" <<EOF
 pub const BASE: () = ();
+// helper-gate: first in tools-v0.1.112 via $old_sha
+pub const OLD_GATE: (u32, u32, u32) = (0, 1, 112);
+EOF
+git_pre commit -q --amend -am "bump an older gate to 0.1.112 and cite its 0.1.110 introduction"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "marker citing the commit that introduced the gate at an older version is rejected" rejected "$got"
+
+cat > "$work/pretargeted/crates/velnor-gen/src/pre.rs" <<EOF
+pub const BASE: () = ();
 // helper-gate: first in tools-v0.1.112 via $different_sha
 pub const PRE_GATE: (u32, u32, u32) = (0, 1, 112);
 EOF
-git_pre commit -q --amend -m "marker cites different gate at matching version"
+git_pre commit -q --amend -am "marker cites different gate at matching version"
 if check_pre; then got=accepted; else got=rejected; fi
 expect "commit in previous release that introduced a different gate at the same version is rejected" rejected "$got"
 
 set_marker "$other_sha"
-git_pre commit -q --amend -m "marker names commit that did not add 0.1.112"
+git_pre commit -q --amend -am "marker names commit that did not add 0.1.112"
 if check_pre; then got=accepted; else got=rejected; fi
 expect "commit in previous release that did not introduce the gate version is rejected" rejected "$got"
 
 set_marker "$prev_sha"
-git_pre commit -q --amend -m "marker names previous release tag commit itself"
+git_pre commit -q --amend -am "marker names previous release tag commit itself"
 if check_pre; then got=accepted; else got=rejected; fi
 expect "marker naming previous release commit itself is rejected" rejected "$got"
 
@@ -130,7 +142,7 @@ git_pre tag -d tools-v0.1.111 >/dev/null
 printf 'version = "0.1.111"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
 printf 'pub const AT_PREV: (u32, u32, u32) = (0, 1, 112);\n' > "$work/pretargeted/crates/velnor-gen/src/at_prev.rs"
 git_pre add -A
-git_pre commit -q --amend -m "tools-v0.1.111 also adds 0.1.112 gate"
+git_pre commit -q --amend -am "tools-v0.1.111 also adds 0.1.112 gate"
 prev_sha=$(git_pre rev-parse HEAD)
 git_pre tag tools-v0.1.111
 printf 'version = "0.1.112"\n' > "$work/pretargeted/crates/velnor-ci/Cargo.toml"
