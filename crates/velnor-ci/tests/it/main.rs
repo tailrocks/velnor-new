@@ -283,6 +283,7 @@ mod tools_verify_anchor;
 mod tools_verify_bounds;
 mod tools_verify_notice;
 mod tools_verify_proxies;
+mod tools_verify_record;
 mod tools_verify_restore_clock;
 mod tools_verify_symlink;
 mod tools_verify_unreadable;
