@@ -189,21 +189,17 @@ impl fmt::Display for GenerateError {
             Self::HelperNotPinned => f.write_str(
                 "velnor-ci is not pinned: every generated job runs it, so pin a release with `velnor-gen pin-helper <version>`",
             ),
-            Self::HelperTooOld(version) => write!(
+            Self::HelperTooOld(version) => fmt_helper_floor(
                 f,
-                "velnor-ci {version} is older than this generator supports; pin velnor-ci {}.{}.{} or later with `velnor-gen pin-helper {}.{}.{}`",
-                HELPER_MINIMUM.0, HELPER_MINIMUM.1, HELPER_MINIMUM.2,
-                HELPER_MINIMUM.0, HELPER_MINIMUM.1, HELPER_MINIMUM.2
+                version,
+                "is older than this generator supports",
+                HELPER_MINIMUM,
             ),
-            Self::NextestWeakeningHelperTooOld(version) => write!(
+            Self::NextestWeakeningHelperTooOld(version) => fmt_helper_floor(
                 f,
-                "velnor-ci {version} does not report inherited Nextest settings or platform default-filter overrides; pin velnor-ci {}.{}.{} or later with `velnor-gen pin-helper {}.{}.{}`",
-                NEXTEST_WEAKENINGS_HELPER.0,
-                NEXTEST_WEAKENINGS_HELPER.1,
-                NEXTEST_WEAKENINGS_HELPER.2,
-                NEXTEST_WEAKENINGS_HELPER.0,
-                NEXTEST_WEAKENINGS_HELPER.1,
-                NEXTEST_WEAKENINGS_HELPER.2
+                version,
+                "does not report inherited Nextest settings or platform default-filter overrides",
+                NEXTEST_WEAKENINGS_HELPER,
             ),
             Self::ConfigKeyHelperTooOld { file, key, value, first: (major, minor, patch), pinned } => write!(
                 f,
@@ -263,6 +259,19 @@ impl fmt::Display for GenerateError {
             Self::Rules(violations) => fmt_rules(f, violations),
         }
     }
+}
+
+fn fmt_helper_floor(
+    f: &mut fmt::Formatter<'_>,
+    version: &HelperVersion,
+    reason: &str,
+    floor: (u64, u64, u64),
+) -> fmt::Result {
+    let (major, minor, patch) = floor;
+    write!(
+        f,
+        "velnor-ci {version} {reason}; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
+    )
 }
 
 fn fmt_rules(f: &mut fmt::Formatter<'_>, violations: &[RuleViolation]) -> fmt::Result {

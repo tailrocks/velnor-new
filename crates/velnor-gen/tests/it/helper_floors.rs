@@ -56,6 +56,24 @@ fn inherited_nextest_weakenings_require_the_first_helper_that_reports_them()
 }
 
 #[test]
+fn dotted_custom_profiles_keep_the_inherited_nextest_helper_floor()
+-> Result<(), Box<dyn Error>> {
+    let configs = [
+        "[profile.\"ci.base\"]\nretries = 2\n\n[profile.ci]\ninherits = \"ci.base\"\n",
+        "[profile.\"default.custom\"]\nretries = 2\n\n[profile.ci]\ninherits = \"default.custom\"\n",
+    ];
+    for config in configs {
+        let refused = nextest_refusal(config, "0.1.125")?;
+        assert!(
+            refused.contains("NextestWeakeningHelperTooOld"),
+            "{config}: {refused}"
+        );
+        assert!(nextest_refusal(config, "0.1.126")?.is_empty());
+    }
+    Ok(())
+}
+
+#[test]
 fn platform_default_filter_overrides_need_the_new_helper_floor()
 -> Result<(), Box<dyn Error>> {
     let config = "[[profile.default.overrides]]\nplatform = \"cfg(windows)\"\ndefault-filter = \"not test(slow)\"\n";

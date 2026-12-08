@@ -32,6 +32,7 @@ struct Reach<'a> {
     checked: bool,
     keys: Vec<&'static str>,
     overrides: Vec<(usize, &'static str)>,
+    contexts: Vec<(String, Option<String>)>,
 }
 
 impl Reach<'_> {
@@ -83,6 +84,7 @@ fn reach<'a, 'b>(
         checked: false,
         keys: Vec::new(),
         overrides: Vec::new(),
+        contexts: Vec::new(),
     });
     reached.last_mut()
 }
@@ -96,11 +98,16 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
             checked: true,
             keys: Vec::new(),
             overrides: Vec::new(),
+            contexts: Vec::new(),
         })
         .collect();
     let checked: Vec<&str> = reached.iter().map(|seen| seen.name).collect();
     for name in checked {
         let chain = chain(parsed, name);
+        let context = (
+            name.to_owned(),
+            flaky_result(parsed, name).map(ToString::to_string),
+        );
         for key in SCALARS {
             let setter = chain.iter().copied().find(|name| {
                 section(parsed, name).is_some_and(|(_, value)| value.get(*key).is_some())
@@ -114,25 +121,25 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
             let Some(profile) = reach(parsed, &mut reached, name) else {
                 continue;
             };
+            profile.contexts.push(context.clone());
             let overrides: Vec<_> = entries(profile.section, "overrides").enumerate().collect();
-            for (index, entry) in overrides.into_iter().rev() {
+            for (index, entry) in overrides {
                 for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
                     let filter = entry.get("filter").cloned().unwrap_or(Value::Boolean(false));
                     let platform = entry.get("platform").cloned().unwrap_or(Value::Boolean(false));
-                    if !covered.iter().any(
-                        |(covered_filter, covered_platform, covered_key)| {
-                            *covered_key == *key
-                                && *covered_filter == filter
-                                && *covered_platform == platform
-                        },
-                    ) {
+                    let covered_before = covered.iter().any(|previous| {
+                        covers_entry(previous, *key, &filter, &platform)
+                    });
+                    if !covered_before {
                         profile.overrides.push((index, key));
                     }
                 }
                 for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
                     let safe = match *key {
                         "retries" => entry.get(*key).is_some_and(|value| !retries_tests(value)),
-                        "slow-timeout" => entry.get(*key).is_some_and(|value| !passes_on_timeout(value)),
+                        "slow-timeout" => {
+                            entry.get(*key).is_some_and(|value| !passes_on_timeout(value))
+                        }
                         _ => false,
                     };
                     if safe {
@@ -161,14 +168,46 @@ fn retries_tests(value: &Value) -> bool {
     value.get("count").unwrap_or(value).as_integer() != Some(0)
 }
 
-fn flaky_result(section: &Value) -> String {
-    section
-        .get("flaky-result")
-        .map_or_else(String::new, |result| format!(" flaky-result = {result}"))
+fn flaky_result<'a>(parsed: &'a Table, profile: &str) -> Option<&'a Value> {
+    chain(parsed, profile).into_iter().find_map(|name| {
+        section(parsed, name).and_then(|(_, section)| section.get("flaky-result"))
+    })
+}
+
+fn covers(
+    covered_filter: &Value,
+    covered_platform: &Value,
+    filter: &Value,
+    platform: &Value,
+) -> bool {
+    let covered_filter_matches = covered_filter == filter
+        || covered_filter.as_str() == Some("all()")
+        || covered_filter == &Value::Boolean(false);
+    let covered_platform_matches = covered_platform == platform
+        || covered_platform == &Value::Boolean(false);
+    covered_filter_matches && covered_platform_matches
+}
+
+fn covers_entry(
+    previous: &(Value, Value, &str),
+    key: &str,
+    filter: &Value,
+    platform: &Value,
+) -> bool {
+    let (covered_filter, covered_platform, covered_key) = previous;
+    *covered_key == key && covers(covered_filter, covered_platform, filter, platform)
 }
 
 fn passes_on_timeout(value: &Value) -> bool {
     value.get("on-timeout").and_then(Value::as_str) == Some("pass")
+}
+
+fn retry_effect(flaky_result: Option<&str>, subject: &str) -> String {
+    match flaky_result {
+        Some("pass") => format!("retries {subject}, so a flaky failure passes"),
+        Some("fail") => format!("retries {subject}; a test that passes on retry still fails"),
+        _ => format!("retries {subject} using Nextest's flaky-result policy"),
+    }
 }
 
 pub(crate) fn nextest(parsed: &Table, make: &Make<'_>) -> Vec<Weakening> {
@@ -220,18 +259,12 @@ pub(crate) fn nextest(parsed: &Table, make: &Make<'_>) -> Vec<Weakening> {
             found.push(make(
                 format!("profile.{profile}.default-filter = {filter}"),
                 format!(
-                    "limits a plain nextest run to the tests matching {filter}; the nextest step Velnor generates ignores it"
+                    "limits a plain nextest run to the tests matching {filter}; Velnor's generated test step ignores it"
                 ),
             ));
         }
         if let Some(retries) = sets("retries").filter(|r| retries_tests(r)) {
-            found.push(make(
-                format!(
-                    "profile.{profile} retries = {retries}{}",
-                    flaky_result(section)
-                ),
-                "retries every test in the profile, so a flaky failure passes".to_owned(),
-            ));
+            found.extend(retry_findings(reach, retries, make));
         }
         if let Some(timeout) = sets("slow-timeout").filter(|t| passes_on_timeout(t)) {
             found.push(make(
@@ -250,6 +283,34 @@ pub(crate) fn nextest(parsed: &Table, make: &Make<'_>) -> Vec<Weakening> {
     found
 }
 
+fn retry_findings(reach: &Reach<'_>, retries: &Value, make: &Make<'_>) -> Vec<Weakening> {
+    reach
+        .contexts
+        .iter()
+        .map(|(selected, flaky_result)| {
+            let context = if selected == reach.name {
+                flaky_result
+                    .as_ref()
+                    .map_or_else(String::new, |result| format!(" flaky-result = {result}"))
+            } else {
+                format!(
+                    " inherited by profile.{selected}{}",
+                    flaky_result
+                        .as_ref()
+                        .map_or_else(String::new, |result| format!(" flaky-result = {result}"))
+                )
+            };
+            make(
+                format!("profile.{} retries = {retries}{context}", reach.name),
+                retry_effect(
+                    flaky_result.as_deref(),
+                    &format!("every test in profile.{}", reach.name),
+                ),
+            )
+        })
+        .collect()
+}
+
 fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
     let profile = reach.name;
     let mut found = Vec::new();
@@ -257,9 +318,11 @@ fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
         let live = |key: &str| reach.live(index, key).then(|| entry.get(key)).flatten();
         if let (Some(filter), Some(platform)) = (live("default-filter"), entry.get("platform")) {
             found.push(make(
-                format!("profile.{profile}.overrides default-filter = {filter} platform = {platform}"),
                 format!(
-                    "limits the default nextest run to the tests matching {filter} on the matching platform; the generated test step applies it, so only a test group or lane that selects a test runs it"
+                    "profile.{profile}.overrides default-filter = {filter} platform = {platform}"
+                ),
+                format!(
+                    "limits a plain nextest run to the tests matching {filter} on the matching platform; Velnor's generated test step ignores it"
                 ),
             ));
         }
@@ -271,10 +334,7 @@ fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
             .map_or_else(String::new, |platform| format!(" platform = {platform}"));
         let head = format!("profile.{profile}.overrides filter = {selector}{platform}");
         if let Some(retries) = live("retries").filter(|r| retries_tests(r)) {
-            found.push(make(
-                format!("{head} retries = {retries}{}", flaky_result(entry)),
-                format!("retries the tests matching {selector}, so a flaky failure there passes"),
-            ));
+            found.extend(retry_override_findings(reach, &head, retries, selector, make));
         }
         if let Some(timeout) = live("slow-timeout").filter(|t| passes_on_timeout(t)) {
             found.push(make(
@@ -292,57 +352,34 @@ fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
     found
 }
 
-#[cfg(test)]
-mod tests {
-    use super::nextest;
-    use crate::weaken::Make;
-    use velnor_model::Weakening;
-
-    fn findings(config: &str) -> Vec<Weakening> {
-        let parsed = toml::from_str(config).expect("valid Nextest config");
-        let make: &Make<'_> = &|setting, effect| Weakening {
-            file: velnor_model::RepoPath::new(".config/nextest.toml").expect("valid repo path"),
-            setting,
-            effect,
-        };
-        nextest(&parsed, make)
-    }
-
-    #[test]
-    fn matching_child_override_re_tightens_inherited_retries() {
-        let found = findings(
-            r#"
-[profile.base]
-overrides = [{ filter = "test(x)", retries = 3 }]
-
-[profile.ci]
-inherits = "base"
-overrides = [{ filter = "test(x)", retries = 0 }]
-"#,
-        );
-
-        assert!(!found.iter().any(|finding| {
-            finding.setting.contains("profile.base.overrides")
-                && finding.setting.contains("retries")
-        }));
-    }
-
-    #[test]
-    fn different_child_filter_does_not_cover_inherited_retries() {
-        let found = findings(
-            r#"
-[profile.base]
-overrides = [{ filter = "test(x)", retries = 3 }]
-
-[profile.ci]
-inherits = "base"
-overrides = [{ filter = "test(y)", retries = 0 }]
-"#,
-        );
-
-        assert!(found.iter().any(|finding| {
-            finding.setting.contains("profile.base.overrides")
-                && finding.setting.contains("retries")
-        }));
-    }
+fn retry_override_findings(
+    reach: &Reach<'_>,
+    head: &str,
+    retries: &Value,
+    selector: &str,
+    make: &Make<'_>,
+) -> Vec<Weakening> {
+    reach
+        .contexts
+        .iter()
+        .map(|(selected, flaky_result)| {
+            let context = format!(
+                " inherited by profile.{selected}{}",
+                flaky_result
+                    .as_ref()
+                    .map_or_else(String::new, |result| format!(" flaky-result = {result}"))
+            );
+            make(
+                format!("{head} retries = {retries}{context}"),
+                retry_effect(
+                    flaky_result.as_deref(),
+                    &format!("the tests matching {selector}"),
+                ),
+            )
+        })
+        .collect()
 }
+
+#[cfg(test)]
+#[path = "weaken_nextest_test.rs"]
+mod tests;

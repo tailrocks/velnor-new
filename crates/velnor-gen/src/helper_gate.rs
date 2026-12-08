@@ -119,12 +119,21 @@ fn nextest_weakening_needs_helper(facts: &RepoFacts) -> bool {
             return false;
         }
         let setting = weakening.setting.as_str();
-        let checked_profile = setting.starts_with("profile.default ")
-            || setting.starts_with("profile.default.")
-            || setting.starts_with("profile.ci ")
-            || setting.starts_with("profile.ci.");
+        let checked_profile = ["default", "ci"]
+            .iter()
+            .any(|profile| checked_profile_setting(setting, profile));
         !checked_profile || setting.contains(".overrides default-filter =")
     })
+}
+
+fn checked_profile_setting(setting: &str, profile: &str) -> bool {
+    let direct_scalar = ["retries", "slow-timeout", "run-extra-args"]
+        .iter()
+        .any(|key| setting.starts_with(&format!("profile.{profile} {key} =")));
+    let direct_key = ["default-filter =", "overrides ", "scripts "]
+        .iter()
+        .any(|key| setting.starts_with(&format!("profile.{profile}.{key}")));
+    direct_scalar || direct_key
 }
 
 fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(), GenerateError> {
