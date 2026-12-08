@@ -65,7 +65,7 @@ pub(crate) fn rendered_job(
             restores,
             audit,
             &tests,
-            (lane, mise_version, &plan.routing),
+            (lane, mise_version, &plan.routing, plan),
         ),
     );
     crate::verdict_steps::qualify_shared(&mut steps);
@@ -133,7 +133,7 @@ fn job_steps(
     restores: bool,
     audit: bool,
     tests: &Tests,
-    (lane, mise_version, routing): (CargoLane, &str, &velnor_model::Routing),
+    (lane, mise_version, routing, plan): (CargoLane, &str, &velnor_model::Routing, &WorkflowPlan),
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -165,6 +165,8 @@ fn job_steps(
                     after_setup: after_setup(step, setups),
                     mise_version,
                     off_host: crate::routed::off_host(routing, &step.kind),
+                    job,
+                    plan,
                 };
                 let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
                 let tools_key = matches!(
@@ -204,6 +206,8 @@ pub(super) struct Around<'a> {
     after_setup: Vec<String>,
     mise_version: &'a str,
     off_host: Option<String>,
+    job: &'a Job,
+    plan: &'a WorkflowPlan,
 }
 
 fn rendered_steps(
@@ -215,7 +219,14 @@ fn rendered_steps(
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
-    let mut body = step_body(step, audit, tests, lane, around.mise_version);
+    let mut body = step_body(
+        step,
+        audit,
+        tests,
+        lane,
+        around.mise_version,
+        (around.job, around.plan),
+    );
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);
     }

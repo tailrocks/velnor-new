@@ -8,8 +8,9 @@ use velnor_model::{
 
 use crate::base_steps::base_age;
 use crate::gate::{MERGE_GROUP_ASKED_ON, PLAN_STEP, REPLAN_STEP};
+use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V174};
 use crate::release_steps::shell_word;
-use crate::rules::{MAX_RUN_CHARACTERS, MBX_ACTION, RenderedStep, Value};
+use crate::rules::{MAX_RUN_CHARACTERS, RenderedStep, Value};
 use crate::steps::PREPARE_STEP;
 
 const SCOPE_CACHE: &str = "\"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\"";
@@ -251,6 +252,7 @@ pub(crate) fn mbx_store_step() -> RenderedStep {
 }
 
 pub(crate) const MBX_ACTION_SHA: &str = "88acf2bb50552c7c508cbac13e5f8c576b95b1de";
+pub const MBX_REMOTE_ACTION_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) fn mbx_private_step() -> RenderedStep {
     RenderedStep {
@@ -278,8 +280,13 @@ pub(crate) fn mbx_pin_step() -> RenderedStep {
     }
 }
 
-pub(crate) fn mbx_remote_step(from_pin: bool) -> RenderedStep {
+pub(crate) fn mbx_remote_step(from_pin: bool, use_current_pin: bool) -> RenderedStep {
     use crate::rules::Value;
+    let pin = if use_current_pin {
+        MR_BOXINGTON_V174
+    } else {
+        MR_BOXINGTON
+    };
     let text = |key: &str, value: &str| (key.to_owned(), Value::Text(value.to_owned()));
     let expr = |key: &str, value: &str| (key.to_owned(), Value::Expr(value.to_owned()));
     let version = if from_pin {
@@ -292,8 +299,8 @@ pub(crate) fn mbx_remote_step(from_pin: bool) -> RenderedStep {
     };
     RenderedStep {
         name: "Set up the mbx cache".to_owned(),
-        uses: Some(format!("{MBX_ACTION}@{MBX_ACTION_SHA}")),
-        uses_comment: Some("v1.7.3".to_owned()),
+        uses: Some(format!("{}@{}", pin.action, pin.commit)),
+        uses_comment: Some(pin.tag.to_owned()),
         // The action's post step inherits this, so a failed export or save
         // does not fail the Cargo lane that ran the build.
         continue_on_error: true,

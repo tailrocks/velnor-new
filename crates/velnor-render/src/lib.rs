@@ -92,6 +92,7 @@ pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
 pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
 use crate::document::document;
 pub use crate::document::{render, render_with_mise, rendered_workflow};
+pub use crate::helper_steps::MBX_REMOTE_ACTION_HELPER;
 pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
     IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,

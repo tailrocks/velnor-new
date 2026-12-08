@@ -119,16 +119,20 @@ hosted checks remain separate publication gates:
 uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d # v5.2.9
 uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-uses: jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de # v1.7.3
+uses: jdx/mr-boxington-action@b3ef673bd77c5426927fe8836c6185cdae04c2dd # v1.7.4
 uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
 uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
 uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
 ```
 
+For the optional remote-cache step, velnor-ci below 0.1.126 keeps emitting
+mr-boxington-action v1.7.3 so existing workflows stay byte-identical. Helper
+0.1.126 and later emit v1.7.4; the policy records that current pin.
+
 Release records: [mise-action v5.2.3](https://github.com/jdx/mise-action/releases/tag/v5.2.3),
 [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1),
 [download-artifact v8.0.2](https://github.com/actions/download-artifact/releases/tag/v8.0.2),
-[mr-boxington-action v1.7.3](https://github.com/jdx/mr-boxington-action/releases/tag/v1.7.3),
+[mr-boxington-action v1.7.4](https://github.com/jdx/mr-boxington-action/releases/tag/v1.7.4),
 [cache v6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0),
 [upload-artifact v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2),
 [Alint v0.23.0](https://github.com/tailrocks/alint/releases/tag/v0.23.0) is installed through Mise, not as an action.

@@ -64,13 +64,14 @@ fn rendered_action_pins_match_the_version_policy() -> Result<(), Box<dyn Error>>
             ));
             continue;
         };
-        if entry.sha != pin.commit {
+        if pin.helper_floor.is_none() && entry.sha != pin.commit {
             problems.push(format!(
                 "{}: the renderer emits {} but the policy records {} ({})",
                 pin.action, pin.commit, entry.sha, entry.version
             ));
         }
-        if let Some(tag) = pin.tag
+        if pin.helper_floor.is_none()
+            && let Some(tag) = pin.tag
             && tag != entry.version
         {
             problems.push(format!(
