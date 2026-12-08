@@ -60,6 +60,56 @@ concurrency:
   group: velnor-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  pinned-generator:
+    name: Pinned generator
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash -e {0}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check repository configuration with the pinned generator
+        run: |
+          readarray -t lock_values < <(awk '
+            BEGIN { section = ""; version_count = 0; digest_count = 0 }
+            /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+            /^\[[^]]+\]$/ { section = substr($0, 2, length($0) - 2); next }
+            section == "" && /^version = "[0-9]+\.[0-9]+\.[0-9]+"$/ {
+              value = $3
+              gsub(/"/, "", value)
+              version = value
+              version_count++
+              next
+            }
+            section == "velnor-gen" && /^linux-x64 = "[0-9a-f]{64}"$/ {
+              value = $3
+              gsub(/"/, "", value)
+              digest = value
+              digest_count++
+              next
+            }
+            END {
+              if (version_count != 1 || digest_count != 1) exit 1
+              print version
+              print digest
+            }
+          ' .velnor/rust-ci.lock)
+          [[ ${#lock_values[@]} -eq 2 ]]
+          version=${lock_values[0]}
+          digest=${lock_values[1]}
+          archive="$RUNNER_TEMP/velnor-gen-x86_64-unknown-linux-musl.tar.gz"
+          curl --fail --location --silent --show-error \
+            "https://github.com/tailrocks/velnor-new/releases/download/tools-v${version}/velnor-gen-x86_64-unknown-linux-musl.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum --check --status
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/velnor-gen" --root . check --verify-release
   helper-gates:
     name: Helper gates
     runs-on: [velnor, ubuntu-26.04-scale-set]
