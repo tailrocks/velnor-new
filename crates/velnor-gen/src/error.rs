@@ -160,20 +160,7 @@ impl fmt::Display for PrivateSourcesRefusal {
 impl fmt::Display for GenerateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MiseVersion(error) => write!(f, "{}: {error}", velnor_model::MISE_VERSION_PATH),
-            Self::MiseVersionNotText => write!(f, "{} must be a regular UTF-8 file", velnor_model::MISE_VERSION_PATH),
-            Self::ExternalWorkflow(error) => error.fmt(f),
-            Self::Image(error) => error.fmt(f),
-            Self::JobAuthority(error) => error.fmt(f),
-            Self::Homebrew(error) => error.fmt(f),
             Self::HomebrewHelperTooOld(version) => display::fmt_homebrew_floor(f, version),
-            Self::DeltaStagingCollision(path) => write!(f, "tracked path {path} collides with delta cache staging"),
-            Self::Detect(error) => error.fmt(f),
-            Self::ExcludedLockRun(finding) => f.write_str(&finding.message()),
-            Self::IncompatibleHelper(version) => write!(f, "{}", incompatible_helper(version)),
-            Self::Release(error) => error.fmt(f),
-            Self::ReleaseFileNotUtf8(path) => write!(f, "{path} is not UTF-8 text"),
-            Self::NoReleaseConfig => write!(f, "{RELEASE_CONFIG_PATH} does not exist; there is no release to describe"),
             Self::RulesetNeedsDefaultApp { slug } => write!(f, "release: the release tag rulesets name the velnor-release App as their bypass actor; {RELEASE_CONFIG_PATH} sets release_app_slug {slug:?}, whose App id velnor-gen does not know"),
             Self::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
             Self::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
@@ -262,7 +249,7 @@ impl fmt::Display for GenerateError {
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),
-            Self::Rules(violations) => display::fmt_rules(f, violations),
+            _ => display::fmt_version_free(self, f),
         }
     }
 }
