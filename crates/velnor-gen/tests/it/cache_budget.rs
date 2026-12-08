@@ -162,9 +162,7 @@ fn tools_entries_named_by_their_anchor_are_pruned_as_one_group() {
 fn scoped_tools_generations_are_retained_per_scope_and_malformed_scopes_are_unknown() {
     let scoped = |id: u64, scope: &str| CacheEntry {
         key: format!(
-            "velnor-tools-Linux-X64-mise2026.11.10-scope{scope}-{:064x}",
-            id
-        ),
+            "velnor-tools-Linux-X64-mise2026.11.10-scope{scope}-{id:064x}"),
         ..anchored_tools(id, 8 * DAY)
     };
     let entries = [
@@ -174,7 +172,7 @@ fn scoped_tools_generations_are_retained_per_scope_and_malformed_scopes_are_unkn
         scoped(4, "bbbbbbbbbbbbbbbb"),
         scoped(5, "bbbbbbbbbbbbbbbb"),
     ];
-    assert_eq!(plan(&entries, u64::MAX), [1]);
+    assert_eq!(plan(&entries, 0), [1]);
     let malformed_versions = ["", "2026.11.10-rc1", "latest", "2026..11"];
     let malformed: Vec<_> = malformed_versions
         .iter()
@@ -193,7 +191,7 @@ fn scoped_tools_generations_are_retained_per_scope_and_malformed_scopes_are_unkn
             velnor_rust::CacheFamily::Unknown
         );
     }
-    assert_eq!(plan(&malformed, u64::MAX), Vec::<u64>::new());
+    assert_eq!(plan(&malformed, 0), Vec::<u64>::new());
     for scope in [
         "aaaaaaaaaaaaaaa",
         "aaaaaaaaaaaaaaaaa",
