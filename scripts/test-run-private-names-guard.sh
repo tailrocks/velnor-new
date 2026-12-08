@@ -105,6 +105,75 @@ else
   fails=$((fails + 1))
 fi
 
+probe_repo="$work/probe-base-without-launcher"
+mkdir -p "$probe_repo/scripts" "$probe_repo/crates/velnor-ci/src" "$work/probe-bin"
+cd "$probe_repo"
+git init -q
+git config user.email t@example.invalid
+git config user.name t
+cp "$repo/scripts/private-names-guard.py" scripts/
+python3 -I -c '
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("guard", sys.argv[1])
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+print(guard.entry("zzplanted"))
+' "$repo/scripts/private-names-guard.py" > scripts/private-names-hashes.txt
+git add scripts/private-names-guard.py scripts/private-names-hashes.txt
+git commit -q -m "base before launcher"
+probe_base="$(git rev-parse HEAD)"
+cp "$repo/scripts/alint-line-cap-probe.sh" scripts/
+printf 'exit 0\n' > scripts/run-alint-frozen-evidence.sh
+printf 'exit 0\n' > scripts/test-run-private-names-guard.sh
+printf 'exit 0\n' > scripts/test-no-doctests-rule.sh
+printf 'exit 0\n' > scripts/test-no-absolute-local-paths-rule.sh
+cat > scripts/test_private_names_guard.py <<'EOF'
+import unittest
+
+
+class ProbeFixture(unittest.TestCase):
+    def test_fixture(self):
+        self.assertTrue(True)
+EOF
+: > scripts/test_private_names_spellings.py
+printf '{}\n' > .alint.yml
+cat > "$work/probe-bin/alint" <<'EOF'
+#!/usr/bin/env bash
+lines="$(wc -l < crates/velnor-ci/src/alint_line_cap_probe.rs)"
+if [ "$lines" -gt 400 ]; then
+  echo "alint_line_cap_probe.rs exceeds limit"
+  exit 1
+fi
+EOF
+chmod +x "$work/probe-bin/alint"
+git add -A
+git commit -q -m "candidate runs probe"
+printf '{"pull_request":{"base":{"sha":"%s"}}}\n' "$probe_base" > "$work/probe-event.json"
+if ! env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_PINNED_PYTHON=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$work/probe-event.json" bash scripts/alint-line-cap-probe.sh > "$work/probe.log" 2>&1; then
+  cat "$work/probe.log"
+  echo "FAIL probe_base_without_launcher"
+  fails=$((fails + 1))
+elif ! grep -q 'notice::base predates scripts/run-private-names-guard.sh' "$work/probe.log"; then
+  cat "$work/probe.log"
+  echo "FAIL probe_base_without_launcher: missing visible fallback notice"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_base_without_launcher"
+fi
+echo zzplanted > leak.md
+git add leak.md
+git commit -q -m "candidate adds a protected name"
+if env PATH="$work/probe-bin:$PATH" TMPDIR="$work" RUNNER_TEMP="$work" ALINT_PROBE_PINNED_PYTHON=1 GITHUB_EVENT_NAME=pull_request GITHUB_EVENT_PATH="$work/probe-event.json" bash scripts/alint-line-cap-probe.sh > "$work/probe-finding.log" 2>&1; then
+  echo "FAIL probe_base_guard_remains_enforced"
+  fails=$((fails + 1))
+elif ! grep -q 'notice::base predates scripts/run-private-names-guard.sh' "$work/probe-finding.log" || ! grep -q 'finding(s):' "$work/probe-finding.log"; then
+  cat "$work/probe-finding.log"
+  echo "FAIL probe_base_guard_remains_enforced: fallback did not report the protected name"
+  fails=$((fails + 1))
+else
+  echo "ok   probe_base_guard_remains_enforced"
+fi
+
 if [ "$fails" -ne 0 ]; then
   echo "private-names policy fixtures: $fails failing"
   exit 1

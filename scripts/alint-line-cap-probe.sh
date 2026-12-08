@@ -22,16 +22,27 @@ trap cleanup EXIT
 
 cd "$ROOT" || exit 1
 
+BASE_SHA=""
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+  BASE_SHA="$(python3 -I -c 'import json, os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["pull_request"]["base"]["sha"])')" || exit 1
+  git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || exit 1
+fi
+
 bash scripts/run-alint-frozen-evidence.sh || exit 1
 python3 -m unittest scripts/test_private_names_guard.py scripts/test_private_names_spellings.py || exit 1
 bash scripts/test-run-private-names-guard.sh || exit 1
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
-  BASE_SHA="$(python3 -I -c 'import json, os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["pull_request"]["base"]["sha"])')" || exit 1
-  git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || exit 1
   TRUSTED_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/private-names-launcher.XXXXXX")" || exit 1
-  TRUSTED_LAUNCHER="$TRUSTED_DIR/run-private-names-guard.sh"
-  git show "$BASE_SHA:scripts/run-private-names-guard.sh" > "$TRUSTED_LAUNCHER" || exit 1
-  bash "$TRUSTED_LAUNCHER" || exit 1
+  if git cat-file -e "$BASE_SHA:scripts/run-private-names-guard.sh" 2>/dev/null; then
+    TRUSTED_LAUNCHER="$TRUSTED_DIR/run-private-names-guard.sh"
+    git show "$BASE_SHA:scripts/run-private-names-guard.sh" > "$TRUSTED_LAUNCHER" || exit 1
+    bash "$TRUSTED_LAUNCHER" || exit 1
+  else
+    echo "::notice::base predates scripts/run-private-names-guard.sh; running the trusted base Python guard directly"
+    git show "$BASE_SHA:scripts/private-names-guard.py" > "$TRUSTED_DIR/private-names-guard.py" || exit 1
+    git show "$BASE_SHA:scripts/private-names-hashes.txt" > "$TRUSTED_DIR/private-names-hashes.txt" || exit 1
+    python3 -I "$TRUSTED_DIR/private-names-guard.py" || exit 1
+  fi
 else
   bash scripts/run-private-names-guard.sh || exit 1
 fi
