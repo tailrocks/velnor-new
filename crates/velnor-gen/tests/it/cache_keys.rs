@@ -270,6 +270,7 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
             machine: None,
+            producer: None,
             steps: vec![Step {
                 kind: StepKind::CacheSave(key.clone()),
                 directory: None,

@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 
 use super::{cold_on_failure, input_scopes, input_target, inputs, restored_targets, scope_cache};
 use crate::error::CiError;
-use crate::scope::Scope;
 
 pub(super) fn save_args(root: &Path, args: &crate::cli::InputsSaveArgs) -> Result<String, CiError> {
     let target = if let Some(variable) = &args.target_env {
@@ -164,7 +163,7 @@ pub fn restore_inputs_batch_with(
         } else {
             format!("{prefix}/")
         };
-        let scope = Scope::new(&prefix, &context.listed, context.facts.as_ref());
+        let scope = input_scopes::scope_for_root(&prefix, &context.listed, context.facts.as_ref());
         scoped.push((root, target, scope));
     }
     if let Some(cache) = cache {
