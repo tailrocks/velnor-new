@@ -30,6 +30,7 @@ pub(super) fn step_body(
     tests: &Tests,
     lane: CargoLane,
     mise: &str,
+    tools_save_timeout: bool,
 ) -> RenderedStep {
     let kind = &step.kind;
     let directory = step.directory.as_ref();
@@ -102,7 +103,9 @@ pub(super) fn step_body(
         | StepKind::Handoff(_)
         | StepKind::ReleaseAssets { .. } => crate::private_steps::render(kind),
         StepKind::AdvisoryFetch { configs } => crate::private_steps::advisory_fetch(configs),
-        StepKind::ToolsLocal(verb, anchor) => tools_local_step(*verb, anchor, mise),
+        StepKind::ToolsLocal(verb, anchor) => {
+            tools_local_step(*verb, anchor, mise, tools_save_timeout)
+        }
         StepKind::TestSetup { name, run, .. } | StepKind::Ansible { name, run } => RenderedStep {
             name: name.clone(),
             run: Some(run.clone()),

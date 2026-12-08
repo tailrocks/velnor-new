@@ -163,7 +163,7 @@ fn every_node_store_save_step_ends_before_its_key_lock_can_look_stale() -> TestR
     let mut saves = 0;
     let mut primes = 0;
     for config in configs {
-        for helper in ["0.1.89", "0.1.110"] {
+        for (helper, expected_timeout) in [("0.1.125", false), ("0.1.126", true)] {
             let text = workflow_for(config, helper)?;
             for (id, step) in steps_of(&text)? {
                 if step["run"]
@@ -172,11 +172,18 @@ fn every_node_store_save_step_ends_before_its_key_lock_can_look_stale() -> TestR
                 {
                     saves += 1;
                     primes += usize::from(step["name"] == "Prime the node store with the tools");
-                    let minutes = step["timeout-minutes"].as_u64();
-                    assert!(
-                        minutes.is_some_and(|m| (1..stale_minutes).contains(&m)),
-                        "{id} {config:?} {helper}: {step}"
-                    );
+                    if expected_timeout {
+                        let minutes = step["timeout-minutes"].as_u64();
+                        assert!(
+                            minutes.is_some_and(|m| (1..stale_minutes).contains(&m)),
+                            "{id} {config:?} {helper}: {step}"
+                        );
+                    } else {
+                        assert!(
+                            step.get("timeout-minutes").is_none(),
+                            "{id} {config:?} {helper}: {step}"
+                        );
+                    }
                 }
             }
         }

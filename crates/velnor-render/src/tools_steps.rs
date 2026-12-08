@@ -211,6 +211,7 @@ pub(crate) fn tools_local_step(
     verb: ToolsLocalVerb,
     anchor: &ToolsAnchor,
     mise_version: &str,
+    save_timeout: bool,
 ) -> RenderedStep {
     use velnor_model::ToolsLocalVerb as Verb;
     let key = crate::cache::render_key_with_mise(
@@ -270,7 +271,8 @@ pub(crate) fn tools_local_step(
         id: id.map(str::to_owned),
         name: name.to_owned(),
         continue_on_error: matches!(verb, Verb::SaveChecked | Verb::Prime),
-        timeout_minutes: matches!(verb, Verb::Save | Verb::SaveChecked | Verb::Prime)
+        timeout_minutes: (save_timeout
+            && matches!(verb, Verb::Save | Verb::SaveChecked | Verb::Prime))
             .then_some(SAVE_TIMEOUT_MINUTES),
         env: vec![(
             "VELNOR_TOOLS_KEY".to_owned(),
