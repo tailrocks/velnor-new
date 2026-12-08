@@ -44,6 +44,13 @@ fn configured_check_under_claimed_package_triggers_every_root() {
     );
 }
 
+fn unread(output: &str) -> Vec<&str> {
+    output
+        .lines()
+        .filter(|line| line.starts_with("unread package:") || line.starts_with("  "))
+        .collect()
+}
+
 #[test]
 fn configured_check_keeps_package_reachability_bookkeeping() {
     let pin = helper_pin("0.1.126");
@@ -58,8 +65,14 @@ fn configured_check_keeps_package_reachability_bookkeeping() {
             ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
             (".velnor/rust-ci.lock", &pin),
             (".velnor/rust-ci.toml", configuration),
-            ("Cargo.toml", "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n"),
-            ("consumer/Cargo.toml", "[package]\nname = \"consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n"),
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n",
+            ),
+            (
+                "consumer/Cargo.toml",
+                "[package]\nname = \"consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+            ),
             ("consumer/src/lib.rs", ""),
             ("consumer/tests/checks.json", "[]\n"),
             ("Cargo.lock", "version = 4\n"),
@@ -68,7 +81,12 @@ fn configured_check_keeps_package_reachability_bookkeeping() {
     };
     let explain = |repo: &Repo| {
         let output = stale_plan_command(repo)
-            .args(["plan", "--explain", "--changed", "consumer/tests/checks.json"])
+            .args([
+                "plan",
+                "--explain",
+                "--changed",
+                "consumer/tests/checks.json",
+            ])
             .output()
             .unwrap_or_else(|e| unreachable!("{e}"));
         assert!(output.status.success(), "{output:?}");
@@ -77,12 +95,6 @@ fn configured_check_keeps_package_reachability_bookkeeping() {
     let configured = explain(&make_repo("configured-check-reachability", true));
     let unconfigured = explain(&make_repo("unconfigured-check-reachability", false));
     assert!(configured.contains("all:unknown-path:consumer/tests/checks.json"));
-    let unread = |output: &str| {
-        output
-            .lines()
-            .filter(|line| line.starts_with("unread package:") || line.starts_with("  "))
-            .collect::<Vec<_>>()
-    };
     assert_eq!(unread(&configured), unread(&unconfigured));
 }
 
@@ -110,7 +122,10 @@ fn configured_root_manifest_version_only_change_triggers_unknown_path() {
     ]);
     let repo = record_metadata(repo);
     repo.write_all(&[("Cargo.toml", "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n\n[workspace.dependencies]\nserde = \"1.0.1\"\n")]);
-    repo.write_all(&[("Cargo.lock", "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n")]);
+    repo.write_all(&[(
+        "Cargo.lock",
+        "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n",
+    )]);
     let output = stale_plan_command(&repo)
         .args([
             "plan",
