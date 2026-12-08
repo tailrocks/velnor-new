@@ -305,3 +305,78 @@ fn probe_shadowed_parent_retry_override_is_not_a_new_weakening() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn inherited_checked_profile_policy_requires_its_helper_floor() -> TestResult {
+    let config = |flaky: &str| {
+        format!(
+            "[profile.default]\nretries = 2\n\n[profile.ci]\nflaky-result = \"{flaky}\"\n"
+        )
+    };
+    let current = config("pass");
+    let facts = facts(&[(NEXTEST, &current)])?;
+    assert_eq!(
+        introduced_files(&facts, &[NEXTEST], &[(NEXTEST, &config("fail"))])?,
+        [NEXTEST]
+    );
+    for (version, refused) in [("0.1.125", true), ("0.1.126", false)] {
+        let mut repo = view(&["Cargo.toml"], None)?;
+        pin_helper(&mut repo, version)?;
+        let path = crate::facts::path(NEXTEST)?;
+        repo.tracked_paths.insert(path.clone());
+        repo.files.insert(path, current.as_bytes().to_vec());
+        let error = workflow(&repo).err().map(|error| format!("{error:?}"));
+        assert_eq!(
+            error
+                .as_deref()
+                .is_some_and(|error| error.contains("NextestWeakeningHelperTooOld")),
+            refused,
+            "{version}: {error:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn scalar_flaky_policy_does_not_follow_an_overridden_retry_count() -> TestResult {
+    let config = |flaky: &str| {
+        format!(
+            "[profile.default]\nretries = 2\nflaky-result = \"fail\"\n\n[profile.ci]\nretries = 0\nflaky-result = \"{flaky}\"\n"
+        )
+    };
+    let current = config("pass");
+    let facts = facts(&[(NEXTEST, &current)])?;
+    assert_eq!(
+        introduced_files(&facts, &[NEXTEST], &[(NEXTEST, &config("fail"))])?,
+        Vec::<String>::new()
+    );
+    Ok(())
+}
+
+#[test]
+fn shadowed_override_retry_does_not_inherit_flaky_policy() -> TestResult {
+    let config = |flaky: &str| {
+        format!(
+            "[profile.default]\nflaky-result = \"fail\"\n\n[[profile.default.overrides]]\nfilter = \"all()\"\nretries = 2\n\n[profile.ci]\nflaky-result = \"{flaky}\"\n\n[[profile.ci.overrides]]\nfilter = \"all()\"\nretries = 0\n"
+        )
+    };
+    let current = config("pass");
+    let before = config("fail");
+    let facts = facts(&[(NEXTEST, &current)])?;
+    let findings = named(&[(NEXTEST, &current)], false)?;
+    assert!(findings.iter().any(|finding| {
+        finding.starts_with(
+            ".config/nextest.toml: profile.default.overrides filter = \"all()\" retries = 2",
+        )
+    }));
+    assert!(!findings.iter().any(|finding| {
+        finding.starts_with(
+            ".config/nextest.toml: profile.default.overrides filter = \"all()\" retries = 2 inherited by profile.ci",
+        )
+    }));
+    assert_eq!(
+        introduced_files(&facts, &[NEXTEST], &[(NEXTEST, &before)])?,
+        Vec::<String>::new()
+    );
+    Ok(())
+}

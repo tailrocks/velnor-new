@@ -44,6 +44,7 @@ struct RetryContext {
     selected: String,
     flaky_result: Option<String>,
     retry_source: Option<String>,
+    effective_override_retries: Vec<(String, usize)>,
 }
 
 impl Reach<'_> {
@@ -123,12 +124,13 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                 .and_then(|(_, value)| value.get("retries"))
                 .is_some_and(retries_tests)
         });
-        let context = RetryContext {
+        let mut context = RetryContext {
             selected: name.to_owned(),
             flaky_result: (retry_source.is_none() || effective_retry_source.is_some())
                 .then(|| flaky_result(parsed, name).map(ToString::to_string))
                 .flatten(),
             retry_source: effective_retry_source.map(ToString::to_string),
+            effective_override_retries: Vec::new(),
         };
         for key in SCALARS {
             let setter = chain.iter().copied().find(|name| {
@@ -143,7 +145,6 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
             let Some(profile) = reach(parsed, &mut reached, name) else {
                 continue;
             };
-            profile.contexts.push(context.clone());
             let overrides: Vec<_> = entries(profile.section, "overrides").enumerate().collect();
             for (index, entry) in overrides {
                 for key in SCALARS.iter().filter(|key| entry.get(*key).is_some()) {
@@ -160,6 +161,11 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                         .any(|previous| covers_entry(previous, key, &filter, &platform));
                     if !covered_before {
                         profile.overrides.push((index, key));
+                        if key == &"retries" {
+                            context
+                                .effective_override_retries
+                                .push((profile.name.to_owned(), index));
+                        }
                     }
                 }
                 for key in SCALARS.iter().filter(|key| entry.get(*key).is_some()) {
@@ -176,6 +182,9 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                     ));
                 }
             }
+        }
+        for profile in &mut reached {
+            profile.contexts.push(context.clone());
         }
     }
     reached
@@ -324,7 +333,7 @@ fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
         let head = format!("profile.{profile}.overrides filter = {selector}{platform}");
         if let Some(retries) = live("retries").filter(|r| retries_tests(r)) {
             found.extend(retry_override_findings(
-                reach, &head, retries, &selector, make,
+                reach, index, &head, retries, &selector, make,
             ));
         }
         if let Some(timeout) = live("slow-timeout").filter(|t| passes_on_timeout(t)) {

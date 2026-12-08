@@ -31,6 +31,7 @@ pub(super) fn retry_findings(
     reach
         .contexts
         .iter()
+        .filter(|context| context.retry_source.as_deref() == Some(reach.name))
         .map(|context| {
             let setting = retry_context(reach, &context.selected, context.flaky_result.as_deref());
             let mut finding = make(
@@ -49,6 +50,7 @@ pub(super) fn retry_findings(
 
 pub(super) fn retry_override_findings(
     reach: &Reach<'_>,
+    index: usize,
     head: &str,
     retries: &Value,
     selector: &str,
@@ -57,6 +59,11 @@ pub(super) fn retry_override_findings(
     reach
         .contexts
         .iter()
+        .filter(|context| {
+            context
+                .effective_override_retries
+                .contains(&(reach.name.to_owned(), index))
+        })
         .map(|context: &RetryContext| {
             let suffix = retry_context(reach, &context.selected, context.flaky_result.as_deref());
             let mut finding = make(
