@@ -4,20 +4,21 @@
 use super::{plan_command, selected, stale_plan_command};
 use crate::io::Repo;
 use fixtures::{
-    direct_excluded_patch_repo, helper_pin, patch_configurations_repo, patch_repo, root_patch_repo,
-    record_metadata, stale_patch_consumer_repo, transitive_excluded_patch_repo, transitive_lock,
+    helper_pin, patch_repo, record_metadata, root_patch_repo, stale_patch_consumer_repo,
+    transitive_excluded_patch_repo, transitive_lock,
 };
 
+mod configured_check;
+mod excluded;
 mod fixtures;
 
 fn root_selections(output: &std::process::Output) -> String {
     selected(output)
         .lines()
         .filter(|line| {
-            line.split_once(": ")
-                .is_some_and(|(_, selection)| {
-                    selection == "none" || selection == "some" || selection.starts_with("all:")
-                })
+            line.split_once(": ").is_some_and(|(_, selection)| {
+                selection == "none" || selection == "some" || selection.starts_with("all:")
+            })
         })
         .flat_map(|line| [line, "\n"])
         .collect()
@@ -138,7 +139,10 @@ fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
 fn missing_member_in_lock() {
     let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"wrapper\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [\"patched-dep 1.0.0\"]\n";
     let repo = stale_patch_consumer_repo("missing-member-patch-lock", lock);
-    assert_eq!(std::fs::read(repo.root().join("Cargo.lock")).unwrap(), lock.as_bytes());
+    assert_eq!(
+        std::fs::read(repo.root().join("Cargo.lock")).unwrap(),
+        lock.as_bytes()
+    );
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched-dep/src/lib.rs"])
         .output()
@@ -150,14 +154,20 @@ fn missing_member_in_lock() {
         "{output}"
     );
     assert!(!output.contains("independent "), "{output}");
-    assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
+    assert!(
+        output.contains("independent/Cargo.toml: none\n"),
+        "{output}"
+    );
 }
 
 #[test]
 fn stale_edge_with_intact_identities() {
     let lock = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"wrapper\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [\"patched-dep 1.0.0\"]\n";
     let repo = stale_patch_consumer_repo("stale-edge-patch-lock", lock);
-    assert_eq!(std::fs::read(repo.root().join("Cargo.lock")).unwrap(), lock.as_bytes());
+    assert_eq!(
+        std::fs::read(repo.root().join("Cargo.lock")).unwrap(),
+        lock.as_bytes()
+    );
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched-dep/src/lib.rs"])
         .output()
@@ -169,7 +179,10 @@ fn stale_edge_with_intact_identities() {
         "{output}"
     );
     assert!(!output.contains("independent "), "{output}");
-    assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
+    assert!(
+        output.contains("independent/Cargo.toml: none\n"),
+        "{output}"
+    );
 }
 
 #[test]
@@ -356,57 +369,5 @@ fn explicitly_non_input_prose_in_an_excluded_transitive_patch_selects_no_root() 
     assert_eq!(
         root_selections(&output),
         "Cargo.toml: none\nindependent/Cargo.toml: none\n"
-    );
-}
-
-#[test]
-fn source_in_an_excluded_transitive_patch_preserves_unknown_path_selection() {
-    let repo = transitive_excluded_patch_repo("transitive-patch-source");
-    let output = stale_plan_command(&repo)
-        .args([
-            "plan",
-            "--explain",
-            "--changed",
-            "vendor/patched/src/lib.rs",
-        ])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        root_selections(&output),
-        "Cargo.toml: all:unknown-path:vendor/patched/src/lib.rs\nindependent/Cargo.toml: all:unknown-path:vendor/patched/src/lib.rs\n"
-    );
-}
-
-#[test]
-fn unaccounted_readme_in_an_excluded_direct_patch_preserves_unknown_selection() {
-    let repo = direct_excluded_patch_repo("direct-patch-readme");
-    let output = stale_plan_command(&repo)
-        .args(["plan", "--explain", "--changed", "vendor/patched/README.md"])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        root_selections(&output),
-        "Cargo.toml: all:unknown-path:vendor/patched/README.md\nindependent/Cargo.toml: all:unknown-path:vendor/patched/README.md\n"
-    );
-}
-
-#[test]
-fn patch_placement_preserves_another_roots_configured_check_trigger() {
-    let repo = patch_configurations_repo("patch-check-configurations");
-    let output = stale_plan_command(&repo)
-        .args([
-            "plan",
-            "--explain",
-            "--changed",
-            "tools/vendor/patched/checks.json",
-        ])
-        .output()
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        selected(&output),
-        "Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/vendor/patched/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\n"
     );
 }
