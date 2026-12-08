@@ -16,6 +16,7 @@ use crate::cache::render_key;
 use crate::cache_upload::{SOURCES_KEY_OUTPUT, key_id};
 use crate::gate::sources_save_step;
 use crate::gate::{BASE_STEP, SOURCES_LOCKS_STEP};
+use crate::release_steps::shell_word;
 use crate::rules::{MAX_RUN_CHARACTERS, RenderedStep, Value};
 
 const MAX_BASE_AGE_DAYS: u64 = 7;

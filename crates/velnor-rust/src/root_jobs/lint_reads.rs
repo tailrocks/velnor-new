@@ -30,7 +30,7 @@ impl RootJobs<'_> {
         let name = self.artifact_name();
         vec![
             Step {
-                when: when.clone(),
+                when,
                 gate: self.lane.steps(),
                 ..step(StepKind::InputsReadsExport {
                     root: directory,
@@ -61,7 +61,7 @@ impl RootJobs<'_> {
             .first()
             .and_then(|root| root.manifest.parent());
         let download = Step {
-            when: audit.when.clone(),
+            when: audit.when,
             gate: audit.gate.clone(),
             ..step(StepKind::DownloadInputsReads {
                 lint_job: self.id(LINT_JOB),
