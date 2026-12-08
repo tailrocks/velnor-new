@@ -81,6 +81,11 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
         env("GITHUB_REF") == format!("refs/heads/{}", env("VELNOR_REPORT_DEFAULT_BRANCH")),
     );
     invocation_errors.extend(cache_errors);
+    let mut verification_errors = invocation_errors;
+    verification_errors.extend(
+        crate::report_caches::unavailable_rechecks(&steps)
+            .map(|id| format!("{id}: save-time repository visibility lookup was unavailable")),
+    );
     let mut metrics = LaneMetrics {
         schema: SCHEMA,
         lane: env("GITHUB_JOB"),
@@ -93,7 +98,7 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
         slowest_tests: Vec::new(),
         tests_run: env("VELNOR_TESTS_RUN").parse().ok(),
         diagnostics: Vec::new(),
-        verification_errors: invocation_errors,
+        verification_errors,
         mbx: crate::waste_evidence::MbxEvidence::default(),
         toolchain_installs: Vec::new(),
         privacy_unavailable: crate::report_caches::privacy_unavailable(
