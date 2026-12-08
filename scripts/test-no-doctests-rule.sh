@@ -222,6 +222,11 @@ check item_lazy_text_pre_col0_pass pass '/// - item\n/// <pre>\n/// ```rust\n///
 check cdata_upper_fence pass '/// <![CDATA[\n/// ```\n/// assert_eq!(1, 2);\n/// ```\npub fn f() {}\n'
 check type6_self_close_fence pass '/// <div/>\n/// ```\n/// assert_eq!(1, 2);\n/// ```\npub fn f() {}\n'
 check attr_split_across_item pass '#[doc = "<pre>"]\npub fn g() {}\n#[doc = "</pre>\\n```\\nassert_eq!(1, 2);\\n```"]\npub fn f() {}\n'
+check list5_pre_html       fail '/// -     <pre>\npub fn f() {}\n'
+check ordered_cont_blank_indent fail '/// prose\n/// 2. more\n///\n///     code\npub fn f() {}\n'
+check inner_outer_html_attr fail '#![doc = "<pre>"]\n#[doc = "```\\nassert!(true);\\n```"]\npub fn f() {}\n'
+check thematic_two_underscores pass '/// __\n///     code\npub fn f() {}\n'
+check attr_tab_common_margin pass '#[doc = "\\tassert!(true);"]\npub fn f() {}\n'
 
 missing="$work/scanner_missing"
 mkdir -p "$missing/crates/fx/src"

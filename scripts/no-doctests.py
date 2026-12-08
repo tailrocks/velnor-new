@@ -24,7 +24,8 @@ HTML_BLOCK7 = re.compile(r"[ ]{0,3}(?:" + TAG_OPEN + "|" + TAG_CLOSE + r")[ \t]*
 RAW_OPEN = re.compile(r"[ ]{0,3}(?:<((?i:script|pre|style|textarea))(?=[\s>]|$)|<!--|<\?|<!\[CDATA\[|<![A-Za-z])")
 RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
 QUOTE_PREFIX = re.compile(r"(?: {0,3}>[ \t]?)*")
-NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|[-*_\s]*$|\[\^[^\]\s]+\]:[ \t]*$)")
+NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
+THEMATIC_BREAK = re.compile(r"[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 EQ_UNDERLINE = re.compile(r"[ \t]*=+[ \t]*$")
 LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)[ \t]*")
 LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")
@@ -137,6 +138,7 @@ def unindent(lines):
 
 
 def value_has_fence(value, state):
+    value = expand_tabs(value)
     lines = re.split(r"\r\n|\r|\n", value)
     margin = min((len(line) - len(line.lstrip(" ")) for line in lines if line.strip()), default=0)
     return any(doc_line(" " + line[margin:], state) for line in lines)
@@ -168,8 +170,10 @@ def doc_content(body):
 
 
 def is_prose(content):
+    if THEMATIC_BREAK.match(content):
+        return False
     content = LIST_MARK.sub("", content, count=1)
-    if NON_PROSE.match(content):
+    if not content.strip() or NON_PROSE.match(content):
         return False
     return re.match(r"[ \t]*" + FENCE_OPEN, content) is None
 
@@ -208,13 +212,17 @@ def doc_line(body, state, block=False):
     continued = state["prose"] is not None and depth <= state["prose"]
     ordered = ORDERED_LEAD.match(text)
     ordered_continuation = continued and ordered is not None and int(ordered.group(1)) != 1
-    if item:
+    if item and not ordered_continuation:
         state["list"] = (depth, item.end())
     elif state["list"] is not None and (state["list"][0] != depth or (indent < state["list"][1] and not continued)):
         state["list"] = None
     item_col = item.end() if item else None
     if item is None and state["list"] is not None and indent >= state["list"][1]:
         item_col = state["list"][1]
+    list_code = LIST_CODE.match(text) is not None and not ordered_continuation
+    if list_code:
+        state["prose"] = None
+        return True
     if match := RAW_OPEN.match(opener):
         end = raw_end(match)
         state["prose"] = None
@@ -233,7 +241,7 @@ def doc_line(body, state, block=False):
         (ATTR_INDENT.match(body) if block else LINE_INDENT.match(line_indent_text(body))) is not None
         and (item is not None or item_col is None or indent - item_col >= 4)
     )
-    if (LIST_CODE.match(text) and not ordered_continuation) or (indented and not continued) or (LINE_FENCE.match(body) and not (continued and indented)):
+    if (indented and not continued) or (LINE_FENCE.match(body) and not (continued and indented)):
         state["prose"] = None
         return True
     setext = state["prose"] is not None and EQ_UNDERLINE.match(text) is not None
@@ -250,8 +258,10 @@ def doc_findings(src):
     doc_paren = 0
     doc_value = False
     doc_end = -2
+    line_doc_kind = None
     doc_state = new_doc_state()
     attr_doc = None
+    attr_doc_kind = None
     while i < len(src):
         c = src[i]
         if src.startswith("//", i):
@@ -259,9 +269,11 @@ def doc_findings(src):
             end = len(src) if k < 0 else k
             if LINE_DOC.match(src, i):
                 start = src.rfind("\n", 0, i) + 1
-                if start != doc_end + 1:
+                kind = "inner" if src.startswith("//!", i) else "outer"
+                if start != doc_end + 1 or line_doc_kind != kind:
                     doc_state = new_doc_state()
                 doc_end = end
+                line_doc_kind = kind
                 if doc_line(src[i + 3 : end], doc_state):
                     yield i
             i = end
@@ -284,6 +296,11 @@ def doc_findings(src):
             j = skip_char(src, i)
             i = i + 1 if j is None else j
         elif c == "#" and (j := attr_open(src, i)) is not None:
+            attr_kind_pos = skip_trivia(src, i + 1)
+            attr_kind = "inner" if src.startswith("!", attr_kind_pos) else "outer"
+            if attr_doc_kind is not None and attr_doc_kind != attr_kind:
+                attr_doc = None
+            attr_doc_kind = attr_kind
             attr_depth = 1
             paren = 0
             cfg_comma = False
