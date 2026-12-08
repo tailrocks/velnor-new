@@ -153,6 +153,8 @@ fn a_declared_command_line_target_cannot_hide_cross_target_output() {
     );
 }
 
+mod target_triples;
+
 #[test]
 fn an_existing_non_directory_nested_target_is_rejected() {
     for symlinked in [false, true] {
