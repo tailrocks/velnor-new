@@ -187,6 +187,24 @@ fn job_steps(
                     plan,
                 };
                 let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
+                if step.private_repo && matches!(step.kind, StepKind::CacheSave(_)) {
+                    crate::private_steps::guard_private_cache_save(
+                        &mut rendered,
+                        format!("private_recheck_{index}"),
+                    );
+                }
+                if matches!(
+                    step.kind,
+                    StepKind::ReleaseAssets {
+                        part: velnor_model::ReleaseAssetPart::Save(_),
+                        ..
+                    }
+                ) {
+                    crate::private_steps::guard_private_cache_save(
+                        &mut rendered,
+                        format!("private_asset_recheck_{index}"),
+                    );
+                }
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })

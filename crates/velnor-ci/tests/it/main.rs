@@ -34,6 +34,7 @@ mod cache_delete_entry_later_ref;
 mod cache_delete_entry_restored;
 mod cache_flow;
 mod cache_private_repo;
+mod cache_private_recheck;
 mod cache_prune;
 mod cache_prune_fresh;
 mod cache_prune_layout;

@@ -9,6 +9,7 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
 use crate::private_sources::{SECTION, jobs, private_repo};
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const LOCKS: [(&str, &str); 2] = [
     ("Cargo.lock", "shared-lib"),
@@ -28,10 +29,10 @@ pub(crate) struct Layout {
 fn two_roots() -> Layout {
     Layout {
         roots: vec!["Cargo.toml".to_owned(), "svc/Cargo.toml".to_owned()],
-        config: SECTION.to_owned(),
+        config: HANDOFF_SECTION.to_owned(),
         locked: true,
         lanes: 2,
-        helper: "0.1.115",
+        helper: "0.1.126",
     }
 }
 

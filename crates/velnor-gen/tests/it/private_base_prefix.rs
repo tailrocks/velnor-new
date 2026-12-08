@@ -7,6 +7,7 @@ use velnor_model::RepoView;
 use crate::facts::{TestResult, path};
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::private_sources::{SECTION, jobs, private_repo};
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const GIT_LOCK: &str = "version = 4\n\n[[package]]\nname = \"package-0\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"shared\"\nversion = \"1.0.0\"\nsource = \"git+https://github.com/acme/shared-lib?branch=main#0123456789abcdef\"\n";
 const REGISTRY_LOCK: &str = "version = 4\n\n[[package]]\nname = \"shared\"\nversion = \"1.0.0\"\nsource = \"registry+https://registry.example.invalid/index\"\n";
@@ -89,7 +90,12 @@ fn private_lane(
     extra: &str,
     helper: &str,
 ) -> Result<RepoView, Box<dyn std::error::Error>> {
-    locked(roots, &format!("{extra}{SECTION}"), helper, Some(GIT_LOCK))
+    let section = if helper == "0.1.126" {
+        HANDOFF_SECTION
+    } else {
+        SECTION
+    };
+    locked(roots, &format!("{extra}{section}"), helper, Some(GIT_LOCK))
 }
 
 fn refused_and_public(
@@ -155,7 +161,7 @@ fn private_saves(rendered: &[Value]) -> Vec<Cached> {
 
 fn no_refused_or_public_restore_prefix_matches_a_private_base_save(index: usize) -> TestResult {
     for (shape, roots, extra) in &SHAPES[index..=index] {
-        let private = private_saves(&render(&private_lane(roots, extra, "0.1.112")?)?);
+        let private = private_saves(&render(&private_lane(roots, extra, "0.1.126")?)?);
         for (kind, rendered) in render_all(roots, extra, "0.1.112")? {
             let restores = restores(&rendered);
             assert!(!restores.is_empty(), "{shape} {kind}: no restores rendered");
@@ -179,7 +185,7 @@ fn private_base_saves_and_restores_share_the_private_prefix_and_each_other(
     index: usize,
 ) -> TestResult {
     for (shape, roots, extra) in &SHAPES[index..=index] {
-        let rendered = render(&private_lane(roots, extra, "0.1.112")?)?;
+        let rendered = render(&private_lane(roots, extra, "0.1.126")?)?;
         let saved = private_saves(&rendered);
         let restored = restores(&rendered);
         assert!(!restored.is_empty(), "{shape}");
