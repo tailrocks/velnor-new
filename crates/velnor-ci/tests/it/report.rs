@@ -15,6 +15,19 @@ pub(crate) fn metrics(value: Value) -> LaneMetrics {
     serde_json::from_value(value).unwrap_or_else(|error| unreachable!("{error}"))
 }
 
+fn assert_indeterminate_app(findings: &[String]) {
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(findings[0].starts_with(".: cannot verify restored-input reuse for app v1.0.0: "));
+    assert!(findings[0].ends_with("; the restore does not show a matching unit"));
+}
+
+fn append_invocation(value: &mut Value, invocation: Value) {
+    assert!(value["invocations"].is_array());
+    let mut invocations = value["invocations"].as_array().cloned().unwrap_or_default();
+    invocations.push(invocation);
+    value["invocations"] = json!(invocations);
+}
+
 #[test]
 fn cache_waste_rules_respect_restored_provenance_and_root() {
     for (case, expected) in [
@@ -141,15 +154,11 @@ fn pruned_doc_and_executable_outputs_are_not_workspace_waste() {
             &["target/debug/deps/libapp-aaaaaaaaaaaaaaaa.rlib"]
         ),
     ]);
-    assert_eq!(
-        waste(&metrics(value)),
-        [".: app v1.0.0 compiled despite usable restored inputs"]
-    );
+    assert_indeterminate_app(&waste(&metrics(value)));
 }
 
 #[test]
 fn pruned_output_classification_keeps_real_library_rebuilds() {
-    let waste_line = [".: app v1.0.0 compiled despite usable restored inputs"];
     let under_doc_checkout = workspace_app(
         json!([artifact(
             "path+file:///srv/doc/project/app#1.0.0",
@@ -158,7 +167,7 @@ fn pruned_output_classification_keeps_real_library_rebuilds() {
         )]),
         Some("/srv/doc/project/target"),
     );
-    assert_eq!(waste(&metrics(under_doc_checkout)), waste_line);
+    assert_indeterminate_app(&waste(&metrics(under_doc_checkout)));
 
     let windows_doc = workspace_app(
         json!([artifact(
@@ -179,7 +188,7 @@ fn pruned_output_classification_keeps_real_library_rebuilds() {
         )]),
         None,
     );
-    assert_eq!(waste(&metrics(build_script)), waste_line);
+    assert_indeterminate_app(&waste(&metrics(build_script)));
 
     let same_name = workspace_app(
         json!([
@@ -197,6 +206,74 @@ fn pruned_output_classification_keeps_real_library_rebuilds() {
         None,
     );
     assert_eq!(waste(&metrics(same_name)), [] as [&str; 0]);
+}
+
+#[test]
+fn different_observed_profiles_are_not_reported_as_the_same_rebuild() {
+    let mut first = workspace_app(
+        json!([artifact(
+            "path+file:///checkout/app#1.0.0",
+            false,
+            &["target/debug/deps/libapp-aaaaaaaaaaaaaaaa.rmeta"]
+        )]),
+        None,
+    );
+    first["invocations"][0]["argv"] = json!(["cargo", "clippy", "--workspace", "--all-targets"]);
+    first["invocations"][0]["artifacts"][0]["profile"]["test"] = json!(false);
+    let mut second = workspace_app(
+        json!([artifact(
+            "path+file:///checkout/app#1.0.0",
+            false,
+            &["target/debug/deps/libapp-bbbbbbbbbbbbbbbb"]
+        )]),
+        None,
+    );
+    second["invocations"][0]["argv"] = json!(["cargo", "nextest", "run", "--workspace"]);
+    second["invocations"][0]["artifacts"][0]["profile"]["test"] = json!(true);
+    let mut value = first;
+    append_invocation(&mut value, second["invocations"][0].clone());
+
+    assert_indeterminate_app(&waste(&metrics(value)));
+}
+
+#[test]
+fn identical_observed_unit_rebuild_after_restore_is_reported() {
+    let unit_artifact = || {
+        artifact(
+            "path+file:///checkout/app#1.0.0",
+            false,
+            &["target/debug/deps/libapp-dddddddddddddddd.rmeta"],
+        )
+    };
+    let mut first = workspace_app(json!([unit_artifact()]), None);
+    let mut second = workspace_app(json!([unit_artifact()]), None);
+    first["invocations"][0]["argv"] = json!(["cargo", "check", "-p", "app"]);
+    second["invocations"][0]["argv"] = json!(["cargo", "check", "-p", "app"]);
+    let mut value = first;
+    append_invocation(&mut value, second["invocations"][0].clone());
+
+    assert!(
+        waste(&metrics(value))
+            .iter()
+            .any(|finding| { finding == ".: app v1.0.0 compiled despite usable restored inputs" })
+    );
+}
+
+#[test]
+fn changed_cargo_input_is_not_reported_as_restored_input_waste() {
+    let mut value = workspace_app(
+        json!([artifact(
+            "path+file:///checkout/app#1.0.0",
+            false,
+            &["target/debug/deps/libapp-eeeeeeeeeeeeeeee.rmeta"]
+        )]),
+        None,
+    );
+    value["invocations"][0]["argv"] = json!(["cargo", "check", "-p", "app", "--features", "extra"]);
+    value["invocations"][0]["compilations"][0]["unchanged"] = json!(false);
+    value["invocations"][0]["artifacts"][0]["features"] = json!(["extra"]);
+
+    assert_eq!(waste(&metrics(value)), [] as [&str; 0]);
 }
 
 #[test]
