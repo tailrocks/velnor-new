@@ -41,8 +41,9 @@ pub(super) fn retry_findings(
                     &format!("every test in profile.{}", reach.name),
                 ),
             );
-            finding.inherited_checked_profile_policy = context.selected != reach.name
-                && context.retry_source.as_deref() == Some(reach.name);
+            finding.inherited_checked_profile_policy = context.flaky_policy_inherited
+                || (context.selected != reach.name
+                    && context.retry_source.as_deref() == Some(reach.name));
             finding
         })
         .collect()
@@ -73,7 +74,8 @@ pub(super) fn retry_override_findings(
                     &format!("the tests matching {selector}"),
                 ),
             );
-            finding.inherited_checked_profile_policy = context.selected != reach.name;
+            finding.inherited_checked_profile_policy =
+                context.flaky_policy_inherited || context.selected != reach.name;
             finding
         })
         .collect()

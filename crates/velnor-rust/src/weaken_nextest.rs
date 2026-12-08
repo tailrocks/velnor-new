@@ -43,6 +43,7 @@ struct Reach<'a> {
 struct RetryContext {
     selected: String,
     flaky_result: Option<String>,
+    flaky_policy_inherited: bool,
     retry_source: Option<String>,
     effective_override_retries: Vec<(String, usize)>,
 }
@@ -124,11 +125,18 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                 .and_then(|(_, value)| value.get("retries"))
                 .is_some_and(retries_tests)
         });
+        let flaky_policy_source = chain.iter().copied().find(|profile| {
+            section(parsed, profile)
+                .is_some_and(|(_, value)| value.get("flaky-result").is_some())
+        });
         let mut context = RetryContext {
             selected: name.to_owned(),
             flaky_result: (retry_source.is_none() || effective_retry_source.is_some())
                 .then(|| flaky_result(parsed, name).map(ToString::to_string))
                 .flatten(),
+            flaky_policy_inherited: flaky_policy_source.is_some_and(|profile| {
+                effective_retry_source.is_some_and(|retry_profile| retry_profile != profile)
+            }),
             retry_source: effective_retry_source.map(ToString::to_string),
             effective_override_retries: Vec::new(),
         };
