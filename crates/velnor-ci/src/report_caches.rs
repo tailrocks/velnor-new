@@ -5,6 +5,12 @@ use crate::report::{Cache, Hit, LaneMetrics, SaveOutcome};
 use serde::Deserialize;
 use serde_json::Value;
 
+const SAVE_RECHECK_PREFIXES: [&str; 3] = [
+    "private_recheck_",
+    "private_asset_recheck_",
+    "private_asset_producer_recheck_",
+];
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CachePlan {
@@ -51,7 +57,9 @@ pub(crate) fn privacy_unavailable(steps: &Value, lane_modes: Option<&str>) -> bo
 pub(crate) fn unavailable_rechecks(steps: &Value) -> impl Iterator<Item = &str> {
     steps.as_object().into_iter().flat_map(|entries| {
         entries.iter().filter_map(|(id, step)| {
-            (id.starts_with("private_recheck_") || id.starts_with("private_asset_recheck_"))
+            SAVE_RECHECK_PREFIXES
+                .iter()
+                .any(|prefix| id.starts_with(prefix))
                 .then_some(step)
                 .filter(|step| step["outcome"] != "skipped")
                 .filter(|step| step["outputs"]["unavailable"] == "true")
@@ -265,6 +273,27 @@ mod tests {
             .err()
             .map_or_default(|error| error.to_string());
         assert!(message.contains("private_recheck_2"), "{message}");
+    }
+
+    #[test]
+    fn an_unavailable_asset_producer_recheck_fails_the_cache_check_with_its_entry() {
+        let steps = json!({
+            "private_repo": {"outcome": "success", "outputs": {"private": "true"}},
+            "private_asset_producer_recheck_0": {"outcome": "success", "outputs": {"unavailable": "true"}}
+        });
+        let mut lane = skipped_lane(json!(false));
+        apply_step_evidence(&mut lane, &steps, None);
+        assert_eq!(
+            lane.verification_errors,
+            ["private_asset_producer_recheck_0: save-time repository visibility lookup was unavailable"]
+        );
+        let message = check(&[lane])
+            .err()
+            .map_or_default(|error| error.to_string());
+        assert!(
+            message.contains("private_asset_producer_recheck_0"),
+            "{message}"
+        );
     }
 
     #[test]
