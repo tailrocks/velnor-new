@@ -8,6 +8,26 @@ use crate::golden::samples;
 use crate::job_trust_boundary::{secret_job_violations, violations};
 use crate::job_trust_boundary_exceptions::{Exception, Guard, guard};
 
+#[test]
+fn a_revoke_step_after_repository_code_carries_the_app_token() -> TestResult {
+    let mut workflow = json!({"jobs": {"j": {"steps": [
+        {"name": "build", "run": "cargo build"},
+        {"name": "revoke", "run": "velnor-ci revoke-token",
+         "env": {"VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"}}
+    ]}}});
+    assert_eq!(
+        violations(&workflow.to_string())?,
+        vec!["j: \"revoke\" carries a token".to_owned()]
+    );
+    workflow["jobs"]["j"]["steps"] = json!([
+        {"name": "revoke", "run": "velnor-ci revoke-token",
+         "env": {"VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"}},
+        {"name": "build", "run": "cargo build"}
+    ]);
+    assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
+    Ok(())
+}
+
 const REFUSAL: &str = "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
 const GENERATED_RELEASE: &str = "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml";
 

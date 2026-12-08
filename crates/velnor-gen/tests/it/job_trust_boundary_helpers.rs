@@ -10,6 +10,7 @@ const SECRET_REFERENCES: [&str; 3] = ["secrets.", "secrets[", "tojson(secrets)"]
 const SECRET_MARKERS: &[&str] = &[
     "GITHUB_TOKEN",
     "GH_TOKEN",
+    "VELNOR_APP_TOKEN",
     "github.token",
     "ACTIONS_RUNTIME_TOKEN",
 ];
