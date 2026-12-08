@@ -20,9 +20,10 @@ trap cleanup EXIT
 
 cd "$ROOT" || exit 1
 
-python3 -m unittest scripts/test_private_names_guard.py scripts/test_private_names_spellings.py scripts/test_frozen_evidence.py || exit 1
+bun test scripts/check-frozen-evidence.test.ts || exit 1
+python3 -m unittest scripts/test_private_names_guard.py scripts/test_private_names_spellings.py || exit 1
 bash scripts/test-run-private-names-guard.sh || exit 1
-python3 scripts/check-frozen-evidence.py || exit 1
+bun run scripts/check-frozen-evidence.ts || exit 1
 bash scripts/run-private-names-guard.sh || exit 1
 
 for lines in 401 400; do
