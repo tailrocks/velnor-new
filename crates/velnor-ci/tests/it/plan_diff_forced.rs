@@ -133,9 +133,19 @@ walks = ["."]
 globs = ["crates/compared/**"]
 packages = ["compared"]
 complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/path-owner/**"]
+packages = ["path-owner"]
+complete = true
+
+[[stacks.rust.inputs]]
+globs = ["crates/path-payload/**"]
+packages = ["path-payload"]
+complete = true
 "#;
 
-const NAMES: [&str; 25] = [
+const NAMES: [&str; 27] = [
     "leaf",
     "other",
     "sealed",
@@ -161,6 +171,8 @@ const NAMES: [&str; 25] = [
     "slash-base",
     "dir-named",
     "dir-tree",
+    "path-owner",
+    "path-payload",
 ];
 
 fn files() -> BTreeMap<String, String> {
@@ -239,6 +251,18 @@ fn files() -> BTreeMap<String, String> {
     ] {
         files.insert(format!("crates/{name}/tests/t.rs"), text.to_owned());
     }
+    files.insert(
+        "crates/path-owner/src/lib.rs".to_owned(),
+        "#[path = \"../../path-payload/src/bridge.rs\"]\nmod bridge;\n".to_owned(),
+    );
+    files.insert(
+        "crates/path-payload/src/bridge.rs".to_owned(),
+        "pub const VALUE: &str = include_str!(\"payload.txt\");\n".to_owned(),
+    );
+    files.insert(
+        "crates/path-payload/src/payload.txt".to_owned(),
+        "initial payload\n".to_owned(),
+    );
     files
 }
 
@@ -348,6 +372,18 @@ fn a_custom_build_script_keeps_its_package_forced_under_a_complete_rule() {
     assert!(!planned.skips("outside-build"), "{}", planned.stderr);
     assert!(!planned.skips("custom-build"), "{}", planned.stderr);
     assert!(planned.skips("sealed"), "{}", planned.stderr);
+}
+
+#[test]
+fn changing_a_path_module_payload_selects_its_original_member() {
+    let planned = plan_after_changing(
+        "path-module-payload",
+        "crates/path-payload/src/payload.txt",
+    );
+    assert!(!planned.skips("path-owner"), "{}", planned.stderr);
+    assert!(!planned.skips("path-payload"), "{}", planned.stderr);
+    assert!(planned.skips("leaf"), "{}", planned.stderr);
+    assert!(planned.stderr.is_empty(), "{}", planned.stderr);
 }
 
 #[test]
