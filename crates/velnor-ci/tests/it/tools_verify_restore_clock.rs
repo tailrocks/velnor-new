@@ -216,7 +216,7 @@ fn a_clock_so_early_that_the_margin_cannot_be_subtracted_gives_no_cutoff() {
     );
     assert_eq!(
         cutoff(&job.root, i64::MIN + SAFETY_MARGIN_SECONDS),
-        Some(utc_text(i64::MIN))
+        None
     );
 }
 
@@ -265,7 +265,8 @@ fn only_the_clear_step_records_a_start() {
     for verb in [ToolsVerb::Restore, ToolsVerb::Save] {
         note_clear(verb, Some(&job.root), BEGAN);
     }
-    assert_eq!(cutoff(&job.root, FAR_FUTURE), Some(margined(FAR_FUTURE)));
+    assert_eq!(cutoff(&job.root, FAR_FUTURE), None);
+    assert!(fs::symlink_metadata(job.root.join("velnor-tools-restore-began")).is_err());
 }
 
 #[test]

@@ -141,7 +141,7 @@ fn a_key_that_this_message_cannot_print_as_typed_gets_no_literal_command() {
         .unwrap_or_else(|| unreachable!("the entry must be refused"))
         .to_string();
     assert!(
-        error.contains("the same command with --restored-before '2026-11-18T00:00:06Z'")
+        error.contains("a command with an explicit --restored-before later than the entry's save time")
             && !error.contains("velnor-ci cache delete-entry"),
         "{error}"
     );
