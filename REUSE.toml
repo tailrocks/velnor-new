@@ -5,7 +5,6 @@ SPDX-PackageSupplier = "Alexey Zhokhov <alexey@zhokhov.com>"
 SPDX-PackageDownloadLocation = "https://github.com/tailrocks/velnor-new"
 SPDX-PackageOriginator = "Person: Alexey Zhokhov"
 
-# Exact tracked paths missing metadata are listed by field; new files need SPDX headers.
 [[annotations]]
 path = [
   ".alint.yml",
