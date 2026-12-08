@@ -26,8 +26,8 @@ use crate::error::CiError;
 use crate::event::{Event, check_default_branch, parse_event};
 use crate::plan::{
     Steps, explain_with_configured, group_explanation, group_outputs, input_warnings,
-    lint_explanation,
-    lint_outputs, outputs, tests_outputs, warnings, weakened, workspace_group_outputs,
+    lint_explanation, lint_outputs, outputs, tests_outputs, warnings, weakened,
+    workspace_group_outputs,
 };
 use crate::summary::{group_summary, lint_summary, summary};
 
@@ -139,40 +139,56 @@ pub(super) fn run_plan(args: &PlanArgs) -> Result<String, CiError> {
     )?;
     let new = introduced(&facts, &changes);
     let report = if args.explain {
-        explain_report(
-            &facts,
-            &checkout,
-            &changes,
-            &selections,
-            &steps,
-            &groups,
-            &skipped,
-            &unknown,
-            &unplain,
+        explain_report(&ExplainInputs {
+            facts: &facts,
+            checkout: &checkout,
+            changes: &changes,
+            selections: &selections,
+            steps: &steps,
+            groups: &groups,
+            skipped: &skipped,
+            unknown: &unknown,
+            unplain: &unplain,
             kind,
             listed,
-            &new,
-        )
+            new: &new,
+        })
     } else {
         outputs
     };
     Ok(report + &warnings(&new))
 }
 
-fn explain_report(
-    facts: &RepoFacts,
-    checkout: &Checkout,
-    changes: &ChangeSet,
-    selections: &BTreeMap<RepoPath, RustSelection>,
-    steps: &Steps,
-    groups: &[velnor_rust::GroupPlan],
-    skipped: &[String],
-    unknown: &BTreeSet<RepoPath>,
-    unplain: &BTreeSet<RepoPath>,
+struct ExplainInputs<'a> {
+    facts: &'a RepoFacts,
+    checkout: &'a Checkout,
+    changes: &'a ChangeSet,
+    selections: &'a BTreeMap<RepoPath, RustSelection>,
+    steps: &'a Steps,
+    groups: &'a [velnor_rust::GroupPlan],
+    skipped: &'a [String],
+    unknown: &'a BTreeSet<RepoPath>,
+    unplain: &'a BTreeSet<RepoPath>,
     kind: EventKind,
     listed: bool,
-    new: &[velnor_model::Weakening],
-) -> String {
+    new: &'a [velnor_model::Weakening],
+}
+
+fn explain_report(inputs: &ExplainInputs<'_>) -> String {
+    let ExplainInputs {
+        facts,
+        checkout,
+        changes,
+        selections,
+        steps,
+        groups,
+        skipped,
+        unknown,
+        unplain,
+        kind,
+        listed,
+        new,
+    } = *inputs;
     let configured_checks = configured_check_files(facts);
     explain_with_configured(
         selections,
