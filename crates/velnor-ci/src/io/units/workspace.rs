@@ -20,17 +20,23 @@ pub(super) struct Printed {
 pub(in crate::io) fn unchecked_unit_files(
     target: &Path,
     nested_target_dirs: &[RepoPath],
+    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    Ok(scan(target, directory_limit()?, None, nested_target_dirs)?.found)
+    Ok(scan(target, directory_limit()?, None, nested_target_dirs, target_triples)?.found)
 }
 
 pub(in crate::io) struct Roots {
     resolved: Vec<[PathBuf; 2]>,
     nested_target_dirs: Vec<RepoPath>,
+    target_triples: Vec<String>,
 }
 
 impl Roots {
-    pub(in crate::io) fn new(workspaces: &[Workspace], nested_target_dirs: &[RepoPath]) -> Self {
+    pub(in crate::io) fn new(
+        workspaces: &[Workspace],
+        nested_target_dirs: &[RepoPath],
+        target_triples: &[String],
+    ) -> Self {
         Self {
             resolved: workspaces
                 .iter()
@@ -40,6 +46,7 @@ impl Roots {
                 })
                 .collect(),
             nested_target_dirs: nested_target_dirs.to_vec(),
+            target_triples: target_triples.to_vec(),
         }
     }
 
@@ -51,7 +58,11 @@ impl Roots {
         if checked {
             self.unit_files(directory)
         } else {
-            unchecked_unit_files(directory, self.declarations(directory))
+            unchecked_unit_files(
+                directory,
+                self.declarations(directory),
+                &self.target_triples,
+            )
         }
     }
 
@@ -73,9 +84,14 @@ impl Roots {
             return super::unit_files_with_nested_targets(
                 directory,
                 self.declarations(directory),
+                &self.target_triples,
             );
         }
-        unchecked_unit_files(directory, self.declarations(directory))
+        unchecked_unit_files(
+            directory,
+            self.declarations(directory),
+            &self.target_triples,
+        )
     }
 
     fn declarations(&self, directory: &Path) -> &[RepoPath] {
@@ -112,6 +128,7 @@ fn apart(
     target: &Path,
     build: &Path,
     nested_target_dirs: &[RepoPath],
+    target_triples: &[String],
 ) -> Result<Apart, CiError> {
     let limit = directory_limit()?;
     let in_target = scan(
@@ -119,8 +136,15 @@ fn apart(
         limit,
         inside(target, build).as_deref(),
         nested_target_dirs,
+        target_triples,
     )?;
-    let in_build = scan(build, limit, inside(build, target).as_deref(), &[])?;
+    let in_build = scan(
+        build,
+        limit,
+        inside(build, target).as_deref(),
+        &[],
+        target_triples,
+    )?;
     let (target_built, build_built) = (in_target.built, in_build.built);
     let mut found = in_build.found;
     found.extend(
@@ -144,11 +168,12 @@ pub(in crate::io) fn unit_files_apart(
     target: &Path,
     build: &Path,
     nested_target_dirs: &[RepoPath],
+    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
     if same(target, build) {
-        return super::unit_files_with_nested_targets(target, nested_target_dirs);
+        return super::unit_files_with_nested_targets(target, nested_target_dirs, target_triples);
     }
-    let Apart { found, built } = apart(target, build, nested_target_dirs)?;
+    let Apart { found, built } = apart(target, build, nested_target_dirs, target_triples)?;
     built::refuse_without_units(build, built, &found)?;
     Ok(found)
 }
@@ -200,14 +225,17 @@ impl Workspace {
         &self,
         workspaces: &[Workspace],
         nested_target_dirs: &[RepoPath],
+        target_triples: &[String],
     ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
         if self.shares_build_directory() {
-            return Roots::new(workspaces, nested_target_dirs).unit_files(&self.build_directory);
+            return Roots::new(workspaces, nested_target_dirs, target_triples)
+                .unit_files(&self.build_directory);
         }
         Ok(apart(
             &self.target_directory,
             &self.build_directory,
             nested_target_dirs,
+            target_triples,
         )?
         .found)
     }

@@ -159,6 +159,7 @@ pub(super) fn gathered_files(
             &scan.target,
             &scan.build,
             &facts.config.nested_target_dirs,
+            super::target_triples(facts),
         )? {
             files.push((unit, file, indices.clone()));
         }

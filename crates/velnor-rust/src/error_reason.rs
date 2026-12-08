@@ -14,8 +14,13 @@ impl Reason {
                     crate::error::NestedTargetDirFault::ParentTraversal => "must not contain `..`",
                     crate::error::NestedTargetDirFault::NotNormalized => "must be normalized",
                     crate::error::NestedTargetDirFault::TargetRoot => "must be below the target root",
-                    crate::error::NestedTargetDirFault::Profile => "must not name a Cargo profile directory",
+                    crate::error::NestedTargetDirFault::Profile => {
+                        "must not overlap a Cargo profile directory"
+                    }
                     crate::error::NestedTargetDirFault::Duplicate => "is duplicated",
+                    crate::error::NestedTargetDirFault::NotDirectory => {
+                        "must be an existing directory and not a symlink"
+                    }
                 };
                 write!(f, "nested_target_dirs entry {value:?} {issue}")
             }

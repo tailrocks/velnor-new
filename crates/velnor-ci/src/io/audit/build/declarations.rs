@@ -73,7 +73,11 @@ pub(super) fn declarations(
             }
         }
         for (unit, output) in
-            workspace.build_units(workspaces, &facts.config.nested_target_dirs)?
+            workspace.build_units(
+                workspaces,
+                &facts.config.nested_target_dirs,
+                super::super::target_triples(facts),
+            )?
         {
             let UnitFile::BuildOutput { package, .. } = unit else {
                 continue;

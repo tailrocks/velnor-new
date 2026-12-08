@@ -177,6 +177,7 @@ pub enum NestedTargetDirFault {
     TargetRoot,
     Profile,
     Duplicate,
+    NotDirectory,
 }
 
 impl DetectError {

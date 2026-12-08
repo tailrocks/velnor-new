@@ -88,8 +88,9 @@ pub(super) fn unit_files(target: &Path) -> Result<Vec<(UnitFile, PathBuf)>, CiEr
 pub(super) fn unit_files_with_nested_targets(
     target: &Path,
     nested_target_dirs: &[RepoPath],
+    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    unit_files_within_declared(target, directory_limit()?, nested_target_dirs)
+    unit_files_within_declared(target, directory_limit()?, nested_target_dirs, target_triples)
 }
 
 fn directory_limit() -> Result<usize, CiError> {
@@ -113,15 +114,17 @@ fn limit_from(value: Option<&OsStr>) -> Result<usize, CiError> {
 }
 
 fn unit_files_within(target: &Path, limit: usize) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    unit_files_within_declared(target, limit, &[])
+    unit_files_within_declared(target, limit, &[], &[])
 }
 
 fn unit_files_within_declared(
     target: &Path,
     limit: usize,
     nested_target_dirs: &[RepoPath],
+    target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    let Scanned { found, built, artifacts } = scan(target, limit, None, nested_target_dirs)?;
+    let Scanned { found, built, artifacts } =
+        scan(target, limit, None, nested_target_dirs, target_triples)?;
     built::refuse_without_units(target, built, &found)?;
     built::refuse_orphan(target, &found, &artifacts)?;
     Ok(found)
@@ -138,6 +141,7 @@ fn scan(
     limit: usize,
     skip: Option<&Path>,
     nested_target_dirs: &[RepoPath],
+    target_triples: &[String],
 ) -> Result<Scanned, CiError> {
     let mut found = Vec::new();
     let mut artifacts = Vec::new();
@@ -207,6 +211,7 @@ fn scan(
         artifacts,
         output_directories,
         nested_target_dirs,
+        target_triples,
     )
 }
 
@@ -216,8 +221,9 @@ fn finish_scan(
     mut artifacts: Vec<PathBuf>,
     output_directories: BTreeSet<PathBuf>,
     nested_target_dirs: &[RepoPath],
+    target_triples: &[String],
 ) -> Result<Scanned, CiError> {
-    let foreign = foreign::roots(target, nested_target_dirs, &found)?;
+    let foreign = foreign::roots(target, nested_target_dirs, target_triples, &found)?;
     found.retain(|(_, path)| !foreign.iter().any(|root| path.starts_with(root)));
     artifacts.retain(|path| !foreign.iter().any(|root| path.starts_with(root)));
     let built = output_directories

@@ -43,6 +43,13 @@ use selection::{selected, within};
 
 const REBUILD: &str = "velnor-ci inputs build -- cargo clippy --workspace --all-targets, then velnor-ci inputs build -- cargo build --workspace --all-targets";
 
+pub(super) fn target_triples(facts: &RepoFacts) -> &[String] {
+    facts
+        .toolchain
+        .as_ref()
+        .map_or(&[], |toolchain| toolchain.targets.as_slice())
+}
+
 mod dep_info;
 
 pub(super) use dep_info::{Restored, UnitIdentity};
