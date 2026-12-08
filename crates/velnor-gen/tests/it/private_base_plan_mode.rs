@@ -6,15 +6,14 @@ use crate::base_save::step;
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::private_repo;
-use crate::private_sources_handoff::HANDOFF_SECTION;
+use crate::private_sources::{SECTION, private_repo};
 
 #[test]
 fn every_lane_with_the_privacy_step_tells_the_report_its_own_plan_mode() -> TestResult {
     let mut repo = private_repo(
         &["Cargo.toml", "xtask/Cargo.toml"],
-        &format!("shape = \"lint-test\"\n{HANDOFF_SECTION}"),
-        "0.1.126",
+        &format!("shape = \"lint-test\"\n{SECTION}"),
+        "0.1.113",
     )?;
     for lock in ["Cargo.lock", "xtask/Cargo.lock"] {
         repo.files.insert(path(lock)?, GIT_LOCK.as_bytes().to_vec());

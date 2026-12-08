@@ -6,7 +6,6 @@ use serde_json::Value;
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
 use crate::private_sources::{SECTION, jobs, private_repo};
-use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::step_refs_shapes::mixed_lock;
 
 const GIT_LOCK: &str = "version = 4\n\n[[package]]\nname = \"package-0\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"shared\"\nversion = \"1.0.0\"\nsource = \"git+https://github.com/acme/shared-lib?branch=main#0123456789abcdef\"\n";
@@ -90,7 +89,7 @@ fn no_job_holds_a_token_after_a_step_that_runs_checkout_code() -> TestResult {
             assert_tokens_first(&config, &workflow(&repo)?)?;
         }
     }
-    let mut consumer = private_repo(&["Cargo.toml"], HANDOFF_SECTION, "0.1.126")?;
+    let mut consumer = private_repo(&["Cargo.toml"], SECTION, "0.1.112")?;
     consumer
         .files
         .insert(path("Cargo.lock")?, GIT_LOCK.as_bytes().to_vec());
@@ -126,10 +125,8 @@ fn nothing_restores_the_tool_directory_before_the_fetch() -> TestResult {
 #[test]
 fn a_repository_with_public_and_private_sources_checks_public_sources_before_the_token_phase()
 -> TestResult {
-    let config = format!(
-        "{HANDOFF_SECTION}[public_sources]\ngit = ['https://github.com/acme/public-lib']\n"
-    );
-    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.126")?;
+    let config = format!("{SECTION}[public_sources]\ngit = ['https://github.com/acme/public-lib']\n");
+    let mut repo = private_repo(&["Cargo.toml"], &config, "0.1.112")?;
     repo.files
         .insert(path("Cargo.lock")?, mixed_lock().into_bytes());
     let text = workflow(&repo)?;
