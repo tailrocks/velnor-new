@@ -48,12 +48,9 @@ impl<'a> Graph<'a> {
         let prose = self.config.default_ignores && is_prose(path);
         root.is_some_and(|root| self.roots[root].manifest.parent().is_some())
             || self.nodes.iter().any(|(manifest, node)| {
-                let patch_prose = prose
-                    && node.root.is_none()
-                    && self.patch_dependents.contains_key(*manifest);
-                !patch_prose
-                    && node.directory.is_some()
-                    && contains(node.directory.as_ref(), path)
+                let patch_prose =
+                    prose && node.root.is_none() && self.patch_dependents.contains_key(*manifest);
+                !patch_prose && node.directory.is_some() && contains(node.directory.as_ref(), path)
             })
     }
 }

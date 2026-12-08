@@ -307,7 +307,12 @@ fn prose_in_an_excluded_transitive_patch_selects_no_root() {
 fn source_in_an_excluded_transitive_patch_selects_only_its_consumers() {
     let repo = transitive_excluded_patch_repo("transitive-patch-source");
     let output = stale_plan_command(&repo)
-        .args(["plan", "--explain", "--changed", "vendor/patched/src/lib.rs"])
+        .args([
+            "plan",
+            "--explain",
+            "--changed",
+            "vendor/patched/src/lib.rs",
+        ])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
@@ -316,5 +321,8 @@ fn source_in_an_excluded_transitive_patch_selects_only_its_consumers() {
         output.contains("  app possible-patch-dependency:patched\n"),
         "{output}"
     );
-    assert!(output.contains("independent/Cargo.toml: none\n"), "{output}");
+    assert!(
+        output.contains("independent/Cargo.toml: none\n"),
+        "{output}"
+    );
 }
