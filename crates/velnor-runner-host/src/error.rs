@@ -102,8 +102,10 @@ pub enum RustRunnerFailure {
     #[error("velnor-runner could not be waited for or stopped")]
     Wait,
 
-    #[error("the host store is not owned by this user, is writable by others or has an ACL")]
-    StoreUnsafe,
+    #[error(
+        "the host store {0} is not safe: it must be owned by this user, have mode 0700 and have no ACL"
+    )]
+    StoreUnsafe(ErrorDetail),
 
     #[error("the host velnor-runner is not an owned, executable regular file closed to others")]
     BinaryUnsafe,
