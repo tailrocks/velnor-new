@@ -5,7 +5,7 @@ use velnor_model::{RepoPath, Step, StepKind};
 
 use super::RootJobs;
 use crate::audit_job::{AuditLocation, audit_when, audits_per_root};
-use crate::plan::step;
+use crate::plan::{LINT_JOB, step};
 
 const LINT_READS_HELPER: (u64, u64, u64) = (0, 1, 126);
 const LINT_READS_FILE: RepoPath = RepoPath::from_static("velnor-lint-reads.json");
@@ -64,7 +64,7 @@ impl RootJobs<'_> {
             when: audit.when.clone(),
             gate: audit.gate.clone(),
             ..step(StepKind::DownloadInputsReads {
-                name: format!("{}-a*", self.artifact_prefix()),
+                lint_job: self.id(LINT_JOB),
                 file: RepoPath::from_static("velnor-lint-reads"),
             })
         };

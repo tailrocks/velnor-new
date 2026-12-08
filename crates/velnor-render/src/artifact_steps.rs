@@ -75,6 +75,7 @@ pub(crate) fn download_step(name: &str, into: Option<&RepoPath>) -> RenderedStep
 
 pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
     RenderedStep {
+        id: Some("lint_reads_upload".to_owned()),
         name: "Upload lint-job reads".to_owned(),
         uses: Some(UPLOAD_ARTIFACT.to_owned()),
         with: vec![
@@ -91,15 +92,32 @@ pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
     }
 }
 
-pub(crate) fn download_lint_reads(name: &str, directory: &RepoPath) -> RenderedStep {
+pub(crate) fn download_lint_reads(
+    lint_job: &velnor_model::JobId,
+    directory: &RepoPath,
+) -> RenderedStep {
     RenderedStep {
         name: "Download lint-job reads".to_owned(),
         uses: Some(DOWNLOAD_ARTIFACT.to_owned()),
         with: vec![
-            ("pattern".to_owned(), Value::Text(name.to_owned())),
+            (
+                "artifact-ids".to_owned(),
+                Value::Expr(format!(
+                    "${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}"
+                )),
+            ),
             ("path".to_owned(), Value::Text(directory.to_string())),
-            ("merge-multiple".to_owned(), Value::Bool(false)),
         ],
+        ..RenderedStep::default()
+    }
+}
+
+pub(crate) fn require_lint_reads(lint_job: &velnor_model::JobId) -> RenderedStep {
+    RenderedStep {
+        name: "Require lint-job reads artifact id".to_owned(),
+        run: Some(format!(
+            "test -n \"${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}\""
+        )),
         ..RenderedStep::default()
     }
 }

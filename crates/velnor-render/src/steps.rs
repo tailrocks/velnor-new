@@ -236,6 +236,9 @@ fn rendered_steps(
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
+    if let StepKind::DownloadInputsReads { lint_job, .. } = &step.kind {
+        rendered.push(crate::artifact_steps::require_lint_reads(lint_job));
+    }
     let mut body = step_body(step, audit, tests, lane, around.mise_version);
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);

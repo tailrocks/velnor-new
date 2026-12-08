@@ -105,7 +105,7 @@ pub enum StepKind {
         file: RepoPath,
     },
     DownloadInputsReads {
-        name: String,
+        lint_job: JobId,
         file: RepoPath,
     },
     DownloadArchive {

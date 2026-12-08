@@ -102,7 +102,7 @@ pub(crate) fn sources_locks(locks: &[RepoPath]) -> RenderedStep {
 }
 
 pub(crate) fn lane_outputs(steps: &[Step]) -> Vec<(String, String)> {
-    cache_lane_outputs(steps)
+    let mut outputs: Vec<(String, String)> = cache_lane_outputs(steps)
         .into_iter()
         .filter_map(|output| {
             let value = match &output {
@@ -121,7 +121,21 @@ pub(crate) fn lane_outputs(steps: &[Step]) -> Vec<(String, String)> {
             };
             Some((output.name().to_owned(), value))
         })
-        .collect()
+        .collect();
+    if steps
+        .iter()
+        .any(|step| matches!(step.kind, StepKind::UploadInputsReads { .. }))
+    {
+        outputs.push((
+            "lint_reads_artifact_id".to_owned(),
+            "${{ steps.lint_reads_upload.outputs.artifact-id }}".to_owned(),
+        ));
+        outputs.push((
+            "lint_reads_run_attempt".to_owned(),
+            "${{ github.run_attempt }}".to_owned(),
+        ));
+    }
+    outputs
 }
 
 pub(crate) fn trimmed_lane(lane: &JobId, family: TrimFamily) -> String {

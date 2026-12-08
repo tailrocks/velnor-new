@@ -53,8 +53,8 @@ pub(super) fn step_body(
         StepKind::UploadInputsReads { name, file } => {
             crate::artifact_steps::upload_lint_reads(name, file)
         }
-        StepKind::DownloadInputsReads { name, file } => {
-            crate::artifact_steps::download_lint_reads(name, file)
+        StepKind::DownloadInputsReads { lint_job, file } => {
+            crate::artifact_steps::download_lint_reads(lint_job, file)
         }
         StepKind::DownloadArchive { name, into } => download_step(name, into.as_ref()),
         StepKind::CacheRestore(key) => cache_step(CACHE_RESTORE, "Restore", key, true, mise),

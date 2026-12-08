@@ -24,6 +24,7 @@ struct Manifest {
     run_id: String,
     run_attempt: String,
     root: String,
+    head: String,
     reads: String,
 }
 
@@ -32,6 +33,7 @@ struct RunIdentity {
     run_id: String,
     run_attempt: String,
     root: String,
+    head: String,
 }
 
 pub fn export_lint_reads(
@@ -55,6 +57,7 @@ pub fn export_lint_reads(
         run_id: identity.run_id,
         run_attempt: identity.run_attempt,
         root: identity.root,
+        head: identity.head,
         reads: inputs_lock_text(
             &audit.found,
             facts
@@ -197,6 +200,7 @@ fn validate_identity(manifest: &Manifest, expected: &RunIdentity) -> Result<(), 
         ("repository", &manifest.repository, &expected.repository),
         ("run id", &manifest.run_id, &expected.run_id),
         ("root", &manifest.root, &expected.root),
+        ("head commit", &manifest.head, &expected.head),
     ] {
         if actual != expected {
             return Err(CiError::new(format!(
@@ -227,6 +231,7 @@ fn run_identity(root: &str) -> Result<RunIdentity, CiError> {
         run_id: required_environment("GITHUB_RUN_ID")?,
         run_attempt: required_environment("GITHUB_RUN_ATTEMPT")?,
         root: root.to_owned(),
+        head: required_environment("GITHUB_SHA")?,
     })
 }
 

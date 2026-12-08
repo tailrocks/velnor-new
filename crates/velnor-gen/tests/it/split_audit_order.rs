@@ -101,8 +101,14 @@ fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult
         "{lint}"
     );
     assert!(test.contains("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"));
-    assert!(test.contains("pattern: velnor-input-reads-rust-a*"), "{test}");
-    assert!(test.contains("merge-multiple: false"), "{test}");
+    assert!(
+        test.contains("artifact-ids: ${{ needs.rust-lint-root.outputs.lint_reads_artifact_id }}"),
+        "{test}"
+    );
+    assert!(
+        test.contains("test -n \"${{ needs.rust-lint-root.outputs.lint_reads_artifact_id }}\""),
+        "{test}"
+    );
     assert!(
         test.contains("--lint-reads velnor-lint-reads"),
         "{test}"

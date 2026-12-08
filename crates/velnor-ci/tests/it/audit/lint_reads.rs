@@ -13,6 +13,7 @@ use super::{own_units, unit, velnor_ci, workspace_below_the_root};
 const RUN_ID: &str = "47937778185";
 const RUN_ATTEMPT: &str = "2";
 const REPOSITORY: &str = "tailrocks/audit-fixture";
+const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
 
 #[test]
 fn the_lint_manifest_credits_a_clippy_only_read_in_the_test_job_audit() {
@@ -91,6 +92,7 @@ fn the_lint_manifest_is_required_valid_and_bound_to_its_run_and_root() {
     assert_manifest_failure(&audit_with(&repo, "rust", Some(&manifest), "47937778186"));
 
     for (field, value) in [
+        ("head", serde_json::Value::String("abcdef0123456789abcdef0123456789abcdef01".to_owned())),
         ("root", serde_json::Value::String(".".to_owned())),
         (
             "repository",
@@ -178,7 +180,8 @@ fn with_identity(mut command: Command) -> Command {
     command
         .env("GITHUB_REPOSITORY", REPOSITORY)
         .env("GITHUB_RUN_ID", RUN_ID)
-        .env("GITHUB_RUN_ATTEMPT", RUN_ATTEMPT);
+        .env("GITHUB_RUN_ATTEMPT", RUN_ATTEMPT)
+        .env("GITHUB_SHA", HEAD);
     command
 }
 
