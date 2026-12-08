@@ -39,7 +39,7 @@ pub struct VerifyArgs {
     #[arg(
         long = "detect-record",
         value_name = "FILE",
-        help = "Write the urls and expected versions of the verified stable formulas to this JSON file for check-detected-versions"
+        help = "Write the urls and expected versions of the verified stable formulas to this JSON file for check-detected-versions; RUNNER_TEMP must be set to an absolute path, and FILE must be inside it without '..' or symlinks"
     )]
     pub detect_record: Option<PathBuf>,
 }
