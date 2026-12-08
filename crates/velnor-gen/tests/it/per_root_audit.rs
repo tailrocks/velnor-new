@@ -64,31 +64,46 @@ fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip
     let jobs = crate::yaml_tree::document(&workflow_text)?;
     let test_job = jobs
         .get("jobs")
-        .and_then(|jobs| jobs.get("rust-test"))
+        .and_then(|jobs: &serde_json::Value| jobs.get("rust-test"))
         .ok_or("test job missing")?;
     assert_eq!(
-        test_job.get("needs").map(crate::yaml_tree::Node::texts),
-        Some(vec!["rust-plan", "rust-lint"])
+        test_job["needs"],
+        serde_json::json!(["rust-plan", "rust-lint"])
     );
     assert!(
         test_job
             .get("if")
-            .and_then(crate::yaml_tree::Node::text)
-            .is_some_and(|condition| condition.contains("!cancelled()"))
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|condition: &str| condition.contains("!cancelled()"))
     );
-    let steps = test_job.get("steps").ok_or("test steps missing")?;
+    let steps = test_job["steps"].as_array().ok_or("test steps missing")?;
     assert!(
         steps
-            .scalars()
             .iter()
-            .any(|value| value.contains("needs.rust-lint.outputs.lint_reads_artifact_id"))
+            .any(|step: &serde_json::Value| step["run"].as_str().is_some_and(
+                |value: &str| value.contains("needs.rust-lint.outputs.lint_reads_artifact_id")
+            ))
     );
     assert!(
         steps
-            .scalars()
             .iter()
-            .any(|value| value.contains("VELNOR_EVIDENCE_ARTIFACT_ID=\"${{ needs.rust-lint.outputs.lint_reads_artifact_id }}\" velnor-ci validate-artifact-id"))
+            .any(|step: &serde_json::Value| step["run"].as_str().is_some_and(|value: &str| value.contains("VELNOR_EVIDENCE_ARTIFACT_ID=\"${{ needs.rust-lint.outputs.lint_reads_artifact_id }}\" velnor-ci validate-artifact-id")))
     );
+    let validate = steps
+        .iter()
+        .position(|step: &serde_json::Value| {
+            step["run"].as_str().is_some_and(|run: &str| {
+                run.contains("VELNOR_EVIDENCE_ARTIFACT_ID=\"${{ needs.rust-lint.outputs.lint_reads_artifact_id }}\" velnor-ci validate-artifact-id")
+            })
+        })
+        .ok_or("validate-artifact-id step missing")?;
+    let download = steps
+        .iter()
+        .position(|step: &serde_json::Value| {
+            step["name"].as_str() == Some("Download lint-job reads")
+        })
+        .ok_or("download lint-job reads step missing")?;
+    assert!(validate < download, "{steps:?}");
     Ok(())
 }
 
@@ -100,19 +115,17 @@ fn split_audit_before_the_lint_reads_floor_does_not_add_the_lint_dependency() ->
     let jobs = crate::yaml_tree::document(&workflow_text)?;
     let test_job = jobs
         .get("jobs")
-        .and_then(|jobs| jobs.get("rust-test"))
+        .and_then(|jobs: &serde_json::Value| jobs.get("rust-test"))
         .ok_or("test job missing")?;
-    assert_eq!(
-        test_job.get("needs").map(crate::yaml_tree::Node::texts),
-        Some(vec!["rust-plan"])
-    );
+    assert_eq!(test_job["needs"], serde_json::json!(["rust-plan"]));
     assert!(
-        !test_job
-            .get("steps")
+        !test_job["steps"]
+            .as_array()
             .ok_or("test steps missing")?
-            .scalars()
             .iter()
-            .any(|value| value.contains("lint_reads_artifact_id"))
+            .any(|step: &serde_json::Value| step["run"]
+                .as_str()
+                .is_some_and(|value: &str| value.contains("lint_reads_artifact_id")))
     );
     Ok(())
 }
@@ -124,13 +137,14 @@ fn one_job_and_groups_have_no_lint_reads_need() -> TestResult {
         let mut view = view(&["Cargo.toml"], Some(config.as_bytes()))?;
         crate::pipeline::pin_helper(&mut view, "0.1.126")?;
         let jobs = crate::yaml_tree::document(&workflow(&view)?)?;
-        let rendered_jobs = jobs.get("jobs").ok_or("jobs missing")?;
+        let rendered_jobs = jobs["jobs"].as_object().ok_or("jobs missing")?;
         assert!(
-            rendered_jobs.items().iter().all(|job| {
-                !job.at(&["needs"])
-                    .map(crate::yaml_tree::Node::texts)
-                    .unwrap_or_default()
-                    .contains(&"rust-lint")
+            rendered_jobs.values().all(|job: &serde_json::Value| {
+                job["needs"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .all(|need: &serde_json::Value| need.as_str() != Some("rust-lint"))
             }),
             "{shape}"
         );
