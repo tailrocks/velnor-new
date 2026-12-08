@@ -45,6 +45,38 @@ fn grouped_jobs(helper: &str) -> Result<Vec<(String, String)>, Box<dyn std::erro
     Ok(crate::archive::jobs_of(&crate::pipeline::workflow(&view)?))
 }
 
+fn ruxel_view() -> Result<velnor_model::RepoView, Box<dyn std::error::Error>> {
+    let manifests = [
+        "Cargo.toml",
+        "crates/alpha/Cargo.toml",
+        "crates/bravo/Cargo.toml",
+        "crates/charlie/Cargo.toml",
+        "crates/delta/Cargo.toml",
+    ];
+    let mut view = crate::pipeline::view(&manifests, Some(b"shape = \"lint-test\"\n"))?;
+    let root = velnor_model::RepoPath::new("Cargo.toml")?;
+    let mut members = Vec::new();
+    for manifest in &manifests[1..] {
+        let path = velnor_model::RepoPath::new(*manifest)?;
+        let metadata = view
+            .rust_metadata
+            .remove(&path)
+            .ok_or("workspace member metadata missing")?;
+        members.extend(metadata.members);
+    }
+    view.rust_metadata
+        .insert(root.clone(), velnor_model::RustMetadata { members });
+    view.files.insert(
+        root.clone(),
+        b"[workspace]\nmembers = [\"crates/alpha\", \"crates/bravo\", \"crates/charlie\", \"crates/delta\"]\nresolver = \"3\"\n".to_vec(),
+    );
+    let clippy = velnor_model::RepoPath::new("clippy.toml")?;
+    view.tracked_paths.insert(clippy.clone());
+    view.files
+        .insert(clippy, b"disallowed-methods = []\n".to_vec());
+    Ok(view)
+}
+
 fn position(order: &[String], name: &str) -> Result<usize, Box<dyn std::error::Error>> {
     order
         .iter()
@@ -88,10 +120,7 @@ fn a_helper_below_0_1_116_keeps_the_audit_after_the_saves_in_the_split_test_lane
 
 #[test]
 fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult {
-    let mut view = crate::pipeline::view(
-        &["Cargo.toml"],
-        Some(b"shape = \"lint-test\"\n"),
-    )?;
+    let mut view = crate::pipeline::view(&["Cargo.toml"], Some(b"shape = \"lint-test\"\n"))?;
     crate::pipeline::pin_helper(&mut view, "0.1.126")?;
     let workflow = crate::pipeline::workflow(&view)?;
     let generated = crate::yaml_tree::document(&workflow)?;
@@ -100,7 +129,10 @@ fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult
         serde_json::json!(["rust-plan", "rust-lint"])
     );
     let (lint, test) = split_lanes("0.1.126")?;
-    assert!(lint.contains("velnor-ci inputs build -- cargo-clippy"), "{lint}");
+    assert!(
+        lint.contains("velnor-ci inputs build -- cargo-clippy"),
+        "{lint}"
+    );
     let lint_steps = names(&lint);
     assert!(
         position(&lint_steps, "velnor-ci inputs reads export")?
@@ -184,6 +216,43 @@ fn helper_0_1_125_keeps_the_split_layout_without_lint_reads_artifacts() -> TestR
 }
 
 #[test]
+fn ruxel_workspace_split_lane_hands_lint_reads_to_the_root_audit() -> TestResult {
+    for (helper, has_lint_reads) in [("0.1.126", true), ("0.1.125", false)] {
+        let mut view = ruxel_view()?;
+        crate::pipeline::pin_helper(&mut view, helper)?;
+        let generated = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
+        let jobs = &generated["jobs"];
+        assert!(jobs["rust-lint"].is_object(), "{helper}");
+        assert!(jobs["rust-test"].is_object(), "{helper}");
+        let lint = serde_json::to_string(&jobs["rust-lint"])?;
+        let test = serde_json::to_string(&jobs["rust-test"])?;
+        if has_lint_reads {
+            assert_eq!(
+                jobs["rust-test"]["needs"],
+                serde_json::json!(["rust-plan", "rust-lint"])
+            );
+            assert!(lint.contains("inputs build -- cargo-clippy"), "{lint}");
+            assert!(lint.contains("Upload lint-job reads"), "{lint}");
+            assert!(test.contains("validate-artifact-id"), "{test}");
+            assert!(test.contains("artifact-ids:"), "{test}");
+            assert!(
+                test.contains("needs.rust-lint.outputs.lint_reads_artifact_id"),
+                "{test}"
+            );
+            assert!(test.contains("Download lint-job reads"), "{test}");
+            assert!(test.contains(AUDIT), "{test}");
+            assert!(test.contains("--lint-reads velnor-lint-reads"), "{test}");
+        } else {
+            assert!(!lint.contains("inputs reads export"), "{lint}");
+            assert!(!lint.contains("Upload lint-job reads"), "{lint}");
+            assert!(!test.contains("Download lint-job reads"), "{test}");
+            assert!(!test.contains("--lint-reads"), "{test}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn reused_split_audit_admission_also_gates_the_lint_reads_download() -> TestResult {
     for reuse in [false, true] {
         let config = if reuse {
@@ -252,10 +321,7 @@ fn reused_split_audit_admission_gates_each_nested_root_lint_reads_step() -> Test
 
 #[test]
 fn archive_build_waits_for_the_lint_reads_producer() -> TestResult {
-    let mut view = crate::pipeline::view(
-        &["Cargo.toml"],
-        Some(b"shape = \"groups\"\n"),
-    )?;
+    let mut view = crate::pipeline::view(&["Cargo.toml"], Some(b"shape = \"groups\"\n"))?;
     crate::pipeline::pin_helper(&mut view, "0.1.126")?;
     let jobs = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
     let archive_build = jobs["jobs"]
