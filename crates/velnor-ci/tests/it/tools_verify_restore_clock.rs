@@ -214,10 +214,7 @@ fn a_clock_so_early_that_the_margin_cannot_be_subtracted_gives_no_cutoff() {
         cutoff(&job.root, i64::MIN + SAFETY_MARGIN_SECONDS - 1),
         None
     );
-    assert_eq!(
-        cutoff(&job.root, i64::MIN + SAFETY_MARGIN_SECONDS),
-        None
-    );
+    assert_eq!(cutoff(&job.root, i64::MIN + SAFETY_MARGIN_SECONDS), None);
 }
 
 #[test]

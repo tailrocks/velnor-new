@@ -9,8 +9,8 @@ use velnor_ci::io::cache_delete_entry::{Candidate, delete_by_id, resolved_report
 use crate::cache_delete_entry::{
     KEY, MAIN, MERGE, VERSION_A, VERSION_B, api, entry, refs, repo, resolve_entry,
 };
-use crate::tools_verify::{job, recorded, rustc};
-use crate::tools_verify_notice::{check_stdout, restore_began};
+use crate::tools_verify::{job, recorded, restore_began, rustc};
+use crate::tools_verify_notice::check_stdout;
 
 const BASE: &str = "refs/heads/release";
 
