@@ -234,7 +234,7 @@ fn ruxel_workspace_split_lane_hands_lint_reads_to_the_root_audit() -> TestResult
             assert!(lint.contains("inputs build -- cargo-clippy"), "{lint}");
             assert!(lint.contains("Upload lint-job reads"), "{lint}");
             assert!(test.contains("validate-artifact-id"), "{test}");
-            assert!(test.contains("artifact-ids:"), "{test}");
+            assert!(test.contains("\"artifact-ids\""), "{test}");
             assert!(
                 test.contains("needs.rust-lint.outputs.lint_reads_artifact_id"),
                 "{test}"
