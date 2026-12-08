@@ -285,7 +285,9 @@ mod tests {
         apply_step_evidence(&mut lane, &steps, None);
         assert_eq!(
             lane.verification_errors,
-            ["private_asset_producer_recheck_0: save-time repository visibility lookup was unavailable"]
+            [
+                "private_asset_producer_recheck_0: save-time repository visibility lookup was unavailable"
+            ]
         );
         let message = check(&[lane])
             .err()
