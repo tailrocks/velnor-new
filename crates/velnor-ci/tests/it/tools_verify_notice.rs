@@ -3,9 +3,14 @@
 
 use std::fs;
 
-use crate::tools_verify::{Job, discarded, job, recorded, rustc};
+use crate::tools_verify::{Job, discarded, job, recorded, restore_began, rustc};
 
 const REPO: &str = "tailrocks/velnor-new";
+
+pub(crate) fn restore_began(job: &Job) {
+    velnor_ci::restore_clock::record(&job.root, velnor_ci::time::now_unix())
+        .unwrap_or_else(|e| unreachable!("{e}"));
+}
 
 fn run_verb(job: &Job, verb: &str, anchor: &str, env: &[(&str, &str)]) -> String {
     let event = job.root.join("event.json");
@@ -287,6 +292,7 @@ fn a_restore_from_the_node_store_names_no_cache_entry() {
 fn a_hostile_cache_key_cannot_forge_a_second_workflow_command() {
     let job = job("tools-verify-hostile-key");
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let stdout = check_stdout(
         &job,
@@ -315,6 +321,7 @@ fn refs_named(stdout: &str) -> Vec<String> {
 fn poisoned(name: &str, env: &[(&str, &str)]) -> String {
     let job = job(name);
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let mut all = vec![("VELNOR_TOOLS_CACHE_KEY", "velnor-tools-abc123")];
     all.extend_from_slice(env);

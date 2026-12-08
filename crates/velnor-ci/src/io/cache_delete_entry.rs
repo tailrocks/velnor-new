@@ -99,7 +99,7 @@ fn late_refusal(
         "the entry ID {} ({}) was saved at {}, which is not before the cutoff {stamp}. The cutoff is the time this run's restore began minus a safety margin of {} minutes, so the entry was saved within {} minutes before this run's restore or after it, and it cannot be shown to be the entry this run read; nothing was deleted. Use this only if you know the entry was saved before this run's restore began: rerun step 1 with an explicit --restored-before later than the save time: {rerun}",
         entry.id,
         inert(key),
-        inert(&entry.created_at),
+        entry.created_at,
         SAFETY_MARGIN_SECONDS / 60,
         SAFETY_MARGIN_SECONDS / 60
     )

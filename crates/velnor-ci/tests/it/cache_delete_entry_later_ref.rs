@@ -10,7 +10,7 @@ use crate::cache_delete_entry::{
     KEY, MAIN, MERGE, VERSION_A, VERSION_B, api, entry, refs, repo, resolve_entry,
 };
 use crate::tools_verify::{job, recorded, rustc};
-use crate::tools_verify_notice::check_stdout;
+use crate::tools_verify_notice::{check_stdout, restore_began};
 
 const BASE: &str = "refs/heads/release";
 
@@ -166,6 +166,7 @@ fn the_notice_command_passes_hostile_key_and_ref_values_to_the_cli_unchanged() {
     let base = "topic a'$(printf REF_INJECTED)";
     let job = job("delete-entry-notice-shell-quoting");
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let stdout = check_stdout(
         &job,
