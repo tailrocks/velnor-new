@@ -19,6 +19,10 @@ pub enum CacheCommand {
     )]
     PrivateRepo,
     #[command(
+        about = "Write private=true only when an anonymous repository lookup proves it cannot be read; write private=false for a public repository or an unavailable lookup, and unavailable=true when visibility cannot be confirmed. Sends no token; generated workflows run this immediately before each private cache save"
+    )]
+    PrivateRecheck,
+    #[command(
         about = "Look up each commit-pinned github.com git dependency of the checkout Cargo.lock files once, with the job GITHUB_TOKEN (sent only to https://api.github.com, never redirected), and write the step output verdicts={\"owner/name\":true} for the lanes of this run; a failed or unproven lookup is recorded as false and does not fail the step, but an answer that says the repository is private (404 or private: true) fails it, naming the repository, within a 10-second budget"
     )]
     PublicSources(PublicSourcesArgs),

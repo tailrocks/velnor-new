@@ -6,6 +6,7 @@ use velnor_model::RepoView;
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
 use crate::private_sources::{SECTION, jobs, private_repo};
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const VARIABLE: &str = "VELNOR_REPOSITORY_PRIVATE";
 const GIT_LOCK: &str = "version = 4\n\n[[package]]\nname = \"package-0\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"shared\"\nversion = \"1.0.0\"\nsource = \"git+https://github.com/acme/shared-lib?branch=main#0123456789abcdef\"\n";
@@ -35,7 +36,7 @@ fn verdicts(repo: &RepoView) -> Result<Vec<Option<String>>, Box<dyn std::error::
 #[test]
 fn a_private_lane_decide_reads_the_verdict_step_in_its_own_env() -> TestResult {
     let expected = Some("${{ steps.private_repo.outputs.private }}".to_owned());
-    for found in verdicts(&repo(SECTION, "0.1.112", GIT_LOCK)?)? {
+    for found in verdicts(&repo(HANDOFF_SECTION, "0.1.126", GIT_LOCK)?)? {
         assert_eq!(found, expected);
     }
     Ok(())

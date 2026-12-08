@@ -6,18 +6,18 @@ use serde_json::Value;
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::{SECTION, jobs, private_repo};
+use crate::private_sources::{jobs, private_repo};
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
 const RESTORE_IF: &str = "${{ steps.private_repo.outputs.private == 'true' }}";
-const SAVE_IF: &str = "${{ steps.private_repo.outputs.private == 'true' && steps.release-asset-0.outputs.cache-hit != 'true' && steps.release-assets-fetch.outcome == 'success' }}";
 const CHECK_IF: &str = "${{ github.event_name == 'merge_group' && (steps.release-asset-0.outputs.cache-hit != 'true') }}";
 const TOKEN_IF: &str = "${{ (steps.release-asset-0.outputs.cache-hit != 'true') && ((github.event_name == 'merge_group' && steps.release-assets-check.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))) }}";
 
 fn asset_jobs(helper: &str, git_lock: bool) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
     let mut repo = private_repo(
         &["Cargo.toml", "tools/Cargo.toml"],
-        &format!("{SECTION}{ASSET}"),
+        &format!("{HANDOFF_SECTION}{ASSET}"),
         helper,
     )?;
     if git_lock {
@@ -45,7 +45,7 @@ fn condition(step: &Value) -> &str {
 
 #[test]
 fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
-    for (helper, git_lock) in [("0.1.112", false), ("0.1.112", true), ("0.1.113", false)] {
+    for (helper, git_lock) in [("0.1.126", false), ("0.1.126", true)] {
         let asset_jobs = asset_jobs(helper, git_lock)?;
         assert!(asset_jobs.len() >= 2, "{helper}: {} jobs", asset_jobs.len());
         for job in &asset_jobs {
@@ -57,14 +57,31 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
                 return Err(format!("{helper}: not one privacy step: {job}").into());
             };
             let restore = index(steps, |s| s["id"] == "release-asset-0").ok_or("no restore")?;
-            let save = index(steps, |s| {
-                s["name"] == "Save the verified release asset dataset.tar.zst"
-            })
-            .ok_or("no save")?;
+            let saves: Vec<usize> = (0..steps.len())
+                .filter(|at| {
+                    steps[*at]["name"]
+                        .as_str()
+                        .is_some_and(|name| name.starts_with("Save the verified release asset "))
+                })
+                .collect();
+            assert!(!saves.is_empty(), "{helper}: no release asset saves in {job}");
+            for save in saves {
+                let recheck = save.checked_sub(1).ok_or("no recheck before save")?;
+                let recheck_id = steps[recheck]["id"].as_str().ok_or("recheck id missing")?;
+                assert_eq!(steps[recheck]["run"], "velnor-ci cache private-recheck");
+                assert_eq!(steps[recheck]["env"]["VELNOR_API_URL"], "${{ github.api_url }}");
+                assert!(steps[recheck]["env"]["GITHUB_TOKEN"].is_null());
+                assert!(condition(&steps[save]).contains(&format!(
+                    "steps.{recheck_id}.outputs.private == 'true'"
+                )));
+                assert!(condition(&steps[save])
+                    .contains("steps.private_repo.outputs.private == 'true'"));
+                assert!(condition(&steps[save]).contains("outputs.cache-hit != 'true'"));
+                assert!(condition(&steps[save]).contains("steps.release-assets-fetch.outcome == 'success'"));
+            }
             let token = index(steps, |s| s["id"] == "release-assets-token").ok_or("no token")?;
             assert!(privacy < restore, "{helper}: {job}");
             assert_eq!(condition(&steps[restore]), RESTORE_IF, "{helper}");
-            assert_eq!(condition(&steps[save]), SAVE_IF, "{helper}");
             let check = index(steps, |s| s["id"] == "release-assets-check").ok_or("no check")?;
             assert_eq!(condition(&steps[check]), CHECK_IF, "{helper}");
             assert_eq!(condition(&steps[token]), TOKEN_IF, "{helper}");
