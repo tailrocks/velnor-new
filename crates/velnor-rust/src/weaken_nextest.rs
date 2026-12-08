@@ -104,9 +104,14 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
     let checked: Vec<&str> = reached.iter().map(|seen| seen.name).collect();
     for name in checked {
         let chain = chain(parsed, name);
+        let retry_source = chain.iter().copied().find(|profile| {
+            section(parsed, profile).is_some_and(|(_, value)| value.get("retries").is_some())
+        });
         let context = (
             name.to_owned(),
-            flaky_result(parsed, name).map(ToString::to_string),
+            (retry_source.is_none_or(|source| source == name))
+                .then(|| flaky_result(parsed, name).map(ToString::to_string))
+                .flatten(),
         );
         for key in SCALARS {
             let setter = chain.iter().copied().find(|name| {
@@ -141,26 +146,17 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                     }
                 }
                 for key in SCALARS.iter().filter(|key| entry.get(*key).is_some()) {
-                    let safe = match *key {
-                        "retries" => entry.get(*key).is_some_and(|value| !retries_tests(value)),
-                        "slow-timeout" => entry
-                            .get(*key)
-                            .is_some_and(|value| !passes_on_timeout(value)),
-                        _ => false,
-                    };
-                    if safe {
-                        covered.push((
-                            entry
-                                .get("filter")
-                                .cloned()
-                                .unwrap_or(Value::Boolean(false)),
-                            entry
-                                .get("platform")
-                                .cloned()
-                                .unwrap_or(Value::Boolean(false)),
-                            key,
-                        ));
-                    }
+                    covered.push((
+                        entry
+                            .get("filter")
+                            .cloned()
+                            .unwrap_or(Value::Boolean(false)),
+                        entry
+                            .get("platform")
+                            .cloned()
+                            .unwrap_or(Value::Boolean(false)),
+                        key,
+                    ));
                 }
             }
         }
@@ -223,8 +219,8 @@ fn retry_effect(flaky_result: Option<&str>, subject: &str) -> String {
 }
 
 fn retry_context(reach: &Reach<'_>, selected: &str, flaky_result: Option<&str>) -> String {
-    let flaky_result = flaky_result
-        .map_or_else(String::new, |result| format!(" flaky-result = {result}"));
+    let flaky_result =
+        flaky_result.map_or_else(String::new, |result| format!(" flaky-result = {result}"));
     if selected == reach.name {
         flaky_result
     } else {

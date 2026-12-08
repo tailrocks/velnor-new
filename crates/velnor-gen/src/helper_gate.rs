@@ -122,7 +122,11 @@ fn nextest_weakening_needs_helper(facts: &RepoFacts) -> bool {
         let checked_profile = ["default", "ci"]
             .iter()
             .any(|profile| checked_profile_setting(setting, profile));
-        !checked_profile || setting.contains(".overrides default-filter =")
+        !checked_profile
+            || setting.contains(".overrides default-filter =")
+            || ["default", "ci"]
+                .iter()
+                .any(|profile| setting.contains(&format!("inherited by profile.{profile}")))
     })
 }
 
