@@ -26,7 +26,7 @@ RAW_END = {"<!--": "-->", "<?": "?>", "<![cdata[": "]]>"}
 QUOTE_PREFIX = re.compile(r"(?: {0,3}>[ \t]?)*")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
 THEMATIC_BREAK = re.compile(r"[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
-EQ_UNDERLINE = re.compile(r"[ \t]*=+[ \t]*$")
+EQ_UNDERLINE = re.compile(r" {0,3}=+[ \t]*$")
 LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)[ \t]*(?:\[[ xX]\][ \t]+)?")
 LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")
 LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
@@ -213,6 +213,12 @@ def doc_line(body, state, block=False):
         return False
     if not text.strip():
         state["prose"] = None
+        if state["list"] is not None and depth != state["list"][0]:
+            state["list"] = None
+        return False
+    if THEMATIC_BREAK.match(text):
+        state["list"] = None
+        state["prose"] = None
         return False
     item = LIST_ITEM.match(text)
     opener = text[item.end() :] if item else text
@@ -295,7 +301,7 @@ def doc_findings(src):
             if LINE_DOC.match(src, i):
                 start = src.rfind("\n", 0, i) + 1
                 kind = "inner" if src.startswith("//!", i) else "outer"
-                if start != doc_end + 1 or line_doc_kind != kind:
+                if start != doc_end + 1 or line_doc_kind != kind or src[doc_end + 1 : i].strip():
                     doc_state = new_doc_state()
                 doc_end = end
                 line_doc_kind = kind
