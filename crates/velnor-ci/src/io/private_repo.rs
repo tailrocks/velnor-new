@@ -67,7 +67,9 @@ fn not_anonymously_visible() -> Result<bool, CiError> {
         .ok_or_else(|| CiError::new(format!("{REPOSITORY_VARIABLE} is not owner/name")))?;
     let api = variable(API_VARIABLE)?;
     if !super::http::trusted_api(&api) {
-        return Err(CiError::new(format!("set {API_VARIABLE} to github.api_url")));
+        return Err(CiError::new(format!(
+            "set {API_VARIABLE} to github.api_url"
+        )));
     }
     let target = velnor_model::GitRepository {
         owner: owner.to_owned(),

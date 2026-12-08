@@ -3,8 +3,8 @@
 
 use velnor_model::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
-    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
-    PRIVATE_CACHE_RECHECK_HELPER, PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup,
+    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_CACHE_RECHECK_HELPER,
+    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup,
     RELEASE_CONFIG_PATH, RUNNER_X64, RepoFacts, RepoView, RunnerLabel, TestLane,
     WORKFLOWS_CONFIG_PATH,
 };
