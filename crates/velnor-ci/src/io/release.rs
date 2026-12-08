@@ -6,6 +6,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path};
 
+use super::cargo_discovery::discovery;
 use super::http::{DEFAULT_TIMEOUT, HttpGitHub};
 use super::registry::CratesIo;
 use super::release_recovery::{expected, recovery_token};
@@ -16,9 +17,8 @@ use crate::error::CiError;
 use crate::github::Repo;
 use crate::publish::{Request, SUMS, publish};
 use crate::release::{
-    CargoPathEntry, PlainName, check_branch_prefixes, check_cargo_discovery, check_config,
-    check_manifests, check_tag_patterns, publishes_to_crates_io, recorded_in_groups, tag_lines,
-    version_groups,
+    PlainName, check_branch_prefixes, check_cargo_discovery, check_config, check_manifests,
+    check_tag_patterns, publishes_to_crates_io, recorded_in_groups, tag_lines, version_groups,
 };
 use crate::release_commit::tagged_commits;
 use crate::release_family::{family_tag, lines, require_pushed, tag_of, version_of};
@@ -236,56 +236,6 @@ pub(super) fn root_of(top: &Path, file: &Path) -> String {
         .map_or_else(|| ".".to_owned(), |parent| parent.display().to_string())
 }
 
-const CONFIG_ENTRIES: &[(&str, bool)] = &[
-    (".cargo", false),
-    (".cargo/config", true),
-    (".cargo/config.toml", true),
-];
-
-fn discovery(top: &Path, file: &Path) -> Result<Vec<CargoPathEntry>, CiError> {
-    let relative = file.strip_prefix(top).unwrap_or(file);
-    let root = relative.parent().unwrap_or_else(|| Path::new(""));
-    if root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
-        return Err(CiError::new(format!(
-            "{} is not inside the checkout",
-            file.display()
-        )));
-    }
-    let mut entries = Vec::new();
-    for directory in root.ancestors() {
-        let here = top.join(directory);
-        if !directory.as_os_str().is_empty() {
-            entries.extend(entry(directory, &here, false)?);
-        }
-        for &(name, with_text) in CONFIG_ENTRIES {
-            entries.extend(entry(&directory.join(name), &here.join(name), with_text)?);
-        }
-    }
-    Ok(entries)
-}
-
-fn entry(shown: &Path, real: &Path, with_text: bool) -> Result<Option<CargoPathEntry>, CiError> {
-    let fail = |e: std::io::Error| CiError::new(format!("cannot inspect {}: {e}", shown.display()));
-    let meta = match fs::symlink_metadata(real) {
-        Ok(meta) => meta,
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(None);
-        }
-        Err(error) => return Err(fail(error)),
-    };
-    let symlink = meta.file_type().is_symlink();
-    let text = if with_text && meta.is_file() {
-        Some(fs::read_to_string(real).map_err(fail)?)
-    } else {
-        None
-    };
-    Ok((symlink || text.is_some()).then(|| CargoPathEntry {
-        path: shown.display().to_string(),
-        symlink,
-        text,
-    }))
-}
-
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
@@ -345,8 +295,10 @@ pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiErr
         .command
         .split_first()
         .ok_or_else(|| CiError::new("name a command to run"))?;
-    let status = std::process::Command::new(program)
-        .args(rest)
+    let mut command = std::process::Command::new(program);
+    command.args(rest);
+    crate::cargo_run::leave_cargo_run(&mut command);
+    let status = command
         .status()
         .map_err(|error| CiError::new(format!("cannot run {program}: {error}")))?;
     if status.success() {

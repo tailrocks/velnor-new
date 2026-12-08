@@ -37,11 +37,10 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
             filled_private,
             listed,
             anonymous,
+            rust_toolchain,
             ..
-        } => RenderedStep {
-            condition: (!filled.is_empty() && !anonymous)
-                .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
-            ..fetch_step::selected(
+        } => {
+            let mut rendered = fetch_step::selected(
                 manifests,
                 *listed,
                 if *anonymous {
@@ -49,8 +48,19 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
                 } else {
                     fetch_step::Auth::Token(TOKEN_STEP)
                 },
-            )
-        },
+            );
+            if let Some(toolchain) = rust_toolchain {
+                rendered.env.push((
+                    "RUSTUP_TOOLCHAIN".to_owned(),
+                    Value::Text(toolchain.clone()),
+                ));
+            }
+            RenderedStep {
+                condition: (!filled.is_empty() && !anonymous)
+                    .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
+                ..rendered
+            }
+        }
         StepKind::Handoff(HandoffStep::Keygen) => crate::private_handoff::keygen(),
         StepKind::Handoff(HandoffStep::Key) => crate::private_handoff::key(),
         StepKind::Handoff(HandoffStep::Open {
@@ -158,6 +168,17 @@ pub(crate) fn release_phase(sources: &PrivateSources, manifest: &str) -> [Render
 
 pub(crate) fn anonymous_fetch(manifest: &str) -> RenderedStep {
     fetch_step::one(manifest, fetch_step::Auth::Anonymous)
+}
+
+pub(crate) fn install_rust_toolchain(toolchain: &str) -> RenderedStep {
+    RenderedStep {
+        name: "Install the Rust toolchain for anonymous fetch".to_owned(),
+        run: Some(format!(
+            "rustup toolchain install {} --profile minimal --no-self-update",
+            shell_word(toolchain)
+        )),
+        ..RenderedStep::default()
+    }
 }
 
 pub(crate) fn queued_phase(sources: &PrivateSources, manifest: &str) -> [RenderedStep; 3] {
@@ -278,6 +299,7 @@ pub(crate) fn token_fetches(
         filled_private,
         listed,
         anonymous: false,
+        rust_toolchain: None,
     });
     std::iter::once(main)
         .chain(filled_fetch(filled, filled_private, listed))

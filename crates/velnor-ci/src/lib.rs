@@ -11,6 +11,7 @@ pub mod cache;
 pub mod cache_prune;
 pub mod cargo_artifacts;
 pub mod cargo_package;
+mod cargo_run;
 pub mod cli;
 mod cli_args;
 mod cli_cache;

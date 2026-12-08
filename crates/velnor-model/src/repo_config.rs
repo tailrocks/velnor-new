@@ -9,6 +9,7 @@ use crate::hosted::HostedRunners;
 use crate::ids::{PackageName, PathGlob, RepoPath, RootSlug, RunnerLabel, TargetName};
 use crate::lint::LintJob;
 use crate::mbx::MbxMode;
+use crate::os::Os;
 use crate::policy_table::PolicyTable;
 pub use crate::public_sources::{GitRepository, PublicSources};
 use crate::shape::Shape;
@@ -24,6 +25,7 @@ use crate::trusted::TrustedRunners;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustCiConfig {
     pub runner: RunnerLabel,
+    pub os: Option<Os>,
     pub fork_runner: RunnerLabel,
     pub cleanup_runner: Option<RunnerLabel>,
     /// Labels declared `hosted = true`; every other runner is self-hosted and fenced.
@@ -342,7 +344,9 @@ pub struct CratesMirror {
 }
 
 pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
-pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 125);
+pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
+// helper-gate: first in tools-v0.1.111 via 6f9fabf5e1
+pub const SHARED_RUNS_HELPER: (u64, u64, u64) = (0, 1, 111);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateSources {

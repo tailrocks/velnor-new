@@ -68,7 +68,10 @@ pub fn check_proposal(
         [only]
             if only.path == path
                 && only.kind != ChangeKind::Deleted
-                && tree.get(&path) == Some(EntryKind::File) =>
+                && matches!(
+                    tree.get(&path),
+                    Some(EntryKind::File | EntryKind::Executable)
+                ) =>
         {
             Ok(())
         }

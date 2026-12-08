@@ -20,6 +20,7 @@ mod mbx;
 mod mbx_config;
 mod mise;
 mod mise_binary;
+mod os;
 mod plan;
 mod plan_gate;
 mod policy_table;
@@ -41,6 +42,7 @@ mod steps;
 mod test_group;
 mod test_lane;
 mod token_permission;
+mod tools_store;
 mod trusted;
 mod verdict;
 
@@ -68,9 +70,7 @@ pub use cache_outputs::{
 pub use cargo_build::BuildRecord;
 pub use check_configurations::CheckConfigurations;
 pub use cron::CronExpr;
-pub use handoff::{
-    HandoffStep, PRIVATE_SOURCES_JOB, PRIVATE_SOURCES_JOB_NAME, PrivateProducer, first_duplicate,
-};
+pub use handoff::{HandoffStep, PRIVATE_SOURCES_JOB, PRIVATE_SOURCES_JOB_NAME, PrivateProducer};
 pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{
@@ -89,6 +89,7 @@ pub use mbx_config::{
 };
 pub use mise::MisePlatform;
 pub use mise_binary::{MISE_BINARIES, MISE_VERSION, MiseBinary, UnknownMiseVersion, mise_binary};
+pub use os::Os;
 pub use plan::{
     Access, BUILD_TESTS_STEP, BUILT_OUTPUT, CACHE_KEY_MAX_UNITS, CARRY_VERDICT_STEP, CI_AUTO_LABEL,
     CI_RUN_LABEL, CargoCommand, Concurrency, EMPTY_PACKAGE_MAP, FilterRef, JSON_UNIT_MAX_BYTES,
@@ -108,9 +109,9 @@ pub use repo::{
     PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools,
     PrCi, PrivateHandoff, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView,
     RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata,
-    RustPackage, RustRoot, SetupPhase, SpeedBudget, Target, TargetKind, TestSetup, Timings,
-    ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage, Unread, Weakening,
-    WorkspaceGroup,
+    RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase, SpeedBudget, Target, TargetKind,
+    TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage,
+    Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
@@ -137,6 +138,7 @@ pub use test_lane::{
 pub use token_permission::{
     token_permission_accesses, token_permission_accesses_prose, token_permission_scopes,
 };
+pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{JobCondition, VerdictJob, VerdictSpec};
 

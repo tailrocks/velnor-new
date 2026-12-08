@@ -34,7 +34,7 @@ impl Drop for Staging {
 
 pub(super) fn run(args: &SourcesOpenArgs) -> Result<String, CiError> {
     let temp = super::runner_temp()?;
-    let secret = super::keygen::load_private(&temp)?;
+    let secret = super::keygen::consume_private(&temp)?;
     let entries = args
         .asset
         .iter()

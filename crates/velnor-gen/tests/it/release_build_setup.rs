@@ -147,6 +147,10 @@ fn a_private_source_fetch_runs_offline_before_the_repository_script_runs() -> Te
         CONFIG_PATH,
         format!("full_run = \"off\"\n{HANDOFF_SECTION}").into_bytes(),
     );
+    view.files.insert(
+        LOCK_PATH,
+        LOCK.replace("0.1.81", "0.1.126").into_bytes(),
+    );
     pin_for_keys(&mut view)?;
     let tree = workflow(&view)?;
     let build_job = job(&tree, "build-app-linux-x64")?;

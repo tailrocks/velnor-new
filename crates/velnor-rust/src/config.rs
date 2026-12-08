@@ -36,6 +36,7 @@ struct RawConfig {
     ci: Option<crate::config_ci::RawCi>,
     runner: Option<String>,
     hosted: Option<bool>,
+    os: Option<String>,
     fork_runner: Option<String>,
     trusted_runner: Option<String>,
     cleanup_runner: Option<String>,
@@ -134,7 +135,6 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
             .map_err(invalid)?;
     let test_groups = crate::config_test_groups::parse(raw.test_groups).map_err(invalid)?;
     let test_lanes = crate::config_test_lane::parse(raw.test_lane).map_err(invalid)?;
-    let external_workflows = config_external::parse(raw.external_workflows).map_err(invalid)?;
     let runner = runner(raw.runner.clone(), defaults.runner).map_err(invalid)?;
     let cleanup_runner = crate::config_runner::cleanup(raw.cleanup_runner).map_err(invalid)?;
     let runners = crate::config_trusted::Declared {
@@ -157,7 +157,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
     Ok(RustCiConfig {
         workspace_groups: crate::groups::parse(raw.workspace_groups).map_err(invalid)?,
         policy: crate::config_policy::parse(raw.policy).map_err(invalid)?,
-        external_workflows,
+        external_workflows: config_external::parse(raw.external_workflows).map_err(invalid)?,
         budget: crate::config_budget::parse(bytes).map_err(invalid)?,
         cache_budget_bytes: crate::cache_budget::configured_budget(raw.cache_budget_bytes)
             .map_err(invalid)?,
@@ -200,6 +200,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         non_inputs,
         inputs,
         default_ignores: raw.default_ignores.unwrap_or(defaults.default_ignores),
+        os: crate::config_os::root(raw.os.as_deref(), &runner).map_err(invalid)?,
         runner,
         cleanup_runner,
         fork_runner: runners.fork,
@@ -250,8 +251,8 @@ pub(crate) fn runner(
     crate::config_runner::label("runner", label)
 }
 
-pub(crate) fn excluded(config: &RustCiConfig, manifest: &RepoPath) -> bool {
-    config.exclude.iter().any(|entry| entry.matches(manifest))
+pub(crate) fn excluded(config: &RustCiConfig, path: &RepoPath) -> bool {
+    config.exclude.iter().any(|entry| entry.matches(path))
 }
 
 fn rules(

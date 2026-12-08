@@ -11,7 +11,7 @@ use velnor_rust::CONFIG_PATH;
 use crate::facts::TestResult;
 use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_family_fixture::{generate, tools_like};
-use crate::release_fixture::{APP, Root, TOOLS, release_view};
+use crate::release_fixture::{APP, Root, TOOLS, below_app_mint, release_view};
 use crate::release_unguarded::expected_release;
 use crate::step_refs_shapes::{Keys, Rendered, Shape, sweep_shapes};
 use crate::step_refs_sweep::pinned;
@@ -155,6 +155,7 @@ impl Shape for Release {
                 GenerateError::MachoHelperTooOld(_)
                 | GenerateError::PrivateSourcesHelperTooOld(_),
             ) => Ok(None),
+            Err(error) if below_app_mint(&error) => Ok(None),
             other => Ok(Some((effective, other?))),
         }
     }
@@ -242,7 +243,16 @@ impl Shape for Family {
     }
 
     fn render(&self, patch: u64) -> Result<Option<Rendered>, Box<dyn Error>> {
-        let (text, _) = generate(&format!("0.1.{patch}"), &self.config)?;
+        let (text, _) = match generate(&format!("0.1.{patch}"), &self.config) {
+            Err(error)
+                if error
+                    .downcast_ref::<GenerateError>()
+                    .is_some_and(below_app_mint) =>
+            {
+                return Ok(None);
+            }
+            other => other?,
+        };
         let files = BTreeMap::from([(RepoPath::new(".github/workflows/family.yml")?, text)]);
         Ok(Some((patch, files)))
     }

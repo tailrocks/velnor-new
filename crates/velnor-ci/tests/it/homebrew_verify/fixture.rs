@@ -141,6 +141,36 @@ impl Scene {
         Self::merged_over(name, base, |_| (), edit)
     }
 
+    pub(super) fn merged_with_base_gitlink(
+        name: &str,
+        base: &[(&str, String)],
+        path: &str,
+        edit: impl FnOnce(&Repo),
+    ) -> Self {
+        let repo = Repo::new(name);
+        let files: Vec<(&str, &str)> = base
+            .iter()
+            .map(|(path, text)| (*path, text.as_str()))
+            .collect();
+        repo.write_all(&files);
+        repo.commit();
+        gitlink(&repo, path);
+        identity_git(&repo, &["commit", "--quiet", "--amend", "--no-edit"]);
+        repo.git(&["branch", "-M", "main"]);
+        repo.git(&["checkout", "--quiet", "-b", "topic"]);
+        edit(&repo);
+        repo.commit();
+        repo.git(&["checkout", "--quiet", "main"]);
+        repo.write_unstaged("later.txt", "later\n");
+        repo.git(&["add", "later.txt"]);
+        repo.commit();
+        identity_git(
+            &repo,
+            &["merge", "--quiet", "--no-ff", "--message", "merge", "topic"],
+        );
+        Self { repo }
+    }
+
     pub(super) fn merged_over(
         name: &str,
         base: &[(&str, String)],
@@ -199,6 +229,7 @@ impl Harness {
         let root = fs::canonicalize(&*scratch).unwrap_or_else(|e| unreachable!("{e}"));
         let shim_dir = root.join("shim");
         fs::create_dir_all(&shim_dir).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::create_dir_all(root.join("runner-temp")).unwrap_or_else(|e| unreachable!("{e}"));
         let harness = Self {
             scratch,
             server: start(routes(worlds)),
@@ -230,7 +261,11 @@ impl Harness {
     }
 
     pub(super) fn record(&self) -> PathBuf {
-        self.root().join("record.json")
+        self.runner_temp().join("velnor-homebrew-detect.json")
+    }
+
+    pub(super) fn runner_temp(&self) -> PathBuf {
+        self.root().join("runner-temp")
     }
 
     pub(super) fn output_file(&self) -> PathBuf {
@@ -284,6 +319,7 @@ impl Harness {
             .env("GITHUB_REPOSITORY", &self.repository)
             .env("GITHUB_API_URL", &self.server.api)
             .env("GITHUB_OUTPUT", self.output_file())
+            .env("RUNNER_TEMP", self.runner_temp())
             .env("VELNOR_GH_VERSION", GH_VERSION)
             .env("SHIM_LOG", self.root().join("shim.log"))
             .env("SHIM_ATTESTED_DIGEST", COMMIT)

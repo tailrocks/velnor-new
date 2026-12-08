@@ -17,7 +17,7 @@ use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_rust::{BUDGET_KEYS, KEYS, LOCK_PATH, detect};
 
 use crate::pipeline::{pin_helper, view, workflow};
-use crate::release_fixture::{APP, LOCK, release_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 
 #[path = "release_macho_gates.rs"]
 mod release_macho_gates;
@@ -264,6 +264,13 @@ fn a_written_key_is_refused_one_release_below_its_row() -> Result<(), Box<dyn Er
             "0.1.119",
             "0.1.118",
         ),
+        ("os = \"linux\"\n", "os", "0.1.126", "0.1.125"),
+        (
+            "[[test_lane]]\nroot = \".\"\nall_features = true\nos = \"linux\"\n",
+            "test_lane.os",
+            "0.1.126",
+            "0.1.125",
+        ),
     ] {
         let refused = refusal(config, below)?;
         assert!(
@@ -327,7 +334,7 @@ fn pr_only_checks_key_gate_and_generator_agree_at_0_1_81() -> Result<(), Box<dyn
     );
     release
         .files
-        .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.82").into_bytes());
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
     let accepted = expected_files(&release);
     assert!(accepted.is_ok(), "{:?}", accepted.as_ref().err());
     Ok(())
