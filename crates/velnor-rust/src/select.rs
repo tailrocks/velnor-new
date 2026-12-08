@@ -16,6 +16,7 @@ use velnor_model::{
 };
 
 mod api;
+mod patches;
 mod walk_impl;
 pub use api::{select, unknown_paths, unread_packages};
 
@@ -224,14 +225,7 @@ impl<'a> Graph<'a> {
             &SelectionReason::UnresolvedInclude,
             walk,
         );
-        if !self
-            .config
-            .non_inputs
-            .iter()
-            .any(|glob| rule_matches(glob, path))
-        {
-            self.place_patch(path, walk);
-        }
+        let patch_placed = self.place_patch(path, walk);
         if self.place_lock(path, walk) {
             return;
         }
@@ -290,20 +284,10 @@ impl<'a> Graph<'a> {
                 self.seed_where(&|name, _| names.contains(&name), &input, walk);
             }
             Class::Global(trigger) => walk.trigger(&trigger),
-            Class::Unknown if !locked.is_empty() => {}
+            Class::Unknown if !locked.is_empty() || patch_placed => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
                 walk.trigger(&AllTrigger::UnknownPath(path.clone()));
-            }
-        }
-    }
-
-    fn place_patch(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
-        for (manifest, node) in &self.nodes {
-            if self.patch_dependents.contains_key(manifest)
-                && contains(node.directory.as_ref(), path)
-            {
-                walk.seed(manifest, SelectionReason::Changed(path.clone()));
             }
         }
     }
@@ -383,11 +367,4 @@ impl<'a> Graph<'a> {
         }
     }
 
-    fn shelters(&self, path: &RepoPath, root: Option<usize>) -> bool {
-        root.is_some_and(|root| self.roots[root].manifest.parent().is_some())
-            || self
-                .nodes
-                .values()
-                .any(|node| node.directory.is_some() && contains(node.directory.as_ref(), path))
-    }
 }
