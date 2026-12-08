@@ -60,7 +60,7 @@ pub(crate) fn rendered_job(
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
-    let raw = job_steps(
+    let mut raw = job_steps(
         job,
         plan,
         restores,
@@ -68,6 +68,18 @@ pub(crate) fn rendered_job(
         &tests,
         (lane, mise_version, &plan.routing),
     );
+    if let Some(condition) = raw
+        .iter()
+        .find(|step| step.name == "velnor-ci inputs audit --root .")
+        .and_then(|step| step.condition.clone())
+    {
+        for step in raw.iter_mut().filter(|step| {
+            step.name == "Download lint-job reads"
+                || step.name == "Require lint-job reads artifact id"
+        }) {
+            step.condition = Some(condition.clone());
+        }
+    }
     let mut steps = crate::helper_integrity::secure_steps(
         job,
         crate::private_handoff::ci::with_producer(job, plan, budgets, raw),

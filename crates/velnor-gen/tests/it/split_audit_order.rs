@@ -224,8 +224,23 @@ fn archive_build_waits_for_the_lint_reads_producer() -> TestResult {
     )?;
     crate::pipeline::pin_helper(&mut view, "0.1.126")?;
     let jobs = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
+    let archive_build = jobs["jobs"]
+        .as_object()
+        .and_then(|jobs| {
+            jobs.iter().find(|(_, job)| {
+                job["steps"].as_array().is_some_and(|steps| {
+                    steps.iter().any(|step| {
+                        step["run"]
+                            .as_str()
+                            .is_some_and(|run| run.contains("nextest archive"))
+                    })
+                })
+            })
+        })
+        .map(|(_, job)| job)
+        .ok_or("no archive build job")?;
     assert_eq!(
-        jobs["jobs"]["rust-test-root"]["needs"],
+        archive_build["needs"],
         serde_json::json!(["rust-plan", "rust-lint-root"])
     );
     Ok(())
