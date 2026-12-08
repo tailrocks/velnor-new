@@ -36,13 +36,19 @@ fn nested_listed_compile_input_removed_after_restore_is_reported() -> ResultTest
         String::from_utf8_lossy(&saved.stdout),
         String::from_utf8_lossy(&saved.stderr)
     );
-    assert!(error.contains("absent"), "{error}");
+    assert!(
+        error.contains(&format!(
+            "cannot reuse input scopes: input {NESTED_ROOT}/listed-input.txt changed after detection"
+        )),
+        "{error}"
+    );
     let metrics = nested_report(&repo)?;
     assert!(
-        metrics
-            .verification_errors
-            .iter()
-            .any(|line| line.contains("witness is missing or changed")),
+        metrics.verification_errors.iter().any(|line| {
+            line.contains(&format!(
+                "{NESTED_ROOT}: restored input witness is missing or changed during Cargo"
+            ))
+        }),
         "{metrics:?}"
     );
     Ok(())
