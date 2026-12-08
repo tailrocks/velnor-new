@@ -79,6 +79,7 @@ struct Graph<'a> {
     nodes: BTreeMap<&'a RepoPath, Node<'a>>,
     dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
     patch_dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
+    unowned_patches: BTreeSet<&'a RepoPath>,
     unread: BTreeSet<&'a RepoPath>,
 }
 
@@ -103,6 +104,7 @@ impl<'a> Graph<'a> {
             nodes: BTreeMap::new(),
             dependents: BTreeMap::new(),
             patch_dependents: BTreeMap::new(),
+            unowned_patches: facts.unowned.keys().copied().collect(),
             unread: BTreeSet::new(),
         };
         for (index, root) in roots.iter().enumerate() {
@@ -285,7 +287,20 @@ impl<'a> Graph<'a> {
             }
             Class::Global(trigger) => walk.trigger(&trigger),
             Class::Unknown if !locked.is_empty() => {}
-            Class::Unknown if patch_target && root.is_none() => {}
+            Class::Unknown
+                if patch_target
+                    && root.is_none()
+                    && self.patch_dependents.iter().any(|(manifest, dependents)| {
+                        self.unowned_patches.contains(manifest)
+                            && self.nodes.get(manifest).is_some_and(|node| {
+                                contains(node.directory.as_ref(), path)
+                            })
+                            && dependents.iter().any(|dependent| {
+                                self.nodes
+                                    .get(dependent)
+                                    .is_some_and(|node| node.root == root)
+                            })
+                    }) => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
                 walk.trigger(&AllTrigger::UnknownPath(path.clone()));

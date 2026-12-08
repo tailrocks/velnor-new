@@ -407,6 +407,6 @@ fn patch_placement_preserves_another_roots_configured_check_trigger() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         selected(&output),
-        "Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\n"
+        "Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/vendor/patched/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\n"
     );
 }
