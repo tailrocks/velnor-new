@@ -27,7 +27,6 @@ impl<'a> Graph<'a> {
         {
             walk.unknown.insert(path);
             walk.trigger(&AllTrigger::UnknownPath(path.clone()));
-            return;
         }
         let text = path.as_str();
         let locked: Vec<&InputOwner> = text
