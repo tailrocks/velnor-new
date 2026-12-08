@@ -50,8 +50,8 @@ fn inherited_nextest_weakenings_require_the_first_helper_that_reports_them()
         refused.contains("NextestWeakeningHelperTooOld"),
         "{refused}"
     );
-    assert!(nextest_refusal(config, "0.1.126")?.is_empty());
-    assert!(nextest_refusal("[profile.ci]\nretries = 2\n", "0.1.125")?.is_empty());
+    assert_eq!(nextest_refusal(config, "0.1.126")?, "");
+    assert_eq!(nextest_refusal("[profile.ci]\nretries = 2\n", "0.1.125")?, "");
     Ok(())
 }
 
@@ -68,7 +68,7 @@ fn dotted_custom_profiles_keep_the_inherited_nextest_helper_floor()
             refused.contains("NextestWeakeningHelperTooOld"),
             "{config}: {refused}"
         );
-        assert!(nextest_refusal(config, "0.1.126")?.is_empty());
+        assert_eq!(nextest_refusal(config, "0.1.126")?, "");
     }
     Ok(())
 }
@@ -82,7 +82,7 @@ fn platform_default_filter_overrides_need_the_new_helper_floor()
         refused.contains("NextestWeakeningHelperTooOld"),
         "{refused}"
     );
-    assert!(nextest_refusal(config, "0.1.126")?.is_empty());
+    assert_eq!(nextest_refusal(config, "0.1.126")?, "");
     Ok(())
 }
 
