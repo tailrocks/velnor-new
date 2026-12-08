@@ -71,6 +71,79 @@ fn is_test_run(job: &Job, step: &Step) -> bool {
     }
 }
 
+struct Recorded {
+    compiled: Vec<Compiled>,
+    audits: Vec<Audited>,
+    checks: Vec<String>,
+    replanned: bool,
+}
+
+fn record_before_save(
+    gate: &mut SaveGate,
+    job: &Job,
+    first: usize,
+    legacy: bool,
+    restores: bool,
+    tests: &Tests,
+    modes: &Modes,
+) -> Recorded {
+    let saved_here = job.steps[first].gate.as_ref();
+    let (mut compiled, mut audits) = (Vec::<Compiled>::new(), Vec::new());
+    let mut checks = Vec::<String>::new();
+    let mut replanned = false;
+    for (index, step) in job.steps.iter().enumerate().take(first) {
+        let setup = Setup::of(restores, replanned);
+        replanned |= step.kind == StepKind::Helper(HelperCommand::PlanFull);
+        if !legacy && is_test_run(job, step) {
+            let test = tests.id(step.reads.as_ref().map(|plan| &plan.slug));
+            compiled.push(Compiled {
+                built: Built::Recorded(test),
+                gate: step.gate.clone(),
+                setup,
+            });
+        } else if is_build(step) {
+            let id = format!("{BUILD_ID}_{}", compiled.len() + 1);
+            gate.ids[index] = Some(id.clone());
+            compiled.push(Compiled {
+                built: Built::Step(id),
+                gate: step.gate.clone(),
+                setup,
+            });
+        } else if is_compile_check(step) && (!legacy || !compiled.is_empty()) {
+            let id = format!("{COMPILE_ID}_{}", checks.len() + 1);
+            gate.ids[index] = Some(id.clone());
+            checks.push(id);
+        } else if is_audit(step) {
+            let id = format!("{AUDIT_ID}_{}", audits.len() + 1);
+            gate.ids[index] = Some(id.clone());
+            if !compiled.is_empty() {
+                let before = audit_runs(&compiled, saved_here, modes);
+                let condition = format!("${{{{ {} }}}}", before.join(" && "));
+                gate.audit_runs[index] = Some(condition.clone());
+                if index > 0
+                    && matches!(
+                        job.steps[index - 1].kind,
+                        StepKind::DownloadInputsReads { .. }
+                    )
+                {
+                    gate.audit_runs[index - 1] = Some(condition);
+                }
+            }
+            audits.push(Audited {
+                id,
+                when: step.when,
+                setup,
+            });
+        }
+    }
+    Recorded {
+        compiled,
+        audits,
+        checks,
+        replanned,
+    }
+}
+
 impl SaveGate {
     pub(crate) fn of(job: &Job) -> Self {
         let mut gate = Self {
@@ -97,69 +170,32 @@ impl SaveGate {
                 .filter_map(|step| step.gate.as_ref())
                 .filter(|gate| Some(*gate) != saved_here),
         );
-        let (mut compiled, mut audits) = (Vec::<Compiled>::new(), Vec::new());
-        let mut checks = Vec::<String>::new();
-        let mut replanned = false;
-        for (index, step) in job.steps.iter().enumerate().take(first) {
-            let setup = Setup::of(restores, replanned);
-            replanned |= step.kind == StepKind::Helper(HelperCommand::PlanFull);
-            if !legacy && is_test_run(job, step) {
-                let test = tests.id(step.reads.as_ref().map(|plan| &plan.slug));
-                compiled.push(Compiled {
-                    built: Built::Recorded(test),
-                    gate: step.gate.clone(),
-                    setup,
-                });
-            } else if is_build(step) {
-                let id = format!("{BUILD_ID}_{}", compiled.len() + 1);
-                gate.ids[index] = Some(id.clone());
-                compiled.push(Compiled {
-                    built: Built::Step(id),
-                    gate: step.gate.clone(),
-                    setup,
-                });
-            } else if is_compile_check(step) && (!legacy || !compiled.is_empty()) {
-                let id = format!("{COMPILE_ID}_{}", checks.len() + 1);
-                gate.ids[index] = Some(id.clone());
-                checks.push(id);
-            } else if is_audit(step) {
-                let id = format!("{AUDIT_ID}_{}", audits.len() + 1);
-                gate.ids[index] = Some(id.clone());
-                if !compiled.is_empty() {
-                    let before = audit_runs(&compiled, saved_here, &modes);
-                    gate.audit_runs[index] = Some(format!("${{{{ {} }}}}", before.join(" && ")));
-                }
-                audits.push(Audited {
-                    id,
-                    when: step.when,
-                    setup,
-                });
-            }
-        }
+        let recorded = record_before_save(&mut gate, job, first, legacy, restores, &tests, &modes);
         let mut terms = Vec::new();
-        if compiled.is_empty() {
+        if recorded.compiled.is_empty() {
             let ids = std::mem::take(&mut gate.ids);
             gate.ids = ids
                 .into_iter()
-                .map(|id| id.filter(|id| checks.contains(id)))
+                .map(|id| id.filter(|id| recorded.checks.contains(id)))
                 .collect();
             gate.audit_runs.fill(None);
-            if !checks.is_empty() {
+            if !recorded.checks.is_empty() {
                 terms.push("success()".to_owned());
             }
         } else {
-            terms = builds_finished(&compiled, saved_here, &modes);
+            terms = builds_finished(&recorded.compiled, saved_here, &modes);
             gate.modes = modes;
-            terms.extend(audits.iter().map(audit_passed));
+            terms.extend(recorded.audits.iter().map(audit_passed));
         }
         if !terms.is_empty() {
             terms.extend(
-                checks
+                recorded
+                    .checks
                     .iter()
                     .map(|id| format!("steps.{id}.outcome != 'failure'")),
             );
-            let setup = Setup::of(restores, replanned);
-            if checks.is_empty() || setup == Setup::Before {
+            let setup = Setup::of(restores, recorded.replanned);
+            if recorded.checks.is_empty() || setup == Setup::Before {
                 gate.required = terms;
             } else {
                 gate.required = vec![format!("steps.{SAVEABLE_ID}.outcome == 'success'")];
