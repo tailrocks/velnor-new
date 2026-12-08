@@ -65,6 +65,95 @@ fn a_verified_release_renders_the_documented_formula_and_a_rerun_changes_nothing
 }
 
 #[test]
+fn rendered_formula_checksums_match_the_sha256sums_rows() {
+    let world = World::taskrock();
+    let report = world
+        .run(
+            UpdateMode::Dispatch("v0.4.1"),
+            &Existing::Absent,
+            &world.source(),
+            &FakeVerifier::default(),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let text = updated(&report).unwrap_or_default();
+    let sums = String::from_utf8_lossy(&world.bodies[&world::SUMS_ID]);
+    for target in RENDER_ORDER {
+        let name = world.name_of(target);
+        let suffix = format!("  {name}");
+        let row = sums
+            .lines()
+            .find(|line| line.ends_with(suffix.as_str()))
+            .unwrap_or_else(|| unreachable!("missing fixture sums row: {name}"));
+        let Some((sha256, _)) = row.split_once("  ") else {
+            unreachable!("invalid fixture sums row: {row}");
+        };
+        assert_formula_platform_block(text, &world, target, sha256);
+    }
+}
+
+#[test]
+fn updater_refuses_sha256sums_rows_swapped_between_platforms() {
+    let mut world = World::taskrock();
+    let sums = String::from_utf8_lossy(&world.bodies[&world::SUMS_ID]).into_owned();
+    let arm = world.name_of(velnor_release::ReleaseTarget::MacosArm64);
+    let intel = world.name_of(velnor_release::ReleaseTarget::MacosX64);
+    let arm_suffix = format!("  {arm}");
+    let intel_suffix = format!("  {intel}");
+    let arm_row = sums
+        .lines()
+        .find(|line| line.ends_with(arm_suffix.as_str()))
+        .unwrap_or_else(|| unreachable!("missing fixture sums row: {arm}"));
+    let intel_row = sums
+        .lines()
+        .find(|line| line.ends_with(intel_suffix.as_str()))
+        .unwrap_or_else(|| unreachable!("missing fixture sums row: {intel}"));
+    let Some((arm_sha256, _)) = arm_row.split_once("  ") else {
+        unreachable!("invalid fixture sums row: {arm_row}");
+    };
+    let Some((intel_sha256, _)) = intel_row.split_once("  ") else {
+        unreachable!("invalid fixture sums row: {intel_row}");
+    };
+    let swapped_arm_row = format!("{intel_sha256}  {arm}");
+    let swapped_intel_row = format!("{arm_sha256}  {intel}");
+    let swapped = sums
+        .replace(arm_row, swapped_arm_row.as_str())
+        .replace(intel_row, swapped_intel_row.as_str());
+    world.bodies.insert(world::SUMS_ID, swapped.into_bytes());
+    let actual_arm =
+        world::sha256_hex(&world.bodies[&world.id_of(velnor_release::ReleaseTarget::MacosArm64)]);
+    let source = world.source();
+    let result = world.run(
+        UpdateMode::Dispatch("v0.4.1"),
+        &Existing::Absent,
+        &source,
+        &FakeVerifier::default(),
+    );
+
+    let Err(error) = result else {
+        panic!("updater accepted swapped SHA256SUMS rows");
+    };
+    assert_eq!(
+        error.to_string(),
+        format!("archive {arm}: digest {actual_arm} differs from SHA256SUMS {intel_sha256}")
+    );
+}
+
+fn assert_formula_platform_block(
+    text: &str,
+    world: &World,
+    target: velnor_release::ReleaseTarget,
+    sha256: &str,
+) {
+    let name = world.name_of(target);
+    let url = format!(
+        "https://github.com/{}/releases/download/{}/{}",
+        world.formula.source, world.tag, name
+    );
+    let block = format!("      url \"{url}\"\n      sha256 \"{sha256}\"\n    end");
+    assert!(text.contains(&block), "expected platform block for {name}");
+}
+
+#[test]
 fn every_archive_is_attested_in_render_order_against_the_one_resolved_commit() {
     let world = World::taskrock();
     let (source, verifier) = (world.source(), FakeVerifier::default());

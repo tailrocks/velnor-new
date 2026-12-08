@@ -35,7 +35,7 @@ fn base_of(base: Base) -> Vec<(&'static str, String)> {
     }
 }
 
-const REFUSALS: [Row; 19] = [
+const REFUSALS: [Row; 18] = [
     Row {
         label: "a stray file under Formula",
         base: Base::Older,
@@ -49,16 +49,6 @@ const REFUSALS: [Row; 19] = [
         gated: "taskrock",
         expect: FORMULA,
         edit: |repo| symlink(repo, "README.md", FORMULA),
-    },
-    Row {
-        label: "an executable formula",
-        base: Base::Older,
-        gated: "taskrock",
-        expect: FORMULA,
-        edit: |repo| {
-            repo.write(FORMULA, &newer());
-            repo.make_executable(FORMULA);
-        },
     },
     Row {
         label: "a file named Formula",

@@ -240,7 +240,7 @@ pub enum SourcesCommand {
     )]
     Keygen(SourcesKeygenArgs),
     #[command(
-        about = "Run in the private-sources job after the Sources restore: make $RUNNER_TEMP/velnor-sources/<job-key> (refused when it exists or is a link) and copy into it the registry/index, registry/cache, registry/src and git/db trees of $CARGO_HOME, regular files and directories only (a link fails), so the job's own token fetch runs into it with CARGO_HOME set to it"
+        about = "Run in the private-sources job: make $RUNNER_TEMP/velnor-sources/<job-key> (refused when it exists or is a link) and copy into it the registry/index, registry/cache, registry/src and git/db trees of $CARGO_HOME, regular files and directories only (a link fails), unless --empty creates the stage without copying restored trees, so the job's own token fetch runs into it with CARGO_HOME set to it"
     )]
     Stage(SourcesStageArgs),
     #[command(

@@ -55,6 +55,27 @@ pub const MISE_BINARIES: &[MiseBinary] = &[
             ),
         ],
     },
+    MiseBinary {
+        version: "2026.12.5",
+        sha256: [
+            (
+                "Linux-ARM64",
+                "6a229559d0f862ab0d336bea6878fe969b4833c3ee334506fb1c9b20c65365c6",
+            ),
+            (
+                "Linux-X64",
+                "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624",
+            ),
+            (
+                "macOS-ARM64",
+                "77e95271456565d59bd4139a1f8a685ff6edce658e65255c96c2c5d17db4ca03",
+            ),
+            (
+                "macOS-X64",
+                "582f71aeba34add163cb8be19e62bc5400ce9cf41ce4b12bee6fec106ebba4e2",
+            ),
+        ],
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -33,7 +33,13 @@ pub(super) fn run(args: &SourcesStageArgs) -> Result<String, CiError> {
     let copied = fs::DirBuilder::new()
         .mode(0o700)
         .create(&partial)
-        .and_then(|()| copy_trees(&cargo, &partial))
+        .and_then(|()| {
+            if args.empty {
+                Ok(())
+            } else {
+                copy_trees(&cargo, &partial)
+            }
+        })
         .and_then(|()| fs::rename(&partial, &stage));
     if let Err(e) = copied {
         drop(fs::remove_dir_all(&partial));
