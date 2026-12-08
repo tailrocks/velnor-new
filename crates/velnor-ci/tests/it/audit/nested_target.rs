@@ -157,6 +157,7 @@ fn a_declared_command_line_target_cannot_hide_cross_target_output() {
     );
 }
 
+mod custom_targets;
 mod target_triples;
 
 #[test]

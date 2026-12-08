@@ -81,7 +81,12 @@ fn protected_target_triples(
             targets.insert(super::unit_platforms::host_triple(root)?);
         }
     }
-    Ok(targets.into_iter().collect())
+    Ok(targets
+        .iter()
+        .map(|target| target_directory_name(target))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect())
 }
 
 fn rustc_roots<'a>(
@@ -96,6 +101,14 @@ fn rustc_roots<'a>(
         vec![directory]
     } else {
         roots
+    }
+}
+
+fn target_directory_name(target: &str) -> String {
+    let path = Path::new(target);
+    match (path.extension(), path.file_stem()) {
+        (Some(extension), Some(stem)) if extension == "json" => stem.to_string_lossy().into_owned(),
+        _ => target.to_owned(),
     }
 }
 
