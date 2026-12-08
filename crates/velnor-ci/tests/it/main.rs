@@ -29,6 +29,7 @@ mod cache_credential_scrub_trees;
 mod cache_credential_scrub_unscanned;
 mod cache_flow;
 mod cache_private_repo;
+mod cache_private_recheck;
 mod cache_prune;
 mod cache_prune_fresh;
 mod cache_prune_layout;

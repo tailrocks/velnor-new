@@ -5,7 +5,8 @@ use crate::facts::{TestResult, path};
 use crate::gate_eval::{Context, runs};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::{SECTION, private_repo};
+use crate::private_sources::private_repo;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 struct Run {
     event: &'static str,
@@ -130,7 +131,7 @@ fn every_private_base_restore_follows_the_merge_queue_check_and_admits_a_trusted
         ),
     ] {
         let case = format!("{roots:?} {shape}");
-        let mut repo = private_repo(roots, &format!("{shape}{SECTION}"), "0.1.112")?;
+        let mut repo = private_repo(roots, &format!("{shape}{HANDOFF_SECTION}"), "0.1.126")?;
         for root in roots {
             repo.files.insert(
                 path(root)?.sibling(&path("Cargo.lock")?),

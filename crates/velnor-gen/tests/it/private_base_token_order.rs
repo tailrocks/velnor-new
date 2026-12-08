@@ -3,7 +3,8 @@
 
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
-use crate::private_sources::{SECTION, jobs, private_repo};
+use crate::private_sources::{jobs, private_repo};
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const GIT_LOCK: &str = "version = 4\n\n[[package]]\nname = \"package-0\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"shared\"\nversion = \"1.0.0\"\nsource = \"git+https://github.com/acme/shared-lib?branch=main#0123456789abcdef\"\n";
 const VERDICT_STEPS: [&str; 2] = [
@@ -41,7 +42,11 @@ fn the_token_bearing_steps_run_before_any_step_that_executes_checkout_code() -> 
         (&["Cargo.toml", "tools/Cargo.toml"], "lint-test"),
     ];
     for (roots, shape) in layouts {
-        let mut repo = private_repo(roots, &format!("shape = '{shape}'\n{SECTION}"), "0.1.112")?;
+        let mut repo = private_repo(
+            roots,
+            &format!("shape = '{shape}'\n{HANDOFF_SECTION}"),
+            "0.1.126",
+        )?;
         for root in roots {
             let lock = path(root)?.sibling(&path("Cargo.lock")?);
             repo.files.insert(lock, GIT_LOCK.as_bytes().to_vec());

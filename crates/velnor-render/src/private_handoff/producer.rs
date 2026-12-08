@@ -80,12 +80,16 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
             ReleaseAssetPart::Fetch,
         ])
         .chain((0..count).map(ReleaseAssetPart::Save))
-        .map(|part| {
+        .flat_map(|part| {
             let step = release_asset_steps::render(assets, &part);
+            let save_index = match &part {
+                ReleaseAssetPart::Save(index) => Some(*index),
+                _ => None,
+            };
             let extra = match part {
                 ReleaseAssetPart::Fetch => format!("({})", release_asset_steps::held(assets)),
                 ReleaseAssetPart::Save(_) => format!("({ON_DEFAULT_BRANCH} && {SAVING_EVENTS})"),
-                _ => return step,
+                _ => return vec![step],
             };
             let mut parts: Vec<String> = step
                 .condition
@@ -93,10 +97,17 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
                 .map(|own| format!("({})", bare(own)))
                 .collect();
             parts.push(extra);
-            RenderedStep {
+            let mut rendered = vec![RenderedStep {
                 condition: condition(&parts),
                 ..step
+            }];
+            if let Some(index) = save_index {
+                crate::private_steps::guard_private_cache_save(
+                    &mut rendered,
+                    format!("private_asset_producer_recheck_{index}"),
+                );
             }
+            rendered
         })
         .collect()
 }

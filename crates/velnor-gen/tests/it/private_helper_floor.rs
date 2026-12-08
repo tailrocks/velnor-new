@@ -8,6 +8,7 @@ use crate::facts::TestResult;
 use crate::image_workflow::sample;
 use crate::pipeline::pin_helper;
 use crate::private_sources::{SECTION, private_repo};
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const ROOTS: &[&str] = &["Cargo.toml", "tools/Cargo.toml"];
 const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -31,7 +32,7 @@ fn too_old(version: &str) -> Result<HelperVersion, Box<dyn std::error::Error>> {
 #[test]
 fn private_sources_ci_below_the_mint_floor_is_refused_with_or_without_release_assets() -> TestResult
 {
-    let with_assets = format!("{SECTION}{}", assets());
+    let with_assets = format!("{HANDOFF_SECTION}{}", assets());
     for helper in BELOW {
         for config in [SECTION, with_assets.as_str()] {
             let repo = private_repo(ROOTS, config, helper)?;
@@ -47,10 +48,20 @@ fn private_sources_ci_below_the_mint_floor_is_refused_with_or_without_release_as
 
 #[test]
 fn private_sources_ci_at_the_mint_floor_is_generated() -> TestResult {
-    let with_assets = format!("{SECTION}{}", assets());
-    for config in [SECTION, with_assets.as_str()] {
-        assert_eq!(outcome(&private_repo(ROOTS, config, FLOOR)?), Ok(()));
+    assert_eq!(outcome(&private_repo(ROOTS, SECTION, FLOOR)?), Ok(()));
+    Ok(())
+}
+
+#[test]
+fn private_release_asset_caches_require_the_visibility_recheck_helper() -> TestResult {
+    let with_assets = format!("{HANDOFF_SECTION}{}", assets());
+    for helper in ["0.1.112", "0.1.125"] {
+        assert_eq!(
+            outcome(&private_repo(ROOTS, &with_assets, helper)?),
+            Err(GenerateError::PrivateCacheRecheckHelperTooOld(too_old(helper)?))
+        );
     }
+    assert_eq!(outcome(&private_repo(ROOTS, &with_assets, "0.1.126")?), Ok(()));
     Ok(())
 }
 

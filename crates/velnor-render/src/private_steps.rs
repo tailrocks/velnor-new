@@ -86,6 +86,37 @@ pub(crate) fn repository_conditions(step: &Step) -> Vec<String> {
     conditions
 }
 
+pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String) {
+    let Some(index) = steps
+        .iter()
+        .position(|step| step.uses.as_deref() == Some(crate::steps::CACHE_SAVE))
+    else {
+        return;
+    };
+    let Some(save) = steps.get_mut(index) else {
+        return;
+    };
+    let condition = save.condition.clone();
+    save.condition = crate::gate::all_conditions(
+        save.condition.take(),
+        Some(format!("${{{{ steps.{id}.outputs.private == 'true' }}}}")),
+    );
+    steps.insert(
+        index,
+        RenderedStep {
+            id: Some(id),
+            name: "Recheck that the repository is private before saving the cache".to_owned(),
+            condition,
+            env: vec![(
+                "VELNOR_API_URL".to_owned(),
+                Value::Expr("${{ github.api_url }}".to_owned()),
+            )],
+            run: Some("velnor-ci cache private-recheck".to_owned()),
+            ..RenderedStep::default()
+        },
+    );
+}
+
 /// `cache decide` trusts `VELNOR_REPOSITORY_PRIVATE` alone, and a step `env` overrides
 /// `$GITHUB_ENV`, so the step always sets it itself: to the privacy step's answer, or to an
 /// empty string that refuses every private source.

@@ -344,6 +344,7 @@ pub struct CratesMirror {
 }
 
 pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
+pub const PRIVATE_CACHE_RECHECK_HELPER: (u64, u64, u64) = (0, 1, 126);
 pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
