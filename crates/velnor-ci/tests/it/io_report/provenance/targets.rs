@@ -101,6 +101,14 @@ fn nested_repository_input() -> Result<(Repo, PathBuf, PathBuf, Repo), Box<dyn s
     );
     repo.write("root-input.txt", "repository input before restore\n");
     repo.write(
+        &format!("{NESTED_ROOT}/listed-input.txt"),
+        "listed nested input\n",
+    );
+    repo.write(
+        ".velnor/rust-inputs.lock",
+        &format!("{NESTED_ROOT}/listed-input.txt\tdemo\n"),
+    );
+    repo.write(
         &format!("{NESTED_ROOT}/src/lib.rs"),
         "pub const INPUT: &str = include_str!(\"../../../../../../root-input.txt\");\n",
     );
@@ -117,18 +125,27 @@ fn nested_repository_input() -> Result<(Repo, PathBuf, PathBuf, Repo), Box<dyn s
         .env("GITHUB_JOB", "rust")
         .output()?;
     assert!(saved.status.success(), "{saved:?}");
+    restore_nested(&repo, &root, &target, &cache)?;
+    assert!(
+        target
+            .join(witness_file(&format!("{NESTED_ROOT}/")))
+            .is_file()
+    );
+    Ok((repo, root, cache, cache_repo))
+}
+
+fn restore_nested(repo: &Repo, root: &Path, target: &Path, cache: &Path) -> ResultTest {
     let restored = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args(["inputs", "restore-all", "--root-target"])
-        .arg(&root)
-        .arg(&target)
+        .arg(root)
+        .arg(target)
         .args(["--scope-cache"])
-        .arg(&cache)
+        .arg(cache)
         .current_dir(repo.root())
         .env("GITHUB_JOB", "rust")
         .output()?;
     assert!(restored.status.success(), "{restored:?}");
-    assert!(target.join(witness_file(&format!("{NESTED_ROOT}/"))).is_file());
-    Ok((repo, root, cache, cache_repo))
+    Ok(())
 }
 
 fn run_nested_cargo(repo: &Repo, root: &Path, target: &Path) -> ResultTest {
@@ -206,6 +223,63 @@ fn nested_repository_compile_input_change_after_restore_is_reported() -> ResultT
             .any(|line| line.contains("witness is missing or changed")),
         "{metrics:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn nested_listed_compile_input_removed_after_restore_is_reported() -> ResultTest {
+    let (repo, root, scope_cache, _scope_cache_repo) = nested_repository_input()?;
+    let target = repo.root().join(NESTED_TARGET);
+    fs::remove_file(root.join("listed-input.txt"))?;
+    run_nested_cargo(&repo, &root, &target)?;
+    let saved = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .args([
+            "inputs",
+            "save",
+            "--target-dir",
+            NESTED_TARGET_RELATIVE,
+            "--scope-cache",
+        ])
+        .arg(&scope_cache)
+        .current_dir(&root)
+        .env("GITHUB_JOB", "rust")
+        .output()?;
+    assert!(saved.status.success(), "{saved:?}");
+    let metrics = nested_report(&repo)?;
+    assert!(
+        metrics
+            .verification_errors
+            .iter()
+            .any(|line| line.contains("witness is missing or changed")),
+        "{metrics:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn identical_nested_rerestore_is_not_reported() -> ResultTest {
+    let (repo, root, scope_cache, _scope_cache_repo) = nested_repository_input()?;
+    let target = repo.root().join(NESTED_TARGET);
+    let witness_path = target.join(witness_file(&format!("{NESTED_ROOT}/")));
+    let original = fs::read(&witness_path)?;
+    restore_nested(&repo, &root, &target, &scope_cache)?;
+    assert_eq!(fs::read(&witness_path)?, original);
+    run_nested_cargo(&repo, &root, &target)?;
+    let saved = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .args([
+            "inputs",
+            "save",
+            "--target-dir",
+            NESTED_TARGET_RELATIVE,
+            "--scope-cache",
+        ])
+        .arg(&scope_cache)
+        .current_dir(&root)
+        .env("GITHUB_JOB", "rust")
+        .output()?;
+    assert!(saved.status.success(), "{saved:?}");
+    let metrics = nested_report(&repo)?;
+    assert!(metrics.verification_errors.is_empty(), "{metrics:?}");
     Ok(())
 }
 

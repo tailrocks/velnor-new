@@ -96,11 +96,7 @@ pub(super) fn scoped_files(
         scope
     } else {
         let context = context(&top)?;
-        owned = scope_for_root(
-            &git_prefix(root)?,
-            &context.listed,
-            context.facts.as_ref(),
-        );
+        owned = scope_for_root(&git_prefix(root)?, &context.listed, context.facts.as_ref());
         &owned
     };
     Ok((top.clone(), top_level_files(&top, scope, false)?))
