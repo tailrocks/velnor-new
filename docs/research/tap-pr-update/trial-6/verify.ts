@@ -136,6 +136,7 @@ function preflightProblems(file: Evidence): string[] {
   if (obj(prerequisites.owner_user).login !== OWNER_LOGIN) problems.push(`preflight.json does not record the credential as ${OWNER_LOGIN}`);
   if (!GRANTED.every((name) => permissions[name] === "write") || installation.suspended_at !== null) problems.push("preflight.json does not record the lab App installation as active with contents, pull_requests and workflows write");
   if (identity.pull_request !== WORKFLOW_FIX_PULL_REQUEST || identity.merged !== true || !isSha(identity.merge_commit_sha) || !isSha(identity.installed_blob) || identity.installed_blob !== identity.merge_commit_blob) problems.push(`preflight.json does not show the installed tap-experiment.yml equal to the file at the merge commit of pull request ${WORKFLOW_FIX_PULL_REQUEST}`);
+  if (prerequisites.setup_sha_vs_main !== "identical" && prerequisites.setup_sha_vs_main !== "ahead") problems.push("preflight.json does not show the setup commit identical to or ahead of main");
   if (!FIX_MARKERS.every((name) => markers[name] === true)) problems.push("preflight.json does not record every fix marker on the lab workflow");
   if (!noCollision(observed, collision.branch_refs, collision.experiment_open_pull_requests, collision.rulesets, prerequisites.in_flight_tap_experiment_runs)) problems.push("preflight.json passes although it records a collision or no collision inventory");
   return problems;
@@ -235,8 +236,10 @@ function idProblems(files: Record<string, Evidence>, ids: Record<string, string>
     if (entry === undefined || String(dispatchValue) !== value) problems.push(`ids.env ${key} disagrees with dispatch.json ${label}`);
     const measured = measurementDispatches[key];
     const measuredValue = prop === "run_id" ? measured?.run_id : obj(measured?.record)[prop ?? ""];
-    if (measured === null || measured === undefined) problems.push(`ids.env ${key} has no matching measurement evidence`);
-    else if (String(measuredValue) !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
+    const strictEarlyReturn = key.startsWith("STRICT_") && files["strict.json"]?.status === "fail" && measured === null;
+    if (measured === null || measured === undefined) {
+      if (!strictEarlyReturn) problems.push(`ids.env ${key} has no matching measurement evidence`);
+    } else if (String(measuredValue) !== value) problems.push(`ids.env ${key} disagrees with its measurement evidence`);
   }
   if (ids.RULESET_ID !== undefined && String(files["ruleset.json"]?.observed?.ruleset_id) !== ids.RULESET_ID) problems.push("ids.env RULESET_ID disagrees with its measurement evidence");
   const recordGroups: Record<string, string[]> = {
@@ -434,6 +437,7 @@ export function verifyTrial(texts: Record<string, string>, result: string): Veri
     if (!KNOWN_FILES.has(name)) problems.push(`${name} is not an evidence file of the plan`);
     if (containsSecret(text)) problems.push(`${name} contains a credential`);
   }
+  if (containsSecret(result)) problems.push("result.md contains a credential");
   const files: Record<string, Evidence> = {};
   for (const [name, text] of Object.entries(texts)) {
     if (!name.endsWith(".json") || name === "summary.json" || !KNOWN_FILES.has(name)) continue;

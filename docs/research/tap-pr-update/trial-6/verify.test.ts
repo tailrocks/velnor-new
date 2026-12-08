@@ -66,6 +66,7 @@ function passing(): Fixture {
     "preflight.json": pass({
       checked_at: "2026-12-08T00:00:00Z",
       prerequisites: {
+        setup_sha_vs_main: "identical",
         owner_user: { login: "donbeave", id: 139017 },
         lab_app_installation: { app_slug: "tailrocks-lab-tap-bot", suspended_at: null, repository_selection: "selected", permissions: { contents: "write", pull_requests: "write", workflows: "write" } },
         workflow_identity: { pull_request: 442, merged: true, merge_commit_sha: SHA("c"), installed_blob: SHA("b"), merge_commit_blob: SHA("b") },
@@ -257,6 +258,12 @@ describe("a complete PASS", () => {
     for (const result of ["Verdict: FAIL\n", "no verdict\n", "Verdict: PASS\nVerdict: PASS\n"]) expectRejected(verify({ ...passing(), result }), "Verdict: PASS");
   });
 
+  test("is rejected when result.md contains a credential", () => {
+    const fixture = passing();
+    fixture.result = `${PASS_RESULT}Token: ghp_${"a".repeat(30)}\n`;
+    expectRejected(verify(fixture), "result.md contains a credential");
+  });
+
   test("is rejected without the ids of the resources it created", () => {
     const fixture = passing();
     delete fixture.ids.NEG_HEAD;
@@ -427,6 +434,22 @@ describe("a mid-trial FAIL", () => {
     expectRejected(verify(fixture), "measurement 6 ran after measurement 5 stopped the trial");
   });
 
+  test("strict opening IDs remain bound to successful dispatches after an early return", () => {
+    const fixture = failingAt(5);
+    fixture.files["strict.json"] = {
+      status: "fail",
+      reason: "strict-b-merge was rejected",
+      observed: {
+        commands: [],
+        predicates: { measurement_complete: { value: false, rule: "measurement incomplete", inputs: ["strict-b-merge rejected"], evaluated_at: "2026-12-08T00:00:00Z" } },
+      },
+    };
+    delete fixture.ids.STRICT_A_MERGE;
+    delete fixture.ids.STRICT_B_HEAD_NEW;
+    fixture.result = "# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 5 (measurement_complete)\n";
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
   test("requires exactly the dispatch prefix reached through the failed measurement", () => {
     const missing = failingAt(5);
     (obj(missing.files["dispatch.json"]!.observed).dispatches as Json[]).pop();
@@ -557,6 +580,12 @@ describe("the guards of the preflight", () => {
     const fixture = passing();
     obj(preflightOf(fixture).owner_user).login = "someone-else";
     expectRejected(verify(fixture), "does not record the credential as donbeave");
+  });
+
+  test("a PASS whose setup commit diverged from main is rejected", () => {
+    const fixture = passing();
+    preflightOf(fixture).setup_sha_vs_main = "diverged";
+    expectRejected(verify(fixture), "setup commit identical to or ahead of main");
   });
 
   for (const name of ["contents", "pull_requests", "workflows"]) {
