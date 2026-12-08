@@ -68,7 +68,14 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
             for save in saves {
                 let recheck = save.checked_sub(1).ok_or("no recheck before save")?;
                 let recheck_id = steps[recheck]["id"].as_str().ok_or("recheck id missing")?;
-                assert_eq!(steps[recheck]["run"], "velnor-ci cache private-recheck");
+                assert!(
+                    matches!(
+                        steps[recheck]["run"].as_str(),
+                        Some("velnor-ci cache private-recheck" | ". \"$VELNOR_EXEC\" cache private-recheck")
+                    ),
+                    "{helper}: {}",
+                    steps[recheck]["run"]
+                );
                 assert_eq!(steps[recheck]["env"]["VELNOR_API_URL"], "${{ github.api_url }}");
                 assert!(steps[recheck]["env"]["GITHUB_TOKEN"].is_null());
                 assert!(condition(&steps[save]).contains(&format!(
