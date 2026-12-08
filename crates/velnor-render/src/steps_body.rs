@@ -30,6 +30,7 @@ pub(super) fn step_body(
     tests: &Tests,
     lane: CargoLane,
     mise: &str,
+    tools_save_timeout: bool,
     target_dir_hoisted: bool,
 ) -> RenderedStep {
     let kind = &step.kind;
@@ -104,9 +105,15 @@ pub(super) fn step_body(
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
         | StepKind::FailWhenANeedFailed
-        | StepKind::Budget { .. } => {
-            step_body_rest(step, audit, tests, lane, mise, target_dir_hoisted)
-        }
+        | StepKind::Budget { .. } => step_body_rest(
+            step,
+            audit,
+            tests,
+            lane,
+            mise,
+            tools_save_timeout,
+            target_dir_hoisted,
+        ),
     }
 }
 
@@ -116,6 +123,7 @@ fn step_body_rest(
     tests: &Tests,
     lane: CargoLane,
     mise: &str,
+    tools_save_timeout: bool,
     target_dir_hoisted: bool,
 ) -> RenderedStep {
     let kind = &step.kind;
@@ -192,7 +200,7 @@ fn step_body_rest(
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
         | StepKind::FailWhenANeedFailed
-        | StepKind::Budget { .. } => step_body_tail(step, lane, mise),
+        | StepKind::Budget { .. } => step_body_tail(step, lane, mise, tools_save_timeout),
         StepKind::ReportCaches { .. }
         | StepKind::UploadMetrics
         | StepKind::DownloadMetrics
@@ -210,11 +218,18 @@ fn step_body_rest(
     }
 }
 
-fn step_body_tail(step: &Step, lane: CargoLane, mise: &str) -> RenderedStep {
+fn step_body_tail(
+    step: &Step,
+    lane: CargoLane,
+    mise: &str,
+    tools_save_timeout: bool,
+) -> RenderedStep {
     let kind = &step.kind;
     let directory = step.directory.as_ref();
     match kind {
-        StepKind::ToolsLocal(verb, anchor) => tools_local_step(*verb, anchor, mise),
+        StepKind::ToolsLocal(verb, anchor) => {
+            tools_local_step(*verb, anchor, mise, tools_save_timeout)
+        }
         StepKind::TestSetup { name, run, .. } | StepKind::Ansible { name, run } => RenderedStep {
             name: name.clone(),
             run: Some(run.clone()),
