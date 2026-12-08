@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::facts::TestResult;
+use crate::pipeline::{pin_helper, view, workflow};
 use crate::weaken_scope::{facts, introduced_files, named};
 
 const NEXTEST: &str = ".config/nextest.toml";
@@ -201,6 +202,106 @@ fn platform_override_default_filters_are_named() -> TestResult {
             ".config/nextest.toml: profile.ci.overrides default-filter = \"not test(slow)\" platform = { host = \"cfg(unix)\", target = \"cfg(unix)\" }: limits a plain nextest run to the tests matching \"not test(slow)\" on the matching platform; Velnor's generated test step ignores it",
             ".config/nextest.toml: profile.default.overrides default-filter = \"not test(win_only)\" platform = \"cfg(windows)\": limits a plain nextest run to the tests matching \"not test(win_only)\" on the matching platform; Velnor's generated test step ignores it",
         ]
+    );
+    Ok(())
+}
+
+#[test]
+fn probe_inherited_checked_profile_policy_needs_the_new_helper_floor() -> TestResult {
+    let config = "[profile.default]\nretries = 2\n\n[profile.ci]\nflaky-result = \"pass\"\n";
+    let named = named(&[(NEXTEST, config)], false)?;
+    assert!(named.iter().any(|finding| {
+        finding.starts_with(".config/nextest.toml: profile.default retries = 2 inherited by profile.ci flaky-result = pass")
+    }), "{named:?}");
+    for (version, refused) in [("0.1.125", true), ("0.1.126", false)] {
+        let mut repo = view(&["Cargo.toml"], None)?;
+        pin_helper(&mut repo, version)?;
+        let path = crate::facts::path(NEXTEST)?;
+        repo.tracked_paths.insert(path.clone());
+        repo.files.insert(path, config.as_bytes().to_vec());
+        let error = workflow(&repo).err().map(|error| format!("{error:?}"));
+        assert_eq!(
+            error
+                .as_deref()
+                .is_some_and(|error| error.contains("NextestWeakeningHelperTooOld")),
+            refused,
+            "{version}: {error:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn probe_private_override_scenarios_are_observable_through_detect() -> TestResult {
+    let named_result = |ci: &str| {
+        named(
+            &[(
+                NEXTEST,
+                &format!(
+                    "[profile.base]\noverrides = [{{ filter = \"test(x)\", retries = 3 }}, {{ filter = \"test(y)\", slow-timeout = {{ period = \"1s\", terminate-after = 1, on-timeout = \"pass\" }} }}]\n\n[profile.ci]\ninherits = \"base\"\n{ci}\n"
+                ),
+            )],
+            false,
+        )
+    };
+    let same_filter = named_result("overrides = [{ filter = \"test(x)\", retries = 0 }]")?;
+    assert!(
+        !same_filter.iter().any(|finding| {
+            finding.contains("profile.base.overrides") && finding.contains("retries")
+        }),
+        "{same_filter:?}"
+    );
+    let other_filter = named_result("overrides = [{ filter = \"test(z)\", retries = 0 }]")?;
+    assert!(
+        other_filter.iter().any(|finding| {
+            finding.contains("profile.base.overrides") && finding.contains("retries")
+        }),
+        "{other_filter:?}"
+    );
+    let blanket = named_result("overrides = [{ filter = \"all()\", retries = 0 }]")?;
+    assert!(
+        !blanket.iter().any(|finding| {
+            finding.contains("profile.base.overrides") && finding.contains("retries")
+        }),
+        "{blanket:?}"
+    );
+    assert!(
+        blanket.iter().any(|finding| {
+            finding.contains("profile.base.overrides") && finding.contains("slow-timeout")
+        }),
+        "{blanket:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn probe_flaky_policy_is_not_attached_to_a_shadowed_retry_source() -> TestResult {
+    let config = |flaky: &str| {
+        format!(
+            "[profile.default]\nretries = 2\nflaky-result = \"fail\"\n\n[profile.ci]\nretries = 0\nflaky-result = \"{flaky}\"\n"
+        )
+    };
+    let current = config("pass");
+    let facts = facts(&[(NEXTEST, &current)])?;
+    assert_eq!(
+        introduced_files(&facts, &[NEXTEST], &[(NEXTEST, &config("fail"))])?,
+        Vec::<String>::new()
+    );
+    Ok(())
+}
+
+#[test]
+fn probe_shadowed_parent_retry_override_is_not_a_new_weakening() -> TestResult {
+    let config = |retries: u8| {
+        format!(
+            "[profile.base]\ninherits = \"default\"\noverrides = [{{ filter = \"all()\", retries = {retries} }}]\n\n[profile.ci]\ninherits = \"base\"\noverrides = [{{ filter = \"all()\", retries = 1 }}]\n"
+        )
+    };
+    let current = config(4);
+    let facts = facts(&[(NEXTEST, &current)])?;
+    assert_eq!(
+        introduced_files(&facts, &[NEXTEST], &[(NEXTEST, &config(3))])?,
+        Vec::<String>::new()
     );
     Ok(())
 }
