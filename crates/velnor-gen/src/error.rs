@@ -181,10 +181,10 @@ impl fmt::Display for GenerateError {
             Self::ReleaseFileNotUtf8(path) => write!(f, "{path} is not UTF-8 text"),
             Self::NoReleaseConfig => write!(f, "{RELEASE_CONFIG_PATH} does not exist; there is no release to describe"),
             Self::RulesetNeedsDefaultApp { slug } => write!(f, "release: the release tag rulesets name the velnor-release App as their bypass actor; {RELEASE_CONFIG_PATH} sets release_app_slug {slug:?}, whose App id velnor-gen does not know"),
-            Self::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
-            Self::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
-            Self::ReleaseToolKeyNotAccepted { tool, runner, keys } => write!(f, "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use {}", one_of(keys)),
-            Self::ReleaseToolVersionNotExact { tool, runner, version } => write!(f, "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"),
+            Self::ReleaseToolMissing { .. }
+            | Self::ReleaseToolRepeated { .. }
+            | Self::ReleaseToolKeyNotAccepted { .. }
+            | Self::ReleaseToolVersionNotExact { .. } => fmt_release_tool_error(self, f),
             Self::ZigbuildTaskWithImages => f.write_str("`zigbuild_tools_task` of .velnor/release.toml cannot be used with `[[image]]`: images compile with the zig and cargo-zigbuild of the top-level mise tools, so pinning them does not help; remove `zigbuild_tools_task`"),
             Self::ReleaseLockfileDisabled { path } => write!(f, "{path}: release builds with cargo zigbuild require mise lockfiles to be enabled"),
             Self::ReleaseToolchainPath => f.write_str(
@@ -269,6 +269,16 @@ impl fmt::Display for GenerateError {
             Self::Workflows(error) => error.fmt(f),
             Self::Rules(violations) => fmt_rules(f, violations),
         }
+    }
+}
+
+fn fmt_release_tool_error(error: &GenerateError, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match error {
+        GenerateError::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
+        GenerateError::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
+        GenerateError::ReleaseToolKeyNotAccepted { tool, runner, keys } => write!(f, "release: mise.toml pins `{tool}` under a key other than the accepted one on `{runner}`; use {}", one_of(keys)),
+        GenerateError::ReleaseToolVersionNotExact { tool, runner, version } => write!(f, "release: mise.toml must pin `{tool}` to an exact version such as 1.2.3 on `{runner}`, not `{version}`"),
+        _ => unreachable!(),
     }
 }
 
