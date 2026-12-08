@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use velnor_model::{
     Access, BaseExpiry, BaseScope, CacheKey, CacheRoot, HelperCommand, HelperRelease, Host,
     InputsCli, JobId, LockIdentity, PermissionScope, Permissions, PlanFrom, PrivateVerdict,
-    RepoFacts, RepoPath, RootSlug, RustRoot, SourcesRegistry, Step, StepKind, When,
+    RepoFacts, RepoPath, RootSlug, RustRoot, SHARED_RUNS_HELPER, SourcesRegistry, Step, StepKind,
+    When,
 };
 
 use crate::lane::Lane;
@@ -204,19 +205,24 @@ pub(crate) fn saving_helper(helper: Option<&HelperRelease>) -> bool {
     helper.is_some_and(|helper| helper.version().at_least(SAVING_HELPER))
 }
 
-pub(crate) fn restored(facts: &RepoFacts) -> Vec<Step> {
+pub(crate) fn restored(facts: &RepoFacts, units: &[Unit]) -> Vec<Step> {
     let expiry = expiry(facts);
     let replan = (expiry != BaseExpiry::Never).then(|| Step {
         when: When::BaseExpired,
         ..step(StepKind::Helper(HelperCommand::PlanFull))
     });
     let restore = if has_saving_helper(facts) {
+        let all_targets: Vec<RepoPath> = crate::units::units(facts)
+            .iter()
+            .map(|unit| unit.target_dir.clone())
+            .collect();
+        let targets: Vec<RepoPath> = units.iter().map(|unit| unit.target_dir.clone()).collect();
         StepKind::RestoredTargets {
             expiry,
-            targets: crate::units::units(facts)
-                .iter()
-                .map(|unit| unit.target_dir.clone())
-                .collect(),
+            target_dir_env: has_helper_at_least(facts, SHARED_RUNS_HELPER)
+                && targets.len() == 1
+                && targets != all_targets,
+            targets: all_targets,
             cli: inputs_cli(facts),
         }
     } else {

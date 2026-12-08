@@ -88,8 +88,9 @@ pub(super) fn step_body(
         StepKind::RestoredTargets {
             targets,
             expiry,
+            target_dir_env,
             cli,
-        } => restored_targets_step(targets, *expiry, *cli),
+        } => restored_targets_step(targets, *expiry, *target_dir_env, *cli),
         StepKind::MbxRemote { from_pin } => crate::helper_steps::mbx_remote_step(*from_pin),
         StepKind::MbxPin => crate::helper_steps::mbx_pin_step(),
         StepKind::CratesMirror(mirror) => crate::helper_steps::mirror_step(mirror),

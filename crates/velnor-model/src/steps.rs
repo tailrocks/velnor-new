@@ -48,6 +48,7 @@ pub enum StepKind {
     RestoredTargets {
         expiry: BaseExpiry,
         targets: Vec<RepoPath>,
+        target_dir_env: bool,
         cli: InputsCli,
     },
     SourcesLocks(Vec<RepoPath>),
