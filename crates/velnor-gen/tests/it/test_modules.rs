@@ -173,6 +173,7 @@ mod job_shape;
 mod job_target_dir;
 mod job_trust_boundary;
 mod job_trust_boundary_classifier;
+mod job_trust_boundary_exceptions;
 mod job_trust_boundary_helpers;
 mod job_trust_boundary_invocations;
 mod job_trust_boundary_release_plz;

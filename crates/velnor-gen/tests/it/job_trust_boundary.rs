@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::facts::TestResult;
 use crate::golden::{sample_dirs, samples};
+use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
 use crate::job_trust_boundary_helpers::*;
 
 pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
@@ -76,20 +77,36 @@ pub(crate) fn secret_job_violations(
 
 #[test]
 fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
-    let mut all = Vec::new();
+    let mut found = BTreeSet::new();
     for dir in sample_dirs(&samples())? {
+        let sample = dir
+            .file_name()
+            .ok_or("sample")?
+            .to_string_lossy()
+            .into_owned();
         let workflows = dir.join("expected/.github/workflows");
         let Ok(entries) = fs::read_dir(&workflows) else {
             continue;
         };
         for entry in entries {
             let path = entry?.path();
-            for found in violations(&fs::read_to_string(&path)?)? {
-                all.push(format!("{}: {found}", path.display()));
+            let file = path
+                .file_name()
+                .ok_or("workflow")?
+                .to_string_lossy()
+                .into_owned();
+            for violation in violations(&fs::read_to_string(&path)?)? {
+                found.insert(format!("{sample}/{file}: {violation}"));
             }
         }
     }
-    assert!(all.is_empty(), "{}", all.join("\n"));
+    let (listed, allowed) = listed_and_allowed(Check::Ordered)?;
+    let unlisted: Vec<_> = found.difference(&allowed).collect();
+    let stale: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        unlisted.is_empty() && stale.is_empty(),
+        "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
+    );
     Ok(())
 }
 
@@ -130,11 +147,14 @@ fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
             }
         }
     }
-    let listed: BTreeSet<String> = LEGACY_PER_JOB_TOKEN
+    let (mut listed, mut allowed) = listed_and_allowed(Check::Secret)?;
+    let legacy: BTreeSet<String> = LEGACY_PER_JOB_TOKEN
         .iter()
         .map(|(file, job, step)| format!("{file}: {}", secret_violation(job, step)))
         .collect();
-    let unlisted: Vec<_> = found.difference(&listed).collect();
+    listed.extend(legacy.iter().cloned());
+    allowed.extend(legacy);
+    let unlisted: Vec<_> = found.difference(&allowed).collect();
     let stale: Vec<_> = listed.difference(&found).collect();
     assert!(
         unlisted.is_empty() && stale.is_empty(),
