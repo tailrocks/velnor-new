@@ -175,16 +175,20 @@ class LfsTests(unittest.TestCase):
         stored.write_bytes(payload)
 
     def test_the_payload_of_an_lfs_object_is_scanned(self):
-        tmp, root = indexed({b"big.bin": self.pointer()})
-        with tmp:
-            self.store(root, b"one\ntwo zzplanted\n")
-            self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:2"])
-            self.assertEqual(guard.scan(root, planted("zzother")), [])
+        for pointer in [self.pointer(), self.pointer().replace(b"\n", b"\r\n"), self.pointer().rstrip(b"\n")]:
+            with self.subTest(pointer=pointer[-10:]):
+                tmp, root = indexed({b"big.bin": pointer})
+                with tmp:
+                    self.store(root, b"one\ntwo zzplanted\n")
+                    self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:2"])
+                    self.assertEqual(guard.scan(root, planted("zzother")), [])
 
     def test_a_pointer_whose_payload_is_not_fetched_fails_closed(self):
-        tmp, root = indexed({b"big.bin": self.pointer(), b"plain.txt": b"plain\n"})
-        with tmp:
-            self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:lfs-payload-unavailable"])
+        for pointer in [self.pointer(), self.pointer().replace(b"\n", b"\r\n"), self.pointer().rstrip(b"\n")]:
+            with self.subTest(pointer=pointer[-10:]):
+                tmp, root = indexed({b"big.bin": pointer, b"plain.txt": b"plain\n"})
+                with tmp:
+                    self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:lfs-payload-unavailable"])
 
     def test_the_canonical_lfs_fixture_pointer_needs_no_payload(self):
         tmp, root = indexed({b"qualification/fixtures/lfs-marker.txt": guard.UNFETCHED_LFS_FIXTURE})
