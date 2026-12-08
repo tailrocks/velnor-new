@@ -377,7 +377,7 @@ fn nested_patch_root_preserves_another_roots_configured_check_trigger() {
     let repo = patch_configurations_repo("nested-patch-check-configurations");
     repo.write(
         ".velnor/rust-ci.toml",
-        "[[check_configurations]]\nroot = \"tools\"\nconfigurations = \"tools/vendor/patched/checks.json\"\n",
+        "[[check_configurations]]\nroot = \"tools\"\nconfigurations = \"vendor/patched/checks.json\"\n",
     );
     repo.write_all(&[
         (
