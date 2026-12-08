@@ -48,11 +48,24 @@ fn runs_mise(step: &RenderedStep) -> bool {
 }
 
 fn overrides_isolation(step: &RenderedStep) -> bool {
-    step.run.as_deref() != Some(INSTALL)
-        && step
-            .env
-            .iter()
-            .any(|(key, _)| key == AUTO_INSTALL_ENV || ISOLATION_ENV.contains(&key.as_str()))
+    if step.run.as_deref() == Some(INSTALL) {
+        return false;
+    }
+    step.env.iter().any(|(key, _)| isolation_variable(key))
+        || step.run.as_deref().is_some_and(appends_isolation_variable)
+}
+
+fn isolation_variable(name: &str) -> bool {
+    name == AUTO_INSTALL_ENV || ISOLATION_ENV.contains(&name)
+}
+
+fn appends_isolation_variable(run: &str) -> bool {
+    run.contains("$GITHUB_ENV")
+        && run.contains(">>")
+        && ISOLATION_ENV
+            .into_iter()
+            .chain([AUTO_INSTALL_ENV])
+            .any(|name| run.contains(&format!("{name}=")))
 }
 
 fn breaks(step: &RenderedStep) -> bool {
@@ -144,5 +157,17 @@ mod tests {
             assert_eq!(violations(&job(name, isolated)).len(), 1, "{name}");
         }
         assert_eq!(violations(&job("OTHER", isolated)).len(), 0);
+    }
+
+    #[test]
+    fn a_step_cannot_append_isolation_overrides_to_github_env() {
+        for name in ISOLATION_ENV.into_iter().chain([AUTO_INSTALL_ENV]) {
+            let command = format!("echo '{name}=0' >> \"$GITHUB_ENV\"");
+            assert_eq!(violations(&job("OTHER", &command)).len(), 1, "{name}");
+        }
+        assert_eq!(
+            violations(&job("OTHER", "echo 'UNRELATED=value' >> \"$GITHUB_ENV\"")).len(),
+            0
+        );
     }
 }

@@ -53,76 +53,80 @@ pub(crate) fn rendered_job(
     job: &Job,
     plan: &WorkflowPlan,
     mise: Option<&velnor_model::MiseBinary>,
+    budgets: &crate::private_handoff::ci::QueueBudgets,
 ) -> RenderedJob {
     let mise_version = mise.map_or(velnor_model::MISE_VERSION, |pin| pin.version);
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
+    let tools_save_timeout = crate::job_helper::at_least(job, plan, (0, 1, 126));
+    let raw = job_steps(
+        job,
+        restores,
+        audit,
+        &tests,
+        (lane, mise_version, &plan.routing, tools_save_timeout),
+    );
     let mut steps = crate::helper_integrity::secure_steps(
         job,
-        job_steps(
-            job,
-            restores,
-            audit,
-            &tests,
-            (lane, mise_version, &plan.routing),
-        ),
+        crate::private_handoff::ci::with_producer(job, plan, budgets, raw),
     );
     crate::verdict_steps::qualify_shared(&mut steps);
     let mut env = crate::cargo::hoist_target_dir(job, &mut steps);
     env.extend(crate::cargo_target::mbx_reports_env(job));
     env.extend(SaveGate::of(job).mode_env());
     crate::shared_runs::mark(job, &mut steps);
-    crate::mise_digest::pin_to_runner_platform(
-        RenderedJob {
-            id: job.id.to_string(),
-            name: job.name.clone(),
-            check_name: crate::selection_name::title(job),
-            comment: job.comment.clone(),
-            env,
-            needs: job.needs.iter().map(ToString::to_string).collect(),
-            condition: Some(crate::verdict_steps::job_condition(
-                crate::base_steps::audited_lane(
-                    admission(
-                        job.when,
-                        job.gate.as_ref(),
-                        job.pr,
-                        &job.needs,
-                        job.skip_after_merge_group.as_ref(),
-                    ),
-                    job,
+    let rendered = RenderedJob {
+        id: job.id.to_string(),
+        name: job.name.clone(),
+        check_name: crate::selection_name::title(job),
+        comment: job.comment.clone(),
+        env,
+        needs: job.needs.iter().map(ToString::to_string).collect(),
+        condition: Some(crate::verdict_steps::job_condition(
+            crate::base_steps::audited_lane(
+                admission(
+                    job.when,
+                    job.gate.as_ref(),
+                    job.pr,
+                    &job.needs,
+                    job.skip_after_merge_group.as_ref(),
                 ),
                 job,
-            )),
-            runs_on: job.runs_on.as_str().to_owned(),
-            fork_runner: crate::workflow::fork_runner(job, plan),
-            trusted_runner: crate::workflow::trusted_runner(job, plan),
-            permissions: permission_pairs(&job.permissions),
-            timeout_minutes: job.timeout_minutes,
-            outputs: job
-                .plan_outputs
-                .iter()
-                .map(|(slug, need)| {
-                    let key = output(slug, *need);
-                    let value = format!("${{{{ steps.{PLAN_STEP}.outputs.{key} }}}}");
-                    (key, value)
-                })
-                .chain(job.group_outputs.iter().map(|(slug, name)| {
-                    let key = group_output_name(slug, name);
-                    let value = format!("${{{{ steps.{PLAN_STEP}.outputs.{key} }}}}");
-                    (key, value)
-                }))
-                .chain(test_outputs(job, &tests))
-                .chain(merge_group_output(job))
-                .chain(crate::verdict_steps::outputs(job))
-                .chain(crate::tools_steps::anchor_outputs(job))
-                .chain(lane_outputs(&job.steps))
-                .chain(crate::base_steps::public::job_output(&job.steps))
-                .collect(),
-            cache_mode: crate::cache::saving_mode(job),
-            steps,
-            ..RenderedJob::default()
-        },
+            ),
+            job,
+        )),
+        runs_on: job.runs_on.as_str().to_owned(),
+        fork_runner: crate::workflow::fork_runner(job, plan),
+        trusted_runner: crate::workflow::trusted_runner(job, plan),
+        permissions: permission_pairs(&job.permissions),
+        timeout_minutes: job.timeout_minutes,
+        outputs: job
+            .plan_outputs
+            .iter()
+            .map(|(slug, need)| {
+                let key = output(slug, *need);
+                let value = format!("${{{{ steps.{PLAN_STEP}.outputs.{key} }}}}");
+                (key, value)
+            })
+            .chain(job.group_outputs.iter().map(|(slug, name)| {
+                let key = group_output_name(slug, name);
+                let value = format!("${{{{ steps.{PLAN_STEP}.outputs.{key} }}}}");
+                (key, value)
+            }))
+            .chain(test_outputs(job, &tests))
+            .chain(merge_group_output(job))
+            .chain(crate::verdict_steps::outputs(job))
+            .chain(crate::tools_steps::anchor_outputs(job))
+            .chain(lane_outputs(&job.steps))
+            .chain(crate::base_steps::public::job_output(&job.steps))
+            .collect(),
+        cache_mode: crate::cache::saving_mode(job),
+        steps,
+        ..RenderedJob::default()
+    };
+    crate::mise_digest::pin_to_runner_platform(
+        crate::private_handoff::ci::shaped(rendered, job, plan, budgets),
         crate::job_helper::release_of(job, plan),
         mise,
     )
@@ -133,7 +137,12 @@ fn job_steps(
     restores: bool,
     audit: bool,
     tests: &Tests,
-    (lane, mise_version, routing): (CargoLane, &str, &velnor_model::Routing),
+    (lane, mise_version, routing, tools_save_timeout): (
+        CargoLane,
+        &str,
+        &velnor_model::Routing,
+        bool,
+    ),
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -164,9 +173,10 @@ fn job_steps(
                         .and_then(|step| step.gate.as_ref().or(job.gate.as_ref())),
                     after_setup: after_setup(step, setups),
                     mise_version,
+                    tools_save_timeout,
                     off_host: crate::routed::off_host(routing, &step.kind),
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
+                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -203,6 +213,7 @@ pub(super) struct Around<'a> {
     privacy_gate: Option<&'a velnor_model::Gate>,
     after_setup: Vec<String>,
     mise_version: &'a str,
+    tools_save_timeout: bool,
     off_host: Option<String>,
 }
 
@@ -212,10 +223,19 @@ fn rendered_steps(
     audit: bool,
     tests: &Tests,
     lane: CargoLane,
+    job: &Job,
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
-    let mut body = step_body(step, audit, tests, lane, around.mise_version);
+    let mut body = step_body(
+        step,
+        audit,
+        tests,
+        lane,
+        around.mise_version,
+        around.tools_save_timeout,
+        crate::cargo_target::shared_target_dir(job).is_some(),
+    );
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);
     }

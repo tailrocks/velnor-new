@@ -27,6 +27,7 @@ fn handoff_a_keygen_stage_seal_and_open_round_trip_moves_the_trees_and_the_asset
     )?;
     let output = f.open_a()?;
     assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     let cargo = f.a.cargo();
     let db = cargo.join("git/db");
     assert_eq!(fs::read(db.join("dep-1/HEAD"))?, b"ref: refs/heads/main\n");

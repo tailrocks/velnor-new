@@ -12,6 +12,7 @@ impl StepKind {
             | Self::PublicSources { .. }
             | Self::RepositoryPrivacy
             | Self::PrivateCheck
+            | Self::Handoff(_)
             | Self::ReleaseAssets { .. }
             | Self::MbxRemote { .. }
             | Self::MbxPin
