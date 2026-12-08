@@ -86,9 +86,7 @@ fn cli_case_collisions_outside_managed_paths_do_not_refuse_updates() -> std::io:
     fs::create_dir(run.checkout.join("docs"))?;
     fs::write(run.checkout.join("Docs/guide.md"), "first")?;
     fs::write(run.checkout.join("docs/guide.md"), "second")?;
-    let output = run
-        .command(&server, &["--formula", "taskrock", "--tag", "v0.4.1"])
-        .output()?;
+    let output = run.go_to_candidate(&server, &["--formula", "taskrock", "--tag", "v0.4.1"]);
     assert!(output.status.success(), "{}", text(&output));
     assert_eq!(
         run.candidate_formula("taskrock"),
@@ -111,9 +109,7 @@ fn cli_ignores_non_utf8_root_entries() -> std::io::Result<()> {
         Err(error) if error.raw_os_error() == Some(libc::EILSEQ) => return Ok(()),
         Err(error) => return Err(error),
     }
-    let output = run
-        .command(&server, &["--formula", "taskrock", "--tag", "v0.4.1"])
-        .output()?;
+    let output = run.go_to_candidate(&server, &["--formula", "taskrock", "--tag", "v0.4.1"]);
     assert!(output.status.success(), "{}", text(&output));
     assert_eq!(
         run.candidate_formula("taskrock"),
