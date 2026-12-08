@@ -7,6 +7,34 @@ use super::fill_cargo_home;
 use super::world::{TestResult, World, recipients, sha256, stderr, write};
 
 #[test]
+fn handoff_a_fetch_only_stage_contains_only_its_own_fetch_output() -> TestResult {
+    let world = World::new("handoff-fetch-only-stage");
+    let sealer = world.job("sealer")?;
+    fill_cargo_home(&sealer.cargo(), "donor-private")?;
+    let staged = world.stage_empty(&sealer, "fetch-only", &sealer.cargo())?;
+    assert!(staged.status.success(), "{}", stderr(&staged));
+    let stage = sealer.temp().join("velnor-sources/fetch-only");
+    for output in [
+        "registry/index/idx/.cache/ab/fetched-private",
+        "registry/cache/idx/fetched-private-1.crate",
+        "registry/src/idx/fetched-private-1/lib.rs",
+        "git/db/fetched-private/HEAD",
+    ] {
+        write(&stage.join(output), b"fetched for this recipient")?;
+        assert_eq!(fs::read(stage.join(output))?, b"fetched for this recipient");
+    }
+    for donor in [
+        "git/db/donor-private",
+        "registry/index/idx/.cache/ab/donor-private",
+        "registry/cache/idx/donor-private-1.crate",
+        "registry/src/idx/donor-private-1",
+    ] {
+        assert!(!stage.join(donor).exists(), "{donor} was copied into stage");
+    }
+    Ok(())
+}
+
+#[test]
 fn handoff_each_jobs_copy_holds_only_its_own_stage_and_its_own_assets() -> TestResult {
     let world = World::new("handoff-isolation");
     let sealer = world.job("sealer")?;

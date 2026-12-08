@@ -49,6 +49,7 @@ mod not_cancelled_gate;
 mod permission_yaml;
 mod pinned_actions;
 mod plan_modes;
+mod private_handoff;
 mod private_steps;
 mod release;
 mod release_assets;
@@ -70,6 +71,8 @@ mod release_source;
 mod release_steps;
 mod release_tools;
 mod rendered_pins;
+#[cfg(test)]
+mod restored_targets_tests;
 mod reusable;
 mod reusable_on;
 mod routed;

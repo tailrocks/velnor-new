@@ -232,12 +232,43 @@ fn build_scopes(workflow: &ImageWorkflow<'_>) -> Vec<(&'static str, &'static str
     if workflow.private.is_some() {
         scopes.push(("pull-requests", "read"));
     }
+    if workflow
+        .private
+        .is_some_and(|sources| sources.handoff().is_some())
+    {
+        scopes.insert(0, ("actions", "read"));
+    }
     scopes
+}
+
+pub(crate) fn producer_head(workflow: &ImageWorkflow<'_>) -> (Vec<RenderedStep>, Option<String>) {
+    let restores = sources_restores(&workflow.sources);
+    let hit_id = restores
+        .iter()
+        .find(|step| step.uses.is_some())
+        .and_then(|step| step.id.clone());
+    let mut head = vec![
+        checkout(),
+        install_helper(workflow.helper),
+        crate::private_steps::check(),
+    ];
+    head.extend(restores);
+    (head, hit_id)
 }
 
 fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<RenderedStep> {
     let first = group.members[0];
     let mut steps = vec![checkout(), install_helper(workflow.helper), stands_down()];
+    let handoff = workflow
+        .private
+        .and_then(velnor_model::PrivateSources::handoff);
+    if handoff.is_some() {
+        steps.extend([
+            crate::private_handoff::keygen(),
+            crate::private_handoff::key(),
+        ]);
+    }
+    let unconditional = steps.len();
     if selective(workflow) {
         steps.push(fail_when(
             &failed(CHANGES_JOB),
@@ -260,7 +291,13 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
         .find(|step| step.uses.is_some())
         .and_then(|step| step.id.clone());
     steps.extend(restores);
-    if let Some(sources) = workflow.private {
+    if let Some(handoff) = handoff {
+        steps.extend([
+            crate::private_steps::check(),
+            crate::private_handoff::open(&group.id(), handoff.signing_public_key, &[]),
+            crate::private_steps::anonymous_fetch(&join(first.root, "Cargo.toml")),
+        ]);
+    } else if let Some(sources) = workflow.private {
         let unless_hit =
             hit_id.map(|id| expression(&format!("steps.{id}.outputs.cache-hit != 'true'")));
         steps.extend(
@@ -300,7 +337,7 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
         steps.extend(member_steps(workflow, build));
     }
     let after = steps.split_off(before_compile);
-    let between = steps.split_off(3);
+    let between = steps.split_off(unconditional);
     steps.extend(between.into_iter().map(only_live));
     steps.push(rechecks());
     steps.extend(
