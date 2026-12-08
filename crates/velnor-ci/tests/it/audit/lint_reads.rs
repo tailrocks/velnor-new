@@ -122,10 +122,8 @@ fn the_lint_manifest_accepts_the_limit_and_rejects_one_byte_over() {
     let rejected = audit_with(&repo, "rust", Some(&manifest), RUN_ID);
     assert_manifest_failure(&rejected);
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains(&format!(
-            "{} byte limit",
-            MAX_LINT_READS_BYTES
-        )),
+        String::from_utf8_lossy(&rejected.stderr)
+            .contains(&format!("{MAX_LINT_READS_BYTES} byte limit")),
         "{rejected:?}"
     );
 }
