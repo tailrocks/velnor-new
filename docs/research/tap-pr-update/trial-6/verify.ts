@@ -380,7 +380,7 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
     if (head === undefined || typeof command.stdout !== "string") return [];
     try {
       const listing = obj(JSON.parse(command.stdout));
-      return arr(listing.workflow_runs).map(obj).filter((run) => run.head_sha === head && str(run.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(run.head_branch))).map((run) => run.id);
+      return arr(listing.workflow_runs).map(obj).filter((run) => run.head_sha === head && str(run.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(run.head_branch)) && run.status === "completed" && run.conclusion === "cancelled").map((run) => run.id);
     } catch {
       return [];
     }
