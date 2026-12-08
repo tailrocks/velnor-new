@@ -104,7 +104,7 @@ impl<'a> Graph<'a> {
             nodes: BTreeMap::new(),
             dependents: BTreeMap::new(),
             patch_dependents: BTreeMap::new(),
-            unowned_patches: facts.unowned.keys().copied().collect(),
+            unowned_patches: facts.unowned.keys().collect(),
             unread: BTreeSet::new(),
         };
         for (index, root) in roots.iter().enumerate() {
