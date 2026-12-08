@@ -628,6 +628,34 @@ describe("cleanup ownership", () => {
     expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
   });
 
+  test("accepts a cancelled run from single-page discovery for a recorded head and branch", () => {
+    const fixture = passing();
+    const cleanup = obj(fixture.files["cleanup.json"]!.observed);
+    obj(cleanup.created).heads = [SHA("d")];
+    (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
+    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify({ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d"), status: "completed", conclusion: "cancelled" }] }) }];
+    cleanup.runs = [{ id: 900, status: "completed", conclusion: "cancelled" }];
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
+  });
+
+  for (const [shape, stdout] of [
+    ["a page without workflow_runs", JSON.stringify([{ runs: [{ id: 900 }] }])],
+    ["a nested page array", JSON.stringify([[{ workflow_runs: [{ id: 900 }] }]])],
+    ["a bare run list", JSON.stringify([{ id: 900, name: "Tap experiment check" }])],
+    ["a string", JSON.stringify("workflow_runs")],
+    ["text that is not JSON", "workflow_runs: 900"],
+  ] as const) {
+    test(`does not take ownership of a cancelled run from ${shape}`, () => {
+      const fixture = passing();
+      const cleanup = obj(fixture.files["cleanup.json"]!.observed);
+      obj(cleanup.created).heads = [SHA("d")];
+      (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
+      cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout }];
+      cleanup.runs = [{ id: 900, status: "completed", conclusion: "cancelled" }];
+      expectRejected(verify(fixture), "cleanup.json cancelled a run that the trial did not create");
+    });
+  }
+
   test("rejects a discovered run that is not cancelled and absent from dispatch evidence", () => {
     const fixture = passing();
     const cleanup = obj(fixture.files["cleanup.json"]!.observed);
