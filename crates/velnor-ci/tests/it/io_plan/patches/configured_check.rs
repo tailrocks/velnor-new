@@ -120,12 +120,13 @@ fn configured_root_manifest_version_only_change_triggers_unknown_path() {
         ("consumer/src/lib.rs", ""),
         ("Cargo.lock", "version = 4\n"),
     ]);
-    let repo = record_metadata(repo);
+    repo.commit();
     repo.write_all(&[("Cargo.toml", "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n\n[workspace.dependencies]\nserde = \"1.0.1\"\n")]);
     repo.write_all(&[(
         "Cargo.lock",
         "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n",
     )]);
+    let repo = record_metadata(repo);
     let output = stale_plan_command(&repo)
         .args([
             "plan",

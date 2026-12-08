@@ -19,12 +19,12 @@ struct Classification<'a, 'b> {
 
 impl<'a> Graph<'a> {
     pub(super) fn place(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
-        if self
+        let configured_check = self
             .config
             .check_configurations
             .iter()
-            .any(|check| check.file().as_ref() == Some(path))
-        {
+            .any(|check| check.file().as_ref() == Some(path));
+        if configured_check {
             walk.unknown.insert(path);
             walk.trigger(&AllTrigger::UnknownPath(path.clone()));
         }
@@ -95,6 +95,20 @@ impl<'a> Graph<'a> {
         if claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())) {
             return;
         }
+        if configured_check {
+            let mut config_without_check = self.config.clone();
+            config_without_check.check_configurations.clear();
+            if let Class::Packages(names) = classify(
+                &config_without_check,
+                path,
+                self.roots.iter().any(|root| root.manifest == *path),
+                self.shelters(path, root),
+                generated_workflow(self.changes, path),
+            ) {
+                self.seed_where(&|name, _| names.contains(&name), &input, walk);
+            }
+            return;
+        }
         self.classify_path(
             &Classification {
                 path,
@@ -105,10 +119,16 @@ impl<'a> Graph<'a> {
                 patch_target,
             },
             walk,
+            self.config,
         );
     }
 
-    fn classify_path(&self, classification: &Classification<'a, '_>, walk: &mut Walk<'a>) {
+    fn classify_path(
+        &self,
+        classification: &Classification<'a, '_>,
+        walk: &mut Walk<'a>,
+        config: &velnor_model::RustCiConfig,
+    ) {
         let Classification {
             path,
             input,
@@ -122,7 +142,7 @@ impl<'a> Graph<'a> {
             return;
         }
         match classify(
-            self.config,
+            config,
             path,
             is_root_manifest,
             self.shelters(path, root),
