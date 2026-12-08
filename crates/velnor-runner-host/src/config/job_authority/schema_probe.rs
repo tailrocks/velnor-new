@@ -33,7 +33,7 @@ fn outdated_json_schema(policy_json: &[u8]) -> Option<u32> {
 pub(crate) fn require_current_json_policy(policy_json: &[u8]) -> Result<(), HostError> {
     match outdated_json_schema(policy_json) {
         Some(found) => Err(HostError::JobAuthoritySchema {
-            file: "policy",
+            file: crate::error::JobAuthorityFile::Policy,
             found,
             expected: POLICY_SCHEMA,
         }),
@@ -57,7 +57,7 @@ pub(crate) fn require_current_toml_policies(text: &str) -> Result<(), HostError>
         .and_then(|probe| outdated(&probe.job_authority_policies))
     {
         Some(found) => Err(HostError::JobAuthoritySchema {
-            file: "policy",
+            file: crate::error::JobAuthorityFile::Policy,
             found,
             expected: POLICY_SCHEMA,
         }),

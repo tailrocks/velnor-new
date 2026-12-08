@@ -55,7 +55,7 @@ fn validate_inventory(
 ) -> Result<(), HostError> {
     if inventory.schema_version != INVENTORY_SCHEMA {
         return Err(HostError::JobAuthoritySchema {
-            file: "inventory",
+            file: crate::error::JobAuthorityFile::Inventory,
             found: inventory.schema_version,
             expected: INVENTORY_SCHEMA,
         });

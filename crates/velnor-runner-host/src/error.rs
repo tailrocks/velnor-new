@@ -177,6 +177,31 @@ mod detail;
 
 pub use detail::ErrorDetail;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobAuthorityFile {
+    Inventory,
+    Policy,
+}
+
+impl JobAuthorityFile {
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::Inventory => "job_authority_inventory_schema",
+            Self::Policy => "job_authority_policy_schema",
+        }
+    }
+}
+
+impl std::fmt::Display for JobAuthorityFile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Inventory => "inventory",
+            Self::Policy => "policy",
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
     #[error("invalid config")]
@@ -193,7 +218,11 @@ pub enum HostError {
     #[error(
         "the job-authority {file} is schema {found}, expected {expected}; regenerate the job-authority {file}"
     )]
-    JobAuthoritySchema { file: &'static str, found: u32, expected: u32 },
+    JobAuthoritySchema {
+        file: JobAuthorityFile,
+        found: u32,
+        expected: u32,
+    },
 
     #[error(
         "the connection has a job-authority policy at generation {connected}; connect replaces it only with generation {connected} plus one and the same binding, not generation {requested}"
@@ -336,8 +365,7 @@ impl HostError {
             Self::Config => "config",
             Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
             Self::TooManyConnections { .. } => "too_many_connections",
-            Self::JobAuthoritySchema { file: "inventory", .. } => "job_authority_inventory_schema",
-            Self::JobAuthoritySchema { .. } => "job_authority_policy_schema",
+            Self::JobAuthoritySchema { file, .. } => file.code(),
             Self::JobAuthorityRotation { .. } => "job_authority_rotation",
             Self::JobAuthorityChangeover => "job_authority_changeover",
             Self::JobAuthorityRotationHeld => "job_authority_rotation_held",

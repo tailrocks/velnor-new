@@ -329,7 +329,7 @@ fn a_policy_of_another_schema_asks_for_regeneration() {
     assert_eq!(
         Policy::parse(value.to_string().as_bytes()).err(),
         Some(crate::error::HostError::JobAuthoritySchema {
-            file: "policy",
+            file: crate::error::JobAuthorityFile::Policy,
             found: 1,
             expected: 2
         })
