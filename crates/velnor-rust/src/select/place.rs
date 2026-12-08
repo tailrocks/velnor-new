@@ -7,6 +7,16 @@ use velnor_model::{AllTrigger, InputKey, InputOwner, RepoPath, SelectionReason};
 
 use super::{Graph, Walk, claims};
 
+#[derive(Clone, Copy)]
+struct Classification<'a, 'b> {
+    path: &'a RepoPath,
+    input: &'b SelectionReason,
+    locked: &'b [&'b InputOwner],
+    listed: &'b [&'b InputOwner],
+    root: Option<usize>,
+    patch_target: bool,
+}
+
 impl<'a> Graph<'a> {
     pub(super) fn place(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
         let text = path.as_str();
@@ -76,19 +86,28 @@ impl<'a> Graph<'a> {
         if claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())) {
             return;
         }
-        self.classify_path(path, &input, &locked, &listed, root, patch_target, walk);
+        self.classify_path(
+            &Classification {
+                path,
+                input: &input,
+                locked: &locked,
+                listed: &listed,
+                root,
+                patch_target,
+            },
+            walk,
+        );
     }
 
-    fn classify_path(
-        &self,
-        path: &'a RepoPath,
-        input: &SelectionReason,
-        locked: &[&InputOwner],
-        listed: &[&InputOwner],
-        root: Option<usize>,
-        patch_target: bool,
-        walk: &mut Walk<'a>,
-    ) {
+    fn classify_path(&self, classification: &Classification<'a, '_>, walk: &mut Walk<'a>) {
+        let Classification {
+            path,
+            input,
+            locked,
+            listed,
+            root,
+            patch_target,
+        } = *classification;
         let is_root_manifest = self.roots.iter().any(|root| root.manifest == *path);
         if is_root_manifest && self.only_dependency_versions_differ(path) {
             return;
