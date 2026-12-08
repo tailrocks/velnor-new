@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -8,18 +9,50 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const manifestPath = resolve(dirname(fileURLToPath(import.meta.url)), "frozen-evidence.sha256");
-const rules = new Set(["no-absolute-local-paths", "no-local-temp-paths"]);
-const exemption = /^ {8}-\s+(?:"([^"]+)"|'([^']+)'|([^\s#'"][^#]*?))\s*(?:#.*)?$/;
+const protectedRules = ["no-absolute-local-paths", "no-local-temp-paths"] as const;
+type YamlValue = null | boolean | number | string | YamlValue[] | { [key: string]: YamlValue };
+type YamlObject = { [key: string]: YamlValue };
+
+function isObject(value: YamlValue): value is YamlObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function canonical(value: YamlValue): string {
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  if (isObject(value)) return "{" + Object.keys(value).sort().map((key) => JSON.stringify(key) + ":" + canonical(value[key])).join(",") + "}";
+  return JSON.stringify(value) ?? "null";
+}
+
+function parseConfig(config: string): YamlObject {
+  const parsed = Bun.YAML.parse(config) as YamlValue;
+  if (!isObject(parsed)) throw new Error(".alint.yml is not a mapping");
+  return parsed;
+}
+
+function rulesById(config: YamlObject): Map<string, YamlObject> {
+  if (!Array.isArray(config.rules)) throw new Error(".alint.yml has no rules list");
+  const rules = new Map<string, YamlObject>();
+  for (const value of config.rules) {
+    if (!isObject(value) || typeof value.id !== "string" || !protectedRules.includes(value.id as typeof protectedRules[number])) continue;
+    if (rules.has(value.id)) throw new Error("duplicate protected lint rule: " + value.id);
+    if (!isObject(value.paths) || !Array.isArray(value.paths.exclude) || !value.paths.exclude.every((path) => typeof path === "string")) {
+      throw new Error("protected lint rule has invalid paths.exclude: " + value.id);
+    }
+    rules.set(value.id, value);
+  }
+  for (const id of protectedRules) if (!rules.has(id)) throw new Error("missing protected lint rule: " + id);
+  return rules;
+}
 
 export function exemptPaths(config: string): Set<string> {
+  const rules = rulesById(parseConfig(config));
   const paths = new Set<string>();
-  let rule: string | undefined;
-  for (const line of config.split(/\r?\n/)) {
-    if (line.startsWith("  - id: ")) rule = line.slice("  - id: ".length).trim();
-    const found = exemption.exec(line);
-    if (found && rule !== undefined && rules.has(rule)) {
-      const path = found[1] ?? found[2] ?? found[3];
-      if (path !== undefined && path !== ".alint.yml") paths.add(path);
+  for (const id of protectedRules) {
+    const rule = rules.get(id);
+    if (rule === undefined || !isObject(rule.paths) || !Array.isArray(rule.paths.exclude)) throw new Error("invalid paths.exclude: " + id);
+    for (const path of rule.paths.exclude) {
+      if (typeof path !== "string") throw new Error("invalid exclusion path: " + id);
+      if (path !== ".alint.yml") paths.add(path);
     }
   }
   return paths;
@@ -31,34 +64,49 @@ function digest(path: string): string {
 
 function load(manifest: string): Map<string, string> {
   const entries = new Map<string, string>();
-  for (const line of readFileSync(manifest, "utf8").split(/\r?\n/)) {
+  for (const line of manifest.split(/\r?\n/)) {
     if (!line) continue;
-    const separator = line.indexOf("  ");
-    if (separator < 0) throw new Error(`Invalid manifest line: ${line}`);
-    entries.set(line.slice(separator + 2), line.slice(0, separator));
+    const found = /^([a-f0-9]{64})  (.+)$/.exec(line);
+    if (found === null || entries.has(found[2])) throw new Error("Invalid manifest line: " + line);
+    entries.set(found[2], found[1]);
   }
   return entries;
 }
 
-export function check(directory: string, config: string, manifest: string): string[] {
-  const exempt = exemptPaths(readFileSync(config, "utf8"));
-  const pinned = load(manifest);
+export function check(directory: string, config: string, manifest: string, trustedConfig = readFileSync(config, "utf8"), trustedManifest = readFileSync(manifest, "utf8")): string[] {
+  const candidateConfig = parseConfig(readFileSync(config, "utf8"));
+  const baseConfig = parseConfig(trustedConfig);
+  const candidateRules = rulesById(candidateConfig);
+  const trustedRules = rulesById(baseConfig);
   const problems: string[] = [];
-  for (const path of [...exempt].sort()) if (!pinned.has(path)) problems.push(`exempt but not pinned: ${path}`);
-  for (const path of [...pinned.keys()].sort()) if (!exempt.has(path)) problems.push(`pinned but not exempt: ${path}`);
+  const candidateIgnores = candidateConfig.ignore;
+  const trustedIgnores = baseConfig.ignore;
+  if ((candidateIgnores === undefined) !== (trustedIgnores === undefined) ||
+    (candidateIgnores !== undefined && canonical(candidateIgnores) !== canonical(trustedIgnores as YamlValue))) {
+    problems.push("global lint ignores changed");
+  }
+  for (const id of protectedRules) {
+    if (canonical(candidateRules.get(id) as YamlObject) !== canonical(trustedRules.get(id) as YamlObject)) problems.push("protected lint changed: " + id);
+  }
+  const exempt = exemptPaths(trustedConfig);
+  const pinned = load(trustedManifest);
+  for (const path of [...exempt].sort()) if (!pinned.has(path)) problems.push("exempt but not pinned: " + path);
+  for (const path of [...pinned.keys()].sort()) if (!exempt.has(path)) problems.push("pinned but not exempt: " + path);
   for (const path of [...exempt].filter((item) => pinned.has(item)).sort()) {
     const target = resolve(directory, path);
     try {
       const metadata = lstatSync(target, { throwIfNoEntry: false });
       if (metadata === undefined) {
-        problems.push(`missing: ${path}`);
-      } else {
-        if (metadata.isSymbolicLink()) problems.push(`symlink: ${path}`);
-        else if (!metadata.isFile()) problems.push(`missing: ${path}`);
-        else if (digest(target) !== pinned.get(path)) problems.push(`changed: ${path}`);
+        problems.push("missing: " + path);
+      } else if (metadata.isSymbolicLink()) {
+        problems.push("symlink: " + path);
+      } else if (!metadata.isFile()) {
+        problems.push("missing: " + path);
+      } else if (digest(target) !== pinned.get(path)) {
+        problems.push("changed: " + path);
       }
     } catch (error: unknown) {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT") problems.push(`missing: ${path}`);
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") problems.push("missing: " + path);
       else throw error;
     }
   }
@@ -66,8 +114,21 @@ export function check(directory: string, config: string, manifest: string): stri
 }
 
 export function write(directory: string, config: string, manifest: string): void {
-  const lines = [...exemptPaths(readFileSync(config, "utf8"))].sort().map((path) => `${digest(resolve(directory, path))}  ${path}`);
-  writeFileSync(manifest, `${lines.join("\n")}\n`);
+  const lines = [...exemptPaths(readFileSync(config, "utf8"))].sort().map((path) => digest(resolve(directory, path)) + "  " + path);
+  writeFileSync(manifest, lines.join("\n") + "\n");
+}
+
+function trustedBase(): { config: string; manifest: string } {
+  if (process.env.GITHUB_EVENT_NAME !== "pull_request") {
+    return { config: readFileSync(resolve(root, ".alint.yml"), "utf8"), manifest: readFileSync(manifestPath, "utf8") };
+  }
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  if (eventPath === undefined) throw new Error("GITHUB_EVENT_PATH is required for pull request verification");
+  const event = JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request?: { base?: { sha?: unknown } } };
+  const sha = event.pull_request?.base?.sha;
+  if (typeof sha !== "string" || !/^[a-f0-9]{40,64}$/i.test(sha)) throw new Error("invalid pull request base SHA");
+  const show = (path: string) => execFileSync("git", ["show", sha + ":" + path], { cwd: root, encoding: "utf8" });
+  return { config: show(".alint.yml"), manifest: show("scripts/frozen-evidence.sha256") };
 }
 
 export function main(args: readonly string[]): number {
@@ -76,13 +137,19 @@ export function main(args: readonly string[]): number {
     write(root, config, manifestPath);
     return 0;
   }
-  const problems = check(root, config, manifestPath);
-  for (const problem of problems) process.stdout.write(`${problem}\n`);
-  if (problems.length > 0) {
-    process.stdout.write(`${problems.length} frozen evidence problem(s): an exempt evidence file must stay byte-identical to scripts/${manifestPath.split("/").at(-1)}\n`);
+  try {
+    const base = trustedBase();
+    const problems = check(root, config, manifestPath, base.config, base.manifest);
+    for (const problem of problems) process.stdout.write(problem + "\n");
+    if (problems.length > 0) {
+      process.stdout.write(problems.length + " frozen evidence problem(s): exempt evidence must match the base revision's frozen manifest and lint policy\n");
+      return 1;
+    }
+    return 0;
+  } catch (error: unknown) {
+    process.stdout.write("frozen evidence verification failed closed: " + (error instanceof Error ? error.message : String(error)) + "\n");
     return 1;
   }
-  return 0;
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)));
