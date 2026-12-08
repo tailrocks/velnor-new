@@ -59,7 +59,7 @@ pub(super) fn run() -> Result<String, CiError> {
     Ok(line)
 }
 
-fn anonymous_private() -> Result<bool, CiError> {
+fn not_anonymously_visible() -> Result<bool, CiError> {
     let repository = variable(REPOSITORY_VARIABLE)?;
     let (owner, name) = repository
         .split_once('/')
@@ -73,12 +73,7 @@ fn anonymous_private() -> Result<bool, CiError> {
         owner: owner.to_owned(),
         name: name.to_owned(),
     };
-    match super::public_repo::check(
-        &api,
-        &target,
-        None,
-        Deadline::after(LOOKUP_TIMEOUT),
-    ) {
+    match super::public_repo::check_anonymous(&api, &target, Deadline::after(LOOKUP_TIMEOUT)) {
         Err(super::public_repo::Rejection::Private(_)) => Ok(true),
         Ok(_) => Ok(false),
         Err(super::public_repo::Rejection::Unproven(reason)) => Err(CiError::new(reason)),
@@ -86,11 +81,11 @@ fn anonymous_private() -> Result<bool, CiError> {
 }
 
 pub(super) fn recheck() -> Result<String, CiError> {
-    let line = match anonymous_private() {
-        Ok(true) => "private=true\n".to_owned(),
+    let line = match not_anonymously_visible() {
+        Ok(true) => "not_public=true\n".to_owned(),
         Ok(false) => {
             eprintln!("the repository is readable anonymously, so its private cache is not saved");
-            "private=false\n".to_owned()
+            "not_public=false\n".to_owned()
         }
         Err(error) => {
             eprintln!(
@@ -99,7 +94,7 @@ pub(super) fn recheck() -> Result<String, CiError> {
                     "the private cache is not saved because repository visibility is unavailable: {error}"
                 ))
             );
-            "private=false\nunavailable=true\n".to_owned()
+            "not_public=false\nunavailable=true\n".to_owned()
         }
     };
     append_to(OUTPUT_VARIABLE, &line)?;

@@ -4,21 +4,29 @@
 use std::fs;
 use std::process::{Command, Output};
 
-use crate::fetch::{Api, TestResult, serve_body};
+use crate::fetch::{Api, TestResult, serve_body, serve_redirect};
 use crate::io::Repo as Checkout;
 
 const TOKEN: &str = "ghs_job_token_must_not_be_sent";
 const PRIVATE: &str = r#"{"message":"Not Found"}"#;
 const PUBLIC: &str = r#"{"full_name":"acme/app","private":false,"visibility":"public"}"#;
+const NONSTANDARD_NOT_FOUND: &str = r#"{"message":"Repository not found"}"#;
 
 fn run_recheck(
     name: &str,
     status: u16,
     body: &str,
 ) -> Result<(Output, String, Api), Box<dyn std::error::Error>> {
+    let api = serve_body(status, body)?;
+    run_recheck_api(name, api)
+}
+
+fn run_recheck_api(
+    name: &str,
+    api: Api,
+) -> Result<(Output, String, Api), Box<dyn std::error::Error>> {
     let repo = Checkout::empty(name);
     let outputs = repo.root().join("github-output");
-    let api = serve_body(status, body)?;
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .current_dir(repo.root())
         .args(["cache", "private-recheck"])
@@ -43,7 +51,7 @@ fn assert_anonymous(api: &Api) -> TestResult {
 fn an_anonymous_lookup_that_hides_the_repository_allows_the_private_cache_save() -> TestResult {
     let (output, written, api) = run_recheck("private-save-recheck", 404, PRIVATE)?;
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(written, "private=true\n");
+    assert_eq!(written, "not_public=true\n");
     assert!(!String::from_utf8_lossy(&output.stderr).contains(TOKEN));
     assert_anonymous(&api)
 }
@@ -52,7 +60,16 @@ fn an_anonymous_lookup_that_hides_the_repository_allows_the_private_cache_save()
 fn a_repository_that_is_public_at_save_time_refuses_the_private_cache_save() -> TestResult {
     let (output, written, api) = run_recheck("public-save-recheck", 200, PUBLIC)?;
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(written, "private=false\n");
+    assert_eq!(written, "not_public=false\n");
+    assert_anonymous(&api)
+}
+
+#[test]
+fn a_private_lookup_response_does_not_prove_anonymous_invisibility() -> TestResult {
+    let private = r#"{"full_name":"acme/app","private":true}"#;
+    let (output, written, api) = run_recheck("private-response-save-recheck", 200, private)?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "not_public=false\nunavailable=true\n");
     assert_anonymous(&api)
 }
 
@@ -60,6 +77,24 @@ fn a_repository_that_is_public_at_save_time_refuses_the_private_cache_save() -> 
 fn an_unavailable_visibility_lookup_refuses_the_private_cache_save() -> TestResult {
     let (output, written, api) = run_recheck("failed-save-recheck", 500, "server error")?;
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(written, "private=false\nunavailable=true\n");
+    assert_eq!(written, "not_public=false\nunavailable=true\n");
+    assert_anonymous(&api)
+}
+
+#[test]
+fn a_nonstandard_not_found_reply_refuses_the_private_cache_save() -> TestResult {
+    let (output, written, api) =
+        run_recheck("nonstandard-404-save-recheck", 404, NONSTANDARD_NOT_FOUND)?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "not_public=false\nunavailable=true\n");
+    assert_anonymous(&api)
+}
+
+#[test]
+fn a_redirect_refuses_the_private_cache_save_without_following_it() -> TestResult {
+    let api = serve_redirect("/repos/acme/app")?;
+    let (output, written, api) = run_recheck_api("redirect-save-recheck", api)?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "not_public=false\nunavailable=true\n");
     assert_anonymous(&api)
 }
