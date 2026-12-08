@@ -177,7 +177,7 @@ fn helper_0_1_125_keeps_the_split_layout_without_lint_reads_artifacts() -> TestR
     assert!(!test.contains("Download lint-job reads"), "{test}");
     assert!(!test.contains("--lint-reads"), "{test}");
     assert!(
-        lint.contains("run: velnor-ci run -- cargo-clippy clippy --workspace --all-targets --locked -- -D warnings"),
+        lint.contains("run: velnor-ci run -- cargo-clippy clippy --workspace --all-targets --locked --message-format=json-render-diagnostics -- -D warnings"),
         "{lint}"
     );
     Ok(())
@@ -241,7 +241,7 @@ fn archive_build_waits_for_the_lint_reads_producer() -> TestResult {
         .ok_or("no archive build job")?;
     assert_eq!(
         archive_build["needs"],
-        serde_json::json!(["rust-plan", "rust-lint-root"])
+        serde_json::json!(["rust-plan", "rust-lint"])
     );
     Ok(())
 }
