@@ -76,8 +76,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check pinned generator selection
-        run: bash scripts/test-pinned-generator-selection.sh
       - name: Check repository configuration with the pinned generator
         run: |
           readarray -t lock_values < <(awk '

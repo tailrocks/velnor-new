@@ -302,6 +302,24 @@ fn the_workflows_committed_in_this_repository_are_what_its_own_config_generates(
 }
 
 #[test]
+fn the_pinned_generator_runs_for_generator_inputs_and_merge_group() -> TestResult {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let workflow = fs::read_to_string(root.join(".github/workflows/repository-checks.yml"))?;
+    let inputs = fs::read_to_string(root.join(".velnor/rust-inputs.lock"))?;
+    assert!(inputs.lines().any(|line| line.starts_with(".config/nextest.toml\t")));
+    let job = workflow
+        .split_once("  pinned-generator:\n")
+        .ok_or("pinned-generator job is missing")?
+        .1
+        .split_once("\n  helper-gates:")
+        .ok_or("helper-gates job is missing")?
+        .0;
+    assert!(!job.lines().any(|line| line.starts_with("    if:")));
+    assert!(workflow.contains("\n  merge_group:\n"));
+    Ok(())
+}
+
+#[test]
 fn each_generated_header_names_its_own_config() {
     assert!(HEADER.starts_with(VELNOR_GEN_MARKER));
     assert!(HEADER.lines().next().is_some_and(|first| {
