@@ -201,12 +201,30 @@ function measurementRecord(file: Evidence | undefined, label: string): Obj | nul
   return record === null ? null : { record };
 }
 
+function rerunStoppedWithoutPullRequest(files: Record<string, Evidence>): boolean {
+  const measurement = files["rerun.json"];
+  const dispatch = arr(files["dispatch.json"]?.observed?.dispatches).map(obj).find((entry) => entry.label === "rerun-a");
+  const measured = obj(measurement?.observed?.a);
+  const measuredRecord = obj(measured.record);
+  const dispatchRecord = obj(dispatch?.record);
+  return measurement?.status === "fail"
+    && dispatch?.accepted === true
+    && obj(dispatch.run).status === "completed"
+    && obj(dispatch.wait).outcome === "satisfied"
+    && obj(dispatch.log_wait).outcome === "satisfied"
+    && measured.run_id === obj(dispatch.run).id
+    && measuredRecord.pullRequestNumber === null
+    && isSha(measuredRecord.resultingHead)
+    && measuredRecord.pullRequestNumber === dispatchRecord.pullRequestNumber
+    && measuredRecord.resultingHead === dispatchRecord.resultingHead;
+}
+
 function idProblems(files: Record<string, Evidence>, ids: Record<string, string>, verdict: "PASS" | "FAIL", firstFailed: number | undefined): string[] {
   const problems: string[] = [];
   const dispatchFile = files["dispatch.json"];
   const entries = arr(dispatchFile?.observed?.dispatches).map(obj);
   const byLabel = new Map(entries.map((entry) => [str(entry.label), entry]));
-  const reachedCount = verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === 6 && files["owned.json"]?.status === "fail" ? arr(dispatchFile?.observed?.dispatches).length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : firstFailed === 2 ? DISPATCH_LABELS.length : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  const reachedCount = verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === 6 && files["owned.json"]?.status === "fail" ? arr(dispatchFile?.observed?.dispatches).length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : firstFailed === 2 ? DISPATCH_LABELS.length : firstFailed === 4 && rerunStoppedWithoutPullRequest(files) ? 2 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
   const measurementDispatches: Record<string, Obj | null> = {
     FIRST_RUN: measurementDispatch(files["fresh.json"], "dispatch"),
     FRESH_RUN: measurementDispatch(files["fresh.json"], "dispatch"),
@@ -320,7 +338,8 @@ function dispatchPrefixProblems(files: Record<string, Evidence>, verdict: "PASS"
   const failedDispatch = entries.findIndex((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || obj(entry.log_wait).outcome !== "satisfied");
   if (file.status === "fail" && failedDispatch < 0) return ["dispatch.json is fail without a rejected or incomplete dispatch"];
   const strictCleanWaitExpired = firstFailed === 5 && files["strict.json"]?.status === "fail" && arr(files["strict.json"]?.observed?.waits).some((wait) => str(obj(wait).name) === "strict:both-clean" && obj(wait).outcome === "expired");
-  const count = file.status === "fail" ? failedDispatch + 1 : verdict === "PASS" ? DISPATCH_LABELS.length : strictCleanWaitExpired ? 6 : firstFailed === 6 && files["owned.json"]?.status === "fail" ? entries.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  const rerunStoppedEarly = firstFailed === 4 && rerunStoppedWithoutPullRequest(files);
+  const count = file.status === "fail" ? failedDispatch + 1 : verdict === "PASS" ? DISPATCH_LABELS.length : strictCleanWaitExpired ? 6 : rerunStoppedEarly ? 2 : firstFailed === 6 && files["owned.json"]?.status === "fail" ? entries.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
   const validEarlyOwnedPrefix = firstFailed === 6 && files["owned.json"]?.status === "fail" && count >= 9 && count <= 12;
   if ((!validEarlyOwnedPrefix && labels.length !== count) || !same(labels, DISPATCH_LABELS.slice(0, count))) return [verdict === "PASS" ? "dispatch.json does not list every planned dispatch once, in order" : `dispatch.json does not list exactly the dispatch prefix through measurement ${String(firstFailed)}`];
   return [];

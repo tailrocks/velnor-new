@@ -435,6 +435,37 @@ describe("a mid-trial FAIL", () => {
     });
   }
 
+  test("accepts a rerun-a RECORD without a pull request number as an early return after two dispatches", () => {
+    const fixture = failingAt(4);
+    fixture.files["rerun.json"] = {
+      status: "fail",
+      reason: "observation a did not produce a pull request record",
+      observed: {
+        a: { run_id: 2, record: { pullRequestNumber: null, resultingHead: SHA("a") } },
+        commands: [],
+        predicates: { measurement_complete: { value: false, rule: "every planned step of the measurement ran; an early return names the step it stopped at", inputs: ["observation a did not produce a pull request record"], evaluated_at: "2026-12-08T00:00:00Z" } },
+      },
+    };
+    const dispatch = obj(fixture.files["dispatch.json"]!.observed);
+    const dispatches = dispatch.dispatches as Json[];
+    dispatches[1] = { ...obj(dispatches[1]), run: { id: 2, status: "completed", conclusion: "success" }, record: { pullRequestNumber: null, resultingHead: SHA("a") } };
+    dispatch.dispatches = dispatches.slice(0, 2);
+    delete fixture.ids.RERUN_PR;
+    delete fixture.ids.RERUN_RUN_C;
+    obj(obj(fixture.files["cleanup.json"]!.observed).created).prs = [11];
+    fixture.result = "# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 4 (measurement_complete)\n";
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
+  test("rejects a two-dispatch rerun prefix without the null pull request RECORD evidence", () => {
+    const fixture = failingAt(4);
+    const observed = obj(fixture.files["rerun.json"]!.observed);
+    observed.a = { run_id: 2, record: { pullRequestNumber: 12, resultingHead: SHA("a") } };
+    const dispatch = obj(fixture.files["dispatch.json"]!.observed);
+    dispatch.dispatches = (dispatch.dispatches as Json[]).slice(0, 2);
+    expectRejected(verify(fixture), "dispatch.json does not list exactly the dispatch prefix through measurement 4");
+  });
+
   test("is rejected when a later measurement ran", () => {
     const fixture = failingAt(5);
     fixture.files["owned.json"] = passing().files["owned.json"]!;
