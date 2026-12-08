@@ -353,9 +353,20 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
   const created = obj(cleanup.created);
   const prs = arr(created.prs);
   const idPrs = PULL_REQUEST_KEYS.filter((key) => ids[key] !== undefined).map((key) => Number(ids[key]));
+  const missingStrictIds = ["STRICT_A_PR", "STRICT_B_PR"].filter((key) => ids[key] === undefined);
+  const strict = files["strict.json"];
+  const strictOpeningPrs = strict?.status === "fail" && strict.reason === "an opening dispatch produced no pull request record"
+    ? missingStrictIds.flatMap((key) => {
+      const label = key === "STRICT_A_PR" ? "strict-a-open" : "strict-b-open";
+      const entry = arr(files["dispatch.json"]?.observed?.dispatches).map(obj).find((dispatch) => dispatch.label === label);
+      const number = obj(entry?.record).pullRequestNumber;
+      return typeof number === "number" ? [number] : [];
+    })
+    : [];
+  const expectedPrs = [...new Set([...idPrs, ...strictOpeningPrs])];
   const problems: string[] = [];
   if (cleanup.projection_compared !== true || cleanup.projections_equal !== true) problems.push("cleanup.json does not compare the lab projection before and after");
-  if (!same(prs.map(Number).sort((a, b) => a - b), [...new Set(idPrs)].sort((a, b) => a - b))) problems.push("cleanup.json closed pull requests that are not exactly the pull requests of the dispatch RECORDs in ids.env");
+  if (!same(prs.map(Number).sort((a, b) => a - b), expectedPrs.sort((a, b) => a - b))) problems.push("cleanup.json closed pull requests that are not exactly the pull requests of the dispatch RECORDs in ids.env");
   const branches = arr(created.branches).map(str);
   if (!branches.every((branch) => PLANNED_BRANCHES.includes(branch)) || new Set(branches).size !== branches.length) problems.push("cleanup.json deleted a branch that the plan does not name");
   if (arr(cleanup.actions).map(obj).some((action) => action.action === "keep branch")) problems.push("cleanup.json kept a recorded branch whose head the trial did not push");

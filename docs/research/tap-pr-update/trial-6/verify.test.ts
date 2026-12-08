@@ -176,6 +176,43 @@ function failingAtFirstDispatch(): Fixture {
   return fixture;
 }
 
+function failingAtStrictOpeningDispatch(): Fixture {
+  const fixture = failingAt(5);
+  const dispatch = obj(fixture.files["dispatch.json"]!.observed);
+  const dispatches = (dispatch.dispatches as Json[]).slice(0, 6).map(obj);
+  const rejected = dispatches[5]!;
+  Object.assign(rejected, { accepted: false, http_status: 422, run: null, record: null, wait: null, log_wait: null });
+  dispatch.dispatches = dispatches as Json[];
+  dispatch.predicates = {
+    measurement_complete: {
+      value: false,
+      rule: "every planned step of the measurement ran; an early return names the step it stopped at",
+      inputs: ["dispatch strict-b-open was not accepted (HTTP 422)"],
+      evaluated_at: "2026-12-08T00:00:00Z",
+    },
+  };
+  fixture.files["dispatch.json"] = { status: "fail", reason: "dispatch strict-b-open was not accepted (HTTP 422)", observed: dispatch };
+  fixture.files["strict.json"] = {
+    status: "fail",
+    reason: "an opening dispatch produced no pull request record",
+    observed: {
+      commands: [],
+      predicates: {
+        measurement_complete: {
+          value: false,
+          rule: "every planned step of the measurement ran; an early return names the step it stopped at",
+          inputs: ["an opening dispatch produced no pull request record"],
+          evaluated_at: "2026-12-08T00:00:00Z",
+        },
+      },
+    },
+  };
+  for (const key of ["STRICT_A_PR", "STRICT_A_RUN", "STRICT_A_MERGE", "STRICT_B_PR", "STRICT_B_RUN", "STRICT_B_HEAD_NEW"]) delete fixture.ids[key];
+  obj(obj(fixture.files["cleanup.json"]!.observed).created).prs = [11, 12, 13];
+  fixture.result = "# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 2 (measurement_complete)\n";
+  return fixture;
+}
+
 function obj(value: Json | undefined): Obj {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
 }
@@ -464,6 +501,16 @@ describe("a rejected first dispatch", () => {
 });
 
 describe("cleanup ownership", () => {
+  test("strict opening cleanup uses the successful dispatch RECORD when the other opening has none", () => {
+    expect(verify(failingAtStrictOpeningDispatch())).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
+  test("an unrecorded closed pull request is rejected after a strict opening returns early", () => {
+    const fixture = failingAtStrictOpeningDispatch();
+    (obj(obj(fixture.files["cleanup.json"]!.observed).created).prs as Json[]).push(99);
+    expectRejected(verify(fixture), "closed pull requests that are not exactly the pull requests of the dispatch RECORDs");
+  });
+
   test("a pull request that cleanup closed but no dispatch RECORD named is rejected", () => {
     const fixture = failingAt(5);
     (obj(obj(fixture.files["cleanup.json"]!.observed).created).prs as Json[]).push(99);
