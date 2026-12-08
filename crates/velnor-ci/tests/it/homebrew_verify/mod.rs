@@ -14,6 +14,7 @@ mod cli_verified;
 mod fixture;
 mod rules;
 mod rules_paths;
+mod update_interop;
 
 use self::fixture::{
     CONFIG_PATH, FORMULA, Harness, Scene, WORKFLOW, base_files, newer, older, taskrock_config,

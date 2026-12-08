@@ -8,7 +8,7 @@ use std::process::Output;
 use super::edited_newer;
 use super::fixture::{
     CONFIG_PATH, FORMULA, Harness, Scene, VELNOR_GEN_IDENTITY, WORKFLOW, base_files, named_config,
-    newer, older, taskrock_named, two_formula_config, with_packages,
+    newer, older, taskrock_config, taskrock_named, two_formula_config, with_packages,
 };
 use crate::homebrew_update::world::{TASKROCK_IDENTITY, World};
 
@@ -190,6 +190,53 @@ fn cli_only_the_changed_formula_contributes_linux_packages() {
     assert!(written.contains("linux_packages=libssl-dev\n"), "{written}");
     assert!(!written.contains("zlib1g-dev"), "{written}");
     assert!(!written.contains("formula-velnor-gen"), "{written}");
+}
+
+#[test]
+fn cli_changed_formulas_write_the_sorted_deduplicated_linux_package_union() {
+    let (taskrock, velnor_gen) = (World::taskrock(), World::velnor_gen());
+    let harness = Harness::new("packages-union", &[&taskrock, &velnor_gen]);
+    let config = two_formula_config(
+        &with_packages(TASKROCK_IDENTITY, &["zlib1g-dev", "libssl-dev"]),
+        &with_packages(VELNOR_GEN_IDENTITY, &["zstd", "libssl-dev"]),
+    );
+    let base = [
+        (CONFIG_PATH, config),
+        (WORKFLOW, "name: check\n".to_owned()),
+    ];
+    let taskrock_head = newer();
+    let velnor_gen_head = velnor_gen.expected("velnor-gen");
+    let scene = Scene::merged("packages-union", &base, |repo| {
+        repo.write_all(&[
+            (FORMULA, &taskrock_head),
+            ("Formula/velnor-gen.rb", &velnor_gen_head),
+        ]);
+    });
+    let output = harness.verify(&scene, "taskrock,velnor-gen");
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(
+        harness
+            .outputs()
+            .contains("linux_packages=libssl-dev,zlib1g-dev,zstd\n"),
+        "{}",
+        harness.outputs()
+    );
+}
+
+#[test]
+fn cli_omits_linux_packages_output_when_the_verified_union_is_empty() {
+    let world = World::taskrock();
+    let harness = Harness::new("empty-packages", &[&world]);
+    let base = [
+        (CONFIG_PATH, taskrock_config()),
+        (WORKFLOW, "name: check\n".to_owned()),
+    ];
+    let scene = Scene::merged("empty-packages", &base, |repo| {
+        repo.write(FORMULA, &newer());
+    });
+    let output = harness.verify(&scene, "taskrock");
+    assert!(output.status.success(), "{}", text(&output));
+    assert!(!harness.outputs().contains("linux_packages="));
 }
 
 #[test]
