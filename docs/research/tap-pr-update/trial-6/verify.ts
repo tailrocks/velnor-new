@@ -398,8 +398,12 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
     const head = heads.find((candidate) => tag === `cleanup.runs-for-head.${candidate.slice(0, 12)}`);
     if (head === undefined || typeof command.stdout !== "string") return [];
     try {
-      const listing = obj(JSON.parse(command.stdout));
-      return arr(listing.workflow_runs).map(obj).filter((run) => run.head_sha === head && str(run.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(run.head_branch)) && run.status === "completed" && run.conclusion === "cancelled").map((run) => run.id);
+      const receipt: unknown = JSON.parse(command.stdout);
+      const pages = Array.isArray(receipt) ? receipt : [receipt];
+      if (!pages.every((page) => typeof page === "object" && page !== null && !Array.isArray(page) && Array.isArray((page as Obj).workflow_runs))) return [];
+      const runs = pages.flatMap((page) => arr((page as Obj).workflow_runs));
+      const terminalRuns = arr(cleanup.runs).map(obj);
+      return runs.map(obj).filter((run) => run.head_sha === head && str(run.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(run.head_branch)) && terminalRuns.some((terminal) => terminal.id === run.id && terminal.status === "completed" && terminal.conclusion === "cancelled")).map((run) => run.id);
     } catch {
       return [];
     }

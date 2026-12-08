@@ -607,13 +607,24 @@ describe("a rejected first dispatch", () => {
 });
 
 describe("cleanup ownership", () => {
-  test("accepts a cancelled run discovered for a recorded head and branch", () => {
+  test("accepts a cancelled run from paginated discovery for a recorded head and branch", () => {
     const fixture = passing();
     const cleanup = obj(fixture.files["cleanup.json"]!.observed);
     const created = obj(cleanup.created);
     created.heads = [SHA("d")];
     (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
-    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify({ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d"), status: "completed", conclusion: "cancelled" }] }) }];
+    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify([{ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d"), status: "completed", conclusion: "cancelled" }] }]) }];
+    cleanup.runs = [{ id: 900, status: "completed", conclusion: "cancelled" }];
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
+  });
+
+  test("accepts pre-cancellation discovery with terminal cancellation confirmation", () => {
+    const fixture = passing();
+    const cleanup = obj(fixture.files["cleanup.json"]!.observed);
+    obj(cleanup.created).heads = [SHA("d")];
+    (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
+    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify([{ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d"), status: "in_progress", conclusion: null }] }]) }];
+    cleanup.runs = [{ id: 900, status: "completed", conclusion: "cancelled" }];
     expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
   });
 
@@ -622,7 +633,7 @@ describe("cleanup ownership", () => {
     const cleanup = obj(fixture.files["cleanup.json"]!.observed);
     obj(cleanup.created).heads = [SHA("d")];
     (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
-    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify({ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d"), status: "in_progress", conclusion: null }] }) }];
+    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify([{ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d"), status: "in_progress", conclusion: null }] }]) }];
     expectRejected(verify(fixture), "cleanup.json cancelled a run that the trial did not create");
   });
 
@@ -631,7 +642,8 @@ describe("cleanup ownership", () => {
     const cleanup = obj(fixture.files["cleanup.json"]!.observed);
     obj(cleanup.created).heads = [SHA("d")];
     (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
-    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify({ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("e"), status: "completed", conclusion: "cancelled" }] }) }];
+    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify([{ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("e"), status: "completed", conclusion: "cancelled" }] }]) }];
+    cleanup.runs = [{ id: 900, status: "completed", conclusion: "cancelled" }];
     expectRejected(verify(fixture), "cleanup.json cancelled a run that the trial did not create");
   });
 
@@ -640,7 +652,8 @@ describe("cleanup ownership", () => {
     const cleanup = obj(fixture.files["cleanup.json"]!.observed);
     obj(cleanup.created).heads = [SHA("d")];
     (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
-    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify({ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "foreign-branch", head_sha: SHA("d"), status: "completed", conclusion: "cancelled" }] }) }];
+    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify([{ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "foreign-branch", head_sha: SHA("d"), status: "completed", conclusion: "cancelled" }] }]) }];
+    cleanup.runs = [{ id: 900, status: "completed", conclusion: "cancelled" }];
     expectRejected(verify(fixture), "cleanup.json cancelled a run that the trial did not create");
   });
 
