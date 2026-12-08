@@ -460,6 +460,25 @@ describe("a mid-trial FAIL", () => {
     expectRejected(verify(extra), "dispatch.json does not list exactly the dispatch prefix through measurement 5");
   });
 
+  test("accepts the six dispatches reached when the strict both-clean wait expires", () => {
+    const fixture = failingAt(5);
+    fixture.files["strict.json"] = {
+      status: "fail",
+      reason: "strict:both-clean expired",
+      observed: {
+        ...obj(fixture.files["strict.json"]!.observed),
+        waits: [{ name: "strict:both-clean", outcome: "expired" }],
+      },
+    };
+    (obj(fixture.files["dispatch.json"]!.observed).dispatches as Json[]).splice(6);
+    delete fixture.ids.STRICT_A_MERGE;
+    delete fixture.ids.STRICT_B_HEAD_NEW;
+    obj(obj(fixture.files["cleanup.json"]!.observed).created).prs = Object.entries(fixture.ids).filter(([key]) => key.endsWith("_PR")).map(([, value]) => Number(value));
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "FAIL" });
+    (obj(fixture.files["dispatch.json"]!.observed).dispatches as Json[]).pop();
+    expectRejected(verify(fixture), "dispatch.json does not list exactly the dispatch prefix through measurement 5");
+  });
+
   test("accepts dispatch evidence ending at the first failed owned proposal", () => {
     const fixture = failingAt(6);
     const owned = fixture.files["owned.json"]!.observed as Obj;

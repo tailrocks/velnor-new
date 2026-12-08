@@ -319,7 +319,8 @@ function dispatchPrefixProblems(files: Record<string, Evidence>, verdict: "PASS"
   const labels = entries.map((entry) => str(entry.label));
   const failedDispatch = entries.findIndex((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || obj(entry.log_wait).outcome !== "satisfied");
   if (file.status === "fail" && failedDispatch < 0) return ["dispatch.json is fail without a rejected or incomplete dispatch"];
-  const count = file.status === "fail" ? failedDispatch + 1 : verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === 6 && files["owned.json"]?.status === "fail" ? entries.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  const strictCleanWaitExpired = firstFailed === 5 && files["strict.json"]?.status === "fail" && arr(files["strict.json"]?.observed?.waits).some((wait) => str(obj(wait).name) === "strict:both-clean" && obj(wait).outcome === "expired");
+  const count = file.status === "fail" ? failedDispatch + 1 : verdict === "PASS" ? DISPATCH_LABELS.length : strictCleanWaitExpired ? 6 : firstFailed === 6 && files["owned.json"]?.status === "fail" ? entries.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
   const validEarlyOwnedPrefix = firstFailed === 6 && files["owned.json"]?.status === "fail" && count >= 9 && count <= 12;
   if ((!validEarlyOwnedPrefix && labels.length !== count) || !same(labels, DISPATCH_LABELS.slice(0, count))) return [verdict === "PASS" ? "dispatch.json does not list every planned dispatch once, in order" : `dispatch.json does not list exactly the dispatch prefix through measurement ${String(firstFailed)}`];
   return [];
