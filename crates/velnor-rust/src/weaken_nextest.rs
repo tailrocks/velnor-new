@@ -8,6 +8,10 @@ use toml::map::Map;
 use crate::weaken::Make;
 use velnor_model::Weakening;
 
+mod retry;
+
+use self::retry::{retry_findings, retry_override_findings};
+
 const CHECKED_PROFILES: &[&str] = &["default", "ci"];
 
 fn profiles(parsed: &Table) -> impl Iterator<Item = (&String, &Value)> {
@@ -32,7 +36,14 @@ struct Reach<'a> {
     checked: bool,
     keys: Vec<&'static str>,
     overrides: Vec<(usize, &'static str)>,
-    contexts: Vec<(String, Option<String>)>,
+    contexts: Vec<RetryContext>,
+}
+
+#[derive(Clone)]
+struct RetryContext {
+    selected: String,
+    flaky_result: Option<String>,
+    retry_source: Option<String>,
 }
 
 impl Reach<'_> {
@@ -107,12 +118,18 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
         let retry_source = chain.iter().copied().find(|profile| {
             section(parsed, profile).is_some_and(|(_, value)| value.get("retries").is_some())
         });
-        let context = (
-            name.to_owned(),
-            (retry_source.is_none_or(|source| source == name))
+        let effective_retry_source = retry_source.filter(|profile| {
+            section(parsed, profile)
+                .and_then(|(_, value)| value.get("retries"))
+                .is_some_and(retries_tests)
+        });
+        let context = RetryContext {
+            selected: name.to_owned(),
+            flaky_result: (retry_source.is_none() || effective_retry_source.is_some())
                 .then(|| flaky_result(parsed, name).map(ToString::to_string))
                 .flatten(),
-        );
+            retry_source: effective_retry_source.map(ToString::to_string),
+        };
         for key in SCALARS {
             let setter = chain.iter().copied().find(|name| {
                 section(parsed, name).is_some_and(|(_, value)| value.get(*key).is_some())
@@ -210,24 +227,6 @@ fn passes_on_timeout(value: &Value) -> bool {
     value.get("on-timeout").and_then(Value::as_str) == Some("pass")
 }
 
-fn retry_effect(flaky_result: Option<&str>, subject: &str) -> String {
-    match flaky_result {
-        Some("pass") => format!("retries {subject}, so a flaky failure passes"),
-        Some("fail") => format!("retries {subject}; a test that passes on retry still fails"),
-        _ => format!("retries {subject} using Nextest's flaky-result policy"),
-    }
-}
-
-fn retry_context(reach: &Reach<'_>, selected: &str, flaky_result: Option<&str>) -> String {
-    let flaky_result =
-        flaky_result.map_or_else(String::new, |result| format!(" flaky-result = {result}"));
-    if selected == reach.name {
-        flaky_result
-    } else {
-        format!(" inherited by profile.{selected}{flaky_result}")
-    }
-}
-
 pub(crate) fn nextest(parsed: &Table, make: &Make<'_>) -> Vec<Weakening> {
     let commands: Option<&Map<String, Value>> = parsed
         .get("scripts")
@@ -301,23 +300,6 @@ pub(crate) fn nextest(parsed: &Table, make: &Make<'_>) -> Vec<Weakening> {
     found
 }
 
-fn retry_findings(reach: &Reach<'_>, retries: &Value, make: &Make<'_>) -> Vec<Weakening> {
-    reach
-        .contexts
-        .iter()
-        .map(|(selected, flaky_result)| {
-            let context = retry_context(reach, selected, flaky_result.as_deref());
-            make(
-                format!("profile.{} retries = {retries}{context}", reach.name),
-                retry_effect(
-                    flaky_result.as_deref(),
-                    &format!("every test in profile.{}", reach.name),
-                ),
-            )
-        })
-        .collect()
-}
-
 fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
     let profile = reach.name;
     let mut found = Vec::new();
@@ -359,29 +341,6 @@ fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
         }
     }
     found
-}
-
-fn retry_override_findings(
-    reach: &Reach<'_>,
-    head: &str,
-    retries: &Value,
-    selector: &str,
-    make: &Make<'_>,
-) -> Vec<Weakening> {
-    reach
-        .contexts
-        .iter()
-        .map(|(selected, flaky_result)| {
-            let context = retry_context(reach, selected, flaky_result.as_deref());
-            make(
-                format!("{head} retries = {retries}{context}"),
-                retry_effect(
-                    flaky_result.as_deref(),
-                    &format!("the tests matching {selector}"),
-                ),
-            )
-        })
-        .collect()
 }
 
 #[cfg(test)]

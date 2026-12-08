@@ -118,15 +118,14 @@ fn nextest_weakening_needs_helper(facts: &RepoFacts) -> bool {
         if file != ".config/nextest.toml" && !file.ends_with("/.config/nextest.toml") {
             return false;
         }
+        if weakening.inherited_checked_profile_policy {
+            return true;
+        }
         let setting = weakening.setting.as_str();
         let checked_profile = ["default", "ci"]
             .iter()
             .any(|profile| checked_profile_setting(setting, profile));
-        !checked_profile
-            || setting.contains(".overrides default-filter =")
-            || ["default", "ci"]
-                .iter()
-                .any(|profile| setting.contains(&format!("inherited by profile.{profile}")))
+        !checked_profile || setting.contains(".overrides default-filter =")
     })
 }
 

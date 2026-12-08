@@ -11,6 +11,7 @@ fn findings(config: &str) -> Vec<Weakening> {
         file: velnor_model::RepoPath::new(".config/nextest.toml").expect("valid repo path"),
         setting,
         effect,
+        inherited_checked_profile_policy: false,
     };
     nextest(&parsed, make)
 }
