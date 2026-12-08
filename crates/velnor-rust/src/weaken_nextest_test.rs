@@ -29,8 +29,7 @@ overrides = [{ filter = "test(x)", retries = 0 }]
     );
 
     assert!(!found.iter().any(|finding| {
-        finding.setting.contains("profile.base.overrides")
-            && finding.setting.contains("retries")
+        finding.setting.contains("profile.base.overrides") && finding.setting.contains("retries")
     }));
 }
 
@@ -48,8 +47,7 @@ overrides = [{ filter = "test(y)", retries = 0 }]
     );
 
     assert!(found.iter().any(|finding| {
-        finding.setting.contains("profile.base.overrides")
-            && finding.setting.contains("retries")
+        finding.setting.contains("profile.base.overrides") && finding.setting.contains("retries")
     }));
 }
 
@@ -92,8 +90,7 @@ overrides = [{ filter = "all()", retries = 0 }]
     );
 
     assert!(!found.iter().any(|finding| {
-        finding.setting.contains("profile.base.overrides")
-            && finding.setting.contains("retries")
+        finding.setting.contains("profile.base.overrides") && finding.setting.contains("retries")
     }));
     assert!(found.iter().any(|finding| {
         finding.setting.contains("profile.base.overrides")

@@ -125,11 +125,17 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
             let overrides: Vec<_> = entries(profile.section, "overrides").enumerate().collect();
             for (index, entry) in overrides {
                 for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
-                    let filter = entry.get("filter").cloned().unwrap_or(Value::Boolean(false));
-                    let platform = entry.get("platform").cloned().unwrap_or(Value::Boolean(false));
-                    let covered_before = covered.iter().any(|previous| {
-                        covers_entry(previous, *key, &filter, &platform)
-                    });
+                    let filter = entry
+                        .get("filter")
+                        .cloned()
+                        .unwrap_or(Value::Boolean(false));
+                    let platform = entry
+                        .get("platform")
+                        .cloned()
+                        .unwrap_or(Value::Boolean(false));
+                    let covered_before = covered
+                        .iter()
+                        .any(|previous| covers_entry(previous, *key, &filter, &platform));
                     if !covered_before {
                         profile.overrides.push((index, key));
                     }
@@ -137,15 +143,21 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                 for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
                     let safe = match *key {
                         "retries" => entry.get(*key).is_some_and(|value| !retries_tests(value)),
-                        "slow-timeout" => {
-                            entry.get(*key).is_some_and(|value| !passes_on_timeout(value))
-                        }
+                        "slow-timeout" => entry
+                            .get(*key)
+                            .is_some_and(|value| !passes_on_timeout(value)),
                         _ => false,
                     };
                     if safe {
                         covered.push((
-                            entry.get("filter").cloned().unwrap_or(Value::Boolean(false)),
-                            entry.get("platform").cloned().unwrap_or(Value::Boolean(false)),
+                            entry
+                                .get("filter")
+                                .cloned()
+                                .unwrap_or(Value::Boolean(false)),
+                            entry
+                                .get("platform")
+                                .cloned()
+                                .unwrap_or(Value::Boolean(false)),
                             key,
                         ));
                     }
@@ -169,9 +181,9 @@ fn retries_tests(value: &Value) -> bool {
 }
 
 fn flaky_result<'a>(parsed: &'a Table, profile: &str) -> Option<&'a Value> {
-    chain(parsed, profile).into_iter().find_map(|name| {
-        section(parsed, name).and_then(|(_, section)| section.get("flaky-result"))
-    })
+    chain(parsed, profile)
+        .into_iter()
+        .find_map(|name| section(parsed, name).and_then(|(_, section)| section.get("flaky-result")))
 }
 
 fn covers(
@@ -183,8 +195,8 @@ fn covers(
     let covered_filter_matches = covered_filter == filter
         || covered_filter.as_str() == Some("all()")
         || covered_filter == &Value::Boolean(false);
-    let covered_platform_matches = covered_platform == platform
-        || covered_platform == &Value::Boolean(false);
+    let covered_platform_matches =
+        covered_platform == platform || covered_platform == &Value::Boolean(false);
     covered_filter_matches && covered_platform_matches
 }
 
@@ -334,7 +346,9 @@ fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
             .map_or_else(String::new, |platform| format!(" platform = {platform}"));
         let head = format!("profile.{profile}.overrides filter = {selector}{platform}");
         if let Some(retries) = live("retries").filter(|r| retries_tests(r)) {
-            found.extend(retry_override_findings(reach, &head, retries, selector, make));
+            found.extend(retry_override_findings(
+                reach, &head, retries, &selector, make,
+            ));
         }
         if let Some(timeout) = live("slow-timeout").filter(|t| passes_on_timeout(t)) {
             found.push(make(
