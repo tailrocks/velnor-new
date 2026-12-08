@@ -240,6 +240,25 @@ fn scoped_anchor_generations_are_retained_per_scope_and_malformed_scopes_are_unk
         scoped(6, "bbbbbbbbbbbbbbbb"),
     ];
     assert_eq!(plan(&entries, u64::MAX), [1, 4]);
+    let malformed_versions = ["", "2026.11.10-rc1", "latest", "2026..11"];
+    let malformed: Vec<_> = malformed_versions
+        .iter()
+        .enumerate()
+        .map(|(index, version)| {
+            anchor(
+                20 + index as u64,
+                MAIN,
+                format!(
+                    "velnor-tools-anchor-Linux-X64-mise{version}-scopeaaaaaaaaaaaaaaaa-{}-1-rust-plan",
+                    "a".repeat(64)
+                ),
+            )
+        })
+        .collect();
+    for entry in &malformed {
+        assert_eq!(cache_family(&entry.key), CacheFamily::Unknown);
+    }
+    assert_eq!(plan(&malformed, u64::MAX), Vec::<u64>::new());
     for scope in [
         "aaaaaaaaaaaaaaa",
         "aaaaaaaaaaaaaaaaa",

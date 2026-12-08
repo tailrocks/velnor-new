@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{anchor_run, hex, host};
+use super::{anchor_run, hex, host, valid_mise_version};
 
 pub(super) fn scope_group(platform: &str, version: &str) -> Option<String> {
     if let Some((_, scope)) = version.split_once("-scope") {
-        return (scope.len() == 16
+        return (valid_mise_version(version.split_once("-scope")?.0)
+            && scope.len() == 16
             && scope.bytes().all(|byte| {
                 byte.is_ascii_digit() || byte.is_ascii_lowercase() && byte.is_ascii_hexdigit()
             }))
@@ -16,6 +17,7 @@ pub(super) fn scope_group(platform: &str, version: &str) -> Option<String> {
 
 pub(super) fn anchor_platform(rest: &str) -> Option<String> {
     let (platform, rest) = rest.split_once("-mise")?;
+    let scoped_version = rest.split_once("-scope").map(|(version, _)| version);
     let (version, suffix) = rest.split_once('-')?;
     let (scope, lock_and_run) = if let Some(scope) = suffix.strip_prefix("scope") {
         (Some(scope.get(..16)?), lock_and_run_scope(scope)?)
@@ -25,9 +27,10 @@ pub(super) fn anchor_platform(rest: &str) -> Option<String> {
     let (lock, run) = lock_and_run.split_at_checked(64)?;
     let group = match scope {
         Some(scope)
-            if scope.bytes().all(|byte| {
-                byte.is_ascii_digit() || byte.is_ascii_lowercase() && byte.is_ascii_hexdigit()
-            }) =>
+            if scoped_version.is_some_and(valid_mise_version)
+                && scope.bytes().all(|byte| {
+                    byte.is_ascii_digit() || byte.is_ascii_lowercase() && byte.is_ascii_hexdigit()
+                }) =>
         {
             format!("{platform}-scope{scope}")
         }

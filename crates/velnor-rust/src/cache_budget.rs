@@ -50,6 +50,11 @@ fn numeric(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
 }
 
+fn valid_mise_version(text: &str) -> bool {
+    let components: Vec<_> = text.split('.').collect();
+    components.len() == 3 && components.into_iter().all(numeric)
+}
+
 fn host(text: &str) -> bool {
     matches!(
         text,
@@ -144,8 +149,12 @@ fn classify(key: &str) -> Option<(CacheFamily, String)> {
     if let Some((rest, private)) = base_tag(key, "src", PRIVATE_SOURCES_TAG) {
         let (group, lock) = rest.rsplit_once('-')?;
         let (platform, root) = group.rsplit_once('-')?;
-        return (hex(lock, 64) && host(platform) && !root.is_empty())
-            .then(|| (CacheFamily::Sources, scoped(key, rest, group, private).to_owned()));
+        return (hex(lock, 64) && host(platform) && !root.is_empty()).then(|| {
+            (
+                CacheFamily::Sources,
+                scoped(key, rest, group, private).to_owned(),
+            )
+        });
     }
     let (family, whole, private) =
         if let Some((rest, private)) = base_tag(key, "tgt", PRIVATE_TARGET_TAG) {
@@ -308,12 +317,8 @@ fn tier(
             Some(2)
         }
         (CacheFamily::ToolsAnchor, _) if rank >= ANCHOR_GENERATIONS => Some(0),
-        (CacheFamily::Tools, group) if group.contains("-scope") && rank >= 2 && idle(7) => {
-            Some(3)
-        }
-        (CacheFamily::Tools, group) if !group.contains("-scope") && rank > 0 && idle(7) => {
-            Some(3)
-        }
+        (CacheFamily::Tools, group) if group.contains("-scope") && rank >= 2 && idle(7) => Some(3),
+        (CacheFamily::Tools, group) if !group.contains("-scope") && rank > 0 && idle(7) => Some(3),
         _ => None,
     }
 }

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use velnor_model::{BaseScope, SourcesRegistry, CacheKey, CacheRoot, Host, JobId, RepoPath, ToolsAnchor, ToolsTree};
+use velnor_model::{
+    BaseScope, CacheKey, CacheRoot, Host, JobId, RepoPath, SourcesRegistry, ToolsAnchor, ToolsTree,
+};
 use velnor_render::render_key_with_mise;
 use velnor_rust::{CacheEntry, budget_plan};
 
@@ -173,6 +175,25 @@ fn scoped_tools_generations_are_retained_per_scope_and_malformed_scopes_are_unkn
         scoped(5, "bbbbbbbbbbbbbbbb"),
     ];
     assert_eq!(plan(&entries, u64::MAX), [1]);
+    let malformed_versions = ["", "2026.11.10-rc1", "latest", "2026..11"];
+    let malformed: Vec<_> = malformed_versions
+        .iter()
+        .enumerate()
+        .map(|(index, version)| CacheEntry {
+            key: format!(
+                "velnor-tools-Linux-X64-mise{version}-scopeaaaaaaaaaaaaaaaa-{}",
+                "a".repeat(64)
+            ),
+            ..anchored_tools(20 + index as u64, 8 * DAY)
+        })
+        .collect();
+    for entry in &malformed {
+        assert_eq!(
+            velnor_rust::cache_family(&entry.key),
+            velnor_rust::CacheFamily::Unknown
+        );
+    }
+    assert_eq!(plan(&malformed, u64::MAX), Vec::<u64>::new());
     for scope in [
         "aaaaaaaaaaaaaaa",
         "aaaaaaaaaaaaaaaaa",
