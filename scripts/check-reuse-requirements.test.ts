@@ -20,10 +20,16 @@ test("checkReuseRequirements preserves resolved pins while rejecting package and
     const compiled = join(directory, "compiled.txt");
     await writeFile(compiled, header);
     const uv = join(bin, "uv");
-    await writeFile(uv, "#!/bin/sh\nroot=$(dirname \"$(dirname \"$0\")\")\ntest \"$3\" = .config/reuse-requirements.in || exit 1\ntest \"$4\" = --constraint || exit 1\ngrep -qx 'reuse==3.2.1' \"$5\" || exit 1\nif grep -q -- '--hash=' \"$5\"; then exit 1; fi\ncp \"$root/compiled.txt\" \"${10}\"\n");
+    await writeFile(uv, "#!/bin/sh\nroot=$(dirname \"$(dirname \"$0\")\")\ninput=\nconstraint=\noutput=\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    pip|compile|--generate-hashes|--universal|--no-build) shift ;;\n    .config/reuse-requirements.in) input=$1; shift ;;\n    --constraint|-o) option=$1; shift; test $# -gt 0 || exit 1; if [ \"$option\" = --constraint ]; then constraint=$1; else output=$1; fi; shift ;;\n    *) exit 1 ;;\n  esac\ndone\ntest \"$input\" = .config/reuse-requirements.in || exit 1\ntest -n \"$constraint\" || exit 1\ntest -n \"$output\" || exit 1\ngrep -qx 'reuse==3.2.1' \"$constraint\" || exit 1\nif grep -q -- '--hash=' \"$constraint\"; then exit 1; fi\ncp \"$root/compiled.txt\" \"$output\"\n");
     await chmod(uv, 0o755);
 
     await checkReuseRequirements(directory, uv);
+    const controlConstraints = join(directory, "control-constraints.txt");
+    const controlOutput = join(directory, "control-compiled.txt");
+    await writeFile(controlConstraints, "reuse==3.2.1\n");
+    const reordered = Bun.spawn([uv, "pip", "compile", "--generate-hashes", "--universal", "--no-build", "--constraint", controlConstraints, ".config/reuse-requirements.in", "-o", controlOutput], { cwd: directory, stdout: "inherit", stderr: "inherit" });
+    expect(await reordered.exited).toBe(0);
+    expect(await Bun.file(controlOutput).text()).toBe(header);
     await writeFile(compiled, header.replace("reuse==3.2.1", "reuse==3.2.2"));
     await expect(checkReuseRequirements(directory, uv)).rejects.toThrow("out of date");
     await writeFile(compiled, header.replace("sha256:abc", "sha256:def"));
