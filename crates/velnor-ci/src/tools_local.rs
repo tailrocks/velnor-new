@@ -267,7 +267,9 @@ pub fn setup(verb: Verb, key: Option<&str>) -> Result<String, CiError> {
 }
 
 pub fn note_clear(verb: Verb, runner_temp: Option<&Path>, now: i64) {
-    if verb == Verb::Clear && let Some(runner_temp) = runner_temp {
+    if verb == Verb::Clear
+        && let Some(runner_temp) = runner_temp
+    {
         crate::restore_clock::record(runner_temp, now).ok();
     }
 }

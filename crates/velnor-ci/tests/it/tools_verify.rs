@@ -263,7 +263,7 @@ pub(crate) fn context(job: &Job, anchor: &str, event: &str) -> Context {
         default_branch: Some("main".to_owned()),
         cache_key: String::new(),
         restored_before: None,
-        remote: crate::tools_verify_step::Remote {
+        remote: velnor_ci::tools_verify_step::Remote {
             host: "github.com".to_owned(),
             api_url: "https://api.github.com".to_owned(),
             repository: "tailrocks/velnor-new".to_owned(),

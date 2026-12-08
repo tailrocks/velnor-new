@@ -83,18 +83,18 @@ fn late_refusal(
     refs: &[String],
     stamp: &str,
 ) -> String {
-    let rerun = saved
-        .checked_add(1)
-        .map(|later| rerun_command(repo, key, refs, &utc_text(later)))
-        .map(|command| {
+    let rerun = saved.checked_add(1).map_or_else(
+        || "a command with a valid explicit --restored-before".to_owned(),
+        |later| {
+            let command = rerun_command(repo, key, refs, &utc_text(later));
             if escape(&command, false) == command {
                 format!("`{command}` (with the GITHUB_API_URL and GITHUB_TOKEN of this run)")
             } else {
                 "a command with an explicit --restored-before later than the entry's save time"
                     .to_owned()
             }
-        })
-        .unwrap_or_else(|| "a command with a valid explicit --restored-before".to_owned());
+        },
+    );
     format!(
         "the entry ID {} ({}) was saved at {}, which is not before the cutoff {stamp}. The cutoff is the time this run's restore began minus a safety margin of {} minutes, so the entry was saved within {} minutes before this run's restore or after it, and it cannot be shown to be the entry this run read; nothing was deleted. Use this only if you know the entry was saved before this run's restore began: rerun step 1 with an explicit --restored-before later than the save time: {rerun}",
         entry.id,
