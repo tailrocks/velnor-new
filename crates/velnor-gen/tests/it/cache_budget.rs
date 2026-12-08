@@ -8,7 +8,7 @@ use velnor_model::{
 use velnor_render::render_key_with_mise;
 use velnor_rust::{CacheEntry, budget_plan};
 
-const DAY: i64 = 86_400;
+pub(crate) const DAY: i64 = 86_400;
 const NOW: i64 = 20 * DAY;
 
 pub(crate) fn entry(id: u64, family: &str, age: i64) -> CacheEntry {
@@ -137,7 +137,7 @@ fn ages_are_inclusive_and_only_pr_merge_scopes_are_delta_candidates() {
     assert_eq!(plan(&[delta(1, 0)], 10), Vec::<u64>::new());
 }
 
-fn anchored_tools(id: u64, age: i64) -> CacheEntry {
+pub(crate) fn anchored_tools(id: u64, age: i64) -> CacheEntry {
     CacheEntry {
         key: format!(
             "velnor-tools-Linux-X64-mise2026.11.10-{}-{id:064x}",
@@ -155,67 +155,6 @@ fn tools_entries_named_by_their_anchor_are_pruned_as_one_group() {
     assert_eq!(
         plan(&[anchored_tools(1, DAY), anchored_tools(2, DAY)], 0),
         Vec::<u64>::new()
-    );
-}
-
-#[test]
-fn scoped_tools_generations_are_retained_per_scope_and_malformed_scopes_are_unknown() {
-    let scoped = |id: u64, scope: &str| CacheEntry {
-        key: format!(
-            "velnor-tools-Linux-X64-mise2026.11.10-scope{scope}-{id:064x}"),
-        ..anchored_tools(id, 8 * DAY)
-    };
-    let entries = [
-        scoped(1, "aaaaaaaaaaaaaaaa"),
-        scoped(2, "aaaaaaaaaaaaaaaa"),
-        scoped(3, "aaaaaaaaaaaaaaaa"),
-        scoped(4, "bbbbbbbbbbbbbbbb"),
-        scoped(5, "bbbbbbbbbbbbbbbb"),
-    ];
-    assert_eq!(plan(&entries, 0), [1]);
-    let malformed_versions = ["", "2026.11.10-rc1", "latest", "2026..11"];
-    let malformed: Vec<_> = malformed_versions
-        .iter()
-        .enumerate()
-        .map(|(index, version)| CacheEntry {
-            key: format!(
-                "velnor-tools-Linux-X64-mise{version}-scopeaaaaaaaaaaaaaaaa-{}",
-                "a".repeat(64)
-            ),
-            ..anchored_tools(20 + index as u64, 8 * DAY)
-        })
-        .collect();
-    for entry in &malformed {
-        assert_eq!(
-            velnor_rust::cache_family(&entry.key),
-            velnor_rust::CacheFamily::Unknown
-        );
-    }
-    assert_eq!(plan(&malformed, 0), Vec::<u64>::new());
-    for scope in [
-        "aaaaaaaaaaaaaaa",
-        "aaaaaaaaaaaaaaaaa",
-        "AAAAAAAAAAAAAAAA",
-        "aaaaaaaaaaaaaaag",
-        "",
-    ] {
-        let key = format!(
-            "velnor-tools-Linux-X64-mise2026.11.10-scope{scope}-{}",
-            "a".repeat(64)
-        );
-        assert_eq!(
-            velnor_rust::cache_family(&key),
-            velnor_rust::CacheFamily::Unknown,
-            "{scope}"
-        );
-    }
-    let scope_like_version = format!(
-        "velnor-tools-Linux-X64-mise2026.11.10-scope-{}",
-        "a".repeat(64)
-    );
-    assert_eq!(
-        velnor_rust::cache_family(&scope_like_version),
-        velnor_rust::CacheFamily::Unknown
     );
 }
 
