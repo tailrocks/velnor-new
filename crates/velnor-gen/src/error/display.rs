@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fmt;
+use std::fmt::{self, Display};
 
 use velnor_model::HelperVersion;
 use velnor_render::RuleViolation;
