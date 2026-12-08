@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 # SPDX-License-Identifier: Apache-2.0
 import importlib.util
+import hashlib
 import io
 import json
 import os
@@ -162,33 +163,91 @@ class StreamingTests(unittest.TestCase):
             self.assertEqual(found, [])
             self.assertLess(peak, 16_000_000)
 
+    def test_small_streamed_blobs_are_batched_above_the_parallel_learning_threshold(self):
+        records = (
+            guard.prepare_blob(Path("."), (False, str(number)), f"token{number} ".encode() + b"x" * 17_490, [])
+            for number in range(120)
+        )
+        batches = list(guard.blob_batches(records))
+        self.assertGreater(len(batches), 1)
+        token_bytes = [
+            sum(len(chunk) for record in batch for chunk in set(guard.CHUNK.findall(record[2])))
+            for batch in batches
+        ]
+        self.assertGreater(max(token_bytes), guard.PARALLEL_FROM)
+        self.assertTrue(all(sum(len(record[2]) + len(record[3]) for record in batch) <= guard.BLOB_BATCH_BYTES for batch in batches))
+
 
 class LfsTests(unittest.TestCase):
-    OID = "ab" * 32
+    def pointer(self, payload, size=None, extensions=b""):
+        oid = hashlib.sha256(payload).hexdigest()
+        size = len(payload) if size is None else size
+        return f"version https://git-lfs.github.com/spec/v1\n".encode() + extensions + f"oid sha256:{oid}\nsize {size}\n".encode()
 
-    def pointer(self):
-        return f"version https://git-lfs.github.com/spec/v1\noid sha256:{self.OID}\nsize 20\n".encode()
-
-    def store(self, root, payload):
-        stored = root / ".git/lfs/objects" / self.OID[:2] / self.OID[2:4] / self.OID
+    def store(self, root, payload, oid=None, store=None):
+        oid = oid or hashlib.sha256(payload).hexdigest()
+        if store is None:
+            common = Path(git(root, "rev-parse", "--git-common-dir"))
+            if not common.is_absolute():
+                common = root / common
+            store = common / "lfs"
+        stored = store / "objects" / oid[:2] / oid[2:4] / oid
         stored.parent.mkdir(parents=True)
         stored.write_bytes(payload)
 
     def test_the_payload_of_an_lfs_object_is_scanned(self):
-        for pointer in [self.pointer(), self.pointer().replace(b"\n", b"\r\n"), self.pointer().rstrip(b"\n")]:
+        payload = b"one\ntwo zzplanted\n"
+        pointer = self.pointer(payload)
+        for pointer in [pointer, pointer.replace(b"\n", b"\r\n"), pointer.rstrip(b"\n")]:
             with self.subTest(pointer=pointer[-10:]):
                 tmp, root = indexed({b"big.bin": pointer})
                 with tmp:
-                    self.store(root, b"one\ntwo zzplanted\n")
+                    self.store(root, payload)
                     self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:2"])
                     self.assertEqual(guard.scan(root, planted("zzother")), [])
 
     def test_a_pointer_whose_payload_is_not_fetched_fails_closed(self):
-        for pointer in [self.pointer(), self.pointer().replace(b"\n", b"\r\n"), self.pointer().rstrip(b"\n")]:
+        pointer = self.pointer(b"one\ntwo zzplanted\n")
+        for pointer in [pointer, pointer.replace(b"\n", b"\r\n"), pointer.rstrip(b"\n")]:
             with self.subTest(pointer=pointer[-10:]):
                 tmp, root = indexed({b"big.bin": pointer, b"plain.txt": b"plain\n"})
                 with tmp:
                     self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:lfs-payload-unavailable"])
+
+    def test_extension_pointers_fail_closed(self):
+        pointer = self.pointer(b"zzplanted\n", extensions=b"ext-0-example value\n")
+        tmp, root = indexed({b"big.bin": pointer})
+        with tmp:
+            self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:lfs-pointer-extension-unsupported"])
+
+    def test_cached_lfs_payload_must_match_the_pointer_digest_and_size(self):
+        payload = b"zzplanted\n"
+        oid = hashlib.sha256(payload).hexdigest()
+        for cached, pointer in [
+            (b"zzcleaned\n", self.pointer(payload)),
+            (payload, self.pointer(payload, size=len(payload) + 1)),
+        ]:
+            with self.subTest(cached=cached, pointer=pointer[-8:]):
+                tmp, root = indexed({b"big.bin": pointer})
+                with tmp:
+                    self.store(root, cached, oid=oid)
+                    self.assertEqual(guard.scan(root, planted("zzplanted")), ["big.bin:lfs-payload-mismatch"])
+
+    def test_linked_worktree_uses_the_shared_lfs_object_store(self):
+        payload = b"one\ntwo zzplanted\n"
+        tmp, root = repository({"big.bin": self.pointer(payload).decode()})
+        with tmp:
+            git(root, "config", "user.email", "t@example.invalid")
+            git(root, "config", "user.name", "t")
+            git(root, "config", "lfs.storage", "lfs")
+            git(root, "commit", "-q", "-m", "pointer")
+            linked = root.parent / f"{root.name}-linked"
+            git(root, "worktree", "add", "--detach", str(linked), "HEAD")
+            self.store(root, payload)
+            self.assertEqual(guard.scan(linked, planted("zzplanted")), ["big.bin:2"])
+            git(root, "config", "lfs.storage", str(root / "custom-lfs"))
+            self.store(root, payload, store=root / "custom-lfs")
+            self.assertEqual(guard.scan(linked, planted("zzplanted")), ["big.bin:2"])
 
     def test_the_canonical_lfs_fixture_pointer_needs_no_payload(self):
         tmp, root = indexed({b"qualification/fixtures/lfs-marker.txt": guard.UNFETCHED_LFS_FIXTURE})

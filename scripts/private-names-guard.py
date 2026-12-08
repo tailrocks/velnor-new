@@ -32,8 +32,14 @@ IGNORED_CATEGORIES = frozenset({"Cf", "Mn", "Me"})
 MAX_PERCENT_ROUNDS = 4
 EXEMPT_PATHS = frozenset({b"docs/hard-decisions.md", b".velnor/runner.lock"})
 MARKUP = re.compile(rb"[*`~]+")
-LFS_POINTER = re.compile(rb"\Aversion https://git-lfs\.github\.com/spec/v1\r?\noid sha256:([0-9a-f]{64})\r?\nsize [0-9]+\r?\n?\Z")
+LFS_VERSION = b"version https://git-lfs.github.com/spec/v1"
+LFS_POINTER = re.compile(
+    rb"\Aversion https://git-lfs\.github\.com/spec/v1\r?\n"
+    rb"((?:ext-[0-9]+-[^ \r\n]+ [^\r\n]*\r?\n)*?)"
+    rb"oid sha256:([0-9a-f]{64})\r?\nsize ([0-9]+)\r?\n?\Z"
+)
 MAX_SEEN = 2_000_000
+BLOB_BATCH_BYTES = 1_000_000
 UNFETCHED_LFS_FIXTURE = b"version https://git-lfs.github.com/spec/v1\noid sha256:8c271ba1c7127e3409055b635a6a2e2671c004ff9f4a507c2cdfd9e0fb3bf90b\nsize 7\n"
 
 
@@ -254,28 +260,89 @@ def stream_blobs(root, objects):
 
 def lfs_payload(root, content):
     pointer = LFS_POINTER.match(content)
-    if not pointer or content == UNFETCHED_LFS_FIXTURE:
-        return b""
-    oid = pointer.group(1).decode()
-    store = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--git-path", "lfs/objects"], check=True, capture_output=True, text=True
-    ).stdout.strip()
-    stored = Path(root, store, oid[:2], oid[2:4], oid)
-    return stored.read_bytes() if stored.is_file() else None
+    if content == UNFETCHED_LFS_FIXTURE:
+        return b"", None
+    if content.startswith(LFS_VERSION):
+        if not pointer:
+            return None, "lfs-pointer-invalid"
+        if pointer.group(1):
+            return None, "lfs-pointer-extension-unsupported"
+        oid = pointer.group(2).decode()
+        size = int(pointer.group(3))
+        common_dir = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--git-common-dir"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        common = Path(common_dir)
+        if not common.is_absolute():
+            common = Path(root, common)
+        configured = subprocess.run(
+            ["git", "-C", str(root), "config", "--path", "--get", "lfs.storage"], capture_output=True, text=True
+        )
+        store = Path(configured.stdout.strip()) if configured.returncode == 0 else Path("lfs")
+        if not store.is_absolute():
+            store = common / store
+        stored = store / "objects" / oid[:2] / oid[2:4] / oid
+        if not stored.is_file():
+            return None, "lfs-payload-unavailable"
+        payload = stored.read_bytes()
+        if len(payload) != size or hashlib.sha256(payload).hexdigest() != oid:
+            return None, "lfs-payload-mismatch"
+        return payload, None
+    return b"", None
 
 
-def blob_findings(root, matcher, key, content, names):
-    found_views = views(content)
-    payload = b"" if key[0] else lfs_payload(root, content)
-    if payload is None:
-        return [f"{name}:lfs-payload-unavailable" for name in names]
-    if payload:
-        found_views += views(payload)
-    chunks = set().union(*(CHUNK.findall(view) for view in found_views))
+def prepare_blob(root, key, content, names):
+    if key[0]:
+        return key, names, content, b"", None
+    payload, failure = lfs_payload(root, content)
+    return key, names, content, payload or b"", failure
+
+
+def batch_findings(matcher, records):
+    prepared = []
+    chunks = set()
+    for key, names, content, payload, failure in records:
+        if failure:
+            prepared.append((key, names, (), failure))
+            continue
+        found_views = views(content)
+        if payload:
+            found_views += views(payload)
+        chunks.update(chunk for view in found_views for chunk in CHUNK.findall(view))
+        prepared.append((key, names, found_views, None))
     matcher.learn(chunks)
-    lines = matcher.view_lines(found_views) if matcher.touches(chunks) else []
-    places = ["target"] if key[0] and lines else lines
-    return [f"{name}:{place}" for name in names for place in places]
+    found = []
+    for key, names, found_views, failure in prepared:
+        if failure:
+            found.extend(f"{name}:{failure}" for name in names)
+            continue
+        chunks = set().union(*(CHUNK.findall(view) for view in found_views))
+        lines = matcher.view_lines(found_views) if matcher.touches(chunks) else []
+        places = ["target"] if key[0] and lines else lines
+        found.extend(f"{name}:{place}" for name in names for place in places)
+    return found
+
+
+def blob_batches(records):
+    batch = []
+    size = 0
+    for record in records:
+        record_size = len(record[2]) + len(record[3])
+        if batch and size + record_size > BLOB_BATCH_BYTES:
+            yield batch
+            batch = []
+            size = 0
+        batch.append(record)
+        size += record_size
+        if size >= BLOB_BATCH_BYTES:
+            yield batch
+            batch = []
+            size = 0
+    if batch:
+        yield batch
 
 
 def scan(root, hashes, only=None):
@@ -306,9 +373,14 @@ def scan(root, hashes, only=None):
     keys = {}
     for key in by_object:
         keys.setdefault(key[1], []).append(key)
-    for obj, content in stream_blobs(root, sorted(keys)):
-        for key in keys[obj]:
-            found.extend(blob_findings(root, matcher, key, content, [labels[path] for path in by_object[key]]))
+    def records():
+        for obj, content in stream_blobs(root, sorted(keys)):
+            for key in keys[obj]:
+                names = [labels[path] for path in by_object[key]]
+                yield prepare_blob(root, key, content, names)
+
+    for batch in blob_batches(records()):
+        found.extend(batch_findings(matcher, batch))
     return sorted(found)
 
 
