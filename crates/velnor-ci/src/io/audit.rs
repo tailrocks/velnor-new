@@ -57,6 +57,9 @@ fn protected_target_triples(
     view: &velnor_model::RepoView,
 ) -> Result<Vec<String>, CiError> {
     let mut targets: BTreeSet<String> = target_triples(facts).iter().cloned().collect();
+    if let Some(target) = build_target_from_env()? {
+        targets.insert(target);
+    }
     for rust_root in &facts.rust_roots {
         targets.extend(
             velnor_rust::configured_build_targets(view, &rust_root.manifest)
@@ -64,17 +67,9 @@ fn protected_target_triples(
         );
     }
     for invocation in invocations {
-        let command_targets = command_target_triples(&invocation.argv);
-        if command_targets.is_empty() {
-            if let Some(target) = invocation
-                .execution
-                .get("CARGO_BUILD_TARGET")
-                .filter(|target| !target.is_empty())
-            {
-                targets.insert(target.clone());
-            }
-        } else {
-            targets.extend(command_targets);
+        targets.extend(command_target_triples(&invocation.argv)?);
+        if let Some(target) = invocation.execution.get("CARGO_BUILD_TARGET") {
+            targets.insert(checked_target(target, "CARGO_BUILD_TARGET")?);
         }
     }
     if targets.remove("host-tuple") {
@@ -83,22 +78,37 @@ fn protected_target_triples(
     Ok(targets.into_iter().collect())
 }
 
-fn command_target_triples(argv: &[String]) -> BTreeSet<String> {
+fn build_target_from_env() -> Result<Option<String>, CiError> {
+    let Some(target) = std::env::var_os("CARGO_BUILD_TARGET") else {
+        return Ok(None);
+    };
+    let target = target
+        .into_string()
+        .map_err(|_| CiError::new("CARGO_BUILD_TARGET is not valid UTF-8"))?;
+    Ok(Some(checked_target(&target, "CARGO_BUILD_TARGET")?))
+}
+
+fn checked_target(target: &str, source: &str) -> Result<String, CiError> {
+    if target.trim().is_empty() {
+        return Err(CiError::new(format!("{source} is empty")));
+    }
+    Ok(target.to_owned())
+}
+
+fn command_target_triples(argv: &[String]) -> Result<BTreeSet<String>, CiError> {
     let mut targets = BTreeSet::new();
     let mut words = argv.iter().take_while(|word| word.as_str() != "--");
     while let Some(word) = words.next() {
-        if let Some(target) = word
-            .strip_prefix("--target=")
-            .filter(|target| !target.is_empty())
-        {
-            targets.insert(target.to_owned());
-        } else if word == "--target"
-            && let Some(target) = words.next().filter(|target| !target.is_empty())
-        {
-            targets.insert(target.clone());
+        if let Some(target) = word.strip_prefix("--target=") {
+            targets.insert(checked_target(target, "recorded --target")?);
+        } else if word == "--target" {
+            let target = words
+                .next()
+                .ok_or_else(|| CiError::new("recorded --target has no value"))?;
+            targets.insert(checked_target(target, "recorded --target")?);
         }
     }
-    targets
+    Ok(targets)
 }
 
 mod dep_info;

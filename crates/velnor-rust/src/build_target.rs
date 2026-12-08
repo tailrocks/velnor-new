@@ -157,6 +157,9 @@ fn config_targets(view: &RepoView, manifest: &RepoPath) -> Result<ConfigTargets,
         };
         match value {
             toml::Value::String(one) => {
+                if one.trim().is_empty() {
+                    return Err(invalid());
+                }
                 if kind == Some(true) {
                     return Err(invalid());
                 }
@@ -174,6 +177,9 @@ fn config_targets(view: &RepoView, manifest: &RepoPath) -> Result<ConfigTargets,
                 kind = Some(true);
                 for item in many {
                     let name = item.as_str().ok_or_else(invalid)?;
+                    if name.trim().is_empty() {
+                        return Err(invalid());
+                    }
                     if !scalar_seen {
                         named.push((file.clone(), name.to_owned()));
                         if name == HOST {
