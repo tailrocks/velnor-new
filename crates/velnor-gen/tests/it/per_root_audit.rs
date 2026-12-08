@@ -83,7 +83,7 @@ fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip
         steps
             .scalars()
             .iter()
-            .any(|value| value.contains("test -n"))
+            .any(|value| value.contains("VELNOR_EVIDENCE_ARTIFACT_ID=\"${{ needs.rust-lint.outputs.lint_reads_artifact_id }}\" velnor-ci validate-artifact-id"))
     );
     Ok(())
 }

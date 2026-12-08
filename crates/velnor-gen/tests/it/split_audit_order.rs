@@ -106,14 +106,16 @@ fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult
         "{test}"
     );
     assert!(
-        test.contains("test -n \"${{ needs.rust-lint-root.outputs.lint_reads_artifact_id }}\""),
+        test.contains("VELNOR_EVIDENCE_ARTIFACT_ID=\"${{ needs.rust-lint-root.outputs.lint_reads_artifact_id }}\" velnor-ci validate-artifact-id"),
         "{test}"
     );
-    assert!(
-        test.contains("--lint-reads velnor-lint-reads"),
-        "{test}"
-    );
+    assert!(test.contains("--lint-reads velnor-lint-reads"), "{test}");
     let test_steps = names(&test);
+    assert!(
+        position(&test_steps, "Require lint-job reads artifact id")?
+            < position(&test_steps, "Download lint-job reads")?,
+        "{test_steps:?}"
+    );
     assert!(
         position(&test_steps, "Download lint-job reads")? < position(&test_steps, AUDIT)?,
         "{test_steps:?}"
