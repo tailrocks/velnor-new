@@ -281,7 +281,11 @@ fn handoff_a_zip64_locator_is_refused_before_the_signature_is_checked() -> TestR
     let mut locator = [0; 20];
     locator[..4].copy_from_slice(&[0x50, 0x4b, 0x06, 0x07]);
     zip.splice(eocd..eocd, locator);
-    refused_before_signature(&f, zip, "the sealed copy zip uses ZIP64")
+    refused_before_signature(
+        &f,
+        zip,
+        "the sealed copy zip has invalid ZIP64 locator values",
+    )
 }
 
 #[test]
@@ -292,7 +296,11 @@ fn handoff_a_zip_with_a_zip64_entry_count_is_refused_before_the_signature_is_che
     let mut zip = invalidly_signed_copy(&sealed);
     let eocd = eocd_position(&zip);
     zip[eocd + 10..eocd + 12].copy_from_slice(&u16::MAX.to_le_bytes());
-    refused_before_signature(&f, zip, "the sealed copy zip uses ZIP64")
+    refused_before_signature(
+        &f,
+        zip,
+        "the sealed copy zip has ZIP64 fields without a ZIP64 locator",
+    )
 }
 
 #[test]
@@ -385,6 +393,6 @@ fn handoff_a_zip_with_an_oversized_directory_is_refused_before_the_signature_is_
     refused_before_signature(
         &f,
         zip_of(&files),
-        "the zip directory is larger than 262144 bytes",
+        "the sealed copy zip has 20002 entries; at most 2 are allowed",
     )
 }

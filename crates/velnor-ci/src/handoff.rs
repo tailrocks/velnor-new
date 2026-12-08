@@ -19,7 +19,7 @@ const REQUESTS_PER_POLL: u64 = 2;
 pub const PRODUCER_CHECK_EVERY: u32 = 4;
 const DOWNLOAD_REQUESTS: u64 = 3;
 const NAME_LIMIT: usize = 200;
-const MAX_BLOB_BYTES: u64 = 5000 << 20;
+pub(crate) const MAX_BLOB_BYTES: u64 = 5000 << 20;
 pub const MAX_COPY_BYTES: u64 = MAX_BLOB_BYTES + (64 << 20);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

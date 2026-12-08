@@ -9,9 +9,11 @@ use std::time::{Duration, Instant};
 
 use x25519_dalek::StaticSecret;
 
+use super::MAX_ARCHIVE_ENTRIES;
 use super::api::{COPY_LIMIT, RunApi};
 use super::bundle::{extract, sha256_file, sha256_reader, staged_path};
 use super::install::replace_tree;
+use super::zip_index::{IndexBudget, MAX_INDEX_BYTES, check_archive_directory};
 use crate::cli::SourcesOpenArgs;
 use crate::error::CiError;
 use crate::handoff::{
@@ -24,44 +26,6 @@ use crate::io::release_assets_files::Entry;
 const RERUN_MESSAGE: &str =
     "re-run all jobs: private-sources must run again to seal to this job's new key";
 const SIGNATURE_LENGTH: u64 = 64;
-
-/// The sealed copy is two files, so its zip index is a few hundred bytes. The
-/// archive is unauthenticated until the signature is checked, so indexing it may
-/// read this much and no more.
-const MAX_INDEX_BYTES: u64 = 256 * 1024;
-const MAX_ARCHIVE_ENTRIES: usize = 2;
-const EOCD_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
-const CENTRAL_FILE_HEADER_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
-const ZIP64_LOCATOR_SIGNATURE: [u8; 4] = [0x50, 0x4b, 0x06, 0x07];
-const EOCD_LENGTH: usize = 22;
-const MAX_EOCD_SEARCH: usize = EOCD_LENGTH + u16::MAX as usize;
-const ZIP64_LOCATOR_LENGTH: usize = 20;
-
-/// Fails reads once the shared budget is spent, which bounds what
-/// `ZipArchive::new` can allocate for a hostile central directory.
-struct IndexBudget<'a, R> {
-    inner: R,
-    left: &'a Cell<u64>,
-}
-
-impl<R: Read> Read for IndexBudget<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.inner.read(buf)?;
-        let left = self.left.get().checked_sub(read as u64).ok_or_else(|| {
-            std::io::Error::other(format!(
-                "the zip directory is larger than {MAX_INDEX_BYTES} bytes"
-            ))
-        })?;
-        self.left.set(left);
-        Ok(read)
-    }
-}
-
-impl<R: Seek> Seek for IndexBudget<'_, R> {
-    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
-        self.inner.seek(to)
-    }
-}
 
 struct Staging(PathBuf);
 
@@ -181,111 +145,6 @@ fn fetch_into(api: &RunApi, id: u64, from: &Path, temp: &Path) -> Result<(), CiE
         }
         fs::rename(&partial, from.join(name))
             .map_err(|e| CiError::new(format!("cannot place {name}: {e}")))?;
-    }
-    Ok(())
-}
-
-fn check_archive_directory(archive: &mut File) -> Result<(), CiError> {
-    let length = archive
-        .seek(SeekFrom::End(0))
-        .map_err(|e| CiError::new(format!("cannot inspect the sealed copy zip: {e}")))?;
-    let tail_length = usize::try_from(length.min((MAX_EOCD_SEARCH + ZIP64_LOCATOR_LENGTH) as u64))
-        .map_err(|_| {
-            CiError::new("the sealed copy has no valid end-of-central-directory record")
-        })?;
-    let tail_start = length - tail_length as u64;
-    archive
-        .seek(SeekFrom::Start(tail_start))
-        .map_err(|e| CiError::new(format!("cannot inspect the sealed copy zip: {e}")))?;
-    let mut tail = vec![0; tail_length];
-    archive
-        .read_exact(&mut tail)
-        .map_err(|e| CiError::new(format!("cannot inspect the sealed copy zip: {e}")))?;
-
-    if tail.len() < EOCD_LENGTH {
-        return Err(CiError::new(
-            "the sealed copy has no valid end-of-central-directory record",
-        ));
-    }
-    let search_start = tail.len().saturating_sub(MAX_EOCD_SEARCH);
-    let candidates: Vec<usize> = (search_start..=tail.len().saturating_sub(EOCD_LENGTH))
-        .filter(|&position| {
-            tail.get(position..position + 4) == Some(EOCD_SIGNATURE.as_slice())
-                && u16::from_le_bytes([tail[position + 20], tail[position + 21]]) as usize
-                    + position
-                    + EOCD_LENGTH
-                    == tail.len()
-        })
-        .collect();
-    let [eocd] = candidates.as_slice() else {
-        return Err(CiError::new(
-            "the sealed copy has no unique end-of-central-directory record",
-        ));
-    };
-    let eocd = *eocd;
-    if u16::from_le_bytes([tail[eocd + 20], tail[eocd + 21]]) != 0 {
-        return Err(CiError::new(
-            "the sealed copy zip has a non-empty end-of-central-directory comment",
-        ));
-    }
-
-    let locator_start = eocd.saturating_sub(ZIP64_LOCATOR_LENGTH);
-    if eocd >= ZIP64_LOCATOR_LENGTH
-        && tail.get(locator_start..locator_start + 4) == Some(ZIP64_LOCATOR_SIGNATURE.as_slice())
-    {
-        return Err(CiError::new("the sealed copy zip uses ZIP64"));
-    }
-
-    let record = &tail[eocd..eocd + EOCD_LENGTH];
-    let disk = u16::from_le_bytes([record[4], record[5]]);
-    let start_disk = u16::from_le_bytes([record[6], record[7]]);
-    let disk_entries = u16::from_le_bytes([record[8], record[9]]);
-    let total_entries = u16::from_le_bytes([record[10], record[11]]);
-    let directory_size = u32::from_le_bytes([record[12], record[13], record[14], record[15]]);
-    let directory_offset = u32::from_le_bytes([record[16], record[17], record[18], record[19]]);
-
-    if disk_entries == u16::MAX
-        || total_entries == u16::MAX
-        || directory_size == u32::MAX
-        || directory_offset == u32::MAX
-    {
-        return Err(CiError::new("the sealed copy zip uses ZIP64"));
-    }
-    if disk != 0 || start_disk != 0 || disk_entries != total_entries {
-        return Err(CiError::new("the sealed copy zip is multi-disk"));
-    }
-    if u64::from(directory_size) > MAX_INDEX_BYTES {
-        return Err(CiError::new(format!(
-            "the zip directory is larger than {MAX_INDEX_BYTES} bytes"
-        )));
-    }
-    if usize::from(total_entries) > MAX_ARCHIVE_ENTRIES {
-        return Err(CiError::new(format!(
-            "the sealed copy zip has {total_entries} entries; at most {MAX_ARCHIVE_ENTRIES} are allowed"
-        )));
-    }
-    let directory_end = u64::from(directory_offset) + u64::from(directory_size);
-    let eocd_position = tail_start + eocd as u64;
-    if directory_end > eocd_position {
-        return Err(CiError::new(
-            "the sealed copy zip directory extends past the end-of-central-directory record",
-        ));
-    }
-    archive
-        .seek(SeekFrom::Start(u64::from(directory_offset)))
-        .map_err(|e| CiError::new(format!("cannot inspect the sealed copy zip: {e}")))?;
-    let mut directory_signature = [0; 4];
-    let minimum_directory_size =
-        u32::try_from(CENTRAL_FILE_HEADER_SIGNATURE.len()).map_err(|_| {
-            CiError::new("the sealed copy zip directory does not start with a central-file header")
-        })?;
-    if directory_size < minimum_directory_size
-        || archive.read_exact(&mut directory_signature).is_err()
-        || directory_signature != CENTRAL_FILE_HEADER_SIGNATURE
-    {
-        return Err(CiError::new(
-            "the sealed copy zip directory does not start with a central-file header",
-        ));
     }
     Ok(())
 }
