@@ -68,17 +68,21 @@ pub(crate) fn rendered_job(
         &tests,
         (lane, mise_version, &plan.routing),
     );
-    if let Some(condition) = raw
-        .iter()
-        .find(|step| step.name == "velnor-ci inputs audit --root .")
-        .and_then(|step| step.condition.clone())
-    {
-        for step in raw.iter_mut().filter(|step| {
-            step.name == "Download lint-job reads"
-                || step.name == "Require lint-job reads artifact id"
-        }) {
-            step.condition = Some(condition.clone());
+    for download in 0..raw.len() {
+        if raw[download].name != "Download lint-job reads" {
+            continue;
         }
+        let audit = raw[download + 1..]
+            .iter()
+            .find(|step| step.name.starts_with("velnor-ci inputs audit --root "))
+            .and_then(|step| step.condition.clone())
+            .expect("lint-reads download must be followed by its root audit");
+        let require = (0..download)
+            .rev()
+            .find(|index| raw[*index].name == "Require lint-job reads artifact id")
+            .expect("lint-reads download must have an artifact-id validation step");
+        raw[require].condition = Some(audit.clone());
+        raw[download].condition = Some(audit);
     }
     let mut steps = crate::helper_integrity::secure_steps(
         job,

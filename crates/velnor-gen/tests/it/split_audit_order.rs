@@ -217,6 +217,31 @@ fn reused_split_audit_admission_also_gates_the_lint_reads_download() -> TestResu
 }
 
 #[test]
+fn reused_split_audit_admission_gates_each_nested_root_lint_reads_step() -> TestResult {
+    let mut view = crate::pipeline::view(
+        &["Cargo.toml", "lab/Cargo.toml"],
+        Some(b"shape = \"lint-test\"\n[ci]\nreuse_pr_verdict = true\n"),
+    )?;
+    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    let jobs = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
+    let steps = jobs["jobs"]["rust-test"]["steps"]
+        .as_array()
+        .ok_or("test steps missing")?;
+    let condition = |name: &str| {
+        steps
+            .iter()
+            .find(|step| step["name"] == name)
+            .and_then(|step| step["if"].as_str())
+            .ok_or_else(|| format!("condition missing for {name}"))
+    };
+    let audit = condition("velnor-ci inputs audit --root lab")?;
+    assert!(audit.contains("needs.rust-plan.outputs.reused"), "{audit}");
+    assert_eq!(condition("Require lint-job reads artifact id")?, audit);
+    assert_eq!(condition("Download lint-job reads")?, audit);
+    Ok(())
+}
+
+#[test]
 fn archive_build_waits_for_the_lint_reads_producer() -> TestResult {
     let mut view = crate::pipeline::view(
         &["Cargo.toml"],
