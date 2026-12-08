@@ -135,7 +135,7 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                         .unwrap_or(Value::Boolean(false));
                     let covered_before = covered
                         .iter()
-                        .any(|previous| covers_entry(previous, *key, &filter, &platform));
+                        .any(|previous| covers_entry(previous, key, &filter, &platform));
                     if !covered_before {
                         profile.overrides.push((index, key));
                     }
