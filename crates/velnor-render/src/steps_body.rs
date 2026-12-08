@@ -102,9 +102,6 @@ pub(super) fn step_body(
         | StepKind::Handoff(_)
         | StepKind::ReleaseAssets { .. }
         | StepKind::AdvisoryFetch { .. }
-        | StepKind::InputsReadsExport { .. }
-        | StepKind::UploadInputsReads { .. }
-        | StepKind::DownloadInputsReads { .. }
         | StepKind::ToolsLocal(_, _)
         | StepKind::TestSetup { .. }
         | StepKind::Ansible { .. }
@@ -203,9 +200,6 @@ fn step_body_rest(
         | StepKind::Handoff(_)
         | StepKind::ReleaseAssets { .. } => crate::private_steps::render(kind),
         StepKind::AdvisoryFetch { configs } => crate::private_steps::advisory_fetch(configs),
-        StepKind::InputsReadsExport { .. }
-        | StepKind::UploadInputsReads { .. }
-        | StepKind::DownloadInputsReads { .. } => unreachable!(),
         StepKind::ToolsLocal(_, _)
         | StepKind::TestSetup { .. }
         | StepKind::Ansible { .. }
@@ -233,6 +227,9 @@ fn step_body_rest(
         | StepKind::DownloadArchive { .. }
         | StepKind::CacheRestore(_)
         | StepKind::CacheLookup(_)
+        | StepKind::InputsReadsExport { .. }
+        | StepKind::UploadInputsReads { .. }
+        | StepKind::DownloadInputsReads { .. }
         | StepKind::CacheSave(_) => unreachable!(),
     }
 }
