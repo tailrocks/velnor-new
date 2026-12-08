@@ -81,9 +81,11 @@ pub(super) fn remove_invalidation_receipt(target: &Path) -> Result<(), CiError> 
     if !units.iter().all(|unit| cargo_unit_path(unit)) {
         return Err(CiError::new("invalid unit in invalidation receipt"));
     }
-    for unit in units {
-        let directory = target.join(unit);
-        safe_path(&directory)?;
+    let directories: Vec<PathBuf> = units.iter().map(|unit| target.join(unit)).collect();
+    for directory in &directories {
+        safe_path(directory)?;
+    }
+    for directory in directories {
         if !directory.join("fingerprint").exists() {
             super::delta_tree::remove_node(&directory)?;
         }

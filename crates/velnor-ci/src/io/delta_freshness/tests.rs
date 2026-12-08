@@ -217,3 +217,30 @@ fn a_malformed_receipt_entry_removes_no_listed_unit() {
     assert!(result.is_err());
     assert!(kept);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_receipt_unit_behind_a_symlink_removes_no_listed_unit() {
+    let root = tree(
+        "receipt-symlink",
+        &[
+            "target/debug/build/app/1111111111111111/out/app.d",
+            "elsewhere/2222222222222222/out/other.d",
+        ],
+    );
+    let target = root.join("target");
+    std::os::unix::fs::symlink(root.join("elsewhere"), target.join("debug/build/link"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    fs::write(
+        target.join(".velnor-invalidated-units"),
+        "debug/build/app/1111111111111111\ndebug/build/link/2222222222222222\n",
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let result = remove_invalidation_receipt(&target);
+    let kept = target.join("debug/build/app/1111111111111111").is_dir();
+    let outside_kept = root.join("elsewhere/2222222222222222").is_dir();
+    fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(result.is_err());
+    assert!(kept);
+    assert!(outside_kept);
+}
