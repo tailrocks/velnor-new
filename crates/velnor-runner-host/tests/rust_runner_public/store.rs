@@ -94,16 +94,39 @@ fn assert_refused(fixture: &Fixture, failure: RustRunnerFailure, what: &str) -> 
 fn unsafe_roots() -> Check {
     for mode in [0o770, 0o750, 0o705, 0o777, 0o755] {
         let fixture = fixture()?;
-        chmod(&fixture.store, mode)?;
-        let outcome = fixture.launcher().ensure_machine();
+        let directory = tempfile::tempdir_in(".")?;
+        let name = directory
+            .path()
+            .file_name()
+            .ok_or("temporary directory has no name")?;
+        let store = Path::new(name).join("store-é");
+        std::fs::create_dir(&store)?;
+        chmod(&store, mode)?;
+        assert!(store.is_relative());
+        assert_eq!(
+            std::fs::canonicalize(&store)?,
+            std::fs::canonicalize(directory.path())?.join("store-é")
+        );
+        let store_text = store.to_str().ok_or("store path is not UTF-8")?;
+        assert_eq!(
+            store_text,
+            format!("{}/store-é", name.to_str().ok_or("name is not UTF-8")?)
+        );
+        assert!(store_text.len() + 2 <= 64);
+        let launcher = RustRunnerLauncher::new(
+            fixture.root.join("orb"),
+            store.clone(),
+            fixture.root.join("host-runner"),
+        )
+        .with_open_launch_for_tests();
+        let outcome = launcher.ensure_machine();
         let error = outcome.err().ok_or("unsafe store was accepted")?;
         assert!(matches!(
             error,
             HostError::RustRunner(RustRunnerFailure::StoreUnsafe(_))
         ));
         let message = error.to_string();
-        let store = std::fs::canonicalize(&fixture.store)?;
-        let shown = velnor_runner_host::ErrorDetail::from_path(&store).to_string();
+        let shown = format!("\"{store_text}\"");
         assert!(message.contains(&shown), "{message}");
         assert!(message.contains("0700"), "{message}");
     }
