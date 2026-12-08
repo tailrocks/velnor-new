@@ -109,7 +109,7 @@ describe("workflow translation", () => {
     expect(local.find((entry) => entry.job === "ci-run-label")?.command).toBeUndefined()
     expect(local.filter((entry) => entry.job === "rust-lane-local-mode" && entry.step === "Test lane guard (features: local-mode)")[0]?.command)
       .toContain("lane-guard")
-    const listing = Bun.spawn(["bun", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history"], {
+    const listing = Bun.spawn([process.execPath, "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history"], {
       stdout: "pipe",
       stderr: "ignore",
     })
@@ -117,7 +117,7 @@ describe("workflow translation", () => {
     expect(await listing.exited).toBe(0)
     expect(JSON.parse(golden)).toEqual(await Bun.file("scripts/gate/workflows.expected.json").json())
     for (const [job, step] of [["rust", "Test"], ["rust-lane-local-mode", "Test (features: local-mode)"]]) {
-      const selected = Bun.spawn(["bun", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history", "--job", job], {
+      const selected = Bun.spawn([process.execPath, "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history", "--job", job], {
         stdout: "pipe",
         stderr: "ignore",
       })
@@ -131,7 +131,7 @@ describe("workflow translation", () => {
   test("linux and darwin snapshots match the platform-neutral checked-in workflows", async () => {
     const expected = await Bun.file("scripts/gate/workflows.expected.json").json()
     for (const platform of ["linux", "darwin"]) {
-      const child = Bun.spawn(["bun", "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", platform, "--full-history"], {
+      const child = Bun.spawn([process.execPath, "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", platform, "--full-history"], {
         stdout: "pipe",
         stderr: "ignore",
       })
@@ -143,7 +143,7 @@ describe("workflow translation", () => {
 
   test("platform conditions preserve runtime scanner behavior", async () => {
     for (const [platform, hasInstaller] of [["linux", true], ["darwin", false]] as const) {
-      const child = Bun.spawn(["bun", "--no-env-file", "scripts/gate/main.ts", "--list", "--platform", platform, "--full-history", "--job", "secret-scan"], {
+      const child = Bun.spawn([process.execPath, "--no-env-file", "scripts/gate/main.ts", "--list", "--platform", platform, "--full-history", "--job", "secret-scan"], {
         stdout: "pipe",
         stderr: "ignore",
       })

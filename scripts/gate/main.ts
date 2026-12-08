@@ -1,5 +1,5 @@
 import { entries, shellCommand, type Workflow } from "./translate.ts"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 type Options = { list: boolean; json: boolean; base: string; jobs: string[]; platform?: string; shallow?: boolean }
@@ -116,6 +116,13 @@ async function testFilter(base: string): Promise<string> {
 }
 
 export async function main(args = Bun.argv.slice(2)): Promise<void> {
+  if (!process.execArgv.includes("--no-env-file")) {
+    const names = [".env", ".env.local"]
+    if (process.env.NODE_ENV) names.push(`.env.${process.env.NODE_ENV}`, `.env.${process.env.NODE_ENV}.local`)
+    const found = await readdir(process.cwd()).then((entries) => entries.filter((name) => names.includes(name))).catch(() => [])
+    const detail = found.length ? `; found ${found.join(", ")}` : ""
+    throw new Error(`Bun dotenv loading must be disabled for the local gate; run bun --no-env-file scripts/gate/main.ts${detail}`)
+  }
   const opts = options(args)
   const workflows = [".github/workflows/ci.yml", ".github/workflows/repository-checks.yml"]
   const isShallow = opts.shallow ?? (await output("git", ["rev-parse", "--is-shallow-repository"])) === "true"

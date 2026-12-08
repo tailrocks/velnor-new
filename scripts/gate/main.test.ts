@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { changedPaths, parseHostTriple, withRunnerTemp } from "./main.ts"
 
 async function git(root: string, ...args: string[]): Promise<void> {
@@ -88,4 +89,64 @@ describe("local gate process inputs", () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+  test("refuses startup with Bun dotenv enabled before starting a workflow child", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".gate-entry-dotenv-"))
+    try {
+      await git(root, "init", "--quiet")
+      await Bun.write(join(root, ".env"), "LANG=$GH_TOKEN\n")
+      const marker = join(root, "child.env")
+      await writeProbeWorkflow(root, marker)
+      const gate = Bun.spawn([process.execPath, fileURLToPath(new URL("./main.ts", import.meta.url))], {
+        cwd: root,
+        env: { PATH: process.env.PATH, GH_TOKEN: "sentinel-gh" },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [stdout, stderr] = await Promise.all([
+        new Response(gate.stdout).text(),
+        new Response(gate.stderr).text(),
+      ])
+      expect(await gate.exited).not.toBe(0)
+      expect(`${stdout}${stderr}`).toContain("Bun dotenv loading must be disabled for the local gate")
+      expect(`${stdout}${stderr}`).toContain(".env")
+      expect(await Bun.file(marker).exists()).toBe(false)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("runs with Bun dotenv disabled and keeps caller credentials out of workflow children", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".gate-entry-no-dotenv-"))
+    try {
+      await git(root, "init", "--quiet")
+      await Bun.write(join(root, ".env"), "LANG=$GH_TOKEN\n")
+      const marker = join(root, "child.env")
+      await writeProbeWorkflow(root, marker)
+      const gate = Bun.spawn([
+        process.execPath,
+        "--no-env-file",
+        fileURLToPath(new URL("./main.ts", import.meta.url)),
+      ], {
+        cwd: root,
+        env: { PATH: process.env.PATH, GH_TOKEN: "sentinel-gh" },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [stdout, stderr] = await Promise.all([
+        new Response(gate.stdout).text(),
+        new Response(gate.stderr).text(),
+      ])
+      expect(await gate.exited).toBe(0)
+      expect(`${stdout}${stderr}`).toContain("probe: printf")
+      expect(await Bun.file(marker).text()).toBe("unset")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })
+
+async function writeProbeWorkflow(root: string, marker: string): Promise<void> {
+  await Bun.write(join(root, ".github/workflows/ci.yml"), `defaults:\n  run:\n    shell: bash\njobs:\n  probe:\n    steps:\n      - name: probe\n        run: printf '%s' "\${GH_TOKEN-unset}" > '${marker}'\n`)
+  await Bun.write(join(root, ".github/workflows/repository-checks.yml"), "jobs: {}\n")
+}
