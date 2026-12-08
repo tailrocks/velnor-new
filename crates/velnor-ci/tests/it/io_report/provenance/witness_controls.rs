@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::super::Repo;
 use super::targets::{
     NESTED_ROOT, NESTED_TARGET, NESTED_TARGET_RELATIVE, nested_report, nested_repository_input,
     restore_nested, run_nested_cargo,
