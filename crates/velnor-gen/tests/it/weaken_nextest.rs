@@ -343,7 +343,7 @@ fn scalar_flaky_policy_does_not_follow_an_overridden_retry_count() -> TestResult
     let after = "[profile.default]\nretries = 2\nflaky-result = \"fail\"\n\n[profile.ci]\nretries = 0\nflaky-result = \"pass\"\n";
     let facts = facts(&[(NEXTEST, after)])?;
     assert!(facts.weakenings.iter().any(|weakening| {
-        weakening.setting == "profile.default retries = 2 flaky-result = fail"
+        weakening.setting == "profile.default retries = 2 flaky-result = \"fail\""
     }));
     assert!(!facts.weakenings.iter().any(|weakening| {
         weakening.setting.contains("inherited by profile.ci")
