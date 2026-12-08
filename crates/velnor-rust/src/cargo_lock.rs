@@ -173,7 +173,19 @@ fn patch_consumers(
             })
             .map(|(index, _)| index)
             .collect();
-        if matches.len() > 1 {
+        if matches.len() != 1 {
+            return None;
+        }
+        let package = &lock.packages[*matches.first()?];
+        if member.dependencies.iter().any(|dependency| {
+            !package.dependencies.iter().any(|index| {
+                lock.packages
+                    .get(*index)
+                    .is_some_and(|dependency_package| {
+                        dependency_package.name == dependency.name.as_str()
+                    })
+            })
+        }) {
             return None;
         }
         let identity_members = metadata.members.iter().filter(|candidate| {
@@ -184,7 +196,7 @@ fn patch_consumers(
         {
             return None;
         }
-        if matches.first().is_some_and(|index| reached.contains(index)) {
+        if reached.contains(&matches[0]) {
             consumers.push(member.manifest.clone());
         }
     }
