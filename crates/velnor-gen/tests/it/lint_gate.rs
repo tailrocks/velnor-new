@@ -9,7 +9,7 @@ use velnor_rust::{Need, decide};
 
 use crate::facts::TestResult;
 use crate::lint_lane::{IDS, LINT, rendered, repo, runs};
-use crate::pipeline::workflow;
+use crate::pipeline::{pin_helper, workflow};
 
 pub(crate) fn spec(text: &str) -> Result<VerdictSpec, String> {
     let line = text
@@ -230,6 +230,60 @@ fn lint_config_that_could_smuggle_shell_or_name_nothing_is_rejected() -> TestRes
             .ok_or(format!("accepted: {config}"))?;
         assert!(error.to_string().contains(mention), "{config}: {error}");
     }
+    Ok(())
+}
+
+#[test]
+fn alint_tools_rejects_a_helper_below_its_specific_floor() -> TestResult {
+    let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
+    let mut repo = repo(config)?;
+    pin_helper(&mut repo, "0.1.125")?;
+    let error = workflow(&repo).err().ok_or("accepted Alint tools at 0.1.125")?;
+    assert!(
+        error.to_string().contains("lint.tools")
+            && error.to_string().contains("0.1.126")
+            && error.to_string().contains("0.1.125"),
+        "{error}"
+    );
+    Ok(())
+}
+
+#[test]
+fn alint_tools_render_at_their_helper_floor() -> TestResult {
+    let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
+    let mut repo = repo(config)?;
+    pin_helper(&mut repo, "0.1.126")?;
+    let text = workflow(&repo)?;
+    let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
+    assert_eq!(
+        jobs["lint-alint"]["steps"][1]["with"]["install_args"],
+        "github:asamarts/alint jactionlint"
+    );
+    Ok(())
+}
+
+#[test]
+fn mise_task_tools_keep_their_existing_helper_floor() -> TestResult {
+    let config = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\ntools = ['jactionlint']\n";
+    let mut repo = repo(config)?;
+    pin_helper(&mut repo, "0.1.89")?;
+    let text = workflow(&repo)?;
+    let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
+    assert_eq!(
+        jobs["lint-check"]["steps"][1]["with"]["install_args"],
+        "jactionlint"
+    );
+    Ok(())
+}
+
+#[test]
+fn alint_without_tools_renders_identically_at_the_older_helper_pin() -> TestResult {
+    let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\n";
+    let mut old = repo(config)?;
+    pin_helper(&mut old, "0.1.125")?;
+    let mut current = repo(config)?;
+    pin_helper(&mut current, "0.1.126")?;
+    assert_eq!(workflow(&old)?, workflow(&current)?);
     Ok(())
 }
 
