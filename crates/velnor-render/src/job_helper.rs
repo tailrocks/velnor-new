@@ -17,10 +17,3 @@ pub(crate) fn release_of<'a>(job: &'a Job, plan: &'a WorkflowPlan) -> Option<&'a
 pub(crate) fn at_least(job: &Job, plan: &WorkflowPlan, version: (u64, u64, u64)) -> bool {
     release_of(job, plan).is_some_and(|release| release.version().at_least(version))
 }
-
-pub(crate) fn plan_at_least(plan: &WorkflowPlan, version: (u64, u64, u64)) -> bool {
-    plan.jobs
-        .iter()
-        .find_map(own_release)
-        .is_some_and(|release| release.version().at_least(version))
-}
