@@ -93,8 +93,8 @@ impl Snapshot {
         parse_changes(&bytes).map_err(|error| CiError::new(error.to_string()))
     }
 
-    pub(super) fn tree(&self) -> Result<Tree, CiError> {
-        let bytes = self.listing(&["ls-tree", "-r", "-z", HEAD])?;
+    pub(super) fn tree(&self, side: Side) -> Result<Tree, CiError> {
+        let bytes = self.listing(&["ls-tree", "-r", "-z", side.revision()])?;
         Tree::parse(&bytes).map_err(|error| CiError::new(error.to_string()))
     }
 

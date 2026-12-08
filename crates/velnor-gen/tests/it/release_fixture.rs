@@ -20,7 +20,7 @@ pub(crate) const READY: &str = "needs.gate.outputs.ready == 'true'";
 pub(crate) const PUSH: &str = "github.event.workflow_run.event == 'push'";
 pub(crate) const DEFAULT_BRANCH: &str =
     "github.event.workflow_run.head_branch == github.event.repository.default_branch";
-pub(crate) const APP_TOKEN: &str = "actions/create-github-app-token";
+pub(crate) const APP_MINT_FLOOR: &str = "0.1.114";
 
 pub(crate) struct Root {
     pub(crate) dir: &'static str,
@@ -142,6 +142,7 @@ pub(crate) fn release_view(
         view.files
             .insert(RELEASE_CONFIG_PATH, text.as_bytes().to_vec());
         crate::pipeline::pin_for_keys(&mut view)?;
+        pin_at_least(&mut view, APP_MINT_FLOOR)?;
         if builds_for_macos(text) {
             pin_at_least(&mut view, &macho_pin())?;
         }
@@ -277,9 +278,22 @@ pub(crate) fn conjuncts(job: &Node) -> BTreeSet<String> {
     })
 }
 
+pub(crate) fn below_app_mint(error: &velnor_gen::GenerateError) -> bool {
+    matches!(
+        error,
+        velnor_gen::GenerateError::Rules(violations)
+            if violations.iter().all(|violation| {
+                matches!(violation.rule, velnor_render::Rule::ReleaseAppKeyHelperTooOld(_))
+            })
+    )
+}
+
+pub(crate) fn is_app_token(step: &Node) -> bool {
+    step.get("run")
+        .and_then(Node::text)
+        .is_some_and(|run| run.starts_with("velnor-ci app-token "))
+}
+
 pub(crate) fn app_steps(job: &Node) -> Vec<&Node> {
-    steps(job)
-        .iter()
-        .filter(|step| uses(step).is_some_and(|u| u.starts_with(APP_TOKEN)))
-        .collect()
+    steps(job).iter().filter(|step| is_app_token(step)).collect()
 }
