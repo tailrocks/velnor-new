@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use velnor_rust::LOCK_PATH;
 
-use crate::release_fixture::{APP, LOCK, Root, TOOLS, release_view, steps};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, Root, TOOLS, is_app_token, release_view, steps};
 use crate::release_unguarded::expected_release;
 use crate::release_yml_binaries::{job, permissions};
 use crate::yaml_tree::{Node, parse};
@@ -27,7 +27,7 @@ fn render_with(helper: &str, roots: &[Root], config: &str) -> Result<Node, Box<d
 
 #[test]
 fn a_package_without_a_binaries_entry_is_published_by_the_guarded_helper_command() -> TestResult {
-    let tree = render_with("0.1.81", &[APP], "roots = [\".\"]\n")?;
+    let tree = render_with(APP_MINT_FLOOR, &[APP], "roots = [\".\"]\n")?;
     let finalize = job(&tree, "finalize")?;
     assert_eq!(
         finalize.get("needs").map(Node::texts),
@@ -40,19 +40,15 @@ fn a_package_without_a_binaries_entry_is_published_by_the_guarded_helper_command
     let all = steps(finalize);
     let token = all
         .iter()
-        .position(|step| {
-            step.get("uses")
-                .and_then(Node::text)
-                .is_some_and(|uses| uses.starts_with("actions/create-github-app-token@"))
-        })
+        .position(is_app_token)
         .ok_or("no App token")?;
-    assert_eq!(
+    assert!(
         all[token]
-            .at(&["with", "permission-contents"])
-            .and_then(Node::text),
-        Some("write")
+            .get("run")
+            .and_then(Node::text)
+            .is_some_and(|run| run.ends_with(" --permission=contents:write")),
     );
-    let publish = &all[all.len() - 2];
+    let publish = &all[all.len() - 3];
     assert_eq!(
         publish.get("run").and_then(Node::text),
         Some(
@@ -84,7 +80,7 @@ fn a_package_without_a_binaries_entry_is_published_by_the_guarded_helper_command
 
 #[test]
 fn the_finalizer_runs_only_when_a_package_without_a_binary_was_released() -> TestResult {
-    let tree = render_with("0.1.81", &[APP, TOOLS], "roots = [\".\", \"tools\"]\n")?;
+    let tree = render_with(APP_MINT_FLOOR, &[APP, TOOLS], "roots = [\".\", \"tools\"]\n")?;
     let finalize = job(&tree, "finalize")?;
     let condition = finalize.get("if").and_then(Node::text).ok_or("no if")?;
     assert!(
@@ -102,13 +98,13 @@ fn the_finalizer_runs_only_when_a_package_without_a_binary_was_released() -> Tes
 #[test]
 fn packages_with_a_binaries_entry_are_not_finalized() -> TestResult {
     let tree = render_with(
-        "0.1.81",
+        APP_MINT_FLOOR,
         &[APP, TOOLS],
         "roots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"app\"\n[[binaries]]\npackage = \"tools\"\n",
     )?;
     assert!(tree.at(&["jobs", "finalize"]).is_none());
     let mixed = render_with(
-        "0.1.81",
+        APP_MINT_FLOOR,
         &[APP, TOOLS],
         "roots = [\".\", \"tools\"]\n[[binaries]]\npackage = \"tools\"\n",
     )?;
@@ -129,7 +125,7 @@ fn packages_with_a_binaries_entry_are_not_finalized() -> TestResult {
 
 #[test]
 fn a_failed_finalization_does_not_skip_the_others_and_still_fails_the_job() -> TestResult {
-    let tree = render_with("0.1.81", &[APP, TOOLS], "roots = [\".\", \"tools\"]\n")?;
+    let tree = render_with(APP_MINT_FLOOR, &[APP, TOOLS], "roots = [\".\", \"tools\"]\n")?;
     let all = steps(job(&tree, "finalize")?);
     let publishing: Vec<&Node> = all
         .iter()
@@ -150,7 +146,7 @@ fn a_failed_finalization_does_not_skip_the_others_and_still_fails_the_job() -> T
             Some(format!("publish_{index}").as_str())
         );
     }
-    let last = all.last().ok_or("no steps")?;
+    let last = all.get(all.len() - 2).ok_or("no steps")?;
     assert_eq!(last.get("run").and_then(Node::text), Some("exit 1"));
     assert_eq!(
         last.get("if").and_then(Node::text),
@@ -162,14 +158,14 @@ fn a_failed_finalization_does_not_skip_the_others_and_still_fails_the_job() -> T
 #[test]
 fn the_finalize_timeout_grows_with_the_assetless_packages_by_five_requests_of_five_minutes_each()
 -> TestResult {
-    let one = render_with("0.1.81", &[APP], "roots = [\".\"]\n")?;
+    let one = render_with(APP_MINT_FLOOR, &[APP], "roots = [\".\"]\n")?;
     assert_eq!(
         job(&one, "finalize")?
             .get("timeout-minutes")
             .and_then(Node::text),
         Some("30")
     );
-    let two = render_with("0.1.81", &[APP, TOOLS], "roots = [\".\", \"tools\"]\n")?;
+    let two = render_with(APP_MINT_FLOOR, &[APP, TOOLS], "roots = [\".\", \"tools\"]\n")?;
     assert_eq!(
         job(&two, "finalize")?
             .get("timeout-minutes")
@@ -190,7 +186,7 @@ const DOCS: Root = Root {
 fn the_finalize_timeout_is_capped_at_fifty_minutes_so_it_cannot_outlive_its_one_hour_app_token()
 -> TestResult {
     let three = render_with(
-        "0.1.81",
+        APP_MINT_FLOOR,
         &[APP, TOOLS, DOCS],
         "roots = [\".\", \"tools\", \"docs\"]\n",
     )?;

@@ -26,6 +26,7 @@ fn refused(f: &Fixture, zip: Vec<u8>, wanted: &str) -> TestResult {
     let output = f.open_a()?;
     assert!(!output.status.success(), "{output:?}");
     assert!(stderr(&output).contains(wanted), "{}", stderr(&output));
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
     Ok(())
 }
@@ -46,7 +47,10 @@ fn handoff_a_forged_copy_with_a_bad_signature_extracts_nothing() -> TestResult {
 fn handoff_a_signature_over_another_run_or_attempt_is_refused() -> TestResult {
     let f = fixture("handoff-other-tuple")?;
     let sealed = sealed_copy(&f)?;
-    for (run, attempt) in [(RUN + 1, 1), (RUN, 2)] {
+    for (index, (run, attempt)) in [(RUN + 1, 1), (RUN, 2)].into_iter().enumerate() {
+        if index > 0 {
+            f.world.keygen(&f.a)?;
+        }
         let signature = resign(&sealed, SIGNING_SEED, "test-a", run, attempt);
         refused(
             &f,
@@ -79,7 +83,9 @@ fn handoff_a_copy_signed_for_another_job_is_refused_and_a_copy_for_another_key_d
         "{}",
         stderr(&output)
     );
+    assert!(!b.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&b);
+    f.world.keygen(&b)?;
     let signed_for_b = copy_zip(&sealed, &resign(&sealed, SIGNING_SEED, "test-b", RUN, 1));
     f.world
         .server
@@ -91,23 +97,30 @@ fn handoff_a_copy_signed_for_another_job_is_refused_and_a_copy_for_another_key_d
         "{}",
         stderr(&output)
     );
+    assert!(!b.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&b);
     Ok(())
 }
 
 #[test]
 fn handoff_one_flipped_byte_and_a_truncated_file_leave_nothing() -> TestResult {
-    let f = fixture("handoff-damaged")?;
+    let f = fixture("handoff-damaged-flipped")?;
     let sealed = sealed_copy(&f)?;
     let mut flipped = sealed.clone();
     flipped[HEADER.len() + 32 + 10] ^= 1;
     refused(&f, signed_for_a(&flipped), "does not decrypt")?;
+
+    let f = fixture("handoff-damaged-boundary")?;
+    let sealed = sealed_copy(&f)?;
     let boundary = HEADER.len() + 32 + CHUNK + 16;
     assert!(
         sealed.len() > boundary + 16,
         "the bundle must span several chunks"
     );
     refused(&f, signed_for_a(&sealed[..boundary]), "does not decrypt")?;
+
+    let f = fixture("handoff-damaged-truncated")?;
+    let sealed = sealed_copy(&f)?;
     refused(
         &f,
         signed_for_a(&sealed[..sealed.len() - 20]),
@@ -165,6 +178,8 @@ fn handoff_a_symbolic_link_entry_and_a_parent_entry_are_refused_before_anything_
         );
     })?;
     refused(&f, signed_for_a(&link), "sealed bundle holds")?;
+
+    let f = fixture("handoff-parent-entry")?;
     let parent = crafted(&f, |builder| {
         entry(builder, b"git/db/dep-1/HEAD", tar::EntryType::Regular, None);
         entry(builder, b"git/db/../evil", tar::EntryType::Regular, None);
@@ -188,6 +203,7 @@ fn handoff_a_declared_asset_the_bundle_lacks_is_refused_and_leaves_git_db_alone(
         "{}",
         stderr(&opened)
     );
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
     Ok(())
 }
@@ -200,6 +216,7 @@ fn handoff_an_asset_with_the_wrong_digest_is_refused_and_leaves_git_db_alone() -
     let output = f.world.open(&f.a, "test-a", &["--asset", &wrong])?;
     assert!(!output.status.success());
     assert!(stderr(&output).contains("sha256"), "{}", stderr(&output));
+    assert!(!f.a.temp().join("velnor-sources-key/private.key").exists());
     assert_untouched(&f.a);
     Ok(())
 }

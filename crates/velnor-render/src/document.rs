@@ -54,25 +54,29 @@ pub fn render_with_mise(
     plan: &WorkflowPlan,
     mise: Option<&MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    render_workflow(plan, &rendered_workflow_with_mise(plan, mise))
+    render_workflow(plan, &rendered_workflow_with_mise(plan, mise)?)
 }
 
-#[must_use]
-pub fn rendered_workflow(plan: &WorkflowPlan) -> RenderedWorkflow {
+pub fn rendered_workflow(plan: &WorkflowPlan) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     rendered_workflow_with_mise(plan, None)
 }
 
-fn rendered_workflow_with_mise(plan: &WorkflowPlan, mise: Option<&MiseBinary>) -> RenderedWorkflow {
+fn rendered_workflow_with_mise(
+    plan: &WorkflowPlan,
+    mise: Option<&MiseBinary>,
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
+    let budgets = crate::private_handoff::ci::QueueBudgets::for_jobs(&plan.jobs)
+        .map_err(|violation| vec![violation])?;
     let mut jobs: Vec<_> = plan
         .jobs
         .iter()
         .map(|job| {
             routed::routed(
-                rendered_job(job, plan, mise),
+                rendered_job(job, plan, mise, &budgets),
                 plan.routing.route(job.id.as_str()),
             )
         })
         .collect();
     verdict_steps::fill_reusable(&plan.jobs, &mut jobs);
-    RenderedWorkflow { jobs }
+    Ok(RenderedWorkflow { jobs })
 }

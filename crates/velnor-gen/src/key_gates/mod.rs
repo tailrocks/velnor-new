@@ -11,7 +11,8 @@ mod release;
 mod rust_ci;
 
 use velnor_model::{
-    HelperVersion, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath, RepoView,
+    HelperVersion, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath,
+    RepoView,
 };
 use velnor_rust::CONFIG_PATH;
 
@@ -154,12 +155,28 @@ fn writes_private_sources(view: &RepoView) -> bool {
         .is_some_and(|table| table.contains_key("private_sources"))
 }
 
-/// The first `velnor-ci` that parses every key the repository's config writes.
+fn writes_private_handoff(view: &RepoView) -> bool {
+    view.files
+        .get(&ConfigFile::RustCi.path())
+        .and_then(|bytes| std::str::from_utf8(bytes).ok())
+        .and_then(|text| toml::from_str::<toml::Table>(text).ok())
+        .and_then(|table| {
+            table
+                .get("private_sources")
+                .and_then(toml::Value::as_table)
+                .cloned()
+        })
+        .is_some_and(|sources| {
+            sources.contains_key("environment") && sources.contains_key("signing_public_key")
+        })
+}
+
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
         .map(|row| row.first)
         .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER))
+        .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER))
 }
 
 /// Refuses a pin older than the newest key the repository's config writes.

@@ -75,7 +75,7 @@ fn the_hidden_mise_file_wins_over_mise_toml_for_the_same_selector() {
     files.mise_tomls = vec![current, stale];
     assert!(matches!(
         refusal(&files),
-        Some(ReleaseError::ReleasePlzLockMismatch { .. })
+        Some(ReleaseError::ReleasePlzVersionNotReviewed { .. })
     ));
 }
 
