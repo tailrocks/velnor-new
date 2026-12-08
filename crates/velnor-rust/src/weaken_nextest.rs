@@ -109,19 +109,39 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                 profile.keys.push(key);
             }
         }
-        let mut covered: Vec<&str> = Vec::new();
+        let mut covered: Vec<(Value, Value, &str)> = Vec::new();
         for name in &chain {
             let Some(profile) = reach(parsed, &mut reached, name) else {
                 continue;
             };
-            for (index, entry) in entries(profile.section, "overrides").enumerate() {
+            let overrides: Vec<_> = entries(profile.section, "overrides").enumerate().collect();
+            for (index, entry) in overrides.into_iter().rev() {
                 for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
-                    if !covered.contains(key) {
+                    let filter = entry.get("filter").cloned().unwrap_or(Value::Boolean(false));
+                    let platform = entry.get("platform").cloned().unwrap_or(Value::Boolean(false));
+                    if !covered.iter().any(
+                        |(covered_filter, covered_platform, covered_key)| {
+                            covered_key == **key
+                                && *covered_filter == filter
+                                && *covered_platform == platform
+                        },
+                    ) {
                         profile.overrides.push((index, key));
                     }
                 }
-                if entry.get("filter").is_none() && entry.get("platform").is_none() {
-                    covered.extend(SCALARS.iter().filter(|key| entry.get(**key).is_some()));
+                for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
+                    let safe = match *key {
+                        "retries" => entry.get(*key).is_some_and(|value| !retries_tests(value)),
+                        "slow-timeout" => entry.get(*key).is_some_and(|value| !passes_on_timeout(value)),
+                        _ => false,
+                    };
+                    if safe {
+                        covered.push((
+                            entry.get("filter").cloned().unwrap_or(Value::Boolean(false)),
+                            entry.get("platform").cloned().unwrap_or(Value::Boolean(false)),
+                            key,
+                        ));
+                    }
                 }
             }
         }
@@ -270,4 +290,59 @@ fn overrides(reach: &Reach<'_>, make: &Make<'_>) -> Vec<Weakening> {
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nextest;
+    use crate::weaken::Make;
+    use velnor_model::Weakening;
+
+    fn findings(config: &str) -> Vec<Weakening> {
+        let parsed = toml::from_str(config).expect("valid Nextest config");
+        let make: &Make<'_> = &|setting, effect| Weakening {
+            file: velnor_model::RepoPath::new(".config/nextest.toml").expect("valid repo path"),
+            setting,
+            effect,
+        };
+        nextest(&parsed, make)
+    }
+
+    #[test]
+    fn matching_child_override_re_tightens_inherited_retries() {
+        let found = findings(
+            r#"
+[profile.base]
+overrides = [{ filter = "test(x)", retries = 3 }]
+
+[profile.ci]
+inherits = "base"
+overrides = [{ filter = "test(x)", retries = 0 }]
+"#,
+        );
+
+        assert!(!found.iter().any(|finding| {
+            finding.setting.contains("profile.base.overrides")
+                && finding.setting.contains("retries")
+        }));
+    }
+
+    #[test]
+    fn different_child_filter_does_not_cover_inherited_retries() {
+        let found = findings(
+            r#"
+[profile.base]
+overrides = [{ filter = "test(x)", retries = 3 }]
+
+[profile.ci]
+inherits = "base"
+overrides = [{ filter = "test(y)", retries = 0 }]
+"#,
+        );
+
+        assert!(found.iter().any(|finding| {
+            finding.setting.contains("profile.base.overrides")
+                && finding.setting.contains("retries")
+        }));
+    }
 }
