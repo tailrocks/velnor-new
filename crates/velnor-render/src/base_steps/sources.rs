@@ -39,7 +39,7 @@ fn fetch_all_id(chunk: usize) -> String {
     }
 }
 
-fn last_fetch_all_id(manifests: &[RepoPath]) -> String {
+pub(super) fn last_fetch_all_id(manifests: &[RepoPath]) -> String {
     fetch_all_id(fetch_chunks(manifests).len() - 1)
 }
 
