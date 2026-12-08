@@ -178,3 +178,23 @@ fn saving_removes_only_receipt_units_without_fingerprints() {
     fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
     assert!(orphan_removed && rebuilt_kept && unlisted_kept && receipt_removed);
 }
+
+#[test]
+fn a_receipt_entry_that_leaves_the_target_is_refused() {
+    let root = tree(
+        "receipt-escape",
+        &["outside/build/app/1111111111111111/out/app.d"],
+    );
+    let target = root.join("target");
+    fs::create_dir_all(&target).unwrap_or_else(|e| unreachable!("{e}"));
+    fs::write(
+        target.join(".velnor-invalidated-units"),
+        "../build/app/1111111111111111\n",
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let result = remove_invalidation_receipt(&target);
+    let outside_kept = root.join("outside/build/app/1111111111111111").is_dir();
+    fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(result.is_err());
+    assert!(outside_kept);
+}

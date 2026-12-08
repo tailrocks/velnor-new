@@ -112,6 +112,9 @@ pub(super) fn invalidated_unit(unit: &Path) -> bool {
 fn cargo_unit_path(path: &Path) -> bool {
     let parts: Vec<_> = path.components().collect();
     parts.len() == 4
+        && parts
+            .iter()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
         && parts[1].as_os_str() == "build"
         && is_hash(parts[3].as_os_str().to_str().unwrap_or_default())
 }
