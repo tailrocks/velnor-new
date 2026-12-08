@@ -53,6 +53,77 @@ fn is_audit(step: &Step) -> bool {
     )
 }
 
+fn lint_reads_download(steps: &[Step], audit: usize) -> Option<usize> {
+    let StepKind::InputsAuditRootWithLintReads { directory, .. } = &steps.get(audit)?.kind else {
+        return None;
+    };
+    steps[..audit].iter().rposition(|candidate| {
+        matches!(&candidate.kind, StepKind::DownloadInputsReads { directory: root, .. } if root == directory)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lint_reads_download;
+    use velnor_model::{LaneFeatures, PrRun, RepoPath, SetupOrder, Step, StepKind, When};
+
+    fn step(kind: StepKind) -> Step {
+        Step {
+            kind,
+            directory: None,
+            manifest: None,
+            features: LaneFeatures::default(),
+            target_dir: None,
+            when: When::Success,
+            skip_after_merge_group: None,
+            reuse: None,
+            skip_when_cold: false,
+            private_repo: false,
+            pr: PrRun::Always,
+            gate: None,
+            any_gate: Vec::new(),
+            reads: None,
+            hosted_only: false,
+            setup_order: SetupOrder::default(),
+        }
+    }
+
+    #[test]
+    fn interleaved_download_is_paired_with_audit_for_its_root() {
+        let root_a = Some(RepoPath::from_static("crates/a"));
+        let root_b = Some(RepoPath::from_static("crates/b"));
+        let steps = vec![
+            step(StepKind::DownloadInputsReads {
+                lint_job: velnor_model::JobId::from_static("lint"),
+                directory: root_a.clone(),
+                file: RepoPath::from_static("lint-reads"),
+            }),
+            step(StepKind::DownloadInputsReads {
+                lint_job: velnor_model::JobId::from_static("lint"),
+                directory: root_b.clone(),
+                file: RepoPath::from_static("lint-reads"),
+            }),
+            step(StepKind::InputsAuditRootWithLintReads {
+                directory: root_a,
+                file: RepoPath::from_static("lint-reads"),
+            }),
+            step(StepKind::InputsAuditRootWithLintReads {
+                directory: root_b,
+                file: RepoPath::from_static("lint-reads"),
+            }),
+        ];
+        let audit_a_condition = "audit A";
+        let audit_b_condition = "audit B";
+        let mut download_conditions = vec![None; steps.len()];
+        download_conditions[lint_reads_download(&steps, 2).expect("root A download")] =
+            Some(audit_a_condition);
+        download_conditions[lint_reads_download(&steps, 3).expect("root B download")] =
+            Some(audit_b_condition);
+        assert_eq!(download_conditions[0], Some(audit_a_condition));
+        assert_eq!(download_conditions[1], Some(audit_b_condition));
+    }
+}
+
 fn is_build(step: &Step) -> bool {
     matches!(&step.kind, StepKind::Cargo(command) if command.is_target_build())
 }
@@ -120,13 +191,8 @@ fn record_before_save(
                 let before = audit_runs(&compiled, saved_here, modes);
                 let condition = format!("${{{{ {} }}}}", before.join(" && "));
                 gate.audit_runs[index] = Some(condition.clone());
-                if index > 0
-                    && matches!(
-                        job.steps[index - 1].kind,
-                        StepKind::DownloadInputsReads { .. }
-                    )
-                {
-                    gate.audit_runs[index - 1] = Some(condition);
+                if let Some(download) = lint_reads_download(&job.steps, index) {
+                    gate.audit_runs[download] = Some(condition);
                 }
             }
             audits.push(Audited {

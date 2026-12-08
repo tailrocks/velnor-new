@@ -106,6 +106,7 @@ pub enum StepKind {
     },
     DownloadInputsReads {
         lint_job: JobId,
+        directory: Option<RepoPath>,
         file: RepoPath,
     },
     DownloadArchive {

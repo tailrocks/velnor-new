@@ -63,6 +63,7 @@ impl RootJobs<'_> {
         let download = Step {
             kind: StepKind::DownloadInputsReads {
                 lint_job: self.id(LINT_JOB),
+                directory: directory.clone(),
                 file: RepoPath::from_static("velnor-lint-reads"),
             },
             ..audit.clone()

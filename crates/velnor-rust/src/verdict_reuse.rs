@@ -82,18 +82,17 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
             step.reuse = Some(Reuse::step(&job.id, kind, position, &PLAN_JOB));
         }
         for index in 0..job.steps.len() {
-            let Some(reuse) = job.steps[index].reuse.clone().filter(|_| {
-                matches!(
-                    job.steps[index].kind,
-                    StepKind::InputsAuditRootWithLintReads { .. }
-                )
-            }) else {
+            let directory = match &job.steps[index].kind {
+                StepKind::InputsAuditRootWithLintReads { directory, .. } => directory,
+                _ => continue,
+            };
+            let Some(reuse) = job.steps[index].reuse.clone() else {
                 continue;
             };
             if let Some(download) = job.steps[..index]
                 .iter_mut()
                 .rev()
-                .find(|step| matches!(step.kind, StepKind::DownloadInputsReads { .. }))
+                .find(|step| matches!(&step.kind, StepKind::DownloadInputsReads { directory: root, .. } if root == directory))
             {
                 download.reuse = Some(reuse);
             }
