@@ -403,7 +403,7 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
       if (!pages.every((page) => typeof page === "object" && page !== null && !Array.isArray(page) && Array.isArray((page as Obj).workflow_runs))) return [];
       const runs = pages.flatMap((page) => arr((page as Obj).workflow_runs));
       const terminalRuns = arr(cleanup.runs).map(obj);
-      return runs.map(obj).filter((run) => run.head_sha === head && str(run.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(run.head_branch)) && terminalRuns.some((terminal) => terminal.id === run.id && terminal.status === "completed" && terminal.conclusion === "cancelled")).map((run) => run.id);
+      return runs.map(obj).filter((run) => run.head_sha === head && str(run.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(run.head_branch)) && terminalRuns.some((terminal) => terminal.id === run.id && terminal.status === "completed")).map((run) => run.id);
     } catch {
       return [];
     }

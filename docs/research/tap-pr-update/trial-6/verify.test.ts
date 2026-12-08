@@ -656,6 +656,22 @@ describe("cleanup ownership", () => {
     });
   }
 
+  for (const [ending, terminal, accepted] of [
+    ["finished naturally while cleanup cancelled it", { id: 900, status: "completed", conclusion: "success" }, true],
+    ["still running after cleanup", { id: 900, status: "in_progress", conclusion: null }, false],
+  ] as const) {
+    test(`${accepted ? "accepts" : "rejects"} a discovered owned run that ${ending}`, () => {
+      const fixture = passing();
+      const cleanup = obj(fixture.files["cleanup.json"]!.observed);
+      obj(cleanup.created).heads = [SHA("d")];
+      (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
+      cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify([{ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d"), status: "in_progress", conclusion: null }] }]) }];
+      cleanup.runs = [terminal];
+      if (accepted) expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
+      else expectRejected(verify(fixture), "cleanup.json cancelled a run that the trial did not create");
+    });
+  }
+
   test("rejects a discovered run that is not cancelled and absent from dispatch evidence", () => {
     const fixture = passing();
     const cleanup = obj(fixture.files["cleanup.json"]!.observed);
