@@ -13,6 +13,10 @@ use crate::cache_prune::is_hash;
 use crate::error::CiError;
 use velnor_model::RepoPath;
 
+mod receipt;
+
+pub(super) use receipt::{invalidated_unit, remove_invalidation_receipt};
+
 pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize, CiError> {
     let directory = target
         .parent()
@@ -70,65 +74,33 @@ fn record_then_remove(
     Ok(())
 }
 
-pub(super) fn remove_invalidation_receipt(target: &Path) -> Result<(), CiError> {
-    let receipt = target.join(".velnor-invalidated-units");
-    let contents = match fs::read_to_string(&receipt) {
-        Ok(contents) => contents,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(failure(target, &error)),
-    };
-    let units: Vec<&Path> = contents.lines().map(Path::new).collect();
-    if !units.iter().all(|unit| cargo_unit_path(unit)) {
-        return Err(CiError::new("invalid unit in invalidation receipt"));
-    }
-    let directories: Vec<PathBuf> = units.iter().map(|unit| target.join(unit)).collect();
-    for directory in &directories {
-        safe_path(directory)?;
-        match fs::symlink_metadata(directory) {
-            Ok(metadata) if !metadata.is_dir() => {
-                return Err(CiError::new("invalid unit in invalidation receipt"));
-            }
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(failure(directory, &error));
-            }
-            _ => {}
-        }
-    }
-    for directory in directories {
-        if directory.is_dir() && !directory.join("fingerprint").exists() {
-            super::delta_tree::remove_node(&directory)?;
-        }
-    }
-    match fs::remove_file(target.join(".velnor-invalidated-units")) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(failure(target, &error)),
-    }
-}
-
-pub(super) fn invalidated_unit(unit: &Path) -> bool {
-    let Some(target) = unit.ancestors().nth(4) else {
-        return false;
-    };
-    let Ok(relative) = unit.strip_prefix(target) else {
-        return false;
-    };
-    cargo_unit_path(relative)
-        && fs::read_to_string(target.join(".velnor-invalidated-units")).is_ok_and(|receipt| {
-            receipt
-                .lines()
-                .any(|line| line == relative.to_string_lossy())
-        })
-}
-
-fn cargo_unit_path(path: &Path) -> bool {
+pub(super) fn cargo_unit_path(path: &Path) -> bool {
     let parts: Vec<_> = path.components().collect();
-    parts.len() == 4
-        && parts
-            .iter()
-            .all(|part| matches!(part, std::path::Component::Normal(_)))
-        && parts[1].as_os_str() == "build"
-        && is_hash(parts[3].as_os_str().to_str().unwrap_or_default())
+    let normal = parts
+        .iter()
+        .all(|part| matches!(part, std::path::Component::Normal(_)));
+    normal
+        && match parts.as_slice() {
+            [_, build, _, hash] => {
+                build.as_os_str() == "build"
+                    && is_hash(hash.as_os_str().to_str().unwrap_or_default())
+            }
+            [triple, _, build, _, hash] => {
+                target_triple(triple.as_os_str())
+                    && build.as_os_str() == "build"
+                    && is_hash(hash.as_os_str().to_str().unwrap_or_default())
+            }
+            _ => false,
+        }
+}
+
+fn target_triple(value: &std::ffi::OsStr) -> bool {
+    value.to_str().is_some_and(|triple| {
+        triple.contains('-')
+            && triple
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    })
 }
 
 fn write_invalidation_receipt(target: &Path, units: &BTreeSet<String>) -> Result<(), CiError> {

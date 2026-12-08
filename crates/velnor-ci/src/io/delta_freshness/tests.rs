@@ -268,3 +268,6 @@ fn a_receipt_entry_naming_a_file_removes_nothing() {
     assert!(unit_kept);
     assert!(file_kept);
 }
+
+#[path = "receipt_tests.rs"]
+mod receipt_tests;

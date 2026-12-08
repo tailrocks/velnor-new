@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "configuration_audit/unrebuilt_profile.rs"]
+mod unrebuilt_profile;
+
 #[test]
 fn audit_ignores_dep_info_of_an_invalidated_unrebuilt_configuration() {
     let mut fixture = configuration_fixture();
