@@ -460,6 +460,20 @@ describe("a mid-trial FAIL", () => {
     expectRejected(verify(extra), "dispatch.json does not list exactly the dispatch prefix through measurement 5");
   });
 
+  test("accepts dispatch evidence ending at the first failed owned proposal", () => {
+    const fixture = failingAt(6);
+    const owned = fixture.files["owned.json"]!.observed as Obj;
+    const firstPredicate = REQUIRED_PREDICATES["owned.json"]![0]!;
+    (obj(owned.predicates)[firstPredicate] as Obj).value = false;
+    fixture.files["owned.json"] = { status: "fail", reason: `predicate failed: ${firstPredicate}`, observed: owned };
+    (obj(fixture.files["dispatch.json"]!.observed).dispatches as Json[]).splice(9);
+    delete fixture.ids.NEG_PR;
+    delete fixture.ids.NEG_HEAD;
+    delete fixture.ids.DIRECT_RUN;
+    fixture.result = `# Trial 6\n\nVerdict: FAIL\nFailed predicate: measurement 6 (${firstPredicate})\n`;
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "FAIL" });
+  });
+
   test("is rejected when a not_run reason names no earlier failed measurement", () => {
     for (const reason of ["skipped", "Measurement 7 failed", "Measurement 3 failed (fresh proposal)"]) {
       const fixture = failingAt(5);
@@ -524,6 +538,13 @@ describe("a rejected first dispatch", () => {
 });
 
 describe("cleanup ownership", () => {
+  test("rejects cancellation of a run absent from dispatch evidence", () => {
+    const fixture = passing();
+    obj(obj(fixture.files["cleanup.json"]!.observed).created).runs = [999999];
+    (obj(fixture.files["cleanup.json"]!.observed).actions as Json[]).push({ action: "cancel run", run_id: 999999 });
+    expectRejected(verify(fixture), "cleanup.json cancelled a run that the trial did not create");
+  });
+
   test("strict opening cleanup uses the successful dispatch RECORD when the other opening has none", () => {
     expect(verify(failingAtStrictOpeningDispatch())).toEqual({ ok: true, verdict: "FAIL" });
   });

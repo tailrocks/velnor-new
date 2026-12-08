@@ -206,7 +206,7 @@ function idProblems(files: Record<string, Evidence>, ids: Record<string, string>
   const dispatchFile = files["dispatch.json"];
   const entries = arr(dispatchFile?.observed?.dispatches).map(obj);
   const byLabel = new Map(entries.map((entry) => [str(entry.label), entry]));
-  const reachedCount = verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : firstFailed === 2 ? DISPATCH_LABELS.length : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  const reachedCount = verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === 6 && files["owned.json"]?.status === "fail" ? arr(dispatchFile?.observed?.dispatches).length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : firstFailed === 2 ? DISPATCH_LABELS.length : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
   const measurementDispatches: Record<string, Obj | null> = {
     FIRST_RUN: measurementDispatch(files["fresh.json"], "dispatch"),
     FRESH_RUN: measurementDispatch(files["fresh.json"], "dispatch"),
@@ -319,8 +319,9 @@ function dispatchPrefixProblems(files: Record<string, Evidence>, verdict: "PASS"
   const labels = entries.map((entry) => str(entry.label));
   const failedDispatch = entries.findIndex((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || obj(entry.log_wait).outcome !== "satisfied");
   if (file.status === "fail" && failedDispatch < 0) return ["dispatch.json is fail without a rejected or incomplete dispatch"];
-  const count = file.status === "fail" ? failedDispatch + 1 : verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
-  if (!same(labels, DISPATCH_LABELS.slice(0, count))) return [verdict === "PASS" ? "dispatch.json does not list every planned dispatch once, in order" : `dispatch.json does not list exactly the dispatch prefix through measurement ${String(firstFailed)}`];
+  const count = file.status === "fail" ? failedDispatch + 1 : verdict === "PASS" ? DISPATCH_LABELS.length : firstFailed === 6 && files["owned.json"]?.status === "fail" ? entries.length : firstFailed === undefined ? 0 : firstFailed <= 1 ? 0 : ({ 3: 1, 4: 4, 5: 8, 6: 12, 7: 13 } as Record<number, number>)[firstFailed] ?? 0;
+  const validEarlyOwnedPrefix = firstFailed === 6 && files["owned.json"]?.status === "fail" && count >= 9 && count <= 12;
+  if ((!validEarlyOwnedPrefix && labels.length !== count) || !same(labels, DISPATCH_LABELS.slice(0, count))) return [verdict === "PASS" ? "dispatch.json does not list every planned dispatch once, in order" : `dispatch.json does not list exactly the dispatch prefix through measurement ${String(firstFailed)}`];
   return [];
 }
 
@@ -368,6 +369,11 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
     : [];
   const expectedPrs = [...new Set([...idPrs, ...strictOpeningPrs])];
   const problems: string[] = [];
+  const dispatchRunIds = arr(files["dispatch.json"]?.observed?.dispatches).map(obj).map((entry) => obj(entry.run).id);
+  const measurementRunIds = ["fresh.json", "rerun.json", "strict.json", "direct.json"].flatMap((name) => Object.values(obj(files[name]?.observed)).map(obj).filter((value) => Object.hasOwn(value, "run_id")).map((value) => value.run_id));
+  const ownedRunIds = new Set([...dispatchRunIds, ...measurementRunIds].filter((value): value is number => typeof value === "number"));
+  const orphanedCancellations = arr(cleanup.actions).map(obj).filter((action) => (action.action === "cancel run" || action.action === "force-cancel run") && !ownedRunIds.has(action.id as number));
+  if (orphanedCancellations.length > 0) problems.push("cleanup.json cancelled a run that the trial did not create");
   if (cleanup.projection_compared !== true || cleanup.projections_equal !== true) problems.push("cleanup.json does not compare the lab projection before and after");
   if (!same(prs.map(Number).sort((a, b) => a - b), expectedPrs.sort((a, b) => a - b))) problems.push("cleanup.json closed pull requests that are not exactly the pull requests of the dispatch RECORDs in ids.env");
   const branches = arr(created.branches).map(str);
