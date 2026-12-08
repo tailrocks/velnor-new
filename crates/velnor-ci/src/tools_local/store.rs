@@ -18,7 +18,7 @@ const MARKER: &str = ".complete";
 const STAGING_PREFIX: &str = ".staging-";
 const RETIRED_PREFIX: &str = "retired-";
 const LOCK_PREFIX: &str = ".lock-";
-const STALE_AFTER: Duration = Duration::from_hours(1);
+const STALE_AFTER: Duration = velnor_model::TOOLS_KEY_LOCK_STALE_AFTER;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {

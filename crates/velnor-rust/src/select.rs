@@ -9,7 +9,7 @@ use crate::manifest_diff::only_dependency_versions_differ;
 use crate::roots::CARGO_LOCK;
 pub(crate) use crate::select_paths::relative;
 use velnor_model::{
-    AllTrigger, ChangeSet, CompileInputs, MemberDependency, PackageName, RepoFacts, RepoPath,
+    AllTrigger, ChangeSet, CompileInputs, InputOwner, MemberDependency, PackageName, RepoFacts, RepoPath,
     RustCiConfig, RustRoot, SelectionReason,
 };
 
@@ -103,6 +103,19 @@ struct Walk<'a> {
 }
 
 impl<'a> Graph<'a> {
+    fn seed_owners<'o>(
+        &self,
+        owners: &(impl Iterator<Item = &'o InputOwner> + Clone),
+        reason: &SelectionReason,
+        walk: &mut Walk<'a>,
+    ) {
+        for (manifest, node) in &self.nodes {
+            if owners.clone().any(|owner| owner.is(node.name, manifest)) {
+                walk.seed(manifest, reason.clone());
+            }
+        }
+    }
+
     fn new(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Self {
         let roots = &facts.rust_roots;
         let mut graph = Self {

@@ -30,19 +30,11 @@ impl<'a> Graph<'a> {
         let everywhere = self.inputs.get(&InputKey::Everything).into_iter().flatten();
         let listed: Vec<&InputOwner> = locked.iter().copied().chain(everywhere).collect();
         let input = SelectionReason::Input(path.clone());
-        self.seed_where(
-            &|name, manifest| listed.iter().any(|o| o.is(name, manifest)),
-            &input,
-            walk,
-        );
+        self.seed_owners(&listed.iter().copied(), &input, walk);
         let unresolved = self.inputs.get(&InputKey::Unresolved);
-        self.seed_where(
-            &|name, manifest| {
-                unresolved.is_some_and(|owners| owners.iter().any(|o| o.is(name, manifest)))
-            },
-            &SelectionReason::UnresolvedInclude,
-            walk,
-        );
+        if let Some(unresolved) = unresolved {
+            self.seed_owners(&unresolved.iter(), &SelectionReason::UnresolvedInclude, walk);
+        }
         let patch_target = self.place_patch(path, walk);
         if self.place_lock(path, walk) {
             return;

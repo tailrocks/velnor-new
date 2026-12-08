@@ -7,12 +7,14 @@ use velnor_ci::homebrew_verify::{HomebrewVerifyError, verify_formula};
 use velnor_release::ReleaseTarget;
 
 mod cli_check_detected;
+mod cli_detect_record;
 mod cli_refusals;
 mod cli_resolver;
 mod cli_verified;
 mod fixture;
 mod rules;
 mod rules_paths;
+mod update_interop;
 
 use self::fixture::{
     CONFIG_PATH, FORMULA, Harness, Scene, WORKFLOW, base_files, newer, older, taskrock_config,

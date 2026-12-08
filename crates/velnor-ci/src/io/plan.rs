@@ -239,9 +239,9 @@ fn plan_steps(
             }
             let root = &scoped(whole, selection);
             let found = if matches!(selection, Some(RustSelection::Some(_))) {
-                member_sources(facts, root, &checkout.view.tracked_paths)
+                member_sources(facts, root, &checkout.view)
             } else {
-                root_sources(facts, root, &checkout.view.tracked_paths)
+                root_sources(facts, root, &checkout.view)
             };
             let steps = match found {
                 None => optional_steps(root, &BTreeMap::new(), true),

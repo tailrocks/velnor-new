@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::{HashMap, HashSet};
+
 use velnor_model::{
     CacheKey, HandoffStep, Job, PlanFrom, PrRun, PrivateProducer, Step, StepKind, When,
     WorkflowPlan,
@@ -12,14 +14,74 @@ use crate::event_gate::event_gate;
 use crate::gate::{
     ACTIVE_EVENT, RELATED_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts,
 };
-use crate::rules::{RenderedJob, RenderedStep};
+use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
-pub(crate) fn candidates(producer: &PrivateProducer, plan: &WorkflowPlan) -> Vec<Candidate> {
+#[cfg(test)]
+mod tests;
+
+pub(crate) struct QueueBudgets {
+    memo: HashMap<String, u16>,
+    visiting: HashSet<String>,
+}
+
+impl QueueBudgets {
+    pub(crate) fn for_jobs(jobs: &[Job]) -> Result<Self, RuleViolation> {
+        let mut budgets = Self {
+            memo: HashMap::new(),
+            visiting: HashSet::new(),
+        };
+        for job in jobs {
+            budgets.budget(job, jobs)?;
+        }
+        Ok(budgets)
+    }
+
+    fn budget(&mut self, job: &Job, jobs: &[Job]) -> Result<u16, RuleViolation> {
+        let id = job.id.to_string();
+        if let Some(budget) = self.memo.get(&id) {
+            return Ok(*budget);
+        }
+        if !self.visiting.insert(id.clone()) {
+            return Err(RuleViolation {
+                job: id.clone(),
+                step: 0,
+                rule: Rule::NeedsCycle(id),
+            });
+        }
+        let waited = job
+            .needs
+            .iter()
+            .filter_map(|id| jobs.iter().find(|other| &other.id == id))
+            .try_fold(0, |waited, other| {
+                self.budget(other, jobs).map(|budget| waited.max(budget))
+            })?;
+        let budget = job.timeout_minutes.saturating_add(waited);
+        let previous = self.memo.insert(id.clone(), budget);
+        self.visiting.remove(&id);
+        Ok(match previous {
+            Some(previous) => previous,
+            None => budget,
+        })
+    }
+
+    fn get(&self, job: &Job) -> u16 {
+        match self.memo.get(job.id.as_str()) {
+            Some(budget) => *budget,
+            None => job.timeout_minutes,
+        }
+    }
+}
+
+pub(crate) fn candidates(
+    producer: &PrivateProducer,
+    plan: &WorkflowPlan,
+    budgets: &QueueBudgets,
+) -> Vec<Candidate> {
     producer
         .recipients
         .iter()
         .filter_map(|id| plan.jobs.iter().find(|job| &job.id == id))
-        .map(|job| candidate(job, producer, plan))
+        .map(|job| candidate(job, producer, budgets))
         .collect()
 }
 
@@ -32,6 +94,7 @@ pub(crate) fn job_condition(candidates: &[Candidate]) -> String {
 pub(crate) fn with_producer(
     job: &Job,
     plan: &WorkflowPlan,
+    budgets: &QueueBudgets,
     mut steps: Vec<RenderedStep>,
 ) -> Vec<RenderedStep> {
     let Some(producer) = &job.producer else {
@@ -46,18 +109,23 @@ pub(crate) fn with_producer(
     steps.extend(producer_steps(
         &producer.sources,
         &producer.assets,
-        &candidates(producer, plan),
+        &candidates(producer, plan, budgets),
         restore.as_deref(),
         true,
     ));
     steps
 }
 
-pub(crate) fn shaped(mut rendered: RenderedJob, job: &Job, plan: &WorkflowPlan) -> RenderedJob {
+pub(crate) fn shaped(
+    mut rendered: RenderedJob,
+    job: &Job,
+    plan: &WorkflowPlan,
+    budgets: &QueueBudgets,
+) -> RenderedJob {
     let Some(producer) = &job.producer else {
         return rendered;
     };
-    let candidates = candidates(producer, plan);
+    let candidates = candidates(producer, plan, budgets);
     rendered.condition = Some(job_condition(&candidates));
     rendered
         .environment
@@ -72,7 +140,7 @@ pub(crate) fn shaped(mut rendered: RenderedJob, job: &Job, plan: &WorkflowPlan) 
     rendered
 }
 
-fn candidate(job: &Job, producer: &PrivateProducer, plan: &WorkflowPlan) -> Candidate {
+fn candidate(job: &Job, producer: &PrivateProducer, budgets: &QueueBudgets) -> Candidate {
     let fetch = job.steps.iter().find_map(|step| match &step.kind {
         StepKind::PrivateFetch {
             manifests,
@@ -98,7 +166,7 @@ fn candidate(job: &Job, producer: &PrivateProducer, plan: &WorkflowPlan) -> Cand
     Candidate {
         key: job.id.to_string(),
         name: name(job),
-        timeout_minutes: queue_budget(job, plan, 0),
+        timeout_minutes: budgets.get(job),
         selected: selected(job),
         fetches: fetch.unwrap_or_default(),
         cached,
@@ -122,18 +190,6 @@ fn bare(expression: &str) -> String {
         .trim_start_matches("${{ ")
         .trim_end_matches(" }}")
         .to_owned()
-}
-
-fn queue_budget(job: &Job, plan: &WorkflowPlan, depth: usize) -> u16 {
-    let waited = job
-        .needs
-        .iter()
-        .filter_map(|id| plan.jobs.iter().find(|other| &other.id == id))
-        .filter(|_| depth < plan.jobs.len())
-        .map(|other| queue_budget(other, plan, depth + 1))
-        .max()
-        .unwrap_or(0);
-    job.timeout_minutes.saturating_add(waited)
 }
 
 fn selected(job: &Job) -> Vec<String> {

@@ -113,7 +113,10 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
     }
     if sources.handoff().is_some() && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64) {
         return Err(GenerateError::PrivateSources(
-            PrivateSourcesRefusal::ProducerNotHosted(RUNNER_X64.to_owned()),
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "rust-ci.toml",
+            },
         ));
     }
     if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {

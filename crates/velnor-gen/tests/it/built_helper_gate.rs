@@ -25,7 +25,7 @@ fn save_condition(records_build: bool) -> Result<Option<String>, Box<dyn std::er
         velnor_model::BuildRecord::Unrecorded
     };
     plan.jobs[0].steps[2].when = When::SaveBase;
-    let rendered = rendered_workflow(&plan);
+    let rendered = rendered_workflow(&plan).map_err(|violations| format!("{violations:?}"))?;
     Ok(rendered.jobs[0].steps[2].condition.clone())
 }
 
