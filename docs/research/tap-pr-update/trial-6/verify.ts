@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupOk, projectionOf } from "../trial-5/harness/lab.ts";
-import { OWNER_LOGIN, PLANNED_BRANCHES, SETUP_SHA, WAIT_BOUNDS, WORKFLOW_FIX_PULL_REQUEST, arr, containsSecret, isSha, obj, same, str } from "../trial-5/harness/lib.ts";
+import { EXPERIMENT_WORKFLOW_PREFIX, OWNER_LOGIN, PLANNED_BRANCHES, SETUP_SHA, WAIT_BOUNDS, WORKFLOW_FIX_PULL_REQUEST, arr, containsSecret, isSha, obj, same, str } from "../trial-5/harness/lib.ts";
 import type { Json, Obj } from "../trial-5/harness/lib.ts";
 import { MEASUREMENT_NAMES } from "../trial-5/harness/report.ts";
 
@@ -372,7 +372,20 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
   const problems: string[] = [];
   const dispatchRunIds = arr(files["dispatch.json"]?.observed?.dispatches).map(obj).map((entry) => obj(entry.run).id);
   const measurementRunIds = ["fresh.json", "rerun.json", "strict.json", "direct.json"].flatMap((name) => Object.values(obj(files[name]?.observed)).map(obj).filter((value) => Object.hasOwn(value, "run_id")).map((value) => value.run_id));
-  const ownedRunIds = new Set([...dispatchRunIds, ...measurementRunIds].filter((value): value is number => typeof value === "number"));
+  const heads = arr(created.heads).filter((value): value is string => typeof value === "string" && isSha(value));
+  const recordedBranches = new Set(arr(created.branches).filter((value): value is string => typeof value === "string"));
+  const discoveredRunIds = arr(cleanup.commands).map(obj).flatMap((command) => {
+    const tag = str(command.tag);
+    const head = heads.find((candidate) => tag === `cleanup.runs-for-head.${candidate.slice(0, 12)}`);
+    if (head === undefined || typeof command.stdout !== "string") return [];
+    try {
+      const listing = obj(JSON.parse(command.stdout));
+      return arr(listing.workflow_runs).map(obj).filter((run) => run.head_sha === head && str(run.name).startsWith(EXPERIMENT_WORKFLOW_PREFIX) && recordedBranches.has(str(run.head_branch))).map((run) => run.id);
+    } catch {
+      return [];
+    }
+  });
+  const ownedRunIds = new Set([...dispatchRunIds, ...measurementRunIds, ...discoveredRunIds].filter((value): value is number => typeof value === "number"));
   const orphanedCancellations = arr(cleanup.actions).map(obj).filter((action) => (action.action === "cancel run" || action.action === "force-cancel run") && !ownedRunIds.has(action.id as number));
   if (orphanedCancellations.length > 0) problems.push("cleanup.json cancelled a run that the trial did not create");
   if (cleanup.projection_compared !== true || cleanup.projections_equal !== true) problems.push("cleanup.json does not compare the lab projection before and after");

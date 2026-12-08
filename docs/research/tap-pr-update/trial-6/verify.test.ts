@@ -576,6 +576,16 @@ describe("a rejected first dispatch", () => {
 });
 
 describe("cleanup ownership", () => {
+  test("accepts a cancelled run discovered for a recorded head and branch", () => {
+    const fixture = passing();
+    const cleanup = obj(fixture.files["cleanup.json"]!.observed);
+    const created = obj(cleanup.created);
+    created.heads = [SHA("d")];
+    (cleanup.actions as Json[]).push({ action: "cancel run", id: 900 });
+    cleanup.commands = [{ tag: `cleanup.runs-for-head.${SHA("d").slice(0, 12)}`, stdout: JSON.stringify({ workflow_runs: [{ id: 900, name: "Tap experiment check", head_branch: "tap-experiment", head_sha: SHA("d") }] }) }];
+    expect(verify(fixture)).toEqual({ ok: true, verdict: "PASS" });
+  });
+
   test("rejects cancellation of a run absent from dispatch evidence", () => {
     const fixture = passing();
     obj(obj(fixture.files["cleanup.json"]!.observed).created).runs = [999999];
