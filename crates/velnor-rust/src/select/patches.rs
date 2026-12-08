@@ -9,14 +9,14 @@ use velnor_model::{RepoPath, SelectionReason};
 use super::{Graph, Walk, claims};
 
 impl<'a> Graph<'a> {
-    pub(super) fn place_patch(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
+    pub(super) fn place_patch(&self, path: &'a RepoPath, walk: &mut Walk<'a>) -> bool {
         if self
             .config
             .non_inputs
             .iter()
             .any(|glob| rule_matches(glob, path))
         {
-            return;
+            return false;
         }
         let prose = self.config.default_ignores
             && is_prose(path)
@@ -25,6 +25,7 @@ impl<'a> Graph<'a> {
                 .inputs
                 .iter()
                 .any(|input| rule_matches(&input.glob, path));
+        let mut placed = false;
         for (manifest, node) in &self.nodes {
             let target = self.patch_dependents.contains_key(manifest)
                 && if node.root.is_some() {
@@ -33,9 +34,11 @@ impl<'a> Graph<'a> {
                     contains(node.directory.as_ref(), path)
                 };
             if target {
+                placed = true;
                 walk.seed(manifest, SelectionReason::Changed(path.clone()));
             }
         }
+        placed
     }
 
     pub(super) fn shelters(&self, path: &RepoPath, root: Option<usize>) -> bool {
