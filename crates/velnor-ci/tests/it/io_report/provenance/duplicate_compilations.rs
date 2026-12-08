@@ -3,6 +3,8 @@
 
 use super::*;
 
+type ResultTest = Result<(), Box<dyn std::error::Error>>;
+
 #[test]
 fn archive_nextest_progress_is_not_a_duplicate_compilation() -> ResultTest {
     let repo = fixture("report-archive-nextest-progress")?;
