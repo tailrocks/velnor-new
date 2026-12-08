@@ -60,19 +60,23 @@ fn an_older_helper_keeps_the_separate_audit_job() -> TestResult {
 fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip() -> TestResult {
     let mut view = view(&["Cargo.toml"], Some(SPLIT_CONFIG))?;
     crate::pipeline::pin_helper(&mut view, "0.1.126")?;
-    let text = workflow(&view)?;
-    let jobs = crate::yaml_tree::document(&text)?;
-    let test = jobs.at(&["jobs", "rust-test"]).ok_or("test job missing")?;
+    let workflow_text = workflow(&view)?;
+    let jobs = crate::yaml_tree::document(&workflow_text)?;
+    let test_job = jobs
+        .get("jobs")
+        .and_then(|jobs| jobs.get("rust-test"))
+        .ok_or("test job missing")?;
     assert_eq!(
-        test.at(&["needs"]).map(crate::yaml_tree::Node::texts),
+        test_job.get("needs").map(crate::yaml_tree::Node::texts),
         Some(vec!["rust-plan", "rust-lint"])
     );
     assert!(
-        test.at(&["if"])
+        test_job
+            .get("if")
             .and_then(crate::yaml_tree::Node::text)
             .is_some_and(|condition| condition.contains("!cancelled()"))
     );
-    let steps = test.at(&["steps"]).ok_or("test steps missing")?;
+    let steps = test_job.get("steps").ok_or("test steps missing")?;
     assert!(
         steps
             .scalars()
@@ -92,16 +96,19 @@ fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip
 fn split_audit_before_the_lint_reads_floor_does_not_add_the_lint_dependency() -> TestResult {
     let mut view = view(&["Cargo.toml"], Some(SPLIT_CONFIG))?;
     crate::pipeline::pin_helper(&mut view, "0.1.125")?;
-    let text = workflow(&view)?;
-    let jobs = crate::yaml_tree::document(&text)?;
-    let test = jobs.at(&["jobs", "rust-test"]).ok_or("test job missing")?;
+    let workflow_text = workflow(&view)?;
+    let jobs = crate::yaml_tree::document(&workflow_text)?;
+    let test_job = jobs
+        .get("jobs")
+        .and_then(|jobs| jobs.get("rust-test"))
+        .ok_or("test job missing")?;
     assert_eq!(
-        test.at(&["needs"]).map(crate::yaml_tree::Node::texts),
+        test_job.get("needs").map(crate::yaml_tree::Node::texts),
         Some(vec!["rust-plan"])
     );
     assert!(
-        !test
-            .at(&["steps"])
+        !test_job
+            .get("steps")
             .ok_or("test steps missing")?
             .scalars()
             .iter()
@@ -117,7 +124,7 @@ fn one_job_and_groups_have_no_lint_reads_need() -> TestResult {
         let mut view = view(&["Cargo.toml"], Some(config.as_bytes()))?;
         crate::pipeline::pin_helper(&mut view, "0.1.126")?;
         let jobs = crate::yaml_tree::document(&workflow(&view)?)?;
-        let rendered_jobs = jobs.at(&["jobs"]).ok_or("jobs missing")?;
+        let rendered_jobs = jobs.get("jobs").ok_or("jobs missing")?;
         assert!(
             rendered_jobs.items().iter().all(|job| {
                 !job.at(&["needs"])
