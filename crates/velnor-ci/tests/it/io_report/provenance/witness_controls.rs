@@ -16,7 +16,7 @@ fn nested_listed_compile_input_removed_after_restore_is_reported() -> ResultTest
     let (repo, root, scope_cache, _scope_cache_repo) = nested_repository_input()?;
     let target = repo.root().join(NESTED_TARGET);
     fs::remove_file(root.join("listed-input.txt"))?;
-    run_nested_cargo(&repo, &root, &target)?;
+    run_nested_cargo(&repo, &root, &target, &[])?;
     let saved = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args([
             "inputs",
@@ -61,7 +61,7 @@ fn identical_nested_rerestore_is_not_reported() -> ResultTest {
     let original = fs::read(&witness_path)?;
     restore_nested(&repo, &root, &target, &scope_cache)?;
     assert_eq!(fs::read(&witness_path)?, original);
-    run_nested_cargo(&repo, &root, &target)?;
+    run_nested_cargo(&repo, &root, &target, &[])?;
     let saved = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args([
             "inputs",

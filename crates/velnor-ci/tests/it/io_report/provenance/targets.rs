@@ -11,6 +11,9 @@ use velnor_ci::inputs::inputs_file;
 use velnor_ci::report::LaneMetrics;
 use velnor_ci::telemetry::INVOCATIONS;
 
+mod compile_input_change;
+mod multi_package;
+
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 const HIT: &str = r#"{"restore":{"outcome":"success","outputs":{"cache-primary-key":"key","cache-matched-key":"key","cache-hit":"true"}}}"#;
 pub(super) const NESTED_ROOT: &str = "crates/termrock/tests/consumers/keyed-modal";
@@ -150,16 +153,28 @@ pub(super) fn restore_nested(repo: &Repo, root: &Path, target: &Path, cache: &Pa
     Ok(())
 }
 
-pub(super) fn run_nested_cargo(repo: &Repo, root: &Path, target: &Path) -> ResultTest {
-    let script = repo.root().join("cargo-fixture");
-    fs::write(
-        &script,
-        "#!/bin/sh\nprintf '   Compiling dependency v1.0.0\\n' >&2\n",
-    )?;
+pub(super) fn run_nested_cargo(
+    repo: &Repo,
+    root: &Path,
+    target: &Path,
+    args: &[&str],
+) -> ResultTest {
+    let script = repo.root().join(if args.is_empty() {
+        "cargo-fixture"
+    } else {
+        "cargo"
+    });
+    let body = if args.is_empty() {
+        "printf '   Compiling dependency v1.0.0\\n' >&2\n"
+    } else {
+        "exec cargo \"$@\"\n"
+    };
+    fs::write(&script, format!("#!/bin/sh\n{body}"))?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args(["run", "--"])
         .arg(script)
+        .args(args)
         .current_dir(root)
         .env("RUNNER_TEMP", repo.root())
         .env("CARGO_TARGET_DIR", target)
@@ -182,7 +197,7 @@ pub(super) fn nested_report(repo: &Repo) -> Result<LaneMetrics, Box<dyn std::err
 fn nested_repository_compile_input_matches_restore_and_save_scope() -> ResultTest {
     let (repo, root, scope_cache, _scope_cache_repo) = nested_repository_input()?;
     let target = repo.root().join(NESTED_TARGET);
-    run_nested_cargo(&repo, &root, &target)?;
+    run_nested_cargo(&repo, &root, &target, &[])?;
     let saved = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args([
             "inputs",
@@ -201,22 +216,6 @@ fn nested_repository_compile_input_matches_restore_and_save_scope() -> ResultTes
     let metrics = nested_report(&repo)?;
     assert!(metrics.verification_errors.is_empty(), "{metrics:?}");
     fs::remove_file(target.join(witness_file(&format!("{NESTED_ROOT}/"))))?;
-    let metrics = nested_report(&repo)?;
-    assert!(
-        metrics
-            .verification_errors
-            .iter()
-            .any(|line| line.contains("witness is missing or changed")),
-        "{metrics:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn nested_repository_compile_input_change_after_restore_is_reported() -> ResultTest {
-    let (repo, root, _, _scope_cache_repo) = nested_repository_input()?;
-    run_nested_cargo(&repo, &root, &repo.root().join(NESTED_TARGET))?;
-    repo.write("root-input.txt", "repository input changed after restore\n");
     let metrics = nested_report(&repo)?;
     assert!(
         metrics
