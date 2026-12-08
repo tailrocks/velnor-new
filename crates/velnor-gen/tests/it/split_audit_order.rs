@@ -102,14 +102,19 @@ fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult
     );
     assert!(test.contains("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"));
     assert!(
-        test.contains("artifact-ids: ${{ needs.rust-lint-root.outputs.lint_reads_artifact_id }}"),
+        test.contains("artifact-ids: ${{ needs.rust-lint.outputs.lint_reads_artifact_id }}"),
         "{test}"
     );
     assert!(
-        test.contains("VELNOR_EVIDENCE_ARTIFACT_ID: ${{ needs.rust-lint-root.outputs.lint_reads_artifact_id }}"),
+        test.contains(
+            "VELNOR_EVIDENCE_ARTIFACT_ID: ${{ needs.rust-lint.outputs.lint_reads_artifact_id }}"
+        ),
         "{test}"
     );
-    assert!(test.contains("run: velnor-ci validate-artifact-id"), "{test}");
+    assert!(
+        test.contains("run: velnor-ci validate-artifact-id"),
+        "{test}"
+    );
     assert!(test.contains("--lint-reads velnor-lint-reads"), "{test}");
     let test_steps = names(&test);
     assert!(

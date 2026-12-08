@@ -18,8 +18,8 @@ mod tracked;
 mod unhashed;
 
 pub(crate) use build::build;
-pub use lint_reads::export_lint_reads;
 pub use lint_reads::MAX_LINT_READS_BYTES;
+pub use lint_reads::export_lint_reads;
 pub use options::AuditOptions;
 pub(crate) use options::max_entries_from_env;
 
@@ -133,7 +133,10 @@ pub(super) fn run_audit(directory: &Path, args: AuditArgs) -> Result<String, CiE
     audit_inputs_with_lint_reads(directory, &options, args.lint_reads.as_deref())
 }
 
-pub(super) fn run_export(directory: &Path, args: &InputsReadsExportArgs) -> Result<String, CiError> {
+pub(super) fn run_export(
+    directory: &Path,
+    args: &InputsReadsExportArgs,
+) -> Result<String, CiError> {
     lint_reads::export_lint_reads(directory, &args.root, &args.out, max_entries_from_env()?)
 }
 

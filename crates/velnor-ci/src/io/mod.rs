@@ -119,10 +119,10 @@ use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::{path::Path, process::ExitCode};
 
+pub use self::audit::MAX_LINT_READS_BYTES;
 pub use self::audit::{
     AuditOptions, audit_inputs, audit_inputs_with_lint_reads, export_lint_reads,
 };
-pub use self::audit::MAX_LINT_READS_BYTES;
 pub use self::cache::{Decision, Expiry, decide, expire_old_bases};
 pub use self::cold::{cold_on_failure, every_root_target};
 pub use self::image_candidate::publish::{

@@ -77,19 +77,20 @@ fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip
             .is_some_and(|condition: &str| condition.contains("!cancelled()"))
     );
     let steps = test_job["steps"].as_array().ok_or("test steps missing")?;
-    assert!(
-        steps
-            .iter()
-            .any(|step: &serde_json::Value| step["env"]["VELNOR_EVIDENCE_ARTIFACT_ID"]
-                .as_str()
-                .is_some_and(|value: &str| value == "${{ needs.rust-lint.outputs.lint_reads_artifact_id }}")
-                && step["run"].as_str() == Some("velnor-ci validate-artifact-id"))
-    );
+    assert!(steps.iter().any(|step: &serde_json::Value| {
+        step["env"]["VELNOR_EVIDENCE_ARTIFACT_ID"]
+            .as_str()
+            .is_some_and(|value: &str| {
+                value == "${{ needs.rust-lint.outputs.lint_reads_artifact_id }}"
+            })
+            && step["run"].as_str() == Some("velnor-ci validate-artifact-id")
+    }));
     let validate = steps
         .iter()
         .position(|step: &serde_json::Value| {
             step["env"]["VELNOR_EVIDENCE_ARTIFACT_ID"].as_str()
                 == Some("${{ needs.rust-lint.outputs.lint_reads_artifact_id }}")
+                && step["run"].as_str() == Some("velnor-ci validate-artifact-id")
         })
         .ok_or("validate-artifact-id step missing")?;
     let download = steps
@@ -99,6 +100,14 @@ fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip
         })
         .ok_or("download lint-job reads step missing")?;
     assert!(validate < download, "{steps:?}");
+    assert_eq!(
+        steps[download]["uses"].as_str(),
+        Some("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333")
+    );
+    assert_eq!(
+        steps[download]["with"]["artifact-ids"].as_str(),
+        Some("${{ needs.rust-lint.outputs.lint_reads_artifact_id }}")
+    );
     Ok(())
 }
 
@@ -139,7 +148,11 @@ fn one_job_and_groups_have_no_lint_reads_need() -> TestResult {
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .all(|need: &serde_json::Value| need.as_str() != Some("rust-lint"))
+                    .all(|need: &serde_json::Value| {
+                        !need
+                            .as_str()
+                            .is_some_and(|need: &str| need.starts_with("rust-lint"))
+                    })
             }),
             "{shape}"
         );

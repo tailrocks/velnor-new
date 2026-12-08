@@ -9,8 +9,8 @@ use velnor_model::{
 
 pub(crate) mod public;
 mod sources;
-pub(crate) use sources::{fetch_chunks, sources_fetch, sources_fetch_all, sources_fetch_all_rest};
 use sources::last_fetch_all_id;
+pub(crate) use sources::{fetch_chunks, sources_fetch, sources_fetch_all, sources_fetch_all_rest};
 
 use crate::cache::render_key;
 use crate::cache_upload::{SOURCES_KEY_OUTPUT, key_id};

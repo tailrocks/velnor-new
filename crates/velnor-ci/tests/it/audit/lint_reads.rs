@@ -65,8 +65,8 @@ fn the_downloaded_manifest_with_the_highest_attempt_is_selected() {
         "reads",
         serde_json::Value::String(String::new()),
     );
-    let previous_bytes = fs::read(&previous_manifest)
-        .unwrap_or_else(|error| unreachable!("{error}"));
+    let previous_bytes =
+        fs::read(&previous_manifest).unwrap_or_else(|error| unreachable!("{error}"));
     write_field(
         &previous_manifest,
         &previous_bytes,
@@ -92,7 +92,10 @@ fn the_lint_manifest_is_required_valid_and_bound_to_its_run_and_root() {
     assert_manifest_failure(&audit_with(&repo, "rust", Some(&manifest), "47937778186"));
 
     for (field, value) in [
-        ("head", serde_json::Value::String("abcdef0123456789abcdef0123456789abcdef01".to_owned())),
+        (
+            "head",
+            serde_json::Value::String("abcdef0123456789abcdef0123456789abcdef01".to_owned()),
+        ),
         ("root", serde_json::Value::String(".".to_owned())),
         (
             "repository",

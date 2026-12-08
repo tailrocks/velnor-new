@@ -144,14 +144,16 @@ fn load_latest(directory: &Path, root: &str) -> Result<CompileInputs, CiError> {
             .parse::<u64>()
             .map_err(|_| CiError::new("GITHUB_RUN_ATTEMPT is invalid"))?;
         if attempt > current {
-            return Err(CiError::new("lint-reads manifest run attempt is greater than this run"));
+            return Err(CiError::new(
+                "lint-reads manifest run attempt is greater than this run",
+            ));
         }
         if selected.as_ref().is_none_or(|(best, _)| attempt > *best) {
             selected = Some((attempt, manifest));
         }
     }
-    let (_, manifest) = selected
-        .ok_or_else(|| CiError::new("no valid lint-reads manifest was downloaded"))?;
+    let (_, manifest) =
+        selected.ok_or_else(|| CiError::new("no valid lint-reads manifest was downloaded"))?;
     parse_inputs_lock(manifest.reads.as_bytes())
         .map_err(|error| CiError::new(format!("malformed reads in lint-reads manifest: {error}")))
 }
@@ -217,7 +219,9 @@ fn validate_identity(manifest: &Manifest, expected: &RunIdentity) -> Result<(), 
         .parse::<u64>()
         .map_err(|_| CiError::new("GITHUB_RUN_ATTEMPT is invalid"))?;
     if attempt > current {
-        return Err(CiError::new("lint-reads manifest run attempt is greater than this run"));
+        return Err(CiError::new(
+            "lint-reads manifest run attempt is greater than this run",
+        ));
     }
     Ok(())
 }
