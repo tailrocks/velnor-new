@@ -73,6 +73,36 @@ pub(crate) fn download_step(name: &str, into: Option<&RepoPath>) -> RenderedStep
     }
 }
 
+pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
+    RenderedStep {
+        name: "Upload lint-job reads".to_owned(),
+        uses: Some(UPLOAD_ARTIFACT.to_owned()),
+        with: vec![
+            ("name".to_owned(), Value::Text(name.to_owned())),
+            ("path".to_owned(), Value::Text(file.to_string())),
+            (
+                "if-no-files-found".to_owned(),
+                Value::Text("error".to_owned()),
+            ),
+            ("retention-days".to_owned(), Value::Int(1)),
+            ("overwrite".to_owned(), Value::Bool(true)),
+        ],
+        ..RenderedStep::default()
+    }
+}
+
+pub(crate) fn download_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
+    RenderedStep {
+        name: "Download lint-job reads".to_owned(),
+        uses: Some(DOWNLOAD_ARTIFACT.to_owned()),
+        with: vec![
+            ("name".to_owned(), Value::Text(name.to_owned())),
+            ("path".to_owned(), Value::Text(file.to_string())),
+        ],
+        ..RenderedStep::default()
+    }
+}
+
 pub(crate) fn group_artifact(upload: &GroupUpload) -> RenderedStep {
     RenderedStep {
         name: format!("Upload {}", upload.name),

@@ -60,7 +60,7 @@ impl RootJobs<'_> {
             file: member.root.manifest.sibling(&ARCHIVE_FILE),
         }));
         build.extend(self.cargo(member, member.built_without_nextest(self.facts)));
-        build.extend(self.audit());
+        build.extend(self.audit_with_lint_reads());
         build.extend(self.saves(
             &build_id,
             Some(member.root.manifest.sibling(&ARCHIVE_FILE)),

@@ -355,7 +355,9 @@ pub(crate) fn job_setup(job: &velnor_model::Job) -> (bool, bool) {
         has(|kind| {
             matches!(
                 kind,
-                StepKind::Helper(HelperCommand::InputsAudit) | StepKind::InputsAuditRoot(..)
+                StepKind::Helper(HelperCommand::InputsAudit)
+                    | StepKind::InputsAuditRoot(..)
+                    | StepKind::InputsAuditRootWithLintReads { .. }
             )
         }),
     )

@@ -119,7 +119,9 @@ use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::{path::Path, process::ExitCode};
 
-pub use self::audit::{AuditOptions, audit_inputs};
+pub use self::audit::{
+    AuditOptions, audit_inputs, audit_inputs_with_lint_reads, export_lint_reads,
+};
 pub use self::cache::{Decision, Expiry, decide, expire_old_bases};
 pub use self::cold::{cold_on_failure, every_root_target};
 pub use self::image_candidate::publish::{
@@ -135,8 +137,8 @@ pub use self::timings::write_report;
 pub use self::version::{parse_cli, version_text};
 use crate::artifact_stage;
 use crate::cli::{
-    ArtifactsCommand, AuditArgs, BenchCommand, CacheCommand, CheckTagArgs, Cli, Command,
-    InputsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs, TestGroupsCommand,
+    ArtifactsCommand, BenchCommand, CacheCommand, CheckTagArgs, Cli, Command, InputsCommand,
+    InputsReadsCommand, QualificationCommand, ReleaseCommand, ReleaseGateArgs, TestGroupsCommand,
 };
 use crate::error::CiError;
 use crate::escape::stderr_line;
@@ -221,15 +223,10 @@ fn run(cli: Cli) -> Result<String, CiError> {
         Command::Inputs(InputsCommand::RestoreAll(args)) => {
             inputs_batch::restore_args(&current_dir()?, &args)
         }
-        Command::Inputs(InputsCommand::Audit(AuditArgs { write, root })) => audit_inputs(
-            &current_dir()?,
-            &AuditOptions {
-                write,
-                root,
-                max_directory_entries: audit::max_entries_from_env()?,
-                ..AuditOptions::default()
-            },
-        ),
+        Command::Inputs(InputsCommand::Audit(args)) => audit::run_audit(&current_dir()?, args),
+        Command::Inputs(InputsCommand::Reads(InputsReadsCommand::Export(args))) => {
+            audit::run_export(&current_dir()?, args)
+        }
         Command::Inputs(InputsCommand::Build(args)) => audit::build(&current_dir()?, &args),
         Command::ReleaseGate(args) => run_release_gate(&args),
         Command::CheckTag(CheckTagArgs { tag }) => check_tag(env!("CARGO_PKG_VERSION"), &tag),

@@ -1,0 +1,129 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use crate::io::Repo;
+
+use super::{own_units, unit, velnor_ci, workspace_below_the_root};
+
+const RUN_ID: &str = "47937778185";
+const RUN_ATTEMPT: &str = "2";
+const REPOSITORY: &str = "tailrocks/audit-fixture";
+
+#[test]
+fn the_lint_manifest_credits_a_clippy_only_read_in_the_test_job_audit() {
+    let (repo, manifest) = manifest_fixture();
+    let stale = audit_with(&repo, "rust", None, RUN_ID);
+    assert_eq!(stale.status.code(), Some(1), "{stale:?}");
+    assert!(
+        String::from_utf8_lossy(&stale.stderr).contains("lines nothing reads"),
+        "{stale:?}"
+    );
+    assert!(
+        String::from_utf8_lossy(&stale.stderr).contains("shared/clippy-only.txt"),
+        "{stale:?}"
+    );
+
+    let current = audit_with(&repo, "rust", Some(&manifest), RUN_ID);
+    assert!(current.status.success(), "{current:?}");
+}
+
+#[test]
+fn the_lint_manifest_is_required_valid_and_bound_to_its_run_and_root() {
+    let (repo, manifest) = manifest_fixture();
+    let missing = repo.root().join("missing-lint-reads.json");
+    assert_manifest_failure(&audit_with(&repo, "rust", Some(&missing), RUN_ID));
+
+    let valid = fs::read(&manifest).unwrap_or_else(|error| unreachable!("{error}"));
+    fs::write(&manifest, b"{").unwrap_or_else(|error| unreachable!("{error}"));
+    assert_manifest_failure(&audit_with(&repo, "rust", Some(&manifest), RUN_ID));
+
+    fs::write(&manifest, &valid).unwrap_or_else(|error| unreachable!("{error}"));
+    assert_manifest_failure(&audit_with(&repo, "rust", Some(&manifest), "47937778186"));
+
+    for (field, value) in [
+        ("root", serde_json::Value::String(".".to_owned())),
+        (
+            "repository",
+            serde_json::Value::String("other/repository".to_owned()),
+        ),
+        ("run_attempt", serde_json::Value::String("3".to_owned())),
+        ("format_version", serde_json::Value::from(999)),
+    ] {
+        write_field(&manifest, &valid, field, value);
+        assert_manifest_failure(&audit_with(&repo, "rust", Some(&manifest), RUN_ID));
+    }
+}
+
+fn manifest_fixture() -> (Repo, PathBuf) {
+    let repo = workspace_below_the_root();
+    let target = "rust/target/debug";
+    own_units(&repo, target, &[]);
+    unit(&repo, "shared/clippy-only.txt", "");
+    repo.git(&["add", "--all"]);
+    let app = format!("{target}/deps/app-f000000000000001.d");
+    unit(
+        &repo,
+        &app,
+        "out.d: app/src/lib.rs ../shared/clippy-only.txt\n",
+    );
+    let written = super::audit(&repo, &["--write"]);
+    assert!(written.status.success(), "{written:?}");
+    repo.git(&["add", "--all"]);
+
+    let manifest = repo.root().join("lint-reads.json");
+    let exported = export(&repo, "rust", &manifest);
+    assert!(exported.status.success(), "{exported:?}");
+    unit(&repo, &app, "out.d: app/src/lib.rs\n");
+    (repo, manifest)
+}
+
+fn export(repo: &Repo, root: &str, output: &Path) -> Output {
+    with_identity(velnor_ci())
+        .current_dir(repo.root())
+        .args(["inputs", "reads", "export", "--root", root, "--out"])
+        .arg(output)
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"))
+}
+
+fn audit_with(repo: &Repo, root: &str, manifest: Option<&Path>, run_id: &str) -> Output {
+    let mut command = with_identity(velnor_ci());
+    command
+        .current_dir(repo.root())
+        .args(["inputs", "audit", "--root", root]);
+    if let Some(manifest) = manifest {
+        command.arg("--lint-reads").arg(manifest);
+    }
+    command
+        .env("GITHUB_RUN_ID", run_id)
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"))
+}
+
+fn with_identity(mut command: Command) -> Command {
+    command
+        .env("GITHUB_REPOSITORY", REPOSITORY)
+        .env("GITHUB_RUN_ID", RUN_ID)
+        .env("GITHUB_RUN_ATTEMPT", RUN_ATTEMPT);
+    command
+}
+
+fn write_field(path: &Path, valid: &[u8], field: &str, value: serde_json::Value) {
+    let mut manifest: serde_json::Value =
+        serde_json::from_slice(valid).unwrap_or_else(|error| unreachable!("{error}"));
+    manifest[field] = value;
+    let bytes = serde_json::to_vec(&manifest).unwrap_or_else(|error| unreachable!("{error}"));
+    fs::write(path, bytes).unwrap_or_else(|error| unreachable!("{error}"));
+}
+
+fn assert_manifest_failure(output: &Output) {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("lint-reads"),
+        "{output:?}"
+    );
+}

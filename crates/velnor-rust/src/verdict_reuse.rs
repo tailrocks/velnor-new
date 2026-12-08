@@ -16,11 +16,13 @@ fn runs_on_every_event(when: When) -> bool {
 }
 
 fn reusable_audit(step: &Step) -> bool {
-    matches!(step.kind, StepKind::InputsAuditRoot(_))
-        && matches!(
-            step.when,
-            When::FullAuditOrPullRequest | When::FullAuditOrPushOrPullRequest
-        )
+    matches!(
+        step.kind,
+        StepKind::InputsAuditRoot(_) | StepKind::InputsAuditRootWithLintReads { .. }
+    ) && matches!(
+        step.when,
+        When::FullAuditOrPullRequest | When::FullAuditOrPushOrPullRequest
+    )
 }
 
 fn kind_of(step: &Step) -> Option<&'static str> {
@@ -32,7 +34,9 @@ fn kind_of(step: &Step) -> Option<&'static str> {
         {
             Some("test")
         }
-        StepKind::InputsAuditRoot(_) => Some("inputs-audit"),
+        StepKind::InputsAuditRoot(_) | StepKind::InputsAuditRootWithLintReads { .. } => {
+            Some("inputs-audit")
+        }
         _ => None,
     }
 }

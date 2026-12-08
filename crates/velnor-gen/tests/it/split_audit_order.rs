@@ -21,6 +21,30 @@ fn test_lane(helper: &str) -> Result<String, Box<dyn std::error::Error>> {
         .ok_or_else(|| "no rust-test job".into())
 }
 
+fn split_lanes(helper: &str) -> Result<(String, String), Box<dyn std::error::Error>> {
+    let jobs = jobs(helper, "shape = \"lint-test\"\n")?;
+    let lint = jobs
+        .iter()
+        .find(|(id, _)| id == "rust-lint")
+        .map(|(_, lane)| lane.clone())
+        .ok_or("no rust-lint job")?;
+    let test = jobs
+        .into_iter()
+        .find(|(id, _)| id == "rust-test")
+        .map(|(_, lane)| lane)
+        .ok_or("no rust-test job")?;
+    Ok((lint, test))
+}
+
+fn grouped_jobs(helper: &str) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    let mut view = crate::pipeline::view(
+        &["Cargo.toml", "lab/Cargo.toml"],
+        Some(b"shape = \"groups\"\n"),
+    )?;
+    crate::pipeline::pin_helper(&mut view, helper)?;
+    Ok(crate::archive::jobs_of(&crate::pipeline::workflow(&view)?))
+}
+
 fn position(order: &[String], name: &str) -> Result<usize, Box<dyn std::error::Error>> {
     order
         .iter()
@@ -59,5 +83,66 @@ fn a_helper_below_0_1_116_keeps_the_audit_after_the_saves_in_the_split_test_lane
         position(&order, "Save the target cache")? < audit,
         "{order:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult {
+    let (lint, test) = split_lanes("0.1.126")?;
+    let lint_steps = names(&lint);
+    assert!(
+        position(&lint_steps, "velnor-ci inputs reads export")?
+            < position(&lint_steps, "Upload lint-job reads")?,
+        "{lint_steps:?}"
+    );
+    assert!(lint.contains("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"));
+    assert!(test.contains("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"));
+    assert!(
+        test.contains("--lint-reads velnor-lint-reads.json"),
+        "{test}"
+    );
+    let test_steps = names(&test);
+    assert!(
+        position(&test_steps, "Download lint-job reads")? < position(&test_steps, AUDIT)?,
+        "{test_steps:?}"
+    );
+
+    let groups = grouped_jobs("0.1.126")?;
+    let group_lint = groups
+        .iter()
+        .find(|(id, _)| id == "rust-lint-root")
+        .map(|(_, lane)| lane)
+        .ok_or("no grouped lint job")?;
+    let group_test = groups
+        .iter()
+        .find(|(id, _)| id == "rust-test-root")
+        .map(|(_, lane)| lane)
+        .ok_or("no grouped test build job")?;
+    assert!(group_lint.contains("inputs reads export"), "{group_lint}");
+    assert!(
+        group_lint.contains("actions/upload-artifact@"),
+        "{group_lint}"
+    );
+    assert!(
+        group_test.contains("actions/download-artifact@"),
+        "{group_test}"
+    );
+    assert!(group_test.contains("--lint-reads"), "{group_test}");
+    let group_test_steps = names(group_test);
+    assert!(
+        position(&group_test_steps, "Download lint-job reads")?
+            < position(&group_test_steps, AUDIT)?,
+        "{group_test_steps:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn helper_0_1_125_keeps_the_split_layout_without_lint_reads_artifacts() -> TestResult {
+    let (lint, test) = split_lanes("0.1.125")?;
+    assert!(!lint.contains("inputs reads export"), "{lint}");
+    assert!(!lint.contains("Upload lint-job reads"), "{lint}");
+    assert!(!test.contains("Download lint-job reads"), "{test}");
+    assert!(!test.contains("--lint-reads"), "{test}");
     Ok(())
 }

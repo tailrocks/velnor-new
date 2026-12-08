@@ -39,6 +39,7 @@ mod image_group;
 mod image_publish;
 mod image_release;
 mod image_stage;
+mod inputs_reads_steps;
 mod install_steps;
 mod job_helper;
 mod key_length;

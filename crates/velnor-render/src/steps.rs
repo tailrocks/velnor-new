@@ -29,6 +29,7 @@ pub(crate) const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 pub(crate) const DOWNLOAD_ARTIFACT: &str =
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
+const INPUTS_LINT_READS_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) const ATTEST_BUILD_PROVENANCE: &str =
     "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8";
@@ -61,6 +62,7 @@ pub(crate) fn rendered_job(
     let tests = Tests::of(job);
     let raw = job_steps(
         job,
+        plan,
         restores,
         audit,
         &tests,
@@ -133,6 +135,7 @@ pub(crate) fn rendered_job(
 
 fn job_steps(
     job: &Job,
+    plan: &WorkflowPlan,
     restores: bool,
     audit: bool,
     tests: &Tests,
@@ -149,6 +152,11 @@ fn job_steps(
         .scan(
             (false, BTreeMap::<Option<RepoPath>, Vec<String>>::new()),
             |(replanned, setups), (index, step)| {
+                if needs_lint_reads_helper(step)
+                    && !crate::job_helper::at_least(job, plan, INPUTS_LINT_READS_HELPER)
+                {
+                    return None;
+                }
                 let setup = Setup::of(restores, *replanned);
                 *replanned |= step.kind == StepKind::Helper(HelperCommand::PlanFull);
                 let own = (step.setup_order == SetupOrder::AfterSetup
@@ -193,6 +201,16 @@ fn job_steps(
         )
         .flatten()
         .collect()
+}
+
+fn needs_lint_reads_helper(step: &Step) -> bool {
+    matches!(
+        step.kind,
+        StepKind::InputsReadsExport { .. }
+            | StepKind::UploadInputsReads { .. }
+            | StepKind::DownloadInputsReads { .. }
+            | StepKind::InputsAuditRootWithLintReads { .. }
+    )
 }
 
 /// What the job around a step adds to it.

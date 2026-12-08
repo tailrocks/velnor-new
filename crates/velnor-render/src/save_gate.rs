@@ -47,7 +47,9 @@ fn is_save(step: &Step) -> bool {
 fn is_audit(step: &Step) -> bool {
     matches!(
         step.kind,
-        StepKind::Helper(HelperCommand::InputsAudit) | StepKind::InputsAuditRoot(_)
+        StepKind::Helper(HelperCommand::InputsAudit)
+            | StepKind::InputsAuditRoot(_)
+            | StepKind::InputsAuditRootWithLintReads { .. }
     )
 }
 

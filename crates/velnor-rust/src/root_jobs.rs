@@ -4,6 +4,7 @@
 mod archive;
 mod audit;
 mod lanes;
+mod lint_reads;
 mod timeouts;
 
 use velnor_model::{
@@ -308,6 +309,7 @@ impl RootJobs<'_> {
         for member in &self.members {
             steps.extend(self.cargo(member, check_alone(&member.root)));
         }
+        steps.extend(self.lint_reads_export());
         if tests.is_empty() {
             steps.extend(self.audit());
         }
@@ -346,7 +348,7 @@ impl RootJobs<'_> {
                     steps.extend(self.member_steps(member, tests));
                 }
                 if !audit_last {
-                    steps.extend(self.audit());
+                    steps.extend(self.audit_with_lint_reads());
                 }
                 steps.extend(saves.iter().cloned());
             } else {
@@ -356,7 +358,7 @@ impl RootJobs<'_> {
                 }
             }
             if audit_last || !saving {
-                steps.extend(self.audit());
+                steps.extend(self.audit_with_lint_reads());
             }
             if !saving {
                 steps.extend(saves);

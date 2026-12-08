@@ -47,6 +47,15 @@ pub(super) fn step_body(
         StepKind::Lint(command) => crate::lint_steps::lint_step(command),
         StepKind::UploadArchive { name, file } => upload_step(name, file),
         StepKind::UploadGroupArtifact(upload) => crate::artifact_steps::group_artifact(upload),
+        StepKind::InputsReadsExport { root, output } => {
+            crate::inputs_reads_steps::export(root.as_ref(), output)
+        }
+        StepKind::UploadInputsReads { name, file } => {
+            crate::artifact_steps::upload_lint_reads(name, file)
+        }
+        StepKind::DownloadInputsReads { name, file } => {
+            crate::artifact_steps::download_lint_reads(name, file)
+        }
         StepKind::DownloadArchive { name, into } => download_step(name, into.as_ref()),
         StepKind::CacheRestore(key) => cache_step(CACHE_RESTORE, "Restore", key, true, mise),
         StepKind::CacheLookup(key) => tools_lookup(key, mise),
@@ -79,6 +88,9 @@ pub(super) fn step_body(
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),
         StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),
+        StepKind::InputsAuditRootWithLintReads { directory, file } => {
+            crate::inputs_reads_steps::audit(directory.as_ref(), file)
+        }
         StepKind::MergeGroupPassed { required } => crate::helper_steps::merge_group_step(required),
         StepKind::MergeQueueCheck => crate::helper_steps::merge_queue_step(),
         StepKind::Reuse(step) => crate::verdict_steps::reuse_step(step),

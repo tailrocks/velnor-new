@@ -1,0 +1,137 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::fs;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use velnor_gen::io::read_checkout;
+use velnor_rust::{INPUTS_IDENTITY_HELPER, detect, inputs_lock_text, parse_inputs_lock};
+
+use super::{AuditOptions, failed, observe_inputs};
+use crate::error::CiError;
+use velnor_model::CompileInputs;
+
+const FORMAT_VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    format_version: u32,
+    repository: String,
+    run_id: String,
+    run_attempt: String,
+    root: String,
+    reads: String,
+}
+
+struct RunIdentity {
+    repository: String,
+    run_id: String,
+    run_attempt: String,
+    root: String,
+}
+
+pub fn export_lint_reads(
+    directory: &Path,
+    root: &str,
+    output: &Path,
+    max_directory_entries: usize,
+) -> Result<String, CiError> {
+    let identity = run_identity(root)?;
+    let checkout = read_checkout(directory).map_err(|error| failed(&error))?;
+    let facts = detect(&checkout.view).map_err(|error| failed(&error))?;
+    let options = AuditOptions {
+        root: Some(root.to_owned()),
+        max_directory_entries,
+        ..AuditOptions::default()
+    };
+    let (audit, _) = observe_inputs(&checkout, &facts, directory, &options, false)?;
+    let manifest = Manifest {
+        format_version: FORMAT_VERSION,
+        repository: identity.repository,
+        run_id: identity.run_id,
+        run_attempt: identity.run_attempt,
+        root: identity.root,
+        reads: inputs_lock_text(
+            &audit.found,
+            facts
+                .helper
+                .as_ref()
+                .is_some_and(|helper| helper.version().at_least(INPUTS_IDENTITY_HELPER)),
+        ),
+    };
+    let bytes = serde_json::to_vec(&manifest)
+        .map_err(|error| CiError::new(format!("cannot encode lint-reads manifest: {error}")))?;
+    if let Some(parent) = output
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent).map_err(|error| {
+            CiError::new(format!("cannot create {}: {error}", parent.display()))
+        })?;
+    }
+    fs::write(output, bytes)
+        .map_err(|error| CiError::new(format!("cannot write {}: {error}", output.display())))?;
+    Ok(format!("wrote lint-reads manifest: {}\n", output.display()))
+}
+
+pub(super) fn load(path: &Path, root: Option<&str>) -> Result<CompileInputs, CiError> {
+    let root = root.ok_or_else(|| CiError::new("--lint-reads requires --root"))?;
+    let bytes = fs::read(path).map_err(|error| {
+        CiError::new(format!(
+            "cannot read lint-reads manifest {}: {error}",
+            path.display()
+        ))
+    })?;
+    let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|error| {
+        CiError::new(format!(
+            "malformed lint-reads manifest {}: {error}",
+            path.display()
+        ))
+    })?;
+    if manifest.format_version != FORMAT_VERSION {
+        return Err(CiError::new(format!(
+            "unsupported lint-reads manifest version {}",
+            manifest.format_version
+        )));
+    }
+    validate_identity(&manifest, &run_identity(root)?)?;
+    parse_inputs_lock(manifest.reads.as_bytes())
+        .map_err(|error| CiError::new(format!("malformed reads in lint-reads manifest: {error}")))
+}
+
+fn validate_identity(manifest: &Manifest, expected: &RunIdentity) -> Result<(), CiError> {
+    for (field, actual, expected) in [
+        ("repository", &manifest.repository, &expected.repository),
+        ("run id", &manifest.run_id, &expected.run_id),
+        ("run attempt", &manifest.run_attempt, &expected.run_attempt),
+        ("root", &manifest.root, &expected.root),
+    ] {
+        if actual != expected {
+            return Err(CiError::new(format!(
+                "lint-reads manifest {field} does not match this run"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn run_identity(root: &str) -> Result<RunIdentity, CiError> {
+    if root.is_empty() {
+        return Err(CiError::new("lint-reads root must not be empty"));
+    }
+    Ok(RunIdentity {
+        repository: required_environment("GITHUB_REPOSITORY")?,
+        run_id: required_environment("GITHUB_RUN_ID")?,
+        run_attempt: required_environment("GITHUB_RUN_ATTEMPT")?,
+        root: root.to_owned(),
+    })
+}
+
+fn required_environment(name: &str) -> Result<String, CiError> {
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| CiError::new(format!("{name} is required for lint-reads manifests")))
+}
