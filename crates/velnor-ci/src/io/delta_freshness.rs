@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::delta::{failure, safe_path};
 use super::delta_source::SourceSnapshot;
@@ -34,6 +36,7 @@ pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize,
     };
     let after = current.records()?;
     if before == after {
+        write_invalidation_receipt(target, &BTreeSet::new())?;
         return Ok(0);
     }
     let differing = before
@@ -44,11 +47,87 @@ pub(super) fn invalidate(target: &Path, saved: &SourceSnapshot) -> Result<usize,
     let kept = kept_packages(&root, affected_packages(&root, target, differing).as_ref());
     let fingerprints = fingerprints(target, &kept)?;
     let removed = fingerprints.len();
-    for path in fingerprints {
-        safe_path(&path)?;
-        super::delta_tree::remove_node(&path)?;
-    }
+    let units: BTreeSet<String> = fingerprints
+        .iter()
+        .filter_map(|path| path.parent()?.strip_prefix(target).ok())
+        .filter(|path| cargo_unit_path(path))
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    record_then_remove(target, &units, &fingerprints)?;
     Ok(removed)
+}
+
+fn record_then_remove(
+    target: &Path,
+    units: &BTreeSet<String>,
+    paths: &[PathBuf],
+) -> Result<(), CiError> {
+    write_invalidation_receipt(target, units)?;
+    for path in paths {
+        safe_path(path)?;
+        super::delta_tree::remove_node(path)?;
+    }
+    Ok(())
+}
+
+pub(super) fn remove_invalidation_receipt(target: &Path) -> Result<(), CiError> {
+    match fs::remove_file(target.join(".velnor-invalidated-units")) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(failure(target, &error)),
+    }
+}
+
+pub(super) fn invalidated_unit(unit: &Path) -> bool {
+    let Some(target) = unit.ancestors().nth(4) else {
+        return false;
+    };
+    let Ok(relative) = unit.strip_prefix(target) else {
+        return false;
+    };
+    cargo_unit_path(relative)
+        && fs::read_to_string(target.join(".velnor-invalidated-units")).is_ok_and(|receipt| {
+            receipt
+                .lines()
+                .any(|line| line == relative.to_string_lossy())
+        })
+}
+
+fn cargo_unit_path(path: &Path) -> bool {
+    let parts: Vec<_> = path.components().collect();
+    parts.len() == 4
+        && parts[1].as_os_str() == "build"
+        && is_hash(parts[3].as_os_str().to_str().unwrap_or_default())
+}
+
+fn write_invalidation_receipt(target: &Path, units: &BTreeSet<String>) -> Result<(), CiError> {
+    let path = target.join(".velnor-invalidated-units");
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let temporary = target.join(format!(
+        ".velnor-invalidated-units-{}-{nonce}",
+        std::process::id()
+    ));
+    let contents = units.iter().fold(String::new(), |mut contents, unit| {
+        contents.push_str(unit);
+        contents.push('\n');
+        contents
+    });
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|e| failure(&temporary, &e))?;
+    let result = file
+        .write_all(contents.as_bytes())
+        .map(|()| drop(file))
+        .and_then(|()| fs::rename(&temporary, &path));
+    if let Err(error) = result {
+        drop(fs::remove_file(&temporary));
+        return Err(failure(&temporary, &error));
+    }
+    Ok(())
 }
 
 type PackageId = (String, String, Option<String>);
@@ -297,5 +376,47 @@ mod tests {
         let kept = kept_packages(&root, Some(&Impact::Unaffected(unaffected)));
         fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(kept, BTreeSet::from(["app".to_owned()]));
+    }
+
+    #[test]
+    fn an_outer_receipt_does_not_excuse_a_nested_target_unit() {
+        let root = tree(
+            "nested",
+            &["tests/trybuild/debug/build/app/3374f0e803714d87/fingerprint/lib-app"],
+        );
+        let unit = root.join("tests/trybuild/debug/build/app/3374f0e803714d87");
+        fs::write(
+            root.join(".velnor-invalidated-units"),
+            "tests/trybuild/debug/build/app/3374f0e803714d87\n",
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        let excused = invalidated_unit(&unit);
+        fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(!excused);
+    }
+
+    #[test]
+    fn a_receipt_write_failure_keeps_every_fingerprint() {
+        let root = tree("receipt-failure", &["fingerprint/lib-app"]);
+        let fingerprint = root.join("fingerprint");
+        let missing_target = root.join("missing");
+        let result = record_then_remove(
+            &missing_target,
+            &BTreeSet::new(),
+            std::slice::from_ref(&fingerprint),
+        );
+        let remains = fingerprint.exists();
+        fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(result.is_err());
+        assert!(remains);
+    }
+
+    #[test]
+    fn saving_inputs_removes_the_invalidation_receipt() {
+        let root = tree("receipt-save", &[".velnor-invalidated-units"]);
+        remove_invalidation_receipt(&root).unwrap_or_else(|e| unreachable!("{e}"));
+        let removed = !root.join(".velnor-invalidated-units").exists();
+        fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
+        assert!(removed);
     }
 }

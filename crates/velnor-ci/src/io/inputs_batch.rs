@@ -188,6 +188,7 @@ pub fn restore_inputs_batch_with(
 
 pub(super) fn save(root: &Path, target: &Path, cache: Option<&Path>) -> Result<String, CiError> {
     input_target::check_target(root, target)?;
+    super::delta_freshness::remove_invalidation_receipt(target)?;
     if let Some(cache) = cache {
         input_target::check_target(root, cache)?;
         inputs::invalidate_snapshot(root, target)?;

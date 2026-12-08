@@ -8,13 +8,14 @@ use std::time::{Duration, SystemTime};
 use velnor_test_support::{ci_safe_cargo_env, real_cargo};
 
 use crate::delta::success;
-use crate::delta_source::{fingerprint_folders, helper_at};
+use crate::delta_source::{fingerprint_folders, helper_at, helper_at_with_env};
 use crate::io::Repo;
 
 pub(super) struct Fixture {
     pub(super) repo: Repo,
     pub(super) directory: PathBuf,
     identity: String,
+    keep_out_dir: bool,
 }
 
 impl Fixture {
@@ -80,6 +81,7 @@ impl Fixture {
             repo,
             directory,
             identity: String::new(),
+            keep_out_dir: false,
         }
     }
 
@@ -87,7 +89,7 @@ impl Fixture {
         let lock = ["generate-lockfile", "--offline"];
         success(&self.cargo(&lock));
         if nested {
-            success(&Self::cargo_at(&lock, self.repo.root()));
+            success(&Self::cargo_at(&lock, self.repo.root(), self.keep_out_dir));
         }
         velnor_gen::io::write_metadata(self.repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
         self.repo.git(&["add", "--all"]);
@@ -110,7 +112,73 @@ impl Fixture {
     }
 
     pub(super) fn helper(&self, args: &[&str]) -> (Output, String) {
-        helper_at(&self.repo, args, Some(&self.identity), &self.directory)
+        if self.keep_out_dir {
+            helper_at_with_env(
+                &self.repo,
+                args,
+                Some(&self.identity),
+                &self.directory,
+                &[("MBX_SHARE_OUT_DIR", "0")],
+            )
+        } else {
+            helper_at(&self.repo, args, Some(&self.identity), &self.directory)
+        }
+    }
+
+    pub(super) fn keep_out_dir(&mut self) {
+        self.keep_out_dir = true;
+    }
+
+    pub(super) fn prepare_inputs_lock(&self) {
+        success(&self.cargo(&["generate-lockfile", "--offline"]));
+        velnor_gen::io::write_metadata(self.repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
+        self.repo.git(&["add", "--all"]);
+        for arguments in [
+            &["clippy", "--workspace", "--all-targets", "--offline"][..],
+            &["build", "--workspace", "--all-targets", "--offline"][..],
+        ] {
+            let mut command = vec!["inputs", "build", "--", "cargo"];
+            command.extend_from_slice(arguments);
+            let (output, _) = helper_at_with_env(
+                &self.repo,
+                &command,
+                None,
+                &self.directory,
+                &[("MBX_SHARE_OUT_DIR", "0")],
+            );
+            success(&output);
+        }
+        let (output, _) = helper_at_with_env(
+            &self.repo,
+            &["inputs", "audit", "--write"],
+            None,
+            &self.directory,
+            &[("MBX_SHARE_OUT_DIR", "0")],
+        );
+        success(&output);
+        self.repo.git(&["add", "--all"]);
+        fs::remove_dir_all(self.directory.join("target")).unwrap_or_else(|e| unreachable!("{e}"));
+    }
+
+    pub(super) fn helper_with_env(
+        &self,
+        args: &[&str],
+        name: &str,
+        value: &str,
+    ) -> (Output, String) {
+        helper_at_with_env(
+            &self.repo,
+            args,
+            Some(&self.identity),
+            &self.directory,
+            &[(name, value)],
+        )
+    }
+
+    pub(super) fn build_with(&self, args: &[&str]) -> Output {
+        let mut command = vec!["inputs", "build", "--", "cargo"];
+        command.extend_from_slice(args);
+        self.helper_with_env(&command, "MBX_SHARE_OUT_DIR", "0").0
     }
 
     pub(super) fn delta(&self, verb: &str) {
@@ -124,28 +192,33 @@ impl Fixture {
 
     fn delta_result(&self, verb: &str) -> (Output, String) {
         let nested = self.directory != self.repo.root();
-        helper_at(
-            &self.repo,
-            &[
-                "delta",
-                verb,
-                "--target-dir",
-                if nested { "nested/target" } else { "target" },
-                "--staging-dir",
-                if nested { "nested/delta" } else { "delta" },
-                "--package",
-                "app",
-            ],
-            Some(&self.identity),
-            self.repo.root(),
-        )
+        let args = [
+            "delta",
+            verb,
+            "--target-dir",
+            if nested { "nested/target" } else { "target" },
+            "--staging-dir",
+            if nested { "nested/delta" } else { "delta" },
+            "--package",
+            "app",
+        ];
+        if self.keep_out_dir {
+            return helper_at_with_env(
+                &self.repo,
+                &args,
+                Some(&self.identity),
+                self.repo.root(),
+                &[("MBX_SHARE_OUT_DIR", "0")],
+            );
+        }
+        helper_at(&self.repo, &args, Some(&self.identity), self.repo.root())
     }
 
     fn cargo(&self, args: &[&str]) -> Output {
-        Self::cargo_at(args, &self.directory)
+        Self::cargo_at(args, &self.directory, self.keep_out_dir)
     }
 
-    fn cargo_at(args: &[&str], directory: &std::path::Path) -> Output {
+    fn cargo_at(args: &[&str], directory: &std::path::Path, keep_out_dir: bool) -> Output {
         let mut command = Command::new(real_cargo());
         command
             .args(args)
@@ -154,6 +227,9 @@ impl Fixture {
             .env_remove("RUSTC_WRAPPER")
             .env_remove("RUSTC_WORKSPACE_WRAPPER");
         ci_safe_cargo_env(&mut command);
+        if keep_out_dir {
+            command.env("MBX_SHARE_OUT_DIR", "0");
+        }
         command.output().unwrap_or_else(|e| unreachable!("{e}"))
     }
 

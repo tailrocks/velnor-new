@@ -129,6 +129,10 @@ impl Audit<'_> {
             }),
         };
         let Some(package) = found else {
+            let unit = file.parent().and_then(Path::parent);
+            if unit.is_some_and(crate::io::delta_freshness::invalidated_unit) {
+                return Ok(());
+            }
             return Err(CiError::new(format!(
                 "{} belongs to a unit with no fingerprint, so no build-script run can be matched to it; rebuild every observed target in this checkout through {REBUILD}",
                 file.display()
