@@ -64,13 +64,13 @@ impl RootJobs<'_> {
             when: audit.when.clone(),
             gate: audit.gate.clone(),
             ..step(StepKind::DownloadInputsReads {
-                name: self.artifact_name(),
-                file: LINT_READS_FILE,
+                name: format!("{}-a*", self.artifact_prefix()),
+                file: RepoPath::from_static("velnor-lint-reads"),
             })
         };
         audit.kind = StepKind::InputsAuditRootWithLintReads {
             directory,
-            file: LINT_READS_FILE,
+            file: RepoPath::from_static("velnor-lint-reads"),
         };
         vec![download, audit]
     }
@@ -89,6 +89,10 @@ impl RootJobs<'_> {
     }
 
     fn artifact_name(&self) -> String {
+        format!("{}-a${{{{ github.run_attempt }}}}", self.artifact_prefix())
+    }
+
+    fn artifact_prefix(&self) -> String {
         format!("velnor-input-reads-{}", self.unit.slug)
     }
 }

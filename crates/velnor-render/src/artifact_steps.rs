@@ -78,7 +78,7 @@ pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
         name: "Upload lint-job reads".to_owned(),
         uses: Some(UPLOAD_ARTIFACT.to_owned()),
         with: vec![
-            ("name".to_owned(), Value::Text(name.to_owned())),
+            ("name".to_owned(), Value::Expr(name.to_owned())),
             ("path".to_owned(), Value::Text(file.to_string())),
             (
                 "if-no-files-found".to_owned(),
@@ -91,13 +91,14 @@ pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
     }
 }
 
-pub(crate) fn download_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
+pub(crate) fn download_lint_reads(name: &str, directory: &RepoPath) -> RenderedStep {
     RenderedStep {
         name: "Download lint-job reads".to_owned(),
         uses: Some(DOWNLOAD_ARTIFACT.to_owned()),
         with: vec![
-            ("name".to_owned(), Value::Text(name.to_owned())),
-            ("path".to_owned(), Value::Text(file.to_string())),
+            ("pattern".to_owned(), Value::Text(name.to_owned())),
+            ("path".to_owned(), Value::Text(directory.to_string())),
+            ("merge-multiple".to_owned(), Value::Bool(false)),
         ],
         ..RenderedStep::default()
     }

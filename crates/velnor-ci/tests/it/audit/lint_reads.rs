@@ -33,6 +33,51 @@ fn the_lint_manifest_credits_a_clippy_only_read_in_the_test_job_audit() {
 }
 
 #[test]
+fn a_selective_rerun_accepts_the_previous_attempt_manifest() {
+    let (repo, manifest) = manifest_fixture();
+    let valid = fs::read(&manifest).unwrap_or_else(|error| unreachable!("{error}"));
+    write_field(
+        &manifest,
+        &valid,
+        "run_attempt",
+        serde_json::Value::String("1".to_owned()),
+    );
+    let accepted = audit_with(&repo, "rust", Some(&manifest), RUN_ID);
+    assert!(accepted.status.success(), "{accepted:?}");
+}
+
+#[test]
+fn the_downloaded_manifest_with_the_highest_attempt_is_selected() {
+    let (repo, manifest) = manifest_fixture();
+    let valid = fs::read(&manifest).unwrap_or_else(|error| unreachable!("{error}"));
+    let download = repo.root().join("downloaded-lint-reads");
+    let previous = download.join("velnor-input-reads-rust-a1");
+    let current = download.join("velnor-input-reads-rust-a2");
+    fs::create_dir_all(&previous).unwrap_or_else(|error| unreachable!("{error}"));
+    fs::create_dir_all(&current).unwrap_or_else(|error| unreachable!("{error}"));
+    let previous_manifest = previous.join("velnor-lint-reads.json");
+    let current_manifest = current.join("velnor-lint-reads.json");
+    fs::write(&previous_manifest, &valid).unwrap_or_else(|error| unreachable!("{error}"));
+    write_field(
+        &previous_manifest,
+        &valid,
+        "reads",
+        serde_json::Value::String(String::new()),
+    );
+    let previous_bytes = fs::read(&previous_manifest)
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    write_field(
+        &previous_manifest,
+        &previous_bytes,
+        "run_attempt",
+        serde_json::Value::String("1".to_owned()),
+    );
+    fs::copy(&manifest, &current_manifest).unwrap_or_else(|error| unreachable!("{error}"));
+    let accepted = audit_with(&repo, "rust", Some(&download), RUN_ID);
+    assert!(accepted.status.success(), "{accepted:?}");
+}
+
+#[test]
 fn the_lint_manifest_is_required_valid_and_bound_to_its_run_and_root() {
     let (repo, manifest) = manifest_fixture();
     let missing = repo.root().join("missing-lint-reads.json");

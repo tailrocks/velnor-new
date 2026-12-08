@@ -92,6 +92,68 @@ fn check_export_size(bytes: &[u8]) -> Result<(), CiError> {
 
 pub(super) fn load(path: &Path, root: Option<&str>) -> Result<CompileInputs, CiError> {
     let root = root.ok_or_else(|| CiError::new("--lint-reads requires --root"))?;
+    if path.is_dir() {
+        return load_latest(path, root);
+    }
+    let expected = run_identity(root)?;
+    let manifest = read_manifest(path)?;
+    validate_identity(&manifest, &expected)?;
+    parse_inputs_lock(manifest.reads.as_bytes())
+        .map_err(|error| CiError::new(format!("malformed reads in lint-reads manifest: {error}")))
+}
+
+fn load_latest(directory: &Path, root: &str) -> Result<CompileInputs, CiError> {
+    let expected = run_identity(root)?;
+    let mut manifests = Vec::new();
+    let entries = fs::read_dir(directory).map_err(|error| {
+        CiError::new(format!(
+            "cannot read lint-reads directory {}: {error}",
+            directory.display()
+        ))
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            CiError::new(format!(
+                "cannot read lint-reads directory {}: {error}",
+                directory.display()
+            ))
+        })?;
+        let path = entry.path();
+        if path.is_dir() {
+            let nested = path.join("velnor-lint-reads.json");
+            if nested.is_file() {
+                manifests.push(nested);
+            }
+        } else if path.is_file() {
+            manifests.push(path);
+        }
+    }
+    let mut selected: Option<(u64, Manifest)> = None;
+    for path in manifests {
+        let manifest = read_manifest(&path)?;
+        validate_identity(&manifest, &expected)?;
+        let attempt = manifest
+            .run_attempt
+            .parse::<u64>()
+            .map_err(|_| CiError::new("lint-reads manifest run attempt is invalid"))?;
+        let current = expected
+            .run_attempt
+            .parse::<u64>()
+            .map_err(|_| CiError::new("GITHUB_RUN_ATTEMPT is invalid"))?;
+        if attempt > current {
+            return Err(CiError::new("lint-reads manifest run attempt is greater than this run"));
+        }
+        if selected.as_ref().is_none_or(|(best, _)| attempt > *best) {
+            selected = Some((attempt, manifest));
+        }
+    }
+    let (_, manifest) = selected
+        .ok_or_else(|| CiError::new("no valid lint-reads manifest was downloaded"))?;
+    parse_inputs_lock(manifest.reads.as_bytes())
+        .map_err(|error| CiError::new(format!("malformed reads in lint-reads manifest: {error}")))
+}
+
+fn read_manifest(path: &Path) -> Result<Manifest, CiError> {
     let file = fs::File::open(path).map_err(|error| {
         CiError::new(format!(
             "cannot read lint-reads manifest {}: {error}",
@@ -127,16 +189,13 @@ pub(super) fn load(path: &Path, root: Option<&str>) -> Result<CompileInputs, CiE
             manifest.format_version
         )));
     }
-    validate_identity(&manifest, &run_identity(root)?)?;
-    parse_inputs_lock(manifest.reads.as_bytes())
-        .map_err(|error| CiError::new(format!("malformed reads in lint-reads manifest: {error}")))
+    Ok(manifest)
 }
 
 fn validate_identity(manifest: &Manifest, expected: &RunIdentity) -> Result<(), CiError> {
     for (field, actual, expected) in [
         ("repository", &manifest.repository, &expected.repository),
         ("run id", &manifest.run_id, &expected.run_id),
-        ("run attempt", &manifest.run_attempt, &expected.run_attempt),
         ("root", &manifest.root, &expected.root),
     ] {
         if actual != expected {
@@ -144,6 +203,17 @@ fn validate_identity(manifest: &Manifest, expected: &RunIdentity) -> Result<(), 
                 "lint-reads manifest {field} does not match this run"
             )));
         }
+    }
+    let attempt = manifest
+        .run_attempt
+        .parse::<u64>()
+        .map_err(|_| CiError::new("lint-reads manifest run attempt is invalid"))?;
+    let current = expected
+        .run_attempt
+        .parse::<u64>()
+        .map_err(|_| CiError::new("GITHUB_RUN_ATTEMPT is invalid"))?;
+    if attempt > current {
+        return Err(CiError::new("lint-reads manifest run attempt is greater than this run"));
     }
     Ok(())
 }
