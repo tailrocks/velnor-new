@@ -45,6 +45,67 @@ fn configured_check_under_claimed_package_triggers_every_root() {
 }
 
 #[test]
+fn configured_cargo_lock_check_triggers_unknown_path() {
+    let repo = Repo::new("configured-check-cargo-lock");
+    let pin = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &pin),
+        (
+            ".velnor/rust-ci.toml",
+            "[[check_configurations]]\nroot = \".\"\nconfigurations = \"Cargo.lock\"\n",
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "consumer/Cargo.toml",
+            "[package]\nname = \"consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        ("consumer/src/lib.rs", ""),
+        ("Cargo.lock", "version = 4\n"),
+    ]);
+    let repo = record_metadata(repo);
+    let output = stale_plan_command(&repo)
+        .args(["plan", "--explain", "--changed", "Cargo.lock"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        root_selections(&output),
+        "Cargo.toml: all:unknown-path:Cargo.lock\n"
+    );
+}
+
+#[test]
+fn unconfigured_cargo_lock_keeps_lock_selection() {
+    let repo = Repo::new("unconfigured-check-cargo-lock");
+    let pin = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &pin),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "consumer/Cargo.toml",
+            "[package]\nname = \"consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        ("consumer/src/lib.rs", ""),
+        ("Cargo.lock", "version = 4\n"),
+    ]);
+    let repo = record_metadata(repo);
+    let output = stale_plan_command(&repo)
+        .args(["plan", "--explain", "--changed", "Cargo.lock"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(root_selections(&output), "");
+}
+
+#[test]
 fn patch_placement_preserves_another_roots_configured_check_trigger() {
     let repo = patch_configurations_repo("patch-check-configurations");
     let output = stale_plan_command(&repo)

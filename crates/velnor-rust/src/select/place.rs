@@ -50,7 +50,7 @@ impl<'a> Graph<'a> {
             .check_configurations
             .iter()
             .any(|check| check.file().as_ref() == Some(path));
-        if self.place_lock(path, walk) {
+        if !is_configured_check && self.place_lock(path, walk) {
             return;
         }
         let root = self
