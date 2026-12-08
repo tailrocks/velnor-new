@@ -63,109 +63,6 @@ pub(crate) fn single_shell_invocation(run: &str) -> bool {
     quote.is_none() && !escaped
 }
 
-pub(crate) fn helper_arguments_are_safe(
-    arguments: &[String],
-    options: &[&str],
-    positional: bool,
-) -> bool {
-    let mut index = 0;
-    while index < arguments.len() {
-        let argument = &arguments[index];
-        if !argument.starts_with("--") {
-            if positional && !argument.starts_with('-') {
-                index += 1;
-                continue;
-            }
-            return false;
-        }
-        let (option, inline_value) = argument
-            .split_once('=')
-            .map_or((argument.as_str(), None), |(option, value)| {
-                (option, Some(value))
-            });
-        let Some(specification) = options.iter().find(|specification| {
-            let name: &str = specification
-                .split_once(':')
-                .map_or(*specification, |(name, _)| name);
-            if name.ends_with("=*") {
-                name.trim_end_matches("=*") == option
-            } else if name.ends_with('=') {
-                name.trim_end_matches('=') == option
-            } else {
-                name == option
-            }
-        }) else {
-            return false;
-        };
-        if let Some((_, arity)) = specification.split_once(':') {
-            let count = arity.parse::<usize>().unwrap_or_default();
-            let Some(end) = index.checked_add(count + 1) else {
-                return false;
-            };
-            let Some(values) = arguments.get(index + 1..end) else {
-                return false;
-            };
-            if inline_value.is_some()
-                || values.is_empty()
-                || values
-                    .iter()
-                    .any(|value| value.is_empty() || value.starts_with("--"))
-            {
-                return false;
-            }
-            index = end;
-        } else if specification.ends_with("=*") {
-            let values = if inline_value.is_some() {
-                1
-            } else {
-                let mut end = index + 1;
-                while end < arguments.len() && !arguments[end].starts_with("--") {
-                    end += 1;
-                }
-                end - index - 1
-            };
-            if values == 0 {
-                return false;
-            }
-            index += values + usize::from(inline_value.is_none());
-        } else if specification.ends_with('=') {
-            if inline_value.is_some_and(str::is_empty) {
-                return false;
-            }
-            if inline_value.is_some() {
-                index += 1;
-            } else if arguments
-                .get(index + 1)
-                .is_some_and(|value| !value.starts_with("--"))
-            {
-                index += 2;
-            } else {
-                return false;
-            }
-        } else if inline_value.is_some() {
-            return false;
-        } else {
-            index += 1;
-        }
-    }
-    true
-}
-
-fn safe_release_plz_invocation(run: &str) -> bool {
-    let invocation = run.strip_prefix("true && ").unwrap_or(run);
-    let calls = velnor_workflows::invoked(invocation);
-    if !single_shell_invocation(invocation) || release_plz_configs(invocation).len() != 1 {
-        return false;
-    }
-    match calls.as_slice() {
-        [velnor_workflows::Invoked::Command(_)] => true,
-        [velnor_workflows::Invoked::Opaque(words)] => words
-            .first()
-            .is_some_and(|word| word == "$RUNNER_TEMP/release-plz"),
-        _ => false,
-    }
-}
-
 pub(crate) fn runs_repository_code(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     (!run.is_empty()
@@ -174,12 +71,18 @@ pub(crate) fn runs_repository_code(step: &Value) -> bool {
         && !crate::job_trust_boundary_scripts::safe_release_helper_script(run)
         && !crate::job_trust_boundary_scripts::safe_renderer_script(run)
         && !crate::job_trust_boundary_scripts::safe_echo(run)
-        && !crate::job_trust_boundary_scripts::safe_checksum_generation(run)
-        && !safe_release_plz_invocation(run))
+        && !crate::job_trust_boundary_scripts::safe_checksum_generation(run))
         || step["uses"]
             .as_str()
             .is_some_and(|uses| uses.starts_with("./"))
-        || (is_docker_build_action(step) && step["with"]["context"] == ".")
+        || (is_docker_build_action(step) && !remote_docker_context(&step["with"]["context"]))
+}
+
+fn remote_docker_context(context: &Value) -> bool {
+    context.as_str().is_some_and(|context| {
+        (context.starts_with("https://") || context.starts_with("http://"))
+            && !context.contains("${{")
+    })
 }
 
 pub(crate) fn is_docker_build_action(step: &Value) -> bool {
@@ -192,10 +95,25 @@ pub(crate) fn calls_repository_workflow(job: &Value) -> bool {
     job["uses"].is_string()
 }
 
-pub(crate) fn holds_provenance_write(job: &Value) -> bool {
-    PROVENANCE_SCOPES
-        .iter()
-        .any(|scope| job["permissions"][scope] == "write")
+pub(crate) fn holds_provenance_write(job: &Value, workflow: &Value) -> bool {
+    let permissions = if job["permissions"].is_null() {
+        &workflow["permissions"]
+    } else {
+        &job["permissions"]
+    };
+    if permissions.is_null() {
+        return false;
+    }
+    if let Some(permissions) = permissions.as_str() {
+        return permissions != "read-all";
+    }
+    if !permissions.is_object() {
+        return true;
+    }
+    PROVENANCE_SCOPES.iter().any(|scope| {
+        let permission = &permissions[scope];
+        !permission.is_null() && permission != "read" && permission != "none"
+    })
 }
 
 fn in_another_directory(step: &Value, job: &Value, workflow: &Value) -> bool {
@@ -277,10 +195,15 @@ pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a 
         steps.push((
             step,
             runs_repository_code(step)
+                || crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
                 || runs_unrefused_release_plz(step, &refused, moved)
-                || fetch_with_the_signing_key(job, step),
+                || fetch_with_the_signing_key(job, step, workflow),
         ));
-        if !moved && (step["continue-on-error"].is_null() || step["continue-on-error"] == false) {
+        if !moved
+            && !crate::job_trust_boundary_context::unsafe_execution_context(step, job, workflow)
+            && crate::job_trust_boundary_scripts::safe_generated_invocation(step)
+            && (step["continue-on-error"].is_null() || step["continue-on-error"] == false)
+        {
             let condition = step["if"].clone();
             refused.extend(
                 refused_configs(step["run"].as_str().unwrap_or_default())
@@ -302,7 +225,11 @@ fn expression_references_secret(value: &str) -> bool {
         let Some((expression, rest)) = expression.split_once("}}") else {
             return false;
         };
-        let normalized = expression.to_ascii_lowercase().replace(' ', "");
+        let normalized: String = expression
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect();
         if SECRET_REFERENCES
             .iter()
             .any(|form| normalized.contains(form))

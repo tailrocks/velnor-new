@@ -26,61 +26,58 @@ classification is the decision "the release App key in `release-pr` and
 
 ## What velnor-gen enforces
 
-`crates/velnor-gen/tests/it/job_trust_boundary.rs` reads every
-generated workflow in `generator/samples/*/expected/` and fails when a step
-that runs repository code, or follows a repository-code step in the same job,
-carries a token or produces a verdict. A token is `GITHUB_TOKEN`, `GH_TOKEN`,
-`github.token`, `ACTIONS_RUNTIME_TOKEN` or `secrets.`, in the step or in the
-workflow or job `env` the step inherits. A verdict is `velnor-ci gate` or
-`velnor-ci cache check` (as `"$VELNOR_EXEC" gate` and
-`"$VELNOR_EXEC" cache check`), or `velnor-ci verify`. A step counts as
-repository code when it runs `cargo`, `"$VELNOR_EXEC" run `, `mise run`, or a
-local action. A step that runs `release-plz` counts as repository code too,
-wherever the program stands in the script: after an assignment, `env`,
-`timeout` or `bash -c`, on any line of a multi-line `run`, or as a word of a
-script the test cannot read. It stops counting only when an earlier step of the
-same job runs `velnor-ci release check-config` with a file list that contains
-the `--config` path of that release-plz command. A release-plz command without
-`--config`, or with a path the refusal does not list, stays repository code.
-So does one that runs after `cd`, `pushd` or `popd` in the same script, or in a
-step, job or workflow with a `working-directory`, because its relative
-`--config` path then names a file the refusal may not have read.
+`crates/velnor-gen/tests/it/job_trust_boundary.rs` checks every generated
+workflow in `generator/samples/*/expected/`. The ordered rule fails when a
+step carries a token or produces a verdict while it runs repository code or
+after such code has run in the job. A token includes `GITHUB_TOKEN`, `GH_TOKEN`,
+`github.token`, `ACTIONS_RUNTIME_TOKEN`, secret expressions, inherited
+environment values and explicit credentials passed to a reusable workflow.
+A verdict includes `velnor-ci gate`, `velnor-ci cache check` and
+`velnor-ci verify`.
 
-A job that holds `id-token: write` or `attestations: write` is also a token
-marker: a declared job with these scopes runs on a GitHub-hosted runner, has no
-`run` step, helper, service or container, and only `download-artifact` (with a
-plain path) and `attest` steps, because any shell there could use the OIDC
-request variables to mint a token that the attest step then signs an artifact
-for. `velnor-gen` refuses a declared job that does not meet this, and the test
-fails on a generated job that runs repository code with these scopes.
+The classifier fails closed: an unknown `run` command is repository code.
+It recognizes only the generator's specific safe commands and their literal
+arguments, including helper invocations, installer payloads and launcher,
+release preparation, checksums and selected archive operations. An expression
+or unexpected option value does not match a safe command. A custom shell or
+an overridden launcher, helper variable, shell startup or executable search
+environment makes a `run` step repository code. A job container also makes
+action steps repository code. Local actions, local or default Git-context
+Docker builds and reusable workflow calls also run repository code.
 
-A second rule of the same test follows "A secret is held for the whole job":
-it fails when any job of a generated sample workflow references a `secrets.`
-value, in the job, in the job `env` or in the workflow `env`, and has a step
-that runs repository code at any position, before or after the step that uses
-the secret. It counts repository code as above, so a release-plz step that an
-earlier step of the same job guards with `velnor-ci release check-config` is
-not repository code. The rule matches `secrets.`, `secrets[` and
-`toJSON(secrets)`. No job is excepted by name, with one temporary exception
-for the legacy path below.
+The reviewed release-plz binary counts as repository code unless an earlier
+step in the same job runs `velnor-ci release check-config` on the exact config
+path that the release command reads. A missing config, an unknown executable,
+a changed working directory or a wrapper that changes directory prevents this
+classification. The refusal must precede the release step and must not be
+skipped when the release step runs.
 
-The sample test runs the rule over every sample. A pin below helper 0.1.125,
-the first helper with the private-sources hand-off, is the legacy path: a
-`[private_sources]` table there still mints the App token inside each compiling
-job, so the sample `image-ghcr` references the key in the jobs `rust` of
-`ci.yml` and `image-cluster-svc-build` of `image.yml` and runs repository code
-in them. The test lists those six (workflow, job, step) triples in
-`LEGACY_PER_JOB_TOKEN`. It fails on any violation outside the list, and it
-fails when a listed triple no longer occurs, so the list cannot go stale. The
-list is removed when the samples' pin is bumped after the `tools-v0.1.125`
-release.
+A job with effective `id-token: write` or `attestations: write`, including
+workflow permissions inherited by the job or `write-all`, cannot run
+repository code. A declared provenance job also runs on a GitHub-hosted
+runner, has no shell, helper, service or container, and has only
+`download-artifact` with a plain path and `attest` steps. Any shell there
+could use the OIDC request variables to mint a token that an attest step signs.
+
+The whole-job rule fails when a job references a secret anywhere, including
+container or service registry credentials, and runs repository code before or
+after that reference. It recognizes `secrets.`, `secrets[` and
+`toJSON(secrets)`, and applies inherited workflow environment values and
+reusable-workflow secrets. A signing-key job's fetch must have its exact token
+condition.
+
+The ordered and whole-job rules accept only the guarded exceptions below and
+the temporary legacy entries. Both reject unlisted violations and listed
+entries that no longer occur. A helper pin below 0.1.125 predates the
+private-sources hand-off and keeps the App token in compiling jobs: six
+`image-ghcr` entries in `LEGACY_PER_JOB_TOKEN` cover those violations. Remove
+them when the sample pin is bumped after the `tools-v0.1.125` release.
 
 ## Decisions: guarded same-job exceptions
 
 The classifier accepts only the listed sample, workflow, job and step when
 its guard holds. A listed violation that disappears is stale and fails the test.
-These decisions also admit the guarded exceptions alongside the legacy list
-described above.
+The legacy entries above are separate from these guarded exceptions.
 
 - Class 1: image publish is accepted as a guarded exception pending the
   build/push split tracked in [#3722](https://github.com/tailrocks/velnor-new/issues/3722).
@@ -89,9 +86,8 @@ described above.
   in `image-plain`, and `image-multi-bin-svc-publish` and
   `image-ops-job-publish` in `image-workspace`. Each step must use
   `docker/build-push-action`; its `with` map must omit `secrets`,
-  `secret-files`, `secret-envs` and `build-contexts`; every `build-args` value
-  must omit `secrets.`, `secrets[`, `github.token` and `GITHUB_TOKEN`; and the
-  step must have no `env` key.
+  `secret-files`, `secret-envs`, `build-contexts` and `build-args`, and the
+  step must have no `env` key. The accepted generated steps emit no build args.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066).
 - Class 2: the listed jobs in `qualification.yml` in the `qualification` and
   `velnor-new` samples are accepted only when `workflow_dispatch` is the
@@ -105,7 +101,10 @@ described above.
 - Class 3: the `Check tag immutability rulesets` step in
   `tag-ruleset-drift.yml` is accepted only when the job requires the
   default-branch ref, has no inherited secrets or provenance write permissions,
-  and that step is the sole token or secret holder in the job.
+  and that step is the sole token or secret holder in the job. It runs exactly
+  `node scripts/tag-ruleset-drift.mjs` with no step-level condition and with
+  only the generated repository and ruleset-token environment values, with no
+  inherited workflow or job environment.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438).
 - Class 4: the `assets` job in the `declared-workflows` sample's
   `release-checks.yml` is accepted only when its `uses` is a local reusable
@@ -116,7 +115,9 @@ described above.
   when its exact condition requires an uncancelled run, a local save failure
   or a completed remote save, the default-branch ref, and a `push`, `schedule`
   or `workflow_dispatch` event. One accepted condition also requires a
-  successful plan with a nonempty Rust root mode.
+  successful plan with `rust_root_mode != 'none'`. The step runs exactly
+  `. "$VELNOR_EXEC" cache check --success "$CACHE_OK"`, with `CACHE_OK` set
+  to the generated expression that checks the local and remote save outcomes.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737).
 
 ## Where the generated workflows put the boundary

@@ -6,20 +6,71 @@ use serde_json::Value;
 use crate::facts::TestResult;
 use crate::job_trust_boundary::violations;
 
-pub(crate) fn fetch_with_the_signing_key(job: &Value, step: &Value) -> bool {
-    job.to_string().contains("secrets.sources_signing_key")
+const RUST_FETCH_CONDITION: &str = "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && steps.private-token-rust.outputs.token != '' }}";
+const IMAGE_FETCH_CONDITION: &str = "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) && steps.private-token-image-cluster-svc-build.outputs.token != '' }}";
+
+pub(crate) fn fetch_with_the_signing_key(job: &Value, step: &Value, workflow: &Value) -> bool {
+    (references_signing_key(job) || references_signing_key(&workflow["env"]))
         && step["run"]
             .as_str()
             .is_some_and(|run| run.contains("$VELNOR_EXEC\" fetch "))
-        && !step["if"]
-            .as_str()
-            .is_some_and(|condition| condition.contains(".outputs.token != ''"))
+        && !fetch_checks_own_token(step)
+}
+
+fn references_signing_key(value: &Value) -> bool {
+    match value {
+        Value::String(value) => {
+            let normalized: String = value
+                .to_ascii_lowercase()
+                .chars()
+                .filter(|character| !character.is_whitespace())
+                .collect();
+            [
+                "secrets.sources_signing_key",
+                "secrets['sources_signing_key']",
+                "secrets[\"sources_signing_key\"]",
+                "tojson(secrets)",
+            ]
+            .iter()
+            .any(|reference| normalized.contains(reference))
+        }
+        Value::Array(values) => values.iter().any(references_signing_key),
+        Value::Object(fields) => fields.values().any(references_signing_key),
+        _ => false,
+    }
+}
+
+fn fetch_checks_own_token(step: &Value) -> bool {
+    let Some(token) = step["env"]["VELNOR_PRIVATE_TOKEN"].as_str() else {
+        return false;
+    };
+    let Some(id) = token
+        .strip_prefix("${{ steps.")
+        .and_then(|value| value.strip_suffix(".outputs.token }}"))
+        .filter(|id| {
+            id.strip_prefix("private-token-").is_some_and(|suffix| {
+                !suffix.is_empty()
+                    && suffix
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+        })
+    else {
+        return false;
+    };
+    let Some(condition) = step["if"].as_str() else {
+        return false;
+    };
+    condition == format!("${{{{ steps.{id}.outputs.token != '' }}}}")
+        || (id == "private-token-rust" && condition == RUST_FETCH_CONDITION)
+        || (id == "private-token-image-cluster-svc-build" && condition == IMAGE_FETCH_CONDITION)
 }
 
 fn sealing_job(fetch_if: Option<&str>) -> String {
     let mut fetch = serde_json::json!({
         "name": "fetch",
         "run": ". \"$VELNOR_EXEC\" fetch --manifest-path Cargo.toml",
+        "env": { "VELNOR_PRIVATE_TOKEN": "${{ steps.private-token-a.outputs.token }}" },
     });
     if let Some(condition) = fetch_if {
         fetch["if"] = serde_json::json!(condition);
@@ -27,7 +78,7 @@ fn sealing_job(fetch_if: Option<&str>) -> String {
     let seal = serde_json::json!({
         "name": "seal",
         "env": { "VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}" },
-        "run": ". \"$VELNOR_EXEC\" sources seal",
+        "run": ". \"$VELNOR_EXEC\" sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env VELNOR_SOURCES_RECIPIENTS",
     });
     serde_json::json!({ "jobs": { "j": { "steps": [fetch, seal] } } }).to_string()
 }
@@ -46,5 +97,93 @@ fn a_fetch_without_a_token_gate_in_the_job_that_holds_the_signing_key_is_reposit
 fn a_fetch_gated_on_its_own_token_is_not_repository_code() -> TestResult {
     let gated = sealing_job(Some("${{ steps.private-token-a.outputs.token != '' }}"));
     assert_eq!(violations(&gated)?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_broader_condition_does_not_gate_the_fetch_on_its_own_token() -> TestResult {
+    let broad = sealing_job(Some(
+        "${{ steps.private-token-a.outputs.token != '' || true }}",
+    ));
+    assert_eq!(
+        violations(&broad)?,
+        vec!["j: \"seal\" carries a token".to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_fetch_must_check_the_same_token_it_uses() -> TestResult {
+    let workflow = sealing_job(Some("${{ steps.private-token-b.outputs.token != '' }}"));
+    assert_eq!(
+        violations(&workflow)?,
+        vec!["j: \"seal\" carries a token".to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_non_generated_conjunction_does_not_guard_the_signing_key_fetch() -> TestResult {
+    let workflow = sealing_job(Some(
+        "${{ success() && steps.private-token-a.outputs.token != '' }}",
+    ));
+    assert_eq!(
+        violations(&workflow)?,
+        vec!["j: \"seal\" carries a token".to_owned()]
+    );
+    Ok(())
+}
+
+#[test]
+fn generated_selection_conditions_guard_their_own_fetch_token() -> TestResult {
+    for (condition, id) in [
+        (RUST_FETCH_CONDITION, "private-token-rust"),
+        (
+            IMAGE_FETCH_CONDITION,
+            "private-token-image-cluster-svc-build",
+        ),
+    ] {
+        let workflow = sealing_job(Some(condition)).replace("private-token-a", id);
+        assert!(violations(&workflow)?.is_empty(), "{id}");
+    }
+    Ok(())
+}
+
+#[test]
+fn signing_key_references_through_brackets_and_json_need_the_token_gate() -> TestResult {
+    for reference in [
+        "${{ secrets['sources_signing_key'] }}",
+        "${{ secrets[\"sources_signing_key\"] }}",
+        "${{ SeCreTs.SOURCES_SIGNING_KEY }}",
+        "${{ toJSON(secrets) }}",
+    ] {
+        let mut workflow: Value = serde_json::from_str(&sealing_job(None))?;
+        workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] = reference.into();
+        assert_eq!(
+            violations(&workflow.to_string())?,
+            vec!["j: \"seal\" carries a token".to_owned()],
+            "{reference}"
+        );
+    }
+    let mut no_key: Value = serde_json::from_str(&sealing_job(None))?;
+    no_key["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] = "".into();
+    assert_eq!(violations(&no_key.to_string())?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn a_signing_key_in_the_workflow_environment_requires_a_token_gate() -> TestResult {
+    let mut workflow: Value = serde_json::from_str(&sealing_job(None))?;
+    workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] = "".into();
+    assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
+    workflow["env"] =
+        serde_json::json!({"VELNOR_SOURCES_SIGNING_KEY": "${{ secrets.sources_signing_key }}"});
+    assert_eq!(
+        violations(&workflow.to_string())?,
+        vec![
+            "j: \"fetch\" carries a token".to_owned(),
+            "j: \"seal\" carries a token".to_owned(),
+        ]
+    );
     Ok(())
 }

@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use crate::golden::samples;
 use crate::job_trust_boundary_exception_guards::{
-    build_assets_guard, image_publish_guard, qualification_guard,
+    build_assets_guard, image_publish_guard, qualification_guard, ruleset_operation_guard,
+    tools_operation_guard,
 };
 use crate::job_trust_boundary_helpers::{
     PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation, text,
@@ -198,14 +199,6 @@ const EXCEPTIONS: &[Exception] = &[
         "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
     ),
     entry!(
-        "declared-workflows/release-checks.yml",
-        "assets",
-        "reusable workflow",
-        BuildAssets,
-        "provenance",
-        "Accepted reusable workflow: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
-    ),
-    entry!(
         "qualification/tag-ruleset-drift.yml",
         "tag-ruleset-drift",
         "Check tag immutability rulesets",
@@ -263,10 +256,11 @@ const EXCEPTIONS: &[Exception] = &[
     ),
 ];
 
-fn entries() -> impl Iterator<Item = &'static Exception> {
+pub(crate) fn entries() -> impl Iterator<Item = &'static Exception> {
     EXCEPTIONS
         .iter()
         .chain(crate::job_trust_boundary_image_exceptions::IMAGE_EXCEPTIONS)
+        .chain(crate::job_trust_boundary_assets_exceptions::ASSETS_EXCEPTIONS)
 }
 
 fn violation(entry: &Exception, check: Check) -> Option<String> {
@@ -302,7 +296,7 @@ fn token_reference(value: &Value) -> bool {
 
 fn ruleset_guard(workflow: &Value, job: &Value, entry: &Exception) -> bool {
     let expected = format!("\x24{{{{ {DEFAULT_REF} }}}}");
-    if job["if"] != expected || !job["secrets"].is_null() || holds_provenance_write(job) {
+    if job["if"] != expected || !job["secrets"].is_null() || holds_provenance_write(job, workflow) {
         return false;
     }
     let inherited = format!("{}{}", text(&workflow["env"]), text(&job["env"]));
@@ -330,21 +324,24 @@ fn ruleset_guard(workflow: &Value, job: &Value, entry: &Exception) -> bool {
                 || needs_a_clean_job(step, &inherited, inherited_secret) == Some("carries a token")
         })
         .collect();
-    holders.len() == 1 && holders[0]["name"] == entry.step
+    holders.len() == 1
+        && holders[0]["name"] == entry.step
+        && ruleset_operation_guard(holders[0], job, workflow)
 }
 
 fn tools_guard(step: &Value) -> bool {
     let prefix = "\x24{{ (!cancelled() && (steps.toolslocalsave.outcome == 'failure' || steps.save_tools.outcome == 'success' || steps.save_tools.outcome == 'failure')) && (";
     let events = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
     let condition = format!("{prefix}{DEFAULT_REF} && {events}");
-    step["if"] == format!("{condition}) }}}}")
-        || step["if"]
-            == format!(
-                "{condition} && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}}}"
-            )
+    tools_operation_guard(step)
+        && (step["if"] == format!("{condition}) }}}}")
+            || step["if"]
+                == format!(
+                    "{condition} && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}}}"
+                ))
 }
 
-fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bool {
+pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bool {
     let job = &workflow["jobs"][entry.job];
     if matches!(entry.guard, Guard::BuildAssets) {
         return build_assets_guard(job, workflows);
@@ -357,6 +354,11 @@ fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bo
         .filter(|step| step["name"] == entry.step)
         .collect();
     if matching.len() != 1 {
+        return false;
+    }
+    if matches!(entry.guard, Guard::Ruleset | Guard::ToolsSave)
+        && crate::job_trust_boundary_context::unsafe_execution_context(matching[0], job, workflow)
+    {
         return false;
     }
     match entry.guard {

@@ -9,10 +9,10 @@ use crate::facts::TestResult;
 use crate::golden::samples;
 use crate::job_trust_boundary::{secret_job_violations, violations};
 
-const REFUSAL: &str = "velnor-ci release check-config release-plz.toml --repo=\"$REPOSITORY\"";
+const REFUSAL: &str = "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
 const TOKEN: &str = "${{ steps.app.outputs.token }}";
 const TAG_SPELLINGS: [&str; 6] = [
-    "\"$RUNNER_TEMP/release-plz\" release --config release-plz.toml",
+    "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml",
     "RUST_LOG=debug \"$RUNNER_TEMP/release-plz\" release --config release-plz.toml",
     "env RUST_LOG=debug release-plz release --config release-plz.toml",
     "timeout 60 release-plz release --config release-plz.toml",
@@ -59,10 +59,12 @@ fn a_config_refusal_after_release_plz_does_not_guard_it() -> TestResult {
 }
 
 #[test]
-fn release_plz_after_the_config_refusal_is_not_repository_code_in_any_spelling() -> TestResult {
-    for run in TAG_SPELLINGS {
+fn only_the_generated_release_plz_command_is_guarded_by_the_refusal() -> TestResult {
+    let workflow = job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]);
+    assert_eq!(violations(&workflow)?, Vec::<String>::new());
+    for run in &TAG_SPELLINGS[1..] {
         let workflow = job(&[("refuse", REFUSAL), ("tag", run)]);
-        assert_eq!(violations(&workflow)?, Vec::<String>::new(), "{run}");
+        assert_eq!(violations(&workflow)?, flagged(), "{run}");
     }
     Ok(())
 }
@@ -119,11 +121,10 @@ fn release_plz_in_another_directory_is_not_guarded_by_a_refusal_of_the_root_conf
 }
 
 #[test]
-fn a_config_refusal_listing_several_files_guards_each_config_it_lists() -> TestResult {
+fn an_unrecognized_config_refusal_cannot_make_a_token_job_safe() -> TestResult {
     let refusal = "velnor-ci release check-config release-plz.toml tools/release-plz.toml --repo=\"$REPOSITORY\"";
-    let run = "release-plz release --config tools/release-plz.toml";
-    let workflow = job(&[("refuse", refusal), ("tag", run)]);
-    assert_eq!(violations(&workflow)?, Vec::<String>::new());
+    let workflow = job(&[("refuse", refusal), ("tag", TAG_SPELLINGS[0])]);
+    assert_eq!(violations(&workflow)?, flagged());
     Ok(())
 }
 
@@ -154,19 +155,23 @@ fn an_opaque_command_in_a_token_job_counts_as_release_plz() -> TestResult {
 }
 
 #[test]
-fn unpacking_the_release_plz_archive_is_not_a_release_plz_run() -> TestResult {
-    for unpack in [
-        "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz",
-        "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
-    ] {
-        assert_eq!(
-            violations(&job(&[
-                ("unpack", unpack),
-                ("tag", ". \"$VELNOR_EXEC\" plan")
-            ]))?,
-            Vec::<String>::new()
-        );
-    }
+fn only_the_generated_release_plz_archive_unpack_is_safe() -> TestResult {
+    let generated = "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz";
+    let changed = "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz";
+    assert_eq!(
+        violations(&job(&[
+            ("unpack", generated),
+            ("tag", ". \"$VELNOR_EXEC\" plan")
+        ]))?,
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        violations(&job(&[
+            ("unpack", changed),
+            ("tag", ". \"$VELNOR_EXEC\" plan")
+        ]))?,
+        flagged()
+    );
     Ok(())
 }
 

@@ -24,10 +24,13 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
             || value_references_secret(&job["secrets"])
             || (calls_repository_workflow(job) && value_references_secret(&job["with"]))
             || job["secrets"] == "inherit";
-        let provenance = holds_provenance_write(job);
+        let provenance = holds_provenance_write(job, &parsed);
         let mut executed = calls_repository_workflow(job);
         if provenance && executed {
             found.push(format!("{id}: reusable workflow {PROVENANCE_VIOLATION}"));
+        }
+        if executed && reusable_workflow_has_credentials(job) {
+            found.push(format!("{id}: reusable workflow carries a token"));
         }
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if (executed || runs_code)
@@ -51,7 +54,7 @@ pub(crate) fn secret_job_violations(
     let mut found = Vec::new();
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
         let references_secret = value_references_secret(&parsed["env"])
-            || field_references_secret(job)
+            || value_references_secret(job)
             || value_references_secret(&job["secrets"])
             || job["secrets"] == "inherit";
         if !references_secret {
@@ -73,6 +76,40 @@ pub(crate) fn secret_job_violations(
         }
     }
     Ok(found)
+}
+
+fn reusable_workflow_has_credentials(job: &Value) -> bool {
+    let secrets = &job["secrets"];
+    if !secrets.is_null()
+        && secrets.as_str().is_none_or(|value| !value.is_empty())
+        && secrets.as_object().is_none_or(|fields| !fields.is_empty())
+    {
+        return true;
+    }
+    job["with"].as_object().is_some_and(|inputs| {
+        inputs.iter().any(|(name, value)| {
+            let text = value.to_string().to_ascii_lowercase();
+            let name = name.to_ascii_lowercase();
+            (["token", "secret", "password", "api_key", "api-key"]
+                .iter()
+                .any(|part| name.contains(part))
+                && !value.is_null()
+                && value != "")
+                || text.contains("${{")
+                || value_references_secret(value)
+        })
+    })
+}
+
+pub(crate) fn exception_differences<'a>(
+    found: &'a BTreeSet<String>,
+    listed: &'a BTreeSet<String>,
+    allowed: &'a BTreeSet<String>,
+) -> (Vec<&'a String>, Vec<&'a String>) {
+    (
+        found.difference(allowed).collect(),
+        listed.difference(found).collect(),
+    )
 }
 
 #[test]
@@ -101,8 +138,7 @@ fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestRes
         }
     }
     let (listed, allowed) = listed_and_allowed(Check::Ordered)?;
-    let unlisted: Vec<_> = found.difference(&allowed).collect();
-    let stale: Vec<_> = listed.difference(&found).collect();
+    let (unlisted, stale) = exception_differences(&found, &listed, &allowed);
     assert!(
         unlisted.is_empty() && stale.is_empty(),
         "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
@@ -154,8 +190,7 @@ fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
         .collect();
     listed.extend(legacy.iter().cloned());
     allowed.extend(legacy);
-    let unlisted: Vec<_> = found.difference(&allowed).collect();
-    let stale: Vec<_> = listed.difference(&found).collect();
+    let (unlisted, stale) = exception_differences(&found, &listed, &allowed);
     assert!(
         unlisted.is_empty() && stale.is_empty(),
         "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
@@ -284,5 +319,51 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
         violations(&injected)?,
         vec![format!("sums-app: \"Build\" {PROVENANCE_VIOLATION}")]
     );
+    Ok(())
+}
+
+#[test]
+fn registry_credentials_anywhere_in_the_job_make_repository_code_a_violation() -> TestResult {
+    for field in [
+        "container:\n      image: example\n      credentials:\n        password: ${{ secrets.REGISTRY }}",
+        "services:\n      db:\n        image: example\n        credentials:\n          password: ${{ secrets.REGISTRY }}",
+    ] {
+        let workflow = format!(
+            "jobs:\n  j:\n    {field}\n    steps:\n      - name: build\n        run: cargo build\n"
+        );
+        assert_eq!(
+            secret_job_violations(&workflow)?,
+            vec![secret_violation("j", "build")],
+            "{field}"
+        );
+    }
+    let harmless = "jobs:\n  j:\n    container:\n      image: example\n      credentials:\n        password: public\n    steps:\n      - name: build\n        run: cargo build\n";
+    assert_eq!(secret_job_violations(harmless)?, Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn reusable_workflow_calls_with_explicit_credentials_are_token_holders() -> TestResult {
+    for field in [
+        "with:\n      token: ${{ github.token }}",
+        "with:\n      token: ${{ github['token'] }}",
+        "with:\n      token: literal-token",
+        "with:\n      input: ${{ toJSON(github) }}",
+        "with:\n      input: ${{ steps.login.outputs['password'] }}",
+        "secrets:\n      api_key: ${{ secrets.API_KEY }}",
+        "secrets:\n      api_key: literal-secret",
+        "secrets: inherit",
+    ] {
+        let workflow = format!(
+            "jobs:\n  j:\n    uses: org/repo/.github/workflows/build.yml@main\n    {field}\n"
+        );
+        assert_eq!(
+            violations(&workflow)?,
+            vec!["j: reusable workflow carries a token".to_owned()],
+            "{field}"
+        );
+    }
+    let harmless = "jobs:\n  j:\n    uses: org/repo/.github/workflows/build.yml@main\n    with:\n      target: debug\n";
+    assert_eq!(violations(harmless)?, Vec::<String>::new());
     Ok(())
 }

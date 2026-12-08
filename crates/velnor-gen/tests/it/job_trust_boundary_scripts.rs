@@ -4,16 +4,17 @@
 use serde_json::Value;
 use velnor_workflows::{Invoked, invoked};
 
-use crate::job_trust_boundary_helpers::{helper_arguments_are_safe, single_shell_invocation};
-use crate::job_trust_boundary_invocations::SAFE_HELPER_INVOCATIONS;
+use crate::job_trust_boundary_exact_invocations::EXACT_HELPER_INVOCATIONS;
+use crate::job_trust_boundary_exact_scripts::{EXACT_DYNAMIC_SCRIPTS, EXACT_HELPER_DIGESTS};
+use crate::job_trust_boundary_helpers::single_shell_invocation;
 
 pub(crate) const INSTALL_TOOLS: &str = "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\"";
 
 pub(crate) const INSTALL_LAUNCHER: &str = "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"";
+const LAUNCHER: &str = "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"";
 
 const INSTALL_TOOLS_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"";
 const INSTALL_LAUNCHER_RUN: &str = "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"";
-const SOURCED_HELPER: &str = ". \"$VELNOR_EXEC\" ";
 const SAFE_RELEASE_PLZ_SCRIPTS: &[&str] = &[
     r#""$RUNNER_TEMP/release-plz" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"#,
     r#""$RUNNER_TEMP/release-plz" release --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > "$RUNNER_TEMP/release-0.json""#,
@@ -43,7 +44,6 @@ const RELEASE_ATTESTATION_PATHS: &[&str] = &[
 ];
 const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
     "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
-    "rustup toolchain install stable --profile minimal --no-self-update",
     "rustup toolchain install 1.100.0 --profile minimal --no-self-update",
     "git switch --force-create \"$BRANCH\"",
     r#"gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH" --jq '"newest=\(.object.sha == env.COMMIT)"' >> "$GITHUB_OUTPUT""#,
@@ -53,8 +53,6 @@ const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\"",
     "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\"",
     "printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' \"$CACHE_KEY\" \"${NODE_HIT:+$CACHE_KEY}$MATCHED\" \"$EXACT\" >> \"$GITHUB_OUTPUT\"",
-    "printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"$FOLDER/mise.toml\"",
-    "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"$FOLDER/mise.lock\"",
     "echo \"MBX_SHARE_OUT_DIR=0\" >> \"$GITHUB_ENV\"",
     "rustup component add clippy rustfmt",
     "rustup target add x86_64-unknown-linux-gnu",
@@ -67,7 +65,6 @@ const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\"",
     "echo \"::notice title=Image::the main tag was not moved by this commit because the tip has no image to point it at\"",
     "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\"",
-    "printf '%s@%s source=%s compile-checkout=%s tree=%s image-run=%s artifact=%s\\n' \"$IMAGE\" \"$DIGEST\" \"$SOURCE\" \"$CHECKOUT\" \"$TREE\" \"$RUN\" \"$ARTIFACT\" >> \"$GITHUB_STEP_SUMMARY\"",
     "echo \"$COMMIT\" > COMMIT",
     "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
     "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\"",
@@ -82,7 +79,6 @@ const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "exit 1",
 ];
 const RELEASE_PLZ_ARCHIVES: &[&str] = &[
-    "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz",
     "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
 ];
 
@@ -90,45 +86,15 @@ pub(crate) fn safe_generated_invocation(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     if (run == INSTALL_TOOLS_RUN && step["env"]["VELNOR_HELPER_INSTALL_TOOLS"] == INSTALL_TOOLS)
         || (run == INSTALL_LAUNCHER_RUN
-            && step["env"]["VELNOR_HELPER_INSTALL_LAUNCHER"] == INSTALL_LAUNCHER)
+            && step["env"]["VELNOR_HELPER_INSTALL_LAUNCHER"] == INSTALL_LAUNCHER
+            && step["env"]["VELNOR_HELPER_LAUNCHER"] == LAUNCHER
+            && step["env"]["VELNOR_HELPER_SHA256"]
+                .as_str()
+                .is_some_and(|digest| EXACT_HELPER_DIGESTS.contains(&digest)))
     {
         return true;
     }
-    if !single_shell_invocation(run) {
-        return false;
-    }
-    let sourced = run.strip_prefix(SOURCED_HELPER);
-    let invocation = sourced.unwrap_or(run);
-    let known_command = SAFE_HELPER_INVOCATIONS.iter().any(|(command, _, _)| {
-        let command = command.strip_prefix(". $VELNOR_EXEC ").unwrap_or(command);
-        invocation == command
-            || invocation
-                .strip_prefix(command)
-                .is_some_and(|rest| rest.starts_with(' '))
-    });
-    if !known_command {
-        return false;
-    }
-    let calls = invoked(invocation);
-    let [Invoked::Command(arguments)] = calls.as_slice() else {
-        return false;
-    };
-    let mut words = arguments.clone();
-    if sourced.is_some() {
-        words.insert(0, "$VELNOR_EXEC".to_owned());
-        words.insert(0, ".".to_owned());
-    }
-    SAFE_HELPER_INVOCATIONS
-        .iter()
-        .any(|(command, options, positional)| {
-            let command: Vec<&str> = command.split_whitespace().collect();
-            words.len() >= command.len()
-                && command
-                    .iter()
-                    .zip(&words)
-                    .all(|(expected, actual)| *expected == actual)
-                && helper_arguments_are_safe(&words[command.len()..], options, *positional)
-        })
+    EXACT_HELPER_INVOCATIONS.contains(&run)
 }
 
 pub(crate) fn safe_release_plz_archive(run: &str) -> bool {
@@ -140,20 +106,21 @@ pub(crate) fn safe_release_helper_script(run: &str) -> bool {
         || safe_release_plz_script(run)
         || safe_release_attestation_verification(run)
         || safe_release_plz_download(run)
-        || safe_release_plz_digest_write(run)
+        || (EXACT_DYNAMIC_SCRIPTS.contains(&run) && safe_release_plz_digest_write(run))
 }
 
 pub(crate) fn safe_renderer_script(run: &str) -> bool {
     SAFE_RENDERER_SCRIPTS.contains(&run)
-        || safe_release_context_mbx_store(run)
-        || safe_release_version_record(run)
-        || safe_image_version_record(run)
-        || safe_image_withheld_notice(run)
-        || safe_image_withheld_summary(run)
         || safe_run_label_removal(run)
-        || safe_image_version_check(run)
-        || safe_release_binary_directory_setup(run)
-        || safe_release_binary_unpack(run)
+        || (EXACT_DYNAMIC_SCRIPTS.contains(&run)
+            && (safe_release_context_mbx_store(run)
+                || safe_release_version_record(run)
+                || safe_image_version_record(run)
+                || safe_image_withheld_notice(run)
+                || safe_image_withheld_summary(run)
+                || safe_image_version_check(run)
+                || safe_release_binary_directory_setup(run)
+                || safe_release_binary_unpack(run)))
 }
 
 fn safe_release_context_mbx_store(run: &str) -> bool {
@@ -297,7 +264,9 @@ fn safe_release_binary_unpack(run: &str) -> bool {
         && archive == unpacked
         && safe_release_asset_name(archive)
         && !members.is_empty()
-        && members.iter().all(|member| safe_release_asset_name(member))
+        && members
+            .iter()
+            .all(|member| !member.starts_with('-') && safe_release_asset_name(member))
 }
 
 fn safe_release_asset_name(name: &str) -> bool {
@@ -348,6 +317,9 @@ pub(crate) fn safe_echo(run: &str) -> bool {
 }
 
 pub(crate) fn safe_checksum_generation(run: &str) -> bool {
+    if !EXACT_DYNAMIC_SCRIPTS.contains(&run) {
+        return false;
+    }
     let Some((command, output)) = run.split_once(" >> ").or_else(|| run.split_once(" > ")) else {
         return false;
     };

@@ -58,7 +58,7 @@ fn helper_allowlist_accepts_only_enumerated_single_helper_invocations() -> TestR
     for run in [
         ". \"$VELNOR_EXEC\" plan --full",
         ". \"$VELNOR_EXEC\" inputs save --target-dir target",
-        "velnor-ci release check-config release-plz.toml",
+        "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests",
     ] {
         let guarded = workflow_with_steps(vec![
             json!({"name": "helper", "run": run}),
@@ -210,7 +210,7 @@ fn release_plz_preparation_scripts_are_safe_only_at_the_renderer_shape() -> Test
 
 #[test]
 fn restore_all_helper_accepts_only_the_renderer_root_target_pairs() -> TestResult {
-    let allowed = ". \"$VELNOR_EXEC\" inputs restore-all --root-target \"${GITHUB_WORKSPACE}\"/. \"${GITHUB_WORKSPACE}\"/target --root-target \"${GITHUB_WORKSPACE}\"/lab \"${GITHUB_WORKSPACE}\"/target/lab --scope-cache \"${RUNNER_TEMP}/scope.json\"";
+    let allowed = ". \"$VELNOR_EXEC\" inputs restore-all --root-target \"${GITHUB_WORKSPACE}\"/. \"${GITHUB_WORKSPACE}\"/target --scope-cache \"${RUNNER_TEMP}/velnor-input-scopes-${GITHUB_JOB}.json\"";
     let safe = workflow_with_steps(vec![
         json!({"name": "helper", "run": allowed}),
         json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
