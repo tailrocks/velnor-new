@@ -333,6 +333,13 @@ describe("the evidence files a PASS requires", () => {
   test("a credential anywhere in the raw evidence is rejected", () => {
     expectRejected(verify(passing(), (texts) => void (texts["lab-before.json"] = `{"status":"pass","observed":{"token":"ghp_${"a".repeat(30)}"}}`)), "lab-before.json contains a credential");
   });
+
+  test("a credential pasted as an IDs line is rejected without echoing it", () => {
+    const token = `ghp_${"a".repeat(36)}`;
+    const outcome = verify(passing(), (texts) => void (texts["ids.env"] = `${token}\n`));
+    expectRejected(outcome, "ids.env contains a credential");
+    expect(problemsOf(outcome).join("\n")).not.toContain(token);
+  });
 });
 
 describe("missing or contradictory measurement evidence", () => {
@@ -458,6 +465,18 @@ describe("a mid-trial FAIL", () => {
     const dispatches = obj(extra.files["dispatch.json"]!.observed).dispatches as Json[];
     dispatches.push((obj(passing().files["dispatch.json"]!.observed).dispatches as Json[])[8]!);
     expectRejected(verify(extra), "dispatch.json does not list exactly the dispatch prefix through measurement 5");
+  });
+
+  test("rejects a strict-b opening attempted after strict-a opening fails", () => {
+    const fixture = failingAtFirstDispatch();
+    const dispatches = (obj(passing().files["dispatch.json"]!.observed).dispatches as Json[]).slice(0, 6).map(obj);
+    Object.assign(dispatches[4]!, { accepted: false, http_status: 422, run: null, wait: null, log_wait: null, record: null });
+    Object.assign(dispatches[5]!, { accepted: true });
+    const observed = obj(fixture.files["dispatch.json"]!.observed);
+    observed.dispatches = dispatches as Json[];
+    observed.predicates = { measurement_complete: { value: false, rule: "every planned step ran", inputs: ["strict-a-open failed"], evaluated_at: "2026-12-08T00:00:00Z" } };
+    fixture.files["dispatch.json"] = { status: "fail", reason: "strict-a-open was rejected", observed };
+    expectRejected(verify(fixture), "dispatch.json does not list exactly the dispatch prefix");
   });
 
   test("accepts the six dispatches reached when the strict both-clean wait expires", () => {

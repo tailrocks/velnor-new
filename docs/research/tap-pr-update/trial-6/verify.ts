@@ -76,7 +76,7 @@ function parseIds(text: string, problems: string[]): Record<string, string> {
     const value = match?.[2] ?? "";
     const isSha40 = key === "SETUP_SHA" || key === "NEG_HEAD" || /_(HEAD|HEAD_NEW|MERGE)$/.test(key);
     const valid = match !== null && ID_KEYS.includes(key) && !Object.hasOwn(ids, key) && (isSha40 ? /^[0-9a-f]{40}$/.test(value) : /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value)));
-    if (!valid) problems.push(`ids.env has an invalid line: ${line.slice(0, 40)}`);
+    if (!valid) problems.push(containsSecret(line) ? "ids.env has an invalid line containing a credential" : `ids.env has an invalid line: ${line.slice(0, 40)}`);
     else ids[key] = value;
   }
   return ids;
