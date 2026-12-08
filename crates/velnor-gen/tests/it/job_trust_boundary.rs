@@ -20,6 +20,7 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         let inherited_secret = workflow_has_secret
             || value_references_secret(&job["env"])
             || value_references_secret(&job["if"])
+            || value_references_secret(&job["secrets"])
             || (calls_repository_workflow(job) && value_references_secret(&job["with"]))
             || job["secrets"] == "inherit";
         let provenance = holds_provenance_write(job);
@@ -50,6 +51,7 @@ pub(crate) fn secret_job_violations(
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
         let references_secret = value_references_secret(&parsed["env"])
             || field_references_secret(job)
+            || value_references_secret(&job["secrets"])
             || job["secrets"] == "inherit";
         if !references_secret {
             continue;
@@ -62,7 +64,10 @@ pub(crate) fn secret_job_violations(
         }
         for (step, runs_code) in steps_with_code(job, &parsed) {
             if runs_code {
-                found.push(secret_violation(id, step["name"].as_str().unwrap_or_default()));
+                found.push(secret_violation(
+                    id,
+                    step["name"].as_str().unwrap_or_default(),
+                ));
             }
         }
     }
@@ -105,13 +110,21 @@ const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 6] = [
 fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
     let mut found = BTreeSet::new();
     for dir in sample_dirs(&samples())? {
-        let sample = dir.file_name().ok_or("sample")?.to_string_lossy().into_owned();
+        let sample = dir
+            .file_name()
+            .ok_or("sample")?
+            .to_string_lossy()
+            .into_owned();
         let Ok(entries) = fs::read_dir(dir.join("expected/.github/workflows")) else {
             continue;
         };
         for entry in entries {
             let path = entry?.path();
-            let file = path.file_name().ok_or("workflow")?.to_string_lossy().into_owned();
+            let file = path
+                .file_name()
+                .ok_or("workflow")?
+                .to_string_lossy()
+                .into_owned();
             for violation in secret_job_violations(&fs::read_to_string(&path)?)? {
                 found.insert(format!("{sample}/{file}: {violation}"));
             }
@@ -253,4 +266,3 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
     );
     Ok(())
 }
-

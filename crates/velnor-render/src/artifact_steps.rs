@@ -73,6 +73,59 @@ pub(crate) fn download_step(name: &str, into: Option<&RepoPath>) -> RenderedStep
     }
 }
 
+pub(crate) fn upload_lint_reads(name: &str, file: &RepoPath) -> RenderedStep {
+    RenderedStep {
+        id: Some("lint_reads_upload".to_owned()),
+        name: "Upload lint-job reads".to_owned(),
+        uses: Some(UPLOAD_ARTIFACT.to_owned()),
+        with: vec![
+            ("name".to_owned(), Value::Expr(name.to_owned())),
+            ("path".to_owned(), Value::Text(file.to_string())),
+            (
+                "if-no-files-found".to_owned(),
+                Value::Text("error".to_owned()),
+            ),
+            ("retention-days".to_owned(), Value::Int(1)),
+            ("overwrite".to_owned(), Value::Bool(true)),
+        ],
+        ..RenderedStep::default()
+    }
+}
+
+pub(crate) fn download_lint_reads(
+    lint_job: &velnor_model::JobId,
+    directory: &RepoPath,
+) -> RenderedStep {
+    RenderedStep {
+        name: "Download lint-job reads".to_owned(),
+        uses: Some(DOWNLOAD_ARTIFACT.to_owned()),
+        with: vec![
+            (
+                "artifact-ids".to_owned(),
+                Value::Expr(format!(
+                    "${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}"
+                )),
+            ),
+            ("path".to_owned(), Value::Text(directory.to_string())),
+        ],
+        ..RenderedStep::default()
+    }
+}
+
+pub(crate) fn require_lint_reads(lint_job: &velnor_model::JobId) -> RenderedStep {
+    RenderedStep {
+        name: "Require lint-job reads artifact id".to_owned(),
+        env: vec![(
+            "VELNOR_EVIDENCE_ARTIFACT_ID".to_owned(),
+            Value::Expr(format!(
+                "${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}"
+            )),
+        )],
+        run: Some("velnor-ci validate-artifact-id".to_owned()),
+        ..RenderedStep::default()
+    }
+}
+
 pub(crate) fn group_artifact(upload: &GroupUpload) -> RenderedStep {
     RenderedStep {
         name: format!("Upload {}", upload.name),

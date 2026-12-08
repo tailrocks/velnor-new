@@ -4,9 +4,8 @@
 use serde_json::Value;
 use velnor_workflows::{Invoked, invoked};
 
-use crate::job_trust_boundary_helpers::{
-    SAFE_HELPER_INVOCATIONS, helper_arguments_are_safe, single_shell_invocation,
-};
+use crate::job_trust_boundary_helpers::{helper_arguments_are_safe, single_shell_invocation};
+use crate::job_trust_boundary_invocations::SAFE_HELPER_INVOCATIONS;
 
 pub(crate) const INSTALL_TOOLS: &str = "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\"";
 
@@ -45,6 +44,7 @@ const RELEASE_ATTESTATION_PATHS: &[&str] = &[
 const SAFE_RELEASE_HELPER_SCRIPTS: &[&str] = &[
     "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\"",
     "rustup toolchain install stable --profile minimal --no-self-update",
+    "rustup toolchain install 1.100.0 --profile minimal --no-self-update",
     "git switch --force-create \"$BRANCH\"",
     r#"gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH" --jq '"newest=\(.object.sha == env.COMMIT)"' >> "$GITHUB_OUTPUT""#,
     r#"gh api "repos/$REPOSITORY/compare/$DEFAULT_BRANCH...$COMMIT" --jq '.status == "behind" or .status == "identical" or error("the tagged commit is not on the default branch")'"#,
@@ -71,6 +71,12 @@ const SAFE_RENDERER_SCRIPTS: &[&str] = &[
     "echo \"$COMMIT\" > COMMIT",
     "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"",
     "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\"",
+    "test -n \"$G3_CANARY\"",
+    "sleep 180",
+    "chmod 0755 dist/plain-svc",
+    "chmod 0755 dist/cluster-svc",
+    "chmod 0755 dist/legacy-server dist/legacy-migration",
+    "chmod 0755 dist-ops/legacy-server dist-ops/legacy-migration",
     "false",
     "true",
     "exit 1",
@@ -94,9 +100,7 @@ pub(crate) fn safe_generated_invocation(step: &Value) -> bool {
     let sourced = run.strip_prefix(SOURCED_HELPER);
     let invocation = sourced.unwrap_or(run);
     let known_command = SAFE_HELPER_INVOCATIONS.iter().any(|(command, _, _)| {
-        let command = command
-            .strip_prefix(". $VELNOR_EXEC ")
-            .unwrap_or(command);
+        let command = command.strip_prefix(". $VELNOR_EXEC ").unwrap_or(command);
         invocation == command
             || invocation
                 .strip_prefix(command)
@@ -114,12 +118,17 @@ pub(crate) fn safe_generated_invocation(step: &Value) -> bool {
         words.insert(0, "$VELNOR_EXEC".to_owned());
         words.insert(0, ".".to_owned());
     }
-    SAFE_HELPER_INVOCATIONS.iter().any(|(command, options, positional)| {
-        let command: Vec<&str> = command.split_whitespace().collect();
-        words.len() >= command.len()
-            && command.iter().zip(&words).all(|(expected, actual)| *expected == actual)
-            && helper_arguments_are_safe(&words[command.len()..], options, *positional)
-    })
+    SAFE_HELPER_INVOCATIONS
+        .iter()
+        .any(|(command, options, positional)| {
+            let command: Vec<&str> = command.split_whitespace().collect();
+            words.len() >= command.len()
+                && command
+                    .iter()
+                    .zip(&words)
+                    .all(|(expected, actual)| *expected == actual)
+                && helper_arguments_are_safe(&words[command.len()..], options, *positional)
+        })
 }
 
 pub(crate) fn safe_release_plz_archive(run: &str) -> bool {
@@ -142,7 +151,6 @@ pub(crate) fn safe_renderer_script(run: &str) -> bool {
         || safe_image_withheld_notice(run)
         || safe_image_withheld_summary(run)
         || safe_run_label_removal(run)
-        || safe_image_mode_restore(run)
         || safe_image_version_check(run)
         || safe_release_binary_directory_setup(run)
         || safe_release_binary_unpack(run)
@@ -182,7 +190,11 @@ fn safe_image_version_record(run: &str) -> bool {
 fn safe_image_withheld_notice(run: &str) -> bool {
     let Some(branch) = run
         .strip_prefix("echo \"::notice title=Image::the ")
-        .and_then(|run| run.strip_suffix(" tag was not moved by this commit because the tip has no image to point it at\""))
+        .and_then(|run| {
+            run.strip_suffix(
+                " tag was not moved by this commit because the tip has no image to point it at\"",
+            )
+        })
     else {
         return false;
     };
@@ -193,7 +205,8 @@ fn safe_image_withheld_summary(run: &str) -> bool {
     let Some(summary) = run.strip_prefix("echo \"The ") else {
         return false;
     };
-    let Some((branch, _)) = summary.split_once(" tag was not moved by this run: the tip of ") else {
+    let Some((branch, _)) = summary.split_once(" tag was not moved by this run: the tip of ")
+    else {
         return false;
     };
     let expected = format!(
@@ -231,20 +244,6 @@ fn single_command(run: &str) -> Option<Vec<String>> {
     }
 }
 
-fn safe_image_mode_restore(run: &str) -> bool {
-    let Some(arguments) = single_command(run) else {
-        return false;
-    };
-    arguments.len() > 2
-        && arguments[0] == "chmod"
-        && arguments[1] == "0755"
-        && arguments[2..].iter().all(|path| {
-            path.strip_prefix("dist/").is_some_and(|name| {
-                safe_release_asset_name(name)
-            })
-        })
-}
-
 fn safe_image_version_check(run: &str) -> bool {
     let Some(package) = run
         .strip_prefix("[[ \"$REF_NAME\" =~ ^")
@@ -266,7 +265,8 @@ fn safe_release_binary_directory_setup(run: &str) -> bool {
         && arguments[0] == "mkdir"
         && arguments[1] == "-p"
         && arguments[2..].iter().all(|path| {
-            path.strip_prefix("binary/").is_some_and(safe_release_asset_name)
+            path.strip_prefix("binary/")
+                .is_some_and(safe_release_asset_name)
         })
 }
 
@@ -274,7 +274,14 @@ fn safe_release_binary_unpack(run: &str) -> bool {
     let Some(arguments) = single_command(run) else {
         return false;
     };
-    let [tar, option, archive, directory_option, directory, members @ ..] = arguments.as_slice()
+    let [
+        tar,
+        option,
+        archive,
+        directory_option,
+        directory,
+        members @ ..,
+    ] = arguments.as_slice()
     else {
         return false;
     };
@@ -341,14 +348,15 @@ pub(crate) fn safe_echo(run: &str) -> bool {
 }
 
 pub(crate) fn safe_checksum_generation(run: &str) -> bool {
-    let Some((command, output)) = run
-        .split_once(" >> ")
-        .or_else(|| run.split_once(" > "))
-    else {
+    let Some((command, output)) = run.split_once(" >> ").or_else(|| run.split_once(" > ")) else {
         return false;
     };
-    if !["SHA256SUMS", "../dist/SHA256SUMS", "../dist/BINARY-SHA256SUMS"]
-        .contains(&output)
+    if ![
+        "SHA256SUMS",
+        "../dist/SHA256SUMS",
+        "../dist/BINARY-SHA256SUMS",
+    ]
+    .contains(&output)
         || !single_shell_invocation(command)
     {
         return false;
@@ -360,8 +368,8 @@ pub(crate) fn safe_checksum_generation(run: &str) -> bool {
     !arguments.is_empty()
         && arguments.iter().all(|argument| {
             !argument.starts_with('-')
-                && argument
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric() || "./_-".contains(character))
+                && argument.chars().all(|character| {
+                    character.is_ascii_alphanumeric() || "./_-".contains(character)
+                })
         })
 }

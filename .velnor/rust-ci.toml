@@ -6,7 +6,7 @@ required_check = "Required"
 mbx_shared_store = true
 docs = "always"
 workspace_features = ["local-mode", "test-support"]
-check_alone = "post_merge"
+check_alone = "always"
 pr_ci = "label"
 
 # Speed budget, provisional. Each limit is the median of the successful first

@@ -25,34 +25,3 @@ pub enum HandoffStep {
         assets: Vec<ReleaseAsset>,
     },
 }
-
-#[must_use]
-pub fn first_duplicate(names: impl IntoIterator<Item = String>) -> Option<String> {
-    let mut seen: Vec<String> = Vec::new();
-    for name in names {
-        let folded = name.to_lowercase();
-        if seen.contains(&folded) {
-            return Some(name);
-        }
-        seen.push(folded);
-    }
-    None
-}
-
-#[cfg(test)]
-mod tests {
-    use super::first_duplicate;
-
-    fn names(list: &[&str]) -> Vec<String> {
-        list.iter().map(|name| (*name).to_owned()).collect()
-    }
-
-    #[test]
-    fn two_jobs_whose_names_can_be_equal_are_found_without_regard_to_case() {
-        assert_eq!(
-            first_duplicate(names(&["Rust test", "Lint", "rust TEST"])),
-            Some("rust TEST".to_owned())
-        );
-        assert_eq!(first_duplicate(names(&["Rust test", "Lint"])), None);
-    }
-}

@@ -4,8 +4,8 @@
 use velnor_model::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
     HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
-    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts,
-    RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
+    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64,
+    RepoFacts, RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
@@ -106,6 +106,19 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
     let Some(sources) = facts.config.private_sources.as_ref() else {
         return Ok(());
     };
+    if sources.handoff().is_some() && !release.version().at_least(PRIVATE_HANDOFF_HELPER) {
+        return Err(GenerateError::PrivateHandoffHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    if sources.handoff().is_some() && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64) {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "rust-ci.toml",
+            },
+        ));
+    }
     if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {
         return Err(GenerateError::PrivateSources(
             PrivateSourcesRefusal::CratesMirror,

@@ -15,6 +15,7 @@ use crate::exec::env_files::reject_malformed;
 use crate::exec::private::write_replacing;
 use crate::exec::{
     DeclaredInputs, ExecError, InputValue, StepAdapter, StepContext, StepFuture, StepResult,
+    UnknownInputs,
 };
 use crate::expr::{ExprEnv, ExprError, ParseErrorKind, RootContext, evaluate_template};
 use crate::store::store_root;
@@ -328,8 +329,12 @@ impl StepAdapter for SetupVelnor {
             DeclaredInputs::Known(inputs) => {
                 self.accepted(reference, inputs).err().map(super::reason)
             }
-            DeclaredInputs::Unknown => Some(
+            DeclaredInputs::Unknown(UnknownInputs::Whole) => Some(
                 "setup-velnor cannot validate an expression-valued 'with:' in velnor-runner"
+                    .to_owned(),
+            ),
+            DeclaredInputs::Unknown(UnknownInputs::Name) => Some(
+                "setup-velnor cannot validate an expression-valued input name in 'with:' in velnor-runner"
                     .to_owned(),
             ),
         }

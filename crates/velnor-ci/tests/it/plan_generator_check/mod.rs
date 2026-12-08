@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::io::Repo;
@@ -12,6 +13,7 @@ use crate::plan_api::event;
 mod merges;
 mod oracle;
 mod prose;
+mod reads;
 mod registry;
 mod render;
 mod rustflags;
@@ -135,9 +137,25 @@ pub(super) fn revision(repo: &Repo, name: &str) -> String {
 }
 
 pub(super) fn plan(repo: &Repo) -> (Output, BTreeMap<String, String>) {
+    plan_with(repo, None)
+}
+
+pub(super) fn plan_with(
+    repo: &Repo,
+    path_prefix: Option<&Path>,
+) -> (Output, BTreeMap<String, String>) {
     let outputs = repo.root().join("github-output");
     fs::write(&outputs, "").unwrap_or_else(|e| unreachable!("{e}"));
-    let output = plan_command(repo)
+    let mut command = plan_command(repo);
+    if let Some(prefix) = path_prefix {
+        let inherited = std::env::var_os("PATH").unwrap_or_default();
+        let joined = std::env::join_paths(
+            std::iter::once(prefix.to_path_buf()).chain(std::env::split_paths(&inherited)),
+        )
+        .unwrap_or_else(|e| unreachable!("{e}"));
+        command.env("PATH", joined);
+    }
+    let output = command
         .args(["plan", "--explain"])
         .env("GITHUB_EVENT_NAME", "pull_request")
         .env("GITHUB_EVENT_PATH", event(repo, "main"))

@@ -1,16 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::error::Error;
 
 use serde_json::Value;
-use velnor_model::RELEASE_WORKFLOW_PATH;
+use velnor_gen::GenerateError;
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoView};
+use velnor_render::Rule;
 use velnor_rust::LOCK_PATH;
 
 use crate::facts::TestResult;
-use crate::release_family_fixture::{TOOLS_LIKE, generate};
-use crate::release_fixture::{APP, LOCK, TOOLS, release_view};
+use crate::release_family_fixture::{TOOLS_LIKE, family_view};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, TOOLS, release_view};
 use crate::release_unguarded::expected_release;
 
 const KEY: &str = "${{ secrets.RELEASE_APP_PRIVATE_KEY }}";
@@ -20,14 +22,23 @@ const EVERY_SITE: &str =
 
 type Mints = BTreeMap<String, (Value, Vec<Value>)>;
 
-fn workflows(helper: &str) -> Result<Vec<String>, Box<dyn Error>> {
-    let mut view = release_view(&[APP, TOOLS], Some(EVERY_SITE))?;
-    view.files
+fn views(helper: &str) -> Result<Vec<RepoView>, Box<dyn Error>> {
+    let mut every_site = release_view(&[APP, TOOLS], Some(EVERY_SITE))?;
+    every_site
+        .files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", helper).into_bytes());
-    let every_site = expected_release(&view)?
-        .remove(&RELEASE_WORKFLOW_PATH)
-        .ok_or("no release.yml")?;
-    Ok(vec![every_site, generate(helper, TOOLS_LIKE)?.0])
+    Ok(vec![every_site, family_view(helper, TOOLS_LIKE, false)?])
+}
+
+fn workflows(helper: &str) -> Result<Vec<String>, Box<dyn Error>> {
+    views(helper)?
+        .iter()
+        .map(|view| {
+            expected_release(view)?
+                .remove(&RELEASE_WORKFLOW_PATH)
+                .ok_or_else(|| "no release.yml".into())
+        })
+        .collect()
 }
 
 fn mints(helper: &str) -> Result<Mints, Box<dyn Error>> {
@@ -56,32 +67,30 @@ fn runs_release_plz(step: &Value) -> bool {
         .is_some_and(|run| run.starts_with("\"$RUNNER_TEMP/release-plz\" "))
 }
 
-fn helper_permissions(run: &str) -> BTreeSet<String> {
-    run.split_whitespace()
-        .filter_map(|word| word.strip_prefix("--permission="))
-        .map(str::to_owned)
-        .collect()
-}
-
-fn action_permissions(step: &Value) -> BTreeSet<String> {
-    step["with"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(input, access)| {
-            let scope = input.strip_prefix("permission-")?.replace('-', "_");
-            Some(format!("{scope}:{}", access.as_str()?))
-        })
-        .collect()
+#[test]
+fn a_release_below_helper_0_1_114_is_refused_because_the_release_app_key_would_reach_an_action()
+-> TestResult {
+    for view in views("0.1.113")? {
+        match expected_release(&view) {
+            Err(GenerateError::Rules(violations)) => assert!(
+                violations
+                    .iter()
+                    .any(|violation| matches!(&violation.rule, Rule::ReleaseAppKeyHelperTooOld(_))),
+                "{violations:?}"
+            ),
+            other => return Err(format!("helper 0.1.113 was not refused: {other:?}").into()),
+        }
+    }
+    assert!(views(APP_MINT_FLOOR)?.iter().all(|view| expected_release(view).is_ok()));
+    Ok(())
 }
 
 #[test]
 fn from_helper_0_1_114_the_release_app_key_reaches_only_a_helper_mint_that_every_job_revokes()
 -> TestResult {
-    let actions = mints("0.1.113")?;
-    let helpers = mints("0.1.114")?;
+    let helpers = mints(APP_MINT_FLOOR)?;
     assert_eq!(
-        actions.keys().collect::<Vec<_>>(),
+        helpers.keys().collect::<Vec<_>>(),
         [
             "0/finalize",
             "0/gate",
@@ -92,18 +101,7 @@ fn from_helper_0_1_114_the_release_app_key_reaches_only_a_helper_mint_that_every
             "1/tag"
         ]
     );
-    assert_eq!(
-        actions.keys().collect::<Vec<_>>(),
-        helpers.keys().collect::<Vec<_>>()
-    );
-    for (job, (action, _)) in &actions {
-        assert!(
-            action["uses"]
-                .as_str()
-                .is_some_and(|uses| uses.starts_with("actions/create-github-app-token@")),
-            "{job}: helper 0.1.113 no longer renders the action: {action}"
-        );
-        let (mint, steps) = &helpers[job];
+    for (job, (mint, steps)) in &helpers {
         assert!(
             mint["uses"].is_null() && mint["with"].is_null(),
             "{job}: {mint}"
@@ -114,14 +112,17 @@ fn from_helper_0_1_114_the_release_app_key_reaches_only_a_helper_mint_that_every
             "{job}: {run}"
         );
         assert!(!run.contains("secrets."), "{job}: {run}");
+        assert!(run.contains(" --permission="), "{job}: {run}");
         assert_eq!(mint["env"]["VELNOR_APP_PRIVATE_KEY"], KEY, "{job}");
         assert_eq!(
             mint["env"]["VELNOR_APP_CLIENT_ID"],
-            action["with"]["client-id"]
+            "${{ secrets.RELEASE_APP_ID }}"
         );
-        assert_eq!(mint["env"]["OWNER"], action["with"]["owner"]);
-        assert_eq!(mint["env"]["REPOSITORY"], action["with"]["repositories"]);
-        assert_eq!(helper_permissions(run), action_permissions(action), "{job}");
+        assert_eq!(mint["env"]["OWNER"], "${{ github.repository_owner }}");
+        assert_eq!(
+            mint["env"]["REPOSITORY"],
+            "${{ github.event.repository.name }}"
+        );
         let index = steps
             .iter()
             .position(|step| step == mint)
@@ -145,7 +146,7 @@ fn from_helper_0_1_114_the_release_app_key_reaches_only_a_helper_mint_that_every
         );
         assert_eq!(last["run"], "velnor-ci revoke-token", "{job}: {last}");
     }
-    for (index, text) in workflows("0.1.114")?.iter().enumerate() {
+    for (index, text) in workflows(APP_MINT_FLOOR)?.iter().enumerate() {
         assert!(
             !text.contains("create-github-app-token") && !text.contains("private-key"),
             "an action receives the release App key"

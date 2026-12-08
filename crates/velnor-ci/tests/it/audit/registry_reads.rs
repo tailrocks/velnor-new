@@ -10,6 +10,7 @@ fn with_cargo(repo: &Repo, cargo: &std::path::Path) -> std::process::Output {
         .current_dir(repo.root())
         .env("CARGO_HOME", format!("{SOMEWHERE}/cargo-home"))
         .env("CARGO", cargo)
+        .env_remove("CARGO_PKG_NAME")
         .args(["inputs", "audit", "--write"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"))

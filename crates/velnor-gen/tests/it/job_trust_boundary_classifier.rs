@@ -48,11 +48,7 @@ fn shell_executors_are_repository_code_and_only_report_a_boundary_violation_with
             json!({"name": "helper", "run": ". \"$VELNOR_EXEC\" plan"}),
             json!({"name": "publish", "env": {"GITHUB_TOKEN": TOKEN}}),
         ]);
-        assert_eq!(
-            violations(&safe)?,
-            Vec::<String>::new(),
-            "{name}"
-        );
+        assert_eq!(violations(&safe)?, Vec::<String>::new(), "{name}");
     }
     Ok(())
 }
@@ -103,8 +99,10 @@ fn helper_installer_evaluation_is_safe_only_for_the_exact_renderer_payload() -> 
         .filter(|step| {
             matches!(
                 step["run"].as_str(),
-                Some("eval \"$VELNOR_HELPER_INSTALL_TOOLS\"")
-                    | Some("eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"")
+                Some(
+                    "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+                        | "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+                )
             )
         })
         .cloned()
@@ -203,8 +201,7 @@ fn release_plz_preparation_scripts_are_safe_only_at_the_renderer_shape() -> Test
     let found = violations(&workflow.to_string())?;
     assert!(
         found.iter().any(|violation| {
-            violation
-                == "release-pr: \"Create the release App token\" carries a token"
+            violation == "release-pr: \"Create the release App token\" carries a token"
         }),
         "{found:?}"
     );
@@ -251,16 +248,24 @@ fn docker_builds_with_a_local_context_are_repository_code() -> TestResult {
         "with": {"context": "https://github.com/acme/project.git"},
         "env": {"GITHUB_TOKEN": TOKEN}
     });
-    assert_eq!(violations(&workflow(local))?, vec![EXPECTED_TOKEN.to_owned()]);
+    assert_eq!(
+        violations(&workflow(local))?,
+        vec![EXPECTED_TOKEN.to_owned()]
+    );
     assert_eq!(violations(&workflow(remote))?, Vec::<String>::new());
     Ok(())
 }
 
 #[test]
 fn local_actions_are_repository_code_but_external_actions_are_not() -> TestResult {
-    let local = json!({"name": "build", "uses": "./.github/actions/build", "env": {"GITHUB_TOKEN": TOKEN}});
-    let external = json!({"name": "build", "uses": "actions/setup-node@sha", "env": {"GITHUB_TOKEN": TOKEN}});
-    assert_eq!(violations(&workflow(local))?, vec![EXPECTED_TOKEN.to_owned()]);
+    let local =
+        json!({"name": "build", "uses": "./.github/actions/build", "env": {"GITHUB_TOKEN": TOKEN}});
+    let external =
+        json!({"name": "build", "uses": "actions/setup-node@sha", "env": {"GITHUB_TOKEN": TOKEN}});
+    assert_eq!(
+        violations(&workflow(local))?,
+        vec![EXPECTED_TOKEN.to_owned()]
+    );
     assert_eq!(violations(&workflow(external))?, Vec::<String>::new());
     Ok(())
 }
@@ -280,11 +285,12 @@ fn reusable_workflows_with_inherited_secrets_are_repository_code() -> TestResult
     });
     assert_eq!(
         secret_job_violations(&inherited.to_string())?,
-        vec![
-            "j: references a secret and runs repository code in \"reusable workflow\"".to_owned()
-        ]
+        vec!["j: references a secret and runs repository code in \"reusable workflow\"".to_owned()]
     );
-    assert_eq!(secret_job_violations(&no_inherited.to_string())?, Vec::<String>::new());
+    assert_eq!(
+        secret_job_violations(&no_inherited.to_string())?,
+        Vec::<String>::new()
+    );
     Ok(())
 }
 
@@ -350,7 +356,10 @@ fn a_release_plz_refusal_and_release_that_both_always_run_do_not_form_a_guard() 
         vec!["j: \"tag\" carries a token".to_owned()]
     );
     let mut unconditional: Value = serde_json::from_str(&workflow.to_string())?;
-    for step in unconditional["jobs"]["j"]["steps"].as_array_mut().ok_or("steps")? {
+    for step in unconditional["jobs"]["j"]["steps"]
+        .as_array_mut()
+        .ok_or("steps")?
+    {
         step["if"] = true.into();
     }
     assert_eq!(

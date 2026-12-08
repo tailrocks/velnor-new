@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::Command;
+use std::process::{ChildStdout, Command, Stdio};
 
 use velnor_model::RepoPath;
 use velnor_rust::{is_plain_source, is_rust_source};
@@ -17,11 +18,14 @@ const PLAIN_CHECK_CAP: usize = 256;
 const MERGED: &str = "HEAD^2";
 const SHA_VARIABLE: &str = "GITHUB_SHA";
 
+fn git_command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(root).args(args);
+    command
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, CiError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
+    let output = git_command(root, args)
         .output()
         .map_err(|error| CiError::new(format!("cannot run git: {error}")))?;
     if output.status.success() {
@@ -32,6 +36,35 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, CiError> {
             args.join(" "),
             String::from_utf8_lossy(&output.stderr).trim()
         )))
+    }
+}
+
+fn git_with_input<T>(
+    root: &Path,
+    args: &[&str],
+    input: &[u8],
+    read: impl FnOnce(BufReader<ChildStdout>) -> Option<T>,
+) -> Option<T> {
+    let mut child = git_command(root, args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
+    let output = std::thread::scope(|scope| {
+        let writer = std::thread::Builder::new()
+            .spawn_scoped(scope, move || stdin.write_all(input))
+            .ok()?;
+        let output = read(BufReader::new(stdout));
+        writer.join().ok()?.ok()?;
+        output
+    });
+    if child.wait().ok()?.success() {
+        output
+    } else {
+        None
     }
 }
 
@@ -166,11 +199,13 @@ pub(super) fn unplain_paths(root: &Path, base: &str) -> Result<BTreeSet<RepoPath
     if sources.len() > PLAIN_CHECK_CAP {
         unplain.extend(sources);
     } else {
-        for path in sources {
-            if !plain_at(root, base, &path) || !plain_at(root, HEAD, &path) {
-                unplain.insert(path);
-            }
-        }
+        let before = plain_blobs(root, base, &sources);
+        let after = plain_blobs(root, HEAD, &sources);
+        unplain.extend(
+            sources
+                .into_iter()
+                .filter(|path| !before.contains(path) || !after.contains(path)),
+        );
     }
     Ok(unplain)
 }
@@ -183,7 +218,53 @@ fn in_place(meta: &str) -> bool {
     )
 }
 
-fn plain_at(root: &Path, revision: &str, path: &RepoPath) -> bool {
-    git(root, &["show", &format!("{revision}:{}", path.as_str())])
-        .is_ok_and(|bytes| is_plain_source(path, &bytes))
+fn plain_blobs(root: &Path, revision: &str, paths: &[RepoPath]) -> BTreeSet<RepoPath> {
+    if paths.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut input = String::new();
+    for path in paths {
+        input.push_str(revision);
+        input.push(':');
+        input.push_str(path.as_str());
+        input.push('\0');
+    }
+    git_with_input(
+        root,
+        &["cat-file", "-Z", "--batch"],
+        input.as_bytes(),
+        |stdout| read_plain_blobs(stdout, paths),
+    )
+    .unwrap_or_default()
+}
+
+fn read_plain_blobs(mut stdout: impl BufRead, paths: &[RepoPath]) -> Option<BTreeSet<RepoPath>> {
+    let mut plain = BTreeSet::new();
+    let mut header = Vec::new();
+    let mut bytes = Vec::new();
+    for path in paths {
+        header.clear();
+        stdout.read_until(0, &mut header).ok()?;
+        let header = std::str::from_utf8(header.strip_suffix(&[0])?).ok()?;
+        if header.ends_with(" missing") {
+            continue;
+        }
+        let (oid, object) = header.split_once(' ')?;
+        let (kind, size) = object.split_once(' ')?;
+        if !object_name(oid) {
+            return None;
+        }
+        let size = size.parse::<u64>().ok()?;
+        bytes.clear();
+        stdout.by_ref().take(size).read_to_end(&mut bytes).ok()?;
+        let mut delimiter = [0];
+        stdout.read_exact(&mut delimiter).ok()?;
+        if delimiter != [0] {
+            return None;
+        }
+        if kind == "blob" && is_plain_source(path, &bytes) {
+            plain.insert(path.clone());
+        }
+    }
+    stdout.fill_buf().ok()?.is_empty().then_some(plain)
 }

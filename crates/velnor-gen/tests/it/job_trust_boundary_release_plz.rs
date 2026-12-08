@@ -76,13 +76,17 @@ fn an_extra_repository_command_is_not_hidden_by_a_valid_release_plz_refusal() ->
 }
 
 #[test]
-fn a_config_refusal_that_does_not_list_the_config_release_plz_reads_does_not_guard_it() -> TestResult {
+fn a_config_refusal_that_does_not_list_the_config_release_plz_reads_does_not_guard_it() -> TestResult
+{
     let other = "velnor-ci release check-config other/release-plz.toml --repo=\"$REPOSITORY\"";
     let without_config = "release-plz release";
     for (refusal, run) in [
         (other, TAG_SPELLINGS[0]),
         (REFUSAL, without_config),
-        (REFUSAL, "release-plz release --config tools/release-plz.toml"),
+        (
+            REFUSAL,
+            "release-plz release --config tools/release-plz.toml",
+        ),
     ] {
         let workflow = job(&[("refuse", refusal), ("tag", run)]);
         assert_eq!(violations(&workflow)?, flagged(), "{refusal} / {run}");
@@ -130,7 +134,8 @@ fn a_refusal_that_is_an_echo_argument_conditional_or_allowed_to_fail_does_not_gu
     let workflow = job(&[("refuse", echoed), ("tag", TAG_SPELLINGS[0])]);
     assert_eq!(violations(&workflow)?, flagged());
     for key in ["continue-on-error", "if"] {
-        let mut guarded: Value = serde_json::from_str(&job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]))?;
+        let mut guarded: Value =
+            serde_json::from_str(&job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]))?;
         guarded["jobs"]["j"]["steps"][0][key] = true.into();
         assert_eq!(violations(&guarded.to_string())?, flagged(), "{key}");
     }
@@ -155,7 +160,10 @@ fn unpacking_the_release_plz_archive_is_not_a_release_plz_run() -> TestResult {
         "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz",
     ] {
         assert_eq!(
-            violations(&job(&[("unpack", unpack), ("tag", ". \"$VELNOR_EXEC\" plan")]))?,
+            violations(&job(&[
+                ("unpack", unpack),
+                ("tag", ". \"$VELNOR_EXEC\" plan")
+            ]))?,
             Vec::<String>::new()
         );
     }
@@ -203,13 +211,13 @@ fn secret_flagged(step: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_secret_job_whose_release_plz_follows_the_config_refusal_runs_no_repository_code() -> TestResult {
-    let workflow =
-        holding_the_release_key(&[
-            ("mint", ". \"$VELNOR_EXEC\" plan"),
-            ("refuse", REFUSAL),
-            ("tag", TAG_SPELLINGS[0]),
-        ])?;
+fn a_secret_job_whose_release_plz_follows_the_config_refusal_runs_no_repository_code() -> TestResult
+{
+    let workflow = holding_the_release_key(&[
+        ("mint", ". \"$VELNOR_EXEC\" plan"),
+        ("refuse", REFUSAL),
+        ("tag", TAG_SPELLINGS[0]),
+    ])?;
     assert_eq!(secret_job_violations(&workflow)?, Vec::<String>::new());
     Ok(())
 }

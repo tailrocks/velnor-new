@@ -43,7 +43,7 @@ fn package_directories(workspace: &Path) -> Result<Vec<PathBuf>, CiError> {
 }
 
 fn listed_directories(workspace: &Path, features: &[&str]) -> Result<Vec<PathBuf>, String> {
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let cargo = crate::cargo_run::inherited_cargo().unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
         .args(["metadata", "--locked"])
         .args(features)

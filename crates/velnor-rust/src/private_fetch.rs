@@ -59,13 +59,20 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 ..step(kind)
             }),
         );
+        let anonymous = sources.handoff().is_some();
+        let rust_toolchain = if anonymous {
+            rustup_toolchain(facts)
+        } else {
+            None
+        };
         let fetch = StepKind::PrivateFetch {
             manifests,
             cached: cached.clone(),
             filled,
             filled_private,
             listed,
-            anonymous: sources.handoff().is_some(),
+            anonymous,
+            rust_toolchain,
         };
         let mut kinds = Vec::new();
         if !job
@@ -107,6 +114,23 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 .insert(PermissionScope::Actions, Access::Read);
         }
     }
+}
+
+fn rustup_toolchain(facts: &RepoFacts) -> Option<String> {
+    facts
+        .toolchain
+        .as_ref()
+        .and_then(|toolchain| toolchain.channel.clone())
+        .or_else(|| {
+            let rust = crate::mise::rust_tool(&facts.tools)?;
+            facts
+                .tools
+                .tools
+                .get(rust)?
+                .requested
+                .first()
+                .map(|request| request.version.clone())
+        })
 }
 
 pub(crate) fn fetched_manifests(steps: &[Step], conditional: bool) -> Vec<FetchedManifest> {

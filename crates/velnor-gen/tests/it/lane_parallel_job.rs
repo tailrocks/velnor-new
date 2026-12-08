@@ -4,6 +4,7 @@
 mod exclusive_guard;
 mod hosted_docker;
 mod lane_scope;
+mod os;
 mod pr_packages;
 
 use std::collections::BTreeMap;

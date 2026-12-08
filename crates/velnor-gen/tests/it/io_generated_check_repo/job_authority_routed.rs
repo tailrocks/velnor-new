@@ -18,7 +18,7 @@ pub(super) const MAC: &str = "velnor-mac";
 pub(super) const HOSTED: &str = "ubuntu-26.04";
 pub(super) const CONFIG: &str =
     "runner = 'velnor-mac'\nhosted = false\npr_ci = 'label'\ncleanup_runner = 'ubuntu-26.04'\n";
-pub(super) const HELPER: &str = "0.1.125";
+pub(super) const HELPER: &str = "0.1.126";
 
 const EVERY_EVENT: &str = "[workflow.on]\nschedule = [\"23 4 * * 1\"]\nmerge_group = true\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n\n[workflow.on.workflow_dispatch]\n";
 const ADMITTED_ONLY: &str = "[workflow.on]\nmerge_group = true\n\n[workflow.on.push]\nbranches = [\"main\"]\n\n[workflow.on.pull_request]\ntypes = [\"opened\", \"synchronize\"]\n";

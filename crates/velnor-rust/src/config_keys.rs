@@ -31,6 +31,7 @@ pub const KEYS: &[&str] = &[
     "skip_draft_pull_requests",
     "pr_ci",
     "on_main",
+    "os",
     "full_run",
     "helper",
     "ci_debuginfo",

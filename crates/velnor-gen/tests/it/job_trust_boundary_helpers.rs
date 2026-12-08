@@ -13,75 +13,6 @@ const SECRET_MARKERS: &[&str] = &[
     "github.token",
     "ACTIONS_RUNTIME_TOKEN",
 ];
-pub(crate) const SAFE_HELPER_INVOCATIONS: &[(&str, &[&str], bool)] = &[
-    (". $VELNOR_EXEC app-token", &["--owner=", "--repository=", "--permission="], false),
-    (". $VELNOR_EXEC artifacts stage", &["--into=", "--path="], false),
-    (". $VELNOR_EXEC bench budget", &["--last="], false),
-    (". $VELNOR_EXEC cache budget", &["--budget-bytes="], false),
-    (". $VELNOR_EXEC cache check", &["--success="], false),
-    (". $VELNOR_EXEC cache decide", &["--archive=", "--target-dir="], false),
-    (". $VELNOR_EXEC cache purge-private", &["--if-public"], false),
-    (". $VELNOR_EXEC cache trim", &["--prefix="], false),
-    (". $VELNOR_EXEC cache verify", &["--key="], false),
-    (". $VELNOR_EXEC check-configurations", &[], false),
-    (". $VELNOR_EXEC check-metadata", &[], false),
-    (". $VELNOR_EXEC crates-mirror", &["--registry=", "--cainfo="], false),
-    (". $VELNOR_EXEC delta apply", &["--staging-dir=", "--target-dir="], false),
-    (". $VELNOR_EXEC delta prepare", &["--staging-dir=", "--target-dir="], false),
-    (". $VELNOR_EXEC delta stage", &["--staging-dir=", "--target-dir="], false),
-    (". $VELNOR_EXEC fetch", &["--anonymous", "--manifest-path="], false),
-    (". $VELNOR_EXEC gate", &["--spec-env="], false),
-    (". $VELNOR_EXEC image advance", &["--branch=", "--commit=", "--digest=", "--image=", "--repo="], false),
-    (". $VELNOR_EXEC image authorize", &["--actor=", "--repo=", "--tag="], false),
-    (". $VELNOR_EXEC image changes", &["--event=", "--pull-request=", "--repo="], false),
-    (". $VELNOR_EXEC image cpu-flags", &[], false),
-    (". $VELNOR_EXEC image gate", &["--ignore-job=", "--only=", "--pr-only-check=", "--repo=", "--require-published=", "--sha=", "--verify-exemptions", "--wait-seconds="], false),
-    (". $VELNOR_EXEC image ghcr-preflight", &["--repository="], false),
-    (". $VELNOR_EXEC image preflight", &["--repository=", "--tag="], false),
-    (". $VELNOR_EXEC image promote", &["--commit=", "--image=", "--repo=", "--tag=", "--version="], false),
-    (". $VELNOR_EXEC image stage", &["--bin=", "--glibc=", "--openssl=", "--private-under=", "--profile=", "--target-dir="], false),
-    (". $VELNOR_EXEC image sysroot", &["--lock=", "--out="], false),
-    (". $VELNOR_EXEC image verify", &["--dir=", "--sums="], false),
-    (". $VELNOR_EXEC inputs audit", &["--root="], false),
-    (". $VELNOR_EXEC inputs restore", &["--target-dir="], false),
-    (". $VELNOR_EXEC inputs restore-all", &["--root-target:2", "--scope-cache="], false),
-    (". $VELNOR_EXEC inputs save", &["--scope-cache=", "--target-dir="], false),
-    (". $VELNOR_EXEC mbx-store", &[], false),
-    (". $VELNOR_EXEC merge-group-passed", &[], false),
-    (". $VELNOR_EXEC merge-queue-check", &[], false),
-    (". $VELNOR_EXEC plan", &["--explain", "--full"], false),
-    (". $VELNOR_EXEC prepare", &["--lock-root=", "--no-locks"], false),
-    (". $VELNOR_EXEC private-token-allowed", &[], false),
-    (". $VELNOR_EXEC report", &["--check="], false),
-    (". $VELNOR_EXEC restored", &["--target-dir="], false),
-    (". $VELNOR_EXEC revoke-token", &[], false),
-    (". $VELNOR_EXEC sources budget", &["--recipients-env="], false),
-    (". $VELNOR_EXEC sources fetch", &["--roots=*"], false),
-    (". $VELNOR_EXEC sources keygen", &[], false),
-    (". $VELNOR_EXEC sources open", &["--from=", "--job-key=", "--public-key="], false),
-    (". $VELNOR_EXEC sources seal", &["--into=", "--recipients-env="], false),
-    (". $VELNOR_EXEC sources stage", &["--job-key="], false),
-    (". $VELNOR_EXEC test-groups check", &["--group="], false),
-    (". $VELNOR_EXEC tools-local clear", &[], false),
-    (". $VELNOR_EXEC tools-local restore", &["--key="], false),
-    (". $VELNOR_EXEC tools-local save", &["--key="], false),
-    (". $VELNOR_EXEC tools-verify check", &[], false),
-    (". $VELNOR_EXEC tools-verify read", &[], false),
-    (". $VELNOR_EXEC tools-verify record", &[], false),
-    (". $VELNOR_EXEC tools-verify reset", &[], false),
-    (". $VELNOR_EXEC validate-artifact-id", &[], false),
-    (". $VELNOR_EXEC verdict carry", &[], false),
-    ("velnor-ci app-token", &["--owner=", "--repository=", "--permission="], false),
-    ("velnor-ci cache trim-deltas", &["--run-id="], false),
-    ("velnor-ci release check-config", &["--tag-pattern=", "--branch-prefix=", "--repo=", "--manifests", "--released-versions"], true),
-    ("velnor-ci release check-macho", &["--arch=", "--deployment-target=", "--report-host-runnable"], true),
-    ("velnor-ci release family-tag", &["--repo=", "--verified-commit=", "--pushed-tag=", "--tag-pattern=", "--package="], true),
-    ("velnor-ci release preflight", &["--repo=", "--verified-commit=", "--branch-prefix="], false),
-    ("velnor-ci release publish", &["--repo=", "--tag=", "--app=", "--dir=", "--no-files"], true),
-    ("velnor-ci release record", &["--repo=", "--verified-commit=", "--app=", "--config="], true),
-    ("velnor-ci release-gate", &["--repo=", "--sha=", "--pr-only-check="], false),
-    ("velnor-ci revoke-token", &[], false),
-];
 pub(crate) const PROVENANCE_SCOPES: &[&str] = &["id-token", "attestations"];
 pub(crate) const PROVENANCE_VIOLATION: &str =
     "runs repository code in a job that holds id-token or attestations write";
@@ -99,7 +30,9 @@ pub(crate) fn text(value: &Value) -> String {
 }
 
 pub(crate) fn single_shell_invocation(run: &str) -> bool {
-    if run.chars().any(|character| matches!(character, '\n' | '\r' | '`'))
+    if run
+        .chars()
+        .any(|character| matches!(character, '\n' | '\r' | '`'))
         || run.contains("$(")
     {
         return false;
@@ -147,7 +80,9 @@ pub(crate) fn helper_arguments_are_safe(
         }
         let (option, inline_value) = argument
             .split_once('=')
-            .map_or((argument.as_str(), None), |(option, value)| (option, Some(value)));
+            .map_or((argument.as_str(), None), |(option, value)| {
+                (option, Some(value))
+            });
         let Some(specification) = options.iter().find(|specification| {
             let name: &str = specification
                 .split_once(':')
@@ -172,7 +107,9 @@ pub(crate) fn helper_arguments_are_safe(
             };
             if inline_value.is_some()
                 || values.is_empty()
-                || values.iter().any(|value| value.is_empty() || value.starts_with("--"))
+                || values
+                    .iter()
+                    .any(|value| value.is_empty() || value.starts_with("--"))
             {
                 return false;
             }
@@ -215,11 +152,18 @@ pub(crate) fn helper_arguments_are_safe(
 }
 
 fn safe_release_plz_invocation(run: &str) -> bool {
-    if release_plz_configs(run).is_empty() {
+    let invocation = run.strip_prefix("true && ").unwrap_or(run);
+    let calls = velnor_workflows::invoked(invocation);
+    if !single_shell_invocation(invocation) || release_plz_configs(invocation).len() != 1 {
         return false;
     }
-    let invocation = run.strip_prefix("true && ").unwrap_or(run);
-    single_shell_invocation(invocation)
+    match calls.as_slice() {
+        [velnor_workflows::Invoked::Command(_)] => true,
+        [velnor_workflows::Invoked::Opaque(words)] => words
+            .first()
+            .is_some_and(|word| word == "$RUNNER_TEMP/release-plz"),
+        _ => false,
+    }
 }
 
 pub(crate) fn runs_repository_code(step: &Value) -> bool {
@@ -232,7 +176,9 @@ pub(crate) fn runs_repository_code(step: &Value) -> bool {
         && !crate::job_trust_boundary_scripts::safe_echo(run)
         && !crate::job_trust_boundary_scripts::safe_checksum_generation(run)
         && !safe_release_plz_invocation(run))
-        || step["uses"].as_str().is_some_and(|uses| uses.starts_with("./"))
+        || step["uses"]
+            .as_str()
+            .is_some_and(|uses| uses.starts_with("./"))
         || (is_docker_build_action(step) && step["with"]["context"] == ".")
 }
 
@@ -271,38 +217,35 @@ fn normalized_condition(condition: &Value) -> Option<String> {
         return Some("success()".to_owned());
     }
     let condition = condition.as_str()?;
-    Some(condition
-        .trim()
-        .strip_prefix("${{")
-        .and_then(|condition| condition.strip_suffix("}}"))
-        .unwrap_or(condition)
-        .to_ascii_lowercase()
-        .chars()
-        .filter(|character| !character.is_whitespace())
-        .collect::<String>())
+    Some(
+        condition
+            .trim()
+            .strip_prefix("${{")
+            .and_then(|condition| condition.strip_suffix("}}"))
+            .unwrap_or(condition)
+            .to_ascii_lowercase()
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect::<String>(),
+    )
 }
 
 fn runs_unrefused_release_plz(step: &Value, refused: &[(String, Value)], moved: bool) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     let renderer_script = crate::job_trust_boundary_scripts::safe_release_plz_script(run);
-    release_plz_configs(run)
-        .iter()
-        .any(|config| {
-            moved
-                || config.as_ref().is_none_or(|path| {
-                    !refused.iter().any(|(refused_path, condition)| {
-                        let condition_proves_success =
-                            (condition_requires_success(condition)
-                                && condition_requires_success(&step["if"]))
-                                || (renderer_script
-                                    && condition_is_newest(condition)
-                                    && condition_is_newest(&step["if"]));
-                        refused_path == path
-                            && *condition == step["if"]
-                            && condition_proves_success
-                    })
+    release_plz_configs(run).iter().any(|config| {
+        moved
+            || config.as_ref().is_none_or(|path| {
+                !refused.iter().any(|(refused_path, condition)| {
+                    let condition_proves_success = (condition_requires_success(condition)
+                        && condition_requires_success(&step["if"]))
+                        || (renderer_script
+                            && condition_is_newest(condition)
+                            && condition_is_newest(&step["if"]));
+                    refused_path == path && *condition == step["if"] && condition_proves_success
                 })
-        })
+            })
+    })
 }
 
 pub(crate) fn needs_a_clean_job(
@@ -337,9 +280,7 @@ pub(crate) fn steps_with_code<'a>(job: &'a Value, workflow: &Value) -> Vec<(&'a 
                 || runs_unrefused_release_plz(step, &refused, moved)
                 || fetch_with_the_signing_key(job, step),
         ));
-        if !moved
-            && (step["continue-on-error"].is_null() || step["continue-on-error"] == false)
-        {
+        if !moved && (step["continue-on-error"].is_null() || step["continue-on-error"] == false) {
             let condition = step["if"].clone();
             refused.extend(
                 refused_configs(step["run"].as_str().unwrap_or_default())
@@ -362,7 +303,10 @@ fn expression_references_secret(value: &str) -> bool {
             return false;
         };
         let normalized = expression.to_ascii_lowercase().replace(' ', "");
-        if SECRET_REFERENCES.iter().any(|form| normalized.contains(form)) {
+        if SECRET_REFERENCES
+            .iter()
+            .any(|form| normalized.contains(form))
+        {
             return true;
         }
         remaining = rest;
@@ -373,8 +317,7 @@ fn expression_references_secret(value: &str) -> bool {
 pub(crate) fn field_references_secret(value: &Value) -> bool {
     match value {
         Value::Object(fields) => fields.iter().any(|(key, value)| {
-            (["env", "with", "run", "if"].contains(&key.as_str())
-                && value_references_secret(value))
+            (["env", "with", "run", "if"].contains(&key.as_str()) && value_references_secret(value))
                 || field_references_secret(value)
         }),
         Value::Array(values) => values.iter().any(field_references_secret),
@@ -390,4 +333,3 @@ pub(crate) fn value_references_secret(value: &Value) -> bool {
         _ => false,
     }
 }
-

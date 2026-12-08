@@ -19,12 +19,14 @@ use crate::release_macho::macho_steps;
 use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
-use crate::release_steps::{checkout, expression, join, permissions, shell_word, variables};
+use crate::release_steps::{checkout, expression, join, shell_word, variables};
 use crate::release_tools::{cargo, exec, isolation_env, tool_steps};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
+mod private;
 mod publish;
+pub(crate) use private::build_permissions;
 use publish::{publish, sums};
 
 const UPLOAD_ARTIFACT: &str = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
@@ -180,10 +182,15 @@ pub(crate) fn build_steps(
         steps.extend(private_steps(binary, platform, private));
     }
     steps.extend(tool_steps(tools, zigbuild, runner));
-    steps.push(command(
+    let mut target_step = command(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
-    ));
+    );
+    target_step.env = vec![(
+        "RUSTUP_TOOLCHAIN".to_owned(),
+        Value::Text("stable".to_owned()),
+    )];
+    steps.push(target_step);
     if let Some(script) = binary
         .build_setup
         .as_deref()
@@ -305,16 +312,6 @@ fn private_steps(
         None => steps.extend(private_phase(private.sources, &manifest)),
     }
     steps
-}
-
-pub(crate) fn build_permissions(private: Option<&PrivateSources>) -> Vec<(String, String)> {
-    let handoff = private.is_some_and(|sources| sources.handoff().is_some());
-    let scopes: &[(&str, &str)] = if handoff {
-        &[("actions", "read"), ("contents", "read")]
-    } else {
-        &[("contents", "read")]
-    };
-    permissions(scopes)
 }
 
 fn tag_commit(binary: &BinaryPlan) -> String {
