@@ -65,6 +65,13 @@ const WAIT_CATEGORY_BY_NAME: Record<string, keyof typeof WAIT_BOUNDS> = {
   "watchdog:poll": "watchdog_recheck",
   "watchdog:recheck": "watchdog_recheck",
 };
+const EXPECTED_MEASUREMENT_WAITS: Record<string, string[]> = {
+  "fresh.json": ["fresh:merge"],
+  "rerun.json": ["rerun-a:checks", "rerun-c:merge"],
+  "strict.json": ["strict:both-clean", "strict-a:merged-visible", "strict-b:merge"],
+  "owned.json": ["owned-1:checks", "owned:phase-1", "owned:request-disabled-visible", "owned:approval-visible", "owned:phase-2", "owned:dismissal-visible", "owned-3:checks", "owned:phase-3", "neg:checks", "neg:merged-visible"],
+  "direct.json": ["direct-app:rule-suite-visible", "direct-owner:rule-suite-visible"],
+};
 
 function waitCategoryForName(name: string): keyof typeof WAIT_BOUNDS | undefined {
   const exact = Object.hasOwn(WAIT_CATEGORY_BY_NAME, name) ? WAIT_CATEGORY_BY_NAME[name] : undefined;
@@ -395,6 +402,9 @@ function dispatchPrefixProblems(files: Record<string, Evidence>, verdict: "PASS"
 function passProblems(name: string, file: Evidence): string[] {
   const observed = file.observed ?? {};
   const problems: string[] = [];
+  const waits = arr(observed.waits).map(obj);
+  const missingWaits = (EXPECTED_MEASUREMENT_WAITS[name] ?? []).filter((expected) => !waits.some((wait) => wait.name === expected));
+  if (missingWaits.length > 0) problems.push(`${name} is pass without wait receipts for ${missingWaits.join(", ")}`);
   if (unmet(name, file)) problems.push(`${name} is pass although its evidence records an unmet predicate, wait or prerequisite`);
   const predicates = obj(observed.predicates);
   const required = REQUIRED_PREDICATES[name] ?? [];
@@ -456,8 +466,12 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
     }
   });
   const ownedRunIds = new Set([...dispatchRunIds, ...measurementRunIds, ...discoveredRunIds].filter((value): value is number => typeof value === "number"));
-  const orphanedCancellations = arr(cleanup.actions).map(obj).filter((action) => (action.action === "cancel run" || action.action === "force-cancel run") && !ownedRunIds.has(action.id as number));
+  const cleanupRuns = arr(cleanup.runs).map(obj);
+  const cancellations = arr(cleanup.actions).map(obj).filter((action) => action.action === "cancel run" || action.action === "force-cancel run");
+  const orphanedCancellations = cancellations.filter((action) => !ownedRunIds.has(action.id as number));
+  const unconfirmedCancellations = cancellations.filter((action) => !cleanupRuns.some((run) => run.id === action.id && run.status === "completed"));
   if (orphanedCancellations.length > 0) problems.push("cleanup.json cancelled a run that the trial did not create");
+  if (unconfirmedCancellations.length > 0) problems.push("cleanup.json does not confirm every cancelled run completed");
   if (cleanup.projection_compared !== true || cleanup.projections_equal !== true) problems.push("cleanup.json does not compare the lab projection before and after");
   if (!same(prs.map(Number).sort((a, b) => a - b), expectedPrs.sort((a, b) => a - b))) problems.push("cleanup.json closed pull requests that are not exactly the pull requests of the dispatch RECORDs in ids.env");
   const branches = arr(created.branches).map(str);

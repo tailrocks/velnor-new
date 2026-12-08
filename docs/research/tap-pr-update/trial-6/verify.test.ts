@@ -58,8 +58,8 @@ function waitReceipt(name: string, bound: string, boundSeconds: number, waitedSe
   return { name, outcome: "satisfied", bound, bound_seconds: boundSeconds, waited_seconds: waitedSeconds };
 }
 
-function measured(names: string[], wait: Json): Obj {
-  return { predicates: predicates(names), waits: [wait], expired_dispatch_waits: [] };
+function measured(names: string[], waits: Json[]): Obj {
+  return { predicates: predicates(names), waits, expired_dispatch_waits: [] };
 }
 
 const pass = (observed: Obj): Obj => ({ status: "pass", observed });
@@ -97,17 +97,28 @@ function passing(): Fixture {
       }),
       predicates: predicates(["measurement_complete"]),
     }),
-    "fresh.json": pass({ ...measured(REQUIRED_PREDICATES["fresh.json"]!, waitReceipt("fresh:merge", "queue", 21600)), dispatch: { run_id: 1, record: { pullRequestNumber: 11, resultingHead: SHA("1") } }, commands: [{ tag: "fresh.pr", stdout: JSON.stringify({ number: 11, head: { sha: SHA("1") }, merge_commit_sha: SHA("2") }) }] }),
-    "rerun.json": pass({ ...measured(REQUIRED_PREDICATES["rerun.json"]!, waitReceipt("rerun-a:checks", "queue", 21600)), a: { run_id: 2, record: { pullRequestNumber: 12, resultingHead: SHA("a") } }, c: { run_id: 3, record: { pullRequestNumber: 12, resultingHead: SHA("a") } } }),
-    "strict.json": pass({ ...measured(REQUIRED_PREDICATES["strict.json"]!, waitReceipt("strict:both-clean", "queue", 21600)), strict_a_open: { run_id: 4, record: { pullRequestNumber: 13, resultingHead: SHA("a") } }, strict_b_open: { run_id: 5, record: { pullRequestNumber: 14, resultingHead: SHA("a") } }, commands: [{ tag: "strict-a.pr", stdout: JSON.stringify({ number: 13, head: { sha: SHA("a") }, merge_commit_sha: SHA("3") }) }, { tag: "strict-b.pr", stdout: JSON.stringify({ number: 14, head: { sha: SHA("4") }, merge_commit_sha: SHA("b") }) }] }),
-    "owned.json": pass({ ...measured(REQUIRED_PREDICATES["owned.json"]!, waitReceipt("owned:phase-1", "window", 1500)), commands: [
+    "fresh.json": pass({ ...measured(REQUIRED_PREDICATES["fresh.json"]!, [waitReceipt("fresh:merge", "queue", 21600)]), dispatch: { run_id: 1, record: { pullRequestNumber: 11, resultingHead: SHA("1") } }, commands: [{ tag: "fresh.pr", stdout: JSON.stringify({ number: 11, head: { sha: SHA("1") }, merge_commit_sha: SHA("2") }) }] }),
+    "rerun.json": pass({ ...measured(REQUIRED_PREDICATES["rerun.json"]!, [waitReceipt("rerun-a:checks", "queue", 21600), waitReceipt("rerun-c:merge", "queue", 21600)]), a: { run_id: 2, record: { pullRequestNumber: 12, resultingHead: SHA("a") } }, c: { run_id: 3, record: { pullRequestNumber: 12, resultingHead: SHA("a") } } }),
+    "strict.json": pass({ ...measured(REQUIRED_PREDICATES["strict.json"]!, [waitReceipt("strict:both-clean", "queue", 21600), waitReceipt("strict-a:merged-visible", "reporting", 900), waitReceipt("strict-b:merge", "queue", 21600)]), strict_a_open: { run_id: 4, record: { pullRequestNumber: 13, resultingHead: SHA("a") } }, strict_b_open: { run_id: 5, record: { pullRequestNumber: 14, resultingHead: SHA("a") } }, commands: [{ tag: "strict-a.pr", stdout: JSON.stringify({ number: 13, head: { sha: SHA("a") }, merge_commit_sha: SHA("3") }) }, { tag: "strict-b.pr", stdout: JSON.stringify({ number: 14, head: { sha: SHA("4") }, merge_commit_sha: SHA("b") }) }] }),
+    "owned.json": pass({ ...measured(REQUIRED_PREDICATES["owned.json"]!, [
+      waitReceipt("owned-1:checks", "queue", 21600),
+      waitReceipt("owned:phase-1", "window", 1500),
+      waitReceipt("owned:request-disabled-visible", "reporting", 900),
+      waitReceipt("owned:approval-visible", "reporting", 900),
+      waitReceipt("owned:phase-2", "reporting", 900),
+      waitReceipt("owned:dismissal-visible", "reporting", 900),
+      waitReceipt("owned-3:checks", "queue", 21600),
+      waitReceipt("owned:phase-3", "window", 1500),
+      waitReceipt("neg:checks", "queue", 21600),
+      waitReceipt("neg:merged-visible", "reporting", 900),
+    ]), commands: [
       { tag: "dispatch.owned-1.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-2.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-3.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-neg.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":16,"resultingHead":"${SHA("5")}"}` },
       { tag: "neg.created", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") } }) },
     ] }),
-    "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!, waitReceipt("direct-app:rule-suite-visible", "reporting", 900)), app: { run_id: 6 } }),
+    "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!, [waitReceipt("direct-app:rule-suite-visible", "reporting", 900), waitReceipt("direct-owner:rule-suite-visible", "reporting", 900)]), app: { run_id: 6 } }),
     "cleanup.json": pass(cleanObserved()),
     "lab-after.json": pass({ projection: projectionOfLab(), projection_before: projectionOfLab(), projections_equal: true }),
   };
@@ -366,6 +377,12 @@ describe("missing or contradictory measurement evidence", () => {
     const fixture = passing();
     obj(fixture.files["fresh.json"]!.observed).waits = [{ name: "fresh:merge", outcome: "expired", bound: "queue", bound_seconds: 21600 }];
     expectRejected(verify(fixture), "fresh.json is pass although");
+  });
+
+  test("a passing measurement without its required wait receipt is rejected", () => {
+    const fixture = passing();
+    delete obj(fixture.files["fresh.json"]!.observed).waits;
+    expectRejected(verify(fixture), "fresh.json is pass without wait receipts for fresh:merge");
   });
 
   test("a satisfied wait that exceeds its planned bound is rejected", () => {
@@ -631,6 +648,15 @@ describe("a rejected first dispatch", () => {
 });
 
 describe("cleanup ownership", () => {
+  test("rejects a cancelled dispatch-owned run without a completed cleanup confirmation", () => {
+    const fixture = passing();
+    const cleanup = obj(fixture.files["cleanup.json"]!.observed);
+    cleanup.actions = [{ action: "cancel run", id: 1, exit_code: 0 }];
+    cleanup.runs = [{ id: 1, status: "in_progress", conclusion: null }];
+    cleanup.runs_terminal = true;
+    expectRejected(verify(fixture), "cleanup.json does not confirm every cancelled run completed");
+  });
+
   test("accepts a cancelled run from paginated discovery for a recorded head and branch", () => {
     const fixture = passing();
     const cleanup = obj(fixture.files["cleanup.json"]!.observed);
