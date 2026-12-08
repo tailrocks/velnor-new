@@ -328,7 +328,7 @@ pub fn manifests(tracked: &BTreeSet<RepoPath>) -> Vec<RepoPath> {
     tracked_manifests(tracked).cloned().collect()
 }
 
-fn tracked_manifests(tracked: &BTreeSet<RepoPath>) -> impl Iterator<Item = &RepoPath> {
+pub(crate) fn tracked_manifests(tracked: &BTreeSet<RepoPath>) -> impl Iterator<Item = &RepoPath> {
     tracked.iter().filter(|path| is_named(path, CARGO_MANIFEST))
 }
 

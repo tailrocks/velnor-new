@@ -97,3 +97,86 @@ fn plan_says_a_doctest_is_known_only_when_a_fenced_example_was_found() {
         known(&repo)
     );
 }
+
+#[test]
+fn excluded_patch_sources_do_not_make_workspace_doctests_known() {
+    let repo = Repo::new("excluded-patch-doctests");
+    let fenced = "/// ```rust\n/// assert!(true);\n/// ```\npub fn example() {}\n";
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.99.1\"\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nedition = \"2024\"\n\n\
+             [workspace]\nexclude = [\"vendor/sqlx-sqlite\"]\n\n\
+             [dependencies]\nsqlx-sqlite = \"0.1\"\n\n\
+             [patch.crates-io]\nsqlx-sqlite = { path = \"vendor/sqlx-sqlite\" }\n",
+        ),
+        ("Cargo.lock", "version = 4\n"),
+        ("src/lib.rs", "pub fn app() {}\n"),
+        (
+            "vendor/sqlx-sqlite/Cargo.toml",
+            "[package]\nname = \"sqlx-sqlite\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "vendor/sqlx-sqlite/src/lib.rs",
+            &format!("{fenced}mod examples {{ include!(\"examples.rs\"); }}\n"),
+        ),
+        ("vendor/sqlx-sqlite/src/examples.rs", fenced),
+    ]);
+    for excluded in ["vendor/sqlx-sqlite/**", "vendor/sqlx-sqlite/Cargo.toml"] {
+        repo.write(
+            ".velnor/rust-ci.toml",
+            &format!("exclude = [\"{excluded}\"]\n"),
+        );
+        assert_root_doctests_known(&repo, false);
+    }
+
+    for (library, module) in [
+        ("mod examples;\n", fenced),
+        ("include!(\"../vendor/sqlx-sqlite/src/examples.rs\");\n", ""),
+    ] {
+        repo.write_all(&[("src/lib.rs", library), ("src/examples.rs", module)]);
+        assert_root_doctests_known(&repo, true);
+    }
+}
+
+#[test]
+fn a_crate_excluded_as_a_root_still_has_doctests_as_a_workspace_member() {
+    let repo = Repo::new("excluded-member-doctests");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.99.1\"\n"),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"vendor/sqlx-sqlite\"]\nresolver = \"3\"\n",
+        ),
+        ("Cargo.lock", "version = 4\n"),
+        (
+            ".velnor/rust-ci.toml",
+            "exclude = [\"vendor/sqlx-sqlite/**\"]\n",
+        ),
+        (
+            "vendor/sqlx-sqlite/Cargo.toml",
+            "[package]\nname = \"sqlx-sqlite\"\nedition = \"2024\"\n",
+        ),
+        ("vendor/sqlx-sqlite/src/lib.rs", "mod examples;\n"),
+        (
+            "vendor/sqlx-sqlite/src/examples.rs",
+            "/// ```rust\n/// assert!(true);\n/// ```\npub fn example() {}\n",
+        ),
+    ]);
+    assert_root_doctests_known(&repo, true);
+}
+
+fn assert_root_doctests_known(repo: &Repo, expected: bool) {
+    let output = plan_command(repo)
+        .args(["plan", "--changed", "rust-toolchain.toml"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    let outputs = String::from_utf8(output.stdout).unwrap_or_else(|e| unreachable!("{e}"));
+    let expected = format!("rust_root_doctests_known={expected}");
+    assert!(
+        outputs.lines().any(|line| line == expected),
+        "expected {expected}\n{outputs}"
+    );
+}

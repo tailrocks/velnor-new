@@ -9,6 +9,7 @@ use velnor_model::{
 };
 
 use crate::audit_job::audited_on_pull_requests;
+use crate::config_exclude::InferredSources;
 use crate::doc_steps::tokens::{Token, tokens};
 use crate::error::DetectError;
 use crate::lock::{LOCK_PATH, parse_lock};
@@ -22,11 +23,13 @@ pub(crate) fn embedded_inputs(
     view: &RepoView,
     roots: &[RustRoot],
     evidence: IncludeEvidence,
+    config: &RustCiConfig,
 ) -> CompileInputs {
     let members: Vec<&RustMember> = roots.iter().flat_map(|root| &root.members).collect();
+    let inferred = InferredSources::new(config, &view.tracked_paths);
     let mut inputs = CompileInputs::new();
     for member in &members {
-        for key in Scan::new(view, member, &members, evidence).run() {
+        for key in Scan::new(view, member, &members, evidence, &inferred).run() {
             inputs
                 .entry(key)
                 .or_default()
@@ -74,34 +77,39 @@ impl<'a> Scan<'a> {
         member: &'a RustMember,
         members: &[&RustMember],
         evidence: IncludeEvidence,
+        inferred: &InferredSources<'_>,
     ) -> Self {
         let nested: Vec<&RepoPath> = members
             .iter()
             .filter(|other| other.manifest != member.manifest)
             .filter_map(|other| other.directory.as_ref())
             .collect();
-        let mut bases = vec![member.directory.clone()];
+        let targets: BTreeSet<_> = member
+            .targets
+            .iter()
+            .filter_map(|target| target.source.as_ref())
+            .collect();
+        let mut bases = vec![(member.directory.clone(), Some(&member.manifest))];
         bases.extend(
-            member
-                .targets
+            targets
                 .iter()
-                .filter_map(|target| target.source.as_ref())
                 .filter(|source| relative(member.directory.as_ref(), source).is_none())
-                .map(RepoPath::parent),
+                .map(|source| (source.parent(), None)),
         );
         let pending = view
             .tracked_paths
             .iter()
             .filter(|path| is_rust_source(path))
             .filter(|path| {
-                bases.iter().any(|base| {
-                    relative(base.as_ref(), path).is_some()
-                        && !nested.iter().any(|directory| {
-                            Some(*directory) != base.as_ref()
-                                && relative(base.as_ref(), directory).is_some()
-                                && relative(Some(directory), path).is_some()
-                        })
-                })
+                targets.contains(path)
+                    || bases.iter().any(|(base, manifest)| {
+                        inferred.contains(base.as_ref(), *manifest, path)
+                            && !nested.iter().any(|directory| {
+                                Some(*directory) != base.as_ref()
+                                    && relative(base.as_ref(), directory).is_some()
+                                    && relative(Some(directory), path).is_some()
+                            })
+                    })
             })
             .collect();
         Self {
@@ -293,7 +301,7 @@ pub(crate) fn locked_and_embedded(
         || Ok(CompileInputs::new()),
         |bytes| parse_inputs_lock(bytes),
     )?;
-    for (file, owners) in embedded_inputs(view, roots, evidence) {
+    for (file, owners) in embedded_inputs(view, roots, evidence, config) {
         inputs.entry(file).or_default().extend(owners);
     }
     Ok(inputs)

@@ -13,6 +13,7 @@ mod scan;
 pub(crate) mod tokens;
 
 use self::scan::Found;
+use crate::config_exclude::InferredSources;
 use crate::roots::is_cargo_config;
 use crate::select::relative;
 
@@ -46,11 +47,6 @@ fn sources_of(
         .iter()
         .map(|other| other.manifest.parent())
         .filter(|other| *other != own && contains(own.as_ref(), other.as_ref()))
-        .collect();
-    let members: Vec<Option<RepoPath>> = root
-        .members
-        .iter()
-        .map(|member| member.directory.clone())
         .collect();
     let read: Vec<Option<&RepoPath>> = facts
         .compile_inputs
@@ -88,6 +84,7 @@ fn sources_of(
     {
         return None;
     }
+    let inferred = InferredSources::new(&facts.config, tracked);
     let sources = tracked
         .iter()
         .filter(|path| {
@@ -105,8 +102,16 @@ fn sources_of(
                     .iter()
                     .any(|input| relative(*input, path).is_some() || *input == Some(path))
                 || (rust
-                    && ((whole_folder && under(&own) && !nested.iter().any(under))
-                        || members.iter().any(under)))
+                    && ((whole_folder
+                        && inferred.contains(own.as_ref(), None, path)
+                        && !nested.iter().any(under))
+                        || root.members.iter().any(|member| {
+                            inferred.contains(
+                                member.directory.as_ref(),
+                                Some(&member.manifest),
+                                path,
+                            )
+                        })))
         })
         .cloned()
         .collect();
