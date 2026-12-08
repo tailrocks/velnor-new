@@ -7,7 +7,9 @@ use std::fs;
 use serde_json::Value;
 
 use crate::golden::samples;
-use crate::job_trust_boundary_exception_guards::{build_assets_guard, qualification_guard};
+use crate::job_trust_boundary_exception_guards::{
+    build_assets_guard, image_publish_guard, qualification_guard,
+};
 use crate::job_trust_boundary_helpers::{
     PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation, text,
     value_references_secret,
@@ -20,20 +22,21 @@ pub(crate) enum Check {
 }
 
 #[derive(Clone, Copy)]
-enum Guard {
+pub(crate) enum Guard {
     Qualification,
     BuildAssets,
     Ruleset,
     ToolsSave,
+    ImagePublish,
 }
 
-struct Exception {
-    workflow: &'static str,
-    job: &'static str,
-    step: &'static str,
-    guard: Guard,
-    violation: &'static str,
-    reason: &'static str,
+pub(crate) struct Exception {
+    pub(crate) workflow: &'static str,
+    pub(crate) job: &'static str,
+    pub(crate) step: &'static str,
+    pub(crate) guard: Guard,
+    pub(crate) violation: &'static str,
+    pub(crate) reason: &'static str,
 }
 
 macro_rules! entry {
@@ -260,9 +263,15 @@ const EXCEPTIONS: &[Exception] = &[
     ),
 ];
 
+fn entries() -> impl Iterator<Item = &'static Exception> {
+    EXCEPTIONS
+        .iter()
+        .chain(crate::job_trust_boundary_image_exceptions::IMAGE_EXCEPTIONS)
+}
+
 fn violation(entry: &Exception, check: Check) -> Option<String> {
     if check == Check::Secret {
-        return matches!(entry.guard, Guard::Ruleset)
+        return matches!(entry.guard, Guard::Ruleset | Guard::ImagePublish)
             .then(|| secret_violation(entry.job, entry.step));
     }
     let why = match entry.violation {
@@ -355,6 +364,7 @@ fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bo
         Guard::BuildAssets => unreachable!(),
         Guard::Ruleset => ruleset_guard(workflow, job, entry),
         Guard::ToolsSave => tools_guard(matching[0]),
+        Guard::ImagePublish => image_publish_guard(matching[0]),
     }
 }
 
@@ -363,7 +373,7 @@ pub(crate) fn listed_and_allowed(
 ) -> Result<(BTreeSet<String>, BTreeSet<String>), Box<dyn std::error::Error>> {
     let mut listed = BTreeSet::new();
     let mut allowed = BTreeSet::new();
-    for entry in EXCEPTIONS {
+    for entry in entries() {
         let Some(violation) = violation(entry, check) else {
             continue;
         };

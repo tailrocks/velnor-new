@@ -182,7 +182,7 @@ pub(crate) fn runs_repository_code(step: &Value) -> bool {
         || (is_docker_build_action(step) && step["with"]["context"] == ".")
 }
 
-fn is_docker_build_action(step: &Value) -> bool {
+pub(crate) fn is_docker_build_action(step: &Value) -> bool {
     step["uses"]
         .as_str()
         .is_some_and(|uses| uses.split('@').next() == Some("docker/build-push-action"))

@@ -6,6 +6,8 @@ use std::path::{Component, Path};
 
 use serde_json::{Value, json};
 
+use crate::job_trust_boundary_helpers::is_docker_build_action;
+
 pub(crate) fn qualification_guard(workflow: &Value, job: &Value, job_id: &str) -> bool {
     let Some(triggers) = workflow["on"].as_object() else {
         return false;
@@ -86,4 +88,33 @@ pub(crate) fn build_assets_guard(job: &Value, workflows: &Path) -> bool {
         };
         writes_provenance(permissions) == Some(false)
     })
+}
+
+fn build_arg_references_secret(value: &Value) -> bool {
+    match value {
+        Value::String(value) => {
+            let value = value.to_ascii_lowercase();
+            ["secrets.", "secrets[", "github.token", "github_token"]
+                .iter()
+                .any(|marker| value.contains(marker))
+        }
+        Value::Array(values) => values.iter().any(build_arg_references_secret),
+        Value::Object(values) => values.values().any(build_arg_references_secret),
+        _ => false,
+    }
+}
+
+pub(crate) fn image_publish_guard(step: &Value) -> bool {
+    if !is_docker_build_action(step) || step.get("env").is_some() {
+        return false;
+    }
+    let Some(with) = step["with"].as_object() else {
+        return false;
+    };
+    !["secrets", "secret-files", "secret-envs", "build-contexts"]
+        .iter()
+        .any(|key| with.contains_key(*key))
+        && !with
+            .get("build-args")
+            .is_some_and(build_arg_references_secret)
 }

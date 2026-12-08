@@ -82,6 +82,17 @@ its guard holds. A listed violation that disappears is stale and fails the test.
 These decisions also admit the guarded exceptions alongside the legacy list
 described above.
 
+- Class 1: image publish is accepted as a guarded exception pending the
+  build/push split tracked in [#3722](https://github.com/tailrocks/velnor-new/issues/3722).
+  The five accepted steps are `image-cluster-svc-publish` in the
+  `image-ghcr` and `image-private-handoff` samples, `image-plain-svc-publish`
+  in `image-plain`, and `image-multi-bin-svc-publish` and
+  `image-ops-job-publish` in `image-workspace`. Each step must use
+  `docker/build-push-action`; its `with` map must omit `secrets`,
+  `secret-files`, `secret-envs` and `build-contexts`; every `build-args` value
+  must omit `secrets.`, `secrets[`, `github.token` and `GITHUB_TOKEN`; and the
+  step must have no `env` key.
+  [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066).
 - Class 2: the listed jobs in `qualification.yml` in the `qualification` and
   `velnor-new` samples are accepted only when `workflow_dispatch` is the
   workflow's only trigger and each job's permissions match its pinned map:

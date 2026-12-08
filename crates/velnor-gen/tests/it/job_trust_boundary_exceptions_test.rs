@@ -8,7 +8,9 @@ use serde_json::{Value, json};
 use crate::golden::samples;
 use crate::io::{Scratch, TestResult};
 use crate::job_trust_boundary::violations;
-use crate::job_trust_boundary_exception_guards::{build_assets_guard, qualification_guard};
+use crate::job_trust_boundary_exception_guards::{
+    build_assets_guard, image_publish_guard, qualification_guard,
+};
 use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
 
 const QUALIFICATION_JOBS: &[&str] = &[
@@ -190,6 +192,76 @@ fn build_assets_exception_requires_local_call_and_attest_only_provenance_permiss
         assert!(
             !build_assets_guard(job, &workflows),
             "smoke inherits {scope}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn image_publish_exceptions_reject_secret_inputs_and_step_environment() -> TestResult {
+    let exceptions = [
+        ("image-ghcr", "image-cluster-svc-publish", "Build and push the cluster-svc image"),
+        (
+            "image-private-handoff",
+            "image-cluster-svc-publish",
+            "Build and push the cluster-svc image",
+        ),
+        ("image-plain", "image-plain-svc-publish", "Build and push the plain-svc image"),
+        (
+            "image-workspace",
+            "image-multi-bin-svc-publish",
+            "Build and push the multi-bin-svc image",
+        ),
+        ("image-workspace", "image-ops-job-publish", "Build and push the ops-job image"),
+    ];
+    for (sample, job_id, name) in exceptions {
+        let workflow = read_sample(sample, "image.yml")?;
+        let steps = workflow["jobs"][job_id]["steps"].as_array().ok_or("steps")?;
+        let step_index = steps
+            .iter()
+            .position(|step| step["name"] == name)
+            .ok_or("image publish step")?;
+        let step = &steps[step_index];
+        assert!(image_publish_guard(step), "{sample}/{job_id}");
+
+        for key in ["secrets", "secret-files", "secret-envs", "build-contexts"] {
+            let mut changed = workflow.clone();
+            changed["jobs"][job_id]["steps"][step_index]["with"][key] =
+                json!("${{ secrets.KEY }}");
+            assert!(
+                !image_publish_guard(&changed["jobs"][job_id]["steps"][step_index]),
+                "{sample}/{job_id}: {key}"
+            );
+        }
+        for build_arg in [
+            "TOKEN=${{ secrets.DOCKERHUB_TOKEN }}",
+            "TOKEN=${{ secrets['DOCKERHUB_TOKEN'] }}",
+            "TOKEN=${{ github.token }}",
+            "TOKEN=${{ env.GITHUB_TOKEN }}",
+        ] {
+            let mut changed = workflow.clone();
+            changed["jobs"][job_id]["steps"][step_index]["with"]["build-args"] =
+                json!(build_arg);
+            assert!(
+                !image_publish_guard(&changed["jobs"][job_id]["steps"][step_index]),
+                "{sample}/{job_id}: {build_arg}"
+            );
+        }
+
+        let mut changed = workflow.clone();
+        changed["jobs"][job_id]["steps"][step_index]["env"] =
+            json!({"TOKEN": "${{ secrets.DOCKERHUB_TOKEN }}"});
+        assert!(
+            !image_publish_guard(&changed["jobs"][job_id]["steps"][step_index]),
+            "{sample}/{job_id}: env"
+        );
+
+        let mut changed = workflow.clone();
+        changed["jobs"][job_id]["steps"][step_index]["uses"] =
+            json!("docker/other-action@v1");
+        assert!(
+            !image_publish_guard(&changed["jobs"][job_id]["steps"][step_index]),
+            "{sample}/{job_id}: action"
         );
     }
     Ok(())

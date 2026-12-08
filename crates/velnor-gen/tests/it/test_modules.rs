@@ -175,6 +175,7 @@ mod job_trust_boundary;
 mod job_trust_boundary_classifier;
 mod job_trust_boundary_exception_guards;
 mod job_trust_boundary_exceptions;
+mod job_trust_boundary_image_exceptions;
 mod job_trust_boundary_helpers;
 mod job_trust_boundary_invocations;
 mod job_trust_boundary_release_plz;
