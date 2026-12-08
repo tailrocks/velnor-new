@@ -211,7 +211,7 @@ fn probe_inherited_checked_profile_policy_needs_the_new_helper_floor() -> TestRe
     let config = "[profile.default]\nretries = 2\n\n[profile.ci]\nflaky-result = \"pass\"\n";
     let named = named(&[(NEXTEST, config)], false)?;
     assert!(named.iter().any(|finding| {
-        finding.starts_with(".config/nextest.toml: profile.default retries = 2 inherited by profile.ci flaky-result = pass")
+        finding.starts_with(".config/nextest.toml: profile.default retries = 2 inherited by profile.ci flaky-result = \"pass\"")
     }), "{named:?}");
     for (version, refused) in [("0.1.125", true), ("0.1.126", false)] {
         let mut repo = view(&["Cargo.toml"], None)?;
