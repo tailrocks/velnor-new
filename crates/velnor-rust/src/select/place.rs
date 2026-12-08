@@ -19,15 +19,6 @@ struct Classification<'a, 'b> {
 
 impl<'a> Graph<'a> {
     pub(super) fn place(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
-        let configured_check = self
-            .config
-            .check_configurations
-            .iter()
-            .any(|check| check.file().as_ref() == Some(path));
-        if configured_check {
-            walk.unknown.insert(path);
-            walk.trigger(&AllTrigger::UnknownPath(path.clone()));
-        }
         let text = path.as_str();
         let locked: Vec<&InputOwner> = text
             .match_indices('/')
@@ -93,20 +84,6 @@ impl<'a> Graph<'a> {
             .values()
             .any(|node| node.directory.is_some() && contains(node.directory.as_ref(), path));
         if claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())) {
-            return;
-        }
-        if configured_check {
-            let mut config_without_check = self.config.clone();
-            config_without_check.check_configurations.clear();
-            if let Class::Packages(names) = classify(
-                &config_without_check,
-                path,
-                self.roots.iter().any(|root| root.manifest == *path),
-                self.shelters(path, root),
-                generated_workflow(self.changes, path),
-            ) {
-                self.seed_where(&|name, _| names.contains(&name), &input, walk);
-            }
             return;
         }
         self.classify_path(

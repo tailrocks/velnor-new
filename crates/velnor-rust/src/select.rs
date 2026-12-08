@@ -17,7 +17,7 @@ mod api;
 mod patches;
 mod place;
 mod walk_impl;
-pub use api::{select, unknown_paths, unread_packages};
+pub use api::{configured_check_reasons, select, unknown_paths, unread_packages};
 
 type Pick<'p> = &'p dyn Fn(&PackageName, &RepoPath) -> bool;
 
@@ -27,6 +27,17 @@ fn walk<'a>(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Walk<'a> {
         triggers: vec![None; facts.rust_roots.len()],
         ..Walk::default()
     };
+    for path in &changes.paths {
+        if facts
+            .config
+            .check_configurations
+            .iter()
+            .any(|check| check.file().as_ref() == Some(path))
+        {
+            walk.unknown.insert(path);
+            walk.trigger(&AllTrigger::UnknownPath(path.clone()));
+        }
+    }
     for path in &changes.paths {
         graph.place(path, &mut walk);
     }

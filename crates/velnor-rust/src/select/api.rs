@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use velnor_model::{ChangeSet, RepoFacts, RepoPath, RustSelection, Unread};
+use velnor_model::{
+    ChangeSet, PackageName, RepoFacts, RepoPath, RustSelection, SelectionReason, Unread,
+};
 
 use super::walk;
 
@@ -51,6 +53,38 @@ pub fn unread_packages(facts: &RepoFacts, changes: &ChangeSet) -> BTreeMap<RepoP
                 .and_then(|package| package.unread.clone())
                 .unwrap_or(Unread::Missing);
             (manifest.clone(), unread)
+        })
+        .collect()
+}
+
+#[must_use]
+pub fn configured_check_reasons(
+    facts: &RepoFacts,
+    changes: &ChangeSet,
+) -> BTreeMap<RepoPath, BTreeMap<PackageName, SelectionReason>> {
+    if !facts.config.check_configurations.iter().any(|check| {
+        check
+            .file()
+            .as_ref()
+            .is_some_and(|file| changes.paths.contains(file))
+    }) {
+        return BTreeMap::new();
+    }
+    let walk = walk(facts, changes);
+    facts
+        .rust_roots
+        .iter()
+        .filter_map(|root| {
+            let packages = root
+                .members
+                .iter()
+                .filter_map(|member| {
+                    walk.reasons
+                        .get(&member.manifest)
+                        .map(|reason| (member.name.clone(), reason.clone()))
+                })
+                .collect();
+            (!packages.is_empty()).then(|| (root.manifest.clone(), packages))
         })
         .collect()
 }

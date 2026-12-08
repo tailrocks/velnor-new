@@ -10,9 +10,9 @@ use velnor_model::{
     AllTrigger, ChangeSet, EventKind, RepoFacts, RepoPath, RootSlug, RustRoot, RustSelection,
 };
 use velnor_rust::{
-    ANSIBLE_SLUG, ansible_runs, defer_post_merge_docs, detect, introduced, lint_runs,
-    member_sources, optional_steps, plan_groups, policy_runs, policy_unread, root_sources,
-    select_event, selects_by_diff, tests_expected, unknown_paths, unmatched_inputs,
+    ANSIBLE_SLUG, ansible_runs, configured_check_reasons, defer_post_merge_docs, detect,
+    introduced, lint_runs, member_sources, optional_steps, plan_groups, policy_runs, policy_unread,
+    root_sources, select_event, selects_by_diff, tests_expected, unknown_paths, unmatched_inputs,
     unread_packages,
 };
 
@@ -138,11 +138,19 @@ pub(super) fn run_plan(args: &PlanArgs) -> Result<String, CiError> {
     )?;
     let new = introduced(&facts, &changes);
     let report = if args.explain {
+        let configured_checks = facts
+            .config
+            .check_configurations
+            .iter()
+            .filter_map(velnor_model::CheckConfigurations::file)
+            .collect();
         explain(
             &selections,
             &steps,
             &unknown,
             &unread_packages(&facts, &changes),
+            &configured_checks,
+            &configured_check_reasons(&facts, &changes),
         ) + &group_explanation(&groups)
             + &lint_explanation(&skipped)
             + &input_warnings(&unmatched_inputs(
