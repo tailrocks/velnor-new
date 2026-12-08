@@ -75,7 +75,14 @@ fn rerun_command(repo: &Repo, key: &str, refs: &[String], stamp: &str) -> String
     )
 }
 
-fn late_refusal(entry: &Entry, saved: i64, repo: &Repo, key: &str, refs: &[String], stamp: &str) -> String {
+fn late_refusal(
+    entry: &Entry,
+    saved: i64,
+    repo: &Repo,
+    key: &str,
+    refs: &[String],
+    stamp: &str,
+) -> String {
     let rerun = saved
         .checked_add(1)
         .map(|later| rerun_command(repo, key, refs, &utc_text(later)))
@@ -98,7 +105,11 @@ fn late_refusal(entry: &Entry, saved: i64, repo: &Repo, key: &str, refs: &[Strin
     )
 }
 
-fn first_candidate<'a>(held: &'a [Entry], refs: &[String], key: &str) -> Result<&'a Entry, CiError> {
+fn first_candidate<'a>(
+    held: &'a [Entry],
+    refs: &[String],
+    key: &str,
+) -> Result<&'a Entry, CiError> {
     if let Some(entry) = held.iter().find(|entry| entry.version.is_empty()) {
         return Err(CiError::new(format!(
             "the entry ID {} has the key {} but the API reported no version for it, so the entries cannot be told apart; nothing was deleted",
