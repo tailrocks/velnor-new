@@ -126,6 +126,17 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
 }
 
 #[test]
+fn alint_installs_its_additional_mise_tools() -> TestResult {
+    let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
+    let jobs = jobs(config)?;
+    assert_eq!(
+        jobs["lint-alint"]["steps"][1]["with"]["install_args"],
+        "github:asamarts/alint jactionlint"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_mise_task_without_tools_installs_mise_but_no_tools() -> TestResult {
     let config = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\n";
     let jobs = jobs(config)?;

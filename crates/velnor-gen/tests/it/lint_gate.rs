@@ -201,7 +201,7 @@ fn lint_config_that_could_smuggle_shell_or_name_nothing_is_rejected() -> TestRes
         ("[[lint]]\nkind = 'alint'\n".to_owned(), "lint.config"),
         (
             "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['python']\n".to_owned(),
-            "does not take the key tools",
+            "python",
         ),
         (
             "[[lint]]\nkind = 'jactionlint'\ntask = 'x'\n".to_owned(),
