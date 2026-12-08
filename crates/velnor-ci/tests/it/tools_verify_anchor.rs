@@ -6,7 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 
 use velnor_ci::tools_verify::{Discard, Verdict, read, record};
 
-use crate::tools_verify::{checked, job, recorded, recorded_digest, recording, rustc, step_output};
+use crate::tools_verify::{checked, job, recorded, recording, rustc};
+use crate::tools_verify_record::{recorded_digest, step_output};
 
 #[test]
 fn a_cold_install_that_differs_from_the_anchor_becomes_the_new_anchor() {

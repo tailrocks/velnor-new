@@ -6,7 +6,7 @@ use std::fs;
 use velnor_ci::tools_verify::Verb;
 use velnor_ci::tools_verify_step::{Context, run};
 
-use super::tools_verify::{Job, checked, context, discarded, job, recorded, rustc};
+use super::tools_verify::{Job, context, discarded, job, rustc};
 
 fn outputs_after(job: &Job, verb: Verb, context: &Context) -> String {
     let _ = fs::remove_file(job.root.join("github_output"));
@@ -55,7 +55,7 @@ fn the_step_writes_the_outputs_that_gate_every_save() {
     );
 }
 
-fn recorded_digest(outputs: &str) -> String {
+pub(crate) fn recorded_digest(outputs: &str) -> String {
     outputs
         .lines()
         .find_map(|line| line.strip_prefix("digest="))
@@ -84,7 +84,7 @@ fn record_refuses_an_untrusted_event_and_writes_no_anchor() {
     }
 }
 
-fn step_output(job: &Job, verb: &str, vars: &[(&str, &str)]) -> String {
+pub(crate) fn step_output(job: &Job, verb: &str, vars: &[(&str, &str)]) -> String {
     let output = job.root.join("github-output");
     let event = job.root.join("event.json");
     fs::write(&event, r#"{"repository":{"default_branch":"main"}}"#).unwrap_or_default();
