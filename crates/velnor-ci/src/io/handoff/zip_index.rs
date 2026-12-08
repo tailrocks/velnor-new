@@ -29,17 +29,22 @@ const MAX_EOCD_SEARCH: usize = EOCD_LENGTH + u16::MAX as usize;
 pub(super) struct IndexBudget<'a, R> {
     pub(super) inner: R,
     pub(super) left: &'a Cell<u64>,
+    pub(super) exceeded: &'a Cell<bool>,
 }
 
 impl<R: Read> Read for IndexBudget<'_, R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let read = self.inner.read(buf)?;
-        let left = self.left.get().checked_sub(read as u64).ok_or_else(|| {
-            std::io::Error::other(format!(
-                "the zip directory is larger than {MAX_INDEX_BYTES} bytes"
-            ))
-        })?;
-        self.left.set(left);
+        if buf.is_empty() {
+            return self.inner.read(buf);
+        }
+        let left = self.left.get();
+        if left == 0 {
+            self.exceeded.set(true);
+            return Err(std::io::Error::other("the zip index budget is exhausted"));
+        }
+        let allowed = usize::try_from(left).unwrap_or(usize::MAX).min(buf.len());
+        let read = self.inner.read(&mut buf[..allowed])?;
+        self.left.set(left - read as u64);
         Ok(read)
     }
 }
@@ -58,7 +63,9 @@ struct Directory {
     extra_size: u64,
 }
 
-pub(super) fn check_archive_directory<R: Read + Seek>(archive: &mut R) -> Result<(), CiError> {
+pub(super) fn check_archive_directory<R: Read + Seek>(
+    archive: &mut IndexBudget<'_, R>,
+) -> Result<(), CiError> {
     let length = archive
         .seek(SeekFrom::End(0))
         .map_err(|e| inspect_error(&e))?;

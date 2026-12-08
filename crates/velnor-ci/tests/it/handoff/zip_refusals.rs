@@ -50,6 +50,33 @@ fn eocd_position(zip: &[u8]) -> usize {
         .unwrap_or_else(|| unreachable!())
 }
 
+fn large_central_directory(zip: &mut Vec<u8>) {
+    let field_length = u16::MAX;
+    let field_size = usize::from(field_length);
+    let mut field = vec![0; field_size];
+    field[..2].copy_from_slice(&0xcafe_u16.to_le_bytes());
+    field[2..4].copy_from_slice(&(field_length - 4).to_le_bytes());
+    let eocd = eocd_position(zip);
+    let mut central = usize::try_from(u32::from_le_bytes(
+        zip[eocd + 16..eocd + 20].try_into().unwrap_or([0; 4]),
+    ))
+    .unwrap_or(usize::MAX);
+    for _ in 0..2 {
+        let name_length = usize::from(u16::from_le_bytes([zip[central + 28], zip[central + 29]]));
+        let extra_length = usize::from(u16::from_le_bytes([zip[central + 30], zip[central + 31]]));
+        assert_eq!(extra_length, 0);
+        let insertion = central + 46 + name_length + extra_length;
+        zip[central + 30..central + 32].copy_from_slice(&field_length.to_le_bytes());
+        zip.splice(insertion..insertion, field.iter().copied());
+        let eocd = eocd_position(zip);
+        let directory_size =
+            u32::from_le_bytes(zip[eocd + 12..eocd + 16].try_into().unwrap_or([0; 4]));
+        zip[eocd + 12..eocd + 16]
+            .copy_from_slice(&(directory_size + u32::from(field_length)).to_le_bytes());
+        central = insertion + field_size;
+    }
+}
+
 fn zip64_copy(sealed: &[u8], signature: &[u8]) -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = zip::write::SimpleFileOptions::default()
@@ -269,4 +296,13 @@ fn handoff_a_zip_with_an_oversized_directory_is_refused_before_the_signature_is_
         zip_of(&files),
         "the sealed copy zip has 20002 entries; at most 2 are allowed",
     )
+}
+
+#[test]
+fn handoff_zip_index_total_read_budget_is_enforced_before_signature_verification() -> TestResult {
+    let f = fixture("handoff-zip-index-budget")?;
+    let sealed = sealed_copy(&f)?;
+    let mut zip = invalidly_signed_copy(&sealed);
+    large_central_directory(&mut zip);
+    refused_before_signature(&f, zip, "the zip index is larger than 262144 bytes")
 }
