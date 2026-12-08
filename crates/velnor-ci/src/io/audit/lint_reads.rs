@@ -65,13 +65,7 @@ pub fn export_lint_reads(
     };
     let bytes = serde_json::to_vec(&manifest)
         .map_err(|error| CiError::new(format!("cannot encode lint-reads manifest: {error}")))?;
-    if bytes.len() > MAX_LINT_READS_BYTES {
-        return Err(CiError::new(format!(
-            "lint-reads manifest is {} bytes; limit is {} bytes",
-            bytes.len(),
-            MAX_LINT_READS_BYTES
-        )));
-    }
+    check_export_size(&bytes)?;
     if let Some(parent) = output
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -83,6 +77,17 @@ pub fn export_lint_reads(
     fs::write(output, bytes)
         .map_err(|error| CiError::new(format!("cannot write {}: {error}", output.display())))?;
     Ok(format!("wrote lint-reads manifest: {}\n", output.display()))
+}
+
+fn check_export_size(bytes: &[u8]) -> Result<(), CiError> {
+    if bytes.len() > MAX_LINT_READS_BYTES {
+        return Err(CiError::new(format!(
+            "lint-reads manifest is {} bytes; limit is {} bytes",
+            bytes.len(),
+            MAX_LINT_READS_BYTES
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn load(path: &Path, root: Option<&str>) -> Result<CompileInputs, CiError> {
@@ -160,4 +165,20 @@ fn required_environment(name: &str) -> Result<String, CiError> {
         .ok()
         .filter(|value| !value.is_empty())
         .ok_or_else(|| CiError::new(format!("{name} is required for lint-reads manifests")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_LINT_READS_BYTES, check_export_size};
+
+    #[test]
+    fn export_size_accepts_limit_and_refuses_limit_plus_one() {
+        let at_limit = vec![0; MAX_LINT_READS_BYTES];
+        assert!(check_export_size(&at_limit).is_ok());
+
+        let over_limit = vec![0; MAX_LINT_READS_BYTES + 1];
+        let error = check_export_size(&over_limit).unwrap_err().to_string();
+        assert!(error.contains(&format!("{} bytes", MAX_LINT_READS_BYTES + 1)));
+        assert!(error.contains(&format!("limit is {} bytes", MAX_LINT_READS_BYTES)));
+    }
 }
