@@ -165,9 +165,9 @@ pub(super) fn run_nested_cargo(
         "cargo"
     });
     let body = if args.is_empty() {
-        "printf '   Compiling dependency v1.0.0\\n' >&2\n"
+        "printf '   Compiling dependency v1.0.0\\n' >&2\n".to_owned()
     } else {
-        "exec cargo \"$@\"\n"
+        format!("exec '{}' \"$@\"\n", env!("CARGO"))
     };
     fs::write(&script, format!("#!/bin/sh\n{body}"))?;
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
