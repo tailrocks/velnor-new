@@ -47,7 +47,7 @@ fn condition(step: &Value) -> &str {
 fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
     for (helper, git_lock) in [("0.1.126", false), ("0.1.126", true)] {
         let asset_jobs = asset_jobs(helper, git_lock)?;
-        assert!(asset_jobs.len() >= 2, "{helper}: {} jobs", asset_jobs.len());
+        assert_eq!(asset_jobs.len(), 1, "{helper}: {} jobs", asset_jobs.len());
         for job in &asset_jobs {
             let steps = steps_of(job);
             let privacy: Vec<usize> = (0..steps.len())
