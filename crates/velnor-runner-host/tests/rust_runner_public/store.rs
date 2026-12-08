@@ -103,7 +103,7 @@ fn unsafe_roots() -> Check {
         ));
         let message = error.to_string();
         let store = std::fs::canonicalize(&fixture.store)?;
-        let shown: String = store.to_string_lossy().chars().take(64).collect();
+        let shown = velnor_runner_host::ErrorDetail::from_path(&store).to_string();
         assert!(message.contains(&shown), "{message}");
         assert!(message.contains("0700"), "{message}");
     }

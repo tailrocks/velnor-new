@@ -44,9 +44,7 @@ impl Store {
     pub(super) fn open(path: &Path) -> Result<Self, HostError> {
         let root = rustix::fs::open(path, directory_flags(), Mode::empty())
             .map_err(|_| failure(RustRunnerFailure::HostStore))?;
-        let refusal = RustRunnerFailure::StoreUnsafe(ErrorDetail::from_bytes(
-            path.as_os_str().as_encoded_bytes(),
-        ));
+        let refusal = RustRunnerFailure::StoreUnsafe(ErrorDetail::from_path(path));
         require_directory(&root, others_can_reach(), refusal)?;
         Ok(Self {
             root,
@@ -86,9 +84,7 @@ impl Store {
         require_no_acl(
             lister,
             &self.path,
-            RustRunnerFailure::StoreUnsafe(ErrorDetail::from_bytes(
-                self.path.as_os_str().as_encoded_bytes(),
-            )),
+            RustRunnerFailure::StoreUnsafe(ErrorDetail::from_path(&self.path)),
             deadline,
         )
     }
