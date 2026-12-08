@@ -81,6 +81,23 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
                 };
             step.reuse = Some(Reuse::step(&job.id, kind, position, &PLAN_JOB));
         }
+        for index in 0..job.steps.len() {
+            let Some(reuse) = job.steps[index].reuse.clone().filter(|_| {
+                matches!(
+                    job.steps[index].kind,
+                    StepKind::InputsAuditRootWithLintReads { .. }
+                )
+            }) else {
+                continue;
+            };
+            if let Some(download) = job.steps[..index]
+                .iter_mut()
+                .rev()
+                .find(|step| matches!(step.kind, StepKind::DownloadInputsReads { .. }))
+            {
+                download.reuse = Some(reuse);
+            }
+        }
         if job.steps.iter().any(|step| step.reuse.is_some()) && !job.needs.contains(&PLAN_JOB) {
             job.needs.push(PLAN_JOB);
         }

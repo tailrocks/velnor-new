@@ -271,6 +271,7 @@ pub(crate) fn job_setup(job: &velnor_model::Job) -> (bool, bool) {
                 StepKind::Helper(HelperCommand::InputsAudit)
                     | StepKind::InputsAuditRoot(..)
                     | StepKind::InputsAuditRootWithLintReads { .. }
+                    | StepKind::InputsReadsExport { .. }
             )
         }),
     )
