@@ -20,6 +20,7 @@ use crate::install_steps::{
 };
 
 use crate::tools_steps::{tools_local_step, tools_lookup};
+use velnor_model::{Job, WorkflowPlan};
 
 const A_NEED_FAILED: &str =
     "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
@@ -30,7 +31,9 @@ pub(super) fn step_body(
     tests: &Tests,
     lane: CargoLane,
     mise: &str,
+    context: (&Job, &WorkflowPlan),
 ) -> RenderedStep {
+    let (job, plan) = context;
     let kind = &step.kind;
     let directory = step.directory.as_ref();
     match kind {
@@ -90,7 +93,7 @@ pub(super) fn step_body(
             expiry,
             cli,
         } => restored_targets_step(targets, *expiry, *cli),
-        StepKind::MbxRemote { from_pin } => crate::helper_steps::mbx_remote_step(*from_pin),
+        StepKind::MbxRemote { from_pin } => mbx_remote_for(*from_pin, job, plan),
         StepKind::MbxPin => crate::helper_steps::mbx_pin_step(),
         StepKind::CratesMirror(mirror) => crate::helper_steps::mirror_step(mirror),
         StepKind::MbxStore | StepKind::MbxPrivate => crate::helper_steps::mbx_local_step(kind),
@@ -129,6 +132,13 @@ pub(super) fn step_body(
             required_check,
         } => budget_step(*last, selection.as_ref(), required_check.as_deref()),
     }
+}
+
+fn mbx_remote_for(from_pin: bool, job: &Job, plan: &WorkflowPlan) -> RenderedStep {
+    crate::helper_steps::mbx_remote_step(
+        from_pin,
+        crate::job_helper::at_least(job, plan, crate::helper_steps::MBX_REMOTE_ACTION_HELPER),
+    )
 }
 
 fn fail_when_a_need_failed() -> RenderedStep {

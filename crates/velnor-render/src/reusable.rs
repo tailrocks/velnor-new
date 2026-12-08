@@ -201,10 +201,14 @@ fn rendered_job(workflow: &Workflow, job: &Job, helper: &HelperRelease) -> Rende
             Some(install) => crate::helper_integrity::secure_with(
                 helper,
                 std::iter::once(install)
-                    .chain(job.steps.iter().map(rendered_step))
+                    .chain(job.steps.iter().map(|step| rendered_step(step, helper)))
                     .collect(),
             ),
-            None => job.steps.iter().map(rendered_step).collect(),
+            None => job
+                .steps
+                .iter()
+                .map(|step| rendered_step(step, helper))
+                .collect(),
         },
         ..RenderedJob::default()
     }
@@ -275,7 +279,7 @@ fn pinned(pin: PinnedAction) -> String {
     format!("{}@{}", pin.action, pin.commit)
 }
 
-fn pin(action: Action) -> String {
+fn pin(action: Action, helper: &HelperRelease) -> String {
     let fixed = match action {
         Action::Checkout => CHECKOUT,
         Action::Mise => MISE,
@@ -286,7 +290,17 @@ fn pin(action: Action) -> String {
         Action::AttestBuildProvenance => ATTEST_BUILD_PROVENANCE,
         Action::Cache => return pinned(ACTIONS_CACHE),
         Action::GithubScript => return pinned(GITHUB_SCRIPT),
-        Action::MrBoxington => return pinned(MR_BOXINGTON),
+        Action::MrBoxington => {
+            let pin = if helper
+                .version()
+                .at_least(crate::helper_steps::MBX_REMOTE_ACTION_HELPER)
+            {
+                crate::pinned_actions::MR_BOXINGTON_V174
+            } else {
+                MR_BOXINGTON
+            };
+            return pinned(pin);
+        }
         Action::DockerLogin => return pinned(DOCKER_LOGIN),
         Action::DockerBuildPush => return pinned(DOCKER_BUILD_PUSH),
         Action::CreateGithubAppToken => {
@@ -319,10 +333,10 @@ fn locked_off(body: &Body) -> impl Iterator<Item = (String, Value)> {
         .map(|key| ((*key).to_owned(), Value::Bool(false)))
 }
 
-fn rendered_step(step: &Step) -> RenderedStep {
+fn rendered_step(step: &Step, helper: &HelperRelease) -> RenderedStep {
     let (uses, run) = match &step.body {
         Body::Run(run) => (None, Some(run.clone())),
-        Body::Uses(action) => (Some(pin(*action)), None),
+        Body::Uses(action) => (Some(pin(*action, helper)), None),
         Body::Local(action) => (Some(action.path().to_owned()), None),
         Body::Helper(command) => (None, Some(format!("velnor-ci {command}"))),
     };

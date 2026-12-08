@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::helper_steps::MBX_ACTION_SHA;
-use crate::pinned_actions::PINNED_ACTIONS;
+use crate::helper_steps::{MBX_ACTION_SHA, MBX_REMOTE_ACTION_HELPER};
+use crate::pinned_actions::{MR_BOXINGTON, MR_BOXINGTON_V174, PINNED_ACTIONS};
 use crate::release_steps::{APP_TOKEN_COMMIT, APP_TOKEN_VERSION};
-use crate::rules::{APP_TOKEN_ACTION, MBX_ACTION};
+use crate::rules::APP_TOKEN_ACTION;
 use crate::steps::{CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE, UPLOAD_ARTIFACT};
 
 /// One third-party action commit the renderer emits. `tag` is the version the
@@ -14,6 +14,7 @@ pub struct RenderedPin {
     pub action: &'static str,
     pub commit: &'static str,
     pub tag: Option<&'static str>,
+    pub helper_floor: Option<(u64, u64, u64)>,
 }
 
 /// Every third-party action pin the renderer can emit. The guard test in
@@ -21,11 +22,15 @@ pub struct RenderedPin {
 /// checks that no 40-character commit literal in this crate is missing here.
 #[must_use]
 pub fn rendered_pins() -> Vec<RenderedPin> {
-    let tagged = PINNED_ACTIONS.iter().map(|pin| RenderedPin {
-        action: pin.action,
-        commit: pin.commit,
-        tag: Some(pin.tag),
-    });
+    let tagged = PINNED_ACTIONS
+        .iter()
+        .filter(|pin| pin.action != MR_BOXINGTON.action)
+        .map(|pin| RenderedPin {
+            action: pin.action,
+            commit: pin.commit,
+            tag: Some(pin.tag),
+            helper_floor: None,
+        });
     let commit_only = [
         CHECKOUT,
         MISE,
@@ -41,11 +46,19 @@ pub fn rendered_pins() -> Vec<RenderedPin> {
             action: APP_TOKEN_ACTION,
             commit: APP_TOKEN_COMMIT,
             tag: Some(APP_TOKEN_VERSION),
+            helper_floor: None,
         },
         RenderedPin {
-            action: MBX_ACTION,
+            action: MR_BOXINGTON.action,
             commit: MBX_ACTION_SHA,
-            tag: Some("v1.7.3"),
+            tag: Some(MR_BOXINGTON.tag),
+            helper_floor: Some(MBX_REMOTE_ACTION_HELPER),
+        },
+        RenderedPin {
+            action: MR_BOXINGTON_V174.action,
+            commit: MR_BOXINGTON_V174.commit,
+            tag: Some(MR_BOXINGTON_V174.tag),
+            helper_floor: None,
         },
     ];
     tagged.chain(commit_only).chain(extra).collect()
@@ -57,5 +70,6 @@ fn split_uses(uses: &'static str, tag: Option<&'static str>) -> RenderedPin {
         action,
         commit,
         tag,
+        helper_floor: None,
     }
 }
