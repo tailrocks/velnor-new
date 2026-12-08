@@ -169,3 +169,46 @@ fn a_declared_host_tuple_cannot_hide_host_target_output() {
         "{rejected:?}"
     );
 }
+
+#[test]
+fn a_cargo_config_host_tuple_cannot_hide_host_target_output() {
+    let rustc = ["RUSTC", "CARGO_BUILD_RUSTC"]
+        .iter()
+        .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+        .unwrap_or_else(|| "rustc".into());
+    let output = Command::new(rustc)
+        .arg("-vV")
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(output.status.success(), "{output:?}");
+    let verbose = String::from_utf8(output.stdout).unwrap_or_else(|error| unreachable!("{error}"));
+    let triple = verbose
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .unwrap_or_else(|| unreachable!("rustc -vV printed no host triple"));
+    let target = format!("rust/target/{triple}/debug");
+    let repo = workspace_below_the_root();
+    repo.write(".cargo/config.toml", "[build]\ntarget = \"host-tuple\"\n");
+    let invocation = r#"{"argv":["cargo","build"],"root":".","configuration":"","started_at":0,"seconds":0.0,"log_start":0,"log_end":0,"compilations":[],"downloads":[],"execution":{}}"#;
+    repo.write("velnor-invocations.jsonl", invocation);
+    own_units(&repo, DEBUG, &[]);
+    markers(&repo, &format!("rust/target/{triple}"));
+    unit(
+        &repo,
+        &format!("{target}/deps/host000-f00000000000000d.d"),
+        "out.d: source.rs\n",
+    );
+    declaration(&repo, &format!("\"{triple}\""));
+
+    let rejected = super::super::velnor_ci()
+        .current_dir(repo.root())
+        .env("RUNNER_TEMP", repo.root())
+        .args(["inputs", "audit", "--write"])
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        "{rejected:?}"
+    );
+}

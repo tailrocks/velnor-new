@@ -54,8 +54,15 @@ fn protected_target_triples(
     facts: &RepoFacts,
     invocations: &[crate::telemetry::Invocation],
     root: &Path,
+    view: &velnor_model::RepoView,
 ) -> Result<Vec<String>, CiError> {
     let mut targets: BTreeSet<String> = target_triples(facts).iter().cloned().collect();
+    for rust_root in &facts.rust_roots {
+        targets.extend(
+            velnor_rust::configured_build_targets(view, &rust_root.manifest)
+                .map_err(|error| CiError::new(error.to_string()))?,
+        );
+    }
     for invocation in invocations {
         let command_targets = command_target_triples(&invocation.argv);
         if command_targets.is_empty() {
@@ -144,6 +151,7 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         &facts,
         invocations.as_deref().unwrap_or_default(),
         directory,
+        &checkout.view,
     )?;
     let inherit = audit_inheriting(&facts, &checkout.root, directory, options)?;
     let workspaces = workspaces(&facts, &checkout.root, directory, None, &inherit)?;

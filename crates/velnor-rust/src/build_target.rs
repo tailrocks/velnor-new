@@ -22,6 +22,20 @@ pub(crate) fn build_targets(
     config_targets(view, manifest).map(|config| config.named)
 }
 
+pub fn configured_build_targets(
+    view: &RepoView,
+    manifest: &RepoPath,
+) -> Result<Vec<String>, DetectError> {
+    config_targets(view, manifest).map(|config| {
+        config
+            .named
+            .into_iter()
+            .map(|(_, target)| target)
+            .chain(config.host.map(|_| HOST.to_owned()))
+            .collect()
+    })
+}
+
 pub(crate) fn host_tuple_config(
     view: &RepoView,
     manifest: &RepoPath,

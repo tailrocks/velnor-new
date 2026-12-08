@@ -5,6 +5,7 @@ pub use crate::ansible::{ANSIBLE_SLUG, ansible_runs, attach_ansible};
 pub use crate::base_cache::{MAX_SOURCE_ROOTS, source_roots_over_limit};
 pub use crate::build_profile::{BuildProfile, build_profile, rustc_release};
 pub use crate::build_script::{SilentBuildScript, build_script_sources, silent_build_scripts};
+pub use crate::build_target::configured_build_targets;
 pub use crate::cache_budget::{
     CacheEntry, CacheFamily, CacheId, Timestamp, budget_plan, cache_family, is_sources_prefix,
     scoped_pull_request, target_family_prefix,
