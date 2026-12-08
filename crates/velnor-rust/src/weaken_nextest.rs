@@ -222,6 +222,16 @@ fn retry_effect(flaky_result: Option<&str>, subject: &str) -> String {
     }
 }
 
+fn retry_context(reach: &Reach<'_>, selected: &str, flaky_result: Option<&str>) -> String {
+    let flaky_result = flaky_result
+        .map_or_else(String::new, |result| format!(" flaky-result = {result}"));
+    if selected == reach.name {
+        flaky_result
+    } else {
+        format!(" inherited by profile.{selected}{flaky_result}")
+    }
+}
+
 pub(crate) fn nextest(parsed: &Table, make: &Make<'_>) -> Vec<Weakening> {
     let commands: Option<&Map<String, Value>> = parsed
         .get("scripts")
@@ -300,18 +310,7 @@ fn retry_findings(reach: &Reach<'_>, retries: &Value, make: &Make<'_>) -> Vec<We
         .contexts
         .iter()
         .map(|(selected, flaky_result)| {
-            let context = if selected == reach.name {
-                flaky_result
-                    .as_ref()
-                    .map_or_else(String::new, |result| format!(" flaky-result = {result}"))
-            } else {
-                format!(
-                    " inherited by profile.{selected}{}",
-                    flaky_result
-                        .as_ref()
-                        .map_or_else(String::new, |result| format!(" flaky-result = {result}"))
-                )
-            };
+            let context = retry_context(reach, selected, flaky_result.as_deref());
             make(
                 format!("profile.{} retries = {retries}{context}", reach.name),
                 retry_effect(
@@ -377,12 +376,7 @@ fn retry_override_findings(
         .contexts
         .iter()
         .map(|(selected, flaky_result)| {
-            let context = format!(
-                " inherited by profile.{selected}{}",
-                flaky_result
-                    .as_ref()
-                    .map_or_else(String::new, |result| format!(" flaky-result = {result}"))
-            );
+            let context = retry_context(reach, selected, flaky_result.as_deref());
             make(
                 format!("{head} retries = {retries}{context}"),
                 retry_effect(
