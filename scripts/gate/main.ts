@@ -1,13 +1,15 @@
 import { entries, shellCommand, type Workflow } from "./translate.ts"
 import { mkdtemp, rm } from "node:fs/promises"
+import { join } from "node:path"
 
-type Options = { list: boolean; base: string; jobs: string[] }
+type Options = { list: boolean; json: boolean; base: string; jobs: string[] }
 
 function options(args: string[]): Options {
-  const result: Options = { list: false, base: "origin/main", jobs: [] }
+  const result: Options = { list: false, json: false, base: "origin/main", jobs: [] }
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (arg === "--list") result.list = true
+    else if (arg === "--json") result.json = true
     else if (arg === "--base" && args[index + 1]) result.base = args[++index]!
     else if (arg === "--job" && args[index + 1]) result.jobs.push(args[++index]!)
     else throw new Error(`unknown or incomplete option: ${arg}`)
@@ -15,16 +17,43 @@ function options(args: string[]): Options {
   return result
 }
 
-async function output(command: string, args: string[]): Promise<string> {
-  const process = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "inherit" })
+async function output(command: string, args: string[], cwd?: string): Promise<string> {
+  const process = Bun.spawn([command, ...args], { stdout: "pipe", stderr: "inherit", cwd })
   const value = await new Response(process.stdout).text()
   if (await process.exited !== 0) throw new Error(`${command} failed`)
   return value.trim()
 }
 
+export async function changedPaths(base: string, cwd = process.cwd()): Promise<string[]> {
+  const committed = await output("git", ["diff", "--name-only", base + "...HEAD"], cwd)
+  const working = await output("git", ["diff", "--name-only", "HEAD"], cwd)
+  const untracked = await output("git", ["ls-files", "--others", "--exclude-standard"], cwd)
+  return [...new Set([committed, working, untracked].flatMap((value) => value ? value.split("\n") : []))]
+}
+
+export async function withRunnerTemp<T>(env: NodeJS.ProcessEnv, run: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
+  if (env.RUNNER_TEMP) return run(env)
+  const directory = await mkdtemp(join(process.cwd(), ".gate-runner-temp-"))
+  try {
+    return await run({ ...env, RUNNER_TEMP: directory })
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+async function rustHostTriple(): Promise<string> {
+  const details = await output("rustc", ["-vV"])
+  return parseHostTriple(details)
+}
+
+export function parseHostTriple(details: string): string {
+  const host = details.split("\n").find((line) => line.startsWith("host:"))?.slice("host:".length).trim()
+  if (!host) throw new Error("rustc -vV did not report a host triple")
+  return host
+}
+
 async function testFilter(base: string): Promise<string> {
-  const changed = await output("git", ["diff", "--name-only", base + "...HEAD"])
-  const paths = changed ? changed.split("\n") : []
+  const paths = await changedPaths(base)
   const temp = await mkdtemp(process.cwd() + "/.gate-plan-")
   try {
     const args = ["plan", "--explain"]
@@ -55,7 +84,7 @@ async function testFilter(base: string): Promise<string> {
   }
 }
 
-async function main(): Promise<void> {
+export async function main(): Promise<void> {
   const opts = options(Bun.argv.slice(2))
   const workflows = [".github/workflows/ci.yml", ".github/workflows/repository-checks.yml"]
   const isShallow = (await output("git", ["rev-parse", "--is-shallow-repository"])) === "true"
@@ -66,8 +95,12 @@ async function main(): Promise<void> {
     })),
   )
   const platform = process.platform === "linux" ? "linux" : "darwin"
+  const hasGenerator = parsed.some(({ workflow }) => Object.values(workflow.jobs ?? {}).some((job) =>
+    (job.steps ?? []).some((step) => step.run?.includes("cargo run --locked --target host-tuple --package velnor-gen")),
+  ))
+  const hostTriple = hasGenerator && !opts.json ? await rustHostTriple() : "host-tuple"
   const all = parsed.flatMap(({ file, workflow }) =>
-    entries(workflow, file.split("/").at(-1)!, platform, isShallow),
+    entries(workflow, file.split("/").at(-1)!, platform, isShallow, hostTriple),
   )
   const selected = (opts.jobs.length ? all.filter((entry) => opts.jobs.includes(entry.job)) : all).map((entry) => ({
     ...entry,
@@ -76,14 +109,18 @@ async function main(): Promise<void> {
   for (const requested of opts.jobs) {
     if (!all.some((entry) => entry.job === requested)) throw new Error(`unknown job: ${requested}`)
   }
+  if (opts.json) {
+    console.log(JSON.stringify(selected, null, 2))
+    return
+  }
   let filter: string | undefined
   const commands = selected.filter((entry) => entry.command)
-  if (!opts.list) {
+  if (!opts.list && !opts.json) {
     const builds = [
       ...(commands.some((entry) => entry.command?.includes("target/debug/velnor-ci"))
         ? [["build", "--locked", "-p", "velnor-ci", "--bin", "velnor-ci"]]
         : []),
-      ...(commands.some((entry) => entry.command?.includes("target/host-tuple/debug/velnor-gen"))
+      ...(commands.some((entry) => entry.command?.includes(`target/${hostTriple}/debug/velnor-gen`))
         ? [["build", "--locked", "--target", "host-tuple", "-p", "velnor-gen", "--bin", "velnor-gen"]]
         : []),
     ]
@@ -102,18 +139,22 @@ async function main(): Promise<void> {
     if (opts.list) console.log(`${entry.job}: ${command}`)
     else {
       console.log(`${entry.job}: ${command}`)
-      const child = Bun.spawn(shellCommand(entry.shell, command), {
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-        env: process.env,
+      await withRunnerTemp(process.env, async (env) => {
+        const child = Bun.spawn(shellCommand(entry.shell, command), {
+          stdin: "inherit",
+          stdout: "inherit",
+          stderr: "inherit",
+          env,
+        })
+        if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
       })
-      if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
     }
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : String(error))
-  process.exitCode = 1
-})
+if (import.meta.main) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 1
+  })
+}

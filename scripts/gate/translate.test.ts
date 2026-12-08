@@ -10,6 +10,8 @@ describe("workflow translation", () => {
     expect(translate(directHelper)).toBe("target/debug/velnor-ci lane-guard --filter package(velnor-runner)")
     const jsonFormat = "cargo check --cargo-message-format=json-render-diagnostics --locked"
     expect(translate(jsonFormat)).toBe("cargo check --locked")
+    expect(translate("cargo run --locked --target host-tuple --package velnor-gen --bin velnor-gen -- generate", "aarch64-apple-darwin"))
+      .toBe("target/aarch64-apple-darwin/debug/velnor-gen  generate")
   })
 
   test("excludes every skipped step category and reports why", () => {
@@ -59,6 +61,35 @@ describe("workflow translation", () => {
     ])
   })
 
+  test("skips event and unsuccessful-outcome conditions while retaining normal success steps", () => {
+    const workflow: Workflow = {
+      jobs: {
+        required: {
+          steps: [
+            { name: "draft gate", if: "github.event.pull_request.draft != true", run: "exit 1" },
+            { name: "failed needs", if: "contains(needs.*.result, 'failure')", run: "exit 1" },
+            { name: "failure function", if: "failure()", run: "exit 1" },
+            { name: "cancelled function", if: "cancelled()", run: "exit 1" },
+            { name: "uncancelled success", if: "!cancelled()", run: "cargo fmt --check" },
+            { name: "uncancelled failure", if: "!failure()", run: "cargo clippy --workspace" },
+            { name: "success function", if: "success()", run: "cargo check --workspace" },
+            { name: "ordinary condition", if: "always()", run: "true" },
+          ],
+        },
+      },
+    }
+    expect(entries(workflow, "ci.yml", "linux", false)).toEqual([
+      { job: "required", step: "draft gate", reason: "workflow condition", shell: "bash" },
+      { job: "required", step: "failed needs", reason: "workflow condition", shell: "bash" },
+      { job: "required", step: "failure function", reason: "workflow condition", shell: "bash" },
+      { job: "required", step: "cancelled function", reason: "workflow condition", shell: "bash" },
+      { job: "required", step: "uncancelled success", command: "cargo fmt --check", shell: "bash" },
+      { job: "required", step: "uncancelled failure", command: "cargo clippy --workspace", shell: "bash" },
+      { job: "required", step: "success function", command: "cargo check --workspace", shell: "bash" },
+      { job: "required", step: "ordinary condition", command: "true", shell: "bash" },
+    ])
+  })
+
   test("checked-in workflows retain the expected local commands", async () => {
     const ci = Bun.YAML.parse(await Bun.file(".github/workflows/ci.yml").text()) as Workflow
     const checks = Bun.YAML.parse(await Bun.file(".github/workflows/repository-checks.yml").text()) as Workflow
@@ -66,17 +97,15 @@ describe("workflow translation", () => {
       ...entries(ci, "ci.yml", "linux", false),
       ...entries(checks, "repository-checks.yml", "linux", false),
     ]
-    expect(local).toEqual(await Bun.file("scripts/gate/workflows.expected.json").json())
-
-    const listing = Bun.spawn(["bun", "scripts/gate/main.ts", "--list"], {
+    expect(local.filter((entry) => entry.job === "rust-lane-local-mode" && entry.step === "Test lane guard (features: local-mode)")[0]?.command)
+      .toContain("lane-guard")
+    const listing = Bun.spawn(["bun", "scripts/gate/main.ts", "--json"], {
       stdout: "pipe",
       stderr: "ignore",
     })
-    const commands = await new Response(listing.stdout).text()
+    const golden = await new Response(listing.stdout).text()
     expect(await listing.exited).toBe(0)
-    expect(commands).not.toContain("VELNOR_EXEC")
-    expect(commands).not.toContain("cargo run")
-    expect(commands).toContain("rust-lane-local-mode: target/debug/velnor-ci lane-guard")
+    expect(JSON.parse(golden)).toEqual(await Bun.file("scripts/gate/workflows.expected.json").json())
   })
 
   test("keeps lane guards in their workflow job", () => {

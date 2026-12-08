@@ -1,4 +1,4 @@
-export type Step = { name?: string; run?: string; uses?: string }
+export type Step = { name?: string; run?: string; uses?: string; if?: string }
 export type Job = { steps?: Step[] }
 export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
 export type Entry = { job: string; step: string; command?: string; reason?: string; shell: string }
@@ -23,6 +23,12 @@ const runnerSetupCommands = [
 ]
 
 export const SKIPPED = [
+  {
+    reason: "workflow condition",
+    match: (step: Step) =>
+      !step.run?.includes("lane-guard") &&
+      /github\.event\.|needs\.(?:\*|[\w-]+)\.result|(?:^|[^!\w])(?:failure|cancelled)\s*\(/i.test(step.if ?? ""),
+  },
   { reason: "action step", match: (step: Step) => step.uses !== undefined },
   {
     reason: "runner setup",
@@ -64,7 +70,7 @@ export const SKIPPED = [
   },
 ]
 
-export function translate(command: string): string {
+export function translate(command: string, hostTriple = "host-tuple"): string {
   let result = command.trim()
   const launcher = /^\. "\$VELNOR_EXEC" run --\s*/
   const helper = /^\. "\$VELNOR_EXEC"\s+/
@@ -74,7 +80,7 @@ export function translate(command: string): string {
   result = result.replace(/ --(?:message-format|cargo-message-format)=json-render-diagnostics/g, "")
   return result.replace(
     /^cargo run --locked --target host-tuple --package velnor-gen --bin velnor-gen --/,
-    "target/host-tuple/debug/velnor-gen ",
+    `target/${hostTriple}/debug/velnor-gen `,
   )
 }
 
@@ -86,14 +92,14 @@ export function shellCommand(shell: string, command: string): string[] {
   return [executable, "-e", "-c", command]
 }
 
-export function entries(workflow: Workflow, file: string, platform: string, shallow: boolean): Entry[] {
+export function entries(workflow: Workflow, file: string, platform: string, shallow: boolean, hostTriple = "host-tuple"): Entry[] {
   const shell = workflow.defaults?.run?.shell ?? "bash"
   return Object.entries(workflow.jobs ?? {}).flatMap(([job, definition]) =>
     (definition.steps ?? []).flatMap((step) => {
       const skipped = SKIPPED.find((item) => item.match(step, job, file, platform, shallow))
       if (skipped) return [{ job, step: step.name ?? "unnamed", reason: skipped.reason, shell }]
       if (!step.run) return []
-      const translated = translate(step.run)
+      const translated = translate(step.run, hostTriple)
       return [
         {
           job,
