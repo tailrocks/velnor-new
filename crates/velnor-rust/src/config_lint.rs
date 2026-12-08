@@ -157,7 +157,11 @@ fn lint(raw: RawLint) -> Result<LintJob, Reason> {
             let config = config.ok_or(Reason::MissingKey("lint.config"))?;
             let tools = tool_names(raw.tools.clone())?;
             (
-                LintKind::Alint { config, probe, tools },
+                LintKind::Alint {
+                    config,
+                    probe,
+                    tools,
+                },
                 ALINT.to_owned(),
                 "Alint".to_owned(),
             )
