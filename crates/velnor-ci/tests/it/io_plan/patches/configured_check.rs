@@ -1,5 +1,48 @@
-use super::fixtures::{nested_patch_configurations_repo, patch_configurations_repo};
+use super::fixtures::{
+    helper_pin, nested_patch_configurations_repo, patch_configurations_repo, record_metadata,
+};
 use super::{root_selections, stale_plan_command};
+use crate::io::Repo;
+
+#[test]
+fn configured_check_under_claimed_package_triggers_every_root() {
+    let repo = Repo::new("configured-check-under-claimed-package");
+    let pin = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &pin),
+        (
+            ".velnor/rust-ci.toml",
+            "[[check_configurations]]\nroot = \".\"\nconfigurations = \"consumer/tests/checks.json\"\n",
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n",
+        ),
+        (
+            "consumer/Cargo.toml",
+            "[package]\nname = \"consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        ("consumer/src/lib.rs", ""),
+        ("consumer/tests/checks.json", "[]\n"),
+        ("Cargo.lock", "version = 4\n"),
+    ]);
+    let repo = record_metadata(repo);
+    let output = stale_plan_command(&repo)
+        .args([
+            "plan",
+            "--explain",
+            "--changed",
+            "consumer/tests/checks.json",
+        ])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        root_selections(&output),
+        "Cargo.toml: all:unknown-path:consumer/tests/checks.json\n"
+    );
+}
 
 #[test]
 fn patch_placement_preserves_another_roots_configured_check_trigger() {

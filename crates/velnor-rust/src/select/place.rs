@@ -15,6 +15,7 @@ struct Classification<'a, 'b> {
     listed: &'b [&'b InputOwner],
     root: Option<usize>,
     patch_target: bool,
+    is_configured_check: bool,
 }
 
 impl<'a> Graph<'a> {
@@ -44,6 +45,11 @@ impl<'a> Graph<'a> {
             walk,
         );
         let patch_target = self.place_patch(path, walk);
+        let is_configured_check = self
+            .config
+            .check_configurations
+            .iter()
+            .any(|check| check.file().as_ref() == Some(path));
         if self.place_lock(path, walk) {
             return;
         }
@@ -83,7 +89,9 @@ impl<'a> Graph<'a> {
             .nodes
             .values()
             .any(|node| node.directory.is_some() && contains(node.directory.as_ref(), path));
-        if claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())) {
+        if !is_configured_check
+            && (claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())))
+        {
             return;
         }
         self.classify_path(
@@ -94,6 +102,7 @@ impl<'a> Graph<'a> {
                 listed: &listed,
                 root,
                 patch_target,
+                is_configured_check,
             },
             walk,
         );
@@ -107,13 +116,9 @@ impl<'a> Graph<'a> {
             listed,
             root,
             patch_target,
+            is_configured_check,
         } = *classification;
         let is_root_manifest = self.roots.iter().any(|root| root.manifest == *path);
-        let is_configured_check = self
-            .config
-            .check_configurations
-            .iter()
-            .any(|check| check.file().as_ref() == Some(path));
         if is_root_manifest && self.only_dependency_versions_differ(path) {
             return;
         }
