@@ -19,6 +19,7 @@ mod unhashed;
 
 pub(crate) use build::build;
 pub use lint_reads::export_lint_reads;
+pub use lint_reads::MAX_LINT_READS_BYTES;
 pub use options::AuditOptions;
 pub(crate) use options::max_entries_from_env;
 

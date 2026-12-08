@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use crate::io::Repo;
+use crate::io::MAX_LINT_READS_BYTES;
 
 use super::{own_units, unit, velnor_ci, workspace_below_the_root};
 
@@ -56,6 +57,30 @@ fn the_lint_manifest_is_required_valid_and_bound_to_its_run_and_root() {
         write_field(&manifest, &valid, field, value);
         assert_manifest_failure(&audit_with(&repo, "rust", Some(&manifest), RUN_ID));
     }
+}
+
+#[test]
+fn the_lint_manifest_accepts_the_limit_and_rejects_one_byte_over() {
+    let (repo, manifest) = manifest_fixture();
+    let valid = fs::read(&manifest).unwrap_or_else(|error| unreachable!("{error}"));
+    let mut at_limit = valid.clone();
+    at_limit.resize(MAX_LINT_READS_BYTES, b' ');
+    fs::write(&manifest, at_limit).unwrap_or_else(|error| unreachable!("{error}"));
+    let accepted = audit_with(&repo, "rust", Some(&manifest), RUN_ID);
+    assert!(accepted.status.success(), "{accepted:?}");
+
+    let mut over_limit = valid;
+    over_limit.resize(MAX_LINT_READS_BYTES + 1, b' ');
+    fs::write(&manifest, over_limit).unwrap_or_else(|error| unreachable!("{error}"));
+    let rejected = audit_with(&repo, "rust", Some(&manifest), RUN_ID);
+    assert_manifest_failure(&rejected);
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains(&format!(
+            "{} byte limit",
+            MAX_LINT_READS_BYTES
+        )),
+        "{rejected:?}"
+    );
 }
 
 fn manifest_fixture() -> (Repo, PathBuf) {

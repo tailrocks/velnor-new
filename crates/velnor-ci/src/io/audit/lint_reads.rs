@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -13,6 +14,7 @@ use crate::error::CiError;
 use velnor_model::CompileInputs;
 
 const FORMAT_VERSION: u32 = 1;
+pub const MAX_LINT_READS_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +65,13 @@ pub fn export_lint_reads(
     };
     let bytes = serde_json::to_vec(&manifest)
         .map_err(|error| CiError::new(format!("cannot encode lint-reads manifest: {error}")))?;
+    if bytes.len() > MAX_LINT_READS_BYTES {
+        return Err(CiError::new(format!(
+            "lint-reads manifest is {} bytes; limit is {} bytes",
+            bytes.len(),
+            MAX_LINT_READS_BYTES
+        )));
+    }
     if let Some(parent) = output
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -78,12 +87,29 @@ pub fn export_lint_reads(
 
 pub(super) fn load(path: &Path, root: Option<&str>) -> Result<CompileInputs, CiError> {
     let root = root.ok_or_else(|| CiError::new("--lint-reads requires --root"))?;
-    let bytes = fs::read(path).map_err(|error| {
+    let file = fs::File::open(path).map_err(|error| {
         CiError::new(format!(
             "cannot read lint-reads manifest {}: {error}",
             path.display()
         ))
     })?;
+    let mut bytes = Vec::new();
+    file.take(MAX_LINT_READS_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| {
+            CiError::new(format!(
+                "cannot read lint-reads manifest {}: {error}",
+                path.display()
+            ))
+        })?;
+    if bytes.len() > MAX_LINT_READS_BYTES {
+        return Err(CiError::new(format!(
+            "lint-reads manifest {} exceeds the {} byte limit (read at least {} bytes)",
+            path.display(),
+            MAX_LINT_READS_BYTES,
+            bytes.len()
+        )));
+    }
     let manifest: Manifest = serde_json::from_slice(&bytes).map_err(|error| {
         CiError::new(format!(
             "malformed lint-reads manifest {}: {error}",
