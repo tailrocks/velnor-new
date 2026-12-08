@@ -177,8 +177,8 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "lint.task", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.timeout_minutes", (0, 1, 89)),
-    // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.tools", (0, 1, 89)),
+    gate(RustCi, "lint.tools", (0, 1, 126)),
     // helper-gate: first in tools-v0.1.85 via e79060d249
     gate(RustCi, "mbx_shared_store", (0, 1, 85)),
     gate(RustCi, "nextest_harnesses", HELPER_MINIMUM),
