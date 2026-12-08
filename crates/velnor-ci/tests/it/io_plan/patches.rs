@@ -4,7 +4,7 @@
 use super::{plan_command, selected, stale_plan_command};
 use crate::io::Repo;
 use fixtures::{
-    helper_pin, patch_configurations_repo, patch_repo, record_metadata, root_patch_repo,
+    helper_pin, nested_patch_configurations_repo, patch_repo, record_metadata, root_patch_repo,
     stale_patch_consumer_repo, transitive_excluded_patch_repo, transitive_lock,
 };
 
@@ -374,20 +374,8 @@ fn explicitly_non_input_prose_in_an_excluded_transitive_patch_selects_no_root() 
 
 #[test]
 fn nested_patch_root_preserves_another_roots_configured_check_trigger() {
-    let repo = patch_configurations_repo("nested-patch-check-configurations");
-    repo.write(
-        ".velnor/rust-ci.toml",
-        "[[check_configurations]]\nroot = \"tools\"\nconfigurations = \"vendor/patched/checks.json\"\n",
-    );
-    repo.write_all(&[
-        (
-            "tools/vendor/patched/nested/Cargo.toml",
-            "[package]\nname = \"nested\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
-        ),
-        ("tools/vendor/patched/nested/Cargo.lock", "version = 4\n"),
-        ("tools/vendor/patched/nested/src/lib.rs", ""),
-    ]);
-    let output = stale_plan_command(&record_metadata(repo))
+    let repo = nested_patch_configurations_repo("nested-patch-check-configurations");
+    let output = stale_plan_command(&repo)
         .args([
             "plan",
             "--explain",
@@ -399,6 +387,6 @@ fn nested_patch_root_preserves_another_roots_configured_check_trigger() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
         root_selections(&output),
-        "Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/vendor/patched/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/vendor/patched/nested/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\n"
+        "Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\ntools/vendor/patched/nested/Cargo.toml: all:unknown-path:tools/vendor/patched/checks.json\n"
     );
 }
