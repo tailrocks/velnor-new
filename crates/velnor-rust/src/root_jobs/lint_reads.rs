@@ -75,7 +75,7 @@ impl RootJobs<'_> {
         vec![download, audit]
     }
 
-    fn lint_reads_enabled(&self) -> bool {
+    pub(super) fn lint_reads_enabled(&self) -> bool {
         self.facts
             .helper
             .as_ref()

@@ -310,6 +310,10 @@ impl RootJobs<'_> {
             steps.extend(self.cargo(member, check_alone(&member.root)));
         }
         steps.extend(self.lint_reads_export());
+        let lint_reads_audit = self.lint_reads_enabled()
+            && audits_per_root(self.facts)
+            && self.audit == AuditLocation::Inline
+            && !tests.is_empty();
         if tests.is_empty() {
             steps.extend(self.audit());
         }
@@ -317,7 +321,7 @@ impl RootJobs<'_> {
         let mut jobs = vec![Job {
             comment,
             pr: crate::plan::quick(self.facts),
-            ..self.lane_job(lint_id, steps, true)
+            ..self.lane_job(lint_id.clone(), steps, true)
         }];
         if archive && self.nextest() && self.facts.config.private_sources.is_none() {
             jobs.extend(self.archived_tests());
@@ -363,7 +367,12 @@ impl RootJobs<'_> {
             if !saving {
                 steps.extend(saves);
             }
-            jobs.push(self.inline_lanes_timeout(self.lane_job(test_id, steps, true)));
+            let mut test_job = self.lane_job(test_id, steps, true);
+            if lint_reads_audit {
+                test_job.needs.push(lint_id);
+                test_job.when = When::NotCancelled;
+            }
+            jobs.push(self.inline_lanes_timeout(test_job));
         }
         jobs
     }
