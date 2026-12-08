@@ -104,6 +104,7 @@ fn an_unrebuilt_release_profile_saves_and_reuses_without_orphan_exports() {
             .all(|unit| !fixture.directory.join("target").join(unit).exists())
     );
     assert!(release_exports.iter().all(|path| !path.exists()));
+    assert_audit_succeeds(&fixture, "after save");
 
     fixture.delta("stage");
     fs::remove_dir_all(fixture.directory.join("target"))

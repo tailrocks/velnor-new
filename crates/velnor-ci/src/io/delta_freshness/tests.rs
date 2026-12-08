@@ -124,7 +124,7 @@ fn an_outer_receipt_does_not_excuse_a_nested_target_unit() {
         "tests/trybuild/debug/build/app/3374f0e803714d87\n",
     )
     .unwrap_or_else(|e| unreachable!("{e}"));
-    let excused = invalidated_unit(&unit);
+    let excused = invalidated_unit(&unit, "tests/trybuild/debug");
     fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
     assert!(!excused);
 }

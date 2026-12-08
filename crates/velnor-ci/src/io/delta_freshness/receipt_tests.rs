@@ -30,7 +30,7 @@ fn target_triple_receipts_are_written_looked_up_and_cleaned_at_the_target_root()
     .unwrap_or_else(|error| unreachable!("{error}"));
     let written = fs::read_to_string(target.join(".velnor-invalidated-units"))
         .unwrap_or_else(|error| unreachable!("{error}"));
-    let excused = invalidated_unit(&unit);
+    let excused = invalidated_unit(&unit, "x86_64-unknown-linux-gnu/debug");
     let valid = cargo_unit_path(Path::new(&relative));
     remove_invalidation_receipt(&target).unwrap_or_else(|error| unreachable!("{error}"));
     let removed = !unit.exists();
@@ -55,7 +55,7 @@ fn a_nested_foreign_target_is_not_looked_up_as_an_outer_triple_receipt() {
         "tests/trybuild/debug/build/app/1111111111111111\n",
     )
     .unwrap_or_else(|error| unreachable!("{error}"));
-    let excused = invalidated_unit(&unit);
+    let excused = invalidated_unit(&unit, "tests/trybuild/debug");
     fs::remove_dir_all(&root).unwrap_or_else(|error| unreachable!("{error}"));
     assert!(!excused);
 }
@@ -76,7 +76,7 @@ fn a_triple_named_target_root_does_not_use_its_outer_receipt() {
         "x86_64-unknown-linux-gnu/debug/build/app/1111111111111111\n",
     )
     .unwrap_or_else(|error| unreachable!("{error}"));
-    let excused = invalidated_unit(&unit);
+    let excused = invalidated_unit(&unit, "debug");
     fs::remove_dir_all(&root).unwrap_or_else(|error| unreachable!("{error}"));
     assert!(!excused);
 }
@@ -163,4 +163,53 @@ fn a_symlinked_export_refuses_before_any_receipt_removal() {
     fs::remove_dir_all(&root).unwrap_or_else(|error| unreachable!("{error}"));
     assert!(result.is_err());
     assert!(unit_kept && receipt_kept && export_kept);
+}
+
+#[test]
+fn a_hyphenated_target_root_does_not_use_its_parent_receipt() {
+    let root = tree(
+        "hyphenated-root",
+        &[
+            ".rustc_info.json",
+            "foo-bar/debug/build/app/1111111111111111/out/app.d",
+        ],
+    );
+    let unit = root.join("foo-bar/debug/build/app/1111111111111111");
+    fs::write(
+        root.join(".velnor-invalidated-units"),
+        "foo-bar/debug/build/app/1111111111111111\n",
+    )
+    .unwrap_or_else(|error| unreachable!("{error}"));
+    let excused = invalidated_unit(&unit, "debug");
+    fs::write(
+        root.join("foo-bar/.velnor-invalidated-units"),
+        "debug/build/app/1111111111111111\n",
+    )
+    .unwrap_or_else(|error| unreachable!("{error}"));
+    let excused_at_own_root = invalidated_unit(&unit, "debug");
+    fs::remove_dir_all(&root).unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(!excused);
+    assert!(excused_at_own_root);
+}
+
+#[test]
+fn saving_removes_example_exports_owned_only_by_an_invalidated_unit() {
+    let root = tree(
+        "example-export",
+        &[
+            "target/debug/build/app/1111111111111111/out/app-1111111111111111.d",
+            "target/debug/examples/app.d",
+        ],
+    );
+    let target = root.join("target");
+    fs::write(
+        target.join(".velnor-invalidated-units"),
+        "debug/build/app/1111111111111111\n",
+    )
+    .unwrap_or_else(|error| unreachable!("{error}"));
+    let result = remove_invalidation_receipt(&target);
+    let export_kept = target.join("debug/examples/app.d").exists();
+    fs::remove_dir_all(&root).unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(result.is_ok());
+    assert!(!export_kept);
 }

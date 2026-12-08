@@ -130,7 +130,9 @@ impl Audit<'_> {
         };
         let Some(package) = found else {
             let unit = file.parent().and_then(Path::parent);
-            if unit.is_some_and(crate::io::delta_freshness::invalidated_unit) {
+            if unit.is_some_and(|unit| {
+                crate::io::delta_freshness::invalidated_unit(unit, configuration)
+            }) {
                 return Ok(());
             }
             return Err(CiError::new(format!(

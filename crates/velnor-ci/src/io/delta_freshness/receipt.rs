@@ -90,7 +90,11 @@ fn exports_to_remove<'a>(
             continue;
         }
         let remaining = remaining_dep_info_stems(target, &tree, &configuration_name, removed);
-        for export_root in [configuration_path.clone(), configuration_path.join("deps")] {
+        for export_root in [
+            configuration_path.clone(),
+            configuration_path.join("deps"),
+            configuration_path.join("examples"),
+        ] {
             let entries = match fs::read_dir(&export_root) {
                 Ok(entries) => entries,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -185,29 +189,17 @@ fn invalid_receipt() -> CiError {
     CiError::new("invalid unit in invalidation receipt")
 }
 
-pub(in crate::io) fn invalidated_unit(unit: &Path) -> bool {
-    let candidates: Vec<_> = [4, 5]
-        .into_iter()
-        .filter_map(|depth| {
-            let target = unit.ancestors().nth(depth)?;
-            let relative = unit.strip_prefix(target).ok()?;
-            cargo_unit_path(relative).then_some((target, relative))
-        })
-        .collect();
-    let candidate = candidates
-        .iter()
-        .find(|(target, _)| cargo_target_root(target))
-        .copied()
-        .or_else(|| {
-            candidates
-                .iter()
-                .find(|(_, relative)| relative.components().count() == 5)
-                .copied()
-        })
-        .or_else(|| candidates.first().copied());
-    let Some((target, relative)) = candidate else {
+pub(in crate::io) fn invalidated_unit(unit: &Path, configuration: &str) -> bool {
+    let depth = 3 + Path::new(configuration).components().count();
+    let Some(target) = unit.ancestors().nth(depth) else {
         return false;
     };
+    let Ok(relative) = unit.strip_prefix(target) else {
+        return false;
+    };
+    if !relative.starts_with(configuration) || !cargo_unit_path(relative) {
+        return false;
+    }
     let Ok(receipt) = fs::read_to_string(target.join(".velnor-invalidated-units")) else {
         return false;
     };
@@ -215,8 +207,4 @@ pub(in crate::io) fn invalidated_unit(unit: &Path) -> bool {
         && receipt
             .lines()
             .any(|line| line == relative.to_string_lossy())
-}
-
-fn cargo_target_root(target: &Path) -> bool {
-    fs::symlink_metadata(target.join(".rustc_info.json")).is_ok_and(|metadata| metadata.is_file())
 }
