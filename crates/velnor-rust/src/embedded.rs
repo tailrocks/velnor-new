@@ -10,6 +10,9 @@ use velnor_model::{
 
 use crate::audit_job::audited_on_pull_requests;
 use crate::config_exclude::InferredSources;
+use crate::doc_steps::modules::{
+    ModuleFile, ModuleWalk, declares_file_module, directory_of, resolve_tracked,
+};
 use crate::doc_steps::tokens::{Token, tokens};
 use crate::error::DetectError;
 use crate::lock::{LOCK_PATH, parse_lock};
@@ -67,8 +70,8 @@ struct Scan<'a> {
     directory: Option<&'a RepoPath>,
     evidence: IncludeEvidence,
     reads: BTreeSet<InputKey>,
-    seen: BTreeSet<&'a RepoPath>,
-    pending: Vec<&'a RepoPath>,
+    inferred: BTreeSet<&'a RepoPath>,
+    walk: ModuleWalk<()>,
 }
 
 impl<'a> Scan<'a> {
@@ -96,40 +99,42 @@ impl<'a> Scan<'a> {
                 .filter(|source| relative(member.directory.as_ref(), source).is_none())
                 .map(|source| (source.parent(), None)),
         );
-        let pending = view
+        let inferred: BTreeSet<_> = view
             .tracked_paths
             .iter()
-            .filter(|path| is_rust_source(path))
             .filter(|path| {
                 targets.contains(path)
-                    || bases.iter().any(|(base, manifest)| {
-                        inferred.contains(base.as_ref(), *manifest, path)
-                            && !nested.iter().any(|directory| {
-                                Some(*directory) != base.as_ref()
-                                    && relative(base.as_ref(), directory).is_some()
-                                    && relative(Some(directory), path).is_some()
-                            })
-                    })
+                    || (is_rust_source(path)
+                        && bases.iter().any(|(base, manifest)| {
+                            inferred.contains(base.as_ref(), *manifest, path)
+                                && !nested.iter().any(|directory| {
+                                    Some(*directory) != base.as_ref()
+                                        && relative(base.as_ref(), directory).is_some()
+                                        && relative(Some(directory), path).is_some()
+                                })
+                        }))
             })
             .collect();
+        let walk = ModuleWalk::new(
+            inferred
+                .iter()
+                .map(|&path| (path, targets.contains(path), ())),
+        );
         Self {
             view,
             directory: member.directory.as_ref(),
             evidence,
             reads: BTreeSet::new(),
-            seen: BTreeSet::new(),
-            pending,
+            inferred,
+            walk,
         }
     }
 
     fn run(mut self) -> BTreeSet<InputKey> {
-        while let Some(file) = self.pending.pop() {
-            if !self.seen.insert(file) {
-                continue;
-            }
-            match self.view.files.get(file) {
-                Some(bytes) => self.scan(file, &String::from_utf8_lossy(bytes)),
-                None if self.view.symlinks.contains(file) => {
+        while let Some((file, ())) = self.walk.next() {
+            match self.view.files.get(&file.path) {
+                Some(bytes) => self.scan(&file, &String::from_utf8_lossy(bytes)),
+                None if self.view.symlinks.contains(&file.path) => {
                     self.reads.insert(InputKey::Unresolved);
                 }
                 None => {}
@@ -138,8 +143,14 @@ impl<'a> Scan<'a> {
         self.reads
     }
 
-    fn scan(&mut self, file: &RepoPath, text: &str) {
+    fn scan(&mut self, file: &ModuleFile, text: &str) {
         let tokens = tokens(text);
+        for child in file.children(&tokens, |base, path| resolve_tracked(self.view, base, path)) {
+            if !self.inferred.contains(&child.path) {
+                self.reads.insert(InputKey::Path(child.path.clone()));
+            }
+            self.walk.extend([(child, ())]);
+        }
         for (at, token) in tokens.iter().enumerate() {
             let Token::Ident(name) = token else { continue };
             if !MACROS.contains(name) {
@@ -156,10 +167,10 @@ impl<'a> Scan<'a> {
             let audited = self.evidence == IncludeEvidence::Audited;
             let resolved = match embedded(argument) {
                 Embedded::Literal(literal) => literal_path(literal)
-                    .and_then(|path| resolve(self.view, &directory_of(file), path)),
+                    .and_then(|path| resolve_tracked(self.view, &directory_of(&file.path), path)),
                 Embedded::ManifestDir(joined) if audited => joined
                     .strip_prefix('/')
-                    .and_then(|path| resolve(self.view, &self.directory_parts(), path)),
+                    .and_then(|path| resolve_tracked(self.view, &self.directory_parts(), path)),
                 Embedded::Output if audited => continue,
                 Embedded::ManifestDir(_) | Embedded::Output | Embedded::Unresolved => None,
             };
@@ -181,21 +192,11 @@ impl<'a> Scan<'a> {
     }
 
     fn follow(&mut self, included: &RepoPath) {
-        let held = self
-            .view
-            .files
-            .get_key_value(included)
-            .map(|(path, _)| path);
-        let plain = self
-            .view
-            .tracked_paths
-            .get(included)
-            .filter(|path| is_rust_source(path));
-        match held.or(plain) {
-            Some(path) => self.pending.push(path),
-            None => {
-                self.reads.insert(InputKey::Unresolved);
-            }
+        if self.view.files.contains_key(included) || is_rust_source(included) {
+            self.walk
+                .extend([(ModuleFile::inferred(included, true), ())]);
+        } else {
+            self.reads.insert(InputKey::Unresolved);
         }
     }
 }
@@ -241,39 +242,6 @@ fn literals(rest: &[Token<'_>]) -> Option<String> {
     }
 }
 
-fn directory_of(file: &RepoPath) -> Vec<&str> {
-    let mut parts: Vec<&str> = file.as_str().split('/').collect();
-    parts.pop();
-    parts
-}
-
-pub(crate) fn resolve(view: &RepoView, base: &[&str], literal: &str) -> Option<RepoPath> {
-    if literal.starts_with('/') {
-        return None;
-    }
-    let mut parts: Vec<&str> = Vec::new();
-    for part in base.iter().copied().chain(literal.split('/')) {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop()?;
-            }
-            other => parts.push(other),
-        }
-        if !parts.is_empty() && is_linked(view, &parts) {
-            return None;
-        }
-    }
-    RepoPath::new(parts.join("/"))
-        .ok()
-        .filter(|path| view.tracked_paths.contains(path))
-}
-
-fn is_linked(view: &RepoView, parts: &[&str]) -> bool {
-    RepoPath::new(parts.join("/"))
-        .is_ok_and(|prefix| view.symlinks.contains(&prefix) || view.gitlinks.contains(&prefix))
-}
-
 fn literal_path(literal: &str) -> Option<&str> {
     (!literal.contains('\\')).then_some(literal)
 }
@@ -309,5 +277,8 @@ pub(crate) fn locked_and_embedded(
 
 #[must_use]
 pub fn is_plain_source(path: &RepoPath, bytes: &[u8]) -> bool {
-    is_rust_source(path) && !bytes.windows(7).any(|window| window == b"include")
+    is_rust_source(path)
+        && !bytes.windows(7).any(|window| window == b"include")
+        && !(bytes.windows(3).any(|window| window == b"mod")
+            && declares_file_module(&tokens(&String::from_utf8_lossy(bytes))))
 }

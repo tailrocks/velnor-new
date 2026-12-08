@@ -167,6 +167,120 @@ fn a_crate_excluded_as_a_root_still_has_doctests_as_a_workspace_member() {
     assert_root_doctests_known(&repo, true);
 }
 
+#[test]
+fn a_module_inside_an_excluded_nested_crate_keeps_its_doctests_and_inputs() {
+    assert_excluded_module(
+        "mod interop;\n",
+        "src/interop/Cargo.toml",
+        &[
+            ("src/interop/Cargo.toml", "[package]\nname = \"other\"\n"),
+            ("src/interop/mod.rs", DOCUMENTED_INPUT),
+        ],
+    );
+}
+
+#[test]
+fn an_explicit_path_into_an_excluded_directory_keeps_child_doctests_and_inputs() {
+    for extension in ["rs", "inc"] {
+        let module = format!("vendor/sqlx-sqlite/examples.{extension}");
+        let retained = format!("#[path = \"../{module}\"]\nmod examples;\n");
+        assert_excluded_module(
+            "#[path = \"retained.rs\"]\nmod retained;\n",
+            "vendor/**",
+            &[
+                (
+                    "vendor/sqlx-sqlite/Cargo.toml",
+                    "[package]\nname = \"sqlx-sqlite\"\n",
+                ),
+                ("src/retained.rs", &retained),
+                (&module, "mod child;\n"),
+                ("vendor/sqlx-sqlite/child.rs", DOCUMENTED_INPUT),
+            ],
+        );
+    }
+}
+
+#[test]
+fn an_explicit_module_does_not_load_an_excluded_child_under_its_filename() {
+    let repo = module_repo(
+        "#[path = \"wrapper.rs\"]\nmod alias;\n",
+        "src/wrapper/**",
+        &[
+            ("src/wrapper.rs", "mod child;\n"),
+            ("src/child.rs", "pub fn actual_child() {}\n"),
+            ("src/wrapper/Cargo.toml", "[package]\nname = \"decoy\"\n"),
+            ("src/wrapper/child.rs", DOCUMENTED_INPUT),
+        ],
+    );
+    assert_root_doctests_known(&repo, false);
+    assert!(readme_owners(&repo).is_none());
+}
+
+#[test]
+fn an_excluded_module_reached_only_from_a_binary_does_not_supply_library_doctests() {
+    let repo = module_repo(
+        "",
+        "src/interop/Cargo.toml",
+        &[
+            ("src/main.rs", "mod interop;\nfn main() {}\n"),
+            ("src/interop/Cargo.toml", "[package]\nname = \"other\"\n"),
+            ("src/interop/mod.rs", DOCUMENTED_INPUT),
+        ],
+    );
+    assert_root_doctests_known(&repo, false);
+    assert_readme_owned_by_app(&repo);
+}
+
+const DOCUMENTED_INPUT: &str = "#[doc = \"```rust\\nassert!(true);\\n```\"]\n\
+                                pub const DATA: &str = include_str!(\"../../README.md\");\n";
+
+fn assert_excluded_module(library: &str, excluded: &str, files: &[(&str, &str)]) {
+    let repo = module_repo(library, excluded, files);
+    assert_root_doctests_known(&repo, true);
+    assert_readme_owned_by_app(&repo);
+}
+
+fn assert_readme_owned_by_app(repo: &Repo) {
+    assert_eq!(
+        readme_owners(repo),
+        Some(
+            [velnor_model::InputOwner::at(
+                velnor_model::PackageName::from_static("app"),
+                velnor_model::RepoPath::from_static("Cargo.toml"),
+            )]
+            .into()
+        )
+    );
+}
+
+fn module_repo(library: &str, excluded: &str, files: &[(&str, &str)]) -> Repo {
+    let repo = Repo::new("retained-excluded-module");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.99.1\"\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nedition = \"2024\"\n\n[workspace]\n",
+        ),
+        ("Cargo.lock", "version = 4\n"),
+        ("src/lib.rs", library),
+        ("README.md", "embedded text"),
+    ]);
+    repo.write(
+        ".velnor/rust-ci.toml",
+        &format!("exclude = [{excluded:?}]\n"),
+    );
+    repo.write_all(files);
+    repo
+}
+
+fn readme_owners(repo: &Repo) -> Option<std::collections::BTreeSet<velnor_model::InputOwner>> {
+    let checkout =
+        velnor_gen::io::read_recorded_checkout(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
+    let facts = velnor_rust::detect(&checkout.view).unwrap_or_else(|e| unreachable!("{e}"));
+    let input = velnor_model::InputKey::at("README.md").unwrap_or_else(|| unreachable!());
+    facts.compile_inputs.get(&input).cloned()
+}
+
 fn assert_root_doctests_known(repo: &Repo, expected: bool) {
     let output = plan_command(repo)
         .args(["plan", "--changed", "rust-toolchain.toml"])
