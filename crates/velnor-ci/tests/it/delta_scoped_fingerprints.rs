@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::delta::success;
 use crate::delta_freshness::{Fixture, assert_units};
 
 type ConfigurationAudit = (std::process::Output, PathBuf, bool, bool, String);
@@ -97,7 +98,7 @@ fn cache_both_configurations(fixture: &Fixture) -> (PathBuf, PathBuf) {
     (first_dep_info, second_dep_info)
 }
 
-fn stage_and_apply_cli_change(fixture: &Fixture, paths: &str) {
+fn stage_and_apply_cli_change(fixture: &mut Fixture, paths: &str) {
     assert!(
         fixture
             .helper_with_env(&["inputs", "save"], "MBX_SHARE_OUT_DIR", "0")
@@ -108,12 +109,14 @@ fn stage_and_apply_cli_change(fixture: &Fixture, paths: &str) {
     fixture.delta("stage");
     fixture.change("tests/cli.rs", CHANGED_CLI_TEST);
     fixture.repo.git(&["add", "tests/cli.rs"]);
+    fixture.prepare();
     fixture.delta("apply");
     for arguments in [
         &["clippy", "--workspace", "--all-targets", "--offline"][..],
         &["build", "--workspace", "--all-targets", "--offline"][..],
+        &["test", "--workspace", "--all-targets", "--offline"][..],
     ] {
-        let output = fixture.build_with(arguments);
+        let output = fixture.run_build_with(arguments);
         assert!(
             output.status.success(),
             "{}\n{}; JSON dep-info paths: {paths}",
@@ -160,14 +163,14 @@ fn unit_state(label: &str, dep_info: &Path) -> (bool, bool, String) {
 }
 
 fn configuration_audit(rebuild_both: bool) -> ConfigurationAudit {
-    let fixture = configuration_fixture();
+    let mut fixture = configuration_fixture();
     let (first_dep_info, second_dep_info) = cache_both_configurations(&fixture);
     let mut paths = format!(
         "{}, {}",
         first_dep_info.display(),
         second_dep_info.display()
     );
-    stage_and_apply_cli_change(&fixture, &paths);
+    stage_and_apply_cli_change(&mut fixture, &paths);
     let mut checked_dep_info = second_dep_info;
     if rebuild_both {
         let (rebuilt, note) = rebuild_alt(&fixture);
@@ -246,78 +249,8 @@ fn tree_entries(root: &Path) -> Vec<PathBuf> {
     entries
 }
 
-#[test]
-fn audit_ignores_dep_info_of_an_invalidated_unrebuilt_configuration() {
-    let (output, _, dep_info_after_audit, fingerprint_after_audit, paths) =
-        configuration_audit(false);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success(),
-        "{stderr}; JSON dep-info paths: {paths}"
-    );
-    assert!(!fingerprint_after_audit, "JSON dep-info paths: {paths}");
-    assert!(dep_info_after_audit, "JSON dep-info paths: {paths}");
-    assert!(
-        String::from_utf8_lossy(&output.stdout).contains("reads from"),
-        "{}; JSON dep-info paths: {paths}",
-        String::from_utf8_lossy(&output.stdout)
-    );
-}
-
-#[test]
-fn audit_refuses_dep_info_outside_the_invalidation_receipt() {
-    let fixture = configuration_fixture();
-    let (first_dep_info, second_dep_info) = cache_both_configurations(&fixture);
-    let paths = format!(
-        "{}, {}",
-        first_dep_info.display(),
-        second_dep_info.display()
-    );
-    stage_and_apply_cli_change(&fixture, &paths);
-    let hash = "f00dbabe12345678";
-    let orphan = fixture
-        .directory
-        .join(format!("target/debug/build/app/{hash}/out/x-{hash}.d"));
-    fs::create_dir_all(orphan.parent().unwrap_or_else(|| unreachable!()))
-        .unwrap_or_else(|error| unreachable!("{error}"));
-    fs::write(&orphan, "").unwrap_or_else(|error| unreachable!("{error}"));
-    let output = fixture
-        .helper_with_env(&["inputs", "audit"], "MBX_SHARE_OUT_DIR", "0")
-        .0;
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success(),
-        "{stderr}; orphan: {}",
-        orphan.display()
-    );
-    assert!(
-        stderr.contains(&format!(
-            "{} belongs to a unit with no fingerprint, so no build-script run can be matched to it",
-            orphan.display()
-        )),
-        "{stderr}; orphan: {}",
-        orphan.display()
-    );
-}
-
-#[test]
-fn audit_accepts_after_each_cached_configuration_is_rebuilt() {
-    let (output, dep_info, dep_info_after_audit, fingerprint_after_audit, paths) =
-        configuration_audit(true);
-    assert!(
-        output.status.success(),
-        "{}; JSON dep-info paths: {paths}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        dep_info_after_audit,
-        "rebuilt dep-info is missing: {dep_info:?}; JSON dep-info paths: {paths}"
-    );
-    assert!(
-        fingerprint_after_audit,
-        "rebuilt sibling fingerprint directory is missing for {dep_info:?}; JSON dep-info paths: {paths}"
-    );
-}
+#[path = "delta_scoped_fingerprints/configuration_audit.rs"]
+mod configuration_audit;
 
 fn restored_after(path: &str, contents: &str) -> Fixture {
     let mut fixture = Fixture::unbuilt("delta-scoped-fingerprints", false);
