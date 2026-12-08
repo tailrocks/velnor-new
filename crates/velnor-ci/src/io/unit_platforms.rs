@@ -87,6 +87,33 @@ pub(super) fn host_triple(root: &Path) -> Result<String, CiError> {
     host_triple_from_verbose(&version)
 }
 
+pub(super) fn target_triples(root: &Path) -> Result<Vec<String>, CiError> {
+    let output = Command::new(rustc())
+        .args(["--print", "target-list"])
+        .current_dir(root)
+        .output()
+        .map_err(|error| CiError::new(format!("cannot run rustc: {error}")))?;
+    if !output.status.success() {
+        return Err(CiError::new(format!(
+            "rustc --print target-list failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let printed = String::from_utf8(output.stdout)
+        .map_err(|_| CiError::new("rustc --print target-list did not print UTF-8".to_owned()))?;
+    let targets: Vec<String> = printed
+        .lines()
+        .filter(|target| !target.trim().is_empty())
+        .map(str::to_owned)
+        .collect();
+    if targets.is_empty() {
+        return Err(CiError::new(
+            "rustc --print target-list printed no targets".to_owned(),
+        ));
+    }
+    Ok(targets)
+}
+
 fn host_triple_from_verbose(version: &str) -> Result<String, CiError> {
     version
         .lines()

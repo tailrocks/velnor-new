@@ -36,6 +36,37 @@ fn assert_target_profile_rejected(repo: &crate::io::Repo) {
 }
 
 #[test]
+fn an_unselected_builtin_target_cannot_be_hidden_as_a_nested_target() {
+    let rustc = ["RUSTC", "CARGO_BUILD_RUSTC"]
+        .iter()
+        .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+        .unwrap_or_else(|| "rustc".into());
+    let targets = Command::new(rustc)
+        .args(["--print", "target-list"])
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(targets.status.success(), "{targets:?}");
+    let targets = String::from_utf8(targets.stdout).unwrap_or_else(|error| unreachable!("{error}"));
+    let host = host_triple();
+    let triple = targets
+        .lines()
+        .find(|target| *target != host.as_str())
+        .unwrap_or_else(|| unreachable!("rustc printed no non-host builtin target"));
+    let target = format!("rust/target/{triple}/debug");
+    let repo = workspace_below_the_root();
+    own_units(&repo, "rust/target/debug", &[]);
+    markers(&repo, &format!("rust/target/{triple}"));
+    unit(
+        &repo,
+        &format!("{target}/deps/cross000-f00000000000000d.d"),
+        "out.d: source.rs\n",
+    );
+    declaration(&repo, &format!("\"{triple}\""));
+
+    assert_target_profile_rejected(&repo);
+}
+
+#[test]
 fn a_declared_equals_form_command_line_target_cannot_hide_cross_target_output() {
     let triple = "x86_64-unknown-linux-gnu";
     let target = format!("rust/target/{triple}/debug");

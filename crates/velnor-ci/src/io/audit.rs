@@ -53,10 +53,14 @@ pub(super) fn target_triples(facts: &RepoFacts) -> &[String] {
 fn protected_target_triples(
     facts: &RepoFacts,
     invocations: &[crate::telemetry::Invocation],
-    root: &Path,
+    roots: &[&Path],
     view: &velnor_model::RepoView,
 ) -> Result<Vec<String>, CiError> {
-    let mut targets: BTreeSet<String> = target_triples(facts).iter().cloned().collect();
+    let mut targets = BTreeSet::new();
+    for root in roots {
+        targets.extend(super::unit_platforms::target_triples(root)?);
+    }
+    targets.extend(target_triples(facts).iter().cloned());
     if let Some(target) = build_target_from_env()? {
         targets.insert(target);
     }
@@ -73,9 +77,26 @@ fn protected_target_triples(
         }
     }
     if targets.remove("host-tuple") {
-        targets.insert(super::unit_platforms::host_triple(root)?);
+        for root in roots {
+            targets.insert(super::unit_platforms::host_triple(root)?);
+        }
     }
     Ok(targets.into_iter().collect())
+}
+
+fn rustc_roots<'a>(
+    workspaces: &'a [super::units::Workspace],
+    directory: &'a Path,
+) -> Vec<&'a Path> {
+    let roots: Vec<&Path> = workspaces
+        .iter()
+        .map(|workspace| workspace.root.as_path())
+        .collect();
+    if roots.is_empty() {
+        vec![directory]
+    } else {
+        roots
+    }
 }
 
 fn build_target_from_env() -> Result<Option<String>, CiError> {
@@ -157,14 +178,14 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         .unwrap_or_default();
     let facts = detect(&checkout.view).map_err(|e| failed(&e))?;
     let invocations = super::activity::invocations()?;
+    let inherit = audit_inheriting(&facts, &checkout.root, directory, options)?;
+    let workspaces = workspaces(&facts, &checkout.root, directory, None, &inherit)?;
     let target_triples = protected_target_triples(
         &facts,
         invocations.as_deref().unwrap_or_default(),
-        directory,
+        &rustc_roots(&workspaces, directory),
         &checkout.view,
     )?;
-    let inherit = audit_inheriting(&facts, &checkout.root, directory, options)?;
-    let workspaces = workspaces(&facts, &checkout.root, directory, None, &inherit)?;
     let shared = shared_groups(&facts);
     apart(&workspaces, &shared)?;
     outside_tracked(&workspaces, &checkout.root, &checkout.view.tracked_paths)?;
