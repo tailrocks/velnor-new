@@ -5,7 +5,7 @@ use super::{plan_command, selected, stale_plan_command};
 use crate::io::Repo;
 use fixtures::{
     direct_excluded_patch_repo, helper_pin, patch_configurations_repo, patch_repo, root_patch_repo,
-    transitive_excluded_patch_repo, transitive_lock,
+    stale_patch_consumer_repo, transitive_excluded_patch_repo, transitive_lock,
 };
 
 mod fixtures;
@@ -118,6 +118,42 @@ fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
     assert!(
         output.contains("independent/Cargo.toml: none\n"),
         "{output}"
+    );
+}
+
+#[test]
+fn missing_member_in_lock() {
+    let repo = stale_patch_consumer_repo(
+        "missing-member-patch-lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n",
+    );
+    let output = stale_plan_command(&repo)
+        .args(["plan", "--explain", "--changed", "patched-dep/src/lib.rs"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        selected(&output).contains("  lib-consumer "),
+        "{}",
+        selected(&output)
+    );
+}
+
+#[test]
+fn stale_edge_with_intact_identities() {
+    let repo = stale_patch_consumer_repo(
+        "stale-edge-patch-lock",
+        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"patched-dep\"\nversion = \"1.0.0\"\n",
+    );
+    let output = stale_plan_command(&repo)
+        .args(["plan", "--explain", "--changed", "patched-dep/src/lib.rs"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        selected(&output).contains("  lib-consumer "),
+        "{}",
+        selected(&output)
     );
 }
 

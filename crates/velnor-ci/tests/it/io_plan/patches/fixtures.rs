@@ -74,6 +74,36 @@ pub(super) fn patch_repo(name: &str, lock: Option<&str>, pin: &str) -> Repo {
     repo
 }
 
+pub(super) fn stale_patch_consumer_repo(name: &str, lock: &str) -> Repo {
+    let repo = Repo::new(name);
+    let helper = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &helper),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"lib-consumer\", \"patched-dep\"]\nresolver = \"3\"\n\n[patch.crates-io]\npatched-dep = { path = \"patched-dep\" }\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        (
+            "lib-consumer/Cargo.toml",
+            "[package]\nname = \"lib-consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatched-dep = \"1.0\"\n",
+        ),
+        (
+            "patched-dep/Cargo.toml",
+            "[package]\nname = \"patched-dep\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
+        ),
+        ("Cargo.lock", lock),
+        ("app/src/lib.rs", ""),
+        ("lib-consumer/src/lib.rs", ""),
+        ("patched-dep/src/lib.rs", ""),
+    ]);
+    repo
+}
+
 pub(super) fn transitive_lock() -> &'static str {
     r#"version = 4
 
