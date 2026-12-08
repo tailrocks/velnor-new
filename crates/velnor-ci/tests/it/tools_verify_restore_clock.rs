@@ -34,9 +34,27 @@ fn the_recorded_start_is_used_when_it_is_earlier_than_now() {
 }
 
 #[test]
-fn a_missing_record_falls_back_to_the_time_of_the_check() {
+fn a_missing_record_has_no_cutoff() {
     let job = job("restore-clock-missing");
-    assert_eq!(cutoff(&job.root, NOW), Some(margined(NOW)));
+    assert_eq!(cutoff(&job.root, NOW), None);
+}
+
+#[test]
+fn a_delayed_check_without_a_restore_record_refuses_to_print_a_delete_command() {
+    let job = job("restore-clock-delayed-missing");
+    let anchor = recorded(&job);
+    fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
+    let stdout = check_stdout(
+        &job,
+        &anchor,
+        &[("VELNOR_TOOLS_CACHE_KEY", "velnor-tools-abc123")],
+    );
+    assert!(
+        stdout.contains("velnor-tools-restore-began is missing or untrustworthy"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("cache delete-entry"), "{stdout}");
+    assert!(discarded(&job));
 }
 
 #[test]
@@ -222,7 +240,7 @@ fn an_untrusted_record_makes_the_check_print_no_command_and_ask_for_an_explicit_
         );
         assert!(
             stdout.contains(
-                "the restore-time record is unreadable; rerun step 1 with an explicit --restored-before"
+                "the restore-time record velnor-tools-restore-began is missing or untrustworthy; deletion is refused"
             ),
             "{text}: {stdout}"
         );

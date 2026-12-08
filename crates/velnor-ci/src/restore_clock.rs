@@ -81,7 +81,7 @@ fn recorded(runner_temp: &Path, now: i64) -> Record {
 #[must_use]
 pub fn cutoff(runner_temp: &Path, now: i64) -> Option<String> {
     let began = match recorded(runner_temp, now) {
-        Record::Missing => now,
+        Record::Missing => return None,
         Record::Began(began) => began,
         Record::Untrusted => return None,
     };
