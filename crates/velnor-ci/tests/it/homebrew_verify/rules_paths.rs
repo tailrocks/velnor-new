@@ -206,7 +206,7 @@ fn a_tree_with_two_entries_that_differ_only_in_case_is_refused() {
         &[("100644", "notes"), ("100644", "Notes/x")],
     ];
     for entries in collisions {
-        let result = check_case_collisions(&tree(entries));
+        let result = check_case_collisions(entries.iter().map(|(_, path)| *path));
         assert!(
             matches!(result, Err(HomebrewVerifyError::CaseCollision { .. })),
             "{entries:?}"
@@ -222,7 +222,11 @@ fn a_tree_with_two_entries_that_differ_only_in_case_is_refused() {
         ],
     ];
     for entries in fine {
-        assert_eq!(check_case_collisions(&tree(entries)), Ok(()), "{entries:?}");
+        assert_eq!(
+            check_case_collisions(entries.iter().map(|(_, path)| *path)),
+            Ok(()),
+            "{entries:?}"
+        );
     }
 }
 

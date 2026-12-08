@@ -62,7 +62,7 @@ fn guard(changes: &[Change], tree: &Tree, repository: &str) -> Result<Classifica
     classification
         .check_regular(tree)
         .map_err(|error| failure(&error))?;
-    check_case_collisions(tree).map_err(|error| failure(&error))?;
+    check_case_collisions(tree.entries().map(|(path, _)| path)).map_err(|error| failure(&error))?;
     Ok(classification)
 }
 
