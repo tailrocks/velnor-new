@@ -83,14 +83,22 @@ fn split_audit_needs_its_lint_reads_producer_and_runs_after_lint_failure_or_skip
             .is_some_and(|value: &str| {
                 value == "${{ needs.rust-lint.outputs.lint_reads_artifact_id }}"
             })
-            && step["run"].as_str() == Some("velnor-ci validate-artifact-id")
+            && step["run"]
+                .as_str()
+                .is_some_and(|run: &str| {
+                    run.contains(". \"$VELNOR_EXEC\" validate-artifact-id")
+                })
     }));
     let validate = steps
         .iter()
         .position(|step: &serde_json::Value| {
             step["env"]["VELNOR_EVIDENCE_ARTIFACT_ID"].as_str()
                 == Some("${{ needs.rust-lint.outputs.lint_reads_artifact_id }}")
-                && step["run"].as_str() == Some("velnor-ci validate-artifact-id")
+                && step["run"]
+                    .as_str()
+                    .is_some_and(|run: &str| {
+                        run.contains(". \"$VELNOR_EXEC\" validate-artifact-id")
+                    })
         })
         .ok_or("validate-artifact-id step missing")?;
     let download = steps
@@ -135,27 +143,31 @@ fn split_audit_before_the_lint_reads_floor_does_not_add_the_lint_dependency() ->
 }
 
 #[test]
-fn one_job_and_groups_have_no_lint_reads_need() -> TestResult {
-    for shape in ["one-job", "groups"] {
-        let config = format!("full_run = \"nightly\"\nshape = \"{shape}\"\n");
-        let mut view = view(&["Cargo.toml"], Some(config.as_bytes()))?;
-        crate::pipeline::pin_helper(&mut view, "0.1.126")?;
-        let jobs = crate::yaml_tree::document(&workflow(&view)?)?;
-        let rendered_jobs = jobs["jobs"].as_object().ok_or("jobs missing")?;
-        assert!(
-            rendered_jobs.values().all(|job: &serde_json::Value| {
-                job["needs"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .all(|need: &serde_json::Value| {
-                        !need
-                            .as_str()
-                            .is_some_and(|need: &str| need.starts_with("rust-lint"))
-                    })
-            }),
-            "{shape}"
-        );
-    }
+fn one_job_and_groups_have_their_expected_lint_reads_needs() -> TestResult {
+    let config = "full_run = \"nightly\"\nshape = \"one-job\"\n";
+    let mut view = crate::pipeline::view(&["Cargo.toml"], Some(config.as_bytes()))?;
+    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    let jobs = crate::yaml_tree::document(&workflow(&view)?)?;
+    let rendered_jobs = jobs["jobs"].as_object().ok_or("jobs missing")?;
+    assert!(rendered_jobs.values().all(|job: &serde_json::Value| {
+        job["needs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .all(|need: &serde_json::Value| {
+                !need
+                    .as_str()
+                    .is_some_and(|need: &str| need.starts_with("rust-lint"))
+            })
+    }));
+
+    let config = "full_run = \"nightly\"\nshape = \"groups\"\n";
+    let mut view = crate::pipeline::view(&["Cargo.toml"], Some(config.as_bytes()))?;
+    crate::pipeline::pin_helper(&mut view, "0.1.126")?;
+    let jobs = crate::yaml_tree::document(&workflow(&view)?)?;
+    assert_eq!(
+        jobs["jobs"]["rust-test"]["needs"],
+        serde_json::json!(["rust-plan", "rust-lint"])
+    );
     Ok(())
 }

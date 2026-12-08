@@ -112,7 +112,7 @@ fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult
         "{test}"
     );
     assert!(
-        test.contains("run: velnor-ci validate-artifact-id"),
+        test.contains(". \"$VELNOR_EXEC\" validate-artifact-id"),
         "{test}"
     );
     assert!(test.contains("--lint-reads velnor-lint-reads"), "{test}");
