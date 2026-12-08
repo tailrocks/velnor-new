@@ -33,7 +33,11 @@ impl<'a> Graph<'a> {
         self.seed_owners(&listed.iter().copied(), &input, walk);
         let unresolved = self.inputs.get(&InputKey::Unresolved);
         if let Some(unresolved) = unresolved {
-            self.seed_owners(&unresolved.iter(), &SelectionReason::UnresolvedInclude, walk);
+            self.seed_owners(
+                &unresolved.iter(),
+                &SelectionReason::UnresolvedInclude,
+                walk,
+            );
         }
         let patch_target = self.place_patch(path, walk);
         if self.place_lock(path, walk) {

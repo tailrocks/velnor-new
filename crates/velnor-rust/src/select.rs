@@ -9,8 +9,8 @@ use crate::manifest_diff::only_dependency_versions_differ;
 use crate::roots::CARGO_LOCK;
 pub(crate) use crate::select_paths::relative;
 use velnor_model::{
-    AllTrigger, ChangeSet, CompileInputs, InputOwner, MemberDependency, PackageName, RepoFacts, RepoPath,
-    RustCiConfig, RustRoot, SelectionReason,
+    AllTrigger, ChangeSet, CompileInputs, InputOwner, MemberDependency, PackageName, RepoFacts,
+    RepoPath, RustCiConfig, RustRoot, SelectionReason,
 };
 
 mod api;
