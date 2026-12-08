@@ -18,6 +18,7 @@ mod inventory;
 mod invocation_roots;
 mod link_targets;
 mod links;
+mod lint_reads;
 mod lock_identity;
 mod managed_target;
 mod migration;
