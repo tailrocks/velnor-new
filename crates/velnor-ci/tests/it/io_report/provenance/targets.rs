@@ -13,9 +13,10 @@ use velnor_ci::telemetry::INVOCATIONS;
 
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 const HIT: &str = r#"{"restore":{"outcome":"success","outputs":{"cache-primary-key":"key","cache-matched-key":"key","cache-hit":"true"}}}"#;
-const NESTED_ROOT: &str = "crates/termrock/tests/consumers/keyed-modal";
-const NESTED_TARGET: &str = "target/velnor-roots/crates_termrock_tests_consumers_keyed_modal";
-const NESTED_TARGET_RELATIVE: &str =
+pub(super) const NESTED_ROOT: &str = "crates/termrock/tests/consumers/keyed-modal";
+pub(super) const NESTED_TARGET: &str =
+    "target/velnor-roots/crates_termrock_tests_consumers_keyed_modal";
+pub(super) const NESTED_TARGET_RELATIVE: &str =
     "../../../../../target/velnor-roots/crates_termrock_tests_consumers_keyed_modal";
 
 fn fixture(root: &str) -> Result<Repo, Box<dyn std::error::Error>> {
@@ -93,7 +94,8 @@ fn report_target(
     super::super::report(repo, &cache, steps)
 }
 
-fn nested_repository_input() -> Result<(Repo, PathBuf, PathBuf, Repo), Box<dyn std::error::Error>> {
+pub(super) fn nested_repository_input()
+-> Result<(Repo, PathBuf, PathBuf, Repo), Box<dyn std::error::Error>> {
     let repo = fixture(&format!("{NESTED_ROOT}/"))?;
     repo.write(
         &format!("{NESTED_ROOT}/.cargo/config.toml"),
@@ -134,7 +136,7 @@ fn nested_repository_input() -> Result<(Repo, PathBuf, PathBuf, Repo), Box<dyn s
     Ok((repo, root, cache, cache_repo))
 }
 
-fn restore_nested(repo: &Repo, root: &Path, target: &Path, cache: &Path) -> ResultTest {
+pub(super) fn restore_nested(repo: &Repo, root: &Path, target: &Path, cache: &Path) -> ResultTest {
     let restored = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .args(["inputs", "restore-all", "--root-target"])
         .arg(root)
@@ -148,7 +150,7 @@ fn restore_nested(repo: &Repo, root: &Path, target: &Path, cache: &Path) -> Resu
     Ok(())
 }
 
-fn run_nested_cargo(repo: &Repo, root: &Path, target: &Path) -> ResultTest {
+pub(super) fn run_nested_cargo(repo: &Repo, root: &Path, target: &Path) -> ResultTest {
     let script = repo.root().join("cargo-fixture");
     fs::write(
         &script,
@@ -166,7 +168,7 @@ fn run_nested_cargo(repo: &Repo, root: &Path, target: &Path) -> ResultTest {
     Ok(())
 }
 
-fn nested_report(repo: &Repo) -> Result<LaneMetrics, Box<dyn std::error::Error>> {
+pub(super) fn nested_report(repo: &Repo) -> Result<LaneMetrics, Box<dyn std::error::Error>> {
     let cache = json!([{
         "family":"target",
         "root":NESTED_ROOT,
@@ -223,63 +225,6 @@ fn nested_repository_compile_input_change_after_restore_is_reported() -> ResultT
             .any(|line| line.contains("witness is missing or changed")),
         "{metrics:?}"
     );
-    Ok(())
-}
-
-#[test]
-fn nested_listed_compile_input_removed_after_restore_is_reported() -> ResultTest {
-    let (repo, root, scope_cache, _scope_cache_repo) = nested_repository_input()?;
-    let target = repo.root().join(NESTED_TARGET);
-    fs::remove_file(root.join("listed-input.txt"))?;
-    run_nested_cargo(&repo, &root, &target)?;
-    let saved = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
-        .args([
-            "inputs",
-            "save",
-            "--target-dir",
-            NESTED_TARGET_RELATIVE,
-            "--scope-cache",
-        ])
-        .arg(&scope_cache)
-        .current_dir(&root)
-        .env("GITHUB_JOB", "rust")
-        .output()?;
-    assert!(saved.status.success(), "{saved:?}");
-    let metrics = nested_report(&repo)?;
-    assert!(
-        metrics
-            .verification_errors
-            .iter()
-            .any(|line| line.contains("witness is missing or changed")),
-        "{metrics:?}"
-    );
-    Ok(())
-}
-
-#[test]
-fn identical_nested_rerestore_is_not_reported() -> ResultTest {
-    let (repo, root, scope_cache, _scope_cache_repo) = nested_repository_input()?;
-    let target = repo.root().join(NESTED_TARGET);
-    let witness_path = target.join(witness_file(&format!("{NESTED_ROOT}/")));
-    let original = fs::read(&witness_path)?;
-    restore_nested(&repo, &root, &target, &scope_cache)?;
-    assert_eq!(fs::read(&witness_path)?, original);
-    run_nested_cargo(&repo, &root, &target)?;
-    let saved = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
-        .args([
-            "inputs",
-            "save",
-            "--target-dir",
-            NESTED_TARGET_RELATIVE,
-            "--scope-cache",
-        ])
-        .arg(&scope_cache)
-        .current_dir(&root)
-        .env("GITHUB_JOB", "rust")
-        .output()?;
-    assert!(saved.status.success(), "{saved:?}");
-    let metrics = nested_report(&repo)?;
-    assert!(metrics.verification_errors.is_empty(), "{metrics:?}");
     Ok(())
 }
 
