@@ -287,7 +287,7 @@ if [ -n "$tree_file" ] && [ "$scan_tree" = 1 ]; then
 fi
 
 bad=0
-while IFS=$'\t' read -r kind f1 f2 f3 f4; do
+while IFS=$'\t' read -r kind f1 f2 f3 f4 f5; do
   case "$kind" in
     VERIFY)
       if is_released "$f2"; then

@@ -58,9 +58,8 @@ git_pre tag tools-v0.1.110
 printf 'pub const PRE_GATE: (u32, u32, u32) = (0, 1, 112);\n' >> "$work/pretargeted/crates/velnor-gen/src/pre.rs"
 git_pre commit -q -am "pre-target 0.1.112 gate before 0.1.111"
 pre_sha=$(git_pre rev-parse HEAD)
-printf 'pub const DIFFERENT_GATE: (u32, u32, u32) = (0, 1, 112);\n' > "$work/pretargeted/crates/velnor-gen/src/different.rs"
-git_pre add -A
-git_pre commit -q -m "add a different gate at 0.1.112"
+printf 'pub const DIFFERENT_GATE: (u32, u32, u32) = (0, 1, 112);\n' >> "$work/pretargeted/crates/velnor-gen/src/pre.rs"
+git_pre commit -q -am "add a different gate at 0.1.112 in the same file"
 different_sha=$(git_pre rev-parse HEAD)
 printf 'pub const UNRELATED: () = ();\n' > "$work/pretargeted/crates/velnor-gen/src/unrelated.rs"
 git_pre add -A
