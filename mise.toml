@@ -106,9 +106,11 @@ set -eu
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 bun test scripts/check-reuse-requirements.test.ts
-bun x --package typescript --package @types/bun tsc --noEmit --strict --target esnext --module preserve --moduleResolution bundler --types bun scripts/check-reuse-requirements.ts scripts/check-reuse-requirements.test.ts
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+printf '{"private":true,"dependencies":{"@types/bun":"1.3.5","typescript":"5.9.3"}}\n' > "$TMP/package.json"
+(cd "$TMP" && bun install --no-save --ignore-scripts)
+"$TMP/node_modules/.bin/tsc" --noEmit --strict --target esnext --module preserve --moduleResolution bundler --types bun --typeRoots "$TMP/node_modules/@types" scripts/check-reuse-requirements.ts scripts/check-reuse-requirements.test.ts
 UV_PYTHON_DOWNLOADS=never
 export UV_PYTHON_DOWNLOADS
 uv venv "$TMP/venv"
