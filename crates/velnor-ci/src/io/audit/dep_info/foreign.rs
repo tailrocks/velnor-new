@@ -19,6 +19,12 @@ impl Audit<'_> {
         let Some(&budget) = indices.first() else {
             return Ok(());
         };
+        if std::fs::symlink_metadata(file).is_ok_and(|metadata| metadata.is_symlink()) {
+            return Err(CiError::new(format!(
+                "{} is a symbolic link below a declared nested target directory; Cargo writes dep-info files in place, so the audit does not follow it",
+                file.display()
+            )));
+        }
         let text = read(
             file,
             &mut self.target_bytes[budget],
@@ -27,10 +33,7 @@ impl Audit<'_> {
         )?;
         let paths = dep_info_paths(&text);
         if paths.is_empty() {
-            return Err(CiError::new(format!(
-                "cannot parse dep-info file {}: no prerequisites",
-                file.display()
-            )));
+            return Ok(());
         }
         let built = modified(file)?;
         let mut recorded = false;

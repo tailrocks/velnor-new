@@ -29,17 +29,24 @@ fn nested_dep_info_attributes_tracked_reads_to_every_workspace_member() {
 }
 
 #[test]
-fn nested_dep_info_without_readable_prerequisites_fails_closed() {
-    let invalid_utf8 = [0xff];
-    for contents in [&[][..], &invalid_utf8[..]] {
-        let repo = workspace();
-        library_units(&repo);
-        unit(&repo, &format!("{NESTED}/CACHEDIR.TAG"), "");
-        unit(&repo, &format!("{NESTED}/.rustc_info.json"), "{}");
-        let dep_info = format!("{NESTED}/debug/deps/trybuild-f00000000000000d.d");
-        unit(&repo, &dep_info, "");
-        fs::write(repo.root().join(&dep_info), contents)
+fn an_unreadable_or_symlinked_nested_dep_info_fails_closed() {
+    let dep_info = format!("{NESTED}/debug/deps/trybuild-f00000000000000d.d");
+    for symlinked in [false, true] {
+        let repo = nested_repo();
+        if symlinked {
+            unit(&repo, "rust/elsewhere.d", "out.d: lib/src/lib.rs\n");
+            fs::create_dir_all(repo.root().join(format!("{NESTED}/debug/deps")))
+                .unwrap_or_else(|error| unreachable!("{error}"));
+            std::os::unix::fs::symlink(
+                repo.root().join("rust/elsewhere.d"),
+                repo.root().join(&dep_info),
+            )
             .unwrap_or_else(|error| unreachable!("{error}"));
+        } else {
+            unit(&repo, &dep_info, "");
+            fs::write(repo.root().join(&dep_info), [0xff])
+                .unwrap_or_else(|error| unreachable!("{error}"));
+        }
 
         let output = audit(&repo, &["--write"]);
         assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -49,6 +56,23 @@ fn nested_dep_info_without_readable_prerequisites_fails_closed() {
         );
         assert!(!repo.root().join(".velnor/rust-inputs.lock").exists());
     }
+}
+
+#[test]
+fn an_empty_nested_dot_d_file_records_no_reads_and_passes() {
+    let repo = nested_repo();
+    unit(&repo, &format!("{NESTED}/debug/deps/unrelated.d"), "");
+
+    let output = audit(&repo, &["--write"]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+fn nested_repo() -> Repo {
+    let repo = workspace();
+    library_units(&repo);
+    unit(&repo, &format!("{NESTED}/CACHEDIR.TAG"), "");
+    unit(&repo, &format!("{NESTED}/.rustc_info.json"), "{}");
+    repo
 }
 
 fn workspace() -> Repo {
