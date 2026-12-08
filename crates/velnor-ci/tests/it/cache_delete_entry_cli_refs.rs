@@ -27,7 +27,7 @@ fn the_binary_refuses_a_key_that_only_a_later_ref_holds_and_prints_no_id_command
     assert!(!output.status.success(), "{stdout}{stderr}");
     assert!(
         stderr.contains(&format!("is no longer on {MERGE}"))
-            && stderr.contains(&format!("re-run with `--ref '{}' first`", MAIN)),
+            && stderr.contains(&format!("re-run with `--ref '{MAIN}' first`")),
         "{stderr}"
     );
     assert!(

@@ -170,18 +170,13 @@ fn the_notice_command_passes_hostile_key_and_ref_values_to_the_cli_unchanged() {
     let stdout = check_stdout(
         &job,
         &anchor,
-        &[
-            ("VELNOR_TOOLS_CACHE_KEY", key),
-            ("GITHUB_BASE_REF", base),
-        ],
+        &[("VELNOR_TOOLS_CACHE_KEY", key), ("GITHUB_BASE_REF", base)],
     );
     let start = stdout
         .find("velnor-ci cache delete-entry")
         .unwrap_or_else(|| unreachable!("{stdout}"));
     let tail = &stdout[start..];
-    let end = tail
-        .find('`')
-        .unwrap_or_else(|| unreachable!("{tail}"));
+    let end = tail.find('`').unwrap_or_else(|| unreachable!("{tail}"));
     let command = &tail[..end];
     let script = format!(
         "args() {{ for a in \"$@\"; do printf '%s\\0' \"$a\"; done; }}\nargs{}",
