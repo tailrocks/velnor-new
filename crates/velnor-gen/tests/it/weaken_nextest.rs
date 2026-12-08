@@ -161,6 +161,32 @@ fn inherited_override_precedence_keeps_only_the_uncovered_setting() -> TestResul
 }
 
 #[test]
+fn inherited_overrides_follow_first_match_order() -> TestResult {
+    let detect_named = |entries: &str| {
+        named(
+            &[(
+                NEXTEST,
+                &format!(
+                    "[profile.ci]\ninherits = \"base\"\n\n[profile.base]\noverrides = [{entries}]\n"
+                ),
+            )],
+            false,
+        )
+    };
+    assert_eq!(
+        detect_named("{ filter = 'test(x)', retries = 3 }, { filter = 'test(x)', retries = 0 }")?,
+        [
+            ".config/nextest.toml: profile.base.overrides filter = \"test(x)\" retries = 3: retries the tests matching \"test(x)\", so a flaky failure there passes"
+        ]
+    );
+    assert_eq!(
+        detect_named("{ filter = 'test(x)', retries = 0 }, { filter = 'test(x)', retries = 3 }")?,
+        Vec::<String>::new()
+    );
+    Ok(())
+}
+
+#[test]
 fn platform_override_default_filters_are_named() -> TestResult {
     let named = named(
         &[(

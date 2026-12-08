@@ -52,28 +52,6 @@ overrides = [{ filter = "test(y)", retries = 0 }]
 }
 
 #[test]
-fn inherited_overrides_follow_first_match_order() {
-    let found = findings(
-        r#"
-[profile.base]
-overrides = [
-    { filter = "test(x)", retries = 3 },
-    { filter = "test(x)", retries = 0 },
-]
-
-[profile.ci]
-inherits = "base"
-"#,
-    );
-
-    assert!(found.iter().any(|finding| {
-        finding.setting.contains("profile.base.overrides")
-            && finding.setting.contains("test(x)")
-            && finding.setting.contains("retries = 3")
-    }));
-}
-
-#[test]
 fn a_valid_blanket_override_covers_inherited_retries_only() {
     let found = findings(
         r#"
