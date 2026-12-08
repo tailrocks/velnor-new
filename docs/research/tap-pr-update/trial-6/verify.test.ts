@@ -541,7 +541,7 @@ describe("cleanup ownership", () => {
   test("rejects cancellation of a run absent from dispatch evidence", () => {
     const fixture = passing();
     obj(obj(fixture.files["cleanup.json"]!.observed).created).runs = [999999];
-    (obj(fixture.files["cleanup.json"]!.observed).actions as Json[]).push({ action: "cancel run", run_id: 999999 });
+    (obj(fixture.files["cleanup.json"]!.observed).actions as Json[]).push({ action: "cancel run", id: 999999 });
     expectRejected(verify(fixture), "cleanup.json cancelled a run that the trial did not create");
   });
 
