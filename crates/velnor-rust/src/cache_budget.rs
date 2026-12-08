@@ -291,7 +291,7 @@ fn tier(
     match classify(&entry.key)? {
         (CacheFamily::Sources, _) if retired_sources(&entry.key) => Some(0),
         (family @ (CacheFamily::Target | CacheFamily::Objects), group)
-            if owner(family, group)
+            if owner(family, &group)
                 .and_then(|owner| newest.get(&(owner.to_owned(), entry.reference.as_str())))
                 .is_some_and(|(_, current)| current != &group) =>
         {
