@@ -2,15 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::markdown::tested_text;
-use super::tokens::{Token, tokens};
+use super::tokens::Token;
 
 const RUSTDOC_SETTINGS: &[&str] = &["rustdoc", "missing_docs", "missing_crate_level_docs"];
-
-#[derive(Default)]
-pub(crate) struct Reached {
-    pub(crate) includes: Vec<String>,
-    pub(crate) modules: Vec<String>,
-}
 
 #[derive(Default)]
 pub(crate) struct Found {
@@ -36,9 +30,13 @@ impl Found {
             });
     }
 
-    pub(crate) fn scan_rust(&mut self, text: &str, counts: bool) -> Reached {
+    pub(crate) fn scan_rust<'a>(
+        &mut self,
+        text: &str,
+        tokens: &[Token<'a>],
+        counts: bool,
+    ) -> Vec<&'a str> {
         self.scan_text(text);
-        let tokens = tokens(text);
         if tokens.windows(3).any(|window| {
             matches!(
                 window,
@@ -47,7 +45,7 @@ impl Found {
         }) {
             self.both();
         }
-        let mut reached = Reached::default();
+        let mut includes = Vec::new();
         for (index, token) in tokens.iter().enumerate() {
             match *token {
                 Token::Doc { fenced, tested } => {
@@ -59,7 +57,7 @@ impl Found {
                     self.both();
                     match &tokens[index + 1..] {
                         [Token::Punct('='), Token::Str(literal), ..]
-                            if attribute(&tokens, index) && has_test(literal) =>
+                            if attribute(tokens, index) && has_test(literal) =>
                         {
                             self.written |= counts;
                         }
@@ -70,18 +68,8 @@ impl Found {
                             Token::Punct('(' | '[' | '{'),
                             Token::Str(path),
                             ..,
-                        ] if attribute(&tokens, index) && counts => {
-                            reached.includes.push((*path).to_owned());
-                        }
-                        [Token::Punct('='), Token::Str(path), Token::Punct(']'), ..]
-                            if word == "path"
-                                && counts
-                                && matches!(
-                                    &tokens[..index],
-                                    [.., Token::Punct('#'), Token::Punct('[')]
-                                ) =>
-                        {
-                            reached.modules.push((*path).to_owned());
+                        ] if attribute(tokens, index) && counts => {
+                            includes.push(*path);
                         }
                         _ => {}
                     }
@@ -89,7 +77,7 @@ impl Found {
                 _ => {}
             }
         }
-        reached
+        includes
     }
 
     pub(crate) fn scan_included(&mut self, text: &str) {

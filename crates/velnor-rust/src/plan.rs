@@ -11,7 +11,7 @@ use velnor_model::{
 };
 
 use crate::audit_job::audit_job;
-use crate::base_cache::{restored, sources_locks};
+use crate::base_cache::sources_locks;
 use crate::detect::HELPER_PACKAGE;
 use crate::lane::{
     EARLY_POLICY_HELPER, Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job,
@@ -302,7 +302,7 @@ pub(crate) fn setup_units(
         toolchain.extend(crate::delta_cache::restore(facts, unit, family, lane));
     }
     toolchain.extend(crate::units::restore_file_times(facts, units));
-    toolchain.extend(restored(facts));
+    toolchain.extend(crate::base_cache::restored(facts, units));
     steps.extend(toolchain.into_iter().map(|step| Step {
         gate: lane.steps(),
         ..step

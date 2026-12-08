@@ -49,6 +49,7 @@ pub enum StepKind {
     RestoredTargets {
         expiry: BaseExpiry,
         targets: Vec<RepoPath>,
+        own_target: Option<RepoPath>,
         cli: InputsCli,
     },
     SourcesLocks(Vec<RepoPath>),

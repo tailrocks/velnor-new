@@ -60,13 +60,14 @@ pub(crate) fn rendered_job(
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
+    let tools_save_timeout = crate::job_helper::at_least(job, plan, (0, 1, 126));
     let raw = job_steps(
         job,
         plan,
         restores,
         audit,
         &tests,
-        (lane, mise_version, &plan.routing),
+        (lane, mise_version, &plan.routing, tools_save_timeout),
     );
     let mut steps = crate::helper_integrity::secure_steps(
         job,
@@ -139,7 +140,12 @@ fn job_steps(
     restores: bool,
     audit: bool,
     tests: &Tests,
-    (lane, mise_version, routing): (CargoLane, &str, &velnor_model::Routing),
+    (lane, mise_version, routing, tools_save_timeout): (
+        CargoLane,
+        &str,
+        &velnor_model::Routing,
+        bool,
+    ),
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -175,9 +181,10 @@ fn job_steps(
                         .and_then(|step| step.gate.as_ref().or(job.gate.as_ref())),
                     after_setup: after_setup(step, setups),
                     mise_version,
+                    tools_save_timeout,
                     off_host: crate::routed::off_host(routing, &step.kind),
                 };
-                let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
+                let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
                 let tools_key = matches!(
                     &step.kind,
                     StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
@@ -224,6 +231,7 @@ pub(super) struct Around<'a> {
     privacy_gate: Option<&'a velnor_model::Gate>,
     after_setup: Vec<String>,
     mise_version: &'a str,
+    tools_save_timeout: bool,
     off_host: Option<String>,
 }
 
@@ -233,13 +241,22 @@ fn rendered_steps(
     audit: bool,
     tests: &Tests,
     lane: CargoLane,
+    job: &Job,
     around: &Around<'_>,
 ) -> Vec<RenderedStep> {
     let mut rendered = leading_steps(step, audit, lane);
     if let StepKind::DownloadInputsReads { lint_job, .. } = &step.kind {
         rendered.push(crate::artifact_steps::require_lint_reads(lint_job));
     }
-    let mut body = step_body(step, audit, tests, lane, around.mise_version);
+    let mut body = step_body(
+        step,
+        audit,
+        tests,
+        lane,
+        around.mise_version,
+        around.tools_save_timeout,
+        crate::cargo_target::shared_target_dir(job).is_some(),
+    );
     if body.id.is_none() {
         body.id = around.id.map(str::to_owned);
     }

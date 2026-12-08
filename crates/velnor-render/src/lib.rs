@@ -72,6 +72,8 @@ mod release_source;
 mod release_steps;
 mod release_tools;
 mod rendered_pins;
+#[cfg(test)]
+mod restored_targets_tests;
 mod reusable;
 mod reusable_on;
 mod routed;

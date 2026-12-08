@@ -20,7 +20,6 @@ use crate::install_steps::{
 };
 
 use crate::tools_steps::{tools_local_step, tools_lookup};
-use velnor_model::RepoPath;
 
 const A_NEED_FAILED: &str =
     "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
@@ -31,9 +30,10 @@ pub(super) fn step_body(
     tests: &Tests,
     lane: CargoLane,
     mise: &str,
+    tools_save_timeout: bool,
+    target_dir_hoisted: bool,
 ) -> RenderedStep {
     let kind = &step.kind;
-    let directory = step.directory.as_ref();
     match kind {
         StepKind::ReportCaches { .. } => crate::report::lane(kind, tests.first_id()),
         StepKind::UploadMetrics => crate::report::artifact(true),
@@ -61,6 +61,87 @@ pub(super) fn step_body(
         StepKind::CacheRestore(key) => cache_step(CACHE_RESTORE, "Restore", key, true, mise),
         StepKind::CacheLookup(key) => tools_lookup(key, mise),
         StepKind::CacheSave(key) => cache_step(CACHE_SAVE, "Save", key, false, mise),
+        StepKind::CacheDecide { .. }
+        | StepKind::PublicSources { .. }
+        | StepKind::SourcesLocks(_)
+        | StepKind::CacheResult(_)
+        | StepKind::CacheVerify { .. }
+        | StepKind::CacheTrim { .. }
+        | StepKind::CacheBudget(_)
+        | StepKind::CachePurgePrivate
+        | StepKind::DeltaPrepare(_)
+        | StepKind::DeltaApply(_)
+        | StepKind::DeltaStage(_, _)
+        | StepKind::RustComponents(_)
+        | StepKind::RustTargets(_)
+        | StepKind::SourcesFetch { .. }
+        | StepKind::SourcesFetchAll { .. }
+        | StepKind::Cargo(_)
+        | StepKind::Helper(_)
+        | StepKind::Prepare(_)
+        | StepKind::ToolsComponents
+        | StepKind::InputsAuditRoot(_)
+        | StepKind::InputsAuditRootWithLintReads { .. }
+        | StepKind::MergeGroupPassed { .. }
+        | StepKind::MergeQueueCheck
+        | StepKind::Reuse(_)
+        | StepKind::TestGroupsCheck(_)
+        | StepKind::InputsSave { .. }
+        | StepKind::InputsRestore { .. }
+        | StepKind::RestoredTargets { .. }
+        | StepKind::MbxRemote { .. }
+        | StepKind::MbxPin
+        | StepKind::CratesMirror(_)
+        | StepKind::MbxStore
+        | StepKind::MbxPrivate
+        | StepKind::MbxOutDirs
+        | StepKind::RepositoryPrivacy
+        | StepKind::PrivateCheck
+        | StepKind::PrivateToken { .. }
+        | StepKind::PrivateFetch { .. }
+        | StepKind::Handoff(_)
+        | StepKind::ReleaseAssets { .. }
+        | StepKind::AdvisoryFetch { .. }
+        | StepKind::InputsReadsExport { .. }
+        | StepKind::UploadInputsReads { .. }
+        | StepKind::DownloadInputsReads { .. }
+        | StepKind::ToolsLocal(_, _)
+        | StepKind::TestSetup { .. }
+        | StepKind::Ansible { .. }
+        | StepKind::GeneratorCheck { .. }
+        | StepKind::InstallGenerator(_)
+        | StepKind::InstallHelper(_)
+        | StepKind::SayDraftFailed
+        | StepKind::FailOnDraftRun
+        | StepKind::ClearRunLabel
+        | StepKind::CarryRequiredVerdict(_)
+        | StepKind::UploadCargoLog
+        | StepKind::Verdict { .. }
+        | StepKind::FailWhenANeedFailed
+        | StepKind::Budget { .. } => step_body_rest(
+            step,
+            audit,
+            tests,
+            lane,
+            mise,
+            tools_save_timeout,
+            target_dir_hoisted,
+        ),
+    }
+}
+
+fn step_body_rest(
+    step: &Step,
+    audit: bool,
+    tests: &Tests,
+    lane: CargoLane,
+    mise: &str,
+    tools_save_timeout: bool,
+    target_dir_hoisted: bool,
+) -> RenderedStep {
+    let kind = &step.kind;
+    let directory = step.directory.as_ref();
+    match kind {
         StepKind::CacheDecide { .. } | StepKind::PublicSources { .. } => {
             crate::base_steps::public::render(kind)
         }
@@ -88,45 +169,6 @@ pub(super) fn step_body(
         StepKind::Helper(command) => crate::helper_steps::helper_step(*command),
         StepKind::Prepare(locks) => crate::helper_steps::prepare_step(locks),
         StepKind::ToolsComponents => crate::helper_steps::components_step(),
-        StepKind::InputsAuditRoot(_)
-        | StepKind::InputsAuditRootWithLintReads { .. }
-        | StepKind::MergeGroupPassed { .. }
-        | StepKind::MergeQueueCheck
-        | StepKind::Reuse(_)
-        | StepKind::TestGroupsCheck(_)
-        | StepKind::InputsSave { .. }
-        | StepKind::InputsRestore { .. }
-        | StepKind::RestoredTargets { .. }
-        | StepKind::MbxRemote { .. }
-        | StepKind::MbxPin
-        | StepKind::CratesMirror(_)
-        | StepKind::MbxStore
-        | StepKind::MbxPrivate
-        | StepKind::MbxOutDirs
-        | StepKind::RepositoryPrivacy
-        | StepKind::PrivateCheck
-        | StepKind::PrivateToken { .. }
-        | StepKind::PrivateFetch { .. }
-        | StepKind::Handoff(_)
-        | StepKind::ReleaseAssets { .. }
-        | StepKind::AdvisoryFetch { .. }
-        | StepKind::ToolsLocal(..) => input_and_local_step(kind, directory, &step.features, mise),
-        StepKind::TestSetup { name, run, .. } | StepKind::Ansible { name, run } => RenderedStep {
-            name: name.clone(),
-            run: Some(run.clone()),
-            ..RenderedStep::default()
-        },
-        _ => final_step(kind, directory, lane),
-    }
-}
-
-fn input_and_local_step(
-    kind: &StepKind,
-    directory: Option<&RepoPath>,
-    features: &velnor_model::LaneFeatures,
-    mise: &str,
-) -> RenderedStep {
-    match kind {
         StepKind::InputsAuditRoot(directory) => audit_root_step(directory.as_ref()),
         StepKind::InputsAuditRootWithLintReads { directory, file } => {
             crate::inputs_reads_steps::audit(directory.as_ref(), file)
@@ -134,14 +176,21 @@ fn input_and_local_step(
         StepKind::MergeGroupPassed { required } => crate::helper_steps::merge_group_step(required),
         StepKind::MergeQueueCheck => crate::helper_steps::merge_queue_step(),
         StepKind::Reuse(step) => crate::verdict_steps::reuse_step(step),
-        StepKind::TestGroupsCheck(g) => crate::helper_steps::test_groups_step(g, features),
+        StepKind::TestGroupsCheck(g) => crate::helper_steps::test_groups_step(g, &step.features),
         StepKind::InputsSave { target, cli } => inputs_step("save", target, directory, *cli),
         StepKind::InputsRestore { roots, cli } => restore_inputs_step(roots, directory, *cli),
         StepKind::RestoredTargets {
             targets,
             expiry,
+            own_target,
             cli,
-        } => restored_targets_step(targets, *expiry, *cli),
+        } => restored_targets_step(
+            targets,
+            own_target.as_ref(),
+            *expiry,
+            target_dir_hoisted,
+            *cli,
+        ),
         StepKind::MbxRemote { from_pin } => crate::helper_steps::mbx_remote_step(*from_pin),
         StepKind::MbxPin => crate::helper_steps::mbx_pin_step(),
         StepKind::CratesMirror(mirror) => crate::helper_steps::mirror_step(mirror),
@@ -154,13 +203,57 @@ fn input_and_local_step(
         | StepKind::Handoff(_)
         | StepKind::ReleaseAssets { .. } => crate::private_steps::render(kind),
         StepKind::AdvisoryFetch { configs } => crate::private_steps::advisory_fetch(configs),
-        StepKind::ToolsLocal(verb, anchor) => tools_local_step(*verb, anchor, mise),
-        _ => unreachable!(),
+        StepKind::InputsReadsExport { .. }
+        | StepKind::UploadInputsReads { .. }
+        | StepKind::DownloadInputsReads { .. } => unreachable!(),
+        StepKind::ToolsLocal(_, _)
+        | StepKind::TestSetup { .. }
+        | StepKind::Ansible { .. }
+        | StepKind::GeneratorCheck { .. }
+        | StepKind::InstallGenerator(_)
+        | StepKind::InstallHelper(_)
+        | StepKind::SayDraftFailed
+        | StepKind::FailOnDraftRun
+        | StepKind::ClearRunLabel
+        | StepKind::CarryRequiredVerdict(_)
+        | StepKind::UploadCargoLog
+        | StepKind::Verdict { .. }
+        | StepKind::FailWhenANeedFailed
+        | StepKind::Budget { .. } => step_body_tail(step, lane, mise, tools_save_timeout),
+        StepKind::ReportCaches { .. }
+        | StepKind::UploadMetrics
+        | StepKind::DownloadMetrics
+        | StepKind::CheckMetrics { .. }
+        | StepKind::Checkout { .. }
+        | StepKind::InstallTools { .. }
+        | StepKind::InstallMise
+        | StepKind::Lint(_)
+        | StepKind::UploadArchive { .. }
+        | StepKind::UploadGroupArtifact(_)
+        | StepKind::DownloadArchive { .. }
+        | StepKind::CacheRestore(_)
+        | StepKind::CacheLookup(_)
+        | StepKind::CacheSave(_) => unreachable!(),
     }
 }
 
-fn final_step(kind: &StepKind, directory: Option<&RepoPath>, lane: CargoLane) -> RenderedStep {
+fn step_body_tail(
+    step: &Step,
+    lane: CargoLane,
+    mise: &str,
+    tools_save_timeout: bool,
+) -> RenderedStep {
+    let kind = &step.kind;
+    let directory = step.directory.as_ref();
     match kind {
+        StepKind::ToolsLocal(verb, anchor) => {
+            tools_local_step(*verb, anchor, mise, tools_save_timeout)
+        }
+        StepKind::TestSetup { name, run, .. } | StepKind::Ansible { name, run } => RenderedStep {
+            name: name.clone(),
+            run: Some(run.clone()),
+            ..RenderedStep::default()
+        },
         StepKind::GeneratorCheck { from_source } => {
             generator_check_step(*from_source, directory, lane)
         }
@@ -181,7 +274,64 @@ fn final_step(kind: &StepKind, directory: Option<&RepoPath>, lane: CargoLane) ->
             selection,
             required_check,
         } => budget_step(*last, selection.as_ref(), required_check.as_deref()),
-        _ => unreachable!(),
+        StepKind::ReportCaches { .. }
+        | StepKind::UploadMetrics
+        | StepKind::DownloadMetrics
+        | StepKind::CheckMetrics { .. }
+        | StepKind::Checkout { .. }
+        | StepKind::InstallTools { .. }
+        | StepKind::InstallMise
+        | StepKind::Lint(_)
+        | StepKind::UploadArchive { .. }
+        | StepKind::UploadGroupArtifact(_)
+        | StepKind::DownloadArchive { .. }
+        | StepKind::CacheRestore(_)
+        | StepKind::CacheLookup(_)
+        | StepKind::CacheSave(_)
+        | StepKind::CacheDecide { .. }
+        | StepKind::PublicSources { .. }
+        | StepKind::SourcesLocks(_)
+        | StepKind::CacheResult(_)
+        | StepKind::CacheVerify { .. }
+        | StepKind::CacheTrim { .. }
+        | StepKind::CacheBudget(_)
+        | StepKind::CachePurgePrivate
+        | StepKind::DeltaPrepare(_)
+        | StepKind::DeltaApply(_)
+        | StepKind::DeltaStage(_, _)
+        | StepKind::RustComponents(_)
+        | StepKind::RustTargets(_)
+        | StepKind::SourcesFetch { .. }
+        | StepKind::SourcesFetchAll { .. }
+        | StepKind::Cargo(_)
+        | StepKind::Helper(_)
+        | StepKind::Prepare(_)
+        | StepKind::ToolsComponents
+        | StepKind::InputsAuditRoot(_)
+        | StepKind::InputsAuditRootWithLintReads { .. }
+        | StepKind::InputsReadsExport { .. }
+        | StepKind::UploadInputsReads { .. }
+        | StepKind::DownloadInputsReads { .. }
+        | StepKind::MergeGroupPassed { .. }
+        | StepKind::MergeQueueCheck
+        | StepKind::Reuse(_)
+        | StepKind::TestGroupsCheck(_)
+        | StepKind::InputsSave { .. }
+        | StepKind::InputsRestore { .. }
+        | StepKind::RestoredTargets { .. }
+        | StepKind::MbxRemote { .. }
+        | StepKind::MbxPin
+        | StepKind::CratesMirror(_)
+        | StepKind::MbxStore
+        | StepKind::MbxPrivate
+        | StepKind::MbxOutDirs
+        | StepKind::RepositoryPrivacy
+        | StepKind::PrivateCheck
+        | StepKind::PrivateToken { .. }
+        | StepKind::PrivateFetch { .. }
+        | StepKind::Handoff(_)
+        | StepKind::ReleaseAssets { .. }
+        | StepKind::AdvisoryFetch { .. } => unreachable!(),
     }
 }
 
