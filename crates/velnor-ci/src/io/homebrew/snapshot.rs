@@ -106,15 +106,15 @@ impl Snapshot {
             "-z",
             "--no-renames",
             "--ignore-submodules=none",
-            "HEAD^1",
+            &self.base,
             "HEAD",
             "--",
         ])?;
         parse_changes(&bytes).map_err(|error| CiError::new(error.to_string()))
     }
 
-    pub(super) fn tree(&self) -> Result<Tree, CiError> {
-        let bytes = self.listing(&["ls-tree", "-r", "-z", &self.head])?;
+    pub(super) fn tree(&self, side: Side) -> Result<Tree, CiError> {
+        let bytes = self.listing(&["ls-tree", "-r", "-z", side.revision(self)])?;
         Tree::parse(&bytes).map_err(|error| CiError::new(error.to_string()))
     }
 

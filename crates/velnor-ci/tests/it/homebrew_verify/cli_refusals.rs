@@ -89,7 +89,7 @@ fn cli_a_base_formula_symlink_is_refused() {
     assert_eq!(output.status.code(), Some(1), "{}", text(&output));
     assert!(text(&output).contains(FORMULA), "{}", text(&output));
     assert!(
-        text(&output).contains("unsupported Git mode 120000"),
+        text(&output).contains("Formula/taskrock.rb is not a regular file"),
         "{}",
         text(&output)
     );
@@ -140,7 +140,7 @@ fn base_of(base: Base) -> Vec<(&'static str, String)> {
     }
 }
 
-const REFUSALS: [Row; 19] = [
+const REFUSALS: [Row; 18] = [
     Row {
         label: "a stray file under Formula",
         base: Base::Older,
@@ -154,16 +154,6 @@ const REFUSALS: [Row; 19] = [
         gated: "taskrock",
         expect: FORMULA,
         edit: |repo| symlink(repo, "README.md", FORMULA),
-    },
-    Row {
-        label: "an executable formula",
-        base: Base::Older,
-        gated: "taskrock",
-        expect: FORMULA,
-        edit: |repo| {
-            repo.write(FORMULA, &newer());
-            repo.make_executable(FORMULA);
-        },
     },
     Row {
         label: "a file named Formula",

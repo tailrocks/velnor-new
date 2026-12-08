@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use super::adapter::{AdapterRegistry, DeclaredInputs};
+use super::adapter::AdapterRegistry;
 use super::context::JobContext;
+use super::declared::DeclaredInputs;
 use super::shell;
 use super::token;
 use crate::expr::{ParseErrorKind, check_expression};

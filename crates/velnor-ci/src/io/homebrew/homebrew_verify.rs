@@ -134,6 +134,19 @@ fn verify_all<'a>(
     changed: &[&'a FormulaConfig],
     environment: &Environment,
 ) -> Result<Vec<Verified<'a>>, CiError> {
+    let base_tree = snapshot.tree(Side::Base)?;
+    for (name, kind) in &classification.formulas {
+        let path = format!("{FORMULA_DIRECTORY}/{name}.rb");
+        if *kind != ChangeKind::Added
+            && *kind != ChangeKind::Deleted
+            && !matches!(
+                base_tree.get(&path),
+                Some(EntryKind::File | EntryKind::Executable)
+            )
+        {
+            return Err(failure(&HomebrewVerifyError::NotRegularFile { path }));
+        }
+    }
     let source = GitHubTapSource::new(HttpGitHub::new(
         environment.api.clone(),
         environment.token.clone(),
@@ -217,7 +230,7 @@ pub(super) fn verify(args: &VerifyArgs) -> Result<String, CiError> {
         (event.base_sha.as_str(), event.head_sha.as_str()),
     )?;
     let changes = snapshot.changes()?;
-    let tree = snapshot.tree()?;
+    let tree = snapshot.tree(Side::Head)?;
     let classification = guard(&changes, &tree, &event)?;
     let side = if classification.formulas.is_empty() {
         Side::Head

@@ -248,6 +248,8 @@ fn a_formula_proposal_may_change_only_its_own_formula() {
     assert!(check_proposal("velnor/formula/Bad Name", &only, &formula_tree).is_err());
     let linked = tree(&[("120000", "Formula/widget.rb")]);
     assert!(check_proposal(proposal, &only, &linked).is_err());
+    let executable = tree(&[("100755", "Formula/widget.rb")]);
+    assert_eq!(check_proposal(proposal, &only, &executable), Ok(()));
 }
 
 #[test]
@@ -289,4 +291,24 @@ fn only_a_pull_request_from_the_tap_itself_is_a_proposal_candidate() {
         ))
     );
     assert!(same_repository_head("not json", "acme/homebrew-tools").is_err());
+}
+
+#[test]
+fn cli_a_formula_proposal_committed_as_a_gitlink_is_refused() {
+    use super::fixture::{FORMULA, Harness, Scene, base_files, gitlink, older};
+    use crate::homebrew_update::world::World;
+
+    let world = World::taskrock();
+    let mut harness = Harness::new("gitlink-proposal", &[&world]);
+    let scene = Scene::merged("gitlink-proposal", &base_files(Some(&older())), |repo| {
+        gitlink(repo, FORMULA);
+    });
+    harness.write_event(&scene, "velnor/formula/taskrock", "tailrocks/homebrew-tap");
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        super::cli_verified::text(&output),
+        "velnor-ci: velnor/formula/taskrock may change only Formula/taskrock.rb\n"
+    );
+    harness.nothing_written();
 }
