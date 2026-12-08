@@ -3,20 +3,19 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::classify::{Class, classify, generated_workflow};
 use crate::config::rule_matches;
 use crate::lock_affected::lock_affected;
 use crate::manifest_diff::only_dependency_versions_differ;
 use crate::roots::CARGO_LOCK;
 pub(crate) use crate::select_paths::relative;
-use crate::select_paths::{contains, depth};
 use velnor_model::{
-    AllTrigger, ChangeSet, CompileInputs, InputKey, InputOwner, MemberDependency, PackageName,
-    RepoFacts, RepoPath, RustCiConfig, RustRoot, SelectionReason,
+    AllTrigger, ChangeSet, CompileInputs, MemberDependency, PackageName, RepoFacts, RepoPath,
+    RustCiConfig, RustRoot, SelectionReason,
 };
 
 mod api;
 mod patches;
+mod place;
 mod walk_impl;
 pub use api::{select, unknown_paths, unread_packages};
 
@@ -198,114 +197,6 @@ impl<'a> Graph<'a> {
             whole: true,
             sources: Vec::new(),
         });
-    }
-
-    fn place(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
-        let text = path.as_str();
-        let locked: Vec<&InputOwner> = text
-            .match_indices('/')
-            .map(|(at, _)| &text[..at])
-            .chain([text])
-            .filter_map(|prefix| self.inputs.get(&InputKey::at(prefix)?))
-            .flatten()
-            .collect();
-        let everywhere = self.inputs.get(&InputKey::Everything).into_iter().flatten();
-        let listed: Vec<&InputOwner> = locked.iter().copied().chain(everywhere).collect();
-        let input = SelectionReason::Input(path.clone());
-        self.seed_where(
-            &|name, manifest| listed.iter().any(|o| o.is(name, manifest)),
-            &input,
-            walk,
-        );
-        let unresolved = self.inputs.get(&InputKey::Unresolved);
-        self.seed_where(
-            &|name, manifest| {
-                unresolved.is_some_and(|owners| owners.iter().any(|o| o.is(name, manifest)))
-            },
-            &SelectionReason::UnresolvedInclude,
-            walk,
-        );
-        let patch_target = self.place_patch(path, walk);
-        if self.place_lock(path, walk) {
-            return;
-        }
-        let root = self
-            .roots
-            .iter()
-            .enumerate()
-            .filter(|(_, root)| contains(root.manifest.parent().as_ref(), path))
-            .max_by_key(|(_, root)| depth(root.manifest.parent().as_ref()))
-            .map(|(index, _)| index);
-        let in_root = |node: &Node<'a>| root.is_some() && node.root == root;
-        let claimed = self
-            .nodes
-            .iter()
-            .filter(|(_, node)| in_root(node) && claims(node.directory.as_ref(), node.whole, path))
-            .max_by_key(|(_, node)| depth(node.directory.as_ref()))
-            .map(|(manifest, _)| *manifest);
-        let sourced: Vec<&RepoPath> = self
-            .nodes
-            .iter()
-            .filter(|(_, node)| in_root(node) && node.sources.contains(&path))
-            .map(|(manifest, _)| *manifest)
-            .collect();
-        let owners: Vec<&RepoPath> = claimed.into_iter().chain(sourced).collect();
-        let shared: Vec<&RepoPath> = self
-            .nodes
-            .iter()
-            .filter(|(_, node)| {
-                node.root.is_some() && node.root != root && node.sources.contains(&path)
-            })
-            .map(|(manifest, _)| *manifest)
-            .collect();
-        for manifest in owners.iter().chain(&shared) {
-            walk.seed(manifest, SelectionReason::Changed(path.clone()));
-        }
-        let inside = self
-            .nodes
-            .values()
-            .any(|node| node.directory.is_some() && contains(node.directory.as_ref(), path));
-        if claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())) {
-            return;
-        }
-        let is_root_manifest = self.roots.iter().any(|root| root.manifest == *path);
-        if is_root_manifest && self.only_dependency_versions_differ(path) {
-            return;
-        }
-        match classify(
-            self.config,
-            path,
-            is_root_manifest,
-            self.shelters(path, root),
-            generated_workflow(self.changes, path),
-        ) {
-            Class::Nothing => {}
-            Class::Packages(names) => {
-                self.seed_where(&|name, _| names.contains(&name), &input, walk);
-            }
-            Class::Global(trigger) => walk.trigger(&trigger),
-            Class::Unknown if !locked.is_empty() => {}
-            Class::Unknown
-                if patch_target
-                    && root.is_none()
-                    && self.patch_dependents.iter().any(|(manifest, dependents)| {
-                        self.nodes.get(manifest).is_some_and(|patch| {
-                            contains(patch.directory.as_ref(), path)
-                                && self
-                                    .roots
-                                    .iter()
-                                    .any(|root| contains(patch.directory.as_ref(), &root.manifest))
-                        }) && dependents.iter().any(|dependent| {
-                            self.nodes
-                                .get(dependent)
-                                .is_some_and(|node| node.root == root)
-                        })
-                    }) => {}
-            Class::Unknown => {
-                walk.unknown.insert(path);
-                walk.trigger(&AllTrigger::UnknownPath(path.clone()));
-            }
-        }
     }
 
     fn ruled_by_user(&self, path: &RepoPath) -> bool {
