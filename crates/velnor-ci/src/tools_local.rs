@@ -113,9 +113,6 @@ pub fn run(inputs: &Inputs<'_>) -> Outcome {
     }
 }
 
-/// The node a tools line came from. Kubernetes sets `NODE_NAME` when the pod asks for it (the
-/// node, for a misses-by-node count); the hostname is the pod name otherwise. Only plain name
-/// characters survive, so the label can never open a workflow command.
 #[must_use]
 pub fn node_label(node_name: Option<&str>, hostname: Option<&str>) -> String {
     [node_name, hostname]
@@ -232,6 +229,7 @@ pub fn setup(verb: Verb, key: Option<&str>) -> Result<String, CiError> {
         .and_then(|event| event.default_branch);
     let (shared, seed) = (var(SHARED_DIR_ENV), var(SEED_DIR_ENV));
     let runner_temp = crate::tools_discard::runner_temp(var("RUNNER_TEMP"));
+    note_clear(verb, runner_temp.as_deref(), crate::time::now_unix());
     let node = this_node();
     let outcome = run(&Inputs {
         verb,
@@ -268,8 +266,12 @@ pub fn setup(verb: Verb, key: Option<&str>) -> Result<String, CiError> {
     finish(verb, &outcome, &node)
 }
 
-/// The text the step prints, or an error when a save that should have happened did not, so that
-/// the workflow can tell a failed save from a skipped one.
+pub fn note_clear(verb: Verb, runner_temp: Option<&Path>, now: i64) {
+    if verb == Verb::Clear && let Some(runner_temp) = runner_temp {
+        crate::restore_clock::record(runner_temp, now).ok();
+    }
+}
+
 pub fn finish(verb: Verb, outcome: &Outcome, node: &str) -> Result<String, CiError> {
     match outcome {
         Outcome::Failed(reason) if verb == Verb::Save => Err(CiError::new(format!(

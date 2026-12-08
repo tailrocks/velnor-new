@@ -23,7 +23,7 @@ pub use crate::cli_args::{
     PlanArgs, PlanMode, PrepareArgs, QualificationCommand, QualificationCompareArgs,
     RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
 };
-pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
+pub use crate::cli_cache::{CacheCommand, DecideArgs, DeleteEntryArgs, TrimArgs};
 pub use crate::cli_handoff::{
     SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs, SourcesStageArgs,
 };

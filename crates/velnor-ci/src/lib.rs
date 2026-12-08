@@ -69,6 +69,7 @@ pub mod public_probe;
 pub mod publish;
 pub mod qualification;
 pub mod release;
+pub mod restore_clock;
 pub mod release_align;
 pub mod release_commit;
 pub mod release_family;

@@ -258,11 +258,16 @@ pub(crate) fn context(job: &Job, anchor: &str, event: &str) -> Context {
         verified: false,
         event_name: event.to_owned(),
         git_ref: "refs/heads/main".to_owned(),
+        base_ref: String::new(),
         ref_protected: true,
         default_branch: Some("main".to_owned()),
         cache_key: String::new(),
-        anchor_key: String::new(),
-        repository: "tailrocks/velnor-new".to_owned(),
+        restored_before: None,
+        remote: crate::tools_verify_step::Remote {
+            host: "github.com".to_owned(),
+            api_url: "https://api.github.com".to_owned(),
+            repository: "tailrocks/velnor-new".to_owned(),
+        },
     }
 }
 
