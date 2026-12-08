@@ -119,6 +119,7 @@ pub(super) fn gathered_files(
     workspaces: &[Workspace],
     shared: &[Vec<usize>],
     groups: &[PathBuf],
+    target_triples: &[String],
     chosen: &[bool],
 ) -> Result<Vec<(UnitFile, PathBuf, Vec<usize>)>, CiError> {
     let mut scans: BTreeMap<(PathBuf, PathBuf), Scan> = BTreeMap::new();
@@ -159,7 +160,7 @@ pub(super) fn gathered_files(
             &scan.target,
             &scan.build,
             &facts.config.nested_target_dirs,
-            super::target_triples(facts),
+            target_triples,
         )? {
             files.push((unit, file, indices.clone()));
         }

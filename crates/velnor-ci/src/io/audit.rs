@@ -50,6 +50,46 @@ pub(super) fn target_triples(facts: &RepoFacts) -> &[String] {
         .map_or(&[], |toolchain| toolchain.targets.as_slice())
 }
 
+fn protected_target_triples(
+    facts: &RepoFacts,
+    invocations: &[crate::telemetry::Invocation],
+) -> Vec<String> {
+    let mut targets: BTreeSet<String> = target_triples(facts).iter().cloned().collect();
+    for invocation in invocations {
+        let command_targets = command_target_triples(&invocation.argv);
+        if command_targets.is_empty() {
+            if let Some(target) = invocation
+                .execution
+                .get("CARGO_BUILD_TARGET")
+                .filter(|target| !target.is_empty())
+            {
+                targets.insert(target.clone());
+            }
+        } else {
+            targets.extend(command_targets);
+        }
+    }
+    targets.into_iter().collect()
+}
+
+fn command_target_triples(argv: &[String]) -> BTreeSet<String> {
+    let mut targets = BTreeSet::new();
+    let mut words = argv.iter().take_while(|word| word.as_str() != "--");
+    while let Some(word) = words.next() {
+        if let Some(target) = word
+            .strip_prefix("--target=")
+            .filter(|target| !target.is_empty())
+        {
+            targets.insert(target.to_owned());
+        } else if word == "--target"
+            && let Some(target) = words.next().filter(|target| !target.is_empty())
+        {
+            targets.insert(target.clone());
+        }
+    }
+    targets
+}
+
 mod dep_info;
 
 pub(super) use dep_info::{Restored, UnitIdentity};
@@ -95,6 +135,11 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         .map_err(|e| failed(&e))?
         .unwrap_or_default();
     let facts = detect(&checkout.view).map_err(|e| failed(&e))?;
+    let invocations = super::activity::invocations()?;
+    let target_triples = protected_target_triples(
+        &facts,
+        invocations.as_deref().unwrap_or_default(),
+    );
     let inherit = audit_inheriting(&facts, &checkout.root, directory, options)?;
     let workspaces = workspaces(&facts, &checkout.root, directory, None, &inherit)?;
     let shared = shared_groups(&facts);
@@ -120,6 +165,7 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         &workspaces,
         &shared,
         &groups,
+        &target_triples,
         &chosen,
     )?;
     audit.note_build_outputs(&gathered)?;
