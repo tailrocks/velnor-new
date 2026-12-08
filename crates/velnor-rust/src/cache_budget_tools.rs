@@ -34,9 +34,8 @@ pub(super) fn anchor_platform(rest: &str) -> Option<String> {
         {
             format!("{platform}-scope{scope}")
         }
-        Some(_) => return None,
         None if !version.is_empty() => platform.to_owned(),
-        None => return None,
+        _ => return None,
     };
     (host(platform)
         && hex(lock, 64)
