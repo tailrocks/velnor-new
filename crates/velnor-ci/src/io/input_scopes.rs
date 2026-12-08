@@ -74,6 +74,18 @@ pub(super) fn git_prefix(root: &Path) -> Result<String, CiError> {
     Ok(prefix.trim_end_matches(['\n', '\r']).to_owned())
 }
 
+pub(super) fn scope_for_root(
+    prefix: &str,
+    listed: &CompileInputs,
+    facts: Option<&RepoFacts>,
+) -> Scope {
+    Scope::new(
+        prefix,
+        facts.map_or(listed, |facts| &facts.compile_inputs),
+        facts,
+    )
+}
+
 pub(super) fn scoped_files(
     root: &Path,
     scope: Option<&Scope>,
@@ -84,7 +96,7 @@ pub(super) fn scoped_files(
         scope
     } else {
         let context = context(&top)?;
-        owned = Scope::new(&git_prefix(root)?, &context.listed, context.facts.as_ref());
+        owned = scope_for_root(&git_prefix(root)?, &context.listed, context.facts.as_ref());
         &owned
     };
     Ok((top.clone(), top_level_files(&top, scope, false)?))
