@@ -213,28 +213,11 @@ impl fmt::Display for GenerateError {
             ),
             Self::InputsLockHelperTooOld(version) => write!(f, "velnor-ci {version} cannot read the manifest column of .velnor/rust-inputs.lock; pin velnor-ci 0.1.101 or later with `velnor-gen pin-helper 0.1.101`, or write the lock under the older pin"),
             Self::BudgetModesHelperTooOld(v) => write!(f, "{}", modes_too_old(v)),
-            Self::ApartLaneHelperTooOld(version) => write!(
-                f,
-                // helper-gate: first in tools-v0.1.120 via a5bb4a8861
-                "velnor-ci {version} refuses an exclusive test_lane with its own runner that builds only with features workspace_features already turns on; pin velnor-ci 0.1.120 or later with `velnor-gen pin-helper 0.1.120`, or add a feature of its own to the lane"
-            ),
-            Self::ApartWasteHelperTooOld(version) => write!(
-                f,
-                // helper-gate: first in tools-v0.1.123 via c38770bc6f
-                "velnor-ci {version} counts a unit built on the runner of an exclusive test_lane and again in the root job as a repeated compilation; pin velnor-ci 0.1.123 or later with `velnor-gen pin-helper 0.1.123`"
-            ),
-            Self::MergeGroupHelperTooOld(version) => write!(
-                f,
-                "velnor-ci {version} cannot tell whether a merge_group run passed, which skip_push_after_merge_group needs; pin velnor-ci 0.1.103 or later with `velnor-gen pin-helper 0.1.103`"
-            ),
-            Self::DocsHelperTooOld(version) => write!(
-                f,
-                "velnor-ci {version} does not know the docs key of .velnor/rust-ci.toml; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
-            ),
-            Self::CheckAloneHelperTooOld(version) => write!(
-                f,
-                "velnor-ci {version} does not know the check_alone key of .velnor/rust-ci.toml; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
-            ),
+            Self::ApartLaneHelperTooOld(_)
+            | Self::ApartWasteHelperTooOld(_)
+            | Self::MergeGroupHelperTooOld(_)
+            | Self::DocsHelperTooOld(_)
+            | Self::CheckAloneHelperTooOld(_) => self.fmt_helper_gate(f),
             Self::HelperLockLacksMacos { version, runner } => write!(
                 f,
                 "the runner `{runner}` is a macOS runner, but the velnor-ci {version} in .velnor/rust-ci.lock has no macos-arm64 digest, so `actions/setup-velnor` would fail before velnor-ci runs; pin a release that lists a macos-arm64 digest with `velnor-gen pin-helper <version>`, or use a Linux runner"
@@ -257,6 +240,36 @@ impl fmt::Display for GenerateError {
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),
             Self::Rules(violations) => fmt_rules(f, violations),
+        }
+    }
+}
+
+impl GenerateError {
+    fn fmt_helper_gate(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ApartLaneHelperTooOld(version) => write!(
+                f,
+                // helper-gate: first in tools-v0.1.120 via a5bb4a8861
+                "velnor-ci {version} refuses an exclusive test_lane with its own runner that builds only with features workspace_features already turns on; pin velnor-ci 0.1.120 or later with `velnor-gen pin-helper 0.1.120`, or add a feature of its own to the lane"
+            ),
+            Self::ApartWasteHelperTooOld(version) => write!(
+                f,
+                // helper-gate: first in tools-v0.1.123 via c38770bc6f
+                "velnor-ci {version} counts a unit built on the runner of an exclusive test_lane and again in the root job as a repeated compilation; pin velnor-ci 0.1.123 or later with `velnor-gen pin-helper 0.1.123`"
+            ),
+            Self::MergeGroupHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} cannot tell whether a merge_group run passed, which skip_push_after_merge_group needs; pin velnor-ci 0.1.103 or later with `velnor-gen pin-helper 0.1.103`"
+            ),
+            Self::DocsHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} does not know the docs key of .velnor/rust-ci.toml; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
+            ),
+            Self::CheckAloneHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} does not know the check_alone key of .velnor/rust-ci.toml; pin velnor-ci 0.1.97 or later with `velnor-gen pin-helper 0.1.97`"
+            ),
+            _ => unreachable!(),
         }
     }
 }
