@@ -45,6 +45,49 @@ fn configured_check_under_claimed_package_triggers_every_root() {
 }
 
 #[test]
+fn configured_root_manifest_version_only_change_triggers_unknown_path() {
+    let repo = Repo::new("configured-root-manifest-version-only");
+    let pin = helper_pin("0.1.126");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
+        (".velnor/rust-ci.lock", &pin),
+        (
+            ".velnor/rust-ci.toml",
+            "[[check_configurations]]\nroot = \".\"\nconfigurations = \"Cargo.toml\"\n",
+        ),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n\n[workspace.dependencies]\nserde = \"1.0.0\"\n",
+        ),
+        (
+            "consumer/Cargo.toml",
+            "[package]\nname = \"consumer\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\nserde.workspace = true\n",
+        ),
+        ("consumer/src/lib.rs", ""),
+        ("Cargo.lock", "version = 4\n"),
+    ]);
+    let repo = record_metadata(repo);
+    repo.write_all(&[("Cargo.toml", "[workspace]\nmembers = [\"consumer\"]\nresolver = \"3\"\n\n[workspace.dependencies]\nserde = \"1.0.1\"\n")]);
+    repo.write_all(&[("Cargo.lock", "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.1\"\n")]);
+    let output = stale_plan_command(&repo)
+        .args([
+            "plan",
+            "--explain",
+            "--changed",
+            "Cargo.toml",
+            "--changed",
+            "Cargo.lock",
+        ])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        root_selections(&output),
+        "Cargo.toml: all:unknown-path:Cargo.toml\n"
+    );
+}
+
+#[test]
 fn configured_cargo_lock_check_triggers_unknown_path() {
     let repo = Repo::new("configured-check-cargo-lock");
     let pin = helper_pin("0.1.126");

@@ -15,11 +15,20 @@ struct Classification<'a, 'b> {
     listed: &'b [&'b InputOwner],
     root: Option<usize>,
     patch_target: bool,
-    is_configured_check: bool,
 }
 
 impl<'a> Graph<'a> {
     pub(super) fn place(&self, path: &'a RepoPath, walk: &mut Walk<'a>) {
+        if self
+            .config
+            .check_configurations
+            .iter()
+            .any(|check| check.file().as_ref() == Some(path))
+        {
+            walk.unknown.insert(path);
+            walk.trigger(&AllTrigger::UnknownPath(path.clone()));
+            return;
+        }
         let text = path.as_str();
         let locked: Vec<&InputOwner> = text
             .match_indices('/')
@@ -45,12 +54,7 @@ impl<'a> Graph<'a> {
             walk,
         );
         let patch_target = self.place_patch(path, walk);
-        let is_configured_check = self
-            .config
-            .check_configurations
-            .iter()
-            .any(|check| check.file().as_ref() == Some(path));
-        if !is_configured_check && self.place_lock(path, walk) {
+        if self.place_lock(path, walk) {
             return;
         }
         let root = self
@@ -89,9 +93,7 @@ impl<'a> Graph<'a> {
             .nodes
             .values()
             .any(|node| node.directory.is_some() && contains(node.directory.as_ref(), path));
-        if !is_configured_check
-            && (claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())))
-        {
+        if claimed.is_some() || (inside && !(owners.is_empty() && shared.is_empty())) {
             return;
         }
         self.classify_path(
@@ -102,7 +104,6 @@ impl<'a> Graph<'a> {
                 listed: &listed,
                 root,
                 patch_target,
-                is_configured_check,
             },
             walk,
         );
@@ -116,7 +117,6 @@ impl<'a> Graph<'a> {
             listed,
             root,
             patch_target,
-            is_configured_check,
         } = *classification;
         let is_root_manifest = self.roots.iter().any(|root| root.manifest == *path);
         if is_root_manifest && self.only_dependency_versions_differ(path) {
@@ -134,11 +134,10 @@ impl<'a> Graph<'a> {
                 self.seed_where(&|name, _| names.contains(&name), input, walk);
             }
             Class::Global(trigger) => walk.trigger(&trigger),
-            Class::Unknown if !is_configured_check && !locked.is_empty() => {}
+            Class::Unknown if !locked.is_empty() => {}
             Class::Unknown
                 if patch_target
                     && listed.is_empty()
-                    && !is_configured_check
                     && self.is_unowned_nested_patch_path(path, root) => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
