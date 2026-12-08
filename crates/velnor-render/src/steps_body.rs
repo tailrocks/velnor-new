@@ -105,9 +105,15 @@ pub(super) fn step_body(
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
         | StepKind::FailWhenANeedFailed
-        | StepKind::Budget { .. } => {
-            step_body_rest(step, audit, tests, lane, mise, tools_save_timeout, target_dir_hoisted)
-        }
+        | StepKind::Budget { .. } => step_body_rest(
+            step,
+            audit,
+            tests,
+            lane,
+            mise,
+            tools_save_timeout,
+            target_dir_hoisted,
+        ),
     }
 }
 
