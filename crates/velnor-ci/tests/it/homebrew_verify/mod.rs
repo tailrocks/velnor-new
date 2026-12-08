@@ -7,6 +7,7 @@ use velnor_ci::homebrew_verify::{HomebrewVerifyError, verify_formula};
 use velnor_release::ReleaseTarget;
 
 mod cli_check_detected;
+mod cli_detect_record;
 mod cli_refusals;
 mod cli_resolver;
 mod cli_verified;
