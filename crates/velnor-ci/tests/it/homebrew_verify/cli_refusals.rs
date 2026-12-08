@@ -10,6 +10,111 @@ use super::fixture::{
 use crate::homebrew_update::world::World;
 use crate::io::Repo;
 
+#[test]
+fn cli_a_gitlink_at_the_base_config_path_is_refused() {
+    let world = World::taskrock();
+    let harness = Harness::new("gitlink-config", &[&world]);
+    let repo = Repo::new("gitlink-config");
+    let base = base_files(Some(&older()));
+    let files: Vec<(&str, &str)> = base
+        .iter()
+        .map(|(path, text)| (*path, text.as_str()))
+        .collect();
+    repo.write_all(&files);
+    repo.commit();
+    let base_commit = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo.root())
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(base_commit.status.success(), "git rev-parse HEAD");
+    let base_sha = String::from_utf8_lossy(&base_commit.stdout)
+        .trim()
+        .to_owned();
+    repo.git(&["rm", "--cached", "--quiet", "--force", CONFIG_PATH]);
+    let cacheinfo = format!("160000,{base_sha},{CONFIG_PATH}");
+    repo.git(&["update-index", "--add", "--cacheinfo", &cacheinfo]);
+    repo.commit();
+    repo.git(&["branch", "-M", "main"]);
+    repo.git(&["checkout", "--quiet", "-b", "topic"]);
+    repo.write_unstaged(FORMULA, &newer());
+    repo.git(&["add", FORMULA]);
+    repo.commit();
+    repo.git(&["checkout", "--quiet", "main"]);
+    repo.write_unstaged("later.txt", "later\n");
+    repo.git(&["add", "later.txt"]);
+    repo.commit();
+    repo.git(&[
+        "-c",
+        "user.name=lab",
+        "-c",
+        "user.email=lab@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "merge",
+        "--quiet",
+        "--no-ff",
+        "--message",
+        "merge",
+        "topic",
+    ]);
+    let scene = Scene { repo };
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(
+        text(&output).contains(&format!(
+            "{CONFIG_PATH} has unsupported Git mode 160000 at the base of the pull request"
+        )),
+        "{}",
+        text(&output)
+    );
+    harness.nothing_written();
+}
+
+#[test]
+fn cli_a_base_formula_symlink_is_refused() {
+    let world = World::taskrock();
+    let harness = Harness::new("symlinked-base-formula", &[&world]);
+    let scene = Scene::merged_over(
+        "symlinked-base-formula",
+        &base_files(Some(&older())),
+        |repo| symlink(repo, "README.md", FORMULA),
+        |repo| {
+            remove(repo, FORMULA);
+            repo.write(FORMULA, &newer());
+        },
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert!(text(&output).contains(FORMULA), "{}", text(&output));
+    assert!(
+        text(&output).contains("Formula/taskrock.rb is not a regular file"),
+        "{}",
+        text(&output)
+    );
+    harness.nothing_written();
+}
+
+#[test]
+fn cli_accepts_an_executable_base_config_as_a_regular_file() {
+    let world = World::taskrock();
+    let harness = Harness::new("executable-config", &[&world]);
+    let scene = Scene::merged_over(
+        "executable-config",
+        &base_files(Some(&older())),
+        |repo| repo.make_executable(CONFIG_PATH),
+        |repo| repo.write(FORMULA, &newer()),
+    );
+    let output = harness.verify(&scene, "taskrock");
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "taskrock: verified 0.4.1\n"
+    );
+    assert!(harness.outputs().contains("formula-taskrock=changed\n"));
+}
+
 #[derive(Clone, Copy)]
 enum Base {
     Empty,

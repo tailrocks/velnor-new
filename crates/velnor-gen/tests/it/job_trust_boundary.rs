@@ -35,7 +35,6 @@ const VERDICT_MARKERS: &[&str] = &[
 fn text(value: &Value) -> String {
     value.to_string()
 }
-
 fn runs_repository_code(step: &Value) -> bool {
     let run = step["run"].as_str().unwrap_or_default();
     run.contains("$VELNOR_EXEC\" run ")
@@ -338,4 +337,3 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
     );
     Ok(())
 }
-
