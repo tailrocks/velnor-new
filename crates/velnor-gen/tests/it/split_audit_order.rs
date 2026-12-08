@@ -224,8 +224,17 @@ fn reused_split_audit_admission_gates_each_nested_root_lint_reads_step() -> Test
     )?;
     crate::pipeline::pin_helper(&mut view, "0.1.126")?;
     let jobs = crate::yaml_tree::document(&crate::pipeline::workflow(&view)?)?;
-    let steps = jobs["jobs"]["rust-test"]["steps"]
-        .as_array()
+    let steps = jobs["jobs"]
+        .as_object()
+        .and_then(|jobs| {
+            jobs.values().find_map(|job| {
+                let steps = job["steps"].as_array()?;
+                steps
+                    .iter()
+                    .any(|step| step["name"] == "velnor-ci inputs audit --root lab")
+                    .then_some(steps)
+            })
+        })
         .ok_or("test steps missing")?;
     let condition = |name: &str| {
         steps

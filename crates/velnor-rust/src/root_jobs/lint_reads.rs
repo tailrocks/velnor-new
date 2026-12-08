@@ -61,12 +61,11 @@ impl RootJobs<'_> {
             .first()
             .and_then(|root| root.manifest.parent());
         let download = Step {
-            when: audit.when,
-            gate: audit.gate.clone(),
-            ..step(StepKind::DownloadInputsReads {
+            kind: StepKind::DownloadInputsReads {
                 lint_job: self.id(LINT_JOB),
                 file: RepoPath::from_static("velnor-lint-reads"),
-            })
+            },
+            ..audit.clone()
         };
         audit.kind = StepKind::InputsAuditRootWithLintReads {
             directory,
