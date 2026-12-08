@@ -71,7 +71,10 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
                 assert!(
                     matches!(
                         steps[recheck]["run"].as_str(),
-                        Some("velnor-ci cache private-recheck" | ". \"$VELNOR_EXEC\" cache private-recheck")
+                        Some(
+                            "velnor-ci cache private-recheck --fail-unavailable"
+                                | ". \"$VELNOR_EXEC\" cache private-recheck --fail-unavailable"
+                        )
                     ),
                     "{helper}: {}",
                     steps[recheck]["run"]

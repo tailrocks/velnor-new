@@ -18,18 +18,20 @@ fn run_recheck(
     body: &str,
 ) -> Result<(Output, String, Api), Box<dyn std::error::Error>> {
     let api = serve_body(status, body)?;
-    run_recheck_api(name, api)
+    run_recheck_api(name, api, &[])
 }
 
 fn run_recheck_api(
     name: &str,
     api: Api,
+    flags: &[&str],
 ) -> Result<(Output, String, Api), Box<dyn std::error::Error>> {
     let repo = Checkout::empty(name);
     let outputs = repo.root().join("github-output");
     let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .current_dir(repo.root())
         .args(["cache", "private-recheck"])
+        .args(flags)
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("GITHUB_OUTPUT", &outputs)
@@ -37,7 +39,7 @@ fn run_recheck_api(
         .env("GITHUB_TOKEN", TOKEN)
         .env("VELNOR_API_URL", &api.url)
         .output()?;
-    let written = fs::read_to_string(outputs)?;
+    let written = fs::read_to_string(outputs).unwrap_or_default();
     Ok((output, written, api))
 }
 
@@ -93,8 +95,32 @@ fn a_nonstandard_not_found_reply_refuses_the_private_cache_save() -> TestResult 
 #[test]
 fn a_redirect_refuses_the_private_cache_save_without_following_it() -> TestResult {
     let api = serve_redirect("/repos/acme/app")?;
-    let (output, written, api) = run_recheck_api("redirect-save-recheck", api)?;
+    let (output, written, api) = run_recheck_api("redirect-save-recheck", api, &[])?;
     assert!(output.status.success(), "{output:?}");
     assert_eq!(written, "not_public=false\nunavailable=true\n");
+    assert_anonymous(&api)
+}
+
+#[test]
+fn a_producer_recheck_fails_when_the_visibility_lookup_is_unavailable() -> TestResult {
+    let api = serve_body(500, "server error")?;
+    let (output, written, api) =
+        run_recheck_api("failed-producer-recheck", api, &["--fail-unavailable"])?;
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("visibility lookup was unavailable"),
+        "{output:?}"
+    );
+    assert!(!written.contains("not_public=true"), "{written}");
+    assert_anonymous(&api)
+}
+
+#[test]
+fn a_producer_recheck_still_allows_a_hidden_repository_to_save() -> TestResult {
+    let api = serve_body(404, PRIVATE)?;
+    let (output, written, api) =
+        run_recheck_api("private-producer-recheck", api, &["--fail-unavailable"])?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "not_public=true\n");
     assert_anonymous(&api)
 }
