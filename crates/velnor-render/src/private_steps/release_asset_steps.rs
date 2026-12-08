@@ -10,6 +10,7 @@ use crate::steps::{CACHE_RESTORE, CACHE_SAVE};
 
 pub(crate) const TOKEN_STEP: &str = "release-assets-token";
 const CHECK_STEP: &str = "release-assets-check";
+const FETCH_STEP: &str = "release-assets-fetch";
 
 pub(crate) fn render(assets: &[ReleaseAsset], part: &ReleaseAssetPart) -> RenderedStep {
     match part {
@@ -23,6 +24,13 @@ pub(crate) fn render(assets: &[ReleaseAsset], part: &ReleaseAssetPart) -> Render
 
 fn cache_step(index: usize) -> String {
     format!("release-asset-{index}")
+}
+
+pub(crate) fn held(assets: &[ReleaseAsset]) -> String {
+    format!(
+        "!{} || steps.{TOKEN_STEP}.outputs.token != ''",
+        any_miss(assets)
+    )
 }
 
 fn any_miss(assets: &[ReleaseAsset]) -> String {
@@ -60,7 +68,7 @@ fn save(asset: &ReleaseAsset, index: usize) -> RenderedStep {
     RenderedStep {
         name: format!("Save the verified release asset {}", asset.name),
         condition: Some(format!(
-            "${{{{ {PRIVATE_REPOSITORY} && steps.{}.outputs.cache-hit != 'true' }}}}",
+            "${{{{ {PRIVATE_REPOSITORY} && steps.{}.outputs.cache-hit != 'true' && steps.{FETCH_STEP}.outcome == 'success' }}}}",
             cache_step(index)
         )),
         continue_on_error: true,
@@ -105,6 +113,7 @@ fn fetch(assets: &[ReleaseAsset]) -> RenderedStep {
         .map(|asset| format!("--asset {}", shell_word(&asset.argument())))
         .collect();
     RenderedStep {
+        id: Some(FETCH_STEP.to_owned()),
         name: "Fetch the release assets, then drop the token".to_owned(),
         env: vec![
             (

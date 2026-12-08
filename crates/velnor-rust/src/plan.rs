@@ -106,12 +106,13 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
     workflow(facts, jobs)
 }
 
-fn apply_extensions(facts: &RepoFacts, jobs: &mut [Job], single: bool) {
+fn apply_extensions(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     if facts.config.cache_debug == CacheDebug::On {
         crate::cargo_log::upload(jobs);
     }
     crate::private_fetch::insert(facts, jobs);
     crate::release_assets::insert(facts, jobs);
+    crate::private_fetch::handoff::insert_producer(facts, jobs);
     crate::lock_scope::apply(facts, jobs);
     crate::mbx_steps::apply(facts, jobs);
     if facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed {
@@ -361,6 +362,7 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
         mbx_stats: velnor_model::MbxStats::Summary,
         selection_name: None,
         machine: None,
+        producer: None,
         steps: Vec::new(),
     }
 }

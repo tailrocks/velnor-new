@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{PrivateSources, PrivateVerdict, RepoPath, RootSlug, Step, StepKind};
+use velnor_model::{
+    HandoffStep, PrivateSources, PrivateVerdict, RepoPath, RootSlug, Step, StepKind,
+};
 
 use crate::gate::{ON_DEFAULT_BRANCH, SAVING_EVENTS, sources_step};
 use crate::release_steps::shell_word;
@@ -12,14 +14,15 @@ pub(crate) const TOKEN_STEP: &str = "private-token";
 pub(crate) const CHECK_STEP: &str = "private-check";
 pub(crate) const PRIVACY_STEP: &str = "private_repo";
 pub(crate) const PRIVATE_REPOSITORY: &str = "steps.private_repo.outputs.private == 'true'";
-mod fetch_step;
+pub(crate) mod fetch_step;
 pub(crate) mod release_asset_steps;
 
 /// The condition for creating an App token: a merge queue entry that `check` allowed, or a run
 /// that is not a fork pull request and not a bot's.
 pub(crate) fn token_allowed(check: &str) -> String {
     format!(
-        "(github.event_name == 'merge_group' && steps.{check}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]'))))"
+        "(github.event_name == 'merge_group' && steps.{check}.outputs.allowed == 'true') || (github.event_name != 'merge_group' && {})",
+        crate::private_handoff::trusted_run()
     )
 }
 
@@ -33,12 +36,38 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
             filled,
             filled_private,
             listed,
+            anonymous,
+            rust_toolchain,
             ..
-        } => RenderedStep {
-            condition: (!filled.is_empty())
-                .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
-            ..fetch_step::selected(manifests, *listed)
-        },
+        } => {
+            let mut rendered = fetch_step::selected(
+                manifests,
+                *listed,
+                if *anonymous {
+                    fetch_step::Auth::Anonymous
+                } else {
+                    fetch_step::Auth::Token(TOKEN_STEP)
+                },
+            );
+            if let Some(toolchain) = rust_toolchain {
+                rendered.env.push((
+                    "RUSTUP_TOOLCHAIN".to_owned(),
+                    Value::Text(toolchain.clone()),
+                ));
+            }
+            RenderedStep {
+                condition: (!filled.is_empty() && !anonymous)
+                    .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
+                ..rendered
+            }
+        }
+        StepKind::Handoff(HandoffStep::Keygen) => crate::private_handoff::keygen(),
+        StepKind::Handoff(HandoffStep::Key) => crate::private_handoff::key(),
+        StepKind::Handoff(HandoffStep::Open {
+            job_key,
+            signing_public_key,
+            assets,
+        }) => crate::private_handoff::open(job_key.as_str(), signing_public_key, assets),
         StepKind::ReleaseAssets { assets, part } => {
             crate::private_steps::release_asset_steps::render(assets, part)
         }
@@ -133,12 +162,31 @@ pub(crate) fn release_phase(sources: &PrivateSources, manifest: &str) -> [Render
             condition: None,
             ..token(sources)
         },
-        fetch_step::one(manifest),
+        fetch_step::one(manifest, fetch_step::Auth::Token(TOKEN_STEP)),
     ]
 }
 
+pub(crate) fn anonymous_fetch(manifest: &str) -> RenderedStep {
+    fetch_step::one(manifest, fetch_step::Auth::Anonymous)
+}
+
+pub(crate) fn install_rust_toolchain(toolchain: &str) -> RenderedStep {
+    RenderedStep {
+        name: "Install the Rust toolchain for anonymous fetch".to_owned(),
+        run: Some(format!(
+            "rustup toolchain install {} --profile minimal --no-self-update",
+            shell_word(toolchain)
+        )),
+        ..RenderedStep::default()
+    }
+}
+
 pub(crate) fn queued_phase(sources: &PrivateSources, manifest: &str) -> [RenderedStep; 3] {
-    [check(), token(sources), fetch_step::one(manifest)]
+    [
+        check(),
+        token(sources),
+        fetch_step::one(manifest, fetch_step::Auth::Token(TOKEN_STEP)),
+    ]
 }
 
 pub(crate) fn check() -> RenderedStep {
@@ -165,7 +213,7 @@ pub(crate) fn check() -> RenderedStep {
     }
 }
 
-fn token(sources: &PrivateSources) -> RenderedStep {
+pub(crate) fn token(sources: &PrivateSources) -> RenderedStep {
     let repositories: Vec<&str> = sources.repositories.iter().map(String::as_str).collect();
     RenderedStep {
         id: Some(TOKEN_STEP.to_owned()),
@@ -238,6 +286,26 @@ fn saving_run(private: bool) -> String {
     }
 }
 
+pub(crate) fn token_fetches(
+    manifests: &[velnor_model::FetchedManifest],
+    filled: &[RepoPath],
+    filled_private: bool,
+    listed: bool,
+) -> Vec<RenderedStep> {
+    let main = render(&StepKind::PrivateFetch {
+        manifests: manifests.to_vec(),
+        cached: Vec::new(),
+        filled: filled.to_vec(),
+        filled_private,
+        listed,
+        anonymous: false,
+        rust_toolchain: None,
+    });
+    std::iter::once(main)
+        .chain(filled_fetch(filled, filled_private, listed))
+        .collect()
+}
+
 pub(crate) fn filled_fetch(filled: &[RepoPath], private: bool, listed: bool) -> Vec<RenderedStep> {
     if filled.is_empty() {
         return Vec::new();
@@ -245,6 +313,6 @@ pub(crate) fn filled_fetch(filled: &[RepoPath], private: bool, listed: bool) -> 
     vec![RenderedStep {
         name: "Fetch the dependencies of every root, then drop the token".to_owned(),
         condition: Some(format!("${{{{ {} }}}}", saving_run(private))),
-        ..fetch_step::every(filled, listed)
+        ..fetch_step::every(filled, listed, fetch_step::Auth::Token(TOKEN_STEP))
     }]
 }

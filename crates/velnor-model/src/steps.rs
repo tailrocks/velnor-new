@@ -10,13 +10,8 @@ use crate::plan::CargoCommand;
 use crate::plan_gate::{FetchedManifest, PlanFrom};
 use crate::verdict::VerdictSpec;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GroupUpload {
-    pub position: usize,
-    pub name: String,
-    pub paths: Vec<String>,
-    pub retention_days: u8,
-}
+mod group_upload;
+pub use group_upload::GroupUpload;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputsCli {
@@ -131,7 +126,10 @@ pub enum StepKind {
         filled: Vec<RepoPath>,
         filled_private: bool,
         listed: bool,
+        anonymous: bool,
+        rust_toolchain: Option<String>,
     },
+    Handoff(crate::handoff::HandoffStep),
     ReleaseAssets {
         assets: Vec<crate::release_asset::ReleaseAsset>,
         part: crate::release_asset::ReleaseAssetPart,
@@ -266,6 +264,7 @@ impl StepKind {
             | Self::PrivateCheck
             | Self::PrivateToken { .. }
             | Self::PrivateFetch { .. }
+            | Self::Handoff(_)
             | Self::MbxRemote { .. }
             | Self::MbxPin
             | Self::MbxPrivate

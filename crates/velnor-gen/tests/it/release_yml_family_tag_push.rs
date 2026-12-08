@@ -11,7 +11,7 @@ use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::private_sources::SECTION;
 use crate::release_family_fixture::{HELPER, generate, refused_releasing, tools_like};
-use crate::release_fixture::{APP, LOCK, jobs, release_plz, release_view, steps};
+use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
 use crate::yaml_tree::Node;
 
@@ -122,7 +122,7 @@ fn tag_push_needs_a_helper_that_checks_the_pushed_tag() -> TestResult {
         )),
         Ok(_) => return Err("an old helper was accepted".into()),
     }
-    assert!(generate("0.1.97", &tools_like("")).is_ok());
+    assert!(generate(APP_MINT_FLOOR, &tools_like("")).is_ok());
     Ok(())
 }
 
@@ -172,11 +172,7 @@ fn tag_push_with_private_sources_needs_a_helper_that_mints_the_release_token() {
         ))
     );
     assert_eq!(
-        tag_push_with_private_sources("0.1.112", true).map(|_| ()),
-        Ok(())
-    );
-    assert_eq!(
-        tag_push_with_private_sources("0.1.111", false).map(|_| ()),
+        tag_push_with_private_sources(APP_MINT_FLOOR, true).map(|_| ()),
         Ok(())
     );
 }
