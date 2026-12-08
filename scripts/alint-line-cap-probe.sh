@@ -12,9 +12,11 @@ fi
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PROBE="$ROOT/crates/velnor-ci/src/alint_line_cap_probe.rs"
 LOG="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/alint-line-cap-probe.log"
+TRUSTED_DIR=""
 
 cleanup() {
   rm -f "$PROBE" "$LOG"
+  if [ -n "$TRUSTED_DIR" ]; then rm -rf "$TRUSTED_DIR"; fi
 }
 trap cleanup EXIT
 
@@ -24,7 +26,16 @@ bun test scripts/check-frozen-evidence.test.ts || exit 1
 python3 -m unittest scripts/test_private_names_guard.py scripts/test_private_names_spellings.py || exit 1
 bash scripts/test-run-private-names-guard.sh || exit 1
 bun run scripts/check-frozen-evidence.ts || exit 1
-bash scripts/run-private-names-guard.sh || exit 1
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
+  BASE_SHA="$(python3 -I -c 'import json, os; print(json.load(open(os.environ["GITHUB_EVENT_PATH"]))["pull_request"]["base"]["sha"])')" || exit 1
+  git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || exit 1
+  TRUSTED_DIR="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/private-names-launcher.XXXXXX")" || exit 1
+  TRUSTED_LAUNCHER="$TRUSTED_DIR/run-private-names-guard.sh"
+  git show "$BASE_SHA:scripts/run-private-names-guard.sh" > "$TRUSTED_LAUNCHER" || exit 1
+  bash "$TRUSTED_LAUNCHER" || exit 1
+else
+  bash scripts/run-private-names-guard.sh || exit 1
+fi
 
 for lines in 401 400; do
   rm -f "$PROBE"

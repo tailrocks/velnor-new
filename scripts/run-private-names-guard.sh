@@ -27,4 +27,6 @@ else
 fi
 
 python3 -I "$trusted/private-names-guard.py"
-python3 -I "$guard"
+if ! cmp -s "$trusted/private-names-guard.py" "$guard" || ! cmp -s "$trusted/private-names-hashes.txt" "$hashes"; then
+  python3 -I "$guard"
+fi
