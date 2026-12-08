@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
     CompileInputs, HelperRelease, InputKey, InputOwner, RepoPath, RepoView, RustCiConfig,
-    RustMember, RustRoot,
+    RustMember, RustRoot, UnownedPackage,
 };
 
 use crate::audit_job::audited_on_pull_requests;
@@ -18,28 +18,82 @@ use crate::error::DetectError;
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::reads::{INPUTS_LOCK, parse_inputs_lock};
 use crate::select::relative;
+use crate::toml_file::table;
 
 const MACROS: &[&str] = &["include_str", "include_bytes", "include"];
 
-#[must_use]
-pub(crate) fn embedded_inputs(
+pub(crate) fn add_embedded_inputs(
+    inputs: &mut CompileInputs,
     view: &RepoView,
     roots: &[RustRoot],
-    evidence: IncludeEvidence,
+    unowned: &BTreeMap<RepoPath, UnownedPackage>,
     config: &RustCiConfig,
-) -> CompileInputs {
+) {
+    let evidence = IncludeEvidence::of(
+        view.files
+            .get(&LOCK_PATH)
+            .and_then(|bytes| parse_lock(bytes).ok())
+            .as_ref(),
+        config,
+    );
     let members: Vec<&RustMember> = roots.iter().flat_map(|root| &root.members).collect();
     let inferred = InferredSources::new(config, &view.tracked_paths);
-    let mut inputs = CompileInputs::new();
     for member in &members {
-        for key in Scan::new(view, member, &members, evidence, &inferred).run() {
-            inputs
-                .entry(key)
-                .or_default()
-                .insert(InputOwner::at(member.name.clone(), member.manifest.clone()));
+        let owner = InputOwner::at(member.name.clone(), member.manifest.clone());
+        for key in Scan::member(view, member, &members, evidence, &inferred).run() {
+            inputs.entry(key).or_default().insert(owner.clone());
         }
     }
-    inputs
+    for (manifest, package) in unowned {
+        let owner = InputOwner::at(package.name.clone(), manifest.clone());
+        for key in dependency_inputs(view, manifest) {
+            inputs.entry(key).or_default().insert(owner.clone());
+        }
+    }
+}
+
+fn dependency_inputs(view: &RepoView, manifest: &RepoPath) -> BTreeSet<InputKey> {
+    let Some(table) = view.files.get(manifest).and_then(|bytes| table(bytes).ok()) else {
+        return BTreeSet::new();
+    };
+    let lib = table.get("lib");
+    let package = table.get("package");
+    let autolib = package
+        .and_then(|package| package.get("autolib"))
+        .and_then(toml::Value::as_bool);
+    let build = package.and_then(|package| package.get("build"));
+    let base = directory_of(manifest);
+    let mut unresolved = false;
+    let library = (lib.is_some() || autolib != Some(false)).then(|| {
+        lib.and_then(|lib| lib.get("path"))
+            .and_then(toml::Value::as_str)
+            .unwrap_or("src/lib.rs")
+    });
+    let build_script = (build.and_then(toml::Value::as_bool) != Some(false))
+        .then(|| build.and_then(toml::Value::as_str).unwrap_or("build.rs"));
+    let targets: BTreeSet<_> = library
+        .into_iter()
+        .chain(build_script)
+        .filter_map(|path| resolve_tracked(view, &base, path, || unresolved = true))
+        .collect();
+    let directory = manifest.parent();
+    let mut scan = Scan {
+        view,
+        directory: directory.as_ref(),
+        evidence: IncludeEvidence::SourceOnly,
+        reads: BTreeSet::new(),
+        inferred: BTreeSet::new(),
+        walk: ModuleWalk::new(targets.iter().map(|path| (path, true, ()))),
+    };
+    for target in &targets {
+        if relative(directory.as_ref(), target).is_none() {
+            scan.reads.insert(InputKey::Path(target.clone()));
+        }
+    }
+    if unresolved {
+        scan.reads.insert(InputKey::Unresolved);
+    }
+    scan.run()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,7 +129,7 @@ struct Scan<'a> {
 }
 
 impl<'a> Scan<'a> {
-    fn new(
+    fn member(
         view: &'a RepoView,
         member: &'a RustMember,
         members: &[&RustMember],
@@ -134,7 +188,7 @@ impl<'a> Scan<'a> {
         while let Some((file, ())) = self.walk.next() {
             match self.view.files.get(&file.path) {
                 Some(bytes) => self.scan(&file, &String::from_utf8_lossy(bytes)),
-                None if self.view.symlinks.contains(&file.path) => {
+                None if self.view.symlinks.contains(&file.path) || !is_rust_source(&file.path) => {
                     self.reads.insert(InputKey::Unresolved);
                 }
                 None => {}
@@ -263,26 +317,11 @@ pub fn is_rust_source(path: &RepoPath) -> bool {
         .is_some_and(|extension| extension == "rs")
 }
 
-pub(crate) fn locked_and_embedded(
-    view: &RepoView,
-    roots: &[RustRoot],
-    config: &RustCiConfig,
-) -> Result<CompileInputs, DetectError> {
-    let evidence = IncludeEvidence::of(
-        view.files
-            .get(&LOCK_PATH)
-            .and_then(|bytes| parse_lock(bytes).ok())
-            .as_ref(),
-        config,
-    );
-    let mut inputs = view.files.get(&INPUTS_LOCK).map_or_else(
+pub(crate) fn locked_inputs(view: &RepoView) -> Result<CompileInputs, DetectError> {
+    view.files.get(&INPUTS_LOCK).map_or_else(
         || Ok(CompileInputs::new()),
         |bytes| parse_inputs_lock(bytes),
-    )?;
-    for (file, owners) in embedded_inputs(view, roots, evidence, config) {
-        inputs.entry(file).or_default().extend(owners);
-    }
-    Ok(inputs)
+    )
 }
 
 #[must_use]

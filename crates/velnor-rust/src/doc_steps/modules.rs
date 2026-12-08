@@ -117,7 +117,10 @@ impl ModuleFile {
             }
             match token {
                 Token::Punct('!') => {
-                    resume = after_macro(tokens, at).unwrap_or(at + 1);
+                    if let Some(end) = after_macro(tokens, at) {
+                        children.unresolved |= declares_file_module(&tokens[at + 1..end]);
+                        resume = end;
+                    }
                 }
                 Token::Ident("mod") => {
                     let Some((name, delimiter)) = declaration(&tokens[at + 1..]) else {
@@ -291,11 +294,18 @@ fn declaration<'a>(after: &[Token<'a>]) -> Option<(&'a str, char)> {
 }
 
 pub(crate) fn declares_file_module(tokens: &[Token<'_>]) -> bool {
-    tokens.windows(3).any(|item| {
-        matches!(
-            item,
-            [Token::Ident("mod"), Token::Ident(_), Token::Punct(';')]
-        )
+    tokens.iter().enumerate().any(|(at, token)| {
+        matches!(token, Token::Ident("mod"))
+            && matches!(
+                &tokens[at + 1..],
+                [Token::Ident(_), Token::Punct(';' | '$'), ..]
+                    | [
+                        Token::Punct('$'),
+                        Token::Ident(_),
+                        Token::Punct(';' | '$'),
+                        ..
+                    ]
+            )
     })
 }
 

@@ -10,6 +10,8 @@ use velnor_model::{InputKey, InputOwner, PackageName, RepoPath};
 use crate::io::Repo;
 use crate::io_plan::{plan_command, plan_repo};
 
+mod excluded_inputs;
+
 fn run(changed: &str, event: Option<&str>, name: &str) -> (String, String) {
     let repo = plan_repo(name);
     let outputs = repo.root().join("github-output");
