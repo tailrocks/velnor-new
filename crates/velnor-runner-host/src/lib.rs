@@ -78,7 +78,7 @@ pub use docker_client::connect_unix;
 pub use docker_spec::{
     ContainerPlan, DeleteDecision, audit_plan, delete_decision, plan_contains, runner_plan,
 };
-pub use error::{ErrorDetail, HostError, JobAuthorityFile, PreparationCause, RustRunnerFailure};
+pub use error::{ErrorDetail, HostError, PreparationCause, RustRunnerFailure};
 pub use host_controller::run_host_blocking;
 pub use https::HttpsTransport;
 pub use ipc::{MAX_FRAME, SOCKET_DIR_MODE, decode_frame, encode_frame};

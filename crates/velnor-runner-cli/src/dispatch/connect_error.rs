@@ -33,7 +33,8 @@ impl std::fmt::Display for ConnectError {
 impl ConnectError {
     pub(super) const fn from_config(error: HostError) -> Self {
         match error {
-            HostError::JobAuthoritySchema { .. }
+            HostError::JobAuthorityPolicySchema { .. }
+            | HostError::JobAuthorityInventorySchema { .. }
             | HostError::JobAuthorityRotation { .. }
             | HostError::JobAuthorityChangeover
             | HostError::JobAuthorityRotationHeld

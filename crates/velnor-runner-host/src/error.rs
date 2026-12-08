@@ -172,35 +172,12 @@ pub enum RustRunnerFailure {
     RuntimeUnavailable,
 }
 
+#[path = "error/code.rs"]
+mod code;
 #[path = "error/detail.rs"]
 mod detail;
 
 pub use detail::ErrorDetail;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JobAuthorityFile {
-    Inventory,
-    Policy,
-}
-
-impl JobAuthorityFile {
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Inventory => "job_authority_inventory_schema",
-            Self::Policy => "job_authority_policy_schema",
-        }
-    }
-}
-
-impl std::fmt::Display for JobAuthorityFile {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Inventory => "inventory",
-            Self::Policy => "policy",
-        })
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
@@ -216,13 +193,14 @@ pub enum HostError {
     TooManyConnections { limit: usize },
 
     #[error(
-        "the job-authority {file} is schema {found}, expected {expected}; regenerate the job-authority {file}"
+        "the job-authority policy is schema {found}, expected {expected}; regenerate the job-authority policy"
     )]
-    JobAuthoritySchema {
-        file: JobAuthorityFile,
-        found: u32,
-        expected: u32,
-    },
+    JobAuthorityPolicySchema { found: u32, expected: u32 },
+
+    #[error(
+        "the job-authority inventory is schema {found}, expected {expected}; regenerate the job-authority inventory"
+    )]
+    JobAuthorityInventorySchema { found: u32, expected: u32 },
 
     #[error(
         "the connection has a job-authority policy at generation {connected}; connect replaces it only with generation {connected} plus one and the same binding, not generation {requested}"
@@ -351,60 +329,6 @@ pub enum HostError {
 
     #[error("{0}")]
     RustRunner(RustRunnerFailure),
-}
-
-impl HostError {
-    #[must_use]
-    pub fn poll(cause: &impl std::fmt::Display) -> Self {
-        Self::Poll(ErrorDetail::from_bytes(cause.to_string().as_bytes()))
-    }
-
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Config => "config",
-            Self::PublicRepositoryNotAdmitted => "public_repository_not_admitted",
-            Self::TooManyConnections { .. } => "too_many_connections",
-            Self::JobAuthoritySchema { file, .. } => file.code(),
-            Self::JobAuthorityRotation { .. } => "job_authority_rotation",
-            Self::JobAuthorityChangeover => "job_authority_changeover",
-            Self::JobAuthorityRotationHeld => "job_authority_rotation_held",
-            Self::JournalPolicySchema { .. } => "journal_policy_schema",
-            Self::PlatformSelector => "platform_selector",
-            Self::DeveloperImages => "developer_images",
-            Self::Path => "path",
-            Self::Lock => "lock",
-            Self::SocketPathTooLong { .. } => "socket_path_too_long",
-            Self::SocketBind { .. } => "socket_bind",
-            Self::Journal => "journal",
-            Self::Helper(_) => "helper_failed",
-            Self::Poll(_) => "poll",
-            Self::ForbiddenMount => "forbidden_mount",
-            Self::PrivilegedRunner => "privileged_runner",
-            Self::Frame => "frame",
-            Self::Docker => "docker",
-            Self::DockerTimeout => "docker_timeout",
-            Self::DindReadiness => "dind_readiness",
-            Self::DindStorage => "dind_storage",
-            Self::PreparationFailedClean(cause) => cause.code(),
-            Self::Ownership => "ownership",
-            Self::SettlingTimeout => "settling_timeout",
-            Self::RunnerActive => "runner_active",
-            Self::Cleanup => "cleanup",
-            Self::ContainerCreateUncertain => "container_create_uncertain",
-            Self::ContainerStartUncertain => "container_start_uncertain",
-            Self::JitDeliveryUncertain => "jit_delivery_uncertain",
-            Self::LaunchUncertain => "launch_uncertain",
-            Self::VolumeCreateUncertain => "volume_create_uncertain",
-            Self::Identity => "identity",
-            Self::EmptyJit => "empty_jit",
-            Self::Endpoint => "endpoint",
-            Self::Keychain => "keychain",
-            Self::EmptySecret => "empty_secret",
-            Self::RunnerExited => "runner_exited",
-            Self::RustRunner(_) => "rust_runner",
-        }
-    }
 }
 
 impl From<velnor_runner_qualification::QualificationError> for HostError {

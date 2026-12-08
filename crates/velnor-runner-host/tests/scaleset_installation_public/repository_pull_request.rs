@@ -301,8 +301,7 @@ fn public_repository_mode_refuses_a_trusted_publication_pull_request_context() -
 #[test]
 fn public_outdated_job_authority_policy_asks_for_regeneration() -> TestResult<()> {
     let (config, id, genuine) = repository_config_and_policy()?;
-    let expected = HostError::JobAuthoritySchema {
-        file: velnor_runner_host::JobAuthorityFile::Policy,
+    let expected = HostError::JobAuthorityPolicySchema {
         found: 1,
         expected: 2,
     };
@@ -324,8 +323,7 @@ fn public_outdated_job_authority_policy_asks_for_regeneration() -> TestResult<()
         config
             .with_job_authority_policy_json(&id, &reseal(&newer)?)
             .err(),
-        Some(HostError::JobAuthoritySchema {
-            file: velnor_runner_host::JobAuthorityFile::Policy,
+        Some(HostError::JobAuthorityPolicySchema {
             found: 3,
             expected: 2
         })
