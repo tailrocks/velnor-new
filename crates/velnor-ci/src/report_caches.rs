@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::report::{Cache, Hit, SaveOutcome};
+use crate::report::{Cache, Hit, LaneMetrics, SaveOutcome};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -36,7 +36,7 @@ fn no_crate_selected(steps: &Value, lane_modes: Option<&str>) -> bool {
 
 pub(crate) fn privacy_unavailable(steps: &Value, lane_modes: Option<&str>) -> bool {
     let step = &steps["private_repo"];
-    let initial_unavailable = if step.is_null() {
+    if step.is_null() {
         false
     } else if step["outcome"] == "skipped" {
         !no_crate_selected(steps, lane_modes)
@@ -45,8 +45,7 @@ pub(crate) fn privacy_unavailable(steps: &Value, lane_modes: Option<&str>) -> bo
         step["outcome"] != "success"
             || outputs["unavailable"] == "true"
             || !matches!(outputs["private"].as_str(), Some("true" | "false"))
-    };
-    initial_unavailable || unavailable_rechecks(steps).next().is_some()
+    }
 }
 
 pub(crate) fn unavailable_rechecks(steps: &Value) -> impl Iterator<Item = &str> {
@@ -59,6 +58,18 @@ pub(crate) fn unavailable_rechecks(steps: &Value) -> impl Iterator<Item = &str> 
                 .map(|_| id.as_str())
         })
     })
+}
+
+pub(crate) fn apply_step_evidence(
+    metrics: &mut LaneMetrics,
+    steps: &Value,
+    lane_modes: Option<&str>,
+) {
+    metrics.verification_errors.extend(
+        unavailable_rechecks(steps)
+            .map(|id| format!("{id}: save-time repository visibility lookup was unavailable")),
+    );
+    metrics.privacy_unavailable = privacy_unavailable(steps, lane_modes);
 }
 
 pub(crate) fn observe_caches(
@@ -160,7 +171,9 @@ fn restore(step: &Value) -> Result<(String, Option<String>, Option<Hit>), &'stat
 
 #[cfg(test)]
 mod tests {
-    use super::{CachePlan, observe_caches, privacy_unavailable, unavailable_rechecks};
+    use super::{
+        CachePlan, apply_step_evidence, observe_caches, privacy_unavailable, unavailable_rechecks,
+    };
     use crate::report::{LaneMetrics, SaveOutcome, check};
     use serde_json::json;
 
@@ -238,14 +251,16 @@ mod tests {
             "private_recheck_2": {"outcome": "success", "outputs": {"not_public": "false", "unavailable": "true"}},
             "save_sources": {"outcome": "skipped", "outputs": {}}
         });
-        assert!(privacy_unavailable(&steps, None));
+        assert!(!privacy_unavailable(&steps, None));
         let entries = unavailable_rechecks(&steps).collect::<Vec<_>>();
         assert_eq!(entries, ["private_recheck_2"]);
-        let mut lane = skipped_lane(json!(true));
-        lane.verification_errors = entries
-            .into_iter()
-            .map(|id| format!("{id}: save-time repository visibility lookup was unavailable"))
-            .collect();
+        let mut lane = skipped_lane(json!(false));
+        apply_step_evidence(&mut lane, &steps, None);
+        assert_eq!(
+            lane.verification_errors,
+            ["private_recheck_2: save-time repository visibility lookup was unavailable"]
+        );
+        assert!(!lane.privacy_unavailable);
         let message = check(&[lane])
             .err()
             .map_or_default(|error| error.to_string());
@@ -258,9 +273,11 @@ mod tests {
             "private_repo": {"outcome": "success", "outputs": {"private": "true"}},
             "private_recheck_2": {"outcome": "success", "outputs": {"not_public": "false"}}
         });
-        assert!(!privacy_unavailable(&steps, None));
-        assert!(unavailable_rechecks(&steps).next().is_none());
-        assert!(check(&[skipped_lane(json!(false))]).is_ok());
+        let mut lane = skipped_lane(json!(false));
+        apply_step_evidence(&mut lane, &steps, None);
+        assert_eq!(lane.verification_errors, Vec::<String>::new());
+        assert!(!lane.privacy_unavailable);
+        assert!(check(&[lane]).is_ok());
     }
 
     #[test]
@@ -274,9 +291,11 @@ mod tests {
                 "private_repo": {"outcome": "success", "outputs": {"private": "true"}}
             }),
         ] {
-            assert!(!privacy_unavailable(&steps, None));
-            assert!(unavailable_rechecks(&steps).next().is_none());
-            assert!(check(&[skipped_lane(json!(false))]).is_ok());
+            let mut lane = skipped_lane(json!(false));
+            apply_step_evidence(&mut lane, &steps, None);
+            assert_eq!(lane.verification_errors, Vec::<String>::new());
+            assert!(!lane.privacy_unavailable);
+            assert!(check(&[lane]).is_ok());
         }
     }
 }
