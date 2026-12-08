@@ -13,6 +13,8 @@ name: Repository checks
   push:
     branches:
       - main
+  schedule:
+    - cron: '48 19 * * *'
   workflow_dispatch:
     inputs:
       campaign:
@@ -60,10 +62,46 @@ concurrency:
   group: velnor-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  generator-inputs:
+    name: Generator input changes
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - name: Checkout with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: "0"
+          persist-credentials: false
+      - name: Check changed paths
+        id: diff
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: |
+          if [[ "$EVENT_NAME" == push || "$EVENT_NAME" == schedule || "$EVENT_NAME" == workflow_dispatch ]]; then
+            printf 'changed=true\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed=false
+          while IFS= read -r path; do
+            case "$path" in
+              .velnor/*|Cargo.toml|*/Cargo.toml|Cargo.lock|*/Cargo.lock|mise.toml|mise.lock|rust-toolchain.toml|.github/workflows/*)
+                changed=true
+                break
+                ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA...$HEAD_SHA")
+          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
   pinned-generator:
     name: Pinned generator
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    needs: generator-inputs
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || needs.generator-inputs.outputs.changed == 'true'
     permissions:
       contents: read
     defaults:
