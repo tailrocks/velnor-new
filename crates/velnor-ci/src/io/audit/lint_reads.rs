@@ -252,8 +252,11 @@ mod tests {
         assert!(check_export_size(&at_limit).is_ok());
 
         let over_limit = vec![0; MAX_LINT_READS_BYTES + 1];
-        let error = check_export_size(&over_limit).unwrap_err().to_string();
+        let error = match check_export_size(&over_limit) {
+            Err(error) => error.to_string(),
+            Ok(()) => panic!("over-limit manifest was accepted"),
+        };
         assert!(error.contains(&format!("{} bytes", MAX_LINT_READS_BYTES + 1)));
-        assert!(error.contains(&format!("limit is {} bytes", MAX_LINT_READS_BYTES)));
+        assert!(error.contains(&format!("limit is {MAX_LINT_READS_BYTES} bytes")));
     }
 }

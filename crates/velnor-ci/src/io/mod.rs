@@ -226,7 +226,7 @@ fn run(cli: Cli) -> Result<String, CiError> {
         }
         Command::Inputs(InputsCommand::Audit(args)) => audit::run_audit(&current_dir()?, args),
         Command::Inputs(InputsCommand::Reads(InputsReadsCommand::Export(args))) => {
-            audit::run_export(&current_dir()?, args)
+            audit::run_export(&current_dir()?, &args)
         }
         Command::Inputs(InputsCommand::Build(args)) => audit::build(&current_dir()?, &args),
         Command::ReleaseGate(args) => run_release_gate(&args),
