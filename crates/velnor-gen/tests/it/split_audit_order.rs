@@ -97,7 +97,7 @@ fn helper_0_1_126_transfers_lint_reads_into_the_split_test_audit() -> TestResult
     );
     assert!(lint.contains("actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"));
     assert!(
-        lint.contains("velnor-input-reads-rust-a${{ github.run_attempt }}"),
+        lint.contains("velnor-input-reads-root-a${{ github.run_attempt }}"),
         "{lint}"
     );
     assert!(test.contains("actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"));
