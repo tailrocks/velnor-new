@@ -171,7 +171,7 @@ fn a_nextest_override_that_retries_tests_is_named() -> TestResult {
     assert_eq!(
         named,
         [
-            ".config/nextest.toml: profile.default.overrides filter = \"test(slow)\" retries = 3: retries the tests matching \"test(slow)\", so a flaky failure there passes"
+            ".config/nextest.toml: profile.default.overrides filter = \"test(slow)\" retries = 3: retries the tests matching \"test(slow)\" using Nextest's flaky-result policy"
         ]
     );
     Ok(())
