@@ -99,13 +99,14 @@ pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String
     let condition = save.condition.clone();
     save.condition = crate::gate::all_conditions(
         save.condition.take(),
-        Some(format!("${{{{ steps.{id}.outputs.private == 'true' }}}}")),
+        Some(format!("${{{{ steps.{id}.outputs.not_public == 'true' }}}}")),
     );
     steps.insert(
         index,
         RenderedStep {
             id: Some(id),
-            name: "Recheck that the repository is private before saving the cache".to_owned(),
+            name: "Recheck that the repository is not anonymously visible before saving the cache"
+                .to_owned(),
             condition,
             env: vec![(
                 "VELNOR_API_URL".to_owned(),
