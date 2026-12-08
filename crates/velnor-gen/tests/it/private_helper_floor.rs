@@ -53,15 +53,21 @@ fn private_sources_ci_at_the_mint_floor_is_generated() -> TestResult {
 }
 
 #[test]
-fn private_release_asset_caches_require_the_visibility_recheck_helper() -> TestResult {
-    let with_assets = format!("{HANDOFF_SECTION}{}", assets());
+fn release_asset_saves_recheck_only_when_the_helper_supports_it() -> TestResult {
     for helper in ["0.1.112", "0.1.125"] {
-        assert_eq!(
-            outcome(&private_repo(ROOTS, &with_assets, helper)?),
-            Err(GenerateError::PrivateCacheRecheckHelperTooOld(too_old(helper)?))
-        );
+        let config = format!("{SECTION}{}", assets());
+        let files = expected_files(&private_repo(ROOTS, &config, helper)?)?;
+        let workflow = files
+            .get(&RepoPath::new(".github/workflows/ci.yml")?)
+            .ok_or("no workflow")?;
+        assert!(!workflow.contains("private-recheck"), "{helper}: {workflow}");
     }
-    assert_eq!(outcome(&private_repo(ROOTS, &with_assets, "0.1.126")?), Ok(()));
+    let config = format!("{HANDOFF_SECTION}{}", assets());
+    let files = expected_files(&private_repo(ROOTS, &config, "0.1.126")?)?;
+    let workflow = files
+        .get(&RepoPath::new(".github/workflows/ci.yml")?)
+        .ok_or("no workflow")?;
+    assert!(workflow.contains("private-recheck"), "{workflow}");
     Ok(())
 }
 

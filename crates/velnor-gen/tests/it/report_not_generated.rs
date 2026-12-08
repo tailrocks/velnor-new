@@ -7,7 +7,6 @@ use crate::facts::{TestResult, package, path, repo};
 use crate::lock::{COMMIT_FILE, SUMS};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::SECTION;
 use velnor_model::{RepoPath, RepoView, TargetKind};
 use velnor_rust::{CONFIG_PATH, pin_lock};
 
