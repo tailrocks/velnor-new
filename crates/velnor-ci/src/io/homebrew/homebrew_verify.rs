@@ -70,7 +70,7 @@ fn guard(
     classification
         .check_regular(tree)
         .map_err(|error| failure(&error))?;
-    check_case_collisions(tree).map_err(|error| failure(&error))?;
+    check_case_collisions(tree.entries().map(|(path, _)| path)).map_err(|error| failure(&error))?;
     Ok(classification)
 }
 
