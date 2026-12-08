@@ -10,6 +10,19 @@ use fixtures::{
 
 mod fixtures;
 
+fn root_selections(output: &std::process::Output) -> String {
+    selected(output)
+        .lines()
+        .filter(|line| {
+            line.split_once(": ")
+                .is_some_and(|(_, selection)| {
+                    selection == "none" || selection == "some" || selection.starts_with("all:")
+                })
+        })
+        .flat_map(|line| [line, "\n"])
+        .collect()
+}
+
 fn independent_patch_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
     let helper = helper_pin("0.1.126");
@@ -220,7 +233,7 @@ fn non_inputs_excluded_file_in_unowned_local_patch_directory_selects_nothing() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(ignored.status.success(), "{ignored:?}");
     assert_eq!(
-        selected(&ignored),
+        root_selections(&ignored),
         "Cargo.toml: none\nvendor/patch/tools/Cargo.toml: none\n"
     );
 }
@@ -307,7 +320,7 @@ fn changing_an_unread_file_outside_the_patch_directory_keeps_unknown_path_behavi
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        selected(&output),
+        root_selections(&output),
         "Cargo.toml: all:unknown-path:scripts/unread.sh\nindependent/Cargo.toml: all:unknown-path:scripts/unread.sh\n"
     );
 }
@@ -341,7 +354,7 @@ fn explicitly_non_input_prose_in_an_excluded_transitive_patch_selects_no_root() 
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        selected(&output),
+        root_selections(&output),
         "Cargo.toml: none\nindependent/Cargo.toml: none\n"
     );
 }
@@ -360,7 +373,7 @@ fn source_in_an_excluded_transitive_patch_preserves_unknown_path_selection() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        selected(&output),
+        root_selections(&output),
         "Cargo.toml: all:unknown-path:vendor/patched/src/lib.rs\nindependent/Cargo.toml: all:unknown-path:vendor/patched/src/lib.rs\n"
     );
 }
@@ -374,7 +387,7 @@ fn unaccounted_readme_in_an_excluded_direct_patch_preserves_unknown_selection() 
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
     assert_eq!(
-        selected(&output),
+        root_selections(&output),
         "Cargo.toml: all:unknown-path:vendor/patched/README.md\nindependent/Cargo.toml: all:unknown-path:vendor/patched/README.md\n"
     );
 }

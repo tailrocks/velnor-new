@@ -285,6 +285,7 @@ pub(super) fn patch_configurations_repo(name: &str) -> Repo {
             "tools/vendor/patched/Cargo.toml",
             "[package]\nname = \"patched\"\nversion = \"1.0.0\"\nedition = \"2024\"\n",
         ),
+        ("tools/vendor/patched/Cargo.lock", "version = 4\n"),
         (
             "tools/Cargo.lock",
             "version = 4\n\n[[package]]\nname = \"consumer\"\nversion = \"1.0.0\"\ndependencies = [\"patched 1.0.0\"]\n\n[[package]]\nname = \"patched\"\nversion = \"1.0.0\"\n",
@@ -293,5 +294,7 @@ pub(super) fn patch_configurations_repo(name: &str) -> Repo {
         ("tools/vendor/patched/src/lib.rs", ""),
         ("tools/vendor/patched/checks.json", "[]\n"),
     ]);
+    repo.git(&["add", "tools/vendor/patched/Cargo.lock"]);
+    repo.commit();
     record_metadata(repo)
 }
