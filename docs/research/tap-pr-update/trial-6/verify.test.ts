@@ -505,6 +505,15 @@ describe("cleanup ownership", () => {
     expect(verify(failingAtStrictOpeningDispatch())).toEqual({ ok: true, verdict: "FAIL" });
   });
 
+  test("rejects a cleanup PR recorded by a failed strict opening dispatch", () => {
+    const fixture = failingAtStrictOpeningDispatch();
+    const dispatches = (obj(fixture.files["dispatch.json"]!.observed).dispatches as Json[]).map(obj);
+    const failedOpening = dispatches.find((dispatch) => dispatch.label === "strict-b-open")!;
+    failedOpening.record = { pullRequestNumber: 14 };
+    (obj(obj(fixture.files["cleanup.json"]!.observed).created).prs as Json[]).push(14);
+    expectRejected(verify(fixture), "closed pull requests that are not exactly the pull requests of the dispatch RECORDs");
+  });
+
   test("an unrecorded closed pull request is rejected after a strict opening returns early", () => {
     const fixture = failingAtStrictOpeningDispatch();
     (obj(obj(fixture.files["cleanup.json"]!.observed).created).prs as Json[]).push(99);

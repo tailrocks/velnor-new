@@ -360,7 +360,7 @@ function cleanupProblems(files: Record<string, Evidence>, ids: Record<string, st
       const label = key === "STRICT_A_PR" ? "strict-a-open" : "strict-b-open";
       const entry = arr(files["dispatch.json"]?.observed?.dispatches).map(obj).find((dispatch) => dispatch.label === label);
       const number = obj(entry?.record).pullRequestNumber;
-      return typeof number === "number" ? [number] : [];
+      return entry?.accepted === true && typeof number === "number" ? [number] : [];
     })
     : [];
   const expectedPrs = [...new Set([...idPrs, ...strictOpeningPrs])];
