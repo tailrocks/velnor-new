@@ -373,8 +373,12 @@ fn explicitly_non_input_prose_in_an_excluded_transitive_patch_selects_no_root() 
 }
 
 #[test]
-fn nested_patch_root_preserves_another_roots_configured_check_trigger() {
-    let repo = nested_patch_configurations_repo("nested-patch-check-configurations");
+fn locked_input_does_not_suppress_nested_patch_configured_check_trigger() {
+    let repo = nested_patch_configurations_repo("nested-patch-locked-check-configurations");
+    repo.write(
+        ".velnor/rust-inputs.lock",
+        "tools/vendor/patched/checks.json\tapp\n",
+    );
     let output = stale_plan_command(&repo)
         .args([
             "plan",

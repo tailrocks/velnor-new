@@ -109,6 +109,11 @@ impl<'a> Graph<'a> {
             patch_target,
         } = *classification;
         let is_root_manifest = self.roots.iter().any(|root| root.manifest == *path);
+        let is_configured_check = self
+            .config
+            .check_configurations
+            .iter()
+            .any(|check| check.file().as_ref() == Some(path));
         if is_root_manifest && self.only_dependency_versions_differ(path) {
             return;
         }
@@ -124,15 +129,11 @@ impl<'a> Graph<'a> {
                 self.seed_where(&|name, _| names.contains(&name), input, walk);
             }
             Class::Global(trigger) => walk.trigger(&trigger),
-            Class::Unknown if !locked.is_empty() => {}
+            Class::Unknown if !is_configured_check && !locked.is_empty() => {}
             Class::Unknown
                 if patch_target
                     && listed.is_empty()
-                    && !self
-                        .config
-                        .check_configurations
-                        .iter()
-                        .any(|check| check.file().as_ref() == Some(path))
+                    && !is_configured_check
                     && self.is_unowned_nested_patch_path(path, root) => {}
             Class::Unknown => {
                 walk.unknown.insert(path);
