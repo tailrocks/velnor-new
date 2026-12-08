@@ -64,7 +64,7 @@ pub(crate) fn rendered_job(
         audit,
         &tests,
         (lane, mise_version, &plan.routing),
-        crate::job_helper::at_least(job, plan, velnor_model::PRIVATE_CACHE_RECHECK_HELPER),
+        crate::job_helper::plan_at_least(plan, velnor_model::PRIVATE_CACHE_RECHECK_HELPER),
     );
     let mut steps = crate::helper_integrity::secure_steps(
         job,
