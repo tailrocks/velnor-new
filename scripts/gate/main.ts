@@ -19,21 +19,27 @@ function options(args: string[]): Options {
   return result
 }
 
-const baseEnvironmentNames = ["PATH", "HOME", "TMPDIR", "LANG", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "CI", "TERM", "NO_COLOR", "RUSTUP_AUTO_INSTALL"]
-const workflowEnvironmentNames = ["GITHUB_WORKSPACE", "RUNNER_TEMP", "GITHUB_JOB", "GITHUB_OUTPUT"]
-const credentialName = /(?:_TOKEN|_SECRET|_API_KEY|_ACCESS_KEY|_AUTH(?:_|$)|_CREDENTIALS?|_PASSWORD|_PASSWD|_PRIVATE_KEY|_COOKIE|_CERTIFICATE)$|^AWS_|AUTHORIZATION/i
-
-function allowedEnvironmentName(name: string): boolean {
-  return baseEnvironmentNames.includes(name) || workflowEnvironmentNames.includes(name) || name.startsWith("MISE_")
-}
+const allowedEnvironmentReasons = {
+  PATH: "locates the commands run by the gate",
+  HOME: "provides the home directory used by Rust tools",
+  TMPDIR: "provides the temporary directory used by subprocesses",
+  LANG: "provides the locale used by subprocesses",
+  CARGO_HOME: "locates Cargo configuration, registry data, and installed tools",
+  RUSTUP_HOME: "locates installed Rust toolchains",
+  CARGO_TARGET_DIR: "locates shared build artifacts",
+  GITHUB_WORKSPACE: "provides the checkout root expected by workflow commands",
+  RUNNER_TEMP: "provides the temporary directory expected by workflow commands",
+  GITHUB_JOB: "identifies the selected workflow job to helper commands",
+  GITHUB_OUTPUT: "lets the local planner write its workflow output",
+} satisfies Record<string, string>
 
 export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {}
   for (const [name, value] of Object.entries(source)) {
-    if (value !== undefined && allowedEnvironmentName(name) && !credentialName.test(name)) result[name] = value
+    if (value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
   }
   for (const [name, value] of Object.entries(additions)) {
-    if (value !== undefined && allowedEnvironmentName(name) && !credentialName.test(name)) result[name] = value
+    if (value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
   }
   return result
 }
@@ -156,8 +162,8 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
     if (commands.some((entry) => entry.command?.includes("$TEST_FILTER"))) filter = await testFilter(opts.base)
   }
   for (const entry of selected) {
-    if (entry.reason) {
-      console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason}`)
+    if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
+      console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)
       continue
     }
     const command = filter === undefined ? entry.command! : entry.command!.replaceAll("$TEST_FILTER", filter)

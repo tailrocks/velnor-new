@@ -56,4 +56,36 @@ describe("local gate process inputs", () => {
       expect(env.RUNNER_TEMP).toBe("/provided/runner-temp")
     })
   })
+
+  test("disables checkout dotenv loading and filters dotenv aliases from gate children", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".gate-dotenv-"))
+    try {
+      await Bun.write(join(root, ".env"), "MISE_DEPLOY_KEY=$GH_TOKEN\n")
+      const module = new URL("./main.ts", import.meta.url).href
+      const probe = join(root, "gate-probe.ts")
+      await Bun.write(probe, `
+        import { spawnSanitized } from ${JSON.stringify(module)}
+        const child = spawnSanitized(["env"], { stdout: "pipe", stderr: "ignore" })
+        const output = await new Response(child.stdout).text()
+        console.log(JSON.stringify({ loaded: process.env.MISE_DEPLOY_KEY, output }))
+        if (await child.exited !== 0) process.exitCode = 1
+      `)
+      const gate = Bun.spawn([process.execPath, "--no-env-file", probe], {
+        cwd: root,
+        env: { PATH: process.env.PATH, GH_TOKEN: "sentinel-gh" },
+        stdout: "pipe",
+        stderr: "ignore",
+      })
+      const result = await new Response(gate.stdout).text()
+      expect(await gate.exited).toBe(0)
+      const { loaded, output } = JSON.parse(result) as { loaded?: string; output: string }
+      expect(loaded).toBeUndefined()
+      expect(output).toContain(`PATH=${process.env.PATH}`)
+      expect(output).not.toContain("MISE_DEPLOY_KEY=")
+      expect(output).not.toContain("GH_TOKEN=")
+      expect(output).not.toContain("sentinel-gh")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

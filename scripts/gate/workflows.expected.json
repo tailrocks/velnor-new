@@ -1514,13 +1514,19 @@
   {
     "job": "secret-scan",
     "step": "Test that the scanner pins ignore repository tool config",
-    "reason": "Linux-only secret scanner installer",
+    "command": "bash scripts/test-install-secret-scanners.sh",
+    "platforms": [
+      "linux"
+    ],
     "shell": "bash"
   },
   {
     "job": "secret-scan",
     "step": "Install the pinned secret scanners",
-    "reason": "Linux-only secret scanner installer",
+    "command": "bash scripts/install-secret-scanners.sh \"$RUNNER_TEMP/secret-scanners\"",
+    "platforms": [
+      "linux"
+    ],
     "shell": "bash"
   },
   {

@@ -43,7 +43,7 @@ describe("workflow translation", () => {
       { job: "sample", step: "launcher", reason: "runner setup", shell: "bash" },
       { job: "sample", step: "rustup", reason: "rustup tool installation", shell: "bash" },
       { job: "sample", step: "environment", reason: "workflow environment output", shell: "bash" },
-      { job: "secret-scan", step: "scanner installer", reason: "Linux-only secret scanner installer", shell: "bash" },
+      { job: "secret-scan", step: "scanner installer", command: "bash scripts/install-secret-scanners.sh /tmp/scanners", platforms: ["linux"], shell: "bash" },
       { job: "secret-scan", step: "history fetch", reason: "already complete history", shell: "bash" },
     ])
     expect(entries(workflow, "repository-checks.yml", "linux", true).filter((entry) => entry.command)).toEqual([
@@ -51,6 +51,7 @@ describe("workflow translation", () => {
         job: "secret-scan",
         step: "scanner installer",
         command: "bash scripts/install-secret-scanners.sh /tmp/scanners",
+        platforms: ["linux"],
         shell: "bash",
       },
       {
@@ -127,17 +128,29 @@ describe("workflow translation", () => {
     }
   })
 
-  test("snapshot output is identical for the fixed platform and full history inputs", async () => {
-    const run = async () => {
-      const child = Bun.spawn(["bun", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history"], {
+  test("linux and darwin snapshots match the platform-neutral checked-in workflows", async () => {
+    const expected = await Bun.file("scripts/gate/workflows.expected.json").json()
+    for (const platform of ["linux", "darwin"]) {
+      const child = Bun.spawn(["bun", "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", platform, "--full-history"], {
         stdout: "pipe",
         stderr: "ignore",
       })
       const value = await new Response(child.stdout).text()
       expect(await child.exited).toBe(0)
-      return JSON.parse(value)
+      expect(JSON.parse(value)).toEqual(expected)
     }
-    expect(await run()).toEqual(await run())
+  })
+
+  test("platform conditions preserve runtime scanner behavior", async () => {
+    for (const [platform, hasInstaller] of [["linux", true], ["darwin", false]] as const) {
+      const child = Bun.spawn(["bun", "--no-env-file", "scripts/gate/main.ts", "--list", "--platform", platform, "--full-history", "--job", "secret-scan"], {
+        stdout: "pipe",
+        stderr: "ignore",
+      })
+      const output = await new Response(child.stdout).text()
+      expect(await child.exited).toBe(0)
+      expect(output.includes("scripts/install-secret-scanners.sh")).toBe(hasInstaller)
+    }
   })
 
   test("keeps lane guards in their workflow job", () => {
@@ -168,6 +181,7 @@ describe("workflow translation", () => {
       NPM_TOKEN: "sentinel-npm",
       NODE_AUTH_TOKEN: "sentinel-node",
       MISE_GITHUB_TOKEN: "sentinel-mise",
+      MISE_DEPLOY_KEY: "sentinel-deploy-key",
       CUSTOM_TOKEN: "sentinel-custom-token",
       CUSTOM_SECRET: "sentinel-custom-secret",
       AWS_ACCESS_KEY_ID: "sentinel-aws",
@@ -187,7 +201,7 @@ describe("workflow translation", () => {
       }
       expect(output).not.toContain("sentinel-")
       expect(output).toContain(`PATH=${process.env.PATH}`)
-      expect(output).toContain("MISE_NO_CONFIG=1")
+      expect(output).not.toContain("MISE_NO_CONFIG=")
       expect(output).not.toContain("UNLISTED_ENV=")
     } finally {
       for (const [name, value] of Object.entries(previous)) {

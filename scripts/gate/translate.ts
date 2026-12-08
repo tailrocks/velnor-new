@@ -1,7 +1,7 @@
 export type Step = { name?: string; run?: string; uses?: string; if?: string }
 export type Job = { steps?: Step[] }
 export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
-export type Entry = { job: string; step: string; command?: string; reason?: string; shell: string }
+export type Entry = { job: string; step: string; command?: string; reason?: string; platforms?: string[]; shell: string }
 
 const runnerSetupCommands = [
   "prepare",
@@ -63,14 +63,6 @@ export const SKIPPED = [
     match: (step: Step) => /^(?:echo|printf)\b.*>>?\s*["']?\$GITHUB_(?:ENV|OUTPUT)/.test(step.run ?? ""),
   },
   {
-    reason: "Linux-only secret scanner installer",
-    match: (step: Step, job: string, workflow: string, platform: string) =>
-      workflow === "repository-checks.yml" &&
-      platform !== "linux" &&
-      job === "secret-scan" &&
-      /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run ?? ""),
-  },
-  {
     reason: "already complete history",
     match: (step: Step, _job: string, workflow: string, _platform: string, shallow: boolean) =>
       workflow === "repository-checks.yml" &&
@@ -109,11 +101,16 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
       if (skipped) return [{ job, step: step.name ?? "unnamed", reason: skipped.reason, shell }]
       if (!step.run) return []
       const translated = translate(step.run, hostTriple)
+      const platforms = file === "repository-checks.yml" && job === "secret-scan" &&
+          /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run)
+        ? ["linux"]
+        : undefined
       return [
         {
           job,
           step: step.name ?? "unnamed",
           command: translated,
+          ...(platforms ? { platforms } : {}),
           shell,
         },
       ]
