@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::classify::is_prose;
-use crate::config::rule_matches;
+use crate::config::{excluded, rule_matches};
 use crate::select_paths::contains;
 use velnor_model::{RepoPath, SelectionReason};
 
@@ -28,6 +28,7 @@ impl<'a> Graph<'a> {
         let mut placed = false;
         for (manifest, node) in &self.nodes {
             let target = self.patch_dependents.contains_key(manifest)
+                && !excluded(self.config, manifest)
                 && if node.root.is_some() {
                     !prose && claims(node.directory.as_ref(), node.whole, path)
                 } else {

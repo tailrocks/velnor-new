@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::config::{excluded, rule_matches};
+use crate::config::rule_matches;
 use crate::lock_affected::lock_affected;
 use crate::manifest_diff::only_dependency_versions_differ;
 use crate::roots::CARGO_LOCK;
@@ -112,7 +112,6 @@ impl<'a> Graph<'a> {
     ) {
         for (manifest, node) in &self.nodes {
             if (node.root.is_some() || self.unowned_packages.contains(manifest))
-                && !excluded(self.config, manifest)
                 && owners.clone().any(|owner| owner.is(node.name, manifest))
             {
                 walk.seed(manifest, reason.clone());
