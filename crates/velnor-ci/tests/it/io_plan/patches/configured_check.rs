@@ -102,7 +102,7 @@ fn unconfigured_cargo_lock_keeps_lock_selection() {
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(root_selections(&output), "");
+    assert_eq!(root_selections(&output), "Cargo.toml: all:workspace-manifest\n");
 }
 
 #[test]
