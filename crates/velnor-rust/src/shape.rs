@@ -125,6 +125,11 @@ pub(crate) fn single_job(facts: &RepoFacts, units: &[Unit], decisions: &[ShapeDe
             .policy
             .as_ref()
             .is_some_and(|policy| policy.gate_on_plan)
+        && facts
+            .config
+            .private_sources
+            .as_ref()
+            .is_none_or(|sources| sources.handoff().is_none())
 }
 
 /// Whether the planned workflow has a plan job. Only the jobs that follow a plan

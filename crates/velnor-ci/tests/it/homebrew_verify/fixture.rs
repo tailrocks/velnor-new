@@ -199,6 +199,7 @@ impl Harness {
         let root = fs::canonicalize(&*scratch).unwrap_or_else(|e| unreachable!("{e}"));
         let shim_dir = root.join("shim");
         fs::create_dir_all(&shim_dir).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::create_dir_all(root.join("runner-temp")).unwrap_or_else(|e| unreachable!("{e}"));
         let harness = Self {
             scratch,
             server: start(routes(worlds)),
@@ -230,7 +231,11 @@ impl Harness {
     }
 
     pub(super) fn record(&self) -> PathBuf {
-        self.root().join("record.json")
+        self.runner_temp().join("velnor-homebrew-detect.json")
+    }
+
+    pub(super) fn runner_temp(&self) -> PathBuf {
+        self.root().join("runner-temp")
     }
 
     pub(super) fn output_file(&self) -> PathBuf {
@@ -284,6 +289,7 @@ impl Harness {
             .env("GITHUB_REPOSITORY", &self.repository)
             .env("GITHUB_API_URL", &self.server.api)
             .env("GITHUB_OUTPUT", self.output_file())
+            .env("RUNNER_TEMP", self.runner_temp())
             .env("VELNOR_GH_VERSION", GH_VERSION)
             .env("SHIM_LOG", self.root().join("shim.log"))
             .env("SHIM_ATTESTED_DIGEST", COMMIT)

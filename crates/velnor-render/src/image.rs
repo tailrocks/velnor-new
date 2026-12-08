@@ -183,6 +183,19 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             jobs.push(promote_job(workflow, build));
         }
     }
+    if let Some(sources) = workflow.private {
+        let (head, restore) = crate::image_build::producer_head(workflow);
+        crate::private_handoff::derived::insert(
+            &mut jobs,
+            crate::private_handoff::derived::Derived {
+                sources,
+                runner: velnor_model::RUNNER_X64,
+                head,
+                restore,
+                checked: true,
+            },
+        );
+    }
     jobs.into_iter()
         .map(|job| {
             let job = match admin_position(&job) {

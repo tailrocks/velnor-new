@@ -4,13 +4,14 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    HelperRelease, RepoPath, RepoView, Routing, RunnerLabel, WORKFLOWS_CONFIG_PATH, WorkflowPlan,
+    HelperRelease, RUNNER_X64, RepoPath, RepoView, Routing, RunnerLabel, WORKFLOWS_CONFIG_PATH,
+    WorkflowPlan,
 };
 use velnor_render::render_reusable;
 use velnor_workflows::{WorkflowsError, WorkflowsPlan};
 
-use crate::GenerateError;
 use crate::job_authority;
+use crate::{GenerateError, PrivateSourcesRefusal};
 
 pub(crate) fn reusable_workflows(
     view: &RepoView,
@@ -26,6 +27,16 @@ pub(crate) fn reusable_workflows(
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
     let mut plan = WorkflowsPlan::read_for(text, crate::release::release_runners(helper))
         .map_err(GenerateError::Workflows)?;
+    if rust_ci.jobs.iter().any(|job| job.producer.is_some())
+        && plan
+            .self_hosted_labels()
+            .iter()
+            .any(|label| label.eq_ignore_ascii_case(RUNNER_X64))
+    {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::ProducerNotHosted(RUNNER_X64.to_owned()),
+        ));
+    }
     let runners: Vec<&str> = rust_ci
         .jobs
         .iter()
