@@ -99,8 +99,17 @@ pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String
     let condition = save.condition.clone();
     save.condition = crate::gate::all_conditions(
         save.condition.take(),
-        Some(format!("${{{{ steps.{id}.outputs.not_public == 'true' }}}}")),
+        Some(format!(
+            "${{{{ steps.{id}.outputs.not_public == 'true' }}}}"
+        )),
     );
+    let save_condition = save.condition.clone();
+    if let Some(record) = steps
+        .iter_mut()
+        .find(|step| step.name.starts_with("Record the ") && step.name.ends_with(" cache key"))
+    {
+        record.condition = save_condition;
+    }
     steps.insert(
         index,
         RenderedStep {
@@ -116,6 +125,38 @@ pub(crate) fn guard_private_cache_save(steps: &mut Vec<RenderedStep>, id: String
             ..RenderedStep::default()
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guard_private_cache_save;
+    use crate::rules::RenderedStep;
+
+    #[test]
+    fn saved_key_recording_requires_the_visibility_recheck() {
+        let mut steps = vec![
+            RenderedStep {
+                uses: Some(crate::steps::CACHE_SAVE.to_owned()),
+                condition: Some("github.ref == 'refs/heads/main'".to_owned()),
+                ..RenderedStep::default()
+            },
+            RenderedStep {
+                id: Some("target_key".to_owned()),
+                name: "Record the target cache key".to_owned(),
+                condition: Some("github.ref == 'refs/heads/main'".to_owned()),
+                ..RenderedStep::default()
+            },
+        ];
+
+        guard_private_cache_save(&mut steps, "private_recheck".to_owned());
+
+        let expected = Some(
+            "${{ (github.ref == 'refs/heads/main') && (steps.private_recheck.outputs.not_public == 'true') }}"
+                .to_owned(),
+        );
+        assert_eq!(steps[1].condition, expected);
+        assert_eq!(steps[2].condition, expected);
+    }
 }
 
 /// `cache decide` trusts `VELNOR_REPOSITORY_PRIVATE` alone, and a step `env` overrides

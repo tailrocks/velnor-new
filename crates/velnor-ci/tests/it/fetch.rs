@@ -59,11 +59,7 @@ pub(crate) fn serve_redirect(location: &str) -> Result<Api, Box<dyn Error>> {
     serve_response(301, "", &format!("Location: {location}\r\n"))
 }
 
-fn serve_response(
-    status: u16,
-    body: &str,
-    headers: &str,
-) -> Result<Api, Box<dyn Error>> {
+fn serve_response(status: u16, body: &str, headers: &str) -> Result<Api, Box<dyn Error>> {
     let body = body.to_owned();
     let headers = headers.to_owned();
     let listener = TcpListener::bind("127.0.0.1:0")?;
