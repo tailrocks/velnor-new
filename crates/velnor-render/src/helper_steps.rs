@@ -72,8 +72,9 @@ pub(crate) fn restore_inputs_step(
 
 pub(crate) fn restored_targets_step(
     targets: &[RepoPath],
+    own_target: Option<&RepoPath>,
     expiry: velnor_model::BaseExpiry,
-    target_dir_env: bool,
+    target_dir_hoisted: bool,
     cli: InputsCli,
 ) -> RenderedStep {
     let mut rendered = helper_step(HelperCommand::Restored(expiry));
@@ -90,11 +91,11 @@ pub(crate) fn restored_targets_step(
         ));
         return rendered;
     }
-    if target_dir_env {
+    if target_dir_hoisted && own_target.is_some() {
         rendered.run = Some("velnor-ci restored --target-dir \"$CARGO_TARGET_DIR\"".to_owned());
     } else {
         let mut args = String::new();
-        for target in targets {
+        for target in own_target.map_or(targets, std::slice::from_ref) {
             args.push_str(" --target-dir ");
             args.push_str(&workspace_path(target.as_str()));
         }

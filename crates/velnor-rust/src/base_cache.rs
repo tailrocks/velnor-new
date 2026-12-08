@@ -217,11 +217,14 @@ pub(crate) fn restored(facts: &RepoFacts, units: &[Unit]) -> Vec<Step> {
             .map(|unit| unit.target_dir.clone())
             .collect();
         let targets: Vec<RepoPath> = units.iter().map(|unit| unit.target_dir.clone()).collect();
+        let own_target = (has_helper_at_least(facts, SHARED_RUNS_HELPER)
+            && targets.len() == 1
+            && units.len() == 1
+            && targets != all_targets)
+            .then(|| units[0].target_dir.clone());
         StepKind::RestoredTargets {
             expiry,
-            target_dir_env: has_helper_at_least(facts, SHARED_RUNS_HELPER)
-                && targets.len() == 1
-                && targets != all_targets,
+            own_target,
             targets: all_targets,
             cli: inputs_cli(facts),
         }
