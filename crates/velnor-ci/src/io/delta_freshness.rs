@@ -77,10 +77,11 @@ pub(super) fn remove_invalidation_receipt(target: &Path) -> Result<(), CiError> 
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(failure(target, &error)),
     };
-    for unit in contents.lines().map(Path::new) {
-        if !cargo_unit_path(unit) {
-            return Err(CiError::new("invalid unit in invalidation receipt"));
-        }
+    let units: Vec<&Path> = contents.lines().map(Path::new).collect();
+    if !units.iter().all(|unit| cargo_unit_path(unit)) {
+        return Err(CiError::new("invalid unit in invalidation receipt"));
+    }
+    for unit in units {
         let directory = target.join(unit);
         safe_path(&directory)?;
         if !directory.join("fingerprint").exists() {

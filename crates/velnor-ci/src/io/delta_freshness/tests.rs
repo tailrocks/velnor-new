@@ -198,3 +198,22 @@ fn a_receipt_entry_that_leaves_the_target_is_refused() {
     assert!(result.is_err());
     assert!(outside_kept);
 }
+
+#[test]
+fn a_malformed_receipt_entry_removes_no_listed_unit() {
+    let root = tree(
+        "receipt-order",
+        &["target/debug/build/app/1111111111111111/out/app.d"],
+    );
+    let target = root.join("target");
+    fs::write(
+        target.join(".velnor-invalidated-units"),
+        "debug/build/app/1111111111111111\n../build/app/2222222222222222\n",
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let result = remove_invalidation_receipt(&target);
+    let kept = target.join("debug/build/app/1111111111111111").is_dir();
+    fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(result.is_err());
+    assert!(kept);
+}
