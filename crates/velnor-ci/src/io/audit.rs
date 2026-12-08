@@ -53,7 +53,8 @@ pub(super) fn target_triples(facts: &RepoFacts) -> &[String] {
 fn protected_target_triples(
     facts: &RepoFacts,
     invocations: &[crate::telemetry::Invocation],
-) -> Vec<String> {
+    root: &Path,
+) -> Result<Vec<String>, CiError> {
     let mut targets: BTreeSet<String> = target_triples(facts).iter().cloned().collect();
     for invocation in invocations {
         let command_targets = command_target_triples(&invocation.argv);
@@ -69,7 +70,10 @@ fn protected_target_triples(
             targets.extend(command_targets);
         }
     }
-    targets.into_iter().collect()
+    if targets.remove("host-tuple") {
+        targets.insert(super::unit_platforms::host_triple(root)?);
+    }
+    Ok(targets.into_iter().collect())
 }
 
 fn command_target_triples(argv: &[String]) -> BTreeSet<String> {
@@ -136,8 +140,11 @@ pub fn audit_inputs(directory: &Path, options: &AuditOptions) -> Result<String, 
         .unwrap_or_default();
     let facts = detect(&checkout.view).map_err(|e| failed(&e))?;
     let invocations = super::activity::invocations()?;
-    let target_triples =
-        protected_target_triples(&facts, invocations.as_deref().unwrap_or_default());
+    let target_triples = protected_target_triples(
+        &facts,
+        invocations.as_deref().unwrap_or_default(),
+        directory,
+    )?;
     let inherit = audit_inheriting(&facts, &checkout.root, directory, options)?;
     let workspaces = workspaces(&facts, &checkout.root, directory, None, &inherit)?;
     let shared = shared_groups(&facts);

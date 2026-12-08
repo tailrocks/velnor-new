@@ -65,10 +65,32 @@ fn host_platform(root: &Path) -> Result<Platform, CiError> {
         (version, printed.join())
     });
     let version = version?;
-    let triple = version
+    let triple = host_triple_from_verbose(&version)?;
+    let printed = printed.map_err(|_| CiError::new("rustc --print cfg panicked"))??;
+    Ok(Platform::parse(&triple, &printed))
+}
+
+pub(super) fn host_triple(root: &Path) -> Result<String, CiError> {
+    let output = Command::new(rustc())
+        .arg("-vV")
+        .current_dir(root)
+        .output()
+        .map_err(|error| CiError::new(format!("cannot run rustc: {error}")))?;
+    if !output.status.success() {
+        return Err(CiError::new(format!(
+            "rustc -vV failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    let version = String::from_utf8(output.stdout)
+        .map_err(|_| CiError::new("rustc -vV did not print UTF-8".to_owned()))?;
+    host_triple_from_verbose(&version)
+}
+
+fn host_triple_from_verbose(version: &str) -> Result<String, CiError> {
+    version
         .lines()
         .find_map(|line| line.strip_prefix("host: "))
-        .ok_or_else(|| CiError::new("rustc -vV printed no host triple"))?;
-    let printed = printed.map_err(|_| CiError::new("rustc --print cfg panicked"))??;
-    Ok(Platform::parse(triple, &printed))
+        .map(str::to_owned)
+        .ok_or_else(|| CiError::new("rustc -vV printed no host triple"))
 }

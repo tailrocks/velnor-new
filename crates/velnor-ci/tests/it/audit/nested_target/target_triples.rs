@@ -1,3 +1,5 @@
+use std::process::Command;
+
 use super::*;
 
 #[test]
@@ -109,5 +111,61 @@ fn a_declared_recorded_build_target_cannot_hide_cross_target_output() {
     assert!(
         String::from_utf8_lossy(&audited.stderr).contains(UNMATCHED),
         "{audited:?}"
+    );
+}
+
+#[test]
+fn a_declared_host_tuple_cannot_hide_host_target_output() {
+    let rustc = ["RUSTC", "CARGO_BUILD_RUSTC"]
+        .iter()
+        .find_map(|name| std::env::var_os(name).filter(|value| !value.is_empty()))
+        .unwrap_or_else(|| "rustc".into());
+    let output = Command::new(rustc)
+        .arg("-vV")
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert!(output.status.success(), "{output:?}");
+    let verbose = String::from_utf8(output.stdout).unwrap_or_else(|error| unreachable!("{error}"));
+    let triple = verbose
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .unwrap_or_else(|| unreachable!("rustc -vV printed no host triple"));
+    let target = format!("rust/target/{triple}/debug");
+    let repo = workspace_below_the_root();
+    let invocation = r#"{
+        "argv": ["cargo", "build", "--target", "host-tuple"],
+        "root": ".",
+        "configuration": "",
+        "started_at": 0,
+        "seconds": 0.0,
+        "log_start": 0,
+        "log_end": 0,
+        "compilations": [],
+        "downloads": [],
+        "execution": {}
+    }"#;
+    repo.write(
+        "velnor-invocations.jsonl",
+        &invocation.lines().map(str::trim).collect::<String>(),
+    );
+    own_units(&repo, DEBUG, &[]);
+    markers(&repo, &format!("rust/target/{triple}"));
+    unit(
+        &repo,
+        &format!("{target}/deps/host000-f00000000000000d.d"),
+        "out.d: source.rs\n",
+    );
+    declaration(&repo, &format!("\"{triple}\""));
+
+    let rejected = super::super::velnor_ci()
+        .current_dir(repo.root())
+        .env("RUNNER_TEMP", repo.root())
+        .args(["inputs", "audit", "--write"])
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
+    assert!(
+        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        "{rejected:?}"
     );
 }
