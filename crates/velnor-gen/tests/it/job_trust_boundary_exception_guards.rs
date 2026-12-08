@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::fs;
+use std::path::{Component, Path};
+
+use serde_json::{Value, json};
+
+pub(crate) fn qualification_guard(workflow: &Value, job: &Value, job_id: &str) -> bool {
+    let Some(triggers) = workflow["on"].as_object() else {
+        return false;
+    };
+    let expected = match job_id {
+        "oidc-hosted" | "oidc-scale-set" => json!({"contents": "read", "id-token": "write"}),
+        "cancel-service-hosted" | "cancel-service-scale-set" => {
+            json!({"actions": "write", "contents": "read"})
+        }
+        "cancel-service-check"
+        | "stable-sources-producer-linux"
+        | "stable-sources-linux-warm"
+        | "stable-sources-linux-cold" => json!({"actions": "read", "contents": "read"}),
+        _ => return false,
+    };
+    triggers.len() == 1
+        && triggers.contains_key("workflow_dispatch")
+        && job["permissions"] == expected
+}
+
+fn writes_provenance(permissions: &Value) -> Option<bool> {
+    if permissions == "read-all" {
+        return Some(false);
+    }
+    if permissions == "write-all" {
+        return Some(true);
+    }
+    let permissions = permissions.as_object()?;
+    Some(["id-token", "attestations"].iter().any(|scope| {
+        permissions
+            .get(*scope)
+            .is_some_and(|value| value == "write")
+    }))
+}
+
+pub(crate) fn build_assets_guard(job: &Value, workflows: &Path) -> bool {
+    let Some(file) = job["uses"]
+        .as_str()
+        .and_then(|path| path.strip_prefix("./.github/workflows/"))
+    else {
+        return false;
+    };
+    let path = Path::new(file);
+    if !matches!(
+        path.components().collect::<Vec<_>>().as_slice(),
+        [Component::Normal(_)]
+    ) || !matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("yml" | "yaml")
+    ) {
+        return false;
+    }
+    let Ok(contents) = fs::read_to_string(workflows.join(path)) else {
+        return false;
+    };
+    let Ok(workflow) = crate::yaml_tree::document(&contents) else {
+        return false;
+    };
+    let Some(jobs) = workflow["jobs"].as_object() else {
+        return false;
+    };
+    let Some(attest) = jobs.get("attest") else {
+        return false;
+    };
+    if attest["permissions"]["id-token"] != "write"
+        || attest["permissions"]["attestations"] != "write"
+    {
+        return false;
+    }
+    jobs.iter().all(|(name, job)| {
+        if name == "attest" {
+            return true;
+        }
+        let permissions = if job["permissions"].is_null() {
+            &workflow["permissions"]
+        } else {
+            &job["permissions"]
+        };
+        writes_provenance(permissions) == Some(false)
+    })
+}
