@@ -84,7 +84,7 @@ mod tests {
             any_gate: Vec::new(),
             reads: None,
             hosted_only: false,
-            setup_order: SetupOrder::default(),
+            setup_order: SetupOrder::Unordered,
         }
     }
 

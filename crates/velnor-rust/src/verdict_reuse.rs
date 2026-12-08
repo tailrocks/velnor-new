@@ -83,7 +83,7 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
         }
         for index in 0..job.steps.len() {
             let directory = match &job.steps[index].kind {
-                StepKind::InputsAuditRootWithLintReads { directory, .. } => directory,
+                StepKind::InputsAuditRootWithLintReads { directory, .. } => directory.clone(),
                 _ => continue,
             };
             let Some(reuse) = job.steps[index].reuse.clone() else {
@@ -92,7 +92,7 @@ pub(crate) fn apply(facts: &RepoFacts, jobs: &mut [Job]) {
             if let Some(download) = job.steps[..index]
                 .iter_mut()
                 .rev()
-                .find(|step| matches!(&step.kind, StepKind::DownloadInputsReads { directory: root, .. } if root == directory))
+                .find(|step| matches!(&step.kind, StepKind::DownloadInputsReads { directory: root, .. } if *root == directory))
             {
                 download.reuse = Some(reuse);
             }
