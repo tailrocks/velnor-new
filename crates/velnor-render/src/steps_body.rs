@@ -102,6 +102,7 @@ pub(super) fn step_body(
         | StepKind::PrivateCheck
         | StepKind::PrivateToken { .. }
         | StepKind::PrivateFetch { .. }
+        | StepKind::Handoff(_)
         | StepKind::ReleaseAssets { .. } => crate::private_steps::render(kind),
         StepKind::AdvisoryFetch { configs } => crate::private_steps::advisory_fetch(configs),
         StepKind::ToolsLocal(verb, anchor) => tools_local_step(*verb, anchor, mise),
