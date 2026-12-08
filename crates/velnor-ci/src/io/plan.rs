@@ -138,12 +138,7 @@ pub(super) fn run_plan(args: &PlanArgs) -> Result<String, CiError> {
     )?;
     let new = introduced(&facts, &changes);
     let report = if args.explain {
-        let configured_checks = facts
-            .config
-            .check_configurations
-            .iter()
-            .filter_map(velnor_model::CheckConfigurations::file)
-            .collect();
+        let configured_checks = configured_check_files(&facts);
         explain(
             &selections,
             &steps,
@@ -167,6 +162,15 @@ pub(super) fn run_plan(args: &PlanArgs) -> Result<String, CiError> {
         outputs
     };
     Ok(report + &warnings(&new))
+}
+
+fn configured_check_files(facts: &RepoFacts) -> BTreeSet<RepoPath> {
+    facts
+        .config
+        .check_configurations
+        .iter()
+        .filter_map(velnor_model::CheckConfigurations::file)
+        .collect()
 }
 
 fn plan_steps(

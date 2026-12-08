@@ -5,8 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
     AllTrigger, GateNeed, JobId, OptionalSteps, PackageName, PathGlob, RepoPath, RootSlug,
-    RustSelection, SelectionReason, StepNeed, Unread, Weakening, WorkspaceGroup,
-    group_output_name,
+    RustSelection, SelectionReason, StepNeed, Unread, Weakening, WorkspaceGroup, group_output_name,
 };
 use velnor_rust::{CONFIG_PATH, GroupPlan, PolicyRuns};
 

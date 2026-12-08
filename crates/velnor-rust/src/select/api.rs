@@ -75,7 +75,7 @@ pub fn configured_check_reasons(
         .rust_roots
         .iter()
         .filter_map(|root| {
-            let packages = root
+            let packages: BTreeMap<PackageName, SelectionReason> = root
                 .members
                 .iter()
                 .filter_map(|member| {
