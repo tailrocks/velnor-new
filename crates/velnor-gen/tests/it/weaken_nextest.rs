@@ -339,15 +339,17 @@ fn inherited_checked_profile_policy_requires_its_helper_floor() -> TestResult {
 
 #[test]
 fn scalar_flaky_policy_does_not_follow_an_overridden_retry_count() -> TestResult {
-    let config = |flaky: &str| {
-        format!(
-            "[profile.default]\nretries = 2\nflaky-result = \"fail\"\n\n[profile.ci]\nretries = 0\nflaky-result = \"{flaky}\"\n"
-        )
-    };
-    let current = config("pass");
-    let facts = facts(&[(NEXTEST, &current)])?;
+    let before = "[profile.default]\nretries = 2\nflaky-result = \"fail\"\n\n[profile.ci]\nretries = 0\nflaky-result = \"fail\"\n";
+    let after = "[profile.default]\nretries = 2\nflaky-result = \"fail\"\n\n[profile.ci]\nretries = 0\nflaky-result = \"pass\"\n";
+    let facts = facts(&[(NEXTEST, after)])?;
+    assert!(facts.weakenings.iter().any(|weakening| {
+        weakening.setting == "profile.default retries = 2 flaky-result = fail"
+    }));
+    assert!(!facts.weakenings.iter().any(|weakening| {
+        weakening.setting.contains("inherited by profile.ci")
+    }));
     assert_eq!(
-        introduced_files(&facts, &[NEXTEST], &[(NEXTEST, &config("fail"))])?,
+        introduced_files(&facts, &[NEXTEST], &[(NEXTEST, before)])?,
         Vec::<String>::new()
     );
     Ok(())
