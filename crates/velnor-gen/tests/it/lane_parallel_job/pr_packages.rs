@@ -228,6 +228,28 @@ fn a_pin_before_0_1_126_keeps_the_lane_job_on_the_root_selection_alone() -> Test
 }
 
 #[test]
+fn a_0_1_125_pin_mirrors_the_released_helpers_plan_for_a_package_scoped_lane() -> TestResult {
+    let before = jobs_at(BEFORE)?[LANE_ID]["if"]
+        .as_str()
+        .ok_or("no lane condition")?
+        .to_owned();
+    let selects = jobs_at(SELECTS)?[LANE_ID]["if"]
+        .as_str()
+        .ok_or("no lane condition")?
+        .to_owned();
+    assert_eq!(
+        before,
+        "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_root_mode != 'none') }}"
+    );
+    assert!(!before.contains("packages:"), "{before}");
+    assert_eq!(
+        selects,
+        "${{ needs.rust-plan.outputs.rust_root_mode != 'none' && (github.event_name != 'pull_request' || (contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' -p package-0 ') || contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' --workspace '))) }}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_lane_condition_with_a_bad_package_name_is_not_a_job_condition() {
     for text in ["packages:root:", "packages:root:a,,b", "packages:root", "packages::a"] {
         assert!(JobCondition::parse(text).is_err(), "{text}");
