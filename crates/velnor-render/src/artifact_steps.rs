@@ -116,7 +116,7 @@ pub(crate) fn require_lint_reads(lint_job: &velnor_model::JobId) -> RenderedStep
     RenderedStep {
         name: "Require lint-job reads artifact id".to_owned(),
         run: Some(format!(
-            "test -n \"${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}\""
+            "VELNOR_EVIDENCE_ARTIFACT_ID=\"${{{{ needs.{lint_job}.outputs.lint_reads_artifact_id }}}}\" velnor-ci validate-artifact-id"
         )),
         ..RenderedStep::default()
     }
