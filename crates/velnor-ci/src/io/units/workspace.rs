@@ -157,7 +157,9 @@ fn apart(
     found.extend(in_target.found.into_iter().filter(|(unit, _)| {
         matches!(
             unit,
-            UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot
+            UnitFile::Directory { .. }
+                | UnitFile::ForeignTargetRoot
+                | UnitFile::ForeignTargetDepInfo
         )
     }));
     Ok(Apart {

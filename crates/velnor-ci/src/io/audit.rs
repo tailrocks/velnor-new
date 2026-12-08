@@ -167,6 +167,7 @@ pub(super) struct Audit<'a> {
     outputs: dep_info::BuildOutputs,
     targets: Vec<RepoPath>,
     roots: Vec<PathBuf>,
+    workspace_manifests: Vec<RepoPath>,
     members: BTreeMap<String, Vec<usize>>,
     found: CompileInputs,
     /// Bytes read from each Cargo root's target directory, bounded per root.

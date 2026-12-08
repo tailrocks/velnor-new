@@ -69,6 +69,11 @@ pub(super) fn begin<'a>(
             .iter()
             .map(|workspace| workspace.root.clone())
             .collect(),
+        workspace_manifests: facts
+            .rust_roots
+            .iter()
+            .map(|root| root.manifest.clone())
+            .collect(),
         members,
         outputs: BuildOutputs::default(),
         found: CompileInputs::new(),

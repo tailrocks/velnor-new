@@ -124,7 +124,9 @@ fn configuration(unit: &UnitFile, path: &Path, target: &Path) -> Option<String> 
         | UnitFile::DepInfo { configuration, .. }
         | UnitFile::BuildOutput { configuration, .. } => Some(configuration.clone()),
         UnitFile::Script { .. } => script_configuration(path, target),
-        UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot => None,
+        UnitFile::Directory { .. }
+        | UnitFile::ForeignTargetRoot
+        | UnitFile::ForeignTargetDepInfo => None,
     }
 }
 

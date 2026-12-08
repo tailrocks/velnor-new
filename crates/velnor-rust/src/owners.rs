@@ -60,6 +60,7 @@ struct Unit<'f> {
 #[derive(Debug)]
 pub struct Owners<'f> {
     units: Vec<Unit<'f>>,
+    workspaces: BTreeMap<RepoPath, Vec<Owner<'f>>>,
     tracked: &'f BTreeSet<RepoPath>,
 }
 
@@ -73,6 +74,24 @@ impl<'f> Owners<'f> {
                 root.members
                     .iter()
                     .map(move |member| (member, member.manifest != root.manifest))
+            })
+            .collect();
+        let workspaces = facts
+            .rust_roots
+            .iter()
+            .map(|root| {
+                let owners = root
+                    .members
+                    .iter()
+                    .map(|member| Owner {
+                        name: &member.name,
+                        manifest: &member.manifest,
+                        directory: member.directory.clone(),
+                        whole: member.manifest != root.manifest,
+                        own: true,
+                    })
+                    .collect();
+                (root.manifest.clone(), owners)
             })
             .collect();
         let mut units: Vec<Unit<'f>> = members
@@ -125,7 +144,16 @@ impl<'f> Owners<'f> {
             }
         }
         units.extend(unowned.into_values());
-        Self { units, tracked }
+        Self {
+            units,
+            workspaces,
+            tracked,
+        }
+    }
+
+    #[must_use]
+    pub fn workspace_members(&self, manifest: &RepoPath) -> &[Owner<'f>] {
+        self.workspaces.get(manifest).map_or(&[], Vec::as_slice)
     }
 
     #[must_use]

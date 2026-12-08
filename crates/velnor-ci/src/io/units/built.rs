@@ -29,7 +29,9 @@ pub(super) fn refuse_without_units(
     let unit = |file: &UnitFile| {
         !matches!(
             file,
-            UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot
+            UnitFile::Directory { .. }
+                | UnitFile::ForeignTargetRoot
+                | UnitFile::ForeignTargetDepInfo
         )
     };
     if built && !found.iter().any(|(file, _)| unit(file)) {
