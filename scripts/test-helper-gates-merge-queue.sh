@@ -88,6 +88,15 @@ expect "pre-targeted 0.1.112 gate added before tools-v0.1.111 passes when 0.1.11
 
 cat > "$work/pretargeted/crates/velnor-gen/src/pre.rs" <<EOF
 pub const BASE: () = ();
+// helper-gate: first in tools-v0.1.112 via $pre_sha
+pub const PRE_GATE: (u32,u32,u32)=(0,1,112);
+EOF
+git_pre commit -q --amend -am "reformat the marked gate after its introducing commit"
+if check_pre; then got=accepted; else got=rejected; fi
+expect "a marked gate reformatted after its introducing commit still passes" accepted "$got"
+
+cat > "$work/pretargeted/crates/velnor-gen/src/pre.rs" <<EOF
+pub const BASE: () = ();
 // helper-gate: first in tools-v0.1.112 via $different_sha
 pub const PRE_GATE: (u32, u32, u32) = (0, 1, 112);
 EOF

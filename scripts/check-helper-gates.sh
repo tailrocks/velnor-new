@@ -113,11 +113,9 @@ verify_correction() {
     if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v expected="$expression" '
       function norm(line, s) {
         s = line
-        gsub(/\(0, ?1, ?[0-9]+\)|0\.1\.[0-9]+/, "V", s)
-        gsub(/pub(\([a-z: ]+\))? /, "", s)
-        gsub(/[ \t]+/, " ", s)
-        sub(/^ /, "", s)
-        sub(/ $/, "", s)
+        gsub(/pub(\([a-z: ]+\))?[ \t]+/, "", s)
+        gsub(/[ \t]+/, "", s)
+        gsub(/\(0,1,[0-9]+\)|0\.1\.[0-9]+/, "V", s)
         return s
       }
       /^\+/ && !/^\+\+\+/ && norm(substr($0, 2)) == expected { found = 1 }
@@ -155,11 +153,9 @@ scan() {
   }
   function norm(line,    s) {
     s = line
-    gsub(/\(0, ?1, ?[0-9]+\)|0\.1\.[0-9]+/, "V", s)
-    gsub(/pub(\([a-z: ]+\))? /, "", s)
-    gsub(/[ \t]+/, " ", s)
-    sub(/^ /, "", s)
-    sub(/ $/, "", s)
+    gsub(/pub(\([a-z: ]+\))?[ \t]+/, "", s)
+    gsub(/[ \t]+/, "", s)
+    gsub(/\(0,1,[0-9]+\)|0\.1\.[0-9]+/, "V", s)
     return s
   }
   function kind(line) {
