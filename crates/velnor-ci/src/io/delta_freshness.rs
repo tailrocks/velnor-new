@@ -84,9 +84,18 @@ pub(super) fn remove_invalidation_receipt(target: &Path) -> Result<(), CiError> 
     let directories: Vec<PathBuf> = units.iter().map(|unit| target.join(unit)).collect();
     for directory in &directories {
         safe_path(directory)?;
+        match fs::symlink_metadata(directory) {
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err(CiError::new("invalid unit in invalidation receipt"));
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(failure(directory, &error));
+            }
+            _ => {}
+        }
     }
     for directory in directories {
-        if !directory.join("fingerprint").exists() {
+        if directory.is_dir() && !directory.join("fingerprint").exists() {
             super::delta_tree::remove_node(&directory)?;
         }
     }

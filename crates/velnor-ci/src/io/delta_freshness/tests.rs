@@ -244,3 +244,27 @@ fn a_receipt_unit_behind_a_symlink_removes_no_listed_unit() {
     assert!(kept);
     assert!(outside_kept);
 }
+
+#[test]
+fn a_receipt_entry_naming_a_file_removes_nothing() {
+    let root = tree(
+        "receipt-file",
+        &[
+            "target/debug/build/app/1111111111111111/out/app.d",
+            "target/debug/build/app/2222222222222222",
+        ],
+    );
+    let target = root.join("target");
+    fs::write(
+        target.join(".velnor-invalidated-units"),
+        "debug/build/app/1111111111111111\ndebug/build/app/2222222222222222\n",
+    )
+    .unwrap_or_else(|e| unreachable!("{e}"));
+    let result = remove_invalidation_receipt(&target);
+    let unit_kept = target.join("debug/build/app/1111111111111111").is_dir();
+    let file_kept = target.join("debug/build/app/2222222222222222").is_file();
+    fs::remove_dir_all(&root).unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(result.is_err());
+    assert!(unit_kept);
+    assert!(file_kept);
+}
