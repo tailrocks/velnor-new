@@ -22,12 +22,7 @@ trap cleanup EXIT
 
 cd "$ROOT" || exit 1
 
-if command -v bun >/dev/null 2>&1; then
-  bun test scripts/check-frozen-evidence.test.ts || exit 1
-  bun run scripts/check-frozen-evidence.ts || exit 1
-else
-  echo "notice: skipping frozen-evidence checks because bun is not on PATH; follow up when velnor-gen supports tools for alint"
-fi
+bash scripts/run-alint-frozen-evidence.sh || exit 1
 python3 -m unittest scripts/test_private_names_guard.py scripts/test_private_names_spellings.py || exit 1
 bash scripts/test-run-private-names-guard.sh || exit 1
 if [ "${GITHUB_EVENT_NAME:-}" = pull_request ]; then
