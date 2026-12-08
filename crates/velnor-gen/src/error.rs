@@ -10,7 +10,7 @@ use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
 use velnor_workflows::WorkflowsError;
 
 use crate::helper_gate::REQUIRED_CHECK_HELPER;
-use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM};
+use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerateError {
@@ -57,6 +57,7 @@ pub enum GenerateError {
         runner: String,
     },
     HelperTooOld(HelperVersion),
+    NextestWeakeningHelperTooOld(HelperVersion),
     ConfigKeyHelperTooOld {
         file: String,
         key: &'static str,
@@ -193,6 +194,16 @@ impl fmt::Display for GenerateError {
                 "velnor-ci {version} is older than this generator supports; pin velnor-ci {}.{}.{} or later with `velnor-gen pin-helper {}.{}.{}`",
                 HELPER_MINIMUM.0, HELPER_MINIMUM.1, HELPER_MINIMUM.2,
                 HELPER_MINIMUM.0, HELPER_MINIMUM.1, HELPER_MINIMUM.2
+            ),
+            Self::NextestWeakeningHelperTooOld(version) => write!(
+                f,
+                "velnor-ci {version} does not report inherited Nextest settings or platform default-filter overrides; pin velnor-ci {}.{}.{} or later with `velnor-gen pin-helper {}.{}.{}`",
+                NEXTEST_WEAKENINGS_HELPER.0,
+                NEXTEST_WEAKENINGS_HELPER.1,
+                NEXTEST_WEAKENINGS_HELPER.2,
+                NEXTEST_WEAKENINGS_HELPER.0,
+                NEXTEST_WEAKENINGS_HELPER.1,
+                NEXTEST_WEAKENINGS_HELPER.2
             ),
             Self::ConfigKeyHelperTooOld { file, key, value, first: (major, minor, patch), pinned } => write!(
                 f,

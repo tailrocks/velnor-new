@@ -123,3 +123,58 @@ fn an_override_that_passes_a_slow_timeout_and_a_table_form_profile_retry_are_nam
     );
     Ok(())
 }
+
+#[test]
+fn an_inherited_weakening_is_named_without_flagging_a_safe_inherited_setting() -> TestResult {
+    let named = named(
+        &[(
+            NEXTEST,
+            "[profile.default]\nslow-timeout = \"60s\"\n\n[profile.base]\ninherits = \"default\"\nretries = 2\n\n[profile.ci]\ninherits = \"base\"\n",
+        )],
+        false,
+    )?;
+    assert_eq!(
+        named,
+        [
+            ".config/nextest.toml: profile.base retries = 2: retries every test in the profile, so a flaky failure passes"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn inherited_override_precedence_keeps_only_the_uncovered_setting() -> TestResult {
+    let named = named(
+        &[(
+            NEXTEST,
+            "[profile.base]\ninherits = \"default\"\n\n[[profile.base.overrides]]\nfilter = \"test(x)\"\nretries = 3\nslow-timeout = { period = \"1s\", on-timeout = \"pass\" }\n\n[profile.ci]\ninherits = \"base\"\n\n[[profile.ci.overrides]]\nretries = 0\n",
+        )],
+        false,
+    )?;
+    assert_eq!(
+        named,
+        [
+            ".config/nextest.toml: profile.base.overrides filter = \"test(x)\" slow-timeout = { on-timeout = \"pass\", period = \"1s\" }: counts a test matching \"test(x)\" that times out as passed"
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn platform_override_default_filters_are_named() -> TestResult {
+    let named = named(
+        &[(
+            NEXTEST,
+            "[[profile.default.overrides]]\nplatform = \"cfg(windows)\"\ndefault-filter = \"not test(win_only)\"\n\n[[profile.ci.overrides]]\nplatform = { host = \"cfg(unix)\", target = \"cfg(unix)\" }\ndefault-filter = \"not test(slow)\"\n\n[[profile.other.overrides]]\nplatform = \"cfg(windows)\"\ndefault-filter = \"none()\"\n\n[[profile.default.overrides]]\nplatform = \"cfg(windows)\"\npriority = 5\n",
+        )],
+        false,
+    )?;
+    assert_eq!(
+        named,
+        [
+            ".config/nextest.toml: profile.ci.overrides default-filter = \"not test(slow)\" platform = { host = \"cfg(unix)\", target = \"cfg(unix)\" }: limits the default nextest run to the tests matching \"not test(slow)\" on the matching platform; the generated test step applies it, so only a test group or lane that selects a test runs it",
+            ".config/nextest.toml: profile.default.overrides default-filter = \"not test(win_only)\" platform = \"cfg(windows)\": limits the default nextest run to the tests matching \"not test(win_only)\" on the matching platform; the generated test step applies it, so only a test group or lane that selects a test runs it",
+        ]
+    );
+    Ok(())
+}

@@ -29,6 +29,45 @@ fn refusal(config: &str, version: &str) -> Result<String, Box<dyn Error>> {
     })
 }
 
+fn nextest_refusal(config: &str, version: &str) -> Result<String, Box<dyn Error>> {
+    let mut repo = view(&["Cargo.toml"], None)?;
+    pin_helper(&mut repo, version)?;
+    let path = path(".config/nextest.toml")?;
+    repo.tracked_paths.insert(path.clone());
+    repo.files.insert(path, config.as_bytes().to_vec());
+    Ok(match workflow(&repo) {
+        Ok(_) => String::new(),
+        Err(error) => format!("{error:?}"),
+    })
+}
+
+#[test]
+fn inherited_nextest_weakenings_require_the_first_helper_that_reports_them()
+-> Result<(), Box<dyn Error>> {
+    let config = "[profile.base]\nretries = 2\n\n[profile.ci]\ninherits = \"base\"\n";
+    let refused = nextest_refusal(config, "0.1.125")?;
+    assert!(
+        refused.contains("NextestWeakeningHelperTooOld"),
+        "{refused}"
+    );
+    assert!(nextest_refusal(config, "0.1.126")?.is_empty());
+    assert!(nextest_refusal("[profile.ci]\nretries = 2\n", "0.1.125")?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn platform_default_filter_overrides_need_the_new_helper_floor()
+-> Result<(), Box<dyn Error>> {
+    let config = "[[profile.default.overrides]]\nplatform = \"cfg(windows)\"\ndefault-filter = \"not test(slow)\"\n";
+    let refused = nextest_refusal(config, "0.1.125")?;
+    assert!(
+        refused.contains("NextestWeakeningHelperTooOld"),
+        "{refused}"
+    );
+    assert!(nextest_refusal(config, "0.1.126")?.is_empty());
+    Ok(())
+}
+
 #[test]
 fn post_merge_docs_are_refused_before_the_helper_defers_them() -> Result<(), Box<dyn Error>> {
     let refused = refusal(DOCS, "0.1.96")?;
