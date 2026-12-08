@@ -22,6 +22,20 @@ pub(super) fn roots(
     let mut roots = BTreeSet::new();
     for entry in declared {
         let path = target.join(entry.as_str());
+        let exists = match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => true,
+            Ok(_) => return Err(invalid_directory(entry)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => {
+                return Err(CiError::new(format!(
+                    "cannot inspect declared nested target directory {}: {error}",
+                    path.display()
+                )));
+            }
+        };
+        if exists && !has_rustc_info(&path)? {
+            return Err(not_target_root(entry, &path));
+        }
         if profiles.iter().any(|profile| {
             path.starts_with(profile)
                 || (profile.starts_with(&path)
@@ -35,18 +49,8 @@ pub(super) fn roots(
                 .to_string(),
             ));
         }
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.is_dir() => {
-                roots.insert(path);
-            }
-            Ok(_) => return Err(invalid_directory(entry)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(CiError::new(format!(
-                    "cannot inspect declared nested target directory {}: {error}",
-                    path.display()
-                )));
-            }
+        if exists {
+            roots.insert(path);
         }
     }
     let mut declared: Vec<PathBuf> = roots.into_iter().collect();
@@ -58,6 +62,26 @@ pub(super) fn roots(
         }
     }
     Ok(roots)
+}
+
+fn has_rustc_info(path: &Path) -> Result<bool, CiError> {
+    match fs::symlink_metadata(path.join(".rustc_info.json")) {
+        Ok(metadata) => Ok(metadata.is_file()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(CiError::new(format!(
+            "cannot inspect Cargo target root marker in {}: {error}",
+            path.display()
+        ))),
+    }
+}
+
+fn not_target_root(entry: &RepoPath, path: &Path) -> CiError {
+    let reason = Reason::InvalidNestedTargetDir {
+        value: entry.to_string(),
+        fault: NestedTargetDirFault::NotTargetRoot,
+    }
+    .to_string();
+    CiError::new(format!("{reason}: {}", path.display()))
 }
 
 fn target_triple_profile(target: &Path, profile: &Path, target_triples: &[String]) -> bool {

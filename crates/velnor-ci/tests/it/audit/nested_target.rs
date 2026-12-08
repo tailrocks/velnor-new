@@ -14,6 +14,10 @@ fn markers(repo: &crate::io::Repo, directory: &str) {
     unit(repo, &format!("{directory}/.rustc_info.json"), "{}");
 }
 
+fn triple_markers(repo: &crate::io::Repo, directory: &str) {
+    unit(repo, &format!("{directory}/CACHEDIR.TAG"), "");
+}
+
 fn declaration(repo: &crate::io::Repo, value: &str) {
     repo.write(
         ".velnor/rust-ci.toml",
@@ -89,14 +93,14 @@ fn a_declared_target_triple_cannot_hide_cross_target_output() {
         "[toolchain]\ntargets = [\"x86_64-unknown-linux-gnu\"]\n",
     );
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, "rust/target/x86_64-unknown-linux-gnu");
+    triple_markers(&repo, "rust/target/x86_64-unknown-linux-gnu");
     unit(&repo, &output, "out.d: source.rs\n");
     declaration(&repo, "\"x86_64-unknown-linux-gnu\"");
 
     let rejected = audit(&repo, &["--write"]);
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 }
@@ -127,7 +131,7 @@ fn a_declared_command_line_target_cannot_hide_cross_target_output() {
         &invocation.lines().map(str::trim).collect::<String>(),
     );
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(&repo, &output, "out.d: source.rs\n");
     declaration(&repo, &format!("\"{triple}\""));
 
@@ -139,7 +143,7 @@ fn a_declared_command_line_target_cannot_hide_cross_target_output() {
         .unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 
@@ -310,7 +314,7 @@ fn invalid_nested_target_declarations_are_rejected() {
     let output = audit(&repo, &["--write"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
-        String::from_utf8_lossy(&output.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&output.stderr).contains("not a Cargo target root"),
         "{output:?}"
     );
 

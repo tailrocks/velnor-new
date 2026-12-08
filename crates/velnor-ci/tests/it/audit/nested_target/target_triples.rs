@@ -30,7 +30,7 @@ fn assert_target_profile_rejected(repo: &crate::io::Repo) {
         .unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 }
@@ -55,7 +55,7 @@ fn an_unselected_builtin_target_cannot_be_hidden_as_a_nested_target() {
     let target = format!("rust/target/{triple}/debug");
     let repo = workspace_below_the_root();
     own_units(&repo, "rust/target/debug", &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(
         &repo,
         &format!("{target}/deps/cross000-f00000000000000d.d"),
@@ -92,7 +92,7 @@ fn a_declared_equals_form_command_line_target_cannot_hide_cross_target_output() 
         &invocation.lines().map(str::trim).collect::<String>(),
     );
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(&repo, &output, "out.d: source.rs\n");
     declaration(&repo, &format!("\"{triple}\""));
 
@@ -104,7 +104,7 @@ fn a_declared_equals_form_command_line_target_cannot_hide_cross_target_output() 
         .unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 
@@ -148,7 +148,7 @@ fn a_declared_recorded_build_target_cannot_hide_cross_target_output() {
         &invocation.lines().map(str::trim).collect::<String>(),
     );
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(&repo, &output, "out.d: source.rs\n");
     declaration(&repo, &format!("\"{triple}\""));
 
@@ -160,7 +160,7 @@ fn a_declared_recorded_build_target_cannot_hide_cross_target_output() {
         .unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 
@@ -213,7 +213,7 @@ fn a_declared_host_tuple_cannot_hide_host_target_output() {
         &invocation.lines().map(str::trim).collect::<String>(),
     );
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(
         &repo,
         &format!("{target}/deps/host000-f00000000000000d.d"),
@@ -229,7 +229,7 @@ fn a_declared_host_tuple_cannot_hide_host_target_output() {
         .unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 }
@@ -256,7 +256,7 @@ fn a_cargo_config_host_tuple_cannot_hide_host_target_output() {
     let invocation = r#"{"argv":["cargo","build"],"root":".","configuration":"","started_at":0,"seconds":0.0,"log_start":0,"log_end":0,"compilations":[],"downloads":[],"execution":{}}"#;
     repo.write("velnor-invocations.jsonl", invocation);
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(
         &repo,
         &format!("{target}/deps/host000-f00000000000000d.d"),
@@ -272,7 +272,7 @@ fn a_cargo_config_host_tuple_cannot_hide_host_target_output() {
         .unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 }
@@ -283,7 +283,7 @@ fn a_declared_live_build_target_cannot_hide_cross_target_output_without_invocati
     let target = format!("rust/target/{triple}/debug");
     let repo = workspace_below_the_root();
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(
         &repo,
         &format!("{target}/deps/cross000-f00000000000000d.d"),
@@ -300,7 +300,7 @@ fn a_declared_live_build_target_cannot_hide_cross_target_output_without_invocati
         .unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(rejected.status.code(), Some(1), "{rejected:?}");
     assert!(
-        String::from_utf8_lossy(&rejected.stderr).contains("Cargo profile directory"),
+        String::from_utf8_lossy(&rejected.stderr).contains("not a Cargo target root"),
         "{rejected:?}"
     );
 }
@@ -312,7 +312,7 @@ fn a_cargo_config_target_array_resolves_host_tuple_before_accepting_nested_outpu
     let repo = workspace_below_the_root();
     repo.write(".cargo/config.toml", "[build]\ntarget = [\"host-tuple\"]\n");
     own_units(&repo, DEBUG, &[]);
-    markers(&repo, &format!("rust/target/{triple}"));
+    triple_markers(&repo, &format!("rust/target/{triple}"));
     unit(
         &repo,
         &format!("{target}/deps/host000-f00000000000000d.d"),
