@@ -126,8 +126,7 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                 .is_some_and(retries_tests)
         });
         let flaky_policy_source = chain.iter().copied().find(|profile| {
-            section(parsed, profile)
-                .is_some_and(|(_, value)| value.get("flaky-result").is_some())
+            section(parsed, profile).is_some_and(|(_, value)| value.get("flaky-result").is_some())
         });
         let mut context = RetryContext {
             selected: name.to_owned(),
