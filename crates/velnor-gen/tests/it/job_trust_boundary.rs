@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::facts::TestResult;
 use crate::golden::{sample_dirs, samples};
+use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
 const SECRET_MARKERS: &[&str] = &[
@@ -91,8 +92,9 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         let mut refused: Vec<(String, Value)> = Vec::new();
         for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
             let moved = in_another_directory(step, job, &parsed);
-            let runs_code =
-                runs_repository_code(step) || runs_unrefused_release_plz(step, &refused, moved);
+            let runs_code = runs_repository_code(step)
+                || runs_unrefused_release_plz(step, &refused, moved)
+                || fetch_with_the_signing_key(job, step);
             if (executed || runs_code)
                 && let Some(why) = needs_a_clean_job(step, &inherited)
             {

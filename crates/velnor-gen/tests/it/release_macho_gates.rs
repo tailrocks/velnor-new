@@ -11,7 +11,7 @@ use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RELEASE_WORKFLOW_PATH, Re
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::pipeline::view;
-use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::release_yml_binaries::runs;
 use crate::yaml_tree::{Node, parse};
@@ -160,14 +160,15 @@ const NATIVE_RAW: &str =
 
 fn native_raw(private: bool, digest: bool) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = release_view(&[APP], Some(NATIVE_RAW))?;
-    let lock = LOCK.replace("0.1.81", &at());
+    let helper = if private { "0.1.126".to_owned() } else { at() };
+    let lock = LOCK.replace("0.1.81", &helper);
     let lock = if digest {
         lock
     } else {
         lock.replacen(MACOS_ARM64_DIGEST, "", 1)
     };
     repo.files.insert(LOCK_PATH, lock.into_bytes());
-    let section = if private { SECTION } else { "" };
+    let section = if private { HANDOFF_SECTION } else { "" };
     repo.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),

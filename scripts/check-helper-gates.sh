@@ -26,7 +26,7 @@ vmax() {
   printf '%s\n' "$@" | { grep -v '^$' || true; } | sort -V | tail -n1
 }
 
-gate_dirs="crates/velnor-gen crates/velnor-render crates/velnor-rust"
+gate_dirs="crates/velnor-gen crates/velnor-model crates/velnor-render crates/velnor-rust"
 if [ -z "$head_version" ]; then
   [ -n "$base" ] || { echo "usage: $0 <base-ref> | --diff FILE --current 0.1.N [--base-version V] [--tag-version V] [--tree FILE]" >&2; exit 2; }
   head_version=$(git show "HEAD:crates/velnor-ci/Cargo.toml" | manifest_version)
@@ -152,7 +152,7 @@ scan() {
     sub(/helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+/, "", s)
     return s
   }
-  /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|render|rust)\/src\//); prevnew = ""; prevadded = 0; blk++; last = ""; next }
+  /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|model|render|rust)\/src\//); prevnew = ""; prevadded = 0; blk++; last = ""; next }
   /^@@/ { prevnew = ""; prevadded = 0; blk++; last = ""; next }
   /^\+\+\+ |^--- / { next }
   /^-/ {
@@ -161,7 +161,7 @@ scan() {
     if (counted) {
       rtext = substr($0, 2)
       nr = versions(rtext, rv)
-      if (nr > 0 && tolower(rtext) ~ /helper|gate|minimum|at_least|pin/) {
+      if (nr > 0 && (tolower(rtext) ~ /helper|gate|minimum|at_least|pin|_since/ || rtext ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/)) {
         ri = ++rmN[blk]
         fk = file SUBSEP rtext
         frN[fk] = frN[fk] + 1
@@ -199,7 +199,7 @@ scan() {
     markC_now = has ? mk["commit"] : ""
     delete mk
     if (has && versions(stripped, probe) == 0) next
-    if (tolower(stripped) !~ /helper|gate|minimum|at_least|pin/) next
+    if (tolower(stripped) !~ /helper|gate|minimum|at_least|pin|_since/ && stripped !~ /(^|[[:space:]])MIN_[A-Z0-9_]+/) next
     added[++count] = file SUBSEP stripped
     blkOf[count] = blk
     kindOf[count] = kind(stripped)

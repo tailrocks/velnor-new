@@ -202,6 +202,18 @@ fn release_yml_build_packs_the_named_bin_and_uploads_exactly_that_file() -> Test
 fn release_yml_builds_a_root_package_from_its_own_manifest_and_target_directory() -> TestResult {
     let (_, tree) = two_binaries()?;
     let build = job(&tree, "build-tools-linux-x64")?;
+    let target = steps(build)
+        .iter()
+        .find(|step| {
+            step.get("run")
+                .and_then(Node::text)
+                .is_some_and(|run| run.contains("-- rustup target add "))
+        })
+        .ok_or("no target installation step")?;
+    assert_eq!(
+        target.at(&["env", "RUSTUP_TOOLCHAIN"]).and_then(Node::text),
+        Some("stable")
+    );
     assert_eq!(
         runs(build),
         [

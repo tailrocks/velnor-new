@@ -78,6 +78,7 @@ pub enum Rule {
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
+    ReleaseAppKeyHelperTooOld(String),
     WorkflowTooLarge(usize),
     SourceRootsEnvCollision(String),
     CacheKeyTooLong(usize),
@@ -90,6 +91,8 @@ pub enum Rule {
     ReusableStepNameShared(String),
     JobNameShared(String),
     BuildOnlyTwinUnparsable(String),
+    PrivateSourcesCycle(Vec<String>),
+    NeedsCycle(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +109,12 @@ impl fmt::Display for RuleViolation {
         }
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
         match &self.rule {
+            Rule::PrivateSourcesCycle(jobs) => write!(
+                f,
+                "the private-sources job would wait on recipient jobs in its dependency chain: {}",
+                jobs.join(" -> ")
+            ),
+            Rule::NeedsCycle(job) => write!(f, "the needs graph contains a cycle involving {job}"),
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(
@@ -146,7 +155,8 @@ impl fmt::Display for RuleViolation {
                 "a job that holds the release App token runs a command that cannot be read, which may run mise with the repository config",
             ),
             Rule::CombinedCacheNotLastStep => f.write_str(crate::combined_cache::MESSAGE),
-            Rule::WorkflowTooLarge(_)
+            Rule::ReleaseAppKeyHelperTooOld(_)
+            | Rule::WorkflowTooLarge(_)
             | Rule::SourceRootsEnvCollision(_)
             | Rule::OutputNameCollision(_)
             | Rule::DistFileCollision(_) => Ok(()),

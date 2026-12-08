@@ -3,9 +3,9 @@
 
 use velnor_model::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
-    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_SOURCES_HELPER, Platform,
-    PushAfterMergeGroup, RELEASE_CONFIG_PATH, RepoFacts, RepoView, RunnerLabel, TestLane,
-    WORKFLOWS_CONFIG_PATH,
+    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
+    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64,
+    RepoFacts, RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
@@ -13,7 +13,7 @@ use velnor_rust::{
     complete_profile,
 };
 
-use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM};
+use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM, PrivateSourcesRefusal};
 
 const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 103);
 // helper-gate: first in tools-v0.1.97 via af11477df1
@@ -97,8 +97,44 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
             release.version().clone(),
         ));
     }
+    check_private_handoff(facts, release)?;
     require_generator_digests(facts, release)?;
     Ok(release)
+}
+
+fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(), GenerateError> {
+    let Some(sources) = facts.config.private_sources.as_ref() else {
+        return Ok(());
+    };
+    if sources.handoff().is_some() && !release.version().at_least(PRIVATE_HANDOFF_HELPER) {
+        return Err(GenerateError::PrivateHandoffHelperTooOld(
+            release.version().clone(),
+        ));
+    }
+    if sources.handoff().is_some() && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64) {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "rust-ci.toml",
+            },
+        ));
+    }
+    if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {
+        return Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::CratesMirror,
+        ));
+    }
+    match sources.handoff() {
+        None if release.version().at_least(PRIVATE_HANDOFF_HELPER) => {
+            Err(GenerateError::PrivateSources(
+                PrivateSourcesRefusal::HandoffKeys(release.version().clone()),
+            ))
+        }
+        Some(_) if !facts.config.trusted_runners.is_empty() => Err(GenerateError::PrivateSources(
+            PrivateSourcesRefusal::TrustedRunner,
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn require_generator_digests(

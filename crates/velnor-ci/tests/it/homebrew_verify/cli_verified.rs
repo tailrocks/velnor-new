@@ -64,6 +64,9 @@ fn cli_a_verified_formula_is_staged_reported_and_recorded_in_the_lower_case_tap(
     let metadata = fs::symlink_metadata(&staged).unwrap_or_else(|e| unreachable!("{e}"));
     assert!(metadata.is_file());
     assert_eq!(metadata.permissions().mode() & 0o777, 0o644);
+    let record_info = fs::symlink_metadata(&record).unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(record_info.is_file());
+    assert_eq!(record_info.permissions().mode() & 0o777, 0o644);
     assert_eq!(harness.attestations(), 4);
     let rows: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&record).unwrap_or_default())

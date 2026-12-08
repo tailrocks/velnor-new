@@ -18,6 +18,7 @@ use velnor_rust::{
 
 use crate::GenerateError;
 
+// helper-gate: first in tools-v0.1.125 via 8cf64f9126
 pub const MACHO_HELPER: (u64, u64, u64) = (0, 1, 125);
 pub(crate) fn release_runners(helper: &HelperRelease) -> ReleaseRunners {
     velnor_rust::release_runners_for(helper)
