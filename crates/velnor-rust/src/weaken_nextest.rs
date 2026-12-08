@@ -124,7 +124,7 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
             profile.contexts.push(context.clone());
             let overrides: Vec<_> = entries(profile.section, "overrides").enumerate().collect();
             for (index, entry) in overrides {
-                for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
+                for key in SCALARS.iter().filter(|key| entry.get(*key).is_some()) {
                     let filter = entry
                         .get("filter")
                         .cloned()
@@ -140,7 +140,7 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                         profile.overrides.push((index, key));
                     }
                 }
-                for key in SCALARS.iter().filter(|key| entry.get(**key).is_some()) {
+                for key in SCALARS.iter().filter(|key| entry.get(*key).is_some()) {
                     let safe = match *key {
                         "retries" => entry.get(*key).is_some_and(|value| !retries_tests(value)),
                         "slow-timeout" => entry
@@ -265,7 +265,7 @@ pub(crate) fn nextest(parsed: &Table, make: &Make<'_>) -> Vec<Weakening> {
         }
     }
     for reach in &reached {
-        let (profile, section) = (reach.name, reach.section);
+        let profile = reach.name;
         let sets = |key: &str| reach.sets(key);
         if let Some(filter) = sets("default-filter") {
             found.push(make(
