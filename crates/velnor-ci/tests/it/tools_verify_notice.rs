@@ -46,6 +46,7 @@ fn delete_entry(key: &str) -> String {
 fn a_poisoned_restore_names_its_cache_entry_and_the_command_that_deletes_it_by_id() {
     let job = job("tools-verify-named-key");
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let stdout = check_stdout(
         &job,
@@ -62,9 +63,30 @@ fn a_poisoned_restore_names_its_cache_entry_and_the_command_that_deletes_it_by_i
 }
 
 #[test]
+fn a_poisoned_restore_without_a_restore_record_refuses_to_name_a_cache_entry() {
+    let job = job("tools-verify-missing-restore-record");
+    let anchor = recorded(&job);
+    fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
+    let stdout = check_stdout(
+        &job,
+        &anchor,
+        &[("VELNOR_TOOLS_CACHE_KEY", "velnor-tools-abc123")],
+    );
+    assert!(
+        stdout.contains(
+            "restore-time record velnor-tools-restore-began is missing or untrustworthy; deletion is refused"
+        ),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("cache delete-entry"), "{stdout}");
+    assert!(discarded(&job));
+}
+
+#[test]
 fn a_poisoned_restore_never_names_the_anchor_entry() {
     let job = job("tools-verify-named-anchor");
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let stdout = check_stdout(
         &job,
@@ -214,6 +236,7 @@ fn a_private_enterprise_host_is_told_how_to_trust_its_certificate() {
 fn a_restore_on_github_enterprise_names_the_host_and_its_api() {
     let job = job("tools-verify-named-host");
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let stdout = check_stdout(
         &job,
@@ -237,6 +260,7 @@ fn a_restore_on_github_enterprise_names_the_host_and_its_api() {
 fn the_runner_api_url_is_used_as_given() {
     let job = job("tools-verify-named-api");
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let stdout = check_stdout(
         &job,
@@ -257,6 +281,7 @@ fn the_runner_api_url_is_used_as_given() {
 fn a_restore_without_a_server_url_names_github_com_so_gh_host_cannot_redirect_the_delete() {
     let job = job("tools-verify-named-github-com");
     let anchor = recorded(&job);
+    restore_began(&job);
     fs::write(rustc(&job), "evil binary!").unwrap_or_else(|e| unreachable!("{e}"));
     let stdout = check_stdout(
         &job,
