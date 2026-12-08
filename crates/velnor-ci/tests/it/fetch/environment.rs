@@ -1,7 +1,8 @@
 use super::*;
 
 #[test]
-fn without_a_token_the_fetch_is_offline_and_a_miss_says_why() -> TestResult {
+fn without_a_token_the_fetch_is_offline_with_the_guarded_environment_and_a_miss_says_why()
+-> TestResult {
     let fixture = Fixture::new("fetch-offline", 101)?;
     let api = serve(204)?;
     let output = fixture.run(&api, None, None);
@@ -11,7 +12,14 @@ fn without_a_token_the_fetch_is_offline_and_a_miss_says_why() -> TestResult {
         "fetch --locked --manifest-path Cargo.toml --offline"
     );
     assert!(!fixture.log("cargo.env").contains("GIT_CONFIG_KEY_0=url."));
-    assert!(!fixture.log("cargo.env").contains("GIT_ALLOW_PROTOCOL"));
+    let environment = fixture.log("cargo.env");
+    for wanted in [
+        "GIT_ALLOW_PROTOCOL=https",
+        "RUSTC=rustc",
+        "RUSTC_WRAPPER=\n",
+    ] {
+        assert!(environment.contains(wanted), "{wanted}\n{environment}");
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("fork"), "{stderr}");
     assert!(api.requests.lock().map_err(|e| e.to_string())?.is_empty());

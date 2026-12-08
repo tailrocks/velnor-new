@@ -147,7 +147,11 @@ fn fetch_with(
         .map(super::fetch_home::Scratch::path);
     let mut toolchain = None;
     let mut rustc = None;
-    if let Some(neutral) = neutral {
+    let toolchain_neutral = match access {
+        Access::Anonymous => Some(Path::new("/")),
+        Access::Offline | Access::Token(_) => neutral,
+    };
+    if let Some(neutral) = toolchain_neutral {
         let rustup_home = trusted.home_variable(
             inherited.rustup_home.as_ref(),
             home.join(".rustup"),
@@ -324,14 +328,16 @@ impl Trusted {
                 .iter()
                 .filter_map(|name| Some((OsString::from(name), non_empty_variable(name)?))),
         );
-        if access.guarded() {
+        if access.selects_compiler() {
+            environment.extend(
+                COMPILER_SELECTORS
+                    .iter()
+                    .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+            );
+        }
+        {
             let mut settings: Vec<(String, String)> = Vec::new();
             if let Some(token) = access.token() {
-                environment.extend(
-                    COMPILER_SELECTORS
-                        .iter()
-                        .map(|(name, value)| (OsString::from(name), OsString::from(value))),
-                );
                 let origin = format!("https://{}", server.authority);
                 let rewrite = format!("url.{origin}/.insteadOf");
                 let credential = STANDARD.encode(format!("x-access-token:{token}"));
