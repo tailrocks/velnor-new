@@ -121,7 +121,7 @@ fn reached(parsed: &Table) -> Vec<Reach<'_>> {
                     let platform = entry.get("platform").cloned().unwrap_or(Value::Boolean(false));
                     if !covered.iter().any(
                         |(covered_filter, covered_platform, covered_key)| {
-                            covered_key == **key
+                            *covered_key == *key
                                 && *covered_filter == filter
                                 && *covered_platform == platform
                         },
