@@ -113,14 +113,23 @@ fn fetch_into(api: &RunApi, id: u64, from: &Path, temp: &Path) -> Result<(), CiE
         drop(fs::remove_file(from.join(name)));
     }
     let scratch = temp.join(super::unique(".velnor-copy"));
-    let mut archive = api.download(id, &scratch, COPY_LIMIT)?;
-    check_archive_directory(&mut archive)?;
     let budget = Cell::new(MAX_INDEX_BYTES);
-    let mut zip = zip::ZipArchive::new(IndexBudget {
-        inner: archive,
+    let exceeded = Cell::new(false);
+    let mut archive = IndexBudget {
+        inner: api.download(id, &scratch, COPY_LIMIT)?,
         left: &budget,
-    })
-    .map_err(|e| CiError::new(format!("the sealed copy is not a zip archive: {e}")))?;
+        exceeded: &exceeded,
+    };
+    check_archive_directory(&mut archive)?;
+    let mut zip = zip::ZipArchive::new(archive).map_err(|e| {
+        if exceeded.get() {
+            CiError::new(format!(
+                "the zip index is larger than {MAX_INDEX_BYTES} bytes"
+            ))
+        } else {
+            CiError::new(format!("the sealed copy is not a zip archive: {e}"))
+        }
+    })?;
     budget.set(u64::MAX);
     if zip.len() > MAX_ARCHIVE_ENTRIES {
         return Err(CiError::new(format!(

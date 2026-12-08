@@ -337,8 +337,9 @@ sealed copies are signed, so a compiling job can trust only what
    minutes, and downloads it. It stops waiting as soon as the jobs API shows
    `private-sources` finished without its copy, which it checks on every 4th
    poll. The download is a zip of two files, untrusted until the signature
-   verifies, so indexing reads at most 256 KiB and a zip with more than two
-   entries is refused before the signature is looked at. `velnor-ci sources
+   verifies, so preflight and archive indexing together read at most 256 KiB
+   from it, and a zip with more than two entries is refused before the
+   signature is looked at. `velnor-ci sources
    open --from <dir>` then verifies the signature against the public key pinned in
    `.velnor/rust-ci.toml` (`[private_sources].signing_public_key`) and the
    job's own id, matrix key, run id and attempt. A bad or missing signature
