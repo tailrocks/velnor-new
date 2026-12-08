@@ -4,6 +4,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 config="${1:-$repo/.alint.yml}"
 alint_bin="${ALINT:-alint}"
+scanner="${NO_DOCTESTS_SCANNER:-$repo/scripts/no-doctests.py}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/no-doctests.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
@@ -20,7 +21,7 @@ fails=0
 check() {
   local name="$1" expect="$2" dir="$work/$1"
   mkdir -p "$dir/crates/fx/src" "$dir/scripts"
-  cp "$repo/scripts/no-doctests.py" "$dir/scripts/"
+  cp "$scanner" "$dir/scripts/no-doctests.py"
   printf '%b' "$3" > "$dir/crates/fx/src/lib.rs"
   if "$alint_bin" check -c "$rule" "$dir" >/dev/null 2>&1; then got=pass; else got=fail; fi
   if [ "$got" != "$expect" ]; then
@@ -203,6 +204,13 @@ check ord2_paren_prose pass '/// prose\n/// 2)     text\nfn f() {}\n'
 check quote_continuation pass '/// > prose\n/// >     assert_eq!(1, 1);\nfn f() {}\n'
 check quote_continuation_wide pass '/// > prose\n/// >       assert_eq!(1, 1);\nfn f() {}\n'
 check quote_continuation_chain pass '/// > prose\n/// >     assert_eq!(1, 1);\n/// > more\nfn f() {}\n'
+check list_heading_interrupt fail '/// - item\n/// # heading\n///     assert!(true);\nfn f() {}\n'
+check raw_html_empty_container fail '/// - <pre>\n/// >\n///     assert!(true);\nfn f() {}\n'
+check setext_same_container pass '/// > prose\n/// ===\n///     assert!(true);\nfn f() {}\n'
+check block_html_indented fail '/**\n * prose\n *\n *     <pre>\n */\nfn f() {}\n'
+check block_single_line_list fail '/** *     assert!(true); */\nfn f() {}\n'
+check task_list_heading fail '/// - [ ] # heading\n///       assert!(true);\nfn f() {}\n'
+check tuple_field_doc_state fail 'pub struct S(#[doc = "<pre>"] (), #[doc = "```\\nassert!(true);\\n```"] ());\n'
 check setext_eq_indent fail '/// prose\n/// ===\n///     assert_eq!(1, 1);\nfn f() {}\n'
 check html_block_fence pass '/// <div>\n/// > ```\n/// > assert_eq!(1, 1);\n/// > ```\n/// </div>\nfn f() {}\n'
 check html_after_prose pass '/// prose\n/// <div>\n/// ```\n/// assert_eq!(1, 1);\n/// ```\nfn f() {}\n'

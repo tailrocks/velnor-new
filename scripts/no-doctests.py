@@ -27,7 +27,7 @@ QUOTE_PREFIX = re.compile(r"(?: {0,3}>[ \t]?)*")
 NON_PROSE = re.compile(r"[ \t]*(?:#{1,6}(?:[ \t]|$)|(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|\[\^[^\]\s]+\]:[ \t]*$)")
 THEMATIC_BREAK = re.compile(r"[ ]{0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
 EQ_UNDERLINE = re.compile(r"[ \t]*=+[ \t]*$")
-LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)[ \t]*")
+LIST_MARK = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)[ \t]*(?:\[[ xX]\][ \t]+)?")
 LIST_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")
 LIST_CODE = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]{5,}\S")
 ORDERED_LEAD = re.compile(r"[ \t]*(?:>[ \t]*)*(\d{1,9})[.)](?=[ \t])")
@@ -172,7 +172,10 @@ def doc_content(body):
 def is_prose(content):
     if THEMATIC_BREAK.match(content):
         return False
-    content = LIST_MARK.sub("", content, count=1)
+    if marker := LIST_MARK.match(content):
+        content = content[marker.end() :]
+        if THEMATIC_BREAK.match(content):
+            return False
     if not content.strip() or NON_PROSE.match(content):
         return False
     return re.match(r"[ \t]*" + FENCE_OPEN, content) is None
@@ -185,15 +188,19 @@ def raw_end(opener):
 
 
 def doc_line(body, state, block=False):
-    rel = doc_content(body)
+    rel = body if block else doc_content(body)
     quote = QUOTE_PREFIX.match(rel)
     depth = quote.group().count(">")
     text = rel[quote.end() :]
     indent = len(text) - len(text.lstrip(" "))
-    if depth < state["depth"] or (state["item"] is not None and text.strip() and indent < state["item"]):
+    container_changed = depth != state["depth"]
+    raw_container_changed = state["raw"] is not None and container_changed
+    if raw_container_changed or depth < state["depth"] or (state["item"] is not None and text.strip() and indent < state["item"]):
         state["html"] = False
         state["raw"] = None
         state["item"] = None
+        if raw_container_changed:
+            state["list"] = None
     if state["html"]:
         state["html"] = bool(text.strip())
         if not state["html"]:
@@ -214,7 +221,19 @@ def doc_line(body, state, block=False):
     ordered_continuation = continued and ordered is not None and int(ordered.group(1)) != 1
     if item and not ordered_continuation:
         state["list"] = (depth, item.end())
-    elif state["list"] is not None and (state["list"][0] != depth or (indent < state["list"][1] and not continued)):
+    elif state["list"] is not None and (
+        state["list"][0] != depth
+        or (
+            indent < state["list"][1]
+            and (
+                not continued
+                or not is_prose(text)
+                or RAW_OPEN.match(opener)
+                or HTML_BLOCK6.match(opener)
+                or ((item is not None or state["prose"] is None) and HTML_BLOCK7.match(opener))
+            )
+        )
+    ):
         state["list"] = None
     item_col = item.end() if item else None
     if item is None and state["list"] is not None and indent >= state["list"][1]:
@@ -244,8 +263,14 @@ def doc_line(body, state, block=False):
     if (indented and not continued) or (LINE_FENCE.match(body) and not (continued and indented)):
         state["prose"] = None
         return True
-    setext = state["prose"] is not None and EQ_UNDERLINE.match(text) is not None
-    state["prose"] = depth if not setext and ((continued and indented) or is_prose(text)) else None
+    setext = state["prose"] == depth and EQ_UNDERLINE.match(text) is not None
+    prose = is_prose(text)
+    if setext:
+        state["prose"] = None
+    elif continued and prose:
+        pass
+    else:
+        state["prose"] = depth if (continued and indented) or prose else None
     return False
 
 
@@ -281,7 +306,11 @@ def doc_findings(src):
             end = block_end(src, i)
             if DOC_OPEN.match(src, i):
                 state = new_doc_state()
-                lines = [doc_text_tabs(BLOCK_MARGIN.sub("", line, count=1)) for line in NEWLINE.split(src[i + 3 : end - 2])]
+                raw_lines = NEWLINE.split(src[i + 3 : end - 2])
+                lines = [
+                    doc_text_tabs(BLOCK_MARGIN.sub("", line, count=1) if len(raw_lines) > 1 and index else line)
+                    for index, line in enumerate(raw_lines)
+                ]
                 if any(doc_line(line, state, block=True) for line in unindent(lines)):
                     yield i
             i = end
@@ -328,6 +357,8 @@ def doc_findings(src):
                 doc_value = doc_value and paren > doc_paren
                 if attr_name == "cfg_attr" and paren == 1:
                     cfg_comma = True
+            elif c == ",":
+                attr_doc = None
             i += 1
         elif m := IDENT.match(src, i):
             if not attr_depth:
