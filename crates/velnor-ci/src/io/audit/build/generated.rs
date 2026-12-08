@@ -9,7 +9,7 @@ use std::time::SystemTime;
 use super::super::super::units::{Roots, UnitFile, Workspace};
 use super::super::groups::scan_dirs;
 use super::super::inventory::{self, Evidence, State};
-use super::{identity, output};
+use super::outputs::{identity, output};
 use crate::error::CiError;
 use velnor_model::RepoPath;
 

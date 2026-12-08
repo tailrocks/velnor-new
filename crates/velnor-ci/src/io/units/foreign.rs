@@ -68,7 +68,9 @@ fn target_triple_profile(target: &Path, profile: &Path, target_triples: &[String
     let Some(triple) = parts.next().and_then(OsStr::to_str) else {
         return false;
     };
-    target_triples.iter().any(|target| target.as_str() == triple)
+    target_triples
+        .iter()
+        .any(|target| target.as_str() == triple)
         && parts.next().is_some()
         && parts.next().is_none()
 }
@@ -105,7 +107,9 @@ fn configuration(unit: &UnitFile, path: &Path, target: &Path) -> Option<String> 
 fn script_configuration(path: &Path, target: &Path) -> Option<String> {
     let relative = path.strip_prefix(target).ok()?;
     let parts: Vec<&OsStr> = relative.iter().collect();
-    let build = parts.iter().rposition(|part| part.to_str() == Some("build"))?;
+    let build = parts
+        .iter()
+        .rposition(|part| part.to_str() == Some("build"))?;
     if build == 0 {
         return None;
     }

@@ -15,8 +15,8 @@ use crate::error::CiError;
 
 mod build_dir;
 mod built;
-mod foreign;
 mod fill;
+mod foreign;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
@@ -90,7 +90,12 @@ pub(super) fn unit_files_with_nested_targets(
     nested_target_dirs: &[RepoPath],
     target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    unit_files_within_declared(target, directory_limit()?, nested_target_dirs, target_triples)
+    unit_files_within_declared(
+        target,
+        directory_limit()?,
+        nested_target_dirs,
+        target_triples,
+    )
 }
 
 fn directory_limit() -> Result<usize, CiError> {
@@ -123,8 +128,11 @@ fn unit_files_within_declared(
     nested_target_dirs: &[RepoPath],
     target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    let Scanned { found, built, artifacts } =
-        scan(target, limit, None, nested_target_dirs, target_triples)?;
+    let Scanned {
+        found,
+        built,
+        artifacts,
+    } = scan(target, limit, None, nested_target_dirs, target_triples)?;
     built::refuse_without_units(target, built, &found)?;
     built::refuse_orphan(target, &found, &artifacts)?;
     Ok(found)
@@ -209,7 +217,7 @@ fn scan(
         target,
         found,
         artifacts,
-        output_directories,
+        &output_directories,
         nested_target_dirs,
         target_triples,
     )
@@ -219,7 +227,7 @@ fn finish_scan(
     target: &Path,
     mut found: Vec<(UnitFile, PathBuf)>,
     mut artifacts: Vec<PathBuf>,
-    output_directories: BTreeSet<PathBuf>,
+    output_directories: &BTreeSet<PathBuf>,
     nested_target_dirs: &[RepoPath],
     target_triples: &[String],
 ) -> Result<Scanned, CiError> {

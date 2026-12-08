@@ -14,7 +14,7 @@ use super::{Builder, Identities, clock, generated};
 use crate::error::CiError;
 
 pub(super) fn record(
-    builder: &Builder,
+    builder: &Builder<'_>,
     entries: &Evidence,
     complete: bool,
     before: &Identities,
@@ -46,12 +46,7 @@ pub(super) fn record(
     evidence.foreign_nested_targets = inventory::foreign_nested_targets(&scanned);
     let bytes = serde_json::to_vec(&evidence).map_err(|e| CiError::new(e.to_string()))?;
     let digest = sha256_hex(&bytes);
-    for ((directory, started), units) in builder
-        .directories
-        .iter()
-        .zip(started)
-        .zip(scanned)
-    {
+    for ((directory, started), units) in builder.directories.iter().zip(started).zip(scanned) {
         let store = directory.join(inventory::STORE);
         let saved = store.join(format!("{digest}.json"));
         if complete && status.success() {
@@ -69,8 +64,8 @@ pub(super) fn record(
                 continue;
             }
             let receipt = inventory::receipt_path(&file);
-            let newer = current.1 > started.modified
-                || previous.is_some() && current.1 == started.modified;
+            let newer =
+                current.1 > started.modified || previous.is_some() && current.1 == started.modified;
             if complete && status.success() && newer {
                 let record = inventory::receipt(&file, saved.clone(), digest.clone())
                     .map_err(|e| CiError::new(e.to_string()))?;

@@ -22,7 +22,14 @@ pub(in crate::io) fn unchecked_unit_files(
     nested_target_dirs: &[RepoPath],
     target_triples: &[String],
 ) -> Result<Vec<(UnitFile, PathBuf)>, CiError> {
-    Ok(scan(target, directory_limit()?, None, nested_target_dirs, target_triples)?.found)
+    Ok(scan(
+        target,
+        directory_limit()?,
+        None,
+        nested_target_dirs,
+        target_triples,
+    )?
+    .found)
 }
 
 pub(in crate::io) struct Roots {
@@ -147,17 +154,12 @@ fn apart(
     )?;
     let (target_built, build_built) = (in_target.built, in_build.built);
     let mut found = in_build.found;
-    found.extend(
-        in_target
-            .found
-            .into_iter()
-            .filter(|(unit, _)| {
-                matches!(
-                    unit,
-                    UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot
-                )
-            }),
-    );
+    found.extend(in_target.found.into_iter().filter(|(unit, _)| {
+        matches!(
+            unit,
+            UnitFile::Directory { .. } | UnitFile::ForeignTargetRoot
+        )
+    }));
     Ok(Apart {
         found,
         built: target_built || build_built,

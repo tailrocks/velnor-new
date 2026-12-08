@@ -6,10 +6,8 @@ fn a_declared_equals_form_command_line_target_cannot_hide_cross_target_output() 
     let target = format!("rust/target/{triple}/debug");
     let output = format!("{target}/deps/cross000-f00000000000000d.d");
     let repo = workspace_below_the_root();
-    repo.write(
-        "velnor-invocations.jsonl",
-        &format!(
-            r#"{{
+    let invocation = format!(
+        r#"{{
                 "argv": ["cargo", "build", "--target={triple}"],
                 "root": ".",
                 "configuration": "",
@@ -22,14 +20,17 @@ fn a_declared_equals_form_command_line_target_cannot_hide_cross_target_output() 
                 "execution": {{}}
             }}
             "#
-        ),
+    );
+    repo.write(
+        "velnor-invocations.jsonl",
+        &invocation.lines().map(str::trim).collect::<String>(),
     );
     own_units(&repo, DEBUG, &[]);
     markers(&repo, &format!("rust/target/{triple}"));
     unit(&repo, &output, "out.d: source.rs\n");
     declaration(&repo, &format!("\"{triple}\""));
 
-    let rejected = super::velnor_ci()
+    let rejected = super::super::velnor_ci()
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root())
         .args(["inputs", "audit", "--write"])
@@ -42,7 +43,7 @@ fn a_declared_equals_form_command_line_target_cannot_hide_cross_target_output() 
     );
 
     repo.write(".velnor/rust-ci.toml", "nested_target_dirs = []\n");
-    let audited = super::velnor_ci()
+    let audited = super::super::velnor_ci()
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root())
         .args(["inputs", "audit", "--write"])
@@ -61,10 +62,8 @@ fn a_declared_recorded_build_target_cannot_hide_cross_target_output() {
     let target = format!("rust/target/{triple}/debug");
     let output = format!("{target}/deps/cross000-f00000000000000d.d");
     let repo = workspace_below_the_root();
-    repo.write(
-        "velnor-invocations.jsonl",
-        &format!(
-            r#"{{
+    let invocation = format!(
+        r#"{{
                 "argv": ["cargo", "build"],
                 "root": ".",
                 "configuration": "",
@@ -77,14 +76,17 @@ fn a_declared_recorded_build_target_cannot_hide_cross_target_output() {
                 "execution": {{"CARGO_BUILD_TARGET": "{triple}"}}
             }}
             "#
-        ),
+    );
+    repo.write(
+        "velnor-invocations.jsonl",
+        &invocation.lines().map(str::trim).collect::<String>(),
     );
     own_units(&repo, DEBUG, &[]);
     markers(&repo, &format!("rust/target/{triple}"));
     unit(&repo, &output, "out.d: source.rs\n");
     declaration(&repo, &format!("\"{triple}\""));
 
-    let rejected = super::velnor_ci()
+    let rejected = super::super::velnor_ci()
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root())
         .args(["inputs", "audit", "--write"])
@@ -97,7 +99,7 @@ fn a_declared_recorded_build_target_cannot_hide_cross_target_output() {
     );
 
     repo.write(".velnor/rust-ci.toml", "nested_target_dirs = []\n");
-    let audited = super::velnor_ci()
+    let audited = super::super::velnor_ci()
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root())
         .args(["inputs", "audit", "--write"])
@@ -109,4 +111,3 @@ fn a_declared_recorded_build_target_cannot_hide_cross_target_output() {
         "{audited:?}"
     );
 }
-

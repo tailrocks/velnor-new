@@ -39,13 +39,14 @@ pub(super) fn parse(values: Vec<String>) -> Result<Vec<RepoPath>, Reason> {
 
 fn drive_prefix(value: &str) -> bool {
     value.as_bytes().get(1) == Some(&b':')
-        && value.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
 }
 
 fn profile_path(value: &str) -> bool {
     let parts: Vec<&str> = value.split('/').collect();
     matches!(parts.first().copied(), Some("debug" | "release"))
-        || (parts.len() == 2
-            && parts[0].contains('-')
-            && matches!(parts[1], "debug" | "release"))
+        || (parts.len() == 2 && parts[0].contains('-') && matches!(parts[1], "debug" | "release"))
 }

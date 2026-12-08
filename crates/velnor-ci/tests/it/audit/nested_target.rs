@@ -36,7 +36,10 @@ fn a_declared_trybuild_root_with_its_own_debug_directory_is_reported_and_exempt(
     let output = audit(&repo, &["--write"]);
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("foreign nested Cargo target roots"), "{stdout}");
+    assert!(
+        stdout.contains("foreign nested Cargo target roots"),
+        "{stdout}"
+    );
     assert!(stdout.contains(NESTED_TARGET), "{stdout}");
 }
 
@@ -104,10 +107,8 @@ fn a_declared_command_line_target_cannot_hide_cross_target_output() {
     let target = format!("rust/target/{triple}/debug");
     let output = format!("{target}/deps/cross000-f00000000000000d.d");
     let repo = workspace_below_the_root();
-    repo.write(
-        "velnor-invocations.jsonl",
-        &format!(
-            r#"{{
+    let invocation = format!(
+        r#"{{
                 "argv": ["cargo", "build", "--target", "{triple}"],
                 "root": ".",
                 "configuration": "",
@@ -120,7 +121,10 @@ fn a_declared_command_line_target_cannot_hide_cross_target_output() {
                 "execution": {{}}
             }}
             "#
-        ),
+    );
+    repo.write(
+        "velnor-invocations.jsonl",
+        &invocation.lines().map(str::trim).collect::<String>(),
     );
     own_units(&repo, DEBUG, &[]);
     markers(&repo, &format!("rust/target/{triple}"));
@@ -166,8 +170,7 @@ fn an_existing_non_directory_nested_target_is_rejected() {
         fs::create_dir_all(path.parent().unwrap_or_else(|| unreachable!()))
             .unwrap_or_else(|error| unreachable!("{error}"));
         if symlinked {
-            fs::create_dir_all(target.join("real"))
-                .unwrap_or_else(|error| unreachable!("{error}"));
+            fs::create_dir_all(target.join("real")).unwrap_or_else(|error| unreachable!("{error}"));
             std::os::unix::fs::symlink(target.join("real"), &path)
                 .unwrap_or_else(|error| unreachable!("{error}"));
         } else {
@@ -175,7 +178,11 @@ fn an_existing_non_directory_nested_target_is_rejected() {
         }
 
         let output = audit(&repo, &["--write"]);
-        assert_eq!(output.status.code(), Some(1), "symlink={symlinked}: {output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "symlink={symlinked}: {output:?}"
+        );
         assert!(
             String::from_utf8_lossy(&output.stderr)
                 .contains("must be an existing directory and not a symlink"),
@@ -193,16 +200,17 @@ fn a_nested_target_path_with_build_component_uses_its_own_profile() {
     markers(&repo, nested);
     unit(
         &repo,
-        &format!(
-            "{nested}/debug/build/lib-f000000000000007/build_script_build-f000000000000007.d"
-        ),
+        &format!("{nested}/debug/build/lib-f000000000000007/build_script_build-f000000000000007.d"),
         "out.d: source.rs\n",
     );
 
     let output = audit(&repo, &["--write"]);
     assert!(output.status.success(), "{output:?}");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("foreign nested Cargo target roots"), "{stdout}");
+    assert!(
+        stdout.contains("foreign nested Cargo target roots"),
+        "{stdout}"
+    );
     assert!(stdout.contains(nested), "{stdout}");
 }
 
@@ -225,11 +233,7 @@ fn marker_files_in_profiles_deps_and_custom_build_directories_exempt_nothing() {
     for (directory, dep_info) in cases {
         let repo = workspace_below_the_root();
         markers(&repo, directory);
-        unit(
-            &repo,
-            dep_info,
-            "out.d: /foreign/trybuild/src.rs\n",
-        );
+        unit(&repo, dep_info, "out.d: /foreign/trybuild/src.rs\n");
 
         let output = audit(&repo, &["--write"]);
         assert_eq!(output.status.code(), Some(1), "{directory}: {output:?}");
@@ -305,8 +309,7 @@ fn invalid_nested_target_declarations_are_rejected() {
     let output = audit(&repo, &["--write"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("Cargo profile directory"),
+        String::from_utf8_lossy(&output.stderr).contains("Cargo profile directory"),
         "{output:?}"
     );
 

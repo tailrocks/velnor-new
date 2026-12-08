@@ -29,7 +29,7 @@ use super::timing;
 use crate::cli::InputsBuildArgs;
 use crate::error::CiError;
 use invocation::{Invocation, invoked_root, root_directory};
-use outputs::identity;
+use outputs::{identity, output};
 
 const TARGET_VARIABLE: &str = "CARGO_TARGET_DIR";
 const OUT_DIRECTORY_VARIABLE: &str = "MBX_SHARE_OUT_DIR";

@@ -32,9 +32,7 @@ use crate::error::CiError;
 pub(super) const STORE: &str = ".velnor-input-inventories";
 pub(super) type Entries = BTreeMap<PathBuf, BTreeMap<PathBuf, Kind>>;
 
-pub(super) fn foreign_nested_targets(
-    scanned: &[Vec<(UnitFile, PathBuf)>],
-) -> Option<Vec<PathBuf>> {
+pub(super) fn foreign_nested_targets(scanned: &[Vec<(UnitFile, PathBuf)>]) -> Option<Vec<PathBuf>> {
     let paths: BTreeSet<PathBuf> = scanned
         .iter()
         .flatten()

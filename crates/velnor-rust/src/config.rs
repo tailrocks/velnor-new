@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 
 use velnor_model::{
     CiDebugInfo, GitRepository, InputRule, PackageName, PathGlob, ReleaseRunners, RepoPath,
-    RunnerLabel, RustCiConfig, SpeedBudget, TargetName,
+    RunnerLabel, RustCiConfig, SpeedBudget,
 };
 
-use crate::config_events::{docs_run, on_main};
+use crate::config_events::{docs_run, full_run_or, on_main};
 use crate::config_external;
 use crate::config_glob::unsupported_glob;
 use crate::config_keys::KEYS;
@@ -18,10 +18,12 @@ use crate::config_test_lane::workspace_features;
 use crate::error::{DetectError, Reason};
 use crate::shape::parse_shape;
 use crate::toml_file::table;
-use values::{checkout_scope, required_check};
+use values::{checkout_scope, required_check as check_name};
 
-mod values;
+mod harnesses;
 mod nested_target_dirs;
+mod resolved_runners;
+mod values;
 
 pub const CONFIG_PATH: RepoPath = RepoPath::from_static(".velnor/rust-ci.toml");
 
@@ -120,7 +122,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
     let (non_inputs, inputs) = rules(raw.non_inputs, raw.inputs).map_err(invalid)?;
     let shape = parse_shape(raw.shape.as_deref()).map_err(invalid)?;
     let required_check =
-        required_check(raw.required_check, defaults.required_check).map_err(invalid)?;
+        check_name(raw.required_check, defaults.required_check).map_err(invalid)?;
     let skip_draft_pull_requests = raw
         .skip_draft_pull_requests
         .unwrap_or(defaults.skip_draft_pull_requests);
@@ -129,8 +131,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         crate::config_branch::default_branch(raw.default_branch, defaults.default_branch)
             .map_err(invalid)?;
     let on_main = on_main(raw.on_main.as_deref(), defaults.on_main).map_err(invalid)?;
-    let full_run =
-        crate::config_events::full_run_or(raw.full_run, defaults.full_run).map_err(invalid)?;
+    let full_run = full_run_or(raw.full_run, defaults.full_run).map_err(invalid)?;
     let helper = crate::config_helper::path(raw.helper).map_err(invalid)?;
     let test_setup = crate::config_test_setup::parse(raw.test_setup).map_err(invalid)?;
     let private_sources = crate::config_private::optional(raw.private_sources).map_err(invalid)?;
@@ -139,21 +140,20 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
             .map_err(invalid)?;
     let test_groups = crate::config_test_groups::parse(raw.test_groups).map_err(invalid)?;
     let test_lanes = crate::config_test_lane::parse(raw.test_lane).map_err(invalid)?;
-    let runner = runner(raw.runner.clone(), defaults.runner).map_err(invalid)?;
-    let cleanup_runner = crate::config_runner::cleanup(raw.cleanup_runner).map_err(invalid)?;
-    let runners = crate::config_trusted::Declared {
-        runner: &runner,
-        explicit_runner: raw.runner.is_some(),
-        hosted: raw.hosted,
-        fork_runner: raw.fork_runner,
-        trusted_runner: raw.trusted_runner,
-        cleanup_runner: cleanup_runner.as_ref(),
-        crates_mirror: raw.crates_mirror,
-        test_groups: &test_groups,
-        test_lanes: &test_lanes,
+    let (runner, cleanup_runner, runners) = resolved_runners::parse(
+        resolved_runners::RawRunners {
+            runner: raw.runner,
+            cleanup_runner: raw.cleanup_runner,
+            hosted: raw.hosted,
+            fork_runner: raw.fork_runner,
+            trusted_runner: raw.trusted_runner,
+            crates_mirror: raw.crates_mirror,
+        },
+        defaults.runner,
+        &test_groups,
+        &test_lanes,
         runners,
-    }
-    .resolve()
+    )
     .map_err(invalid)?;
     let (mbx_remote, mbx_store, mbx) =
         crate::config_cache::mbx_settings(raw.cache.as_ref(), raw.mbx_shared_store)
@@ -190,7 +190,7 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         release_assets,
         images: crate::config_image::parse(raw.image).map_err(invalid)?,
         mbx_store,
-        nextest_harnesses: harnesses(raw.nextest_harnesses).map_err(invalid)?,
+        nextest_harnesses: harnesses::parse(raw.nextest_harnesses).map_err(invalid)?,
         default_branch,
         skip_draft_pull_requests,
         pr_ci,
@@ -227,23 +227,6 @@ fn timeout(configured: Option<u16>, default: u16) -> Result<u16, Reason> {
             max: *TIMEOUT_RANGE.end(),
         })
     }
-}
-
-fn harnesses(entries: Vec<String>) -> Result<Vec<(PackageName, TargetName)>, Reason> {
-    entries
-        .into_iter()
-        .map(|entry| {
-            let invalid = || Reason::InvalidValue {
-                key: "nextest_harnesses",
-                value: entry.clone(),
-            };
-            let (package, target) = entry.split_once(':').ok_or_else(invalid)?;
-            Ok((
-                PackageName::new(package).map_err(|_| invalid())?,
-                TargetName::new(target).map_err(|_| invalid())?,
-            ))
-        })
-        .collect()
 }
 
 pub(crate) fn runner(
