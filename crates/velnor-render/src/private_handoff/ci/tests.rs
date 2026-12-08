@@ -191,7 +191,7 @@ fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
         "{yaml}"
     );
     assert!(
-        yaml.contains("steps.private_asset_producer_recheck_0.outputs.not_public == 'true'"),
+        yaml.contains("steps.private_asset_producer_recheck_0.outputs.not_public == ''true''"),
         "{yaml}"
     );
 }
