@@ -33,6 +33,46 @@ const DISPATCH_LABELS = ["fresh", "rerun-a", "rerun-b", "rerun-c", "strict-a-ope
 const ID_DISPATCHES: Record<string, string> = { FIRST_RUN: "fresh", FRESH_RUN: "fresh", FRESH_PR: "fresh", RERUN_PR: "rerun-a", RERUN_RUN_C: "rerun-c", STRICT_A_PR: "strict-a-open", STRICT_A_RUN: "strict-a-open", STRICT_B_PR: "strict-b-open", STRICT_B_RUN: "strict-b-open", OWNED_PR: "owned-1", NEG_PR: "owned-neg", DIRECT_RUN: "direct-control" };
 const NEGATIVE_PREDICATES = ["neg_dispatch_succeeded", "neg_pull_request_created", "neg_replaced_verifier_ran", "neg_other_latest_success", "neg_required_checks_success", "neg_no_newer_pending_or_failed", "neg_blocked_no_approval", "neg_author_is_app", "neg_base_is_tap_experiment", "neg_head_is_pushed_commit", "neg_base_not_drifted", "neg_based_on_tip", "neg_admin_merged", "neg_merged_by_owner", "neg_base_matches_premerge_tip_after_merge"];
 
+function dispatchWaitCategories(): Record<string, keyof typeof WAIT_BOUNDS> {
+  const categories: Record<string, keyof typeof WAIT_BOUNDS> = {};
+  for (const label of DISPATCH_LABELS) {
+    categories[`dispatch-run:${label}`] = "queue";
+    categories[`dispatch-log:${label}`] = "log_retrieval";
+  }
+  return categories;
+}
+
+const WAIT_CATEGORY_BY_NAME: Record<string, keyof typeof WAIT_BOUNDS> = {
+  ...dispatchWaitCategories(),
+  "fresh:merge": "queue",
+  "rerun-a:checks": "queue",
+  "rerun-c:merge": "queue",
+  "strict:both-clean": "queue",
+  "strict-a:merged-visible": "reporting",
+  "strict-b:merge": "queue",
+  "owned-1:checks": "queue",
+  "owned-3:checks": "queue",
+  "owned:phase-1": "window",
+  "owned:phase-2": "reporting",
+  "owned:phase-3": "window",
+  "owned:request-disabled-visible": "reporting",
+  "owned:approval-visible": "reporting",
+  "owned:dismissal-visible": "reporting",
+  "neg:checks": "queue",
+  "neg:merged-visible": "reporting",
+  "direct-app:rule-suite-visible": "reporting",
+  "direct-owner:rule-suite-visible": "reporting",
+  "watchdog:poll": "watchdog_recheck",
+  "watchdog:recheck": "watchdog_recheck",
+};
+
+function waitCategoryForName(name: string): keyof typeof WAIT_BOUNDS | undefined {
+  const exact = Object.hasOwn(WAIT_CATEGORY_BY_NAME, name) ? WAIT_CATEGORY_BY_NAME[name] : undefined;
+  if (exact !== undefined) return exact;
+  if (/^cleanup:cancel:[1-9][0-9]*$/.test(name) || /^cleanup:force-cancel:[1-9][0-9]*$/.test(name)) return "cancel_confirm";
+  return undefined;
+}
+
 export const REQUIRED_PREDICATES: Record<string, string[]> = {
   "dispatch.json": ["measurement_complete"],
   "branch-rules.json": ["rule_types_exact", "rule_ids_match", "pull_request_parameters", "no_classic_protection", "lists_readable"],
@@ -88,9 +128,9 @@ function falsePredicates(file: Evidence): string[] {
   return [...predicates, ...assertions];
 }
 
-function waitWithinPlannedBound(value: Json): boolean {
+function waitWithinPlannedBound(value: Json, expectedBound: keyof typeof WAIT_BOUNDS | undefined, expectedName?: string): boolean {
   const wait = obj(value);
-  if (typeof wait.bound !== "string" || !Object.hasOwn(WAIT_BOUNDS, wait.bound)) return false;
+  if (expectedBound === undefined || wait.bound !== expectedBound || (expectedName !== undefined && wait.name !== expectedName)) return false;
   const seconds = WAIT_BOUNDS[wait.bound as keyof typeof WAIT_BOUNDS].seconds;
   return wait.bound_seconds === seconds && typeof wait.waited_seconds === "number" && Number.isFinite(wait.waited_seconds) && wait.waited_seconds >= 0 && wait.waited_seconds <= seconds;
 }
@@ -100,11 +140,18 @@ function unmet(name: string, file: Evidence): boolean {
   const dispatches = arr(observed.dispatches).map(obj);
   return (
     falsePredicates(file).length > 0 ||
-    arr(observed.waits).some((value) => obj(value).outcome !== "satisfied" || !waitWithinPlannedBound(value)) ||
+    arr(observed.waits).some((value) => {
+      const wait = obj(value);
+      return wait.outcome !== "satisfied" || !waitWithinPlannedBound(value, waitCategoryForName(str(wait.name)));
+    }) ||
     arr(observed.expired_dispatch_waits).length > 0 ||
     arr(observed.reasons).length > 0 ||
     (name === "queue-times.json" && arr(observed.unreadable).some((entry) => str(entry).trim() !== "")) ||
-    dispatches.some((entry) => entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || !waitWithinPlannedBound(entry.wait) || obj(entry.log_wait).outcome !== "satisfied" || !waitWithinPlannedBound(entry.log_wait)) ||
+    dispatches.some((entry) => {
+      const runWaitName = `dispatch-run:${str(entry.label)}`;
+      const logWaitName = `dispatch-log:${str(entry.label)}`;
+      return entry.accepted !== true || obj(entry.run).status !== "completed" || obj(entry.wait).outcome !== "satisfied" || !waitWithinPlannedBound(entry.wait, waitCategoryForName(runWaitName), runWaitName) || obj(entry.log_wait).outcome !== "satisfied" || !waitWithinPlannedBound(entry.log_wait, waitCategoryForName(logWaitName), logWaitName);
+    }) ||
     ((name === "cleanup.json" || name === "cleanup-armed.json") && !cleanupOk(observed)) ||
     (name === "lab-after.json" && observed.projections_equal !== true)
   );

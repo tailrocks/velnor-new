@@ -23,7 +23,8 @@ function predicates(names: string[]): Json {
   return Object.fromEntries(names.map((name) => [name, { value: true, rule: name, inputs: [], evaluated_at: "2026-12-08T00:00:00Z" }]));
 }
 
-const satisfied: Json = { name: "wait", outcome: "satisfied", bound: "queue", bound_seconds: 21600, waited_seconds: 12 };
+const satisfied: Json = { name: "dispatch-run:fresh", outcome: "satisfied", bound: "queue", bound_seconds: 21600, waited_seconds: 12 };
+const logSatisfied: Json = { name: "dispatch-log:fresh", outcome: "satisfied", bound: "log_retrieval", bound_seconds: 75, waited_seconds: 12 };
 const lab: Obj = {
   settings: { allow_auto_merge: false, default_branch: "main" },
   actions: { enabled: true },
@@ -53,8 +54,12 @@ function projectionOfLab(): Json {
   return { settings: lab.settings!, actions: lab.actions!, rulesets: lab.rulesets!, ruleset_inventory: lab.ruleset_inventory!, open_pull_requests: lab.open_pull_requests!, experiment_refs: lab.experiment_refs! };
 }
 
-function measured(names: string[]): Obj {
-  return { predicates: predicates(names), waits: [satisfied], expired_dispatch_waits: [] };
+function waitReceipt(name: string, bound: string, boundSeconds: number, waitedSeconds = 12): Json {
+  return { name, outcome: "satisfied", bound, bound_seconds: boundSeconds, waited_seconds: waitedSeconds };
+}
+
+function measured(names: string[], wait: Json): Obj {
+  return { predicates: predicates(names), waits: [wait], expired_dispatch_waits: [] };
 }
 
 const pass = (observed: Obj): Obj => ({ status: "pass", observed });
@@ -88,21 +93,21 @@ function passing(): Fixture {
         const runIds: Record<string, number> = { fresh: 1, "rerun-c": 3, "strict-a-open": 4, "strict-b-open": 5, "direct-control": 6 };
         const pullRequests: Record<string, number> = { fresh: 11, "rerun-a": 12, "rerun-b": 12, "rerun-c": 12, "strict-a-open": 13, "strict-a-merge": 13, "strict-b-open": 14, "strict-b-merge": 14, "owned-1": 15, "owned-2": 15, "owned-3": 15, "owned-neg": 16 };
         const heads: Record<string, string> = { fresh: SHA("1"), "strict-b-merge": SHA("4"), "owned-neg": SHA("5") };
-        return { label, accepted: true, run: { id: runIds[label] ?? index + 20, status: "completed", conclusion: "success" }, record: { pullRequestNumber: pullRequests[label] ?? null, resultingHead: heads[label] ?? SHA("a") }, wait: satisfied, log_wait: satisfied };
+        return { label, accepted: true, run: { id: runIds[label] ?? index + 20, status: "completed", conclusion: "success" }, record: { pullRequestNumber: pullRequests[label] ?? null, resultingHead: heads[label] ?? SHA("a") }, wait: { ...satisfied as Obj, name: `dispatch-run:${label}` }, log_wait: { ...logSatisfied as Obj, name: `dispatch-log:${label}` } };
       }),
       predicates: predicates(["measurement_complete"]),
     }),
-    "fresh.json": pass({ ...measured(REQUIRED_PREDICATES["fresh.json"]!), dispatch: { run_id: 1, record: { pullRequestNumber: 11, resultingHead: SHA("1") } }, commands: [{ tag: "fresh.pr", stdout: JSON.stringify({ number: 11, head: { sha: SHA("1") }, merge_commit_sha: SHA("2") }) }] }),
-    "rerun.json": pass({ ...measured(REQUIRED_PREDICATES["rerun.json"]!), a: { run_id: 2, record: { pullRequestNumber: 12, resultingHead: SHA("a") } }, c: { run_id: 3, record: { pullRequestNumber: 12, resultingHead: SHA("a") } } }),
-    "strict.json": pass({ ...measured(REQUIRED_PREDICATES["strict.json"]!), strict_a_open: { run_id: 4, record: { pullRequestNumber: 13, resultingHead: SHA("a") } }, strict_b_open: { run_id: 5, record: { pullRequestNumber: 14, resultingHead: SHA("a") } }, commands: [{ tag: "strict-a.pr", stdout: JSON.stringify({ number: 13, head: { sha: SHA("a") }, merge_commit_sha: SHA("3") }) }, { tag: "strict-b.pr", stdout: JSON.stringify({ number: 14, head: { sha: SHA("4") }, merge_commit_sha: SHA("b") }) }] }),
-    "owned.json": pass({ ...measured(REQUIRED_PREDICATES["owned.json"]!), commands: [
+    "fresh.json": pass({ ...measured(REQUIRED_PREDICATES["fresh.json"]!, waitReceipt("fresh:merge", "queue", 21600)), dispatch: { run_id: 1, record: { pullRequestNumber: 11, resultingHead: SHA("1") } }, commands: [{ tag: "fresh.pr", stdout: JSON.stringify({ number: 11, head: { sha: SHA("1") }, merge_commit_sha: SHA("2") }) }] }),
+    "rerun.json": pass({ ...measured(REQUIRED_PREDICATES["rerun.json"]!, waitReceipt("rerun-a:checks", "queue", 21600)), a: { run_id: 2, record: { pullRequestNumber: 12, resultingHead: SHA("a") } }, c: { run_id: 3, record: { pullRequestNumber: 12, resultingHead: SHA("a") } } }),
+    "strict.json": pass({ ...measured(REQUIRED_PREDICATES["strict.json"]!, waitReceipt("strict:both-clean", "queue", 21600)), strict_a_open: { run_id: 4, record: { pullRequestNumber: 13, resultingHead: SHA("a") } }, strict_b_open: { run_id: 5, record: { pullRequestNumber: 14, resultingHead: SHA("a") } }, commands: [{ tag: "strict-a.pr", stdout: JSON.stringify({ number: 13, head: { sha: SHA("a") }, merge_commit_sha: SHA("3") }) }, { tag: "strict-b.pr", stdout: JSON.stringify({ number: 14, head: { sha: SHA("4") }, merge_commit_sha: SHA("b") }) }] }),
+    "owned.json": pass({ ...measured(REQUIRED_PREDICATES["owned.json"]!, waitReceipt("owned:phase-1", "window", 1500)), commands: [
       { tag: "dispatch.owned-1.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-2.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-3.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":15,"resultingHead":"${SHA("a")}"}` },
       { tag: "dispatch.owned-neg.log", stdout: `probe\tRun\t2026-12-08T00:00:00.0000000Z RECORD {"pullRequestNumber":16,"resultingHead":"${SHA("5")}"}` },
       { tag: "neg.created", stdout: JSON.stringify({ number: 16, head: { sha: SHA("5") } }) },
     ] }),
-    "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!), app: { run_id: 6 } }),
+    "direct.json": pass({ ...measured(REQUIRED_PREDICATES["direct.json"]!, waitReceipt("direct-app:rule-suite-visible", "reporting", 900)), app: { run_id: 6 } }),
     "cleanup.json": pass(cleanObserved()),
     "lab-after.json": pass({ projection: projectionOfLab(), projection_before: projectionOfLab(), projections_equal: true }),
   };
@@ -365,15 +370,34 @@ describe("missing or contradictory measurement evidence", () => {
 
   test("a satisfied wait that exceeds its planned bound is rejected", () => {
     const fixture = passing();
-    obj(fixture.files["fresh.json"]!.observed).waits = [{ ...satisfied as Obj, waited_seconds: 21601 }];
+    obj(fixture.files["fresh.json"]!.observed).waits = [waitReceipt("fresh:merge", "queue", 21600, 21601)];
     expectRejected(verify(fixture), "fresh.json is pass although");
   });
 
   test("a satisfied wait without a planned bound is rejected", () => {
     const fixture = passing();
-    const wait = { ...satisfied as Obj };
+    const wait = { ...waitReceipt("fresh:merge", "queue", 21600) as Obj };
     delete wait.bound;
     obj(fixture.files["fresh.json"]!.observed).waits = [wait];
+    expectRejected(verify(fixture), "fresh.json is pass although");
+  });
+
+  test("a dispatch log wait cannot claim the queue bound", () => {
+    const fixture = passing();
+    const first = (obj(fixture.files["dispatch.json"]!.observed).dispatches as Json[])[0] as Obj;
+    first.log_wait = waitReceipt("dispatch-log:fresh", "queue", 21600, 20000);
+    expectRejected(verify(fixture), "dispatch.json is pass although");
+  });
+
+  test("an observed wait cannot claim a longer category than its operation", () => {
+    const fixture = passing();
+    obj(fixture.files["owned.json"]!.observed).waits = [waitReceipt("owned:phase-1", "queue", 21600, 2000)];
+    expectRejected(verify(fixture), "owned.json is pass although");
+  });
+
+  test("an observed wait with an unknown name is rejected", () => {
+    const fixture = passing();
+    obj(fixture.files["fresh.json"]!.observed).waits = [waitReceipt("unknown:operation", "queue", 21600)];
     expectRejected(verify(fixture), "fresh.json is pass although");
   });
 
