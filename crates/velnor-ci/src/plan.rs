@@ -249,6 +249,23 @@ pub fn explain(
     steps: &Steps,
     unknown: &BTreeSet<RepoPath>,
     unread: &BTreeMap<RepoPath, Unread>,
+) -> String {
+    explain_with_configured(
+        selections,
+        steps,
+        unknown,
+        unread,
+        &BTreeSet::new(),
+        &BTreeMap::new(),
+    )
+}
+
+#[must_use]
+pub fn explain_with_configured(
+    selections: &BTreeMap<RepoPath, RustSelection>,
+    steps: &Steps,
+    unknown: &BTreeSet<RepoPath>,
+    unread: &BTreeMap<RepoPath, Unread>,
     configured_checks: &BTreeSet<RepoPath>,
     configured_reasons: &BTreeMap<RepoPath, BTreeMap<PackageName, SelectionReason>>,
 ) -> String {

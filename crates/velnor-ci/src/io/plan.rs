@@ -25,7 +25,8 @@ use crate::cli::PlanArgs;
 use crate::error::CiError;
 use crate::event::{Event, check_default_branch, parse_event};
 use crate::plan::{
-    Steps, explain, group_explanation, group_outputs, input_warnings, lint_explanation,
+    Steps, explain_with_configured, group_explanation, group_outputs, input_warnings,
+    lint_explanation,
     lint_outputs, outputs, tests_outputs, warnings, weakened, workspace_group_outputs,
 };
 use crate::summary::{group_summary, lint_summary, summary};
@@ -138,30 +139,60 @@ pub(super) fn run_plan(args: &PlanArgs) -> Result<String, CiError> {
     )?;
     let new = introduced(&facts, &changes);
     let report = if args.explain {
-        let configured_checks = configured_check_files(&facts);
-        explain(
+        explain_report(
+            &facts,
+            &checkout,
+            &changes,
             &selections,
             &steps,
+            &groups,
+            &skipped,
             &unknown,
-            &unread_packages(&facts, &changes),
-            &configured_checks,
-            &configured_check_reasons(&facts, &changes),
-        ) + &group_explanation(&groups)
-            + &lint_explanation(&skipped)
-            + &input_warnings(&unmatched_inputs(
-                &facts,
-                kind,
-                listed.then_some(&changes.paths),
-                &checkout.view.tracked_paths,
-                &checkout.view.symlinks,
-                &changes.base_files,
-                &unplain,
-            ))
-            + &weakened(&facts.weakenings, &new)
+            &unplain,
+            kind,
+            listed,
+            &new,
+        )
     } else {
         outputs
     };
     Ok(report + &warnings(&new))
+}
+
+fn explain_report(
+    facts: &RepoFacts,
+    checkout: &Checkout,
+    changes: &ChangeSet,
+    selections: &BTreeMap<RepoPath, RustSelection>,
+    steps: &Steps,
+    groups: &[velnor_rust::GroupPlan],
+    skipped: &[String],
+    unknown: &BTreeSet<RepoPath>,
+    unplain: &BTreeSet<RepoPath>,
+    kind: EventKind,
+    listed: bool,
+    new: &[velnor_model::Weakening],
+) -> String {
+    let configured_checks = configured_check_files(facts);
+    explain_with_configured(
+        selections,
+        steps,
+        unknown,
+        &unread_packages(facts, changes),
+        &configured_checks,
+        &configured_check_reasons(facts, changes),
+    ) + &group_explanation(groups)
+        + &lint_explanation(skipped)
+        + &input_warnings(&unmatched_inputs(
+            facts,
+            kind,
+            listed.then_some(&changes.paths),
+            &checkout.view.tracked_paths,
+            &checkout.view.symlinks,
+            &changes.base_files,
+            unplain,
+        ))
+        + &weakened(&facts.weakenings, new)
 }
 
 fn configured_check_files(facts: &RepoFacts) -> BTreeSet<RepoPath> {
