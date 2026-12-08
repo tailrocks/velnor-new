@@ -9,8 +9,8 @@ use crate::manifest_diff::only_dependency_versions_differ;
 use crate::roots::CARGO_LOCK;
 pub(crate) use crate::select_paths::relative;
 use velnor_model::{
-    AllTrigger, ChangeSet, CompileInputs, InputOwner, MemberDependency, PackageName, RepoFacts,
-    RepoPath, RustCiConfig, RustRoot, SelectionReason,
+    AllTrigger, ChangeSet, CompileInputs, MemberDependency, PackageName, RepoFacts, RepoPath,
+    RustCiConfig, RustRoot, SelectionReason,
 };
 
 mod api;
@@ -89,7 +89,6 @@ struct Graph<'a> {
     nodes: BTreeMap<&'a RepoPath, Node<'a>>,
     dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
     patch_dependents: BTreeMap<&'a RepoPath, Vec<&'a RepoPath>>,
-    unowned_packages: BTreeSet<&'a RepoPath>,
     unread: BTreeSet<&'a RepoPath>,
 }
 
@@ -104,21 +103,6 @@ struct Walk<'a> {
 }
 
 impl<'a> Graph<'a> {
-    fn seed_owners<'o>(
-        &self,
-        owners: &(impl Iterator<Item = &'o InputOwner> + Clone),
-        reason: &SelectionReason,
-        walk: &mut Walk<'a>,
-    ) {
-        for (manifest, node) in &self.nodes {
-            if (node.root.is_some() || self.unowned_packages.contains(manifest))
-                && owners.clone().any(|owner| owner.is(node.name, manifest))
-            {
-                walk.seed(manifest, reason.clone());
-            }
-        }
-    }
-
     fn new(facts: &'a RepoFacts, changes: &'a ChangeSet) -> Self {
         let roots = &facts.rust_roots;
         let mut graph = Self {
@@ -129,7 +113,6 @@ impl<'a> Graph<'a> {
             nodes: BTreeMap::new(),
             dependents: BTreeMap::new(),
             patch_dependents: BTreeMap::new(),
-            unowned_packages: facts.unowned.keys().collect(),
             unread: BTreeSet::new(),
         };
         for (index, root) in roots.iter().enumerate() {
