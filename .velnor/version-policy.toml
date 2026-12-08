@@ -81,11 +81,13 @@ version = "v6.1.0"
 sha = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
 reviewed = "2026-09-28"
 
+# jdx/mr-boxington-action v1.8.0 (published 2026-12-04) and v1.9.0 (published 2026-12-07) are newer releases.
 [[actions]]
 name = "jdx/mr-boxington-action"
 version = "v1.7.4"
 sha = "b3ef673bd77c5426927fe8836c6185cdae04c2dd"
-reviewed = "2026-10-26"
+reviewed = "2026-12-08"
+eligible_on = "2026-12-18"
 
 [[actions]]
 name = "aws-actions/configure-aws-credentials"
