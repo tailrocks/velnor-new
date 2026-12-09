@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
-use super::archive::{Model, REAL};
+use super::archive::{Model, REAL, SubjectSize};
 use super::harness::{Job, Rig};
 
 const SLSA: &str = "https://slsa.dev/provenance/v1";
@@ -13,6 +13,8 @@ const PREDICATE: &str = "in-toto.io/predicate-type";
 const NOT_JSON: &str = "OCI attestation statement JSON has an incorrect format.";
 const INCORRECT: &str = "OCI attestation statement is incorrect.";
 const OTHER_IMAGE: &str = "OCI attestation statement names another image.";
+const UNBOUND: &str = "OCI SBOM attestation is not bound to the source commit.";
+const NAMES_OTHER: &str = "OCI attestation does not name the runtime manifest.";
 const REVISION: &str = "OCI provenance revision is not the source commit.";
 const LABEL: &str = "label:org.opencontainers.image.revision";
 
@@ -194,4 +196,40 @@ fn refuse(rows: Vec<(&'static str, &'static str, Model)>) {
         assert_eq!(pushed.output, "", "push: {label}");
         assert_eq!(rig.requests(), 0, "{label}");
     }
+}
+
+#[test]
+fn an_sbom_outside_the_manifest_of_a_passing_provenance_is_refused() {
+    let mut model = Model::real();
+    model.sbom_only = true;
+    refuse(vec![("an SBOM in a manifest of its own", UNBOUND, model)]);
+}
+
+#[test]
+fn an_attestation_subject_without_the_whole_runtime_size_is_refused() {
+    let mut rows = Vec::new();
+    for (label, size) in [
+        ("a subject without a size", SubjectSize::Missing),
+        (
+            "a subject size that is a string",
+            SubjectSize::Is(json!("476")),
+        ),
+        (
+            "a subject size that is fractional",
+            SubjectSize::Is(json!(476.5)),
+        ),
+        (
+            "a subject size that is negative",
+            SubjectSize::Is(json!(-476)),
+        ),
+        (
+            "a subject size of another whole number",
+            SubjectSize::Is(json!(1)),
+        ),
+    ] {
+        let mut model = Model::real();
+        model.subject_size = size;
+        rows.push((label, NAMES_OTHER, model));
+    }
+    refuse(rows);
 }

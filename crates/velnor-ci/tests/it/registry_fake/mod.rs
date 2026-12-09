@@ -113,6 +113,7 @@ pub(crate) enum Tamper {
 pub(crate) struct Flaws {
     pub(crate) corrupt_blob: bool,
     pub(crate) redirect: Option<String>,
+    pub(crate) cdn_redirect: Option<String>,
     pub(crate) drop_blob_put: bool,
     pub(crate) challenge: Option<String>,
     pub(crate) fail_write: Option<usize>,

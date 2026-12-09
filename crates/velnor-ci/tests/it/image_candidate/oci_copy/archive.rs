@@ -151,6 +151,13 @@ pub(crate) struct Built {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) enum SubjectSize {
+    Honest,
+    Missing,
+    Is(Value),
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct Model {
     pub(crate) layers: Vec<Vec<u8>>,
     pub(crate) config: Value,
@@ -163,10 +170,18 @@ pub(crate) struct Model {
     pub(crate) reference: Option<String>,
     pub(crate) plain: bool,
     pub(crate) layer_size: Option<u64>,
+    pub(crate) subject_size: SubjectSize,
+    pub(crate) sbom_only: bool,
 }
 
 fn parse(data: &[u8]) -> Value {
     serde_json::from_slice(data).unwrap_or_else(|e| unreachable!("{e}"))
+}
+
+const SPDX: &str = "https://spdx.dev/Document";
+
+fn descriptors_of(manifest: &Value) -> Vec<Value> {
+    manifest["layers"].as_array().cloned().unwrap_or_default()
 }
 
 fn wire(descriptor: &mut Value, data: &[u8]) {
@@ -238,6 +253,8 @@ impl Model {
             reference: None,
             plain,
             layer_size: None,
+            subject_size: SubjectSize::Honest,
+            sbom_only: false,
         }
     }
 
@@ -304,9 +321,28 @@ impl Model {
         wire(&mut attestation["config"], empty);
         attestation["subject"]["digest"] =
             json!(self.subject.clone().unwrap_or_else(|| runtime_id.clone()));
-        attestation["subject"]["size"] = json!(runtime_bytes.len());
+        match &self.subject_size {
+            SubjectSize::Honest => attestation["subject"]["size"] = json!(runtime_bytes.len()),
+            SubjectSize::Missing => {
+                attestation["subject"]
+                    .as_object_mut()
+                    .map(|map| map.remove("size"));
+            }
+            SubjectSize::Is(value) => attestation["subject"]["size"] = value.clone(),
+        }
         let attestation_bytes = json_bytes(&attestation);
         let attestation_id = archive.add_blob(&attestation_bytes);
+        let sbom_only_bytes = self.sbom_only.then(|| {
+            let mut only = attestation.clone();
+            let sbom: Vec<Value> = descriptors_of(&attestation)
+                .into_iter()
+                .filter(|layer| layer["annotations"]["in-toto.io/predicate-type"] == SPDX)
+                .collect();
+            only["layers"] = Value::Array(sbom);
+            let bytes = json_bytes(&only);
+            archive.add_blob(&bytes);
+            bytes
+        });
         let mut root = self.root.clone();
         wire(&mut root["manifests"][0], &runtime_bytes);
         for child in root["manifests"]
@@ -318,6 +354,13 @@ impl Model {
             wire(child, &attestation_bytes);
             child["annotations"]["vnd.docker.reference.digest"] =
                 json!(self.reference.clone().unwrap_or_else(|| runtime_id.clone()));
+        }
+        if let Some(bytes) = &sbom_only_bytes {
+            let mut extra = root["manifests"][1].clone();
+            wire(&mut extra, bytes);
+            root["manifests"]
+                .as_array_mut()
+                .map(|children| children.push(extra));
         }
         let root_bytes = json_bytes(&root);
         archive.add_blob(&root_bytes);

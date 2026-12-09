@@ -199,6 +199,26 @@ fn a_ghcr_blob_that_reads_back_with_other_bytes_stops_the_copy_before_any_manife
 }
 
 #[test]
+fn a_second_redirect_on_a_ghcr_blob_read_is_refused_as_a_blob_redirect() {
+    let twice = Flaws {
+        redirect: Some(
+            "https://pkg-containers.githubusercontent.com/ghcr1/blobs/{digest}?se=1".to_owned(),
+        ),
+        cdn_redirect: Some("https://pkg-containers.githubusercontent.com/elsewhere".to_owned()),
+        ..Flaws::default()
+    };
+    let rig = Rig::with("blob-redirect-twice", twice, Flaws::default());
+    let outcome = rig.push(&Job::new(REAL).attested());
+    assert_eq!(
+        outcome.result,
+        Err("Registry blob redirects are not permitted.".to_owned())
+    );
+    assert_eq!(outcome.output, "");
+    assert!(rig.ghcr.manifests().is_empty(), "no manifest is written");
+    assert!(rig.ghcr.tags().is_empty(), "no tag is written");
+}
+
+#[test]
 fn a_ghcr_blob_read_follows_one_redirect_to_the_download_host_without_credentials() {
     let redirected = Flaws {
         redirect: Some(

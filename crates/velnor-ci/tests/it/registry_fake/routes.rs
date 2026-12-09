@@ -54,6 +54,9 @@ impl Fake {
             if request.authorization.is_some() {
                 return Ok(reply(403, &[], vec![]));
             }
+            if let Some(target) = &self.flaws.cdn_redirect {
+                return Ok(reply(307, &[("location", target.clone())], vec![]));
+            }
             return Ok(self.download(path));
         }
         match (host, request.method.as_str(), path) {
