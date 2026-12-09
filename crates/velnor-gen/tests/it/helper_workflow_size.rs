@@ -51,7 +51,7 @@ fn workflow_size_admission_counts_final_utf8_bytes_at_the_limit() -> TestResult 
         jobs: vec![RenderedJob {
             id: "format".to_owned(),
             name: Some("x".to_owned()),
-            runs_on: "ubuntu-latest".to_owned(),
+            runs_on: "ubuntu-26.04".to_owned(),
             timeout_minutes: 10,
             ..RenderedJob::default()
         }],

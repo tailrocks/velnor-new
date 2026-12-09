@@ -12,6 +12,7 @@ use crate::private_token::parse_queue_ref;
 use crate::verdict::{
     Evidence, JobEvidence, Refusal, Reusable, Reuse, RunEvidence, VerdictMatch, decide,
 };
+use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
 
 const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
@@ -192,8 +193,21 @@ fn passed_run(
         })
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));
-    for run in runs.into_iter().take(RUNS_TRIED) {
+    let mut tried = 0;
+    let mut carried = 0;
+    for run in runs {
+        if tried == RUNS_TRIED {
+            break;
+        }
         let jobs = jobs_of(github, repo, run.id)?;
+        if carried_run(&jobs, required) {
+            carried += 1;
+            if carried > MAX_CARRIED_RUNS {
+                break;
+            }
+            continue;
+        }
+        tried += 1;
         let required_passed = jobs
             .iter()
             .any(|job| job.name == required && job.conclusion.as_deref() == Some("success"));

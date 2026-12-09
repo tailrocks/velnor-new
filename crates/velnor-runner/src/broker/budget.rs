@@ -13,7 +13,7 @@ use rustix::fs::{Mode, openat};
 use rustix::io::Errno;
 use velnor_cache_rules::{Entry, EntryId, Scope, Timestamp, evict};
 
-use super::cache::{DATA, KEY, MARKER, SCOPE, VERSION, last_access, regular};
+use super::cache::{DATA, KEY, MARKER, SCOPE, VERSION, last_access, regular, sequence_of};
 use super::layout::Layout;
 use super::publish::{Target, not_abandoned, sync_fd};
 use super::safe_fs::{directory_flags, names, open_regular, remove_entry};
@@ -58,6 +58,7 @@ fn read_entry(scope: &OwnedFd, scope_name: &OsStr, name: &OsStr) -> Option<(Entr
         size_bytes: u64::try_from(data.st_size).unwrap_or_default(),
         created: seconds(marker.st_mtime),
         last_access: Timestamp(last_access(entry.as_fd())?),
+        sequence: sequence_of(entry.as_fd()),
     };
     let placed = Placed {
         scope: scope_name.to_owned(),

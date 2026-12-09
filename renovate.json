@@ -51,6 +51,11 @@
       "minimumReleaseAge": "14 days"
     },
     {
+      "description": "Cargo releases wait 14 days after publication, the same age as the action pins above, so a release is proposed only once it has had time to be yanked or fixed.",
+      "matchManagers": ["cargo"],
+      "minimumReleaseAge": "14 days"
+    },
+    {
       "description": "Cargo majors need explicit migration review (VER-3.2: incompatible = migration, never silent).",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["major"],
@@ -97,7 +102,7 @@
     {
       "description": "The alint pin is a reviewed policy pin; changes need policy review.",
       "matchManagers": ["mise"],
-      "matchPackageNames": ["asamarts/alint", "github:asamarts/alint"],
+      "matchPackageNames": ["tailrocks/alint", "github:tailrocks/alint"],
       "labels": ["dependencies", "policy-review"]
     }
   ],

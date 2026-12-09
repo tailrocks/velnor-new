@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    BaseScope, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
+    BaseScope, SourcesRegistry, BuildRecord, CacheKey, CacheRoot, Concurrency, Host, Job, JobId, LaneFeatures,
     Permissions, PrRun, PullRequestType, RepoPath, RootSlug, RunnerLabel, SetupOrder, Step,
-    StepKind, ToolsAnchor, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
+    StepKind, ToolsAnchor, ToolsTree, Triggers, WORKFLOW_PATH, When, WorkflowPlan,
 };
 use velnor_render::{RenderedKey, render, render_key, render_key_with_mise};
 
@@ -35,6 +35,7 @@ fn a_mise_bump_changes_the_tools_key() {
     let key = CacheKey::Tools {
         host: Host,
         anchor: ToolsAnchor::Unanchored,
+        tree: ToolsTree::Standard,
     };
     let old = render_key_with_mise(&key, "2026.11.1");
     let new = render_key_with_mise(&key, "2026.12.0");
@@ -47,6 +48,7 @@ fn each_family_renders_its_key_and_ordered_fallbacks() -> TestResult {
     let tools = render_key(&CacheKey::Tools {
         host: Host,
         anchor: ToolsAnchor::Unanchored,
+        tree: ToolsTree::Standard,
     });
     assert_eq!(
         tools,
@@ -59,6 +61,7 @@ fn each_family_renders_its_key_and_ordered_fallbacks() -> TestResult {
         host: Host,
         lane: root("lab/Cargo.toml")?,
         scope: BaseScope::Shared,
+        registry: SourcesRegistry::Primary,
     });
     assert_eq!(
         sources,
@@ -121,11 +124,13 @@ fn a_delta_key_is_never_equal_to_or_a_prefix_of_a_base_key() -> TestResult {
             host: Host,
             lane: root,
             scope: BaseScope::Shared,
+            registry: SourcesRegistry::Primary,
         });
     }
     keys.push(CacheKey::Tools {
         host: Host,
         anchor: ToolsAnchor::Unanchored,
+        tree: ToolsTree::Standard,
     });
     let mut tags = std::collections::BTreeSet::new();
     let mut deltas = Vec::new();
@@ -226,6 +231,7 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
         host: Host,
         lane: root("Cargo.toml")?,
         scope: BaseScope::Shared,
+        registry: SourcesRegistry::Primary,
     };
     let plan = WorkflowPlan {
         name: "Rust CI".to_owned(),
@@ -238,9 +244,10 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
         },
         concurrency: Concurrency::CancelOlderPullRequestRuns,
         permissions: Permissions::default(),
-        fork_runner: RunnerLabel::new("ubuntu-latest")?,
-        hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-latest")?]),
+        fork_runner: RunnerLabel::new("ubuntu-26.04")?,
+        hosted_runners: velnor_model::HostedRunners::new(vec![RunnerLabel::new("ubuntu-26.04")?]),
         trusted_runners: velnor_model::TrustedRunners::default(),
+        routing: velnor_model::Routing::default(),
         jobs: vec![Job {
             id: JobId::new("rust")?,
             name: None,
@@ -248,7 +255,7 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
             needs: Vec::new(),
             when: When::Success,
             pr: PrRun::Always,
-            runs_on: RunnerLabel::new("ubuntu-latest")?,
+            runs_on: RunnerLabel::new("ubuntu-26.04")?,
             permissions: Permissions::default(),
             timeout_minutes: 10,
             gate: None,
@@ -263,6 +270,7 @@ fn a_save_step_renders_the_same_key_without_fallbacks() -> TestResult {
             mbx_stats: velnor_model::MbxStats::Summary,
             selection_name: None,
             machine: None,
+            producer: None,
             steps: vec![Step {
                 kind: StepKind::CacheSave(key.clone()),
                 directory: None,

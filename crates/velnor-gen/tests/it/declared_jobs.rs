@@ -72,7 +72,7 @@ fail_fast = false
 max_parallel = 2
 
 [workflow.job.matrix.axes]
-os = ["ubuntu-latest", "macos-latest"]
+os = ["ubuntu-26.04", "macos-latest"]
 target = ["debug", "release"]
 
 [[workflow.job.step]]
@@ -85,7 +85,7 @@ env = { OS = "${{ matrix.os }}" }
     let strategy = job(&tree, "check")?.get("strategy").ok_or("no strategy")?;
     assert_eq!(
         strategy.at(&["matrix", "os"]).map(Node::texts),
-        Some(vec!["ubuntu-latest", "macos-latest"])
+        Some(vec!["ubuntu-26.04", "macos-latest"])
     );
     assert_eq!(
         strategy.at(&["matrix", "target"]).map(Node::texts),
@@ -142,16 +142,16 @@ fn a_static_matrix_refuses_unknown_keys_and_a_second_source() -> TestResult {
 #[test]
 fn a_hosted_runner_has_no_fork_fence_and_a_self_hosted_one_has() -> TestResult {
     let hosted = rendered(&workflow(
-        "runner = \"ubuntu-24.04\"\nhosted = true",
+        "runner = \"ubuntu-26.04\"\nhosted = true",
         ON_PUSH,
         JOB,
     ))?;
     assert_eq!(
         job(&hosted, "check")?.get("runs-on").and_then(Node::text),
-        Some("ubuntu-24.04")
+        Some("ubuntu-26.04")
     );
     let fenced = rendered(&workflow(
-        "runner = \"velnor-linux\"\nfork_runner = \"ubuntu-24.04\"",
+        "runner = \"velnor-linux\"\nfork_runner = \"ubuntu-26.04\"",
         "[workflow.on.pull_request]\ntypes = [\"opened\"]\n",
         JOB,
     ))?;
@@ -160,7 +160,7 @@ fn a_hosted_runner_has_no_fork_fence_and_a_self_hosted_one_has() -> TestResult {
         .and_then(Node::text)
         .ok_or("no runs-on")?;
     assert!(runs_on.contains("github.event.pull_request.head.repo.full_name == github.repository"));
-    assert!(runs_on.contains("'velnor-linux'") && runs_on.contains("'ubuntu-24.04'"));
+    assert!(runs_on.contains("'velnor-linux'") && runs_on.contains("'ubuntu-26.04'"));
     Ok(())
 }
 

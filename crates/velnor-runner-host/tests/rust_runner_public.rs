@@ -23,10 +23,14 @@ mod machine;
 mod migration;
 #[path = "rust_runner_public/orb_calls.rs"]
 mod orb_calls;
+#[path = "rust_runner_public/orb_trust.rs"]
+mod orb_trust;
 #[path = "rust_runner_public/removal.rs"]
 mod removal;
 #[path = "rust_runner_public/runner_copy.rs"]
 mod runner_copy;
+#[path = "rust_runner_public/state_fifo.rs"]
+mod state_fifo;
 #[path = "rust_runner_public/store.rs"]
 mod store;
 #[path = "rust_runner_public/support.rs"]
@@ -35,6 +39,7 @@ mod support;
 mod user;
 
 use std::error::Error;
+use std::fmt::Write;
 
 use velnor_runner_host::{HostConfig, HostError, LaunchMode, RustRunnerFailure};
 
@@ -270,5 +275,35 @@ fn official_runner_mode_ignores_a_machine_disk_it_never_uses() -> Result<(), Hos
             "{unused}"
         );
     }
+    Ok(())
+}
+
+fn many_connections(count: usize) -> String {
+    let base = host_config(
+        Some("rust-runner"),
+        "linux/arm64",
+        "velnor-mac",
+        &["velnor"],
+    );
+    let tail = &base[base.find("[host]").unwrap_or_default()..];
+    let mut connections = String::new();
+    for index in 0..count {
+        let id = index + 1;
+        let _ = write!(
+            connections,
+            "[[connections]]\nconnection_id = \"c{index}\"\nrepository_id = {id}\nrepository = \"tailrocks/r{index}\"\ncredential_ref = \"keychain:com.tailrocks.velnor.host/c{index}\"\n[connections.scale_set]\nname = \"s{index}\"\nlabels = [\"velnor\", \"s{index}\"]\n[connections.source_policy]\nmode = \"branch_restricted\"\nbranches = [\"main\"]\ntag_prefixes = []\nevents = [\"push\"]\npull_request_rules = []\n"
+        );
+    }
+    format!("schema = 2\n{connections}{tail}")
+}
+
+#[test]
+fn a_config_with_more_connections_than_the_census_carries_is_refused() -> Result<(), HostError> {
+    let limit = velnor_runner_host::MAX_CONNECTIONS;
+    HostConfig::parse_draft(&many_connections(limit))?;
+    assert_eq!(
+        HostConfig::parse_draft(&many_connections(limit + 1)).err(),
+        Some(HostError::TooManyConnections { limit })
+    );
     Ok(())
 }

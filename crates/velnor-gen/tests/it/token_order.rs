@@ -85,11 +85,11 @@ fn no_job_holds_a_token_after_a_step_that_runs_checkout_code() -> TestResult {
     for shape in ["", "shape = 'groups'\n", "shape = 'lint-test'\n"] {
         for extra in ["", ASSETS, SETUP] {
             let config = format!("{shape}{SECTION}{extra}");
-            let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], &config, "0.1.111")?;
+            let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], &config, "0.1.112")?;
             assert_tokens_first(&config, &workflow(&repo)?)?;
         }
     }
-    let mut consumer = private_repo(&["Cargo.toml"], SECTION, "0.1.111")?;
+    let mut consumer = private_repo(&["Cargo.toml"], SECTION, "0.1.112")?;
     consumer
         .files
         .insert(path("Cargo.lock")?, GIT_LOCK.as_bytes().to_vec());
@@ -101,7 +101,7 @@ fn nothing_restores_the_tool_directory_before_the_fetch() -> TestResult {
     let mut fetches = 0;
     for shape in ["", "shape = 'groups'\n", "shape = 'lint-test'\n"] {
         let config = format!("{shape}{SECTION}");
-        let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], &config, "0.1.111")?;
+        let repo = private_repo(&["Cargo.toml", "tools/Cargo.toml"], &config, "0.1.112")?;
         for job in jobs(&workflow(&repo)?)? {
             let steps = job["steps"].as_array().ok_or("a job without steps")?;
             let Some(token) = steps.iter().position(|step| step["id"] == "private-token") else {

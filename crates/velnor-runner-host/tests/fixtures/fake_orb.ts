@@ -322,6 +322,7 @@ writeFileSync(`${seen}/calls/${call}.env`, environment());
 switch (args[0]) {
   case "list":
     hang("list");
+    if (setting("FAKE_ORB_FAIL") !== "") finish(1);
     holdStdout();
     writeSync(1, readFileSync(setting("FAKE_ORB_LIST")));
     finish(0);
@@ -332,6 +333,7 @@ switch (args[0]) {
     writeSync(1, `Version: ${setting("FAKE_ORB_VERSION") || "2.2.5 (2020500)"}\nCommit: fake\n`);
     finish(0);
   case "-m":
+    if (Number(setting("FAKE_ORB_SLOW_GUEST_MS")) > 0) Bun.sleepSync(Number(setting("FAKE_ORB_SLOW_GUEST_MS")));
     inGuest(args);
   default:
     finish(64);

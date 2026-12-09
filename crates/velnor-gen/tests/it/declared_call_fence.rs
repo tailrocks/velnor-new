@@ -143,9 +143,8 @@ fn a_ubuntu_label_without_a_version_is_not_github_hosted_and_gets_the_fork_fence
         assert!(message.contains("GitHub-hosted"), "{label}: {message}");
     }
     for label in [
-        "ubuntu-latest",
-        "ubuntu-24.04",
-        "ubuntu-24.04-arm",
+        "ubuntu-26.04",
+        "ubuntu-26.04-arm",
         "macos-15",
         "windows-2025",
     ] {

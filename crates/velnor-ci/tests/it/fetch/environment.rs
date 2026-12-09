@@ -1,17 +1,29 @@
 use super::*;
 
 #[test]
-fn without_a_token_the_fetch_is_offline_and_a_miss_says_why() -> TestResult {
+fn without_a_token_the_fetch_is_offline_with_the_guarded_environment_and_a_miss_says_why()
+-> TestResult {
     let fixture = Fixture::new("fetch-offline", 101)?;
     let api = serve(204)?;
     let output = fixture.run(&api, None, None);
     assert!(!output.status.success());
     assert_eq!(
         fixture.log("cargo.args").trim(),
-        "fetch --locked --manifest-path Cargo.toml --offline"
+        format!(
+            "fetch --locked --manifest-path {} --offline",
+            fixture.manifest("Cargo.toml")?.display()
+        )
     );
+    assert_eq!(fixture.log("cargo.pwd").trim(), "/");
     assert!(!fixture.log("cargo.env").contains("GIT_CONFIG_KEY_0=url."));
-    assert!(!fixture.log("cargo.env").contains("GIT_ALLOW_PROTOCOL"));
+    let environment = fixture.log("cargo.env");
+    for wanted in [
+        "GIT_ALLOW_PROTOCOL=https",
+        "RUSTC=rustc",
+        "RUSTC_WRAPPER=\n",
+    ] {
+        assert!(environment.contains(wanted), "{wanted}\n{environment}");
+    }
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("fork"), "{stderr}");
     assert!(api.requests.lock().map_err(|e| e.to_string())?.is_empty());
@@ -50,19 +62,20 @@ fn every_github_url_form_a_lock_file_records_is_authenticated_and_nothing_else()
     let api = serve(204)?;
     let output = fixture.run(&api, Some(TOKEN), None);
     assert!(output.status.success(), "{output:?}");
-    let authenticated = format!("https://x-access-token:{TOKEN}@github.com/acme/private.git");
+    let private = authenticated("https://github.com/acme/private.git");
     let urls = fixture.log("cargo.urls");
     assert_eq!(
         urls.lines().collect::<Vec<_>>(),
         [
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            authenticated.as_str(),
-            "https://example.invalid/acme/public.git"
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            private.as_str(),
+            untouched("https://example.invalid/acme/public.git").as_str()
         ]
     );
+    assert!(!urls.contains(TOKEN));
     Ok(())
 }
 

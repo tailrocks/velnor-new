@@ -4,11 +4,14 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crate::error::HostError;
+use crate::error::{HostError, RustRunnerFailure};
 
+mod atomic;
+mod census;
 mod controller;
+mod doctor;
 mod frames;
 mod job;
 mod machine;
@@ -18,24 +21,34 @@ mod processes;
 mod provision;
 mod runner_binary;
 mod shape;
+mod state_file;
 mod store;
 mod sweep;
+mod teardown;
 mod trusted;
 
-pub use controller::{
-    CONTROLLER_STOP_BUDGET, ConnectionPats, RustRunnerExit, run_rust_runner_host,
+pub use census::{
+    parse_marker_token, wait_for_rust_runner_connection_admitted,
+    wait_for_rust_runner_connection_drain, wait_for_rust_runner_drain,
 };
+pub use controller::{
+    CONTROLLER_STOP_BUDGET, ConnectionPats, Handover, PatSource, RustRunnerExit, ShutdownSignal,
+    load_connection_pat, run_rust_runner_host, supervise_rust_runner_host,
+};
+pub use doctor::run_rust_runner_doctor_probe;
 pub(crate) use job::JobBreach;
 pub use job::RunningJob;
 pub use paths::ReservationId;
 pub use processes::MachineProcess;
 pub use shape::GuestUser;
 pub use store::HostHold;
+pub use teardown::detach_rust_runner_connection;
 pub use trusted::TrustedFacts;
 
 pub(crate) use trusted::{PullRequestHead, TrustedEvent, Verified};
 
-pub(crate) use controller::{Handover, heartbeat_readiness, run_blocking};
+pub use controller::host_toml_sha256;
+pub(crate) use controller::{heartbeat_readiness, run_blocking};
 pub(crate) use paths::{GUEST_GEN, JobPaths};
 
 const MACHINE_NAME: &str = "velnor";
@@ -47,6 +60,7 @@ const GIB: u64 = 1 << 30;
 const DEFAULT_ORB: &str = "orb";
 const ORB_DEADLINE: Duration = Duration::from_secs(60);
 const ORB_CREATE_DEADLINE: Duration = Duration::from_mins(15);
+const DEFAULT_LISTER: &str = "/bin/ls";
 const DEFAULT_HOST_STORE_UNDER_ROOT: &str = "Users/Shared/velnor";
 const ORB_ENVIRONMENT: &str = "VELNOR_ORB";
 const RUNNER_BINARY_ENVIRONMENT: &str = "VELNOR_RUNNER_BINARY";
@@ -69,6 +83,26 @@ fn default_runner_binary() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(RUNNER_BINARY_NAME))
 }
 
+fn resolve_orb(orb: &Path) -> Option<PathBuf> {
+    if orb.components().count() != 1 {
+        return Some(orb.to_path_buf());
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|directory| directory.join(orb))
+        .find(|candidate| is_executable_file(candidate))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file())
+        && rustix::fs::accessat(
+            rustix::fs::CWD,
+            path,
+            rustix::fs::Access::EXEC_OK,
+            rustix::fs::AtFlags::EACCESS,
+        )
+        .is_ok()
+}
+
 static INSTALLED: OnceLock<RustRunnerLauncher> = OnceLock::new();
 
 pub fn install_rust_runner_launcher(launcher: RustRunnerLauncher) -> Result<(), HostError> {
@@ -80,24 +114,32 @@ pub struct RustRunnerLauncher {
     orb: PathBuf,
     host_store: PathBuf,
     runner_binary: PathBuf,
+    lister: PathBuf,
     disk_cap_gib: u64,
     job_limit_gib: u64,
     max_jobs: u32,
     deadline: Duration,
+    redelivery: Duration,
+    admin_renewal: Duration,
+    until: Option<Instant>,
     launch_open: bool,
 }
 
 impl RustRunnerLauncher {
     #[must_use]
-    pub const fn new(orb: PathBuf, host_store: PathBuf, runner_binary: PathBuf) -> Self {
+    pub fn new(orb: PathBuf, host_store: PathBuf, runner_binary: PathBuf) -> Self {
         Self {
             orb,
             host_store,
             runner_binary,
+            lister: DEFAULT_LISTER.into(),
             disk_cap_gib: crate::config::DEFAULT_ONE_JOB_CAP_GIB,
             job_limit_gib: crate::config::DEFAULT_JOB_LIMIT_GIB,
             max_jobs: 1,
             deadline: ORB_DEADLINE,
+            redelivery: crate::launch::steady::RETRY,
+            admin_renewal: controller::ADMIN_RENEWAL,
+            until: None,
             launch_open: false,
         }
     }
@@ -107,6 +149,38 @@ impl RustRunnerLauncher {
     pub const fn with_open_launch_for_tests(mut self) -> Self {
         self.launch_open = true;
         self
+    }
+
+    pub(crate) fn for_config(self, config: &crate::config::HostConfig) -> Result<Self, HostError> {
+        let cap = config
+            .host
+            .machine_disk_cap_gib()
+            .ok_or(HostError::Config)?;
+        Ok(self
+            .with_machine_disk(cap, config.host.machine_disk.job_limit_gib)
+            .with_max_jobs(config.host.max_jobs))
+    }
+
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn with_redelivery_interval_for_tests(mut self, interval: Duration) -> Self {
+        self.redelivery = interval;
+        self
+    }
+
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn with_admin_renewal_for_tests(mut self, interval: Duration) -> Self {
+        self.admin_renewal = interval;
+        self
+    }
+
+    pub(crate) const fn admin_renewal(&self) -> Duration {
+        self.admin_renewal
+    }
+
+    pub(crate) const fn redelivery_interval(&self) -> Duration {
+        self.redelivery
     }
 
     #[must_use]
@@ -128,8 +202,27 @@ impl RustRunnerLauncher {
     }
 
     #[must_use]
+    pub(crate) const fn with_orb_until(mut self, until: Instant) -> Self {
+        self.until = Some(until);
+        self
+    }
+
+    pub(super) fn budget(&self) -> Duration {
+        self.until.map_or(self.deadline, |until| {
+            until.saturating_duration_since(Instant::now())
+        })
+    }
+
+    #[must_use]
     pub const fn with_orb_deadline(mut self, deadline: Duration) -> Self {
         self.deadline = deadline;
+        self
+    }
+
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_lister(mut self, lister: PathBuf) -> Self {
+        self.lister = lister;
         self
     }
 
@@ -153,22 +246,29 @@ impl RustRunnerLauncher {
         &self.host_store
     }
 
-    fn orb(&self) -> Command {
-        let mut command = Command::new(&self.orb);
+    fn orb(&self) -> Result<Command, HostError> {
+        let resolved = resolve_orb(&self.orb)
+            .filter(|path| {
+                self.launch_open
+                    || crate::path_trust::untrusted_path(path, rustix::process::geteuid().as_raw())
+                        .is_none()
+            })
+            .ok_or(HostError::RustRunner(RustRunnerFailure::OrbUnsafe))?;
+        let mut command = Command::new(resolved);
         command.env_clear();
         for name in PRESERVED_ENVIRONMENT {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
             }
         }
-        command
+        Ok(command)
     }
 
-    fn guest(&self) -> Command {
-        let mut command = self.orb();
+    fn guest(&self) -> Result<Command, HostError> {
+        let mut command = self.orb()?;
         command
             .args(["-m", MACHINE_NAME, "-u", "root"])
             .args(GUEST_ENVIRONMENT);
-        command
+        Ok(command)
     }
 }

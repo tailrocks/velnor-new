@@ -6,7 +6,7 @@ use std::error::Error;
 use velnor_gen::GenerateError;
 use velnor_release::ReleaseError;
 
-use crate::release_fixture::{APP, render, steps};
+use crate::release_fixture::{APP, MBX_REQUESTS, executed, render, steps};
 use crate::release_yml_binaries::{job, runs};
 use crate::yaml_tree::Node;
 
@@ -32,7 +32,7 @@ fn raw_format_publishes_every_extra_bin_as_its_own_asset() -> TestResult {
     let (_, tree) = render(&[APP], Some(RAW_BUNDLE))?;
     let build = job(&tree, "build-app-linux-x64")?;
     let commands = runs(build);
-    assert!(commands.iter().any(|run| run.starts_with("cargo build")
+    assert!(commands.iter().any(|run| run.contains("-- cargo build")
         && run.contains("--package app --bin app --bin rg --target")));
     for bin in ["app", "rg"] {
         let target = "target/x86_64-unknown-linux-gnu/release";
@@ -41,7 +41,9 @@ fn raw_format_publishes_every_extra_bin_as_its_own_asset() -> TestResult {
             commands
                 .contains(&format!("sha256sum {bin}-linux-x64 > {bin}-linux-x64.sha256").as_str())
         );
-        assert!(commands.contains(&format!("rustc --version > {bin}-linux-x64.rustc").as_str()));
+        assert!(commands.contains(
+            &format!("{} > {bin}-linux-x64.rustc", executed(MBX_REQUESTS, "rustc --version")).as_str()
+        ));
         assert!(commands.iter().any(|run| {
             run.starts_with("jq -e -R -s ")
                 && run.ends_with(&format!("> {bin}-linux-x64.provenance.json"))

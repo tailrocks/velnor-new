@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::looks_github_hosted;
+use velnor_model::{ReleaseRunners, looks_github_hosted};
 
+use crate::attestation::provenance_job_is_confined;
 use crate::call::call;
 use crate::cases::cases;
 use crate::check_jobs::{
@@ -18,7 +19,7 @@ use crate::expression::{Level, Scope, check_condition};
 use crate::job_env::{JobExtras, job_env};
 use crate::job_limits;
 use crate::matrix::matrix;
-use crate::plan::{Concurrency, DEFAULT_RUNNER, Job, Step, Triggers, Workflow};
+use crate::plan::{Concurrency, Job, Step, Triggers, Workflow};
 use crate::raw::{RawJob, RawStep, RawWorkflow};
 use crate::secret_events::untrusted;
 use crate::triggers::triggers;
@@ -34,9 +35,14 @@ pub(crate) struct Context<'a> {
     pub(crate) concurrency: Option<&'a Concurrency>,
     pub(crate) runner: &'a str,
     pub(crate) hosted: bool,
+    pub(crate) runners: ReleaseRunners,
 }
 
-pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflow, WorkflowsError> {
+pub(crate) fn workflow(
+    raw: RawWorkflow,
+    earlier: &[Workflow],
+    runners: ReleaseRunners,
+) -> Result<Workflow, WorkflowsError> {
     let file = raw.file.clone();
     let valid_file = !file.is_empty()
         && file
@@ -56,8 +62,13 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
     if raw.name.trim().is_empty() {
         return refuse(format!("the workflow {file} needs a name"));
     }
-    let runner = runner_label_of(&file, raw.runner.as_deref().unwrap_or(DEFAULT_RUNNER))?;
-    let fork_runner = runner_label_of(&file, raw.fork_runner.as_deref().unwrap_or(DEFAULT_RUNNER))?;
+    let default = runners.hosted();
+    let runner = runner_label_of(&file, raw.runner.as_deref().unwrap_or(default), runners)?;
+    let fork_runner = runner_label_of(
+        &file,
+        raw.fork_runner.as_deref().unwrap_or(default),
+        runners,
+    )?;
     if !looks_github_hosted(&fork_runner) {
         return refuse(format!(
             "the fork_runner {fork_runner} of {file} must be a GitHub-hosted runner, because it runs code of pull requests from forks"
@@ -68,7 +79,7 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
         &runner,
         raw.hosted.or(raw.runner.is_none().then_some(true)),
     )?;
-    let trusted = crate::trusted::pool(&file, &runner, &fork_runner, hosted, &raw)?;
+    let trusted = crate::trusted::pool(&file, &runner, &fork_runner, hosted, &raw, runners)?;
     let triggers = triggers(&file, raw.on, raw.input, raw.output)?;
     crate::trusted::not_reusable(&file, trusted.as_ref(), &triggers)?;
     let input_names: Vec<&str> = triggers
@@ -91,20 +102,18 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
         concurrency: workflow_concurrency.as_ref(),
         runner: &runner,
         hosted,
+        runners,
     };
-    let mut jobs: Vec<Job> = Vec::new();
     let mut raw_jobs = cases(
         &file,
         raw.hosted_runner.as_deref(),
         raw.scale_set_runner.as_deref(),
         raw.case,
         &triggers,
+        runners,
     )?;
     raw_jobs.extend(raw.job);
-    for job in raw_jobs {
-        let checked = self::job(job, &ctx, &jobs)?;
-        jobs.push(checked);
-    }
+    let jobs = read_jobs(raw_jobs, &ctx, trusted.is_some())?;
     if jobs.is_empty() {
         return refuse(format!(
             "the workflow {file} needs at least one [[workflow.job]]"
@@ -123,6 +132,7 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
         hosted,
         fork_runner,
         trusted,
+        routing: velnor_model::Routing::default(),
         concurrency: workflow_concurrency,
         triggers,
         jobs,
@@ -130,7 +140,25 @@ pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflo
     })
 }
 
-pub(crate) fn runner_label_of(file: &str, label: &str) -> Result<String, WorkflowsError> {
+fn read_jobs(
+    raw_jobs: Vec<RawJob>,
+    ctx: &Context<'_>,
+    trusted_pool: bool,
+) -> Result<Vec<Job>, WorkflowsError> {
+    let mut jobs: Vec<Job> = Vec::new();
+    for raw in raw_jobs {
+        let checked = job(raw, ctx, &jobs)?;
+        provenance_job_is_confined(&checked, trusted_pool)?;
+        jobs.push(checked);
+    }
+    Ok(jobs)
+}
+
+pub(crate) fn runner_label_of(
+    file: &str,
+    label: &str,
+    runners: ReleaseRunners,
+) -> Result<String, WorkflowsError> {
     let valid = !label.is_empty()
         && label
             .bytes()
@@ -140,7 +168,22 @@ pub(crate) fn runner_label_of(file: &str, label: &str) -> Result<String, Workflo
             "the runner {label:?} in {file} must be a label of letters, digits, dashes, underscores and dots"
         ));
     }
+    not_refused(file, label, runners)?;
     Ok(label.to_owned())
+}
+
+pub(crate) fn not_refused(
+    file: &str,
+    label: &str,
+    runners: ReleaseRunners,
+) -> Result<(), WorkflowsError> {
+    if runners == ReleaseRunners::BelowHelperGate {
+        return Ok(());
+    }
+    match velnor_model::refused_runner_label(label) {
+        Some(refusal) => refuse(format!("{refusal} (in {file})")),
+        None => Ok(()),
+    }
 }
 
 fn job(mut raw: RawJob, ctx: &Context<'_>, earlier: &[Job]) -> Result<Job, WorkflowsError> {

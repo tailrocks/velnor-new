@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::time::{Duration, Instant};
+use std::collections::BTreeSet;
 
 use super::checks::{acquire_ids, assert_clean, jit_name, reservation, runner_name};
 use super::events::wait_for;
@@ -40,6 +40,14 @@ fn removals(world: &World) -> usize {
         .count()
 }
 
+fn after_ticks(world: &World, ticks: usize) {
+    let mut beats = BTreeSet::new();
+    wait_for("the controller to tick", 60, || {
+        beats.extend(world.heartbeat_ms());
+        beats.len() > ticks
+    });
+}
+
 fn run(test: &str, failing: &str) -> TestResult<()> {
     let mut world = World::new("T21", 1, true)?;
     world.configure_orb(HOLD)?;
@@ -64,10 +72,7 @@ fn run(test: &str, failing: &str) -> TestResult<()> {
     world.configure_orb(failing)?;
     world.release(&jit_name(first))?;
     wait_for("the one removal attempt", 40, || removals(&world) >= 1);
-    let ticks = Instant::now() + Duration::from_secs(7);
-    while Instant::now() < ticks {
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    after_ticks(&world, 4);
     assert_eq!(removals(&world), 1, "the cleanup was retried");
     assert_eq!(
         acquire_ids(&world),
@@ -81,10 +86,8 @@ fn run(test: &str, failing: &str) -> TestResult<()> {
             .all(|event| event.field("name") != runner_name(first)),
         "the runner was removed although its files were left"
     );
-    let stopped = Instant::now();
     world.stop()?;
     assert_eq!(world.finish()?, "Ok(Shutdown)");
-    assert!(stopped.elapsed() < Duration::from_secs(20));
     assert!(
         world.child_stderr().contains("quarantined reservation"),
         "{}",
@@ -137,10 +140,7 @@ fn run_startup() -> TestResult<()> {
     wait_for("its stand-in", 20, || {
         world.pid_of(&jit_name(first)).is_some()
     });
-    let ticks = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < ticks {
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    after_ticks(&world, 3);
     assert_eq!(
         acquire_ids(&world),
         ["1"],

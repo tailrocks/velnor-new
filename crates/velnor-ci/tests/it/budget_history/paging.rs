@@ -71,7 +71,9 @@ fn a_history_with_no_scheduled_runs_is_read_for_a_bounded_number_of_pages() {
             &full("schedule", "main", first),
         );
     }
-    let histories = gather(&fake, &repo(), "main", 2, None).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(&fake, &repo(), "main", 2, None, &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     assert!(histories.is_empty(), "{histories:?}");
 }
 
@@ -104,8 +106,9 @@ fn the_running_run_is_never_counted_twice_and_the_window_stays_at_the_last_runs(
         ],
     );
     let running = executing(&mut fake, REVERT, "push", 93);
-    let histories =
-        gather(&fake, &repo(), "main", 2, Some(&running)).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(&fake, &repo(), "main", 2, Some(&running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     let ids: Vec<u64> = histories[0].samples.iter().map(|s| s.run_id).collect();
     assert_eq!(ids, [REVERT, NORMAL]);
 }

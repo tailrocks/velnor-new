@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{BUDGET_JOB_NAME, Selection, WORKFLOW_PATH};
+use velnor_model::{Selection, WORKFLOW_PATH};
 
 use crate::budget::{History, Population, Sample};
 use crate::collect::{all_jobs, setup_seconds};
@@ -10,10 +10,12 @@ use crate::github::{
     ApiJob, ApiListedRun, ApiPage, ApiRun, GitHub, Repo, event_runs_path, jobs_path, parse,
     run_jobs_path, run_path,
 };
+use crate::run_verdict::{RequiredCheck, is_budget_job, measurable_conclusion, run_sampleable};
 use crate::time::{parse_utc, seconds_between};
 
 const PAGE_SIZE: usize = 100;
-/// Runs come newest first, so a window older than this many pages of successful
+pub const MAX_LOOKUPS: usize = 100;
+/// Runs come newest first, so a window older than this many pages of listed
 /// runs is not a recent measurement.
 const MAX_PAGES: u32 = 10;
 /// Runs of another selection are skipped, not measured; a window of one
@@ -43,6 +45,11 @@ fn listing(population: Population, default_branch: &str) -> (&'static str, Optio
     }
 }
 
+struct Walk {
+    ids: Vec<u64>,
+    stopped: bool,
+}
+
 fn newest_runs(
     github: &dyn GitHub,
     repo: &Repo,
@@ -50,12 +57,17 @@ fn newest_runs(
     default_branch: &str,
     last: usize,
     running: Option<u64>,
-) -> Result<Vec<u64>, CiError> {
+    required: &RequiredCheck,
+) -> Result<Walk, CiError> {
     let path = WORKFLOW_PATH;
     let workflow = path.as_str().rsplit('/').next().unwrap_or_default();
     let (event, branch) = listing(population, default_branch);
-    let mut ids = Vec::new();
-    for page in 1..=MAX_PAGES {
+    let mut walk = Walk {
+        ids: Vec::new(),
+        stopped: false,
+    };
+    let mut lookups = 0;
+    'pages: for page in 1..=MAX_PAGES {
         let body = github.get(&event_runs_path(
             repo,
             workflow,
@@ -65,21 +77,45 @@ fn newest_runs(
         ))?;
         let runs: ApiPage<ApiListedRun> = parse(&body, "workflow runs")?;
         let last_page = runs.items.len() < PAGE_SIZE;
-        ids.extend(
-            runs.items
-                .into_iter()
-                .filter(|run| run.run_attempt == 1 && run.succeeded() && Some(run.id) != running)
-                .map(|run| run.id),
-        );
-        if ids.len() >= last || last_page {
+        for run in runs.items {
+            if walk.ids.len() >= last {
+                break 'pages;
+            }
+            if run.run_attempt != 1
+                || Some(run.id) == running
+                || !measurable_conclusion(run.conclusion.as_deref())
+            {
+                continue;
+            }
+            if lookups >= MAX_LOOKUPS {
+                walk.stopped = true;
+                break 'pages;
+            }
+            lookups += 1;
+            if run_sampleable(github, repo, run.id, run.status.as_deref(), required) {
+                walk.ids.push(run.id);
+            }
+        }
+        if walk.ids.len() >= last || last_page {
             break;
         }
     }
-    ids.truncate(last);
-    Ok(ids)
+    Ok(walk)
 }
 
-/// The newest finished, successful runs of each population, newest first. The
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stopped {
+    pub population: Population,
+    pub passed: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gathered {
+    pub histories: Vec<History>,
+    pub stopped: Vec<Stopped>,
+}
+
+/// The newest finished, passed runs of each population, newest first. The
 /// running run, when it has a population, leads its window: it is judged by its
 /// own figures against the runs before it of the same selection, which never
 /// include a run that failed or a run that selected something else. Without a
@@ -90,12 +126,14 @@ pub fn gather(
     default_branch: &str,
     last: usize,
     running: Option<&Current>,
-) -> Result<Vec<History>, CiError> {
+    required: &RequiredCheck,
+) -> Result<Gathered, CiError> {
     let mut histories = Vec::new();
+    let mut stopped = Vec::new();
     for population in POPULATIONS {
         let running = running.filter(|running| running.population == Some(population));
         let earlier = last.saturating_sub(usize::from(running.is_some()));
-        let ids = newest_runs(
+        let walk = newest_runs(
             github,
             repo,
             population,
@@ -106,16 +144,27 @@ pub fn gather(
                 earlier
             },
             running.map(|running| running.sample.run_id),
+            required,
         )?;
+        if walk.stopped {
+            stopped.push(Stopped {
+                population,
+                passed: walk.ids.len(),
+            });
+        }
+        let ids = walk.ids;
         histories.extend(match running {
             Some(running) => vec![anchored(github, repo, population, running, &ids, earlier)?],
             None => by_selection(github, repo, population, &ids)?,
         });
     }
-    Ok(histories
-        .into_iter()
-        .filter(|h| !h.samples.is_empty())
-        .collect())
+    Ok(Gathered {
+        histories: histories
+            .into_iter()
+            .filter(|h| !h.samples.is_empty())
+            .collect(),
+        stopped,
+    })
 }
 
 /// The running run followed by the newest earlier runs of its own selection.
@@ -171,7 +220,7 @@ fn by_selection(
 fn selection_of(jobs: &[ApiJob]) -> Option<Selection> {
     jobs.iter()
         .filter(|job| job.conclusion.as_deref() != Some("skipped"))
-        .filter(|job| job.name.starts_with(BUDGET_JOB_NAME))
+        .filter(|job| is_budget_job(&job.name))
         .find_map(|job| {
             job.steps
                 .iter()

@@ -44,6 +44,8 @@ pub struct Invocation {
     pub dirty: Vec<crate::cargo_artifacts::DirtyUnit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restored_manifest: Option<crate::restored_units::Manifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provenance: Option<crate::provenance::RunProvenance>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

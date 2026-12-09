@@ -188,7 +188,7 @@ fn output_bytes(facts: &RepoFacts, slug: &RootSlug, need: GateNeed) -> usize {
         | GateNeed::Lint
         | GateNeed::TestsExpected
         | GateNeed::Group => 4,
-        GateNeed::PackageArgs | GateNeed::TestFilter => {
+        GateNeed::PackageArgs | GateNeed::PullRequestPackages | GateNeed::TestFilter => {
             let Some(root) = facts
                 .rust_roots
                 .iter()
@@ -201,7 +201,9 @@ fn output_bytes(facts: &RepoFacts, slug: &RootSlug, need: GateNeed) -> usize {
                 .fold(0_usize, |total, member| {
                     let name = member.name.as_str();
                     let bytes = match need {
-                        GateNeed::PackageArgs => json_string_bytes(name).saturating_add(4),
+                        GateNeed::PackageArgs | GateNeed::PullRequestPackages => {
+                            json_string_bytes(name).saturating_add(4)
+                        }
                         _ => name.chars().fold(12_usize, |bytes, c| {
                             bytes.saturating_add(filter_char_bytes(c))
                         }),

@@ -11,6 +11,7 @@ mod cargo;
 mod cargo_features;
 mod cargo_path;
 mod cargo_target;
+mod carry_steps;
 mod checkout_step;
 mod combined_cache;
 mod delta_cleanup;
@@ -23,8 +24,10 @@ mod events;
 mod expression_length;
 mod gate;
 mod gate_needs;
+mod gate_packages;
 mod helper_integrity;
 mod helper_steps;
+mod homebrew;
 mod image;
 mod image_advance;
 mod image_boundary;
@@ -36,15 +39,18 @@ mod image_group;
 mod image_publish;
 mod image_release;
 mod image_stage;
+mod inputs_reads_steps;
 mod install_steps;
 mod job_helper;
 mod key_length;
 mod lint_steps;
 mod mbx_out_dirs;
 mod mise_digest;
+mod not_cancelled_gate;
 mod permission_yaml;
 mod pinned_actions;
 mod plan_modes;
+mod private_handoff;
 mod private_steps;
 mod release;
 mod release_assets;
@@ -57,14 +63,20 @@ mod release_family;
 mod release_family_publish;
 mod release_finalize;
 mod release_gate;
+mod release_isolation;
+mod release_macho;
 mod release_optional;
 mod release_outputs;
 mod release_raw;
 mod release_source;
 mod release_steps;
+mod release_tools;
 mod rendered_pins;
+#[cfg(test)]
+mod restored_targets_tests;
 mod reusable;
 mod reusable_on;
+mod routed;
 mod rule_messages;
 mod rules;
 mod save_condition;
@@ -84,14 +96,13 @@ pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
 pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
 use crate::document::document;
 pub use crate::document::{render, render_with_mise, rendered_workflow};
+pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
     IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,
     ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,
 };
 pub use crate::image_boundary::check_image_boundary;
-pub use crate::mise_digest::{
-    MISE_BINARIES, MiseBinary, UnknownMiseVersion, mise_binary, mise_sha256_input,
-};
+pub use crate::mise_digest::mise_sha256_input;
 pub(crate) use crate::permission_yaml::permission_pairs;
 pub use crate::pinned_actions::{
     ACTIONS_CACHE, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, DOCKER_SETUP_BUILDX,
@@ -100,6 +111,7 @@ pub use crate::pinned_actions::{
 pub use crate::release::{RELEASE_HEADER, render_release, render_release_with_mise};
 pub use crate::rendered_pins::{RenderedPin, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};
+pub use crate::routed::Fence;
 pub use crate::rules::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, MAX_ENV_CHARACTERS, MAX_RUN_CHARACTERS, MAX_WORKFLOW_BYTES,
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,

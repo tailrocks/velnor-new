@@ -35,7 +35,8 @@ fn a_job_carried_over_from_an_earlier_attempt_is_not_a_job_run() {
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), &rerun);
     fake.respond(jobs_path(&repo(), RUN_ID, 2, 1), JOBS);
 
-    let metrics = collect(&fake, &repo(), RUN_ID, true).unwrap_or_else(|e| unreachable!("{e}"));
+    let metrics =
+        collect(&fake, &repo(), RUN_ID, true, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(metrics.jobs.len(), 3);
     assert_eq!(metrics.jobs_run(), 2);
     assert_eq!(metrics.runner_seconds, Some(854 + 70));
@@ -49,14 +50,15 @@ fn rerun_is_refused_unless_allowed() {
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), &rerun);
     fake.respond(jobs_path(&repo(), RUN_ID, 2, 1), JOBS);
 
-    let refused = collect(&fake, &repo(), RUN_ID, false);
+    let refused = collect(&fake, &repo(), RUN_ID, false, &required());
     let message = error_text(refused);
     assert!(
         message.contains("attempt 2") && message.contains("--allow-rerun"),
         "{message}"
     );
 
-    let allowed = collect(&fake, &repo(), RUN_ID, true).unwrap_or_else(|e| unreachable!("{e}"));
+    let allowed =
+        collect(&fake, &repo(), RUN_ID, true, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(allowed.run_attempt, 2);
 }
 
@@ -76,11 +78,13 @@ fn a_job_cancelled_before_it_started_is_not_a_job_run() {
     assert_ne!(cancelled, JOBS);
     let mut fake = FakeGitHub::default();
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), RUN);
+    fake.required_success(&repo(), RUN_ID);
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &cancelled);
     fake.respond(job_log_path(&repo(), CLI_ID), CLI_LOG);
     fake.respond(job_log_path(&repo(), CORE_ID), CORE_LOG);
 
-    let metrics = collect(&fake, &repo(), RUN_ID, false).unwrap_or_else(|e| unreachable!("{e}"));
+    let metrics =
+        collect(&fake, &repo(), RUN_ID, false, &required()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(metrics.jobs.len(), 3);
     assert_eq!(metrics.jobs_run(), 2);
     assert_eq!(metrics.jobs_skipped(), 1);
@@ -96,7 +100,7 @@ fn an_empty_page_before_the_advertised_count_is_refused() {
     let mut fake = FakeGitHub::recorded();
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &first);
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 2), second);
-    let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+    let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
     assert!(message.contains("incomplete"), "{message}");
 }
 
@@ -105,7 +109,7 @@ fn more_jobs_than_the_advertised_count_are_refused() {
     let fewer = JOBS.replace("\"total_count\": 3", "\"total_count\": 2");
     let mut fake = FakeGitHub::recorded();
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), &fewer);
-    let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+    let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
     assert!(
         message.contains("refusing incomplete jobs data"),
         "{message}"
@@ -116,15 +120,35 @@ fn more_jobs_than_the_advertised_count_are_refused() {
 fn a_missing_job_log_fails_the_collection_and_names_the_job() {
     let mut fake = FakeGitHub::default();
     fake.respond(velnor_ci::github::run_path(&repo(), RUN_ID), RUN);
+    fake.required_success(&repo(), RUN_ID);
     fake.respond(jobs_path(&repo(), RUN_ID, 1, 1), JOBS);
-    let message = error_text(collect(&fake, &repo(), RUN_ID, false));
+    let message = error_text(collect(&fake, &repo(), RUN_ID, false, &required()));
     assert!(message.contains("Cargo Machete"), "{message}");
 }
 
 #[test]
 fn repository_must_be_owner_slash_name() {
     assert!(Repo::parse("tailrocks/velnor-new").is_ok());
-    for bad in ["velnor-new", "/x", "x/", "a/b/c", ""] {
+    assert!(Repo::parse("owner/.github").is_ok());
+    for good in ["owner/a..b", "owner/a.", "owner/repo..name"] {
+        assert!(Repo::parse(good).is_ok(), "{good}");
+    }
+    for bad in [
+        "velnor-new",
+        "/x",
+        "x/",
+        "a/b/c",
+        "",
+        "owner/repo?x",
+        "owner/repo#x",
+        "owner/repo\n",
+        "owner name/repo",
+        "-owner/repo",
+        "owner--name/repo",
+        "owner-/repo",
+        "owner/.",
+        "owner/..",
+    ] {
         assert!(Repo::parse(bad).is_err(), "{bad}");
     }
 }

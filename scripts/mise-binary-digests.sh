@@ -13,8 +13,7 @@ import tempfile
 import urllib.request
 
 root, args = sys.argv[1], sys.argv[2:]
-steps = f"{root}/crates/velnor-render/src/steps.rs"
-table = f"{root}/crates/velnor-render/src/mise_digest.rs"
+table = f"{root}/crates/velnor-model/src/mise_binary.rs"
 platforms = {
     "linux-arm64": "Linux-ARM64",
     "linux-x64": "Linux-X64",
@@ -36,8 +35,8 @@ for arg in it:
     else:
         version = arg
 if version is None:
-    found = re.search(r'const MISE_VERSION: &str = "([^"]+)";', open(steps).read())
-    version = found.group(1) if found else sys.exit("MISE_VERSION not found in steps.rs")
+    found = re.search(r'const MISE_VERSION: &str = "([^"]+)";', open(table).read())
+    version = found.group(1) if found else sys.exit("MISE_VERSION not found in mise_binary.rs")
 if not re.fullmatch(r"\d{4}\.\d{1,2}\.\d{1,3}", version):
     sys.exit(f"{version} is not a mise release version")
 
@@ -124,7 +123,7 @@ row = f'    MiseBinary {{\n        version: "{version}",\n        sha256: [\n{ro
 current = open(table).read()
 block = re.search(r"pub const MISE_BINARIES: &\[MiseBinary\] = &\[\n(.*?)\n\];\n", current, re.S)
 if block is None:
-    sys.exit("MISE_BINARIES not found in mise_digest.rs")
+    sys.exit("MISE_BINARIES not found in mise_binary.rs")
 entry = re.search(
     rf'^    MiseBinary {{\n        version: "{re.escape(version)}",\n.*?^    }},\n',
     block.group(1) + "\n",

@@ -17,12 +17,12 @@ fn with_deny_config(
 }
 
 #[test]
-fn the_dependency_policy_job_fetches_the_advisory_db_before_the_token_and_offline_deny()
+fn the_dependency_policy_job_fetches_the_advisory_db_before_the_offline_deny()
 -> TestResult {
     let repo = with_deny_config(private_repo(
         &["Cargo.toml", "tools/Cargo.toml"],
         SECTION,
-        "0.1.88",
+        "0.1.112",
     )?)?;
     let text = workflow(&repo)?;
     let mut checked = 0;
@@ -48,7 +48,7 @@ fn the_dependency_policy_job_fetches_the_advisory_db_before_the_token_and_offlin
             .iter()
             .position(|step| step["id"] == "private-token")
             .ok_or("private-token step missing")?;
-        assert!(fetch < token && token < deny, "{job}");
+        assert!(token < fetch && fetch < deny, "{job}");
         let env = steps[fetch]["env"].as_object();
         assert!(
             env.is_none_or(|env| env.keys().all(|key| {
@@ -79,7 +79,7 @@ fn the_advisory_db_is_fetched_only_when_the_checks_include_advisories() -> TestR
         let repo = with_deny_config(private_repo(
             &["Cargo.toml", "tools/Cargo.toml"],
             &section,
-            "0.1.111",
+            "0.1.112",
         )?)?;
         let text = workflow(&repo)?;
         assert!(text.contains("cargo-deny"), "{checks}: {text}");

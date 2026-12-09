@@ -47,14 +47,14 @@ fn main() {
                 ("path", "cargo".to_owned()),
                 ("env", std::env::var("CARGO").unwrap()),
             ] {
-                let status = std::process::Command::new(program)
+                let output = std::process::Command::new(program)
                     .args(["fetch", "--manifest-path"])
                     .arg(format!("{root}/tmp-0/Cargo.toml"))
                     .current_dir(std::env::temp_dir())
                     .env("CARGO_HOME", format!("{root}/child-home-{name}"))
-                    .status()
+                    .output()
                     .unwrap();
-                assert!(status.success());
+                assert!(output.status.success(), "{output:?}");
             }
             return;
         }

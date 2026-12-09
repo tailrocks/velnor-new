@@ -140,7 +140,7 @@ fn describes(request: &ExecutionSourceRequest, answer: &RunAnswer) -> bool {
 
 pub(super) fn workflow_path<'a>(workflow_ref: &'a str, repository: &str) -> Option<&'a str> {
     let path = workflow_ref.strip_prefix(repository)?.strip_prefix('/')?;
-    path.rsplit_once('@').map(|(path, _)| path)
+    velnor_resource_probe::workflow_ref::split_qualified(path).map(|(path, _)| path)
 }
 
 fn refused(challenge: &Challenge, bytes: &[u8], facts: Option<Facts>, reason: Reason) -> Verdict {
@@ -176,3 +176,7 @@ fn template(challenge: &Challenge, bytes: &[u8], facts: Option<&Facts>) -> Decis
         deny_code: None,
     }
 }
+
+#[cfg(test)]
+#[path = "decide_tests.rs"]
+mod tests;

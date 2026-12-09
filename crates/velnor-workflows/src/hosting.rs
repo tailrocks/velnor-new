@@ -47,7 +47,7 @@ pub(crate) fn of_job(
         .as_deref()
         .filter(|runner| runner.contains(['$', '{']))
     {
-        let runner = matrix_runner(id, expression, raw, matrix)?;
+        let runner = matrix_runner(id, expression, raw, matrix, ctx.runners)?;
         let hosted = runner.labels.iter().all(|(_, hosted)| *hosted);
         return Ok(Chosen {
             runner: None,
@@ -63,7 +63,7 @@ pub(crate) fn of_job(
     let runner = raw
         .runner
         .as_deref()
-        .map(|label| runner_label_of(ctx.file, label))
+        .map(|label| runner_label_of(ctx.file, label, ctx.runners))
         .transpose()?;
     let hosted = fixed(ctx, id, runner.as_deref(), raw.hosted)?;
     Ok(Chosen {
@@ -86,5 +86,30 @@ fn fixed(
             Ok(ctx.hosted)
         }
         Some(label) => resolve(&format!("job {id}"), label, declared),
+    }
+}
+
+impl crate::plan::WorkflowsPlan {
+    #[must_use]
+    pub fn self_hosted_labels(&self) -> Vec<&str> {
+        let mut labels = Vec::new();
+        for workflow in &self.workflows {
+            if !workflow.hosted {
+                labels.push(workflow.runner.as_str());
+            }
+            for job in &workflow.jobs {
+                if let (Some(runner), false) = (job.runner.as_deref(), job.hosted) {
+                    labels.push(runner);
+                }
+                labels.extend(
+                    job.matrix_runner
+                        .iter()
+                        .flat_map(|matrix| &matrix.labels)
+                        .filter(|(_, hosted)| !hosted)
+                        .map(|(label, _)| label.as_str()),
+                );
+            }
+        }
+        labels
     }
 }

@@ -40,7 +40,7 @@ impl fmt::Display for HostingError {
 /// Decides which labels are open to fork pull requests. Only an explicit `hosted = true`
 /// opens one, so an unknown, custom or undeclared label stays fenced. An undeclared label
 /// that is spelled like a GitHub-hosted one is refused: the repository must say which it is.
-/// The default `runner` (key absent) is GitHub's own `ubuntu-latest` and counts as declared.
+/// The default `runner` (key absent) is `ubuntu-26.04` and counts as declared.
 pub(crate) fn resolve(
     runner: (&RunnerLabel, Option<bool>),
     mirror: Option<&CratesMirror>,
@@ -83,11 +83,15 @@ pub(crate) fn resolve(
     }) {
         return Err(Reason::Hosting(HostingError::Undeclared(label.to_string())));
     }
-    Ok(HostedRunners::new(
-        declared
-            .into_values()
-            .filter(|(hosted, _)| *hosted)
-            .map(|(_, label)| label.clone())
-            .collect(),
-    ))
+    let (hosted, self_hosted): (Vec<_>, Vec<_>) =
+        declared.into_values().partition(|(hosted, _)| *hosted);
+    Ok(
+        HostedRunners::new(hosted.into_iter().map(|(_, label)| label.clone()).collect())
+            .with_self_hosted(
+                self_hosted
+                    .into_iter()
+                    .map(|(_, label)| label.clone())
+                    .collect(),
+            ),
+    )
 }

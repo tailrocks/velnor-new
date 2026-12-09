@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use velnor_runner_qualification::probe_record::CpuAncestorLimit;
 
-use super::{Observation, ObservationInput, retained_tmpfs_bytes};
+use super::{Observation, ObservationInput, StartPermit, retained_tmpfs_bytes};
 use crate::launch::resource_probe::execute::{ProbeCleanupEvidence, ProbeStartupEvidence};
 use crate::launch::resource_probe::provider::ProbeImagePreparationEvidence;
 use crate::launch::resource_probe::record::{InodePolicy, ProbeRecord};
@@ -74,18 +74,22 @@ fn record(memory_available_bytes: u64) -> ProbeRecord {
 }
 
 fn observation(available: u64) -> Option<Observation> {
+    observation_for(available, ENGINE_ID, ROOT_DIGEST)
+}
+
+fn observation_for(available: u64, engine_id: &str, root_digest: &str) -> Option<Observation> {
     Observation::new(ObservationInput {
         record: record(available),
         cpus: 8,
         inspected_host_pid: 1234,
         memory_total_bytes: available.checked_add(GIB)?,
-        engine_id: ENGINE_ID.to_owned(),
-        docker_root_digest: ROOT_DIGEST.to_owned(),
+        engine_id: engine_id.to_owned(),
+        docker_root_digest: root_digest.to_owned(),
         sample_generation_id: OPERATION_ID.to_owned(),
         observed_at: Instant::now(),
         startup_evidence: ProbeStartupEvidence::new(
-            ProbeCleanupEvidence::for_test(OPERATION_ID, ENGINE_ID, ROOT_DIGEST),
-            ProbeImagePreparationEvidence::for_test(ENGINE_ID, ROOT_DIGEST),
+            ProbeCleanupEvidence::for_test(OPERATION_ID, engine_id, root_digest),
+            ProbeImagePreparationEvidence::for_test(engine_id, root_digest),
         ),
     })
 }
@@ -136,4 +140,11 @@ fn memory_covering_only_pair_and_reserve_is_rejected_by_both_paths() {
     let available = required().unwrap_or_default() - retained;
     assert_eq!(permit_admits(available), Some(false));
     assert_eq!(recovery_admits(available), Some(false));
+}
+
+pub(in crate::launch) fn permit_for_test(
+    engine_id: &str,
+    root_digest: &str,
+) -> Option<StartPermit> {
+    observation_for(required()? + GIB, engine_id, root_digest)?.into_start_permit(budget()?)
 }

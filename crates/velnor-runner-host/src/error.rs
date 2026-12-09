@@ -102,11 +102,18 @@ pub enum RustRunnerFailure {
     #[error("velnor-runner could not be waited for or stopped")]
     Wait,
 
-    #[error("the host store is not owned by this user, is writable by others or has an ACL")]
-    StoreUnsafe,
+    #[error(
+        "the host store {0} is not safe: it must be owned by this user, have mode 0700 and have no ACL"
+    )]
+    StoreUnsafe(ErrorDetail),
 
     #[error("the host velnor-runner is not an owned, executable regular file closed to others")]
     BinaryUnsafe,
+
+    #[error(
+        "the orb named by VELNOR_ORB, or found on PATH, is not an owned executable closed to others"
+    )]
+    OrbUnsafe,
 
     #[error("the processes of the velnor machine could not be listed")]
     ProcessList,
@@ -142,70 +149,37 @@ pub enum RustRunnerFailure {
     #[error("another controller holds the host store")]
     HostStoreHeld,
 
-    #[error("this command is not available in rust-runner launch mode yet")]
-    CommandUnavailable,
+    #[error("the velnor machine does not exist")]
+    MachineMissing,
+
+    #[error("the controller heartbeat is missing, stale or for another config")]
+    HeartbeatNotFresh,
+
+    #[error("GitHub did not complete the scale set teardown")]
+    GitHubRefused,
+
+    #[error("the controller did not admit the reconnected connection")]
+    ReconnectNotAdmitted,
+
+    #[error("GitHub did not confirm the close of the session")]
+    SessionNotClosed,
 
     #[error("a blocking task of the rust-runner controller did not finish")]
     TaskFailed,
+
+    #[error("the ownership record holds the scale set of the connection")]
+    SetHeld,
+
+    #[error("the runtime that loads the credential could not be built")]
+    RuntimeUnavailable,
 }
 
-const ERROR_DETAIL_BYTES: u8 = 64;
+#[path = "error/code.rs"]
+mod code;
+#[path = "error/detail.rs"]
+mod detail;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ErrorDetail {
-    text: [u8; ERROR_DETAIL_BYTES as usize],
-    len: u8,
-}
-
-impl ErrorDetail {
-    #[must_use]
-    pub fn from_bytes(raw: &[u8]) -> Self {
-        let mut text = [0_u8; ERROR_DETAIL_BYTES as usize];
-        let mut len = 0_u8;
-        let mut bytes = raw.iter().copied().peekable();
-        let mut gap = false;
-        while let Some(byte) = bytes.next() {
-            if len == ERROR_DETAIL_BYTES {
-                break;
-            }
-            if byte == 0x1b && bytes.peek() == Some(&b'[') {
-                bytes.next();
-                for next in bytes.by_ref() {
-                    if (0x40..=0x7e).contains(&next) {
-                        break;
-                    }
-                }
-                continue;
-            }
-            if byte == b'\r' || byte == b'\n' {
-                gap = len > 0;
-                continue;
-            }
-            if !(byte.is_ascii_graphic() || byte == b' ') {
-                continue;
-            }
-            if gap {
-                text[usize::from(len)] = b' ';
-                len += 1;
-                gap = false;
-                if len == ERROR_DETAIL_BYTES {
-                    break;
-                }
-            }
-            text[usize::from(len)] = byte;
-            len += 1;
-        }
-        Self { text, len }
-    }
-}
-
-impl std::fmt::Display for ErrorDetail {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&String::from_utf8_lossy(
-            &self.text[..usize::from(self.len)],
-        ))
-    }
-}
+pub use detail::ErrorDetail;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum HostError {
@@ -213,9 +187,37 @@ pub enum HostError {
     Config,
 
     #[error(
+        "the repository is public: the host admits a public repository only with --launch-mode rust-runner, a job-authority policy and --source-policy-mode repository"
+    )]
+    PublicRepositoryNotAdmitted,
+
+    #[error("the host config has more connections than the controller supports (at most {limit})")]
+    TooManyConnections { limit: usize },
+
+    #[error(
         "the job-authority policy is schema {found}, expected {expected}; regenerate the job-authority policy"
     )]
     JobAuthorityPolicySchema { found: u32, expected: u32 },
+
+    #[error(
+        "the job-authority inventory is schema {found}, expected {expected}; regenerate the job-authority inventory"
+    )]
+    JobAuthorityInventorySchema { found: u32, expected: u32 },
+
+    #[error(
+        "the connection has a job-authority policy at generation {connected}; connect replaces it only with generation {connected} plus one and the same binding, not generation {requested}"
+    )]
+    JobAuthorityRotation { connected: u64, requested: u64 },
+
+    #[error(
+        "a job-authority policy may carry two content digests for a path only while the jobs of that path stay the same as in the connected policy"
+    )]
+    JobAuthorityChangeover,
+
+    #[error(
+        "the host has an unsettled launch decision for this connection, so the controller would keep the connected job-authority policy live; retry connect once the decision settles"
+    )]
+    JobAuthorityRotationHeld,
 
     #[error(
         "the journal launch.db holds a job-authority policy of schema {found}, expected {expected}; remove launch.db from the state directory, then reconnect"
@@ -329,55 +331,6 @@ pub enum HostError {
 
     #[error("{0}")]
     RustRunner(RustRunnerFailure),
-}
-
-impl HostError {
-    #[must_use]
-    pub fn poll(cause: &impl std::fmt::Display) -> Self {
-        Self::Poll(ErrorDetail::from_bytes(cause.to_string().as_bytes()))
-    }
-
-    #[must_use]
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Config => "config",
-            Self::JobAuthorityPolicySchema { .. } => "job_authority_policy_schema",
-            Self::JournalPolicySchema { .. } => "journal_policy_schema",
-            Self::PlatformSelector => "platform_selector",
-            Self::DeveloperImages => "developer_images",
-            Self::Path => "path",
-            Self::Lock => "lock",
-            Self::SocketPathTooLong { .. } => "socket_path_too_long",
-            Self::SocketBind { .. } => "socket_bind",
-            Self::Journal => "journal",
-            Self::Helper(_) => "helper_failed",
-            Self::Poll(_) => "poll",
-            Self::ForbiddenMount => "forbidden_mount",
-            Self::PrivilegedRunner => "privileged_runner",
-            Self::Frame => "frame",
-            Self::Docker => "docker",
-            Self::DockerTimeout => "docker_timeout",
-            Self::DindReadiness => "dind_readiness",
-            Self::DindStorage => "dind_storage",
-            Self::PreparationFailedClean(cause) => cause.code(),
-            Self::Ownership => "ownership",
-            Self::SettlingTimeout => "settling_timeout",
-            Self::RunnerActive => "runner_active",
-            Self::Cleanup => "cleanup",
-            Self::ContainerCreateUncertain => "container_create_uncertain",
-            Self::ContainerStartUncertain => "container_start_uncertain",
-            Self::JitDeliveryUncertain => "jit_delivery_uncertain",
-            Self::LaunchUncertain => "launch_uncertain",
-            Self::VolumeCreateUncertain => "volume_create_uncertain",
-            Self::Identity => "identity",
-            Self::EmptyJit => "empty_jit",
-            Self::Endpoint => "endpoint",
-            Self::Keychain => "keychain",
-            Self::EmptySecret => "empty_secret",
-            Self::RunnerExited => "runner_exited",
-            Self::RustRunner(_) => "rust_runner",
-        }
-    }
 }
 
 impl From<velnor_runner_qualification::QualificationError> for HostError {

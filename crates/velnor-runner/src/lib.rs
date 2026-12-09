@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod broker;
+#[cfg(feature = "test-support")]
+pub use broker::testing as broker_testing;
 pub mod cli;
 pub mod context_value;
 pub mod exec;
@@ -18,4 +20,5 @@ pub mod sandbox;
 pub mod secret;
 pub mod started;
 mod store;
+mod tls;
 mod width;

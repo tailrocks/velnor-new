@@ -4,6 +4,9 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::release_runners::{LEGACY_HOSTED_LABELS, ReleaseRunners, RunnerArch};
+use crate::runner_refusal::{refused, refused_runner_label};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidId {
     pub kind: &'static str,
@@ -12,7 +15,13 @@ pub struct InvalidId {
 
 impl fmt::Display for InvalidId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid {}: {:?}", self.kind, self.value)
+        write!(f, "invalid {}: {:?}", self.kind, self.value)?;
+        if self.kind == "RunnerLabel"
+            && let Some(refusal) = refused_runner_label(&self.value)
+        {
+            write!(f, ": {refusal}")?;
+        }
+        Ok(())
     }
 }
 
@@ -60,7 +69,7 @@ id!(RepoPath, repo_path);
 id!(PathGlob, repo_path);
 id!(PackageName, text);
 id!(TargetName, text);
-id!(RunnerLabel, text);
+id!(RunnerLabel, runner_label);
 id!(JobId, identifier);
 id!(RootSlug, slug);
 id!(HelperVersion, version);
@@ -68,11 +77,6 @@ id!(CommitSha, commit_sha);
 id!(Sha256, sha256);
 
 const GITHUB_HOSTED: &[&str] = &[
-    "ubuntu-latest",
-    "ubuntu-24.04",
-    "ubuntu-24.04-arm",
-    "ubuntu-22.04",
-    "ubuntu-22.04-arm",
     "ubuntu-26.04",
     "ubuntu-26.04-arm",
     "ubuntu-slim",
@@ -105,7 +109,15 @@ const GITHUB_HOSTED: &[&str] = &[
 /// label. See "Fork pull requests" in `generator/CONFIG.md`.
 #[must_use]
 pub fn looks_github_hosted(label: &str) -> bool {
-    GITHUB_HOSTED.contains(&label.to_ascii_lowercase().as_str())
+    let label = label.to_ascii_lowercase();
+    GITHUB_HOSTED.contains(&label.as_str()) || LEGACY_HOSTED_LABELS.contains(&label.as_str())
+}
+
+impl RunnerLabel {
+    #[must_use]
+    pub const fn fallback(runners: ReleaseRunners, arch: RunnerArch) -> Self {
+        Self(Cow::Borrowed(runners.fallback(arch)))
+    }
 }
 
 impl RepoPath {
@@ -262,6 +274,10 @@ const fn text(value: &[u8]) -> bool {
         index += 1;
     }
     !value.is_empty()
+}
+
+const fn runner_label(value: &[u8]) -> bool {
+    text(value) && !refused(value)
 }
 
 const fn identifier(value: &[u8]) -> bool {

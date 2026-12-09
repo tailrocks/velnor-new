@@ -21,7 +21,13 @@ const MAX_SIDECARS: usize = 4096;
 mod fixtures;
 
 #[cfg(test)]
-pub(crate) use fixtures::{fixture_config, removed_fixture};
+pub(crate) use fixtures::{
+    RepositoryReply, fixture_config, public_fixture_config, removed_fixture,
+};
+
+#[cfg(test)]
+#[path = "retirement/scope_tests.rs"]
+mod scope_tests;
 
 pub(super) fn removed_bindings(
     state: &Path,

@@ -1,0 +1,6 @@
+diff --git a/crates/velnor-model/src/test_lane.rs b/crates/velnor-model/src/test_lane.rs
+--- a/crates/velnor-model/src/test_lane.rs
++++ b/crates/velnor-model/src/test_lane.rs
+@@ -1,1 +1,1 @@
+-pub const APART_LANE_HELPER: (u64, u64, u64) = (0, 1, 100);
++pub const APART_LANE_HELPER: (u64, u64, u64) = (0, 1, 101);

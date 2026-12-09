@@ -19,7 +19,15 @@ const BUILD_DIRECTORY_VARIABLE: &str = "CARGO_BUILD_BUILD_DIR";
 const OS_RELEASE: &str = "/etc/os-release";
 const OS_RELEASE_OVERRIDE: &str = "VELNOR_OS_RELEASE";
 
-pub(super) fn repository_profile(root: &Path) -> Result<String, CiError> {
+pub(crate) fn repository_profile(root: &Path) -> Result<String, CiError> {
+    repository_profile_with_home(root, None, true)
+}
+
+pub(crate) fn repository_profile_with_home(
+    root: &Path,
+    home: Option<&Path>,
+    launch: bool,
+) -> Result<String, CiError> {
     let recorded = read_files(root, &[METADATA_PATH]).map_err(|e| CiError::new(e.to_string()))?;
     let roots = recorded_roots(recorded.get(&METADATA_PATH).map(Vec::as_slice))
         .map_err(|e| CiError::new(e.to_string()))?;
@@ -36,12 +44,15 @@ pub(super) fn repository_profile(root: &Path) -> Result<String, CiError> {
     let tracked = tracked_among(root, &files);
     let targets = check_runtime_configs(&roots, &files, &tracked, &recorded_dirs)
         .map_err(|e| CiError::new(e.to_string()))?;
-    refuse_build_directory(root, &targets)?;
+    if launch {
+        refuse_build_directory(root, &targets)?;
+    }
     for target in targets {
-        super::delta_paths::untracked(&root.join(target.as_str()), "target")?;
+        super::delta_paths::untracked_at(root, &root.join(target.as_str()), "target")?;
     }
     let inside = repo_profile(&files).map_err(|e| CiError::new(e.to_string()))?;
-    let outside = external_config_profile(&external_configs(root)?).map_err(CiError::new)?;
+    let outside =
+        external_config_profile(&external_configs(root, home, launch)?).map_err(CiError::new)?;
     Ok(format!("{inside}{outside}"))
 }
 
@@ -69,7 +80,11 @@ fn refuse_build_directory(root: &Path, targets: &BTreeSet<RepoPath>) -> Result<(
     )))
 }
 
-fn external_configs(root: &Path) -> Result<Vec<(String, Vec<u8>)>, CiError> {
+fn external_configs(
+    root: &Path,
+    captured_home: Option<&Path>,
+    launch: bool,
+) -> Result<Vec<(String, Vec<u8>)>, CiError> {
     let rewritten = root
         .parent()
         .map(|parent| parent.join(".cargo").join("config.toml"));
@@ -79,9 +94,13 @@ fn external_configs(root: &Path) -> Result<Vec<(String, Vec<u8>)>, CiError> {
         .map(|folder| folder.join(".cargo"))
         .collect();
     let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-    let home = set("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".cargo")));
+    let home = if launch {
+        set("CARGO_HOME")
+            .map(PathBuf::from)
+            .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".cargo")))
+    } else {
+        captured_home.map(Path::to_path_buf)
+    };
     if let Some(home) = home
         && !folders.contains(&home)
     {

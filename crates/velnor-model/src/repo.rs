@@ -48,6 +48,7 @@ pub struct RustPackage {
     pub manifest: RepoPath,
     pub dependencies: Vec<PackageDependency>,
     pub targets: Vec<Target>,
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,10 +127,22 @@ pub struct RepoFacts {
     pub private_sources: Option<String>,
     pub private_base_caches: bool,
     pub private_suggestion: Option<String>,
+    pub local_patches: BTreeMap<RepoPath, LocalPatches>,
     pub unowned: BTreeMap<RepoPath, UnownedPackage>,
     pub policy: PolicyTools,
     pub deny_configs: BTreeMap<RepoPath, RepoPath>,
     pub weakenings: Vec<Weakening>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPatches {
+    pub targets: BTreeMap<RepoPath, LocalPatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalPatch {
+    pub name: PackageName,
+    pub possible_consumers: Option<Vec<RepoPath>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +184,7 @@ pub struct Weakening {
     pub file: RepoPath,
     pub setting: String,
     pub effect: String,
+    pub inherited_checked_profile_policy: bool,
 }
 
 impl fmt::Display for Weakening {
@@ -308,6 +322,7 @@ pub struct RustMember {
     pub dependencies: Vec<MemberDependency>,
     pub targets: Vec<Target>,
     pub custom_harnesses: Vec<CustomHarness>,
+    pub features: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -344,6 +359,7 @@ pub struct Toolchain {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolPins {
+    pub lockfile_disabled: Vec<RepoPath>,
     pub configs: Vec<RepoPath>,
     pub locked_file: bool,
     pub tools: BTreeMap<String, ToolPin>,
@@ -370,12 +386,14 @@ pub struct ToolLock {
     pub os: Option<Vec<String>>,
     pub options: BTreeMap<String, String>,
     pub prebuilt: BTreeSet<String>,
+    pub checksummed: BTreeSet<String>,
 }
 
 pub use crate::policy_table::{DenyCheck, DenyLane, PolicyTable};
 pub use crate::repo_config::{
     CacheDebug, CheckoutScope, CiDebugInfo, CratesMirror, DocsRun, FullRun, GitRepository,
-    InputRule, LaneFeatures, MbxRemote, MbxStore, OnMain, PrCi, PrivateSources, PublicSources,
-    PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget, TestSetup,
-    TokenMint, WorkspaceGroup,
+    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain,
+    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PrCi, PrivateHandoff, PrivateSources,
+    PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SHARED_RUNS_HELPER,
+    SetupPhase, SpeedBudget, TestSetup, WorkspaceGroup,
 };

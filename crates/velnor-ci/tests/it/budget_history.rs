@@ -3,12 +3,13 @@
 
 use serde_json::{Value, json};
 use velnor_ci::budget::{Population, evaluate};
-use velnor_ci::budget_history::{Current, current, gather, sample};
+use velnor_ci::budget_history::{Current, Stopped, current, gather, sample};
 use velnor_ci::github::{Repo, event_runs_path, jobs_path, run_jobs_path, run_path};
+use velnor_ci::run_verdict::RequiredCheck;
 use velnor_model::WORKFLOW_PATH;
 
 use crate::budget::budget;
-use crate::support::FakeGitHub;
+use crate::support::{FakeGitHub, required, required_jobs};
 
 fn repo() -> Repo {
     Repo::parse("owner/repo").unwrap_or_else(|e| unreachable!("{e}"))
@@ -62,12 +63,16 @@ fn listed(id: u64, event: &str, branch: &str) -> Value {
 }
 
 fn listing(fake: &mut FakeGitHub, event: &str, branch: Option<&str>, page: u32, runs: &[Value]) {
+    for run in runs.iter().filter(|run| run["conclusion"] == "success") {
+        fake.required_success(&repo(), run["id"].as_u64().unwrap_or_default());
+    }
     fake.respond(
         event_runs_path(&repo(), &workflow_file(), event, branch, page),
         &json!({ "total_count": 1000, "workflow_runs": runs }).to_string(),
     );
 }
 
+mod cost;
 mod paging;
 mod window;
 
@@ -108,8 +113,14 @@ fn pushes(fake: &mut FakeGitHub, runs: &[(u64, u64, &str)]) {
     listing(fake, "push", Some("main"), 1, &listed);
     listing(fake, "pull_request", None, 1, &[]);
     listing(fake, "schedule", None, 1, &[]);
-    for (id, wall, _) in runs {
+    for (id, wall, conclusion) in runs {
         recorded_run(fake, *id, *wall);
+        if *conclusion == "failure" {
+            fake.respond(
+                run_jobs_path(&repo(), *id, 1),
+                &required_jobs(&[("Required", "failure")]),
+            );
+        }
     }
 }
 
@@ -138,7 +149,8 @@ fn executing(fake: &mut FakeGitHub, id: u64, event: &str, wall: u64) -> Current 
 }
 
 fn judged(fake: &FakeGitHub, running: &Current) -> velnor_ci::budget::Evaluation {
-    let histories =
-        gather(fake, &repo(), "main", 10, Some(running)).unwrap_or_else(|e| unreachable!("{e}"));
+    let histories = gather(fake, &repo(), "main", 10, Some(running), &required())
+        .unwrap_or_else(|e| unreachable!("{e}"))
+        .histories;
     evaluate(&budget(0, 125, 0, 0), &histories)
 }

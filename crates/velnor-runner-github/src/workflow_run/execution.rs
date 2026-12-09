@@ -3,9 +3,10 @@
 
 use super::{
     GitCommit, GitCommitIdentity, PullRequestBaseHistory, PullRequestMismatch, RepositoryTarget,
-    VerifiedPullRequestRunAssociation, VerifiedWorkflowSource, WorkflowRefKind, WorkflowRun,
-    WorkflowRunError, get_git_commit, is_commit_ancestor, retarget_event_after_acknowledgement,
-    verify_pull_request_run_association, verify_workflow_source,
+    RootWorkflowPath, VerifiedPullRequestRunAssociation, VerifiedWorkflowSource, WorkflowRefKind,
+    WorkflowRun, WorkflowRunError, get_git_commit, get_workflow, is_commit_ancestor,
+    retarget_event_after_acknowledgement, verify_pull_request_run_association,
+    verify_workflow_source,
 };
 use crate::CompleteSourceMetadata;
 use crate::session::Transport;
@@ -126,6 +127,26 @@ pub enum PullRequestExecutionError {
     Proof(#[from] PullRequestExecutionMismatch),
 }
 
+fn root_workflow_path<T>(
+    transport: &mut T,
+    run: &WorkflowRun,
+    source: &VerifiedWorkflowSource,
+    expected: RepositoryTarget<'_>,
+    token: &str,
+) -> Result<RootWorkflowPath, PullRequestExecutionError>
+where
+    T: Transport + ?Sized,
+{
+    let workflow = get_workflow(transport, expected, run.workflow_id, token)?;
+    RootWorkflowPath::from_run(
+        workflow,
+        run,
+        expected,
+        &[source.job_workflow.reference.as_str()],
+    )
+    .ok_or_else(|| PullRequestExecutionMismatch::WorkflowSource.into())
+}
+
 pub fn verify_pull_request_execution<T>(
     transport: &mut T,
     run: &WorkflowRun,
@@ -138,6 +159,7 @@ where
 {
     let number = parse_pull_request_number(&source.job_workflow.reference)
         .ok_or(PullRequestExecutionMismatch::WorkflowSource)?;
+    let root = root_workflow_path(transport, run, source, context.expected, token)?;
     let source_from_run = verify_workflow_source(
         CompleteSourceMetadata {
             owner_name: &source.owner_name,
@@ -147,6 +169,7 @@ where
             event_name: &source.event_name,
         },
         run,
+        &root,
         context.expected,
     )
     .map_err(|_| PullRequestExecutionMismatch::WorkflowSource)?;

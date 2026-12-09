@@ -15,10 +15,10 @@ workspace = true
 
 [lib]
 path = "src/lib.rs"
-test = false
 doctest = false
 
 [dependencies]
+velnor-cache-rules = { path = "../velnor-cache-rules", version = "=0.0.0" }
 velnor-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -19,6 +19,19 @@ fn a_tag_template_without_a_version_is_refused() -> TestResult {
 }
 
 #[test]
+fn a_tag_template_without_a_version_is_refused_on_an_unreleased_package() -> TestResult {
+    let from = "[[package]]\nname = \"app\"\n";
+    let to =
+        format!("{from}\n[[package]]\nname = \"tool\"\nrelease = false\ngit_tag_name = \"tool\"\n");
+    let error = plz_refusal_of(from, &to)?;
+    assert!(
+        matches!(error, Some(ReleaseError::TagTemplateWithoutVersion { .. })),
+        "{error:?}"
+    );
+    Ok(())
+}
+
+#[test]
 fn switching_off_the_tag_or_the_github_release_is_refused() -> TestResult {
     for field in ["git_tag_enable", "git_release_enable"] {
         for place in ["[workspace]\n", "name = \"app\"\n"] {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{MisePlatform, RunnerLabel, looks_github_hosted};
+use velnor_model::{MisePlatform, ReleaseRunners, RunnerArch, RunnerLabel, looks_github_hosted};
 
 use crate::error::Reason;
 
@@ -12,14 +12,15 @@ fn lock_platform(runner: &RunnerLabel) -> Option<String> {
 pub(crate) fn fork_runner(
     configured: Option<String>,
     runner: &RunnerLabel,
+    runners: ReleaseRunners,
 ) -> Result<RunnerLabel, Reason> {
     let platform = lock_platform(runner);
     let Some(label) = configured else {
-        return Ok(RunnerLabel::from_static(match platform.as_deref() {
-            Some("linux-arm64") => "ubuntu-24.04-arm",
-            Some("macos-arm64") => "macos-15",
-            _ => "ubuntu-latest",
-        }));
+        return Ok(match platform.as_deref() {
+            Some("linux-arm64") => RunnerLabel::fallback(runners, RunnerArch::Arm64),
+            Some("macos-arm64") => RunnerLabel::from_static("macos-15"),
+            _ => RunnerLabel::fallback(runners, RunnerArch::X64),
+        });
     };
     let invalid = || Reason::InvalidValue {
         key: "fork_runner",

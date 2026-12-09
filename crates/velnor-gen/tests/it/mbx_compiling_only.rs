@@ -8,7 +8,7 @@ use crate::pipeline::workflow;
 use crate::yaml_tree::document;
 use serde_json::Value;
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{RepoPath, RepoView, Target, TargetKind, TargetName};
+use velnor_model::{HelperVersion, RepoPath, RepoView, Target, TargetKind, TargetName};
 
 const SHARED: &[u8] = b"shape = 'groups'\nmbx_shared_store = true\n";
 const STORE: &str = "velnor-ci mbx-store";
@@ -232,13 +232,26 @@ fn every_sample_job_that_installs_tools_sets_the_mbx_cache_dir_at_0_1_112() -> T
         let text = String::from_utf8(bytes)?;
         let (first, rest) = text.split_once('\n').ok_or("short helper lock")?;
         assert!(first.starts_with("version = "), "{first}");
-        let relocked = format!("version = \"0.1.112\"\n{rest}");
+        let pinned = first
+            .split('"')
+            .nth(1)
+            .ok_or("invalid helper version lock")?;
+        let pinned = HelperVersion::new(pinned)?;
+        let version = if pinned.at_least((0, 1, 112)) {
+            pinned.as_str()
+        } else {
+            "0.1.112"
+        };
+        let relocked = format!("version = \"{version}\"\n{rest}");
         repo.files.insert(lock, relocked.into_bytes());
         let files = match expected_files(&repo) {
             Err(
                 GenerateError::ConfigKeyHelperTooOld { .. }
-                | GenerateError::ApartWasteHelperTooOld(_),
+                | GenerateError::ApartWasteHelperTooOld(_)
+                | GenerateError::MachoHelperTooOld(_)
+                | GenerateError::HomebrewHelperTooOld(_),
             ) => continue,
+            Err(error) if crate::release_fixture::below_app_mint(&error) => continue,
             other => other?,
         };
         for (path, text) in files {

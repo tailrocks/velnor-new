@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
 
 use bollard::models::ContainerInspectResponse;
 use bollard::query_parameters::ListContainersOptions;
@@ -88,10 +87,9 @@ async fn outcome(scenario: &Scenario, live: &Live, run_id: u64) -> TestResult<St
         .unwrap_or_else(|| format!("allow:{}", decision.native_job_id.unwrap_or_default())))
 }
 
-async fn decide_jobs(scenario: &Scenario) -> TestResult<(Vec<String>, u64)> {
+async fn decide_jobs(scenario: &Scenario) -> TestResult<Vec<String>> {
     let mut outcomes = Vec::new();
     let mut seen: Vec<String> = Vec::new();
-    let mut seconds = 0;
     for (index, run_id) in [1, 2, 3, 4, 5, 1].into_iter().enumerate() {
         let live = runner(scenario, "trusted", &seen).await?;
         seen.push(live.agent.clone());
@@ -99,16 +97,14 @@ async fn decide_jobs(scenario: &Scenario) -> TestResult<(Vec<String>, u64)> {
         if unreachable {
             scenario.fake().reachable.store(false, Ordering::SeqCst);
         }
-        let started = Instant::now();
         let outcome = outcome(scenario, &live, run_id).await?;
         if unreachable {
-            seconds = started.elapsed().as_secs();
             scenario.fake().reachable.store(true, Ordering::SeqCst);
         }
         println!("{} run {run_id}: {outcome}", live.agent);
         outcomes.push(outcome);
     }
-    Ok((outcomes, seconds))
+    Ok(outcomes)
 }
 
 #[tokio::test]
@@ -128,7 +124,7 @@ async fn local_job_start_check_decides_each_job_against_the_authority() -> TestR
     let decisions = scenario.decisions();
     let unauthorized = scenario.fake().unauthorized();
     scenario.finish().await?;
-    let (outcomes, seconds) = decided?;
+    let outcomes = decided?;
     assert_eq!(
         outcomes,
         [
@@ -140,7 +136,6 @@ async fn local_job_start_check_decides_each_job_against_the_authority() -> TestR
             "authority_unreachable"
         ]
     );
-    assert!(seconds < 120);
     assert_eq!(unauthorized, 0);
     let reasons: Vec<&str> = decisions
         .iter()

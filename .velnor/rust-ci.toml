@@ -6,7 +6,7 @@ required_check = "Required"
 mbx_shared_store = true
 docs = "always"
 workspace_features = ["local-mode", "test-support"]
-check_alone = "post_merge"
+check_alone = "always"
 pr_ci = "label"
 
 # Speed budget, provisional. Each limit is the median of the successful first
@@ -49,6 +49,19 @@ root = "."
 name = "Prepare pinned attestation verifier"
 run = "mise --no-config --no-env --no-hooks install gh@2.104.0"
 
+[[test_lane]]
+root = "."
+features = ["local-mode"]
+packages = ["velnor-runner-host", "velnor-local"]
+filter = "(package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))"
+exclusive = true
+lint = true
+doc = true
+job = "parallel"
+runner = "ubuntu-26.04"
+hosted = true
+needs = ["docker"]
+
 # Workflow and repository-policy lint. Each entry is a generated job that the
 # Required check waits for. Tool versions come from mise.toml and mise.lock.
 [[lint]]
@@ -85,7 +98,7 @@ name = "mise binary digest signature tests"
 task = "test-mise-binary-digests"
 tools = ["minisign", "python"]
 timeout_minutes = 5
-inputs = ["scripts/mise-binary-digests.sh", "scripts/mise-minisign.pub", "scripts/test_mise_binary_digests.py", "scripts/test_mise_binary_digests_entry.py", "scripts/fixtures/mise-2026.11.10", "scripts/fixtures/mise-2026.11.11", "crates/velnor-render/src/steps.rs", "crates/velnor-render/src/mise_digest.rs", "mise.toml", "mise.lock"]
+inputs = ["scripts/mise-binary-digests.sh", "scripts/mise-minisign.pub", "scripts/test_mise_binary_digests.py", "scripts/test_mise_binary_digests_entry.py", "scripts/fixtures/mise-2026.11.10", "scripts/fixtures/mise-2026.11.11", "crates/velnor-model/src/mise_binary.rs", "mise.toml", "mise.lock"]
 
 [[lint]]
 kind = "mise-task"

@@ -1,11 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+mod digests;
 mod host_config;
 mod inventory_bridge;
+mod rotation_gate;
 mod schema_probe;
 
 mod validate;
+
+#[cfg(test)]
+mod rotation_tests;
 
 use std::collections::BTreeMap;
 
@@ -15,6 +20,7 @@ use sha2::{Digest, Sha256};
 use velnor_model::JobAuthorityLimit as Limit;
 
 use super::{ConnectionId, PullRequestRule, WorkflowEvent};
+pub(crate) use digests::ContentDigests;
 pub(crate) use schema_probe::{
     require_current_journal_policy, require_current_json_policy, require_current_toml_policies,
 };
@@ -68,7 +74,7 @@ struct GeneratorIdentity {
 struct ApprovedWorkflow {
     repository_id: i64,
     path: String,
-    content_sha256: String,
+    content_sha256: ContentDigests,
     calls: Vec<WorkflowCall>,
     jobs: Vec<ApprovedJobAuthorityEntry>,
 }
@@ -78,7 +84,7 @@ struct ApprovedWorkflow {
 struct WorkflowCall {
     repository_id: i64,
     path: String,
-    content_sha256: String,
+    content_sha256: ContentDigests,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -164,6 +170,10 @@ impl ApprovedJobAuthorityPolicy {
 
     pub(crate) fn canonicalize(&mut self) {
         for workflow in &mut self.workflows {
+            workflow.content_sha256.canonicalize();
+            for call in &mut workflow.calls {
+                call.content_sha256.canonicalize();
+            }
             workflow.calls.sort();
             workflow.jobs.sort_by(|left, right| {
                 (&left.root_path, &left.workflow_path, &left.job_key).cmp(&(
@@ -212,11 +222,15 @@ impl ApprovedJobAuthorityPolicy {
         serde_json::to_vec(&self.content()).map_err(|_| HostError::Config)
     }
 
-    pub(crate) fn workflow_content_sha256(&self, repository_id: i64, path: &str) -> Option<&str> {
+    pub(crate) fn workflow_content_sha256(
+        &self,
+        repository_id: i64,
+        path: &str,
+    ) -> Option<&ContentDigests> {
         self.workflows
             .iter()
             .find(|workflow| workflow.repository_id == repository_id && workflow.path == path)
-            .map(|workflow| workflow.content_sha256.as_str())
+            .map(|workflow| &workflow.content_sha256)
     }
 
     pub(crate) fn workflow_sources(&self) -> impl Iterator<Item = ApprovedWorkflowSource<'_>> {
@@ -246,7 +260,7 @@ impl<'a> ApprovedWorkflowSource<'a> {
         &self.0.path
     }
 
-    pub(crate) fn content_sha256(self) -> &'a str {
+    pub(crate) fn content_sha256(self) -> &'a ContentDigests {
         &self.0.content_sha256
     }
 
@@ -275,7 +289,7 @@ impl<'a> ApprovedWorkflowCall<'a> {
         &self.0.path
     }
 
-    pub(crate) fn content_sha256(self) -> &'a str {
+    pub(crate) fn content_sha256(self) -> &'a ContentDigests {
         &self.0.content_sha256
     }
 }

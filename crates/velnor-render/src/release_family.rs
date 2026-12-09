@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources};
-use velnor_release::{BinaryPlan, FamilyPlan, ReleasePlan, TAG_JOB_BASE_MINUTES};
-
-use crate::install_steps::install_tools;
-use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
-use crate::release_binaries::{
-    BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, target, upload,
+use velnor_release::{
+    BinaryPlan, BuildTools, FamilyPlan, ReleaseCargo, ReleasePlan, TAG_JOB_BASE_MINUTES,
 };
+
+use crate::release::{GATE_IS_READY, after_the_gate_with, newest_check, only_while_newest};
+use crate::release_binaries::{BUILD_TIMEOUT_MINUTES, build_steps, command, download_to, upload};
 use crate::release_checks::tag_needs;
 use crate::release_context::{BuildContext, Private, private_mbx_store};
 use crate::release_family_publish::{publish, sums, verify};
@@ -17,11 +16,12 @@ use crate::release_source::{Source, source_of};
 use crate::release_steps::{
     TOOLCHAIN, app_token, checkout, expression, join, permissions, shell_word, variables,
 };
+use crate::release_tools::{exec, isolation_env, tool_steps};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 
 const TAG_STEP: &str = "family";
-const VERSIONS_JOB: &str = "family-versions";
+pub(crate) const VERSIONS_JOB: &str = "family-versions";
 const VERSIONS_ARTIFACT: &str = "family-versions";
 const VERSIONS_DIR: &str = "family-versions";
 pub(crate) const TAG_OUTPUT: &str = "needs.family.outputs.tag";
@@ -33,17 +33,18 @@ pub(crate) fn family_jobs(
     family: &FamilyPlan,
     helper: &HelperRelease,
     private: Option<&PrivateSources>,
+    tools: &BuildTools,
 ) -> Vec<RenderedJob> {
     let source = source_of(plan);
     let mut jobs = vec![
-        versions_job(plan, helper, &source),
+        versions_job(plan, helper, &source, tools),
         tag_job(plan, family, helper, &source),
     ];
     jobs.extend(plan.binaries.iter().flat_map(|binary| {
         binary
             .platforms
             .iter()
-            .map(|platform| build(binary, *platform, helper, private, &source, plan.mbx))
+            .map(|platform| build(binary, *platform, helper, private, &source, plan.mbx, tools))
     }));
     jobs.push(sums(plan, family, &source));
     if family.attest {
@@ -85,7 +86,12 @@ fn version_files(plan: &ReleasePlan) -> Vec<String> {
         .collect()
 }
 
-fn versions_job(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) -> RenderedJob {
+fn versions_job(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    source: &Source,
+    tools: &BuildTools,
+) -> RenderedJob {
     let mut steps = vec![checkout(source.verified, 1)];
     if plan.mbx {
         steps.push(private_mbx_store(VERSIONS_JOB));
@@ -104,25 +110,29 @@ fn versions_job(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) -> 
             format!("mkdir {VERSIONS_DIR}"),
         ),
     ]);
-    // cargo metadata runs under the mise wrapper when MBX is declared.
+    let requests = tools.cargo_requests();
     if plan.mbx {
-        steps.push(install_tools(None));
+        steps.extend(tool_steps(tools, false, source.runners.hosted()));
     }
-    steps.extend(family_roots(plan).into_iter().zip(version_files(plan)).map(
-        |(root, file)| RenderedStep {
-            env: vec![(
-                "RUSTUP_TOOLCHAIN".to_owned(),
-                Value::Text(TOOLCHAIN.to_owned()),
-            )],
-            ..command(
-                format!("Read the versions of the binaries of {root}"),
-                format!(
-                    "cargo metadata --no-deps --locked --format-version 1 --manifest-path {} > {file}",
-                    shell_word(&join(root, "Cargo.toml"))
-                ),
-            )
-        },
-    ));
+    steps.extend(
+        family_roots(plan)
+            .into_iter()
+            .zip(version_files(plan))
+            .map(|(root, file)| RenderedStep {
+                env: vec![(
+                    "RUSTUP_TOOLCHAIN".to_owned(),
+                    Value::Text(TOOLCHAIN.to_owned()),
+                )],
+                ..command(
+                    format!("Read the versions of the binaries of {root}"),
+                    format!(
+                        "{} --no-deps --locked --format-version 1 --manifest-path {} > {file}",
+                        cargo_metadata(plan.mbx, &requests),
+                        shell_word(&join(root, "Cargo.toml"))
+                    ),
+                )
+            }),
+    );
     steps.push(upload(
         VERSIONS_ARTIFACT.to_owned(),
         VERSIONS_DIR.to_owned(),
@@ -134,8 +144,22 @@ fn versions_job(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) -> 
         permissions: permissions(&[("contents", "read")]),
         timeout_minutes: TAG_JOB_BASE_MINUTES,
         steps,
+        env: if plan.mbx {
+            isolation_env()
+        } else {
+            Vec::new()
+        },
         environment: None,
-        ..after_the_gate_with(VERSIONS_JOB, source.passed)
+        ..after_the_gate_with(VERSIONS_JOB, source.passed, source.runners)
+    }
+}
+
+fn cargo_metadata(mbx: bool, requests: &[&str]) -> String {
+    let command = format!("cargo {}", ReleaseCargo::Metadata.subcommand());
+    if mbx {
+        exec(requests, &command)
+    } else {
+        command
     }
 }
 
@@ -152,7 +176,7 @@ fn tag_job(
     }
     steps.extend([
         download_to(VERSIONS_ARTIFACT.to_owned(), VERSIONS_DIR),
-        app_token(helper, &[("contents", "write")]),
+        app_token(&[("contents", "write")]),
     ]);
     let mut env = variables(&[
         ("GITHUB_TOKEN", "${{ steps.app.outputs.token }}"),
@@ -208,7 +232,7 @@ fn tag_job(
                 format_args!("{before}*{after}")
             )
         }),
-        ..after_the_gate_with("family", source.passed)
+        ..after_the_gate_with("family", source.passed, source.runners)
     }
 }
 
@@ -219,8 +243,9 @@ fn build(
     private: Option<&PrivateSources>,
     source: &Source,
     mbx: bool,
+    tools: &BuildTools,
 ) -> RenderedJob {
-    let (runner, _) = target(platform, binary);
+    let runner = binary.runner(platform, source.runners);
     let reference = format!("refs/tags/${{{{ {TAG_OUTPUT} }}}}");
     let tag = format!("${{{{ {TAG_OUTPUT} }}}}");
     let check = RenderedStep {
@@ -236,7 +261,8 @@ fn build(
         )
     };
     RenderedJob {
-        permissions: permissions(&[("contents", "read")]),
+        permissions: crate::release_binaries::build_permissions(private),
+        env: isolation_env(),
         runs_on: runner.to_owned(),
         timeout_minutes: BUILD_TIMEOUT_MINUTES,
         continue_on_error: is_optional(binary, platform),
@@ -248,7 +274,10 @@ fn build(
                 same_commit: check,
                 tag: &tag,
                 private: private.map(|sources| Private { helper, sources }),
+                helper,
                 mbx,
+                tools,
+                runner,
             },
         ),
         ..after_the_family(

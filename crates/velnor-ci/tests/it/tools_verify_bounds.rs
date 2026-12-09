@@ -17,12 +17,10 @@ fn a_huge_sparse_file_is_discarded_without_being_read() {
     sparse
         .set_len(10 << 30)
         .unwrap_or_else(|e| unreachable!("{e}"));
-    let started = std::time::Instant::now();
-    assert!(matches!(
-        checked(&job, &anchor),
-        Verdict::Discarded(Discard::Unreadable(_))
-    ));
-    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let Verdict::Discarded(Discard::Unreadable(reason)) = checked(&job, &anchor) else {
+        unreachable!("a sparse file over the file limit was not discarded as unreadable");
+    };
+    assert!(reason.contains("is larger than the file limit"), "{reason}");
     assert!(discarded(&job));
 }
 

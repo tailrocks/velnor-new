@@ -3,8 +3,10 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::pin::Pin;
+use std::sync::Mutex;
+
 use std::time::{Duration, Instant};
 
 use tokio::task::{JoinError, JoinSet};
@@ -21,12 +23,15 @@ mod admission;
 mod batch;
 mod cleanup;
 mod connection;
+mod context;
 mod cursor;
 mod github;
 mod jobs;
-mod owned;
+pub(in crate::rust_runner) mod owned;
 mod pats;
+mod publish;
 mod readiness;
+mod retire;
 mod run_blocking;
 mod runner;
 mod sessions;
@@ -34,18 +39,22 @@ mod source;
 mod startup;
 mod stop;
 
-use admission::{Admission, Closed, JobExit, Slots};
+use admission::{JobExit, Slots};
 use cleanup::CleanupProof;
-use connection::Live;
+pub(in crate::rust_runner) use connection::ADMIN_RENEWAL;
+use connection::{Live, Service};
+use context::Context;
 use github::Acquisition;
 use readiness::Phase;
 use runner::RunnerHealth;
 use source::{LaunchGrant, Refusal};
 use startup::Started;
 
-pub use pats::ConnectionPats;
+pub use pats::{ConnectionPats, PatSource, load_connection_pat};
 pub(crate) use readiness::assess as heartbeat_readiness;
-pub(crate) use run_blocking::{Handover, run_blocking};
+pub(in crate::rust_runner) use readiness::{fresh, now_unix_ms};
+pub(crate) use run_blocking::run_blocking;
+pub use run_blocking::{Handover, ShutdownSignal, supervise_rust_runner_host};
 pub use stop::CONTROLLER_STOP_BUDGET;
 
 const TICK: Duration = Duration::from_secs(2);
@@ -63,20 +72,6 @@ pub(super) struct Shutdown<'a>(Pin<Box<dyn Future<Output = ()> + 'a>>);
 impl Shutdown<'_> {
     pub(super) async fn requested(&mut self) {
         (&mut self.0).await;
-    }
-}
-
-pub(super) struct Context {
-    state: PathBuf,
-    config_sha256: String,
-    launcher: RustRunnerLauncher,
-}
-
-impl Context {
-    fn beat(&self, phase: Phase) {
-        if let Err(error) = readiness::write(&self.state, &self.config_sha256, phase) {
-            eprintln!("rust-runner heartbeat held: {error}");
-        }
     }
 }
 
@@ -124,6 +119,10 @@ enum Event {
         reservation: ReservationId,
         result: Result<CleanupProof, ListenFault>,
     },
+    Closed {
+        connection: usize,
+        result: Option<sessions::Unclosed>,
+    },
     Machine(Result<GuestUser, ListenFault>),
     RunnerBinary(Result<String, ListenFault>),
 }
@@ -138,7 +137,8 @@ where
         .unwrap_or_else(|_| Err(HostError::RustRunner(RustRunnerFailure::TaskFailed).into()))
 }
 
-pub(crate) fn host_toml_sha256(state: &Path) -> Option<String> {
+#[must_use]
+pub fn host_toml_sha256(state: &Path) -> Option<String> {
     crate::readiness_scan::controller_config(state).map(|(_, sha256)| sha256)
 }
 
@@ -201,16 +201,11 @@ async fn run_with_health(
     if file_config != config {
         return Ok(RustRunnerExit::ConfigChanged);
     }
-    let cap = config
-        .host
-        .machine_disk_cap_gib()
-        .ok_or(HostError::Config)?;
     let cx = Context {
         state,
         config_sha256,
-        launcher: launcher
-            .with_machine_disk(cap, config.host.machine_disk.job_limit_gib)
-            .with_max_jobs(config.host.max_jobs),
+        launcher: launcher.for_config(&config)?,
+        swept: Mutex::default(),
     };
     let (connections, _hold, wedged, guest) =
         match startup::start(&cx, &config, &pats, shutdown).await? {
@@ -272,8 +267,11 @@ impl Run<'_> {
                 Some(joined) = self.tasks.join_next() => self.handle(joined)?,
                 _ = polls.tick() => {}
                 _ = tick.tick() => {
+                    let snapshot = crate::readiness_scan::controller_config(&self.cx.state);
+                    self.retire_removed(&snapshot);
                     self.on_tick()?;
-                    if self.config_changed() && self.slots.only_quarantined() && self.idle() {
+                    self.close_retired();
+                    if self.restart_due(&snapshot) && self.slots.only_quarantined() && self.idle() {
                         self.close_sessions().await;
                         return Ok(RustRunnerExit::ConfigChanged);
                     }
@@ -326,6 +324,7 @@ impl Run<'_> {
                     eprintln!("rust-runner runner binary changed; admission reopens");
                 }
             }
+            Event::Closed { connection, result } => self.on_closed(connection, result),
             Event::Machine(result) => {
                 self.machine_checking = false;
                 self.machine_probed = Instant::now();
@@ -355,11 +354,16 @@ impl Run<'_> {
             Phase::MachineUnavailable
         } else if self.runner.is_failing() {
             Phase::RunnerFailing
-        } else if self.connections.iter().any(Live::session_failing) {
+        } else if self
+            .connections
+            .iter()
+            .any(|live| live.service != Service::Closed && live.session_failing())
+        {
             Phase::SessionFailing
         } else {
             Phase::Ready
         });
+        self.publish_census();
         self.spawn_due_proofs();
         self.spawn_due_renewals();
         self.check_machine();
@@ -369,23 +373,5 @@ impl Run<'_> {
 
     fn config_changed(&self) -> bool {
         host_toml_sha256(&self.cx.state).as_deref() != Some(self.cx.config_sha256.as_str())
-    }
-
-    fn admission(&self) -> Admission {
-        if self.stopping {
-            Admission::Closed(Closed::Stopping)
-        } else if !self.machine_ok {
-            Admission::Closed(Closed::MachineUnavailable)
-        } else if self.runner.is_failing() {
-            Admission::Closed(Closed::RunnerFailing)
-        } else if std::fs::symlink_metadata(self.cx.state.join("drain")).is_ok() {
-            Admission::Closed(Closed::Draining)
-        } else if self.config_changed() {
-            Admission::Closed(Closed::ConfigChanged)
-        } else {
-            Admission::Open {
-                free: self.slots.free(),
-            }
-        }
     }
 }

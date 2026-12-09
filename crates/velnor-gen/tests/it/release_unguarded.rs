@@ -62,6 +62,8 @@ fn release_files(view: &RepoView) -> ReleaseFiles {
             view,
             &RepoPath::new("mise.lock").unwrap_or_else(|e| unreachable!("{e}")),
         ),
+        gitlinks: view.gitlinks.iter().map(ToString::to_string).collect(),
+        git_tracked_paths: Some(view.tracked_paths.iter().map(ToString::to_string).collect()),
         ..ReleaseFiles::default()
     }
 }
@@ -69,13 +71,21 @@ fn release_files(view: &RepoView) -> ReleaseFiles {
 pub(crate) fn expected_release_nested(
     view: &RepoView,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
-    let plan = ReleasePlan::read(&release_files(view)).map_err(GenerateError::Release)?;
     let helper = helper(view).map_err(|_| GenerateError::HelperNotPinned)?;
+    let files = ReleaseFiles {
+        runners: velnor_rust::release_runners_for(&helper),
+        ..release_files(view)
+    };
+    let plan = ReleasePlan::read(&files).map_err(GenerateError::Release)?;
+    let pins = velnor_rust::tool_pins(&view.files).map_err(GenerateError::Detect)?;
+    let tools = plan
+        .build_tools(&pins, &files.mise_lock)
+        .map_err(GenerateError::Release)?;
     if !helper.version().at_least(velnor_gen::HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;
-    let mut files = render_release(&plan, &helper, "main", None).map_err(GenerateError::Rules)?;
+    let mut files = render_release(&plan, &helper, "main", None, &tools).map_err(GenerateError::Rules)?;
     files.retain(|path, _| *path == RELEASE_WORKFLOW_PATH);
     Ok(files)
 }

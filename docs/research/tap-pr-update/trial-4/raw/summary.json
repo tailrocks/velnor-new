@@ -1,0 +1,63 @@
+{
+  "verdict": "FAIL",
+  "measurement_failures": [
+    5,
+    6
+  ],
+  "continued_past": [
+    5
+  ],
+  "deviations": [
+    {
+      "id": 1,
+      "at": "2026-12-05T17:56Z",
+      "what": "negative-control workflow runs-on set to ubuntu-26.04 (harness edited and restarted; measurement 6 not started)"
+    },
+    {
+      "id": 2,
+      "at": "2026-12-05T20:10Z",
+      "what": "measurement 5 recorded fail from two harness defects (same_base required a fetch_ref event that fresh proposals do not emit; strict:both-clean wait ended 660 seconds after required checks completed, before the lab CI checks finished and while mergeStateStatus was UNSTABLE). The harness was stopped while cleanup had only cancelled runs, and resumed with measurements 6 and 7 allowed to run (continue_past=[5]). The queue-times step was cleared so it recomputes after measurements 6 and 7."
+    }
+  ],
+  "failed_measurement": 6,
+  "failed_measurement_name": "code-owner controls",
+  "measurements": {
+    "1": {
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": null
+    },
+    "3": {
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": null
+    },
+    "4": {
+      "status": "pass",
+      "reason": null,
+      "failed_predicates": null
+    },
+    "5": {
+      "status": "fail",
+      "reason": "strict queue predicate failed: same_base, both_clean",
+      "failed_predicates": [
+        "same_base",
+        "both_clean"
+      ]
+    },
+    "6": {
+      "status": "fail",
+      "reason": "wait owned:approval-visible expired its not-preregistered bound of 900 seconds",
+      "failed_predicates": [
+        "expired wait"
+      ]
+    }
+  },
+  "summarized_at": "2026-12-05T21:00:53.887Z",
+  "bounds": {
+    "queue_seconds": 21600,
+    "propagation_seconds": 900,
+    "watchdog_stale_seconds": 7200,
+    "status": "not preregistered"
+  }
+}

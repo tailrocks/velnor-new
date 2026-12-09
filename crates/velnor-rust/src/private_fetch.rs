@@ -3,38 +3,17 @@
 
 use velnor_model::{
     Access, CacheKey, CargoCommand, DenyCheck, FetchedManifest, Gate, GateNeed, Job,
-    PermissionScope, PlanFrom, RepoFacts, RepoPath, RootSlug, Step, StepKind, TokenMint, When,
+    PermissionScope, PlanFrom, RepoFacts, RepoPath, RootSlug, Step, StepKind, When,
 };
 
 use crate::plan::step;
 
-// helper-gate: first in tools-v0.1.111 via 00cab67428
-pub const TOKEN_FIRST_HELPER: (u64, u64, u64) = (0, 1, 111);
-// helper-gate: first in tools-v0.1.112 via 17c0699cb6
-const HELPER_MINT: (u64, u64, u64) = (0, 1, 112);
+pub(crate) mod handoff;
+
 // helper-gate: first in tools-v0.1.116 via 18440c1489
 const LISTED_MANIFESTS_HELPER: (u64, u64, u64) = (0, 1, 116);
 
-pub(crate) fn tokens_first(facts: &RepoFacts) -> bool {
-    facts
-        .helper
-        .as_ref()
-        .is_some_and(|helper| helper.version().at_least(TOKEN_FIRST_HELPER))
-}
-
-pub(crate) fn token_mint(facts: &RepoFacts) -> TokenMint {
-    if facts
-        .helper
-        .as_ref()
-        .is_some_and(|helper| helper.version().at_least(HELPER_MINT))
-    {
-        TokenMint::Helper
-    } else {
-        TokenMint::Action
-    }
-}
-
-fn lists_manifests(facts: &RepoFacts) -> bool {
+pub(crate) fn lists_manifests(facts: &RepoFacts) -> bool {
     facts
         .helper
         .as_ref()
@@ -52,7 +31,6 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
     let Some(sources) = facts.config.private_sources.as_ref() else {
         return;
     };
-    let early = tokens_first(facts);
     for job in jobs {
         let Some(first) = job.steps.iter().position(compiles) else {
             continue;
@@ -73,70 +51,89 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
             .collect();
         let (filled, filled_private) = filled(&job.steps, &manifests);
         let when = status(job.steps.iter().filter(|step| compiles(step)));
-        let mut kinds = advisory_fetch(&job.steps);
-        if early {
-            job.steps.splice(
-                first..first,
-                kinds.into_iter().map(|kind| Step {
-                    gate: gate.clone(),
-                    when,
-                    ..step(kind)
-                }),
-            );
-            kinds = Vec::new();
-        }
-        if !job
-            .steps
-            .iter()
-            .any(|step| matches!(step.kind, StepKind::PrivateCheck { .. }))
-        {
-            kinds.push(StepKind::PrivateCheck {
-                cached: if early { Vec::new() } else { cached.clone() },
-            });
-        }
-        kinds.extend([
-            StepKind::PrivateToken {
-                sources: sources.clone(),
-                cached: cached.clone(),
-                mint: token_mint(facts),
-            },
-            StepKind::PrivateFetch {
-                manifests,
-                cached,
-                filled,
-                filled_private,
-                listed,
-            },
-        ]);
-        if early {
-            let at = after_trusted_setup(&job.steps[..first]);
-            let gate = job.steps.get(at).and_then(|step| step.gate.clone());
-            let restores = hoist_sources_restores(&mut job.steps, at, first);
-            let mut phase: Vec<Step> = kinds
-                .into_iter()
-                .map(|kind| Step {
-                    gate: gate.clone(),
-                    ..step(kind)
-                })
-                .collect();
-            let token = phase.len() - 2;
-            phase.splice(token..token, restores);
-            job.steps.splice(at..at, phase);
-        } else {
-            let phase = kinds.into_iter().map(|kind| Step {
+        job.steps.splice(
+            first..first,
+            advisory_fetch(&job.steps).into_iter().map(|kind| Step {
                 gate: gate.clone(),
                 when,
                 ..step(kind)
-            });
-            job.steps.splice(first..first, phase);
+            }),
+        );
+        let anonymous = sources.handoff().is_some();
+        let rust_toolchain = if anonymous {
+            rustup_toolchain(facts)
+        } else {
+            None
+        };
+        let fetch = StepKind::PrivateFetch {
+            manifests,
+            cached: cached.clone(),
+            filled,
+            filled_private,
+            listed,
+            anonymous,
+            rust_toolchain,
+        };
+        let mut kinds = Vec::new();
+        if !job
+            .steps
+            .iter()
+            .any(|step| matches!(step.kind, StepKind::PrivateCheck))
+        {
+            kinds.push(StepKind::PrivateCheck);
         }
+        kinds.extend(match sources.handoff() {
+            Some(handoff) => handoff::consumer_kinds(&job.id, handoff, fetch),
+            None => vec![
+                StepKind::PrivateToken {
+                    sources: sources.clone(),
+                    cached,
+                },
+                fetch,
+            ],
+        });
+        let at = after_trusted_setup(&job.steps[..first]);
+        let gate = job.steps.get(at).and_then(|step| step.gate.clone());
+        let restores = hoist_sources_restores(&mut job.steps, at, first);
+        let mut phase: Vec<Step> = kinds
+            .into_iter()
+            .map(|kind| Step {
+                gate: gate.clone(),
+                ..step(kind)
+            })
+            .collect();
+        let token = phase.len() - 2;
+        phase.splice(token..token, restores);
+        job.steps.splice(at..at, phase);
         job.permissions
             .0
             .insert(PermissionScope::PullRequests, Access::Read);
+        if sources.handoff().is_some() {
+            job.permissions
+                .0
+                .insert(PermissionScope::Actions, Access::Read);
+        }
     }
 }
 
-fn fetched_manifests(steps: &[Step], conditional: bool) -> Vec<FetchedManifest> {
+fn rustup_toolchain(facts: &RepoFacts) -> Option<String> {
+    facts
+        .toolchain
+        .as_ref()
+        .and_then(|toolchain| toolchain.channel.clone())
+        .or_else(|| {
+            let rust = crate::mise::rust_tool(&facts.tools)?;
+            facts
+                .tools
+                .tools
+                .get(rust)?
+                .requested
+                .first()
+                .map(|request| request.version.clone())
+        })
+}
+
+pub(crate) fn fetched_manifests(steps: &[Step], conditional: bool) -> Vec<FetchedManifest> {
     let mut manifests: Vec<FetchedManifest> = Vec::new();
     for step in steps.iter().filter(|step| compiles(step)) {
         let path = manifest(step);
@@ -157,7 +154,7 @@ fn fetched_manifests(steps: &[Step], conditional: bool) -> Vec<FetchedManifest> 
     manifests
 }
 
-fn filled(steps: &[Step], built: &[FetchedManifest]) -> (Vec<RepoPath>, bool) {
+pub(crate) fn filled(steps: &[Step], built: &[FetchedManifest]) -> (Vec<RepoPath>, bool) {
     let Some((every, private)) = steps.iter().find_map(|step| match &step.kind {
         StepKind::SourcesFetchAll { manifests, .. } => Some((manifests, step.private_repo)),
         _ => None,
@@ -178,7 +175,7 @@ fn filled(steps: &[Step], built: &[FetchedManifest]) -> (Vec<RepoPath>, bool) {
     (filled, private)
 }
 
-fn hoist_sources_restores(steps: &mut Vec<Step>, from: usize, to: usize) -> Vec<Step> {
+pub(crate) fn hoist_sources_restores(steps: &mut Vec<Step>, from: usize, to: usize) -> Vec<Step> {
     let (mut index, mut end, mut hoisted) = (from, to, Vec::new());
     while index < end {
         if matches!(
@@ -209,7 +206,7 @@ pub(crate) fn status<'a>(mut compiling: impl Iterator<Item = &'a Step>) -> When 
 
 /// cargo-deny runs `--offline` once private sources are configured, so the advisory DB
 /// must be fetched first. The DB is public: this step gets no token and no private config.
-fn advisory_fetch(steps: &[Step]) -> Vec<StepKind> {
+pub(crate) fn advisory_fetch(steps: &[Step]) -> Vec<StepKind> {
     let mut configs: Vec<Option<RepoPath>> = Vec::new();
     let denies = steps.iter().filter_map(|step| match &step.kind {
         StepKind::Cargo(CargoCommand::Deny { config, checks, .. })

@@ -11,12 +11,24 @@ use velnor_model::{
 use crate::plan::{CHECKOUT_DEPTH, PLAN_DEPTH, RUST_JOB, head, job, mbx, step};
 use crate::plan_tools::{mirror_step, tools_save, tools_tree};
 
+pub(crate) mod cover;
+
 pub(crate) const PLAN_JOB: JobId = JobId::from_static("rust-plan");
 pub(crate) const POLICY_JOB: JobId = JobId::from_static("policy");
 // helper-gate: first in tools-v0.1.110 via 9c258dd24a
 pub(crate) const EARLY_POLICY_HELPER: (u64, u64, u64) = (0, 1, 110);
 // helper-gate: first in tools-v0.1.111 via 68c167d71e
 const LANE_JOB_FIXES_HELPER: (u64, u64, u64) = (0, 1, 111);
+
+// helper-gate: first in tools-v0.1.126 via 951a585bd7
+const PR_LANE_PACKAGES_HELPER: (u64, u64, u64) = (0, 1, 126);
+
+pub(crate) fn pr_lane_packages(facts: &RepoFacts) -> bool {
+    facts
+        .helper
+        .as_ref()
+        .is_some_and(|helper| helper.version().at_least(PR_LANE_PACKAGES_HELPER))
+}
 
 pub(crate) fn lane_job_fixes(facts: &RepoFacts) -> bool {
     facts
@@ -128,6 +140,13 @@ impl Lane {
 
     pub(crate) fn job(&self) -> Option<Gate> {
         self.plan.is_some().then(|| self.gate(GateNeed::Selected))
+    }
+
+    pub(crate) fn job_of_packages(&self, packages: &[PackageName]) -> Option<Gate> {
+        self.plan.is_some().then(|| Gate {
+            packages: packages.to_vec(),
+            ..self.gate(GateNeed::PullRequestPackages)
+        })
     }
 
     pub(crate) fn cargo(

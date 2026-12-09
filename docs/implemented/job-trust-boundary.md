@@ -14,6 +14,16 @@ code has executed. That covers the verdict of a required check, any token, and
 any cache publication. A job that runs repository code hands data to such a job
 only as artifacts, which the receiving job validates.
 
+release-plz runs with the release App token and key in the `release-pr` and
+`tag` jobs. It reads the repository's `release-plz.toml` and manifests, and
+runs `cargo metadata`, `cargo update --workspace`, `cargo package --list` and
+`cargo publish`, so it runs no repository code only while
+`velnor-ci release check-config` has refused, before the token exists, every
+setting that lets release-plz build or run repository code. The
+classification is the decision "the release App key in `release-pr` and
+`tag`" below; the precondition is stated in
+[repo-verification.md](ci-maintenance/repo-verification.md#everything-goes-through-mbx).
+
 ## What velnor-gen enforces
 
 `crates/velnor-gen/tests/it/job_trust_boundary.rs` reads every
@@ -25,7 +35,45 @@ workflow or job `env` the step inherits. A verdict is `velnor-ci gate` or
 `velnor-ci cache check` (as `"$VELNOR_EXEC" gate` and
 `"$VELNOR_EXEC" cache check`), or `velnor-ci verify`. A step counts as
 repository code when it runs `cargo`, `"$VELNOR_EXEC" run `, `mise run`, or a
-local action.
+local action. A step that runs `release-plz` counts as repository code too,
+wherever the program stands in the script: after an assignment, `env`,
+`timeout` or `bash -c`, on any line of a multi-line `run`, or as a word of a
+script the test cannot read. It stops counting only when an earlier step of the
+same job runs `velnor-ci release check-config` with a file list that contains
+the `--config` path of that release-plz command. A release-plz command without
+`--config`, or with a path the refusal does not list, stays repository code.
+So does one that runs after `cd`, `pushd` or `popd` in the same script, or in a
+step, job or workflow with a `working-directory`, because its relative
+`--config` path then names a file the refusal may not have read.
+
+A job that holds `id-token: write` or `attestations: write` is also a token
+marker: a declared job with these scopes runs on a GitHub-hosted runner, has no
+`run` step, helper, service or container, and only `download-artifact` (with a
+plain path) and `attest` steps, because any shell there could use the OIDC
+request variables to mint a token that the attest step then signs an artifact
+for. `velnor-gen` refuses a declared job that does not meet this, and the test
+fails on a generated job that runs repository code with these scopes.
+
+A second rule of the same test follows "A secret is held for the whole job":
+it fails when any job of a generated sample workflow references a `secrets.`
+value, in the job, in the job `env` or in the workflow `env`, and has a step
+that runs repository code at any position, before or after the step that uses
+the secret. It counts repository code as above, so a release-plz step that an
+earlier step of the same job guards with `velnor-ci release check-config` is
+not repository code. The rule matches `secrets.`, `secrets[` and
+`toJSON(secrets)`. No job is excepted by name, with one temporary exception
+for the legacy path below.
+
+The sample test runs the rule over every sample. A pin below helper 0.1.125,
+the first helper with the private-sources hand-off, is the legacy path: a
+`[private_sources]` table there still mints the App token inside each compiling
+job, so the sample `image-ghcr` references the key in the jobs `rust` of
+`ci.yml` and `image-cluster-svc-build` of `image.yml` and runs repository code
+in them. The test lists those six (workflow, job, step) triples in
+`LEGACY_PER_JOB_TOKEN`. It fails on any violation outside the list, and it
+fails when a listed triple no longer occurs, so the list cannot go stale. The
+list is removed when the samples' pin is bumped after the `tools-v0.1.125`
+release.
 
 ## Where the generated workflows put the boundary
 
@@ -33,7 +81,618 @@ local action.
 |---|---|
 | Required verdict | `required`, which runs no repository code |
 | Upload verification, cache waste check (token) | `rust-trim` and `cache`, which run no repository code |
-| Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts |
+| Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts; the `release-pr` and `tag` jobs run release-plz only after `velnor-ci release check-config`, which makes it no repository code (see the decision on the release App key) |
+
+## Release build jobs never load the repository's mise config
+
+The release `build-*` jobs and the `family-versions` job (with mbx) check out
+the repository and build it, and `family-versions` feeds the jobs that hold the
+release App token. mise loads its configuration while it reads any file it
+finds, so a template in `[vars]`, a `path:` tool or idiomatic version file, an
+`asdf:` or `vfox:` plugin backend, a lock URL from any origin and a config file
+named in another case (`Mise.toml` on macOS) can each run code or change `PATH`
+in a job that uses `jdx/mise-action` with the repository's config. Checking each
+route in the generator does not close the next one, so these jobs do not read
+the config at all.
+
+- `jdx/mise-action` only installs the mise executable (`install`, `cache`,
+  `env`, `export_path` and `add_shims_to_path` are `false`, `sha256` pins the
+  binary) and runs in `${{ runner.temp }}`, a directory with no configuration.
+- The jobs set `MISE_NO_CONFIG`, `MISE_NO_ENV` and `MISE_NO_HOOKS` to `1` in
+  their job `env`. With mbx, `cargo` is a mise command wrapper that reads only
+  those variables and ignores the command-line flags, so without them it loads
+  the checkout's `mise.toml` when the build runs `cargo`.
+- The tools are requests that velnor-gen renders from the exact versions
+  `mise.toml` pins: `rust` (with `mr_boxington=true` when mbx is on),
+  `mr-boxington` and, for a zigbuild target, `zig` and `cargo-zigbuild`. They
+  are installed with `mise -C "$RUNNER_TEMP/mise-release" --no-env --no-hooks
+  install --locked` from a config and a lock that velnor-gen writes there. The
+  lock holds only the row of each pinned version for the runner's platform,
+  taken from `mise.lock` when its `url` is the canonical origin of the tool and
+  its `checksum` a `sha256:` digest; velnor-gen writes the backend and every
+  other field itself. Every other `mise` command is `mise --no-config
+  --no-env --no-hooks exec`, and `rustup`, `cargo` and `rustc` run inside it.
+- `release_isolation` in `velnor-render` selects the jobs by what they do (a
+  checkout or the release App token), not by name. It fails rendering when
+  such a job uses mise and lacks the three variables, has a `jdx/mise-action`
+  step that is not set up that way, or runs a `mise` command without the three
+  flags (the one install step above excepted).
+- `release_mise_isolation.rs` renders a release with each hostile config above
+  and checks every mise step and the job `env`; `release_mise_shim.rs` runs the
+  rendered `mise exec ... -- cargo` step through a stand-in command wrapper and
+  shows that a planted config is loaded when the job `env` is missing and not
+  with it. The refusals of `.miserc.toml` files, of every wrapper except the
+  exact mbx cargo wrapper, and of config names in any case stay as defence in
+  depth.
+
+Every step of these jobs loses the repository's mise tools, not only the build:
+a `build_setup` script runs without the tools that only `mise.toml` declares.
+
+## A secret is held for the whole job
+
+Step order does not protect a secret. The runner receives every secret that a
+job references in the job message, before the first step, and the
+`Runner.Worker` process keeps it in memory until the job ends. On a
+GitHub-hosted runner the job user has passwordless `sudo` and is in the
+`docker` group, so any step that runs repository code, before or after the
+step that uses the secret, can read that memory as root. The
+`tj-actions/changed-files` compromise (CVE-2025-30066) read secrets this way.
+
+So the rule for a `secrets.` value is stricter than the rule for a token
+output: a job that references a `secrets.` value runs no repository code at
+any position.
+
+## Decision: the private-sources App key
+
+The App private key that `[private_sources]` names in `private_key` is
+referenced only by one generated job, `private-sources`, which runs no
+repository code. Every job that compiles receives its own fetched sources
+from that job as a sealed artifact and never references `private_key`.
+
+### The `private-sources` job
+
+- One job per generated workflow that has a job which fetches private
+  sources: `ci.yml`, `release.yml` and `image.yml`. It has `needs: plan`, plus `needs: gate` in `release.yml`: it does not wait for the compiling jobs through `needs`,
+  because it waits for their public keys (see "The seal").
+- `environment: { name: <environment>, deployment: false }`, where
+  `<environment>` is the new required key `[private_sources].environment`, with
+  `signing_public_key`, accepted from helper 0.1.125; the sealed hand-off
+  requires helper 0.1.126. Without these keys, the table keeps the per-job
+  token below that helper version.
+  The `private_key` and `sources_signing_key` secrets are environment secrets
+  of that environment, and no other job references either.
+  `deployment: false` creates no deployment record. See "Environment
+  requirements" below.
+- Trigger gate: the trust condition of the jobs it feeds, and a non-empty
+  recipient set:
+  the event, fork and bot checks of the plan job, plus `needs: gate` and
+  `FROM_A_PUSH` in `release.yml` (`workflow_run`), so a fork's CI completion
+  never runs it against fork-controlled manifests. It does not copy a job's
+  path filter or matrix `if:`: the plan output says which jobs run, and
+  `private-sources` seals only to those. Its `if:` also requires that the plan
+  selects at least one compiling job that needs private sources, so a run with
+  no Rust changes mints no token and fetches nothing.
+- `runs-on` is the fixed GitHub-hosted label `ubuntu-26.04` in `ci.yml`,
+  `release.yml` and `image.yml`, independent of `fork_runner` (a GitHub
+  Enterprise Server host cannot be detected at generation, so the hand-off is
+  for github.com hosted runners), so it
+  needs no fork fence and never shares a pool with a self-hosted pool of the
+  compiling jobs: a consumer that holds the only slot of a pool while it waits
+  for its copy would keep the producer from starting. A repository whose
+  compiling jobs run on the same hosted label shares that account's hosted
+  concurrency (see "Remaining same-job gaps"). Generation refuses the
+  hand-off when `rust-ci.toml` declares that label self-hosted, see
+  "Preconditions". The one-job shape is not used
+  with this hand-off: the workflow always has a plan job. Permissions: `contents: read`, `pull-requests: read` and
+  `actions: read`.
+- Steps, in order: checkout with `persist-credentials: false`; the helper
+  setup; `velnor-ci private-token-allowed` on `merge_group`; the
+  privacy-gated restore of the Sources cache, which today is one entry shared
+  by every root (`velnor-src-<os>-<arch>-all.roots-<locks>`), with today's key,
+  restore keys and privacy condition. Then, for each compiling job the plan
+  selects (see "One bundle per job"): that job's own `velnor-ci app-token`
+  step, then `velnor-ci sources stage --job-key <job key>`, which copies the
+  restored `registry/index`, `registry/cache`, `registry/src` and `git/db`
+  into `$RUNNER_TEMP/velnor-sources/<job key>` when the job has a Sources
+  restore, and uses `--empty` when it does not,
+  then that job's own `velnor-ci app-token` and `velnor-ci fetch` steps,
+  rendered as today's steps of that job, with the same `if:` on the plan's
+  `*_mode` outputs, and run with `CARGO_HOME` set to its stage directory.
+  They fetch what that job fetches today: its roots, a grouped job's members as
+  today's fetch names them (only the members the run selects off the default
+  branch, every member on it), and every root for the job that saves the
+  Sources cache on a run that saves it, as today's second fetch does. Each
+  fetch revokes its own token, as today. The token and fetch steps carry
+  `private_steps::unless_hit` over the restore: on an exact hit they mint no
+  token and download nothing, and the compiling job's own Sources restore
+  supplies the sources. The stage runs by selection: it needs only that the
+  plan selects the job, and it exists only for a job with a Sources restore or
+  a private fetch, so an asset-only job gets no Cargo trees. The fetch runs
+  only when the job's token step produced a token
+  (`steps.private-token-<job key>.outputs.token != ''`): a fetch without a
+  token would run checkout code (a `build.rustc-wrapper` of
+  `.cargo/config.toml`) in a job that holds both keys, so a job whose token was
+  withheld gets the stage of the restore and nothing fetched. The cache saves
+  of the compiling jobs stay where they are. For `[[release_assets]]` it keeps
+  the privacy step and, per asset, today's privacy-gated cache restore (key
+  `release-asset-<sha256>`), `release-assets-check`, a second `velnor-ci
+  app-token` and `velnor-ci fetch-assets` (step `release-assets-fetch`, which
+  runs when every asset hit or a token exists), and the cache save when the
+  restore missed, which needs a successful `release-assets-fetch` and runs only
+  on a push, schedule or manual run on the default branch (the job then has
+  `cache-mode: write`, see decision 5 of `docs/proposed/cache-decisions.md`),
+  with `release_asset_steps::token`'s skip: an exact hit for every
+  asset mints no token and makes no request, and `fetch-assets` still hashes the
+  restored file again. `seal` checks each asset's SHA-256 once more before it
+  seals. Then `velnor-ci sources seal`, which reads each job's public key
+  from the jobs API, seals that job's bundle to it and uploads the copy. There
+  is no `jdx/mise-action`, no cargo wrapper and no `[[test_setup]]` step. The
+  fetches use the toolchain of the runner image, as they do today.
+- The token steps keep their conditions: no token for a fork pull request, a
+  pull request opened or pushed by a bot, or a merge queue entry that
+  `private-token-allowed` did not allow. On a trusted event where the token is
+  withheld, for example a merge queue entry that `private-token-allowed` did
+  not allow, and with no cache hit, the job seals an empty bundle to each
+  selected job's key, and the compiling jobs take the tokenless path. On a fork
+  or bot pull request the gate skips the job and no bundle exists.
+
+Asset restore precedence: the open bundle wins. `private-sources` keeps the
+privacy-gated asset cache restore and save; only the consumers drop asset
+caching, so `velnor-ci sources open` is the only source of the asset files in
+a compiling job, and it checks their SHA-256 again.
+
+### One bundle per job
+
+A job's bundle holds nothing that the job does not hold today. A compiling
+job mints its own token, fetches only its own roots and revokes the token
+before it builds. A job with a Sources restore holds the privacy-gated
+restore, one entry shared by every root and restored by exact key or by its
+restore-key prefix, plus what its own fetch adds. Its bundle is its stage
+directory: when the job has a Sources restore, a copy of that restore under
+the same privacy condition plus the same fetch with the same arguments; when
+it has no Sources restore, an empty stage plus only its own fetch output. It
+also holds the release assets that the job declares, and no asset of another
+job.
+
+So a dependency's build script in job A reads job B's private sources only
+where it can today: when both are in the shared Sources cache, which a private
+repository restores into every compiling job with a Sources restore. In a
+public repository, where no Sources cache holds private sources, and on a run
+that restores nothing, A's bundle holds only what A's own fetch fetched.
+
+The cost is one copy of the restored Sources for each selected job, and, on a
+miss, one token and one fetch for each job, as today. On an exact hit no token
+is minted.
+
+### The seal
+
+No standing secret reaches a compiling job. Each run exchanges keys, and the
+sealed copies are signed, so a compiling job can trust only what
+`private-sources` produced.
+
+1. Each job that compiles and that the plan selects runs `velnor-ci sources
+   keygen` as its first step after the helper setup and before any step that
+   runs repository code. It generates an X25519 key pair, keeps the private key
+   in the memory of one background helper process or, where that is not
+   possible, in a file under `$RUNNER_TEMP` with mode 0600, and writes only
+   the public key, as 43 base64url characters, to its step output `public`
+   (step id `velnor_key`). The next step publishes the key in its own name:
+   `name: 'velnor-key ${{ steps.velnor_key.outputs.public }}'`, `run: 'true'`,
+   with the same `if:`. The runner of that job evaluates the name and
+   reports it to the jobs API, and no other job can write a step of this job,
+   so the name binds the key to the job. No key artifact exists.
+2. `private-sources` takes the selected jobs from the plan output and reads
+   each job's public key from the jobs API of the run attempt (`actions:
+   read`): the job whose name is the one the generator rendered for that job
+   key, and in it the one completed, successful step whose name is
+   `velnor-key`, a space and a key. A key counts only from such a step.
+   The matrix key must be part of the rendered job name, or two jobs of one
+   matrix would share a name and fail that check; generation refuses a matrix
+   job whose name omits it.
+   Two jobs of that name in the attempt, no such step or more than one, or a
+   value that is not a valid X25519 public key, fails that job's copy, and
+   nothing is sealed to it. The deadline is per job, from the jobs API: while
+   a selected job is queued, `private-sources` keeps waiting, up to that job's
+   `timeout-minutes` (rendered by the generator next to the job key); once the
+   job runs, it gives the job 15 minutes from its `started_at` to publish its key.
+   A job that is still queued at its `timeout-minutes` is treated as lost.
+   Polls back off exponentially with jitter, from 5 seconds doubling to a 60
+   second ceiling. The first step of the job reads `GET /rate_limit` and fails
+   fast, naming the cause, when the remaining budget cannot cover the expected
+   waits (see "Request count"). It seals and uploads each
+   copy as soon as its key arrives, not after all keys have arrived. A consumer
+   that is waiting therefore never holds a runner that the producer needs for a
+   key that has not arrived yet. A key still missing at that job's deadline fails only
+   that job's copy: the others are already uploaded, and `private-sources` then
+   fails with the missing job names. A job that the plan does not select is not expected. A selected job that the
+   jobs API reports as skipped, cancelled or completed without a key stops being
+   waited for at once, so it cannot hold the others up.
+3. `velnor-ci sources seal --into <dir>` writes, for each key, a tar of
+   that job's stage directory, `git/db`, `registry/index`, `registry/cache`
+   and `registry/src` under `$RUNNER_TEMP/velnor-sources/<job key>` (an
+   offline fetch needs the index cache entries to resolve crates), and the
+   release-asset files that job declares, encrypted in 64 KiB chunks with
+   the `ring` crate. The producer makes an ephemeral X25519 key pair and
+   computes a shared secret with the job's public key (a low-order point is
+   refused). HKDF-SHA256 takes that shared secret as input keying material, the
+   ephemeral public key followed by the job's public key as salt, and
+   `velnor-private-sources-v1`, a space and `seal` as info. It yields a 32-byte
+   AES-256-GCM key and a 7-byte nonce prefix. Each 12-byte nonce is that
+   prefix, a 4-byte big-endian chunk counter that starts at 0, and one final
+   byte that is 1 for the last chunk only, so a truncated file does not
+   decrypt. The authenticated data of every chunk is the header
+   `VELNOR-SEAL-2` and a newline, then the ephemeral public key. The sealed
+   file is that header, the ephemeral public key and the chunks. The producer
+   signs the ciphertext with Ed25519, using `sources_signing_key`, over a
+   domain tag (`velnor-private-sources-v1`) and the fields job key (the job id
+   and matrix key as one value), run id, run attempt and the raw 32-byte
+   SHA-256 of the ciphertext. Each field is a 4-byte big-endian length, then
+   the bytes (the run id and attempt as decimal text), so no two tuples encode
+   alike. It uploads the copy and the signature as
+   `velnor-sources-<job id>[-<matrix key>]-<run_attempt>` with
+   `retention-days: 1`. Each job's plaintext holds only what that job holds
+   today (see "One bundle per job"). On a trusted event where the token is
+   withheld and nothing was fetched it seals an empty bundle.
+4. A compiling job polls for its own copy, with the same backoff, for at most 15
+   minutes, and downloads it. It stops waiting as soon as the jobs API shows
+   `private-sources` finished without its copy, which it checks on every 4th
+   poll. The download is a zip of two files, untrusted until the signature
+   verifies, so preflight and archive indexing together read at most 256 KiB
+   from it, and a zip with more than two entries is refused before the
+   signature is looked at. `velnor-ci sources
+   open --from <dir>` then verifies the signature against the public key pinned in
+   `.velnor/rust-ci.toml` (`[private_sources].signing_public_key`) and the
+   job's own id, matrix key, run id and attempt. A bad or missing signature
+   fails the step before anything is decrypted or extracted. It then decrypts
+   with the job's private key and extracts only regular files and directories to
+   relative paths under `$CARGO_HOME/git/db`, `$CARGO_HOME/registry/index`,
+   `registry/cache`, `registry/src` and under the declared
+   `<dest>/<asset>` of each release asset. A link, an absolute path, a `..`
+   part or a changed byte fails the step and extracts nothing. It checks the
+   SHA-256 of each asset again. An empty bundle means the tokenless path.
+
+The signing key lives only in `private-sources`, whose memory repository code
+never reaches. Repository code in job A can upload a forged copy under job B's
+name before `private-sources` does, but B rejects it: the signature does not
+verify, so B fails closed instead of building from forged sources.
+Repository code in job A can also read the run's `ACTIONS_RUNTIME_TOKEN` and
+write or delete artifacts under any name, but it cannot write a step name of
+job B, so it cannot have B's copy sealed to its own key. Repository
+code can read its own job's private key and decrypt its own copy, which it
+already holds in plaintext, and cannot decrypt another job's copy or another
+run's. Nothing secret travels through a job output or an expression.
+
+Request count. Backoff from 5 seconds doubling to 60 seconds gives about 17
+polls in 15 minutes. A compiling job issues about 17 list requests plus one
+download. `private-sources` issues about 17 polls of at most two requests
+each (the jobs API, a second page for a run of more than 100 jobs). A run with N expected jobs therefore costs at most about 34 + 18 N
+requests against the 1000 per hour per repository of the run token, and a
+typical wait of under a minute costs about 4 requests per job. The first step of
+`private-sources` reads `GET /rate_limit` and fails fast, naming the cause,
+when the remaining budget is below that figure for the jobs the plan selected,
+before it mints any token. There is no fixed cap on jobs.
+
+Cost of a long-lived producer. Because the deadline follows each job's queue
+time, `private-sources` can stay alive for up to the longest
+`timeout-minutes` of a selected job plus 15 minutes, for example on a
+serialized pool. It holds one hosted runner for that time, which counts against
+the account's hosted concurrency and bills its minutes, and it polls about once
+a minute at the backoff ceiling, at most two requests per poll. The budget check
+prices that worst case: 2 requests per minute of the longest deadline, plus 18
+per selected job.
+
+Re-runs. A re-run of a compiling job generates a new key pair, and the copy
+sealed in the earlier attempt is not sealed to it. The re-run therefore needs
+`private-sources` to run again. A compiling job that re-runs alone times out
+after 15 minutes with the message "re-run all jobs: private-sources must run
+again to seal to this job's new key". The same holds after the artifacts'
+retention expires.
+
+### The jobs that compile
+
+Each job that fetches private sources today keeps the check and loses the token and fetch
+steps and gains no `needs: private-sources`. After the checkout and the helper
+setup, and before every step that runs checkout code, it runs `velnor-ci
+sources keygen` and the step that names its public key, then the
+privacy-gated Sources restore, then `velnor-ci sources open`, then `velnor-ci fetch --anonymous`. The restore is today's
+`actions/cache/restore` step with id `sources_<slug>` (`gate::sources_step`),
+with today's keys and privacy condition; the `actions/cache/save` of the same
+job keeps reading `steps.sources_<slug>.outputs.cache-hit`, and
+`VELNOR_SOURCES_RESTORED` reads the same step. On a hit the restored registry
+leaves nothing to download, and `fetch --anonymous` finds it all offline.
+
+The `keygen`, `velnor-key`, `open` and `fetch --anonymous` steps carry the
+same trust condition as the `private-sources` gate: the event, fork and bot
+checks, named exactly: the head repository is this repository, and `github.actor` and
+`github.event.pull_request.user.login` both do not end in `[bot]` (and `needs: gate` and `FROM_A_PUSH` in `release.yml`), rendered from
+one shared expression. When the condition is false, `private-sources` is
+skipped, no copy will exist, and the job must not wait for one: it skips those
+steps and takes today's tokenless path: the privacy-gated restores, then
+`velnor-ci fetch --anonymous` (`cargo fetch --locked --offline`), which can
+still succeed for a root with no private dependency. `fetch --anonymous` carries
+no trust condition of its own, because it makes no request and refuses a token.
+The gate also
+needs the job to be in the recipient set, which a running consumer always is,
+because it is selected by the plan, so no separate recipient-set term is added
+to the consumer condition.
+
+The privacy-gated Sources restore carries `private=true` and
+`token_allowed(private-check)` (`repository_conditions` adds it to every
+cache restore). It passes on a push, a schedule, a manual run and a
+`workflow_run`; on a same-repository pull request whose `github.actor` and
+pull request user login both do not end in `[bot]`; and on a merge queue entry
+only when `private-token-allowed` allowed it. It skips a fork pull request, a
+bot's pull request and a refused merge queue entry. A compiling job therefore
+keeps the `private-token-allowed` step on `merge_group` (it creates no token
+and reads only `GITHUB_TOKEN`), because the restore's condition reads it. That
+step is the one workflow-`GITHUB_TOKEN` step left in a compiling job. Its
+environment is `GITHUB_TOKEN`, `VELNOR_API_URL` and
+`VELNOR_MERGE_GROUP_HEAD_REF`, it calls `GET /repos/{repo}/pulls/<number>` and
+the queue-entry lookups of `velnor-ci private-token-allowed`, and it runs
+before any repository code. The
+tokenless fallback is one sequence everywhere in this document: the
+privacy-gated restores, then `cargo fetch --locked --offline`. On a fork pull
+request, a bot's pull request and a refused merge queue entry the restores are
+skipped, so when `private_base_caches` is enabled nothing private is restored
+and the job builds only what the non-private caches provide, offline. Without
+`private_base_caches`, the restore may use the shared base caches. A root with no private dependency
+succeeds only when those caches hold every crate.
+
+Token skip. Each token is skipped only when everything it covers hit. The
+sources token is skipped (`private_steps::unless_hit`) only when every cached
+root hit; one missing root mints it. The asset token is skipped only when every
+asset hit (`release_asset_steps` `any_miss`); one missing asset mints it. The
+two tokens are independent.
+
+The fetch runs `cargo fetch --locked --offline` with the guarded
+environment of today's fetch and no token: registry crates come from the opened
+registry `index`, `cache` and `src` (or the restored Sources), and git sources come from
+the opened `git/db`, so a consumer downloads nothing again. A crate or private
+git dependency that the bundle and the restore both lack fails closed. The
+bundle is larger by the registry crates; it is still one artifact per job with
+1 day of retention. The fetch is not "no
+repository code": cargo reads the checkout's manifests, and `fetch_home.rs`
+vets `.cargo/config.toml` (and the other cargo config files) before cargo
+runs. Every later cargo command runs offline, as today. When the bundle is
+empty (a trusted event where the token was withheld), the job takes today's
+tokenless path: the restores, then `cargo fetch --locked --offline`.
+
+No job other than `private-sources` references `private_key` or
+`sources_signing_key`, and no compiling job references any secret for this
+hand-off. The release App key is not covered
+by this decision.
+
+### Environment requirements
+
+- The `private_key` secret is an environment secret, which a private
+  repository on the GitHub Free plan cannot use. Generation cannot see the
+  plan, so `doctor` checks it and the `velnor-ci app-token` step fails with a
+  message that names the cause when the secret is missing.
+- `sources_signing_key` is an Ed25519 private key, an environment secret of the
+  same environment. Its public half is pinned in `.velnor/rust-ci.toml` as
+  `[private_sources].signing_public_key`, and `doctor` checks that the two match
+  where it can.
+- The environment has no custom protection rules and no required reviewers: a
+  job that waits for approval would hold `private-sources` past the compiling
+  jobs' wait. Any deployment branch policy must admit the refs the workflow
+  runs on, `refs/pull/*/merge` and `gh-readonly-queue/*` included.
+- Delete any repository or organization secret named `private_key` or
+  `sources_signing_key`: it would be
+  reachable from every job that references it, outside the environment fence.
+  `doctor` warns when it finds one.
+
+### Preconditions
+
+`private-sources` runs only on an ephemeral runner. Generation puts it on the
+GitHub-hosted label `ubuntu-26.04` and refuses the hand-off when `rust-ci.toml`
+declares that label self-hosted on `runner` or a test lane `runner`, or
+`workflows.toml` declares it on a workflow runner, job runner, matrix runner
+label or `scale_set_runner`, because a process an
+earlier job left running could read the App key. It cannot see what a host maps
+the label to: on a GitHub Enterprise Server host, or where an administrator
+routes the label to a self-hosted pool without declaring it anywhere, the
+precondition is not checked. It
+also refuses `[private_sources]` together with a `trusted_runner`: remove that refusal only
+with an issue that shows `private-sources` must run there. These shared-host
+preconditions apply only to `private-sources`; the compiling jobs run on
+whatever runners the workflow already uses.
+
+### Why this design
+
+- The secret, not the token, is the asset at risk. The token is read-only,
+  limited to the listed repositories and revoked before repository code
+  runs. The App key mints new tokens until someone rotates it.
+- GitHub documents that environment secrets "are only available to workflow
+  jobs that reference the environment". GitHub does not document whether a
+  repository secret that one job references reaches another job of the same
+  workflow, so the design does not rely on that.
+- Each GitHub-hosted job runs on a fresh virtual machine, so repository code
+  in a compiling job cannot reach the memory of the `private-sources` job.
+  It can read only its own job's private key, which gives it only the copy it already holds.
+- A key exchange per run leaves no standing secret: a leak in one run decrypts
+  nothing of another run. A long-lived passphrase in the compiling jobs was
+  ruled out for that reason.
+- A re-run needs a new exchange (see "The seal"). That costs a re-run of
+  `private-sources`, and in return no token or key outlives its run.
+- `generator/CONFIG.md` forbids an artifact that holds private sources in a
+  form that a reader of the repository can use, because anyone who can read
+  the repository can download its artifacts. The sealed artifact holds them
+  only encrypted, one signed copy to each job's per-run public key.
+- `docs/goals.md` promise 4, "Secrets never reach the build", is met in
+  full only when no long-lived secret is in the memory of a job that builds.
+
+### Ruled out
+
+- Dropping `sudo` after the fetch. Root is also reachable through the
+  `docker` group, the release `build_setup` script needs `sudo`, and the secret is in memory
+  from the start of the job. Removing every path to root on every runner
+  image cannot be proven.
+- Moving the token steps earlier in the job. The secret is in memory before
+  the first step.
+- Handing the minted token to the compiling job. GitHub drops a masked job
+  output, a re-run of a failed job reuses a revoked token, and a queue wait
+  over one hour expires it.
+- A plain artifact or a cache for the hand-off. A reader of a public
+  repository can download the artifact, and a fork pull request can restore a
+  cache of the default branch.
+- Unsigned copies. Any job of the run can upload an artifact under another
+  job's name, so a copy must prove it came from `private-sources`.
+- A public-key artifact (`velnor-key-<job key>-<attempt>`) found by name.
+  Repository code in a running job can upload under the name of a job that is
+  still queued, with the run's `ACTIONS_RUNTIME_TOKEN`, and the producer would
+  seal that job's copy to the uploader's key.
+- That artifact bound by its `created_at` inside the job's keygen step window,
+  and refused when the name was uploaded twice. The runtime token can delete
+  an artifact of the run (as upload-artifact's `overwrite` does), so a
+  sibling can replace the key just after it is uploaded, inside a step window
+  that the jobs API reports to the second. The step name has no such race and
+  needs no artifact.
+- Uploading the key before anything else runs. A queued job uploads nothing
+  while a sibling that already runs repository code waits for it.
+- One bundle of the union of the selected roots for every job. In a public
+  repository, and on a run that restores nothing, it gives job A private
+  sources that today only job B fetches.
+- A long-lived passphrase, as an environment secret, to derive the seal key.
+  One exfiltration by repository code decrypts every later run's artifact
+  until the secret is rotated.
+- An OIDC broker or a remote token service. Each project would have to run a
+  service or trust one that holds an App key for its organization. Velnor is
+  a generator and a helper, not a service. The hand-off is still needed,
+  because repository code could otherwise request the OIDC token itself.
+- Deploy keys for each private repository. A leaked deploy key reads its
+  repository until someone removes it, and it needs ssh, which the fetch
+  refuses.
+
+### Tripwires
+
+- GitHub documents that every repository secret that a workflow references
+  reaches each of its jobs, or that environment secrets reach jobs that do not
+  name the environment. Then the job boundary is not a boundary, and an OIDC
+  broker is the next design.
+- The `private-sources` job makes the critical path of a run measurably
+  longer than the plan job. Then seal per Cargo root, and let each compiling
+  job wait only for the roots it builds.
+- The compiling jobs wait for `private-sources` (or the reverse) past the 15
+  minute bound often, for example on a busy self-hosted pool. Then raise the
+  bound within the request budget, or seal per Cargo root.
+- A run exhausts the 1000 requests per hour limit of the run token. Then poll
+  less often or move the exchange to a different run-scoped channel.
+- GitHub's artifact API lists a same-run artifact late. Then replace the poll
+  with a cache or a different run-scoped channel.
+- The jobs API does not report the evaluated `velnor-key` step name of a job
+  that is still running, or truncates it, or a job's runner credentials can
+  rename a step of another job. Check the first two on the first real run
+  before #3535 merges. Check the third with a negative test on the same run:
+  from job A, using its run token and every API the token reaches (the REST
+  and GraphQL APIs, the artifact and cache services, and the runner's internal
+  timeline and Results-service endpoints), try to write or rename a step of
+  job B, and record each refusal. If one succeeds, the step name does not bind
+  the key to the job, and the design is reopened. The `created_at` window is
+  one candidate to weigh then, not the decision: it would bind a key artifact
+  by `created_at` inside that job's successful keygen step window, download it
+  by the id listed, and leave the delete-and-replace race inside that window as
+  a residual gap.
+- Copying the restored Sources once for each selected job makes
+  `private-sources` measurably slower than today's slowest fetch. Then stage
+  by hard links for the read-only parts, run the per-job fetches in parallel,
+  or seal the restore once and send each job only its own fetch on top.
+
+## Decision: the release App key in `release-pr` and `tag`
+
+The `release-pr` and `tag` jobs reference `RELEASE_APP_PRIVATE_KEY` and run
+release-plz. They stay one job each, and the key stays in them. This is a
+classification, not an exception: while the refusals below hold, release-plz
+runs no repository code, so the rule "a job that references a secret runs no
+repository code" is met. Repository code is any program whose bytes come from
+the checkout or from a dependency: a build script, a proc macro, a test, a mise
+task, a cargo wrapper, credential provider or alias, a changelog template
+function (`get_env`) and a `replace_command`.
+
+The secret-job rule of `job_trust_boundary.rs` enforces the classification in
+the generated YAML: a release-plz step counts as repository code unless the
+config refusal runs first, as "What velnor-gen enforces" says, in every job
+that references a secret. The reviewed-version list and the refusals listed
+below (#3547) enforce the rest. The decision holds only once both have landed;
+until the version check lands it describes the target for that part.
+
+### Why
+
+- The checkout is the verified default-branch commit. Both jobs run only for
+  `workflow_run.event == 'push'` on the default branch, so no pull request,
+  fork or merge-queue code reaches them, and first-party code could already edit
+  the workflow file they run from. What is left is dependency code, which runs
+  only in a build, and these jobs build nothing. The private-sources build jobs
+  differ on both counts: they run on pull requests and they compile.
+- release-plz 0.4.3 starts only `cargo metadata`, `cargo update --workspace`,
+  `cargo package --list`, `cargo locate-project`, `cargo info`, `cargo publish`,
+  `cargo-semver-checks` and `git` (read from its source, `release_plz_core`:
+  `cargo.rs`, `package_compare.rs`, `semver_check.rs`, `command/release.rs`).
+  `check-config` refuses `semver_check` other than `false`, and refuses a
+  crates.io publish without `publish_no_verify = true`, so `cargo publish` gets
+  `--no-verify`. None of the rest compiles or runs a build script.
+- `check-config` runs before the token exists and refuses every setting that
+  names a program: external commands, `rustc-wrapper`, credential providers,
+  `include` and any key off the allowlist. It also refuses a `.cargo/config` or
+  `.cargo/config.toml` anywhere in the checkout, and a symlinked `.cargo`
+  directory at any depth, not only on the ancestors of the release root, because
+  release-plz runs `cargo package --list` in each member directory.
+- The release-plz jobs pin the reviewed Rust toolchain, 1.100.0, instead of
+  `stable`, and
+  the step `env` sets `RUSTUP_TOOLCHAIN` to it and clears the compiler wrappers,
+  so `rust-toolchain.toml` and a wrapper in the checkout are not read. The jobs
+  use no mise.
+- No workflow that holds the App key is rendered below helper 0.1.114: generation
+  refuses it, so `actions/create-github-app-token` never receives the key in
+  `with:`. From 0.1.114 the key reaches only the environment of the
+  `velnor-ci app-token` step.
+- The key is already an environment secret of `release`: in every generated
+  sample, each job that references it names an `environment`.
+
+The claim is about the reviewed tuple: release-plz 0.4.3 with Rust 1.100.0 (cargo
+1.100.0), the versions that were read and run. A version can start
+another program, so `velnor-release` refuses a release-plz version outside the
+reviewed list. A version joins the list after every `Command::new` and
+`run_cargo` call of its source, and every in-process path below, is shown to be
+one of the commands above or refused by `check-config`.
+
+In-process paths of 0.4.3. They run inside the release-plz process, so they
+are not in the spawn list, and each reaches a child process only through a
+setting that `check-config` refuses:
+
+- release-plz links the `cargo` library and runs it in its own process
+  (`GlobalContext`, `SourceConfigMap`). Cargo's registry and credential-provider
+  resolution reads the cargo configuration there. The refusals of credential
+  providers, registry redirects and every cargo config file cover it.
+- release-plz links `git-cliff-core`, which runs `sh -c` for a changelog
+  postprocessor. It is reached only through `replace_command` and
+  `changelog_config`, which `check-config` refuses.
+
+### Ruled out
+
+- Mint the token in a keyless job and hand it to the release-plz job. GitHub
+  redacts a masked output ("Outputs containing secrets are redacted on the
+  runner and not sent to GitHub Actions"); a re-run of the failed job keeps the
+  earlier attempt's output ("Jobs that aren't included keep their outputs from
+  the previous attempt"), which holds a revoked token; and the token reaches
+  release-plz anyway, so only the key would move. The sealed exchange of
+  private-sources fixes the redaction, and adds a job, a wait and a key
+  exchange to every release for a job that runs no repository code.
+- Run release-plz with `GITHUB_TOKEN` and do the App writes later. The
+  `release-tags` ruleset lets only the App create a tag, and an event made by
+  `GITHUB_TOKEN` "will not create a new workflow run", so a release pull request
+  gets no required checks. The later job would reimplement release-plz's push,
+  pull request, tag and release in a key-holding helper, a larger surface than
+  the one it removes.
+
+### Tripwires
+
+- A release-plz or cargo version, or a config route, that runs checkout or
+  dependency code: drop the version from the reviewed list, or close the route,
+  and if a second route is found, move the writes to the split in the second
+  option.
+- `release-pr` or `tag` runs for a pull request, fork or merge-queue event:
+  the first reason fails. Mint in a keyless job and seal the token as
+  private-sources does.
 
 ## Remaining same-job gaps
 
@@ -45,6 +704,16 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
+- Hosted concurrency is a per-account limit, not a per-job one. The producer's
+  hosted runner can queue behind the compiling jobs when the account is at its
+  limit. The compiling jobs then wait out their 15 minutes and fail, and the
+  run is re-run. Separate capacity is a request, not a guarantee.
+- A signed poisoned cache hit: on a warm hit `private-sources` seals the cached
+  sources and signs them. A Sources entry that repository code saved in an
+  earlier run (see the cache publication gap above) is therefore signed, and
+  every consumer trusts it. The signature proves the copy came from
+  `private-sources`, not that its bytes are clean. The restore is exact-key and
+  privacy-gated, as today.
 - Runner-injected credentials: `actions/upload-artifact`, `actions/cache/save`
   and `actions/cache/restore` run as JavaScript actions that receive
   `ACTIONS_RUNTIME_TOKEN`. The generated lane jobs run them after Cargo, so a
@@ -57,3 +726,33 @@ is not met in full.
   be replaced between steps. These steps hold no token. A wrong `cache decide`
   can only make a save more or less likely, and the cache save above is the gap
   that matters.
+- release-plz with the release App token in `release-pr` and `tag`: the
+  classification of the release App key decision treats it as no repository
+  code, and that holds only while `check-config` refuses
+  `semver_check` other than `false`, a crates.io publish without
+  `publish_no_verify = true`, every `release-plz.toml` key outside the
+  allowlist (so no `[changelog]` `header` or `body`, `pr_name`, `pr_body`,
+  `git_release_name`, `git_release_body`, `repo_url` or path settings), and
+  every `replace_command` and `changelog_config`. The test checks the order and
+  the file list in the generated YAML, not the content of the config; the
+  content is checked at run time, in the same job, before the token is created.
+  Three more conditions hold it. `velnor-release` refuses a release-plz version
+  outside `REVIEWED_RELEASE_PLZ_VERSIONS`; a version joins the list after every
+  program its source starts is shown to be one of `cargo metadata`,
+  `cargo update`, `cargo package --list`, `cargo locate-project`, `cargo info`,
+  `cargo publish`, `cargo-semver-checks` and `git`, or to be refused by
+  `check-config`. `check-config` applies its cargo config refusals to every
+  `.cargo/config` and `.cargo/config.toml` of the checkout and refuses a
+  symbolic link named `.cargo` at any depth, because release-plz runs
+  `cargo package --list` in each member directory. The jobs install the Rust
+  toolchain `1.100.0`, not `stable`, and generation refuses a helper below
+  0.1.114 for a workflow that holds the release App key. Cargo credential
+  providers and git-cliff changelog postprocessors (`sh -c`) are child
+  processes that release-plz would start in its own process, and `check-config`
+  refuses both.
+- `check-config` reads the checkout of the verified commit. For a `git_only`
+  package release-plz reads `.cargo/config` and `.cargo/config.toml` from the
+  commit of the release tag instead, so a file there that differs from the
+  checkout is not checked. Nothing runs from it today, because with
+  `git_only` release-plz runs no `cargo publish` and no build; it is a known
+  limit of `check-config`.

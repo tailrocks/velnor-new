@@ -4,16 +4,17 @@
 use std::fs::DirBuilder;
 use std::io::ErrorKind;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt, chown};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 
-use super::args::SandboxArgs;
+use super::args::{SandboxArgs, normalized};
 use super::flatten::Wedged;
 use super::layout::{cgroup_of, root_of, stage_dir_of, work_dir_of};
 use super::mountinfo::Mounts;
-use super::{GEN_ROOT, Layout, RootLink, flatten, net};
+use super::{GEN_ROOT, Layout, RootLink, STORE_ROOT, flatten, net};
 
+const STORE_SCOPES: [&str; 2] = ["cache", "git"];
 const LINK_NAMES: [&str; 6] = ["bin", "sbin", "lib", "lib32", "lib64", "libx32"];
 const PRIVATE: u32 = 0o700;
 const STICKY: u32 = 0o1777;
@@ -58,8 +59,21 @@ pub(super) fn provisioned(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn layout(args: &SandboxArgs) -> Result<Layout> {
-    for path in &args.store_read_only {
+pub(super) fn is_store_scope(path: &Path) -> bool {
+    normalized(path)
+        && STORE_SCOPES.iter().any(|scope| {
+            path.strip_prefix(Path::new(STORE_ROOT).join(scope))
+                .is_ok_and(|rest| rest.components().next().is_some())
+        })
+}
+
+pub(super) fn layout(args: &SandboxArgs, read_only: Vec<PathBuf>) -> Result<Layout> {
+    for path in &read_only {
+        ensure!(
+            is_store_scope(path),
+            "{} is not a directory under the cache or git store",
+            path.display()
+        );
         real_directory(path)?;
     }
     Ok(Layout {
@@ -71,7 +85,7 @@ pub(super) fn layout(args: &SandboxArgs) -> Result<Layout> {
         home: args.home.clone(),
         work_dir: work_dir_of(args.reservation),
         stage_dir: stage_dir_of(args.reservation),
-        store_read_only: args.store_read_only.clone(),
+        store_read_only: read_only,
         root_links: root_links(),
     })
 }

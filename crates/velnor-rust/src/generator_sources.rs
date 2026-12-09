@@ -16,6 +16,14 @@ use crate::weaken::COMPILER_KEYS;
 const REDIRECTING_SOURCE_KEYS: [&str; 3] = ["directory", "local-registry", "git"];
 const TARGET_PROGRAM_KEYS: [&str; 2] = ["runner", "linker"];
 const DEPENDENCY_TABLES: [&str; 3] = ["dependencies", "dev-dependencies", "build-dependencies"];
+const FLAG_KEYS: [&str; 2] = ["rustflags", "rustdocflags"];
+const FILE_FLAGS: [&str; 5] = [
+    "linker",
+    "link-arg",
+    "link-args",
+    "profile-use",
+    "link-arg-file",
+];
 
 pub(crate) fn unmodelled(
     view: &RepoView,
@@ -92,17 +100,22 @@ fn names_a_program(config: &toml::Table) -> bool {
         || build
             .into_iter()
             .chain(targets)
-            .filter_map(|section| section.get("rustflags"))
-            .any(|flags| sets_a_linker(&flag_tokens(flags)))
+            .flat_map(|section| FLAG_KEYS.iter().filter_map(|key| section.get(*key)))
+            .any(|flags| reads_a_file(&flag_tokens(flags)))
 }
 
-fn sets_a_linker(tokens: &[String]) -> bool {
+fn reads_a_file(tokens: &[String]) -> bool {
     tokens.iter().enumerate().any(|(index, token)| {
-        token.starts_with("-Clinker=")
-            || token.starts_with("--codegen=linker=")
-            || (matches!(token.as_str(), "-C" | "--codegen")
-                && tokens
-                    .get(index + 1)
-                    .is_some_and(|next| next.starts_with("linker=")))
+        let flag = token
+            .strip_prefix("-C")
+            .filter(|rest| !rest.is_empty())
+            .or_else(|| token.strip_prefix("--codegen="))
+            .or_else(|| {
+                matches!(token.as_str(), "-C" | "--codegen")
+                    .then(|| tokens.get(index + 1).map(String::as_str))
+                    .flatten()
+            });
+        flag.and_then(|flag| flag.split_once('='))
+            .is_some_and(|(name, _)| FILE_FLAGS.contains(&name.replace('_', "-").as_str()))
     })
 }

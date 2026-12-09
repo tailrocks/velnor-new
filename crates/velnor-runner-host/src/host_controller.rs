@@ -16,4 +16,6 @@ mod retirement;
 pub(crate) use loop_driver::connection_pat;
 pub use loop_driver::run_host_blocking;
 #[cfg(test)]
-pub(crate) use retirement::{fixture_config, removed_fixture};
+pub(crate) use retirement::{
+    RepositoryReply, fixture_config, public_fixture_config, removed_fixture,
+};

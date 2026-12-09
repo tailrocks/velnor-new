@@ -31,7 +31,7 @@ fn a_machete_pin_reads_mise_os_arch_filters_and_darwin_as_macos() -> TestResult 
     };
     let linux_arch = with(
         &[("mise.toml", &mise("linux/x64"))],
-        Some(b"runner = \"ubuntu-latest\"\nhosted = true\n"),
+        Some(b"runner = \"ubuntu-26.04\"\nhosted = true\n"),
     )?;
     assert!(linux_arch.contains("cargo machete"), "{linux_arch}");
     let darwin = with(

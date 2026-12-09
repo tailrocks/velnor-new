@@ -238,7 +238,7 @@ fn trusted_helper_arguments_still_reject_shell_syntax() -> TestResult {
         let result = check_rules(&RenderedWorkflow {
             jobs: vec![RenderedJob {
                 id: "format".to_owned(),
-                runs_on: "ubuntu-latest".to_owned(),
+                runs_on: "ubuntu-26.04".to_owned(),
                 timeout_minutes: 10,
                 steps: vec![RenderedStep {
                     name: "trusted helper".to_owned(),

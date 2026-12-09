@@ -40,7 +40,7 @@ fn a_macos_runner_needs_a_helper_lock_with_a_macos_digest() -> TestResult {
 
 #[test]
 fn a_linux_only_helper_lock_still_serves_a_linux_runner() -> TestResult {
-    expected_with_notes(&repo("ubuntu-latest", false)?)?;
+    expected_with_notes(&repo("ubuntu-26.04", false)?)?;
     Ok(())
 }
 

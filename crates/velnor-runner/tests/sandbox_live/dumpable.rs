@@ -8,7 +8,7 @@ const WATCH: &str = "sleep 60 | \"$0\" run --jit - --work-dir /work &\npid=$!\ni
 #[test]
 fn a_step_cannot_open_the_environment_of_the_runner_it_runs_beside() {
     let installed = install_runner("velnor-runner-dumpable");
-    let sandbox = Sandbox::new("dumpable");
+    let sandbox = Sandbox::new("dumpable").with_jit("jit");
     let output = sandbox.run(&["/bin/sh", "-c", WATCH, &installed]);
     let _ = std::fs::remove_file(&installed);
     assert_eq!(succeeded(&output).trim(), "closed");

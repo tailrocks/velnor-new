@@ -7,7 +7,8 @@ use crate::facts::TestResult;
 use crate::lint_lane::rendered;
 use crate::pipeline::{pin_helper, view, workflow};
 use crate::release_fixture::two_binaries;
-use velnor_render::{MISE_BINARIES, UnknownMiseVersion, Value, mise_sha256_input};
+use velnor_model::{MISE_BINARIES, UnknownMiseVersion};
+use velnor_render::{Value, mise_sha256_input};
 
 const VERSION: &str = "2026.11.10";
 const DIGESTS: [(&str, &str); 4] = [
@@ -274,7 +275,7 @@ fn a_trusted_pool_behind_an_ubuntu_label_gets_no_glibc_digest() -> TestResult {
 fn mixed_case_runner_inputs(helper: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut repo = view(
         &["Cargo.toml", "tools/Cargo.toml"],
-        Some(b"runner = 'Ubuntu-Latest'\nhosted = true\n"),
+        Some(b"runner = 'Ubuntu-26.04'\nhosted = true\n"),
     )?;
     pin_helper(&mut repo, helper)?;
     mise_steps(&workflow(&repo)?)?
@@ -305,14 +306,14 @@ fn a_mixed_case_ubuntu_label_below_the_case_insensitive_helper_selects_the_diges
     let inputs = mixed_case_runner_inputs("0.1.111")?;
     assert!(!inputs.is_empty(), "no mise-action step rendered");
     for input in inputs {
-        assert_selection("Ubuntu-Latest", &input)?;
+        assert_selection("Ubuntu-26.04", &input)?;
     }
     Ok(())
 }
 
 fn lint_job_inputs(helper: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let config = format!(
-        "runner = 'Ubuntu-Latest'\nhosted = true\n\n{}",
+        "runner = 'Ubuntu-26.04'\nhosted = true\n\n{}",
         crate::lint_lane::LINT
     );
     let mut repo = crate::lint_lane::repo(&config)?;
@@ -355,7 +356,7 @@ fn a_mise_only_job_below_the_case_insensitive_helper_selects_the_digest_by_runne
     let inputs = lint_job_inputs("0.1.111")?;
     assert_eq!(inputs.len(), crate::lint_lane::IDS.len(), "{inputs:?}");
     for input in inputs {
-        assert_selection("Ubuntu-Latest lint", &input)?;
+        assert_selection("Ubuntu-26.04 lint", &input)?;
     }
     Ok(())
 }

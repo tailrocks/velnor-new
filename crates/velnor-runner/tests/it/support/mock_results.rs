@@ -17,9 +17,16 @@ pub(super) fn mount_results(server: &TestServer, base: &str, behavior: &Behavior
         behavior.seal_status,
         behavior.blob_delay,
     );
+    let failing_blob = behavior.failing_blob;
     let blob_reply = move |request: &RecordedRequest| {
         let sealing = request.query("seal").is_some();
-        Reply::status(seal_status.filter(|_| sealing).unwrap_or(blob_status)).after(delay)
+        let failing = failing_blob.is_some_and(|blob| blob == request.path);
+        let status = if failing {
+            500
+        } else {
+            seal_status.filter(|_| sealing).unwrap_or(blob_status)
+        };
+        Reply::status(status).after(delay)
     };
     let status = behavior.status;
     let updates = AtomicUsize::new(0);

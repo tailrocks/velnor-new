@@ -78,6 +78,7 @@ fn a_job_holding_an_entry_locked_cannot_turn_a_trusted_restore_into_a_miss() {
         shared_dir: Some(&shared),
         seed_dir: Some(&shared),
         home: &fresh,
+        runner_temp: Some(&job.root.join("temp")),
         replace: false,
     });
     assert!(restored.hit(), "{restored:?}");

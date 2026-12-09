@@ -76,7 +76,8 @@ pub(super) fn verify_workflow_closure(
         }
         source_sha
     };
-    let source_refs = workflow_sources(run, owner, repository, &root_path, root_sha)?;
+    let known = |path: &str| path == leaf_path || workflow_inventory.contains_key(path);
+    let source_refs = workflow_sources(run, (owner, repository), (&root_path, root_sha), &known)?;
     if source_refs.get(&leaf_path).map(String::as_str) != Some(leaf_sha) {
         return Err(HostError::Identity.into());
     }
@@ -108,11 +109,11 @@ fn fetch_workflow_identities(
     for (path, commit_sha) in source_refs {
         let approved = inventory.get(path.as_str()).ok_or(HostError::Identity)?;
         let content = get_workflow_content(transport, target, commit_sha, path, token)
-            .map_err(SourceFault::lookup)?;
+            .map_err(SourceFault::content)?;
         if content.repository_id() != connection.repository_id
             || content.path() != path
             || content.commit_sha() != commit_sha
-            || content.content_sha256() != approved.content_sha256()
+            || !approved.content_sha256().admits(content.content_sha256())
         {
             return Err(HostError::Identity.into());
         }
@@ -131,15 +132,14 @@ fn fetch_workflow_identities(
 
 fn workflow_sources(
     run: &WorkflowRun,
-    owner: &str,
-    repository: &str,
-    root_path: &str,
-    root_sha: &str,
+    (owner, repository): (&str, &str),
+    (root_path, root_sha): (&str, &str),
+    known: &dyn Fn(&str) -> bool,
 ) -> Result<BTreeMap<String, String>, HostError> {
     let mut sources = BTreeMap::new();
     insert_source_ref(&mut sources, root_path.to_owned(), root_sha.to_owned())?;
     for referenced in &run.referenced_workflows {
-        let path = workflow_path(&referenced.path, owner, repository)?;
+        let path = referenced_workflow_path(referenced, owner, repository, known)?;
         insert_source_ref(&mut sources, path, referenced.sha.clone())?;
     }
     Ok(sources)
@@ -162,7 +162,52 @@ pub(super) fn root_source_commit_matches(claim: &SourceClaim) -> bool {
 }
 
 fn workflow_path(value: &str, owner: &str, repository: &str) -> Result<String, HostError> {
-    let path = value.split_once('@').map_or(value, |(path, _)| path);
+    let path =
+        velnor_resource_probe::workflow_ref::split_qualified(value).map_or(value, |(path, _)| path);
+    checked_workflow_path(path, owner, repository)
+}
+
+fn referenced_workflow_path(
+    referenced: &velnor_runner_github::workflow_run::ReferencedWorkflow,
+    owner: &str,
+    repository: &str,
+    known: &dyn Fn(&str) -> bool,
+) -> Result<String, HostError> {
+    let reference = referenced.reference.as_deref().unwrap_or_default();
+    let mut paths: Vec<String> = Vec::new();
+    for revision in [
+        reference,
+        reference
+            .strip_prefix("refs/heads/")
+            .or_else(|| reference.strip_prefix("refs/tags/"))
+            .unwrap_or_default(),
+        referenced.sha.as_str(),
+    ] {
+        let candidate = velnor_resource_probe::workflow_ref::strip_known_revision(
+            &referenced.path,
+            &[revision],
+        )
+        .and_then(|path| checked_workflow_path(path, owner, repository).ok());
+        if let Some(path) = candidate
+            && !paths.contains(&path)
+        {
+            paths.push(path);
+        }
+    }
+    match paths.as_slice() {
+        [only] => Ok(only.clone()),
+        [] => Err(HostError::Identity),
+        _ => {
+            let mut named = paths.into_iter().filter(|path| known(path));
+            match (named.next(), named.next()) {
+                (Some(path), None) => Ok(path),
+                _ => Err(HostError::Identity),
+            }
+        }
+    }
+}
+
+fn checked_workflow_path(path: &str, owner: &str, repository: &str) -> Result<String, HostError> {
     let path = path.strip_prefix("./").unwrap_or(path);
     let prefix = format!("{owner}/{repository}/");
     let path = path.strip_prefix(&prefix).unwrap_or(path);
@@ -217,3 +262,7 @@ pub(super) fn source_refs_match_approved_closure(
     let observed = source_refs.keys().cloned().collect::<BTreeSet<_>>();
     &observed == reachable
 }
+
+#[cfg(test)]
+#[path = "workflow_verification/tests.rs"]
+mod tests;

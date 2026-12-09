@@ -2,8 +2,8 @@
 
 Generated workflows pin the official Mise release with the raw executable
 SHA-256 as the `sha256` input of every `jdx/mise-action` step (issue #2158).
-The renderer holds the digests (`MISE_BINARIES` in
-`crates/velnor-render/src/mise_digest.rs`, next to `MISE_VERSION`). A job on a
+The model crate holds the digests (`MISE_BINARIES` in
+`crates/velnor-model/src/mise_binary.rs`, next to `MISE_VERSION`). A job on a
 runner declared `hosted = true` that names one platform gets that platform's digest
 (a Linux label only when it starts with `ubuntu-`); any other job selects it at run time from
 `runner.os` and `runner.arch`. Windows and Linux
@@ -16,11 +16,11 @@ installing an unchecked executable.
 
 The literal for an `ubuntu-*` label assumes a glibc runner, and it applies only
 to a job on a runner declared GitHub-hosted (`hosted = true`, or the default
-`ubuntu-latest`). A self-hosted pool is fenced (`hosted = false`) and gets the
+`ubuntu-26.04`). A self-hosted pool is fenced (`hosted = false`) and gets the
 run-time selection, which has no Linux row, so a musl pool behind an `ubuntu-*`
 label keeps the action's signed-archive check and downloads its own binary. A
 label on the GitHub-hosted list (`looks_github_hosted` in
-`crates/velnor-model/src/ids.rs`, such as `ubuntu-24.04`) must be declared with
+`crates/velnor-model/src/ids.rs`, such as `ubuntu-26.04`) must be declared with
 `hosted`: a self-hosted pool on one of those labels has to say `hosted = false`,
 or the configuration is refused. Any other label, such as `ubuntu-26.04-scale-set`,
 is fenced without the key. Declaring a listed label `hosted = true` claims a

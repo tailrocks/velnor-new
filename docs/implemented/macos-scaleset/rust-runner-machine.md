@@ -109,6 +109,14 @@ The host hashes its own `velnor-runner` (`VELNOR_RUNNER_BINARY`, default: next t
 
 The host store (the `Shared/velnor` folder of the macOS `Users` directory by default) holds only `host.lock`, the lock that allows one controller per store. It must be owned by the host user, closed to group and other and free of ACLs. It is not mounted into the machine. The startup sweep removes the trees earlier layouts left there: `bin`, `crates`, `tools`, `git`, `gen`, `cache`, `records`, `work`, `jit` and `trusted`. A symlink among them is unlinked, never followed.
 
+## Public repositories
+
+The host admits a public repository only when all of these hold: `--launch-mode rust-runner`, a job-authority policy for the connection, and `--source-policy-mode repository`. Any other combination is refused at `velnor-host connect` with a message that names the cause, before `host.toml` or the Keychain is touched.
+
+`connect` reads the visibility from GitHub with the token it is given and saves `repository_visibility = "public"` in the connection. A private connection saves no such key, and the visibility is not part of the connection identity, so running `connect` again for the same connection refreshes it without orphaning the journal. Every call that verifies the repository passes the saved visibility down, and a live repository whose visibility differs from it is refused. The startup then holds with `the repository visibility differs from the one saved at connect; run velnor-host connect again to refresh it` until `connect` is run again.
+
+Admitting a public repository does not admit a fork. A pull request whose head is in another repository launches nothing, on three independent layers: the source policy in `repository` mode refuses it (`fork_pull_request_denied`), the controller blocks it before it acquires the job, and the launch grant cannot give the trusted facts for it (see [Launch](#launch)).
+
 ## Launch
 
 `start_job` never runs the runner itself. It starts the sandbox of the runner as root, with the cleared environment of [Identity](#identity):
@@ -119,7 +127,7 @@ velnor-runner sandbox --profile job --reservation <n> --uid <uid> --gid <gid> --
 
 `uid`, `gid` and `home` are those of the `GuestUser` that `ensure_machine` returned. The controller keeps the latest one and passes it to every launch. `job_limit_gib` is the disk limit of [Disk cap](#disk-cap) and `max_jobs` is the one of `host.toml`; the sandbox divides the memory of the machine by it.
 
-The JIT and the trusted facts of the launch never go into a file, a share or an argument. The host writes two frames to the standard input of the sandbox parent, from a thread, through a pipe: the JIT first, then the trusted facts. A frame is a 4-byte big-endian length and that many bytes, at most 64 KiB and never empty. The host refuses a JIT or a facts record outside that bound with `FrameDelivery` before it spawns anything, and it keeps the bytes in memory that is zeroed after the write. The sandbox parent hands the JIT to the runner through its own pipe, so the job tree never holds the host's pipe, and it writes the facts to a root-only file in a directory the job cannot see. [The sandbox](rust-runner-sandbox.md) describes what the job gets.
+The JIT and the trusted facts of the launch never go into a file, a share or an argument. The host writes two frames to the standard input of the sandbox parent, from a thread, through a pipe: the JIT first, then the trusted facts. A frame is a 4-byte big-endian length and that many bytes, at most 64 KiB and never empty. The host refuses a JIT or a facts record outside that bound with `FrameDelivery` before it spawns anything, and it keeps the bytes in memory that is zeroed after the write. The sandbox parent hands the JIT to the runner through its own pipe, so the job tree never holds the host's pipe, writes the facts to a root-only file in a directory the job cannot see, and serves the runner's cache and git stores from those facts through one inherited socket (`VELNOR_BROKER_FD`); the job gets only the mirror of its repository and the cache scopes its event may read, read-only. [The sandbox](rust-runner-sandbox.md) describes what the job gets.
 
 The facts come from the launch grant, which the controller verified against GitHub: the repository, the commit, the run, the event and, for a pull request, its number, its base branch and the fact that its head is in the same repository. A grant that cannot give them (a pull request from another repository, an event ref of another kind) launches nothing: the reservation ends as a failed start and its cleanup proof runs.
 

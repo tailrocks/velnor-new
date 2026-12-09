@@ -7,7 +7,7 @@ use std::path::Path;
 use velnor_gen::io::read_checkout;
 use velnor_rust::{TIMINGS_PATH, render_timings};
 
-use super::{api_url, current_dir, http, token};
+use super::{api_url, current_dir, http, required_check, token};
 use crate::cli::TimingsArgs;
 use crate::error::CiError;
 use crate::github::Repo;
@@ -24,6 +24,7 @@ pub(super) fn run_timings(args: &TimingsArgs) -> Result<String, CiError> {
         &repo,
         &roots,
         &runner,
+        &required_check(),
     )?;
     write_report(&checkout.root, report)
 }

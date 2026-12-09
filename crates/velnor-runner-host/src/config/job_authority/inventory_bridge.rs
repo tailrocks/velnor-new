@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     ApprovedEventContext, ApprovedJobAuthorityEntry, ApprovedJobAuthorityPolicy, ApprovedWorkflow,
-    ConcurrencyControl, ConcurrencyScope, GeneratorIdentity, JobAuthorityRole, POLICY_SCHEMA,
-    PermissionLevel, PullRequestAdmission, WorkflowCall, WorkflowEvent, sha256,
+    ConcurrencyControl, ConcurrencyScope, ContentDigests, GeneratorIdentity, JobAuthorityRole,
+    POLICY_SCHEMA, PermissionLevel, PullRequestAdmission, WorkflowCall, WorkflowEvent, sha256,
 };
 use crate::config::{RepositoryConnection, SourcePolicyMode};
 use crate::error::HostError;
@@ -53,8 +53,13 @@ fn validate_inventory(
     inventory: &JobAuthorityInventory,
     generator_source_sha: &str,
 ) -> Result<(), HostError> {
-    if inventory.schema_version != INVENTORY_SCHEMA
-        || inventory.generator_source_sha != generator_source_sha
+    if inventory.schema_version != INVENTORY_SCHEMA {
+        return Err(HostError::JobAuthorityInventorySchema {
+            found: inventory.schema_version,
+            expected: INVENTORY_SCHEMA,
+        });
+    }
+    if inventory.generator_source_sha != generator_source_sha
         || !valid_hex(generator_source_sha, 40)
         || !valid_hex(&inventory.inventory_sha256, 64)
     {
@@ -79,14 +84,14 @@ fn convert_workflow(
     Ok(ApprovedWorkflow {
         repository_id: connection.repository_id,
         path: workflow.path.clone(),
-        content_sha256: workflow.content_sha256.clone(),
+        content_sha256: ContentDigests::one(workflow.content_sha256.clone()),
         calls: workflow
             .calls
             .iter()
             .map(|call| WorkflowCall {
                 repository_id: connection.repository_id,
                 path: call.path.clone(),
-                content_sha256: call.content_sha256.clone(),
+                content_sha256: ContentDigests::one(call.content_sha256.clone()),
             })
             .collect(),
         jobs: workflow

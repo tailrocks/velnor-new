@@ -1,21 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart, TokenMint};
+use velnor_model::{PrivateSources, ReleaseAsset, ReleaseAssetPart};
 
-use crate::private_steps::{app_token, token_allowed};
+use crate::private_steps::{PRIVATE_REPOSITORY, app_token, token_allowed};
 use crate::release_steps::shell_word;
 use crate::rules::{RenderedStep, Value};
 use crate::steps::{CACHE_RESTORE, CACHE_SAVE};
 
 pub(crate) const TOKEN_STEP: &str = "release-assets-token";
 const CHECK_STEP: &str = "release-assets-check";
+const FETCH_STEP: &str = "release-assets-fetch";
 
 pub(crate) fn render(assets: &[ReleaseAsset], part: &ReleaseAssetPart) -> RenderedStep {
     match part {
         ReleaseAssetPart::Restore(index) => restore(&assets[*index], *index),
         ReleaseAssetPart::Check => check(assets),
-        ReleaseAssetPart::Token(sources, mint) => token(sources, *mint, assets),
+        ReleaseAssetPart::Token(sources) => token(sources, assets),
         ReleaseAssetPart::Fetch => fetch(assets),
         ReleaseAssetPart::Save(index) => save(&assets[*index], *index),
     }
@@ -23,6 +24,13 @@ pub(crate) fn render(assets: &[ReleaseAsset], part: &ReleaseAssetPart) -> Render
 
 fn cache_step(index: usize) -> String {
     format!("release-asset-{index}")
+}
+
+pub(crate) fn held(assets: &[ReleaseAsset]) -> String {
+    format!(
+        "!{} || steps.{TOKEN_STEP}.outputs.token != ''",
+        any_miss(assets)
+    )
 }
 
 fn any_miss(assets: &[ReleaseAsset]) -> String {
@@ -49,6 +57,7 @@ fn restore(asset: &ReleaseAsset, index: usize) -> RenderedStep {
     RenderedStep {
         id: Some(cache_step(index)),
         name: format!("Restore the release asset {}", asset.name),
+        condition: Some(format!("${{{{ {PRIVATE_REPOSITORY} }}}}")),
         uses: Some(CACHE_RESTORE.to_owned()),
         with: cache_with(asset),
         ..RenderedStep::default()
@@ -59,7 +68,7 @@ fn save(asset: &ReleaseAsset, index: usize) -> RenderedStep {
     RenderedStep {
         name: format!("Save the verified release asset {}", asset.name),
         condition: Some(format!(
-            "${{{{ steps.{}.outputs.cache-hit != 'true' }}}}",
+            "${{{{ {PRIVATE_REPOSITORY} && steps.{}.outputs.cache-hit != 'true' && steps.{FETCH_STEP}.outcome == 'success' }}}}",
             cache_step(index)
         )),
         continue_on_error: true,
@@ -79,7 +88,7 @@ fn check(assets: &[ReleaseAsset]) -> RenderedStep {
     step
 }
 
-fn token(sources: &PrivateSources, mint: TokenMint, assets: &[ReleaseAsset]) -> RenderedStep {
+fn token(sources: &PrivateSources, assets: &[ReleaseAsset]) -> RenderedStep {
     let mut repositories: Vec<&str> = Vec::new();
     for asset in assets {
         if !repositories.contains(&asset.repo.as_str()) {
@@ -94,7 +103,7 @@ fn token(sources: &PrivateSources, mint: TokenMint, assets: &[ReleaseAsset]) -> 
             any_miss(assets),
             token_allowed(CHECK_STEP)
         )),
-        ..app_token(sources, &assets[0].owner, &repositories, mint)
+        ..app_token(sources, &assets[0].owner, &repositories)
     }
 }
 
@@ -104,6 +113,7 @@ fn fetch(assets: &[ReleaseAsset]) -> RenderedStep {
         .map(|asset| format!("--asset {}", shell_word(&asset.argument())))
         .collect();
     RenderedStep {
+        id: Some(FETCH_STEP.to_owned()),
         name: "Fetch the release assets, then drop the token".to_owned(),
         env: vec![
             (

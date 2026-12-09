@@ -12,7 +12,7 @@ const DEFAULT_LIST: &str = include_str!("data/lane_guard/default.json");
 const FEATURES_LIST: &str = include_str!("data/lane_guard/features.json");
 const SELECTED_LIST: &str = include_str!("data/lane_guard/selected.json");
 
-const HOST: &str = "velnor-runner-host";
+pub(crate) const HOST: &str = "velnor-runner-host";
 const PAIR: &str = "velnor-runner-host::local_pair_public";
 const LIST_ARGS: &str =
     "nextest list --workspace --locked --ignore-default-filter --message-format json";
@@ -20,7 +20,7 @@ const LIST_ARGS: &str =
 pub(crate) type Case = (&'static str, bool, bool);
 pub(crate) type Suite<'a> = (&'a str, &'a str, &'a [Case]);
 
-fn fixture(name: &str) -> Repo {
+pub(crate) fn fixture(name: &str) -> Repo {
     let repo = Repo::new(name);
     repo.write_unstaged(
         "bin/cargo-nextest",
@@ -32,14 +32,18 @@ if [ -f fail ]; then exit 23; fi
 features=0
 selected=0
 previous=
+value=
 for argument in "$@"; do
-    if [ "$argument" = --features ]; then features=1; fi
+    if [ "$argument" = --features ] || [ "$argument" = --all-features ]; then features=1; fi
+    if [ "$previous" = --features ]; then value=$argument; fi
     if [ "$previous" = -E ]; then
         case "$argument" in "("*) selected=1 ;; esac
     fi
     previous=$argument
 done
-if [ "$selected" = 1 ]; then cat s.json
+if [ "$selected" = 1 ] && [ "$value" = w ]; then cat w.json
+elif [ "$selected" = 1 ] && [ "$features" = 1 ]; then cat s.json
+elif [ "$selected" = 1 ]; then cat o.json
 elif [ "$features" = 1 ]; then cat l.json
 else cat d.json
 fi
@@ -71,15 +75,22 @@ pub(crate) fn listing(suites: &[Suite<'_>]) -> String {
     json!({"test-count": 0, "rust-suites": Value::Object(rust_suites)}).to_string()
 }
 
-fn lists(repo: &Repo, default: &str, features: &str, selected: &str) {
+pub(crate) fn lists(repo: &Repo, default: &str, features: &str, selected: &str) {
     repo.write_unstaged("d.json", default);
     repo.write_unstaged("l.json", features);
     repo.write_unstaged("s.json", selected);
 }
 
-fn guard(repo: &Repo, features: &str, filter: &str, except: &[&str]) -> Output {
+pub(crate) fn guard(repo: &Repo, features: &str, filter: &str, except: &[&str]) -> Output {
+    guard_with(repo, &["--features", features], filter, except)
+}
+
+pub(crate) fn guard_with(repo: &Repo, flags: &[&str], filter: &str, except: &[&str]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
-    command.args(["lane-guard", "--features", features, "--filter", filter]);
+    command
+        .args(["lane-guard"])
+        .args(flags)
+        .args(["--filter", filter]);
     for binary in except {
         command.args(["--except-binary", binary]);
     }
@@ -281,4 +292,25 @@ fn it_runs_three_lists_with_the_expected_arguments() {
 "
     );
     assert_eq!(calls(&plain), expected);
+}
+
+#[test]
+fn all_features_reaches_the_feature_and_selected_lists() {
+    let repo = fixture("lane-guard-calls-all");
+    let empty: &[Case] = &[];
+    let valid = listing(&[(HOST, "listed", empty)]);
+    lists(&repo, &valid, &valid, &valid);
+    assert_eq!(
+        guard_with(&repo, &["--all-features"], "all()", &[])
+            .status
+            .code(),
+        Some(0)
+    );
+    let expected = format!(
+        "{LIST_ARGS}
+{LIST_ARGS} --all-features
+{LIST_ARGS} --all-features -E (all())
+"
+    );
+    assert_eq!(calls(&repo), expected);
 }

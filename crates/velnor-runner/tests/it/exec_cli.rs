@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use anyhow::Result;
+use serde_json::json;
 
-use crate::exec_builder::{job, run, run_message};
+use crate::exec_builder::{job, run, run_message, with};
 use crate::exec_support::{Scratch, host_os, run_fixture};
 
 #[test]
@@ -111,6 +112,66 @@ fn exec_unsupported_expression_function_fails_step() -> Result<()> {
     );
     assert!(ran.has_line("step 1 failed"));
     assert!(ran.has_line("job failed"));
+    assert_eq!(ran.code, Some(1));
+    Ok(())
+}
+
+#[test]
+fn exec_unsupported_condition_function_refuses_the_job_before_step_one() -> Result<()> {
+    let ran = run_fixture("unsupported-condition", &Scratch::new()?)?;
+    assert_eq!(
+        ran.stdout,
+        "unsupported: step if unsupported expression function toYAML\njob failed\n"
+    );
+    assert_eq!(ran.code, Some(1));
+    Ok(())
+}
+
+#[test]
+fn exec_unsupported_condition_context_refuses_the_job_before_step_one() -> Result<()> {
+    let message = job(vec![
+        run("first", "echo preflight-marker"),
+        with(
+            run("second", "echo never"),
+            "Condition",
+            json!("matrix.os == 'linux'"),
+        ),
+    ]);
+    let ran = run_message(&Scratch::new()?, &message)?;
+    assert_eq!(
+        ran.stdout,
+        "unsupported: step if unsupported expression context matrix\njob failed\n"
+    );
+    assert_eq!(ran.code, Some(1));
+    Ok(())
+}
+
+#[test]
+fn exec_malformed_condition_still_fails_at_its_step() -> Result<()> {
+    let message = job(vec![
+        run("first", "echo preflight-marker"),
+        with(
+            run("second", "echo never"),
+            "Condition",
+            json!("always() &&"),
+        ),
+    ]);
+    let ran = run_message(&Scratch::new()?, &message)?;
+    for expected in [
+        "preflight-marker",
+        "step 1 succeeded",
+        "step 2 failed",
+        "job failed",
+    ] {
+        assert!(ran.has_line(expected), "{expected}\n{}", ran.stdout);
+    }
+    assert!(
+        !ran.lines()
+            .iter()
+            .any(|line| line.starts_with("unsupported:")),
+        "{}",
+        ran.stdout
+    );
     assert_eq!(ran.code, Some(1));
     Ok(())
 }

@@ -41,7 +41,7 @@ fn the_token_bearing_steps_run_before_any_step_that_executes_checkout_code() -> 
         (&["Cargo.toml", "tools/Cargo.toml"], "lint-test"),
     ];
     for (roots, shape) in layouts {
-        let mut repo = private_repo(roots, &format!("shape = '{shape}'\n{SECTION}"), "0.1.111")?;
+        let mut repo = private_repo(roots, &format!("shape = '{shape}'\n{SECTION}"), "0.1.112")?;
         for root in roots {
             let lock = path(root)?.sibling(&path("Cargo.lock")?);
             repo.files.insert(lock, GIT_LOCK.as_bytes().to_vec());

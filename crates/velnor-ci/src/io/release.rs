@@ -6,8 +6,10 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Component, Path};
 
+use super::cargo_discovery::discovery;
 use super::http::{DEFAULT_TIMEOUT, HttpGitHub};
 use super::registry::CratesIo;
+use super::release_recovery::{expected, recovery_token};
 use crate::cli::{
     CheckConfigArgs, FamilyTagArgs, PreflightArgs, PublishArgs, RecordArgs, VerifyListedArgs,
 };
@@ -15,16 +17,15 @@ use crate::error::CiError;
 use crate::github::Repo;
 use crate::publish::{Request, SUMS, publish};
 use crate::release::{
-    CargoPathEntry, PlainName, check_branch_prefixes, check_cargo_discovery, check_config,
-    check_manifests, check_tag_patterns, publishes_to_crates_io, recorded_in_groups, tag_lines,
-    version_groups,
+    PlainName, check_branch_prefixes, check_cargo_discovery, check_config, check_manifests,
+    check_tag_patterns, publishes_to_crates_io, recorded_in_groups, tag_lines, version_groups,
 };
 use crate::release_commit::tagged_commits;
 use crate::release_family::{family_tag, lines, require_pushed, tag_of, version_of};
 use crate::release_listed::{Listing, listing};
 use crate::release_preflight::check_release_source;
 use crate::release_published::check_published_tagged;
-use crate::release_recover::recover;
+use crate::release_recover::Recovery;
 use crate::rulesets::check_tag_rulesets;
 use velnor_release::expected_releases;
 
@@ -83,13 +84,17 @@ pub(super) fn run_record(args: &RecordArgs) -> Result<String, CiError> {
         let github = HttpGitHub::new(super::api_url(), super::token()?, DEFAULT_TIMEOUT);
         let repo = Repo::parse(repo)?;
         if let Some(app) = &args.app {
-            tags.extend(recover(
-                &github,
-                &repo,
+            let (token, listing) = recovery_token(app)?;
+            let drafts = HttpGitHub::new(super::api_url(), token, DEFAULT_TIMEOUT);
+            let recovery = Recovery {
+                github: &github,
+                drafts: &drafts,
+                listing,
+                repo: &repo,
                 app,
-                &expected_tags(&args.config)?,
-                &tags,
-            )?);
+                verified,
+            };
+            tags.extend(recovery.recover(&expected(&args.config)?, &tags)?);
         }
         lines.push_str(&tag_lines(&tags));
         lines.push_str(&tagged_commits(&github, &repo, verified, &tags)?);
@@ -117,31 +122,6 @@ fn read_version_groups(
         })
         .collect::<Result<Vec<_>, CiError>>()?;
     version_groups(&files)
-}
-
-fn expected_tags(configs: &[std::path::PathBuf]) -> Result<BTreeMap<String, String>, CiError> {
-    let top = std::env::current_dir()
-        .map_err(|e| CiError::new(format!("cannot read the working folder: {e}")))?;
-    let mut files = Vec::new();
-    for path in configs {
-        let text = fs::read_to_string(path)
-            .map_err(|e| CiError::new(format!("cannot read {}: {e}", path.display())))?;
-        files.push((relative_to(&top, path), text));
-    }
-    let roots: Vec<String> = configs.iter().map(|path| root_of(&top, path)).collect();
-    let known = super::manifests::read(&top, &roots)?;
-    let mut tags = BTreeMap::new();
-    for release in
-        expected_releases(&files, &known.metadata, &known.versions).map_err(CiError::new)?
-    {
-        if let Some(other) = tags.insert(release.package.clone(), release.tag.clone()) {
-            return Err(CiError::new(format!(
-                "package {} is released as {other} and as {}",
-                release.package, release.tag
-            )));
-        }
-    }
-    Ok(tags)
 }
 
 fn check_published(
@@ -239,7 +219,7 @@ pub(super) fn run_check_config(args: &CheckConfigArgs) -> Result<String, CiError
     Ok(output)
 }
 
-fn relative_to(top: &Path, file: &Path) -> String {
+pub(super) fn relative_to(top: &Path, file: &Path) -> String {
     file.strip_prefix(top)
         .unwrap_or(file)
         .components()
@@ -249,89 +229,17 @@ fn relative_to(top: &Path, file: &Path) -> String {
         .to_string()
 }
 
-fn root_of(top: &Path, file: &Path) -> String {
+pub(super) fn root_of(top: &Path, file: &Path) -> String {
     Path::new(&relative_to(top, file))
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .map_or_else(|| ".".to_owned(), |parent| parent.display().to_string())
 }
 
-const CONFIG_ENTRIES: &[(&str, bool)] = &[
-    (".cargo", false),
-    (".cargo/config", true),
-    (".cargo/config.toml", true),
-];
-
-fn discovery(top: &Path, file: &Path) -> Result<Vec<CargoPathEntry>, CiError> {
-    let relative = file.strip_prefix(top).unwrap_or(file);
-    let root = relative.parent().unwrap_or_else(|| Path::new(""));
-    if root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
-        return Err(CiError::new(format!(
-            "{} is not inside the checkout",
-            file.display()
-        )));
-    }
-    let mut entries = Vec::new();
-    for directory in root.ancestors() {
-        let here = top.join(directory);
-        if !directory.as_os_str().is_empty() {
-            entries.extend(entry(directory, &here, false)?);
-        }
-        for &(name, with_text) in CONFIG_ENTRIES {
-            entries.extend(entry(&directory.join(name), &here.join(name), with_text)?);
-        }
-    }
-    Ok(entries)
-}
-
-fn entry(shown: &Path, real: &Path, with_text: bool) -> Result<Option<CargoPathEntry>, CiError> {
-    let fail = |e: std::io::Error| CiError::new(format!("cannot inspect {}: {e}", shown.display()));
-    let meta = match fs::symlink_metadata(real) {
-        Ok(meta) => meta,
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(None);
-        }
-        Err(error) => return Err(fail(error)),
-    };
-    let symlink = meta.file_type().is_symlink();
-    let text = if with_text && meta.is_file() {
-        Some(fs::read_to_string(real).map_err(fail)?)
-    } else {
-        None
-    };
-    Ok((symlink || text.is_some()).then(|| CargoPathEntry {
-        path: shown.display().to_string(),
-        symlink,
-        text,
-    }))
-}
-
 pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
     let token = super::token()?;
     let repo = Repo::parse(&args.repo)?;
-    let mut files = BTreeMap::new();
-    let read: &[&str] = if args.no_files { &[] } else { &[SUMS] };
-    for name in args
-        .files
-        .iter()
-        .chain(&args.optional_assets)
-        .map(PlainName::as_str)
-        .chain(read.iter().copied())
-    {
-        let path = args.dir.join(name);
-        match fs::read(&path) {
-            Ok(bytes) => {
-                files.insert(name.to_owned(), bytes);
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(CiError::new(format!(
-                    "cannot read {}: {error}",
-                    path.display()
-                )));
-            }
-        }
-    }
+    let files = publish_files(args)?;
     let request = Request {
         tag: args.tag.clone(),
         app: args.app.clone(),
@@ -345,6 +253,41 @@ pub(super) fn run_publish(args: &PublishArgs) -> Result<String, CiError> {
         &repo,
         &request,
     )
+}
+
+fn publish_files(args: &PublishArgs) -> Result<BTreeMap<String, Vec<u8>>, CiError> {
+    if args.no_files {
+        return Ok(BTreeMap::new());
+    }
+    let directory = fs::canonicalize(&args.dir).map_err(|error| {
+        CiError::new(format!(
+            "cannot resolve release directory {}: {error}",
+            args.dir.display()
+        ))
+    })?;
+    let mut files = BTreeMap::new();
+    for name in args
+        .files
+        .iter()
+        .chain(&args.optional_assets)
+        .map(PlainName::as_str)
+        .chain([SUMS])
+    {
+        let path = directory.join(name);
+        match fs::read(&path) {
+            Ok(bytes) => {
+                files.insert(name.to_owned(), bytes);
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(CiError::new(format!(
+                    "cannot read {}: {error}",
+                    path.display()
+                )));
+            }
+        }
+    }
+    Ok(files)
 }
 
 pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiError> {
@@ -365,8 +308,10 @@ pub(super) fn run_verify_listed(args: &VerifyListedArgs) -> Result<String, CiErr
         .command
         .split_first()
         .ok_or_else(|| CiError::new("name a command to run"))?;
-    let status = std::process::Command::new(program)
-        .args(rest)
+    let mut command = std::process::Command::new(program);
+    command.args(rest);
+    crate::cargo_run::leave_cargo_run(&mut command);
+    let status = command
         .status()
         .map_err(|error| CiError::new(format!("cannot run {program}: {error}")))?;
     if status.success() {

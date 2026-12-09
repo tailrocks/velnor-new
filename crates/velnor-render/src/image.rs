@@ -8,6 +8,8 @@ use velnor_model::{
     Step,
 };
 
+use velnor_release::ReleaseRunners;
+
 use crate::helper_integrity::{defaults, secure_with};
 use crate::image_advance::advance_job;
 use crate::image_boundary::check_image_boundary;
@@ -20,8 +22,7 @@ mod pinned;
 
 use crate::image_publish::publish_job;
 use crate::image_release::{authority_job, promote_job};
-use crate::release::HOSTED_RUNNER;
-use crate::release_steps::revoke_app_token;
+use crate::release_steps::{require_app_token_helper, revoke_app_token};
 use crate::rules::{RenderedJob, RuleViolation, check_rules};
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
@@ -64,12 +65,13 @@ pub struct ImageWorkflow<'a> {
     pub sources: Vec<Step>,
     pub mbx: ImageMbx,
     pub skip_draft_pull_requests: bool,
+    pub runners: ReleaseRunners,
 }
 
 impl ImageWorkflow<'_> {
     pub(crate) fn control_runner(&self) -> String {
         self.control_runner
-            .map_or_else(|| HOSTED_RUNNER.to_owned(), ToString::to_string)
+            .map_or_else(|| self.runners.hosted().to_owned(), ToString::to_string)
     }
 
     pub(crate) fn publish_runner(&self, build: &ImageBuild<'_>) -> String {
@@ -181,6 +183,19 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
             jobs.push(promote_job(workflow, build));
         }
     }
+    if let Some(sources) = workflow.private {
+        let (head, restore) = crate::image_build::producer_head(workflow);
+        crate::private_handoff::derived::insert(
+            &mut jobs,
+            crate::private_handoff::derived::Derived {
+                sources,
+                runner: velnor_model::RUNNER_X64,
+                head,
+                restore,
+                checked: true,
+            },
+        );
+    }
     jobs.into_iter()
         .map(|job| {
             let job = match admin_position(&job) {
@@ -205,7 +220,7 @@ pub fn render_image(
 
 pub fn render_image_with_mise(
     workflow: &ImageWorkflow<'_>,
-    mise: Option<&crate::MiseBinary>,
+    mise: Option<&velnor_model::MiseBinary>,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
     if let Some(binary) = mise {
@@ -219,6 +234,7 @@ pub fn render_image_with_mise(
     }
     let rendered = RenderedWorkflow { jobs };
     check_rules(&rendered)?;
+    require_app_token_helper(&rendered.jobs, workflow.helper)?;
     let document = [
         Some(entry("name", text("Image"))),
         Some(entry("on", triggers(workflow))),

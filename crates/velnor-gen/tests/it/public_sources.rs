@@ -185,7 +185,7 @@ fn a_repository_cannot_be_both_private_and_public() -> TestResult {
     let both = format!(
         "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['ACME/Shared-Lib']\n"
     );
-    let error = render(&locked(&pinned_source(), &both, "0.1.111")?)
+    let error = render(&locked(&pinned_source(), &both, "0.1.112")?)
         .err()
         .ok_or("accepted")?
         .to_string();
@@ -197,7 +197,7 @@ fn a_repository_cannot_be_both_private_and_public() -> TestResult {
     let apart = format!(
         "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
     );
-    let outcome = render(&locked(&pinned_source(), &apart, "0.1.111")?);
+    let outcome = render(&locked(&pinned_source(), &apart, "0.1.112")?);
     assert!(
         !outcome
             .err()
@@ -211,9 +211,9 @@ fn a_repository_cannot_be_both_private_and_public() -> TestResult {
 fn the_remote_mbx_cache_follows_the_declaration() -> TestResult {
     let mbx = "[cache]\nmbx_remote = \"github-actions\"\n";
     let declared = format!("{DECLARED}{mbx}");
-    let output = render(&locked(&pinned_source(), &declared, "0.1.111")?)?;
+    let output = render(&locked(&pinned_source(), &declared, "0.1.112")?)?;
     assert!(output.workflow.contains("mr-boxington-action"));
-    let refused = render(&locked(&pinned_source(), mbx, "0.1.111")?)
+    let refused = render(&locked(&pinned_source(), mbx, "0.1.112")?)
         .err()
         .ok_or("accepted")?
         .to_string();
@@ -227,7 +227,7 @@ fn the_remote_mbx_cache_is_refused_when_private_credentials_sit_beside_a_public_
     let both = format!(
         "{DECLARED}[cache]\nmbx_remote = \"github-actions\"\n[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
     );
-    let refused = render(&locked(&pinned_source(), &both, "0.1.111")?)
+    let refused = render(&locked(&pinned_source(), &both, "0.1.112")?)
         .err()
         .ok_or("a fork-readable cache was accepted beside private credentials")?
         .to_string();
@@ -244,7 +244,7 @@ fn private_credentials_beside_a_public_declaration_keep_the_base_caches_off_with
     let both = format!(
         "{DECLARED}[private_sources]\napp_id = 'vars.APP_ID'\nprivate_key = 'secrets.APP_KEY'\nrepositories = ['acme/other']\n"
     );
-    let output = render(&locked(&pinned_source(), &both, "0.1.111")?)?;
+    let output = render(&locked(&pinned_source(), &both, "0.1.112")?)?;
     assert!(!output.saves_bases(), "{}", output.workflow);
     assert!(
         output.note("private submodule").is_some(),

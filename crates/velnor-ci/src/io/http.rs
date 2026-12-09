@@ -19,12 +19,20 @@ const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
 
-#[derive(Debug)]
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,
     graphql: String,
     token: String,
+}
+
+impl std::fmt::Debug for HttpGitHub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpGitHub")
+            .field("api", &self.api)
+            .field("graphql", &self.graphql)
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpGitHub {
@@ -177,6 +185,24 @@ impl GitHub for HttpGitHub {
             self.signed(self.agent.get(&url)).call(),
         )
     }
+}
+
+impl HttpGitHub {
+    pub(super) fn get_page(&self, path: &str) -> Result<(String, bool), CiError> {
+        let url = format!("{}{path}", self.api);
+        let response = self.signed(self.agent.get(&url)).call();
+        let next = response.as_ref().is_ok_and(has_next_page);
+        body(&format!("GET {path}"), response).map(|text| (text, next))
+    }
+}
+
+fn has_next_page(response: &Response<ureq::Body>) -> bool {
+    response
+        .headers()
+        .get_all("link")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .any(|value| value.contains("rel=\"next\""))
 }
 
 impl GitHubPost for HttpGitHub {

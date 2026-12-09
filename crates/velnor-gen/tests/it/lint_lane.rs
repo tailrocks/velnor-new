@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::legacy_label::legacy;
 use serde_json::Value;
 use velnor_model::{RepoPath, RepoView};
 
@@ -40,6 +41,14 @@ pub(crate) fn runs(job: &Value) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn install_args(job: &Value) -> Option<&str> {
+    job["steps"]
+        .as_array()?
+        .iter()
+        .find(|step| step["name"] == "Install tools")?["with"]["install_args"]
+        .as_str()
+}
+
 pub(crate) fn uses(job: &Value) -> Vec<String> {
     job["steps"]
         .as_array()
@@ -52,11 +61,11 @@ pub(crate) fn uses(job: &Value) -> Vec<String> {
 #[test]
 fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothing() -> TestResult {
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n{LINT}"))?;
-    let fence = "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-latest' }}";
+    let fence = legacy("${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}");
     for id in IDS.iter().copied() {
         let job = &jobs[id];
         assert!(job.is_object(), "{id} missing");
-        assert_eq!(job["runs-on"].as_str(), Some(fence), "{id}");
+        assert_eq!(job["runs-on"].as_str(), Some(fence.as_str()), "{id}");
         assert_eq!(
             job["permissions"],
             serde_json::json!({"contents": "read"}),
@@ -86,9 +95,9 @@ fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothin
 
 #[test]
 fn a_hosted_runner_needs_no_fence_for_lint_jobs() -> TestResult {
-    let jobs = jobs(&format!("runner = 'ubuntu-24.04'\nhosted = true\n{LINT}"))?;
+    let jobs = jobs(&format!("runner = 'ubuntu-26.04'\nhosted = true\n{LINT}"))?;
     for id in IDS.iter().copied() {
-        assert_eq!(jobs[id]["runs-on"].as_str(), Some("ubuntu-24.04"), "{id}");
+        assert_eq!(jobs[id]["runs-on"].as_str(), Some("ubuntu-26.04"), "{id}");
     }
     Ok(())
 }
@@ -121,6 +130,17 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
     );
     let install = &jobs["lint-lint-generator-samples"]["steps"][1];
     assert_eq!(install["with"]["install_args"], "jactionlint");
+    Ok(())
+}
+
+#[test]
+fn alint_installs_its_additional_mise_tools() -> TestResult {
+    let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
+    let jobs = jobs(config)?;
+    assert_eq!(
+        install_args(&jobs["lint-alint"]),
+        Some("github:asamarts/alint jactionlint")
+    );
     Ok(())
 }
 

@@ -135,7 +135,7 @@ fn release_plz_declared_only_in_the_dot_mise_file_is_found_and_checked() {
         .push("[tools]\nrelease-plz = \"0.4.2\"\n".to_owned());
     assert!(matches!(
         refusal(&files),
-        Some(ReleaseError::ReleasePlzLockMismatch { .. })
+        Some(ReleaseError::ReleasePlzVersionNotReviewed { .. })
     ));
     files.mise_tomls = vec!["[tools]\nrelease-plz = \"0.4.3\"\n".to_owned()];
     files

@@ -8,7 +8,7 @@ use crate::trusted_events::{Event, FORK_RUNNER, NORMAL, TRUSTED, events, runs_on
 use crate::yaml_tree::Node;
 
 const POOL: &str = "velnor-box-trusted";
-const FORK: &str = "ubuntu-24.04";
+const FORK: &str = "ubuntu-26.04";
 const ON: &str = "[workflow.on.workflow_dispatch]\n";
 const FENCE: &str = "(!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)";
 
@@ -16,9 +16,9 @@ const CASES: &str = r#"
 [[workflow]]
 file = "qualification"
 name = "Qualification"
-hosted_runner = "ubuntu-24.04"
+hosted_runner = "ubuntu-26.04"
 scale_set_runner = "velnor-box"
-fork_runner = "ubuntu-24.04"
+fork_runner = "ubuntu-26.04"
 TRUSTED
 [workflow.on.workflow_dispatch]
 
@@ -95,7 +95,7 @@ fn without_the_key_the_case_jobs_render_as_before() -> TestResult {
     let config = CASES.replace("TRUSTED", "");
     assert_eq!(
         expression(&config, "qualification", "js-scale-set")?,
-        format!("${{{{ {FENCE} && 'velnor-box' || 'ubuntu-24.04' }}}}")
+        format!("${{{{ {FENCE} && 'velnor-box' || 'ubuntu-26.04' }}}}")
     );
     assert_eq!(expression(&config, "qualification", "js-hosted")?, FORK);
     Ok(())
@@ -119,7 +119,7 @@ fn a_plain_self_hosted_workflow_routes_each_job_by_event() -> TestResult {
 #[test]
 fn a_job_on_another_self_hosted_runner_or_a_hosted_one_keeps_its_label() -> TestResult {
     let jobs = format!(
-        "{JOB}\n[[workflow.job]]\nid = \"other\"\nrunner = \"other-box\"\n\n[[workflow.job.step]]\nname = \"Other\"\nrun = \"echo ok\"\n\n[[workflow.job]]\nid = \"hosted\"\nrunner = \"ubuntu-24.04\"\nhosted = true\n\n[[workflow.job.step]]\nname = \"Hosted\"\nrun = \"echo ok\"\n"
+        "{JOB}\n[[workflow.job]]\nid = \"other\"\nrunner = \"other-box\"\n\n[[workflow.job.step]]\nname = \"Other\"\nrun = \"echo ok\"\n\n[[workflow.job]]\nid = \"hosted\"\nrunner = \"ubuntu-26.04\"\nhosted = true\n\n[[workflow.job.step]]\nname = \"Hosted\"\nrun = \"echo ok\"\n"
     );
     let config = workflow(
         &format!("runner = \"velnor-box\"\ntrusted_runner = \"{POOL}\"\nfork_runner = \"{FORK}\""),
@@ -130,7 +130,7 @@ fn a_job_on_another_self_hosted_runner_or_a_hosted_one_keeps_its_label() -> Test
     assert!(!other.contains(POOL), "{other}");
     assert_eq!(
         expression(&config, DECLARED_FILE, "hosted")?,
-        "ubuntu-24.04"
+        "ubuntu-26.04"
     );
     assert!(expression(&config, DECLARED_FILE, "check")?.contains(POOL));
     Ok(())
@@ -162,7 +162,7 @@ fn a_matrix_axis_swaps_only_the_scale_set_value() -> TestResult {
 fn a_trusted_runner_that_cannot_be_a_pool_of_the_workflow_is_refused() -> TestResult {
     for (header, why) in [
         (
-            "runner = \"velnor-box\"\ntrusted_runner = \"ubuntu-latest\"",
+            "runner = \"velnor-box\"\ntrusted_runner = \"ubuntu-26.04\"",
             "a hosted label",
         ),
         (
@@ -178,11 +178,11 @@ fn a_trusted_runner_that_cannot_be_a_pool_of_the_workflow_is_refused() -> TestRe
             "the runner in another case",
         ),
         (
-            "runner = \"velnor-box\"\nfork_runner = \"ubuntu-24.04\"\ntrusted_runner = \"ubuntu-24.04\"",
+            "runner = \"velnor-box\"\nfork_runner = \"ubuntu-26.04\"\ntrusted_runner = \"ubuntu-26.04\"",
             "the fork runner",
         ),
         (
-            "runner = \"velnor-box\"\ntrusted_runner = \"ubuntu-24.04-arm-trusted\"",
+            "runner = \"velnor-box\"\ntrusted_runner = \"ubuntu-26.04-arm-trusted\"",
             "another platform",
         ),
         (
@@ -199,14 +199,14 @@ fn a_trusted_runner_that_cannot_be_a_pool_of_the_workflow_is_refused() -> TestRe
             "a workflow on the default hosted runner",
         ),
         (
-            "runner = \"ubuntu-24.04\"\nhosted = true\ntrusted_runner = \"velnor-box-trusted\"",
+            "runner = \"ubuntu-26.04\"\nhosted = true\ntrusted_runner = \"velnor-box-trusted\"",
             "a hosted runner",
         ),
     ] {
         let message = refusal(&workflow(header, ON, JOB))?;
         assert!(message.contains("trusted_runner"), "{why}: {message}");
     }
-    let cases = CASES.replace("TRUSTED", "trusted_runner = \"ubuntu-24.04\"");
+    let cases = CASES.replace("TRUSTED", "trusted_runner = \"ubuntu-26.04\"");
     assert!(refusal(&cases)?.contains("trusted_runner"));
     Ok(())
 }

@@ -5,10 +5,17 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 use crate::cli::FetchArgs;
 use crate::error::CiError;
-use crate::github::GitHubWrite;
 use crate::trusted_roots::BUNDLE_VARIABLE;
+
+use super::revocation::Revocation;
+
+pub(super) use super::fetch_access::Access;
+pub(super) use super::fetch_server::Server;
 
 pub(super) const TOKEN_VARIABLE: &str = "VELNOR_PRIVATE_TOKEN";
 const API_VARIABLE: &str = "VELNOR_API_URL";
@@ -30,6 +37,9 @@ const GUARDED_GIT_SETTINGS: &[(&str, &str)] = &[
     ("core.sshCommand", "ssh"),
     ("protocol.ext.allow", "never"),
     ("credential.helper", ""),
+    ("http.followRedirects", "false"),
+    ("gc.auto", "0"),
+    ("maintenance.auto", "false"),
 ];
 const COMPILER_SELECTORS: &[(&str, &str)] = &[
     ("RUSTC", "rustc"),
@@ -40,8 +50,6 @@ const COMPILER_SELECTORS: &[(&str, &str)] = &[
     ("CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER", ""),
 ];
 const TOKEN_GIT_PROTOCOLS: &str = "https";
-const SERVER_VARIABLE: &str = "VELNOR_SERVER_URL";
-const DEFAULT_SERVER: &str = "https://github.com";
 pub(super) const REVOKE_PATH: &str = "/installation/token";
 pub(super) const FORK_HINT: &str = "no token was created: a pull request from a fork gets none, and the sources cache did not hold every dependency";
 
@@ -49,33 +57,43 @@ pub(super) fn fetch(args: &FetchArgs) -> Result<String, CiError> {
     let token = std::env::var(TOKEN_VARIABLE)
         .ok()
         .filter(|token| !token.is_empty());
-    let client = token
-        .clone()
-        .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT));
-    let outcome = fetch_with(args, token.as_deref());
-    let revocation = client.map_or(Ok(()), |client| {
-        client
-            .and_then(|github| github.delete(REVOKE_PATH))
-            .map_err(|e| {
-                e.context("the fetch token could not be revoked; it expires within the hour")
-            })
-    });
+    if args.anonymous && token.is_some() {
+        return Err(CiError::new(format!(
+            "fetch --anonymous refuses a non-empty {TOKEN_VARIABLE}: a job that compiles holds no token"
+        )));
+    }
+    let access = match (&token, args.anonymous) {
+        (Some(token), _) => Access::Token(token),
+        (None, true) => Access::Anonymous,
+        (None, false) => Access::Offline,
+    };
+    let revocation = Revocation::new(
+        token
+            .clone()
+            .map(|token| api_client(token, super::http::DEFAULT_TIMEOUT)),
+        "the fetch token could not be revoked; it expires within the hour",
+    )?;
+    let outcome = fetch_with(args, access);
+    let revoked = revocation.revoke();
     let scratch = outcome?;
-    revocation?;
+    revoked?;
     if let Some(scratch) = scratch {
         scratch.keep_index()?;
     }
-    Ok(if token.is_some() {
-        "Fetched the dependencies and revoked the token\n".to_owned()
-    } else {
-        "Fetched the dependencies from the restored caches without a token\n".to_owned()
+    Ok(match access {
+        Access::Token(_) => "Fetched the dependencies and revoked the token\n".to_owned(),
+        Access::Anonymous => "Fetched the dependencies without a token\n".to_owned(),
+        Access::Offline => {
+            "Fetched the dependencies from the restored caches without a token\n".to_owned()
+        }
     })
 }
 
 fn fetch_with(
     args: &FetchArgs,
-    token: Option<&str>,
+    access: Access<'_>,
 ) -> Result<Option<super::fetch_home::Scratch>, CiError> {
+    let token = access.token();
     let manifests = super::inputs_batch::fetch_manifests(args)?;
     let home = super::fetch_fixed::account_home(args.home.as_deref())?;
     let fixed = if args.no_fixed_toolchain {
@@ -125,34 +143,38 @@ fn fetch_with(
     let server = Server::from_environment()?;
     let neutral = scratch
         .as_ref()
-        .filter(|_| token.is_some())
-        .map(super::fetch_home::Scratch::path);
-    let mut toolchain = None;
-    let mut rustc = None;
-    if let Some(neutral) = neutral {
-        let rustup_home = trusted.home_variable(
-            inherited.rustup_home.as_ref(),
-            home.join(".rustup"),
-            "RUSTUP_HOME",
-        )?;
-        let resolved = super::fetch_toolchain::resolve(
-            &cargo,
-            &home,
-            &rustup_home,
-            neutral,
-            &trusted,
-            fixed.as_ref(),
-        )?;
-        cargo = resolved.cargo;
-        toolchain = Some(resolved.toolchain);
-        rustc = resolved.rustc;
-    }
-    let mut environment = trusted.environment(&home, &cargo, &git, &inherited, token, &server)?;
-    environment.extend(toolchain.map(|name| ("RUSTUP_TOOLCHAIN".into(), name)));
+        .map_or(Path::new("/"), super::fetch_home::Scratch::path);
+    let rustup_home = trusted.home_variable(
+        inherited.rustup_home.as_ref(),
+        home.join(".rustup"),
+        "RUSTUP_HOME",
+    )?;
+    let resolved = super::fetch_toolchain::resolve(
+        &cargo,
+        &home,
+        &rustup_home,
+        neutral,
+        &trusted,
+        fixed.as_ref(),
+    )?;
+    cargo = resolved.cargo;
+    let mut environment = trusted.environment(&home, &cargo, &git, &inherited, access, &server)?;
+    environment.push(("RUSTUP_TOOLCHAIN".into(), resolved.toolchain));
     for name in ["RUSTC", "CARGO_BUILD_RUSTC"] {
-        environment.extend(rustc.iter().map(|rustc| (name.into(), rustc.into())));
+        environment.extend(
+            resolved
+                .rustc
+                .iter()
+                .map(|rustc| (name.into(), rustc.into())),
+        );
     }
-    super::fetch_run::run_fetches(&cargo, &environment, mirror.as_deref(), &manifests, neutral)?;
+    super::fetch_run::run_fetches(
+        &cargo,
+        &environment,
+        mirror.as_deref(),
+        &manifests,
+        (neutral, access),
+    )?;
     if token.is_some()
         && let Some(scratch) = &scratch
     {
@@ -170,50 +192,6 @@ pub(super) fn api_client(
         .filter(|api| super::http::trusted_api(api))
         .ok_or_else(|| CiError::new(format!("set {API_VARIABLE} to github.api_url")))?;
     Ok(super::http::HttpGitHub::new(api, token, timeout))
-}
-
-pub(super) struct Server {
-    authority: String,
-    forms: Vec<String>,
-}
-
-impl Server {
-    pub(super) fn from_environment() -> Result<Self, CiError> {
-        let base = std::env::var(SERVER_VARIABLE).unwrap_or_else(|_| DEFAULT_SERVER.to_owned());
-        let authority = base
-            .strip_prefix("https://")
-            .filter(|authority| plain_authority(authority))
-            .ok_or_else(|| {
-                CiError::new(format!(
-                    "{SERVER_VARIABLE} must be https://<host>[:<port>] (github.server_url)"
-                ))
-            })?;
-        let mut forms = vec![
-            format!("https://{authority}/"),
-            format!("http://{authority}/"),
-        ];
-        let host = authority.split(':').next().unwrap_or(authority);
-        forms.extend([
-            format!("ssh://git@{host}/"),
-            format!("ssh://{host}/"),
-            format!("git@{host}:"),
-        ]);
-        Ok(Self {
-            authority: authority.to_owned(),
-            forms,
-        })
-    }
-}
-
-fn plain_authority(authority: &str) -> bool {
-    let (host, port) = authority
-        .split_once(':')
-        .map_or((authority, None), |(host, port)| (host, Some(port)));
-    !host.is_empty()
-        && host
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
-        && port.is_none_or(|port| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub(super) struct Inherited {
@@ -290,7 +268,8 @@ impl Trusted {
             return Ok(default);
         };
         let path = PathBuf::from(value);
-        if path.is_absolute() && self.within(&path) {
+        let stage = name == "CARGO_HOME" && super::fetch_home::is_stage(&path);
+        if path.is_absolute() && (self.within(&path) || stage) {
             Ok(path)
         } else {
             Err(CiError::new(format!(
@@ -306,7 +285,7 @@ impl Trusted {
         cargo: &Path,
         git: &Path,
         inherited: &Inherited,
-        token: Option<&str>,
+        access: Access<'_>,
         server: &Server,
     ) -> Result<Vec<(OsString, OsString)>, CiError> {
         let cargo_home = self.home_variable(
@@ -343,22 +322,29 @@ impl Trusted {
                 .iter()
                 .filter_map(|name| Some((OsString::from(name), non_empty_variable(name)?))),
         );
-        if let Some(token) = token {
-            environment.extend(
-                COMPILER_SELECTORS
-                    .iter()
-                    .map(|(name, value)| (OsString::from(name), OsString::from(value))),
-            );
-            environment.push(("GIT_ALLOW_PROTOCOL".into(), TOKEN_GIT_PROTOCOLS.into()));
-            let base = format!(
-                "url.https://x-access-token:{token}@{}/.insteadOf",
-                server.authority
-            );
-            let mut settings: Vec<(String, String)> = server
-                .forms
+        environment.extend(
+            COMPILER_SELECTORS
                 .iter()
-                .map(|form| (base.clone(), form.clone()))
-                .collect();
+                .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+        );
+        {
+            let mut settings: Vec<(String, String)> = Vec::new();
+            if let Some(token) = access.token() {
+                let origin = format!("https://{}", server.authority);
+                let rewrite = format!("url.{origin}/.insteadOf");
+                let credential = STANDARD.encode(format!("x-access-token:{token}"));
+                settings.extend(
+                    server
+                        .forms
+                        .iter()
+                        .map(|form| (rewrite.clone(), form.clone())),
+                );
+                settings.push((
+                    format!("http.{origin}/.extraheader"),
+                    format!("AUTHORIZATION: basic {credential}"),
+                ));
+            }
+            environment.push(("GIT_ALLOW_PROTOCOL".into(), TOKEN_GIT_PROTOCOLS.into()));
             settings.extend(
                 GUARDED_GIT_SETTINGS
                     .iter()

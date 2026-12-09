@@ -4,7 +4,9 @@
 use crate::CompleteSourceMetadata;
 
 use super::super::workflow_ref::workflow_source;
-use super::super::{RepositoryTarget, VerifiedJobWorkflowRef, WorkflowRefKind, WorkflowRun};
+use super::super::{
+    RepositoryTarget, RootWorkflowPath, VerifiedJobWorkflowRef, WorkflowRefKind, WorkflowRun,
+};
 use super::{same_name, valid_commit_sha};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +61,7 @@ pub enum SourceMismatch {
 pub fn verify_workflow_source(
     source: CompleteSourceMetadata<'_>,
     run: &WorkflowRun,
+    root: &RootWorkflowPath,
     expected: RepositoryTarget<'_>,
 ) -> Result<VerifiedWorkflowSource, SourceMismatch> {
     if expected.id <= 0
@@ -98,7 +101,7 @@ pub fn verify_workflow_source(
         return Err(SourceMismatch::WorkflowSha);
     }
     let (job_workflow, workflow_source_sha) =
-        workflow_source(run, source.job_workflow_ref).ok_or(SourceMismatch::WorkflowRef)?;
+        workflow_source(run, root, source.job_workflow_ref).ok_or(SourceMismatch::WorkflowRef)?;
     if workflow_source_sha.is_some_and(|sha| !valid_commit_sha(sha)) {
         return Err(SourceMismatch::WorkflowRef);
     }

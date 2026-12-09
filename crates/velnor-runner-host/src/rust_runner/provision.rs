@@ -120,9 +120,9 @@ impl RustRunnerLauncher {
     }
 
     fn read(&self, args: &[&str]) -> Result<Output, HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
-        let finished = orb::run(command, self.deadline, true).map_err(failure)?;
+        let finished = orb::run(command, self.budget(), true).map_err(failure)?;
         Ok(Output {
             code: finished.status.code(),
             text: String::from_utf8_lossy(&finished.stdout).into_owned(),
@@ -131,9 +131,9 @@ impl RustRunnerLauncher {
     }
 
     fn apply(&self, args: &[&str]) -> Result<(), HostError> {
-        let mut command = self.guest();
+        let mut command = self.guest()?;
         command.args(args);
-        succeeds(command, self.deadline, RustRunnerFailure::MachineProvision)
+        succeeds(command, self.budget(), RustRunnerFailure::MachineProvision)
     }
 
     fn stat(&self, paths: &[&str]) -> Result<HashMap<String, Entry>, HostError> {

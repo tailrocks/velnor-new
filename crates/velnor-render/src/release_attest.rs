@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::BinaryPlan;
+use velnor_release::{BinaryPlan, ReleaseRunners};
 
 use crate::pinned_actions::ATTEST_BUILD_PROVENANCE;
-use crate::release::HOSTED_RUNNER;
 use crate::release_assets::{assets, bind_version, read_version, word};
 use crate::release_binaries::{
     DIST, PUBLISH_TIMEOUT_MINUTES, SUMS_FILE, artifact, behind_the_gate, download,
@@ -13,7 +12,7 @@ use crate::release_context::package_tag;
 use crate::release_steps::{install_tool, permissions, variables};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 
-const GH_VERSION: &str = "2.104.0";
+pub(crate) const GH_VERSION: &str = "2.104.0";
 
 /// The `sums-<package>` step that attests every archive and `SHA256SUMS`.
 pub(crate) fn attest(binary: &BinaryPlan) -> RenderedStep {
@@ -29,7 +28,7 @@ pub(crate) fn provenance(name: String) -> RenderedStep {
 
 /// The `verify-<package>` job: the pinned `gh` runs with a token that reads
 /// attestations and nothing else, and `publish-<package>` needs it.
-pub(crate) fn verify(binary: &BinaryPlan) -> RenderedJob {
+pub(crate) fn verify(binary: &BinaryPlan, runners: ReleaseRunners) -> RenderedJob {
     let mut steps: Vec<RenderedStep> = binary
         .platforms
         .iter()
@@ -41,7 +40,7 @@ pub(crate) fn verify(binary: &BinaryPlan) -> RenderedJob {
     bind_version(&mut steps);
     RenderedJob {
         permissions: permissions(&[("attestations", "read")]),
-        runs_on: HOSTED_RUNNER.to_owned(),
+        runs_on: runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..behind_the_gate(

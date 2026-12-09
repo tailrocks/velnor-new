@@ -32,7 +32,27 @@ pub struct Repo {
 impl Repo {
     pub fn parse(text: &str) -> Result<Self, CiError> {
         match text.split_once('/') {
-            Some((owner, name)) if !owner.is_empty() && !name.is_empty() && !name.contains('/') => {
+            Some((owner, name))
+                if (1..=39).contains(&owner.len())
+                    && owner
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                    && owner
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    && owner
+                        .as_bytes()
+                        .last()
+                        .is_some_and(u8::is_ascii_alphanumeric)
+                    && !owner.contains("--")
+                    && (1..=100).contains(&name.len())
+                    && name.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')
+                    })
+                    && name != "."
+                    && name != ".." =>
+            {
                 Ok(Self {
                     owner: owner.to_owned(),
                     name: name.to_owned(),
@@ -44,6 +64,10 @@ impl Repo {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "github_tests.rs"]
+mod tests;
 
 impl fmt::Display for Repo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -208,13 +232,6 @@ pub struct ApiListedRun {
     pub pull_requests: Vec<ApiListedPullRequest>,
 }
 
-impl ApiListedRun {
-    #[must_use]
-    pub fn succeeded(&self) -> bool {
-        self.status.as_deref() == Some("completed") && self.conclusion.as_deref() == Some("success")
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub struct ApiListedPullRequest {
     pub base: ApiBase,
@@ -360,7 +377,7 @@ pub fn event_runs_path(
 ) -> String {
     let branch = branch.map_or_else(String::new, |branch| format!("&branch={}", encode(branch)));
     format!(
-        "/repos/{repo}/actions/workflows/{}/runs?status=success&event={}{branch}&per_page=100&page={page}",
+        "/repos/{repo}/actions/workflows/{}/runs?status=completed&event={}{branch}&per_page=100&page={page}",
         encode(workflow_file),
         encode(event)
     )

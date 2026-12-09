@@ -68,14 +68,20 @@ pub struct GithubHttpResponse {
     pub headers: Secret<HeaderMap>,
 }
 
+fn client_builder() -> Result<reqwest::ClientBuilder> {
+    let tls = crate::tls::client_config()?;
+    Ok(Client::builder()
+        .tls_backend_preconfigured((*tls).clone())
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent(RUNNER_USER_AGENT))
+}
+
 pub(crate) fn http_client() -> Result<Client> {
     static CLIENT: OnceLock<Result<Client, String>> = OnceLock::new();
     match CLIENT.get_or_init(|| {
-        Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .user_agent(RUNNER_USER_AGENT)
-            .build()
-            .map_err(|error| format!("build GitHub HTTP client: {error}"))
+        client_builder()
+            .and_then(|builder| Ok(builder.build()?))
+            .map_err(|error| format!("build GitHub HTTP client: {error:#}"))
     }) {
         Ok(client) => Ok(client.clone()),
         Err(message) => bail!("{message}"),
@@ -83,9 +89,7 @@ pub(crate) fn http_client() -> Result<Client> {
 }
 
 pub(crate) fn idle_http_client(idle: Duration) -> Result<Client> {
-    Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .user_agent(RUNNER_USER_AGENT)
+    client_builder()?
         .connect_timeout(idle)
         .read_timeout(idle)
         .build()

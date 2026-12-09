@@ -15,6 +15,7 @@ use crate::github::{
     ApiListedRun, ApiPage, ApiRepo, GitHub, Repo, parse, repo_path, workflow_runs_path,
 };
 use crate::metrics::{JobMetrics, RunMetrics, StepMetrics};
+use crate::run_verdict::RequiredCheck;
 
 pub const RUNS_NEEDED: usize = 3;
 pub const RUNS_USED: usize = 10;
@@ -51,6 +52,7 @@ pub fn gather(
     repo: &Repo,
     roots: &[RepoPath],
     runner: &RunnerLabel,
+    required: &RequiredCheck,
 ) -> Result<TimingsReport, CiError> {
     let default_branch = default_branch(github, repo)?;
     let run_ids = ordinary_runs(github, repo, &default_branch)?;
@@ -68,7 +70,7 @@ pub fn gather(
     }
     let mut runs = Vec::new();
     for id in &run_ids {
-        match collect(github, repo, *id, false) {
+        match collect(github, repo, *id, false, required) {
             Ok(run) => {
                 notes.extend(unmatched_logs(&run));
                 runs.push(run);

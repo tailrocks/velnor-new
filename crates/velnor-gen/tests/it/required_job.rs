@@ -335,7 +335,7 @@ fn an_env_value_over_the_limit_is_a_rule_violation() {
         check_rules(&RenderedWorkflow {
             jobs: vec![RenderedJob {
                 id: "required".to_owned(),
-                runs_on: "ubuntu-latest".to_owned(),
+                runs_on: "ubuntu-26.04".to_owned(),
                 timeout_minutes: 10,
                 steps: vec![step(value)],
                 ..RenderedJob::default()

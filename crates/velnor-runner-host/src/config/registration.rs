@@ -1,11 +1,48 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_runner_github::{RegistrationScope, RunnerGroup, workflow_run::VerifiedRepositoryScope};
+use velnor_runner_github::{
+    RegistrationScope, RunnerGroup,
+    workflow_run::{VerifiedRepositoryIdentity, VerifiedRepositoryScope},
+};
 
 use super::RepositoryConnection;
 use super::connection::{valid_group_name, valid_repo_part};
 use crate::error::HostError;
+
+pub(crate) trait VerifiedRepository {
+    fn id(&self) -> i64;
+    fn owner(&self) -> &str;
+    fn name(&self) -> &str;
+}
+
+impl VerifiedRepository for VerifiedRepositoryScope {
+    fn id(&self) -> i64 {
+        Self::id(self)
+    }
+
+    fn owner(&self) -> &str {
+        Self::owner(self)
+    }
+
+    fn name(&self) -> &str {
+        Self::name(self)
+    }
+}
+
+impl VerifiedRepository for VerifiedRepositoryIdentity {
+    fn id(&self) -> i64 {
+        Self::id(self)
+    }
+
+    fn owner(&self) -> &str {
+        Self::owner(self)
+    }
+
+    fn name(&self) -> &str {
+        Self::name(self)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RegistrationTarget<'a> {
@@ -71,13 +108,13 @@ impl RepositoryConnection {
         Ok(group.id)
     }
 
-    pub(crate) fn matches_scope(&self, scope: &VerifiedRepositoryScope) -> bool {
+    pub(crate) fn matches_scope(&self, scope: &impl VerifiedRepository) -> bool {
         self.repository
             .split_once('/')
             .is_some_and(|(owner, repo)| {
-                scope.id() == self.repository_id
-                    && scope.owner().eq_ignore_ascii_case(owner)
-                    && scope.name().eq_ignore_ascii_case(repo)
+                VerifiedRepository::id(scope) == self.repository_id
+                    && VerifiedRepository::owner(scope).eq_ignore_ascii_case(owner)
+                    && VerifiedRepository::name(scope).eq_ignore_ascii_case(repo)
             })
     }
 

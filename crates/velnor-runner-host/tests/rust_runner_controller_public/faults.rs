@@ -49,7 +49,9 @@ pub(super) fn degraded_session(test: &str) -> TestResult<()> {
         world.heartbeat_phase().as_deref() == Some("session_failing")
     });
     assert_eq!(controller_readiness(&world.state), Readiness::Degraded);
-    assert!(world.gh("session.refresh").len() >= 3);
+    wait_for("the third failed session refresh", 30, || {
+        world.gh("session.refresh").len() >= 3
+    });
     std::fs::write(world.seen.join("release-expired"), "")?;
     wait_for("the ready heartbeat after a good poll", 60, || {
         world.heartbeat_phase().as_deref() == Some("ready")
@@ -250,6 +252,45 @@ fn rust_runner_controller_reports_repeated_401_polls_as_degraded() -> TestResult
         &[401],
         true,
     )
+}
+
+#[test]
+fn rust_runner_controller_backs_off_between_repeated_401_polls() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T50", 1, true)?;
+    world.script_refusals(&json!({
+        "poll.expired": {
+            "statuses": [401],
+            "repeat_last": true,
+            "until": "seen/release-polls"
+        }
+    }))?;
+    world.spawn_controller(
+        "faults::rust_runner_controller_backs_off_between_repeated_401_polls",
+        &[],
+    )?;
+    wait_for("four refreshes that succeed", 90, || {
+        successful_refreshes(&world) >= 4
+    });
+    let at: Vec<u64> = world
+        .gh("session.refresh")
+        .iter()
+        .filter(|event| event.field("status") == "200")
+        .map(|event| event.ms)
+        .collect();
+    assert!(
+        at[1] - at[0] < 2000,
+        "the refresh after the first 401 was delayed: {at:?}"
+    );
+    assert!(
+        at[2] - at[1] >= 4500,
+        "the refresh after the second consecutive 401 came too soon: {at:?}"
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    Ok(())
 }
 
 #[test]

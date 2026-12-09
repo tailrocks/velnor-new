@@ -106,12 +106,12 @@ pub(crate) fn fixture() -> Repo {
             &format!("[build]\ntarget-dir='{target}'\n"),
         );
         let mut command = Command::new(real_cargo());
-        let status = trust_mise_dir(&mut command, repo.root())
+        let output = trust_mise_dir(&mut command, repo.root())
             .args(["generate-lockfile", "--offline"])
             .current_dir(repo.root().join(root))
-            .status()
+            .output()
             .unwrap_or_else(|e| unreachable!("{e}"));
-        assert!(status.success());
+        assert!(output.status.success(), "{output:?}");
     }
     repo.git(&["add", "--all"]);
     velnor_gen::io::write_metadata(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));

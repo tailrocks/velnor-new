@@ -9,7 +9,7 @@ fn public_qualifier_removes_observed_owned_dind_after_uncertain_create() -> Test
     let mut plan = ApiPlan::new(git.source_sha());
     plan.fault = Some(ApiFault::OwnedUnsettledDindCreate);
     plan.foreign_sentinel = true;
-    let (output, api, _) = invoke_with_api(&git, git.source_sha(), plan, Duration::from_secs(24))?;
+    let (output, api) = invoke_with_api(&git, git.source_sha(), plan, Duration::from_secs(24))?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(!String::from_utf8_lossy(&output.stdout).contains("qualified_runner_image_id"));
@@ -62,8 +62,7 @@ fn public_qualifier_retains_resources_when_acknowledged_container_delete_fails()
         let mut plan = ApiPlan::new(git.source_sha());
         plan.fault = Some(fault);
         plan.foreign_sentinel = true;
-        let (output, api, _) =
-            invoke_with_api(&git, git.source_sha(), plan, Duration::from_secs(24))?;
+        let (output, api) = invoke_with_api(&git, git.source_sha(), plan, Duration::from_secs(24))?;
         assert!(!output.status.success());
         assert!(!String::from_utf8_lossy(&output.stdout).contains("qualified_runner_image_id"));
         let state = api.snapshot()?;

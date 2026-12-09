@@ -11,8 +11,8 @@ use velnor_render::{Owner, owner_of};
 use velnor_rust::{LOCK_PATH, wanted_files};
 
 use crate::release_fixture::{
-    APP, DEFAULT_BRANCH, GREEN, PUSH, READY, Root, app, conjuncts, dashed, jobs, release_view,
-    steps, two_binaries, two_roots, uses,
+    APP, DEFAULT_BRANCH, PUSH, READY, Root, app, conjuncts, dashed, jobs, release_view, steps,
+    two_binaries, two_roots, uses,
 };
 use crate::release_unguarded::expected_release;
 use crate::yaml_tree::Node;
@@ -80,7 +80,7 @@ fn release_yml_triggers_only_after_the_named_workflows_complete_on_main() -> Tes
 }
 
 #[test]
-fn release_yml_runs_every_job_after_the_gate_only_when_it_is_ready_on_a_green_push() -> TestResult {
+fn release_yml_runs_every_job_after_the_gate_only_when_it_is_ready_on_a_push() -> TestResult {
     for (_, tree) in [app()?, two_roots()?, two_binaries()?, dashed()?] {
         let all = jobs(&tree)?;
         assert!(all.len() >= 3, "{} jobs", all.len());
@@ -91,7 +91,7 @@ fn release_yml_runs_every_job_after_the_gate_only_when_it_is_ready_on_a_green_pu
         assert_eq!(gate_id, "gate");
         assert_eq!(
             conjuncts(gate),
-            BTreeSet::from([PUSH.to_owned(), GREEN.to_owned(), DEFAULT_BRANCH.to_owned()])
+            BTreeSet::from([PUSH.to_owned(), DEFAULT_BRANCH.to_owned()])
         );
         for (id, job) in &all[1..] {
             assert!(
@@ -101,12 +101,8 @@ fn release_yml_runs_every_job_after_the_gate_only_when_it_is_ready_on_a_green_pu
                     .contains(&"gate"),
                 "{id}"
             );
-            let mut want = BTreeSet::from([
-                READY.to_owned(),
-                PUSH.to_owned(),
-                GREEN.to_owned(),
-                DEFAULT_BRANCH.to_owned(),
-            ]);
+            let mut want =
+                BTreeSet::from([READY.to_owned(), PUSH.to_owned(), DEFAULT_BRANCH.to_owned()]);
             if *id == "release-pr" {
                 want.insert(NEWEST.to_owned());
             }

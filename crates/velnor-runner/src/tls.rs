@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::sync::{Arc, OnceLock};
+
+use anyhow::{Context, Result, anyhow, bail};
+use rustls::ClientConfig;
+use rustls::client::danger::ServerCertVerifier;
+use rustls::crypto::CryptoProvider;
+use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
+#[cfg(target_os = "linux")]
+use rustls::{RootCertStore, client::WebPkiServerVerifier};
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
+
+const SSL_CERT_FILE: &str = "SSL_CERT_FILE";
+#[cfg(target_os = "linux")]
+const SSL_CERT_DIR: &str = "SSL_CERT_DIR";
+
+pub(crate) fn client_config() -> Result<Arc<ClientConfig>> {
+    static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| build().map_err(|error| format!("{error:#}")))
+        .clone()
+        .map_err(|message| anyhow!(message))
+}
+
+fn build() -> Result<Arc<ClientConfig>> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let verifier = verifier(extra_roots()?, &provider)?;
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .context("select TLS protocol versions")?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth();
+    Ok(Arc::new(config))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn verifier(
+    extra: Vec<CertificateDer<'static>>,
+    provider: &Arc<CryptoProvider>,
+) -> Result<Arc<dyn ServerCertVerifier>> {
+    let verifier =
+        rustls_platform_verifier::Verifier::new_with_extra_roots(extra, Arc::clone(provider))
+            .context("build the platform certificate verifier")?;
+    Ok(Arc::new(verifier))
+}
+
+#[cfg(target_os = "linux")]
+fn verifier(
+    extra: Vec<CertificateDer<'static>>,
+    provider: &Arc<CryptoProvider>,
+) -> Result<Arc<dyn ServerCertVerifier>> {
+    let mut roots = RootCertStore::empty();
+    for certificate in extra {
+        roots
+            .add(certificate)
+            .with_context(|| format!("add a root from {SSL_CERT_FILE}"))?;
+    }
+    let mut directories = Vec::new();
+    if let Some(value) = std::env::var_os(SSL_CERT_DIR) {
+        directories
+            .extend(std::env::split_paths(&value).filter(|path| !path.as_os_str().is_empty()));
+    }
+    directories.extend(openssl_probe::candidate_cert_dirs().map(PathBuf::from));
+    for directory in &directories {
+        add_loaded(
+            &mut roots,
+            rustls_native_certs::load_certs_from_paths(None, Some(directory)),
+        );
+    }
+    if let Some(file) = openssl_probe::probe().cert_file {
+        add_loaded(
+            &mut roots,
+            rustls_native_certs::load_certs_from_paths(Some(&file), None),
+        );
+    }
+    if roots.is_empty() {
+        bail!("no CA certificate was loaded from the system or from {SSL_CERT_FILE}");
+    }
+    let verifier =
+        WebPkiServerVerifier::builder_with_provider(Arc::new(roots), Arc::clone(provider))
+            .build()
+            .context("build the certificate verifier")?;
+    Ok(verifier)
+}
+
+#[cfg(target_os = "linux")]
+fn add_loaded(roots: &mut RootCertStore, loaded: rustls_native_certs::CertificateResult) {
+    for error in &loaded.errors {
+        eprintln!("warning: loading a CA certificate: {error}");
+    }
+    roots.add_parsable_certificates(loaded.certs);
+}
+
+fn extra_roots() -> Result<Vec<CertificateDer<'static>>> {
+    let Some(path) = std::env::var_os(SSL_CERT_FILE).filter(|path| !path.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let roots = CertificateDer::pem_file_iter(&path)
+        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+        .map_err(|error| anyhow!("{SSL_CERT_FILE} names {}: {error}", path.to_string_lossy()))?;
+    if roots.is_empty() {
+        bail!(
+            "{SSL_CERT_FILE} names {}, which holds no certificate",
+            path.to_string_lossy()
+        );
+    }
+    Ok(roots)
+}

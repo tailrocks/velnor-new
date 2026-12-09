@@ -130,7 +130,7 @@ fn the_helper_bootstrap_target_is_never_saved_so_it_is_not_labelled() -> TestRes
 #[test]
 fn a_helper_that_writes_private_base_caches_labels_none() -> TestResult {
     let parsed = bootstrap(
-        "0.1.111",
+        "0.1.112",
         &format!("{HELPER_ONLY}{SECTION}"),
         Some(GIT_LOCK),
     )?;

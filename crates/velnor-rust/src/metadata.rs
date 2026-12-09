@@ -89,6 +89,7 @@ pub fn reduce_metadata(
         .packages
         .into_iter()
         .map(|package| {
+            let features = package.features.keys().cloned().collect();
             Ok(RustPackage {
                 name: PackageName::new(package.name).map_err(invalid)?,
                 version: Some(package.version),
@@ -103,6 +104,7 @@ pub fn reduce_metadata(
                     .into_iter()
                     .map(|target| target_of(repository, target, &package.features))
                     .collect::<Result<_, _>>()?,
+                features,
             })
         })
         .collect::<Result<_, MetadataError>>()?;

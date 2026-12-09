@@ -36,6 +36,42 @@ impl ReleaseError {
                 f,
                 ".velnor/release.toml: binary {package} sets target = \"musl\", which needs a linux platform"
             ),
+            Self::InvalidDeploymentTarget { package, value } => write!(
+                f,
+                ".velnor/release.toml: binary {package} has macos_deployment_target {value:?}, which must look like \"11.0\""
+            ),
+            Self::DeploymentTargetBelowMinimum {
+                package,
+                value,
+                minimum,
+            } => write!(
+                f,
+                ".velnor/release.toml: binary {package} has macos_deployment_target {value:?}, which must be at least {minimum} for its selected macOS platforms"
+            ),
+            Self::DeploymentTargetNeedsMacos { package } => write!(
+                f,
+                ".velnor/release.toml: binary {package} sets macos_deployment_target, which needs a macos platform"
+            ),
+            Self::MacosRunnerNeedsMacos { package } => write!(
+                f,
+                ".velnor/release.toml: binary {package} sets macos_runner, which needs a macos platform"
+            ),
+            Self::InvalidBuildSetup { package, value } => write!(
+                f,
+                ".velnor/release.toml: binary {package} has build_setup {value:?}, which must be a relative path of letters, digits, \".\", \"_\", \"-\" and \"/\" without \"..\""
+            ),
+            Self::BuildSetupNotTracked { package, value } => write!(
+                f,
+                ".velnor/release.toml: binary {package} has build_setup {value:?}, which is not a tracked regular file"
+            ),
+            Self::BuildSetupNeedsGnu { package } => write!(
+                f,
+                ".velnor/release.toml: binary {package} sets build_setup, which needs target = \"gnu\" (zig ignores the system libraries of the runner)"
+            ),
+            Self::BuildSetupNeedsLinux { package } => write!(
+                f,
+                ".velnor/release.toml: binary {package} sets build_setup, which needs a linux platform"
+            ),
             Self::InvalidBundle {
                 package,
                 entry,

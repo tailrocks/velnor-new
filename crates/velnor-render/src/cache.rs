@@ -5,7 +5,7 @@ use velnor_model::{CacheKey, CacheKeySegment, CachePath, Job, LOCK_OUTPUT_PREFIX
 
 use crate::gate::SOURCES_LOCKS_STEP;
 use crate::rules::{RenderedStep, Value};
-use crate::steps::{MISE_VERSION, PREPARE_STEP};
+use crate::steps::PREPARE_STEP;
 
 const HOST: &str = "${{ runner.os }}-${{ runner.arch }}";
 const COMMIT: &str = "${{ github.sha }}";
@@ -31,7 +31,7 @@ pub struct RenderedKey {
 
 #[must_use]
 pub fn render_key(key: &CacheKey) -> RenderedKey {
-    render_key_with_mise(key, MISE_VERSION)
+    render_key_with_mise(key, velnor_model::MISE_VERSION)
 }
 
 #[must_use]
@@ -131,6 +131,9 @@ pub(crate) fn path_text(path: &CachePath) -> String {
     match path {
         CachePath::MiseData => "~/.local/share/mise".to_owned(),
         CachePath::RustupHome => "~/.rustup".to_owned(),
+        CachePath::CargoBinStage => {
+            format!("${{{{ runner.temp }}}}/{}", velnor_model::TOOLS_STAGE_DIR)
+        }
         CachePath::CargoRegistryIndex => "~/.cargo/registry/index".to_owned(),
         CachePath::CargoRegistryCache => "~/.cargo/registry/cache".to_owned(),
         CachePath::CargoGitDb => "~/.cargo/git/db".to_owned(),
@@ -154,6 +157,17 @@ pub(crate) fn action_path(text: &str) -> Value {
     Value::Expr(format!("${{{{ fromJSON('\"{escaped}\"') }}}}"))
 }
 
+fn path_value(key: &CacheKey, text: &str) -> Value {
+    if key
+        .paths()
+        .contains(&velnor_model::CachePath::CargoBinStage)
+    {
+        Value::Expr(text.to_owned())
+    } else {
+        action_path(text)
+    }
+}
+
 pub(crate) fn cache_step(
     action: &str,
     verb: &str,
@@ -164,7 +178,7 @@ pub(crate) fn cache_step(
     let rendered = render_key_with_mise(key, mise_version);
     let paths: Vec<String> = key.paths().iter().map(path_text).collect();
     let mut with = vec![
-        ("path".to_owned(), action_path(&paths.join("\n"))),
+        ("path".to_owned(), path_value(key, &paths.join("\n"))),
         ("key".to_owned(), Value::Expr(rendered.key)),
     ];
     if fallbacks && !rendered.restore_keys.is_empty() {

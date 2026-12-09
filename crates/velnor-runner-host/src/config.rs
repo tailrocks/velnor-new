@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde::{Deserialize, Serialize};
+use velnor_runner_github::workflow_run::RepositoryVisibility;
 
 use crate::error::HostError;
 use crate::worker::{ResourceBudget, ResourceBudgetConfig};
@@ -21,7 +22,7 @@ mod registration;
 mod release_read;
 mod source_policy;
 
-pub use connection::{ConnectionId, RepositoryConnection, ScaleSetSelector};
+pub use connection::{ConnectionId, MAX_CONNECTIONS, RepositoryConnection, ScaleSetSelector};
 pub use developer_images::DeveloperImages;
 pub use docker::DockerConfig;
 use docker::validate_docker;
@@ -40,6 +41,7 @@ pub use launch_mode::LaunchMode;
 pub use machine_disk::MachineDisk;
 pub(crate) use machine_disk::{DEFAULT_JOB_LIMIT_GIB, DEFAULT_ONE_JOB_CAP_GIB};
 pub use platform::RunnerPlatform;
+pub(crate) use registration::VerifiedRepository;
 use release_read::{ReleaseReadConfig, validate_release_read};
 pub use source_policy::{PullRequestRule, SourcePolicy, SourcePolicyMode, WorkflowEvent};
 
@@ -142,7 +144,8 @@ impl HostConfig {
         {
             return Err(HostError::Config);
         }
-        validate_connections(&self.connections)?;
+        connection::validate_all(&self.connections)?;
+        self.validate_public_repositories()?;
         job_authority::validate_policies(&self.job_authority_policies, &self.connections)?;
         validate_release_read(
             self.release_read.as_ref(),
@@ -162,6 +165,18 @@ impl HostConfig {
             &self.connections,
             self.host.launch_mode,
         )
+    }
+
+    fn validate_public_repositories(&self) -> Result<(), HostError> {
+        let admitted = self.host.launch_mode == LaunchMode::RustRunner;
+        for connection in &self.connections {
+            if !connection.repository_visibility.is_private()
+                && (!admitted || connection.source_policy.mode != SourcePolicyMode::Repository)
+            {
+                return Err(HostError::PublicRepositoryNotAdmitted);
+            }
+        }
+        Ok(())
     }
 
     #[must_use]
@@ -254,6 +269,30 @@ impl HostConfig {
         self.connections.push(connection);
         if let Err(error) = self.validate() {
             self.connections.truncate(previous_len);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn replace_connection_visibility(
+        &mut self,
+        id: &ConnectionId,
+        visibility: RepositoryVisibility,
+    ) -> Result<(), HostError> {
+        let connection = self
+            .connections
+            .iter_mut()
+            .find(|connection| &connection.connection_id == id)
+            .ok_or(HostError::Config)?;
+        let previous = std::mem::replace(&mut connection.repository_visibility, visibility);
+        if let Err(error) = self.validate() {
+            if let Some(connection) = self
+                .connections
+                .iter_mut()
+                .find(|connection| &connection.connection_id == id)
+            {
+                connection.repository_visibility = previous;
+            }
             return Err(error);
         }
         Ok(())

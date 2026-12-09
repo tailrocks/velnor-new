@@ -11,7 +11,7 @@ use velnor_model::{
 };
 
 use crate::audit_job::audit_job;
-use crate::base_cache::{restored, sources_locks};
+use crate::base_cache::sources_locks;
 use crate::detect::HELPER_PACKAGE;
 use crate::lane::{
     EARLY_POLICY_HELPER, Lane, PLAN_JOB, expose_read_outputs, plan_job, policy_job,
@@ -19,7 +19,7 @@ use crate::lane::{
 };
 use crate::mbx_steps::MBX_OUT_DIR_HELPER;
 use crate::plan_budget::{draft_guard, expose_selection, workflow};
-use crate::plan_tools::{mirror_step_on, tools_save, tools_tree};
+use crate::plan_tools::{mirror_step_on, sources_registry, tools_save, tools_tree};
 use crate::required_job::{expose_in_single, gate_outputs};
 use crate::root_jobs::{lane_jobs, root_jobs};
 use crate::shape::{decisions, helper_root, single_job};
@@ -106,12 +106,13 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
     workflow(facts, jobs)
 }
 
-fn apply_extensions(facts: &RepoFacts, jobs: &mut [Job], single: bool) {
+fn apply_extensions(facts: &RepoFacts, jobs: &mut Vec<Job>, single: bool) {
     if facts.config.cache_debug == CacheDebug::On {
         crate::cargo_log::upload(jobs);
     }
     crate::private_fetch::insert(facts, jobs);
     crate::release_assets::insert(facts, jobs);
+    crate::private_fetch::handoff::insert_producer(facts, jobs);
     crate::lock_scope::apply(facts, jobs);
     crate::mbx_steps::apply(facts, jobs);
     if facts.config.push_after_merge_group == PushAfterMergeGroup::SkipWhenQueueRunPassed {
@@ -121,6 +122,7 @@ fn apply_extensions(facts: &RepoFacts, jobs: &mut [Job], single: bool) {
     }
     crate::docs_post_merge::apply(facts, jobs);
     crate::verdict_reuse::apply(facts, jobs);
+    crate::plan_tools_key::require_verified_tools(facts, jobs);
 }
 
 fn helper_job(facts: &RepoFacts, root: &RustRoot, deltas: bool) -> Job {
@@ -276,7 +278,7 @@ pub(crate) fn setup_units(
             });
         }
         let cache_root = unit.cache_root(facts);
-        if index == 0 {
+        if let (0, Some(registry)) = (index, sources_registry(facts, runner)) {
             toolchain.push(sources_locks(facts));
             toolchain.push(crate::base_cache::private_only(
                 facts,
@@ -284,6 +286,7 @@ pub(crate) fn setup_units(
                     host: Host,
                     lane: cache_root.clone(),
                     scope: crate::base_cache::base_scope(facts),
+                    registry,
                 })),
             ));
         }
@@ -299,7 +302,7 @@ pub(crate) fn setup_units(
         toolchain.extend(crate::delta_cache::restore(facts, unit, family, lane));
     }
     toolchain.extend(crate::units::restore_file_times(facts, units));
-    toolchain.extend(restored(facts));
+    toolchain.extend(crate::base_cache::restored(facts, units));
     steps.extend(toolchain.into_iter().map(|step| Step {
         gate: lane.steps(),
         ..step
@@ -359,6 +362,7 @@ pub(crate) fn job(facts: &RepoFacts, id: JobId) -> Job {
         mbx_stats: velnor_model::MbxStats::Summary,
         selection_name: None,
         machine: None,
+        producer: None,
         steps: Vec::new(),
     }
 }

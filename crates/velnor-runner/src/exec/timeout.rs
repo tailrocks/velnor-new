@@ -91,7 +91,7 @@ pub(super) async fn settle(
     timeout: Option<Timeout>,
     out: &mut Output<'_>,
 ) -> StepResult {
-    if let Some(survival) = survival.filter(|_| job.is_cancelled()) {
+    if let Some(survival) = survival.filter(|_| job.is_cancelled() && !job.is_shutdown()) {
         if let Err(error) = survival.verdict().await {
             let text = format!("failed to evaluate the step condition: {error}");
             out.message(&text);
@@ -120,11 +120,18 @@ pub(super) async fn stop_unless_surviving(
     halt: JobCancel,
     survival: Option<&Survival<'_>>,
 ) -> Infallible {
-    if let Some(survival) = survival {
-        job.cancelled().await;
-        if survival.abandons().await {
-            halt.cancel();
+    let abandoned = async {
+        match survival {
+            Some(survival) => {
+                job.cancelled().await;
+                !job.is_shutdown() && survival.abandons().await
+            }
+            None => false,
         }
+    };
+    tokio::select! {
+        () = job.shut_down() => halt.cancel(),
+        true = abandoned => halt.cancel(),
     }
     std::future::pending().await
 }

@@ -264,6 +264,7 @@ fn scope(body: &'static str) -> Result<VerifiedRepositoryScope, Box<dyn std::err
             id: 42,
             owner: "acme",
             name: "repo",
+            visibility: velnor_runner_github::workflow_run::RepositoryVisibility::Private,
         },
         "pat",
     )?)

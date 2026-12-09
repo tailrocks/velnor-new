@@ -45,7 +45,7 @@ fn a_workflow_runner_equal_to_the_trusted_label_is_refused_when_cases_replace_th
 -> TestResult {
     for runner in [POOL.to_owned(), POOL.to_uppercase()] {
         let header = format!(
-            "runner = \"{runner}\"\ntrusted_runner = \"{POOL}\"\nhosted_runner = \"ubuntu-24.04\"\nscale_set_runner = \"{BOX}\"\nfork_runner = \"ubuntu-24.04\""
+            "runner = \"{runner}\"\ntrusted_runner = \"{POOL}\"\nhosted_runner = \"ubuntu-26.04\"\nscale_set_runner = \"{BOX}\"\nfork_runner = \"ubuntu-26.04\""
         );
         let message = refusal(&workflow(&header, "", CASES))?;
         assert!(message.contains("trusted_runner"), "{runner}: {message}");
@@ -57,7 +57,7 @@ fn a_workflow_runner_equal_to_the_trusted_label_is_refused_when_cases_replace_th
 fn a_scale_set_runner_equal_to_the_trusted_label_is_refused_for_cases() -> TestResult {
     for scale_set in [POOL.to_owned(), POOL.to_uppercase()] {
         let header = format!(
-            "runner = \"{BOX}\"\ntrusted_runner = \"{POOL}\"\nhosted_runner = \"ubuntu-24.04\"\nscale_set_runner = \"{scale_set}\"\nfork_runner = \"ubuntu-24.04\""
+            "runner = \"{BOX}\"\ntrusted_runner = \"{POOL}\"\nhosted_runner = \"ubuntu-26.04\"\nscale_set_runner = \"{scale_set}\"\nfork_runner = \"ubuntu-26.04\""
         );
         let message = refusal(&workflow(&header, "", CASES))?;
         assert!(message.contains("trusted_runner"), "{scale_set}: {message}");
@@ -73,7 +73,7 @@ fn a_scale_set_runner_equal_to_the_trusted_label_is_refused_for_every_case() -> 
         &format!("{second_case}\n[[workflow.job]]"),
     );
     let header = format!(
-        "runner = \"{BOX}\"\ntrusted_runner = \"{POOL}\"\nhosted_runner = \"ubuntu-24.04\"\nscale_set_runner = \"{POOL}\"\nfork_runner = \"ubuntu-24.04\""
+        "runner = \"{BOX}\"\ntrusted_runner = \"{POOL}\"\nhosted_runner = \"ubuntu-26.04\"\nscale_set_runner = \"{POOL}\"\nfork_runner = \"ubuntu-26.04\""
     );
     let message = refusal(&workflow(&header, "", &jobs))?;
     assert!(message.contains("trusted_runner"), "{message}");

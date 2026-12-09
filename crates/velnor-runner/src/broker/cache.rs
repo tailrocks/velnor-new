@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fmt::Write as _;
-use std::os::fd::BorrowedFd;
+use std::io::Read as _;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use anyhow::{Result, ensure};
 use ring::digest::{SHA256, digest};
-use rustix::fs::{AtFlags, Stat, statat};
+use rustix::fs::{AtFlags, Mode, Stat, openat, statat};
 use velnor_cache_rules::{Access, Event, Scope, Timestamp, access_for, is_expired};
 
 use super::facts::{PullRequestHead, TrustedEvent, TrustedFacts};
 use super::location::server_identity;
 use super::proto::Denied;
-use super::safe_fs::is_regular_mode;
+use super::publish::not_abandoned;
+use super::safe_fs::{directory_flags, is_regular_mode, names, open_regular};
 
 pub(crate) const DATA: &str = "data.tar";
 pub(crate) const KEY: &str = "key";
@@ -21,8 +24,10 @@ pub(crate) const VERSION: &str = "version";
 pub(crate) const SCOPE: &str = "scope";
 pub(crate) const MARKER: &str = "complete";
 pub(crate) const ACCESSED: &str = "accessed";
+pub(crate) const SEQUENCE: &str = "sequence";
 pub(crate) const MAX_DATA_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 pub(crate) const MAX_KEY_LENGTH: usize = 512;
+const MAX_SEQUENCE_TEXT: u64 = 20;
 
 pub(crate) fn key_units(key: &str) -> usize {
     key.encode_utf16().count()
@@ -110,14 +115,22 @@ impl TrustedFacts {
         access_for(&event, &self.default_branch)
     }
 
+    pub(crate) fn is_fork_pull_request(&self) -> bool {
+        matches!(
+            self.event,
+            TrustedEvent::PullRequest {
+                head: PullRequestHead::Fork,
+                ..
+            }
+        )
+    }
+
     pub(crate) fn cache_write_scope(&self) -> Result<Scope, Denied> {
         if !self.may_write_stores() {
-            return Err(match self.event {
-                TrustedEvent::PullRequest {
-                    head: PullRequestHead::Fork,
-                    ..
-                } => Denied::ForkPullRequest,
-                _ => Denied::ReadOnlyEvent,
+            return Err(if self.is_fork_pull_request() {
+                Denied::ForkPullRequest
+            } else {
+                Denied::ReadOnlyEvent
             });
         }
         Ok(self.cache_access().write)
@@ -138,6 +151,26 @@ pub(crate) fn last_access(entry: BorrowedFd<'_>) -> Option<u64> {
 
 pub(crate) fn live_access(entry: BorrowedFd<'_>, now: u64) -> Option<u64> {
     last_access(entry).filter(|&at| !is_expired(Timestamp(at), Timestamp(now)))
+}
+
+pub(crate) fn sequence_of(entry: BorrowedFd<'_>) -> u64 {
+    let mut text = String::new();
+    open_regular(entry, SEQUENCE)
+        .ok()
+        .and_then(|file| file.take(MAX_SEQUENCE_TEXT).read_to_string(&mut text).ok())
+        .and_then(|_| text.trim().parse().ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn next_sequence(scope: &OwnedFd, abandoned: &AtomicBool) -> Result<u64> {
+    let mut largest = 0;
+    for name in names(scope)? {
+        not_abandoned(abandoned, "before it numbered the entry")?;
+        if let Ok(entry) = openat(scope, &name, directory_flags(), Mode::empty()) {
+            largest = largest.max(sequence_of(entry.as_fd()));
+        }
+    }
+    Ok(largest.saturating_add(1))
 }
 
 pub(crate) fn is_whole(entry: BorrowedFd<'_>, now: u64) -> Option<u64> {

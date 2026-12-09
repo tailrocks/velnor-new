@@ -25,6 +25,8 @@ use crate::worker::execution_authorization::{
     VerifiedProofChannelBinding,
 };
 
+pub(crate) const UNRESOLVED_DECISION_SQL: &str = "SELECT EXISTS (SELECT 1 FROM connection_execution_decisions WHERE connection_id = ?1 AND delivery_state IN ('prepared', 'requested', 'uncertain'))";
+
 pub(crate) use native_context::NativeStartedSourceContext;
 pub(crate) use timeout::StartedRequestTimeoutResult;
 

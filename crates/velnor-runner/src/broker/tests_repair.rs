@@ -35,6 +35,7 @@ async fn a_repair_that_outlives_its_cap_reports_failure_and_stops_git() {
         token: None,
         window: Window::COMMIT,
         failed: FailedStep::CheckoutIndex,
+        all_refs: false,
     };
     let response =
         tokio::time::timeout(Duration::from_secs(60), broker.handle(&mut None, request)).await;
@@ -66,6 +67,7 @@ async fn the_cap_does_not_count_the_wait_for_the_mirror_lock() {
         token: None,
         window: Window::COMMIT,
         failed: FailedStep::CheckoutIndex,
+        all_refs: false,
     };
     let response =
         tokio::time::timeout(Duration::from_secs(120), broker.handle(&mut None, request)).await;
@@ -90,7 +92,10 @@ async fn a_fetch_that_outlives_its_cap_reports_failure_stops_git_and_keeps_the_m
     let facts = facts(&server);
     let mirror = super::mirror_path(&root, &facts).expect("mirror path");
     let broker = Broker::new(facts, root.clone()).with_fetch_cap(Duration::from_secs(1));
-    let request = Request::FetchMirror { token: None };
+    let request = Request::FetchMirror {
+        token: None,
+        all_refs: false,
+    };
     let response =
         tokio::time::timeout(Duration::from_secs(60), broker.handle(&mut None, request)).await;
     let marked = mirror.join("sweep-needed").exists();
@@ -152,7 +157,13 @@ async fn a_pipe_where_an_object_belongs_is_cut_off_by_the_cap_and_swept_by_the_n
             .with_fetch_cap(Duration::from_secs(cap));
         async move {
             broker
-                .handle(&mut None, Request::FetchMirror { token: None })
+                .handle(
+                    &mut None,
+                    Request::FetchMirror {
+                        token: None,
+                        all_refs: false,
+                    },
+                )
                 .await
                 .response
         }

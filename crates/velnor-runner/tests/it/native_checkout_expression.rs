@@ -10,8 +10,10 @@ use crate::exec_support::Scratch;
 use crate::native_checkout::{Rig, finish};
 use crate::native_checkout_inputs::MARKER_STEP;
 
-const REFUSAL: &str =
+const WHOLE_WITH_REFUSAL: &str =
     "actions/checkout cannot validate an expression-valued 'with:' in velnor-runner";
+const INPUT_NAME_REFUSAL: &str =
+    "actions/checkout cannot validate an expression-valued input name in 'with:' in velnor-runner";
 
 fn with_inputs(job: &Path, inputs: &Value) -> Result<()> {
     let mut message: Value = serde_json::from_str(&std::fs::read_to_string(job)?)?;
@@ -27,7 +29,7 @@ fn with_inputs(job: &Path, inputs: &Value) -> Result<()> {
     Ok(())
 }
 
-fn assert_refused_before_step_one(rig: &Rig, inputs: &Value) -> Result<()> {
+fn assert_refused_before_step_one(rig: &Rig, inputs: &Value, expected: &str) -> Result<()> {
     let job = rig.job_edit(
         "checkout_depth1",
         &rig.head,
@@ -39,7 +41,7 @@ fn assert_refused_before_step_one(rig: &Rig, inputs: &Value) -> Result<()> {
     let ran = finish(rig.start(&job, &scratch)?)?;
     assert_eq!(ran.code, Some(1), "{}\n{}", ran.stdout, ran.stderr);
     assert!(
-        ran.stdout.contains(REFUSAL),
+        ran.stdout.contains(expected),
         "{}\n{}",
         ran.stdout,
         ran.stderr
@@ -54,6 +56,7 @@ fn an_expression_valued_with_refuses_the_job_before_its_first_step() -> Result<(
     assert_refused_before_step_one(
         &Rig::new()?,
         &json!({"type": 3, "expr": "fromJSON('{\"persist-credentials\":\"false\"}')"}),
+        WHOLE_WITH_REFUSAL,
     )
 }
 
@@ -65,5 +68,6 @@ fn an_expression_input_name_refuses_the_job_before_its_first_step() -> Result<()
             "key": {"type": 3, "expr": "'persist-credentials'"},
             "value": {"type": 0, "lit": "false"}
         }]}),
+        INPUT_NAME_REFUSAL,
     )
 }

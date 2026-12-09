@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use crate::ids::{JobId, RootSlug};
+use crate::ids::{JobId, PackageName, RootSlug};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobCondition {
@@ -12,6 +12,7 @@ pub enum JobCondition {
     Group(RootSlug, JobId),
     Policy,
     Lint(RootSlug),
+    PullRequestPackages(RootSlug, Vec<PackageName>),
     Schedule,
     ScheduleOrPush,
     ScheduleOrDispatch,
@@ -40,6 +41,18 @@ impl JobCondition {
                         .map(Self::Lint)
                 })
                 .or_else(|| {
+                    let (slug, names) = other.strip_prefix("packages:")?.split_once(':')?;
+                    let packages = names
+                        .split(',')
+                        .map(PackageName::new)
+                        .collect::<Result<Vec<_>, _>>()
+                        .ok()?;
+                    Some(Self::PullRequestPackages(
+                        RootSlug::new(slug).ok()?,
+                        packages,
+                    ))
+                })
+                .or_else(|| {
                     let (slug, name) = other.strip_prefix("group:")?.split_once(':')?;
                     Some(Self::Group(
                         RootSlug::new(slug).ok()?,
@@ -56,6 +69,10 @@ impl fmt::Display for JobCondition {
         match self {
             Self::Lane(slug) => write!(f, "lane:{slug}"),
             Self::Group(slug, name) => write!(f, "group:{slug}:{name}"),
+            Self::PullRequestPackages(slug, packages) => {
+                let names: Vec<&str> = packages.iter().map(PackageName::as_str).collect();
+                write!(f, "packages:{slug}:{}", names.join(","))
+            }
             Self::Policy => f.write_str("policy"),
             Self::Lint(slug) => write!(f, "lint:{slug}"),
             Self::Schedule => f.write_str("schedule"),
