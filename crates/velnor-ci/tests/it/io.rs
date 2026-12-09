@@ -7,7 +7,7 @@ use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -353,4 +353,62 @@ pub(crate) fn serve_recording(
         }
     });
     (format!("http://{address}"), log)
+}
+
+pub(crate) fn read_repo_file(name: &str) -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fs::read_to_string(root.join(name)).unwrap_or_else(|e| unreachable!("{name}: {e}"))
+}
+
+/// Serves `reply(request)` as a 200 response to each TLS connection on a loopback port and returns the `https://` URL.
+pub(crate) fn serve_tls(
+    config: Arc<rustls::ServerConfig>,
+    reply: fn(&str) -> &'static str,
+) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+    let url = format!(
+        "https://{}",
+        listener
+            .local_addr()
+            .unwrap_or_else(|e| unreachable!("{e}"))
+    );
+    thread::spawn(move || {
+        for tcp in listener.incoming().flatten() {
+            let Ok(connection) = rustls::ServerConnection::new(Arc::clone(&config)) else {
+                continue;
+            };
+            let mut stream = rustls::StreamOwned::new(connection, tcp);
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let body = reply(&String::from_utf8_lossy(&request[..read]));
+            drop(write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            ));
+            stream.conn.send_close_notify();
+            drop(stream.flush());
+        }
+    });
+    url
+}
+
+/// Runs `velnor-ci` with exactly `env` in an empty checkout and returns its output and the `GITHUB_OUTPUT` file.
+pub(crate) fn run_helper_with_outputs(
+    name: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> (Output, String) {
+    let repo = Repo::empty(name);
+    let outputs = repo.root().join("github-output");
+    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
+        .current_dir(repo.root())
+        .args(args)
+        .env_clear()
+        .env("GITHUB_OUTPUT", &outputs)
+        .envs(env.iter().copied())
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    let written = fs::read_to_string(outputs).unwrap_or_default();
+    (output, written)
 }

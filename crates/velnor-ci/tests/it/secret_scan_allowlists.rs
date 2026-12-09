@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
-use std::fs;
-use std::path::Path;
-
 use serde::Deserialize;
+use std::collections::BTreeSet;
+
+use crate::io::read_repo_file;
 
 #[derive(Deserialize)]
 struct Config {
@@ -46,22 +45,17 @@ fn key_allowlists(text: &str) -> BTreeSet<KeyAllowlist> {
         .collect()
 }
 
-fn read(name: &str) -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::read_to_string(root.join(name)).unwrap_or_else(|e| unreachable!("{name}: {e}"))
-}
-
 #[test]
 fn gitleaks_and_betterleaks_allow_the_same_private_key_blobs() {
-    let gitleaks = key_allowlists(&read(".gitleaks.toml"));
-    let betterleaks = key_allowlists(&read(".betterleaks.toml"));
+    let gitleaks = key_allowlists(&read_repo_file(".gitleaks.toml"));
+    let betterleaks = key_allowlists(&read_repo_file(".betterleaks.toml"));
     assert!(!gitleaks.is_empty());
     assert_eq!(gitleaks, betterleaks);
 }
 
 #[test]
 fn a_private_key_entry_missing_from_one_scanner_config_is_reported() {
-    let gitleaks = read(".gitleaks.toml");
+    let gitleaks = read_repo_file(".gitleaks.toml");
     let marker = "[[allowlists]]\ndescription = \"historical blob";
     let (kept, _) = gitleaks
         .split_once(marker)
