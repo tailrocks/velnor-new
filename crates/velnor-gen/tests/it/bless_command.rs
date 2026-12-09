@@ -140,9 +140,9 @@ fn a_second_bless_writes_nothing() -> TestResult {
 #[test]
 fn a_sample_that_cannot_render_stops_bless_before_any_write() -> TestResult {
     let root = Root::with("all-or-nothing", &["single-crate", "release-bin"])?;
-    fs::write(root.sample("single-crate").join(WORKFLOW), "stale\n")?;
-    fs::write(root.sample("single-crate/expected/orphan.txt"), "orphan\n")?;
-    fs::write(root.sample("release-bin/symlinks.txt"), ".cargo\n")?;
+    fs::write(root.sample("release-bin/expected/.github/workflows/release.yml"), "stale\n")?;
+    fs::write(root.sample("release-bin/expected/orphan.txt"), "orphan\n")?;
+    fs::remove_dir_all(root.sample("single-crate/cargo-metadata"))?;
     let before = tree(&root.0)?;
     let output = bless(&root, &[])?;
     assert_ne!(output.status.code(), Some(0), "{}", stderr(&output));
