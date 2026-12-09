@@ -1,0 +1,82 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use std::os::fd::OwnedFd;
+use std::path::{Component, Path};
+
+use rustix::fs::{CWD, Mode, OFlags, mkdirat, open, openat};
+use rustix::io::Errno;
+
+use crate::exec::ExecError;
+
+fn directory() -> OFlags {
+    OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+}
+
+fn walk(base: &Path, relative: &Path, mode: Mode) -> Result<(), ExecError> {
+    let mut current: OwnedFd = open(
+        base,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
+    .map_err(|error| ExecError::io(format!("open {}", base.display()), error.into()))?;
+    let mut reached = base.to_path_buf();
+    for component in relative.components() {
+        let Component::Normal(name) = component else {
+            return Err(ExecError::Invalid(format!(
+                "mise policy: {} is not a plain path below {}",
+                relative.display(),
+                base.display()
+            )));
+        };
+        reached.push(name);
+        match mkdirat(&current, name, mode) {
+            Ok(()) | Err(Errno::EXIST) => {}
+            Err(error) => {
+                return Err(ExecError::io(
+                    format!("create {}", reached.display()),
+                    error.into(),
+                ));
+            }
+        }
+        current = match openat(&current, name, directory(), Mode::empty()) {
+            Ok(next) => next,
+            Err(Errno::LOOP | Errno::NOTDIR) => {
+                return Err(ExecError::Invalid(format!(
+                    "mise policy: {} is a link or not a directory; refusing to install through it",
+                    reached.display()
+                )));
+            }
+            Err(error) => {
+                return Err(ExecError::io(
+                    format!("open {}", reached.display()),
+                    error.into(),
+                ));
+            }
+        };
+    }
+    Ok(())
+}
+
+pub(in crate::native::mise) async fn create_below(
+    base: &Path,
+    directory: &Path,
+    mode: Mode,
+) -> Result<(), ExecError> {
+    let relative = directory.strip_prefix(base).map_err(|_| {
+        ExecError::Invalid(format!(
+            "mise policy: {} is outside {}",
+            directory.display(),
+            base.display()
+        ))
+    })?;
+    let (base, relative) = (base.to_path_buf(), relative.to_path_buf());
+    tokio::task::spawn_blocking(move || walk(&base, &relative, mode))
+        .await
+        .map_err(|error| ExecError::Invalid(format!("mise install directory task: {error}")))?
+}
+
+pub(in crate::native::mise) fn make_private(path: &Path) -> Result<(), ExecError> {
+    mkdirat(CWD, path, Mode::from_raw_mode(0o700))
+        .map_err(|error| ExecError::io(format!("create {}", path.display()), error.into()))
+}

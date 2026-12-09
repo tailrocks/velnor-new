@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ring::digest;
-use rustix::fs::{FileType, OFlags, fstat};
+use rustix::fs::{FileType, Mode, OFlags, fstat};
 use rustix::io::Errno;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
 use super::inputs::MiseInputs;
+use super::source::job_home;
 use super::tools::Tools;
 use crate::exec::{ExecError, JobCancel};
 use crate::expr::hex_digest;
@@ -247,6 +248,7 @@ pub(super) async fn fetch_verified(
     url: &str,
     expected_sha256: &str,
     allow_http: bool,
+    home: &Path,
     destination: &Path,
     cancel: Option<&JobCancel>,
 ) -> Result<Fetched, ExecError> {
@@ -256,12 +258,7 @@ pub(super) async fn fetch_verified(
     let parent = destination.parent().ok_or_else(|| {
         ExecError::Invalid(format!("{} has no parent directory", destination.display()))
     })?;
-    tokio::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o755)
-        .create(parent)
-        .await
-        .map_err(|source| ExecError::io(format!("create {}", parent.display()), source))?;
+    nofollow::create_below(home, parent, Mode::from_raw_mode(0o755)).await?;
     let partial = parent.join(format!("{PARTIAL_PREFIX}{}", Uuid::new_v4()));
     let transfer = download(
         version,
@@ -298,18 +295,23 @@ pub(super) async fn provision(
             inputs.version
         )));
     }
+    let home = job_home().await?;
     let allow_http = test_override(BASE_URL_VARIABLE).is_some();
     fetch_verified(
         &inputs.version,
         &pinned.url,
         &expected,
         allow_http,
+        &home,
         binary,
         cancel,
     )
     .await
 }
 
+pub(super) mod nofollow;
+#[cfg(test)]
+mod nofollow_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

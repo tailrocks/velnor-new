@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
+use super::binary::nofollow::make_private;
 use crate::exec::ExecError;
 use crate::native::mise_lock::AcceptedConfig;
 
@@ -56,11 +57,7 @@ impl Isolation {
         accepted: &AcceptedConfig,
     ) -> Result<Self, ExecError> {
         let candidate = temp.join(format!("velnor-mise-{}", Uuid::new_v4()));
-        tokio::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&candidate)
-            .await
-            .map_err(io("create", &candidate))?;
+        make_private(&candidate)?;
         let mut isolation = Self {
             root: candidate,
             workspace: workspace.to_path_buf(),
