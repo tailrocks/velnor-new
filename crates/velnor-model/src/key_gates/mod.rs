@@ -10,7 +10,9 @@
 //! A row is plain data. Only `helper_gate` turns rows into gates, so a row written here and left out
 //! of the lists below is inert, and no code outside that module can build a gate.
 
+#[rustfmt::skip]
 mod release;
+#[rustfmt::skip]
 mod rust_ci;
 
 use crate::helper_gate::{Commit, GateId, HelperGate};

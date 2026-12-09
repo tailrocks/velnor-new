@@ -56,10 +56,6 @@ pub enum Command {
         #[arg(help = "The release tag")]
         tag: String,
     },
-    #[command(
-        about = "Print every helper gate as id, patch and via, tab separated and sorted by id; crates/velnor-gen/helper-gates.tsv holds this output"
-    )]
-    HelperGates,
     #[command(subcommand, about = "Commands about release.yml")]
     Release(ReleaseCommand),
     #[command(about = "Record a golden-test sample from a real checkout into generator/samples")]

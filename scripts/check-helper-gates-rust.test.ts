@@ -134,7 +134,12 @@ const CASES: readonly Case[] = [
     name: "a gitlink under crates",
     path: fixed(`${MODEL}/sub`),
     fragment: () => "mode 160000",
-    apply: (tree) => tree.repo.git("update-index", "--add", "--cacheinfo", `160000,${tree.base},${MODEL}/sub`),
+    apply: (tree) => {
+      const nested = join(tree.repo.dir, MODEL, "sub");
+      mkdirSync(nested, { recursive: true });
+      Bun.spawnSync(["git", "init", "-q", "-b", "main"], { cwd: nested });
+      Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "nested"], { cwd: nested });
+    },
   },
   {
     name: "the executable bit on a generated file",

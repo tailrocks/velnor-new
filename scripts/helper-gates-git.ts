@@ -115,3 +115,57 @@ export function realGit(gitDir: string, base: string): Git {
     },
   };
 }
+
+export type TreeEntry = { readonly mode: string; readonly path: string; readonly sha: string; readonly kind: string };
+export type HeadTree = { readonly entries: readonly TreeEntry[]; readonly read: (path: string) => Uint8Array | null };
+
+function treeEntries(gitDir: string, rev: string): TreeEntry[] {
+  const child = Bun.spawnSync(["git", `--git-dir=${gitDir}`, "ls-tree", "-r", "-z", rev], { env: withoutGitVariables(process.env), stdout: "pipe", stderr: "pipe" });
+  if (child.exitCode !== 0) throw new Error(`cannot list the tree of ${rev}`);
+  return child.stdout
+    .toString()
+    .split("\0")
+    .filter((record) => record !== "")
+    .map((record) => {
+      const match = /^(\d+) (\w+) ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
+      if (match === null) throw new Error(`cannot read the tree entry ${JSON.stringify(record)}`);
+      return { mode: match[1] ?? "", kind: match[2] ?? "", sha: match[3] ?? "", path: match[4] ?? "" };
+    });
+}
+
+function blobs(gitDir: string, shas: readonly string[]): ReadonlyMap<string, Uint8Array> {
+  const found = new Map<string, Uint8Array>();
+  if (shas.length === 0) return found;
+  const child = Bun.spawnSync(["git", `--git-dir=${gitDir}`, "cat-file", "--batch"], {
+    env: withoutGitVariables(process.env),
+    stdin: new TextEncoder().encode(`${shas.join("\n")}\n`),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (child.exitCode !== 0) throw new Error("cannot read the blobs of the head tree");
+  const out = new Uint8Array(child.stdout);
+  let at = 0;
+  for (const sha of shas) {
+    const end = out.indexOf(10, at);
+    const header = new TextDecoder().decode(out.subarray(at, end)).split(" ");
+    if (header[0] !== sha || header[1] !== "blob") throw new Error(`cannot read the blob ${sha}`);
+    const size = Number(header[2]);
+    found.set(sha, out.slice(end + 1, end + 1 + size));
+    at = end + 1 + size + 1;
+  }
+  return found;
+}
+
+export function readHeadTree(gitDir: string, rev: string, wanted: (path: string) => boolean): HeadTree {
+  const entries = treeEntries(gitDir, rev);
+  const chosen = entries.filter((entry) => entry.kind === "blob" && wanted(entry.path));
+  const content = blobs(gitDir, [...new Set(chosen.map((entry) => entry.sha))]);
+  const byPath = new Map(chosen.map((entry) => [entry.path, entry.sha]));
+  return {
+    entries,
+    read: (path) => {
+      const sha = byPath.get(path);
+      return sha === undefined ? null : (content.get(sha) ?? null);
+    },
+  };
+}

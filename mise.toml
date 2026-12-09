@@ -123,6 +123,10 @@ description = "Check that the compiled REUSE requirements match their input"
 tools = { uv = "0.13.10", bun = "1.4.5" }
 run = "bun run scripts/check-reuse-requirements.ts \"$(git rev-parse --show-toplevel)\""
 
+[tasks.generate-helper-gates]
+description = "Write the Rust gate files from crates/velnor-gen/helper-gates.tsv"
+run = "bun --no-env-file --config=/dev/null scripts/generate-helper-gates.ts"
+
 [tasks.lint-helper-gates]
 description = "Judge the helper gates of this tree against the base branch with the base branch's checker, after running the checker tests of this tree"
 run = [

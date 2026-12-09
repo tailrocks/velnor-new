@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { accepted, disposeAll } from "./helper-gates-harness.testlib";
 import { PR_ENV } from "./helper-gates-entry.testlib";
+import { wiringErrors } from "./helper-gates-wiring";
 import { edit, launchPr, read, realTree, refusedAt } from "./helper-gates-realtree.testlib";
 import type { RealTree } from "./helper-gates-realtree.testlib";
 
@@ -108,22 +109,22 @@ const CASES: readonly Case[] = [
     apply: append(LIB, "pub use key_gates::KeyGate as ShadowGate;\n"),
   },
   {
-    name: "a path attribute in another crate points at a gate file",
-    path: "crates/velnor-gen/src/lib.rs",
+    name: "a path attribute in a velnor-model source points at another file",
+    path: "crates/velnor-model/src/shadow.rs",
     fragments: ["path attribute"],
-    apply: (tree) => tree.repo.write("crates/velnor-gen/src/lib.rs", '#[path = "../../velnor-model/src/helper_gate.rs"]\nmod gates;\n'),
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", '#[path = "../../velnor-gen/src/evil.rs"]\nmod gates;\n'),
   },
   {
     name: "a path attribute split over lines",
-    path: "crates/velnor-gen/src/lib.rs",
+    path: "crates/velnor-model/src/shadow.rs",
     fragments: ["path attribute"],
-    apply: (tree) => tree.repo.write("crates/velnor-gen/src/lib.rs", '#[\n    path = "../../velnor-model/src/helper_gate.rs"\n]\nmod gates;\n'),
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", '#[\n    path = "../../velnor-gen/src/evil.rs"\n]\nmod gates;\n'),
   },
   {
-    name: "cfg_attr in a crate source",
-    path: "crates/velnor-gen/src/lib.rs",
+    name: "cfg_attr in a velnor-model source",
+    path: "crates/velnor-model/src/shadow.rs",
     fragments: ["cfg_attr"],
-    apply: (tree) => tree.repo.write("crates/velnor-gen/src/lib.rs", '#[cfg_attr(all(), path = "../../velnor-model/src/helper_gate.rs")]\nmod gates;\n'),
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", '#[cfg_attr(all(), path = "../../velnor-gen/src/evil.rs")]\nmod gates;\n'),
   },
   {
     name: "a module named velnor_model in a crate root",
@@ -138,10 +139,16 @@ const CASES: readonly Case[] = [
     apply: (tree) => tree.repo.write("crates/velnor-gen/src/lib.rs", "extern crate velnor_evil as velnor_model;\n"),
   },
   {
-    name: "an include_str! of another file in a crate source",
-    path: "crates/velnor-gen/src/lib.rs",
+    name: "an include_str! in a velnor-model source",
+    path: "crates/velnor-model/src/shadow.rs",
     fragments: ["include_str!"],
-    apply: (tree) => tree.repo.write("crates/velnor-gen/src/lib.rs", 'pub const X: &str = include_str!("../evil.tsv");\n'),
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'pub const X: &str = include_str!("../evil.tsv");\n'),
+  },
+  {
+    name: "an include! in a velnor-model source",
+    path: "crates/velnor-model/src/shadow.rs",
+    fragments: ["include!"],
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'include!("../evil.rs");\n'),
   },
   {
     name: "a build script beside the velnor-model manifest",
@@ -157,6 +164,20 @@ describe("wiring: the gate sources reach the binary only through the expected pa
     accepted(tree.repo.launch(PR_ENV));
     expect(existsSync(join(tree.repo.dir, LIB))).toBe(true);
     expect(read(tree.repo, LIB)).toContain("pub mod key_gates;");
+  });
+
+  test("the same constructs in a crate other than velnor-model are accepted", () => {
+    const tree = realTree();
+    tree.repo.write("crates/velnor-gen/src/lib.rs", '#[path = "tests/it/main.rs"]\nmod suite;\n#[cfg_attr(test, derive(Debug))]\nstruct S;\nconst X: &str = include_str!("../helper-gates.tsv");\ninclude!("gen.rs");\n');
+    accepted(launchPr(tree, "other crates keep their attributes"));
+  });
+
+  test("the real checkout has no wiring finding", () => {
+    const root = join(import.meta.dir, "..");
+    const listed = Bun.spawnSync(["git", "ls-files", "-s", "-z", "--", "crates", "Cargo.toml", "mise.toml", ".mise.toml", "mise.local.toml", ".mise.local.toml", ".cargo"], { cwd: root }).stdout.toString();
+    const entries = listed.split("\0").filter((line) => line !== "").map((line) => ({ mode: line.slice(0, 6), path: line.slice(line.indexOf("\t") + 1) }));
+    const tree = { entries, read: (path: string) => (existsSync(join(root, path)) ? new Uint8Array(readFileSync(join(root, path))) : null) };
+    expect(wiringErrors(tree)).toEqual([]);
   });
 
   for (const wiring of CASES) {

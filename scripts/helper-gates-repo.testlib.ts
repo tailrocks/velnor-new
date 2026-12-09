@@ -4,16 +4,25 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { MANIFEST_PATH, REGISTRY_PATH } from "./helper-gates-rules";
+import { newestRenderer } from "./helper-gates-rust";
+import { MANIFEST_PATH, REGISTRY_PATH, parseRegistry } from "./helper-gates-rules";
 
 export type Row = readonly [id: string, patch: number, via?: string];
 export type Outcome = { readonly code: number; readonly stdout: string; readonly stderr: string };
 
 const SCRIPTS = import.meta.dir;
+const ROOT = join(SCRIPTS, "..");
+const PINNED = [
+  "Cargo.toml",
+  "crates/velnor-model/Cargo.toml",
+  "crates/velnor-model/src/lib.rs",
+  "crates/velnor-model/src/helper_gate.rs",
+  "crates/velnor-model/src/key_gates/mod.rs",
+] as const;
 const CHECKER = join(SCRIPTS, "check-helper-gates.ts");
 const LAUNCHER = join(SCRIPTS, "run-helper-gates.ts");
 export const BUN_FLAGS = ["--no-env-file", "--config=/dev/null"] as const;
-export const CHECKER_FILES = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts"] as const;
+export const CHECKER_FILES = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts", "helper-gates-rust.ts", "helper-gates-wiring.ts"] as const;
 
 export function tsv(rows: readonly Row[]): string {
   return rows.map(([id, patch, via]) => `${id}\t${patch}\t${via ?? "-"}\n`).join("");
@@ -27,6 +36,7 @@ export class Repo {
     this.git("init", "-q", "-b", "main");
     this.git("config", "user.name", "t");
     this.git("config", "user.email", "t@example.com");
+    this.git("config", "core.autocrlf", "false");
     this.git("config", "commit.gpgsign", "false");
     this.git("config", "tag.gpgsign", "false");
   }
@@ -37,14 +47,26 @@ export class Repo {
     return child.stdout.toString().trim();
   }
 
-  write(path: string, text: string): void {
+  writeRaw(path: string, text: string): void {
     mkdirSync(dirname(join(this.dir, path)), { recursive: true });
     writeFileSync(join(this.dir, path), text);
   }
 
+  write(path: string, text: string): void {
+    this.writeRaw(path, text);
+    if (path === REGISTRY_PATH) this.gateFiles(text);
+  }
+
   state(manifest: number, rows: readonly Row[] | null): void {
     this.write(MANIFEST_PATH, `[package]\nname = "velnor-ci"\nversion = "0.1.${manifest}"\n`);
-    if (rows !== null) this.write(REGISTRY_PATH, tsv(rows));
+    if (rows !== null) {
+      this.write(REGISTRY_PATH, tsv(rows));
+    }
+  }
+
+  gateFiles(registry: string): void {
+    for (const path of PINNED) this.writeRaw(path, readFileSync(join(ROOT, path), "utf8"));
+    for (const [path, text] of render(registry)) this.writeRaw(path, text);
   }
 
   commit(message: string): string {
@@ -118,6 +140,14 @@ export class Repo {
   dispose(): void {
     rmSync(this.dir, { recursive: true, force: true });
     if (this.originRoot !== null) rmSync(this.originRoot, { recursive: true, force: true });
+  }
+}
+
+function render(registry: string): ReadonlyMap<string, string> {
+  try {
+    return newestRenderer().render(parseRegistry(registry, "rows"));
+  } catch {
+    return new Map();
   }
 }
 

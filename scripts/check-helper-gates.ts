@@ -3,7 +3,11 @@
 "use strict";
 import { MANIFEST_PATH, REGISTRY_PATH, evaluate, parseRegistry } from "./helper-gates-rules";
 import type { Registry } from "./helper-gates-rules";
-import { discoverGitDir, manifestPatchOf, realGit, run, showFile } from "./helper-gates-git";
+import { discoverGitDir, manifestPatchOf, readHeadTree, realGit, run, showFile } from "./helper-gates-git";
+import { gateFileErrors } from "./helper-gates-rust";
+import { wiringErrors } from "./helper-gates-wiring";
+
+const READ = /^(?:Cargo\.toml|\.?mise(?:\.local)?\.toml|crates\/.*\.(?:rs|toml))$/;
 
 function readRegistry(gitDir: string, rev: string, label: string): Registry {
   const text = showFile(gitDir, rev, REGISTRY_PATH);
@@ -39,6 +43,9 @@ export function check(gitDir: string, base: string): { code: number; stdout: str
       const [, path = "", at = ""] = line.split(":");
       result.errors.push(`${path}:${at}: helper-gate: text is not allowed in crates`);
     }
+    const tree = readHeadTree(gitDir, "HEAD", (path) => READ.test(path));
+    result.errors.push(...gateFileErrors(head, tree.read), ...wiringErrors(tree));
+    result.errors.sort();
     stdout.push(...result.notes);
     stderr.push(...result.errors);
     if (result.errors.length === 0) stdout.push(`helper gates: OK (every changed gate is above velnor-ci 0.1.${latest} or sits at its floor with its introducing commit)`);

@@ -164,6 +164,15 @@ const CONTROL: &[Fixture] = &[
         code: None,
         marker: "",
     },
+    Fixture {
+        name: "building a gate inside the generated helper_gates module",
+        files: &[],
+        declare: &[],
+        appends: &[("src/helper_gate/helper_gates.rs", "\n#[allow(dead_code)]\nconst FIXTURE: HelperGate = HelperGate::named(\"FIXTURE\", 1);\n")],
+        watch: "src/helper_gate/helper_gates.rs",
+        code: None,
+        marker: "",
+    },
 ];
 
 fn root() -> PathBuf {

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Repo } from "./helper-gates-repo.testlib";
+import { CHECKER_FILES, Repo } from "./helper-gates-repo.testlib";
 import { disposeAll, fresh } from "./helper-gates-harness.testlib";
 import { ENV_FILES, PR_ENV, expectNeedsVia, lowerWithoutVia, plantForgedMirror } from "./helper-gates-entry.testlib";
 
@@ -30,7 +30,7 @@ function realChecker(): { r: Repo; base: string } {
 
 function probe(): Repo {
   const t = fresh();
-  for (const file of ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts"]) t.repo.write(`scripts/${file}`, file === "check-helper-gates.ts" ? PROBE : "export {};\n");
+  for (const file of CHECKER_FILES) t.repo.write(`scripts/${file}`, file === "check-helper-gates.ts" ? PROBE : "export {};\n");
   t.repo.remote("main", t.repo.commit("install the probe"));
   t.repo.commit("pr");
   return t.repo;

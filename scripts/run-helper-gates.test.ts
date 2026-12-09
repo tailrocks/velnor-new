@@ -134,6 +134,20 @@ describe("rule 4: the checker that judges a PR is the base's checker", () => {
     expect(outcome.code).toBe(1);
   });
 
+  test("T4-5d a base with exactly the previous three-file checker runs this tree's checker once, and says so", () => {
+    const t = fresh();
+    for (const file of ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts"]) {
+      t.repo.write(`scripts/${file}`, "process.exit(1);\n");
+    }
+    t.repo.remote("main", t.repo.commit("the previous three-file checker"));
+    t.repo.installChecker();
+    t.repo.commit("pr");
+    const outcome = t.repo.launch(PR);
+    expect(outcome.stderr).toBe("");
+    expect(outcome.code).toBe(0);
+    expect(outcome.stdout).toContain("helper gates: origin/main has the previous three-file checker; running this tree's checker once");
+  });
+
   test("T4-6 a run leaves nothing behind, twice, and a stale directory or an unwritable TMPDIR changes nothing", () => {
     const { r, intro } = setup();
     lowerWithoutVia(r);

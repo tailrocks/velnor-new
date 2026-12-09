@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discoverGitDir } from "./helper-gates-git";
 
-const CHECKER = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts"] as const;
+const CHECKER = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts", "helper-gates-rust.ts", "helper-gates-wiring.ts"] as const;
+const PREVIOUS = CHECKER.slice(0, 3);
 const LEGACY = "scripts/check-helper-gates.sh";
 const BUN_FLAGS = ["--no-env-file", "--config=/dev/null"] as const;
 const SKIPPED = new Set(["schedule", "workflow_dispatch"]);
@@ -91,6 +92,10 @@ export function launch(env: Env): number {
       throw new Refusal(`${ref} has neither the TypeScript checker nor ${LEGACY}; refusing to run this tree's checker`);
     }
     console.log(`helper gates: ${ref} has no TypeScript checker yet; running this tree's checker once`);
+    return runChecker(join(import.meta.dir, "check-helper-gates.ts"), gitDir, ref, env);
+  }
+  if (present.length === PREVIOUS.length && PREVIOUS.every((file) => present.includes(file))) {
+    console.log(`helper gates: ${ref} has the previous three-file checker; running this tree's checker once`);
     return runChecker(join(import.meta.dir, "check-helper-gates.ts"), gitDir, ref, env);
   }
   const missing = CHECKER.find((file) => !present.includes(file));

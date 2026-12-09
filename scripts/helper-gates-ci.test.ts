@@ -83,7 +83,7 @@ describe("rule 8: the rationale names the boundary that holds", () => {
   });
 
   test("T8-2 the doc states the residual risks", () => {
-    const section = doc.split("### Residual risks of the Helper gates job")[1] ?? "";
+    const section = (doc.split("### Residual risks of the Helper gates job")[1] ?? "").split("\n## ")[0] ?? "";
     expect(section).toContain("can edit `lint-helper-gates` out of `Required`");
     expect(section).toContain("(#3789)");
     expect(section).toContain("`.mise.toml`, `mise.local.toml`");

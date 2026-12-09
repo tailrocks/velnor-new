@@ -36,10 +36,10 @@ export function realTree(): RealTree {
   repo.write("crates/velnor-ci/Cargo.toml", `[package]\nname = "velnor-ci"\nversion = "0.1.127"\n\n[dependencies]\nvelnor-model = { version = "=0.0.0", path = "../velnor-model" }\n`);
   for (const crate of readdirSync(join(ROOT, "crates"))) {
     const manifest = `crates/${crate}/Cargo.toml`;
-    if (crate !== "velnor-ci" && existsSync(join(ROOT, manifest))) repo.write(manifest, real(manifest));
+    if (crate !== "velnor-ci" && existsSync(join(ROOT, manifest))) repo.writeRaw(manifest, real(manifest));
   }
   for (const path of [REGISTRY_PATH, "Cargo.toml", "mise.toml", ...GATE_SOURCES]) {
-    if (existsSync(join(ROOT, path))) repo.write(path, real(path));
+    if (existsSync(join(ROOT, path))) repo.writeRaw(path, real(path));
   }
   repo.installProduction();
   const base = repo.commit("the real gate tree");
@@ -59,7 +59,7 @@ export function edit(repo: Repo, path: string, change: (text: string) => string)
   const before = read(repo, path);
   const after = change(before);
   if (after === before) throw new Error(`the edit of ${path} changed nothing`);
-  repo.write(path, after);
+  repo.writeRaw(path, after);
 }
 
 export function launchPr(tree: RealTree, message: string): Outcome {

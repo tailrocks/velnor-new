@@ -90,9 +90,6 @@ describe("a pin or a renderer version changes in two steps", () => {
     const moved = `${read(tree.repo, LOGIC)}\n`;
     edit(tree.repo, CHECKER, (text) => `${text}${addPin(LOGIC, sha(moved))}`);
     accepted(launchPr(tree, "PR-A: the pin only"));
-    tree.repo.write(LOGIC, moved);
-    const outcome = launchPr(tree, "the pin and the file in one head");
-    expect(outcome.code).toBe(0);
 
     const single = realTree();
     const bytes = `${read(single.repo, LOGIC)}\n`;

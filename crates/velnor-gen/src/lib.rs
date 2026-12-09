@@ -8,7 +8,6 @@ mod drifts;
 mod entry;
 mod error;
 mod external;
-mod gate_dump;
 mod helper_gate;
 mod homebrew;
 mod image;
@@ -32,7 +31,6 @@ pub use entry::{
 };
 pub use error::{ExternalWorkflowError, GenerateError, PrivateSourcesRefusal};
 pub use external::external_skips;
-pub use gate_dump::helper_gates_tsv;
 pub use helper_gate::require_compatible;
 pub use image_error::ImageError;
 pub use job_authority::{

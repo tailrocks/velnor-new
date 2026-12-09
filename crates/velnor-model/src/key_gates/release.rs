@@ -1,18 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
-
-//! Every key `.velnor/release.toml` accepts, with the first `velnor-ci` that parses it.
+// Generated from crates/velnor-gen/helper-gates.tsv by scripts/helper-gates-rust.ts. Do not edit; run: mise run generate-helper-gates
 
 use super::{ConfigFile::Release, KeyRow, gate, gate_filled, gate_value};
-use crate::helper_gates::{HELPER_MINIMUM, MACHO_HELPER};
 
 pub(super) const RELEASE: &[KeyRow] = &[
-    gate(Release, "after", HELPER_MINIMUM.patch()),
+    gate(Release, "after", 81),
     gate(Release, "attest", 98).via("29d96c9839"),
-    gate(Release, "binaries", HELPER_MINIMUM.patch()),
+    gate(Release, "binaries", 81),
     gate(Release, "binaries.asset_name", 90).via("995c8bed14"),
     gate(Release, "binaries.attest", 91).via("6e2760b0b1"),
-    gate(Release, "binaries.bin", HELPER_MINIMUM.patch()),
+    gate(Release, "binaries.bin", 81),
     gate(Release, "binaries.bins", 90).via("995c8bed14"),
     gate(Release, "binaries.bins.bin", 90).via("995c8bed14"),
     gate(Release, "binaries.bins.package", 90).via("995c8bed14"),
@@ -21,28 +19,14 @@ pub(super) const RELEASE: &[KeyRow] = &[
     gate(Release, "binaries.commit_file", 92).via("3cd39fe1cf"),
     gate(Release, "binaries.format", 88).via("6ae7e88a95"),
     gate(Release, "binaries.include", 90).via("995c8bed14"),
+    gate(Release, "binaries.macos_deployment_target", 125),
+    gate(Release, "binaries.macos_runner", 125),
     gate(Release, "binaries.member_digests", 93).via("b7eb11f0d9"),
     gate(Release, "binaries.optional_platforms", 110).via("465ddbe955"),
-    gate_value(
-        Release,
-        "binaries.optional_platforms",
-        "macos-x64",
-        MACHO_HELPER.patch(),
-    ),
-    gate(
-        Release,
-        "binaries.macos_deployment_target",
-        MACHO_HELPER.patch(),
-    ),
-    gate(Release, "binaries.macos_runner", MACHO_HELPER.patch()),
-    gate(Release, "binaries.package", HELPER_MINIMUM.patch()),
-    gate(Release, "binaries.platforms", HELPER_MINIMUM.patch()),
-    gate_value(
-        Release,
-        "binaries.platforms",
-        "macos-x64",
-        MACHO_HELPER.patch(),
-    ),
+    gate_value(Release, "binaries.optional_platforms", "macos-x64", 125),
+    gate(Release, "binaries.package", 81),
+    gate(Release, "binaries.platforms", 81),
+    gate_value(Release, "binaries.platforms", "macos-x64", 125),
     gate(Release, "binaries.profile", 86).via("6700a81907"),
     gate(Release, "binaries.smoke", 92).via("3cd39fe1cf"),
     gate(Release, "binaries.target", 92).via("3cd39fe1cf"),
@@ -62,6 +46,6 @@ pub(super) const RELEASE: &[KeyRow] = &[
     gate(Release, "family_trigger", 98).via("29d96c9839"),
     gate_filled(Release, "pr_only_checks", 82).via("41e7beb8c3"),
     gate(Release, "release_app_slug", 125).via("a2adf44b42"),
-    gate(Release, "roots", HELPER_MINIMUM.patch()),
-    gate(Release, "zigbuild_tools_task", HELPER_MINIMUM.patch()),
+    gate(Release, "roots", 81),
+    gate(Release, "zigbuild_tools_task", 81),
 ];
