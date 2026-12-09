@@ -367,7 +367,11 @@ pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::
         Guard::Ruleset => ruleset_guard(workflow, job, entry),
         Guard::ToolsSave => tools_guard(matching[0]),
         Guard::ImagePublish => {
-            image_publish_guard(matching[0]) && image_publish_job_is_clean(job, workflow)
+            crate::job_trust_boundary_snapshot::matches_snapshot(
+                workflow,
+                entry,
+                std::path::Path::new(crate::job_trust_boundary_snapshot::SNAPSHOT_DIR),
+            )
         }
     }
 }
