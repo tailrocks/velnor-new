@@ -69,7 +69,7 @@ pub use crate::reads::{
 pub use crate::repo_profile::{cargo_config_paths, check_runtime_configs, repo_profile};
 pub use crate::report::finish_present;
 pub use crate::required_job::{CARRY_VERDICT_HELPER, tests_expected};
-pub use crate::select::{select, unknown_paths, unread_packages};
+pub use crate::select::{configured_check_reasons, select, unknown_paths, unread_packages};
 pub use crate::select_event::{select_event, selects_by_diff};
 pub use crate::sha256::sha256_hex;
 pub use crate::shape::{

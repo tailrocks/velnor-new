@@ -105,13 +105,13 @@ pub use release_runners::RunnerArch;
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain,
-    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools,
-    PrCi, PrivateHandoff, PrivateSources, PublicSources, PushAfterMergeGroup, RepoFacts, RepoView,
-    RepositoryIdentity, RequiredFeature, ReusePrVerdict, RustCiConfig, RustMember, RustMetadata,
-    RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase, SpeedBudget, Target, TargetKind,
-    TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest, Toolchain, UnownedPackage,
-    Unread, Weakening, WorkspaceGroup,
+    InputRule, JobAuthorityRouting, LaneFeatures, LocalPatch, LocalPatches, MbxRemote, MbxStore,
+    MemberDependency, OnMain, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency,
+    PolicyTable, PolicyTools, PrCi, PrivateHandoff, PrivateSources, PublicSources,
+    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase,
+    SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest,
+    Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
 pub use reuse::{Reuse, ReuseStep, no_run};
 pub use routing::{ADMITTED_EVENTS, Route, Routing};
