@@ -35,7 +35,7 @@ case "$1" in
     ;;
   which)
     resolved=$(conf WHICH)
-    printf '%s\n' "${resolved:-$MISE_DATA_DIR/installs/mr-boxington/1.31.0/bin/$2}"
+    printf '%s\n' "${resolved:-$MISE_DATA_DIR/installs/mr-boxington/1.31.0/.mise-bins/$2}"
     ;;
   where)
     rooted=$(conf WHERE)

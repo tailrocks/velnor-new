@@ -223,6 +223,7 @@ mod native_mise_links;
 mod native_mise_lock;
 mod native_mise_lock_shape;
 mod native_mise_lock_urls;
+mod native_mise_mbx_provider;
 mod native_mise_mbx_refusals;
 mod native_mise_mbx_routing;
 mod native_mise_mount;

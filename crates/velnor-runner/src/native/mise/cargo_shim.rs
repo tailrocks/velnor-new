@@ -23,37 +23,54 @@ fn shell_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+fn not_installed(detail: &str) -> ExecError {
+    ExecError::Invalid(format!(
+        "mise policy: tool '{MBX_TOOL}' is not installed in the tools store{detail}"
+    ))
+}
+
+async fn captured(
+    ctx: &mut StepContext<'_>,
+    mise: &Mise,
+    args: &[&str],
+) -> Result<Option<String>, ExecError> {
+    match mise.capture(ctx, args).await {
+        Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
+        Err(_) => Ok(None),
+        Ok(text) => Ok(Some(text.trim().to_owned())),
+    }
+}
+
 async fn pinned_mbx(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     install: &Install,
 ) -> Result<PathBuf, ExecError> {
-    let root = mise.capture(ctx, &["where", MBX_TOOL]).await?;
-    let root = PathBuf::from(root.trim());
-    let located = root.join("bin").join(COMMAND);
-    let listed = mise.capture(ctx, &["which", COMMAND]).await?;
-    if Path::new(listed.trim()) != located {
-        return Err(ExecError::Invalid(format!(
-            "mise policy: {COMMAND} {} is not provided by tool '{MBX_TOOL}' at {}",
-            listed.trim(),
-            located.display()
-        )));
-    }
+    let Some(root) = captured(ctx, mise, &["where", MBX_TOOL]).await? else {
+        return Err(not_installed(""));
+    };
+    let Some(listed) = captured(ctx, mise, &["which", COMMAND]).await? else {
+        return Err(not_installed(&format!(" (mise cannot resolve {COMMAND})")));
+    };
     let directories = install.store.directories();
-    let inside = root.is_absolute()
-        && directories
-            .iter()
-            .any(|(_, directory)| located.starts_with(directory));
-    if !inside {
+    let root_path = PathBuf::from(&root);
+    if !root_path.is_absolute() || tokio::fs::symlink_metadata(&root_path).await.is_err() {
+        return Err(not_installed(&format!(" ({root})")));
+    }
+    require_confined(std::slice::from_ref(&root), &directories).await?;
+    require_confined(std::slice::from_ref(&listed), &directories).await?;
+    let real_root = tokio::fs::canonicalize(&root_path)
+        .await
+        .map_err(io("resolve", &root_path))?;
+    let located = Path::new(&listed);
+    let real = tokio::fs::canonicalize(located)
+        .await
+        .map_err(io("resolve", located))?;
+    if !real.starts_with(&real_root) {
         return Err(ExecError::Invalid(format!(
-            "mise policy: {COMMAND} {} is outside the tools store",
-            located.display()
+            "mise policy: {COMMAND} {listed} is not provided by tool '{MBX_TOOL}' under {root}"
         )));
     }
-    require_confined(&[located.to_string_lossy().into_owned()], &directories).await?;
-    let real = tokio::fs::canonicalize(&located)
-        .await
-        .map_err(io("resolve", &located))?;
     let meta = tokio::fs::metadata(&real)
         .await
         .map_err(io("stat", &real))?;

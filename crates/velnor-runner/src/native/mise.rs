@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use futures_util::FutureExt;
 use uuid::Uuid;
-use velnor_model::MisePlatform;
+use velnor_model::{MBX_TOOL, MisePlatform};
 
 mod binary;
 mod cargo_shim;
@@ -39,6 +39,7 @@ use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
 use super::mise_lock::{enforce_locked_mise_policy, read_committed, require_sole_config};
+use super::mise_mbx::CargoRoute;
 use super::mise_policy::is_env_name;
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
@@ -125,9 +126,14 @@ async fn install_into_job(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     inputs: &MiseInputs,
+    route: CargoRoute,
 ) -> Result<Option<StepResult>, ExecError> {
     let mut args = vec!["install".to_owned(), "--locked".to_owned()];
     args.extend(inputs.install_args.split_whitespace().map(str::to_owned));
+    let routed = route == CargoRoute::PinnedMbx;
+    if routed && args.len() > 2 && !args.iter().any(|arg| arg == MBX_TOOL) {
+        args.push(MBX_TOOL.to_owned());
+    }
     let spec = (
         mise.program.as_str(),
         args.as_slice(),
@@ -187,7 +193,7 @@ async fn mise_action(
             key.as_str()
         )),
         ToolsSource::Job(_) => {
-            if let Some(stopped) = install_into_job(ctx, &mise, inputs).await? {
+            if let Some(stopped) = install_into_job(ctx, &mise, inputs, accepted.route).await? {
                 return Ok(stopped);
             }
             ctx.log(&format!(
