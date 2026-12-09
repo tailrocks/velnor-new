@@ -14,6 +14,7 @@ use crate::plan::{RUST_JOB, job, step};
 use crate::required_size::needs_max_bytes;
 
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
+// helper-gate: first in tools-v0.1.125 via 7a932db6aa
 const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {

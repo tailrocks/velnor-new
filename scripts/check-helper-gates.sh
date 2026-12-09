@@ -26,7 +26,7 @@ vmax() {
   printf '%s\n' "$@" | { grep -v '^$' || true; } | sort -V | tail -n1
 }
 
-gate_dirs="crates/velnor-gen crates/velnor-render crates/velnor-rust"
+gate_dirs="crates/velnor-gen crates/velnor-model crates/velnor-render crates/velnor-rust"
 if [ -z "$head_version" ]; then
   [ -n "$base" ] || { echo "usage: $0 <base-ref> | --diff FILE --current 0.1.N [--base-version V] [--tag-version V] [--tree FILE]" >&2; exit 2; }
   head_version=$(git show "HEAD:crates/velnor-ci/Cargo.toml" | manifest_version)
@@ -106,8 +106,14 @@ verify_correction() {
     return 1
   fi
   if git merge-base --is-ancestor "$commit" "$prev_ref"; then
-    echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
-    return 1
+    local commit_sha prev_sha prev_version
+    commit_sha=$(git rev-parse --verify "$commit^{commit}")
+    prev_sha=$(git rev-parse --verify "$prev_ref^{commit}")
+    prev_version=$(git show "$prev_ref:crates/velnor-ci/Cargo.toml" 2>/dev/null | manifest_version || true)
+    if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v n="$n" '/^\+/ && ($0 ~ ("\\(0, ?1, ?" n "\\)") || $0 ~ ("0\\.1\\." n "([^0-9]|$)")) { found = 1 } END { exit !found }'; then
+      echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
+      return 1
+    fi
   fi
   echo "helper gate correction: OK ($gate first in $tag via $commit)"
 }
@@ -152,7 +158,7 @@ scan() {
     sub(/helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+/, "", s)
     return s
   }
-  /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|render|rust)\/src\//); prevnew = ""; prevadded = 0; blk++; last = ""; next }
+  /^diff --git / { file = $4; sub(/^b\//, "", file); counted = (file ~ /^crates\/velnor-(gen|model|render|rust)\/src\//); prevnew = ""; prevadded = 0; blk++; last = ""; next }
   /^@@/ { prevnew = ""; prevadded = 0; blk++; last = ""; next }
   /^\+\+\+ |^--- / { next }
   /^-/ {
@@ -161,7 +167,7 @@ scan() {
     if (counted) {
       rtext = substr($0, 2)
       nr = versions(rtext, rv)
-      if (nr > 0 && tolower(rtext) ~ /helper|gate|minimum|at_least|pin/) {
+      if (nr > 0 && (tolower(rtext) ~ /helper|gate|minimum|at_least|pin|_since/ || rtext ~ /(^|[[:space:]])MIN_[A-Z0-9_]+/)) {
         ri = ++rmN[blk]
         fk = file SUBSEP rtext
         frN[fk] = frN[fk] + 1
@@ -199,7 +205,7 @@ scan() {
     markC_now = has ? mk["commit"] : ""
     delete mk
     if (has && versions(stripped, probe) == 0) next
-    if (tolower(stripped) !~ /helper|gate|minimum|at_least|pin/) next
+    if (tolower(stripped) !~ /helper|gate|minimum|at_least|pin|_since/ && stripped !~ /(^|[[:space:]])MIN_[A-Z0-9_]+/) next
     added[++count] = file SUBSEP stripped
     blkOf[count] = blk
     kindOf[count] = kind(stripped)

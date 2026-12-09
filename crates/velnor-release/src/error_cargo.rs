@@ -134,9 +134,9 @@ impl ReleaseError {
                 f,
                 "the release-plz.toml publish_timeout of the released packages adds up to {minutes} minutes (release-plz applies it once to the registry check and once more to the publish of every released package that publishes, so each publishing package needs 2 x publish_timeout, and 30 minutes wherever none is set; packages with publish = false or git_only cost nothing), and the release App token that the tag job creates before publishing expires after 60 minutes, so at most {limit} minutes of publishing fit in one token; lower publish_timeout or release fewer packages per run (set publish_timeout under [workspace]; for example, with one publishing package set publish_timeout = \"10m\" or anything up to 25m, since 2 x 25m = 50m)"
             ),
-            Self::ReleasePlzVersionTooOld { version, minimum } => write!(
+            Self::ReleasePlzVersionNotReviewed { version, reviewed } => write!(
                 f,
-                "mise.toml: release-plz {version} cannot authenticate the git fetch of a checkout without persisted credentials; pin release-plz {minimum} or newer"
+                "mise.toml: release-plz {version} has not been reviewed for the jobs that hold the release App key; pin one of {reviewed:?}, or review the new version as docs/implemented/job-trust-boundary.md describes"
             ),
             Self::CargoOffline { file } => write!(
                 f,
