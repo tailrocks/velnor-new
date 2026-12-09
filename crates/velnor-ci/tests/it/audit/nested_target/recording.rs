@@ -14,7 +14,7 @@ fn drivers(repo: &Repo) {
         repo.write_unstaged(
             &format!("driver/{name}"),
             &format!(
-                "#!/bin/sh\n[ \"$1\" = metadata ] && exec \"{}\" \"$@\"\nexit 0\n",
+                "#!/bin/sh\ncase \" $* \" in *\" metadata \"*) exec \"{}\" \"$@\";; esac\nexit 0\n",
                 real_cargo_str()
             ),
         );

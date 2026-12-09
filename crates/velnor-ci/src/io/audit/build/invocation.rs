@@ -331,7 +331,7 @@ fn chdir(globals: &[&str]) -> Option<PathBuf> {
     directory
 }
 
-fn subcommand(words: &[&str]) -> Option<usize> {
+pub(in crate::io) fn subcommand(words: &[&str]) -> Option<usize> {
     let mut index = usize::from(
         words
             .first()

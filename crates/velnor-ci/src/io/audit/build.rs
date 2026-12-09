@@ -5,7 +5,7 @@ mod clock;
 mod declarations;
 mod failure;
 mod generated;
-mod invocation;
+pub(super) mod invocation;
 mod outputs;
 mod record;
 

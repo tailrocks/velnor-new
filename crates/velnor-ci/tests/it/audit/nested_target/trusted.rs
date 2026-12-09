@@ -269,3 +269,13 @@ fn an_absent_nested_lock_with_no_nested_build_output_changes_nothing() {
     }
     assert_eq!(accepted(&repo), expected);
 }
+
+#[test]
+fn a_test_run_after_cargo_global_options_exempts_the_declared_root() {
+    for argv in [&["--locked", "test"][..], &["--offline", "-q", "test"]] {
+        let repo = prepared();
+        record(&repo, "cargo", argv, None);
+        let output = audit_recorded(&repo);
+        assert!(output.status.success(), "{argv:?}: {output:?}");
+    }
+}

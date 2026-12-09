@@ -21,19 +21,18 @@ pub(super) fn target_directories(invocations: Option<&[Invocation]>) -> Vec<Path
 }
 
 pub(in crate::io) fn runs_tests(argv: &[String]) -> bool {
-    let mut words = argv.iter().map(String::as_str);
-    let program = words
-        .next()
-        .and_then(|program| Path::new(program).file_name())
+    let Some((program, rest)) = argv.split_first() else {
+        return false;
+    };
+    let program = Path::new(program)
+        .file_name()
         .and_then(|name| name.to_str());
-    let mut words = words.filter(|word| !word.starts_with('+'));
+    let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+    let Some(at) = super::build::invocation::subcommand(&words) else {
+        return false;
+    };
     matches!(
-        (program, words.next(), words.next()),
-        (Some("cargo"), Some("test"), _)
-            | (
-                Some("cargo" | "cargo-nextest"),
-                Some("nextest"),
-                Some("run")
-            )
+        (program, words[at], words.get(at + 1).copied()),
+        (Some("cargo"), "test", _) | (Some("cargo" | "cargo-nextest"), "nextest", Some("run"))
     )
 }
