@@ -4,6 +4,7 @@
 mod change;
 mod error;
 mod proposal;
+pub use proposal::PullRequestEvent;
 mod record;
 mod resolver;
 mod tree;

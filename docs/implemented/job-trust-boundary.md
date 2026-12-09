@@ -315,13 +315,24 @@ sealed copies are signed, so a compiling job can trust only what
    that job's stage directory, `git/db`, `registry/index`, `registry/cache`
    and `registry/src` under `$RUNNER_TEMP/velnor-sources/<job key>` (an
    offline fetch needs the index cache entries to resolve crates), and the
-   release-asset files that job declares, encrypted
-   with HPKE (X25519, HKDF-SHA256, AES-256-GCM) in the STREAM construction of
-   the `aead` crate (64 KiB chunks). It signs the ciphertext with Ed25519,
-   using `sources_signing_key`, over a domain tag
-   (`velnor-private-sources-v1`) and the length-prefixed fields job id, matrix
-   key, run id, run attempt and ciphertext digest (each a 4-byte big-endian
-   length, then the bytes), so no two tuples encode alike, and uploads the copy and the signature as
+   release-asset files that job declares, encrypted in 64 KiB chunks with
+   the `ring` crate. The producer makes an ephemeral X25519 key pair and
+   computes a shared secret with the job's public key (a low-order point is
+   refused). HKDF-SHA256 takes that shared secret as input keying material, the
+   ephemeral public key followed by the job's public key as salt, and
+   `velnor-private-sources-v1`, a space and `seal` as info. It yields a 32-byte
+   AES-256-GCM key and a 7-byte nonce prefix. Each 12-byte nonce is that
+   prefix, a 4-byte big-endian chunk counter that starts at 0, and one final
+   byte that is 1 for the last chunk only, so a truncated file does not
+   decrypt. The authenticated data of every chunk is the header
+   `VELNOR-SEAL-2` and a newline, then the ephemeral public key. The sealed
+   file is that header, the ephemeral public key and the chunks. The producer
+   signs the ciphertext with Ed25519, using `sources_signing_key`, over a
+   domain tag (`velnor-private-sources-v1`) and the fields job key (the job id
+   and matrix key as one value), run id, run attempt and the raw 32-byte
+   SHA-256 of the ciphertext. Each field is a 4-byte big-endian length, then
+   the bytes (the run id and attempt as decimal text), so no two tuples encode
+   alike. It uploads the copy and the signature as
    `velnor-sources-<job id>[-<matrix key>]-<run_attempt>` with
    `retention-days: 1`. Each job's plaintext holds only what that job holds
    today (see "One bundle per job"). On a trusted event where the token is
@@ -329,8 +340,11 @@ sealed copies are signed, so a compiling job can trust only what
 4. A compiling job polls for its own copy, with the same backoff, for at most 15
    minutes, and downloads it. It stops waiting as soon as the jobs API shows
    `private-sources` finished without its copy, which it checks on every 4th
-   poll. `velnor-ci sources open --from <dir>` first
-   verifies the signature against the public key pinned in
+   poll. The download is a zip of two files, untrusted until the signature
+   verifies, so preflight and archive indexing together read at most 256 KiB
+   from it, and a zip with more than two entries is refused before the
+   signature is looked at. `velnor-ci sources
+   open --from <dir>` then verifies the signature against the public key pinned in
    `.velnor/rust-ci.toml` (`[private_sources].signing_public_key`) and the
    job's own id, matrix key, run id and attempt. A bad or missing signature
    fails the step before anything is decrypted or extracted. It then decrypts

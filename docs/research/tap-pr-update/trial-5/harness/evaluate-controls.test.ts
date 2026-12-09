@@ -194,10 +194,10 @@ function dispatchLog(head: string): CommandRecord {
 }
 
 function negativeReceipts(): CommandRecord[] {
-  const [HEAD, TIP] = [sha("c"), sha("d")];
+  const [HEAD, TIP, MERGE] = [sha("c"), sha("d"), sha("e")];
   const negRuns = (extra: Json[] = []): Json => [{ workflow_runs: [workflowRun(7, "Tap experiment check", HEAD, "success"), workflowRun(8, "Tap experiment other", HEAD, "success"), ...extra] }];
   return [
-    cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment" }, user: { login: "tailrocks-lab-tap-bot[bot]" } }),
+    cmd("neg.pr", { head: { sha: HEAD }, base: { ref: "tap-experiment", sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }),
     dispatchLog(HEAD),
     cmd("neg.check-runs", requiredChecks()),
     cmd("neg.runs", negRuns()),
@@ -206,8 +206,12 @@ function negativeReceipts(): CommandRecord[] {
     cmd("neg.graphql", gql({ mergeStateStatus: "BLOCKED", state: "OPEN", headRefOid: HEAD })),
     cmd("neg.reviews", [[]] as Json),
     cmd("neg.head-commit", { sha: HEAD, parents: [{ sha: TIP }] }),
+    cmd("neg.tip-now", ref(TIP)),
     cmd("neg.admin-merge", null),
-    cmd("neg.after-merge.pr", { merged: true, head: { sha: HEAD } }),
+    cmd("neg.tip-after-merge", ref(MERGE)),
+    cmd("neg.merge-result.pr", { merged: true, merge_commit_sha: MERGE }),
+    cmd("neg.merge-commit", { sha: MERGE, parents: [{ sha: TIP }] }),
+    cmd("neg.after-merge.pr", { merged: true, merged_by: { login: "donbeave" }, head: { sha: HEAD } }),
   ];
 }
 
@@ -230,18 +234,18 @@ describe("negative-control evaluator", () => {
 
   test("a pull request whose base is not tap-experiment is refused, whatever its head", () => {
     for (const base of ["main", "", "tap-experiment-2"]) {
-      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: base }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: base, sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
       expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
     }
   });
 
   test("a pull request read without a base is refused", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_is_tap_experiment"]);
   });
 
   test("a pull request head that is not the local commit is refused", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") }, base: { ref: "tap-experiment" }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("9") }, base: { ref: "tap-experiment", sha: sha("d") }, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toContain("neg_head_is_pushed_commit");
   });
 
@@ -276,8 +280,32 @@ describe("negative-control evaluator", () => {
     expect(failedNames(evalNegativeCreation([cmd("dispatch.owned-neg.run", { conclusion: "success" }), dispatchLog(sha("c"))]))).toEqual([]);
   });
 
+  test("a tap-experiment ref that moved between the dispatch and the merge fails neg_base_not_drifted", () => {
+    const broken = replace(negativeReceipts(), cmd("neg.tip-now", ref(sha("8"))));
+    expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_not_drifted"]);
+  });
+
+  test("a pull request whose base.sha is not the tip recorded before the dispatch fails neg_base_not_drifted", () => {
+    for (const base of [{ ref: "tap-experiment", sha: sha("8") }, { ref: "tap-experiment" }]) {
+      const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base, user: { login: "tailrocks-lab-tap-bot[bot]" } }));
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_not_drifted"]);
+    }
+  });
+
+  test("an unreadable tap-experiment ref read just before the merge is never a tip that held", () => {
+    const broken = replace(negativeReceipts(), cmd("neg.tip-now", null, { exit: 1, raw: '{"message":"Server Error"}' }));
+    expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_base_not_drifted", "lists_readable"]);
+  });
+
+  test("a merge by anyone but the owner fails neg_merged_by_owner", () => {
+    for (const mergedBy of [{ login: "tailrocks-lab-tap-bot[bot]" }, null]) {
+      const broken = replace(negativeReceipts(), cmd("neg.after-merge.pr", { merged: true, merged_by: mergedBy, head: { sha: sha("c") } }));
+      expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_merged_by_owner"]);
+    }
+  });
+
   test("a negative-control pull request authored by the owner fails neg_author_is_app", () => {
-    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: "tap-experiment" }, user: { login: "donbeave" } }));
+    const broken = replace(negativeReceipts(), cmd("neg.pr", { head: { sha: sha("c") }, base: { ref: "tap-experiment", sha: sha("d") }, user: { login: "donbeave" } }));
     expect(failedNames(evalNegative(broken, sha("d")))).toEqual(["neg_author_is_app"]);
   });
 });

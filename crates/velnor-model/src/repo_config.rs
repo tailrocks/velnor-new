@@ -344,8 +344,8 @@ pub struct CratesMirror {
 }
 
 pub const PRIVATE_SOURCES_HELPER: (u64, u64, u64) = (0, 1, 112);
-pub const PRIVATE_CACHE_RECHECK_HELPER: (u64, u64, u64) = (0, 1, 126);
-pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 126);
+pub const PRIVATE_CACHE_RECHECK_HELPER: (u64, u64, u64) = (0, 1, 127);
+pub const PRIVATE_HANDOFF_HELPER: (u64, u64, u64) = (0, 1, 127);
 // helper-gate: first in tools-v0.1.111 via 6f9fabf5e1
 pub const SHARED_RUNS_HELPER: (u64, u64, u64) = (0, 1, 111);
 
