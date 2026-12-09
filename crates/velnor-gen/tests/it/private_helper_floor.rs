@@ -8,6 +8,7 @@ use crate::facts::TestResult;
 use crate::image_workflow::sample;
 use crate::pipeline::pin_helper;
 use crate::private_sources::{SECTION, private_repo};
+use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const ROOTS: &[&str] = &["Cargo.toml", "tools/Cargo.toml"];
 const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -31,7 +32,7 @@ fn too_old(version: &str) -> Result<HelperVersion, Box<dyn std::error::Error>> {
 #[test]
 fn private_sources_ci_below_the_mint_floor_is_refused_with_or_without_release_assets() -> TestResult
 {
-    let with_assets = format!("{SECTION}{}", assets());
+    let with_assets = format!("{HANDOFF_SECTION}{}", assets());
     for helper in BELOW {
         for config in [SECTION, with_assets.as_str()] {
             let repo = private_repo(ROOTS, config, helper)?;
@@ -47,10 +48,26 @@ fn private_sources_ci_below_the_mint_floor_is_refused_with_or_without_release_as
 
 #[test]
 fn private_sources_ci_at_the_mint_floor_is_generated() -> TestResult {
-    let with_assets = format!("{SECTION}{}", assets());
-    for config in [SECTION, with_assets.as_str()] {
-        assert_eq!(outcome(&private_repo(ROOTS, config, FLOOR)?), Ok(()));
+    assert_eq!(outcome(&private_repo(ROOTS, SECTION, FLOOR)?), Ok(()));
+    Ok(())
+}
+
+#[test]
+fn release_asset_saves_recheck_only_when_the_helper_supports_it() -> TestResult {
+    for helper in ["0.1.112", "0.1.125"] {
+        let config = format!("{SECTION}{}", assets());
+        let files = expected_files(&private_repo(ROOTS, &config, helper)?)?;
+        let workflow = files
+            .get(&RepoPath::new(".github/workflows/ci.yml")?)
+            .ok_or("no workflow")?;
+        assert!(!workflow.contains("private-recheck"), "{helper}: {workflow}");
     }
+    let config = format!("{HANDOFF_SECTION}{}", assets());
+    let files = expected_files(&private_repo(ROOTS, &config, "0.1.129")?)?;
+    let workflow = files
+        .get(&RepoPath::new(".github/workflows/ci.yml")?)
+        .ok_or("no workflow")?;
+    assert!(workflow.contains("private-recheck"), "{workflow}");
     Ok(())
 }
 

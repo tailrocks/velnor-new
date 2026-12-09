@@ -4,7 +4,7 @@
 use std::error::Error;
 use std::fs;
 
-use velnor_model::{PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH};
+use velnor_model::{PRIVATE_CACHE_RECHECK_HELPER, RELEASE_WORKFLOW_PATH};
 use crate::release_fixture::APP_MINT_FLOOR;
 use crate::step_refs_sweep::gate_patch;
 
@@ -59,7 +59,7 @@ fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_
 }
 
 fn handoff_pin() -> String {
-    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER;
+    let (major, minor, patch) = PRIVATE_CACHE_RECHECK_HELPER;
     format!("{major}.{minor}.{patch}")
 }
 
@@ -80,7 +80,7 @@ fn a_handoff_keyed_release_plz_release_holds_the_key_and_token_only_in_the_priva
 
 #[test]
 fn the_invariant_refuses_a_release_without_the_handoff_producer_job() -> TestResult {
-    let below = format!("0.1.{}", PRIVATE_HANDOFF_HELPER.2 - 1);
+    let below = format!("0.1.{}", PRIVATE_CACHE_RECHECK_HELPER.2 - 1);
     let refusal =
         handoff_holds_the_key_and_token_only_in_the_private_sources_job(&release_at(&below, true)?)
             .err()

@@ -85,11 +85,13 @@ fn every_job_that_compiles_has_the_prelude_before_its_first_cargo_invocation() -
                         .is_some_and(|r| r.contains("fetch-assets"))
                 })
                 .ok_or("no fetch")?;
-            let save = position(steps, "Save the verified release asset dataset.tar.zst")
-                .ok_or("no save")?;
-            assert!(restore < check && check < token && token < fetch && fetch < save);
             assert!(
-                save < first,
+                position(steps, "Save the verified release asset dataset.tar.zst").is_none(),
+                "{shape}: an unchecked private release asset save: {job}"
+            );
+            assert!(restore < check && check < token && token < fetch);
+            assert!(
+                fetch < first,
                 "{shape}: prelude must precede step {first}: {job}"
             );
             assert_eq!(
@@ -99,12 +101,6 @@ fn every_job_that_compiles_has_the_prelude_before_its_first_cargo_invocation() -
             assert_eq!(
                 steps[restore]["with"]["path"],
                 "tests/fixtures/dataset/dataset.tar.zst"
-            );
-            assert_eq!(steps[save]["with"]["key"], steps[restore]["with"]["key"]);
-            let guard = steps[save]["if"].as_str().unwrap_or_default();
-            assert!(
-                guard.contains("steps.release-asset-0.outputs.cache-hit != 'true'"),
-                "{guard}"
             );
             assert_eq!(job["permissions"]["pull-requests"], "read");
         }
@@ -265,13 +261,15 @@ fn the_prelude_precedes_clippy_doc_check_alone_the_tests_and_the_lane_steps() ->
             let Some(first) = steps.iter().position(compiles) else {
                 continue;
             };
-            let save = position(steps, "Save the verified release asset dataset.tar.zst")
+            let fetch = steps
+                .iter()
+                .position(|s| s["run"].as_str().is_some_and(|r| r.contains("fetch-assets")))
                 .ok_or_else(|| format!("{shape}: a compiling job has no prelude: {job}"))?;
-            assert!(save < first);
+            assert!(fetch < first);
             for step in steps.iter().filter(|step| compiles(step)) {
                 let index = steps.iter().position(|s| s == step).ok_or("step")?;
                 assert!(
-                    save < index,
+                    fetch < index,
                     "{shape}: {} runs before the prelude",
                     step["name"]
                 );

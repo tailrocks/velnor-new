@@ -393,7 +393,7 @@ pub use crate::policy_table::{DenyCheck, DenyLane, PolicyTable};
 pub use crate::repo_config::{
     CacheDebug, CheckoutScope, CiDebugInfo, CratesMirror, DocsRun, FullRun, GitRepository,
     InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain,
-    PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PrCi, PrivateHandoff, PrivateSources,
+    PRIVATE_CACHE_RECHECK_HELPER, PRIVATE_SOURCES_HELPER, PrCi, PrivateHandoff, PrivateSources,
     PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SHARED_RUNS_HELPER,
-    SetupPhase, SpeedBudget, TestSetup, WorkspaceGroup,
+    SetupPhase, SpeedBudget, TestSetup, WorkspaceGroup, private_saves_allowed,
 };

@@ -7,7 +7,6 @@ use crate::facts::{TestResult, package, path, repo};
 use crate::lock::{COMMIT_FILE, SUMS};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::SECTION;
 use velnor_model::{RepoPath, RepoView, TargetKind};
 use velnor_rust::{CONFIG_PATH, pin_lock};
 
@@ -130,8 +129,8 @@ fn the_helper_bootstrap_target_is_never_saved_so_it_is_not_labelled() -> TestRes
 #[test]
 fn a_helper_that_writes_private_base_caches_labels_none() -> TestResult {
     let parsed = bootstrap(
-        "0.1.112",
-        &format!("{HELPER_ONLY}{SECTION}"),
+        "0.1.129",
+        &format!("{HELPER_ONLY}{}", crate::private_sources_handoff::HANDOFF_SECTION),
         Some(GIT_LOCK),
     )?;
     let mut checked = 0;

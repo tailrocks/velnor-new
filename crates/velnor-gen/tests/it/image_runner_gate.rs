@@ -25,7 +25,7 @@ pub(crate) fn repin(view: &mut velnor_model::RepoView, pin: &str) -> TestResult 
 
 const HAND_OFF_KEYS: &str = "environment = \"private-sources\"\nsigning_public_key = \"d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a\"\nrepositories = [";
 const BELOW: [&str; 2] = ["0.1.123", "0.1.124"];
-const AT_OR_ABOVE: [&str; 2] = ["0.1.126", "0.1.200"];
+const AT_OR_ABOVE: [&str; 2] = ["0.1.129", "0.1.200"];
 
 fn hosted(pin: &str) -> String {
     if AT_OR_ABOVE.contains(&pin) {

@@ -61,11 +61,10 @@ pub(super) fn trailing_steps(kind: &StepKind, lane: CargoLane) -> Vec<RenderedSt
         }
         StepKind::PrivateFetch {
             filled,
-            filled_private,
             listed,
             anonymous: false,
             ..
-        } => crate::private_steps::filled_fetch(filled, *filled_private, *listed),
+        } => crate::private_steps::filled_fetch(filled, *listed),
         _ => Vec::new(),
     }
 }

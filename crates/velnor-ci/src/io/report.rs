@@ -6,7 +6,7 @@ use crate::error::CiError;
 use crate::github::{ApiJobs, GitHub, Repo, jobs_path};
 
 use crate::report::{LaneMetrics, SCHEMA, SaveOutcome, check, restore_notices, waste};
-use crate::report_caches::{CachePlan, observe_caches};
+use crate::report_caches::{CachePlan, apply_step_evidence, observe_caches};
 use crate::telemetry::{INVOCATIONS, Invocation};
 use serde_json::Value;
 use std::fs;
@@ -81,6 +81,7 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
         env("GITHUB_REF") == format!("refs/heads/{}", env("VELNOR_REPORT_DEFAULT_BRANCH")),
     );
     invocation_errors.extend(cache_errors);
+    let verification_errors = invocation_errors;
     let mut metrics = LaneMetrics {
         schema: SCHEMA,
         lane: env("GITHUB_JOB"),
@@ -93,15 +94,17 @@ pub(super) fn run_report(args: &ReportArgs) -> Result<String, CiError> {
         slowest_tests: Vec::new(),
         tests_run: env("VELNOR_TESTS_RUN").parse().ok(),
         diagnostics: Vec::new(),
-        verification_errors: invocation_errors,
+        verification_errors,
         mbx: crate::waste_evidence::MbxEvidence::default(),
         toolchain_installs: Vec::new(),
-        privacy_unavailable: crate::report_caches::privacy_unavailable(
-            &steps,
-            std::env::var("VELNOR_REPORT_PLAN_MODE").ok().as_deref(),
-        ),
+        privacy_unavailable: false,
         violations: Vec::new(),
     };
+    apply_step_evidence(
+        &mut metrics,
+        &steps,
+        std::env::var("VELNOR_REPORT_PLAN_MODE").ok().as_deref(),
+    );
     metrics.invocations.retain(|invocation| {
         invocation.argv.first().is_some_and(|program| {
             Path::new(program)

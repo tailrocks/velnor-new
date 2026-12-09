@@ -1,9 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::report::{Cache, Hit, SaveOutcome};
+use crate::report::{Cache, Hit, LaneMetrics, SaveOutcome};
 use serde::Deserialize;
 use serde_json::Value;
+
+const SAVE_RECHECK_PREFIXES: [&str; 3] = [
+    "private_recheck_",
+    "private_asset_recheck_",
+    "private_asset_producer_recheck_",
+];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,15 +43,41 @@ fn no_crate_selected(steps: &Value, lane_modes: Option<&str>) -> bool {
 pub(crate) fn privacy_unavailable(steps: &Value, lane_modes: Option<&str>) -> bool {
     let step = &steps["private_repo"];
     if step.is_null() {
-        return false;
+        false
+    } else if step["outcome"] == "skipped" {
+        !no_crate_selected(steps, lane_modes)
+    } else {
+        let outputs = &step["outputs"];
+        step["outcome"] != "success"
+            || outputs["unavailable"] == "true"
+            || !matches!(outputs["private"].as_str(), Some("true" | "false"))
     }
-    if step["outcome"] == "skipped" {
-        return !no_crate_selected(steps, lane_modes);
-    }
-    let outputs = &step["outputs"];
-    step["outcome"] != "success"
-        || outputs["unavailable"] == "true"
-        || !matches!(outputs["private"].as_str(), Some("true" | "false"))
+}
+
+pub(crate) fn unavailable_rechecks(steps: &Value) -> impl Iterator<Item = &str> {
+    steps.as_object().into_iter().flat_map(|entries| {
+        entries.iter().filter_map(|(id, step)| {
+            SAVE_RECHECK_PREFIXES
+                .iter()
+                .any(|prefix| id.starts_with(prefix))
+                .then_some(step)
+                .filter(|step| step["outcome"] != "skipped")
+                .filter(|step| step["outputs"]["unavailable"] == "true")
+                .map(|_| id.as_str())
+        })
+    })
+}
+
+pub(crate) fn apply_step_evidence(
+    metrics: &mut LaneMetrics,
+    steps: &Value,
+    lane_modes: Option<&str>,
+) {
+    metrics.verification_errors.extend(
+        unavailable_rechecks(steps)
+            .map(|id| format!("{id}: save-time repository visibility lookup was unavailable")),
+    );
+    metrics.privacy_unavailable = privacy_unavailable(steps, lane_modes);
 }
 
 pub(crate) fn observe_caches(
@@ -147,7 +179,9 @@ fn restore(step: &Value) -> Result<(String, Option<String>, Option<Hit>), &'stat
 
 #[cfg(test)]
 mod tests {
-    use super::{CachePlan, observe_caches};
+    use super::{
+        CachePlan, apply_step_evidence, observe_caches, privacy_unavailable, unavailable_rechecks,
+    };
     use crate::report::{LaneMetrics, SaveOutcome, check};
     use serde_json::json;
 
@@ -216,5 +250,83 @@ mod tests {
             "{message}"
         );
         assert!(check(&[skipped_lane(json!(false))]).is_ok());
+    }
+
+    #[test]
+    fn an_unavailable_save_recheck_fails_the_cache_check_with_its_entry() {
+        let steps = json!({
+            "private_repo": {"outcome": "success", "outputs": {"private": "true"}},
+            "private_recheck_2": {"outcome": "success", "outputs": {"not_public": "false", "unavailable": "true"}},
+            "save_sources": {"outcome": "skipped", "outputs": {}}
+        });
+        assert!(!privacy_unavailable(&steps, None));
+        let entries = unavailable_rechecks(&steps).collect::<Vec<_>>();
+        assert_eq!(entries, ["private_recheck_2"]);
+        let mut lane = skipped_lane(json!(false));
+        apply_step_evidence(&mut lane, &steps, None);
+        assert_eq!(
+            lane.verification_errors,
+            ["private_recheck_2: save-time repository visibility lookup was unavailable"]
+        );
+        assert!(!lane.privacy_unavailable);
+        let message = check(&[lane])
+            .err()
+            .map_or_default(|error| error.to_string());
+        assert!(message.contains("private_recheck_2"), "{message}");
+    }
+
+    #[test]
+    fn an_unavailable_asset_producer_recheck_fails_the_cache_check_with_its_entry() {
+        let steps = json!({
+            "private_repo": {"outcome": "success", "outputs": {"private": "true"}},
+            "private_asset_producer_recheck_0": {"outcome": "success", "outputs": {"unavailable": "true"}}
+        });
+        let mut lane = skipped_lane(json!(false));
+        apply_step_evidence(&mut lane, &steps, None);
+        assert_eq!(
+            lane.verification_errors,
+            [
+                "private_asset_producer_recheck_0: save-time repository visibility lookup was unavailable"
+            ]
+        );
+        let message = check(&[lane])
+            .err()
+            .map_or_default(|error| error.to_string());
+        assert!(
+            message.contains("private_asset_producer_recheck_0"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn public_save_recheck_does_not_fail_the_cache_check() {
+        let steps = json!({
+            "private_repo": {"outcome": "success", "outputs": {"private": "true"}},
+            "private_recheck_2": {"outcome": "success", "outputs": {"not_public": "false"}}
+        });
+        let mut lane = skipped_lane(json!(false));
+        apply_step_evidence(&mut lane, &steps, None);
+        assert_eq!(lane.verification_errors, Vec::<String>::new());
+        assert!(!lane.privacy_unavailable);
+        assert!(check(&[lane]).is_ok());
+    }
+
+    #[test]
+    fn skipped_or_absent_save_rechecks_do_not_fail_the_cache_check() {
+        for steps in [
+            json!({
+                "private_repo": {"outcome": "success", "outputs": {"private": "true"}},
+                "private_recheck_2": {"outcome": "skipped", "outputs": {"unavailable": "true"}}
+            }),
+            json!({
+                "private_repo": {"outcome": "success", "outputs": {"private": "true"}}
+            }),
+        ] {
+            let mut lane = skipped_lane(json!(false));
+            apply_step_evidence(&mut lane, &steps, None);
+            assert_eq!(lane.verification_errors, Vec::<String>::new());
+            assert!(!lane.privacy_unavailable);
+            assert!(check(&[lane]).is_ok());
+        }
     }
 }

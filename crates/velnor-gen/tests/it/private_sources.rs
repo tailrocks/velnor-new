@@ -5,13 +5,13 @@ use crate::facts::{TestResult, path};
 use crate::pipeline::{view, workflow};
 use crate::private_sources_assert::assert_phase;
 use crate::private_sources_handoff::HANDOFF_SECTION;
-use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER};
+use velnor_model::{HelperVersion, PRIVATE_CACHE_RECHECK_HELPER};
 
 pub(crate) const SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
 
 pub(crate) fn section_at(helper: &str) -> &'static str {
     match HelperVersion::new(helper) {
-        Ok(version) if version.at_least(PRIVATE_HANDOFF_HELPER) => HANDOFF_SECTION,
+        Ok(version) if version.at_least(PRIVATE_CACHE_RECHECK_HELPER) => HANDOFF_SECTION,
         _ => SECTION,
     }
 }

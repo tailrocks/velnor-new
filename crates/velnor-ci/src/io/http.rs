@@ -19,6 +19,44 @@ const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
 
+pub(super) fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(crate::trusted_roots::configured_roots())
+                .build(),
+        )
+        .build()
+        .into()
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Route {
+    Environment,
+    Direct,
+}
+
+pub(super) fn verdict_agent(timeout: Duration, route: Route) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .proxy(match route {
+            Route::Environment => ureq::Proxy::try_from_env(),
+            Route::Direct => None,
+        })
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(ureq::tls::RootCerts::WebPki)
+                .build(),
+        )
+        .build()
+        .into()
+}
+
 pub(super) struct HttpGitHub {
     agent: ureq::Agent,
     api: String,
@@ -37,16 +75,7 @@ impl std::fmt::Debug for HttpGitHub {
 
 impl HttpGitHub {
     pub(super) fn new(api: String, token: String, timeout: Duration) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .timeout_global(Some(timeout))
-            .http_status_as_error(false)
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .root_certs(crate::trusted_roots::configured_roots())
-                    .build(),
-            )
-            .build()
-            .into();
+        let agent = agent(timeout);
         let graphql = graphql_url::graphql_url(&api);
         Self {
             agent,

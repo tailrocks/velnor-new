@@ -8,6 +8,7 @@ use serde::Deserialize;
 use velnor_model::GitRepository;
 use velnor_rust::PinnedGit;
 
+use super::http::Route;
 use crate::public_probe::{Deadline, bearer_allowed};
 
 const BODY_LIMIT: u64 = 2 * 1024 * 1024;
@@ -17,6 +18,26 @@ const TOKEN_VARIABLE: &str = "GITHUB_TOKEN";
 struct Lookup {
     private: bool,
     full_name: String,
+}
+
+#[derive(Deserialize)]
+struct NotFound {
+    message: String,
+}
+
+#[derive(Clone, Copy)]
+enum Probe {
+    Repository,
+    Anonymous,
+}
+
+impl Probe {
+    fn route(self) -> Route {
+        match self {
+            Self::Repository => Route::Environment,
+            Self::Anonymous => Route::Direct,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -86,6 +107,24 @@ pub(super) fn check(
     token: Option<&str>,
     deadline: Deadline,
 ) -> Result<Credentials, Rejection> {
+    check_with_probe(api, repository, token, deadline, Probe::Repository)
+}
+
+pub(super) fn check_anonymous(
+    api: &str,
+    repository: &GitRepository,
+    deadline: Deadline,
+) -> Result<Credentials, Rejection> {
+    check_with_probe(api, repository, None, deadline, Probe::Anonymous)
+}
+
+fn check_with_probe(
+    api: &str,
+    repository: &GitRepository,
+    token: Option<&str>,
+    deadline: Deadline,
+    probe: Probe,
+) -> Result<Credentials, Rejection> {
     let url = format!(
         "{}/repos/{}/{}",
         api.trim_end_matches('/'),
@@ -98,7 +137,7 @@ pub(super) fn check(
     } else {
         Credentials::None
     };
-    read(&url, repository, token, credentials, deadline)
+    read(&url, repository, token, credentials, deadline, probe)
 }
 
 fn read(
@@ -107,16 +146,26 @@ fn read(
     token: Option<&str>,
     credentials: Credentials,
     deadline: Deadline,
+    probe: Probe,
 ) -> Result<Credentials, Rejection> {
-    let mut response = get(url, token, deadline).map_err(Rejection::Unproven)?;
+    let mut response = get(url, token, deadline, probe.route()).map_err(Rejection::Unproven)?;
     let status = response.status().as_u16();
+    if status == 404 {
+        let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
+            .map_err(|error| Rejection::Unproven(error.to_string()))?;
+        let not_found: NotFound = serde_json::from_slice(&bytes)
+            .map_err(|error| Rejection::Unproven(format!("unreadable reply: {error}")))?;
+        if not_found.message == "Not Found" {
+            return Err(Rejection::Private(refusal(status, credentials)));
+        }
+        return Err(Rejection::Unproven(format!(
+            "unexpected HTTP 404 reply: {}",
+            not_found.message
+        )));
+    }
     if status != 200 {
         let reason = refusal(status, credentials);
-        return Err(if status == 404 {
-            Rejection::Private(reason)
-        } else {
-            Rejection::Unproven(reason)
-        });
+        return Err(Rejection::Unproven(reason));
     }
     let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
         .map_err(|error| Rejection::Unproven(error.to_string()))?;
@@ -130,7 +179,13 @@ fn read(
         )));
     }
     if lookup.private {
-        return Err(Rejection::Private("the repository is private".to_owned()));
+        let rejection = match probe {
+            Probe::Repository => Rejection::Private("the repository is private".to_owned()),
+            Probe::Anonymous => {
+                Rejection::Unproven("the anonymous lookup returned a private repository".to_owned())
+            }
+        };
+        return Err(rejection);
     }
     Ok(credentials)
 }
@@ -150,7 +205,7 @@ fn check_submodules(
     );
     let token = token.filter(|_| bearer_allowed(&url));
     let unproven = |reason: String| Rejection::Unproven(format!("commit {commit}: {reason}"));
-    let mut response = get(&url, token, deadline).map_err(unproven)?;
+    let mut response = get(&url, token, deadline, Route::Environment).map_err(unproven)?;
     let status = response.status().as_u16();
     if status != 200 {
         return Err(unproven(format!("HTTP {status} reading the file tree")));
@@ -181,18 +236,12 @@ fn get(
     url: &str,
     token: Option<&str>,
     deadline: Deadline,
+    route: Route,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
     let timeout: Duration = deadline
         .request_timeout()
         .ok_or_else(|| "the time budget for the lookups ran out".to_owned())?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .max_redirects_will_error(false)
-        .build()
-        .into();
-    let mut request = agent
+    let mut request = super::http::verdict_agent(timeout, route)
         .get(url)
         .header("User-Agent", "velnor-ci")
         .header("Accept", "application/vnd.github+json")

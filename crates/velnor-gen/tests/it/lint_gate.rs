@@ -252,7 +252,7 @@ fn alint_tools_rejects_a_helper_below_its_specific_floor() -> TestResult {
 fn alint_tools_render_at_their_helper_floor() -> TestResult {
     let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
     let mut repo = repo(config)?;
-    pin_helper(&mut repo, "0.1.126")?;
+    pin_helper(&mut repo, "0.1.128")?;
     let text = workflow(&repo)?;
     let jobs = crate::yaml_tree::document(&text)?["jobs"].clone();
     assert_eq!(
@@ -279,7 +279,7 @@ fn alint_without_tools_renders_identically_at_the_older_helper_pin() -> TestResu
     let mut old = repo(config)?;
     pin_helper(&mut old, "0.1.125")?;
     let mut current = repo(config)?;
-    pin_helper(&mut current, "0.1.126")?;
+    pin_helper(&mut current, "0.1.128")?;
     let old = crate::yaml_tree::document(&workflow(&old)?)?["jobs"]["lint-alint"].clone();
     let current =
         crate::yaml_tree::document(&workflow(&current)?)?["jobs"]["lint-alint"].clone();
