@@ -6,6 +6,7 @@ use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use serde_json::{Value, json};
+use velnor_ci::image_candidate::archive::scan;
 use velnor_ci::image_candidate::hashing::Hashing;
 
 use super::archive::Model;
@@ -101,30 +102,39 @@ fn an_archive_over_a_count_or_size_limit_is_refused_and_one_just_under_it_is_cop
     }
 }
 
-pub(super) fn sparse_blob(path: &Path, size: u64) -> String {
-    let name = format!("blobs/sha256/{}", "0".repeat(64));
+fn write_sparse(path: &Path, sizes: &[u64], dangling: Option<u64>) {
     let mut file = File::create(path).unwrap_or_else(|e| unreachable!("{e}"));
-    let header = header_mode(
-        &name,
-        usize::try_from(size).unwrap_or(usize::MAX),
-        b'0',
-        0o644,
-    );
-    file.write_all(&header)
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    file.seek(SeekFrom::Current(
-        i64::try_from(size.div_ceil(512) * 512).unwrap_or(i64::MAX),
-    ))
-    .unwrap_or_else(|e| unreachable!("{e}"));
-    file.write_all(&[0; 1024])
-        .unwrap_or_else(|e| unreachable!("{e}"));
-    drop(file);
+    let all: Vec<u64> = sizes.iter().copied().chain(dangling).collect();
+    for (position, size) in all.iter().enumerate() {
+        let name = format!("blobs/sha256/{position:0>64}");
+        let length = usize::try_from(*size).unwrap_or(usize::MAX);
+        file.write_all(&header_mode(&name, length, b'0', 0o644))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        if position < sizes.len() {
+            file.seek(SeekFrom::Current(
+                i64::try_from(size.div_ceil(512) * 512).unwrap_or(i64::MAX),
+            ))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        }
+    }
+    if dangling.is_none() {
+        file.write_all(&[0; 1024])
+            .unwrap_or_else(|e| unreachable!("{e}"));
+    }
+}
+
+fn archive_sha(path: &Path) -> String {
     let mut hashing = Hashing::new(
         File::open(path).unwrap_or_else(|e| unreachable!("{e}")),
         u64::MAX,
     );
     std::io::copy(&mut hashing, &mut std::io::sink()).unwrap_or_else(|e| unreachable!("{e}"));
     hashing.finish().0
+}
+
+pub(super) fn sparse_blob(path: &Path, size: u64) -> String {
+    write_sparse(path, &[size], None);
+    archive_sha(path)
 }
 
 #[test]
@@ -139,5 +149,38 @@ fn a_blob_over_one_gibibyte_is_refused_before_any_request() {
     );
     assert_eq!(rig.requests(), 0);
     assert_eq!(outcome.output, "");
+    fs::remove_file(&path).ok();
+}
+
+#[test]
+fn an_archive_whose_blobs_total_over_four_gibibytes_is_refused_before_any_request() {
+    let rig = Rig::new("total-gib");
+    let path = rig.path("total.tar");
+    let content = "OCI archive content exceeds its size limit.";
+
+    write_sparse(&path, &[GIB, GIB, GIB, GIB / 2], Some(GIB));
+    let declared = rig.seal_path(&Job::new(&[]).attested(), &path);
+    assert_eq!(
+        declared.result,
+        Err(content.to_owned()),
+        "a fifth blob that would take the content past four GiB"
+    );
+
+    write_sparse(&path, &[GIB; 4], None);
+    let long_file = rig.seal_path(&Job::new(&[]).attested(), &path);
+    assert_eq!(
+        long_file.result,
+        Err("OCI archive exceeds its file size limit.".to_owned()),
+        "four GiB of content and its tar headers make the file longer than four GiB"
+    );
+    let stream = scan(File::open(&path).unwrap_or_else(|e| unreachable!("{e}")));
+    assert_eq!(
+        stream.map(|_| ()).map_err(|e| e.to_string()),
+        Err(content.to_owned()),
+        "a reader that is not a file stops at four GiB read"
+    );
+    assert_eq!(declared.output, "");
+    assert_eq!(long_file.output, "");
+    assert_eq!(rig.requests(), 0);
     fs::remove_file(&path).ok();
 }

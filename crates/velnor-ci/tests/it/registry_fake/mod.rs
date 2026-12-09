@@ -253,6 +253,7 @@ impl Transport for Fake {
             headers,
             body,
         } = request;
+        let mut declared_length = true;
         let payload = match body {
             Body::Empty => Vec::new(),
             Body::Bytes(bytes) => bytes.to_vec(),
@@ -261,11 +262,7 @@ impl Transport for Fake {
                 reader
                     .read_to_end(&mut data)
                     .map_err(|e| CiError::new(e.to_string()))?;
-                assert_eq!(
-                    data.len() as u64,
-                    length,
-                    "the stream is as long as it declares"
-                );
+                declared_length = data.len() as u64 == length;
                 data
             }
         };
@@ -283,6 +280,9 @@ impl Transport for Fake {
             url,
         };
         self.state().log.push(seen.clone());
+        if !declared_length {
+            return Ok(reply(400, &[], vec![]));
+        }
         self.route(&seen, &payload)
     }
 }

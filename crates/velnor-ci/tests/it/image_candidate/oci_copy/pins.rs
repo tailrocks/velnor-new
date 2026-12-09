@@ -184,3 +184,24 @@ fn the_command_line_refuses_malformed_inputs_before_any_request_and_leaks_nothin
     );
     let _ = Archive::default();
 }
+
+#[test]
+fn a_tag_other_than_sha_and_the_revision_is_refused_before_any_request() {
+    let bytes = Model::real().rebuilt().bytes();
+    let other = format!("sha-{}", "b".repeat(40));
+    let longer = format!("{TAG}0");
+    for tag in ["latest", "v1.0.0", other.as_str(), longer.as_str(), "SHA-a"] {
+        let rig = Rig::new("tag");
+        let outcome = rig.push(&Job::new(&bytes).attested().both().tagged(tag));
+        assert_eq!(
+            outcome.result,
+            Err("The tag must be sha-<revision>.".to_owned()),
+            "{tag}"
+        );
+        assert_eq!(rig.requests(), 0, "{tag}");
+        assert_eq!(outcome.output, "", "{tag}");
+    }
+    let rig = Rig::new("tag-control");
+    let outcome = rig.push(&Job::new(&bytes).attested().tagged(TAG));
+    assert!(outcome.result.is_ok(), "{}", outcome.report());
+}

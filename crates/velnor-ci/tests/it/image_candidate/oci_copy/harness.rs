@@ -57,6 +57,7 @@ pub(crate) struct Job<'a> {
     pub(crate) images: Vec<&'a str>,
     pub(crate) sha: Option<String>,
     pub(crate) revision: &'a str,
+    pub(crate) tag: Option<&'a str>,
     pub(crate) credentials: Credentials,
     pub(crate) output: bool,
 }
@@ -69,6 +70,7 @@ impl<'a> Job<'a> {
             images: vec![GHCR],
             sha: None,
             revision: REVISION,
+            tag: None,
             credentials: Credentials::Both,
             output: true,
         }
@@ -95,6 +97,11 @@ impl<'a> Job<'a> {
 
     pub(crate) fn revision(mut self, revision: &'a str) -> Self {
         self.revision = revision;
+        self
+    }
+
+    pub(crate) fn tagged(mut self, tag: &'a str) -> Self {
+        self.tag = Some(tag);
         self
     }
 
@@ -187,7 +194,11 @@ impl Rig {
             archive: archive.to_path_buf(),
             archive_sha256: ArchiveSha256::parse(&sha).unwrap_or_else(|e| unreachable!("{e}")),
             revision: Revision::parse(job.revision).unwrap_or_else(|e| unreachable!("{e}")),
-            tag: Tag::parse(TAG).unwrap_or_else(|e| unreachable!("{e}")),
+            tag: Tag::parse(
+                &job.tag
+                    .map_or_else(|| format!("sha-{}", job.revision), str::to_owned),
+            )
+            .unwrap_or_else(|e| unreachable!("{e}")),
             image: job
                 .images
                 .iter()
