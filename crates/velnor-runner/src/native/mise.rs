@@ -8,28 +8,34 @@ use std::sync::Arc;
 
 use futures_util::FutureExt;
 use uuid::Uuid;
+use velnor_model::MisePlatform;
 
 mod binary;
 mod executable_only;
 mod inputs;
 mod isolation;
+mod key;
 mod mounts;
 mod paths;
 mod pin;
 mod readonly;
+mod source;
+#[cfg(test)]
+mod testing;
 mod tools;
 mod walk;
 
-use self::binary::locate_binary;
-use self::executable_only::binary_only;
+use self::binary::{Fetched, provision};
+use self::executable_only::{binary_only, require_runner_temp};
 use self::inputs::MiseInputs;
-use self::isolation::{Isolation, StoreEnv};
+use self::isolation::Isolation;
+use self::key::ToolsKey;
 use self::paths::require_confined;
 use self::pin::require_pinned_revision;
-use self::readonly::require_read_only_store;
+use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
-use super::mise_lock::{enforce_locked_mise_policy, require_sole_config};
+use super::mise_lock::{enforce_locked_mise_policy, read_committed, require_sole_config};
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
     AdapterRegistry, DeclaredInputs, ExecError, InputValue, ProcessOutcome, StepAdapter,
@@ -39,7 +45,7 @@ use crate::store::store_root;
 
 const ACTION: &str = "jdx/mise-action";
 const PREFIX: &str = "jdx/mise-action@";
-const NOT_IN_STORE: &str = "tool is not installed in the tools store";
+const INSTALL_FAILED: &str = "mise install --locked failed; see the mise output above";
 
 pub(super) fn register(registry: &mut AdapterRegistry, store: &Arc<StoreWriter>) {
     registry.register(Box::new(MiseAction {
@@ -151,91 +157,13 @@ async fn managed_paths(
     }
 }
 
-struct Install {
-    tools: PathBuf,
-    binary: PathBuf,
-    store: StoreEnv,
-    exports: Vec<(String, String)>,
-}
-
-fn data_dir(tools: &Path, _lock: &[u8]) -> PathBuf {
-    tools.join("data")
-}
-
-fn cargo_home(tools: &Path) -> PathBuf {
-    tools.join("cargo")
-}
-
-fn rustup_home(tools: &Path) -> PathBuf {
-    tools.join("rustup")
-}
-
-fn store_env(ctx: &StepContext<'_>, tools: &Path, lock: &str, binary: &Path) -> StoreEnv {
-    StoreEnv {
-        bin: binary.parent().map_or_default(Path::to_path_buf),
-        data: data_dir(tools, lock.as_bytes()),
-        shims: ctx.temp.join("mise-shims"),
-        cargo_home: cargo_home(tools),
-        rustup_home: rustup_home(tools),
-    }
-}
-
-impl Install {
-    fn new(ctx: &StepContext<'_>, tools: &Path, lock: &str, binary: PathBuf) -> Self {
-        let store = store_env(ctx, tools, lock, &binary);
-        let mut exports = vec![
-            (
-                "MISE_DATA_DIR".to_owned(),
-                store.data.to_string_lossy().into_owned(),
-            ),
-            (
-                "MISE_SHIMS_DIR".to_owned(),
-                store.shims.to_string_lossy().into_owned(),
-            ),
-            (
-                "MISE_CACHE_DIR".to_owned(),
-                ctx.temp.join("mise-cache").to_string_lossy().into_owned(),
-            ),
-            ("MISE_AUTO_INSTALL".to_owned(), "false".to_owned()),
-            (
-                "MISE_CARGO_HOME".to_owned(),
-                store.cargo_home.to_string_lossy().into_owned(),
-            ),
-            (
-                "MISE_RUSTUP_HOME".to_owned(),
-                store.rustup_home.to_string_lossy().into_owned(),
-            ),
-        ];
-        for (name, value) in [
-            (
-                "MISE_TRUSTED_CONFIG_PATHS",
-                ctx.workspace.to_string_lossy().into_owned(),
-            ),
-            ("MISE_YES", "1".to_owned()),
-        ] {
-            if ctx.env.get(name).is_none_or(String::is_empty) {
-                exports.push((name.to_owned(), value));
-            }
-        }
-        Self {
-            tools: tools.to_path_buf(),
-            binary,
-            store,
-            exports,
-        }
-    }
-
-    async fn require_read_only(&self, first: bool) -> Result<(), ExecError> {
-        require_read_only_store(&self.tools, &self.store.directories(), first).await
-    }
-}
-
 async fn export(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     isolation: &Isolation,
-    install: &Install,
+    source: &ToolsSource,
 ) -> Result<(), ExecError> {
+    let install = source.install();
     let redacted = mise
         .json(ctx, isolation, &["env", "--redacted", "--json"])
         .await?;
@@ -268,7 +196,7 @@ async fn export(
             variables.push_str(&env_command(name, value));
         }
     }
-    install.require_read_only(false).await?;
+    source.require_read_only(false).await?;
     append(
         Path::new(&github_path),
         (paths.join("\n") + "\n").as_bytes(),
@@ -277,23 +205,11 @@ async fn export(
     append(Path::new(&github_env), variables.as_bytes()).await
 }
 
-async fn mise_action(
-    inputs: &MiseInputs,
-    facts: &TrustedFacts,
+async fn install_into_job(
     ctx: &mut StepContext<'_>,
-) -> Result<StepResult, ExecError> {
-    if let Some(directory) = &inputs.binary_only {
-        return binary_only(inputs, directory, ctx).await;
-    }
-    let tools = resolve(&store_root().join("tools"));
-    let binary = locate_binary(inputs, &tools).await?;
-    let accepted = enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?;
-    let install = Install::new(ctx, &tools, &accepted.lock, binary);
-    install.require_read_only(true).await?;
-    let isolation = Isolation::create(ctx.temp, ctx.workspace, &accepted).await?;
-    let mise = Mise::new(&install, &isolation);
-    let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
-    require_sole_config(&isolation.config_file(), &loaded)?;
+    mise: &Mise,
+    inputs: &MiseInputs,
+) -> Result<Option<StepResult>, ExecError> {
     let mut args = vec!["install".to_owned(), "--locked".to_owned()];
     args.extend(inputs.install_args.split_whitespace().map(str::to_owned));
     let spec = (
@@ -303,15 +219,67 @@ async fn mise_action(
         mise.env.as_slice(),
     );
     match ctx.run_exact(spec, false).await? {
-        ProcessOutcome::Succeeded => {}
-        ProcessOutcome::Cancelled => return Ok(StepResult::Cancelled),
+        ProcessOutcome::Succeeded => Ok(None),
+        ProcessOutcome::Cancelled => Ok(Some(StepResult::Cancelled)),
         ProcessOutcome::Failed => {
-            ctx.log(NOT_IN_STORE);
-            return Ok(StepResult::Failed);
+            ctx.log(INSTALL_FAILED);
+            Ok(Some(StepResult::Failed))
         }
     }
-    install.require_read_only(false).await?;
-    export(ctx, &mise, &isolation, &install).await?;
+}
+
+async fn mise_action(
+    inputs: &MiseInputs,
+    facts: &TrustedFacts,
+    ctx: &mut StepContext<'_>,
+) -> Result<StepResult, ExecError> {
+    let accepted = if inputs.binary_only.is_some() {
+        read_committed(ctx, facts).await?
+    } else {
+        enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?
+    };
+    let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
+    let key = ToolsKey::of(
+        &platform,
+        &inputs.version,
+        accepted.lock.as_bytes(),
+        accepted.rust_toolchain.as_deref().map(str::as_bytes),
+    );
+    let tools = resolve(&store_root().join("tools"));
+    let source = select(ctx, &tools, &key, inputs).await?;
+    if let Some(directory) = &inputs.binary_only {
+        require_runner_temp(directory, ctx)?;
+    }
+    if let ToolsSource::Job(install) = &source {
+        if provision(ctx.cancel.as_ref(), inputs, &install.binary).await? == Fetched::Cancelled {
+            return Ok(StepResult::Cancelled);
+        }
+        install.create_homes().await?;
+    }
+    if inputs.binary_only.is_some() {
+        return binary_only(ctx, source.install()).await;
+    }
+    let isolation = Isolation::create(ctx.temp, ctx.workspace, &accepted).await?;
+    let mise = Mise::new(source.install(), &isolation);
+    let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
+    require_sole_config(&isolation.config_file(), &loaded)?;
+    match &source {
+        ToolsSource::Host(_) => ctx.log(&format!(
+            "velnor: tools {} ready (installed nothing)",
+            key.as_str()
+        )),
+        ToolsSource::Job(_) => {
+            if let Some(stopped) = install_into_job(ctx, &mise, inputs).await? {
+                return Ok(stopped);
+            }
+            ctx.log(&format!(
+                "velnor: tools {} not in the host store; installed into this job",
+                key.as_str()
+            ));
+        }
+    }
+    source.require_read_only(false).await?;
+    export(ctx, &mise, &isolation, &source).await?;
     isolation.remove().await?;
     Ok(StepResult::Succeeded)
 }
