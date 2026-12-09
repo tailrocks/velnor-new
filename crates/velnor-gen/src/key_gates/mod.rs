@@ -68,7 +68,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
         let root = toml::Value::Table(table);
         for row in key_gates().filter(|row| row.file == file && !skip(row)) {
             let segments: Vec<&str> = row.key.split('.').collect();
-            let present = if row.gate.id() == LINT_TOOLS_ALINT.gate.id() {
+            let present = if row.gate.id() == LINT_TOOLS_ALINT.id() {
                 root.get("lint")
                     .and_then(toml::Value::as_array)
                     .is_some_and(|entries| {

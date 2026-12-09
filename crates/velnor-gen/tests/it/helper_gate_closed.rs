@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::error::Error;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -130,6 +131,9 @@ const NEGATIVE: &[Fixture] = &[
         code: Some("E0624"),
         marker: "named",
     },
+];
+
+const FIELDS: &[Fixture] = &[
     Fixture {
         name: "a struct literal",
         files: &[("src/fx_literal.rs", "pub const X: crate::helper_gate::HelperGate = crate::helper_gate::HelperGate { id: crate::helper_gate::GateId::Name(\"X\"), patch: 1, via: None };\n")],
@@ -203,7 +207,7 @@ fn manifest(root: &Path) -> Result<String, Box<dyn Error>> {
     );
     for name in own.keys() {
         let spec = shared.get(name).ok_or_else(|| format!("{name} is not a workspace dependency"))?;
-        text.push_str(&format!("{name} = {spec}\n"));
+        writeln!(text, "{name} = {spec}")?;
     }
     Ok(text)
 }
@@ -320,6 +324,15 @@ fn no_gate_can_be_built_outside_the_helper_gate_module() -> TestResult {
     let scratch = prepare("negative", NEGATIVE)?;
     let (_, found, stderr) = check(&scratch)?;
     let failures = verdicts(NEGATIVE, &found);
+    assert!(failures.is_empty(), "{}\n{stderr}", failures.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn no_gate_can_be_built_with_a_struct_literal() -> TestResult {
+    let scratch = prepare("fields", FIELDS)?;
+    let (_, found, stderr) = check(&scratch)?;
+    let failures = verdicts(FIELDS, &found);
     assert!(failures.is_empty(), "{}\n{stderr}", failures.join("\n"));
     Ok(())
 }

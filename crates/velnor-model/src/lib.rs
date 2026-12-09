@@ -12,7 +12,7 @@ mod cron;
 mod handoff;
 mod helper;
 pub mod helper_gate;
-pub mod helper_gates;
+pub use helper_gate::helper_gates;
 mod hosted;
 mod ids;
 mod image;
