@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    CratesMirror, HostedRunners, MisePlatform, ReleaseRunners, RunnerLabel, TestGroup, TestLane,
-    TrustedRunners, looks_github_hosted,
+    CratesMirror, HostedRunners, MisePlatform, RunnerLabel, TestGroup, TestLane, TrustedRunners,
+    looks_github_hosted,
 };
 
 use crate::config_fork::expression_safe;
@@ -30,7 +30,6 @@ pub(crate) struct Declared<'a> {
     pub(crate) crates_mirror: Option<RawCratesMirror>,
     pub(crate) test_groups: &'a [TestGroup],
     pub(crate) test_lanes: &'a [TestLane],
-    pub(crate) runners: ReleaseRunners,
 }
 
 pub(crate) struct Runners {
@@ -64,8 +63,7 @@ impl Declared<'_> {
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
         )?;
-        let fork_runner =
-            crate::config_fork::fork_runner(self.fork_runner, self.runner, self.runners)?;
+        let fork_runner = crate::config_fork::fork_runner(self.fork_runner, self.runner)?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
             (self.runner, &fork_runner, &hosted_runners),

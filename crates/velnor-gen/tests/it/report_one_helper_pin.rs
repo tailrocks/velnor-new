@@ -17,9 +17,9 @@ struct JobPins {
     checker: bool,
 }
 
-fn job_pins(shape: &str) -> Result<Vec<JobPins>, Box<dyn std::error::Error>> {
+fn job_pins(pin: &str, shape: &str) -> Result<Vec<JobPins>, Box<dyn std::error::Error>> {
     let parsed: serde_json::Value = serde_saphyr::from_str(&crate::archive::plain_invocations(
-        &workflow(&crate::base_save::pinned("0.1.110", shape)?)?,
+        &workflow(&crate::base_save::pinned(pin, shape)?)?,
     ))?;
     let mut jobs = Vec::new();
     for (name, job) in parsed["jobs"].as_object().ok_or("jobs")? {
@@ -49,13 +49,13 @@ fn job_pins(shape: &str) -> Result<Vec<JobPins>, Box<dyn std::error::Error>> {
 
 #[test]
 fn every_report_job_and_the_checker_install_one_helper_pin() -> TestResult {
-    for shape in [
-        "",
-        "shape = \"lint-test\"\n",
-        "shape = \"groups\"\n",
-        "pr_ci = \"label\"\n",
+    for (pin, shape) in [
+        ("0.1.110", ""),
+        ("0.1.110", "shape = \"lint-test\"\n"),
+        ("0.1.110", "shape = \"groups\"\n"),
+        ("0.1.125", "pr_ci = \"label\"\n"),
     ] {
-        let jobs = job_pins(shape)?;
+        let jobs = job_pins(pin, shape)?;
         assert!(
             jobs.iter().any(|job| job.producer) && jobs.iter().any(|job| job.checker),
             "{shape}"
@@ -64,7 +64,7 @@ fn every_report_job_and_the_checker_install_one_helper_pin() -> TestResult {
             if job.producer || job.checker || !job.pins.is_empty() {
                 assert_eq!(
                     job.pins,
-                    BTreeSet::from(["0.1.110".to_owned()]),
+                    BTreeSet::from([pin.to_owned()]),
                     "{shape} job {}",
                     job.name
                 );

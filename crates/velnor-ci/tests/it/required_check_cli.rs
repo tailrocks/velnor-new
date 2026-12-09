@@ -171,7 +171,7 @@ fn the_collect_command_measures_a_failed_run_whose_required_check_passed() {
 
 #[test]
 fn the_collect_command_refuses_a_success_run_whose_only_required_job_is_another_name() {
-    let (output, _) = collect_exit("success", &[("Required (ignored event)", "success")], None);
+    let (output, _) = collect_exit("success", &[("Required of CI", "success")], None);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
     assert!(

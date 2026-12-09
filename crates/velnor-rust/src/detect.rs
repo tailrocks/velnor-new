@@ -296,11 +296,10 @@ fn unknown_owner<'p>(
 }
 
 pub(crate) fn config(view: &RepoView) -> Result<RustCiConfig, DetectError> {
-    let runners = crate::lock::release_runners_of(view);
-    let config = view.files.get(&CONFIG_PATH).map_or_else(
-        || Ok(RustCiConfig::default_for(runners)),
-        |bytes| parse(bytes, runners),
-    )?;
+    let config = view
+        .files
+        .get(&CONFIG_PATH)
+        .map_or_else(|| Ok(RustCiConfig::default()), |bytes| parse(bytes))?;
     let manifests: Vec<&RepoPath> = tracked_manifests(&view.tracked_paths).collect();
     match config
         .exclude

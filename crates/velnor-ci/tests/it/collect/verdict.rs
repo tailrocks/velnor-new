@@ -39,7 +39,7 @@ fn a_run_without_a_succeeded_required_job_is_refused_whatever_its_conclusion() {
             "failure",
             vec![("Required", "success"), ("Required", "failure")],
         ),
-        ("success", vec![("Required (ignored event)", "success")]),
+        ("success", vec![("Required of CI", "success")]),
         (
             "success",
             vec![("Required", "skipped"), ("rust-root", "success")],

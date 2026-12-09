@@ -303,22 +303,9 @@ rules:
       exclude:
         - "crates/velnor-model/tests/it/runner_label_refusal.rs"
         - "crates/velnor-model/src/release_runners.rs"
-        - "crates/velnor-local/src/jit.rs"
-        - ".github/workflows/ci.yml"
-        - ".github/workflows/release.yml"
-        - ".github/workflows/tag-ruleset-drift.yml"
-        - ".velnor/workflows.toml"
-        - "generator/samples/velnor-new/view/.github/workflows/ci.yml"
-        - "generator/samples/velnor-new/view/.github/workflows/release.yml"
-        - "generator/samples/velnor-new/view/.github/workflows/tag-ruleset-drift.yml"
-        - "generator/samples/velnor-new/view/.velnor/workflows.toml"
-        - "generator/samples/qualification/view/.velnor/workflows.toml"
-        - "generator/samples/nested-generator-root/view/.github/workflows/ci.yml"
-        - "generator/samples/nested-generator-root/view/.github/workflows/rust-cache-trim.yml"
-        - "generator/samples/*/expected/**"
     pattern: 'ubuntu-(?:18|20|22|24)\.04|ubuntu-latest'
     level: error
-    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. The excluded files hold the legacy labels by design: release_runners.rs for a helper pin below 0.1.125, crates/velnor-local/src/jit.rs (the legacy labels velnor-local keeps registering), this repository's own generated workflows and workflows.toml until the pin moves, and the goldens of samples locked below 0.1.125 (#3433 removes these exclusions, the gate and the legacy local labels)"
+    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. The excluded files name the retired labels only to refuse them: release_runners.rs lists the labels that still count as GitHub-hosted, and runner_label_refusal.rs tests the refusal"
 
   - id: ci-gen-release-profile
     kind: file_content_forbidden

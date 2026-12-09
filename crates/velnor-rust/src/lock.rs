@@ -349,25 +349,3 @@ fn digest(found: &BTreeMap<String, String>, platform: Platform) -> Result<Sha256
         ))
     })
 }
-
-// helper-gate: first in tools-v0.1.125 via 7ee22a983b
-pub const UBUNTU_2604_HELPER: (u64, u64, u64) = (0, 1, 125);
-
-#[must_use]
-pub fn release_runners_for(release: &HelperRelease) -> velnor_model::ReleaseRunners {
-    if release.version().at_least(UBUNTU_2604_HELPER) {
-        velnor_model::ReleaseRunners::Ubuntu2604
-    } else {
-        velnor_model::ReleaseRunners::BelowHelperGate
-    }
-}
-
-#[must_use]
-pub fn release_runners_of(view: &velnor_model::RepoView) -> velnor_model::ReleaseRunners {
-    view.files
-        .get(&LOCK_PATH)
-        .and_then(|bytes| parse_lock(bytes).ok())
-        .map_or(velnor_model::ReleaseRunners::Ubuntu2604, |release| {
-            release_runners_for(&release)
-        })
-}

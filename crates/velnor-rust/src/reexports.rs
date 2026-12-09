@@ -34,7 +34,6 @@ pub use crate::lock::{
     LOCK_PATH, LockError, binary_sums_url, commit_url, lists_binary_sums, pin_lock,
     release_version, sums_url,
 };
-pub use crate::lock::{UBUNTU_2604_HELPER, release_runners_for, release_runners_of};
 pub use crate::lock_affected::lock_affected;
 pub use crate::lock_check::{
     RunningGenerator, check_generator_binary, check_generator_entry, lock_version,
@@ -69,7 +68,7 @@ pub use crate::reads::{
 };
 pub use crate::repo_profile::{cargo_config_paths, check_runtime_configs, repo_profile};
 pub use crate::report::finish_present;
-pub use crate::required_job::tests_expected;
+pub use crate::required_job::{CARRY_VERDICT_HELPER, tests_expected};
 pub use crate::select::{select, unknown_paths, unread_packages};
 pub use crate::select_event::{select_event, selects_by_diff};
 pub use crate::sha256::sha256_hex;

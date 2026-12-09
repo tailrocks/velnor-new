@@ -22,10 +22,6 @@ fn plain(dir: &std::path::Path) -> EnvironmentArgs {
     }
 }
 
-fn image(suffix: &str) -> String {
-    format!("ubuntu-{suffix}")
-}
-
 #[test]
 fn extra_labels_follow_the_built_in_ones_without_duplicates() {
     let built_in = velnor_local::jit::labels(&[]);
@@ -37,28 +33,25 @@ fn extra_labels_follow_the_built_in_ones_without_duplicates() {
         extra(&["ubuntu-26.04-scale-set", "ci-fast"]),
         format!("{built_in},ubuntu-26.04-scale-set,ci-fast")
     );
-    assert_eq!(extra(&[&image("latest")]), built_in);
-    assert_eq!(extra(&["a", "a", &image("24.04")]), format!("{built_in},a"));
+    assert_eq!(extra(&["ubuntu-26.04"]), built_in);
+    assert_eq!(
+        extra(&["a", "a", "ubuntu-26.04-arm"]),
+        format!("{built_in},a")
+    );
 }
 
 #[test]
-fn the_built_in_labels_keep_the_legacy_images_beside_the_26_04_pair() {
-    let expected = [
-        image("latest"),
-        image("22.04"),
-        image("24.04"),
-        image("26.04"),
-        image("22.04-arm"),
-        image("24.04-arm"),
-        image("26.04-arm"),
-    ]
-    .join(",");
-    assert_eq!(velnor_local::jit::labels(&[]), expected);
+fn the_built_in_labels_are_the_26_04_pair() {
+    assert_eq!(
+        velnor_local::jit::labels(&[]),
+        "ubuntu-26.04,ubuntu-26.04-arm"
+    );
 }
 
 #[test]
-fn a_legacy_label_is_accepted_at_the_command_line_so_below_the_gate_runs_find_a_runner() {
-    for label in [image("latest"), image("24.04"), image("22.04-arm")] {
+fn a_retired_label_is_refused_at_the_command_line() {
+    let retired = ["ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04-arm"];
+    for label in retired {
         for argv in [
             vec![
                 "velnor-local",
@@ -68,26 +61,18 @@ fn a_legacy_label_is_accepted_at_the_command_line_so_below_the_gate_runs_find_a_
                 "--repo",
                 "r",
                 "--label",
-                &label,
+                label,
             ],
-            vec!["velnor-local", "supervise", "--dir", "s", "--label", &label],
+            vec!["velnor-local", "supervise", "--dir", "s", "--label", label],
         ] {
-            let parsed = Cli::try_parse_from(&argv);
-            assert!(parsed.is_ok(), "{argv:?}: {parsed:?}");
+            let error = Cli::try_parse_from(&argv)
+                .err()
+                .map_or_default(|error| error.to_string());
+            assert!(error.contains("is refused"), "{argv:?}: {error}");
         }
     }
-    let list = format!("ci-fast,{}", image("24.04-arm"));
-    let up = [
-        "velnor-local",
-        "up",
-        "--dir",
-        "s",
-        "--repo",
-        "r",
-        "--label",
-        &list,
-    ];
-    assert!(Cli::try_parse_from(up).is_ok());
+    let list = ["velnor-local", "up", "--dir", "s", "--repo", "r", "--label"];
+    assert!(Cli::try_parse_from(list.into_iter().chain(["ci-fast,ubuntu-24.04-arm"])).is_err());
 }
 
 #[test]

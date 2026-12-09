@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use velnor_model::{ReleaseRunners, looks_github_hosted};
+use velnor_model::{RUNNER_X64, looks_github_hosted};
 
 use crate::attestation::provenance_job_is_confined;
 use crate::call::call;
@@ -35,14 +35,9 @@ pub(crate) struct Context<'a> {
     pub(crate) concurrency: Option<&'a Concurrency>,
     pub(crate) runner: &'a str,
     pub(crate) hosted: bool,
-    pub(crate) runners: ReleaseRunners,
 }
 
-pub(crate) fn workflow(
-    raw: RawWorkflow,
-    earlier: &[Workflow],
-    runners: ReleaseRunners,
-) -> Result<Workflow, WorkflowsError> {
+pub(crate) fn workflow(raw: RawWorkflow, earlier: &[Workflow]) -> Result<Workflow, WorkflowsError> {
     let file = raw.file.clone();
     let valid_file = !file.is_empty()
         && file
@@ -62,13 +57,9 @@ pub(crate) fn workflow(
     if raw.name.trim().is_empty() {
         return refuse(format!("the workflow {file} needs a name"));
     }
-    let default = runners.hosted();
-    let runner = runner_label_of(&file, raw.runner.as_deref().unwrap_or(default), runners)?;
-    let fork_runner = runner_label_of(
-        &file,
-        raw.fork_runner.as_deref().unwrap_or(default),
-        runners,
-    )?;
+    let default = RUNNER_X64;
+    let runner = runner_label_of(&file, raw.runner.as_deref().unwrap_or(default))?;
+    let fork_runner = runner_label_of(&file, raw.fork_runner.as_deref().unwrap_or(default))?;
     if !looks_github_hosted(&fork_runner) {
         return refuse(format!(
             "the fork_runner {fork_runner} of {file} must be a GitHub-hosted runner, because it runs code of pull requests from forks"
@@ -79,7 +70,7 @@ pub(crate) fn workflow(
         &runner,
         raw.hosted.or(raw.runner.is_none().then_some(true)),
     )?;
-    let trusted = crate::trusted::pool(&file, &runner, &fork_runner, hosted, &raw, runners)?;
+    let trusted = crate::trusted::pool(&file, &runner, &fork_runner, hosted, &raw)?;
     let triggers = triggers(&file, raw.on, raw.input, raw.output)?;
     crate::trusted::not_reusable(&file, trusted.as_ref(), &triggers)?;
     let input_names: Vec<&str> = triggers
@@ -102,7 +93,6 @@ pub(crate) fn workflow(
         concurrency: workflow_concurrency.as_ref(),
         runner: &runner,
         hosted,
-        runners,
     };
     let mut raw_jobs = cases(
         &file,
@@ -110,7 +100,6 @@ pub(crate) fn workflow(
         raw.scale_set_runner.as_deref(),
         raw.case,
         &triggers,
-        runners,
     )?;
     raw_jobs.extend(raw.job);
     let jobs = read_jobs(raw_jobs, &ctx, trusted.is_some())?;
@@ -154,11 +143,7 @@ fn read_jobs(
     Ok(jobs)
 }
 
-pub(crate) fn runner_label_of(
-    file: &str,
-    label: &str,
-    runners: ReleaseRunners,
-) -> Result<String, WorkflowsError> {
+pub(crate) fn runner_label_of(file: &str, label: &str) -> Result<String, WorkflowsError> {
     let valid = !label.is_empty()
         && label
             .bytes()
@@ -168,18 +153,11 @@ pub(crate) fn runner_label_of(
             "the runner {label:?} in {file} must be a label of letters, digits, dashes, underscores and dots"
         ));
     }
-    not_refused(file, label, runners)?;
+    not_refused(file, label)?;
     Ok(label.to_owned())
 }
 
-pub(crate) fn not_refused(
-    file: &str,
-    label: &str,
-    runners: ReleaseRunners,
-) -> Result<(), WorkflowsError> {
-    if runners == ReleaseRunners::BelowHelperGate {
-        return Ok(());
-    }
+pub(crate) fn not_refused(file: &str, label: &str) -> Result<(), WorkflowsError> {
     match velnor_model::refused_runner_label(label) {
         Some(refusal) => refuse(format!("{refusal} (in {file})")),
         None => Ok(()),

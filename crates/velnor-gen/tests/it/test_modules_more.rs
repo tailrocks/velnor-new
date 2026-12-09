@@ -1,4 +1,3 @@
-mod legacy_label;
 mod plan_job;
 mod plan_job_wait;
 mod policy_deny_key;

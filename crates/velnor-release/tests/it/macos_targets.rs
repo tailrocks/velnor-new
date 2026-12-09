@@ -3,7 +3,7 @@
 
 use velnor_release::{
     BinaryPlan, BuildPath, MACOS_RUNNER, MacosDeploymentTargetError, MacosVersion, ReleaseError,
-    ReleasePlan, ReleaseRunners, ReleaseTarget, validate_macos_deployment_target,
+    ReleasePlan, ReleaseTarget, validate_macos_deployment_target,
 };
 
 use crate::fixture::{TestResult, files, refusal};
@@ -237,17 +237,11 @@ fn the_runner_and_the_build_path_follow_macos_runner() -> TestResult {
         let binary = plan_of(&format!("{all}{extra}"))?;
         for target in [ReleaseTarget::MacosArm64, ReleaseTarget::MacosX64] {
             assert_eq!(binary.on_macos_runner(target), native, "{target:?}");
-            for (runners, version) in [
-                (ReleaseRunners::Ubuntu2604, "26.04"),
-                (ReleaseRunners::BelowHelperGate, "24.04"),
-            ] {
-                let linux = format!("ubuntu-{version}");
-                assert_eq!(
-                    binary.runner(target, runners),
-                    if native { MACOS_RUNNER } else { linux.as_str() },
-                    "{target:?} {runners:?}"
-                );
-            }
+            assert_eq!(
+                binary.runner(target),
+                if native { MACOS_RUNNER } else { "ubuntu-26.04" },
+                "{target:?}"
+            );
             assert_eq!(
                 binary.build_path(target),
                 if native {
@@ -258,18 +252,8 @@ fn the_runner_and_the_build_path_follow_macos_runner() -> TestResult {
             );
         }
         assert!(!binary.on_macos_runner(ReleaseTarget::LinuxX64));
-        assert_eq!(
-            binary.runner(ReleaseTarget::LinuxX64, ReleaseRunners::Ubuntu2604),
-            "ubuntu-26.04"
-        );
-        assert_eq!(
-            binary.runner(ReleaseTarget::LinuxArm64, ReleaseRunners::Ubuntu2604),
-            "ubuntu-26.04-arm"
-        );
-        assert_eq!(
-            binary.runner(ReleaseTarget::LinuxArm64, ReleaseRunners::BelowHelperGate),
-            "ubuntu-26.04-arm".replacen("26.04", "24.04", 1)
-        );
+        assert_eq!(binary.runner(ReleaseTarget::LinuxX64), "ubuntu-26.04");
+        assert_eq!(binary.runner(ReleaseTarget::LinuxArm64), "ubuntu-26.04-arm");
         assert_eq!(
             binary.build_path(ReleaseTarget::LinuxX64),
             BuildPath::Zigbuild

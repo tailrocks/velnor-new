@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::target::MACOS_RUNNER;
-use crate::{BuildPath, ReleaseRunners, ReleaseTarget};
+use crate::{BuildPath, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
 use crate::bundle::ExtraBin;
@@ -54,7 +54,6 @@ pub struct ReleaseFiles {
     pub push_workflows: Option<BTreeSet<String>>,
     pub mise_lock: String,
     pub mbx_opt_out: bool,
-    pub runners: ReleaseRunners,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +111,6 @@ pub struct ReleasePlan {
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
     pub zigbuild_tools: Option<ZigbuildTools>,
-    pub runners: ReleaseRunners,
     app_slug: String,
 }
 
@@ -207,11 +205,11 @@ impl BinaryPlan {
     }
 
     #[must_use]
-    pub fn runner(&self, target: ReleaseTarget, runners: ReleaseRunners) -> &'static str {
+    pub fn runner(&self, target: ReleaseTarget) -> &'static str {
         if self.on_macos_runner(target) {
             MACOS_RUNNER
         } else {
-            target.runner(runners)
+            target.runner()
         }
     }
 
@@ -237,7 +235,7 @@ impl ReleasePlan {
         let mut runners = Vec::new();
         for binary in &self.binaries {
             for target in &binary.platforms {
-                let runner = binary.runner(*target, self.runners);
+                let runner = binary.runner(*target);
                 if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
                     runners.push(runner);
                 }
@@ -321,7 +319,7 @@ impl ReleasePlan {
         if let Some(metadata) = &files.rust_metadata {
             check_shipped(&config.binaries, &configs, metadata)?;
         }
-        let checks = plan_checks(config.checks, &binaries, files.runners)?;
+        let checks = plan_checks(config.checks, &binaries)?;
         let roots = plan_roots(configs, files.rust_metadata.as_ref());
         check_trigger(family.as_ref(), &roots)?;
         Ok(ReleasePlan {
@@ -336,7 +334,6 @@ impl ReleasePlan {
             release_plz_sha256: release_plz.sha256,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
             zigbuild_tools,
-            runners: files.runners,
             app_slug: config.app_slug,
         })
     }

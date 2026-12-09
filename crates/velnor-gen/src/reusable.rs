@@ -26,8 +26,7 @@ pub(crate) fn reusable_workflows(
     };
     let text = std::str::from_utf8(bytes)
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
-    let mut plan = WorkflowsPlan::read_for(text, crate::release::release_runners(helper))
-        .map_err(GenerateError::Workflows)?;
+    let mut plan = WorkflowsPlan::read(text).map_err(GenerateError::Workflows)?;
     if private_handoff
         && plan
             .self_hosted_labels()

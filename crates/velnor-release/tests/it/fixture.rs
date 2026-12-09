@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use velnor_model::{PackageName, RepoPath, RustMetadata, RustPackage};
-use velnor_release::{ReleaseError, ReleaseFiles, ReleasePlan, ReleaseRunners};
+use velnor_release::{ReleaseError, ReleaseFiles, ReleasePlan};
 
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -35,7 +35,6 @@ pub(crate) fn locked(key: &str, version: &str) -> String {
 
 pub(crate) fn files() -> ReleaseFiles {
     ReleaseFiles {
-        runners: ReleaseRunners::default(),
         release_toml: None,
         release_plz_toml: [(".".to_owned(), PLZ.to_owned())].into(),
         mise_tomls: vec![MISE_TOML.to_owned()],

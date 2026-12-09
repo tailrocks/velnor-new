@@ -169,7 +169,6 @@ pub enum PrRun {
     Always,
     Ready,
     Quick,
-    Related,
     Ignored,
     RequestedOrIgnored,
     Requested,

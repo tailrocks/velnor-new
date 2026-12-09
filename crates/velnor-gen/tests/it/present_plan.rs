@@ -197,7 +197,7 @@ fn ansible_play() -> Result<RepoView, Box<dyn std::error::Error>> {
 fn label_mode_runs_ansible_on_an_unlabeled_ready_pull_request() -> TestResult {
     let mut view = ansible_play()?;
     put_config(&mut view, "pr_ci = \"label\"\n")?;
-    crate::pipeline::pin_helper(&mut view, "0.1.111")?;
+    crate::pipeline::pin_helper(&mut view, "0.1.125")?;
     let files = expected_with_notes(&view)?.0;
     assert!(!files.contains_key(&velnor_model::CACHE_TRIM_WORKFLOW_PATH));
     let workflow = files

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::HelperRelease;
-use velnor_release::{BinaryPlan, ReleasePlan, ReleaseRunners};
+use velnor_release::{BinaryPlan, ReleasePlan};
 
 use super::{
     DIST, PUBLISH_TIMEOUT_MINUTES, SUMS_FILE, artifact, behind_the_gate, builds, command, download,
@@ -17,7 +17,7 @@ use crate::release_steps::{permissions, variables};
 use crate::rules::{RenderedJob, RenderedStep};
 use crate::steps::install_helper;
 
-pub(super) fn sums(binary: &BinaryPlan, runners: ReleaseRunners) -> RenderedJob {
+pub(super) fn sums(binary: &BinaryPlan) -> RenderedJob {
     let mut steps: Vec<RenderedStep> = binary
         .platforms
         .iter()
@@ -63,7 +63,7 @@ pub(super) fn sums(binary: &BinaryPlan, runners: ReleaseRunners) -> RenderedJob 
         } else {
             Vec::new()
         },
-        runs_on: runners.hosted().to_owned(),
+        runs_on: velnor_model::RUNNER_X64.to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..behind_the_gate(format!("sums-{}", binary.package), binary, builds(binary))
@@ -101,7 +101,7 @@ pub(super) fn publish(
     bind_version(&mut steps);
     RenderedJob {
         permissions: permissions(&[("contents", "write")]),
-        runs_on: plan.runners.hosted().to_owned(),
+        runs_on: velnor_model::RUNNER_X64.to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..behind_the_gate(

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-const RUNNER_LABELS: &str = "ubuntu-latest,ubuntu-22.04,ubuntu-24.04,ubuntu-26.04,ubuntu-22.04-arm,ubuntu-24.04-arm,ubuntu-26.04-arm";
+const RUNNER_LABELS: &str = "ubuntu-26.04,ubuntu-26.04-arm";
 
 pub const FILES: &[&str] = &[".runner", ".credentials", ".credentials_rsaparams"];
 

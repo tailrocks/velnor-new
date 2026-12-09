@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::legacy_label::legacy;
 use velnor_gen::GenerateError;
 use velnor_model::RepoView;
 
@@ -36,7 +35,7 @@ fn refused(config: &str) -> Result<String, Box<dyn std::error::Error>> {
 #[test]
 fn a_default_branch_event_runs_every_job_on_the_trusted_runner_and_no_other_event_does()
 -> TestResult {
-    let fork_default = legacy("ubuntu-26.04");
+    let fork_default = "ubuntu-26.04";
     for shape in ["", "shape = 'one-job'\n", "shape = 'groups'\n"] {
         let jobs = jobs(&format!(
             "runner = '{SCALE_SET}'\ntrusted_runner = '{POOL}'\n{shape}"
@@ -48,7 +47,7 @@ fn a_default_branch_event_runs_every_job_on_the_trusted_runner_and_no_other_even
                 let want = match expected {
                     TRUSTED => POOL,
                     NORMAL => SCALE_SET,
-                    FORK_RUNNER => fork_default.as_str(),
+                    FORK_RUNNER => fork_default,
                     other => return Err(other.into()),
                 };
                 assert_eq!(
@@ -69,7 +68,6 @@ fn without_the_key_every_job_renders_exactly_as_before() -> TestResult {
     let plain = format!(
         "${{{{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && '{SCALE_SET}' || 'ubuntu-26.04' }}}}"
     );
-    let plain = legacy(&plain);
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n"))?;
     assert!(!jobs.is_empty());
     for (id, job) in &jobs {

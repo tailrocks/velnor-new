@@ -83,7 +83,6 @@ pub use tap::{BrewPath, TapRepo};
 pub use target::{BuildPath, DEFAULT_MACOS_DEPLOYMENT_TARGET, MACOS_RUNNER, ReleaseTarget};
 pub use timeout::TAG_JOB_BASE_MINUTES;
 pub use velnor_config::{BinaryFormat, Checksum, Libc, SHARED_BOT_SLUGS};
-pub use velnor_model::ReleaseRunners;
 pub use versions::{ExpectedRelease, Versions, check_release_versions, expected_releases};
 pub use zigbuild_tools::{
     ToolKeyRefusal, ZIGBUILD_TOOLS, ZigbuildTool, ZigbuildTools, ZigbuildToolsError, accepted_keys,

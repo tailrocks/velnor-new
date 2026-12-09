@@ -259,7 +259,6 @@ pub(crate) fn pr_parts(pr: PrRun) -> Vec<String> {
         PrRun::Always => Vec::new(),
         PrRun::Ready => vec![NOT_DRAFT.to_owned()],
         PrRun::Quick => vec![NOT_DRAFT.to_owned(), RELATED_EVENT.to_owned()],
-        PrRun::Related => vec![RELATED_EVENT.to_owned()],
         PrRun::RequestedOrIgnored => vec![
             NOT_DRAFT.to_owned(),
             format!(

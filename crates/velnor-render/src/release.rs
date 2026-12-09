@@ -7,8 +7,7 @@ use velnor_model::{
     HelperRelease, PrivateSources, RELEASE_PLZ_FILE, RELEASE_WORKFLOW_PATH, RepoPath,
 };
 use velnor_release::{
-    BuildTools, DEFAULT_RELEASE_APP_SLUG, ReleasePlan, ReleaseRunners, TAG_JOB_BASE_MINUTES,
-    publish_budget_minutes,
+    BuildTools, DEFAULT_RELEASE_APP_SLUG, ReleasePlan, TAG_JOB_BASE_MINUTES, publish_budget_minutes,
 };
 
 use crate::release_binaries::binary_jobs;
@@ -161,17 +160,17 @@ pub fn render_release_with_mise(
     Ok(BTreeMap::from([(RELEASE_WORKFLOW_PATH, file)]))
 }
 
-pub(crate) fn after_the_gate(id: &str, runners: ReleaseRunners) -> RenderedJob {
-    after_the_gate_with(id, FROM_A_PUSH, runners)
+pub(crate) fn after_the_gate(id: &str) -> RenderedJob {
+    after_the_gate_with(id, FROM_A_PUSH)
 }
 
-pub(crate) fn after_the_gate_with(id: &str, passed: &str, runners: ReleaseRunners) -> RenderedJob {
+pub(crate) fn after_the_gate_with(id: &str, passed: &str) -> RenderedJob {
     RenderedJob {
         id: id.to_owned(),
         needs: vec!["gate".to_owned()],
         condition: Some(expression(&format!("{GATE_IS_READY} && {passed}"))),
         environment: Some(ENVIRONMENT.to_owned()),
-        runs_on: runners.hosted().to_owned(),
+        runs_on: velnor_model::RUNNER_X64.to_owned(),
         timeout_minutes: RELEASE_TIMEOUT_MINUTES,
         ..RenderedJob::default()
     }
@@ -206,7 +205,7 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
             queue: None,
         }),
         steps,
-        ..after_the_gate("release-pr", plan.runners)
+        ..after_the_gate("release-pr")
     }
 }
 
@@ -276,7 +275,7 @@ fn tag(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         )
         .unwrap_or(u16::MAX),
         steps,
-        ..after_the_gate("tag", plan.runners)
+        ..after_the_gate("tag")
     }
 }
 

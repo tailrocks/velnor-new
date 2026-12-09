@@ -11,7 +11,6 @@ use velnor_rust::{DetectError, LOCK_PATH, Reason, pin_lock};
 
 use crate::base_save::pinned;
 use crate::facts::TestResult;
-use crate::legacy_label::legacy;
 use crate::lock::{COMMIT_FILE, SUMS};
 use crate::pipeline::view;
 
@@ -72,11 +71,6 @@ fn cleanup_workflow_defaults_to_the_runner() -> TestResult {
     );
     let hosted = trim(GATE, "")?;
     assert!(hosted.contains("    runs-on: ubuntu-26.04\n"), "{hosted}");
-    let below = trim(BELOW, "")?;
-    assert!(
-        below.contains(&legacy("    runs-on: ubuntu-26.04\n")),
-        "{below}"
-    );
     Ok(())
 }
 

@@ -41,7 +41,6 @@ pub use job_authority::{
 pub use key_gates::{ConfigFile, KeyGate, check_config_keys, key_gates, required_helper};
 pub use release::MACHO_HELPER;
 pub use tag::check_tag;
-pub use velnor_rust::UBUNTU_2604_HELPER;
 pub use velnor_workflows::HELPER_COMMANDS;
 
 pub const COMPATIBLE_HELPER_SERIES: (u64, u64) = (0, 1);

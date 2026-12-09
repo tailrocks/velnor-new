@@ -5,7 +5,6 @@
 //! The spelling of a label decides nothing, so a self-hosted runner registered under a
 //! GitHub-hosted name is still fenced.
 
-use crate::legacy_label::legacy;
 use crate::declared_fixture::{JOB, job, refusal, rendered, workflow as declared};
 use crate::facts::TestResult;
 use crate::pipeline::{view, workflow};
@@ -89,7 +88,7 @@ fn an_undeclared_github_label_is_a_generate_error() -> TestResult {
 
 #[test]
 fn the_default_runner_is_hosted_unless_declared_otherwise() -> TestResult {
-    assert!(runs_on("")?.iter().all(|label| *label == legacy("ubuntu-26.04")));
+    assert!(runs_on("")?.iter().all(|label| *label == "ubuntu-26.04"));
     let jobs = runs_on("hosted = false\n")?;
     assert!(jobs.iter().all(|label| is_fenced(label)), "{jobs:?}");
     Ok(())

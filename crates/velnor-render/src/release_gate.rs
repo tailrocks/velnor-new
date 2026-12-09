@@ -40,7 +40,7 @@ fn on_the_default_branch_only(source: &Source) -> RenderedJob {
         condition: Some(expression(source.passed)),
         permissions: permissions(&[("contents", "read")]),
         outputs: vec![("ready".to_owned(), "true".to_owned())],
-        runs_on: source.runners.hosted().to_owned(),
+        runs_on: velnor_model::RUNNER_X64.to_owned(),
         timeout_minutes: GATE_TIMEOUT_MINUTES,
         steps: vec![on_the_default_branch(source)],
         ..RenderedJob::default()
@@ -97,7 +97,7 @@ pub(crate) fn gate(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) 
             "ready".to_owned(),
             "${{ steps.gate.outputs.ready }}".to_owned(),
         )],
-        runs_on: source.runners.hosted().to_owned(),
+        runs_on: velnor_model::RUNNER_X64.to_owned(),
         timeout_minutes: GATE_TIMEOUT_MINUTES,
         steps,
         ..RenderedJob::default()

@@ -15,6 +15,7 @@ use crate::save_after_compile::{RECORD, saves, with_outcomes};
 
 const FIXED: &str = "0.1.111";
 const BEFORE: &str = "0.1.110";
+const LABELED: &str = "0.1.125";
 const LANE_ID: &str = "rust-lane-local-mode-root";
 const LANE: &str = "[[test_lane]]\nroot = '.'\nfeatures = ['local-mode']\npackages = ['package-0']\nfilter = 'test(~local::) or binary(local_host_public)'\nlint = true\ndoc = true\njob = 'parallel'\n";
 const LABEL: &str = "pr_ci = \"label\"\n";
@@ -134,9 +135,9 @@ fn a_pin_before_0_1_111_keeps_the_job_result_gate_on_the_lane_saves() -> TestRes
 #[test]
 fn under_label_mode_the_lane_job_runs_unlabeled_with_its_test_and_guard_gated() -> TestResult {
     let config = format!("{LABEL}{LANE}");
-    let job = job_condition(FIXED, &config)?;
+    let job = job_condition(LABELED, &config)?;
     assert!(!job.contains(FULL_RUN), "{job}");
-    let block = lane_block(FIXED, &config)?;
+    let block = lane_block(LABELED, &config)?;
     for name in [
         "Test (features: local-mode)",
         "Test lane guard (features: local-mode)",
@@ -157,18 +158,11 @@ fn under_label_mode_the_lane_job_runs_unlabeled_with_its_test_and_guard_gated() 
 #[test]
 fn a_test_only_lane_keeps_the_label_gate_on_the_whole_job() -> TestResult {
     let test_only = LANE.replace("lint = true\ndoc = true\n", "");
-    let job = job_condition(FIXED, &format!("{LABEL}{test_only}"))?;
+    let job = job_condition(LABELED, &format!("{LABEL}{test_only}"))?;
     assert!(job.contains(FULL_RUN), "{job}");
     let doc_only = LANE.replace("lint = true\n", "");
-    let job = job_condition(FIXED, &format!("{LABEL}{doc_only}"))?;
+    let job = job_condition(LABELED, &format!("{LABEL}{doc_only}"))?;
     assert!(!job.contains(FULL_RUN), "{job}");
-    Ok(())
-}
-
-#[test]
-fn a_pin_before_0_1_111_keeps_the_label_gate_on_the_whole_lane_job() -> TestResult {
-    let job = job_condition(BEFORE, &format!("{LABEL}{LANE}"))?;
-    assert!(job.contains(FULL_RUN), "{job}");
     Ok(())
 }
 

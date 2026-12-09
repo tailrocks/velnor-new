@@ -15,7 +15,7 @@ use crate::required_size::needs_max_bytes;
 
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
 // helper-gate: first in tools-v0.1.125 via 7a932db6aa
-const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
+pub const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
     job.steps
@@ -163,27 +163,18 @@ pub(crate) fn verdict_job(
     draft_guard: Vec<Step>,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
-    let carries = on_label
-        && facts
-            .helper
-            .as_ref()
-            .is_some_and(|release| release.version().at_least(CARRY_VERDICT_HELPER));
-    let strict = if on_label {
-        PrRun::Requested
+    let (strict, installing) = if on_label {
+        (PrRun::Requested, PrRun::RequestedOrIgnored)
     } else {
-        PrRun::Always
+        (PrRun::Always, PrRun::Always)
     };
     let install = facts.helper.as_ref().map(|release| Step {
-        pr: if carries {
-            PrRun::RequestedOrIgnored
-        } else {
-            strict
-        },
+        pr: installing,
         ..step(StepKind::InstallHelper(release.clone()))
     });
     let plan = if single { RUST_JOB } else { PLAN_JOB };
     let mut scopes = BTreeMap::from([(PermissionScope::Contents, Access::Read)]);
-    if carries {
+    if on_label {
         scopes.insert(PermissionScope::Actions, Access::Read);
     }
     let permissions = Permissions(scopes);
@@ -200,7 +191,7 @@ pub(crate) fn verdict_job(
             pr: PrRun::Unrequested,
             ..step(StepKind::FailWhenANeedFailed)
         }))
-        .chain(carries.then(|| Step {
+        .chain(on_label.then(|| Step {
             pr: PrRun::Ignored,
             ..step(StepKind::CarryRequiredVerdict(
                 facts.config.required_check.clone(),
@@ -209,11 +200,7 @@ pub(crate) fn verdict_job(
         .collect();
     Job {
         name: Some(facts.config.required_check.clone()),
-        pr: if on_label && !carries {
-            PrRun::Related
-        } else {
-            PrRun::Always
-        },
+        pr: PrRun::Always,
         permissions,
         needs: jobs.iter().map(|job| job.id.clone()).collect(),
         when: When::Always,

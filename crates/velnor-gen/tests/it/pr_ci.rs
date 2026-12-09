@@ -13,6 +13,7 @@ use crate::pr_ci_sim::{Event, fork_pull, labeled, other, outcome, pull, state, s
 mod contract;
 
 pub(crate) const LABEL_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\n";
+pub(crate) const LABEL_PIN: &str = "0.1.125";
 pub(crate) const GATE: &str = "velnor-ci gate";
 pub(crate) const LENIENT: &str = "Fail when a Rust job failed or was cancelled";
 pub(crate) const DRAFT_REASON: &str = "Say why: CI is not requested on a draft pull request";
@@ -34,7 +35,7 @@ pub(crate) fn render(version: &str, config: &str) -> Result<String, Box<dyn std:
 
 pub(crate) fn label_workflow() -> Result<Json, Box<dyn std::error::Error>> {
     Ok(crate::yaml_tree::document(&render(
-        "0.1.88",
+        LABEL_PIN,
         LABEL_CONFIG,
     )?)?)
 }
@@ -108,7 +109,7 @@ impl Runs {
             Self::Quick => Vec::new(),
             Self::Everything => vec![
                 "Resolve released helper tools",
-                "Install velnor-ci 0.1.88",
+                "Install velnor-ci 0.1.125",
                 "Install the released helper launcher",
                 GATE,
             ],

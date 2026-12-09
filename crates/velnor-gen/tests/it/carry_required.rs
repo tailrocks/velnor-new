@@ -9,9 +9,9 @@ use velnor_model::CARRY_VERDICT_STEP;
 use velnor_test_support::gh_expr::{Value, evaluate};
 
 use crate::facts::TestResult;
-use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, RESET, render};
+use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, render};
 use crate::pr_ci_sim::{
-    Event, context, edited, fork_pull, labeled, other, outcome, pull, state, strings,
+    Event, context, edited, fork_pull, labeled, other, outcome, pull, strings,
 };
 
 const BELOW: &str = "0.1.124";
@@ -119,30 +119,6 @@ fn related_events() -> Vec<Event> {
 }
 
 #[test]
-fn below_the_helper_gate_the_required_job_is_unchanged() -> TestResult {
-    let tree = workflow(BELOW, LABEL_CONFIG)?;
-    let name = tree
-        .pointer("/jobs/required/name")
-        .and_then(Json::as_str)
-        .ok_or("no name")?;
-    assert!(name.contains("Required (ignored event)"), "{name}");
-    let condition = tree
-        .pointer("/jobs/required/if")
-        .and_then(Json::as_str)
-        .ok_or("no if")?;
-    assert!(condition.contains("github.event.changes.base"), "{condition}");
-    assert!(
-        !render(BELOW, LABEL_CONFIG)?.contains(CARRY_VERDICT_STEP),
-        "no carry step"
-    );
-    assert_eq!(
-        tree.pointer("/jobs/required/permissions"),
-        Some(&json!({"contents": "read"}))
-    );
-    Ok(())
-}
-
-#[test]
 fn at_the_helper_gate_an_ignored_event_publishes_a_required_check_that_only_carries() -> TestResult {
     let tree = workflow(AT, LABEL_CONFIG)?;
     let template = tree
@@ -167,33 +143,6 @@ fn at_the_helper_gate_an_ignored_event_publishes_a_required_check_that_only_carr
     for event in related_events() {
         let (_, verdict) = outcome(&tree, &event, &[])?;
         assert!(!verdict.steps.iter().any(|step| step == CARRY_VERDICT_STEP));
-    }
-    Ok(())
-}
-
-#[test]
-fn at_the_helper_gate_the_matrix_of_events_runs_what_it_ran_below_it() -> TestResult {
-    let below = workflow(BELOW, LABEL_CONFIG)?;
-    let at = workflow(AT, LABEL_CONFIG)?;
-    for event in related_events() {
-        let (before, before_verdict) = outcome(&below, &event, &[])?;
-        let (after, after_verdict) = outcome(&at, &event, &[])?;
-        let renamed: Vec<String> = before_verdict
-            .steps
-            .iter()
-            .map(|step| step.replace(BELOW, AT))
-            .collect();
-        assert_eq!(after, before, "{}", event.name);
-        assert_eq!(after_verdict.steps, renamed, "{}", event.name);
-        assert_eq!(after_verdict.passed, before_verdict.passed, "{}", event.name);
-        assert_eq!(state(&after, RESET), state(&before, RESET));
-    }
-    for event in ignored_events() {
-        let (before, before_verdict) = outcome(&below, &event, &[])?;
-        assert_eq!(state(&before, "required"), "skipped");
-        assert_eq!(before_verdict.steps, Vec::<String>::new());
-        let (_, after_verdict) = outcome(&at, &event, &[])?;
-        assert_eq!(after_verdict.steps, carry_only());
     }
     Ok(())
 }
@@ -271,40 +220,19 @@ fn a_draft_pull_request_never_carries_a_verdict() -> TestResult {
 }
 
 #[test]
-fn the_required_job_reads_actions_only_at_the_gate_in_label_mode() -> TestResult {
-    let expected = [
-        (
-            LABEL_CONFIG,
-            json!({"actions": "read", "contents": "read"}),
-            json!({"contents": "read"}),
-        ),
-        (
-            ALWAYS_CONFIG,
-            json!({"contents": "read"}),
-            json!({"contents": "read"}),
-        ),
-    ];
-    for (config, at_gate, below_gate) in expected {
-        for (version, permissions) in [(AT, at_gate), (BELOW, below_gate)] {
-            let text = render(version, config)?;
-            assert!(!text.contains("checks:"), "{version}");
-            let tree = crate::yaml_tree::document(&text)?;
-            assert_eq!(
-                tree.pointer("/jobs/required/permissions"),
-                Some(&permissions),
-                "{version}"
-            );
-        }
-        let at = workflow(AT, config)?;
-        let below = workflow(BELOW, config)?;
-        let jobs = at["jobs"].as_object().ok_or("no jobs")?;
-        for (id, job) in jobs.iter().filter(|(id, _)| id.as_str() != "required") {
-            assert_eq!(
-                job.get("permissions"),
-                below["jobs"][id].get("permissions"),
-                "{id}"
-            );
-        }
+fn the_required_job_reads_actions_only_in_label_mode() -> TestResult {
+    for (config, permissions) in [
+        (LABEL_CONFIG, json!({"actions": "read", "contents": "read"})),
+        (ALWAYS_CONFIG, json!({"contents": "read"})),
+    ] {
+        let text = render(AT, config)?;
+        assert!(!text.contains("checks:"), "{config}");
+        let tree = crate::yaml_tree::document(&text)?;
+        assert_eq!(
+            tree.pointer("/jobs/required/permissions"),
+            Some(&permissions),
+            "{config}"
+        );
     }
     Ok(())
 }

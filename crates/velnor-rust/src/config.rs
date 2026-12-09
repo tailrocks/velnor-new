@@ -5,8 +5,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 use velnor_model::{
-    CiDebugInfo, GitRepository, InputRule, PackageName, PathGlob, ReleaseRunners, RepoPath,
-    RunnerLabel, RustCiConfig, SpeedBudget, TargetName,
+    CiDebugInfo, GitRepository, InputRule, PackageName, PathGlob, RepoPath, RunnerLabel,
+    RustCiConfig, SpeedBudget, TargetName,
 };
 
 use crate::config_events::{docs_run, on_main};
@@ -107,10 +107,10 @@ fn raw_config(bytes: &[u8]) -> Result<RawConfig, Reason> {
         .map_err(|error: toml::de::Error| Reason::Syntax(error.message().to_owned()))
 }
 
-pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfig, DetectError> {
+pub(crate) fn parse(bytes: &[u8]) -> Result<RustCiConfig, DetectError> {
     let invalid = |reason| DetectError::invalid(&CONFIG_PATH, reason);
     let raw = raw_config(bytes).map_err(invalid)?;
-    let defaults = RustCiConfig::default_for(runners);
+    let defaults = RustCiConfig::default();
     let timeout_minutes =
         timeout(raw.timeout_minutes, defaults.timeout_minutes).map_err(invalid)?;
     let (non_inputs, inputs) = rules(raw.non_inputs, raw.inputs).map_err(invalid)?;
@@ -147,7 +147,6 @@ pub(crate) fn parse(bytes: &[u8], runners: ReleaseRunners) -> Result<RustCiConfi
         crates_mirror: raw.crates_mirror,
         test_groups: &test_groups,
         test_lanes: &test_lanes,
-        runners,
     }
     .resolve()
     .map_err(invalid)?;
@@ -371,13 +370,12 @@ pub fn ci_debuginfo(
 ) -> Result<CiDebugInfo, DetectError> {
     files.get(&CONFIG_PATH).map_or_else(
         || Ok(RustCiConfig::default().ci_debuginfo),
-        |bytes| parse(bytes, ReleaseRunners::Ubuntu2604).map(|config| config.ci_debuginfo),
+        |bytes| parse(bytes).map(|config| config.ci_debuginfo),
     )
 }
 
 pub fn declared_public_sources(bytes: &[u8]) -> Result<Vec<GitRepository>, DetectError> {
-    parse(bytes, ReleaseRunners::Ubuntu2604)
-        .map(|config| config.public_sources.map_or_else(Vec::new, |s| s.git))
+    parse(bytes).map(|config| config.public_sources.map_or_else(Vec::new, |s| s.git))
 }
 
 pub fn budget(bytes: &[u8]) -> Result<Option<SpeedBudget>, DetectError> {
