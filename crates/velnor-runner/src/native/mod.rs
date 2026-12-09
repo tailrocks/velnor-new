@@ -9,7 +9,9 @@ mod depth;
 mod git;
 mod mise;
 mod mise_lock;
+mod mise_lock_urls;
 mod mise_policy;
+mod mise_registry;
 mod umask;
 
 pub(crate) use umask::Umask;
