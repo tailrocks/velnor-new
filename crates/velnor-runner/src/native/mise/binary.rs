@@ -277,14 +277,14 @@ async fn acquire(
 
 pub(super) async fn fetch_verified(
     version: &str,
-    url: &str,
-    expected_sha256: &str,
+    verified: &Verified,
     allow_http: bool,
     home: &Path,
     destination: &Path,
     cancel: Option<&JobCancel>,
     contended: &mut (dyn FnMut(&Path) + Send),
 ) -> Result<Fetched, ExecError> {
+    let (url, expected_sha256) = (verified.url.as_str(), verified.expected.as_str());
     let parent = destination.parent().ok_or_else(|| {
         ExecError::Invalid(format!("{} has no parent directory", destination.display()))
     })?;
@@ -361,8 +361,7 @@ pub(super) async fn provision(
     };
     fetch_verified(
         &inputs.version,
-        &verified.url,
-        &verified.expected,
+        verified,
         allow_http,
         &home,
         binary,

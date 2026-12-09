@@ -17,8 +17,10 @@ async fn fetch_verified_refuses_a_plain_http_url() {
 
     let result = fetch_verified(
         VERSION,
-        &server.url(PATH),
-        &digest_of(BODY),
+        &Verified {
+            url: server.url(PATH),
+            expected: digest_of(BODY),
+        },
         false,
         &scratch.0,
         &destination,
