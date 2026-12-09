@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::archive::{Archive, INDEX, MANIFEST, REAL};
-use super::harness::{Job, Rig};
+use super::harness::{HUB, Job, Rig};
 use crate::registry_fake::{Fake, Flavor, Flaws, Tamper};
 
 const CDN: &str = "https://production.cloudflare.docker.com/blob";
@@ -171,4 +171,29 @@ fn a_registry_that_misbehaves_fails_the_copy_and_writes_no_output() {
             }
         }
     }
+}
+
+#[test]
+fn a_ghcr_blob_that_reads_back_with_other_bytes_stops_the_copy_before_any_manifest_or_tag() {
+    let corrupt = || Flaws {
+        corrupt_blob: true,
+        ..Flaws::default()
+    };
+    let rig = Rig::with("blob-readback", corrupt(), Flaws::default());
+    let outcome = rig.push(&Job::new(REAL).attested());
+    assert_eq!(
+        outcome.result,
+        Err("Registry response bytes have an incorrect digest or size.".to_owned())
+    );
+    assert_eq!(outcome.output, "");
+    assert!(rig.ghcr.manifests().is_empty(), "no manifest is written");
+    assert!(rig.ghcr.tags().is_empty(), "no tag is written");
+
+    let hub = Rig::with("blob-readback-hub", Flaws::default(), corrupt());
+    let accepted = hub.push(&Job::new(REAL).attested().to(&[HUB]));
+    assert!(
+        accepted.result.is_ok(),
+        "Docker Hub blobs are checked by HEAD only: {}",
+        accepted.report()
+    );
 }
