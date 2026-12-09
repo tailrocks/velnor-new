@@ -32,8 +32,9 @@ merge-time actual event (`not_affected_on_full_event`), so a planner bug cannot
 skip work on `push`, `merge_group`, or `workflow_dispatch`. Full runs record
 `full_run_event:<event>:all_changed`.
 
-Pushes to one branch share one concurrency group per workflow (`push-<ref>`),
-and the `Image` workflow does the same. GitHub runs one at a time, keeps one
+The first attempt of a push to one branch shares one concurrency group per
+workflow (the ref), and the `Image` workflow does the same; a re-run of a push
+keeps a group of its own, so a newer push never drops a requested re-run. GitHub runs one at a time, keeps one
 pending, and drops an older pending push when a newer one arrives; nothing is
 cancelled in progress. A push run is full, so the newest run covers every
 commit whose pending run was dropped. A dropped commit has no green `Required`

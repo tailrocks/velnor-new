@@ -46,7 +46,7 @@ fn a_job_of_an_older_commit_never_shares_a_concurrency_group_with_the_newest_com
         assert!(seen >= 3, "{name}");
         let group = workflow["concurrency"]["group"].to_string();
         assert!(
-            group.contains("github.event_name == 'push' && format('push-{0}', github.ref)"),
+            group.contains("github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id))"),
             "{name}: {group}"
         );
     }

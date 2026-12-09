@@ -6,7 +6,7 @@ use velnor_model::{Concurrency, PullRequestType, Triggers};
 use crate::yaml::{Yaml, entry, text};
 
 const IGNORED_EVENT_SUFFIX: &str = "${{ ((github.event.action == 'labeled' && github.event.label.name != 'ci:run' && github.event.label.name != 'ci:auto') || (github.event.action == 'edited' && github.event.changes.base == null)) && format('-ignored-{0}', github.run_id) || '' }}";
-const PULL_REQUEST_GROUP: &str = "ci-${{ github.workflow_ref }}-${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' && !(github.event.action == 'edited' && github.event.changes.base == null) && github.event.pull_request.number || github.event_name == 'push' && format('push-{0}', github.ref) || github.run_id }}";
+const PULL_REQUEST_GROUP: &str = "ci-${{ github.workflow_ref }}-${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' && !(github.event.action == 'edited' && github.event.changes.base == null) && github.event.pull_request.number || github.event.pusher && github.run_attempt == 1 && github.ref || github.run_id }}";
 const CANCEL_PULL_REQUEST_RUNS: &str = "${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' }}";
 const CANCEL_PULL_REQUEST_RUNS_EXCEPT_EDITS: &str = "${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' && !(github.event.action == 'edited' && github.event.changes.base == null) }}";
 
