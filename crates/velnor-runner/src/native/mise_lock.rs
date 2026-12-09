@@ -85,21 +85,11 @@ fn validate_install_args(install_args: &str, lock_toml: &str) -> Result<(), Exec
 pub(super) struct AcceptedConfig {
     pub(super) config: String,
     pub(super) lock: String,
-    pub(super) rust_toolchain: Option<String>,
 }
 
 pub(super) struct KeyFiles {
     pub(super) lock: Option<String>,
     pub(super) rust_toolchain: Option<String>,
-}
-
-impl From<&AcceptedConfig> for KeyFiles {
-    fn from(accepted: &AcceptedConfig) -> Self {
-        Self {
-            lock: Some(accepted.lock.clone()),
-            rust_toolchain: accepted.rust_toolchain.clone(),
-        }
-    }
 }
 
 #[derive(Deserialize)]
@@ -197,11 +187,9 @@ pub(super) async fn read_committed(
     let sha = facts.sha.as_str();
     require_regular_file(&listing, CONFIG)?;
     require_regular_file(&listing, LOCK)?;
-    let rust_toolchain = read_optional(ctx, &mirror, sha, &listing, RUST_TOOLCHAIN).await?;
     Ok(AcceptedConfig {
         config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
         lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,
-        rust_toolchain,
     })
 }
 

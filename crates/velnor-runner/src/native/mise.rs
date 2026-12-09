@@ -37,7 +37,7 @@ use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
-use super::mise_lock::{KeyFiles, enforce_locked_mise_policy, read_key_files, require_sole_config};
+use super::mise_lock::{enforce_locked_mise_policy, read_key_files, require_sole_config};
 use super::mise_policy::is_env_name;
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
@@ -242,10 +242,7 @@ async fn mise_action(
         Some(_) => None,
         None => Some(enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?),
     };
-    let files = match &accepted {
-        Some(accepted) => KeyFiles::from(accepted),
-        None => read_key_files(ctx, facts).await?,
-    };
+    let files = read_key_files(ctx, facts).await?;
     let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
     let key = ToolsKey::of(
         &platform,

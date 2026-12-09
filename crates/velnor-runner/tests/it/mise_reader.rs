@@ -79,7 +79,13 @@ impl Reading {
             match self.lines.recv_timeout(SLICE) {
                 Ok(line) if line.contains(needle) => return Ok(()),
                 Ok(_) | Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => std::thread::sleep(SLICE),
+                Err(RecvTimeoutError::Disconnected) => {
+                    let status = self.child.try_wait().context("poll the runner")?;
+                    bail!(
+                        "stdout closed before it logged {needle} (status {status:?})\n{}",
+                        self.captured()
+                    );
+                }
             }
             if let Some(status) = self.child.try_wait().context("poll the runner")? {
                 while let Ok(line) = self.lines.try_recv() {

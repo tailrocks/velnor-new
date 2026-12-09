@@ -68,8 +68,6 @@ fn assert_keyed(world: &World, key: &str) -> Result<()> {
     job = world.with_input(&job, "working_directory", &world.temp().to_string_lossy())?;
     let job = world.with_final_script(&job, "echo \"data=$MISE_DATA_DIR\"")?;
     let ran = world.run(&job, &[])?;
-    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    ensure!(world.mise_calls().is_empty(), "{:?}", world.mise_calls());
     let data = ran
         .stdout
         .lines()
@@ -77,8 +75,19 @@ fn assert_keyed(world: &World, key: &str) -> Result<()> {
         .unwrap_or_default();
     ensure!(
         data.ends_with(&format!("/tools/{key}/data")),
-        "expected tools/{key}/data, got {data}"
+        "expected tools/{key}/data, got {data}\n{}",
+        ran.stdout
     );
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(world.mise_calls().is_empty(), "{:?}", world.mise_calls());
+    Ok(())
+}
+
+fn assert_ready(world: &World, key: &str) -> Result<()> {
+    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+    let ready = format!("velnor: tools {key} ready (installed nothing)");
+    ensure!(ran.has_line(&ready), "{ready}\n{}", ran.stdout);
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
     Ok(())
 }
 
@@ -116,4 +125,24 @@ fn mise_action_tools_key_tells_an_empty_rust_toolchain_from_a_missing_one() -> R
     let world = prepared()?;
     world.commit_rust_toolchain(b"")?;
     assert_keyed(&world, PINNED.empty_toolchain)
+}
+
+#[test]
+fn mise_action_install_mode_tools_key_is_pinned_to_its_formula() -> Result<()> {
+    assert_ready(&prepared()?, PINNED.lock)
+}
+
+#[test]
+fn mise_action_install_mode_tools_key_includes_the_committed_rust_toolchain() -> Result<()> {
+    let world = prepared()?;
+    world.commit_rust_toolchain(TOOLCHAIN)?;
+    assert_ready(&world, PINNED.lock_and_toolchain)
+}
+
+#[test]
+fn mise_action_install_mode_tools_key_tells_an_empty_rust_toolchain_from_a_missing_one()
+-> Result<()> {
+    let world = prepared()?;
+    world.commit_rust_toolchain(b"")?;
+    assert_ready(&world, PINNED.empty_toolchain)
 }
