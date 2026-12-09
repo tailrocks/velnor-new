@@ -10,9 +10,15 @@ use crate::private_steps::{CHECK_STEP, TOKEN_STEP, token, token_allowed};
 use crate::rules::{RenderedStep, Value};
 
 #[derive(Clone)]
+pub(crate) enum Name {
+    Plain(String),
+    Expression(String),
+}
+
+#[derive(Clone)]
 pub(crate) struct Candidate {
     pub key: String,
-    pub name: String,
+    pub name: Name,
     pub timeout_minutes: u16,
     pub selected: Vec<String>,
     pub fetches: Vec<RenderedStep>,
@@ -250,7 +256,7 @@ fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
 mod tests {
     use velnor_model::{PrivateSources, ReleaseAsset};
 
-    use super::{Candidate, steps};
+    use super::{Candidate, Name, steps};
 
     #[test]
     fn asset_only_recipient_keeps_asset_steps_without_a_source_token() {
@@ -272,7 +278,7 @@ mod tests {
         }];
         let candidates = [Candidate {
             key: "asset-only".to_owned(),
-            name: "Asset only".to_owned(),
+            name: Name::Plain("Asset only".to_owned()),
             timeout_minutes: 5,
             selected: vec!["always()".to_owned()],
             fetches: Vec::new(),

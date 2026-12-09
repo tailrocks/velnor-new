@@ -12,7 +12,8 @@ fn runs_body(ids: &[u64]) -> Vec<u8> {
         .iter()
         .map(|id| {
             json!({"id": id, "event": "pull_request", "status": "completed",
-                "head_sha": HEAD, "pull_requests": [{"number": 7}]})
+                "head_sha": HEAD, "head_repository": {"full_name": REPOSITORY},
+                "pull_requests": [{"number": 7}]})
         })
         .collect();
     json_body(&json!({"total_count": runs.len(), "workflow_runs": runs}))

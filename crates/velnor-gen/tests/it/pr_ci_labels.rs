@@ -7,7 +7,7 @@ use velnor_model::RepoPath;
 use crate::base_save::pinned;
 use crate::events::DENY_MISE;
 use crate::facts::TestResult;
-use crate::pr_ci::{LABEL_CONFIG, LABEL_PIN, label_workflow, render};
+use crate::pr_ci::{LABEL_CONFIG, label_workflow, render};
 use crate::pr_ci_sim::{
     Event, context, converted_to_draft, edited, labeled, outcome, pull, state, strings,
 };
@@ -19,8 +19,7 @@ fn an_unrelated_label_runs_nothing_whatever_the_pull_request_already_carries() -
     for labels in [&["bug"][..], &["bug", "ci:run"], &["bug", "ci:auto"]] {
         let (results, _) = outcome(&tree, &labeled("bug", labels), &[])?;
         for (job, result) in &results {
-            let expected = if job == "required" { "success" } else { "skipped" };
-            assert_eq!(result, expected, "{labels:?}: {job}");
+            assert_eq!(result, "skipped", "{labels:?}: {job}");
         }
     }
     Ok(())
@@ -71,7 +70,7 @@ fn an_unrelated_label_gets_its_own_concurrency_group_and_cannot_cancel_the_run_i
             "${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' }}"
         )
     );
-    let always = crate::yaml_tree::document(&render(LABEL_PIN, "shape = \"lint-test\"\n")?)?;
+    let always = crate::yaml_tree::document(&render("0.1.88", "shape = \"lint-test\"\n")?)?;
     assert!(
         !always
             .pointer("/concurrency/group")
@@ -82,26 +81,38 @@ fn an_unrelated_label_gets_its_own_concurrency_group_and_cannot_cancel_the_run_i
 }
 
 #[test]
-fn every_event_publishes_the_required_check_under_its_own_name() -> TestResult {
+fn an_ignored_event_cannot_publish_a_check_named_required() -> TestResult {
     let tree = label_workflow()?;
+    let name = |event: &Event| expanded(&tree, "/jobs/required/name", event);
     for event in [
         pull(false, &[]),
         pull(false, &["ci:run"]),
         labeled("ci:run", &["ci:run"]),
         labeled("ci:auto", &["ci:auto"]),
         edited(true, &[]),
+    ] {
+        assert_eq!(name(&event)?, "Required");
+    }
+    for event in [
         labeled("bug", &["bug", "ci:run"]),
         edited(false, &["ci:run"]),
     ] {
-        assert_eq!(expanded(&tree, "/jobs/required/name", &event)?, "Required");
+        let shown = name(&event)?;
+        assert_ne!(shown, "Required");
+        assert!(shown.starts_with("Required"), "{shown}");
     }
+    let always = crate::yaml_tree::document(&render("0.1.88", "shape = \"lint-test\"\n")?)?;
+    assert_eq!(
+        always.pointer("/jobs/required/name").and_then(Json::as_str),
+        Some("Required")
+    );
     Ok(())
 }
 
 fn every_generated_workflow(
     config: &str,
 ) -> Result<Vec<(String, Json)>, Box<dyn std::error::Error>> {
-    let mut view = pinned(LABEL_PIN, config)?;
+    let mut view = pinned("0.1.88", config)?;
     for (path, text) in [("deny.toml", ""), ("mise.toml", DENY_MISE)] {
         let path = RepoPath::new(path)?;
         view.tracked_paths.insert(path.clone());
@@ -186,8 +197,7 @@ fn an_edit_that_keeps_the_base_runs_nothing_and_cannot_cancel_the_run_in_progres
         let event = edited(false, labels);
         let (results, _) = outcome(&tree, &event, &[])?;
         for (job, result) in &results {
-            let expected = if job == "required" { "success" } else { "skipped" };
-            assert_eq!(result, expected, "{labels:?}: {job}");
+            assert_eq!(result, "skipped", "{labels:?}: {job}");
         }
         let own = group(&tree, &event)?;
         assert_ne!(own, running, "{labels:?}");

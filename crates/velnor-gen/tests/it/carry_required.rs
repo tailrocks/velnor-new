@@ -11,13 +11,14 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 use crate::facts::TestResult;
 use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, render};
 mod base_change;
+mod below_gate;
 mod provenance;
 use crate::pr_ci_sim::{
     Event, context, edited, fork_pull, labeled, other, outcome, pull, strings,
 };
 
 const BELOW: &str = "0.1.124";
-const AT: &str = "0.1.125";
+const AT: &str = "0.1.128";
 const HEAD: &str = "8ccf66903c461cebc87cc16ebff86a5b94c48c73";
 const MERGE: &str = "2222222222222222222222222222222222222222";
 const RUNNERS_CONFIG: &str = "pr_ci = \"label\"\nshape = \"lint-test\"\nrunner = \"ubuntu-26.04-scale-set\"\nfork_runner = \"ubuntu-26.04\"\n";
@@ -305,6 +306,7 @@ fn the_carry_step_receives_only_the_trusted_inputs() -> TestResult {
         Some(&json!({
             "GITHUB_TOKEN": "${{ github.token }}",
             "VELNOR_HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+            "VELNOR_PULL_REQUEST_NUMBER": "${{ github.event.pull_request.number }}",
             "VELNOR_REQUIRED_CHECK": "Required",
         }))
     );

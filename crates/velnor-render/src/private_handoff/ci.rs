@@ -4,12 +4,16 @@
 use std::collections::{HashMap, HashSet};
 
 use velnor_model::{
-    CacheKey, HandoffStep, Job, PlanFrom, PrivateProducer, Step, StepKind, When, WorkflowPlan,
+    CacheKey, HandoffStep, Job, PlanFrom, PrRun, PrivateProducer, Step, StepKind, When,
+    WorkflowPlan,
 };
 
-use super::producer::{Candidate, any_selected, steps as producer_steps, timeout_minutes};
+use super::producer::{Candidate, Name, any_selected, steps as producer_steps, timeout_minutes};
+use super::recipients::escape;
 use crate::event_gate::event_gate;
-use crate::gate::{ACTIVE_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts};
+use crate::gate::{
+    ACTIVE_EVENT, RELATED_EVENT, Setup, condition, gate_parts, merge_group_skipped, pr_parts,
+};
 use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation};
 
 #[cfg(test)]
@@ -161,13 +165,24 @@ fn candidate(job: &Job, producer: &PrivateProducer, budgets: &QueueBudgets) -> C
     );
     Candidate {
         key: job.id.to_string(),
-        name: job.name.clone().unwrap_or_else(|| job.id.to_string()),
+        name: name(job),
         timeout_minutes: budgets.get(job),
         selected: selected(job),
         fetches: fetch.unwrap_or_default(),
         cached,
         assets: assets && !producer.assets.is_empty(),
     }
+}
+
+fn name(job: &Job) -> Name {
+    let plain = job.name.clone().unwrap_or_else(|| job.id.to_string());
+    if job.name.is_some() && job.pr == PrRun::Related {
+        let quoted = escape(&plain).replace('\'', "''");
+        return Name::Expression(format!(
+            "{RELATED_EVENT} && '{quoted}' || '{quoted} (ignored event)'"
+        ));
+    }
+    Name::Plain(plain)
 }
 
 fn bare(expression: &str) -> String {

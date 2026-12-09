@@ -177,6 +177,22 @@ fn foreign_runs() -> Vec<(&'static str, serde_json::Value)> {
             with(own(), "pull_requests", json!([{"number": 8}])),
         ),
         (
+            "a run shared with another pull request of the same head",
+            with(
+                own(),
+                "pull_requests",
+                json!([{"number": 7}, {"number": 8}]),
+            ),
+        ),
+        (
+            "a run listing another pull request before this one",
+            with(
+                own(),
+                "pull_requests",
+                json!([{"number": 8}, {"number": 7}]),
+            ),
+        ),
+        (
             "a fork run, which GitHub lists with no pull request",
             with(
                 with(own(), "head_repository", fork.clone()),

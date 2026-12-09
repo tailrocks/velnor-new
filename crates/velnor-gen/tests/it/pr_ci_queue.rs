@@ -4,7 +4,7 @@
 use serde_json::Value;
 
 use crate::facts::TestResult;
-use crate::pr_ci::{LABEL_CONFIG, LABEL_PIN, render};
+use crate::pr_ci::{LABEL_CONFIG, render};
 
 const STEP: &str = "velnor-ci merge-queue-check";
 
@@ -32,7 +32,7 @@ fn calls_it(jobs: &Value) -> bool {
 
 #[test]
 fn label_mode_checks_the_merge_queue_in_the_plan_job_right_after_the_plan() -> TestResult {
-    let all = jobs(LABEL_PIN, LABEL_CONFIG)?;
+    let all = jobs("0.1.100", LABEL_CONFIG)?;
     let plan = &all["rust-plan"];
     let names = names(plan);
     let at = names
@@ -58,6 +58,25 @@ fn label_mode_checks_the_merge_queue_in_the_plan_job_right_after_the_plan() -> T
 }
 
 #[test]
+fn the_check_adds_no_permission_to_the_plan_job() -> TestResult {
+    let with = jobs("0.1.100", LABEL_CONFIG)?;
+    let without = jobs("0.1.98", LABEL_CONFIG)?;
+    assert_eq!(
+        with["rust-plan"]["permissions"],
+        without["rust-plan"]["permissions"]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_helper_before_the_command_gets_no_check_and_the_workflow_still_renders() -> TestResult {
+    for version in ["0.1.88", "0.1.98", "0.1.99"] {
+        assert!(!calls_it(&jobs(version, LABEL_CONFIG)?), "{version}");
+    }
+    Ok(())
+}
+
+#[test]
 fn always_mode_never_checks_for_a_merge_queue() -> TestResult {
     let always = "shape = \"lint-test\"\npr_ci = \"always\"\n";
     assert!(!calls_it(&jobs("0.1.100", always)?));
@@ -67,7 +86,7 @@ fn always_mode_never_checks_for_a_merge_queue() -> TestResult {
 
 #[test]
 fn the_single_job_layout_checks_in_the_job_after_its_plan() -> TestResult {
-    let all = jobs(LABEL_PIN, "pr_ci = \"label\"\n")?;
+    let all = jobs("0.1.100", "pr_ci = \"label\"\n")?;
     let job = &all["rust"];
     let names = names(job);
     let at = names

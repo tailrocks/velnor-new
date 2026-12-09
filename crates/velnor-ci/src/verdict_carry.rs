@@ -9,20 +9,11 @@ use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
 use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
+use crate::run_origin::RunOrigin;
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
 
 pub const MAX_CARRIED_RUNS: usize = 30;
-
-#[derive(Debug, Deserialize)]
-struct RunRepository {
-    full_name: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct Linked {
-    number: u64,
-}
 
 #[derive(Debug, Deserialize)]
 struct Run {
@@ -35,23 +26,15 @@ struct Run {
     #[serde(rename = "run_started_at")]
     started: Option<String>,
     html_url: Option<String>,
-    head_repository: Option<RunRepository>,
-    #[serde(default)]
-    pull_requests: Vec<Linked>,
+    #[serde(flatten)]
+    origin: RunOrigin,
 }
 
 impl Run {
     fn is_of(&self, repository: &str, number: u64, head: &str) -> bool {
         self.event == "pull_request"
             && self.head_sha == head
-            && self
-                .head_repository
-                .as_ref()
-                .is_some_and(|source| source.full_name == repository)
-            && self
-                .pull_requests
-                .iter()
-                .any(|linked| linked.number == number)
+            && self.origin.is_of(repository, number)
     }
 }
 

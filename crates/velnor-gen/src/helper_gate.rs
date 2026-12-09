@@ -4,13 +4,13 @@
 use velnor_model::{
     APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
     HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
-    PRIVATE_SOURCES_HELPER, Platform, PrCi, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64,
+    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64,
     RepoFacts, RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
 use velnor_rust::{
-    CARRY_VERDICT_HELPER, INPUTS_IDENTITY_HELPER, SCOPED_LOCKS_HELPER, check_lint_tools, check_mbx,
-    check_tools, complete_profile,
+    INPUTS_IDENTITY_HELPER, SCOPED_LOCKS_HELPER, check_lint_tools, check_mbx, check_tools,
+    complete_profile,
 };
 
 use crate::{
@@ -244,7 +244,6 @@ pub(crate) fn pinned_helper<'a>(
         let helper = check_helper(facts)?;
         crate::key_gates::check_config_keys(view, helper.version())?;
         check_complete_profile(facts, helper)?;
-        check_carry_verdict(facts, helper)?;
         return Ok(Some(helper));
     }
     if crate::key_gates::required_helper(view).is_some() {
@@ -260,19 +259,6 @@ fn check_complete_profile(facts: &RepoFacts, helper: &HelperRelease) -> Result<(
             key: "toolchain.profile",
             value: Some("complete"),
             first: SCOPED_LOCKS_HELPER,
-            pinned: helper.version().clone(),
-        });
-    }
-    Ok(())
-}
-
-fn check_carry_verdict(facts: &RepoFacts, helper: &HelperRelease) -> Result<(), GenerateError> {
-    if facts.config.pr_ci == PrCi::Label && !helper.version().at_least(CARRY_VERDICT_HELPER) {
-        return Err(GenerateError::ConfigKeyHelperTooOld {
-            file: "rust-ci.toml".to_owned(),
-            key: "pr_ci",
-            value: Some("label"),
-            first: CARRY_VERDICT_HELPER,
             pinned: helper.version().clone(),
         });
     }

@@ -4,7 +4,7 @@
 use velnor_model::PrivateSources;
 
 use super::KEY_STEP;
-use super::producer::{Candidate, any_selected, steps, timeout_minutes, tokened};
+use super::producer::{Candidate, Name, any_selected, steps, timeout_minutes, tokened};
 use crate::rules::{RenderedJob, RenderedStep};
 
 pub(crate) struct Derived<'a> {
@@ -31,7 +31,7 @@ fn consumes(job: &RenderedJob) -> bool {
 fn candidate(job: &RenderedJob, cached: bool) -> Candidate {
     Candidate {
         key: job.id.clone(),
-        name: job.name.clone().unwrap_or_else(|| job.id.clone()),
+        name: Name::Plain(job.name.clone().unwrap_or_else(|| job.id.clone())),
         timeout_minutes: job.timeout_minutes,
         selected: job.condition.iter().map(|text| bare(text)).collect(),
         fetches: job

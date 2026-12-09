@@ -5,7 +5,7 @@ use serde_json::Value as Json;
 
 use super::{
     DRAFT_REASON, DRAFT_STEP, FULL_JOBS, GATE, LABEL_CONFIG, LENIENT, QUICK_JOBS, RESET,
-    LABEL_PIN, label_workflow, render,
+    label_workflow, render,
 };
 use crate::facts::TestResult;
 use crate::pr_ci_sim::{other, outcome, pull, state, strings};
@@ -13,7 +13,7 @@ use crate::pr_ci_sim::{other, outcome, pull, state, strings};
 #[test]
 fn required_on_a_merge_group_or_a_push_to_main_needs_every_lane_and_allows_no_skip() -> TestResult {
     let label = label_workflow()?;
-    let always = crate::yaml_tree::document(&render(LABEL_PIN, "shape = \"lint-test\"\n")?)?;
+    let always = crate::yaml_tree::document(&render("0.1.88", "shape = \"lint-test\"\n")?)?;
     let needs = strings(label.pointer("/jobs/required/needs"));
     let expected: Vec<String> = label
         .get("jobs")
@@ -124,19 +124,19 @@ fn pr_ci_label_is_refused_with_skip_draft_an_unknown_value_or_a_helper_that_does
     let refused =
         |version: &str, config: &str| render(version, config).err().map(|e| e.to_string());
     let both = refused(
-        LABEL_PIN,
+        "0.1.88",
         "pr_ci = \"label\"\nskip_draft_pull_requests = true\n",
     );
     assert!(both.is_some_and(|text| text.contains("skip_draft_pull_requests")));
     let unknown = refused("0.1.88", "pr_ci = \"sometimes\"\n");
     assert!(unknown.is_some_and(|text| text.contains("pr_ci")));
-    assert!(render(LABEL_PIN, LABEL_CONFIG).is_ok());
+    assert!(render("0.1.88", LABEL_CONFIG).is_ok());
     assert!(render("0.1.81", "shape = \"lint-test\"\n").is_ok());
 }
 
 #[test]
 fn a_one_job_workflow_lints_a_ready_pull_request_and_tests_only_on_request() -> TestResult {
-    let text = render(LABEL_PIN, "pr_ci = \"label\"\nshape = \"one-job\"\n")?;
+    let text = render("0.1.88", "pr_ci = \"label\"\nshape = \"one-job\"\n")?;
     let tree = crate::yaml_tree::document(&text)?;
     let steps = tree
         .pointer("/jobs/rust/steps")

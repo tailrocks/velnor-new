@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use super::producer::Candidate;
+use super::producer::{Candidate, Name};
 use crate::rules::Value;
 
 pub(super) const KEY_WAIT_MINUTES: u16 = 15;
@@ -54,12 +54,20 @@ fn body(candidate: &Candidate, asset_count: usize) -> String {
         candidate.timeout_minutes,
         assets.join(",")
     );
-    let json = format!(
-        "{{\"job_key\":\"{}\",\"job_name\":\"{}\",{rest}}}",
-        candidate.key,
-        escape(&candidate.name)
-    );
-    format!("'{}'", json.replace('\'', "''"))
+    match &candidate.name {
+        Name::Plain(name) => {
+            let json = format!(
+                "{{\"job_key\":\"{}\",\"job_name\":\"{}\",{rest}}}",
+                candidate.key,
+                escape(name)
+            );
+            format!("'{}'", json.replace('\'', "''"))
+        }
+        Name::Expression(expression) => format!(
+            "format('{{{{\"job_key\":\"{}\",\"job_name\":\"{{0}}\",{rest}}}}}', {expression})",
+            candidate.key
+        ),
+    }
 }
 
 pub(crate) fn escape(text: &str) -> String {

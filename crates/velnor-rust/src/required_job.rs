@@ -14,8 +14,6 @@ use crate::plan::{RUST_JOB, job, step};
 use crate::required_size::needs_max_bytes;
 
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
-// helper-gate: first in tools-v0.1.125 via 7a932db6aa
-pub const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
 const CARRY_PULL_REQUEST_HELPER: (u64, u64, u64) = (0, 1, 128);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
@@ -164,22 +162,27 @@ pub(crate) fn verdict_job(
     draft_guard: Vec<Step>,
 ) -> Job {
     let on_label = facts.config.pr_ci == PrCi::Label;
-    let (strict, installing) = if on_label {
-        (PrRun::Requested, PrRun::RequestedOrIgnored)
+    let carries = on_label
+        && facts
+            .helper
+            .as_ref()
+            .is_some_and(|release| release.version().at_least(CARRY_PULL_REQUEST_HELPER));
+    let strict = if on_label {
+        PrRun::Requested
     } else {
-        (PrRun::Always, PrRun::Always)
+        PrRun::Always
     };
     let install = facts.helper.as_ref().map(|release| Step {
-        pr: installing,
+        pr: if carries {
+            PrRun::RequestedOrIgnored
+        } else {
+            strict
+        },
         ..step(StepKind::InstallHelper(release.clone()))
     });
-    let carries_pull_request = facts
-        .helper
-        .as_ref()
-        .is_some_and(|release| release.version().at_least(CARRY_PULL_REQUEST_HELPER));
     let plan = if single { RUST_JOB } else { PLAN_JOB };
     let mut scopes = BTreeMap::from([(PermissionScope::Contents, Access::Read)]);
-    if on_label {
+    if carries {
         scopes.insert(PermissionScope::Actions, Access::Read);
     }
     let permissions = Permissions(scopes);
@@ -196,17 +199,20 @@ pub(crate) fn verdict_job(
             pr: PrRun::Unrequested,
             ..step(StepKind::FailWhenANeedFailed)
         }))
-        .chain(on_label.then(|| Step {
+        .chain(carries.then(|| Step {
             pr: PrRun::Ignored,
-            ..step(StepKind::CarryRequiredVerdict {
-                check: facts.config.required_check.clone(),
-                pull_request: carries_pull_request,
-            })
+            ..step(StepKind::CarryRequiredVerdict(
+                facts.config.required_check.clone(),
+            ))
         }))
         .collect();
     Job {
         name: Some(facts.config.required_check.clone()),
-        pr: PrRun::Always,
+        pr: if on_label && !carries {
+            PrRun::Related
+        } else {
+            PrRun::Always
+        },
         permissions,
         needs: jobs.iter().map(|job| job.id.clone()).collect(),
         when: When::Always,

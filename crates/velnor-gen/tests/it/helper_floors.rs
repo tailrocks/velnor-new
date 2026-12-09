@@ -123,17 +123,9 @@ fn pr_ci_label_is_refused_before_the_helper_knows_the_key() -> Result<(), Box<dy
 }
 
 #[test]
-fn pr_ci_label_is_refused_before_the_helper_that_carries_the_verdict() -> Result<(), Box<dyn Error>> {
-    let refused = refusal(LABEL, "0.1.124")?;
-    assert!(refused.contains("ConfigKeyHelperTooOld"), "{refused}");
-    assert!(refused.contains("1, 125"), "{refused}");
-    Ok(())
-}
-
-#[test]
-fn pr_ci_label_renders_on_the_first_helper_that_carries_the_verdict() -> Result<(), Box<dyn Error>> {
-    let refused = refusal(LABEL, "0.1.125")?;
-    assert_eq!(refused, "");
+fn pr_ci_label_renders_on_the_first_helper_that_knows_the_key() -> Result<(), Box<dyn Error>> {
+    let refused = refusal(LABEL, "0.1.88")?;
+    assert!(!refused.contains("HelperTooOld"), "{refused}");
     Ok(())
 }
 

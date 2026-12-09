@@ -45,7 +45,7 @@ fn draft_skip_on_with_pr_ci_always_renders_the_pinned_workflow() -> TestResult {
 #[test]
 fn draft_skip_off_with_pr_ci_label_renders_the_pinned_workflow() -> TestResult {
     pinned(
-        "0.1.125",
+        "0.1.88",
         "pr_ci = \"label\"\nshape = \"lint-test\"\n",
         PIN_OFF_LABEL,
     )
@@ -54,7 +54,7 @@ fn draft_skip_off_with_pr_ci_label_renders_the_pinned_workflow() -> TestResult {
 #[test]
 fn draft_skip_on_with_pr_ci_label_is_refused() {
     let refused = render(
-        "0.1.125",
+        "0.1.88",
         "pr_ci = \"label\"\nshape = \"lint-test\"\nskip_draft_pull_requests = true\n",
     );
     let error = match refused {
@@ -69,4 +69,4 @@ fn draft_skip_on_with_pr_ci_label_is_refused() {
 
 const PIN_OFF_ALWAYS: u64 = 0x7af4_62ea_02f8_0022;
 const PIN_ON_ALWAYS: u64 = 0x568c_c2e7_7e7f_a698;
-const PIN_OFF_LABEL: u64 = 0xa8ff_fbb1_be19_81f4;
+const PIN_OFF_LABEL: u64 = 0xb39e_3e9e_459b_5810;

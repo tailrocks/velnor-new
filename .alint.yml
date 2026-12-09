@@ -303,9 +303,10 @@ rules:
       exclude:
         - "crates/velnor-model/tests/it/runner_label_refusal.rs"
         - "crates/velnor-model/src/release_runners.rs"
+        - "crates/velnor-local/tests/it/labels.rs"
     pattern: 'ubuntu-(?:18|20|22|24)\.04|ubuntu-latest'
     level: error
-    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. The excluded files name the retired labels only to refuse them: release_runners.rs lists the labels that still count as GitHub-hosted, and runner_label_refusal.rs tests the refusal"
+    message: "GitHub Actions runs on ubuntu-26.04 or ubuntu-26.04-arm, never an older Ubuntu image and never ubuntu-latest (it resolves to 24.04): replace the label with ubuntu-26.04 (ubuntu-26.04-arm for arm64) in the source, then run `velnor-gen generate` to refresh the generated workflows. The excluded files name the retired labels only to refuse them: release_runners.rs lists the labels that still count as GitHub-hosted, and runner_label_refusal.rs and the velnor-local labels.rs test the refusal"
 
   - id: ci-gen-release-profile
     kind: file_content_forbidden

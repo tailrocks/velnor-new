@@ -9,6 +9,7 @@ use crate::github::{
 };
 use crate::merge_group::workflow_file;
 use crate::private_token::parse_queue_ref;
+use crate::run_origin::RunOrigin;
 use crate::verdict::{
     Evidence, JobEvidence, Refusal, Reusable, Reuse, RunEvidence, VerdictMatch, decide,
 };
@@ -70,13 +71,8 @@ struct PullRequestRun {
     event: String,
     status: String,
     head_sha: String,
-    #[serde(default)]
-    pull_requests: Vec<Linked>,
-}
-
-#[derive(Deserialize)]
-struct Linked {
-    number: u64,
+    #[serde(flatten)]
+    origin: RunOrigin,
 }
 
 #[derive(Deserialize)]
@@ -179,6 +175,7 @@ fn passed_run(
         &pull_request_runs_path(repo, file, head),
         "workflow runs",
     )?;
+    let repository = repo.to_string();
     let mut runs: Vec<&PullRequestRun> = page
         .items
         .iter()
@@ -186,10 +183,7 @@ fn passed_run(
             run.event == "pull_request"
                 && run.status == "completed"
                 && run.head_sha == head
-                && run
-                    .pull_requests
-                    .iter()
-                    .any(|linked| linked.number == number)
+                && run.origin.is_of(&repository, number)
         })
         .collect();
     runs.sort_by_key(|run| std::cmp::Reverse(run.id));

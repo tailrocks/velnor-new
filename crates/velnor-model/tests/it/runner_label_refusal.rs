@@ -87,6 +87,25 @@ fn a_retired_stem_is_refused_with_any_suffix_so_a_scale_set_cannot_carry_it() {
 }
 
 #[test]
+fn the_refusal_says_that_the_suffix_of_a_runner_pool_stays_with_the_recommended_image() {
+    for label in ["ubuntu-24.04-scale-set", "ubuntu-24.04", "ubuntu-latest"] {
+        let message = refused_runner_label(label).unwrap_or_default();
+        assert!(
+            message.contains("other than \"ubuntu-26.04\" or the moving alias"),
+            "{label}: {message}"
+        );
+        assert!(
+            message.contains("each with the same suffix when a runner pool needs one"),
+            "{label}: {message}"
+        );
+        assert!(
+            !message.contains("never on another Ubuntu image"),
+            "{label}: {message}"
+        );
+    }
+}
+
+#[test]
 fn an_arm_suffix_of_any_case_recommends_the_arm_image() {
     let arm = refused_runner_label("Ubuntu-22.04-ARM").unwrap_or_default();
     assert!(arm.ends_with("use \"ubuntu-26.04-arm\""), "{arm}");

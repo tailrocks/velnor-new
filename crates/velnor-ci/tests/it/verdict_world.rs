@@ -145,7 +145,8 @@ impl World {
                 )),
                 json_body(&json!({"total_count": 1, "workflow_runs": [{
                     "id": RUN, "event": "pull_request", "status": "completed",
-                    "head_sha": HEAD, "pull_requests": [{"number": 7}]}]})),
+                    "head_sha": HEAD, "head_repository": {"full_name": REPOSITORY},
+                    "pull_requests": [{"number": 7}]}]})),
             ),
             (
                 path(&format!(

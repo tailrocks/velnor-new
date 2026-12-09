@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::resolve_wire::zip_of;
 use crate::verdict_world::{
-    BASE, HEAD, PLAN, World, checkout, jobs, jobs_on, json_body, path, recorded, tree,
+    BASE, HEAD, PLAN, REPOSITORY, World, checkout, jobs, jobs_on, json_body, path, recorded, tree,
 };
 
 const RUN_URL: &str = "https://github.com/tailrocks/velnor-new/actions/runs/100";
@@ -143,8 +143,7 @@ fn a_run_whose_required_check_failed_is_refused() {
     refused(&world, "passed its Required check");
 }
 
-#[test]
-fn a_run_of_another_pull_request_is_refused() {
+fn refuses_the_run(origin: &serde_json::Value) {
     let mut world = World::new();
     world.routes.insert(
         path(&format!(
@@ -152,9 +151,31 @@ fn a_run_of_another_pull_request_is_refused() {
         )),
         json_body(&json!({"total_count": 1, "workflow_runs": [{
             "id": 100, "event": "pull_request", "status": "completed",
-            "head_sha": HEAD, "pull_requests": [{"number": 8}]}]})),
+            "head_sha": HEAD, "head_repository": origin["head_repository"],
+            "pull_requests": origin["pull_requests"]}]})),
     );
     refused(&world, "passed its Required check");
+}
+
+#[test]
+fn a_run_of_another_pull_request_is_refused() {
+    let own = json!({"full_name": REPOSITORY});
+    refuses_the_run(&json!({"head_repository": own, "pull_requests": [{"number": 8}]}));
+}
+
+#[test]
+fn a_run_shared_with_another_pull_request_of_the_same_head_is_refused() {
+    let own = json!({"full_name": REPOSITORY});
+    refuses_the_run(
+        &json!({"head_repository": own, "pull_requests": [{"number": 7}, {"number": 8}]}),
+    );
+}
+
+#[test]
+fn a_run_of_a_fork_is_refused_even_when_it_names_this_pull_request() {
+    let fork = json!({"full_name": "someone/velnor-new"});
+    refuses_the_run(&json!({"head_repository": fork, "pull_requests": [{"number": 7}]}));
+    refuses_the_run(&json!({"head_repository": null, "pull_requests": [{"number": 7}]}));
 }
 
 #[test]

@@ -59,7 +59,7 @@ pub fn refused_runner_label(label: &str) -> Option<String> {
             .unwrap_or_default();
         let replacement = format!("{RUNNER_X64}{}", suffix.to_ascii_lowercase());
         format!(
-            "runner label {label:?} is refused: GitHub Actions workflows run on {RUNNER_X64:?} or {RUNNER_ARM64:?} (arm64), never on another Ubuntu image or on the moving alias; use {replacement:?}"
+            "runner label {label:?} is refused: it names an Ubuntu image other than {RUNNER_X64:?} or the moving alias, and GitHub Actions workflows run on {RUNNER_X64:?} or {RUNNER_ARM64:?} (arm64), each with the same suffix when a runner pool needs one; use {replacement:?}"
         )
     })
 }
