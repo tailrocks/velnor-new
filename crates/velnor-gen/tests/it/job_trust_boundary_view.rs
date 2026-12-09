@@ -29,8 +29,13 @@ pub(crate) fn view_matches(id: &str, workflow: &Value) -> bool {
     })
 }
 
+pub(crate) const REPOSITORY_WORKFLOWS_ROOT: &str = "VELNOR_TEST_REPOSITORY_WORKFLOWS";
+
 fn repository_workflow_dir() -> PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows")
+    match std::env::var_os(REPOSITORY_WORKFLOWS_ROOT) {
+        Some(root) => PathBuf::from(root),
+        None => std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows"),
+    }
 }
 
 pub(crate) fn workflow_location(id: &str) -> Option<(PathBuf, String)> {

@@ -88,7 +88,15 @@ fn stale(root: &Root) -> TestResult {
 
 #[test]
 fn bless_is_refused_under_ci_and_changes_nothing() -> TestResult {
-    for (name, value, other) in [("CI", "true", "GITHUB_ACTIONS"), ("GITHUB_ACTIONS", "true", "CI"), ("CI", "", "GITHUB_ACTIONS")] {
+    for (name, value, other) in [
+        ("CI", "true", "GITHUB_ACTIONS"),
+        ("CI", "false", "GITHUB_ACTIONS"),
+        ("CI", "1", "GITHUB_ACTIONS"),
+        ("CI", "", "GITHUB_ACTIONS"),
+        ("GITHUB_ACTIONS", "true", "CI"),
+        ("GITHUB_ACTIONS", "false", "CI"),
+        ("GITHUB_ACTIONS", "", "CI"),
+    ] {
         let root = Root::with("refused", &["single-crate", "release-two-roots"])?;
         stale(&root)?;
         let before = tree(&root.0)?;
@@ -190,5 +198,68 @@ fn update_shaped_variables_do_not_turn_a_compare_into_a_write() -> TestResult {
     assert!(stdout.contains(GOLDEN_TEST), "the child ran no test\n{stdout}");
     assert!(!output.status.success(), "the stale golden was accepted\n{stdout}");
     assert_eq!(tree(&root.0)?, before, "the compare rewrote a file");
+    Ok(())
+}
+
+fn run_in(directory: &Path, root: &Path) -> Result<Output, Box<dyn std::error::Error>> {
+    Ok(Command::new(env!("CARGO_BIN_EXE_velnor-gen"))
+        .current_dir(directory)
+        .arg("--root")
+        .arg(root)
+        .arg("bless")
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .output()?)
+}
+
+#[test]
+fn a_relative_root_without_samples_does_not_reach_the_samples_of_the_current_directory() -> TestResult {
+    let root = Root::with("relative", &["single-crate"])?;
+    fs::write(root.sample("single-crate").join(WORKFLOW), "stale\n")?;
+    let before = tree(&root.0)?;
+    let output = run_in(&root.0, Path::new("elsewhere"))?;
+    assert_eq!(output.status.code(), Some(2), "the samples above a relative --root were blessed: {}", stderr(&output));
+    assert!(stderr(&output).contains("elsewhere"), "the refusal does not name the root: {}", stderr(&output));
+    assert_eq!(tree(&root.0)?, before, "a sample outside --root was rewritten");
+    Ok(())
+}
+
+#[test]
+fn a_root_inside_a_checkout_does_not_reach_the_samples_of_its_ancestor() -> TestResult {
+    let root = Root::with("nested", &["single-crate"])?;
+    fs::write(root.sample("single-crate").join(WORKFLOW), "stale\n")?;
+    let inner = root.0.join("subdirectory/deeper");
+    fs::create_dir_all(&inner)?;
+    let before = tree(&root.0)?;
+    let output = run_in(&root.0, &inner)?;
+    assert_eq!(output.status.code(), Some(2), "the samples of an ancestor were blessed: {}", stderr(&output));
+    assert_eq!(tree(&root.0)?, before, "a sample outside --root was rewritten");
+    Ok(())
+}
+
+#[test]
+fn a_root_that_contains_the_samples_is_blessed_from_any_working_directory() -> TestResult {
+    let root = Root::with("explicit", &["single-crate"])?;
+    fs::write(root.sample("single-crate").join(WORKFLOW), "stale\n")?;
+    let elsewhere = std::env::temp_dir();
+    let output = run_in(&elsewhere, &root.0)?;
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_ne!(fs::read_to_string(root.sample("single-crate").join(WORKFLOW))?, "stale\n");
+    Ok(())
+}
+
+#[test]
+fn a_write_failure_in_a_later_sample_leaves_every_sample_unchanged() -> TestResult {
+    let root = Root::with("late-failure", &["single-crate", "release-bin"])?;
+    fs::write(root.sample("release-bin/expected/.github/workflows/release.yml"), "stale\n")?;
+    fs::write(root.sample("single-crate").join(WORKFLOW), "stale\n")?;
+    let blocker = root.sample("single-crate/expected/.github/workflows/.ci.yml.velnor-gen");
+    fs::create_dir_all(&blocker)?;
+    fs::write(blocker.join("keep"), "a directory sits where the temporary file of ci.yml goes\n")?;
+    let before = tree(&root.0)?;
+    let output = bless(&root, &[])?;
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(stderr(&output).contains(".ci.yml.velnor-gen"), "the write did not fail on the blocked temporary file: {}", stderr(&output));
+    assert_eq!(tree(&root.0)?, before, "release-bin sorts before single-crate and was rewritten before the failure");
     Ok(())
 }
