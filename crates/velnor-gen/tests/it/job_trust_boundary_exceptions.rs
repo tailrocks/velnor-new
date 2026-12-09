@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use crate::golden::samples;
 use crate::job_trust_boundary_exception_guards::{
-    build_assets_guard, image_publish_guard, qualification_guard, ruleset_operation_guard,
-    tools_operation_guard,
+    build_assets_guard, image_publish_guard, image_publish_job_is_clean, qualification_guard,
+    ruleset_operation_guard, tools_operation_guard,
 };
 use crate::job_trust_boundary_helpers::{
     PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation, text,
@@ -366,7 +366,9 @@ pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::
         Guard::BuildAssets => unreachable!(),
         Guard::Ruleset => ruleset_guard(workflow, job, entry),
         Guard::ToolsSave => tools_guard(matching[0]),
-        Guard::ImagePublish => image_publish_guard(matching[0]),
+        Guard::ImagePublish => {
+            image_publish_guard(matching[0]) && image_publish_job_is_clean(job, workflow)
+        }
     }
 }
 

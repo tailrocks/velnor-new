@@ -111,6 +111,18 @@ regexes = [
 ]
 
 [[allowlists]]
+description = "test fixture: placeholder registry password in the trust-boundary review tests"
+targetRules = ["generic-password"]
+condition = "AND"
+paths = [
+  '''^crates/velnor-gen/tests/it/job_trust_boundary_review_tests\.rs$''',
+]
+regexTarget = "secret"
+regexes = [
+  '''^public$''',
+]
+
+[[allowlists]]
 description = "test fixture: fake password in the dbt config test"
 targetRules = ["generic-password"]
 condition = "AND"

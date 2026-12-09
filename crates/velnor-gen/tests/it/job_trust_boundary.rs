@@ -112,14 +112,20 @@ pub(crate) fn exception_differences<'a>(
     )
 }
 
-// Placeholder for the tests-only commit: the fix commit replaces the body.
+// The one verdict every golden exception check uses: an unlisted violation or a
+// listed entry that no longer occurs fails.
 pub(crate) fn exception_verdict(
     found: &BTreeSet<String>,
     listed: &BTreeSet<String>,
     allowed: &BTreeSet<String>,
 ) -> Result<(), String> {
-    let _ = (found, listed, allowed);
-    Ok(())
+    let (unlisted, stale) = exception_differences(found, listed, allowed);
+    if unlisted.is_empty() && stale.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
+    ))
 }
 
 #[test]
@@ -148,11 +154,7 @@ fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestRes
         }
     }
     let (listed, allowed) = listed_and_allowed(Check::Ordered)?;
-    let (unlisted, stale) = exception_differences(&found, &listed, &allowed);
-    assert!(
-        unlisted.is_empty() && stale.is_empty(),
-        "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
-    );
+    exception_verdict(&found, &listed, &allowed)?;
     Ok(())
 }
 
@@ -200,11 +202,7 @@ fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
         .collect();
     listed.extend(legacy.iter().cloned());
     allowed.extend(legacy);
-    let (unlisted, stale) = exception_differences(&found, &listed, &allowed);
-    assert!(
-        unlisted.is_empty() && stale.is_empty(),
-        "unlisted violations: {unlisted:#?}\nlisted exceptions that no longer occur: {stale:#?}"
-    );
+    exception_verdict(&found, &listed, &allowed)?;
     Ok(())
 }
 

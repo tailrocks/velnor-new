@@ -228,5 +228,6 @@ fn unlisted_violation_fails_the_shared_verdict() -> TestResult {
 #[test]
 fn matching_sets_pass_the_shared_verdict() -> TestResult {
     let both = set(&["j: \"z\" carries a token"]);
-    exception_verdict(&both, &both, &both).map_err(|error| error.into())
+    exception_verdict(&both, &both, &both)?;
+    Ok(())
 }

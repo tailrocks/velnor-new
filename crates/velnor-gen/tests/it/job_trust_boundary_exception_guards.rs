@@ -95,6 +95,25 @@ pub(crate) fn build_assets_guard(job: &Value, workflows: &Path) -> bool {
     })
 }
 
+// The inputs the generator emits on the publish step, checked against the
+// samples by the exact-inputs test. `file` is not value-pinned: the samples use
+// per-service Dockerfile paths, and the build runs the reviewed checkout anyway.
+const IMAGE_PUBLISH_INPUTS: [&str; 8] = [
+    "context",
+    "file",
+    "labels",
+    "platforms",
+    "provenance",
+    "push",
+    "sbom",
+    "tags",
+];
+
+// The generated buildx setup step is the only setup configuration the publish
+// job may carry.
+const SETUP_BUILDX_DRIVER_OPTS: &str =
+    "image=moby/buildkit@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c";
+
 pub(crate) fn image_publish_guard(step: &Value) -> bool {
     if !is_docker_build_action(step) || step.get("env").is_some() {
         return false;
@@ -102,15 +121,33 @@ pub(crate) fn image_publish_guard(step: &Value) -> bool {
     let Some(with) = step["with"].as_object() else {
         return false;
     };
-    ![
-        "secrets",
-        "secret-files",
-        "secret-envs",
-        "build-contexts",
-        "build-args",
-    ]
-    .iter()
-    .any(|forbidden| with.keys().any(|key| key.eq_ignore_ascii_case(forbidden)))
+    with.get("context") == Some(&json!("."))
+        && with
+            .keys()
+            .all(|key| IMAGE_PUBLISH_INPUTS.contains(&key.as_str()))
+}
+
+pub(crate) fn image_publish_job_is_clean(job: &Value, workflow: &Value) -> bool {
+    let sets_docker_env = |scope: &Value| {
+        ["DOCKER_CONTEXT", "BUILDX_BUILDER"]
+            .iter()
+            .any(|key| !scope["env"][*key].is_null())
+    };
+    let steps = job["steps"].as_array().map_or(&[][..], Vec::as_slice);
+    if sets_docker_env(workflow) || sets_docker_env(job) || steps.iter().any(sets_docker_env) {
+        return false;
+    }
+    steps
+        .iter()
+        .filter(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("docker/setup-buildx-action@"))
+        })
+        .all(|step| {
+            step.get("env").is_none()
+                && step["with"] == json!({"driver-opts": SETUP_BUILDX_DRIVER_OPTS})
+        })
 }
 
 pub(crate) fn tools_operation_guard(step: &Value) -> bool {
