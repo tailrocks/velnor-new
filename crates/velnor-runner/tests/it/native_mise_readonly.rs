@@ -24,7 +24,7 @@ struct Installed {
 }
 
 pub(crate) fn store_env(world: &World) -> Vec<(String, String)> {
-    let tools = world.store.join("tools");
+    let tools = world.tools_dir();
     vec![
         (
             "MISE_DATA_DIR".to_owned(),
@@ -42,7 +42,7 @@ pub(crate) fn store_env(world: &World) -> Vec<(String, String)> {
 }
 
 fn preinstall(world: &World, real: &RealMise) -> Result<()> {
-    let tools = world.store.join("tools");
+    let tools = world.tools_dir();
     let env = store_env(world);
     let listing = world
         .control(real, &world.workspace(), &env)

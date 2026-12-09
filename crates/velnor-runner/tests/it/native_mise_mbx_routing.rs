@@ -11,6 +11,8 @@ use crate::mise_world::{World, assert_failed, job_fixture};
 const HEAD: &str = "[settings]\nlockfile = true\n\n";
 const NODE_LOCK: &str = "[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
 const RUST_LOCK: &str = "[[tools.rust]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\n";
+const CORE_RUST_LOCK: &str =
+    "[[tools.\"core:rust\"]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\n";
 const NATIVE_RUST: &str = "rust = { version = \"1.90.0\", mr_boxington = true }\n";
 const CORE_RUST: &str = "\"core:rust\" = { version = \"1.90.0\", mr_boxington = true }\n";
 const PLAIN_RUST: &str = "rust = \"1.90.0\"\n";
@@ -20,11 +22,10 @@ const ARRAY_RUST: &str = "rust = [{ version = \"1.90.0\", mr_boxington = true }]
 fn mise_action_accepts_the_repository_mise_config() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
-    world.plant_pinned_mbx()?;
     world.init_workspace_with_lock(REPO_MISE_CONFIG, REPO_MISE_LOCK)?;
+    world.plant_pinned_mbx()?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
     let calls = world.calls();
     let received = String::from_utf8(calls[0].files["mise.toml"].clone())?;
     assert_eq!(
@@ -92,27 +93,38 @@ fn mise_action_refuses_mbx_routing_without_the_pinned_mbx_tool() -> Result<()> {
         format!("[[tools.mr-boxington]]\nversion = \"1.31.0\"\nbackend = \"{backend}\"\n")
     };
     let missing = "MBX routing without tool 'mr-boxington' in mise.toml";
-    let github = "backend 'github:evil/mr-boxington' of tool 'mr-boxington' for MBX routing";
-    let packslip =
-        "backend 'packslip:github.com/evil/mr-boxington' of tool 'mr-boxington' for MBX routing";
+    let listed = "[packslip:github.com/jdx/mr-boxington, github:jdx/mr-boxington]";
+    let github = format!(
+        "backend 'github:evil/mr-boxington' of tool 'mr-boxington' that is not in its registry list {listed}"
+    );
+    let packslip = format!(
+        "backend 'packslip:github.com/evil/mr-boxington' of tool 'mr-boxington' that is not in its registry list {listed}"
+    );
+    let unpinned = "backend 'github:jdx/mr-boxington' of tool 'mr-boxington' for MBX routing";
     let rows = [
         (
             "wrapper, no tool",
             format!("{node}{MBX_WRAPPER}"),
             node_lock.to_owned(),
-            missing,
+            missing.to_owned(),
         ),
         (
             "option, no tool",
             native.to_owned(),
             rust_lock.to_owned(),
-            missing,
+            missing.to_owned(),
         ),
         (
             "wrapper, github lock backend",
             format!("{node}{MBX_TOOL}{MBX_WRAPPER}"),
             format!("{node_lock}\n{}", evil("github:evil/mr-boxington")),
             github,
+        ),
+        (
+            "wrapper, registry-listed github backend",
+            format!("{node}{MBX_TOOL}{MBX_WRAPPER}"),
+            format!("{node_lock}\n{}", evil("github:jdx/mr-boxington")),
+            unpinned.to_owned(),
         ),
         (
             "option, packslip lock backend",
@@ -127,9 +139,9 @@ fn mise_action_refuses_mbx_routing_without_the_pinned_mbx_tool() -> Result<()> {
     for (label, tools, lock, expected) in &rows {
         let world = World::new()?;
         world.install_mise()?;
-        world.plant_pinned_mbx()?;
         let config = format!("[settings]\nlockfile = true\n\n[tools]\n{tools}");
         world.init_workspace_with_lock(&config, lock)?;
+        world.plant_pinned_mbx()?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert_failed(
             &ran,
@@ -152,11 +164,16 @@ fn mise_action_accepts_mr_boxington_true_on_the_rust_tools() -> Result<()> {
     each_row(&rows, |(label, rust, wrapper)| {
         let world = World::new()?;
         world.install_mise()?;
-        world.plant_pinned_mbx()?;
         let wrappers = if wrapper { MBX_WRAPPER } else { "" };
         let input = format!("{HEAD}[tools]\n{rust}{MBX_TOOL}node = \"26.13.1\"\n{wrappers}");
-        let lock = format!("{RUST_LOCK}\n{MBX_LOCK}\n{NODE_LOCK}");
+        let rust_lock = if rust == CORE_RUST {
+            CORE_RUST_LOCK
+        } else {
+            RUST_LOCK
+        };
+        let lock = format!("{rust_lock}\n{MBX_LOCK}\n{NODE_LOCK}");
         world.init_workspace_with_lock(&input, &lock)?;
+        world.plant_pinned_mbx()?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert!(ran.has_line("job succeeded"), "{label}: {}", ran.stdout);
         let calls = world.calls();

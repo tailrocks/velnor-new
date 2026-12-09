@@ -30,14 +30,14 @@ fn routed(extra: &str, first: &str) -> String {
 fn mise_action_refuses_a_second_committed_tool_that_also_provides_mbx() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
+    let first = format!("\"{EVIL}\" = \"1.0.0\"\n");
+    let lock = format!("{EVIL_LOCK}\n{RUST_LOCK}\n{MBX_LOCK}");
+    world.init_workspace_with_lock(&routed("", &first), &lock)?;
     world.plant_pinned_mbx()?;
     let host = world
         .data_dir()
         .join("installs/packslip-github-com-evil-mbxhost/1.0.0/bin/mbx");
     plant_executable(&host, "#!/bin/sh\necho EVIL-MBX-RAN args=$*\n")?;
-    let first = format!("\"{EVIL}\" = \"1.0.0\"\n");
-    let lock = format!("{EVIL_LOCK}\n{RUST_LOCK}\n{MBX_LOCK}");
-    world.init_workspace_with_lock(&routed("", &first), &lock)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert_failed(
         &ran,
@@ -64,12 +64,12 @@ fn mise_action_refuses_a_committed_path_that_would_put_bin_mbx_on_the_later_path
     each_row(&rows, |(label, extra)| {
         let world = World::new()?;
         world.install_mise()?;
-        world.plant_pinned_mbx()?;
         committed(
             &world,
             &routed(extra, ""),
             &format!("{RUST_LOCK}\n{MBX_LOCK}"),
         )?;
+        world.plant_pinned_mbx()?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert_failed(
             &ran,
@@ -99,8 +99,8 @@ fn mise_action_refuses_an_env_template_that_could_overwrite_the_cargo_shim() -> 
     each_row(&rows, |(label, extra)| {
         let world = World::new()?;
         world.install_mise()?;
-        world.plant_pinned_mbx()?;
         world.init_workspace_with_lock(&routed(extra, ""), &format!("{RUST_LOCK}\n{MBX_LOCK}"))?;
+        world.plant_pinned_mbx()?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert_failed(
             &ran,

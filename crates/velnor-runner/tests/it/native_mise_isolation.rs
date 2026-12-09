@@ -287,9 +287,9 @@ fn mise_action_rejects_unsupported_env_directives() -> Result<()> {
 fn mise_action_accepts_the_repository_mise_toml_settings() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
-    world.plant_pinned_mbx()?;
     world.init_workspace_with_lock(REPO_MISE_CONFIG, REPO_MISE_LOCK)?;
     world.commit_rust_toolchain(b"[toolchain]\nchannel = \"stable\"\n")?;
+    world.plant_pinned_mbx()?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert_eq!(world.calls()[0].ls, ["mise.lock", "mise.toml"]);
