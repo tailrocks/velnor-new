@@ -28,7 +28,7 @@ fn private_sources_keep_working_without_the_sealed_hand_off_keys() -> TestResult
 }
 
 #[test]
-fn private_sources_handoff_requires_the_first_helper_that_implements_it() -> TestResult {
+fn private_sources_handoff_requires_the_private_save_floor() -> TestResult {
     let both = format!("{SECTION}{ENVIRONMENT}{SIGNING}");
     let repo = private_repo(&["Cargo.toml"], &both, "0.1.129")?;
     assert!(workflow(&repo).is_ok());

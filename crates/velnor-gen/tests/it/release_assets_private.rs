@@ -114,6 +114,7 @@ fn plain_asset_jobs(helper: &str) -> Result<Vec<Value>, Box<dyn std::error::Erro
 fn a_release_asset_without_the_hand_off_is_fetched_but_never_saved_below_the_recheck_floor()
 -> TestResult {
     for helper in ["0.1.112", "0.1.125", "0.1.128"] {
+        assert_no_private_cache_save(&workflow(&private_repo(&["Cargo.toml"], &format!("{SECTION}{ASSET}"), helper)?)?, helper)?;
         let asset_jobs = plain_asset_jobs(helper)?;
         assert!(!asset_jobs.is_empty(), "{helper}: no job fetches the asset");
         for job in &asset_jobs {
@@ -144,5 +145,41 @@ fn a_hand_off_pinned_below_the_private_save_floor_is_refused() -> TestResult {
         .err()
         .ok_or("the hand-off with release assets was accepted at 0.1.128")?;
     assert!(error.to_string().contains("0.1.129"), "{error}");
+    Ok(())
+}
+
+fn assert_no_private_cache_save(
+    text: &str,
+    helper: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for job in jobs(text)? {
+        for step in steps_of(&job) {
+            let saves = step["uses"]
+                .as_str()
+                .is_some_and(|uses| uses.starts_with("actions/cache/save"));
+            if !saves {
+                continue;
+            }
+            let key = step["with"]["key"].as_str().unwrap_or_default();
+            assert!(!key.contains("velnor-private"), "{helper}: private key: {step}");
+            assert!(
+                !condition(step).contains("private_repo.outputs.private"),
+                "{helper}: private condition: {step}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_public_sources_only_config_saves_no_private_cache_below_the_recheck_floor() -> TestResult {
+    for helper in ["0.1.112", "0.1.125"] {
+        let view = crate::public_sources::locked(
+            &crate::public_sources::pinned_source(),
+            crate::public_sources::DECLARED,
+            helper,
+        )?;
+        assert_no_private_cache_save(&workflow(&view)?, helper)?;
+    }
     Ok(())
 }
