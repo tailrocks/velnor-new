@@ -70,7 +70,6 @@ pub(crate) fn rendered_job(
         audit,
         &tests,
         (lane, mise_version, &plan.routing, tools_save_timeout),
-        crate::job_helper::at_least(job, plan, velnor_model::PRIVATE_CACHE_RECHECK_HELPER),
     );
     let mut steps = crate::helper_integrity::secure_steps(
         job,
@@ -149,7 +148,6 @@ fn job_steps(
         &velnor_model::Routing,
         bool,
     ),
-    private_cache_recheck: bool,
 ) -> Vec<RenderedStep> {
     let gate = SaveGate::of(job);
     let verified = job
@@ -189,25 +187,20 @@ fn job_steps(
                     off_host: crate::routed::off_host(routing, &step.kind),
                 };
                 let mut rendered = rendered_steps(step, setup, audit, tests, lane, job, &around);
-                if private_cache_recheck
-                    && step.private_repo
-                    && matches!(step.kind, StepKind::CacheSave(_))
-                {
+                if step.private_repo && matches!(step.kind, StepKind::CacheSave(_)) {
                     crate::private_steps::recheck::guard_private_cache_save(
                         &mut rendered,
                         format!("private_recheck_{index}"),
                         false,
                     );
                 }
-                if private_cache_recheck
-                    && matches!(
-                        step.kind,
-                        StepKind::ReleaseAssets {
-                            part: velnor_model::ReleaseAssetPart::Save(_),
-                            ..
-                        }
-                    )
-                {
+                if matches!(
+                    step.kind,
+                    StepKind::ReleaseAssets {
+                        part: velnor_model::ReleaseAssetPart::Save(_),
+                        ..
+                    }
+                ) {
                     crate::private_steps::recheck::guard_private_cache_save(
                         &mut rendered,
                         format!("private_asset_recheck_{index}"),

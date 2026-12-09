@@ -3,7 +3,7 @@
 
 use velnor_model::{
     Access, CargoCommand, HandoffStep, Job, PermissionScope, ReleaseAsset, ReleaseAssetPart,
-    RepoFacts, Step, StepKind,
+    RepoFacts, Step, StepKind, private_saves_allowed,
 };
 
 use crate::plan::step;
@@ -31,7 +31,7 @@ pub(crate) fn insert(facts: &RepoFacts, jobs: &mut [Job]) {
                 ReleaseAssetPart::Token(sources.clone()),
                 ReleaseAssetPart::Fetch,
             ])
-            .chain(saves(assets));
+            .chain(saves(facts, assets));
         let privacy = (!job.steps[..at]
             .iter()
             .any(|step| step.kind == StepKind::RepositoryPrivacy))
@@ -94,8 +94,13 @@ fn restores(assets: &[ReleaseAsset]) -> impl Iterator<Item = ReleaseAssetPart> {
     (0..assets.len()).map(ReleaseAssetPart::Restore)
 }
 
-fn saves(assets: &[ReleaseAsset]) -> impl Iterator<Item = ReleaseAssetPart> {
-    (0..assets.len()).map(ReleaseAssetPart::Save)
+fn saves(facts: &RepoFacts, assets: &[ReleaseAsset]) -> impl Iterator<Item = ReleaseAssetPart> {
+    let count = if private_saves_allowed(facts.helper.as_ref()) {
+        assets.len()
+    } else {
+        0
+    };
+    (0..count).map(ReleaseAssetPart::Save)
 }
 
 fn needs_assets(step: &Step) -> bool {

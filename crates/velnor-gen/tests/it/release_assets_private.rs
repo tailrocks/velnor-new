@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::facts::{TestResult, path};
 use crate::pipeline::workflow;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::{jobs, private_repo};
+use crate::private_sources::{SECTION, jobs, private_repo};
 use crate::private_sources_handoff::HANDOFF_SECTION;
 
 const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
@@ -45,7 +45,7 @@ fn condition(step: &Value) -> &str {
 
 #[test]
 fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
-    for (helper, git_lock) in [("0.1.128", false), ("0.1.128", true)] {
+    for (helper, git_lock) in [("0.1.129", false), ("0.1.129", true)] {
         let asset_jobs = asset_jobs(helper, git_lock)?;
         assert_eq!(asset_jobs.len(), 1, "{helper}: {} jobs", asset_jobs.len());
         for job in &asset_jobs {
@@ -97,5 +97,52 @@ fn a_release_asset_is_cached_only_in_a_private_repository() -> TestResult {
             assert_eq!(condition(&steps[token]), TOKEN_IF, "{helper}");
         }
     }
+    Ok(())
+}
+
+const SAVE_NAME: &str = "Save the verified release asset ";
+
+fn plain_asset_jobs(helper: &str) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+    let repo = private_repo(&["Cargo.toml"], &format!("{SECTION}{ASSET}"), helper)?;
+    Ok(jobs(&workflow(&repo)?)?
+        .into_iter()
+        .filter(|job| steps_of(job).iter().any(|s| s["id"] == "release-assets-token"))
+        .collect())
+}
+
+#[test]
+fn a_release_asset_without_the_hand_off_is_fetched_but_never_saved_below_the_recheck_floor()
+-> TestResult {
+    for helper in ["0.1.112", "0.1.125", "0.1.128"] {
+        let asset_jobs = plain_asset_jobs(helper)?;
+        assert!(!asset_jobs.is_empty(), "{helper}: no job fetches the asset");
+        for job in &asset_jobs {
+            let steps = steps_of(job);
+            assert!(
+                index(steps, |s| s["id"] == "release-assets-fetch").is_some(),
+                "{helper}: the asset is not fetched"
+            );
+            assert!(
+                steps.iter().all(|s| !s["name"]
+                    .as_str()
+                    .is_some_and(|name| name.starts_with(SAVE_NAME))),
+                "{helper}: a private release asset is saved with no recheck: {job}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_hand_off_below_the_recheck_floor_is_refused_with_release_assets() -> TestResult {
+    let repo = private_repo(
+        &["Cargo.toml", "tools/Cargo.toml"],
+        &format!("{HANDOFF_SECTION}{ASSET}"),
+        "0.1.128",
+    )?;
+    let error = workflow(&repo)
+        .err()
+        .ok_or("the hand-off with release assets was accepted at 0.1.128")?;
+    assert!(error.to_string().contains("0.1.129"), "{error}");
     Ok(())
 }

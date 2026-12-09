@@ -35,7 +35,6 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
         StepKind::PrivateFetch {
             manifests,
             filled,
-            filled_private,
             listed,
             anonymous,
             rust_toolchain,
@@ -58,7 +57,7 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
             }
             RenderedStep {
                 condition: (!filled.is_empty() && !anonymous)
-                    .then(|| format!("${{{{ !({}) }}}}", saving_run(*filled_private))),
+                    .then(|| format!("${{{{ !({}) }}}}", saving_run())),
                 ..rendered
             }
         }
@@ -278,42 +277,35 @@ pub(crate) fn advisory_fetch(configs: &[Option<RepoPath>]) -> RenderedStep {
     }
 }
 
-fn saving_run(private: bool) -> String {
-    let saving = format!("{ON_DEFAULT_BRANCH} && {SAVING_EVENTS}");
-    if private {
-        format!("{saving} && {PRIVATE_REPOSITORY}")
-    } else {
-        saving
-    }
+fn saving_run() -> String {
+    format!("{ON_DEFAULT_BRANCH} && {SAVING_EVENTS}")
 }
 
 pub(crate) fn token_fetches(
     manifests: &[velnor_model::FetchedManifest],
     filled: &[RepoPath],
-    filled_private: bool,
     listed: bool,
 ) -> Vec<RenderedStep> {
     let main = render(&StepKind::PrivateFetch {
         manifests: manifests.to_vec(),
         cached: Vec::new(),
         filled: filled.to_vec(),
-        filled_private,
         listed,
         anonymous: false,
         rust_toolchain: None,
     });
     std::iter::once(main)
-        .chain(filled_fetch(filled, filled_private, listed))
+        .chain(filled_fetch(filled, listed))
         .collect()
 }
 
-pub(crate) fn filled_fetch(filled: &[RepoPath], private: bool, listed: bool) -> Vec<RenderedStep> {
+pub(crate) fn filled_fetch(filled: &[RepoPath], listed: bool) -> Vec<RenderedStep> {
     if filled.is_empty() {
         return Vec::new();
     }
     vec![RenderedStep {
         name: "Fetch the dependencies of every root, then drop the token".to_owned(),
-        condition: Some(format!("${{{{ {} }}}}", saving_run(private))),
+        condition: Some(format!("${{{{ {} }}}}", saving_run())),
         ..fetch_step::every(filled, listed, fetch_step::Auth::Token(TOKEN_STEP))
     }]
 }

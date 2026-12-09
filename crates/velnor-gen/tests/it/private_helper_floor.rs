@@ -63,7 +63,7 @@ fn release_asset_saves_recheck_only_when_the_helper_supports_it() -> TestResult 
         assert!(!workflow.contains("private-recheck"), "{helper}: {workflow}");
     }
     let config = format!("{HANDOFF_SECTION}{}", assets());
-    let files = expected_files(&private_repo(ROOTS, &config, "0.1.128")?)?;
+    let files = expected_files(&private_repo(ROOTS, &config, "0.1.129")?)?;
     let workflow = files
         .get(&RepoPath::new(".github/workflows/ci.yml")?)
         .ok_or("no workflow")?;

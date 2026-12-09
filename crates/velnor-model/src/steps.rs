@@ -143,7 +143,6 @@ pub enum StepKind {
         manifests: Vec<FetchedManifest>,
         cached: Vec<crate::ids::RootSlug>,
         filled: Vec<RepoPath>,
-        filled_private: bool,
         listed: bool,
         anonymous: bool,
         rust_toolchain: Option<String>,
