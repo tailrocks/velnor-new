@@ -1,0 +1,49 @@
+{
+  "job": {
+    "concurrency": {
+      "cancel-in-progress": false,
+      "group": "assets-${{ github.workflow }}-${{ github.ref }}"
+    },
+    "if": "${{ ((!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}",
+    "needs": ["plan"],
+    "permissions": {
+      "attestations": "write",
+      "contents": "read",
+      "id-token": "write"
+    },
+    "uses": "./.github/workflows/build-assets.yml",
+    "with": {
+      "dry_run": false,
+      "version": "${{ github.sha }}"
+    }
+  },
+  "producers": {
+    "plan": {
+      "cache-mode": "read",
+      "permissions": {"contents":"read"},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'velnor-linux-x64' || 'ubuntu-26.04' }}",
+      "steps": [
+        {"name":"checkout","uses":"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1","with":{"persist-credentials":false}},
+        {"env":{"MODE":"${{ inputs.mode }}"},"name":"Show the mode","run":"printenv MODE"}
+      ],
+      "timeout-minutes": 5
+    }
+  },
+  "step": null,
+  "workflow": {
+    "concurrency": {
+      "cancel-in-progress": true,
+      "group": "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+    },
+    "name": "Release checks",
+    "on": {
+      "merge_group": {},
+      "pull_request": {"branches":["main"],"paths":["crates/**","Cargo.lock",".velnor/**"],"types":["opened","synchronize","reopened"]},
+      "push": {"branches":["main"],"paths-ignore":["docs/**","**.md"],"tags":["rust-ci-v*"]},
+      "schedule": [{"cron":"23 4 * * 1"}],
+      "workflow_dispatch": {"inputs":{"mode":{"default":"quick","description":"How much to check","options":["quick","full"],"required":false,"type":"choice"}}}
+    },
+    "permissions": {
+    }
+  }
+}

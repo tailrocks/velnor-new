@@ -13,6 +13,7 @@ pub(crate) const ASSETS_EXCEPTIONS: &[Exception] = &[
         guard: Guard::BuildAssets,
         violation: "provenance",
         reason: REASON,
+        shape: "declared-workflows-release-checks-assets.json",
     },
     Exception {
         workflow: "declared-workflows/release-checks.yml",
@@ -21,5 +22,6 @@ pub(crate) const ASSETS_EXCEPTIONS: &[Exception] = &[
         guard: Guard::BuildAssets,
         violation: "token",
         reason: REASON,
+        shape: "declared-workflows-release-checks-assets.json",
     },
 ];

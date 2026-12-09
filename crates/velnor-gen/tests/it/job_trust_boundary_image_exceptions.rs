@@ -16,6 +16,7 @@ pub(crate) const IMAGE_EXCEPTIONS: &[Exception] = &[
         guard: Guard::ImagePublish,
         violation: "secret",
         reason: REASON,
+        shape: "image-ghcr-image-image-cluster-svc-publish.json",
     },
     Exception {
         workflow: "image-private-handoff/image.yml",
@@ -24,6 +25,7 @@ pub(crate) const IMAGE_EXCEPTIONS: &[Exception] = &[
         guard: Guard::ImagePublish,
         violation: "secret",
         reason: REASON,
+        shape: "image-private-handoff-image-image-cluster-svc-publish.json",
     },
     Exception {
         workflow: "image-plain/image.yml",
@@ -32,6 +34,7 @@ pub(crate) const IMAGE_EXCEPTIONS: &[Exception] = &[
         guard: Guard::ImagePublish,
         violation: "secret",
         reason: REASON,
+        shape: "image-plain-image-image-plain-svc-publish.json",
     },
     Exception {
         workflow: "image-workspace/image.yml",
@@ -40,6 +43,7 @@ pub(crate) const IMAGE_EXCEPTIONS: &[Exception] = &[
         guard: Guard::ImagePublish,
         violation: "secret",
         reason: REASON,
+        shape: "image-workspace-image-image-multi-bin-svc-publish.json",
     },
     Exception {
         workflow: "image-workspace/image.yml",
@@ -48,5 +52,6 @@ pub(crate) const IMAGE_EXCEPTIONS: &[Exception] = &[
         guard: Guard::ImagePublish,
         violation: "secret",
         reason: REASON,
+        shape: "image-workspace-image-image-ops-job-publish.json",
     },
 ];

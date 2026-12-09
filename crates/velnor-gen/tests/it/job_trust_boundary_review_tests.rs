@@ -6,26 +6,28 @@ use serde_json::{Value, json};
 use crate::facts::TestResult;
 use crate::golden::samples;
 use crate::job_trust_boundary::{secret_job_violations, violations};
-use crate::job_trust_boundary_exceptions::{Exception, Guard, guard};
+use crate::job_trust_boundary_exceptions::{Exception, Guard, operation_guard};
 
 #[test]
 fn a_revoke_step_after_repository_code_carries_the_app_token() -> TestResult {
-    let mut workflow = json!({"jobs": {"j": {"steps": [
-        {"name": "build", "run": "cargo build"},
-        {"name": "revoke", "run": "velnor-ci revoke-token",
-         "env": {"VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"}}
-    ]}}});
-    assert_eq!(
-        violations(&workflow.to_string())?,
-        vec!["j: \"revoke\" carries a token".to_owned()]
-    );
-    workflow["jobs"]["j"]["steps"] = json!([
-        {"name": "revoke", "run": "velnor-ci revoke-token",
-         "env": {"VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"}},
-        {"name": "build", "run": "cargo build"}
-    ]);
-    assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let mut workflow = json!({"jobs": {"j": {"steps": [
+            {"name": "build", "run": "cargo build"},
+            {"name": "revoke", "run": "velnor-ci revoke-token",
+             "env": {"VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"}}
+        ]}}});
+        assert_eq!(
+            violations(&workflow.to_string())?,
+            vec!["j: \"revoke\" carries a token".to_owned()]
+        );
+        workflow["jobs"]["j"]["steps"] = json!([
+            {"name": "revoke", "run": "velnor-ci revoke-token",
+             "env": {"VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"}},
+            {"name": "build", "run": "cargo build"}
+        ]);
+        assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
+        Ok(())
+    })
 }
 
 const REFUSAL: &str = "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests";
@@ -41,34 +43,38 @@ fn guarded_release(run: &str) -> String {
 
 #[test]
 fn release_refusal_never_trusts_another_binary_or_directory() -> TestResult {
-    let expected = vec!["j: \"tag\" carries a token".to_owned()];
-    assert_eq!(
-        violations(&guarded_release(GENERATED_RELEASE))?,
-        Vec::<String>::new()
-    );
-    for run in [
-        GENERATED_RELEASE.replace("\"$RUNNER_TEMP/release-plz\"", "./release-plz"),
-        GENERATED_RELEASE.replace("\"$RUNNER_TEMP/release-plz\"", "release-plz"),
-        format!("env -C app {GENERATED_RELEASE}"),
-        format!("env --chdir=app {GENERATED_RELEASE}"),
-        format!("env --chdir app {GENERATED_RELEASE}"),
-        format!("{GENERATED_RELEASE} --config app/release-plz.toml"),
-    ] {
-        assert_eq!(violations(&guarded_release(&run))?, expected, "{run}");
-    }
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let expected = vec!["j: \"tag\" carries a token".to_owned()];
+        assert_eq!(
+            violations(&guarded_release(GENERATED_RELEASE))?,
+            Vec::<String>::new()
+        );
+        for run in [
+            GENERATED_RELEASE.replace("\"$RUNNER_TEMP/release-plz\"", "./release-plz"),
+            GENERATED_RELEASE.replace("\"$RUNNER_TEMP/release-plz\"", "release-plz"),
+            format!("env -C app {GENERATED_RELEASE}"),
+            format!("env --chdir=app {GENERATED_RELEASE}"),
+            format!("env --chdir app {GENERATED_RELEASE}"),
+            format!("{GENERATED_RELEASE} --config app/release-plz.toml"),
+        ] {
+            assert_eq!(violations(&guarded_release(&run))?, expected, "{run}");
+        }
+        Ok(())
+    })
 }
 
 #[test]
 fn a_refusal_with_a_custom_shell_does_not_guard_the_release() -> TestResult {
-    let mut workflow: Value = serde_json::from_str(&guarded_release(GENERATED_RELEASE))?;
-    assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
-    workflow["jobs"]["j"]["steps"][0]["shell"] = json!("./scripts/shell {0}");
-    assert_eq!(
-        violations(&workflow.to_string())?,
-        vec!["j: \"tag\" carries a token".to_owned()]
-    );
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let mut workflow: Value = serde_json::from_str(&guarded_release(GENERATED_RELEASE))?;
+        assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
+        workflow["jobs"]["j"]["steps"][0]["shell"] = json!("./scripts/shell {0}");
+        assert_eq!(
+            violations(&workflow.to_string())?,
+            vec!["j: \"tag\" carries a token".to_owned()]
+        );
+        Ok(())
+    })
 }
 
 #[test]
@@ -105,8 +111,9 @@ fn ruleset_exception_rejects_inherited_provenance_write() -> TestResult {
         guard: Guard::Ruleset,
         violation: "token",
         reason: "test",
+        shape: "",
     };
-    assert!(guard(&workflow, &entry, &workflows));
+    assert!(operation_guard(&workflow, &entry, &workflows));
     workflow["jobs"]["tag-ruleset-drift"]
         .as_object_mut()
         .ok_or("job")?
@@ -117,7 +124,7 @@ fn ruleset_exception_rejects_inherited_provenance_write() -> TestResult {
         json!({"attestations": "write"}),
     ] {
         workflow["permissions"] = permissions;
-        assert!(!guard(&workflow, &entry, &workflows), "{workflow}");
+        assert!(!operation_guard(&workflow, &entry, &workflows), "{workflow}");
     }
     Ok(())
 }

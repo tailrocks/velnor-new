@@ -7,12 +7,9 @@ use std::fs;
 use serde_json::Value;
 
 use crate::facts::TestResult;
-use crate::golden::{sample_dirs, samples};
+use crate::golden::samples;
 use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
 use crate::job_trust_boundary_helpers::*;
-use crate::job_trust_boundary_ordered_corpus::unclassified;
-use crate::job_trust_boundary_ordered_table::classes;
-use crate::job_trust_boundary_ordered_classes::{ORDERED_VIOLATION, exempt_after_repository_code};
 
 pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let parsed: Value = crate::yaml_tree::document(workflow)?;
@@ -28,6 +25,8 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
             || value_references_secret(&job["env"])
             || value_references_secret(&job["if"])
             || value_references_secret(&job["secrets"])
+            || value_references_secret(&job["services"])
+            || value_references_secret(&job["container"])
             || (calls_repository_workflow(job) && value_references_secret(&job["with"]))
             || job["secrets"] == "inherit";
         let provenance = holds_provenance_write(job, &parsed);
@@ -46,8 +45,6 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
                 && let Some(why) = needs_a_clean_job(step, inherited, inherited_secret)
             {
                 found.push(format!("{id}: {} {why}", step["name"]));
-            } else if executed && !exempt_after_repository_code(step, runs_code) {
-                found.push(format!("{id}: {} {ORDERED_VIOLATION}", step["name"]));
             }
             if provenance && runs_code {
                 found.push(format!("{id}: {} {PROVENANCE_VIOLATION}", step["name"]));
@@ -140,21 +137,12 @@ pub(crate) fn exception_verdict(
 #[test]
 fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
     let mut found = BTreeSet::new();
-    let mut used = BTreeSet::new();
     for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
-        let text = fs::read_to_string(&path)?;
-        let remaining = unclassified(&id, &text, violations(&text)?, &mut used)?;
-        for violation in remaining {
+        for violation in violations(&fs::read_to_string(&path)?)? {
             found.insert(format!("{id}: {violation}"));
         }
     }
-    let redundant: Vec<String> = classes()
-        .enumerate()
-        .filter(|(index, _)| !used.contains(index))
-        .map(|(_, class)| format!("{:?}", class.shape))
-        .collect();
-    assert!(redundant.is_empty(), "classes that no step needs, deleting each changes nothing: {redundant:#?}");
-    let (listed, allowed) = listed_and_allowed(Check::Ordered)?;
+    let (listed, allowed) = listed_and_allowed(Check::Token)?;
     exception_verdict(&found, &listed, &allowed)?;
     Ok(())
 }
@@ -175,25 +163,9 @@ const LEGACY_PER_JOB_TOKEN: [(&str, &str, &str); 6] = [
 #[test]
 fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
     let mut found = BTreeSet::new();
-    for dir in sample_dirs(&samples())? {
-        let sample = dir
-            .file_name()
-            .ok_or("sample")?
-            .to_string_lossy()
-            .into_owned();
-        let Ok(entries) = fs::read_dir(dir.join("expected/.github/workflows")) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry?.path();
-            let file = path
-                .file_name()
-                .ok_or("workflow")?
-                .to_string_lossy()
-                .into_owned();
-            for violation in secret_job_violations(&fs::read_to_string(&path)?)? {
-                found.insert(format!("{sample}/{file}: {violation}"));
-            }
+    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
+        for violation in secret_job_violations(&fs::read_to_string(&path)?)? {
+            found.insert(format!("{id}: {violation}"));
         }
     }
     let (mut listed, mut allowed) = listed_and_allowed(Check::Secret)?;
@@ -209,27 +181,31 @@ fn no_job_that_references_a_secret_runs_repository_code() -> TestResult {
 
 #[test]
 fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
-    for reference in ["secrets['KEY']", "toJSON(secrets)"] {
-        let workflow = format!(
-            "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{{{ {reference} }}}}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n"
-        );
-        assert_eq!(
-            secret_job_violations(&workflow)?,
-            vec![secret_violation("j", "build")],
-            "{reference}"
-        );
-    }
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        for reference in ["secrets['KEY']", "toJSON(secrets)"] {
+            let workflow = format!(
+                "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{{{ {reference} }}}}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n"
+            );
+            assert_eq!(
+                secret_job_violations(&workflow)?,
+                vec![secret_violation("j", "build")],
+                "{reference}"
+            );
+        }
+        Ok(())
+    })
 }
 
 #[test]
 fn a_secret_step_before_a_cargo_step_is_a_violation() -> TestResult {
-    let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
-    assert_eq!(
-        secret_job_violations(workflow)?,
-        vec!["j: references a secret and runs repository code in \"build\"".to_owned()]
-    );
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let workflow = "jobs:\n  j:\n    steps:\n      - name: mint\n        env:\n          VELNOR_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}\n        run: '. \"$VELNOR_EXEC\" plan'\n      - name: build\n        run: cargo build\n";
+        assert_eq!(
+            secret_job_violations(workflow)?,
+            vec!["j: references a secret and runs repository code in \"build\"".to_owned()]
+        );
+        Ok(())
+    })
 }
 
 #[test]
@@ -271,20 +247,6 @@ fn a_token_in_the_workflow_or_job_environment_reaches_every_step() -> TestResult
 }
 
 #[test]
-fn an_unknown_step_injected_after_the_tests_of_a_generated_workflow_is_a_violation() -> TestResult {
-    let path = samples().join("two-roots/expected/.github/workflows/ci.yml");
-    let marker = "      - name: Upload cache metrics\n";
-    let injected = fs::read_to_string(path)?.replacen(
-        marker,
-        &format!("      - name: Verify\n        run: frobnicate --verdict\n{marker}"),
-        1,
-    );
-    let found = crate::job_trust_boundary_ordered_corpus::unlisted("two-roots/ci.yml", &injected)?;
-    assert_eq!(found, vec!["rust-root: \"Verify\" follows repository code".to_owned()]);
-    Ok(())
-}
-
-#[test]
 fn a_job_that_holds_provenance_write_and_runs_repository_code_is_a_violation() -> TestResult {
     for scope in PROVENANCE_SCOPES {
         let workflow = format!(
@@ -309,15 +271,7 @@ fn a_build_step_injected_into_a_generated_attest_job_is_a_violation() -> TestRes
         &format!("      - name: Build\n        run: cargo build\n{marker}"),
         1,
     );
-    let found = crate::job_trust_boundary_ordered_corpus::unlisted("release-bin-attest/release.yml", &injected)?;
-    assert_eq!(
-        found,
-        vec![
-            format!("sums-app: \"Build\" {PROVENANCE_VIOLATION}"),
-            "sums-app: \"Write SHA256SUMS\" follows repository code".to_owned(),
-            "sums-app: \"Attest the build provenance of app\" follows repository code".to_owned(),
-        ]
-    );
+    assert_eq!(violations(&injected)?, vec![format!("sums-app: \"Build\" {PROVENANCE_VIOLATION}")]);
     Ok(())
 }
 

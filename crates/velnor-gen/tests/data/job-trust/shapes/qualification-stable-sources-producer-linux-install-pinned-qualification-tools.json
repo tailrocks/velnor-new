@@ -1,0 +1,76 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+    "name": "Stable sources / linux / producer",
+    "outputs": {
+      "artifact_digest": "${{ steps.upload.outputs.artifact-digest }}",
+      "artifact_id": "${{ steps.upload.outputs.artifact-id }}",
+      "attempt": "${{ steps.identity.outputs.attempt }}",
+      "root_lock": "${{ steps.identity.outputs.root_lock }}",
+      "runner_lock": "${{ steps.identity.outputs.runner_lock }}",
+      "tree": "${{ steps.identity.outputs.tree }}"
+    },
+    "permissions": {
+      "actions": "read",
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 30
+  },
+  "producers": {},
+  "step": {
+    "env": {
+      "GITHUB_TOKEN": "${{ github.token }}"
+    },
+    "name": "Install pinned qualification tools",
+    "run": "bash qualification/stable-sources.sh install-tools"
+  },
+  "workflow": {
+    "defaults": null,
+    "env": null,
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

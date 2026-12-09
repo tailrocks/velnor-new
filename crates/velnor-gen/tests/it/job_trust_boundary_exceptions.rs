@@ -6,10 +6,10 @@ use std::fs;
 
 use serde_json::Value;
 
+use crate::job_trust_boundary_exception_shape::the_shape_matches;
 use crate::job_trust_boundary_exception_guards::{
-    build_assets_guard, qualification_guard, ruleset_operation_guard, tools_operation_guard,
+    build_assets_guard, qualification_guard, ruleset_operation_guard,
 };
-use crate::job_trust_boundary_ordered_classes::ORDERED_VIOLATION;
 use crate::job_trust_boundary_helpers::{
     PROVENANCE_VIOLATION, holds_provenance_write, needs_a_clean_job, secret_violation,
     token_reference, value_references_secret,
@@ -17,7 +17,7 @@ use crate::job_trust_boundary_helpers::{
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Check {
-    Ordered,
+    Token,
     Secret,
 }
 
@@ -26,9 +26,7 @@ pub(crate) enum Guard {
     Qualification,
     BuildAssets,
     Ruleset,
-    ToolsSave,
     ImagePublish,
-    Listed,
 }
 
 pub(crate) struct Exception {
@@ -38,10 +36,11 @@ pub(crate) struct Exception {
     pub(crate) guard: Guard,
     pub(crate) violation: &'static str,
     pub(crate) reason: &'static str,
+    pub(crate) shape: &'static str,
 }
 
 macro_rules! entry {
-    ($workflow:literal, $job:literal, $step:literal, $guard:ident, $violation:literal, $reason:literal) => {
+    ($workflow:literal, $job:literal, $step:literal, $guard:ident, $violation:literal, $reason:literal, $shape:literal) => {
         Exception {
             workflow: $workflow,
             job: $job,
@@ -49,6 +48,7 @@ macro_rules! entry {
             guard: Guard::$guard,
             violation: $violation,
             reason: $reason,
+            shape: $shape,
         }
     };
 }
@@ -60,7 +60,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Require OIDC request URL",
         Qualification,
         "provenance",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-oidc-hosted-require-oidc-request-url.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -68,7 +69,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Require OIDC request URL",
         Qualification,
         "provenance",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-oidc-scale-set-require-oidc-request-url.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -76,7 +78,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Check the cancelled runs",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-cancel-service-check-check-the-cancelled-runs.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -84,7 +87,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Cancel the run mid-step",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-cancel-service-hosted-cancel-the-run-mid-step.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -92,7 +96,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Cancel the run mid-step",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-cancel-service-scale-set-cancel-the-run-mid-step.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -100,7 +105,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Install pinned qualification tools",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-producer-linux-install-pinned-qualification-tools.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -108,7 +114,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Install pinned qualification tools",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-linux-warm-install-pinned-qualification-tools.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -116,7 +123,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Fetch exact source artifact metadata",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-linux-warm-fetch-exact-source-artifact-metadata.json"
     ),
     entry!(
         "qualification/qualification.yml",
@@ -124,7 +132,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Install pinned qualification tools",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-linux-cold-install-pinned-qualification-tools.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -132,7 +141,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Require OIDC request URL",
         Qualification,
         "provenance",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-oidc-hosted-require-oidc-request-url.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -140,7 +150,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Require OIDC request URL",
         Qualification,
         "provenance",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-oidc-scale-set-require-oidc-request-url.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -148,7 +159,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Check the cancelled runs",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-cancel-service-check-check-the-cancelled-runs.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -156,7 +168,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Cancel the run mid-step",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-cancel-service-hosted-cancel-the-run-mid-step.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -164,7 +177,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Cancel the run mid-step",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-cancel-service-scale-set-cancel-the-run-mid-step.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -172,7 +186,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Install pinned qualification tools",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-producer-linux-install-pinned-qualification-tools.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -180,7 +195,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Install pinned qualification tools",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-linux-warm-install-pinned-qualification-tools.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -188,7 +204,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Fetch exact source artifact metadata",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-linux-warm-fetch-exact-source-artifact-metadata.json"
     ),
     entry!(
         "velnor-new/qualification.yml",
@@ -196,7 +213,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Install pinned qualification tools",
         Qualification,
         "token",
-        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612"
+        "Accepted qualification: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533094612",
+        "qualification-stable-sources-linux-cold-install-pinned-qualification-tools.json"
     ),
     entry!(
         "qualification/tag-ruleset-drift.yml",
@@ -204,7 +222,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Check tag immutability rulesets",
         Ruleset,
         "token",
-        "Accepted ruleset check: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438"
+        "Accepted ruleset check: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438",
+        "tag-ruleset-drift-tag-ruleset-drift-check-tag-immutability-rulesets.json"
     ),
     entry!(
         "velnor-new/tag-ruleset-drift.yml",
@@ -212,47 +231,8 @@ const EXCEPTIONS: &[Exception] = &[
         "Check tag immutability rulesets",
         Ruleset,
         "token",
-        "Accepted ruleset check: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438"
-    ),
-    entry!(
-        "build-phase-setup/ci.yml",
-        "rust",
-        "Record the tools save",
-        ToolsSave,
-        "ordered",
-        "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
-    ),
-    entry!(
-        "image-private-handoff/ci.yml",
-        "rust",
-        "Record the tools save",
-        ToolsSave,
-        "ordered",
-        "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
-    ),
-    entry!(
-        "velnor-new/ci.yml",
-        "rust",
-        "Record the tools save",
-        ToolsSave,
-        "ordered",
-        "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
-    ),
-    entry!(
-        "velnor-new/ci.yml",
-        "policy",
-        "Record the tools save",
-        ToolsSave,
-        "ordered",
-        "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
-    ),
-    entry!(
-        "velnor-new/ci.yml",
-        "lint-generated-check",
-        "Record the tools save",
-        ToolsSave,
-        "ordered",
-        "Accepted tools save verdict: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532916737"
+        "Accepted ruleset check: https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7532551438",
+        "tag-ruleset-drift-tag-ruleset-drift-check-tag-immutability-rulesets.json"
     ),
 ];
 
@@ -261,8 +241,7 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Exception> {
         .iter()
         .chain(crate::job_trust_boundary_image_exceptions::IMAGE_EXCEPTIONS)
         .chain(crate::job_trust_boundary_assets_exceptions::ASSETS_EXCEPTIONS)
-        .chain(crate::job_trust_boundary_staged_exceptions::STAGED_EXCEPTIONS)
-        .chain(crate::job_trust_boundary_repository_exceptions::REPOSITORY_EXCEPTIONS)
+                .chain(crate::job_trust_boundary_repository_exceptions::REPOSITORY_EXCEPTIONS)
 }
 
 fn violation(entry: &Exception, check: Check) -> Option<String> {
@@ -273,7 +252,6 @@ fn violation(entry: &Exception, check: Check) -> Option<String> {
     let why = match entry.violation {
         "provenance" => PROVENANCE_VIOLATION,
         "token" => "carries a token",
-        "ordered" => ORDERED_VIOLATION,
         _ => return None,
     };
     if matches!(entry.guard, Guard::BuildAssets) {
@@ -320,25 +298,13 @@ fn ruleset_guard(workflow: &Value, job: &Value, entry: &Exception) -> bool {
         && ruleset_operation_guard(holders[0], job, workflow)
 }
 
-fn tools_guard(step: &Value) -> bool {
-    let prefix = "\x24{{ (!cancelled() && (steps.toolslocalsave.outcome == 'failure' || steps.save_tools.outcome == 'success' || steps.save_tools.outcome == 'failure')) && (";
-    let events = "(github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')";
-    let condition = format!("{prefix}{DEFAULT_REF} && {events}");
-    tools_operation_guard(step)
-        && (step["if"] == format!("{condition}) }}}}")
-            || step["if"]
-                == format!(
-                    "{condition} && steps.plan.outcome == 'success' && steps.plan.outputs.rust_root_mode != 'none') }}}}"
-                ))
-}
-
-pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bool {
-    if !crate::job_trust_boundary_view::view_matches(entry.workflow, workflow) {
-        return false;
-    }
+pub(crate) fn operation_guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bool {
     let job = &workflow["jobs"][entry.job];
     if matches!(entry.guard, Guard::BuildAssets) {
         return build_assets_guard(job, workflows);
+    }
+    if matches!(entry.guard, Guard::ImagePublish) {
+        return true;
     }
     let Some(steps) = job["steps"].as_array() else {
         return false;
@@ -350,19 +316,20 @@ pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::
     if matching.len() != 1 {
         return false;
     }
-    if matches!(entry.guard, Guard::Ruleset | Guard::ToolsSave)
+    if matches!(entry.guard, Guard::Ruleset)
         && crate::job_trust_boundary_context::unsafe_execution_context(matching[0], job, workflow)
     {
         return false;
     }
     match entry.guard {
         Guard::Qualification => qualification_guard(workflow, job, entry.job),
-        Guard::BuildAssets => unreachable!(),
         Guard::Ruleset => ruleset_guard(workflow, job, entry),
-        Guard::ToolsSave => tools_guard(matching[0]),
-        Guard::Listed => true,
-        Guard::ImagePublish => true,
+        Guard::BuildAssets | Guard::ImagePublish => false,
     }
+}
+
+pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bool {
+    the_shape_matches(workflow, entry) && operation_guard(workflow, entry, workflows)
 }
 
 pub(crate) fn listed_and_allowed(

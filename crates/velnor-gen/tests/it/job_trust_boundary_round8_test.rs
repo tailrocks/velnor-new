@@ -30,7 +30,7 @@ fn a_token_reached_through_step_or_needs_outputs_is_a_token() -> TestResult {
 fn an_output_that_is_not_a_token_is_not_a_token() -> TestResult {
     let step = json!({"name": "publish", "env": {"VERSION": "${{ steps.mint.outputs.version }}"}, "run": "true"});
     let found = violations(&after_repository_code(&step))?;
-    assert_eq!(crate::job_trust_boundary_ordered_corpus::without_ordering(found), Vec::<String>::new());
+    assert_eq!(found, Vec::<String>::new());
     Ok(())
 }
 

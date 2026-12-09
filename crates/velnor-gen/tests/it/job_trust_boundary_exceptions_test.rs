@@ -34,14 +34,14 @@ fn read_sample(sample: &str, file: &str) -> Result<Value, Box<dyn std::error::Er
 
 #[test]
 fn qualification_and_build_assets_violations_are_registered_as_accepted() -> TestResult {
-    let (_, allowed) = listed_and_allowed(Check::Ordered)?;
+    let (_, allowed) = listed_and_allowed(Check::Token)?;
     for sample in ["qualification", "velnor-new"] {
         let text = fs::read_to_string(
             samples()
                 .join(sample)
                 .join("expected/.github/workflows/qualification.yml"),
         )?;
-        let found = crate::job_trust_boundary_ordered_corpus::unlisted(&format!("{sample}/qualification.yml"), &text)?;
+        let found = crate::job_trust_boundary::violations(&text)?;
         for id in QUALIFICATION_JOBS {
             let prefix = format!("{id}: ");
             let matching: Vec<_> = found

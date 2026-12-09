@@ -1,33 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use serde_json::Value;
-
 const REPOSITORY_PREFIX: &str = "repository/";
-
-thread_local! {
-    static COMMITTED: RefCell<BTreeMap<String, Option<Value>>> = const { RefCell::new(BTreeMap::new()) };
-}
-
-fn committed_text(id: &str) -> Option<String> {
-    let (dir, file) = workflow_location(id)?;
-    fs::read_to_string(dir.join(file)).ok()
-}
-
-pub(crate) fn view_matches(id: &str, workflow: &Value) -> bool {
-    COMMITTED.with_borrow_mut(|cache| {
-        cache
-            .entry(id.to_owned())
-            .or_insert_with(|| committed_text(id).and_then(|text| crate::yaml_tree::document(&text).ok()))
-            .as_ref()
-            .is_some_and(|stored| stored == workflow)
-    })
-}
 
 pub(crate) const REPOSITORY_WORKFLOWS_ROOT: &str = "VELNOR_TEST_REPOSITORY_WORKFLOWS";
 

@@ -177,6 +177,7 @@ mod job_trust_boundary_context_test;
 mod job_trust_boundary_exact_invocations;
 mod job_trust_boundary_exact_scripts;
 mod job_trust_boundary_exception_guards;
+mod job_trust_boundary_exception_shape;
 mod job_trust_boundary_exceptions;
 mod job_trust_boundary_assets_exceptions;
 mod job_trust_boundary_image_exceptions;

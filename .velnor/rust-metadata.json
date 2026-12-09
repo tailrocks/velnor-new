@@ -567,10 +567,7 @@
             {
               "name": "proc-macro2",
               "kind": "dev",
-              "manifest": null,
-              "features": [
-                "span-locations"
-              ]
+              "manifest": null
             },
             {
               "name": "sha2",
@@ -589,7 +586,6 @@
               "features": [
                 "full",
                 "parsing",
-                "printing",
                 "visit"
               ]
             },
@@ -2680,7 +2676,7 @@
     "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
     "crates/velnor-ci/Cargo.toml": "3ee3f65dda816679982c2d73051c9cba2b7df1975c41ae105480a405914aa3f0",
-    "crates/velnor-gen/Cargo.toml": "170bf4b654ecca975bc36974e95a8b2d7248518efbac52c98252299de14df9f2",
+    "crates/velnor-gen/Cargo.toml": "bb359afccecedc0217bdf2c191207258e33ed2774362d475dcc97b8e95a63f02",
     "crates/velnor-local/Cargo.toml": "f4f381eb2ab2deab5358e1c50e04721ecbe26d568681c7ac84130a2f82e5768f",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",
     "crates/velnor-release/Cargo.toml": "dca29d0f14443af5811f5454770fce6193056a6e8e3c0c72ae1729399b176459",

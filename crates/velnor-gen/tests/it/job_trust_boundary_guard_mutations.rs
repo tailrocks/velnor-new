@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::io::TestResult;
 use crate::job_trust_boundary::{exception_differences, exception_verdict, violations};
-use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, guard};
+use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, operation_guard};
 
 fn exception_step_mut<'a>(
     workflow: &'a mut Value,
@@ -24,19 +24,15 @@ fn exception_step_mut<'a>(
 }
 
 #[test]
-fn ruleset_and_tools_save_exceptions_require_the_original_operation() -> TestResult {
-    for entry in entries().filter(|entry| matches!(entry.guard, Guard::Ruleset | Guard::ToolsSave))
+fn ruleset_exceptions_require_the_original_operation() -> TestResult {
+    for entry in entries().filter(|entry| matches!(entry.guard, Guard::Ruleset))
     {
         let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("workflow")?;
         let workflow = crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
-        assert!(guard(&workflow, entry, &workflows), "{}", entry.workflow);
+        assert!(operation_guard(&workflow, entry, &workflows), "{}", entry.workflow);
         let mut changed = workflow.clone();
-        exception_step_mut(&mut changed, entry)?["run"] = if matches!(entry.guard, Guard::Ruleset) {
-            json!("node scripts/attacker.mjs")
-        } else {
-            json!(". \"$VELNOR_EXEC\" cache check --success false")
-        };
-        assert!(!guard(&changed, entry, &workflows), "{}", entry.workflow);
+        exception_step_mut(&mut changed, entry)?["run"] = json!("node scripts/attacker.mjs");
+        assert!(!operation_guard(&changed, entry, &workflows), "{}", entry.workflow);
         let mut changed = workflow.clone();
         if matches!(entry.guard, Guard::Ruleset) {
             changed["jobs"][entry.job]["if"] = json!("${{ always() }}");
@@ -44,7 +40,7 @@ fn ruleset_and_tools_save_exceptions_require_the_original_operation() -> TestRes
             exception_step_mut(&mut changed, entry)?["if"] = json!("${{ always() }}");
         }
         assert!(
-            !guard(&changed, entry, &workflows),
+            !operation_guard(&changed, entry, &workflows),
             "{}: condition",
             entry.workflow
         );
@@ -52,7 +48,7 @@ fn ruleset_and_tools_save_exceptions_require_the_original_operation() -> TestRes
             let mut changed = workflow.clone();
             exception_step_mut(&mut changed, entry)?["if"] = json!("${{ always() }}");
             assert!(
-                !guard(&changed, entry, &workflows),
+                !operation_guard(&changed, entry, &workflows),
                 "{}: step condition",
                 entry.workflow
             );
@@ -60,7 +56,7 @@ fn ruleset_and_tools_save_exceptions_require_the_original_operation() -> TestRes
             exception_step_mut(&mut changed, entry)?["env"]["NODE_OPTIONS"] =
                 json!("--require ./scripts/preload.js");
             assert!(
-                !guard(&changed, entry, &workflows),
+                !operation_guard(&changed, entry, &workflows),
                 "{}: node preload",
                 entry.workflow
             );
@@ -73,7 +69,7 @@ fn ruleset_and_tools_save_exceptions_require_the_original_operation() -> TestRes
                 };
                 env["NODE_OPTIONS"] = json!("--require ./scripts/preload.js");
                 assert!(
-                    !guard(&changed, entry, &workflows),
+                    !operation_guard(&changed, entry, &workflows),
                     "{}: {level} node preload",
                     entry.workflow
                 );
@@ -82,39 +78,32 @@ fn ruleset_and_tools_save_exceptions_require_the_original_operation() -> TestRes
         let mut changed = workflow.clone();
         exception_step_mut(&mut changed, entry)?["shell"] = json!("./scripts/shell {0}");
         assert!(
-            !guard(&changed, entry, &workflows),
+            !operation_guard(&changed, entry, &workflows),
             "{}: shell",
             entry.workflow
         );
-        if matches!(entry.guard, Guard::ToolsSave) {
-            let mut changed = workflow.clone();
-            exception_step_mut(&mut changed, entry)?["env"]["CACHE_OK"] = json!("true");
-            assert!(
-                !guard(&changed, entry, &workflows),
-                "{}: cache result",
-                entry.workflow
-            );
-        }
     }
     Ok(())
 }
 
 #[test]
 fn listed_violation_that_disappears_is_stale() -> TestResult {
-    let original = "jobs:\n  j:\n    steps:\n      - name: build\n        run: cargo build\n      - name: publish\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: 'true'\n";
-    let listed: BTreeSet<_> = ["j: \"publish\" carries a token".to_owned()].into();
-    let found: BTreeSet<_> = violations(original)?.into_iter().collect();
-    assert_eq!(
-        exception_differences(&found, &listed, &listed),
-        (vec![], vec![])
-    );
-    let changed = original.replace("run: cargo build", "run: 'true'");
-    let found: BTreeSet<_> = violations(&changed)?.into_iter().collect();
-    assert_eq!(
-        exception_differences(&found, &listed, &listed).1,
-        vec![listed.first().ok_or("entry")?]
-    );
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let original = "jobs:\n  j:\n    steps:\n      - name: build\n        run: cargo build\n      - name: publish\n        env:\n          GITHUB_TOKEN: ${{ github.token }}\n        run: 'true'\n";
+        let listed: BTreeSet<_> = ["j: \"publish\" carries a token".to_owned()].into();
+        let found: BTreeSet<_> = violations(original)?.into_iter().collect();
+        assert_eq!(
+            exception_differences(&found, &listed, &listed),
+            (vec![], vec![])
+        );
+        let changed = original.replace("run: cargo build", "run: 'true'");
+        let found: BTreeSet<_> = violations(&changed)?.into_iter().collect();
+        assert_eq!(
+            exception_differences(&found, &listed, &listed).1,
+            vec![listed.first().ok_or("entry")?]
+        );
+        Ok(())
+    })
 }
 
 fn set(items: &[&str]) -> BTreeSet<String> {

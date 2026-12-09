@@ -45,8 +45,7 @@ fn image_exception_rejects_case_insensitive_forbidden_inputs() -> TestResult {
 #[test]
 fn ruleset_exception_rejects_working_directory_overrides() -> TestResult {
     for entry in entries().filter(|entry| matches!(entry.guard, Guard::Ruleset)) {
-        let (sample, file) = entry.workflow.split_once('/').ok_or("workflow")?;
-        let workflows = samples().join(sample).join("expected/.github/workflows");
+        let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("workflow")?;
         let workflow: Value =
             crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
         assert!(guard(&workflow, entry, &workflows), "{}", entry.workflow);

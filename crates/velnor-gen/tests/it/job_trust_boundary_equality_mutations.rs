@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::io::TestResult;
 use crate::job_trust_boundary_equality::{load, publish_entries};
+use crate::job_trust_boundary_exception_shape::actual_shape;
 use crate::job_trust_boundary_exceptions::{Exception, guard};
 
 fn pointers(snapshot: &Value) -> Vec<String> {
@@ -107,8 +108,18 @@ fn mutations_at(node: &Value) -> Vec<(String, Value)> {
 
 fn refuse_every_single_change(entry: &Exception, workflow: &mut Value, dir: &Path) -> Result<usize, String> {
     let snapshot = workflow.clone();
+    let mut scope: Vec<String> = actual_shape(&snapshot, entry, None)["producers"]
+        .as_object()
+        .map_or_else(Vec::new, |producers| producers.keys().cloned().collect());
+    scope.push(entry.job.to_owned());
     let mut ran = 0;
     for pointer in pointers(&snapshot) {
+        let outside = pointer
+            .strip_prefix("/jobs/")
+            .is_some_and(|rest| !scope.iter().any(|job| rest.split('/').next() == Some(job.as_str())));
+        if outside {
+            continue;
+        }
         let original = workflow.pointer(&pointer).ok_or(pointer.clone())?.clone();
         for (label, replacement) in mutations_at(&original) {
             if replacement == original {

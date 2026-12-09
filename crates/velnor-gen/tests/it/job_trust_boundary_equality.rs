@@ -30,9 +30,7 @@ pub(crate) fn golden_verdict(entry: &Exception, workflow: &Value, dir: &std::pat
     let prefixed = |found: Vec<String>| -> BTreeSet<String> {
         found.into_iter().map(|violation| format!("{rel}: {violation}")).collect()
     };
-    let ordered = violations(&text).map_err(|e| e.to_string())?;
-    let ordered = crate::job_trust_boundary_ordered_corpus::unclassified(rel, &text, ordered, &mut BTreeSet::new()).map_err(|e| e.to_string())?;
-    let ordered = prefixed(ordered);
+    let token = prefixed(violations(&text).map_err(|e| e.to_string())?);
     let secret = prefixed(secret_job_violations(&text).map_err(|e| e.to_string())?);
     let (mut listed, mut allowed) = (BTreeSet::new(), BTreeSet::new());
     for other in publish_entries().filter(|other| other.workflow == rel) {
@@ -42,15 +40,12 @@ pub(crate) fn golden_verdict(entry: &Exception, workflow: &Value, dir: &std::pat
             allowed.insert(key);
         }
     }
-    for listed_step in entries().filter(|other| other.workflow == rel && matches!(other.guard, Guard::Listed)) {
-        allowed.insert(format!("{rel}: {}: \"{}\" {}", listed_step.job, listed_step.step, crate::job_trust_boundary_ordered_classes::ORDERED_VIOLATION));
-    }
     if rel == "image-ghcr/image.yml" {
         let key = format!("{rel}: {}", secret_violation("image-cluster-svc-build", "Compile cluster-svc with zigbuild"));
         listed.insert(key.clone());
         allowed.insert(key);
     }
-    let unlisted: Vec<_> = ordered.iter().chain(&secret).filter(|f| !allowed.contains(*f)).collect();
+    let unlisted: Vec<_> = token.iter().chain(&secret).filter(|f| !allowed.contains(*f)).collect();
     let stale: Vec<_> = listed.difference(&secret).collect();
     if unlisted.is_empty() && stale.is_empty() {
         return Ok(());
@@ -188,7 +183,6 @@ fn token_spellings_after_repository_code_are_a_violation() -> TestResult {
         for step in [as_env, as_with] {
             let workflow = json!({"jobs": {"j": {"steps": [build.clone(), step]}}});
             let found = violations(&workflow.to_string()).map_err(|e| e.to_string())?;
-            let found = crate::job_trust_boundary_ordered_corpus::without_ordering(found);
             assert_eq!(found, vec!["j: \"publish\" carries a token".to_owned()], "{spelling}");
         }
     }
@@ -196,7 +190,7 @@ fn token_spellings_after_repository_code_are_a_violation() -> TestResult {
         let step = json!({"name": "publish", "env": {"VERSION": control}, "run": "true"});
         let workflow = json!({"jobs": {"j": {"steps": [build.clone(), step]}}});
         let found = violations(&workflow.to_string()).map_err(|e| e.to_string())?;
-        assert_eq!(crate::job_trust_boundary_ordered_corpus::without_ordering(found), Vec::<String>::new(), "{control}");
+        assert_eq!(found, Vec::<String>::new(), "{control}");
     }
     Ok(())
 }

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cell::Cell;
+
 use serde_json::Value;
 
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
@@ -92,29 +94,46 @@ pub(crate) fn single_shell_invocation(run: &str) -> bool {
     quote.is_none() && !escaped
 }
 
-pub(crate) fn runs_repository_code(step: &Value) -> bool {
-    let run = step["run"].as_str().unwrap_or_default();
-    (!run.is_empty()
-        && !crate::job_trust_boundary_scripts::safe_generated_invocation(step)
-        && !crate::job_trust_boundary_scripts::safe_release_plz_archive(run)
-        && !crate::job_trust_boundary_scripts::safe_release_helper_script(run)
-        && !crate::job_trust_boundary_scripts::safe_renderer_script(run)
-        && !crate::job_trust_boundary_scripts::safe_echo(run)
-        && !crate::job_trust_boundary_scripts::safe_checksum_generation(run))
-        || step["uses"]
-            .as_str()
-            .is_some_and(|uses| uses.starts_with("./"))
-        || is_docker_build_action(step)
+thread_local! {
+    static COMMAND_LAYER_ONLY: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(crate) fn is_docker_build_action(step: &Value) -> bool {
-    step["uses"]
-        .as_str()
-        .is_some_and(|uses| {
-            uses.split('@')
-                .next()
-                .is_some_and(|name| name.trim().trim_end_matches('/').eq_ignore_ascii_case("docker/build-push-action"))
-        })
+pub(crate) fn command_layer_only<T>(body: impl FnOnce() -> T) -> T {
+    let before = COMMAND_LAYER_ONLY.replace(true);
+    let result = body();
+    COMMAND_LAYER_ONLY.set(before);
+    result
+}
+
+fn safe_run(step: &Value) -> bool {
+    let run = step["run"].as_str().unwrap_or_default();
+    !run.is_empty()
+        && (crate::job_trust_boundary_scripts::safe_generated_invocation(step)
+            || crate::job_trust_boundary_scripts::safe_release_plz_archive(run)
+            || crate::job_trust_boundary_scripts::safe_release_helper_script(run)
+            || crate::job_trust_boundary_scripts::safe_renderer_script(run)
+            || crate::job_trust_boundary_scripts::safe_echo(run)
+            || crate::job_trust_boundary_scripts::safe_checksum_generation(run))
+}
+
+fn command_layer_runs_repository_code(step: &Value) -> bool {
+    let run = step["run"].as_str().unwrap_or_default();
+    let uses = step["uses"].as_str().unwrap_or_default();
+    (!run.is_empty() && !safe_run(step))
+        || uses.starts_with("./")
+        || uses.split('@').next().is_some_and(|name| name.trim().trim_end_matches('/').eq_ignore_ascii_case("docker/build-push-action"))
+}
+
+pub(crate) fn runs_repository_code(step: &Value) -> bool {
+    if COMMAND_LAYER_ONLY.get() {
+        return command_layer_runs_repository_code(step);
+    }
+    let known_kind = match (step["run"].is_string(), step["uses"].is_string()) {
+        (true, false) => safe_run(step),
+        (false, true) => true,
+        _ => false,
+    };
+    !(known_kind && crate::job_trust_boundary_shapes::has_plumbing_shape(step))
 }
 
 pub(crate) fn calls_repository_workflow(job: &Value) -> bool {

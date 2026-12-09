@@ -1,0 +1,270 @@
+"$RUNNER_TEMP/release-plz" release --forge	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:GIT_TOKEN,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
+"$RUNNER_TEMP/release-plz" release-pr --forge	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:GIT_TOKEN,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
+. "$VELNOR_EXEC" app-token	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
+. "$VELNOR_EXEC" app-token	env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,if,run
+. "$VELNOR_EXEC" artifacts	if,run
+. "$VELNOR_EXEC" bench	env:GITHUB_TOKEN,env:VELNOR_BUDGET_SELECTION,run
+. "$VELNOR_EXEC" cache	continue-on-error,env:CACHE_KEY,env:GITHUB_TOKEN,if,run
+. "$VELNOR_EXEC" cache	continue-on-error,env:CACHE_OK,if,run
+. "$VELNOR_EXEC" cache	env:CACHE_OK,run
+. "$VELNOR_EXEC" cache	env:CACHE_PREFIX,env:GITHUB_TOKEN,if,run
+. "$VELNOR_EXEC" cache	env:GITHUB_TOKEN,if,run
+. "$VELNOR_EXEC" cache	env:GITHUB_TOKEN,run
+. "$VELNOR_EXEC" cache	env:VELNOR_CACHE_BUDGET_BYTES,env:VELNOR_CACHE_MANIFESTS,env:VELNOR_REPOSITORY_PRIVATE,env:VELNOR_SOURCES_RESTORED,if,run
+. "$VELNOR_EXEC" cache	env:VELNOR_CACHE_BUDGET_BYTES,env:VELNOR_CACHE_MANIFESTS,env:VELNOR_REPOSITORY_PRIVATE,if,run
+. "$VELNOR_EXEC" cache	env:VELNOR_CACHE_BUDGET_BYTES,env:VELNOR_CACHE_MANIFESTS,if,run
+. "$VELNOR_EXEC" check-configurations	if,run
+. "$VELNOR_EXEC" check-metadata	if,run
+. "$VELNOR_EXEC" check-metadata	if,run,working-directory
+. "$VELNOR_EXEC" check-metadata	run
+. "$VELNOR_EXEC" check-metadata	run,working-directory
+. "$VELNOR_EXEC" crates-mirror	if,run
+. "$VELNOR_EXEC" delta	env:BASE_CACHE_KEY,env:EXPECTED_SOURCE_IDENTITY,env:VELNOR_DELTA_PACKAGES,if,run
+. "$VELNOR_EXEC" delta	env:BASE_CACHE_KEY,if,run
+. "$VELNOR_EXEC" fetch	env:CARGO_HOME,env:VELNOR_API_URL,env:VELNOR_PRIVATE_TOKEN,env:VELNOR_SERVER_URL,if,run
+. "$VELNOR_EXEC" fetch	env:RUSTUP_TOOLCHAIN,run
+. "$VELNOR_EXEC" fetch	env:VELNOR_API_URL,env:VELNOR_PRIVATE_TOKEN,env:VELNOR_SERVER_URL,if,run
+. "$VELNOR_EXEC" fetch	if,run
+. "$VELNOR_EXEC" gate	env:GATE_SPEC,env:NEEDS_JSON,if,run
+. "$VELNOR_EXEC" gate	env:GATE_SPEC,env:NEEDS_JSON,run
+. "$VELNOR_EXEC" image	env:ACTOR,env:GITHUB_TOKEN,env:REF_NAME,env:REPOSITORY,run
+. "$VELNOR_EXEC" image	env:BRANCH,env:COMMIT,env:DIGEST,env:GITHUB_TOKEN,env:REPOSITORY,run
+. "$VELNOR_EXEC" image	env:COMMIT,env:GITHUB_TOKEN,env:REF_NAME,env:REPOSITORY,env:VERSION,run
+. "$VELNOR_EXEC" image	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
+. "$VELNOR_EXEC" image	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,run
+. "$VELNOR_EXEC" image	env:EVENT,env:GITHUB_TOKEN,env:PULL_REQUEST,env:REPOSITORY,env:VELNOR_IMAGE_MATCHES,run
+. "$VELNOR_EXEC" image	env:GITHUB_TOKEN,run
+. "$VELNOR_EXEC" image	env:IMAGE_TAG,env:VELNOR_HUB_TOKEN,env:VELNOR_HUB_USERNAME,run
+. "$VELNOR_EXEC" image	env:STAGED,env:SUMS,if,run
+. "$VELNOR_EXEC" image	env:SUMS,run
+. "$VELNOR_EXEC" image	if,run
+. "$VELNOR_EXEC" inputs	if,run
+. "$VELNOR_EXEC" inputs	if,run,working-directory
+. "$VELNOR_EXEC" inputs	run
+. "$VELNOR_EXEC" inputs	run,working-directory
+. "$VELNOR_EXEC" mbx-store	if,run
+. "$VELNOR_EXEC" mbx-store	run
+. "$VELNOR_EXEC" merge-group-passed	continue-on-error,env:GITHUB_TOKEN,env:VELNOR_REQUIRED_CHECK,if,run
+. "$VELNOR_EXEC" merge-queue-check	continue-on-error,env:GITHUB_TOKEN,if,run
+. "$VELNOR_EXEC" plan	env:GH_TOKEN,env:SDK_VERSION,run
+. "$VELNOR_EXEC" plan	if,run
+. "$VELNOR_EXEC" plan	run
+. "$VELNOR_EXEC" prepare	continue-on-error,env:TARGET,run
+. "$VELNOR_EXEC" prepare	if,run
+. "$VELNOR_EXEC" prepare	run
+. "$VELNOR_EXEC" private-token-allowed	env:GITHUB_TOKEN,env:VELNOR_API_URL,env:VELNOR_MERGE_GROUP_HEAD_REF,if,run
+. "$VELNOR_EXEC" report	continue-on-error,env:VELNOR_REPORT_CACHES,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_JOB_NAME,env:VELNOR_REPORT_STEPS,if,run
+. "$VELNOR_EXEC" report	continue-on-error,env:VELNOR_REPORT_CACHES,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_MACHINE,env:VELNOR_REPORT_STEPS,env:VELNOR_TESTS_RUN,if,run
+. "$VELNOR_EXEC" report	continue-on-error,env:VELNOR_REPORT_CACHES,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_STEPS,env:VELNOR_TESTS_RUN,if,run
+. "$VELNOR_EXEC" report	continue-on-error,env:VELNOR_REPORT_CACHES,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_STEPS,if,run
+. "$VELNOR_EXEC" report	env:GITHUB_TOKEN,env:VELNOR_REPORT_DEFAULT_BRANCH,env:VELNOR_REPORT_NEEDS,run
+. "$VELNOR_EXEC" restored	env:VELNOR_BASE_MAX_AGE_DAYS,env:VELNOR_CACHE_TARGETS,if,run
+. "$VELNOR_EXEC" restored	env:VELNOR_BASE_MAX_AGE_DAYS,env:VELNOR_CACHE_TARGETS,run
+. "$VELNOR_EXEC" restored	env:VELNOR_BASE_MAX_AGE_DAYS,if,run
+. "$VELNOR_EXEC" restored	env:VELNOR_BASE_MAX_AGE_DAYS,run
+. "$VELNOR_EXEC" restored	env:VELNOR_CACHE_TARGETS,run
+. "$VELNOR_EXEC" restored	if,run
+. "$VELNOR_EXEC" revoke-token	continue-on-error,env:VELNOR_API_URL,env:VELNOR_APP_TOKEN,if,run
+. "$VELNOR_EXEC" sources	continue-on-error,env:CARGO_LOG,if,run
+. "$VELNOR_EXEC" sources	continue-on-error,env:CARGO_NET_OFFLINE,if,run
+. "$VELNOR_EXEC" sources	continue-on-error,if,run
+. "$VELNOR_EXEC" sources	env:GITHUB_TOKEN,env:VELNOR_API_URL,env:VELNOR_SOURCES_RECIPIENTS,env:VELNOR_SOURCES_SIGNING_KEY,if,run
+. "$VELNOR_EXEC" sources	env:GITHUB_TOKEN,env:VELNOR_API_URL,env:VELNOR_SOURCES_RECIPIENTS,run
+. "$VELNOR_EXEC" sources	env:GITHUB_TOKEN,env:VELNOR_API_URL,if,run
+. "$VELNOR_EXEC" sources	if,run
+. "$VELNOR_EXEC" sources	run
+. "$VELNOR_EXEC" test-groups	run
+. "$VELNOR_EXEC" tools-local	continue-on-error,env:VELNOR_TOOLS_KEY,if,run
+. "$VELNOR_EXEC" tools-local	continue-on-error,env:VELNOR_TOOLS_KEY,if,run,timeout-minutes
+. "$VELNOR_EXEC" tools-local	env:VELNOR_TOOLS_KEY,if,run
+. "$VELNOR_EXEC" tools-local	env:VELNOR_TOOLS_KEY,run
+. "$VELNOR_EXEC" tools-local	if,run
+. "$VELNOR_EXEC" tools-local	run
+. "$VELNOR_EXEC" tools-verify	env:VELNOR_ANCHOR_CACHE_KEY,env:VELNOR_TOOLS_ANCHOR,env:VELNOR_TOOLS_CACHE_KEY,if,run
+. "$VELNOR_EXEC" tools-verify	env:VELNOR_ANCHOR_CACHE_KEY,env:VELNOR_TOOLS_ANCHOR,env:VELNOR_TOOLS_CACHE_KEY,run
+. "$VELNOR_EXEC" tools-verify	env:VELNOR_ANCHOR_HIT,if,run
+. "$VELNOR_EXEC" tools-verify	env:VELNOR_ANCHOR_MATCHED,if,run
+. "$VELNOR_EXEC" tools-verify	env:VELNOR_ANCHOR_MATCHED,run
+. "$VELNOR_EXEC" tools-verify	env:VELNOR_TOOLS_ANCHOR,env:VELNOR_TOOLS_VERIFIED,if,run
+. "$VELNOR_EXEC" tools-verify	env:VELNOR_TOOLS_ANCHOR,env:VELNOR_TOOLS_VERIFIED,run
+. "$VELNOR_EXEC" tools-verify	if,run
+. "$VELNOR_EXEC" validate-artifact-id	env:ARTIFACT_ID,if,run
+. "$VELNOR_EXEC" validate-artifact-id	run
+. "$VELNOR_EXEC" verdict	env:GITHUB_TOKEN,env:VELNOR_HEAD_SHA,env:VELNOR_REQUIRED_CHECK,if,run
+[[ "$REF_NAME" =~	env:REF_NAME,run
+actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8	uses,with:push-to-registry,with:subject-path
+actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8	uses,with:subject-path
+actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	if,uses,with:key,with:lookup-only,with:path
+actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	if,uses,with:key,with:path
+actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	if,uses,with:key,with:path,with:restore-keys
+actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	uses,with:fail-on-cache-miss,with:key,with:path
+actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	uses,with:key,with:path
+actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	uses,with:key,with:path,with:restore-keys
+actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	continue-on-error,if,uses,with:key,with:path
+actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	if,uses,with:key,with:path
+actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	uses,with:key,with:path
+actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9	uses,with:key,with:path
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:fetch-depth,with:persist-credentials
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:fetch-depth,with:persist-credentials,with:ref
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:fetch-depth,with:persist-credentials,with:ref,with:sparse-checkout,with:sparse-checkout-cone-mode
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:lfs,with:persist-credentials,with:submodules
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:persist-credentials
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:persist-credentials,with:ref
+actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1	uses,with:persist-credentials,with:sparse-checkout
+actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	if,uses,with:name,with:path
+actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:artifact-ids
+actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:artifact-ids,with:path
+actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:name
+actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:name,with:path
+actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333	uses,with:path,with:pattern
+actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3	uses,with:script
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	continue-on-error,if,uses,with:if-no-files-found,with:name,with:overwrite,with:path,with:retention-days
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	if,uses,with:if-no-files-found,with:include-hidden-files,with:name,with:path,with:retention-days
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	if,uses,with:if-no-files-found,with:name,with:overwrite,with:path,with:retention-days
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	if,uses,with:if-no-files-found,with:name,with:path,with:retention-days
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	uses,with:compression-level,with:if-no-files-found,with:name,with:overwrite,with:path,with:retention-days
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	uses,with:if-no-files-found,with:include-hidden-files,with:name,with:path,with:retention-days
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	uses,with:if-no-files-found,with:name,with:path
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	uses,with:if-no-files-found,with:name,with:path,with:retention-days
+actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9	uses,with:name,with:path
+chmod 0755 dist-ops/legacy-server	run
+chmod 0755 dist/cluster-svc	run
+chmod 0755 dist/legacy-server	run
+chmod 0755 dist/plain-svc	run
+curl --fail --silent	env:GH_TOKEN,env:PR_NUMBER,run
+curl --fail --silent	run
+docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550	uses,with:password,with:registry,with:username
+docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550	uses,with:password,with:username
+docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069	uses,with:driver-opts
+echo "$COMMIT" >	env:COMMIT,run,working-directory
+echo "$IMAGE $DIGEST"	env:DIGEST,env:IMAGE,run
+echo "::error title=Draft::CI	if,run
+echo "::error title=Image::Image	if,run
+echo "::error title=Image::The	if,run
+echo "::notice title=Image::the	if,run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx" >>	if,run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-macos-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-macos-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-host-linux-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-host-linux-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-host-macos-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-linux-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-tools-macos-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-ci-linux-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-ci-linux-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-linux-arm64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-velnor-gen-linux-x64" >>	run
+echo "MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-family-versions" >>	run
+echo "MBX_SHARE_OUT_DIR=0" >>	if,run
+echo "MBX_SHARE_OUT_DIR=0" >>	run
+echo "The main	env:COMMIT,if,run
+echo "hash=$SOURCES_LOCKS" >>	env:SOURCES_LOCKS,if,run
+echo "hash=$SOURCES_LOCKS" >>	env:SOURCES_LOCKS,run
+echo "key=$CACHE_KEY" >>	env:CACHE_KEY,if,run
+echo "version=${REF_NAME#cluster-svc-v}" >>	env:REF_NAME,run
+echo "version=${REF_NAME#multi-bin-svc-v}" >>	env:REF_NAME,run
+echo "version=${REF_NAME#ops-job-v}" >>	env:REF_NAME,run
+echo "version=${REF_NAME#plain-svc-v}" >>	env:REF_NAME,run
+echo "version=${TAG#app-v}" >>	env:TAG,run
+echo 'target cache	if,run
+echo 'the build	if,run
+eval "$VELNOR_HELPER_INSTALL_LAUNCHER"	env:VELNOR_HELPER_INSTALL_LAUNCHER,env:VELNOR_HELPER_LAUNCHER,env:VELNOR_HELPER_SHA256,if,run
+eval "$VELNOR_HELPER_INSTALL_LAUNCHER"	env:VELNOR_HELPER_INSTALL_LAUNCHER,env:VELNOR_HELPER_LAUNCHER,env:VELNOR_HELPER_SHA256,run
+eval "$VELNOR_HELPER_INSTALL_TOOLS"	env:VELNOR_HELPER_INSTALL_TOOLS,if,run
+eval "$VELNOR_HELPER_INSTALL_TOOLS"	env:VELNOR_HELPER_INSTALL_TOOLS,run
+exit 1	if,run
+exit 1	run
+false	if,run
+gh api "repos/$REPOSITORY/compare/$DEFAULT_BRANCH...$COMMIT"	env:COMMIT,env:DEFAULT_BRANCH,env:GH_TOKEN,env:REPOSITORY,run
+gh api "repos/$REPOSITORY/git/ref/heads/$BRANCH"	env:BRANCH,env:COMMIT,env:GH_TOKEN,env:REPOSITORY,run
+git switch --force-create	env:BRANCH,if,run
+jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	if,uses,with:add_shims_to_path,with:cache,with:env,with:export_path,with:install,with:sha256,with:version,with:working_directory
+jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	if,uses,with:cache,with:sha256,with:version
+jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:add_shims_to_path,with:cache,with:env,with:export_path,with:install,with:sha256,with:version,with:working_directory
+jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:cache,with:cache_save
+jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:cache,with:cache_save,with:env,with:install,with:sha256,with:version
+jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:cache,with:install_args,with:sha256,with:version
+jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d	uses,with:cache,with:sha256,with:version
+jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	continue-on-error,if,uses,with:backend,with:cache-generation,with:github-cache-mode,with:save-on-protected-branch,with:save-on-pull-request,with:save-on-workflow-dispatch,with:version
+jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de	uses,with:cache-generation,with:github-cache-mode,with:isolate-objects-cache,with:save-on-workflow-dispatch,with:toolchain,with:version
+mise --no-config --no-env	env:GH_TOKEN,run
+mkdir -p binary/app-x86_64-unknown-linux-musl.tar.gz	run
+mkdir -p binary/host-aarch64-apple-darwin.tar.gz	run
+mkdir -p binary/velnor-ci-x86_64-unknown-linux-musl.tar.gz	run
+printf '%s %s/release-plz.tar.gz\\n'	run
+printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' "$CACHE_KEY"	env:CACHE_KEY,env:EXACT,env:MATCHED,env:NODE_HIT,if,run
+printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' "$CACHE_KEY"	env:CACHE_KEY,env:EXACT,env:MATCHED,env:NODE_HIT,run
+rustup component add	if,run
+rustup component add	if,run,working-directory
+rustup component add	run
+rustup component add	run,working-directory
+rustup target add	if,run
+rustup toolchain install	if,run
+rustup toolchain install	run
+sha256sum --check "$RUNNER_TEMP/release-plz.sha256"	run
+sha256sum app-linux-x64 app-linux-x64.sha256	run,working-directory
+sha256sum app-x86_64-unknown-linux-gnu.tar.gz app-aarch64-unknown-linux-gnu.tar.gz	run,working-directory
+sha256sum app-x86_64-unknown-linux-musl.tar.gz app-aarch64-apple-darwin.tar.gz	run,working-directory
+sha256sum app-x86_64-unknown-linux-musl.tar.gz app-aarch64-unknown-linux-musl.tar.gz	run,working-directory
+sha256sum app-x86_64-unknown-linux-musl.tar.gz app-x86_64-unknown-linux-musl.tar.gz.sha256	run,working-directory
+sha256sum app-x86_64-unknown-linux-musl.tar.gz/app app-aarch64-unknown-linux-musl.tar.gz/app	run,working-directory
+sha256sum host-aarch64-apple-darwin.tar.gz host-aarch64-apple-darwin.tar.gz.sha256	run,working-directory
+sha256sum host-aarch64-apple-darwin.tar.gz/host host-aarch64-apple-darwin.tar.gz/helper	run,working-directory
+sha256sum host-linux-x64 host-linux-x64.sha256	run,working-directory
+sha256sum host-x86_64-unknown-linux-musl.tar.gz host-aarch64-apple-darwin.tar.gz	run,working-directory
+sha256sum tools-x86_64-unknown-linux-musl.tar.gz tools-aarch64-apple-darwin.tar.gz	run,working-directory
+sha256sum velnor-ci-x86_64-unknown-linux-musl.tar.gz velnor-ci-aarch64-unknown-linux-musl.tar.gz	run,working-directory
+sha256sum velnor-ci-x86_64-unknown-linux-musl.tar.gz/velnor-ci velnor-ci-aarch64-unknown-linux-musl.tar.gz/velnor-ci	run,working-directory
+sleep 180	env:G3_CANARY,run
+sleep 180	run
+tailrocks/velnor-new/actions/setup-velnor@1390e6f6a4b64e1f33dbddfbeedcd097db32ec36	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@146a9960b0b41adf6612462d28982bff2c60a1c6	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@150a9385a2e235b6675f8705c330343e7fc86328	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@1793cf84b5924e2542a03b0fb2580e7395b2f4cb	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@1c5a9d9accbb9d8d3beb8431a42e291dda915f5d	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@29931d53b4d5f11477669c38b2fcda9ab584a26a	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@4559e79b32d6d5ddb3f81e589ea61efbb090d1a1	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@46f7a043952f82ef1a78d8ebb63143faca8f268c	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807c5	if,uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@5dbd84e88c11132810803de5bffc862ba42807c5	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tailrocks/velnor-new/actions/setup-velnor@911bef6ec7c6d84f864369d6dad43b8ae1edf702	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:sha256-macos-arm64,with:version
+tailrocks/velnor-new/actions/setup-velnor@deecd34963d017f58a6bccb190ee30f3e3332492	uses,with:sha256-linux-arm64,with:sha256-linux-x64,with:version
+tar --extract --gzip	run
+tar -xzf dist/app-aarch64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/app-x86_64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/host-aarch64-apple-darwin.tar.gz	run
+tar -xzf dist/host-aarch64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/host-x86_64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/tools-aarch64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/tools-x86_64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-ci-aarch64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-ci-x86_64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-gen-aarch64-unknown-linux-musl.tar.gz	run
+tar -xzf dist/velnor-gen-x86_64-unknown-linux-musl.tar.gz	run
+test -n "$COMMIT"	env:CHECKED_OUT,env:COMMIT,run
+test -n "$G3_CANARY"	env:G3_CANARY,run
+test -n "$VERIFIED"	env:CHECKED_OUT,env:FAMILY,env:VERIFIED,run
+true	if,run
+true	run
+velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,if,run
+velnor-ci app-token --owner="$OWNER"	env:OWNER,env:REPOSITORY,env:VELNOR_API_URL,env:VELNOR_APP_CLIENT_ID,env:VELNOR_APP_PRIVATE_KEY,run
+velnor-ci cache trim-deltas	env:GITHUB_TOKEN,env:RUN_ID,run
+velnor-ci release check-config	env:CARGO_BUILD_RUSTC,env:CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER,env:CARGO_BUILD_RUSTC_WRAPPER,env:GITHUB_TOKEN,env:REPOSITORY,env:RUSTC,env:RUSTC_WORKSPACE_WRAPPER,env:RUSTC_WRAPPER,env:RUSTUP_TOOLCHAIN,if,run
+velnor-ci release check-macho	run
+velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:PUSHED_TAG,env:REPOSITORY,run
+velnor-ci release family-tag	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
+velnor-ci release preflight	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,if,run
+velnor-ci release publish	continue-on-error,env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,if,run
+velnor-ci release publish	env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,env:VERSION,run
+velnor-ci release publish	env:GITHUB_TOKEN,env:REPOSITORY,env:TAG,run
+velnor-ci release record	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,env:RUSTUP_TOOLCHAIN,if,run
+velnor-ci release-gate --repo="$REPOSITORY"	env:COMMIT,env:GITHUB_TOKEN,env:REPOSITORY,run
+velnor-ci revoke-token	continue-on-error,env:VELNOR_API_URL,env:VELNOR_APP_TOKEN,if,run

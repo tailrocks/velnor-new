@@ -1,0 +1,77 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "if": "${{ inputs.mode == 'cancel-service' }}",
+    "name": "Cancel service / Velnor Scale Set",
+    "permissions": {
+      "actions": "write",
+      "contents": "read"
+    },
+    "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+    "services": {
+      "redis": {
+        "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+        "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+        "ports": [
+          "6379:6379"
+        ]
+      }
+    },
+    "timeout-minutes": 5
+  },
+  "producers": {},
+  "step": {
+    "env": {
+      "GITHUB_TOKEN": "${{ github.token }}"
+    },
+    "name": "Cancel the run mid-step",
+    "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
+  },
+  "workflow": {
+    "defaults": null,
+    "env": null,
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

@@ -27,10 +27,9 @@ classification is the decision "the release App key in `release-pr` and
 ## What velnor-gen enforces
 
 `crates/velnor-gen/tests/it/job_trust_boundary.rs` checks every generated
-workflow in `generator/samples/*/expected/`. The ordered rule fails when a
+workflow in `generator/samples/*/expected/`, and the repository's own workflows. The rule fails when a
 step carries a token while it runs repository code or after such code has run in
-the job, and when any step follows repository code in the job without being
-positively recognised as repository code or listed (see "Ordered rule" below). A token includes `GITHUB_TOKEN`, `GH_TOKEN`,
+the job. A step is repository code unless it is a recognised plumbing step (see "Plumbing shapes" below). A token includes `GITHUB_TOKEN`, `GH_TOKEN`,
 `github.token`, `ACTIONS_RUNTIME_TOKEN`, `VELNOR_APP_TOKEN`, secret expressions, inherited
 environment values and explicit credentials passed to a reusable workflow.
 Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
@@ -52,39 +51,46 @@ workflow is repository code that runs with the caller's grants: it is a violatio
 caller's permissions are all `read` or `none`. Local actions, Docker builds with any context,
 and reusable workflow calls also run repository code.
 
-### Ordered rule
+### Plumbing shapes
 
-The ordered rule fails closed. Once a step has run repository code in a job, every later step is a violation
-(`follows repository code`) unless it is one of:
+A step is repository code unless its whole mapping is a known plumbing shape. A prefix, a name or a
+matching command is never enough. A step is plumbing when both hold:
 
-- repository code itself: a generated `cargo` or `. "$VELNOR_EXEC" run --` or `mise ... exec` invocation, a
-  local `./` action or reusable workflow, or a Docker build action. Repository code after repository code
-  crosses no authority line, and the token and secret rules still apply to it;
-- a recognised plumbing shape in `job_trust_boundary_ordered_classes.rs`: a pinned `uses` of a listed action
-  (cache, artifact transfer, `setup-velnor`, the mise action), a generated helper that moves data
-  (`report`, `cache decide`, `inputs save`, `delta stage`, ...), or one of a few exact generated `echo` lines;
-- a listed shape in the class table (`job_trust_boundary_ordered_data_*.rs`): an exact `run` string or a
-  `uses` name, scoped to a workflow file name or to all workflows, each with a reason. Verdict-shaped
-  generated commands (`inputs audit`, `check-metadata`, `cache check`, `image verify`, `tools-verify check`,
-  `test-groups check`, `check-configurations`, `release check-macho`) and the hand-written qualification
-  and release steps are listed here. Nothing matches by step name, and a class that no step uses fails as
-  stale;
-- a per-step exception tied to the committed workflow (the lists below).
+- its kind is known: a `run` that is one of the generator's exact emitted commands (a helper
+  invocation, an installer payload, a release helper, a checksum or an exact `echo`), or a `uses`
+  string, and never both and never neither;
+- every part of the mapping is in the reviewed tables under `crates/velnor-gen/tests/data/job-trust/`.
+  `families.txt` lists, for the full `uses` string or the first three words of the `run`, the exact
+  set of keys the step may carry. `envs.txt`, `withs.txt` and `ifs.txt` list the allowed `env` pairs,
+  `with` pairs (per action) and `if` conditions as text. `dirs.txt` lists the allowed
+  `working-directory` values. `continue-on-error` must be `true` and `timeout-minutes` must be 30
+  where present. `name` and `id` are labels and are not compared.
 
-No name list or marker recognises a verdict, so a command invented tomorrow is reported. The T4 table in
-`job_trust_boundary_ordered.rs` pins this with `release-gate`, `merge-queue-check`, `frobnicate --verdict`,
-`curl | sh` and the rest.
+In the tables, a reference to a step, a needed job or a matrix value (`steps.<id>`, `needs.<id>`,
+`matrix.<id>`) is written `{id}` and a run of digits `{n}`, so the same row covers every step name and
+number. A value that already contains `{id}` or `{n}` is refused. Because a pinned `uses` is part of the
+family, a helper or action pin bump needs new rows. The failure message of the shape tests prints the
+missing rows. Actions that run code of their own, such as `actions/github-script`, are not plumbing
+unless a row lists their exact shape. A Docker build is repository code whatever its context.
+
+The tables were taken from the steps of the generated workflows that the previous classifier accepted,
+so a generator change that adds a new plumbing step is reported until its rows are reviewed and added.
+A forged verdict by an accepted helper is a separate bug, tracked in
+[#3782](https://github.com/tailrocks/velnor-new/issues/3782), and not part of this rule.
 
 ### Trust data
 
 The committed workflows are the trust data. Under the generator-owned store each sample's `expected/` is a
 golden compared byte for byte by the golden tests, and the repository's own `.github/workflows` are checked
-by `velnor-gen check`; there is no second copy. Every golden exception requires its workflow to equal the
-committed file. Tests only compare. `velnor-gen bless` rewrites the samples and refuses under `CI` or
-`GITHUB_ACTIONS`. `no_test_writes` is a tripwire: it parses the test sources and fails on a read of an
-`UPDATE_*` variable or a write into `tests/data`, `expected/` or a trust data directory, and the behavioral
-proof is that `git status --porcelain` stays empty after `cargo nextest run`, normally and under
-`CI=true GITHUB_ACTIONS=true`.
+by `velnor-gen check`; there is no second copy. Every exception matches a reviewed shape: a JSON file under
+`tests/data/job-trust/shapes/` that holds the workflow's trigger, environment, defaults and permissions, the
+job, and the step (or, for the publish and release-assets exceptions, the whole job and every job it needs).
+The step is matched by its full mapping, never by name, and the `if` text is compared as parsed. Tests only
+compare. `velnor-gen bless` is the only writer: it needs `--root` to contain `generator/samples`, never searches
+the ancestors of the directory, stages every file before it renames any of them, and refuses under `CI` or
+`GITHUB_ACTIONS`. The behavioural proof is the `velnor-gen-tree-clean` job of `repository-checks.yml` (and
+`mise run test-clean-tree` locally): after the `velnor-gen` tests the working tree, ignored files included,
+must be clean apart from `target/`.
 
 ### Threat model
 
@@ -132,7 +138,7 @@ after that reference. It recognizes `secrets.`, `secrets[` and
 reusable-workflow secrets. A signing-key job's fetch must have its exact token
 condition.
 
-The ordered and whole-job rules accept only the guarded exceptions below and
+The token and secret rules accept only the guarded exceptions below and
 the temporary legacy entries. Both reject unlisted violations and listed
 entries that no longer occur. A helper pin below 0.1.125 predates the
 private-sources hand-off and keeps the App token in compiling jobs: six
@@ -152,13 +158,12 @@ The legacy entries above are separate from these guarded exceptions.
   in `image-plain`, and `image-multi-bin-svc-publish` and
   `image-ops-job-publish` in `image-workspace`. The exception holds only when
   the publish job, every job it reaches through `needs` (transitively) and the
-  workflow's top-level keys equal, as YAML values, the committed golden of that workflow
-  (`generator/samples/<sample>/expected/.github/workflows/`). Key order and YAML style do
+  workflow's top-level keys equal, as YAML values, the reviewed shape file of that exception
+  (`crates/velnor-gen/tests/data/job-trust/shapes/`). Key order and YAML style do
   not matter. Everything else does: array order, scalar type and text, `uses`
-  case and ref, and `env` at every level. A missing or unreadable golden
-  refuses the exception. The golden tests fail when the generator output drifts from a
-  golden, so a generator change that alters a publish job needs a visible golden edit
-  (`velnor-gen bless`, which refuses under CI). Any difference
+  case and ref, and `env` at every level. A missing or unreadable shape
+  refuses the exception. A generator change that alters a publish job needs a visible
+  edit of the shape file. Any difference
   returns the job to the ordinary rules, which report the listed secret violation.
   [Decision](https://github.com/tailrocks/velnor-new/issues/3591#issuecomment-7533436066).
 - Class 2: the listed jobs in `qualification.yml` in the `qualification` and
@@ -822,22 +827,17 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
-- Steps that follow repository code and are listed rather than moved. Six per-step exceptions are
-  listed in `job_trust_boundary_staged_exceptions.rs`, each tied to the committed workflow: the five
-  `Check that the <image> directory is unchanged right before the upload` steps (`image verify`
-  of the staged directory in the build job; the publish job verifies the downloaded artifact
-  again) and `Verify tools` in the `rust` job of `image-private-handoff/ci.yml` (`tools-verify
-  check` after the generated `rustup toolchain install`). The shape classes of the ordered rule
-  (generated verdict-shaped helpers, release packaging and hand-written qualification steps) are
-  listed in `job_trust_boundary_ordered_data_*.rs`, each with a reason.
+- Steps that follow repository code and are recognised plumbing rather than moved: the generated
+  verdict-shaped helpers (`inputs audit`, `check-metadata`, `image verify`, `tools-verify check` and
+  the like), release packaging and the hand-written qualification steps. They are accepted by their
+  exact shape, and a forged verdict is tracked in
+  [#3782](https://github.com/tailrocks/velnor-new/issues/3782).
 - The repository's own generated workflows, listed in `job_trust_boundary_repository_exceptions.rs`,
-  each tied to the committed view. `ci.yml`: the `Record the tools save` step in `rust`,
-  `rust-lane-local-mode`, `policy` and `lint-generated-check` (the accepted tools save verdict, as
-  in the samples). `qualification.yml`: manual `workflow_dispatch` qualification jobs that run committed
+  each tied to its reviewed shape. `qualification.yml`: manual `workflow_dispatch` qualification jobs that run committed
   qualification scripts with the job token (read-only permissions), two fixed `curl` cancel steps with
   `actions: write`, and two `test -n` probes in the `id-token: write` jobs. `tag-ruleset-drift.yml`: the
   scheduled default-branch check that runs the committed `scripts/tag-ruleset-drift.mjs` with the
-  admin-read token secret. The hand-written `repository-checks.yml` is not covered.
+  admin-read token secret. The hand-written `repository-checks.yml` is covered by the same rules.
 - Hosted concurrency is a per-account limit, not a per-job one. The producer's
   hosted runner can queue behind the compiling jobs when the account is at its
   limit. The compiling jobs then wait out their 15 minutes and fail, and the

@@ -93,14 +93,6 @@ pub(crate) fn build_assets_guard(job: &Value, workflows: &Path) -> bool {
     })
 }
 
-pub(crate) fn tools_operation_guard(step: &Value) -> bool {
-    step["run"] == ". \"$VELNOR_EXEC\" cache check --success \"$CACHE_OK\""
-        && step["env"]
-            == json!({
-                "CACHE_OK": "${{ steps.toolslocalsave.outcome != 'failure' && steps.save_tools.outcome != 'failure' }}"
-            })
-}
-
 pub(crate) fn ruleset_operation_guard(step: &Value, job: &Value, workflow: &Value) -> bool {
     step["run"] == "node scripts/tag-ruleset-drift.mjs"
         && step["if"].is_null()

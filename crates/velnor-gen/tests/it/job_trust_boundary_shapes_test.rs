@@ -13,6 +13,31 @@ fn labelled(label: &str, step: Value) -> (String, Value) {
     (label.to_owned(), step)
 }
 
+fn templated_leaf(value: &Value) -> Value {
+    match value {
+        Value::String(text) => json!(crate::job_trust_boundary_shapes::template(text).unwrap_or_else(|| text.clone())),
+        Value::Number(number) => json!(crate::job_trust_boundary_shapes::template(&number.to_string()).unwrap_or_default()),
+        other => other.clone(),
+    }
+}
+
+fn templated(step: &Value) -> Value {
+    let mut shape = step.clone();
+    for key in ["env", "with"] {
+        if let Some(object) = shape[key].as_object_mut() {
+            object.values_mut().for_each(|value| *value = templated_leaf(value));
+        }
+    }
+    if !shape["if"].is_null() {
+        shape["if"] = templated_leaf(&shape["if"]);
+    }
+    shape
+}
+
+fn changes_a_hole_only(original: &Value, mutant: &Value) -> bool {
+    templated(original) == templated(mutant)
+}
+
 fn with_env(step: &Value, key: &str) -> Value {
     let mut changed = step.clone();
     if !changed["env"].is_object() {
@@ -81,11 +106,16 @@ fn value_changes(corpus: &Corpus) -> Vec<(String, Value)> {
                     if let Some(changed) = changed_value(value) {
                         let mut mutant = step.clone();
                         mutant[key][inner] = changed;
-                        mutants.push(labelled(&format!("{name}: {key}.{inner}"), mutant));
+                        if !changes_a_hole_only(step, &mutant) {
+                            mutants.push(labelled(&format!("{name}: {key}.{inner}"), mutant));
+                        }
                     }
                 }
             } else if let Some(changed) = changed_value(value) {
-                mutants.push(labelled(&format!("{name}: {key}"), with_field(step, key, changed)));
+                let mutant = with_field(step, key, changed);
+                if !changes_a_hole_only(step, &mutant) {
+                    mutants.push(labelled(&format!("{name}: {key}"), mutant));
+                }
             }
         }
     }
@@ -108,12 +138,12 @@ fn every_plumbing_step_of_the_generated_workflows_is_accepted() -> TestResult {
 
 #[test]
 fn a_plumbing_step_with_an_added_key_is_reported() -> TestResult {
-    assert_every_mutant_is_rejected("an added key", extras(&corpus()?))
+    assert_every_mutant_is_rejected("an added key", &extras(&corpus()?))
 }
 
 #[test]
 fn a_plumbing_step_with_a_changed_value_is_reported() -> TestResult {
-    assert_every_mutant_is_rejected("a changed value", value_changes(&corpus()?))
+    assert_every_mutant_is_rejected("a changed value", &value_changes(&corpus()?))
 }
 
 #[test]
@@ -132,10 +162,13 @@ fn a_changed_character_in_if_is_reported() -> TestResult {
             ("false", "false".to_owned()),
             ("true", "true".to_owned()),
         ] {
-            mutants.push(labelled(&format!("{} if {label}", family(&step)), with_field(&step, "if", json!(text))));
+            let mutant = with_field(&step, "if", json!(text));
+            if !changes_a_hole_only(&step, &mutant) {
+                mutants.push(labelled(&format!("{} if {label}", family(&step)), mutant));
+            }
         }
     }
-    assert_every_mutant_is_rejected("a changed if", mutants)
+    assert_every_mutant_is_rejected("a changed if", &mutants)
 }
 
 #[derive(Clone, Copy)]
@@ -195,7 +228,7 @@ fn a_hole_accepts_only_its_own_characters() -> TestResult {
     assert!(mutants.iter().any(|(_, _, hole)| matches!(hole, Hole::Number)));
     assert_every_mutant_is_rejected(
         "a hole filled with shell syntax",
-        mutants.into_iter().map(|(label, step, _)| (label, step)).collect(),
+        &mutants.into_iter().map(|(label, step, _)| (label, step)).collect::<Vec<_>>(),
     )?;
     let mut dynamic = Vec::new();
     for step in &corpus.every {
@@ -209,7 +242,7 @@ fn a_hole_accepts_only_its_own_characters() -> TestResult {
             }
         }
     }
-    assert_every_mutant_is_rejected("a run hole filled with shell syntax", dynamic)
+    assert_every_mutant_is_rejected("a run hole filled with shell syntax", &dynamic)
 }
 
 #[test]
@@ -218,7 +251,7 @@ fn a_hole_accepts_another_value_of_its_own_kind() -> TestResult {
     let mut checked = 0;
     for (value, wanted) in [("renamed_step-2", 0), ("7", 1)] {
         for (label, step, hole) in hole_mutants(&corpus.plumbing, &[value]) {
-            if matches!(hole, Hole::Identifier) as usize + wanted != 1 {
+            if usize::from(matches!(hole, Hole::Identifier)) + wanted != 1 {
                 continue;
             }
             if !accepted(&step)? {
@@ -277,7 +310,7 @@ fn an_external_action_is_plumbing_only_as_an_exact_pinned_step() -> TestResult {
         "github-script at a branch",
         json!({"name": "s", "uses": "actions/github-script@main", "with": {"script": "console.log('js-pin-ok')"}}),
     ));
-    assert_every_mutant_is_rejected("an external action", mutants)
+    assert_every_mutant_is_rejected("an external action", &mutants)
 }
 
 #[test]
@@ -319,5 +352,5 @@ fn a_plumbing_command_with_anything_chained_to_it_is_reported() -> TestResult {
             mutants.push(labelled(&format!("{}: {label}", family(&step)), with_field(&step, "run", json!(text))));
         }
     }
-    assert_every_mutant_is_rejected("a chained command", mutants)
+    assert_every_mutant_is_rejected("a chained command", &mutants)
 }

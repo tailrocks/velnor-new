@@ -1,0 +1,72 @@
+{
+  "job": {
+    "cache-mode": "read",
+    "if": "${{ always() && inputs.mode == 'cancel-service' }}",
+    "name": "Check cancel-service / cancelled, not timed out",
+    "needs": [
+      "cancel-service-hosted",
+      "cancel-service-scale-set"
+    ],
+    "permissions": {
+      "actions": "read",
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 5
+  },
+  "producers": {},
+  "step": {
+    "env": {
+      "GITHUB_TOKEN": "${{ github.token }}"
+    },
+    "name": "Check the cancelled runs",
+    "run": "bash qualification/cancel-service-check.sh"
+  },
+  "workflow": {
+    "defaults": null,
+    "env": null,
+    "on": {
+      "workflow_dispatch": {
+        "inputs": {
+          "mode": {
+            "default": "both",
+            "options": [
+              "both",
+              "features",
+              "js",
+              "artifacts",
+              "buildx",
+              "negative",
+              "composite",
+              "docker-action",
+              "post-fail",
+              "oidc",
+              "cancel",
+              "compose",
+              "bind",
+              "testcontainers",
+              "submodule",
+              "pressure",
+              "mask",
+              "outputs",
+              "js-pin",
+              "services",
+              "container",
+              "cancel-service",
+              "ports",
+              "secret",
+              "mise-pin",
+              "stable-sources",
+              "cache",
+              "empty-cache",
+              "mbx-cache-roundtrip"
+            ],
+            "required": false,
+            "type": "choice"
+          }
+        }
+      }
+    },
+    "permissions": {}
+  }
+}

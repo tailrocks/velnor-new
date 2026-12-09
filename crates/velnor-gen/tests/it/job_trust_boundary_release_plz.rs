@@ -54,19 +54,21 @@ fn release_plz_holding_a_token_without_the_config_refusal_before_it_is_a_violati
 #[test]
 fn a_config_refusal_after_release_plz_does_not_guard_it() -> TestResult {
     let workflow = job(&[("tag", TAG_SPELLINGS[0]), ("refuse", REFUSAL)]);
-    assert_eq!(crate::job_trust_boundary_ordered_corpus::without_ordering(violations(&workflow)?), flagged());
+    assert_eq!(violations(&workflow)?, flagged());
     Ok(())
 }
 
 #[test]
 fn only_the_generated_release_plz_command_is_guarded_by_the_refusal() -> TestResult {
-    let workflow = job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]);
-    assert_eq!(violations(&workflow)?, Vec::<String>::new());
-    for run in &TAG_SPELLINGS[1..] {
-        let workflow = job(&[("refuse", REFUSAL), ("tag", run)]);
-        assert_eq!(violations(&workflow)?, flagged(), "{run}");
-    }
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let workflow = job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]);
+        assert_eq!(violations(&workflow)?, Vec::<String>::new());
+        for run in &TAG_SPELLINGS[1..] {
+            let workflow = job(&[("refuse", REFUSAL), ("tag", run)]);
+            assert_eq!(violations(&workflow)?, flagged(), "{run}");
+        }
+        Ok(())
+    })
 }
 
 #[test]
@@ -98,26 +100,28 @@ fn a_config_refusal_that_does_not_list_the_config_release_plz_reads_does_not_gua
 
 #[test]
 fn release_plz_in_another_directory_is_not_guarded_by_a_refusal_of_the_root_config() -> TestResult {
-    for run in MOVED_SPELLINGS {
-        let workflow = job(&[("refuse", REFUSAL), ("tag", run)]);
-        assert_eq!(violations(&workflow)?, flagged(), "{run}");
-    }
-    let moved_refusal = "cd tools\nvelnor-ci release check-config release-plz.toml";
-    let workflow = job(&[("refuse", moved_refusal), ("tag", TAG_SPELLINGS[0])]);
-    assert_eq!(violations(&workflow)?, flagged());
-    let guarded = job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]);
-    assert_eq!(violations(&guarded)?, Vec::<String>::new());
-    let directory = serde_json::json!({ "run": { "working-directory": "app" } });
-    let mut by_step: Value = serde_json::from_str(&guarded)?;
-    by_step["jobs"]["j"]["steps"][1]["working-directory"] = "app".into();
-    let mut by_job: Value = serde_json::from_str(&guarded)?;
-    by_job["jobs"]["j"]["defaults"] = directory.clone();
-    let mut by_workflow: Value = serde_json::from_str(&guarded)?;
-    by_workflow["defaults"] = directory;
-    for workflow in [by_step, by_job, by_workflow] {
-        assert_eq!(violations(&workflow.to_string())?, flagged(), "{workflow}");
-    }
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        for run in MOVED_SPELLINGS {
+            let workflow = job(&[("refuse", REFUSAL), ("tag", run)]);
+            assert_eq!(violations(&workflow)?, flagged(), "{run}");
+        }
+        let moved_refusal = "cd tools\nvelnor-ci release check-config release-plz.toml";
+        let workflow = job(&[("refuse", moved_refusal), ("tag", TAG_SPELLINGS[0])]);
+        assert_eq!(violations(&workflow)?, flagged());
+        let guarded = job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]);
+        assert_eq!(violations(&guarded)?, Vec::<String>::new());
+        let directory = serde_json::json!({ "run": { "working-directory": "app" } });
+        let mut by_step: Value = serde_json::from_str(&guarded)?;
+        by_step["jobs"]["j"]["steps"][1]["working-directory"] = "app".into();
+        let mut by_job: Value = serde_json::from_str(&guarded)?;
+        by_job["jobs"]["j"]["defaults"] = directory.clone();
+        let mut by_workflow: Value = serde_json::from_str(&guarded)?;
+        by_workflow["defaults"] = directory;
+        for workflow in [by_step, by_job, by_workflow] {
+            assert_eq!(violations(&workflow.to_string())?, flagged(), "{workflow}");
+        }
+        Ok(())
+    })
 }
 
 #[test]
@@ -131,20 +135,22 @@ fn an_unrecognized_config_refusal_cannot_make_a_token_job_safe() -> TestResult {
 #[test]
 fn a_refusal_that_is_an_echo_argument_conditional_or_allowed_to_fail_does_not_guard_release_plz()
 -> TestResult {
-    let echoed = "echo velnor-ci release check-config release-plz.toml";
-    let workflow = job(&[("refuse", echoed), ("tag", TAG_SPELLINGS[0])]);
-    assert_eq!(violations(&workflow)?, flagged());
-    for key in ["continue-on-error", "if"] {
-        let mut guarded: Value =
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let echoed = "echo velnor-ci release check-config release-plz.toml";
+        let workflow = job(&[("refuse", echoed), ("tag", TAG_SPELLINGS[0])]);
+        assert_eq!(violations(&workflow)?, flagged());
+        for key in ["continue-on-error", "if"] {
+            let mut guarded: Value =
+                serde_json::from_str(&job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]))?;
+            guarded["jobs"]["j"]["steps"][0][key] = true.into();
+            assert_eq!(violations(&guarded.to_string())?, flagged(), "{key}");
+        }
+        let mut required: Value =
             serde_json::from_str(&job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]))?;
-        guarded["jobs"]["j"]["steps"][0][key] = true.into();
-        assert_eq!(violations(&guarded.to_string())?, flagged(), "{key}");
-    }
-    let mut required: Value =
-        serde_json::from_str(&job(&[("refuse", REFUSAL), ("tag", TAG_SPELLINGS[0])]))?;
-    required["jobs"]["j"]["steps"][0]["continue-on-error"] = false.into();
-    assert_eq!(violations(&required.to_string())?, Vec::<String>::new());
-    Ok(())
+        required["jobs"]["j"]["steps"][0]["continue-on-error"] = false.into();
+        assert_eq!(violations(&required.to_string())?, Vec::<String>::new());
+        Ok(())
+    })
 }
 
 #[test]
@@ -156,23 +162,25 @@ fn an_opaque_command_in_a_token_job_counts_as_release_plz() -> TestResult {
 
 #[test]
 fn only_the_generated_release_plz_archive_unpack_is_safe() -> TestResult {
-    let generated = "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz";
-    let changed = "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz";
-    assert_eq!(
-        violations(&job(&[
-            ("unpack", generated),
-            ("tag", ". \"$VELNOR_EXEC\" plan")
-        ]))?,
-        Vec::<String>::new()
-    );
-    assert_eq!(
-        violations(&job(&[
-            ("unpack", changed),
-            ("tag", ". \"$VELNOR_EXEC\" plan")
-        ]))?,
-        flagged()
-    );
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let generated = "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz";
+        let changed = "tar --extract --file \"$RUNNER_TEMP/release-plz.tar.gz\" release-plz";
+        assert_eq!(
+            violations(&job(&[
+                ("unpack", generated),
+                ("tag", ". \"$VELNOR_EXEC\" plan")
+            ]))?,
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            violations(&job(&[
+                ("unpack", changed),
+                ("tag", ". \"$VELNOR_EXEC\" plan")
+            ]))?,
+            flagged()
+        );
+        Ok(())
+    })
 }
 
 #[test]
@@ -180,7 +188,7 @@ fn a_generated_release_workflow_without_its_config_refusal_hands_the_app_token_t
 -> TestResult {
     let path = samples().join("release-bin/expected/.github/workflows/release.yml");
     let original = fs::read_to_string(path)?;
-    assert_eq!(crate::job_trust_boundary_ordered_corpus::unlisted("release-bin/release.yml", &original)?, Vec::<String>::new());
+    assert_eq!(violations(&original)?, Vec::<String>::new());
     for unguarded in [
         original.replace(
             "velnor-ci release check-config",
@@ -218,33 +226,39 @@ fn secret_flagged(step: &str) -> Vec<String> {
 #[test]
 fn a_secret_job_whose_release_plz_follows_the_config_refusal_runs_no_repository_code() -> TestResult
 {
-    let workflow = holding_the_release_key(&[
-        ("mint", ". \"$VELNOR_EXEC\" plan"),
-        ("refuse", REFUSAL),
-        ("tag", TAG_SPELLINGS[0]),
-    ])?;
-    assert_eq!(secret_job_violations(&workflow)?, Vec::<String>::new());
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let workflow = holding_the_release_key(&[
+            ("mint", ". \"$VELNOR_EXEC\" plan"),
+            ("refuse", REFUSAL),
+            ("tag", TAG_SPELLINGS[0]),
+        ])?;
+        assert_eq!(secret_job_violations(&workflow)?, Vec::<String>::new());
+        Ok(())
+    })
 }
 
 #[test]
 fn a_secret_job_whose_release_plz_has_no_config_refusal_runs_repository_code() -> TestResult {
-    let workflow = holding_the_release_key(&[
-        ("mint", ". \"$VELNOR_EXEC\" plan"),
-        ("tag", TAG_SPELLINGS[0]),
-    ])?;
-    assert_eq!(secret_job_violations(&workflow)?, secret_flagged("tag"));
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let workflow = holding_the_release_key(&[
+            ("mint", ". \"$VELNOR_EXEC\" plan"),
+            ("tag", TAG_SPELLINGS[0]),
+        ])?;
+        assert_eq!(secret_job_violations(&workflow)?, secret_flagged("tag"));
+        Ok(())
+    })
 }
 
 #[test]
 fn a_cargo_step_after_the_guarded_release_plz_of_a_secret_job_is_repository_code() -> TestResult {
-    let workflow = holding_the_release_key(&[
-        ("mint", ". \"$VELNOR_EXEC\" plan"),
-        ("refuse", REFUSAL),
-        ("tag", TAG_SPELLINGS[0]),
-        ("build", "cargo build"),
-    ])?;
-    assert_eq!(secret_job_violations(&workflow)?, secret_flagged("build"));
-    Ok(())
+    crate::job_trust_boundary_helpers::command_layer_only(|| -> TestResult {
+        let workflow = holding_the_release_key(&[
+            ("mint", ". \"$VELNOR_EXEC\" plan"),
+            ("refuse", REFUSAL),
+            ("tag", TAG_SPELLINGS[0]),
+            ("build", "cargo build"),
+        ])?;
+        assert_eq!(secret_job_violations(&workflow)?, secret_flagged("build"));
+        Ok(())
+    })
 }
