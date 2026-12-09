@@ -10,12 +10,12 @@ use serde_json::{Map, Value};
 
 pub(crate) const VIEW_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/job_trust_views");
 
-const WORKFLOW_KEYS: [&str; 3] = ["permissions", "env", "defaults"];
-const JOB_KEYS: [&str; 13] = [
+const WORKFLOW_KEYS: &[&str] = &["permissions", "env", "defaults"];
+const JOB_KEYS: &[&str] = &[
     "name", "permissions", "env", "secrets", "uses", "with", "needs", "if", "container", "defaults",
     "environment", "strategy", "outputs",
 ];
-const STEP_KEYS: [&str; 11] = [
+const STEP_KEYS: &[&str] = &[
     "name", "id", "if", "uses", "with", "run", "env", "working-directory", "shell", "continue-on-error",
     "timeout-minutes",
 ];
@@ -36,12 +36,12 @@ fn pick(source: &Value, keys: &[&str]) -> Map<String, Value> {
 }
 
 pub(crate) fn trust_view(workflow: &Value) -> Value {
-    let mut view = pick(workflow, &WORKFLOW_KEYS);
+    let mut view = pick(workflow, WORKFLOW_KEYS);
     let mut jobs = Map::new();
     for (id, job) in workflow["jobs"].as_object().into_iter().flatten() {
-        let mut job_view = pick(job, &JOB_KEYS);
+        let mut job_view = pick(job, JOB_KEYS);
         if let Some(steps) = job["steps"].as_array() {
-            let steps = steps.iter().map(|step| Value::Object(pick(step, &STEP_KEYS))).collect();
+            let steps = steps.iter().map(|step| Value::Object(pick(step, STEP_KEYS))).collect();
             job_view.insert("steps".to_owned(), Value::Array(steps));
         }
         jobs.insert(id.clone(), Value::Object(job_view));
