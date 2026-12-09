@@ -21,6 +21,17 @@ pub(super) fn fail<T>(message: &str) -> Result<T, CiError> {
     Err(CiError::new(message))
 }
 
+pub struct Credential {
+    pub username: String,
+    pub secret: Zeroizing<String>,
+}
+
+impl fmt::Debug for Credential {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Credential").finish_non_exhaustive()
+    }
+}
+
 pub struct Registry<'a> {
     transport: &'a dyn Transport,
     token: Zeroizing<String>,

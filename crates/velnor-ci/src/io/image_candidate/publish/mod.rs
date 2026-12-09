@@ -20,7 +20,7 @@ mod registry;
 mod transport;
 
 pub use push::OpenBlob;
-pub use registry::Registry;
+pub use registry::{Credential, Registry};
 pub use transport::{Body, Https, Request, Response, Transport};
 
 const TOKEN_VARIABLE: &str = "GH_TOKEN";

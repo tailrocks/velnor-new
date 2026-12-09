@@ -19,16 +19,17 @@ pub use fetch_reports::FetchReportsArgs;
 mod write_request;
 pub use crate::cli_args::{
     BaseFile, BenchCommand, BudgetArgs, BuildArgs, CheckConfigurationsArgs, CollectArgs,
-    CompareArgs, CratesMirrorArgs, ImageCommand, ImagePublishArgs, LaneGuardArgs, MisePinArgs,
-    PlanArgs, PlanMode, PrepareArgs, QualificationCommand, QualificationCompareArgs,
-    RunnerDriftArgs, ToolsLocalArgs, ToolsVerifyArgs, VerifyCandidateArgs,
+    CompareArgs, CratesMirrorArgs, ImageCommand, LaneGuardArgs, MisePinArgs, PlanArgs, PlanMode,
+    PrepareArgs, QualificationCommand, QualificationCompareArgs, RunnerDriftArgs, ToolsLocalArgs,
+    ToolsVerifyArgs, VerifyCandidateArgs,
 };
 pub use crate::cli_cache::{CacheCommand, DecideArgs, TrimArgs};
 pub use crate::cli_handoff::{
     SourcesBudgetArgs, SourcesKeygenArgs, SourcesOpenArgs, SourcesSealArgs, SourcesStageArgs,
 };
 pub use crate::cli_homebrew::{CheckDetectedArgs, HomebrewCommand, UpdateArgs, VerifyArgs};
-pub use crate::cli_image::{ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_image::{ImagePublishArgs, ImageStageArgs, ImageSysrootArgs, OpensslMode};
+pub use crate::cli_image_oci::{ImagePushOciArgs, ImageSealArgs};
 pub use crate::cli_test_groups::{GroupFilter, TestGroupsCheckArgs, TestGroupsCommand};
 pub use gate::GateArgs;
 pub use report::ReportArgs;

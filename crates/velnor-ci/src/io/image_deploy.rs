@@ -43,6 +43,8 @@ pub fn run(command: ImageCommand) -> Result<String, CiError> {
         ImageCommand::VerifyCandidate(args) => image_candidate::verify_candidate(&args),
         ImageCommand::Build(args) => image_candidate::build(&args),
         ImageCommand::Publish(args) => image_candidate::publish::publish(&args),
+        ImageCommand::Seal(args) => image_candidate::copy::seal(&args),
+        ImageCommand::PushOci(args) => image_candidate::copy::push_oci(&args),
         ImageCommand::Stage(args) => stage_command(&args),
         ImageCommand::Verify(args) => checks::verify(&args),
         ImageCommand::CpuFlags => checks::cpu_flags(),

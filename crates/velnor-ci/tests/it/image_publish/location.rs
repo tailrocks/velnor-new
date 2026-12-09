@@ -145,3 +145,56 @@ fn a_registry_token_has_the_token_format_and_the_exchange_asks_for_push() {
         "Basic bWU6c2VjcmV0"
     );
 }
+
+#[test]
+fn targets_and_tags_parse_only_the_known_registries_and_shapes() {
+    use velnor_ci::image_publish::target::{Host, Tag, Target};
+
+    let hex = "a".repeat(40);
+    let accepted = [
+        ("ghcr.io/tailrocks/app", Host::Ghcr),
+        ("docker.io/tailrocks/app", Host::DockerHub),
+        ("index.docker.io/tailrocks/app", Host::DockerHub),
+    ];
+    for (text, host) in accepted {
+        let target = Target::parse(text).unwrap_or_else(|e| unreachable!("{text}: {e}"));
+        assert_eq!(target.host, host, "{text}");
+    }
+    let refused = [
+        "app",
+        "tailrocks/app",
+        "ghcr.io/tailrocks/app:latest",
+        "ghcr.io/tailrocks/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "ghcr.io/Tailrocks/app",
+        "evil.example/tailrocks/app",
+        "ghcr.io:443/tailrocks/app",
+        "user@ghcr.io/tailrocks/app",
+        "ghcr.io//app",
+        "ghcr.io/tailrocks/",
+        "ghcr.io/../app",
+        "ghcr.io/tailrocks/../app",
+        "ghcr.io/tailrocks/app/extra",
+        "https://ghcr.io/tailrocks/app",
+        "registry-1.docker.io/tailrocks/app",
+        "",
+    ];
+    for text in refused {
+        assert!(Target::parse(text).is_err(), "{text:?}");
+    }
+    let tag = Tag::parse(&format!("sha-{hex}")).unwrap_or_else(|e| unreachable!("{e}"));
+    assert_eq!(tag.as_str(), format!("sha-{hex}"));
+    let overlong = "a".repeat(129);
+    for text in [
+        "a/b",
+        "a:b",
+        "a b",
+        "a\tb",
+        "",
+        "-a",
+        ".a",
+        "a@b",
+        overlong.as_str(),
+    ] {
+        assert!(Tag::parse(text).is_err(), "{text:?}");
+    }
+}

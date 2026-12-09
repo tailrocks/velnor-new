@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use super::archive::{Archive, INDEX, MANIFEST, REAL};
+use super::harness::{Job, Rig};
+use crate::registry_fake::{Fake, Flavor, Flaws, Tamper};
+
+const CDN: &str = "https://production.cloudflare.docker.com/blob";
+const EVIL: &str = r#"Bearer realm="https://evil.example/token",service="registry.docker.io""#;
+
+#[derive(Clone, Copy, Debug)]
+enum Side {
+    Ghcr,
+    Hub,
+}
+
+struct Flaw {
+    label: &'static str,
+    side: Side,
+    make: fn() -> Flaws,
+}
+
+fn flaws() -> Vec<Flaw> {
+    vec![
+        Flaw {
+            label: "a foreign realm on a Hub challenge",
+            side: Side::Hub,
+            make: || Flaws {
+                challenge: Some(EVIL.to_owned()),
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a redirect on the Hub manifest and tag reads",
+            side: Side::Hub,
+            make: || Flaws {
+                redirect_manifest_get: Some(CDN.to_owned()),
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a redirect on the ghcr manifest and tag reads",
+            side: Side::Ghcr,
+            make: || Flaws {
+                redirect_manifest_get: Some(CDN.to_owned()),
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a tag whose digest header differs from the root",
+            side: Side::Ghcr,
+            make: || Flaws {
+                tag_digest_header: Some(format!("sha256:{}", "1".repeat(64))),
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a tag whose digest header differs from the root on Hub",
+            side: Side::Hub,
+            make: || Flaws {
+                tag_digest_header: Some(format!("sha256:{}", "2".repeat(64))),
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a manifest served under another content type",
+            side: Side::Ghcr,
+            make: || Flaws {
+                served_content_type: Some(MANIFEST.to_owned()),
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a manifest read back with other bytes",
+            side: Side::Ghcr,
+            make: || Flaws {
+                tamper: Tamper::ManifestBody,
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a Hub blob whose HEAD reports another length",
+            side: Side::Hub,
+            make: || Flaws {
+                tamper: Tamper::BlobHeadLength,
+                ..Flaws::default()
+            },
+        },
+        Flaw {
+            label: "a ghcr blob whose HEAD reports another length",
+            side: Side::Ghcr,
+            make: || Flaws {
+                tamper: Tamper::BlobHeadLength,
+                ..Flaws::default()
+            },
+        },
+    ]
+}
+
+fn rig_with(flaw: &Flaw) -> Rig {
+    let flawed = (flaw.make)();
+    match flaw.side {
+        Side::Ghcr => Rig::with("registries", flawed, Flaws::default()),
+        Side::Hub => Rig::with("registries", Flaws::default(), flawed),
+    }
+}
+
+fn requests_to(fake: &Fake, host: &str) -> Vec<String> {
+    fake.seen()
+        .into_iter()
+        .map(|seen| seen.url)
+        .filter(|url| url.contains(host))
+        .collect()
+}
+
+#[test]
+fn a_registry_that_misbehaves_fails_the_copy_and_writes_no_output() {
+    let control = Rig::new("registries-control");
+    let outcome = control.push(&Job::new(REAL).attested().both());
+    assert!(outcome.result.is_ok(), "control: {}", outcome.report());
+    let root = Archive::unpack(REAL).root_digest();
+    assert_eq!(outcome.output, format!("digest={root}\n"));
+    assert_eq!(
+        control
+            .ghcr
+            .manifest(&root)
+            .map(|(_, media)| media)
+            .as_deref(),
+        Some(INDEX)
+    );
+
+    for flaw in flaws() {
+        let rig = rig_with(&flaw);
+        let outcome = rig.push(&Job::new(REAL).attested().both());
+        assert!(outcome.result.is_err(), "{}: the run must fail", flaw.label);
+        assert_eq!(outcome.output, "", "{}", flaw.label);
+        for fake in [&rig.ghcr, &rig.hub] {
+            assert!(
+                requests_to(fake, "evil.example").is_empty(),
+                "{}",
+                flaw.label
+            );
+            for seen in fake.seen() {
+                if seen.url.contains(Flavor::Hub.cdn()) || seen.url.contains(Flavor::Ghcr.cdn()) {
+                    assert_eq!(seen.authorization, None, "{}: {}", flaw.label, seen.url);
+                }
+            }
+        }
+    }
+}
