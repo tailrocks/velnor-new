@@ -10,6 +10,8 @@ use velnor_test_support::gh_expr::{Value, evaluate};
 
 use crate::facts::TestResult;
 use crate::pr_ci::{DRAFT_REASON, DRAFT_STEP, LABEL_CONFIG, render};
+mod base_change;
+mod provenance;
 use crate::pr_ci_sim::{
     Event, context, edited, fork_pull, labeled, other, outcome, pull, strings,
 };
@@ -140,9 +142,39 @@ fn at_the_helper_gate_an_ignored_event_publishes_a_required_check_that_only_carr
         }
         assert_eq!(verdict.steps, carry_only());
     }
-    for event in related_events() {
-        let (_, verdict) = outcome(&tree, &event, &[])?;
-        assert!(!verdict.steps.iter().any(|step| step == CARRY_VERDICT_STEP));
+    for (index, event) in related_events().iter().enumerate() {
+        let (_, verdict) = outcome(&tree, event, &[])?;
+        assert!(
+            !verdict.steps.iter().any(|step| step == CARRY_VERDICT_STEP),
+            "{index}"
+        );
+        let draft = event.pull_request.as_ref().is_some_and(|pull| pull.draft);
+        assert_eq!(verdict.passed, !draft, "{index}: {:?}", verdict.steps);
+        if draft {
+            assert_eq!(verdict.steps, [DRAFT_REASON, DRAFT_STEP], "{index}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_related_event_that_runs_the_quick_set_fails_required_when_a_lane_job_fails() -> TestResult {
+    let tree = workflow(AT, LABEL_CONFIG)?;
+    let events = [
+        pull(false, &[]),
+        pull(false, &["bug"]),
+        fork_pull(&["ci:run"]),
+        fork_pull(&["ci:auto"]),
+        edited(true, &[]),
+    ];
+    for (index, event) in events.iter().enumerate() {
+        let (results, verdict) = outcome(&tree, event, &["rust-lint"])?;
+        assert_eq!(results["rust-lint"], "failure", "{index}");
+        assert!(!verdict.passed, "{index}: {:?}", verdict.steps);
+        assert!(
+            !verdict.steps.iter().any(|step| step == CARRY_VERDICT_STEP),
+            "{index}"
+        );
     }
     Ok(())
 }
@@ -238,7 +270,7 @@ fn the_required_job_reads_actions_only_in_label_mode() -> TestResult {
 }
 
 #[test]
-fn every_non_draft_label_mode_real_run_executes_a_job_other_than_required() -> TestResult {
+fn every_non_draft_label_mode_real_run_executes_its_lane_job() -> TestResult {
     let events = [
         pull(false, &[]),
         pull(false, &["ci:run"]),
@@ -249,18 +281,16 @@ fn every_non_draft_label_mode_real_run_executes_a_job_other_than_required() -> T
         fork_pull(&[]),
         fork_pull(&["ci:run"]),
     ];
-    for shape in ["lint-test", "groups", "one-job"] {
+    for (shape, lane) in [
+        ("lint-test", "rust-lint"),
+        ("groups", "rust-lint"),
+        ("one-job", "rust"),
+    ] {
         let config = format!("pr_ci = \"label\"\nshape = \"{shape}\"\n");
         let tree = workflow(AT, &config)?;
-        for event in &events {
+        for (index, event) in events.iter().enumerate() {
             let (results, _) = outcome(&tree, event, &[])?;
-            assert!(
-                results
-                    .iter()
-                    .any(|(job, result)| job != "required" && result != "skipped"),
-                "{shape} {}: {results:?}",
-                event.name
-            );
+            assert_eq!(results[lane], "success", "{shape} {index}: {results:?}");
         }
     }
     Ok(())

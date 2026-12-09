@@ -6,7 +6,6 @@ use velnor_model::{BUDGET_JOB_NAME, BUDGET_STEP_NAME, GateNeed, Job, Selection, 
 use crate::event_gate::event_gate;
 use crate::gate::{ACTIVE_EVENT, Setup, merge_group_skipped, pr_parts};
 
-/// The expression for the title of the job that records the selection of its run.
 pub(crate) fn title(job: &Job) -> Option<String> {
     job.selection_name
         .as_ref()

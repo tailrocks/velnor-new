@@ -16,6 +16,7 @@ use crate::required_size::needs_max_bytes;
 pub(crate) const VERDICT_JOB: JobId = JobId::from_static("required");
 // helper-gate: first in tools-v0.1.125 via 7a932db6aa
 pub const CARRY_VERDICT_HELPER: (u64, u64, u64) = (0, 1, 125);
+const CARRY_PULL_REQUEST_HELPER: (u64, u64, u64) = (0, 1, 128);
 
 fn tests_lane(job: &Job) -> Vec<RootSlug> {
     job.steps
@@ -172,6 +173,10 @@ pub(crate) fn verdict_job(
         pr: installing,
         ..step(StepKind::InstallHelper(release.clone()))
     });
+    let carries_pull_request = facts
+        .helper
+        .as_ref()
+        .is_some_and(|release| release.version().at_least(CARRY_PULL_REQUEST_HELPER));
     let plan = if single { RUST_JOB } else { PLAN_JOB };
     let mut scopes = BTreeMap::from([(PermissionScope::Contents, Access::Read)]);
     if on_label {
@@ -193,9 +198,10 @@ pub(crate) fn verdict_job(
         }))
         .chain(on_label.then(|| Step {
             pr: PrRun::Ignored,
-            ..step(StepKind::CarryRequiredVerdict(
-                facts.config.required_check.clone(),
-            ))
+            ..step(StepKind::CarryRequiredVerdict {
+                check: facts.config.required_check.clone(),
+                pull_request: carries_pull_request,
+            })
         }))
         .collect();
     Job {

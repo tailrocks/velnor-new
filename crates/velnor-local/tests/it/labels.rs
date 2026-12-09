@@ -77,6 +77,33 @@ fn a_retired_label_is_refused_at_the_command_line() {
 }
 
 #[test]
+fn a_retired_scale_set_label_is_refused_at_the_command_line() {
+    let label = "ubuntu-24.04-scale-set";
+    for argv in [
+        vec![
+            "velnor-local",
+            "up",
+            "--dir",
+            "s",
+            "--repo",
+            "r",
+            "--label",
+            label,
+        ],
+        vec!["velnor-local", "supervise", "--dir", "s", "--label", label],
+    ] {
+        let error = Cli::try_parse_from(&argv)
+            .err()
+            .map_or_default(|error| error.to_string());
+        assert!(error.contains("is refused"), "{argv:?}: {error}");
+        assert!(
+            error.contains("use \"ubuntu-26.04-scale-set\""),
+            "{argv:?}: {error}"
+        );
+    }
+}
+
+#[test]
 fn the_same_argv_parses_with_an_ordinary_or_a_26_04_scale_set_label() {
     for label in ["ci-fast", "ubuntu-26.04-scale-set"] {
         for argv in [

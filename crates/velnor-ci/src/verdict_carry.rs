@@ -15,6 +15,16 @@ use crate::verdict_gather::pull_request_runs_path;
 pub const MAX_CARRIED_RUNS: usize = 30;
 
 #[derive(Debug, Deserialize)]
+struct RunRepository {
+    full_name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Linked {
+    number: u64,
+}
+
+#[derive(Debug, Deserialize)]
 struct Run {
     id: u64,
     status: String,
@@ -25,6 +35,24 @@ struct Run {
     #[serde(rename = "run_started_at")]
     started: Option<String>,
     html_url: Option<String>,
+    head_repository: Option<RunRepository>,
+    #[serde(default)]
+    pull_requests: Vec<Linked>,
+}
+
+impl Run {
+    fn is_of(&self, repository: &str, number: u64, head: &str) -> bool {
+        self.event == "pull_request"
+            && self.head_sha == head
+            && self
+                .head_repository
+                .as_ref()
+                .is_some_and(|source| source.full_name == repository)
+            && self
+                .pull_requests
+                .iter()
+                .any(|linked| linked.number == number)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +102,7 @@ pub struct Carrier<'a> {
     head: String,
     check: String,
     own: u64,
+    number: u64,
     classified: BTreeMap<u64, Kind>,
 }
 
@@ -82,6 +111,7 @@ impl std::fmt::Debug for Carrier<'_> {
         f.debug_struct("Carrier")
             .field("head", &self.head)
             .field("own", &self.own)
+            .field("number", &self.number)
             .finish_non_exhaustive()
     }
 }
@@ -95,6 +125,7 @@ impl<'a> Carrier<'a> {
         head: String,
         check: String,
         own: u64,
+        number: u64,
     ) -> Self {
         Self {
             github,
@@ -103,6 +134,7 @@ impl<'a> Carrier<'a> {
             head,
             check,
             own,
+            number,
             classified: BTreeMap::new(),
         }
     }
@@ -165,12 +197,11 @@ impl<'a> Carrier<'a> {
                 page.items.len()
             )));
         }
+        let repository = self.repo.to_string();
         let mut runs: Vec<&Run> = page
             .items
             .iter()
-            .filter(|run| {
-                run.event == "pull_request" && run.head_sha == self.head && run.id != self.own
-            })
+            .filter(|run| run.id != self.own && run.is_of(&repository, self.number, &self.head))
             .collect();
         runs.sort_by_key(|run| {
             Reverse((

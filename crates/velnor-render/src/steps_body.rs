@@ -111,7 +111,7 @@ pub(super) fn step_body(
         | StepKind::SayDraftFailed
         | StepKind::FailOnDraftRun
         | StepKind::ClearRunLabel
-        | StepKind::CarryRequiredVerdict(_)
+        | StepKind::CarryRequiredVerdict { .. }
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
         | StepKind::FailWhenANeedFailed
@@ -209,7 +209,7 @@ fn step_body_rest(
         | StepKind::SayDraftFailed
         | StepKind::FailOnDraftRun
         | StepKind::ClearRunLabel
-        | StepKind::CarryRequiredVerdict(_)
+        | StepKind::CarryRequiredVerdict { .. }
         | StepKind::UploadCargoLog
         | StepKind::Verdict { .. }
         | StepKind::FailWhenANeedFailed
@@ -259,7 +259,10 @@ fn step_body_tail(
         StepKind::SayDraftFailed => crate::draft_steps::say_draft_failed(),
         StepKind::FailOnDraftRun => crate::draft_steps::fail_on_draft(),
         StepKind::ClearRunLabel => crate::draft_steps::clear_run_label(),
-        StepKind::CarryRequiredVerdict(check) => crate::carry_steps::carry_required_verdict(check),
+        StepKind::CarryRequiredVerdict {
+            check,
+            pull_request,
+        } => crate::carry_steps::carry_required_verdict(check, *pull_request),
         StepKind::UploadCargoLog => upload_cargo_log(),
         StepKind::Verdict {
             spec,

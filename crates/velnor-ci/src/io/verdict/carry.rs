@@ -46,10 +46,13 @@ pub(super) fn run() -> Result<String, CiError> {
         .parse()
         .map_err(|e| CiError::new(format!("GITHUB_RUN_ID is not a number: {e}")))?;
     let head = head_sha()?;
+    let pull_request: u64 = required("VELNOR_PULL_REQUEST_NUMBER")?
+        .parse()
+        .map_err(|e| CiError::new(format!("VELNOR_PULL_REQUEST_NUMBER is not a number: {e}")))?;
     let initial = number("VELNOR_CARRY_POLL_SECONDS", DEFAULT_POLL_SECONDS)?;
     let max_polls = number("VELNOR_CARRY_MAX_POLLS", DEFAULT_MAX_POLLS)?;
     let github = http::HttpGitHub::new(api_url(), required("GITHUB_TOKEN")?, LOOKUP_TIMEOUT);
-    let mut carrier = Carrier::new(&github, repo, file, head, check.clone(), own);
+    let mut carrier = Carrier::new(&github, repo, file, head, check.clone(), own, pull_request);
     let mut waits = delays(initial);
     let mut polls = 0;
     loop {

@@ -3,18 +3,24 @@
 
 use velnor_model::{RUNNER_ARM64, RUNNER_X64, RunnerArch, RunnerLabel, refused_runner_label};
 
-const REFUSED: &[&str] = &[
-    "ubuntu-latest",
-    "Ubuntu-Latest",
-    "UBUNTU-LATEST",
-    "ubuntu-24.04",
-    "UBUNTU-24.04",
-    "ubuntu-22.04",
-    "ubuntu-20.04",
-    "ubuntu-18.04-arm",
-    "ubuntu-24.04-arm",
-    "Ubuntu-22.04-ARM",
-    "ubuntu-28.04",
+const REFUSED: &[(&str, &str)] = &[
+    ("ubuntu-latest", "ubuntu-26.04"),
+    ("Ubuntu-Latest", "ubuntu-26.04"),
+    ("UBUNTU-LATEST", "ubuntu-26.04"),
+    ("ubuntu-24.04", "ubuntu-26.04"),
+    ("UBUNTU-24.04", "ubuntu-26.04"),
+    ("ubuntu-22.04", "ubuntu-26.04"),
+    ("ubuntu-20.04", "ubuntu-26.04"),
+    ("ubuntu-18.04-arm", "ubuntu-26.04-arm"),
+    ("ubuntu-24.04-arm", "ubuntu-26.04-arm"),
+    ("Ubuntu-22.04-ARM", "ubuntu-26.04-arm"),
+    ("ubuntu-28.04", "ubuntu-26.04"),
+    ("ubuntu-24.04-scale-set", "ubuntu-26.04-scale-set"),
+    ("ubuntu-22.04-scale-set", "ubuntu-26.04-scale-set"),
+    ("Ubuntu-24.04-Scale-Set", "ubuntu-26.04-scale-set"),
+    ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64"),
+    ("ubuntu-24.04-armx", "ubuntu-26.04-armx"),
+    ("ubuntu-20.04-ci-fast", "ubuntu-26.04-ci-fast"),
 ];
 
 const ALLOWED: &[&str] = &[
@@ -24,10 +30,9 @@ const ALLOWED: &[&str] = &[
     "ubuntu-26.04-ARM",
     "ubuntu-slim",
     "ubuntu-26.04-scale-set",
-    "ubuntu-24.04-scale-set",
+    "ubuntu-26.04-arm64",
     "ubuntu-latest-box",
-    "ubuntu-24.04-arm64",
-    "ubuntu-24.04-armx",
+    "ubuntu-24.04x",
     "ubuntu-24.0",
     "ubuntu-",
     "my-ubuntu-24.04",
@@ -36,46 +41,48 @@ const ALLOWED: &[&str] = &[
     "macos-15",
 ];
 
-fn recommendation(label: &str) -> String {
-    let replacement = if label.to_ascii_lowercase().ends_with("-arm") {
-        RUNNER_ARM64
-    } else {
-        RUNNER_X64
-    };
-    format!("use \"{replacement}\"")
-}
-
-fn names_exactly_the_recommendation(message: &str, label: &str) {
+fn names_exactly_the_recommendation(message: &str, label: &str, replacement: &str) {
     assert!(
         message.contains(&format!("{label:?}")),
         "{label}: {message}"
     );
     assert!(
-        message.contains(&recommendation(label)),
+        message.ends_with(&format!("use \"{replacement}\"")),
         "{label}: {message}"
     );
-    let other = if recommendation(label).contains("-arm") {
-        format!("use \"{RUNNER_X64}\"")
-    } else {
-        format!("use \"{RUNNER_ARM64}\"")
-    };
-    assert!(!message.contains(&other), "{label}: {message}");
 }
 
 #[test]
 fn every_retired_label_is_refused_with_the_exact_recommendation() {
-    for label in REFUSED {
+    for (label, replacement) in REFUSED {
         let message =
             refused_runner_label(label).unwrap_or_else(|| panic!("{label} must be refused"));
-        assert!(
-            message.ends_with(&recommendation(label)),
-            "{label}: {message}"
-        );
-        names_exactly_the_recommendation(&message, label);
+        names_exactly_the_recommendation(&message, label, replacement);
         let error = RunnerLabel::new(*label)
             .err()
             .unwrap_or_else(|| panic!("{label} must not construct"));
-        names_exactly_the_recommendation(&error.to_string(), label);
+        names_exactly_the_recommendation(&error.to_string(), label, replacement);
+    }
+}
+
+#[test]
+fn a_retired_stem_is_refused_with_any_suffix_so_a_scale_set_cannot_carry_it() {
+    for stem in [
+        "ubuntu-24.04",
+        "ubuntu-22.04",
+        "ubuntu-20.04",
+        "Ubuntu-99.99",
+    ] {
+        for suffix in ["-scale-set", "-arm64", "-x", "-a-b-c"] {
+            let label = format!("{stem}{suffix}");
+            assert!(refused_runner_label(&label).is_some(), "{label}");
+            assert!(RunnerLabel::new(label.as_str()).is_err(), "{label}");
+        }
+    }
+    for suffix in ["-scale-set", "-arm64", "-x"] {
+        let label = format!("ubuntu-26.04{suffix}");
+        assert!(refused_runner_label(&label).is_none(), "{label}");
+        assert!(RunnerLabel::new(label.as_str()).is_ok(), "{label}");
     }
 }
 
