@@ -234,6 +234,7 @@ export function admin(path: string): never {
     const wanted = url.searchParams.get("agentName");
     const found = readState().runners.filter((runner) => wanted === null || runner.name === wanted);
     if (wanted === null) {
+      held("runner-list");
       const refused = refusal("runner.list");
       record("runner.list", { names: found.map((runner) => runner.name).join(","), status: refused?.status ?? 200 });
       if (refused) reply(refused.status, { message: "runner list refused" });

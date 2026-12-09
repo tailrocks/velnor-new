@@ -1,13 +1,109 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::time::{Duration, Instant};
+
 use serde_json::json;
+use velnor_runner_host::{HostError, RustRunnerFailure, RustRunnerLauncher};
 
 use super::checks::heartbeat_advances;
 use super::child::HOLD_STORE;
-use super::events::wait_for;
+use super::events::{wait_for, wait_unless};
 use super::fixtures::TestResult;
 use super::harness::World;
+
+enum HeldStartupStep {
+    Machine,
+    Sweep,
+    Clear,
+}
+
+fn host_store_launcher(world: &World) -> RustRunnerLauncher {
+    RustRunnerLauncher::new(
+        world.root.join("orb"),
+        world.store.clone(),
+        world.root.join("host-runner"),
+    )
+}
+
+fn host_store_is_held(world: &World) -> Result<bool, HostError> {
+    match host_store_launcher(world).hold_host() {
+        Ok(hold) => {
+            drop(hold);
+            Ok(false)
+        }
+        Err(HostError::RustRunner(RustRunnerFailure::HostStoreHeld)) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+fn wait_for_orb_hang(world: &World) {
+    wait_for("a held ORB startup operation", 40, || {
+        std::fs::read_dir(&world.seen).is_ok_and(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .any(|entry| entry.file_name().to_string_lossy().starts_with("hang."))
+        })
+    });
+}
+
+fn startup_work_finishes_before_releasing_store(
+    test: &str,
+    tag: &'static str,
+    step: HeldStartupStep,
+) -> TestResult<()> {
+    let mut world = World::new(tag, 1, true)?;
+    match step {
+        HeldStartupStep::Machine => world.configure_orb("FAKE_ORB_HANG=list\n")?,
+        HeldStartupStep::Sweep => world.configure_orb("FAKE_ORB_HANG=ps\n")?,
+        HeldStartupStep::Clear => std::fs::write(world.seen.join("hold-runner-list"), "")?,
+    }
+    world.spawn_controller(test, &[])?;
+    match step {
+        HeldStartupStep::Machine | HeldStartupStep::Sweep => wait_for_orb_hang(&world),
+        HeldStartupStep::Clear => wait_for("the held startup clear", 60, || {
+            world.seen.join("held-runner-list").exists()
+        }),
+    }
+    world.stop()?;
+    wait_for("the child shutdown signal", 10, || {
+        world.seen.join("stop-observed").exists()
+    });
+    let observation = Instant::now() + Duration::from_secs(1);
+    wait_unless(
+        "the held startup operation to finish",
+        2,
+        || Instant::now() >= observation,
+        || match host_store_is_held(&world) {
+            Ok(true) => None,
+            Ok(false) => {
+                Some("the startup released the store before its operation finished".to_owned())
+            }
+            Err(error) => Some(format!("could not inspect the host store lock: {error}")),
+        },
+    );
+    match step {
+        HeldStartupStep::Machine | HeldStartupStep::Sweep => {
+            std::fs::write(world.seen.join("unhang"), "")?;
+        }
+        HeldStartupStep::Clear => std::fs::write(world.seen.join("release-runner-list"), "")?,
+    }
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    drop(host_store_launcher(&world).hold_host()?);
+    Ok(())
+}
+
+pub(super) fn shutdown_waits_for_machine(test: &str) -> TestResult<()> {
+    startup_work_finishes_before_releasing_store(test, "T13h", HeldStartupStep::Machine)
+}
+
+pub(super) fn shutdown_waits_for_sweep(test: &str) -> TestResult<()> {
+    startup_work_finishes_before_releasing_store(test, "T13i", HeldStartupStep::Sweep)
+}
+
+pub(super) fn shutdown_waits_for_clear(test: &str) -> TestResult<()> {
+    startup_work_finishes_before_releasing_store(test, "T13j", HeldStartupStep::Clear)
+}
 
 pub(super) fn run(test: &str) -> TestResult<()> {
     let mut world = World::new("T13", 1, true)?;

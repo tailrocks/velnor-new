@@ -313,6 +313,18 @@ public_test!(
     startup::waits_while_the_store_is_held
 );
 public_test!(
+    rust_runner_controller_finishes_machine_startup_work_before_shutdown,
+    startup::shutdown_waits_for_machine
+);
+public_test!(
+    rust_runner_controller_finishes_sweep_startup_work_before_shutdown,
+    startup::shutdown_waits_for_sweep
+);
+public_test!(
+    rust_runner_controller_finishes_clear_startup_work_before_shutdown,
+    startup::shutdown_waits_for_clear
+);
+public_test!(
     rust_runner_controller_probes_the_machine_while_idle,
     admission::probes_the_machine_while_idle
 );

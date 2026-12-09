@@ -39,6 +39,13 @@ enum Step {
 }
 
 impl Step {
+    const fn finish_on_shutdown(self) -> bool {
+        matches!(
+            self,
+            Self::Machine | Self::Sweep | Self::Session(_) | Self::Clear(_)
+        )
+    }
+
     const fn held_renewal(self) -> Option<usize> {
         match self {
             Self::Session(index) | Self::Clear(index) => Some(index),
@@ -112,7 +119,7 @@ pub(super) async fn start(
             return Ok(close_until_closed(cx, shutdown, &pending).await);
         }
         let work = prepare(step, &cx.launcher, &cx.state, &pending)?;
-        let finish = matches!(step, Step::Session(_));
+        let finish = step.finish_on_shutdown();
         let outcome = guarded(cx, shutdown, Phase::Startup, blocking(work), finish).await;
         let mut held = false;
         match outcome.value {
