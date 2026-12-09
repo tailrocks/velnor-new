@@ -60,11 +60,7 @@ fn mise_action_refuses_a_pinned_mbx_that_is_not_inside_the_mbx_tools_root() -> R
             Escape::LinkedOutOfStore => {
                 plant_executable(&outside, PINNED_MBX)?;
                 relink(&entry, &outside)?;
-                format!(
-                    "mise policy: PATH entry {} resolves to {} outside the read-only tools store",
-                    entry.display(),
-                    canonical(&outside).display()
-                )
+                provider(&entry)
             }
             Escape::LinkedToSiblingTool => {
                 plant_executable(&sibling, PINNED_MBX)?;
@@ -74,10 +70,7 @@ fn mise_action_refuses_a_pinned_mbx_that_is_not_inside_the_mbx_tools_root() -> R
             Escape::OutsideStore => {
                 plant_executable(&outside, PINNED_MBX)?;
                 world.configure_double(&[("WHICH", &outside.display().to_string())])?;
-                format!(
-                    "mise policy: PATH entry {} is outside the read-only tools store",
-                    outside.display()
-                )
+                provider(&outside)
             }
             Escape::SiblingTool => {
                 let listed = world

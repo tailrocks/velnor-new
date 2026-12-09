@@ -6,9 +6,12 @@ use std::path::{Path, PathBuf};
 
 use velnor_model::{MBX_SHIM_MODE, MBX_TOOL};
 
-use super::paths::require_confined;
 use super::{Install, Mise};
 use crate::exec::{ExecError, StepContext};
+
+mod locate;
+
+use locate::locate_pinned;
 
 const COMMAND: &str = "mbx";
 const SHIM_PATH: &str = "MBX_CARGO_SHIM_PATH";
@@ -23,21 +26,15 @@ fn shell_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
-fn not_installed(detail: &str) -> ExecError {
-    ExecError::Invalid(format!(
-        "mise policy: tool '{MBX_TOOL}' is not installed in the tools store{detail}"
-    ))
-}
-
 async fn captured(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
     args: &[&str],
-) -> Result<Option<String>, ExecError> {
+) -> Result<String, ExecError> {
     match mise.capture(ctx, args).await {
         Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
-        Err(_) => Ok(None),
-        Ok(text) => Ok(Some(text.trim().to_owned())),
+        Err(_) => Ok(String::new()),
+        Ok(text) => Ok(text),
     }
 }
 
@@ -46,31 +43,24 @@ async fn pinned_mbx(
     mise: &Mise,
     install: &Install,
 ) -> Result<PathBuf, ExecError> {
-    let Some(root) = captured(ctx, mise, &["where", MBX_TOOL]).await? else {
-        return Err(not_installed(""));
-    };
-    let Some(listed) = captured(ctx, mise, &["which", COMMAND]).await? else {
-        return Err(not_installed(&format!(" (mise cannot resolve {COMMAND})")));
-    };
-    let directories = install.store.directories();
-    let root_path = PathBuf::from(&root);
-    if !root_path.is_absolute() || tokio::fs::symlink_metadata(&root_path).await.is_err() {
-        return Err(not_installed(&format!(" ({root})")));
-    }
-    require_confined(std::slice::from_ref(&root), &directories).await?;
-    require_confined(std::slice::from_ref(&listed), &directories).await?;
-    let real_root = tokio::fs::canonicalize(&root_path)
-        .await
-        .map_err(io("resolve", &root_path))?;
-    let located = Path::new(&listed);
-    let real = tokio::fs::canonicalize(located)
-        .await
-        .map_err(io("resolve", located))?;
-    if !real.starts_with(&real_root) {
-        return Err(ExecError::Invalid(format!(
-            "mise policy: {COMMAND} {listed} is not provided by tool '{MBX_TOOL}' under {root}"
-        )));
-    }
+    let root = captured(ctx, mise, &["where", MBX_TOOL]).await?;
+    let listed = captured(ctx, mise, &["which", COMMAND]).await?;
+    let store: Vec<PathBuf> = install
+        .store
+        .directories()
+        .into_iter()
+        .map(|(_, directory)| directory.to_path_buf())
+        .collect();
+    let real = tokio::task::spawn_blocking(move || {
+        let store: Vec<&Path> = store.iter().map(PathBuf::as_path).collect();
+        locate_pinned(&root, &listed, &store, |path: &Path| {
+            std::fs::canonicalize(path)
+        })
+    })
+    .await
+    .map_err(|error| {
+        ExecError::Invalid(format!("mise policy: resolving {COMMAND} failed: {error}"))
+    })??;
     let meta = tokio::fs::metadata(&real)
         .await
         .map_err(io("stat", &real))?;
