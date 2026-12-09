@@ -82,7 +82,7 @@ pub(crate) fn insert(jobs: &mut Vec<RenderedJob>, derived: Derived<'_>) {
         derived.restore.as_deref(),
         Guards {
             checked: derived.checked,
-            saves: false,
+            ..Guards::default()
         },
     ));
     let producer = RenderedJob {

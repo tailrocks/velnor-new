@@ -50,7 +50,7 @@ pub(crate) fn timeout_minutes(candidates: &[Candidate]) -> u16 {
         })
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Guards {
     pub(crate) checked: bool,
     pub(crate) saves: bool,
