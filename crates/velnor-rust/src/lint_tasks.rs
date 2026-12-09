@@ -62,7 +62,19 @@ fn declared(value: &Value) -> Declared {
 }
 
 fn file_names(view: &RepoView) -> BTreeSet<String> {
-    view.tracked_paths.iter().flat_map(task_names).collect()
+    view.tracked_paths
+        .iter()
+        .flat_map(|path| {
+            let regular = !view.symlinks.contains(path) && !view.gitlinks.contains(path);
+            task_names(path)
+                .into_iter()
+                .filter(move |name| regular || !name.starts_with("./"))
+        })
+        .collect()
+}
+
+pub(crate) fn runs_as(task: &str, path: &RepoPath) -> bool {
+    task_names(path).iter().any(|name| name == task)
 }
 
 pub(crate) fn task_names(path: &RepoPath) -> Vec<String> {
