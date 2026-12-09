@@ -37,7 +37,7 @@ pub(super) async fn binary_only(
         .iter()
         .filter(|(name, _)| EXECUTABLE_ONLY_EXPORTS.contains(&name.as_str()))
         .map(|(name, value)| env_command(name, value))
-        .collect::<String>();
+        .collect::<Result<String, _>>()?;
     append(Path::new(&github_path), line.as_bytes()).await?;
     append(Path::new(&github_env), variables.as_bytes()).await?;
     Ok(StepResult::Succeeded)

@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use crate::exec_support::Ran;
-use crate::mise_pinned::{is_executable, pinned_install};
+use crate::mise_pinned_install::{is_executable, pinned_install};
 use crate::mise_world::{VERSION, World, job_fixture};
 
 pub(crate) const ACCEPTED_CONFIG: &str = "[settings]\nlockfile = true\n\n[env]\nACCEPTED = \"1\"\n";

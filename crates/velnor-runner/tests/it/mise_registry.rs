@@ -60,12 +60,12 @@ fn mise_registry_rows_match_the_pinned_mise() -> Result<()> {
         let core = row
             .first()
             .is_some_and(|backend| backend.starts_with("core:"));
-        let wanted = if core {
-            &listed[..listed.len().min(1)]
-        } else {
-            &listed[..]
-        };
-        if wanted != row.as_slice() {
+        let wanted: Vec<String> = listed
+            .iter()
+            .filter(|backend| !core || backend.starts_with("core:"))
+            .cloned()
+            .collect();
+        if wanted != *row {
             drift.push(format!(
                 "{name}: table {row:?}, mise {} lists {listed:?}",
                 real.version

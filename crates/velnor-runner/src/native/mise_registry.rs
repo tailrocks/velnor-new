@@ -67,3 +67,68 @@ pub(super) fn backends(short: &str) -> Option<&'static [&'static str]> {
         .find(|(name, _)| *name == short)
         .map(|(_, listed)| *listed)
 }
+
+const CORE_SOURCES: &[(&str, &[&str])] = &[
+    (
+        "bun",
+        &["https://github.com/oven-sh/bun/releases/download/"],
+    ),
+    (
+        "node",
+        &[
+            "https://nodejs.org/dist/",
+            "https://unofficial-builds.nodejs.org/download/release/",
+        ],
+    ),
+    (
+        "python",
+        &["https://github.com/astral-sh/python-build-standalone/releases/download/"],
+    ),
+    ("zig", &["https://ziglang.org/download/"]),
+];
+
+pub(super) struct Sources {
+    pub(super) download: Vec<String>,
+    pub(super) api: Vec<String>,
+}
+
+fn is_segment(text: &str) -> bool {
+    !matches!(text, "" | "." | "..")
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn github_sources(repository: &str) -> Option<Sources> {
+    let mut parts = repository.split('/');
+    let (owner, name) = (parts.next()?, parts.next()?);
+    (is_segment(owner) && is_segment(name)).then(|| Sources {
+        download: vec![format!(
+            "https://github.com/{owner}/{name}/releases/download/"
+        )],
+        api: vec![format!(
+            "https://api.github.com/repos/{owner}/{name}/releases/assets/"
+        )],
+    })
+}
+
+fn core_prefixes(kind: &str, name: &str) -> Vec<String> {
+    CORE_SOURCES
+        .iter()
+        .filter(|(core, _)| kind == "core" && *core == name)
+        .flat_map(|(_, prefixes)| prefixes.iter().map(|prefix| (*prefix).to_owned()))
+        .collect()
+}
+
+pub(super) fn sources(backend: &str) -> Sources {
+    let (kind, rest) = backend.split_once(':').unwrap_or_default();
+    match kind {
+        "github" | "aqua" => github_sources(rest),
+        "packslip" => rest.strip_prefix("github.com/").and_then(github_sources),
+        _ => None,
+    }
+    .unwrap_or_else(|| Sources {
+        download: core_prefixes(kind, rest),
+        api: Vec::new(),
+    })
+}

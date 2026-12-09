@@ -56,9 +56,15 @@ pub(super) fn register(registry: &mut AdapterRegistry, store: &Arc<StoreWriter>)
     }));
 }
 
-fn env_command(name: &str, value: &str) -> String {
+fn env_command(name: &str, value: &str) -> Result<String, ExecError> {
+    if name.is_empty() || name.contains(['=', '<']) || name.chars().any(char::is_whitespace) {
+        return Err(ExecError::Invalid(format!(
+            "mise env name '{}' cannot be exported to a later step",
+            name.escape_debug()
+        )));
+    }
     let delimiter = format!("velnor_{}", Uuid::new_v4().simple());
-    format!("{name}<<{delimiter}\n{value}\n{delimiter}\n")
+    Ok(format!("{name}<<{delimiter}\n{value}\n{delimiter}\n"))
 }
 
 struct Mise {
@@ -179,11 +185,11 @@ async fn export(
         dir.clone(),
         install.store.shims.to_string_lossy().into_owned(),
     ];
-    let mut variables: String = install
+    let mut variables = install
         .exports
         .iter()
         .map(|(name, value)| env_command(name, value))
-        .collect();
+        .collect::<Result<String, _>>()?;
     for (name, value) in &computed {
         if name.eq_ignore_ascii_case("PATH") {
             let mut added = managed
@@ -193,7 +199,7 @@ async fn export(
             added.reverse();
             paths.extend(added);
         } else if name != "CARGO_HOME" || Path::new(value) != install.store.cargo_home {
-            variables.push_str(&env_command(name, value));
+            variables.push_str(&env_command(name, value)?);
         }
     }
     source.require_read_only(false).await?;

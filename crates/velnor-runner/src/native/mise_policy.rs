@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::mise_lock::refuse;
+use super::mise_lock_urls::require_release_urls;
 use super::mise_registry;
 use crate::exec::ExecError;
 
@@ -14,7 +15,7 @@ const TOOL_OPTIONS: [&str; 6] = [
     "version",
     "workflow",
 ];
-const RESERVED_ENV: [&str; 15] = [
+const RESERVED_ENV: [&str; 31] = [
     "CARGO_HOME",
     "HOME",
     "PATH",
@@ -30,13 +31,30 @@ const RESERVED_ENV: [&str; 15] = [
     "CARGO_ENCODED_RUSTFLAGS",
     "CARGO_ENCODED_RUSTDOCFLAGS",
     "CARGO_INSTALL_ROOT",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "CC",
+    "CXX",
+    "CPP",
+    "AR",
+    "LD",
+    "CFLAGS",
+    "CXXFLAGS",
+    "CPPFLAGS",
+    "LDFLAGS",
+    "LIBRARY_PATH",
+    "CPATH",
+    "C_INCLUDE_PATH",
+    "CPLUS_INCLUDE_PATH",
+    "GOFLAGS",
 ];
-const RESERVED_ENV_PREFIXES: [&str; 7] = [
+const RESERVED_ENV_PREFIXES: [&str; 8] = [
     "MISE_",
     "RUSTUP_",
     "LD_",
     "DYLD_",
-    "CARGO_BUILD_RUST",
+    "CARGO_BUILD_",
+    "BASH_FUNC_",
     "CARGO_TARGET_",
     "CARGO_ALIAS_",
 ];
@@ -153,6 +171,9 @@ fn require_supported_lock(lock: &toml::Table) -> Result<(), ExecError> {
         for backend in locked.iter().filter_map(|entry| backend_of(entry)) {
             require_pinned_backend(key, backend)?;
         }
+        for entry in &locked {
+            require_release_urls(key, backend_of(entry).unwrap_or_default(), entry)?;
+        }
     }
     Ok(())
 }
@@ -213,11 +234,22 @@ fn require_supported_tool(
     }
 }
 
+fn is_env_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
 fn require_unreserved_env(config: &toml::Table) -> Result<(), ExecError> {
     for name in section_entries(config, "env")
         .into_iter()
         .flat_map(toml::Table::keys)
     {
+        if !is_env_name(name) {
+            return Err(refuse(&format!("[env] name '{}'", name.escape_debug())));
+        }
         let upper = name.to_ascii_uppercase();
         if RESERVED_ENV.contains(&upper.as_str())
             || RESERVED_ENV_PREFIXES

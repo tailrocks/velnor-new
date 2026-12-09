@@ -220,11 +220,51 @@ fn mise_action_refuses_reserved_env_names() -> Result<()> {
         "CARGO_ALIAS_X",
         "LD_PRELOAD",
         "DYLD_INSERT_LIBRARIES",
+        "BASH_FUNC_cargo",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "CC",
+        "CXX",
+        "CPP",
+        "AR",
+        "LD",
+        "CFLAGS",
+        "CXXFLAGS",
+        "CPPFLAGS",
+        "LDFLAGS",
+        "LIBRARY_PATH",
+        "CPATH",
+        "C_INCLUDE_PATH",
+        "CPLUS_INCLUDE_PATH",
+        "CARGO_BUILD_LINKER",
+        "CARGO_BUILD_TARGET_DIR",
+        "GOFLAGS",
     ];
     each_row(&names, |name| {
         for section in ["[env]", "[[env]]"] {
             let body = format!("{section}\n{name} = \"/x\"\n");
             refused("env", &body, "", &format!("[env] name '{name}'"))?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn mise_action_refuses_env_names_that_are_not_identifiers() -> Result<()> {
+    let names = [
+        (r"BASH_ENV=/x\nFOO", r"BASH_ENV=/x\nFOO"),
+        (r"X\nBASH_ENV", r"X\nBASH_ENV"),
+        ("BASH_FUNC_cargo%%", "BASH_FUNC_cargo%%"),
+        (r"A\rB", r"A\rB"),
+        ("A B", "A B"),
+        ("A-B", "A-B"),
+        ("1A", "1A"),
+        ("", ""),
+    ];
+    each_row(&names, |(key, shown)| {
+        for section in ["[env]", "[[env]]"] {
+            let body = format!("{section}\n\"{key}\" = \"/x\"\n");
+            refused("env", &body, "", &format!("[env] name '{shown}'"))?;
         }
         Ok(())
     })
