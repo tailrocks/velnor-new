@@ -182,6 +182,36 @@ fn reported_metadata(artifacts: &[Value]) -> Vec<(String, String)> {
     metadata
 }
 
+fn test_check_artifacts(record: &str) -> Vec<Value> {
+    leaf_bin_artifacts(record)
+        .into_iter()
+        .filter(|artifact| artifact["profile"]["test"] == true)
+        .collect()
+}
+
+fn unit_hashes(metadata: &[(String, String)]) -> Vec<String> {
+    let mut hashes: Vec<String> = metadata.iter().map(|(hash, _)| hash.clone()).collect();
+    hashes.sort();
+    hashes.dedup();
+    hashes
+}
+
+fn assert_test_check_fresh(record: &str, expected: &[String]) {
+    let artifacts = test_check_artifacts(record);
+    assert!(
+        !artifacts.is_empty(),
+        "Cargo reported no test-check bin artifact"
+    );
+    for artifact in &artifacts {
+        assert_eq!(
+            artifact["fresh"], true,
+            "test-check bin unit was rebuilt: {}",
+            artifact["filenames"]
+        );
+    }
+    assert_eq!(unit_hashes(&reported_metadata(&artifacts)), expected);
+}
+
 fn excluded_hashes(repo: &Repo, products: &[String], kept: &[(String, String)]) -> Vec<String> {
     let test_hashes = artifact_hashes(&leaf_bin_artifacts(&products[0]));
     assert!(test_hashes.iter().any(|(_, test)| *test));
@@ -351,30 +381,27 @@ fn clippy_binary_metadata_remains_fresh() {
     let (test_artifacts, ordinary_artifacts): (Vec<_>, Vec<_>) = leaf_bin_artifacts(&initial)
         .into_iter()
         .partition(|artifact| artifact["profile"]["test"] == true);
-    let kept = reported_metadata(&ordinary_artifacts);
+    let mut kept = reported_metadata(&ordinary_artifacts);
     let test_metadata = reported_metadata(&test_artifacts);
-    let excluded: Vec<_> = test_metadata.iter().map(|(hash, _)| hash.clone()).collect();
+    let test_hashes = unit_hashes(&test_metadata);
+    kept.extend(test_metadata);
+    repo.write_unstaged("owned-target/doc/lab/index.html", "stale");
     prune_binary_fixture_for_target(&repo, &initial, Some("owned-target"));
-    verify_pruned_products(&repo, &kept, &excluded);
-    for (_, filename) in test_metadata {
-        assert!(!Path::new(&filename).exists());
-    }
+    verify_pruned_products(&repo, &kept, &[]);
+    assert!(
+        !repo.root().join("owned-target/doc").exists(),
+        "doc output retained after prune"
+    );
     clippy_command(&repo);
     let warm = read_invocations(&repo);
     let warm_invocation: Value =
         serde_json::from_str(warm.trim()).unwrap_or_else(|error| unreachable!("{error}"));
     assert_eq!(warm_invocation["capture_complete"], true);
-    let warm_artifacts = leaf_bin_artifacts(&warm);
     assert!(
-        warm_artifacts
+        leaf_bin_artifacts(&warm)
             .iter()
             .any(|artifact| artifact["profile"]["test"] == false && artifact["fresh"] == true),
         "Cargo did not report the ordinary binary fresh after pruning"
     );
-    assert!(
-        warm_artifacts
-            .iter()
-            .any(|artifact| artifact["profile"]["test"] == true && artifact["fresh"] == false),
-        "Cargo did not rebuild the pruned test unit"
-    );
+    assert_test_check_fresh(&warm, &test_hashes);
 }
