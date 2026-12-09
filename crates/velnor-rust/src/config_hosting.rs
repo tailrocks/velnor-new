@@ -83,11 +83,15 @@ pub(crate) fn resolve(
     }) {
         return Err(Reason::Hosting(HostingError::Undeclared(label.to_string())));
     }
-    Ok(HostedRunners::new(
-        declared
-            .into_values()
-            .filter(|(hosted, _)| *hosted)
-            .map(|(_, label)| label.clone())
-            .collect(),
-    ))
+    let (hosted, self_hosted): (Vec<_>, Vec<_>) =
+        declared.into_values().partition(|(hosted, _)| *hosted);
+    Ok(
+        HostedRunners::new(hosted.into_iter().map(|(_, label)| label.clone()).collect())
+            .with_self_hosted(
+                self_hosted
+                    .into_iter()
+                    .map(|(_, label)| label.clone())
+                    .collect(),
+            ),
+    )
 }

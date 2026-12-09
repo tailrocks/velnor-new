@@ -3,6 +3,8 @@
 
 use anyhow::Result;
 
+use crate::mise_job_home::{double_bytes, unfilled};
+use crate::mise_server::{Reply, Server};
 use crate::mise_world::{VERSION, World, job_fixture};
 use crate::native_mise_admission::assert_refused;
 
@@ -47,7 +49,7 @@ fn mise_action_treats_an_empty_unsupported_input_as_unset() -> Result<()> {
     }
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
+    assert_eq!(world.mise_runs(), 1);
     Ok(())
 }
 
@@ -172,16 +174,15 @@ fn mise_action_accepts_every_false_spelling_of_cache() -> Result<()> {
 
 #[test]
 fn mise_action_publishes_cache_hit_false_when_the_install_fails() -> Result<()> {
-    let world = World::new()?;
-    world.install_mise()?;
-    world.init_workspace(true)?;
+    let world = unfilled()?;
     let job = world.with_final_script(
         &job_fixture("mise_action_ok"),
         "echo \"hit=${{ steps.mise.outputs.cache-hit }}\"",
     )?;
     let job = world.with_final_condition(&job, "always()")?;
-    world.configure_double(&[("INSTALL_EXIT", "1")])?;
-    let ran = world.run(&job, &[])?;
+    world.configure_job_double(&[("INSTALL_EXIT", "1")])?;
+    let server = Server::serve(Reply::Body(double_bytes()?))?;
+    let ran = world.run_downloading(&job, &server)?;
     assert!(ran.has_line("step 1 failed"), "{}", ran.stdout);
     assert!(ran.has_line("hit=false"), "{}", ran.stdout);
     Ok(())
