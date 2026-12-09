@@ -5,6 +5,8 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 
+use crate::release_expression::{expressions, names_secrets, names_step};
+
 pub(crate) const CHECKOUT: &str = "actions/checkout";
 const APP_TOKEN: &str = "actions/create-github-app-token";
 const SETUP_HELPER: &str = "tailrocks/velnor-new/actions/setup-velnor";
@@ -24,33 +26,8 @@ pub(crate) fn uses(step: &Value, action: &str) -> bool {
         .is_some_and(|used| used.starts_with(action))
 }
 
-fn strings<'a>(value: &'a Value, found: &mut Vec<&'a str>) {
-    match value {
-        Value::String(text) => found.push(text),
-        Value::Array(items) => items.iter().for_each(|item| strings(item, found)),
-        Value::Object(map) => map.values().for_each(|item| strings(item, found)),
-        _ => {}
-    }
-}
-
-fn names_secrets(expression: &str) -> bool {
-    let word = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.');
-    expression.match_indices("secrets").any(|(at, name)| {
-        let bytes = expression.as_bytes();
-        let before = at.checked_sub(1).map(|i| bytes[i]);
-        let after = bytes.get(at + name.len()).copied();
-        !before.is_some_and(word) && !after.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
-    })
-}
-
 pub(crate) fn references_secrets(value: &Value) -> bool {
-    let mut found = Vec::new();
-    strings(value, &mut found);
-    found.into_iter().any(|text| {
-        text.split("${{")
-            .skip(1)
-            .any(|rest| names_secrets(rest.split("}}").next().unwrap_or(rest)))
-    })
+    expressions(value).iter().any(|tokens| names_secrets(tokens))
 }
 
 pub(crate) fn holds_secret(step: &Value) -> bool {
@@ -119,41 +96,64 @@ fn plain_run(run: &str) -> bool {
     !run.contains(['\n', ';', '&', '|', '`']) && !run.contains("$(")
 }
 
-fn overrides_command_resolution(step: &Value) -> bool {
-    let env = &step["env"];
-    ["VELNOR_EXEC", "BASH_ENV", "PATH"]
-        .iter()
-        .any(|key| env.get(key).is_some())
+#[derive(Clone, Copy)]
+struct Scope<'a> {
+    workflow: &'a Value,
+    job: &'a Value,
+}
+
+fn env_overrides(scope: &Value) -> bool {
+    match scope.get("env") {
+        None => false,
+        Some(Value::Object(env)) => env.keys().any(|key| {
+            ["VELNOR_EXEC", "BASH_ENV", "PATH"]
+                .iter()
+                .any(|name| key.eq_ignore_ascii_case(name))
+        }),
+        Some(_) => true,
+    }
+}
+
+fn overrides_command_resolution(scope: Scope<'_>, step: &Value) -> bool {
+    [scope.workflow, scope.job, step].into_iter().any(env_overrides)
         || step.get("shell").is_some()
+        || [scope.workflow, scope.job]
+            .iter()
+            .any(|level| level["defaults"]["run"].get("shell").is_some_and(|shell| shell != DEFAULT_SHELL))
         || step["run"]
             .as_str()
             .is_some_and(|run| run.contains("<(") || run.contains(">("))
 }
 
-fn helper_command(step: &Value, subcommands: &[&str]) -> bool {
+fn helper_command(scope: Scope<'_>, step: &Value, subcommands: &[&str]) -> bool {
     let single = step["run"].as_str().is_some_and(plain_run);
     single
-        && !overrides_command_resolution(step)
+        && !overrides_command_resolution(scope, step)
         && subcommands.iter().any(|subcommand| {
             run_starts_with(step, &format!("velnor-ci {subcommand}"))
                 || run_starts_with(step, &format!(". \"$VELNOR_EXEC\" {subcommand}"))
         })
 }
 
+const DEFAULT_SHELL: &str = "bash -p {0}";
 const HELPERS: &[&str] = &[""];
 const FETCHES: &[&str] = &["fetch ", "fetch-assets "];
 
 fn consumes(step: &Value, id: &str) -> bool {
-    step.to_string().contains(&format!("steps.{id}."))
+    expressions(step).iter().any(|tokens| names_step(tokens, id))
 }
 
-fn token_window(steps: &[Value], mint: usize) -> Result<usize, String> {
+fn cache_helper(step: &Value) -> bool {
+    uses(step, "actions/cache/")
+}
+
+fn token_window(scope: Scope<'_>, steps: &[Value], mint: usize) -> Result<usize, String> {
     let id = steps[mint]["id"].as_str().ok_or("a mint step has no id")?;
     let last = steps
         .iter()
         .rposition(|step| consumes(step, id))
         .ok_or_else(|| format!("no step consumes the token of {id}"))?;
-    if last > mint && helper_command(&steps[last], FETCHES) {
+    if last > mint && helper_command(scope, &steps[last], FETCHES) {
         Ok(last)
     } else {
         Err(format!("the token of {id} is not consumed by a fetch last"))
@@ -164,31 +164,43 @@ pub(crate) fn handoff_holds_the_key_and_token_only_in_the_private_sources_job(
     workflow: &Value,
 ) -> Result<(), Box<dyn Error>> {
     let jobs = jobs(workflow)?;
-    let producer = steps(jobs.get("private-sources").ok_or("no private-sources job")?);
+    let job = jobs.get("private-sources").ok_or("no private-sources job")?;
+    let scope = Scope { workflow, job };
+    let producer = steps(job);
     let checkout = producer
         .iter()
         .position(|step| uses(step, CHECKOUT))
         .ok_or("no checkout")?;
     let mints: Vec<usize> = (0..producer.len())
-        .filter(|&at| helper_command(&producer[at], &["app-token "]) && holds_secret(&producer[at]))
+        .filter(|&at| helper_command(scope, &producer[at], &["app-token "]) && holds_secret(&producer[at]))
         .collect();
     let first = *mints.first().ok_or("no step holds a secret")?;
     if checkout >= first {
         return Err(format!("checkout {checkout}, first secret {first}").into());
     }
+    let mut previous_last: Option<usize> = None;
     for &mint in &mints {
-        let last = token_window(producer, mint)?;
-        if let Some(step) = producer[mint..=last].iter().find(|step| !helper_command(step, HELPERS)) {
+        let last = token_window(scope, producer, mint)?;
+        if let Some(step) = producer[mint..=last].iter().find(|step| !helper_command(scope, step, HELPERS)) {
             return Err(format!("checkout {checkout}, first secret {mint}, last token {last}: {}", step["name"]).into());
         }
+        let gap = previous_last.map_or(&[][..], |end| producer.get(end + 1..mint).unwrap_or_default());
+        if let Some(step) = gap.iter().find(|step| !cache_helper(step)) {
+            return Err(format!("between token windows: {}", step["name"]).into());
+        }
+        previous_last = Some(previous_last.map_or(last, |end| end.max(last)));
     }
     for (at, step) in producer.iter().enumerate() {
-        if holds_secret(step) && !helper_command(step, HELPERS) {
+        if holds_secret(step) && !helper_command(scope, step, HELPERS) {
             return Err(format!("checkout {checkout}, secret step {at} is not a helper command").into());
         }
     }
     for (id, job) in jobs {
-        if id.starts_with("build-") && (references_secrets(job) || job.to_string().contains("private-token")) {
+        if id.starts_with("build-")
+            && [job, &workflow["env"]]
+                .into_iter()
+                .any(|part| references_secrets(part) || part.to_string().contains("private-token"))
+        {
             return Err(format!("{id} holds a secret or the token").into());
         }
     }

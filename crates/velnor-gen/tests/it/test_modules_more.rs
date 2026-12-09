@@ -84,6 +84,7 @@ mod release_tagged_commit;
 mod release_tap;
 mod release_tap_cask;
 mod release_unguarded;
+mod release_expression;
 mod release_token_order;
 mod release_token_order_probes;
 mod release_workflow;
