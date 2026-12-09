@@ -132,3 +132,46 @@ fn a_task_file_inside_a_submodule_is_refused_by_every_reader() {
     );
     assert_all(&repo, false);
 }
+
+#[test]
+fn a_task_file_with_a_filter_attribute_is_refused_by_every_reader() {
+    for (name, attributes_path, rule) in [
+        (
+            "lint-filter-lfs",
+            ".gitattributes",
+            "scripts/lint.ts filter=lfs diff=lfs merge=lfs -text\n",
+        ),
+        ("lint-filter-glob", ".gitattributes", "*.ts filter=demo\n"),
+        (
+            "lint-filter-nested",
+            "scripts/.gitattributes",
+            "lint.ts filter=demo\n",
+        ),
+    ] {
+        let repo = file_repo(name);
+        assert_all(&repo, true);
+        repo.write(attributes_path, rule);
+        fs::remove_file(repo.root().join(attributes_path)).unwrap_or_else(|e| unreachable!("{e}"));
+        assert_all(&repo, false);
+    }
+}
+
+#[test]
+fn a_tracked_symlink_on_a_task_folder_path_is_refused_by_every_reader() {
+    let repo = file_repo("lint-folder-link");
+    assert_all(&repo, true);
+    fs::create_dir_all(repo.root().join("mise-tasks")).unwrap_or_else(|e| unreachable!("{e}"));
+    std::os::unix::fs::symlink("../scripts", repo.root().join("mise-tasks/dir"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    repo.git(&["add", "--all"]);
+    assert_all(&repo, false);
+}
+
+#[test]
+fn a_colon_in_a_task_folder_file_name_is_refused_by_every_reader() {
+    let repo = file_repo("lint-folder-colon");
+    assert_all(&repo, true);
+    repo.write("mise-tasks/dir:x", "x\n");
+    chmod_index(&repo, "mise-tasks/dir:x", true);
+    assert_all(&repo, false);
+}

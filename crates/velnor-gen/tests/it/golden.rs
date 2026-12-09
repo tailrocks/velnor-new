@@ -148,6 +148,7 @@ pub(crate) fn load(sample: &Path) -> Result<RepoView, Box<dyn Error>> {
         symlinks,
         gitlinks: BTreeSet::default(),
         executables: BTreeSet::default(),
+        filtered: BTreeSet::default(),
         rust_metadata,
     };
     for manifest in metadata_roots(&view)? {

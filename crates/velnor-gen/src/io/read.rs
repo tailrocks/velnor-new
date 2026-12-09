@@ -36,6 +36,7 @@ fn view_from(
         symlinks,
         gitlinks,
         executables: BTreeSet::new(),
+        filtered: BTreeSet::new(),
         rust_metadata: BTreeMap::new(),
     };
     let missing = uncommitted(root, &build_setup_of(&view.files))?;

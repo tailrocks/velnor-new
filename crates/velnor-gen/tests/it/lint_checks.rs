@@ -12,7 +12,7 @@ use crate::pipeline::workflow;
 const JACTIONLINT: &str = "[[lint]]\nkind = 'jactionlint'\n";
 const SCALE_SET: &str = "runner = 'ubuntu-26.04-scale-set'\n";
 
-fn with_mise(config: &str, extra: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
+pub(crate) fn with_mise(config: &str, extra: &str) -> Result<RepoView, Box<dyn std::error::Error>> {
     let mut view = repo(config)?;
     view.files
         .insert(path("mise.toml")?, format!("{MISE}{extra}").into_bytes());
@@ -32,7 +32,7 @@ fn replacing_tools(config: &str, text: &str) -> Result<RepoView, Box<dyn std::er
     Ok(view)
 }
 
-fn refused(view: &RepoView, mention: &str) -> TestResult {
+pub(crate) fn refused(view: &RepoView, mention: &str) -> TestResult {
     let error = workflow(view).err().ok_or("accepted")?;
     assert!(error.to_string().contains(mention), "{mention}: {error}");
     Ok(())
@@ -189,7 +189,7 @@ fn a_symlink_or_gitlink_in_a_task_folder_is_refused_under_every_name_of_the_path
     Ok(())
 }
 
-fn task_view(task: &str, files: &[(&str, bool)]) -> Result<RepoView, Box<dyn std::error::Error>> {
+pub(crate) fn task_view(task: &str, files: &[(&str, bool)]) -> Result<RepoView, Box<dyn std::error::Error>> {
     let config = format!("[[lint]]\nkind = 'mise-task'\ntask = '{task}'\n");
     let mut view = with_mise(&config, "")?;
     for (file, executable) in files {

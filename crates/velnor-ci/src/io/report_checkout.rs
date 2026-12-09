@@ -50,6 +50,7 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
         symlinks,
         gitlinks,
         executables,
+        filtered: BTreeSet::new(),
         rust_metadata: BTreeMap::new(),
     };
     velnor_gen::io::add_manifests(&mut view, |paths| velnor_gen::io::read_files(&top, paths))
