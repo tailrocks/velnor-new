@@ -55,6 +55,8 @@ pub use crate::mise::{
 };
 pub use crate::owners::{Owner, Owners, add_reads};
 pub use crate::plan::complete_profile;
+#[cfg(feature = "test-tools-scope")]
+pub use crate::plan::plan_with_test_tools_scopes;
 pub use crate::plan::{plan, plan_without_deltas};
 pub use crate::plan_check::check_required_check;
 pub use crate::plan_tools::read_own_anchors;

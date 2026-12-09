@@ -141,7 +141,7 @@ fn attach_metrics(
     let has = |verb| {
         job.steps
             .iter()
-            .any(|step| matches!(&step.kind, StepKind::ToolsLocal(found, _) if *found == verb))
+            .any(|step| matches!(&step.kind, StepKind::ToolsLocal(found, _, _) if *found == verb))
     };
     let node_tools = ToolsTelemetry {
         restore: has(ToolsLocalVerb::RecordRestore),

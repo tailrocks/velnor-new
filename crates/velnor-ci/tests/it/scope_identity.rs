@@ -17,6 +17,7 @@ fn util(directory: &str) -> RustRoot {
     RustRoot {
         manifest: path(&format!("{directory}/Cargo.toml")),
         target_dir: path(&format!("{directory}/target")),
+        build_target: velnor_model::BuildTarget::default(),
         nextest_ci_profile: false,
         members: vec![RustMember {
             features: Vec::new(),

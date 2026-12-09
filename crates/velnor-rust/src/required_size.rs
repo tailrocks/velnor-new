@@ -114,7 +114,7 @@ fn anchor_bytes(job: &Job) -> usize {
     let reads = job.steps.iter().any(|step| {
         matches!(
             step.kind,
-            StepKind::ToolsLocal(ToolsLocalVerb::AnchorRead, _)
+            StepKind::ToolsLocal(ToolsLocalVerb::AnchorRead, _, _)
         )
     });
     if !reads {

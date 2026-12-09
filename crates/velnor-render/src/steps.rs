@@ -142,7 +142,7 @@ fn job_steps(
     let verified = job
         .steps
         .iter()
-        .any(|step| matches!(step.kind, StepKind::ToolsLocal(verb, _) if verb.checks_tools()));
+        .any(|step| matches!(step.kind, StepKind::ToolsLocal(verb, _, _) if verb.checks_tools()));
     job.steps
         .iter()
         .enumerate()
@@ -172,8 +172,13 @@ fn job_steps(
                 let mut rendered = rendered_steps(step, setup, audit, tests, lane, &around);
                 let tools_key = matches!(
                     &step.kind,
-                    StepKind::CacheRestore(velnor_model::CacheKey::Tools { .. })
-                        | StepKind::CacheSave(velnor_model::CacheKey::Tools { .. })
+                    StepKind::CacheRestore(
+                        velnor_model::CacheKey::Tools { .. }
+                            | velnor_model::CacheKey::ScopedTools { .. }
+                    ) | StepKind::CacheSave(
+                        velnor_model::CacheKey::Tools { .. }
+                            | velnor_model::CacheKey::ScopedTools { .. }
+                    )
                 );
                 for body in &mut rendered {
                     body.shared |= verified && tools_key;

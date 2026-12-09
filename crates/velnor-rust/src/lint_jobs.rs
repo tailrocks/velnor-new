@@ -138,7 +138,12 @@ fn generated_check_job(facts: &RepoFacts, lint: &LintJob, from_source: bool) -> 
         );
         steps.extend(mbx(facts, None));
         steps.extend(mirror_step(facts));
-        steps.extend(tools_tree(facts, None, root, &facts.config.runner));
+        steps.extend(tools_tree(
+            facts,
+            None,
+            &root.into_iter().collect::<Vec<_>>(),
+            &facts.config.runner,
+        ));
         steps.extend(tools_save(facts, None));
     } else {
         let tools = generated_check_tools(facts);

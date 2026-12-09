@@ -8,6 +8,7 @@ use velnor_model::{
     RustMetadata, RustPackage, RustRoot,
 };
 
+use crate::build_target::parse_build_target;
 use crate::cargo_flags::flag_tokens;
 use crate::config::excluded;
 use crate::error::{DetectError, Reason};
@@ -108,6 +109,7 @@ fn root(
         })
         .map(|dependency| dependency.name.clone())
         .collect();
+    let build_target = parse_build_target(view, manifest)?;
     let mut members: Vec<RustMember> = metadata
         .members
         .iter()
@@ -117,6 +119,7 @@ fn root(
     Ok(RustRoot {
         manifest: manifest.clone(),
         target_dir: target_dir(view, manifest)?,
+        build_target,
         nextest_ci_profile: nextest_ci_profile(view, manifest),
         members,
         depends_on: depends_on.into_iter().collect(),

@@ -113,6 +113,59 @@ pub enum ToolsTree {
     WithCargoProxies,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ToolsScope(Vec<String>);
+
+impl ToolsScope {
+    #[must_use]
+    pub fn new(targets: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self(
+            targets
+                .into_iter()
+                .map(Into::into)
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+        )
+    }
+
+    #[must_use]
+    pub fn targets(&self) -> &[String] {
+        &self.0
+    }
+
+    #[must_use]
+    pub fn identity(&self) -> String {
+        let mut bytes = Vec::new();
+        for target in &self.0 {
+            bytes.extend_from_slice(&(target.len() as u64).to_be_bytes());
+            bytes.extend_from_slice(target.as_bytes());
+        }
+        crate::sha256_hex(&bytes)[..16].to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ToolsScope;
+
+    #[test]
+    fn identity_distinguishes_embedded_delimiters_and_keeps_digest_grammar() {
+        let embedded = ToolsScope::new(["a\0b"]);
+        let split = ToolsScope::new(["a", "b"]);
+
+        assert_ne!(embedded.identity(), split.identity());
+        for identity in [embedded.identity(), split.identity()] {
+            assert_eq!(identity.len(), 16);
+            assert!(
+                identity
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            );
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BaseScope {
     #[default]
@@ -143,6 +196,12 @@ pub enum CacheKey {
         host: Host,
         anchor: ToolsAnchor,
         tree: ToolsTree,
+    },
+    ScopedTools {
+        host: Host,
+        anchor: ToolsAnchor,
+        tree: ToolsTree,
+        scope: ToolsScope,
     },
     Sources {
         host: Host,
@@ -179,7 +238,7 @@ impl CacheKey {
     #[must_use]
     pub const fn family(&self) -> &'static str {
         match self {
-            Self::Tools { .. } => "tools",
+            Self::Tools { .. } | Self::ScopedTools { .. } => "tools",
             Self::Sources { .. } => "sources",
             Self::Target { .. } => "target",
             Self::Delta { .. } => "delta",
@@ -189,7 +248,7 @@ impl CacheKey {
     #[must_use]
     pub fn paths(&self) -> Vec<CachePath> {
         match self {
-            Self::Tools { tree, .. } => {
+            Self::Tools { tree, .. } | Self::ScopedTools { tree, .. } => {
                 let mut paths = vec![CachePath::MiseData, CachePath::RustupHome];
                 if *tree == ToolsTree::WithCargoProxies {
                     paths.push(CachePath::CargoBinStage);

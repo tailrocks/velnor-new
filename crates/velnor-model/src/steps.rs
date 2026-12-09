@@ -146,7 +146,11 @@ pub enum StepKind {
     MbxPrivate,
     MbxOutDirs,
     MbxStore,
-    ToolsLocal(ToolsLocalVerb, crate::ToolsAnchor),
+    ToolsLocal(
+        ToolsLocalVerb,
+        crate::ToolsAnchor,
+        Option<crate::ToolsScope>,
+    ),
     TestSetup {
         name: String,
         run: String,
@@ -304,7 +308,7 @@ impl StepKind {
                 | Self::MbxRemote { .. }
                 | Self::ToolsLocal(
                     ToolsLocalVerb::AnchorSave | ToolsLocalVerb::AnchorSaveAttempt,
-                    _
+                    ..
                 )
         )
     }

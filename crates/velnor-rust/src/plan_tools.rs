@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{
-    AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot, Step,
-    StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
+    AnchorSource, Job, JobId, MbxStore, RepoFacts, RunnerLabel, RustRoot, Step, StepKind,
+    ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
 };
 
 use crate::plan::{TOOLS_LOCAL_HELPER, complete_profile, rust_additions, step};
@@ -16,6 +16,9 @@ use crate::plan_tools_key::tools_cache_key;
 mod anchor_route;
 
 pub use anchor_route::read_own_anchors;
+pub(crate) use anchor_route::{
+    anchor_consumer_gates, refresh_scoped_anchor_gates, tools_anchor_read,
+};
 
 /// The first `velnor-ci` with `tools-verify`, which checks every tools restore against the anchor
 /// a trusted run recorded and discards a restore that differs.
@@ -72,6 +75,7 @@ pub(crate) fn mark_anchor_keys(facts: &RepoFacts, jobs: &mut [Job]) {
             StepKind::ToolsLocal(
                 ToolsLocalVerb::VerifyNamedAnchor,
                 ToolsAnchor::Restored(AnchorSource::Job(source)),
+                _,
             ) => Some(source.clone()),
             _ => None,
         })
@@ -79,48 +83,6 @@ pub(crate) fn mark_anchor_keys(facts: &RepoFacts, jobs: &mut [Job]) {
     for job in jobs {
         job.anchor_key_output = always || named.contains(&job.id);
     }
-}
-
-pub(crate) fn tools_anchor_read(facts: &RepoFacts, any_gate: &[Gate]) -> Vec<Step> {
-    if facts.tools.tools.is_empty() || !tools_anchored(facts) {
-        return Vec::new();
-    }
-    let find = if names_anchor_attempt(facts) {
-        ToolsLocalVerb::AnchorFindAttempt
-    } else {
-        ToolsLocalVerb::AnchorFind
-    };
-    [find, ToolsLocalVerb::AnchorRead]
-        .map(|verb| Step {
-            any_gate: any_gate.to_vec(),
-            ..step(StepKind::ToolsLocal(verb, ToolsAnchor::Unanchored))
-        })
-        .into()
-}
-
-pub(crate) fn anchor_consumer_gates(jobs: &[Job], plan: &JobId) -> Vec<Gate> {
-    let takes_anchor = |job: &Job| {
-        job.steps.iter().any(|step| {
-            matches!(
-                &step.kind,
-                StepKind::ToolsLocal(_, ToolsAnchor::Restored(AnchorSource::Job(from))) if from == plan
-            )
-        })
-    };
-    let mut gates = Vec::new();
-    for job in jobs.iter().filter(|job| takes_anchor(job)) {
-        let Some(gate) = &job.gate else {
-            return Vec::new();
-        };
-        let gate = Gate {
-            from: PlanFrom::ThisJob,
-            ..gate.clone()
-        };
-        if !gates.contains(&gate) {
-            gates.push(gate);
-        }
-    }
-    gates
 }
 
 #[must_use]
@@ -152,7 +114,7 @@ fn tools_clears(facts: &RepoFacts) -> bool {
 fn tools_step(verb: ToolsLocalVerb, anchor: ToolsAnchor, when: When) -> Step {
     Step {
         when,
-        ..step(StepKind::ToolsLocal(verb, anchor))
+        ..step(StepKind::ToolsLocal(verb, anchor, None))
     }
 }
 
@@ -231,16 +193,17 @@ pub(crate) fn tools_restore(facts: &RepoFacts, plan: Option<&JobId>) -> Vec<Step
             anchor.clone(),
         )))
     };
-    let local_step = |verb| step(StepKind::ToolsLocal(verb, anchor.clone()));
+    let local_step = |verb| step(StepKind::ToolsLocal(verb, anchor.clone(), None));
     let mut steps: Vec<Step> = plan
         .is_none()
-        .then(|| tools_anchor_read(facts, &[]))
+        .then(|| tools_anchor_read(facts, &[], None))
         .into_iter()
         .flatten()
         .chain(tools_clears(facts).then(|| {
             step(StepKind::ToolsLocal(
                 ToolsLocalVerb::Clear,
                 ToolsAnchor::Unanchored,
+                None,
             ))
         }))
         .chain(local.then(|| local_step(ToolsLocalVerb::Restore)))
@@ -275,6 +238,7 @@ pub(crate) fn tools_prime(facts: &RepoFacts, plan: Option<&JobId>) -> Option<Ste
         ..step(StepKind::ToolsLocal(
             ToolsLocalVerb::Prime,
             restored_anchor(facts, plan),
+            None,
         ))
     })
 }
@@ -335,7 +299,7 @@ pub(crate) fn tools_save(facts: &RepoFacts, plan: Option<&JobId>) -> Vec<Step> {
         } else {
             verified_when(facts, When::SavingRun, VerifiedSave::NodeStore)
         },
-        ..step(StepKind::ToolsLocal(verb, saved.clone()))
+        ..step(StepKind::ToolsLocal(verb, saved.clone(), None))
     };
     // A node hit skips the network restore, so the network entry is looked up here: an evicted
     // entry is saved again by the first trusted run that finds the node store warm.
@@ -362,7 +326,7 @@ pub(crate) fn tools_save(facts: &RepoFacts, plan: Option<&JobId>) -> Vec<Step> {
 pub(crate) fn tools_tree(
     facts: &RepoFacts,
     plan: Option<&JobId>,
-    root: Option<&RustRoot>,
+    roots: &[&RustRoot],
     runner: &RunnerLabel,
 ) -> Vec<Step> {
     let mut steps = tools_restore(facts, plan);
@@ -370,7 +334,7 @@ pub(crate) fn tools_tree(
     if !facts.tools.tools.is_empty() {
         steps.extend(mirror_step_on(facts, runner));
     }
-    steps.extend(rust_additions(facts.toolchain.as_ref(), root));
+    steps.extend(rust_additions(facts, roots, runner));
     if complete_profile(facts) {
         steps.push(step(StepKind::ToolsComponents));
     }

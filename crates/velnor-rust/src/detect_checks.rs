@@ -6,7 +6,7 @@ use velnor_model::{
     Toolchain,
 };
 
-use crate::build_target::{build_targets, check_host_tuple_version, supports_host_tuple};
+use crate::build_target::{check_host_tuple_version, supports_host_tuple};
 use crate::config::CONFIG_PATH;
 use crate::detect::{GENERATOR_PACKAGE, HELPER_PACKAGE};
 use crate::error::{DetectError, Reason};
@@ -114,7 +114,6 @@ fn check_generator_host_tuple(
 }
 
 pub(crate) fn check_build_targets(
-    view: &RepoView,
     config: &RustCiConfig,
     rust_roots: &[RustRoot],
     toolchain: Option<&Toolchain>,
@@ -125,12 +124,17 @@ pub(crate) fn check_build_targets(
     check_generator_host_tuple(config, pinned)?;
     let rust_version = pinned.unwrap_or("an unspecified Rust toolchain");
     for root in rust_roots {
-        check_host_tuple_version(view, &root.manifest, rust_version)?;
-        let missing = build_targets(view, &root.manifest)?
-            .into_iter()
-            .find(|(_, name)| !declared.contains(&name));
+        check_host_tuple_version(&root.build_target, rust_version)?;
+        let missing = root.build_target.named.iter().find(|(_, name)| {
+            !declared
+                .iter()
+                .any(|declared| declared.as_str() == name.as_str())
+        });
         if let Some((file, name)) = missing {
-            return Err(DetectError::invalid(&file, Reason::UndeclaredTarget(name)));
+            return Err(DetectError::invalid(
+                file,
+                Reason::UndeclaredTarget(name.clone()),
+            ));
         }
     }
     Ok(())

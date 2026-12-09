@@ -19,6 +19,7 @@ mod cache_budget;
 mod cache_budget_anchor;
 mod cache_budget_objects;
 mod cache_budget_workflow;
+mod cache_tools_identity;
 mod cache_compat;
 mod cache_key_defects;
 mod cache_key_inputs;

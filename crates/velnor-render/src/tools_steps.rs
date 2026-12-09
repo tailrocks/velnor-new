@@ -44,7 +44,7 @@ pub(crate) fn anchor_outputs(job: &velnor_model::Job) -> Vec<(String, String)> {
     let reads = job.steps.iter().any(|step| {
         matches!(
             step.kind,
-            velnor_model::StepKind::ToolsLocal(ToolsLocalVerb::AnchorRead, _)
+            velnor_model::StepKind::ToolsLocal(ToolsLocalVerb::AnchorRead, _, _)
         )
     });
     if !reads {
@@ -69,6 +69,22 @@ fn anchor_key_expression(anchor: &ToolsAnchor) -> String {
             format!("${{{{ needs.{job}.outputs.{ANCHOR_KEY_OUTPUT} }}}}")
         }
         _ => format!("${{{{ steps.{ANCHOR_STEP}.outputs.cache-matched-key }}}}"),
+    }
+}
+
+fn tools_key(anchor: &ToolsAnchor, scope: Option<&velnor_model::ToolsScope>) -> CacheKey {
+    match scope {
+        Some(scope) => CacheKey::ScopedTools {
+            host: velnor_model::Host,
+            anchor: anchor.clone(),
+            tree: velnor_model::ToolsTree::Standard,
+            scope: scope.clone(),
+        },
+        None => CacheKey::Tools {
+            host: velnor_model::Host,
+            anchor: anchor.clone(),
+            tree: velnor_model::ToolsTree::Standard,
+        },
     }
 }
 
@@ -206,18 +222,13 @@ fn clear_step() -> RenderedStep {
 pub(crate) fn tools_local_step(
     verb: ToolsLocalVerb,
     anchor: &ToolsAnchor,
+    scope: Option<&velnor_model::ToolsScope>,
     mise_version: &str,
 ) -> RenderedStep {
     use velnor_model::ToolsLocalVerb as Verb;
-    let key = crate::cache::render_key_with_mise(
-        &velnor_model::CacheKey::Tools {
-            host: velnor_model::Host,
-            anchor: anchor.clone(),
-            tree: velnor_model::ToolsTree::Standard,
-        },
-        mise_version,
-    )
-    .key;
+    let anchor_key = tools_key(&ToolsAnchor::Unanchored, scope);
+    let identity = tools_key(anchor, scope);
+    let key = crate::cache::render_key_with_mise(&identity, mise_version).key;
     let (name, id, word) = match verb {
         Verb::Clear => return clear_step(),
         Verb::Restore => (
@@ -233,25 +244,36 @@ pub(crate) fn tools_local_step(
         ),
         Verb::Prime => ("Prime the node store with the tools", None, "save"),
         Verb::RecordRestore => return tools_restored_step(key),
-        Verb::RecordSave => return tools_saved_step(),
-        Verb::RecordSavedKey => return tools_saved_key_step(key),
+        Verb::RecordSave => return tools_saved_step(&identity),
+        Verb::RecordSavedKey => return tools_saved_key_step(key, &identity),
         Verb::AnchorRestore => {
-            return anchor_cache_step(crate::steps::CACHE_RESTORE, "Restore", mise_version);
+            return anchor_cache_step(
+                crate::steps::CACHE_RESTORE,
+                "Restore",
+                &anchor_key,
+                mise_version,
+            );
         }
-        Verb::AnchorSave if *anchor == ToolsAnchor::Recorded => {
-            return newest_anchor_step(crate::steps::CACHE_SAVE, false, false, mise_version);
-        }
-        Verb::AnchorSaveAttempt if *anchor == ToolsAnchor::Recorded => {
-            return newest_anchor_step(crate::steps::CACHE_SAVE, false, true, mise_version);
+        Verb::AnchorSave | Verb::AnchorSaveAttempt if *anchor == ToolsAnchor::Recorded => {
+            return newest_anchor_step(
+                crate::steps::CACHE_SAVE,
+                false,
+                verb == Verb::AnchorSaveAttempt,
+                &anchor_key,
+                mise_version,
+            );
         }
         Verb::AnchorSave | Verb::AnchorSaveAttempt => {
-            return anchor_cache_step(crate::steps::CACHE_SAVE, "Save", mise_version);
+            return anchor_cache_step(crate::steps::CACHE_SAVE, "Save", &anchor_key, mise_version);
         }
-        Verb::AnchorFind => {
-            return newest_anchor_step(crate::steps::CACHE_RESTORE, true, false, mise_version);
-        }
-        Verb::AnchorFindAttempt => {
-            return newest_anchor_step(crate::steps::CACHE_RESTORE, true, true, mise_version);
+        Verb::AnchorFind | Verb::AnchorFindAttempt => {
+            return newest_anchor_step(
+                crate::steps::CACHE_RESTORE,
+                true,
+                verb == Verb::AnchorFindAttempt,
+                &anchor_key,
+                mise_version,
+            );
         }
         Verb::AnchorRead => return read_step(),
         Verb::AnchorReset
@@ -309,15 +331,8 @@ fn tools_restored_step(key: String) -> RenderedStep {
     }
 }
 
-fn tools_saved_key_step(key: String) -> RenderedStep {
-    let network = crate::report::cache_id(
-        &velnor_model::CacheKey::Tools {
-            host: velnor_model::Host,
-            anchor: ToolsAnchor::Unanchored,
-            tree: velnor_model::ToolsTree::Standard,
-        },
-        false,
-    );
+fn tools_saved_key_step(key: String, identity: &CacheKey) -> RenderedStep {
+    let network = crate::report::cache_id(identity, false);
     RenderedStep {
         id: Some(crate::gate::TOOLS_SAVED_KEY_STEP.to_owned()),
         name: "Record the tools cache key".to_owned(),
@@ -332,17 +347,10 @@ fn tools_saved_key_step(key: String) -> RenderedStep {
 
 /// Fails, without failing the job, when either save failed, so the cache telemetry sees it.
 /// It is skipped when neither save ran, so that the telemetry sees no save attempt.
-fn tools_saved_step() -> RenderedStep {
+fn tools_saved_step(identity: &CacheKey) -> RenderedStep {
     use crate::gate::{TOOLS_LOCAL_SAVE_STEP, TOOLS_SAVED_STEP};
     use crate::rules::Value;
-    let network = crate::report::cache_id(
-        &velnor_model::CacheKey::Tools {
-            host: velnor_model::Host,
-            anchor: ToolsAnchor::Unanchored,
-            tree: velnor_model::ToolsTree::Standard,
-        },
-        false,
-    );
+    let network = crate::report::cache_id(identity, false);
     let outcome = |id: &str| format!("steps.{id}.outcome");
     RenderedStep {
         id: Some(TOOLS_SAVED_STEP.to_owned()),

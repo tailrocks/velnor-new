@@ -24,7 +24,7 @@ fn check_at(
             .flat_map(|job| &job.steps)
             .any(|step| matches!(
                 step.kind,
-                StepKind::ToolsLocal(ToolsLocalVerb::AnchorRead, _)
+                StepKind::ToolsLocal(ToolsLocalVerb::AnchorRead, _, _)
             )),
         "roots={roots}: no job reads the anchor"
     );

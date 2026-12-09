@@ -7,7 +7,7 @@ use velnor_model::{
     Access, BuildRecord, CacheDebug, CacheKey, CargoCommand, Gate, HelperCommand, Host, Job, JobId,
     LaneFeatures, MbxStore, PackageName, PermissionScope, Permissions, PrCi, PrRun, PrepareLocks,
     PushAfterMergeGroup, RepoFacts, RootSlug, RunnerLabel, RustRoot, SetupOrder, Step, StepKind,
-    TargetName, Toolchain, When, WorkflowPlan,
+    TargetName, When, WorkflowPlan,
 };
 
 use crate::audit_job::audit_job;
@@ -24,6 +24,9 @@ use crate::required_job::{expose_in_single, gate_outputs};
 use crate::root_jobs::{lane_jobs, root_jobs};
 use crate::shape::{decisions, helper_root, single_job};
 use crate::units::{Unit, units};
+
+mod rust_additions;
+pub(crate) use rust_additions::rust_additions;
 
 pub(crate) const RUST_JOB: JobId = JobId::from_static("rust");
 pub(crate) const LINT_JOB: JobId = JobId::from_static("rust-lint");
@@ -43,15 +46,21 @@ const IGNORED_COUNT_HELPER: (u64, u64, u64) = (0, 1, 86);
 
 #[must_use]
 pub fn plan(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, true)
+    plan_with(facts, true, false)
 }
 
 #[must_use]
 pub fn plan_without_deltas(facts: &RepoFacts) -> WorkflowPlan {
-    plan_with(facts, false)
+    plan_with(facts, false, false)
 }
 
-fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
+#[cfg(feature = "test-tools-scope")]
+#[doc(hidden)]
+pub fn plan_with_test_tools_scopes(facts: &RepoFacts) -> WorkflowPlan {
+    plan_with(facts, true, true)
+}
+
+fn plan_with(facts: &RepoFacts, deltas: bool, scoped_tools: bool) -> WorkflowPlan {
     if facts.rust_roots.is_empty() {
         return workflow(facts, crate::lint_jobs::lint_jobs(facts));
     }
@@ -101,6 +110,11 @@ fn plan_with(facts: &RepoFacts, deltas: bool) -> WorkflowPlan {
         jobs.insert(1, helper_job(facts, root, deltas));
     }
     apply_extensions(facts, &mut jobs, single);
+    if scoped_tools {
+        crate::plan_tools_key::scope_tools(&mut jobs);
+        crate::plan_tools::read_own_anchors(facts, &mut jobs, |_| velnor_model::Route::Fenced);
+        crate::plan_tools::refresh_scoped_anchor_gates(&mut jobs, &PLAN_JOB);
+    }
     crate::plan_tools::mark_anchor_keys(facts, &mut jobs);
     crate::report::finish(facts, &mut jobs, single, draft_guard);
     workflow(facts, jobs)
@@ -192,33 +206,6 @@ pub(crate) fn mbx(facts: &RepoFacts, gate: Option<&Gate>) -> Vec<Step> {
     [Some(store), out_dirs].into_iter().flatten().collect()
 }
 
-pub(crate) fn rust_additions(declared: Option<&Toolchain>, root: Option<&RustRoot>) -> Vec<Step> {
-    let mut steps = Vec::new();
-    if declared.is_none_or(|toolchain| toolchain.path.is_none()) {
-        let mut components: Vec<String> =
-            declared.map_or_default(|toolchain| toolchain.components.clone());
-        if declared.is_some_and(|toolchain| toolchain.profile.as_deref() == Some("default")) {
-            components.push("rust-docs".to_owned());
-        }
-        components.extend(["rustfmt".to_owned(), "clippy".to_owned()]);
-        components.sort();
-        components.dedup();
-        let targets = declared.map_or_default(|toolchain| toolchain.targets.clone());
-        for (kind, names) in [
-            (StepKind::RustComponents(components.clone()), &components),
-            (StepKind::RustTargets(targets.clone()), &targets),
-        ] {
-            if !names.is_empty() {
-                steps.push(Step {
-                    directory: root.and_then(|root| root.manifest.parent()),
-                    ..step(kind)
-                });
-            }
-        }
-    }
-    steps
-}
-
 #[must_use]
 pub fn complete_profile(facts: &RepoFacts) -> bool {
     facts
@@ -234,12 +221,12 @@ pub(crate) fn setup_units(
     families: &[JobId],
     runner: &RunnerLabel,
 ) -> Vec<Step> {
-    let root = &units[0].roots[0];
     let plan = lane
         .plan
         .as_ref()
         .filter(|_| *runner == facts.config.runner);
     let roots: Vec<RustRoot> = units.iter().flat_map(|unit| unit.roots.clone()).collect();
+    let setup_roots: Vec<&RustRoot> = roots.iter().collect();
     let mut steps = head(
         facts,
         if lane.plan.is_none() {
@@ -266,7 +253,7 @@ pub(crate) fn setup_units(
     steps.extend(mbx(facts, lane.steps().as_ref()));
     let mut toolchain: Vec<Step> = mirror_step_on(facts, runner)
         .into_iter()
-        .chain(tools_tree(facts, plan, Some(root), runner))
+        .chain(tools_tree(facts, plan, &setup_roots, runner))
         .collect();
     toolchain.extend(tools_save(facts, plan));
     toolchain.push(step(StepKind::Prepare(PrepareLocks::All)));

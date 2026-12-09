@@ -274,7 +274,11 @@ pub(crate) fn plan_job(
     let mut steps = head(facts, PLAN_DEPTH, None);
     steps.push(step(StepKind::Helper(HelperCommand::Plan)));
     steps.extend(crate::base_cache::public_sources_step(facts));
-    steps.extend(crate::plan_tools::tools_anchor_read(facts, anchor_gates));
+    steps.extend(crate::plan_tools::tools_anchor_read(
+        facts,
+        anchor_gates,
+        None,
+    ));
     Job {
         plan_outputs: outputs,
         group_outputs,
@@ -305,18 +309,13 @@ pub(crate) fn policy_job(facts: &RepoFacts, lane: &Lane) -> Job {
     }));
     if !facts.tools.tools.is_empty() {
         steps.extend(
-            tools_tree(
-                facts,
-                lane.plan.as_ref(),
-                facts.rust_roots.first(),
-                &facts.config.runner,
-            )
-            .into_iter()
-            .chain(tools_save(facts, lane.plan.as_ref()))
-            .map(|step| Step {
-                gate: policy_gate.clone(),
-                ..step
-            }),
+            tools_tree(facts, lane.plan.as_ref(), &[], &facts.config.runner)
+                .into_iter()
+                .chain(tools_save(facts, lane.plan.as_ref()))
+                .map(|step| Step {
+                    gate: policy_gate.clone(),
+                    ..step
+                }),
         );
     }
     if facts.policy.deny {

@@ -121,6 +121,7 @@ fn root(manifest: &'static str, target: &'static str) -> RustRoot {
     RustRoot {
         manifest: RepoPath::from_static(manifest),
         target_dir: RepoPath::from_static(target),
+        build_target: velnor_model::BuildTarget::default(),
         nextest_ci_profile: false,
         members: Vec::new(),
         depends_on: Vec::new(),

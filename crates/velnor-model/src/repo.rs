@@ -294,10 +294,17 @@ impl InputOwner {
 pub struct RustRoot {
     pub manifest: RepoPath,
     pub target_dir: RepoPath,
+    pub build_target: BuildTarget,
     pub nextest_ci_profile: bool,
     pub members: Vec<RustMember>,
     pub depends_on: Vec<RepoPath>,
     pub external_dependencies: Vec<PackageName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BuildTarget {
+    pub named: Vec<(RepoPath, String)>,
+    pub host: Option<RepoPath>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -14,7 +14,7 @@ pub(crate) fn cache_id(key: &CacheKey, restore: bool) -> String {
         return crate::gate::sources_save_step(lane.slug());
     }
     let root = match key {
-        CacheKey::Tools { .. } => None,
+        CacheKey::Tools { .. } | CacheKey::ScopedTools { .. } => None,
         CacheKey::Sources { lane: root, .. }
         | CacheKey::Target { root, .. }
         | CacheKey::Delta { root, .. } => Some(root),
@@ -48,8 +48,8 @@ pub(crate) fn lane(kind: &StepKind, test_id: Option<String>) -> RenderedStep {
         return RenderedStep::default();
     };
     let caches: Vec<_> = caches.iter().map(|key| {
-        let root = match key { CacheKey::Tools { .. } | CacheKey::Sources { .. } => None, CacheKey::Target { root, .. } | CacheKey::Delta { root, .. } => Some(root.label().to_owned()) };
-        let tools = matches!(key, CacheKey::Tools { .. });
+        let root = match key { CacheKey::Tools { .. } | CacheKey::ScopedTools { .. } | CacheKey::Sources { .. } => None, CacheKey::Target { root, .. } | CacheKey::Delta { root, .. } => Some(root.label().to_owned()) };
+        let tools = matches!(key, CacheKey::Tools { .. } | CacheKey::ScopedTools { .. });
         let step = |restore: bool, node: bool, id: &str| if tools && node { id.to_owned() } else { cache_id(key, restore) };
         let mut plan = serde_json::json!({"family":key.family(),"root":root,"restore_step":step(true, node_tools.restore, crate::gate::TOOLS_RESTORED_STEP)});
         let saves = if tools {
@@ -60,7 +60,7 @@ pub(crate) fn lane(kind: &StepKind, test_id: Option<String>) -> RenderedStep {
         if saves {
             plan["save_step"] = serde_json::Value::String(step(false, node_tools.save, crate::gate::TOOLS_SAVED_STEP));
             let saved_key = match key {
-                CacheKey::Tools { .. } => node_tools.saved_key.then(|| crate::gate::TOOLS_SAVED_KEY_STEP.to_owned()),
+                CacheKey::Tools { .. } | CacheKey::ScopedTools { .. } => node_tools.saved_key.then(|| crate::gate::TOOLS_SAVED_KEY_STEP.to_owned()),
                 _ => saved_keys.then(|| crate::cache_upload::key_id(key)).flatten(),
             };
             if let Some(id) = saved_key {

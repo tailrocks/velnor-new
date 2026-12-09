@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{RepoPath, RepoView};
+use velnor_model::{BuildTarget, RepoPath, RepoView};
 
 use crate::error::{DetectError, Reason};
 use crate::target_dir::nearest_first;
@@ -10,36 +10,23 @@ use crate::toml_file::table;
 const HOST: &str = "host-tuple";
 const KEY: &str = "build.target";
 
-struct ConfigTargets {
-    named: Vec<(RepoPath, String)>,
-    host: Option<RepoPath>,
-}
-
-pub(crate) fn build_targets(
+pub(crate) fn parse_build_target(
     view: &RepoView,
     manifest: &RepoPath,
-) -> Result<Vec<(RepoPath, String)>, DetectError> {
-    config_targets(view, manifest).map(|config| config.named)
-}
-
-pub(crate) fn host_tuple_config(
-    view: &RepoView,
-    manifest: &RepoPath,
-) -> Result<Option<RepoPath>, DetectError> {
-    config_targets(view, manifest).map(|config| config.host)
+) -> Result<BuildTarget, DetectError> {
+    config_targets(view, manifest)
 }
 
 pub(crate) fn check_host_tuple_version(
-    view: &RepoView,
-    manifest: &RepoPath,
+    target: &BuildTarget,
     version: &str,
 ) -> Result<(), DetectError> {
-    let Some(file) = host_tuple_config(view, manifest)? else {
+    let Some(file) = &target.host else {
         return Ok(());
     };
     if !supports_host_tuple(version) {
         return Err(DetectError::invalid(
-            &file,
+            file,
             Reason::HostTupleVersion(version.to_owned()),
         ));
     }
@@ -122,7 +109,7 @@ fn release_channel(version: &str) -> Option<(u16, u16)> {
     Some((major, minor))
 }
 
-fn config_targets(view: &RepoView, manifest: &RepoPath) -> Result<ConfigTargets, DetectError> {
+fn config_targets(view: &RepoView, manifest: &RepoPath) -> Result<BuildTarget, DetectError> {
     let mut named = Vec::new();
     let mut kind = None;
     let mut scalar_seen = false;
@@ -172,5 +159,5 @@ fn config_targets(view: &RepoView, manifest: &RepoPath) -> Result<ConfigTargets,
         }
     }
     named.retain(|(_, name)| name != HOST);
-    Ok(ConfigTargets { named, host })
+    Ok(BuildTarget { named, host })
 }

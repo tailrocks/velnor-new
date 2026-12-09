@@ -10,14 +10,102 @@ use crate::facts::TestResult;
 use crate::pipeline::{pin_helper, view, workflow};
 
 #[test]
-fn every_job_adds_the_components_and_targets_the_toolchain_file_declares() -> TestResult {
+fn setups_install_only_needed_declared_targets_after_excluding_the_host() -> TestResult {
     let file = RepoPath::new("rust-toolchain.toml")?;
-    let mut declared = view(&["Cargo.toml"], Some(b"shape = \"lint-test\"\n"))?;
+    let mut declared = view(
+        &["Cargo.toml"],
+        Some(b"shape = \"lint-test\"\nrunner = \"ubuntu-26.04\"\nhosted = true\n"),
+    )?;
     declared.tracked_paths.insert(file.clone());
     declared.files.insert(
         file,
-        b"[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"llvm-tools\"]\ntargets = [\"wasm32-unknown-unknown\"]\n"
-            .to_vec(),
+        b"[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"llvm-tools\"]\ntargets = [\"x86_64-unknown-linux-gnu\", \"x86_64-unknown-linux-musl\"]\n".to_vec(),
+    );
+    let cargo_config = RepoPath::new(".cargo/config.toml")?;
+    declared.tracked_paths.insert(cargo_config.clone());
+    declared.files.insert(
+        cargo_config,
+        b"[build]\ntarget = [\"x86_64-unknown-linux-gnu\", \"x86_64-unknown-linux-musl\"]\n".to_vec(),
+    );
+    let text = workflow(&declared)?;
+    let jobs = jobs_of(&text);
+    let runs: Vec<&str> = jobs
+        .iter()
+        .flat_map(|(_, block)| target_additions(block))
+        .collect();
+    assert_eq!(
+        runs,
+        ["x86_64-unknown-linux-musl"; 3]
+    );
+    let components: Vec<&str> = jobs
+        .iter()
+        .flat_map(|(_, block)| {
+            block
+                .lines()
+                .filter_map(|line| line.trim().strip_prefix("run: rustup component add "))
+        })
+        .collect();
+    assert_eq!(components, ["clippy llvm-tools rustfmt"; 3]);
+    Ok(())
+}
+
+#[test]
+fn a_host_tuple_never_adds_a_rustup_target() -> TestResult {
+    let toolchain = RepoPath::new("rust-toolchain.toml")?;
+    let cargo_config = RepoPath::new(".cargo/config.toml")?;
+    let mut declared = view(&["Cargo.toml"], None)?;
+    declared.tracked_paths.insert(toolchain.clone());
+    declared.files.insert(
+        toolchain,
+        b"[toolchain]\nchannel = \"1.99.1\"\ntargets = [\"wasm32-unknown-unknown\"]\n".to_vec(),
+    );
+    declared.tracked_paths.insert(cargo_config.clone());
+    declared
+        .files
+        .insert(cargo_config, b"[build]\ntarget = \"host-tuple\"\n".to_vec());
+    let jobs = jobs_of(&workflow(&declared)?);
+    assert!(
+        jobs.iter()
+            .all(|(_, block)| target_additions(block).next().is_none())
+    );
+    Ok(())
+}
+
+#[test]
+fn an_arbitrary_runner_keeps_an_explicit_host_triple_as_a_required_target() -> TestResult {
+    let toolchain = RepoPath::new("rust-toolchain.toml")?;
+    let cargo_config = RepoPath::new(".cargo/config.toml")?;
+    let mut declared = view(&["Cargo.toml"], Some(b"runner = \"custom-linux-builder\"\n"))?;
+    declared.tracked_paths.insert(toolchain.clone());
+    declared.files.insert(
+        toolchain,
+        b"[toolchain]\nchannel = \"1.99.1\"\ntargets = [\"x86_64-unknown-linux-gnu\", \"x86_64-unknown-linux-musl\"]\n".to_vec(),
+    );
+    declared.tracked_paths.insert(cargo_config.clone());
+    declared.files.insert(
+        cargo_config,
+        b"[build]\ntarget = \"x86_64-unknown-linux-gnu\"\n".to_vec(),
+    );
+    let jobs = jobs_of(&workflow(&declared)?);
+    let runs: Vec<&str> = jobs
+        .iter()
+        .flat_map(|(_, block)| target_additions(block))
+        .collect();
+    assert_eq!(runs, ["x86_64-unknown-linux-gnu"]);
+    Ok(())
+}
+
+#[test]
+fn policy_setup_does_not_install_targets_needed_by_root_builds() -> TestResult {
+    let mut declared = view(
+        &["Cargo.toml"],
+        Some(b"shape = \"lint-test\"\n[policy]\ndeny = true\n"),
+    )?;
+    let toolchain = RepoPath::new("rust-toolchain.toml")?;
+    declared.tracked_paths.insert(toolchain.clone());
+    declared.files.insert(
+        toolchain,
+        b"[toolchain]\nchannel = \"1.99.1\"\ntargets = [\"wasm32-unknown-unknown\"]\n".to_vec(),
     );
     let cargo_config = RepoPath::new(".cargo/config.toml")?;
     declared.tracked_paths.insert(cargo_config.clone());
@@ -25,23 +113,111 @@ fn every_job_adds_the_components_and_targets_the_toolchain_file_declares() -> Te
         cargo_config,
         b"[build]\ntarget = \"wasm32-unknown-unknown\"\n".to_vec(),
     );
-    let text = workflow(&declared)?;
-    let runs: Vec<&str> = text
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("run: rustup "))
+    let deny_config = RepoPath::new("deny.toml")?;
+    declared.tracked_paths.insert(deny_config.clone());
+    declared.files.insert(deny_config, Vec::new());
+    let mise = RepoPath::new("mise.toml")?;
+    let mut mise_text = String::from_utf8(declared.files.remove(&mise).ok_or("no mise.toml")?)?;
+    mise_text.push_str("cargo-deny = \"0.20.2\"\n");
+    declared.files.insert(mise, mise_text.into_bytes());
+    let jobs = jobs_of(&workflow(&declared)?);
+    let policy = jobs
+        .iter()
+        .find(|(id, _)| id == "policy")
+        .map(|(_, block)| block.as_str())
+        .ok_or("no policy job")?;
+    assert!(policy.contains("cargo-deny"), "{policy}");
+    assert!(target_additions(policy).next().is_none(), "{policy}");
+    let root_targets: Vec<&str> = jobs
+        .iter()
+        .filter(|(id, _)| id == "rust-lint" || id == "rust-test")
+        .flat_map(|(_, block)| target_additions(block))
         .collect();
     assert_eq!(
-        runs,
-        [
-            "component add clippy llvm-tools rustfmt",
-            "target add wasm32-unknown-unknown",
-            "component add clippy llvm-tools rustfmt",
-            "target add wasm32-unknown-unknown",
-            "component add clippy llvm-tools rustfmt",
-            "target add wasm32-unknown-unknown",
-        ]
+        root_targets,
+        ["wasm32-unknown-unknown"; 2]
     );
     Ok(())
+}
+
+#[test]
+fn grouped_and_audit_setups_union_only_the_roots_they_serve() -> TestResult {
+    let config = b"shape = \"lint-test\"\n[[workspace_groups]]\nname = \"tools\"\nroots = [\"tools/a\", \"tools/b\"]\n";
+    let mut declared = view(
+        &[
+            "tools/a/Cargo.toml",
+            "tools/b/Cargo.toml",
+            "other/Cargo.toml",
+        ],
+        Some(config),
+    )?;
+    let toolchain = RepoPath::new("rust-toolchain.toml")?;
+    declared.tracked_paths.insert(toolchain.clone());
+    declared.files.insert(
+        toolchain,
+        b"[toolchain]\nchannel = \"1.99.1\"\ntargets = [\"x86_64-unknown-linux-musl\", \"wasm32-unknown-unknown\", \"aarch64-unknown-linux-gnu\", \"wasm32-unknown-unknown\"]\n".to_vec(),
+    );
+    for (file, target) in [
+        (
+            "tools/a/.cargo/config.toml",
+            "x86_64-unknown-linux-musl",
+        ),
+        ("tools/b/.cargo/config.toml", "wasm32-unknown-unknown"),
+        (
+            "other/.cargo/config.toml",
+            "aarch64-unknown-linux-gnu",
+        ),
+    ] {
+        let file = RepoPath::new(file)?;
+        declared.tracked_paths.insert(file.clone());
+        declared.files.insert(
+            file,
+            format!("[build]\ntarget = \"{target}\"\n").into_bytes(),
+        );
+    }
+    let jobs = jobs_of(&workflow(&declared)?);
+    let group = jobs
+        .iter()
+        .filter(|(id, _)| id.contains("tools"))
+        .flat_map(|(_, block)| target_additions(block))
+        .collect::<Vec<_>>();
+    assert_ne!(group, [] as [&str; 0]);
+    assert!(group.iter().all(|target| {
+        matches!(
+            *target,
+            "wasm32-unknown-unknown x86_64-unknown-linux-musl"
+        )
+    }));
+    let audit = jobs
+        .iter()
+        .find(|(id, _)| id == "rust-inputs-audit")
+        .map(|(_, block)| target_additions(block).collect::<Vec<_>>())
+        .ok_or("no inputs audit job")?;
+    assert_eq!(
+        audit,
+        ["aarch64-unknown-linux-gnu wasm32-unknown-unknown x86_64-unknown-linux-musl"]
+    );
+    let other: Vec<_> = jobs
+        .iter()
+        .filter(|(id, _)| id.ends_with("-other"))
+        .collect();
+    assert_eq!(
+        other.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(),
+        ["rust-lint-other", "rust-test-other"]
+    );
+    for (_, block) in other {
+        assert_eq!(
+            target_additions(block).collect::<Vec<_>>(),
+            ["aarch64-unknown-linux-gnu"]
+        );
+    }
+    Ok(())
+}
+
+fn target_additions(block: &str) -> impl Iterator<Item = &str> {
+    block
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("run: rustup target add "))
 }
 
 fn profile_workflow(profile: &str) -> Result<String, Box<dyn std::error::Error>> {

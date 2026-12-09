@@ -237,7 +237,7 @@ impl RootJobs<'_> {
         steps.extend(mirror());
         if cargo {
             steps.extend(
-                rust_additions(self.facts.toolchain.as_ref(), Some(&self.member().root))
+                rust_additions(self.facts, &[&self.member().root], &runner)
                     .into_iter()
                     .map(|step| Step {
                         gate: self.lane.steps(),

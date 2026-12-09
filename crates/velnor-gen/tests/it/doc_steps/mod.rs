@@ -36,6 +36,7 @@ fn root(members: Vec<RustMember>) -> RustRoot {
     RustRoot {
         manifest: path("Cargo.toml"),
         target_dir: path("target"),
+        build_target: velnor_model::BuildTarget::default(),
         nextest_ci_profile: false,
         members,
         depends_on: Vec::new(),

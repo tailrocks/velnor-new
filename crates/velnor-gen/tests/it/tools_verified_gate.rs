@@ -103,7 +103,7 @@ fn runs_toolchain(kind: &StepKind) -> bool {
 }
 
 fn checks_tools(kind: &StepKind) -> bool {
-    matches!(kind, StepKind::ToolsLocal(verb, _) if verb.checks_tools())
+    matches!(kind, StepKind::ToolsLocal(verb, _, _) if verb.checks_tools())
 }
 
 #[test]

@@ -102,7 +102,9 @@ pub(super) fn step_body(
         | StepKind::Handoff(_)
         | StepKind::ReleaseAssets { .. } => crate::private_steps::render(kind),
         StepKind::AdvisoryFetch { configs } => crate::private_steps::advisory_fetch(configs),
-        StepKind::ToolsLocal(verb, anchor) => tools_local_step(*verb, anchor, mise),
+        StepKind::ToolsLocal(verb, anchor, scope) => {
+            tools_local_step(*verb, anchor, scope.as_ref(), mise)
+        }
         StepKind::TestSetup { name, run, .. } | StepKind::Ansible { name, run } => RenderedStep {
             name: name.clone(),
             run: Some(run.clone()),
@@ -137,5 +139,73 @@ fn fail_when_a_need_failed() -> RenderedStep {
         condition: Some(A_NEED_FAILED.to_owned()),
         run: Some("exit 1".to_owned()),
         ..RenderedStep::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use velnor_model::{
+        LaneFeatures, PrRun, SetupOrder, ToolsAnchor, ToolsLocalVerb, ToolsScope, When,
+    };
+
+    use super::{CargoLane, RenderedStep, Step, StepKind, Tests, step_body};
+    use crate::cargo::ArtifactFormat;
+    use crate::rules::Value;
+
+    fn input(values: &[(String, Value)], name: &str) -> String {
+        values
+            .iter()
+            .find_map(|(field, value)| match (field.as_str(), value) {
+                (field, Value::Expr(expression)) if field == name => Some(expression.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_scoped_tools_step_reuses_its_scope_for_anchors_and_the_node_store() {
+        let target_set = ToolsScope::new(["aarch64-unknown-linux-gnu"]);
+        let fragment = format!("-scope{}-", target_set.identity());
+        let render = |verb, anchor| -> RenderedStep {
+            step_body(
+                &Step {
+                    kind: StepKind::ToolsLocal(verb, anchor, Some(target_set.clone())),
+                    directory: None,
+                    manifest: None,
+                    features: LaneFeatures::default(),
+                    target_dir: None,
+                    when: When::Success,
+                    skip_after_merge_group: None,
+                    reuse: None,
+                    skip_when_cold: false,
+                    private_repo: false,
+                    pr: PrRun::Always,
+                    gate: None,
+                    any_gate: Vec::new(),
+                    reads: None,
+                    hosted_only: false,
+                    setup_order: SetupOrder::Unordered,
+                },
+                false,
+                &Tests::default(),
+                CargoLane {
+                    artifacts: ArtifactFormat::Disabled,
+                    cache_debug: false,
+                    offline: false,
+                    literal_roots: false,
+                },
+                "2026.11.10",
+            )
+        };
+        let save = render(ToolsLocalVerb::AnchorSaveAttempt, ToolsAnchor::Recorded);
+        let find = render(ToolsLocalVerb::AnchorFindAttempt, ToolsAnchor::Unanchored);
+        let key = input(&save.with, "key");
+        let prefix = input(&find.with, "restore-keys");
+        assert!(prefix.contains(&fragment));
+        assert!(key.starts_with(&prefix));
+        assert_eq!(key, input(&find.with, "key"));
+
+        let restore = render(ToolsLocalVerb::Restore, ToolsAnchor::Unanchored);
+        assert!(input(&restore.env, "VELNOR_TOOLS_KEY").contains(&fragment));
     }
 }

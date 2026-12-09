@@ -28,6 +28,7 @@ pub enum CacheKeySegment {
     PullRequest,
     DeltaBase(RootSlug),
     ToolsAnchor(ToolsAnchor),
+    ToolsScope(crate::ToolsScope),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +50,7 @@ impl CacheKeySegment {
                 .saturating_add(1 + (RUNNER_OS_MAX_LENGTH + 1 + RUNNER_ARCH_MAX_LENGTH)),
             Self::Compat => CACHE_COMPAT_LENGTH,
             Self::ToolsAnchor(_) => TOOLS_ANCHOR_LENGTH,
+            Self::ToolsScope(_) => 21,
             _ => usize::MAX,
         }
     }
@@ -58,7 +60,7 @@ impl CacheKey {
     #[must_use]
     pub const fn tag(&self) -> &'static str {
         match self {
-            Self::Tools { .. } => "tools",
+            Self::Tools { .. } | Self::ScopedTools { .. } => "tools",
             Self::Sources {
                 scope: BaseScope::Shared,
                 ..
@@ -86,14 +88,12 @@ impl CacheKey {
             TargetOwner, Text,
         };
         let (segments, fallback_lengths): (Vec<_>, &'static [usize]) = match self {
-            Self::Tools { anchor, .. } => {
-                let mut segments = vec![
-                    Text("velnor".into()),
-                    Text(self.tag().into()),
-                    Host,
-                    Mise,
-                    Locks(vec![RepoPath::from_static("mise.lock")]),
-                ];
+            Self::Tools { anchor, .. } | Self::ScopedTools { anchor, .. } => {
+                let mut segments = vec![Text("velnor".into()), Text(self.tag().into()), Host, Mise];
+                if let Self::ScopedTools { scope, .. } = self {
+                    segments.push(CacheKeySegment::ToolsScope(scope.clone()));
+                }
+                segments.push(Locks(vec![RepoPath::from_static("mise.lock")]));
                 if *anchor != ToolsAnchor::Unanchored {
                     segments.push(CacheKeySegment::ToolsAnchor(anchor.clone()));
                 }

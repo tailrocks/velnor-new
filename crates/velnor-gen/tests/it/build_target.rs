@@ -57,6 +57,34 @@ fn the_host_tuple_target_is_the_runner_host_and_needs_no_declaration() -> TestRe
 }
 
 #[test]
+fn root_facts_keep_host_tuple_separate_from_named_targets() -> TestResult {
+    let repo = with(
+        &["Cargo.toml"],
+        &[
+            (
+                ".cargo/config.toml",
+                "[build]\ntarget = [\"host-tuple\", \"aarch64-unknown-linux-gnu\"]\n",
+            ),
+            (
+                "rust-toolchain.toml",
+                "[toolchain]\nchannel = \"1.99.1\"\ntargets = [\"aarch64-unknown-linux-gnu\"]\n",
+            ),
+        ],
+    )?;
+    let facts = velnor_rust::detect(&repo)?;
+    let root = facts.rust_roots.first().ok_or("no Cargo root")?;
+    assert_eq!(
+        root.build_target.named,
+        vec![(
+            path(".cargo/config.toml")?,
+            "aarch64-unknown-linux-gnu".to_owned()
+        )]
+    );
+    assert_eq!(root.build_target.host, Some(path(".cargo/config.toml")?));
+    Ok(())
+}
+
+#[test]
 fn the_host_tuple_target_requires_rust_191_or_newer() -> TestResult {
     for target in [
         "[build]\ntarget = \"host-tuple\"\n",
@@ -106,6 +134,37 @@ fn the_host_tuple_target_requires_rust_191_or_newer() -> TestResult {
             assert!(result.is_ok(), "{target} {mise} {toolchain:?}: {result:?}");
         }
     }
+    Ok(())
+}
+
+#[test]
+fn a_mixed_host_tuple_array_keeps_host_and_named_target_validation() -> TestResult {
+    let target = "[build]\ntarget = [\"host-tuple\", \"aarch64-unknown-linux-gnu\"]\n";
+    let supported = with(&["Cargo.toml"], &[(".cargo/config.toml", target)])?;
+    assert_eq!(
+        refused(&supported),
+        Some((
+            ".cargo/config.toml".to_owned(),
+            Some("aarch64-unknown-linux-gnu".to_owned())
+        ))
+    );
+    let old = with(
+        &["Cargo.toml"],
+        &[
+            (".cargo/config.toml", target),
+            (
+                "mise.toml",
+                "[tools]\nrust = \"1.90.0\"\n\"aqua:nextest-rs/nextest/cargo-nextest\" = \"0.9.151\"\n",
+            ),
+        ],
+    )?;
+    assert_eq!(
+        refused(&old),
+        Some((
+            ".cargo/config.toml".to_owned(),
+            Some("1.90.0".to_owned())
+        ))
+    );
     Ok(())
 }
 
