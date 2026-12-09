@@ -15,7 +15,7 @@ use crate::events::DENY_MISE;
 use crate::facts::TestResult;
 use crate::pipeline::view;
 use crate::private_base_caches::GIT_LOCK;
-use crate::private_sources::SECTION;
+use crate::private_sources_handoff::HANDOFF_SECTION;
 use crate::public_sources::{DECLARED as PUBLIC_SOURCES, SHA, SOURCE};
 use crate::step_refs_sweep::{ROOTS, Sweep, gate_patch, gate_patches, generated, pinned};
 
@@ -246,9 +246,9 @@ fn rust_ci_shapes() -> Vec<RustCi> {
         shape(
             "private release assets",
             &["private_sources", "release_assets"],
-            &format!("{SECTION}{RELEASE_ASSETS}"),
+            &format!("{HANDOFF_SECTION}{RELEASE_ASSETS}"),
         ),
-        shape("private base caches", &["private_sources"], SECTION)
+        shape("private base caches", &["private_sources"], HANDOFF_SECTION)
             .with("Cargo.lock", GIT_LOCK)
             .with("tools/Cargo.lock", GIT_LOCK),
         shape("public sources", &["public_sources"], PUBLIC_SOURCES)
@@ -257,7 +257,7 @@ fn rust_ci_shapes() -> Vec<RustCi> {
         shape(
             "public and private sources",
             &["private_sources", "public_sources"],
-            &format!("{SECTION}[public_sources]\ngit = ['https://github.com/acme/public-lib']\n"),
+            &format!("{HANDOFF_SECTION}[public_sources]\ngit = ['https://github.com/acme/public-lib']\n"),
         )
         .with("Cargo.lock", mixed_lock())
         .single(),

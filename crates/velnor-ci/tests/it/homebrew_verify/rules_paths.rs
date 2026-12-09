@@ -206,7 +206,7 @@ fn a_tree_with_two_entries_that_differ_only_in_case_is_refused() {
         &[("100644", "notes"), ("100644", "Notes/x")],
     ];
     for entries in collisions {
-        let result = check_case_collisions(&tree(entries));
+        let result = check_case_collisions(entries.iter().map(|(_, path)| *path));
         assert!(
             matches!(result, Err(HomebrewVerifyError::CaseCollision { .. })),
             "{entries:?}"
@@ -222,7 +222,11 @@ fn a_tree_with_two_entries_that_differ_only_in_case_is_refused() {
         ],
     ];
     for entries in fine {
-        assert_eq!(check_case_collisions(&tree(entries)), Ok(()), "{entries:?}");
+        assert_eq!(
+            check_case_collisions(entries.iter().map(|(_, path)| *path)),
+            Ok(()),
+            "{entries:?}"
+        );
     }
 }
 
@@ -248,28 +252,67 @@ fn a_formula_proposal_may_change_only_its_own_formula() {
     assert!(check_proposal("velnor/formula/Bad Name", &only, &formula_tree).is_err());
     let linked = tree(&[("120000", "Formula/widget.rb")]);
     assert!(check_proposal(proposal, &only, &linked).is_err());
+    let executable = tree(&[("100755", "Formula/widget.rb")]);
+    assert_eq!(check_proposal(proposal, &only, &executable), Ok(()));
 }
 
 #[test]
 fn only_a_pull_request_from_the_tap_itself_is_a_proposal_candidate() {
     let event = |repository: &str| {
         format!(
-            "{{\"pull_request\":{{\"head\":{{\"ref\":\"velnor/formula/widget\",\"repo\":{{\"full_name\":\"{repository}\"}}}}}}}}"
+            "{{\"pull_request\":{{\"base\":{{\"sha\":\"0123456789abcdef0123456789abcdef01234567\"}},\"head\":{{\"sha\":\"89abcdef0123456789abcdef0123456789abcdef\",\"ref\":\"velnor/formula/widget\",\"repo\":{{\"full_name\":\"{repository}\"}}}}}}}}"
         )
     };
     assert_eq!(
         same_repository_head(&event("Acme/homebrew-Tools"), "acme/homebrew-tools"),
-        Ok(Some("velnor/formula/widget".to_owned()))
+        Ok(Some(velnor_ci::homebrew_verify::PullRequestEvent {
+            head_ref: Some("velnor/formula/widget".to_owned()),
+            base_sha: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            head_sha: "89abcdef0123456789abcdef0123456789abcdef".to_owned(),
+        }))
     );
     assert_eq!(
         same_repository_head(&event("fork/homebrew-tools"), "acme/homebrew-tools"),
-        Ok(None)
+        Ok(Some(velnor_ci::homebrew_verify::PullRequestEvent {
+            head_ref: None,
+            base_sha: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            head_sha: "89abcdef0123456789abcdef0123456789abcdef".to_owned(),
+        }))
     );
-    let detached = r#"{"pull_request":{"head":{"ref":"velnor/formula/widget","repo":null}}}"#;
+    let detached = r#"{"pull_request":{"base":{"sha":"0123456789abcdef0123456789abcdef01234567"},"head":{"sha":"89abcdef0123456789abcdef0123456789abcdef","ref":"velnor/formula/widget","repo":null}}}"#;
     assert_eq!(
         same_repository_head(detached, "acme/homebrew-tools"),
-        Ok(None)
+        Ok(Some(velnor_ci::homebrew_verify::PullRequestEvent {
+            head_ref: None,
+            base_sha: "0123456789abcdef0123456789abcdef01234567".to_owned(),
+            head_sha: "89abcdef0123456789abcdef0123456789abcdef".to_owned(),
+        }))
     );
-    assert_eq!(same_repository_head("{}", "acme/homebrew-tools"), Ok(None));
+    assert_eq!(
+        same_repository_head("{}", "acme/homebrew-tools"),
+        Err(HomebrewVerifyError::Malformed(
+            "GITHUB_EVENT_PATH is not a pull request event with base.sha and head.sha".to_owned()
+        ))
+    );
     assert!(same_repository_head("not json", "acme/homebrew-tools").is_err());
+}
+
+#[test]
+fn cli_a_formula_proposal_committed_as_a_gitlink_is_refused() {
+    use super::fixture::{FORMULA, Harness, Scene, base_files, gitlink, older};
+    use crate::homebrew_update::world::World;
+
+    let world = World::taskrock();
+    let mut harness = Harness::new("gitlink-proposal", &[&world]);
+    let scene = Scene::merged("gitlink-proposal", &base_files(Some(&older())), |repo| {
+        gitlink(repo, FORMULA);
+    });
+    harness.write_event(&scene, "velnor/formula/taskrock", "tailrocks/homebrew-tap");
+    let output = harness.verify(&scene, "taskrock");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        super::cli_verified::text(&output),
+        "velnor-ci: velnor/formula/taskrock may change only Formula/taskrock.rb\n"
+    );
+    harness.nothing_written();
 }

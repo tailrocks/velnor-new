@@ -332,7 +332,27 @@ async fn is_file(path: &Path) -> bool {
         .is_ok_and(|meta| meta.is_file())
 }
 
+async fn ensure_real_root(mirror: &Path) -> Result<()> {
+    match tokio::fs::symlink_metadata(mirror).await {
+        Ok(meta) if meta.is_dir() => return Ok(()),
+        Ok(_) => {
+            remove_entry(mirror)
+                .await
+                .with_context(|| format!("replace the mirror root {}", mirror.display()))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| format!("inspect {}", mirror.display())),
+    }
+    tokio::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(mirror)
+        .await
+        .with_context(|| format!("create {}", mirror.display()))
+}
+
 async fn prepare(mirror: &Path, held: &Held, acquired: SystemTime) -> Result<()> {
+    ensure_real_root(mirror).await?;
     let sweep = if dirty::pending(mirror).await {
         Sweep::Everything
     } else {
