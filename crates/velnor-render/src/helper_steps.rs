@@ -324,7 +324,7 @@ pub(crate) fn mbx_remote_step(from_pin: bool) -> RenderedStep {
             text("save-on-protected-branch", "false"),
             text("save-on-workflow-dispatch", "false"),
         ],
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
 

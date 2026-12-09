@@ -14,7 +14,7 @@ const APP_STEP: &str = "app";
 pub(crate) const COMMIT_OUTPUT_SUFFIX: &str = "_commit";
 pub(crate) const APP_TOKEN_COMMIT: &str = "64ab729a6294000f5aa4a4bc0b73d1f32bc45510";
 pub(crate) const APP_TOKEN_VERSION: &str = "v3.3.0";
-pub(crate) const APP_TOKEN_OUTPUT: &str = "${{ steps.app.outputs.token }}";
+pub const APP_TOKEN_OUTPUT: &str = "${{ steps.app.outputs.token }}";
 
 pub(crate) fn expression(condition: &str) -> String {
     format!("${{{{ {condition} }}}}")
@@ -64,7 +64,7 @@ pub(crate) fn install_tool(tool: &str) -> RenderedStep {
     }
 }
 
-pub(crate) const TOOLCHAIN: &str = "1.100.0";
+pub const TOOLCHAIN: &str = "1.100.0";
 
 fn run_step(name: &str, run: String, env: Vec<(String, Value)>) -> RenderedStep {
     RenderedStep {
@@ -75,7 +75,7 @@ fn run_step(name: &str, run: String, env: Vec<(String, Value)>) -> RenderedStep 
     }
 }
 
-pub(crate) const RELEASE_PLZ_BIN: &str = "\"$RUNNER_TEMP/release-plz\"";
+pub const RELEASE_PLZ_BIN: &str = "\"$RUNNER_TEMP/release-plz\"";
 const RELEASE_PLZ_ARCHIVE: &str = "\"$RUNNER_TEMP/release-plz.tar.gz\"";
 
 pub(crate) fn install_release_plz(plan: &ReleasePlan) -> Vec<RenderedStep> {
@@ -116,7 +116,7 @@ pub(crate) fn install_release_plz(plan: &ReleasePlan) -> Vec<RenderedStep> {
     ]
 }
 
-const NO_PROGRAM_VARIABLES: &[(&str, &str)] = &[
+pub const NO_PROGRAM_VARIABLES: &[(&str, &str)] = &[
     ("RUSTC_WRAPPER", ""),
     ("RUSTC_WORKSPACE_WRAPPER", ""),
     ("CARGO_BUILD_RUSTC_WRAPPER", ""),

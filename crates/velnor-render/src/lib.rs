@@ -121,6 +121,9 @@ pub use crate::release::{
 pub use crate::release_binaries::SAME_COMMIT_RUN;
 pub use crate::release_context::private_mbx_store_run;
 pub use crate::release_family::FAMILY_CHECK_RUN;
+pub use crate::release_steps::{
+    APP_TOKEN_OUTPUT, NO_PROGRAM_VARIABLES, RELEASE_PLZ_BIN, TOOLCHAIN as RELEASE_PLZ_TOOLCHAIN,
+};
 pub use crate::rendered_pins::{RenderedPin, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};
 pub use crate::routed::Fence;
