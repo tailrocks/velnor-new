@@ -12,6 +12,7 @@ use crate::time::utc_text;
 pub const SAFETY_MARGIN_SECONDS: i64 = 300;
 
 const EARLIEST: i64 = 1_577_836_800;
+const _: () = assert!(EARLIEST > SAFETY_MARGIN_SECONDS);
 const MAX_RECORD_BYTES: u64 = 64;
 const BEGAN: &str = "velnor-tools-restore-began";
 
@@ -80,9 +81,8 @@ fn recorded(runner_temp: &Path, now: i64) -> Record {
 
 #[must_use]
 pub fn cutoff(runner_temp: &Path, now: i64) -> Option<String> {
-    let began = match recorded(runner_temp, now) {
-        Record::Missing | Record::Untrusted => return None,
-        Record::Began(began) => began,
-    };
-    began.checked_sub(SAFETY_MARGIN_SECONDS).map(utc_text)
+    match recorded(runner_temp, now) {
+        Record::Missing | Record::Untrusted => None,
+        Record::Began(began) => Some(utc_text(began - SAFETY_MARGIN_SECONDS)),
+    }
 }

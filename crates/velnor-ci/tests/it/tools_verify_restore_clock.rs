@@ -208,16 +208,6 @@ fn the_check_prints_the_recorded_start_minus_the_margin() {
 }
 
 #[test]
-fn a_clock_so_early_that_the_margin_cannot_be_subtracted_gives_no_cutoff() {
-    let job = job("restore-clock-early-clock");
-    assert_eq!(
-        cutoff(&job.root, i64::MIN + SAFETY_MARGIN_SECONDS - 1),
-        None
-    );
-    assert_eq!(cutoff(&job.root, i64::MIN + SAFETY_MARGIN_SECONDS), None);
-}
-
-#[test]
 fn an_untrusted_record_makes_the_check_print_no_command_and_ask_for_an_explicit_cutoff() {
     for (name, text) in [
         ("restore-clock-notice-min", "-9223372036854775808"),
