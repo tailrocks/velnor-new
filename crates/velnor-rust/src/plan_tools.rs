@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{
+    ANCHOR_KEY_PRUNE_HELPER, TOOLS_ANCHOR_ATTEMPT_HELPER, TOOLS_ANCHOR_HELPER,
+    TOOLS_ANCHOR_KEY_HELPER, TOOLS_CACHE_KEY_HELPER, TOOLS_CLEAR_HELPER, TOOLS_LOCAL_HELPER,
+    TOOLS_SAVED_KEY_HELPER, TOOLS_VERIFY_HELPER,
+};
 use velnor_model::{
     AnchorSource, Gate, Job, JobId, MbxStore, PlanFrom, RepoFacts, RunnerLabel, RustRoot, Step,
     StepKind, ToolsAnchor, ToolsLocalVerb, VerifiedSave, When,
 };
 
-use crate::plan::{TOOLS_LOCAL_HELPER, complete_profile, rust_additions, step};
+use crate::plan::{complete_profile, rust_additions, step};
 mod sources_registry;
 
 pub(crate) use sources_registry::sources_registry;
@@ -16,30 +21,6 @@ use crate::plan_tools_key::tools_cache_key;
 mod anchor_route;
 
 pub use anchor_route::read_own_anchors;
-
-/// The first `velnor-ci` with `tools-verify`, which checks every tools restore against the anchor
-/// a trusted run recorded and discards a restore that differs.
-// helper-gate: first in tools-v0.1.109 via 984afb1ed5
-pub const TOOLS_VERIFY_HELPER: (u64, u64, u64) = (0, 1, 109);
-
-/// The first `velnor-ci` whose tools-verify mismatch notice names the restored Actions cache entry
-/// and the command that deletes it. The verify step gets the entry's key only from this helper, so
-/// an older helper never sees an env it ignores.
-// helper-gate: first in tools-v0.1.110 via ca67828281
-pub(crate) const TOOLS_CACHE_KEY_HELPER: (u64, u64, u64) = (0, 1, 110);
-// helper-gate: first in tools-v0.1.111 via a1a1595d9f
-pub(crate) const TOOLS_ANCHOR_KEY_HELPER: (u64, u64, u64) = (0, 1, 111);
-// helper-gate: first in tools-v0.1.112 via 8f6ef6dd09
-const ANCHOR_KEY_PRUNE_HELPER: (u64, u64, u64) = (0, 1, 112);
-// helper-gate: first in tools-v0.1.112 via 1232b8d596
-pub(crate) const TOOLS_SAVED_KEY_HELPER: (u64, u64, u64) = (0, 1, 112);
-// helper-gate: first in tools-v0.1.112 via b9a341e37e
-const TOOLS_ANCHOR_ATTEMPT_HELPER: (u64, u64, u64) = (0, 1, 112);
-// helper-gate: first in tools-v0.1.110 via 8db5d70509
-const TOOLS_CLEAR_HELPER: (u64, u64, u64) = (0, 1, 110);
-
-// helper-gate: first in tools-v0.1.110 via 3e56d7299d
-const TOOLS_ANCHOR_HELPER: (u64, u64, u64) = (0, 1, 110);
 
 fn tools_anchored(facts: &RepoFacts) -> bool {
     tools_verified(facts)
@@ -136,8 +117,8 @@ pub fn tools_verified(facts: &RepoFacts) -> bool {
 pub fn unverified_tools_note(facts: &RepoFacts) -> Option<String> {
     (!facts.tools.tools.is_empty() && facts.helper.is_some() && !tools_verified(facts)).then(|| {
         format!(
-            "the pinned velnor-ci restores the tools cache (~/.local/share/mise, ~/.rustup) and runs it unverified; pin velnor-ci {}.{}.{} or newer so every restore is checked against the anchor of a trusted run and discarded when it differs",
-            TOOLS_VERIFY_HELPER.0, TOOLS_VERIFY_HELPER.1, TOOLS_VERIFY_HELPER.2
+            "the pinned velnor-ci restores the tools cache (~/.local/share/mise, ~/.rustup) and runs it unverified; pin velnor-ci {} or newer so every restore is checked against the anchor of a trusted run and discarded when it differs",
+            TOOLS_VERIFY_HELPER.version()
         )
     })
 }

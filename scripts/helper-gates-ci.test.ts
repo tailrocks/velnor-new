@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+"use strict";
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..");
+const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
+
+type Step = { name?: string; run?: string; env?: Record<string, string> };
+type Job = { name?: string; if?: string; "runs-on"?: unknown; needs?: string[]; steps: Step[]; env?: Record<string, string> };
+type Workflow = { env?: Record<string, string>; jobs: Record<string, Job> };
+
+const ci = Bun.YAML.parse(read(".github/workflows/ci.yml")) as Workflow;
+const checks = Bun.YAML.parse(read(".github/workflows/repository-checks.yml")) as Workflow;
+const doc = read("docs/implemented/ci-maintenance/repo-verification.md");
+
+const gateSpec = (): string => {
+  const step = ci.jobs.required?.steps.find((candidate) => candidate.env?.GATE_SPEC !== undefined);
+  return step?.env?.GATE_SPEC ?? "";
+};
+const specOf = (job: string): string => new RegExp(`--job ${job}=(\\S+)`).exec(gateSpec())?.[1] ?? "";
+
+describe("rule 5: the helper gates block Required", () => {
+  test("T5-1 ci.yml has a lint-helper-gates job named Helper gates that runs the mise task", () => {
+    const job = ci.jobs["lint-helper-gates"];
+    expect(job?.name).toBe("Helper gates");
+    expect(job?.steps.map((step) => step.run)).toContain("mise run --force --skip-tools lint-helper-gates");
+  });
+
+  test("T5-2 Required needs the job and its gate condition has the form of the other always-on lints", () => {
+    expect(ci.jobs.required?.needs).toContain("lint-helper-gates");
+    expect(specOf("lint-helper-gates")).not.toBe("");
+    expect(specOf("lint-helper-gates")).toBe(specOf("lint-alint"));
+  });
+
+  test("T5-3 repository-checks.yml has no helper-gates job and no two jobs share the check name", () => {
+    expect(checks.jobs["helper-gates"]).toBeUndefined();
+    const names = [...Object.values(ci.jobs), ...Object.values(checks.jobs)].map((job) => job.name).filter((name) => name === "Helper gates");
+    expect(names).toEqual(["Helper gates"]);
+  });
+
+  test("T5-4 the job runs for every event the always-on lints run for, and on the same runners", () => {
+    const job = ci.jobs["lint-helper-gates"];
+    expect(job?.if).toBeDefined();
+    expect(job?.if).toBe(ci.jobs["lint-alint"]?.if);
+    expect(job?.["runs-on"]).toBe(ci.jobs["lint-validate-hk"]?.["runs-on"]);
+  });
+
+  test("T5-5 the mise task and the lint entry say the same thing, and the task runs the tests then the launcher", () => {
+    const mise = Bun.TOML.parse(read("mise.toml")) as { tools: Record<string, unknown>; tasks: Record<string, { run: string | string[] }> };
+    const run = ([] as string[]).concat(mise.tasks["lint-helper-gates"]?.run ?? []).join("\n");
+    expect(mise.tools.bun).toBeDefined();
+    expect(run).toContain("git fetch --force --tags");
+    const suites = readdirSync(join(ROOT, "scripts")).filter((file) => file.endsWith(".test.ts") && file.includes("helper-gates"));
+    expect(suites.length).toBeGreaterThanOrEqual(9);
+    const lines = run.split("\n");
+    expect(lines.at(-2)?.startsWith("bun --no-env-file --config=/dev/null test ")).toBe(true);
+    expect(lines.at(-2)?.split(" ").slice(4).sort()).toEqual(suites.map((suite) => `./scripts/${suite}`).sort());
+    expect(lines.at(-1)).toBe("bun --no-env-file --config=/dev/null scripts/run-helper-gates.ts");
+    expect(run).not.toContain("bun scripts/");
+    expect(run).not.toContain("check-helper-gates.ts");
+    const config = Bun.TOML.parse(read(".velnor/rust-ci.toml")) as { lint: Record<string, unknown>[] };
+    const entry = config.lint.find((lint) => lint.id === "helper-gates");
+    expect(entry).toEqual({ kind: "mise-task", id: "helper-gates", name: "Helper gates", task: "lint-helper-gates", tools: ["bun"], timeout_minutes: 15 });
+  });
+
+  test("T5-6 the documented local command is the task the job runs", () => {
+    expect(doc).toContain("| `lint-helper-gates` | `mise run lint-helper-gates` |");
+    expect(doc).not.toContain("`helper-gates` job in `repository-checks.yml`");
+  });
+});
+
+describe("rule 8: the rationale names the boundary that holds", () => {
+  test("T8-1 the doc names the approval policy, a read-only token and no persisted credentials, and no false claim", () => {
+    expect(doc).toContain("fork-contributor approval policy");
+    expect(doc).toContain("`contents: read`");
+    expect(doc).toContain("`persist-credentials: false`");
+    expect(doc).not.toContain("never runs a fork's code");
+    expect(checks.env?.MISE_NO_CONFIG).toBe("1");
+    expect(JSON.stringify(checks.jobs)).not.toContain("MISE_NO_CONFIG");
+  });
+
+  test("T8-2 the doc states the residual risks", () => {
+    const section = (doc.split("### Residual risks of the Helper gates job")[1] ?? "").split("\n## ")[0] ?? "";
+    expect(section).toContain("can edit `lint-helper-gates` out of `Required`");
+    expect(section).toContain("(#3789)");
+    expect(section).toContain("`.mise.toml`, `mise.local.toml`");
+    expect(section).toContain("does not pin the Linux mise binary digest");
+    expect(section).toContain("fork pull requests run this job on GitHub-hosted runners");
+    expect(section).toContain("visibility");
+    expect(section).toContain("#3770");
+    expect(section).toContain("RUSTFLAGS");
+    expect(section).toContain("rustc-wrapper");
+    expect(section).toContain("bootstrap carve-out");
+    expect(section).toContain("two steps");
+    expect(section).toContain("PR-A");
+    expect(section).toContain("PR-B");
+    expect(section).toContain("mise run generate-helper-gates");
+    expect(section).not.toMatch(/override/i);
+  });
+});

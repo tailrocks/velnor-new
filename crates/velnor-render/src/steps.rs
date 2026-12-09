@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::{INPUTS_LINT_READS_HELPER, TOOLS_SAVE_TIMEOUT_HELPER};
 
 use velnor_model::{
     CacheKey, CargoCommand, GateNeed, HelperCommand, Job, RepoPath, SetupOrder, Step, StepKind,
@@ -29,8 +30,6 @@ pub(crate) const UPLOAD_ARTIFACT: &str =
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
 pub(crate) const DOWNLOAD_ARTIFACT: &str =
     "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333";
-// helper-gate: first in tools-v0.1.126 via f22db9bbca
-const INPUTS_LINT_READS_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) const ATTEST_BUILD_PROVENANCE: &str =
     "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8";
@@ -61,8 +60,7 @@ pub(crate) fn rendered_job(
     let (restores, audit) = crate::base_steps::job_setup(job);
     let lane = crate::cargo::cargo_lane(job, plan);
     let tests = Tests::of(job);
-    // helper-gate: first in tools-v0.1.126 via 0053e6d912
-    let tools_save_timeout = crate::job_helper::at_least(job, plan, (0, 1, 126));
+    let tools_save_timeout = crate::job_helper::at_least(job, plan, TOOLS_SAVE_TIMEOUT_HELPER);
     let raw = job_steps(
         job,
         plan,

@@ -1,26 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{
+    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, CHECK_ALONE_POST_MERGE_HELPER,
+    DOCS_POST_MERGE_HELPER, HELPER_MINIMUM, INPUTS_IDENTITY_HELPER, MERGE_GROUP_HELPER,
+    NEXTEST_WEAKENINGS_HELPER, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER,
+    REQUIRED_CHECK_HELPER, SCOPED_LOCKS_HELPER,
+};
 use velnor_model::{
-    APART_LANE_HELPER, APART_WASTE_HELPER, BUDGET_MODES_HELPER, DocsRun, HOMEBREW_CONFIG_PATH,
-    HelperRelease, HelperVersion, LintKind, MisePlatform, PRIVATE_HANDOFF_HELPER,
-    PRIVATE_SOURCES_HELPER, Platform, PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64,
-    RepoFacts, RepoView, RunnerLabel, TestLane, WORKFLOWS_CONFIG_PATH,
+    DocsRun, HOMEBREW_CONFIG_PATH, HelperRelease, HelperVersion, LintKind, MisePlatform, Platform,
+    PushAfterMergeGroup, RELEASE_CONFIG_PATH, RUNNER_X64, RepoFacts, RepoView, RunnerLabel,
+    TestLane, WORKFLOWS_CONFIG_PATH,
 };
 
-use velnor_rust::{
-    INPUTS_IDENTITY_HELPER, SCOPED_LOCKS_HELPER, check_lint_tools, check_mbx, check_tools,
-    complete_profile,
-};
+use velnor_rust::{check_lint_tools, check_mbx, check_tools, complete_profile};
 
-use crate::{
-    COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER,
-    PrivateSourcesRefusal,
-};
-
-const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 103);
-// helper-gate: first in tools-v0.1.97 via af11477df1
-pub(crate) const REQUIRED_CHECK_HELPER: (u64, u64, u64) = (0, 1, 97);
+use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, PrivateSourcesRefusal};
 
 pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, GenerateError> {
     let release = facts
@@ -46,12 +41,13 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
             runner: label.to_string(),
         });
     }
-    // helper-gate: first in tools-v0.1.97 via e25d599090
-    if facts.config.docs_run == DocsRun::PostMerge && !release.version().at_least((0, 1, 97)) {
+    if facts.config.docs_run == DocsRun::PostMerge
+        && !release.version().at_least(DOCS_POST_MERGE_HELPER)
+    {
         return Err(GenerateError::DocsHelperTooOld(release.version().clone()));
     }
-    // helper-gate: first in tools-v0.1.97 via e25d599090
-    if facts.config.check_alone_run == DocsRun::PostMerge && !release.version().at_least((0, 1, 97))
+    if facts.config.check_alone_run == DocsRun::PostMerge
+        && !release.version().at_least(CHECK_ALONE_POST_MERGE_HELPER)
     {
         return Err(GenerateError::CheckAloneHelperTooOld(
             release.version().clone(),
@@ -258,7 +254,7 @@ fn check_complete_profile(facts: &RepoFacts, helper: &HelperRelease) -> Result<(
             file: "rust-toolchain.toml".to_owned(),
             key: "toolchain.profile",
             value: Some("complete"),
-            first: SCOPED_LOCKS_HELPER,
+            first: SCOPED_LOCKS_HELPER.first(),
             pinned: helper.version().clone(),
         });
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::rules::{MAX_WORKFLOW_BYTES, Rule};
+use velnor_model::helper_gates::RELEASE_APP_HELPER_MINT;
 
 #[path = "size_report.rs"]
 pub(crate) mod size_report;
@@ -28,7 +29,7 @@ pub(crate) fn whole_workflow(rule: &Rule, job: &str) -> Option<String> {
             "job {job} downloads two artifacts that both contain {name} into the same dist folder, so one would overwrite the other; give the binaries distinct asset names"
         )),
         Rule::ReleaseAppKeyHelperTooOld(version) => {
-            let (major, minor, patch) = crate::release_steps::RELEASE_APP_HELPER_MINT;
+            let (major, minor, patch) = RELEASE_APP_HELPER_MINT.first();
             Some(format!(
                 "a job holds the release App key, which only `velnor-ci app-token` may receive, and velnor-ci {version} lacks it; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
             ))

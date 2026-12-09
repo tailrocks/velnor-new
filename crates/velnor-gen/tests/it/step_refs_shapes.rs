@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{DELTA_CLEANUP_HELPER};
 use std::collections::{BTreeMap, HashSet};
 use std::error::Error;
 use std::sync::Mutex;
@@ -9,7 +10,7 @@ use std::thread;
 
 use velnor_gen::GenerateError;
 use velnor_model::RepoPath;
-use velnor_render::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH};
+use velnor_render::{ DELTA_CLEANUP_PATH};
 
 use crate::events::DENY_MISE;
 use crate::facts::TestResult;
@@ -42,7 +43,7 @@ pub(crate) trait Shape: Sync {
 }
 
 pub(crate) fn sweep_shapes<S: Shape>(shapes: &[S]) -> TestResult {
-    let patches = gate_patches()?;
+    let patches = gate_patches();
     let mut work = Vec::new();
     for (index, shape) in shapes.iter().enumerate() {
         let first = first_patch(shape.keys())?;
@@ -163,7 +164,7 @@ impl Shape for RustCi {
             Err(error) => return Err(error),
         };
         if self.cleanup
-            && effective >= DELTA_CLEANUP_HELPER.2
+            && effective >= DELTA_CLEANUP_HELPER.patch()
             && !files.contains_key(&DELTA_CLEANUP_PATH)
         {
             return Err(format!(

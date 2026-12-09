@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::NESTED_TARGET_HELPER;
 use velnor_model::{RepoPath, RepoView, RootSlug, RustRoot};
 
 use crate::error::{DetectError, Reason};
@@ -13,10 +14,6 @@ const KEY: &str = "build.target-dir";
 /// The folder below a repository's `target` that holds the build folders of the roots outside the
 /// repository root. The helper's unit scan leaves it out of the root above.
 pub const NESTED_ROOTS_FOLDER: &str = "velnor-roots";
-/// The first `velnor-ci` that works out the same default folder for a root outside the repository
-/// root, so a lock that pins an older one keeps the folder beside the manifest.
-// helper-gate: first in tools-v0.1.107 via 8c68e540ed
-const NESTED_TARGET_HELPER: (u64, u64, u64) = (0, 1, 107);
 
 type Found<'v> = (&'v RepoPath, Option<RepoPath>, toml::Value);
 

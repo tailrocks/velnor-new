@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::TOOLS_CARGO_BIN_HELPER;
 use velnor_model::{CacheKey, Host, Job, RepoFacts, StepKind, ToolsAnchor, ToolsTree};
-
-// helper-gate: first in tools-v0.1.125 via 596b1c5b08
-const TOOLS_CARGO_BIN_HELPER: (u64, u64, u64) = (0, 1, 125);
 
 pub(crate) fn stores_cargo_proxies(facts: &RepoFacts) -> bool {
     facts

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{HELPER_MINIMUM};
 use std::collections::BTreeMap;
 use std::error::Error;
 
@@ -81,7 +82,7 @@ pub(crate) fn expected_release_nested(
     let tools = plan
         .build_tools(&pins, &files.mise_lock)
         .map_err(GenerateError::Release)?;
-    if !helper.version().at_least(velnor_gen::HELPER_MINIMUM) {
+    if !helper.version().at_least(HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(helper.version().clone()));
     }
     velnor_gen::check_config_keys(view, helper.version())?;

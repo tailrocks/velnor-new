@@ -7,87 +7,19 @@
 //! generation refuses the pin when the key is written. A test walks the parsers' own key lists
 //! and fails when a key has no row, so a new key cannot land without a gate.
 
-mod release;
-mod rust_ci;
-
-use velnor_model::{
-    HelperVersion, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, RELEASE_CONFIG_PATH, RepoPath,
-    RepoView,
-};
+use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER};
+use velnor_model::key_gates::LINT_TOOLS_ALINT;
+pub use velnor_model::key_gates::{ConfigFile, KeyGate, key_gates};
+use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath, RepoView};
 use velnor_rust::CONFIG_PATH;
 
 use crate::GenerateError;
 
-/// The config file a key lives in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConfigFile {
-    RustCi,
-    Release,
-}
-
-impl ConfigFile {
-    #[must_use]
-    pub fn path(self) -> RepoPath {
-        match self {
-            Self::RustCi => CONFIG_PATH,
-            Self::Release => RELEASE_CONFIG_PATH,
-        }
+fn config_path(file: ConfigFile) -> RepoPath {
+    match file {
+        ConfigFile::RustCi => CONFIG_PATH,
+        ConfigFile::Release => RELEASE_CONFIG_PATH,
     }
-}
-
-/// A dotted key path (array elements are transparent: `lint.kind` is the `kind` of each
-/// `[[lint]]`) and the first `velnor-ci` whose parser accepts it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyGate {
-    pub file: ConfigFile,
-    pub key: &'static str,
-    pub value: Option<&'static str>,
-    pub first: (u64, u64, u64),
-    pub filled: bool,
-}
-
-const fn gate(file: ConfigFile, key: &'static str, first: (u64, u64, u64)) -> KeyGate {
-    KeyGate {
-        file,
-        key,
-        value: None,
-        first,
-        filled: false,
-    }
-}
-
-const fn gate_filled(file: ConfigFile, key: &'static str, first: (u64, u64, u64)) -> KeyGate {
-    KeyGate {
-        file,
-        key,
-        value: None,
-        first,
-        filled: true,
-    }
-}
-
-const fn gate_untagged(file: ConfigFile, key: &'static str, first: (u64, u64, u64)) -> KeyGate {
-    gate(file, key, first)
-}
-
-const fn gate_value(
-    file: ConfigFile,
-    key: &'static str,
-    value: &'static str,
-    first: (u64, u64, u64),
-) -> KeyGate {
-    KeyGate {
-        file,
-        key,
-        value: Some(value),
-        first,
-        filled: false,
-    }
-}
-
-/// Every row, `rust-ci.toml` first.
-pub fn key_gates() -> impl Iterator<Item = &'static KeyGate> {
-    rust_ci::RUST_CI.iter().chain(release::RELEASE)
 }
 
 fn filled(value: &toml::Value, segments: &[&str]) -> bool {
@@ -124,7 +56,7 @@ fn written(value: &toml::Value, segments: &[&str], expected: Option<&str>) -> bo
 fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static KeyGate> {
     let mut newest: Option<&KeyGate> = None;
     for file in [ConfigFile::RustCi, ConfigFile::Release] {
-        let Some(bytes) = view.files.get(&file.path()) else {
+        let Some(bytes) = view.files.get(&config_path(file)) else {
             continue;
         };
         let Ok(table) = std::str::from_utf8(bytes)
@@ -136,7 +68,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
         let root = toml::Value::Table(table);
         for row in key_gates().filter(|row| row.file == file && !skip(row)) {
             let segments: Vec<&str> = row.key.split('.').collect();
-            let present = if row.key == "lint.tools" && row.first == (0, 1, 126) {
+            let present = if row.gate.id() == LINT_TOOLS_ALINT.id() {
                 root.get("lint")
                     .and_then(toml::Value::as_array)
                     .is_some_and(|entries| {
@@ -150,7 +82,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
             };
             if present
                 && (!row.filled || filled(&root, &segments))
-                && newest.is_none_or(|best| row.first > best.first)
+                && newest.is_none_or(|best| row.gate.first() > best.gate.first())
             {
                 newest = Some(row);
             }
@@ -161,7 +93,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
 
 fn writes_private_sources(view: &RepoView) -> bool {
     view.files
-        .get(&ConfigFile::RustCi.path())
+        .get(&config_path(ConfigFile::RustCi))
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|text| toml::from_str::<toml::Table>(text).ok())
         .is_some_and(|table| table.contains_key("private_sources"))
@@ -169,7 +101,7 @@ fn writes_private_sources(view: &RepoView) -> bool {
 
 fn writes_private_handoff(view: &RepoView) -> bool {
     view.files
-        .get(&ConfigFile::RustCi.path())
+        .get(&config_path(ConfigFile::RustCi))
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|text| toml::from_str::<toml::Table>(text).ok())
         .and_then(|table| {
@@ -186,19 +118,19 @@ fn writes_private_handoff(view: &RepoView) -> bool {
 #[must_use]
 pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
     newest(view, |_| false)
-        .map(|row| row.first)
-        .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER))
-        .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER))
+        .map(|row| row.gate.first())
+        .max(writes_private_sources(view).then_some(PRIVATE_SOURCES_HELPER.first()))
+        .max(writes_private_handoff(view).then_some(PRIVATE_HANDOFF_HELPER.first()))
 }
 
 /// Refuses a pin older than the newest key the repository's config writes.
 pub fn check_config_keys(view: &RepoView, pinned: &HelperVersion) -> Result<(), GenerateError> {
-    match newest(view, |row| pinned.at_least(row.first)) {
+    match newest(view, |row| pinned.at_least(row.gate)) {
         Some(row) => Err(GenerateError::ConfigKeyHelperTooOld {
-            file: row.file.path().to_string(),
+            file: config_path(row.file).to_string(),
             key: row.key,
             value: row.value,
-            first: row.first,
+            first: row.gate.first(),
             pinned: pinned.clone(),
         }),
         None => Ok(()),

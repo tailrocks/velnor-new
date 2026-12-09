@@ -7,12 +7,10 @@ use crate::rules::{RenderedJob, RenderedStep, Value};
 use crate::steps::install_helper;
 use crate::workflow::{ShellcheckMarks, yaml_job};
 use crate::yaml::{Yaml, emit, entry, text};
+use velnor_model::helper_gates::DELTA_CLEANUP_HELPER;
 use velnor_model::{CACHE_TRIM_WORKFLOW_PATH, HelperRelease, RepoPath, RunnerLabel, WORKFLOW_PATH};
 
 pub const DELTA_CLEANUP_PATH: RepoPath = CACHE_TRIM_WORKFLOW_PATH;
-
-// helper-gate: first in tools-v0.1.102 via d56256c182
-pub const DELTA_CLEANUP_HELPER: (u64, u64, u64) = (0, 1, 102);
 
 #[must_use]
 pub fn delta_cleanup(

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{GENERATOR_BINARY_RELEASE};
 use std::error::Error;
 
 use velnor_rust::{binary_sums_url, lists_binary_sums, pin_lock, release_version};
@@ -8,7 +9,6 @@ use velnor_rust::{binary_sums_url, lists_binary_sums, pin_lock, release_version}
 use crate::lock::{COMMIT_FILE, SUMS, locked};
 use crate::pipeline::workflow;
 
-const GENERATOR_BINARY_RELEASE: (u64, u64, u64) = (0, 1, 111);
 
 type TestResult = Result<(), Box<dyn Error>>;
 

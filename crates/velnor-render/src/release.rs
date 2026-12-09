@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::{
+    FAMILY_TAG_PUSH_CONCURRENCY_HELPER, RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER,
+};
 
 use velnor_model::{
     HelperRelease, PrivateSources, RELEASE_PLZ_FILE, RELEASE_WORKFLOW_PATH, RepoPath,
@@ -19,10 +22,9 @@ use crate::release_gate::gate;
 use crate::release_outputs::{commit_outputs, output_collisions};
 use crate::release_source::{Source, source_of};
 use crate::release_steps::{
-    APP_TOKEN_OUTPUT, RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER, TOOLCHAIN, app_token, checkout,
-    expression, install_release_plz, join, label, permissions, refuse_commands,
-    release_plz_arguments, release_plz_step, require_app_token_helper, revoke_app_token,
-    shell_word, variables,
+    APP_TOKEN_OUTPUT, TOOLCHAIN, app_token, checkout, expression, install_release_plz, join, label,
+    permissions, refuse_commands, release_plz_arguments, release_plz_step,
+    require_app_token_helper, revoke_app_token, shell_word, variables,
 };
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
@@ -43,8 +45,6 @@ pub(crate) const LINT_IGNORE: &str = "jactionlint ignore=dangerous-triggers";
 pub(crate) const ENVIRONMENT: &str = "release";
 const DEFAULT_BRANCH: &str = "${{ github.event.repository.default_branch }}";
 const RECOVERY_TOKEN_VARIABLE: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
-// helper-gate: first in tools-v0.1.126 via da50100ff5
-const FAMILY_TAG_PUSH_CONCURRENCY_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) const FROM_A_PUSH: &str = "github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch";
 pub(crate) const GATE_IS_READY: &str = "needs.gate.outputs.ready == 'true'";

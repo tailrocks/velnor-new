@@ -10,8 +10,6 @@ use velnor_model::{CompileInputs, InputKey, InputOwner, PackageName, RepoPath};
 use crate::error::{DetectError, Reason};
 
 pub const INPUTS_LOCK: RepoPath = RepoPath::from_static(".velnor/rust-inputs.lock");
-/// The first `velnor-ci` that reads a lock line naming its package's manifest.
-pub const INPUTS_IDENTITY_HELPER: (u64, u64, u64) = (0, 1, 101);
 const REPOSITORY: &str = ".";
 
 #[must_use]

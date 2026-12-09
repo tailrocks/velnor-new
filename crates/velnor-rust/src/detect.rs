@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use velnor_model::helper_gates::PATCH_CONSUMERS_HELPER;
 use velnor_model::{
     CompileInputs, DenyChecks, DenyLane, HOMEBREW_CONFIG_PATH, HelperRelease, InputOwner,
     JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, PackageName, PolicyTools, RELEASE_CONFIG_PATH,
@@ -27,7 +28,6 @@ use crate::weaken::{is_nextest_config, weakenings};
 
 pub(crate) const HELPER_PACKAGE: &str = "velnor-ci";
 pub(crate) const GENERATOR_PACKAGE: &str = "velnor-gen";
-const PATCH_CONSUMERS_HELPER: (u64, u64, u64) = (0, 1, 128);
 const CARGO_MANIFEST: &str = "Cargo.toml";
 
 #[must_use]

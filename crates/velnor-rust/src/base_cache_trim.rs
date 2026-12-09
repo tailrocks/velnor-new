@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::PRIVATE_PURGE_HELPER;
 
 use velnor_model::{
     Access, CacheKey, Job, JobId, PermissionScope, Permissions, RepoFacts, Step, StepKind,
@@ -12,9 +13,6 @@ use crate::base_cache::has_saving_helper;
 use crate::plan::{job, step};
 
 const TRIM_JOB: JobId = JobId::from_static("rust-trim");
-
-// helper-gate: first in tools-v0.1.112 via 81eb49accb
-const PRIVATE_PURGE_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 pub(crate) fn standalone_job(facts: &RepoFacts) -> Option<Job> {
     facts

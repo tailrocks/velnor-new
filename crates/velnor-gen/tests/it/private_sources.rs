@@ -5,7 +5,8 @@ use crate::facts::{TestResult, path};
 use crate::pipeline::{view, workflow};
 use crate::private_sources_assert::assert_phase;
 use crate::private_sources_handoff::HANDOFF_SECTION;
-use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER};
+use velnor_model::HelperVersion;
+use velnor_model::helper_gates::PRIVATE_HANDOFF_HELPER;
 
 pub(crate) const SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
 

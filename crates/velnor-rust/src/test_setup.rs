@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::LANE_GUARD_ORDER_HELPER;
 use velnor_model::{
     CargoCommand, RepoFacts, RepoPath, RustRoot, SetupOrder, SetupPhase, Step, StepKind, TestSetup,
     WorkspaceGroup,
@@ -10,9 +11,6 @@ use crate::lane::Lane;
 use crate::members::Member;
 use crate::plan::step;
 use crate::private_fetch::{any_gate, shared_gate};
-
-// helper-gate: first in tools-v0.1.112 via 8843633902
-const LANE_GUARD_ORDER_HELPER: (u64, u64, u64) = (0, 1, 112);
 
 fn lane_guard_ordered(facts: &RepoFacts) -> bool {
     facts

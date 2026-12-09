@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeMap;
+use velnor_model::helper_gates::CLEANUP_RUNNER_HELPER;
 
 use velnor_model::{
     CacheKey, HelperRelease, Job, MiseBinary, RepoFacts, RepoPath, RepoView, Route, Routing,
@@ -171,7 +172,7 @@ pub(crate) fn cleanup_runner(
     if !saves_deltas {
         return Ok(None);
     }
-    let gated = helper.version().at_least(crate::CLEANUP_RUNNER_HELPER);
+    let gated = helper.version().at_least(CLEANUP_RUNNER_HELPER);
     let runner = configured.filter(|_| gated).cloned().or_else(|| {
         plan.jobs
             .iter()

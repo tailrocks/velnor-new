@@ -2,17 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::{BTreeMap, BTreeSet};
+use velnor_model::helper_gates::{FIRST_ARCHIVE_RELEASE, GENERATOR_BINARY_RELEASE};
 
 use velnor_model::{HelperVersion, Platform};
 
 use crate::lock::{
-    CI, GENERATOR, GENERATOR_BINARY_RELEASE, Lock, LockError, check_digests, named, pin_lock,
-    release_commit, release_version,
+    CI, GENERATOR, Lock, LockError, check_digests, named, pin_lock, release_commit, release_version,
 };
 
 const UNSTAMPED: &str = "unknown";
-
-const FIRST_ARCHIVE_RELEASE: (u64, u64, u64) = (0, 1, 94);
 
 #[derive(Debug, Clone, Copy)]
 pub struct RunningGenerator<'a> {
@@ -121,7 +119,7 @@ fn binary_entry(lock: &Lock) -> Result<Option<BinaryEntry<'_>>, LockError> {
 }
 
 fn repin_hint() -> String {
-    let (major, minor, patch) = GENERATOR_BINARY_RELEASE;
+    let (major, minor, patch) = GENERATOR_BINARY_RELEASE.first();
     format!("re-pin with `velnor-gen pin-helper {major}.{minor}.{patch}` or later")
 }
 

@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{MACHO_HELPER};
 use std::error::Error;
 
 use velnor_gen::{
-    ConfigFile, GenerateError, MACHO_HELPER, check_config_keys, expected_files, key_gates,
-    required_helper,
-};
+    ConfigFile, GenerateError,  check_config_keys, expected_files, key_gates,
+    required_helper};
 use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
@@ -26,11 +26,11 @@ fn version(patch: u64) -> String {
 }
 
 fn below() -> String {
-    version(MACHO_HELPER.2 - 1)
+    version(MACHO_HELPER.patch() - 1)
 }
 
 fn at() -> String {
-    version(MACHO_HELPER.2)
+    version(MACHO_HELPER.patch())
 }
 
 fn pin(view: &mut RepoView, helper: &str) {
@@ -68,7 +68,7 @@ fn all_four_macos_key_gates_use_macho_helper() {
             .filter(|row| row.file == ConfigFile::Release && row.key == key && row.value == value)
             .collect();
         assert_eq!(rows.len(), 1, "{key} {value:?}");
-        assert_eq!(rows[0].first, MACHO_HELPER, "{key} {value:?}");
+        assert_eq!(rows[0].gate.patch(), MACHO_HELPER.patch(), "{key} {value:?}");
     }
 }
 
@@ -83,9 +83,9 @@ fn a_value_gate_matches_a_string_inside_a_terminal_array() -> TestResult {
         Ok::<_, Box<dyn Error>>(repo)
     };
     let intel = required_helper(&config("[\"linux-x64\", \"macos-x64\"]")?);
-    assert_eq!(intel, Some(MACHO_HELPER));
+    assert_eq!(intel, Some(MACHO_HELPER.first()));
     for other in ["[\"linux-x64\", \"macos-arm64\"]", "[\"linux-x64\"]"] {
-        assert_ne!(required_helper(&config(other)?), Some(MACHO_HELPER), "{other}");
+        assert_ne!(required_helper(&config(other)?), Some(MACHO_HELPER.first()), "{other}");
     }
     Ok(())
 }
@@ -99,7 +99,7 @@ fn the_optional_platforms_gate_holds_without_a_platforms_declaration() -> TestRe
     );
     let refused = check_config_keys(&repo, &HelperVersion::new(below())?).err();
     assert!(
-        matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { key: "binaries.optional_platforms", value: Some("macos-x64"), first, .. }) if *first == MACHO_HELPER),
+        matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { key: "binaries.optional_platforms", value: Some("macos-x64"), first, .. }) if *first == MACHO_HELPER.first()),
         "{refused:?}"
     );
     assert!(check_config_keys(&repo, &HelperVersion::new(at())?).is_ok());
@@ -118,7 +118,7 @@ fn a_raw_family_with_a_darwin_target_is_refused_below_the_gate_and_generates_at_
     let intel = family("macos-x64", &below())?;
     let refused = check_config_keys(&intel, &HelperVersion::new(below())?).err();
     assert!(
-        matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { value: Some("macos-x64"), first, .. }) if *first == MACHO_HELPER),
+        matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { value: Some("macos-x64"), first, .. }) if *first == MACHO_HELPER.first()),
         "{refused:?}"
     );
     for darwin in ["macos-arm64", "macos-x64"] {
@@ -255,7 +255,7 @@ fn the_macos_keys_are_refused_one_patch_below_the_gate_and_accepted_at_it() -> T
             .insert(RELEASE_CONFIG_PATH, config.as_bytes().to_vec());
         let refused = check_config_keys(&repo, &HelperVersion::new(below())?).err();
         assert!(
-            matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { first, .. }) if *first == MACHO_HELPER),
+            matches!(&refused, Some(GenerateError::ConfigKeyHelperTooOld { first, .. }) if *first == MACHO_HELPER.first()),
             "{config}: {refused:?}"
         );
         assert!(check_config_keys(&repo, &HelperVersion::new(at())?).is_ok(), "{config}");

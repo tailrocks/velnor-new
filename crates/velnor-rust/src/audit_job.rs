@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use velnor_model::helper_gates::{
+    AUDIT_BEFORE_SAVES_HELPER, PER_ROOT_AUDIT_HELPER, PULL_REQUEST_AUDIT_HELPER,
+};
 use velnor_model::{
     CacheKey, CargoCommand, FullRun, HelperCommand, HelperRelease, Job, JobId, OnMain, RepoFacts,
     RootSlug, RustCiConfig, StepKind, When,
@@ -11,13 +14,6 @@ use crate::plan::{job, setup_units, step};
 use crate::units::Unit;
 
 pub(crate) const AUDIT_JOB: JobId = JobId::from_static("rust-inputs-audit");
-
-const PER_ROOT_AUDIT_HELPER: (u64, u64, u64) = (0, 1, 102);
-// helper-gate: first in tools-v0.1.117 via 9433bccbaa317039437f9a05c670c400529ad63b
-const PULL_REQUEST_AUDIT_HELPER: (u64, u64, u64) = (0, 1, 117);
-
-// helper-gate: first in tools-v0.1.116 via 3797db0eb5
-const AUDIT_BEFORE_SAVES_HELPER: (u64, u64, u64) = (0, 1, 116);
 
 /// Helpers from this release audit one Cargo root, or one workspace group,
 /// with `inputs audit --root`, so each lane audits what it built and no job
