@@ -69,7 +69,7 @@ pub(super) fn held_report_and_json_shapes() -> TestResult<()> {
     let world = World::new("T11-held", 1, true)?;
     let hash = hex_sha256(&std::fs::read(world.state.join("host.toml"))?);
     let held = json!({"connection":"conn-test-1","step":"set","reason":"registration rejected"});
-    beat_with_held(&world, &hash, "startup", held.clone(), 0)?;
+    beat_with_held(&world, &hash, "startup", &held, 0)?;
     assert_eq!(
         controller_held(&world.state),
         Some(HeldReport {
@@ -93,15 +93,9 @@ pub(super) fn held_report_and_json_shapes() -> TestResult<()> {
         doctor_json(Readiness::Ready, false, None),
         r#"{"state":"ready","probe":false}"#
     );
-    beat_with_held(
-        &world,
-        &hash,
-        "startup",
-        held.clone(),
-        -i64::try_from(STALE_MS)?,
-    )?;
+    beat_with_held(&world, &hash, "startup", &held, -i64::try_from(STALE_MS)?)?;
     assert_eq!(controller_held(&world.state), None);
-    beat_with_held(&world, &hash, "ready", held, 0)?;
+    beat_with_held(&world, &hash, "ready", &held, 0)?;
     assert_eq!(controller_held(&world.state), None);
     Ok(())
 }
@@ -110,7 +104,7 @@ fn beat_with_held(
     world: &World,
     hash: &str,
     phase: &str,
-    held: serde_json::Value,
+    held: &serde_json::Value,
     offset_ms: i64,
 ) -> TestResult<()> {
     let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;

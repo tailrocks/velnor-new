@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 use super::connection::{ADMIN_RENEWAL, Live, Pending};
 use super::github::{self, Admin, Renewal};
 use super::pats::ConnectionPats;
-use super::readiness::{Held, Phase};
+use super::readiness::Phase;
 use super::sessions::{CloseHistory, Closing, close_all};
 use super::{Context, Shutdown, TICK, blocking, host_toml_sha256};
 use crate::config::HostConfig;
