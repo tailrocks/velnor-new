@@ -207,6 +207,63 @@
   },
   {
     "cache-mode": "read",
+    "env": {
+      "MISE_AUTO_INSTALL": "0",
+      "MISE_NO_CONFIG": "1",
+      "MISE_NO_ENV": "1",
+      "MISE_NO_HOOKS": "1"
+    },
+    "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+    "needs": [
+      "gate",
+      "tag"
+    ],
+    "permissions": {
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 60
+  },
+  {
+    "cache-mode": "read",
+    "env": {
+      "MISE_AUTO_INSTALL": "0",
+      "MISE_NO_CONFIG": "1",
+      "MISE_NO_ENV": "1",
+      "MISE_NO_HOOKS": "1"
+    },
+    "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
+    "needs": [
+      "gate",
+      "family"
+    ],
+    "permissions": {
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-24.04",
+    "timeout-minutes": 60
+  },
+  {
+    "cache-mode": "read",
+    "env": {
+      "MISE_AUTO_INSTALL": "0",
+      "MISE_NO_CONFIG": "1",
+      "MISE_NO_ENV": "1",
+      "MISE_NO_HOOKS": "1"
+    },
+    "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
+    "needs": [
+      "gate",
+      "family"
+    ],
+    "permissions": {
+      "contents": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 60
+  },
+  {
+    "cache-mode": "read",
     "environment": "release",
     "if": "${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
     "outputs": {
@@ -359,6 +416,44 @@
     "if": "${{ ((!cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-private-handoff') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-private-handoff')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))))) }}",
     "needs": [
       "image-changes"
+    ],
+    "permissions": {
+      "actions": "read",
+      "contents": "read",
+      "pull-requests": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 75
+  },
+  {
+    "cache-mode": "read",
+    "environment": {
+      "deployment": false,
+      "name": "private-sources"
+    },
+    "if": "${{ ((needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '')) }}",
+    "needs": [
+      "gate",
+      "tag"
+    ],
+    "permissions": {
+      "actions": "read",
+      "contents": "read",
+      "pull-requests": "read"
+    },
+    "runs-on": "ubuntu-26.04",
+    "timeout-minutes": 75
+  },
+  {
+    "cache-mode": "read",
+    "environment": {
+      "deployment": false,
+      "name": "private-sources"
+    },
+    "if": "${{ ((needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true')) }}",
+    "needs": [
+      "gate",
+      "family"
     ],
     "permissions": {
       "actions": "read",

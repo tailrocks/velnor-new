@@ -123,7 +123,7 @@ fn window_step(run: &str) -> Value {
     })
 }
 
-fn action(name: &str, uses: &str, with: Value) -> Value {
+fn action(name: &str, uses: &str, with: &Value) -> Value {
     json!({"name": name, "uses": uses, "with": with})
 }
 
@@ -159,18 +159,18 @@ fn runs() -> Vec<Probe> {
 
 fn actions() -> Vec<Probe> {
     let steps = [
-        ("the mbx action", action("Set up the mbx cache", "tailrocks/mbx@v1", json!({"backend": "github"}))),
-        ("a checkout", action("Check out", "actions/checkout@v6", json!({"persist-credentials": false}))),
-        ("setup-velnor", action("Install", "tailrocks/velnor-new/actions/setup-velnor@abc", json!({"version": "1"}))),
-        ("a cache restore", action("Restore", "actions/cache/restore@v5", json!({"path": "x", "key": "k"}))),
-        ("a cache over the launcher", action("Restore", "actions/cache/restore@v5", json!({"path": "${{ env.VELNOR_EXEC }}", "key": "k"}))),
-        ("an artifact download", action("Download", "actions/download-artifact@v6", json!({"name": "x"}))),
-        ("an artifact upload", action("Upload", "actions/upload-artifact@v6", json!({"name": "x", "path": "y"}))),
-        ("a cache save", action("Save", "actions/cache/save@v5", json!({"path": "x", "key": "k"}))),
-        ("a login", action("Login", "docker/login-action@v4", json!({}))),
-        ("a builder", action("Builder", "docker/setup-buildx-action@v4", json!({"buildkitd-config": "repo.toml"}))),
-        ("mise", action("Install tools", "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d", json!({"version": "2026.11.10", "cache": false}))),
-        ("an unknown action", action("Probe", "attacker/action@v1", json!({}))),
+        ("the mbx action", action("Set up the mbx cache", "tailrocks/mbx@v1", &json!({"backend": "github"}))),
+        ("a checkout", action("Check out", "actions/checkout@v6", &json!({"persist-credentials": false}))),
+        ("setup-velnor", action("Install", "tailrocks/velnor-new/actions/setup-velnor@abc", &json!({"version": "1"}))),
+        ("a cache restore", action("Restore", "actions/cache/restore@v5", &json!({"path": "x", "key": "k"}))),
+        ("a cache over the launcher", action("Restore", "actions/cache/restore@v5", &json!({"path": "${{ env.VELNOR_EXEC }}", "key": "k"}))),
+        ("an artifact download", action("Download", "actions/download-artifact@v6", &json!({"name": "x"}))),
+        ("an artifact upload", action("Upload", "actions/upload-artifact@v6", &json!({"name": "x", "path": "y"}))),
+        ("a cache save", action("Save", "actions/cache/save@v5", &json!({"path": "x", "key": "k"}))),
+        ("a login", action("Login", "docker/login-action@v4", &json!({}))),
+        ("a builder", action("Builder", "docker/setup-buildx-action@v4", &json!({"buildkitd-config": "repo.toml"}))),
+        ("mise", action("Install tools", "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d", &json!({"version": "2026.11.10", "cache": false}))),
+        ("an unknown action", action("Probe", "attacker/action@v1", &json!({}))),
     ];
     steps
         .into_iter()
@@ -193,7 +193,7 @@ fn environments() -> Vec<Probe> {
             step
         };
         rows.push(probe(format!("interrogate step env {key}"), Edit::Insert(BEFORE_THE_MINT, vec![with_env(run_step("echo hi"))])));
-        let uses = action("Probe", "actions/checkout@v6", json!({"persist-credentials": false}));
+        let uses = action("Probe", "actions/checkout@v6", &json!({"persist-credentials": false}));
         rows.push(probe(format!("interrogate uses env {key}"), Edit::Insert(BEFORE_THE_MINT, vec![with_env(uses)])));
     }
     let git = json!({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "./evil.sh"});

@@ -6,14 +6,16 @@ use std::error::Error;
 
 use serde_json::{Value, json};
 use velnor_gen::expected_traced;
-use velnor_model::WORKFLOW_PATH;
+use velnor_model::{PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH, WORKFLOW_PATH};
 use velnor_render::IMAGE_WORKFLOW_PATH;
 
 use crate::facts::{TestResult, lock_pinned_tools};
 use crate::golden::{load, sample_dirs, samples};
-use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci_view, image_assets_view};
+use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci_view, image_assets_view, release_config_view};
 use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job;
+use crate::release_yml_family_tag_push::tag_push_view;
+use crate::step_refs_sweep::gate_patch;
 use crate::release_token_pin::{
     Rendered, is_token_job_of, layout, mints, rendered_of, rendered_view, steps,
     token_job_is_pinned, token_jobs_are_pinned,
@@ -43,6 +45,7 @@ pub(crate) fn every_rendering() -> Result<Vec<(String, Rendered)>, Box<dyn Error
     all.push((String::from("handoff image"), rendered_view(&image_assets_view()?, &IMAGE_WORKFLOW_PATH)?));
     all.push((String::from("release"), release()?));
     all.push((String::from("release without private sources"), rendered_release_at(APP_MINT_FLOOR, false)?));
+    all.extend(helper_pinned()?);
     Ok(all)
 }
 
@@ -85,7 +88,7 @@ fn the_handoff_holds_the_key_and_token_only_in_the_private_sources_job() -> Test
 
 #[test]
 fn no_reviewed_shape_or_region_is_unused() -> TestResult {
-    let shapes = Shapes::reviewed();
+    let shapes = Shapes::reviewed()?;
     let mut steps_used = BTreeSet::new();
     let mut jobs_used = BTreeSet::new();
     let mut flows_used = BTreeSet::new();
@@ -135,4 +138,21 @@ fn a_renderer_change_to_a_token_job_fails_naming_the_step_and_the_field() -> Tes
         }
     }
     Ok(())
+}
+
+fn helper_pinned() -> Result<Vec<(String, Rendered)>, Box<dyn Error>> {
+    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER;
+    let pins = [
+        APP_MINT_FLOOR.to_owned(),
+        format!("0.1.{}", gate_patch("release_app_slug")?),
+        format!("{major}.{minor}.{patch}"),
+    ];
+    let mut all = Vec::new();
+    for pin in pins {
+        all.push((format!("release at {pin}"), rendered_release_at(&pin, true)?));
+        all.push((format!("tag push at {pin}"), rendered_view(&tag_push_view(&pin, true)?, &RELEASE_WORKFLOW_PATH)?));
+    }
+    let config = format!("{HANDOFF_SECTION}{ASSET}");
+    all.push((String::from("release with assets"), rendered_view(&release_config_view(&config)?, &RELEASE_WORKFLOW_PATH)?));
+    Ok(all)
 }
