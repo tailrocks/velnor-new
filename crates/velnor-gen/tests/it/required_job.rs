@@ -183,7 +183,7 @@ fn long_named_roots(count: usize) -> Vec<String> {
             if index == 0 {
                 "Cargo.toml".to_owned()
             } else {
-                format!("crate-with-a-long-directory-name-{index}/Cargo.toml")
+                format!("crate-with-a-long-directory-name{index}/Cargo.toml")
             }
         })
         .collect()
@@ -237,7 +237,7 @@ fn an_oversized_main_workflow_is_rejected_before_returning_generated_files() -> 
             if index == 0 {
                 "Cargo.toml".to_owned()
             } else {
-                format!("crate-with-a-long-directory-name-{index}/Cargo.toml")
+                format!("crate-with-a-long-directory-name{index}/Cargo.toml")
             }
         })
         .collect();
