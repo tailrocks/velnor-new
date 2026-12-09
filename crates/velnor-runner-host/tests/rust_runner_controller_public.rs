@@ -49,6 +49,8 @@ mod harness;
 mod heartbeat;
 #[path = "rust_runner_controller_public/last_connection.rs"]
 mod last_connection;
+#[path = "rust_runner_controller_public/launch_refresh.rs"]
+mod launch_refresh;
 #[path = "rust_runner_controller_public/limit.rs"]
 mod limit;
 #[path = "rust_runner_controller_public/lost_create.rs"]

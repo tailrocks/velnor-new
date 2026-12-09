@@ -144,26 +144,55 @@ async fn rust_runner_records_the_digest_of_the_runner_copy_in_the_machine() -> C
     build(&fixture, "installed-build")?;
     let launcher = fixture.launcher();
     let user = launcher.ensure_machine()?;
-    let installed = hex_sha256(b"installed-build");
-    assert_eq!(launcher.installed_runner_digest()?, installed);
-    assert_eq!(launcher.runner_digest()?, installed);
-    let mut job = launcher.start_job(reservation(71)?, &jit(SECRET_JIT), &facts(), &user)?;
-    assert_eq!(job.binary(), installed);
-    assert!(job.wait().await?.success());
-
     build(&fixture, "replaced-on-the-host")?;
+    let installed = hex_sha256(b"installed-build");
     assert_eq!(launcher.installed_runner_digest()?, installed);
     assert_eq!(
         launcher.runner_digest()?,
         hex_sha256(b"replaced-on-the-host")
     );
+    let mut job = launcher.start_job(reservation(71)?, &jit(SECRET_JIT), &facts(), &user)?;
+    assert_eq!(job.binary(), installed);
+    assert!(job.wait().await?.success());
+    Ok(())
+}
+
+fn stage_writes(fixture: &Fixture) -> Result<usize, Box<dyn Error>> {
+    Ok(fixture
+        .log()?
+        .iter()
+        .filter(|line| line.contains("umask 077"))
+        .count())
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn rust_runner_refreshes_the_runner_copy_to_the_host_runner_once_and_only_when_it_differs()
+-> Check {
+    let fixture = Fixture::ready()?;
+    build(&fixture, "installed-build")?;
+    let launcher = fixture.launcher();
+    let user = launcher.ensure_machine()?;
+    assert_eq!(stage_writes(&fixture)?, 1);
+    launcher.refresh_guest_runner()?;
+    assert_eq!(stage_writes(&fixture)?, 1, "a current copy was rewritten");
+
+    build(&fixture, "replaced-on-the-host")?;
+    launcher.refresh_guest_runner()?;
+    let replaced = hex_sha256(b"replaced-on-the-host");
+    assert_eq!(launcher.installed_runner_digest()?, replaced);
+    assert_eq!(stage_writes(&fixture)?, 2);
+    launcher.refresh_guest_runner()?;
+    assert_eq!(stage_writes(&fixture)?, 2, "a refreshed copy was rewritten");
+    let mut job = launcher.start_job(reservation(73)?, &jit(SECRET_JIT), &facts(), &user)?;
+    assert_eq!(job.binary(), replaced);
+    assert!(job.wait().await?.success());
+
+    std::fs::remove_file(fixture.root.join("host-runner"))?;
     assert_eq!(
-        launcher
-            .start_job(reservation(72)?, &jit(SECRET_JIT), &facts(), &user)
-            .err(),
-        Some(HostError::RustRunner(RustRunnerFailure::BinaryCopy))
+        launcher.refresh_guest_runner().err(),
+        Some(HostError::RustRunner(RustRunnerFailure::BinaryMissing))
     );
-    assert!(!fixture.seen("72.jit").exists());
+    assert_eq!(text(&fixture, INSTALLED)?, "replaced-on-the-host");
     Ok(())
 }
 

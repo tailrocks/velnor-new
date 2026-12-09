@@ -34,6 +34,10 @@ impl RustRunnerLauncher {
         Ok(sum.success().then(|| parse::digest(&sum.text)).flatten())
     }
 
+    pub fn refresh_guest_runner(&self) -> Result<(), HostError> {
+        self.refresh_runner(&self.runner_digest()?)
+    }
+
     pub(super) fn refresh_runner(&self, digest: &str) -> Result<(), HostError> {
         if self.installed_digest()?.as_deref() == Some(digest) {
             return Ok(());

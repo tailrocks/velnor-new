@@ -6,10 +6,9 @@ use std::os::unix::fs::PermissionsExt;
 
 use velnor_runner_host::{HostError, RustRunnerFailure};
 
-use super::support::{Fixture, GUEST, SECRET_JIT, facts, jit, reservation, runner_lines};
+use super::support::{Fixture, GUEST, SECRET_JIT, facts, jit, reservation};
 
 const RUNNER: &str = "/var/lib/velnor/bin/velnor-runner";
-const INSTALLED: &str = "var/lib/velnor/bin/velnor-runner";
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_production_launcher_starts_the_job_sandbox_and_never_the_runner_directly()
@@ -83,32 +82,5 @@ async fn a_runner_binary_open_to_group_is_refused_before_the_machine_is_touched(
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))?;
     let mut job = launcher.start_job(reservation(82)?, &jit(SECRET_JIT), &facts(), &user)?;
     assert!(job.wait().await?.success());
-    Ok(())
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn a_guest_runner_replaced_after_the_machine_check_is_refused_at_launch()
--> Result<(), Box<dyn Error>> {
-    let fixture = Fixture::ready()?;
-    let launcher = fixture.launcher();
-    let user = launcher.ensure_machine()?;
-    let mut job = launcher.start_job(reservation(91)?, &jit(SECRET_JIT), &facts(), &user)?;
-    assert!(job.wait().await?.success());
-    assert!(fixture.seen("91.jit").exists());
-
-    std::fs::write(fixture.guest(INSTALLED), "#!/bin/sh\nexit 0\n")?;
-    let before = fixture.log()?.len();
-    assert_eq!(
-        launcher
-            .start_job(reservation(92)?, &jit(SECRET_JIT), &facts(), &user)
-            .err(),
-        Some(HostError::RustRunner(RustRunnerFailure::BinaryCopy))
-    );
-    let log = fixture.log()?;
-    assert!(
-        runner_lines(&log[before..]).is_empty(),
-        "a sandbox was spawned over a replaced guest runner: {log:?}"
-    );
-    assert!(!fixture.seen("92.jit").exists());
     Ok(())
 }
