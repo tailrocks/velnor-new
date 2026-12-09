@@ -4872,6 +4872,7 @@ dependencies = [
  "rustls-native-certs",
  "rustls-platform-verifier",
  "seccompiler",
+ "security-framework",
  "serde",
  "serde-saphyr",
  "serde_json",

@@ -8,9 +8,10 @@ use rustls::ClientConfig;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
-use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::pem::{self, PemObject};
 #[cfg(target_os = "linux")]
 use rustls::{RootCertStore, client::WebPkiServerVerifier};
+use std::path::Path;
 #[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
@@ -130,8 +131,7 @@ fn extra_roots() -> Result<Vec<CertificateDer<'static>>> {
     let Some(path) = std::env::var_os(SSL_CERT_FILE).filter(|path| !path.is_empty()) else {
         return Ok(Vec::new());
     };
-    let roots = CertificateDer::pem_file_iter(&path)
-        .and_then(Iterator::collect::<Result<Vec<_>, _>>)
+    let roots = read_pem_roots(Path::new(&path))
         .map_err(|error| anyhow!("{SSL_CERT_FILE} names {}: {error}", path.to_string_lossy()))?;
     if roots.is_empty() {
         bail!(
@@ -140,6 +140,44 @@ fn extra_roots() -> Result<Vec<CertificateDer<'static>>> {
         );
     }
     Ok(roots)
+}
+
+#[cfg(target_os = "linux")]
+fn read_pem_roots(path: &Path) -> Result<Vec<CertificateDer<'static>>, pem::Error> {
+    CertificateDer::pem_file_iter(path).and_then(Iterator::collect::<Result<Vec<_>, _>>)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn read_pem_roots(path: &Path) -> Result<Vec<CertificateDer<'static>>, pem::Error> {
+    let mut roots = Vec::new();
+    for item in CertificateDer::pem_file_iter(path)? {
+        match item {
+            Ok(certificate) => match platform_accepts(&certificate) {
+                Ok(()) => roots.push(certificate),
+                Err(reason) => eprintln!(
+                    "warning: loading a CA certificate: {}: skipped a certificate: {reason}",
+                    path.display()
+                ),
+            },
+            Err(error) => eprintln!(
+                "warning: loading a CA certificate: {}: skipped a block: {error}",
+                path.display()
+            ),
+        }
+    }
+    Ok(roots)
+}
+
+#[cfg(target_os = "macos")]
+fn platform_accepts(certificate: &CertificateDer<'_>) -> Result<(), String> {
+    security_framework::certificate::SecCertificate::from_der(certificate)
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(all(not(target_os = "linux"), not(target_os = "macos")))]
+fn platform_accepts(_: &CertificateDer<'_>) -> Result<(), String> {
+    Ok(())
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -160,13 +198,21 @@ fn ssl_cert_dir_roots() -> Vec<CertificateDer<'static>> {
                 continue;
             }
         };
-        for path in entries.filter_map(|entry| entry.ok().map(|entry| entry.path())) {
+        for entry in entries {
+            let path = match entry {
+                Ok(entry) => entry.path(),
+                Err(error) => {
+                    eprintln!(
+                        "warning: loading a CA certificate: {SSL_CERT_DIR} directory {}: {error}",
+                        directory.display()
+                    );
+                    continue;
+                }
+            };
             if !path.is_file() {
                 continue;
             }
-            match CertificateDer::pem_file_iter(&path)
-                .and_then(Iterator::collect::<Result<Vec<_>, _>>)
-            {
+            match read_pem_roots(&path) {
                 Ok(certificates) => roots.extend(certificates),
                 Err(error) => eprintln!(
                     "warning: loading a CA certificate: {}: {error}",

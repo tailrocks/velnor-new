@@ -18,6 +18,15 @@ const SECOND: &str = "a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted"
 #[cfg(target_os = "linux")]
 const SYSTEM_AND_FILE: &str = "a_system_bundle_and_ssl_cert_file_are_both_trusted";
 const TRUSTED: &str = "https_and_wss_both_complete_a_handshake_with_a_root_from_ssl_cert_file";
+#[cfg(target_os = "macos")]
+const BAD_DIR_BLOCK: &str = "a_der_invalid_block_in_ssl_cert_dir_leaves_the_good_root_trusted";
+#[cfg(target_os = "macos")]
+const BAD_SAME_FILE: &str = "a_der_invalid_block_after_the_root_in_one_file_leaves_it_trusted";
+#[cfg(target_os = "macos")]
+const BAD_CERT_FILE: &str =
+    "a_der_invalid_block_before_the_root_in_ssl_cert_file_leaves_it_trusted";
+#[cfg(target_os = "macos")]
+const DER_INVALID: &str = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
 const REFUSED: &str = "https_and_wss_both_refuse_a_certificate_from_an_unknown_ca";
 
 #[tokio::test]
@@ -166,4 +175,63 @@ async fn a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted() -> Result<(
     assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
     assert_eq!(served.wss_upgrades.load(Ordering::SeqCst), 1);
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+async fn assert_trusted(
+    name: &str,
+    pki: &harness::Pki,
+    env: &[(&str, &std::ffi::OsStr)],
+) -> Result<()> {
+    let (report, served) = run_scenario(name, pki, env).await?;
+    assert!(report.contains("https=ok"), "{report}");
+    assert!(report.contains("wss=ok"), "{report}");
+    assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
+    assert_eq!(served.wss_upgrades.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_der_invalid_block_in_ssl_cert_dir_leaves_the_good_root_trusted() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (pki, dir) = (pki()?, Scratch::new()?);
+    write_pem(dir.path(), "a.pem", &pki.ca_pem)?;
+    write_pem(dir.path(), "bad.pem", DER_INVALID)?;
+    let env = [("SSL_CERT_DIR", dir.path().as_os_str())];
+    assert_trusted(BAD_DIR_BLOCK, &pki, &env).await
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_der_invalid_block_after_the_root_in_one_file_leaves_it_trusted() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (pki, dir) = (pki()?, Scratch::new()?);
+    write_pem(
+        dir.path(),
+        "mixed.pem",
+        &format!("{}\n{DER_INVALID}", pki.ca_pem),
+    )?;
+    let env = [("SSL_CERT_DIR", dir.path().as_os_str())];
+    assert_trusted(BAD_SAME_FILE, &pki, &env).await
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_der_invalid_block_before_the_root_in_ssl_cert_file_leaves_it_trusted() -> Result<()> {
+    if std::env::var_os(CHILD).is_some() {
+        return client_report().await;
+    }
+    let (pki, dir) = (pki()?, Scratch::new()?);
+    let file = write_pem(
+        dir.path(),
+        "ca.pem",
+        &format!("{DER_INVALID}\n{}", pki.ca_pem),
+    )?;
+    let env = [("SSL_CERT_FILE", file.as_os_str())];
+    assert_trusted(BAD_CERT_FILE, &pki, &env).await
 }
