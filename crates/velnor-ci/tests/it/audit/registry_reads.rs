@@ -133,7 +133,6 @@ fn a_read_that_only_the_failed_all_features_listing_would_name_is_refused() {
 #[test]
 fn a_stale_locked_all_features_listing_does_not_retry_unlocked() {
     let repo = reading("optional-2.0.0");
-    let base = lists(&[OWN]);
     let all_features = format!(
         "case \" $* \" in
 *\" --all-features \"*)
