@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use velnor_model::{
     AllTrigger, GateNeed, JobId, OptionalSteps, PackageName, PathGlob, RepoPath, RootSlug,
-    RustSelection, StepNeed, Unread, Weakening, WorkspaceGroup, group_output_name,
+    RustSelection, SelectionReason, StepNeed, Unread, Weakening, WorkspaceGroup, group_output_name,
 };
 use velnor_rust::{CONFIG_PATH, GroupPlan, PolicyRuns};
 
@@ -250,6 +250,25 @@ pub fn explain(
     unknown: &BTreeSet<RepoPath>,
     unread: &BTreeMap<RepoPath, Unread>,
 ) -> String {
+    explain_with_configured(
+        selections,
+        steps,
+        unknown,
+        unread,
+        &BTreeSet::new(),
+        &BTreeMap::new(),
+    )
+}
+
+#[must_use]
+pub fn explain_with_configured(
+    selections: &BTreeMap<RepoPath, RustSelection>,
+    steps: &Steps,
+    unknown: &BTreeSet<RepoPath>,
+    unread: &BTreeMap<RepoPath, Unread>,
+    configured_checks: &BTreeSet<RepoPath>,
+    configured_reasons: &BTreeMap<RepoPath, BTreeMap<PackageName, SelectionReason>>,
+) -> String {
     let mut lines = Vec::new();
     for (root, selection) in selections {
         let (header, packages) = match selection {
@@ -271,6 +290,15 @@ pub fn explain(
                 inert(&package.to_string()),
                 inert_reason(&reason.to_string())
             ));
+        }
+        if matches!(selection, RustSelection::All(AllTrigger::UnknownPath(_))) {
+            for (package, reason) in configured_reasons.get(root).into_iter().flatten() {
+                lines.push(format!(
+                    "  {} {}\n",
+                    inert(&package.to_string()),
+                    inert_reason(&reason.to_string())
+                ));
+            }
         }
         let selected = !matches!(selection, RustSelection::None);
         for (step, need) in steps
@@ -295,6 +323,10 @@ pub fn explain(
     }
     for path in unknown {
         let shown = escape(path.as_str(), false);
+        if configured_checks.contains(path) {
+            lines.push(format!("unknown path: {shown}\n"));
+            continue;
+        }
         if path.as_str().contains(['*', '?', '[', ']']) {
             let advice = if path.as_str().contains('/') {
                 format!(
