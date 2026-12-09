@@ -716,7 +716,7 @@ uses = "checkout"
 [[workflow.job.step]]
 name = "Set up Mise"
 uses = "mise"
-with = { version = "2026.11.10", sha256 = "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9", install = "false", env = "false" }
+with = { version = "2026.12.5", sha256 = "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624", install = "false", env = "false" }
 
 [[workflow.job.step]]
 name = "Resolve project tool versions"
@@ -738,7 +738,7 @@ run = "bash qualification/mbx-cache-roundtrip.sh rust-path"
 id = "mbx_cache"
 name = "Restore MBX objects"
 uses = "mr-boxington"
-with = { github-cache-mode = "objects", version = "1.31.0", toolchain = "1.100.0", isolate-objects-cache = "true", cache-generation = "velnor-mbx-1.31.0-share-out-dir-disabled-v1", save-on-workflow-dispatch = "true" }
+with = { github-cache-mode = "objects", version = "2.0.1", toolchain = "1.100.1", isolate-objects-cache = "true", cache-generation = "velnor-mbx-2.0.1-share-out-dir-disabled-v2", save-on-workflow-dispatch = "true" }
 
 [[workflow.job.step]]
 id = "mbx-ready"
@@ -777,7 +777,7 @@ uses = "checkout"
 [[workflow.job.step]]
 name = "Set up Mise"
 uses = "mise"
-with = { version = "2026.11.10", sha256 = "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9", install = "false", env = "false" }
+with = { version = "2026.12.5", sha256 = "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624", install = "false", env = "false" }
 
 [[workflow.job.step]]
 name = "Resolve project tool versions"
@@ -799,7 +799,7 @@ run = "bash qualification/mbx-cache-roundtrip.sh rust-path"
 id = "mbx_cache"
 name = "Restore MBX objects"
 uses = "mr-boxington"
-with = { github-cache-mode = "objects", version = "1.31.0", toolchain = "1.100.0", isolate-objects-cache = "true", cache-generation = "velnor-mbx-1.31.0-share-out-dir-disabled-v1", save-on-workflow-dispatch = "false" }
+with = { github-cache-mode = "objects", version = "2.0.1", toolchain = "1.100.1", isolate-objects-cache = "true", cache-generation = "velnor-mbx-2.0.1-share-out-dir-disabled-v2", save-on-workflow-dispatch = "false" }
 
 [[workflow.job.step]]
 id = "mbx-ready"
@@ -840,12 +840,12 @@ with = { ref = "${{ github.sha }}" }
 [[workflow.job.step]]
 name = "Setup Mise"
 uses = "mise"
-with = { version = "2026.11.10", sha256 = "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9", install = "false", env = "false" }
+with = { version = "2026.12.5", sha256 = "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624", install = "false", env = "false" }
 
 [[workflow.job.step]]
 name = "Verify selected ref, version, and binary digest"
 run = "bash qualification/mise-pin.sh"
-env = { MISE_VERSION = "2026.11.10", MISE_SHA256 = "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9" }
+env = { MISE_VERSION = "2026.12.5", MISE_SHA256 = "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624" }
 
 [[workflow.job]]
 id = "stable-sources-producer-linux"
@@ -867,7 +867,7 @@ run = "bash qualification/stable-sources.sh verify-source"
 [[workflow.job.step]]
 name = "Set up Mise"
 uses = "mise"
-with = { version = "2026.11.10", sha256 = "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9", install = "false", env = "false" }
+with = { version = "2026.12.5", sha256 = "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624", install = "false", env = "false" }
 
 [[workflow.job.step]]
 name = "Resolve project tool versions"
@@ -917,7 +917,7 @@ run = "bash qualification/stable-sources.sh verify-source"
 [[workflow.job.step]]
 name = "Set up Mise"
 uses = "mise"
-with = { version = "2026.11.10", sha256 = "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9", install = "false", env = "false" }
+with = { version = "2026.12.5", sha256 = "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624", install = "false", env = "false" }
 
 [[workflow.job.step]]
 name = "Resolve project tool versions"
@@ -996,7 +996,7 @@ run = "bash qualification/stable-sources.sh verify-source"
 [[workflow.job.step]]
 name = "Set up Mise"
 uses = "mise"
-with = { version = "2026.11.10", sha256 = "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9", install = "false", env = "false" }
+with = { version = "2026.12.5", sha256 = "144e9d71401f86e975375a1b466e8ee419f2e0c3f7a5d5d217e436545e1cc624", install = "false", env = "false" }
 
 [[workflow.job.step]]
 name = "Resolve project tool versions"
@@ -1026,7 +1026,7 @@ run = "bash qualification/stable-sources.sh archive-guard"
 [[workflow]]
 file = "tag-ruleset-drift"
 name = "Tag ruleset drift"
-runner = "ubuntu-24.04"
+runner = "ubuntu-26.04"
 hosted = true
 
 [workflow.on]
