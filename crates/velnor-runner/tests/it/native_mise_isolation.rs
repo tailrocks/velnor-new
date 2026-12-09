@@ -6,12 +6,13 @@ use std::collections::BTreeSet;
 use anyhow::{Context, Result};
 
 use crate::mise_double::{cancel_during_paths, each_row, git_bytes, prepared, private_dirs};
+use crate::mise_job_home::{double_bytes, unfilled};
 use crate::mise_repo::{REPO_MISE_LOCK, repo_config_without_wrappers};
-use crate::mise_world::{CONFIG, World, git, job_fixture};
+use crate::mise_server::{Reply, Server};
+use crate::mise_world::{CONFIG, World, job_fixture};
 
-const CALLS: [&str; 5] = [
+const CALLS: [&str; 4] = [
     "config ls --json",
-    "install --locked",
     "env --redacted --json",
     "env --json",
     "env --paths",
@@ -76,10 +77,7 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
             "MISE_TRUSTED_CONFIG_PATHS",
             format!("{}/config", root.display()),
         ),
-        (
-            "MISE_DATA_DIR",
-            format!("{}/tools/data", world.store.display()),
-        ),
+        ("MISE_DATA_DIR", format!("{}", world.data_dir().display())),
         (
             "MISE_SHIMS_DIR",
             format!("{}/mise-shims", world.temp().display()),
@@ -89,11 +87,11 @@ fn mise_runs_with_exactly_the_velnor_environment() -> Result<()> {
         ("MISE_YES", "1".to_owned()),
         (
             "MISE_CARGO_HOME",
-            format!("{}/tools/cargo", world.store.display()),
+            format!("{}", world.cargo_dir().display()),
         ),
         (
             "MISE_RUSTUP_HOME",
-            format!("{}/tools/rustup", world.store.display()),
+            format!("{}", world.rustup_dir().display()),
         ),
     ];
     for call in &calls {
@@ -125,12 +123,7 @@ fn mise_runs_in_a_private_copy_of_the_accepted_config() -> Result<()> {
         let config = "# Привет, 日本語\n[settings]\nlockfile = true\n\n[tools]\nnode = \"26.13.1\"";
         world.init_workspace_with(config, true)?;
         let workspace = world.workspace();
-        std::fs::write(
-            workspace.join("rust-toolchain.toml"),
-            "[toolchain]\nchannel = \"stable\"\n",
-        )?;
-        git(&workspace, &["add", "rust-toolchain.toml"])?;
-        git(&workspace, &["commit", "--quiet", "--message", "toolchain"])?;
+        world.commit_rust_toolchain(b"[toolchain]\nchannel = \"stable\"\n")?;
         std::fs::write(workspace.join("mise.local.toml"), "[env]\nLOCAL = \"1\"\n")?;
         std::fs::write(workspace.join(".tool-versions"), "node 22.0.0\n")?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
@@ -219,7 +212,13 @@ fn mise_action_rewrites_private_paths_to_the_workspace() -> Result<()> {
 fn run_row(world: &World, row: &str) -> Result<String> {
     match row {
         "cancel" => return cancel_during_paths(world),
-        "install failure" => world.configure_double(&[("INSTALL_EXIT", "1")])?,
+        "install failure" => {
+            world.configure_job_double(&[("INSTALL_EXIT", "1")])?;
+            let server = Server::serve(Reply::Body(double_bytes()?))?;
+            return Ok(world
+                .run_downloading(&job_fixture("mise_action_ok"), &server)?
+                .stdout);
+        }
         "last check failure" => {
             world.configure_double(&[("CONFIG_LS_EXTRA", "/elsewhere/mise.toml")])?;
         }
@@ -233,7 +232,11 @@ fn mise_action_removes_the_private_dir() -> Result<()> {
     each_row(
         &["success", "install failure", "last check failure", "cancel"],
         |row| {
-            let world = prepared()?;
+            let world = if row == "install failure" {
+                unfilled()?
+            } else {
+                prepared()?
+            };
             let stdout = run_row(&world, row)?;
             let calls = world.calls();
             assert!(
@@ -306,13 +309,7 @@ fn mise_action_accepts_the_repository_mise_toml_settings() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace_with_lock(&repo_config_without_wrappers()?, REPO_MISE_LOCK)?;
-    let workspace = world.workspace();
-    std::fs::write(
-        workspace.join("rust-toolchain.toml"),
-        "[toolchain]\nchannel = \"stable\"\n",
-    )?;
-    git(&workspace, &["add", "rust-toolchain.toml"])?;
-    git(&workspace, &["commit", "--quiet", "--message", "toolchain"])?;
+    world.commit_rust_toolchain(b"[toolchain]\nchannel = \"stable\"\n")?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert_eq!(world.calls()[0].ls, ["mise.lock", "mise.toml"]);
