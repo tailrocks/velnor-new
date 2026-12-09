@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::evidence::{dep_info_paths, fingerprint_path};
+use super::evidence::{
+    assert_test_check_fresh, dep_info_paths, fingerprint_path, has_extension, leaf_bin_artifacts,
+    reported_metadata, unit_hashes,
+};
 use super::fixture::{binary_fixture, cargo_command, clippy_command};
 use super::*;
 use std::path::Path;
@@ -92,31 +95,6 @@ fn collect_binary_evidence(repo: &Repo) -> BinaryEvidence {
     }
 }
 
-fn leaf_bin_artifacts(record: &str) -> Vec<Value> {
-    record
-        .lines()
-        .flat_map(|line| {
-            let invocation: Value =
-                serde_json::from_str(line).unwrap_or_else(|error| unreachable!("{error}"));
-            invocation["artifacts"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default()
-        })
-        .filter(|artifact| {
-            artifact["package_id"]
-                .as_str()
-                .is_some_and(|id| id.contains("/bin#"))
-                && artifact["manifest_path"]
-                    .as_str()
-                    .is_some_and(|path| path.ends_with("/bin/Cargo.toml"))
-                && artifact["target"]["kind"]
-                    .as_array()
-                    .is_some_and(|kinds| kinds.iter().any(|kind| kind == "bin"))
-        })
-        .collect()
-}
-
 fn artifact_hashes(artifacts: &[Value]) -> Vec<(String, bool)> {
     artifacts
         .iter()
@@ -135,81 +113,6 @@ fn artifact_hashes(artifacts: &[Value]) -> Vec<(String, bool)> {
                 })
         })
         .collect()
-}
-
-fn has_extension(filename: &str, extension: &str) -> bool {
-    Path::new(filename)
-        .extension()
-        .is_some_and(|actual| actual.eq_ignore_ascii_case(extension))
-}
-
-fn reported_metadata(artifacts: &[Value]) -> Vec<(String, String)> {
-    assert_ne!(artifacts.len(), 0, "Cargo reported no binary artifacts");
-    let mut metadata = Vec::new();
-    for artifact in artifacts {
-        let filenames = artifact["filenames"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect::<Vec<_>>();
-        assert_ne!(filenames.len(), 0, "Cargo artifact has no filenames");
-        assert!(filenames.iter().all(|filename| {
-            Path::new(filename)
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| matches!(extension, "rmeta" | "d"))
-        }));
-        let metadata_names = filenames
-            .iter()
-            .filter(|filename| has_extension(filename, "rmeta"))
-            .collect::<Vec<_>>();
-        assert_ne!(
-            metadata_names.len(),
-            0,
-            "Cargo artifact has no metadata output"
-        );
-        for filename in metadata_names {
-            fs::metadata(filename).unwrap_or_else(|error| unreachable!("{error}"));
-            metadata.push((
-                velnor_ci::cache_prune::artifact_hash(filename)
-                    .unwrap_or_else(|| unreachable!("{filename}"))
-                    .to_owned(),
-                (*filename).to_owned(),
-            ));
-        }
-    }
-    metadata
-}
-
-fn test_check_artifacts(record: &str) -> Vec<Value> {
-    leaf_bin_artifacts(record)
-        .into_iter()
-        .filter(|artifact| artifact["profile"]["test"] == true)
-        .collect()
-}
-
-fn unit_hashes(metadata: &[(String, String)]) -> Vec<String> {
-    let mut hashes: Vec<String> = metadata.iter().map(|(hash, _)| hash.clone()).collect();
-    hashes.sort();
-    hashes.dedup();
-    hashes
-}
-
-fn assert_test_check_fresh(record: &str, expected: &[String]) {
-    let artifacts = test_check_artifacts(record);
-    assert!(
-        !artifacts.is_empty(),
-        "Cargo reported no test-check bin artifact"
-    );
-    for artifact in &artifacts {
-        assert_eq!(
-            artifact["fresh"], true,
-            "test-check bin unit was rebuilt: {}",
-            artifact["filenames"]
-        );
-    }
-    assert_eq!(unit_hashes(&reported_metadata(&artifacts)), expected);
 }
 
 fn excluded_hashes(repo: &Repo, products: &[String], kept: &[(String, String)]) -> Vec<String> {
