@@ -264,6 +264,7 @@ const CASES: readonly Case[] = [
   attributes("P11 an attribute line for every file", ".gitattributes", "* text=auto"),
   attributes("P11 an attribute macro", ".gitattributes", "[attr]evil eol=crlf", ["attribute macro"]),
   attributes("P11 a nested attributes file in velnor-model", "crates/velnor-model/.gitattributes", "* -text"),
+  attributes("P11 a nested attributes file with a pattern anchored in velnor-model", "crates/velnor-model/.gitattributes", "src/lib.rs eol=crlf"),
   attributes("P11 a nested attributes file beside the registry", "crates/velnor-gen/.gitattributes", "helper-gates.tsv -text"),
 ];
 
@@ -292,6 +293,7 @@ describe("wiring: the gate sources reach the binary only through the expected pa
   test("attribute lines and an env file that cannot reach velnor-model or the registry are accepted", () => {
     const tree = realTree();
     edit(tree.repo, ".gitattributes", (text) => `${text.replace(/\n*$/, "\n")}docs/*.md text\n*.png binary\n`);
+    tree.repo.write("crates/velnor-gen/.gitattributes", "src/lib.rs eol=crlf\n");
     tree.repo.write(".env", "RUST_LOG=info\n");
     edit(tree.repo, "mise.toml", (text) => `${text.replace(/\n*$/, "\n")}\n[env._]\nfile = ".env"\n`);
     accepted(launchPr(tree, "harmless attributes and env file"));
