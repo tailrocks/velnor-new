@@ -16,7 +16,7 @@ use self::remove::bounds_on;
 use super::OBSOLETE_DIRECTORIES;
 use super::machine::failure;
 use super::orb;
-use crate::error::{HostError, RustRunnerFailure};
+use crate::error::{ErrorDetail, HostError, RustRunnerFailure};
 
 mod remove;
 
@@ -44,7 +44,8 @@ impl Store {
     pub(super) fn open(path: &Path) -> Result<Self, HostError> {
         let root = rustix::fs::open(path, directory_flags(), Mode::empty())
             .map_err(|_| failure(RustRunnerFailure::HostStore))?;
-        require_directory(&root, others_can_reach(), RustRunnerFailure::StoreUnsafe)?;
+        let refusal = RustRunnerFailure::StoreUnsafe(ErrorDetail::from_path(path));
+        require_directory(&root, others_can_reach(), refusal)?;
         Ok(Self {
             root,
             path: path.to_path_buf(),
@@ -80,7 +81,12 @@ impl Store {
         lister: &Path,
         deadline: Duration,
     ) -> Result<(), HostError> {
-        require_no_acl(lister, &self.path, RustRunnerFailure::StoreUnsafe, deadline)
+        require_no_acl(
+            lister,
+            &self.path,
+            RustRunnerFailure::StoreUnsafe(ErrorDetail::from_path(&self.path)),
+            deadline,
+        )
     }
 
     pub(super) fn remove_obsolete(&self) -> Result<(), HostError> {
