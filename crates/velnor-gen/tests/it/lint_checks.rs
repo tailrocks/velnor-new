@@ -118,6 +118,23 @@ fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResul
 }
 
 #[test]
+fn a_mise_task_named_by_a_tracked_file_path_is_accepted_and_an_untracked_path_is_refused() -> TestResult {
+    let config = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/lint.ts'\n";
+    refused(&with_mise(config, "")?, "./scripts/lint.ts")?;
+    let mut view = with_mise(config, "")?;
+    view.tracked_paths.insert(path("scripts/lint.ts")?);
+    workflow(&view)?;
+    let mut elsewhere = with_mise(config, "")?;
+    elsewhere.tracked_paths.insert(path("scripts/other.ts")?);
+    refused(&elsewhere, "./scripts/lint.ts")?;
+    let escaping = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/../scripts/lint.ts'\n";
+    let mut view = with_mise(escaping, "")?;
+    view.tracked_paths.insert(path("scripts/lint.ts")?);
+    refused(&view, "./scripts/../scripts/lint.ts")?;
+    Ok(())
+}
+
+#[test]
 fn a_task_that_uses_a_tool_lint_tools_omits_is_refused_even_through_depends() -> TestResult {
     let pins = "jq = \"1.8.1\"\njactionlint = \"2.4.0\"\n";
     let tasks = "\n[tasks.base]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n\n[tasks.check]\nrun = \"true\"\ndepends = [\"base\"]\n";
