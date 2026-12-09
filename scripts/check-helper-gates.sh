@@ -168,6 +168,7 @@ scan() {
   }
   function strip(line,    s) {
     s = line
+    sub(/[ \t]*(\/\/|\/\*)[ \t]*helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+([ \t]*\*\/)?/, "", s)
     sub(/helper-gate: first in (tools|rust-ci)-v0\.1\.[0-9]+ via [^ ]+/, "", s)
     return s
   }
