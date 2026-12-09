@@ -161,7 +161,7 @@ pub(crate) fn load(sample: &Path) -> Result<RepoView, Box<dyn Error>> {
     Ok(view)
 }
 
-fn rewrite(expected_dir: &Path, generated: &BTreeMap<RepoPath, String>) -> TestResult {
+pub(crate) fn rewrite(expected_dir: &Path, generated: &BTreeMap<RepoPath, String>) -> TestResult {
     if expected_dir.exists() {
         fs::remove_dir_all(expected_dir)?;
     }
@@ -173,7 +173,7 @@ fn rewrite(expected_dir: &Path, generated: &BTreeMap<RepoPath, String>) -> TestR
     Ok(())
 }
 
-fn mismatches(
+pub(crate) fn mismatches(
     name: &str,
     generated: &BTreeMap<RepoPath, String>,
     on_disk: &BTreeMap<RepoPath, Vec<u8>>,

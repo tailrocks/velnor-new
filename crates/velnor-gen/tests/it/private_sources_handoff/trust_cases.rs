@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeMap;
 use std::error::Error;
 
 use serde_json::{Value, json};
 
 use super::{ASSET, HANDOFF_SECTION, PRODUCER, ci, image_with_assets, position, steps};
 use crate::facts::TestResult;
+use crate::io::Scratch;
 use crate::trust_mutants::accepted_report;
-use crate::trust_window::verdict;
+use crate::trust_snapshot::{file, sync};
+use crate::trust_window::{snapshot_of, verdict, verdict_in};
 
 const KEY: &str = "DEPS_APP_PRIVATE_KEY";
 const ONE_ROOT: &str = "handoff-1-root";
@@ -90,10 +93,10 @@ fn swap_uses(action: &'static str, from: &'static str, to: &'static str) -> Edit
     })
 }
 
-fn refused_all(config: &str, rows: Vec<(&'static str, Edit)>, base: &Value) -> TestResult {
+fn refused_all(config: &str, rows: &[(&'static str, Edit)], base: &Value) -> TestResult {
     verdict(config, base)?;
     let mut accepted = Vec::new();
-    for (name, edit) in &rows {
+    for (name, edit) in rows {
         let mut tree = base.clone();
         edit(&mut tree)?;
         assert_ne!(&tree, base, "{name}: the edit changed nothing");
@@ -131,27 +134,85 @@ fn nothing_that_runs_pr_code_or_changes_a_step_while_a_token_is_alive_is_accepte
         ("workflow shell default", workflow_key("defaults", json!({"run": {"shell": "./pr-script {0}"}}))),
         ("workflow permissions", workflow_key("permissions", json!("write-all"))),
     ];
-    refused_all(ONE_ROOT, rows, &one_root()?)
+    refused_all(ONE_ROOT, &rows, &one_root()?)
 }
 
-#[test]
-fn the_app_key_and_the_token_reach_no_step_or_job_key_outside_the_mints_in_any_spelling() -> TestResult {
+fn structural_rows() -> Vec<(&'static str, Edit)> {
     let leaked = json!({"leak": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"});
-    let rows: Vec<(&'static str, Edit)> = vec![
+    let credentials = json!({"image": "x", "credentials": {"username": "u", "password": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"}});
+    vec![
         ("single-quoted index", spell("${{ secrets['DEPS_APP_PRIVATE_KEY'] }}")),
         ("double-quoted index", spell("${{ secrets[\"DEPS_APP_PRIVATE_KEY\"] }}")),
         ("toJSON of the context", spell("${{ toJSON(secrets) }}")),
         ("the bare context", spell("${{ secrets }}")),
         ("format with the context", spell("${{ format('{0}', secrets) }}")),
         ("upper case context", spell("${{ Secrets.DEPS_APP_PRIVATE_KEY }}")),
-        ("another secret", spell("${{ secrets.OTHER }}")),
-        ("the token by index", spell("${{ steps['private-token-rust'].outputs['token'] }}")),
         ("toJSON of the steps", spell("${{ toJSON(steps) }}")),
         ("job env", job_key("env", json!({"K": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"}))),
         ("job outputs", job_key("outputs", leaked)),
-        ("job container credentials", job_key("container", json!({"image": "x", "credentials": {"username": "u", "password": "${{ secrets.DEPS_APP_PRIVATE_KEY }}"}}))),
-    ];
-    refused_all(ONE_ROOT, rows, &one_root()?)
+        ("job container credentials", job_key("container", credentials)),
+    ]
+}
+
+fn gated_rows() -> Vec<(&'static str, Edit)> {
+    vec![
+        ("another secret", spell("${{ secrets.OTHER }}")),
+        ("the token by index", spell("${{ steps['private-token-rust'].outputs['token'] }}")),
+    ]
+}
+
+fn refused_after_update(config: &str, tree: &Value) -> Result<bool, Box<dyn Error>> {
+    let scratch = Scratch::new("trust-after-update")?;
+    let dir = scratch.repo().join("snapshots");
+    let generated = BTreeMap::from([file(config, &snapshot_of(tree))?]);
+    sync(&dir, &generated, true)?;
+    Ok(verdict_in(&dir, config, tree).is_err())
+}
+
+#[test]
+fn the_app_key_and_the_token_reach_no_step_or_job_key_outside_the_mints_in_any_spelling() -> TestResult {
+    let mut rows = structural_rows();
+    rows.extend(gated_rows());
+    refused_all(ONE_ROOT, &rows, &one_root()?)
+}
+
+#[test]
+fn a_structural_refusal_survives_regenerating_the_snapshot() -> TestResult {
+    let base = one_root()?;
+    assert!(!refused_after_update(ONE_ROOT, &base)?);
+    let mut survived = Vec::new();
+    for (name, edit) in structural_rows() {
+        let mut tree = base.clone();
+        edit(&mut tree)?;
+        if !refused_after_update(ONE_ROOT, &tree)? {
+            survived.push(name);
+        }
+    }
+    assert!(survived.is_empty(), "accepted after an update: {survived:?}");
+    Ok(())
+}
+
+#[test]
+fn another_secret_and_a_token_read_are_snapshot_diffs_that_an_update_accepts() -> TestResult {
+    let base = one_root()?;
+    for (name, edit) in gated_rows() {
+        let mut tree = base.clone();
+        edit(&mut tree)?;
+        assert!(verdict(ONE_ROOT, &tree).is_err(), "{name}: accepted without an update");
+        assert!(!refused_after_update(ONE_ROOT, &tree)?, "{name}: refused after an update");
+    }
+    Ok(())
+}
+
+#[test]
+fn the_mint_key_of_a_custom_name_is_refused_in_a_consumer_job_even_after_an_update() -> TestResult {
+    let custom = ci(&["Cargo.toml"], &HANDOFF_SECTION.replace(KEY, "CUSTOM_APP_KEY"))?;
+    assert!(!refused_after_update("handoff-custom-key", &custom)?);
+    let mut tree = custom.clone();
+    tree["jobs"]["consumer"] = json!({"runs-on": "ubuntu-26.04", "steps": [{"run": "make", "env": {"K": "${{ secrets.CUSTOM_APP_KEY }}"}}]});
+    assert!(verdict("handoff-custom-key", &tree).is_err());
+    assert!(refused_after_update("handoff-custom-key", &tree)?);
+    Ok(())
 }
 
 #[test]
@@ -163,6 +224,19 @@ fn a_job_that_mints_with_the_app_action_needs_its_own_snapshot() -> TestResult {
         {"name": "Untrusted", "run": "make"}
     ]});
     assert!(verdict(ONE_ROOT, &tree).is_err(), "a minting job without a snapshot was accepted");
+    Ok(())
+}
+
+#[test]
+fn a_job_that_mints_only_with_the_app_action_is_recognised_as_minting() -> TestResult {
+    let mut tree = one_root()?;
+    tree["jobs"]["other"] = json!({"runs-on": "ubuntu-26.04", "steps": [
+        {"uses": "actions/checkout@v6"},
+        {"id": "t", "uses": "actions/create-github-app-token@v2", "with": {"private-key": "${{ secrets.ACTION_ONLY_KEY }}"}},
+        {"name": "Untrusted", "run": "make"}
+    ]});
+    let error = verdict(ONE_ROOT, &tree).err().ok_or("accepted")?;
+    assert!(error.contains("job other mints and has no committed snapshot"), "{error}");
     Ok(())
 }
 
@@ -209,8 +283,9 @@ fn what_the_old_checks_already_refused_and_what_may_change_after_the_token_stay_
     rows.push(("the key in a step if", Box::new(move |tree| push(tree, if_key.clone()))));
     let reads = json!({"name": "Untrusted", "run": "make", "env": {"T": token}});
     rows.push(("the token read after the fetch", Box::new(move |tree| push(tree, reads.clone()))));
-    refused_all(ONE_ROOT, rows, &one_root()?)?;
+    refused_all(ONE_ROOT, &rows, &one_root()?)?;
     let mut tree = one_root()?;
+    push(&mut tree, json!({"name": "Rotate secrets", "run": "make", "env": {"T": "${{ steps.secrets.outputs.x == 'secrets' }}"}}))?;
     push(&mut tree, json!({"name": "Build", "run": "make"}))?;
     verdict(ONE_ROOT, &tree)?;
     Ok(())

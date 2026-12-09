@@ -7,10 +7,7 @@ use serde_json::Value;
 use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH};
 
 use super::tag_push_with_private_sources;
-use crate::release_token_order::{
-    CHECKOUT, builds_take_the_token_before_untrusted_steps, holds_secret, jobs,
-    minters_take_the_token_before_untrusted_steps, private_mint, steps, uses,
-};
+use crate::trust_window::{CHECKOUT, jobs, mints, reads_secret, steps, uses, verdict};
 use crate::yaml_tree::document;
 
 const MISE_ACTION: &str = "jdx/mise-action";
@@ -31,7 +28,7 @@ fn can_write(workflow: &Value, job: &Value) -> bool {
 }
 
 fn holds_authority(workflow: &Value, job: &Value) -> bool {
-    can_write(workflow, job) || steps(job).iter().any(holds_secret)
+    can_write(workflow, job) || steps(job).iter().any(reads_secret)
 }
 
 fn runs_release_plz(workflow: &Value) -> bool {
@@ -74,22 +71,14 @@ pub(super) fn holders_without_release_plz(
     ))
 }
 
-pub(super) fn token_comes_before_untrusted_steps(helper: &str) -> Result<(), Box<dyn Error>> {
+pub(super) fn token_comes_before_untrusted_steps(config: &str, helper: &str) -> Result<(), Box<dyn Error>> {
     let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     let workflow = document(text)?;
-    // Below the hand-off helper the build jobs take the token themselves. From it on they hold no
-    // token and the hand-off producer takes it instead, and that producer checks out before it
-    // mints, which the minter ordering check covers.
     let handoff = HelperVersion::new(helper)?.at_least(PRIVATE_HANDOFF_HELPER);
     let exempt = |id: &str, job: &Value| {
-        id.starts_with("build-") || (handoff && steps(job).iter().any(private_mint))
+        id.starts_with("build-") || (handoff && steps(job).iter().any(mints))
     };
     assert_eq!(violations(&workflow, exempt)?, Vec::<String>::new());
-    let checked = if handoff {
-        minters_take_the_token_before_untrusted_steps(&workflow)
-    } else {
-        builds_take_the_token_before_untrusted_steps(&workflow)
-    };
-    checked.map_err(|e| format!("{helper}: {e}").into())
+    verdict(config, &workflow).map_err(|e| format!("{helper}: {e}").into())
 }

@@ -1,0 +1,49 @@
+{
+  "jobs": {
+    "pinned-generator": {
+      "job": {"defaults":{"run":{"shell":"bash -e {0}"}},"name":"Pinned generator","permissions":{"contents":"read"},"runs-on":"ubuntu-26.04","timeout-minutes":10},
+      "window": [
+        {"name":"Checkout","uses":"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1","with":{"persist-credentials":false}},
+        {"name":"Check repository configuration with the pinned generator","run":"readarray -t lock_values < <(awk '\n  BEGIN { section = \"\"; version_count = 0; digest_count = 0 }\n  /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }\n  /^\\[[^]]+\\]$/ { section = substr($0, 2, length($0) - 2); next }\n  section == \"\" && /^version = \"[0-9]+\\.[0-9]+\\.[0-9]+\"$/ {\n    value = $3\n    gsub(/\"/, \"\", value)\n    version = value\n    version_count++\n    next\n  }\n  section == \"velnor-gen\" && /^linux-x64 = \"[0-9a-f]{64}\"$/ {\n    value = $3\n    gsub(/\"/, \"\", value)\n    digest = value\n    digest_count++\n    next\n  }\n  END {\n    if (version_count != 1 || digest_count != 1) exit 1\n    print version\n    print digest\n  }\n' .velnor/rust-ci.lock)\n[[ ${#lock_values[@]} -eq 2 ]]\nversion=${lock_values[0]}\ndigest=${lock_values[1]}\narchive=\"$RUNNER_TEMP/velnor-gen-x86_64-unknown-linux-musl.tar.gz\"\ncurl --fail --location --silent --show-error \\\n  \"https://github.com/tailrocks/velnor-new/releases/download/tools-v${version}/velnor-gen-x86_64-unknown-linux-musl.tar.gz\" \\\n  --output \"$archive\"\nprintf '%s  %s\\n' \"$digest\" \"$archive\" | sha256sum --check --status\ntar -xzf \"$archive\" -C \"$RUNNER_TEMP\"\n\"$RUNNER_TEMP/velnor-gen\" --root . check --verify-release\n"}
+      ]
+    }
+  },
+  "workflow": {
+    "concurrency": {
+      "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+      "group": "velnor-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}"
+    },
+    "env": {
+      "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "",
+      "ACTIONS_ID_TOKEN_REQUEST_URL": "",
+      "ACTIONS_RUNTIME_TOKEN": "",
+      "CARGO_REGISTRY_TOKEN": "",
+      "GH_CONFIG_DIR": "",
+      "GH_HOST": "",
+      "GH_TOKEN": "",
+      "GITHUB_TOKEN": "",
+      "MISE_AUTO_INSTALL": "false",
+      "MISE_EXEC_AUTO_INSTALL": "false",
+      "MISE_GITHUB_TOKEN": "",
+      "MISE_LOCKFILE": "0",
+      "MISE_NO_CONFIG": "1",
+      "MISE_NO_ENV": "1",
+      "MISE_NO_HOOKS": "1",
+      "MISE_QUIET": "1",
+      "NODE_AUTH_TOKEN": "",
+      "NPM_TOKEN": ""
+    },
+    "on": {
+      "merge_group": null,
+      "pull_request": {"types":["opened","edited","synchronize","reopened","ready_for_review"]},
+      "push": {"branches":["main"]},
+      "schedule": [
+        {"cron":"48 19 * * *"}
+      ],
+      "workflow_dispatch": {"inputs":{"campaign":{"required":true,"type":"string"},"phase":{"options":["cold","control","third","useful_delta","warm"],"required":true,"type":"choice"},"predecessor_run_attempt":{"required":false,"type":"string"},"predecessor_run_id":{"required":false,"type":"string"}}}
+    },
+    "permissions": {
+      "contents": "read"
+    }
+  }
+}

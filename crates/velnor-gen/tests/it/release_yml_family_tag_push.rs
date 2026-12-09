@@ -150,7 +150,7 @@ fn tag_push_is_refused_when_release_plz_still_releases_a_package() -> TestResult
     Ok(())
 }
 
-fn tag_push_with_private_sources(
+pub(crate) fn tag_push_with_private_sources(
     helper: &str,
     private: bool,
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {

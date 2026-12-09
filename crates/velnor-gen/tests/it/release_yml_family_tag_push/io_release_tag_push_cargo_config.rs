@@ -3,7 +3,6 @@
 
 use std::error::Error;
 use std::fs;
-use std::path::Path;
 
 use velnor_model::RELEASE_WORKFLOW_PATH;
 use crate::release_fixture::APP_MINT_FLOOR;
@@ -12,20 +11,11 @@ use super::release_tag_push_cargo_config::{
     holders_without_release_plz, token_comes_before_untrusted_steps,
 };
 use crate::golden::{sample_dirs, samples};
-use crate::release_token_order::minters_take_the_token_before_untrusted_steps;
+use crate::trust_configs::pin;
+use crate::trust_window::verdict;
 use crate::release_yml_private::release_at;
 
 type TestResult = Result<(), Box<dyn Error>>;
-
-fn pin() -> Result<String, Box<dyn Error>> {
-    let lock = fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/rust-ci.lock"),
-    )?;
-    lock.lines()
-        .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
-        .map(str::to_owned)
-        .ok_or_else(|| "no version in the helper lock".into())
-}
 
 #[test]
 fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools() -> TestResult {
@@ -50,12 +40,13 @@ fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools()
 #[test]
 fn a_private_sources_token_holder_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
 -> TestResult {
-    token_comes_before_untrusted_steps(APP_MINT_FLOOR)?;
-    token_comes_before_untrusted_steps(&pin()?)
+    token_comes_before_untrusted_steps("tag-push-floor", APP_MINT_FLOOR)?;
+    token_comes_before_untrusted_steps("tag-push-pin", &pin()?)
 }
 
 #[test]
 fn a_release_plz_private_sources_token_holder_takes_its_token_before_any_untrusted_step_at_the_pin()
 -> TestResult {
-    minters_take_the_token_before_untrusted_steps(&release_at(&pin()?, true)?)
+    verdict("release-plz-pin", &release_at(&pin()?, true)?)?;
+    Ok(())
 }
