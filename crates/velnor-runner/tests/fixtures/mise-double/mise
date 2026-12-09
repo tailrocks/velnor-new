@@ -33,6 +33,10 @@ case "$1" in
       exit "$exit_code"
     fi
     ;;
+  which)
+    resolved=$(conf WHICH)
+    printf '%s\n' "${resolved:-$MISE_DATA_DIR/installs/mr-boxington/1.31.0/bin/$2}"
+    ;;
   config)
     only=$(conf CONFIG_LS_ONLY)
     extra=$(conf CONFIG_LS_EXTRA)

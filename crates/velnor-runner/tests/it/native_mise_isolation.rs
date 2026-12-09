@@ -11,7 +11,7 @@ use crate::mise_world::{CONFIG, World, git, job_fixture};
 
 const CALLS: [&str; 5] = [
     "config ls --json",
-    "install --locked",
+    "install --locked --dry-run-code",
     "env --redacted --json",
     "env --json",
     "env --paths",
@@ -305,6 +305,7 @@ fn mise_action_rejects_unsupported_env_directives() -> Result<()> {
 fn mise_action_accepts_the_repository_mise_toml_settings() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
+    world.plant_pinned_mbx()?;
     world.init_workspace_with_lock(REPO_MISE_CONFIG, REPO_MISE_LOCK)?;
     let workspace = world.workspace();
     std::fs::write(

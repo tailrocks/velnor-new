@@ -26,7 +26,10 @@ fn mise_action_runs_locked_install_with_store_data_dir() -> Result<()> {
         calls.first().map(|call| call.argv.as_str()),
         Some("config ls --json")
     );
-    assert_eq!(world.mise_installs(), vec!["argv=install --locked"]);
+    assert_eq!(
+        world.mise_installs(),
+        vec!["argv=install --locked --dry-run-code"]
+    );
     for call in &calls {
         let root = call.root();
         assert_eq!(
@@ -352,7 +355,7 @@ fn mise_action_honours_install_args() -> Result<()> {
     let installs = world.mise_installs();
     assert_eq!(
         installs,
-        vec!["argv=install --locked jactionlint shellcheck node"]
+        vec!["argv=install --locked --dry-run-code jactionlint shellcheck node"]
     );
     Ok(())
 }

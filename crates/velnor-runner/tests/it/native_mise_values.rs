@@ -4,6 +4,7 @@
 use anyhow::Result;
 
 use crate::mise_double::each_row;
+use crate::mise_mbx::{MBX_LOCK, MBX_TOOL, MBX_WRAPPER, key_order, without_routing};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
 const HEAD: &str = "[settings]\nlockfile = true\n\n";
@@ -11,6 +12,11 @@ const GO_LOCK: &str = "[[tools.go]]\nversion = \"1.22.0\"\nbackend = \"core:go\"
 const NODE_LOCK: &str = "[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
 const RUST_LOCK: &str = "[[tools.rust]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\n";
 const NODE: &str = "[tools]\nnode = { version = \"26.13.1\", ";
+
+const NATIVE_RUST: &str = "rust = { version = \"1.90.0\", mr_boxington = true }\n";
+const CORE_RUST: &str = "\"core:rust\" = { version = \"1.90.0\", mr_boxington = true }\n";
+const PLAIN_RUST: &str = "rust = \"1.90.0\"\n";
+const ARRAY_RUST: &str = "rust = [{ version = \"1.90.0\", mr_boxington = true }]\n";
 
 type Row = (&'static str, &'static str, &'static str, &'static str);
 
@@ -231,16 +237,38 @@ fn mise_action_accepts_table_options_inside_the_safe_set() -> Result<()> {
 
 #[test]
 fn mise_action_accepts_mr_boxington_true_on_the_rust_tools() -> Result<()> {
-    for (key, lock) in [("rust", RUST_LOCK), ("core:rust", RUST_LOCK)] {
+    let rows: [(&str, &str, bool); 5] = [
+        ("rust", NATIVE_RUST, false),
+        ("core:rust", CORE_RUST, false),
+        ("wrapper only", PLAIN_RUST, true),
+        ("both", NATIVE_RUST, true),
+        ("array form", ARRAY_RUST, false),
+    ];
+    each_row(&rows, |(label, rust, wrapper)| {
         let world = World::new()?;
         world.install_mise()?;
-        let config =
-            format!("{HEAD}[tools]\n\"{key}\" = {{ version = \"1.90.0\", mr_boxington = true }}\n");
-        world.init_workspace_with_lock(&config, lock)?;
+        world.plant_pinned_mbx()?;
+        let wrappers = if wrapper { MBX_WRAPPER } else { "" };
+        let input = format!("{HEAD}[tools]\n{rust}{MBX_TOOL}node = \"26.13.1\"\n{wrappers}");
+        let lock = format!("{RUST_LOCK}\n{MBX_LOCK}\n{NODE_LOCK}");
+        world.init_workspace_with_lock(&input, &lock)?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
-        assert!(ran.has_line("job succeeded"), "{key}: {}", ran.stdout);
-    }
-    Ok(())
+        assert!(ran.has_line("job succeeded"), "{label}: {}", ran.stdout);
+        let calls = world.calls();
+        let received = String::from_utf8(calls[0].files["mise.toml"].clone())?;
+        assert_eq!(
+            received.parse::<toml::Table>()?,
+            without_routing(&input)?,
+            "{label}"
+        );
+        assert_eq!(
+            key_order(&received, "tools")?,
+            key_order(&input, "tools")?,
+            "{label}"
+        );
+        assert_eq!(calls[0].files["mise.lock"], lock.as_bytes(), "{label}");
+        Ok(())
+    })
 }
 
 #[test]
