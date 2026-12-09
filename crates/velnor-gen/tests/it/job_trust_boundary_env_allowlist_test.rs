@@ -176,3 +176,20 @@ fn the_env_allowlist_equals_the_pairs_the_generator_emits() -> TestResult {
     assert_eq!(allowed_pairs(), &emitted, "run `UPDATE_TRUST_SNAPSHOTS=1 cargo nextest run` and review {ENV_PAIRS_PATH}");
     Ok(())
 }
+
+#[test]
+fn an_env_that_is_not_a_map_makes_a_step_repository_code() {
+    for env in [json!("${{ fromJSON(inputs.env) }}"), json!([{"A": "1"}]), json!(1)] {
+        for level in LEVELS {
+            let mut workflow = workflow_with(level, "UNUSED", "1");
+            match level {
+                "workflow" => workflow["env"] = env.clone(),
+                "job" => workflow["jobs"]["j"]["env"] = env.clone(),
+                _ => workflow["jobs"]["j"]["steps"][0]["env"] = env.clone(),
+            }
+            let step = &workflow["jobs"]["j"]["steps"][0];
+            let job = &workflow["jobs"]["j"];
+            assert!(unsafe_execution_context(step, job, &workflow), "{env} at the {level} level");
+        }
+    }
+}
