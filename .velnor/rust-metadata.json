@@ -456,6 +456,26 @@
               ]
             },
             {
+              "name": "rcgen",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "crypto",
+                "aws_lc_rs",
+                "pem"
+              ]
+            },
+            {
+              "name": "rustls",
+              "kind": "dev",
+              "manifest": null,
+              "features": [
+                "aws-lc-rs",
+                "std",
+                "tls12"
+              ]
+            },
+            {
               "name": "velnor-render",
               "kind": "dev",
               "manifest": "crates/velnor-render/Cargo.toml"
@@ -2675,7 +2695,7 @@
     "Cargo.toml": "ffb6adc52a356976c5813719f943a77dfebd727b5408951f609bb35453335c81",
     "crates/velnor-archive-guard/Cargo.toml": "d2b908ecde6678ad8d49c6c59aef788bc2f0f735e9c9e7a6e1a996104ca9b9f9",
     "crates/velnor-cache-rules/Cargo.toml": "c49e4864fd3126e8ab1e3df4ea44436cf09252c9f871a3ebe87bc13e5986a79d",
-    "crates/velnor-ci/Cargo.toml": "ed1da1764a33b78caafc16694b7c5d1c47ed08e757bcd5c326754ca06c490914",
+    "crates/velnor-ci/Cargo.toml": "3c333ba37e6ec6841f98d711521209f241bd7ad67b61b20890521b049b9bd99a",
     "crates/velnor-gen/Cargo.toml": "83bc90613e29db2cc8414972e0c78c0fc70a1258e84b1dafb588e498e3c2269e",
     "crates/velnor-local/Cargo.toml": "f4f381eb2ab2deab5358e1c50e04721ecbe26d568681c7ac84130a2f82e5768f",
     "crates/velnor-model/Cargo.toml": "8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8",

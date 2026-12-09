@@ -248,6 +248,7 @@ mod runner_drift;
 mod runner_drift_binary;
 mod runner_drift_file_bug;
 mod scope_identity;
+mod secret_scan_allowlists;
 mod setup_mise_identity;
 mod setup_pure;
 mod sources_fetch;
