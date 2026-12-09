@@ -212,3 +212,35 @@ fn the_committed_views_equal_the_head_render() -> TestResult {
     assert_eq!(on_disk, names, "orphan or missing view file");
     Ok(())
 }
+
+fn leaf_pointers(value: &Value, at: &str, into: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => map.iter().for_each(|(key, child)| leaf_pointers(child, &format!("{at}/{key}"), into)),
+        Value::Array(items) => items.iter().enumerate().for_each(|(index, child)| leaf_pointers(child, &format!("{at}/{index}"), into)),
+        _ => into.push(at.to_owned()),
+    }
+}
+
+#[test]
+fn every_field_of_the_view_changes_the_view() {
+    let workflow = json!({"permissions": {"contents": "read"}, "env": {"A": "1"}, "defaults": {"run": {"shell": "bash"}}, "jobs": {"j": {
+        "name": "n", "permissions": {"contents": "read"}, "env": {"B": "2"}, "secrets": {"S": "${{ secrets.S }}"},
+        "uses": "./.github/workflows/x.yml", "with": {"w": "1"}, "needs": ["k"], "if": "true", "container": "alpine",
+        "defaults": {"run": {"working-directory": "d"}}, "environment": "release", "strategy": {"matrix": {"a": ["1"]}},
+        "outputs": {"o": "${{ steps.s.outputs.x }}"},
+        "steps": [{"name": "s", "id": "s", "if": "true", "uses": "actions/checkout@abc", "with": {"persist-credentials": false},
+            "run": "true", "env": {"C": "3"}, "working-directory": "d", "shell": "bash", "continue-on-error": false, "timeout-minutes": 5}]}}});
+    let view = trust_view(&workflow);
+    let mut pointers = Vec::new();
+    leaf_pointers(&view, "", &mut pointers);
+    assert_eq!(pointers.len(), 27);
+    for pointer in pointers {
+        let mut changed = workflow.clone();
+        let slot = changed.pointer_mut(&pointer);
+        assert!(slot.is_some(), "{pointer}");
+        if let Some(slot) = slot {
+            *slot = json!("mutated");
+        }
+        assert_ne!(trust_view(&changed), view, "{pointer}");
+    }
+}
