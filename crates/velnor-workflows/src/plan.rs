@@ -321,6 +321,9 @@ impl WorkflowsPlan {
         let mut workflows: Vec<Workflow> = Vec::new();
         for flow in raw.workflow {
             let checked = workflow(flow, &workflows, (runners, fallback))?;
+            if fallback == velnor_model::ForkFallback::Refused {
+                crate::hosting::require_self_hosted(&checked)?;
+            }
             if workflows.iter().any(|other| other.file == checked.file) {
                 return refuse(format!(
                     "the workflow file {} is declared twice",

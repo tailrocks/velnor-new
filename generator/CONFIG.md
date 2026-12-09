@@ -57,11 +57,27 @@ self_hosted_only = true
 With the key:
 
 - In `ci.yml` and the workflows of `.velnor/workflows.toml`, a fenced job gets `runs-on: ${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository || github.event.repository.visibility == 'private') && 'ubuntu-26.04-scale-set' || 'velnor-refused-public-fork' }}`, and a job that calls a reusable workflow gets the same test in its `if:`.
-- In `release.yml` and `image.yml`, every job that runs on the built-in `ubuntu-26.04` default runs on `runner`. That includes `image-gate`, `image-changes`, and `image-exemptions` and the authority jobs of `pr_only_checks`, which hold the release App key.
+- In `release.yml` and `image.yml`, every job that runs on the built-in `ubuntu-26.04` default runs on `runner`, or on [`credential_runner`](#credential-runner) when it holds a credential. That includes `image-gate`, `image-changes`, `image-exemptions` and the authority jobs.
 - No job gains a condition that skips it.
 - Generation fails when any job of a generated workflow still names a GitHub-hosted label, and names the job and the label.
 
 Generation refuses the key unless `runner` is a self-hosted label that is not spelled like a GitHub-hosted one, with `fork_runner` (in either file), and with `[ci] route_by_job_authority`. `[private_sources]` needs its own `runner`.
+
+It also refuses every `hosted = true`, however the label is spelled: on `runner`, a test group or lane, a declared workflow, job or matrix leg. A job on a label declared hosted renders without the fork test, so one custom label would open the pool of that label to fork pull requests. A declared workflow therefore names its `runner`, and `[[workflow.case]]`, which always has a hosted leg, is refused.
+
+### Credential runner
+
+A job that holds a credential and a job that runs pull request builds share `runner` unless `credential_runner` says otherwise.
+
+```toml
+runner = "ubuntu-26.04-scale-set"
+self_hosted_only = true
+credential_runner = "ubuntu-26.04-scale-set-release"   # optional
+```
+
+The key moves the jobs of `release.yml` and `image.yml` that would run on the built-in default and either run in a GitHub environment or hold `contents: write`: `release-pr`, `tag`, the family tag job, `finalize`, the publish jobs of a release, `image-exemptions`, and, with `pr_only_checks`, the release gate and the image authority jobs. It does not move `image-<name>-publish`, `-advance` or `-promote` (`publish_runner` names their runner), `private-sources` (`[private_sources] runner`), or the declared workflows (each job names its own `runner`). It needs `self_hosted_only = true` and helper `0.1.128` or later, and follows the label rules of `runner`; a job that creates the App token also needs a label that starts with `ubuntu-` and does not contain `arm`. Name a pool that no pull request build reaches.
+
+The existing keys do not mean this. `control_runner` places the polling jobs and is ignored by the jobs that create the release App token, `publish_runner` is per image and covers registry credentials only, and `trusted_runner` is not supported for use yet.
 
 **Why the run still tests the repository.** The generator cannot see whether a repository is private, and a repository can be made public, or its configuration copied, after generation. So each fenced job asks GitHub at run time. In a public or internal repository, a pull request from a fork asks for the label `velnor-refused-public-fork`, which no runner may hold: its jobs stay queued until GitHub cancels them, `Required` never passes, and nothing runs on the pool. Skipping the jobs instead would let an untested pull request merge, because GitHub counts a skipped required job as passed. `internal` counts as not private, because anyone in the enterprise can fork such a repository. The release and image jobs need no such test: their conditions already exclude a pull request from a fork.
 
@@ -71,7 +87,7 @@ Generation refuses the key unless `runner` is a self-hosted label that is not sp
 - In a private repository, leave "Run workflows from fork pull requests" off (organisation and repository Settings > Actions > General), or require approval. With it on, whoever can fork the repository runs code on the pool, and can write to anything its runners share.
 - Do not register a runner with the label `velnor-refused-public-fork`.
 
-The pool must meet the preconditions of [the runner of `private-sources`](#optional-private-dependencies): the jobs that hold App keys and registry credentials now run on it, so each runner takes one job and is destroyed. `image-gate` holds a runner for up to 40 minutes while it waits for the checks of the commit, so give it a `control_runner` of its own or size the pool so that it cannot block those checks.
+Each pool must meet the preconditions of [the runner of `private-sources`](#optional-private-dependencies): jobs that hold App keys and registry credentials run on self-hosted runners now, so each runner takes one job and is destroyed. `image-gate` holds a runner for up to 40 minutes while it waits for the checks of the commit, so give it a `control_runner` of its own or size the pool so that it cannot block those checks.
 
 **What the key does not move.** Generation fails while one of these is configured:
 
@@ -81,7 +97,7 @@ The pool must meet the preconditions of [the runner of `private-sources`](#optio
 | A `linux-arm64` release build | `ubuntu-26.04-arm` | `runner` is an x64 pool |
 | A release build with `macos_runner = true` | a macOS label | `runner` is a Linux pool |
 | The Homebrew tap workflow | `ubuntu-26.04` | A tap is a public repository |
-| A key that names a GitHub-hosted label: `control_runner`, `publish_runner`, `cleanup_runner`, a group or lane `runner`, a declared job or matrix leg with `hosted = true`, the `hosted_runner` of `[[workflow.case]]` | that label | It is the project's own choice; change or remove the key |
+| A key that names a GitHub-hosted label: `control_runner`, `publish_runner`, `cleanup_runner`, `credential_runner`, a group or lane `runner`, a declared job or matrix leg | that label | It is the project's own choice; change or remove the key |
 
 Hand-written workflows are not checked.
 
@@ -283,6 +299,7 @@ Without the key the job runs on `ubuntu-26.04` and the generated files do not ch
 - The runners of the label are ephemeral: each runs one job on a fresh runner and is destroyed after it, as an Actions Runner Controller scale set does. On a reused runner, a process that an earlier job left behind can read the App key and the signing key.
 - A job that waits for its copy cannot starve the pool of `private-sources`. A compiling job holds its runner for up to 15 minutes while it waits, so `private-sources` must be able to start while every such job waits. Give it a label of its own with room for one runner for each run in progress, or, when it shares a pool with the compiling jobs, set the maximum of that pool above the number of jobs that can wait at once plus the number of runs in progress.
 - The runner image holds `git` and a Rust toolchain, because the job installs no tools: `cargo` on `PATH` under `~/.cargo`, `~/.rustup` or `~/.local/share/mise` of the runner account (not a mise shim), or `/opt/rust/cargo/bin/cargo` owned by root.
+- The runner group of the label excludes public repositories ("Allow public repositories" off). The workflow's `if:` is no boundary on its own, because a pull request can edit its copy of the workflow, and a runner that a public repository can reach can then run a stranger's code on the pool that later holds the App key and the signing key.
 
 A self-hosted runner is weaker isolation than a fresh GitHub-hosted virtual machine; see [A self-hosted producer](../docs/implemented/job-trust-boundary.md#a-self-hosted-producer) for the risk that remains.
 

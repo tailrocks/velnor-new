@@ -647,9 +647,13 @@ any of them:
 - A pull request can edit its own workflow, so the boundary is the runner group
   (private repositories only) and the setting that keeps fork pull request
   workflows off in private repositories.
-- Jobs that hold the release App key, the private-sources keys and registry
-  credentials run on the pool that also runs repository code. Everything under
-  "A self-hosted producer" applies to all of them.
+- By default, jobs that hold the release App key run on the pool that also runs
+  repository code. `credential_runner` gives them another label; the
+  private-sources keys and registry credentials have `[private_sources] runner`
+  and `publish_runner`. Everything under "A self-hosted producer" applies to
+  every self-hosted label that holds a credential.
+- No label may be declared `hosted = true`: that declaration removes the fork
+  test, and the generator cannot check that a custom label is GitHub's.
 
 Jobs that sign an identity (`id-token: write`, `attestations: write`) stay
 GitHub-hosted, and generation refuses them under the key.

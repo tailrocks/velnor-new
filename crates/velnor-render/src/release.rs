@@ -70,7 +70,7 @@ pub fn render_release_with_mise(
     private: Option<&PrivateSources>,
     (mise, self_hosted): (
         Option<&velnor_model::MiseBinary>,
-        Option<&velnor_model::RunnerLabel>,
+        Option<velnor_model::SelfHostedPools<'_>>,
     ),
     tools: &BuildTools,
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
@@ -97,8 +97,8 @@ pub fn render_release_with_mise(
     }
     jobs.extend(publish_stage(plan));
     jobs.extend(finalize_job(plan, helper));
-    if let Some(runner) = self_hosted {
-        crate::fork_fence::replace_hosted_runner(&mut jobs, plan.runners.hosted(), runner);
+    if let Some(pools) = self_hosted {
+        crate::fork_fence::replace_hosted_runner(&mut jobs, plan.runners.hosted(), pools);
     }
     let jobs = jobs
         .into_iter()

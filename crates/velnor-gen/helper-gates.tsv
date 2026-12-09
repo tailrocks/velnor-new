@@ -175,6 +175,7 @@ rust-ci:crates_mirror.cainfo	93	3147d5485a
 rust-ci:crates_mirror.registry	93	3147d5485a
 rust-ci:crates_mirror.runner	93	3147d5485a
 rust-ci:crates_mirror.trusted_runner	110	7f7d94a6a4
+rust-ci:credential_runner	128	-
 rust-ci:default_branch	81	-
 rust-ci:default_ignores	81	-
 rust-ci:docs	88	76a0485485

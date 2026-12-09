@@ -6,7 +6,7 @@ use velnor_model::{
     TrustedRunners, looks_github_hosted,
 };
 
-use crate::config_fork::{ForkKeys, expression_safe};
+use crate::config_fork::{PoolKeys, expression_safe};
 use crate::config_mirror::RawCratesMirror;
 use crate::error::Reason;
 
@@ -24,9 +24,9 @@ pub(crate) struct Declared<'a> {
     pub(crate) runner: &'a RunnerLabel,
     pub(crate) explicit_runner: bool,
     pub(crate) hosted: Option<bool>,
-    pub(crate) fork: ForkKeys,
+    pub(crate) pools: PoolKeys,
     pub(crate) trusted_runner: Option<String>,
-    pub(crate) cleanup_runner: Option<&'a RunnerLabel>,
+    pub(crate) cleanup_runner: Option<String>,
     pub(crate) crates_mirror: Option<RawCratesMirror>,
     pub(crate) test_groups: &'a [TestGroup],
     pub(crate) test_lanes: &'a [TestLane],
@@ -37,11 +37,14 @@ pub(crate) struct Runners {
     pub(crate) crates_mirror: Option<CratesMirror>,
     pub(crate) hosted: HostedRunners,
     pub(crate) fork: RunnerLabel,
+    pub(crate) credential: Option<RunnerLabel>,
+    pub(crate) cleanup: Option<RunnerLabel>,
     pub(crate) trusted: TrustedRunners,
 }
 
 impl Declared<'_> {
     pub(crate) fn resolve(self) -> Result<Runners, Reason> {
+        let cleanup = crate::config_runner::cleanup(self.cleanup_runner)?;
         let mirror_key = self
             .crates_mirror
             .as_ref()
@@ -64,20 +67,22 @@ impl Declared<'_> {
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
         )?;
-        let fork_runner = self
-            .fork
+        let pools = self
+            .pools
             .resolve(self.runner, &hosted_runners, self.runners)?;
         let trusted_runners = resolve(
             (self.trusted_runner, mirror_key),
-            (self.runner, &fork_runner, &hosted_runners),
+            (self.runner, &pools.fork, &hosted_runners),
             crates_mirror.as_ref(),
             (self.test_groups, self.test_lanes),
-            self.cleanup_runner,
+            cleanup.as_ref(),
         )?;
         Ok(Runners {
             crates_mirror,
             hosted: hosted_runners.with_key_written(hosted_key),
-            fork: fork_runner,
+            fork: pools.fork,
+            credential: pools.credential,
+            cleanup,
             trusted: trusted_runners,
         })
     }

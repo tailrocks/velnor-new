@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{REFUSED_FORK_RUNNER, RunnerLabel};
+use velnor_model::{PRIVATE_SOURCES_JOB_NAME, REFUSED_FORK_RUNNER, SelfHostedPools};
 
 use crate::rules::RenderedJob;
 
@@ -17,15 +17,32 @@ pub(crate) fn fork_fence(fork_runner: Option<&str>) -> &'static str {
     }
 }
 
-pub(crate) fn replace_hosted_runner(jobs: &mut [RenderedJob], hosted: &str, runner: &RunnerLabel) {
-    let signs_with_identity = |job: &RenderedJob| {
-        job.permissions.iter().any(|(scope, level)| {
-            level == "write" && (scope == "id-token" || scope == "attestations")
-        })
+/// Moves the jobs of the built-in hosted default to a self-hosted pool. A job that holds a
+/// credential, in an environment or as `contents: write`, goes to the credential pool.
+/// A job that signs an identity stays, and `private-sources` moves only by its own key.
+pub(crate) fn replace_hosted_runner(
+    jobs: &mut [RenderedJob],
+    hosted: &str,
+    pools: SelfHostedPools<'_>,
+) {
+    let writes = |job: &RenderedJob, wanted: &str| {
+        job.permissions
+            .iter()
+            .any(|(scope, level)| scope == wanted && level == "write")
     };
     for job in jobs {
-        if job.runs_on == hosted && !signs_with_identity(job) {
-            runner.as_str().clone_into(&mut job.runs_on);
+        if job.runs_on != hosted
+            || writes(job, "id-token")
+            || writes(job, "attestations")
+            || job.id == PRIVATE_SOURCES_JOB_NAME
+        {
+            continue;
         }
+        let pool = if job.environment.is_some() || writes(job, "contents") {
+            pools.credentials
+        } else {
+            pools.builds
+        };
+        pool.as_str().clone_into(&mut job.runs_on);
     }
 }

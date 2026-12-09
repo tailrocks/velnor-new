@@ -14,21 +14,28 @@ fn lock_platform(runner: &RunnerLabel) -> Option<String> {
     MisePlatform::runner(runner.as_str()).map(MisePlatform::lock_key)
 }
 
-pub(crate) struct ForkKeys {
+pub(crate) struct PoolKeys {
     fork_runner: Option<String>,
     self_hosted_only: bool,
+    credential_runner: Option<String>,
     routing: JobAuthorityRouting,
 }
 
-impl ForkKeys {
+pub(crate) struct Pools {
+    pub(crate) fork: RunnerLabel,
+    pub(crate) credential: Option<RunnerLabel>,
+}
+
+impl PoolKeys {
     pub(crate) fn new(
-        fork_runner: Option<String>,
+        (fork_runner, credential_runner): (Option<String>, Option<String>),
         self_hosted_only: Option<bool>,
         ci: Option<&RawCi>,
     ) -> Self {
         Self {
             fork_runner,
             self_hosted_only: self_hosted_only.unwrap_or(false),
+            credential_runner,
             routing: crate::config_ci::job_authority_routing(ci),
         }
     }
@@ -38,17 +45,25 @@ impl ForkKeys {
         runner: &RunnerLabel,
         hosted_runners: &HostedRunners,
         runners: ReleaseRunners,
-    ) -> Result<RunnerLabel, Reason> {
-        if self.self_hosted_only {
-            refused(
-                self.fork_runner.as_deref(),
-                runner,
-                hosted_runners,
-                self.routing,
-            )
-        } else {
-            fork_runner(self.fork_runner, runner, runners)
+    ) -> Result<Pools, Reason> {
+        let credential = self
+            .credential_runner
+            .map(|label| crate::config_runner::label("credential_runner", label))
+            .transpose()?;
+        if !self.self_hosted_only {
+            if credential.is_some() {
+                return Err(Reason::Hosting(HostingError::CredentialRunnerAlone));
+            }
+            let fork = fork_runner(self.fork_runner, runner, runners)?;
+            return Ok(Pools { fork, credential });
         }
+        let fork = refused(
+            self.fork_runner.as_deref(),
+            (runner, credential.as_ref()),
+            hosted_runners,
+            self.routing,
+        )?;
+        Ok(Pools { fork, credential })
     }
 }
 
@@ -83,7 +98,7 @@ fn fork_runner(
 
 fn refused(
     fork_runner: Option<&str>,
-    runner: &RunnerLabel,
+    (runner, credential): (&RunnerLabel, Option<&RunnerLabel>),
     hosted_runners: &HostedRunners,
     routing: JobAuthorityRouting,
 ) -> Result<RunnerLabel, Reason> {
@@ -94,6 +109,16 @@ fn refused(
     if hosted_runners.contains(runner) || looks_github_hosted(runner.as_str()) {
         return refuse(
             "needs `runner` to name a self-hosted label that is not spelled like a GitHub-hosted one",
+        );
+    }
+    if hosted_runners.declares_any() {
+        return refuse(
+            "refuses every `hosted = true`, because a job on a label declared hosted runs a fork pull request without the fork test",
+        );
+    }
+    if credential.is_some_and(|label| looks_github_hosted(label.as_str())) {
+        return refuse(
+            "needs `credential_runner` to name a self-hosted label that is not spelled like a GitHub-hosted one",
         );
     }
     if routing == JobAuthorityRouting::On {

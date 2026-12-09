@@ -5,6 +5,13 @@ use super::RustCiConfig;
 use crate::ids::RunnerLabel;
 use crate::runner_refusal::{ForkFallback, REFUSED_FORK_RUNNER};
 
+/// The labels of a repository that sets `self_hosted_only`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelfHostedPools<'a> {
+    pub builds: &'a RunnerLabel,
+    pub credentials: &'a RunnerLabel,
+}
+
 impl RustCiConfig {
     #[must_use]
     pub fn fork_fallback(&self) -> ForkFallback {
@@ -16,8 +23,11 @@ impl RustCiConfig {
     }
 
     #[must_use]
-    pub fn only_self_hosted_runner(&self) -> Option<&RunnerLabel> {
-        (self.fork_fallback() == ForkFallback::Refused).then_some(&self.runner)
+    pub fn self_hosted_pools(&self) -> Option<SelfHostedPools<'_>> {
+        (self.fork_fallback() == ForkFallback::Refused).then(|| SelfHostedPools {
+            builds: &self.runner,
+            credentials: self.credential_runner.as_ref().unwrap_or(&self.runner),
+        })
     }
 
     pub fn runner_labels(&self) -> impl Iterator<Item = &RunnerLabel> {
@@ -25,6 +35,7 @@ impl RustCiConfig {
             Some(&self.runner),
             Some(&self.fork_runner),
             self.cleanup_runner.as_ref(),
+            self.credential_runner.as_ref(),
             self.crates_mirror.as_ref().map(|mirror| &mirror.runner),
             self.private_sources
                 .as_ref()

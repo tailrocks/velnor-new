@@ -107,7 +107,7 @@ pub(crate) fn release_workflow(
         helper,
         &facts.config.default_branch,
         facts.config.private_sources.as_ref(),
-        (mise, facts.config.only_self_hosted_runner()),
+        (mise, facts.config.self_hosted_pools()),
         &tools,
     )
     .map_err(GenerateError::Rules)?;

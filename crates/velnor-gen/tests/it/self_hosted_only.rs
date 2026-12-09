@@ -192,7 +192,10 @@ fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResu
         "runner = \"ubuntu-26.04-scale-set\"\n",
         "runner = \"ubuntu-26.04\"\nhosted = true\n",
     );
-    assert_eq!(hosted_job(&declared(ONLY, &hosted_workflow)?)?, "a");
+    assert!(matches!(
+        refused(&declared(ONLY, &hosted_workflow)?)?,
+        GenerateError::Workflows(_)
+    ));
     assert_eq!(hosted_job(&release("attest = true\n")?)?, "sums-app");
     let written_fork = DECLARED.replace(
         "name = \"Declared\"\n",
@@ -210,5 +213,114 @@ fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResu
             ..
         }
     ));
+    Ok(())
+}
+
+const CUSTOM: &str = "acme-large";
+const CREDENTIALS: &str = "ubuntu-26.04-scale-set-credentials";
+
+#[test]
+fn a_label_declared_hosted_is_refused_however_it_is_spelled() -> TestResult {
+    let group = format!(
+        "[[test_groups]]\nname = 'slow'\nfilter = 'test(~slow)'\nrunner = '{CUSTOM}'\nhosted = true\n"
+    );
+    let lane = format!(
+        "[[test_lane]]\nroot = '.'\nall_features = true\njob = 'parallel'\nrunner = '{CUSTOM}'\nhosted = true\n"
+    );
+    let workflow = DECLARED.replace(
+        "runner = \"ubuntu-26.04-scale-set\"\n",
+        &format!("runner = \"{CUSTOM}\"\nhosted = true\n"),
+    );
+    let job = DECLARED.replace(
+        "id = \"a\"\n",
+        &format!("id = \"a\"\nrunner = \"{CUSTOM}\"\nhosted = true\n"),
+    );
+    let matrix = format!(
+        "id = \"a\"\nrunner = \"${{{{ matrix.runner }}}}\"\nrunner_labels = {{ \"{CUSTOM}\" = true }}\n"
+    );
+    let leg = format!(
+        "{}\n[workflow.job.matrix]\naxes = {{ runner = [\"{CUSTOM}\"] }}\n",
+        DECLARED.replace("id = \"a\"\n", &matrix)
+    );
+    let case = format!(
+        "[[workflow]]\nfile = \"declared\"\nname = \"Declared\"\nrunner = \"{RUNNER}\"\nhosted_runner = \"{CUSTOM}\"\nscale_set_runner = \"{RUNNER}\"\n\n[workflow.on.workflow_dispatch]\n\n[[workflow.on.workflow_dispatch.input]]\nname = \"mode\"\ntype = \"choice\"\noptions = [\"case\"]\ndefault = \"case\"\n\n[[workflow.case]]\nid = \"case\"\ntimeout_minutes = 5\n\n[[workflow.case.step]]\nname = \"Step\"\nrun = \"echo ok\"\n"
+    );
+    let mut accepted = Vec::new();
+    for (name, config, workflows) in [
+        ("test group", format!("{ONLY}{group}"), DECLARED.to_owned()),
+        ("test lane", format!("{ONLY}{lane}"), DECLARED.to_owned()),
+        ("workflow", ONLY.to_owned(), workflow),
+        ("job", ONLY.to_owned(), job),
+        ("matrix leg", ONLY.to_owned(), leg),
+        ("case", ONLY.to_owned(), case),
+    ] {
+        match expected_files(&declared(&config, &workflows)?) {
+            Ok(_) => accepted.push(name),
+            Err(error) => {
+                let error = error.to_string();
+                assert!(error.contains("self_hosted_only"), "{name}: {error}");
+            }
+        }
+    }
+    assert_eq!(accepted, Vec::<&str>::new());
+    Ok(())
+}
+
+fn with_credentials(mut view: RepoView) -> Result<RepoView, Box<dyn Error>> {
+    edit(
+        &mut view,
+        &CONFIG_PATH,
+        "self_hosted_only = true\n",
+        &format!("self_hosted_only = true\ncredential_runner = '{CREDENTIALS}'\n"),
+    )?;
+    Ok(view)
+}
+
+fn runners_of(view: &RepoView, workflow: &str) -> Result<BTreeMap<String, String>, Box<dyn Error>> {
+    let prefix = format!(".github/workflows/{workflow} ");
+    Ok(jobs(&expected_files(view)?)?
+        .into_iter()
+        .filter_map(|(id, job)| {
+            let id = id.strip_prefix(&prefix)?.to_owned();
+            Some((id, job["runs-on"].as_str()?.to_owned()))
+        })
+        .collect())
+}
+
+#[test]
+fn credential_runner_takes_only_the_jobs_that_hold_a_credential() -> TestResult {
+    let image = runners_of(&with_credentials(self_hosted_image_repo()?)?, "image.yml")?;
+    for (job, runner) in [
+        ("image-exemptions", CREDENTIALS),
+        ("image-cluster-svc-authority", CREDENTIALS),
+        ("image-gate", RUNNER),
+        ("image-changes", RUNNER),
+        ("image-cluster-svc-publish", PUBLISH),
+    ] {
+        assert_eq!(image.get(job).map(String::as_str), Some(runner), "{job}");
+    }
+    let released = runners_of(&with_credentials(release("")?)?, "release.yml")?;
+    for (job, runner) in [
+        ("release-pr", CREDENTIALS),
+        ("tag", CREDENTIALS),
+        ("publish-app", CREDENTIALS),
+        ("gate", RUNNER),
+        ("build-app-linux-x64", RUNNER),
+        ("sums-app", RUNNER),
+    ] {
+        assert_eq!(released.get(job).map(String::as_str), Some(runner), "{job}");
+    }
+    Ok(())
+}
+
+#[test]
+fn credential_runner_needs_self_hosted_only_and_a_self_hosted_label() -> TestResult {
+    for config in [
+        format!("runner = '{RUNNER}'\ncredential_runner = '{CREDENTIALS}'\n"),
+        format!("{ONLY}credential_runner = 'ubuntu-26.04'\n"),
+    ] {
+        let error = refused(&private_repo(&["Cargo.toml"], &config, "0.1.128")?)?.to_string();
+        assert!(error.contains("`credential_runner`"), "{config}: {error}");
+    }
     Ok(())
 }

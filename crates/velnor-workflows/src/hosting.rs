@@ -7,7 +7,7 @@ use crate::check::{Context, runner_label_of};
 use crate::error::{WorkflowsError, refuse};
 use crate::matrix_runner::MatrixRunner;
 use crate::matrix_runner::matrix_runner;
-use crate::plan::Matrix;
+use crate::plan::{Matrix, Workflow};
 use crate::raw::RawJob;
 
 /// Whether `label` is open to pull requests from forks. Only `hosted = true` opens it.
@@ -87,6 +87,28 @@ fn fixed(
         }
         Some(label) => resolve(&format!("job {id}"), label, declared),
     }
+}
+
+/// Refuses, for `self_hosted_only`, a workflow that has a hosted runner: its own, a job's,
+/// a matrix leg's or the hosted leg of a case. The label's spelling does not matter.
+pub(crate) fn require_self_hosted(workflow: &Workflow) -> Result<(), WorkflowsError> {
+    let hosted_job = workflow.jobs.iter().find(|job| {
+        job.hosted
+            || job
+                .matrix_runner
+                .iter()
+                .flat_map(|matrix| &matrix.labels)
+                .any(|(_, hosted)| *hosted)
+    });
+    let owner = match hosted_job {
+        Some(job) => format!("job {}", job.id),
+        None if workflow.hosted => "the runner".to_owned(),
+        None => return Ok(()),
+    };
+    refuse(format!(
+        "self_hosted_only = true in rust-ci.toml refuses `hosted = true`, but {owner} of the workflow {} is hosted: name a self-hosted `runner` and remove `hosted = true` and `[[workflow.case]]`",
+        workflow.file
+    ))
 }
 
 impl crate::plan::WorkflowsPlan {

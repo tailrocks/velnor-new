@@ -68,7 +68,7 @@ pub fn expected_over(
     };
     let inventory_notes = crate::job_authority::emit(view, &facts, helper, on_disk, &mut files)
         .map_err(GenerateError::JobAuthority)?;
-    if facts.config.only_self_hosted_runner().is_some() {
+    if facts.config.self_hosted_pools().is_some() {
         crate::self_hosted::require_no_hosted_runner(&files)?;
     }
     let mut notes = crate::advice::expected_notes(&facts);

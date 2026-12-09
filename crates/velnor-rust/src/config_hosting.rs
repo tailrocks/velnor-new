@@ -21,6 +21,8 @@ pub enum HostingError {
     NoRunner(String),
     /// `self_hosted_only = true` beside a setting that would still use a GitHub-hosted runner.
     SelfHostedOnly(&'static str),
+    /// `credential_runner` without `self_hosted_only = true`.
+    CredentialRunnerAlone,
 }
 
 impl fmt::Display for HostingError {
@@ -36,6 +38,10 @@ impl fmt::Display for HostingError {
             ),
             Self::NoRunner(group) => write!(f, "test group {group} sets `hosted` without `runner`"),
             Self::SelfHostedOnly(why) => write!(f, "self_hosted_only = true {why}"),
+            Self::CredentialRunnerAlone => write!(
+                f,
+                "`credential_runner` needs `self_hosted_only = true`; without it the jobs it names run on the GitHub-hosted default"
+            ),
         }
     }
 }
