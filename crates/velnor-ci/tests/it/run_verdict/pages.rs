@@ -4,7 +4,11 @@ use crate::support::required_jobs_from;
 const PAGE: usize = 100;
 
 fn filled(index: usize, extra: &[(&str, &str)], total: usize) -> String {
-    let names: Vec<String> = (0..PAGE - extra.len())
+    sized(index, PAGE, extra, total)
+}
+
+fn sized(index: usize, count: usize, extra: &[(&str, &str)], total: usize) -> String {
+    let names: Vec<String> = (0..count - extra.len())
         .map(|n| format!("p{index}-{n}"))
         .collect();
     let mut entries: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "success")).collect();
@@ -101,7 +105,7 @@ fn a_shrinking_total_fails_closed() {
 fn a_growing_total_fails_closed() {
     let fake = pages(&[
         filled(0, &[("Required", "success")], 150),
-        tail(1, &[("Cache", "success")], 151),
+        sized(1, 51, &[("Cache", "success")], 151),
     ]);
     assert!(!passed(&fake));
 }
@@ -133,7 +137,7 @@ fn an_empty_middle_page_that_is_later_refilled_fails_closed() {
     let fake = pages(&[
         filled(0, &[], 150),
         tail(1, &[], 150),
-        tail(2, &[("Required", "success")], 150),
+        sized(2, 50, &[("Required", "success")], 150),
     ]);
     assert!(!passed(&fake));
 }

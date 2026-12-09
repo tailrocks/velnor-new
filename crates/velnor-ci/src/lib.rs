@@ -43,6 +43,7 @@ pub mod image_publish;
 pub mod input_dirs;
 pub mod inputs;
 pub mod io;
+pub mod job_pages;
 pub mod lane_guard;
 pub mod logscan;
 pub mod macho;

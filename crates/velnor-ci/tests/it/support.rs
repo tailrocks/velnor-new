@@ -231,7 +231,11 @@ pub(crate) fn required_jobs_total(entries: &[(&str, &str)], total: usize) -> Str
     required_jobs_from(1, entries, total)
 }
 
-pub(crate) fn required_jobs_from(first_id: usize, entries: &[(&str, &str)], total: usize) -> String {
+pub(crate) fn required_jobs_from(
+    first_id: usize,
+    entries: &[(&str, &str)],
+    total: usize,
+) -> String {
     let jobs: Vec<_> = entries
         .iter()
         .enumerate()
