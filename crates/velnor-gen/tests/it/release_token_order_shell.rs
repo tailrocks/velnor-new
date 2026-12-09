@@ -1,10 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use serde_json::{Value, json};
+use std::process::Command;
 
+use serde_json::{Value, json};
+use velnor_render::PRIVILEGED_SHELL;
+
+use crate::facts::TestResult;
+use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
 use crate::release_token_order_probes::{checkout, clean, fetch, helper, inside_window, mint, workflow};
+use crate::release_yml_private::release_at;
 
 fn producer(workflow: &mut Value) -> &mut Value {
     &mut workflow["jobs"]["private-sources"]
@@ -49,12 +55,12 @@ fn release_token_order_refuses_a_producer_job_without_the_privileged_shell() {
 fn release_token_order_accepts_the_privileged_shell_at_job_or_step_level() {
     let mut job = clean();
     job.as_object_mut().into_iter().for_each(|map| drop(map.remove("defaults")));
-    producer(&mut job)["defaults"] = json!({"run": {"shell": "bash -p {0}"}});
+    producer(&mut job)["defaults"] = json!({"run": {"shell": PRIVILEGED_SHELL}});
     assert!(invariant(&job).is_ok());
     let mut step = clean();
     step["defaults"] = json!({"run": {"shell": "bash"}});
     for at in 0..3 {
-        step["jobs"]["private-sources"]["steps"][at]["shell"] = json!("bash -p {0}");
+        step["jobs"]["private-sources"]["steps"][at]["shell"] = json!(PRIVILEGED_SHELL);
     }
     assert!(invariant(&step).is_ok());
 }
@@ -82,4 +88,23 @@ fn release_token_order_counts_a_whole_steps_context_as_consuming_every_token() {
     let fetch = json!({"run": "velnor-ci fetch --manifest-path Cargo.toml", "env": {"T": "${{ toJSON(steps) }}"}});
     let inside = workflow(&[checkout(), mint("private-token"), fetch], &[json!({"run": "cargo build"})]);
     assert!(invariant(&inside).is_ok());
+}
+
+#[test]
+fn the_rendered_release_shell_stops_a_step_at_its_first_failing_command() -> TestResult {
+    let release = release_at(APP_MINT_FLOOR, true)?;
+    let shell = release["defaults"]["run"]["shell"]
+        .as_str()
+        .ok_or("the release has no default shell")?;
+    assert_eq!(shell, PRIVILEGED_SHELL);
+    let mut words = shell.split_whitespace().filter(|word| *word != "{0}");
+    let program = words.next().ok_or("no shell program")?;
+    let output = Command::new(if program == "bash" { "/bin/bash" } else { program })
+        .args(words)
+        .args(["-c", "false\necho AFTER"])
+        .env_clear()
+        .output()?;
+    assert!(!output.status.success(), "{:?}", output.status);
+    assert!(!String::from_utf8_lossy(&output.stdout).contains("AFTER"));
+    Ok(())
 }

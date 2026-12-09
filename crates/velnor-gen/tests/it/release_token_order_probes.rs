@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use serde_json::{Value, json};
+use velnor_render::PRIVILEGED_SHELL;
 
 use crate::facts::TestResult;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
@@ -15,7 +16,7 @@ pub(crate) fn fetch(id: &str) -> Value {
 }
 
 pub(crate) fn workflow(producer: &[Value], build: &[Value]) -> Value {
-    json!({"defaults": {"run": {"shell": "bash -p {0}"}}, "jobs": {
+    json!({"defaults": {"run": {"shell": PRIVILEGED_SHELL}}, "jobs": {
         "private-sources": {"steps": producer},
         "build-app": {"steps": build},
     }})
@@ -162,7 +163,7 @@ fn release_token_order_refuses_job_and_workflow_scopes_that_change_command_resol
 #[test]
 fn release_token_order_accepts_the_generated_default_shell() {
     let mut workflow = inside_window(helper());
-    workflow["defaults"] = json!({"run": {"shell": "bash -p {0}"}});
+    workflow["defaults"] = json!({"run": {"shell": PRIVILEGED_SHELL}});
     assert!(invariant(&workflow).is_ok());
 }
 
