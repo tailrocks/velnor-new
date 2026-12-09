@@ -154,16 +154,43 @@ describe("workflow translation", () => {
   })
 
   test("honours the package guard of a step", () => {
-    const condition = "${{ !cancelled() && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-host ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-local ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}"
+    const contains = (token: string) => `contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' ${token} ')`
+    const condition = `\${{ !cancelled() && (${["-p velnor-runner-host", "-p velnor-local", "--workspace"].map(contains).join(" || ")}) }}`
     const guard = packageGuard(condition)
-    expect(guard).toEqual(["-p velnor-runner-host", "-p velnor-local", "--workspace"])
+    expect(guard).toEqual({ kind: "any", tokens: ["-p velnor-runner-host", "-p velnor-local", "--workspace"] })
     expect(packageGuardAllows(guard, "-p velnor-archive-guard")).toBe(false)
     expect(packageGuardAllows(guard, "-p velnor-archive-guard -p velnor-local")).toBe(true)
     expect(packageGuardAllows(guard, "--workspace")).toBe(true)
     expect(packageGuardAllows(undefined, "-p anything")).toBe(true)
-    expect(packageGuard("!(" + condition.slice(condition.indexOf("contains(")))).toBeUndefined()
+    const negated = packageGuard(`!(${contains("-p velnor-local")})`)
+    expect(negated).toEqual({ kind: "none", tokens: ["-p velnor-local"] })
+    expect(packageGuardAllows(negated, "-p velnor-local")).toBe(false)
+    expect(packageGuardAllows(negated, "-p velnor-ci")).toBe(true)
+    const nonEmpty = packageGuard("(steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args) != ''")
+    expect(nonEmpty).toEqual({ kind: "nonempty", tokens: [] })
+    expect(packageGuardAllows(nonEmpty, "")).toBe(false)
+    expect(packageGuardAllows(nonEmpty, "-p velnor-ci")).toBe(true)
     const workflow: Workflow = { jobs: { lane: { steps: [{ name: "test", if: condition, run: "cargo nextest run" }] } } }
-    expect(entries(workflow, "ci.yml", "linux", false)[0]?.packages).toEqual(guard!)
+    expect(entries(workflow, "ci.yml", "linux", false)[0]?.guard).toEqual(guard!)
+  })
+
+  test("refuses a package_args condition it cannot interpret", () => {
+    expect(() => packageGuard("startsWith(needs.rust-plan.outputs.rust_root_package_args, '-p')")).toThrow("unparsed package_args guard")
+    expect(packageGuard("steps.test.outputs.built == 'true' && !(contains(needs.rust-plan.outputs.rust_root_package_args, 'x'))")).toBeUndefined()
+    expect(packageGuard("always()")).toBeUndefined()
+  })
+
+  test("marks steps that need a Rust plan from their own or their job's condition", () => {
+    const workflow: Workflow = {
+      jobs: {
+        lane: {
+          if: "needs.rust-plan.outputs.rust_root_mode != 'none'",
+          steps: [{ name: "check", run: "cargo check" }],
+        },
+        other: { steps: [{ name: "docs", if: "(steps.replan.outputs.rust_root_mode || needs.rust-plan.outputs.rust_root_mode) != 'none'", run: "cargo doc" }, { name: "plain", run: "true" }] },
+      },
+    }
+    expect(entries(workflow, "ci.yml", "linux", false).map((entry) => entry.needsMode)).toEqual([true, true, undefined])
   })
 
   test("keeps lane guards in their workflow job", () => {

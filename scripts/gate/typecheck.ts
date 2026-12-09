@@ -1,22 +1,17 @@
-import { mkdtemp, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { sanitizedEnvironment } from "./main.ts"
 
-const toolchain = ["typescript@7.0.2", "bun-types@1.4.5"]
-
-async function run(command: string[]): Promise<void> {
-  const child = Bun.spawn(command, { stdout: "inherit", stderr: "inherit" })
-  if (await child.exited !== 0) throw new Error(`${command.join(" ")} failed`)
-}
-
-export async function typecheck(project = join(import.meta.dir)): Promise<void> {
-  const directory = await mkdtemp(join(tmpdir(), "gate-typecheck-"))
-  try {
-    await run([process.execPath, "add", "--cwd", directory, "--no-save", "--ignore-scripts", ...toolchain])
-    await run([join(directory, "node_modules/.bin/tsc"), "-p", project, "--typeRoots", join(directory, "node_modules")])
-  } finally {
-    await rm(directory, { recursive: true, force: true })
+export async function typecheck(project = import.meta.dir): Promise<void> {
+  const tsc = join(project, "node_modules/.bin/tsc")
+  if (!(await Bun.file(tsc).exists())) {
+    throw new Error(`${tsc} is missing; run mise run gate-typecheck to install the pinned toolchain`)
   }
+  const child = Bun.spawn([tsc, "-p", project], {
+    stdout: "inherit",
+    stderr: "inherit",
+    env: sanitizedEnvironment(process.env),
+  })
+  if (await child.exited !== 0) throw new Error("gate type check failed")
 }
 
 if (import.meta.main) {

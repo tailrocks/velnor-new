@@ -201,6 +201,7 @@
     "job": "rust",
     "step": "velnor-ci check-metadata",
     "command": "target/debug/velnor-ci check-metadata",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
@@ -261,248 +262,340 @@
     "job": "rust",
     "step": "Format",
     "command": "cargo-fmt --all --check",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Lint",
     "command": "target/debug/velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --features 'local-mode,test-support' -- -D warnings",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Documentation",
     "command": "target/debug/velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --features 'local-mode,test-support'",
+    "guard": {
+      "kind": "nonempty",
+      "tokens": []
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-archive-guard alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-archive-guard --locked",
-    "packages": [
-      "-p velnor-archive-guard",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-archive-guard",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-cache-rules alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-cache-rules --locked",
-    "packages": [
-      "-p velnor-cache-rules",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-cache-rules",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-ci alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-ci --locked",
-    "packages": [
-      "-p velnor-ci",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-ci",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-gen alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-gen --locked",
-    "packages": [
-      "-p velnor-gen",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-gen",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-local alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-local --locked",
-    "packages": [
-      "-p velnor-local",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-model alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-model --locked",
-    "packages": [
-      "-p velnor-model",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-model",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-release alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-release --locked",
-    "packages": [
-      "-p velnor-release",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-release",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-render alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-render --locked",
-    "packages": [
-      "-p velnor-render",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-render",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-resource-probe alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-resource-probe --locked",
-    "packages": [
-      "-p velnor-resource-probe",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-resource-probe",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner --locked",
-    "packages": [
-      "-p velnor-runner",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner-attestation alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-attestation --locked",
-    "packages": [
-      "-p velnor-runner-attestation",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-attestation",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner-cli alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-cli --locked",
-    "packages": [
-      "-p velnor-runner-cli",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-cli",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner-core alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-core --locked",
-    "packages": [
-      "-p velnor-runner-core",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-core",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner-github alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-github --locked",
-    "packages": [
-      "-p velnor-runner-github",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-github",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner-host alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-host --locked",
-    "packages": [
-      "-p velnor-runner-host",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner-image-manifest alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-image-manifest --locked",
-    "packages": [
-      "-p velnor-runner-image-manifest",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-image-manifest",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-runner-qualification alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-runner-qualification --locked",
-    "packages": [
-      "-p velnor-runner-qualification",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-qualification",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-rust alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-rust --locked",
-    "packages": [
-      "-p velnor-rust",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-rust",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-test-support alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-test-support --locked",
-    "packages": [
-      "-p velnor-test-support",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-test-support",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Check velnor-workflows alone",
     "command": "target/debug/velnor-ci inputs build -- cargo check -p velnor-workflows --locked",
-    "packages": [
-      "-p velnor-workflows",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-workflows",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Prepare pinned Mac proof verifier",
     "command": "mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Prepare pinned attestation verifier",
     "command": "mise --no-config --no-env --no-hooks install gh@2.104.0",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Test",
     "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode,test-support' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and not (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=pass",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "velnor-ci inputs audit --root .",
     "command": "target/debug/velnor-ci inputs audit --root .",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust",
     "step": "Record that the build can be saved",
     "command": "echo 'the build can be saved'",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
@@ -533,6 +626,7 @@
     "job": "rust",
     "step": "Note the target cache saved after a test failure",
     "command": "echo 'target cache saved after test failure'",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
@@ -731,6 +825,7 @@
     "job": "rust-lane-local-mode",
     "step": "velnor-ci check-metadata",
     "command": "target/debug/velnor-ci check-metadata",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
@@ -779,75 +874,106 @@
     "job": "rust-lane-local-mode",
     "step": "Check that Docker answers",
     "command": "docker info",
-    "packages": [
-      "-p velnor-runner-host",
-      "-p velnor-local",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Prepare pinned Mac proof verifier",
     "command": "mise --no-config --no-env --no-hooks install aqua:sigstore/cosign@3.1.4",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Prepare pinned attestation verifier",
     "command": "mise --no-config --no-env --no-hooks install gh@2.104.0",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Test (features: local-mode)",
     "command": "target/debug/velnor-ci inputs build -- cargo-nextest nextest run --workspace --locked --features 'local-mode' --profile ci --no-fail-fast --ignore-default-filter --status-level pass -E \"($TEST_FILTER) and (((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local)))\" --no-tests=fail",
-    "packages": [
-      "-p velnor-runner-host",
-      "-p velnor-local",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Skip test lane (features: local-mode)",
     "command": "echo 'skipped: no selected packages'",
+    "guard": {
+      "kind": "none",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Test lane guard (features: local-mode)",
     "command": "target/debug/velnor-ci lane-guard --features 'local-mode' --filter '((package(velnor-runner-host) and (test(~local::) or binary(local_host_public) or binary(local_pair_public))) or (package(velnor-local) and binary(it) and test(removal_audit::))) and (package(=velnor-runner-host) or package(=velnor-local))' --exclusive --workspace-features 'local-mode,test-support'",
-    "packages": [
-      "-p velnor-runner-host",
-      "-p velnor-local",
-      "--workspace"
-    ],
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Lint (features: local-mode)",
     "command": "target/debug/velnor-ci inputs build -- cargo-clippy clippy --workspace --all-targets --locked --features 'local-mode' -- -D warnings",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Documentation (features: local-mode)",
     "command": "target/debug/velnor-ci inputs build -- cargo doc --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --features 'local-mode'",
+    "guard": {
+      "kind": "nonempty",
+      "tokens": []
+    },
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "velnor-ci inputs audit --root .",
     "command": "target/debug/velnor-ci inputs audit --root .",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
     "job": "rust-lane-local-mode",
     "step": "Record that the build can be saved",
     "command": "echo 'the build can be saved'",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
@@ -878,6 +1004,7 @@
     "job": "rust-lane-local-mode",
     "step": "Note the target cache saved after a test failure",
     "command": "echo 'target cache saved after test failure'",
+    "needsMode": true,
     "shell": "bash -p {0}"
   },
   {
@@ -1591,7 +1718,7 @@
   {
     "job": "helper-gates",
     "step": "Check the added gates against the base",
-    "command": "git fetch --force --tags --quiet origin\nbash scripts/check-helper-gates.sh origin/main",
+    "command": "git fetch --force --tags --quiet origin\nbash scripts/check-helper-gates.sh 'origin/main'",
     "shell": "bash"
   },
   {

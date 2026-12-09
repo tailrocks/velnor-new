@@ -54,7 +54,21 @@ lockfile = true
 
 [tasks.gate]
 description = "Run the local gate: the run steps of ci.yml and repository-checks.yml, translated for a checkout"
+depends = ["gate-check"]
 run = "bun --no-env-file scripts/gate/main.ts"
+
+[tasks.gate-typecheck]
+description = "Type check scripts/gate with the toolchain pinned by scripts/gate/bun.lock"
+run = '''
+set -eu
+bun install --frozen-lockfile --ignore-scripts --cwd scripts/gate
+bun --no-env-file scripts/gate/typecheck.ts
+'''
+
+[tasks.gate-check]
+description = "Test scripts/gate, including the golden of the translated workflows, and type check it"
+depends = ["gate-typecheck"]
+run = "bun --no-env-file test ./scripts/gate"
 
 [wrappers.cargo]
 command = "mbx"
@@ -168,8 +182,7 @@ bun test ./scripts/tag-ruleset-drift.test.ts
 printf "maintenance-phase: velnor-runner-install\n"
 bun test ./scripts/install-velnor-runner.test.ts
 printf "maintenance-phase: gate-tool\n"
-bun --no-env-file test ./scripts/gate
-bun --no-env-file scripts/gate/typecheck.ts
+mise run gate-check
 printf "maintenance-phase: source-fetch\n"
 cargo fetch --locked
 printf "maintenance-phase: velnor-archive-guard\n"

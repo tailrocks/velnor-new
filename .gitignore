@@ -1,5 +1,5 @@
 .firecrawl/
-/target/
+/target
 /.velnor/archive-guard/
 /generator/samples/.velnor-gen-*/
 .DS_Store
@@ -8,3 +8,4 @@ __pycache__/
 
 # rumdl (hk builtin) cache
 .rumdl_cache/
+/scripts/gate/node_modules/

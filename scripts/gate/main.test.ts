@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { changedPaths, hasMergeBase, parseHostTriple, sanitizedEnvironment, withRunnerTemp } from "./main.ts"
+import { changedPaths, hasMergeBase, parseHostTriple, sanitizedEnvironment, shellQuote, withRunnerTemp } from "./main.ts"
 import { typecheck } from "./typecheck.ts"
 
 async function git(root: string, ...args: string[]): Promise<void> {
@@ -95,18 +95,91 @@ describe("local gate process inputs", () => {
     expect(environment.GH_TOKEN).toBeUndefined()
   })
 
-  test("type checks the gate sources from a clean checkout", async () => {
-    await typecheck()
-  }, 120_000)
+  test("typecheck runs the pinned local compiler and reports its failure without the network", async () => {
+    const project = await mkdtemp(join(process.cwd(), ".gate-typecheck-"))
+    try {
+      await expect(typecheck(project)).rejects.toThrow("mise run gate-typecheck")
+      const marker = join(project, "argv")
+      const tsc = join(project, "node_modules/.bin/tsc")
+      const install = async (code: number) => {
+        await Bun.write(tsc, `#!/bin/sh\nprintf '%s' "$*" > '${marker}'\nexit ${code}\n`)
+        await Bun.spawn(["chmod", "+x", tsc]).exited
+      }
+      await install(0)
+      await typecheck(project)
+      expect(await Bun.file(marker).text()).toBe(`-p ${project}`)
+      await install(1)
+      await expect(typecheck(project)).rejects.toThrow("gate type check failed")
+    } finally {
+      await rm(project, { recursive: true, force: true })
+    }
+  })
 
-  test("runs the gate tests and type check from the maintenance helper task", async () => {
-    const task = (await Bun.file("mise.toml").text()).split("[tasks.test-maintenance-helpers]")[1]!.split("\n[")[0]!
-    expect(task).toContain("bun --no-env-file test ./scripts/gate")
-    expect(task).toContain("bun --no-env-file scripts/gate/typecheck.ts")
+  test("pins the type check toolchain exactly with a frozen lockfile", async () => {
+    const manifest = await Bun.file("scripts/gate/package.json").json() as { devDependencies: Record<string, string> }
+    for (const version of Object.values(manifest.devDependencies)) expect(version).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(await Bun.file("scripts/gate/bun.lock").exists()).toBe(true)
+    const mise = await Bun.file("mise.toml").text()
+    expect(mise).toContain("bun install --frozen-lockfile --ignore-scripts --cwd scripts/gate")
+    expect(await Bun.file("scripts/gate/typecheck.ts").text()).not.toContain("add")
+  })
+
+  test("runs the gate checks from mise run gate and the maintenance helper task", async () => {
+    const mise = await Bun.file("mise.toml").text()
+    const section = (name: string) => mise.split(`[tasks.${name}]`)[1]!.split("\n[")[0]!
+    expect(section("gate")).toContain('depends = ["gate-check"]')
+    expect(section("gate-check")).toContain("bun --no-env-file test ./scripts/gate")
+    expect(section("gate-check")).toContain('depends = ["gate-typecheck"]')
+    expect(section("test-maintenance-helpers")).toContain("mise run gate-check")
+  })
+
+  test("ignores an untracked link in the changed paths", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".gate-link-"))
+    try {
+      await git(root, "init", "--quiet")
+      await git(root, "config", "user.email", "gate@example.invalid")
+      await git(root, "config", "user.name", "Gate Test")
+      await Bun.write(join(root, "file.txt"), "x\n")
+      await git(root, "add", ".")
+      await git(root, "commit", "--quiet", "-m", "base")
+      await git(root, "branch", "base")
+      await Bun.spawn(["ln", "-s", "/tmp", join(root, "target")]).exited
+      await Bun.write(join(root, "new.txt"), "n\n")
+      expect((await changedPaths("base", root)).sort()).toEqual(["new.txt"])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("rejects an invalid base and an unrelated base but tolerates only a shallow clone", async () => {
+    const root = await mkdtemp(join(process.cwd(), ".gate-base-"))
+    try {
+      await git(root, "init", "--quiet", "--initial-branch=main")
+      await git(root, "config", "user.email", "gate@example.invalid")
+      await git(root, "config", "user.name", "Gate Test")
+      await Bun.write(join(root, "a"), "a")
+      await git(root, "add", ".")
+      await git(root, "commit", "--quiet", "-m", "a")
+      await git(root, "checkout", "--quiet", "--orphan", "other")
+      await Bun.write(join(root, "b"), "b")
+      await git(root, "add", "b")
+      await git(root, "commit", "--quiet", "-m", "b")
+      await expect(hasMergeBase("origin/mian", root)).rejects.toThrow("invalid --base")
+      await expect(hasMergeBase("main", root)).rejects.toThrow("shares no history")
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("quotes the base ref for the shell", async () => {
+    const hostile = "origin/x'; touch pwned; '"
+    expect(shellQuote("origin/main")).toBe("'origin/main'")
+    const child = Bun.spawn(["sh", "-c", `printf %s ${shellQuote(hostile)}`], { stdout: "pipe" })
+    expect(await new Response(child.stdout).text()).toBe(hostile)
   })
 
   test("skips a step whose package guard the plan does not select", async () => {
-    for (const [packageArgs, ran] of [["-p velnor-archive-guard", false], ["-p velnor-local", true]] as const) {
+    for (const [packageArgs, mode, ran] of [["-p velnor-archive-guard", "some", false], ["-p velnor-local", "some", true], ["-p velnor-local", "none", false]] as const) {
       const root = await mkdtemp(join(process.cwd(), ".gate-package-guard-"))
       try {
         await git(root, "init", "--quiet")
@@ -118,10 +191,10 @@ describe("local gate process inputs", () => {
         await git(root, "branch", "base")
         await Bun.write(join(root, "file.txt"), "after\n")
         await git(root, "commit", "--quiet", "-am", "change")
-        const guard = "contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.plan.outputs.rust_root_package_args)), ' -p velnor-local ')"
+        const guard = "contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.plan.outputs.rust_root_package_args)), ' -p velnor-local ') && needs.plan.outputs.rust_root_mode != 'none'"
         await Bun.write(join(root, ".github/workflows/ci.yml"), `defaults:\n  run:\n    shell: bash\njobs:\n  lane:\n    steps:\n      - name: probe\n        if: "${guard}"\n        run: touch ran-marker\n`)
         await Bun.write(join(root, ".github/workflows/repository-checks.yml"), "jobs: {}\n")
-        await Bun.write(join(root, "target/debug/velnor-ci"), `#!/bin/sh\nprintf 'rust_root_test_filter=all()\\nrust_root_package_args=${packageArgs}\\n' >> "$GITHUB_OUTPUT"\n`)
+        await Bun.write(join(root, "target/debug/velnor-ci"), `#!/bin/sh\nprintf 'rust_root_test_filter=all()\\nrust_root_package_args=${packageArgs}\\nrust_root_mode=${mode}\\n' >> "$GITHUB_OUTPUT"\n`)
         await Bun.spawn(["chmod", "+x", join(root, "target/debug/velnor-ci")]).exited
         const gate = Bun.spawn([process.execPath, "--no-env-file", fileURLToPath(new URL("./main.ts", import.meta.url)), "--base", "base", "--full-history"], {
           cwd: root,
@@ -132,7 +205,7 @@ describe("local gate process inputs", () => {
         const [stdout, stderr] = await Promise.all([new Response(gate.stdout).text(), new Response(gate.stderr).text()])
         expect(await gate.exited, stderr).toBe(0)
         expect(await Bun.file(join(root, "ran-marker")).exists()).toBe(ran)
-        expect(stdout.includes(`skip lane: probe: plan selects ${packageArgs}`)).toBe(!ran)
+        expect(stdout.includes("skip lane: probe: plan selects")).toBe(!ran)
       } finally {
         await rm(root, { recursive: true, force: true })
       }

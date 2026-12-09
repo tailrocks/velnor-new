@@ -1,5 +1,5 @@
 import { entries, packageGuardAllows, shellCommand, type Workflow } from "./translate.ts"
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { lstat, mkdtemp, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 type Options = { list: boolean; json: boolean; base: string; jobs: string[]; platform?: string; shallow?: boolean }
@@ -63,8 +63,12 @@ async function output(command: string, args: string[], cwd?: string): Promise<st
 export async function changedPaths(base: string, cwd = process.cwd()): Promise<string[]> {
   const committed = await output("git", ["diff", "--no-renames", "--name-only", base + "...HEAD"], cwd)
   const working = await output("git", ["diff", "--no-renames", "--name-only", "HEAD"], cwd)
-  const untracked = await output("git", ["ls-files", "--others", "--exclude-standard"], cwd)
-  return [...new Set([committed, working, untracked].flatMap((value) => value ? value.split("\n") : []))]
+  const listed = await output("git", ["ls-files", "--others", "--exclude-standard"], cwd)
+  const untracked: string[] = []
+  for (const path of listed ? listed.split("\n") : []) {
+    if ((await lstat(join(cwd, path)).catch(() => undefined))?.isFile()) untracked.push(path)
+  }
+  return [...new Set([committed, working].flatMap((value) => value ? value.split("\n") : []).concat(untracked))]
 }
 
 export async function withRunnerTemp<T>(env: NodeJS.ProcessEnv, run: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
@@ -88,15 +92,27 @@ export function parseHostTriple(details: string): string {
   return host
 }
 
-export async function hasMergeBase(base: string, cwd = process.cwd()): Promise<boolean> {
-  const child = spawnSanitized(["git", "merge-base", base, "HEAD"], { stdout: "ignore", stderr: "ignore", cwd })
-  return await child.exited === 0
+async function succeeds(command: string[], cwd: string): Promise<boolean> {
+  return await spawnSanitized(command, { stdout: "ignore", stderr: "ignore", cwd }).exited === 0
 }
 
-type Plan = { filter: string; packageArgs: string }
+export async function hasMergeBase(base: string, cwd = process.cwd()): Promise<boolean> {
+  if (!(await succeeds(["git", "rev-parse", "--verify", "--quiet", `${base}^{commit}`], cwd))) {
+    throw new Error(`invalid --base: ${base} does not name a commit`)
+  }
+  if (await succeeds(["git", "merge-base", base, "HEAD"], cwd)) return true
+  if ((await output("git", ["rev-parse", "--is-shallow-repository"], cwd)) === "true") return false
+  throw new Error(`invalid --base: ${base} shares no history with HEAD`)
+}
+
+export function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`
+}
+
+type Plan = { filter: string; packageArgs: string; mode: string }
 
 async function plan(base: string): Promise<Plan> {
-  if (!(await hasMergeBase(base))) return { filter: "all()", packageArgs: "--workspace" }
+  if (!(await hasMergeBase(base))) return { filter: "all()", packageArgs: "--workspace", mode: "all" }
   const paths = await changedPaths(base)
   const temp = await mkdtemp(process.cwd() + "/.gate-plan-")
   try {
@@ -124,6 +140,7 @@ async function plan(base: string): Promise<Plan> {
     return {
       filter: read("rust_root_test_filter") || "all()",
       packageArgs: read("rust_root_package_args") || "--workspace",
+      mode: read("rust_root_mode") || "all",
     }
   } finally {
     await rm(temp, { recursive: true, force: true })
@@ -157,7 +174,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   )
   const selected = (opts.jobs.length ? all.filter((entry) => opts.jobs.includes(entry.job)) : all).map((entry) => ({
     ...entry,
-    command: entry.command?.replace('"origin/${BASE_REF#refs/heads/}"', opts.base),
+    command: entry.command?.replace('"origin/${BASE_REF#refs/heads/}"', () => shellQuote(opts.base)),
   }))
   for (const requested of opts.jobs) {
     if (!all.some((entry) => entry.job === requested)) throw new Error(`unknown job: ${requested}`)
@@ -181,14 +198,18 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
       const built = spawnSanitized(["cargo", ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" })
       if (await built.exited !== 0) throw new Error(`build failed: ${args.join(" ")}`)
     }
-    if (commands.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.packages)) planned = await plan(opts.base)
+    if (commands.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.guard || entry.needsMode)) planned = await plan(opts.base)
   }
   for (const entry of selected) {
     if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
       console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)
       continue
     }
-    if (planned && !packageGuardAllows(entry.packages, planned.packageArgs)) {
+    if (planned && entry.needsMode && planned.mode === "none") {
+      console.log(`skip ${entry.job}: ${entry.step}: plan selects no Rust packages`)
+      continue
+    }
+    if (planned && !packageGuardAllows(entry.guard, planned.packageArgs)) {
       console.log(`skip ${entry.job}: ${entry.step}: plan selects ${planned.packageArgs}`)
       continue
     }

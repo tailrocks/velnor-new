@@ -1,7 +1,8 @@
 export type Step = { name?: string; run?: string; uses?: string; if?: string }
-export type Job = { steps?: Step[] }
+export type Job = { if?: string; steps?: Step[] }
 export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
-export type Entry = { job: string; step: string; command?: string; reason?: string; platforms?: string[]; packages?: string[]; shell: string }
+export type Guard = { kind: "any" | "none" | "nonempty"; tokens: string[] }
+export type Entry = { job: string; step: string; command?: string; reason?: string; platforms?: string[]; guard?: Guard; needsMode?: true; shell: string }
 
 const runnerSetupCommands = [
   "prepare",
@@ -71,17 +72,26 @@ export const SKIPPED = [
   },
 ]
 
-export function packageGuard(condition = ""): string[] | undefined {
-  if (condition.includes("!(contains(format(")) return undefined
+export function packageGuard(condition = ""): Guard | undefined {
+  if (!condition.includes("package_args")) return undefined
+  if (condition.includes("steps.test.outputs.built")) return undefined
   const pattern = /contains\(format\(' \{0\} ', \([^)]*package_args\)\), ' ([^']+) '\)/g
   const tokens = [...condition.matchAll(pattern)].map((match) => match[1]!)
-  return tokens.length > 0 ? tokens : undefined
+  if (tokens.length > 0) return { kind: condition.includes("!(contains(format(") ? "none" : "any", tokens }
+  if (/package_args\)\s*!=\s*''/.test(condition)) return { kind: "nonempty", tokens: [] }
+  throw new Error(`unparsed package_args guard: ${condition}`)
 }
 
-export function packageGuardAllows(tokens: string[] | undefined, packageArgs: string): boolean {
-  if (tokens === undefined) return true
+export function requiresMode(...conditions: Array<string | undefined>): boolean {
+  return conditions.some((condition) => /rust_root_mode\)?\s*!=\s*'none'/.test(condition ?? ""))
+}
+
+export function packageGuardAllows(guard: Guard | undefined, packageArgs: string): boolean {
+  if (guard === undefined) return true
+  if (guard.kind === "nonempty") return packageArgs.trim() !== ""
   const padded = ` ${packageArgs} `
-  return tokens.some((token) => padded.includes(` ${token} `))
+  const selected = guard.tokens.some((token) => padded.includes(` ${token} `))
+  return guard.kind === "any" ? selected : !selected
 }
 
 export function translate(command: string, hostTriple = "host-tuple"): string {
@@ -118,14 +128,16 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
           /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run)
         ? ["linux"]
         : undefined
-      const packages = packageGuard(step.if)
+      const guard = packageGuard(step.if)
+      const needsMode = requiresMode(step.if, definition.if)
       return [
         {
           job,
           step: step.name ?? "unnamed",
           command: translated,
           ...(platforms ? { platforms } : {}),
-          ...(packages ? { packages } : {}),
+          ...(guard ? { guard } : {}),
+          ...(needsMode ? { needsMode: true as const } : {}),
           shell,
         },
       ]
