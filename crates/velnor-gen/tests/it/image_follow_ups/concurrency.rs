@@ -18,7 +18,7 @@ fn position(job: &Value, name: &str) -> Result<usize, Box<dyn std::error::Error>
 }
 
 #[test]
-fn a_run_of_an_older_commit_never_shares_a_concurrency_group_with_the_newest_commit() -> TestResult
+fn a_job_of_an_older_commit_never_shares_a_concurrency_group_with_the_newest_commit() -> TestResult
 {
     for name in SAMPLES {
         let workflow = rendered(name)?;

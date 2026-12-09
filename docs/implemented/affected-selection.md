@@ -32,6 +32,13 @@ merge-time actual event (`not_affected_on_full_event`), so a planner bug cannot
 skip work on `push`, `merge_group`, or `workflow_dispatch`. Full runs record
 `full_run_event:<event>:all_changed`.
 
+Pushes to one branch share one concurrency group per workflow (`push-<ref>`),
+and the `Image` workflow does the same. GitHub runs one at a time, keeps one
+pending, and drops an older pending push when a newer one arrives; nothing is
+cancelled in progress. A push run is full, so the newest run covers every
+commit whose pending run was dropped. `merge_group`, `schedule` and
+`workflow_dispatch` runs keep their own run id as the group.
+
 The generated `pull_request` trigger includes `edited`. Retargeting a pull
 request's base branch re-runs the plan, so a narrow green `Required` computed
 against the old base never certifies a diff it never saw.
