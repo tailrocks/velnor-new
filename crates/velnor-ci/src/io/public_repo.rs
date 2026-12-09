@@ -142,7 +142,7 @@ fn read(
     deadline: Deadline,
     probe: Probe,
 ) -> Result<Credentials, Rejection> {
-    let mut response = get(url, token, deadline, probe).map_err(Rejection::Unproven)?;
+    let mut response = get(url, token, deadline).map_err(Rejection::Unproven)?;
     let status = response.status().as_u16();
     if status == 404 {
         let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
@@ -199,7 +199,7 @@ fn check_submodules(
     );
     let token = token.filter(|_| bearer_allowed(&url));
     let unproven = |reason: String| Rejection::Unproven(format!("commit {commit}: {reason}"));
-    let mut response = get(&url, token, deadline, Probe::Repository).map_err(unproven)?;
+    let mut response = get(&url, token, deadline).map_err(unproven)?;
     let status = response.status().as_u16();
     if status != 200 {
         return Err(unproven(format!("HTTP {status} reading the file tree")));
@@ -230,16 +230,11 @@ fn get(
     url: &str,
     token: Option<&str>,
     deadline: Deadline,
-    probe: Probe,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
     let timeout: Duration = deadline
         .request_timeout()
         .ok_or_else(|| "the time budget for the lookups ran out".to_owned())?;
-    let agent = match probe {
-        Probe::Repository => super::http::agent(timeout, true),
-        Probe::Anonymous => super::http::verdict_agent(timeout),
-    };
-    let mut request = agent
+    let mut request = super::http::verdict_agent(timeout)
         .get(url)
         .header("User-Agent", "velnor-ci")
         .header("Accept", "application/vnd.github+json")

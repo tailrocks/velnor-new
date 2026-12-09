@@ -167,9 +167,7 @@ fn a_failed_connection_does_not_echo_the_token() {
         .unwrap_or_else(|e| unreachable!("{e}"));
     thread::spawn(move || listener.incoming().for_each(drop));
     let url = format!("http://{address}/repos/acme/shared-lib");
-    let error = get(&url, Some(TOKEN), deadline(), Probe::Repository)
-        .err()
-        .unwrap_or_default();
+    let error = get(&url, Some(TOKEN), deadline()).err().unwrap_or_default();
     assert!(error.starts_with("lookup failed"), "{error}");
     assert!(!error.contains(TOKEN), "{error}");
 }
@@ -182,7 +180,6 @@ fn a_token_that_is_not_a_valid_header_value_is_not_echoed() {
         &format!("{}/repos/acme/shared-lib", server.url),
         Some(token),
         deadline(),
-        Probe::Repository,
     )
     .err()
     .unwrap_or_default();

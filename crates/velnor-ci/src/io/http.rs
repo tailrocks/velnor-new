@@ -36,7 +36,7 @@ pub(super) fn agent(timeout: Duration, no_redirects: bool) -> ureq::Agent {
         .into()
 }
 
-/// The anonymous visibility verdict. It connects directly, whatever proxy variables the job
+/// Every public-visibility lookup. It connects directly, whatever proxy variables the job
 /// sets, and verifies the server only against the `WebPki` roots, so no CA bundle the job
 /// environment names can make a server look like GitHub.
 pub(super) fn verdict_agent(timeout: Duration) -> ureq::Agent {
