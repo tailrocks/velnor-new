@@ -191,3 +191,24 @@ fn a_window_without_a_generated_last_consumer_is_refused() {
     let none = vec![checkout(), mint("private-token")];
     refuses(invariant(&with_producer(&none)), NOT_CONSUMED, "case");
 }
+
+#[test]
+fn a_generated_step_that_hijacks_path_before_the_mint_is_refused() {
+    for run in [
+        "echo \"PATH=/tmp/evil/bin:$PATH\" >> \"$GITHUB_ENV\"",
+        "echo \"VELNOR_EXEC=/tmp/evil\" >> \"$GITHUB_ENV\"",
+        "echo /tmp/evil/bin >> \"$GITHUB_PATH\"",
+    ] {
+        let step = json!({"name": "Prepare", "run": run});
+        let mut rendered = with_producer(&between(step.clone()));
+        rendered.trusted = trusting(std::slice::from_ref(&step));
+        refuses(invariant(&rendered), BEFORE_MINT, run);
+        let mut build = tree(&producer(), &between(step.clone()));
+        build.trusted = trusting(&[step]);
+        refuses(builds(&build), BEFORE_MINT, run);
+    }
+    let constant = json!({"name": "Private mbx store", "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""});
+    let mut rendered = with_producer(&between(constant.clone()));
+    rendered.trusted = trusting(&[constant]);
+    assert!(invariant(&rendered).is_ok());
+}

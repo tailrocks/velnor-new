@@ -642,12 +642,32 @@ until the version check lands it describes the target for that part.
   step has no such flag and rests on the `check-config` guard alone. A renderer
   mark does not excuse a step by itself.
 - Every rendered step that runs repository code, repository config through
-  cargo, or a binary built from the repository is `Trust::Configured`: the smoke
-  and `check-tag` steps, the `release_checks` commands, the cargo steps, the
-  source fetch and the `velnor-gen` install from source. `command()` takes the
-  trust as an argument, and `release_token_repo_code.rs` fails when a `Generated`
-  step of any sample invokes `./`, `cargo`, a release check or a repository
-  script.
+  cargo or mise, or a binary built from the repository is `Trust::Configured`:
+  the smoke and `check-tag` steps, the `release_checks` commands, the cargo
+  steps, the source fetch, the `velnor-gen` install from source, the tool
+  installs (`jdx/mise-action` reads the repository's mise config), the
+  `velnor-ci test-groups check` step (`cargo nextest list` runs build scripts)
+  and `docker/build-push-action` (it builds the repository's Dockerfile).
+  `RenderedStep::command` and `PinnedAction::step` take the trust as an
+  argument, so no shared helper chooses it. `release_token_repo_code.rs` fails
+  when a `Generated` step of any sample runs repository code, read as argv by
+  `release_token_detector.rs` (wrappers such as `env`, `timeout` and
+  `mise exec -- ` stripped, `sh -c` strings and `$( )` read, a program that is
+  `cargo*`, `make`, `just`, `npm`, `node`, `mise run`, has a `/`, or is a
+  release check compared after collapsing whitespace). It also fails when a
+  `Generated` `uses:` step is not on a list of actions that take only explicit
+  inputs and load no repository config: the checkout with
+  `persist-credentials: false`, `setup-velnor`, `create-github-app-token`, the
+  cache restore and save, the artifact upload and download, `docker/login-action`,
+  `docker/setup-buildx-action`, `actions/attest-build-provenance` and
+  `jdx/mr-boxington-action`.
+- `check-metadata` (`cargo metadata --no-deps --offline`) stays `Generated`: it
+  compiles nothing and runs no rustc wrapper.
+- A `Generated` step before the first mint may write `GITHUB_ENV` only as
+  `echo "NAME=VALUE" >> "$GITHUB_ENV"` with a literal value (alphanumerics,
+  `_ . - /`, optionally led by `$RUNNER_TEMP/`) and a name outside `PATH`,
+  `BASH_ENV`, `ENV`, `SHELL`, `IFS`, `NODE_OPTIONS`, `VELNOR_*`, `BASH_FUNC_*`,
+  `LD_*` and `DYLD_*`; it may not write `GITHUB_PATH`.
 - `check-config` runs before the token exists and refuses every setting that
   names a program: external commands, `rustc-wrapper`, credential providers,
   `include` and any key off the allowlist. It also refuses a `.cargo/config` or
