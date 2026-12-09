@@ -8,18 +8,18 @@ use std::process::Output;
 use super::{audit, own_units, unit, velnor_ci, workspace_below_the_root};
 use crate::io::Repo;
 
-mod evidence;
+mod credited;
 mod outputs;
 mod recording;
 mod refusals;
 mod relative;
+mod trusted;
 
-pub(super) use recording::{
-    record, record_test_run, refused_by_build_or_audit, try_record, try_record_in, try_run,
-};
+pub(super) use recording::{record, record_test_run, try_record, try_record_in, try_run};
 
 pub(super) const DEBUG: &str = "rust/target/debug";
 pub(super) const NESTED_TARGET: &str = "rust/target/tests/trybuild";
+pub(super) const SCRIPTS: &[&str] = &["app-build", "lib-build"];
 const UNMATCHED: &str = "unit with no fingerprint";
 const TRIPLE: &str = "x86_64-unknown-linux-gnu";
 
@@ -116,9 +116,21 @@ pub(super) fn trybuild_tree(repo: &Repo, root: &str) {
     );
 }
 
-pub(super) fn prepared() -> Repo {
+pub(super) fn quiet_workspace() -> Repo {
     let repo = workspace_below_the_root();
-    own_units(&repo, DEBUG, &[]);
+    repo.git(&["rm", "-q", "-f", "rust/lib/build.rs", "rust/app/build.rs"]);
+    unit(
+        &repo,
+        "rust/lib/Cargo.toml",
+        "[package]\nname = \"lib\"\nedition = \"2024\"\n",
+    );
+    repo.git(&["add", "--all"]);
+    repo
+}
+
+pub(super) fn prepared() -> Repo {
+    let repo = quiet_workspace();
+    own_units(&repo, DEBUG, SCRIPTS);
     declaration(&repo, "\"tests/trybuild\"");
     trybuild_tree(&repo, NESTED_TARGET);
     repo
@@ -162,8 +174,8 @@ fn a_cargo_test_record_exempts_the_declared_root_too() {
 fn a_declared_root_is_not_exempt_by_a_marker_or_by_a_record_that_is_not_a_test_run_of_the_audited_target()
  {
     for case in ["build only", "no record", "other target directory"] {
-        let repo = workspace_below_the_root();
-        own_units(&repo, DEBUG, &[]);
+        let repo = quiet_workspace();
+        own_units(&repo, DEBUG, SCRIPTS);
         declaration(&repo, "\"tests/trybuild\"");
         markers(&repo, NESTED_TARGET);
         unit(
@@ -230,8 +242,8 @@ fn an_existing_non_directory_nested_target_is_rejected() {
 
 #[test]
 fn a_nested_target_path_with_build_component_uses_its_own_profile() {
-    let repo = workspace_below_the_root();
-    own_units(&repo, DEBUG, &[]);
+    let repo = quiet_workspace();
+    own_units(&repo, DEBUG, SCRIPTS);
     let nested = "rust/target/tests/build/trybuild";
     declaration(&repo, "\"tests/build/trybuild\"");
     markers(&repo, nested);
@@ -280,8 +292,8 @@ fn marker_files_in_profiles_deps_and_custom_build_directories_exempt_nothing() {
 
 #[test]
 fn a_nested_target_declaration_does_not_excuse_missing_owned_root_units() {
-    let repo = workspace_below_the_root();
-    own_units(&repo, DEBUG, &["lib"]);
+    let repo = quiet_workspace();
+    own_units(&repo, DEBUG, &["lib", "app-build", "lib-build"]);
     declaration(&repo, "\"tests/trybuild\"");
     trybuild_tree(&repo, NESTED_TARGET);
     record_test_run(&repo);
