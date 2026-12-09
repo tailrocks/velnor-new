@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::fs;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use crate::fetch::{Api, TestResult, serve_body, serve_redirect};
-use crate::io::Repo as Checkout;
+use crate::io::run_helper_with_outputs;
 
 const TOKEN: &str = "ghs_job_token_must_not_be_sent";
 const PRIVATE: &str = r#"{"message":"Not Found"}"#;
@@ -27,7 +26,7 @@ fn run_recheck(
     body: &str,
 ) -> Result<(Output, String, Api), Box<dyn std::error::Error>> {
     let api = serve_body(status, body)?;
-    run_recheck_api(name, api, &[], &[])
+    Ok(run_recheck_api(name, api, &[], &[]))
 }
 
 fn run_recheck_api(
@@ -35,23 +34,26 @@ fn run_recheck_api(
     api: Api,
     flags: &[&str],
     extra_env: &[(&str, &str)],
-) -> Result<(Output, String, Api), Box<dyn std::error::Error>> {
-    let repo = Checkout::empty(name);
-    let outputs = repo.root().join("github-output");
-    let output = Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
-        .current_dir(repo.root())
-        .args(["cache", "private-recheck"])
-        .args(flags)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("GITHUB_OUTPUT", &outputs)
-        .env("GITHUB_REPOSITORY", "acme/app")
-        .env("GITHUB_TOKEN", TOKEN)
-        .env("VELNOR_API_URL", &api.url)
-        .envs(extra_env.iter().copied())
-        .output()?;
-    let written = fs::read_to_string(outputs).unwrap_or_default();
-    Ok((output, written, api))
+) -> (Output, String, Api) {
+    let (output, written) = run_helper_with_outputs(
+        name,
+        &["cache", "private-recheck"]
+            .iter()
+            .chain(flags)
+            .copied()
+            .collect::<Vec<_>>(),
+        &[
+            &[
+                ("PATH", "/usr/bin:/bin"),
+                ("GITHUB_REPOSITORY", "acme/app"),
+                ("GITHUB_TOKEN", TOKEN),
+                ("VELNOR_API_URL", api.url.as_str()),
+            ][..],
+            extra_env,
+        ]
+        .concat(),
+    );
+    (output, written, api)
 }
 
 fn assert_anonymous(api: &Api) -> TestResult {
@@ -106,7 +108,7 @@ fn a_nonstandard_not_found_reply_refuses_the_private_cache_save() -> TestResult 
 #[test]
 fn a_redirect_refuses_the_private_cache_save_without_following_it() -> TestResult {
     let api = serve_redirect("/repos/acme/app")?;
-    let (output, written, api) = run_recheck_api("redirect-save-recheck", api, &[], &[])?;
+    let (output, written, api) = run_recheck_api("redirect-save-recheck", api, &[], &[]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(written, "not_public=false\nunavailable=true\n");
     assert_anonymous(&api)
@@ -117,7 +119,7 @@ fn a_proxy_variable_alone_cannot_change_the_visibility_verdict() -> TestResult {
     for variable in PROXY_VARIABLES {
         let api = serve_body(404, PRIVATE)?;
         let name = format!("proxy-variable-{variable}");
-        let (output, written, api) = run_recheck_api(&name, api, &[], &[(variable, CLOSED_PROXY)])?;
+        let (output, written, api) = run_recheck_api(&name, api, &[], &[(variable, CLOSED_PROXY)]);
         assert!(output.status.success(), "{variable}: {output:?}");
         assert_eq!(written, "not_public=true\n", "{variable}");
         assert_anonymous(&api)?;
@@ -135,7 +137,7 @@ fn a_proxy_that_answers_not_found_does_not_turn_a_public_repository_into_not_pub
         api,
         &[],
         &[("ALL_PROXY", proxy.url.as_str())],
-    )?;
+    );
     assert!(output.status.success(), "{output:?}");
     assert_eq!(written, "not_public=false\n");
     assert_anonymous(&api)?;
@@ -148,7 +150,7 @@ fn a_proxy_that_answers_not_found_does_not_turn_a_public_repository_into_not_pub
 fn a_producer_recheck_fails_when_the_visibility_lookup_is_unavailable() -> TestResult {
     let api = serve_body(500, "server error")?;
     let (output, written, api) =
-        run_recheck_api("failed-producer-recheck", api, &["--fail-unavailable"], &[])?;
+        run_recheck_api("failed-producer-recheck", api, &["--fail-unavailable"], &[]);
     assert!(!output.status.success(), "{output:?}");
     assert!(
         String::from_utf8_lossy(&output.stderr).contains("visibility lookup was unavailable"),
@@ -166,7 +168,7 @@ fn a_producer_recheck_still_allows_a_hidden_repository_to_save() -> TestResult {
         api,
         &["--fail-unavailable"],
         &[],
-    )?;
+    );
     assert!(output.status.success(), "{output:?}");
     assert_eq!(written, "not_public=true\n");
     assert_anonymous(&api)

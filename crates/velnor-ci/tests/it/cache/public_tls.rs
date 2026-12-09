@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, TcpListener};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
-use std::thread;
 
 use rcgen::{
     BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
@@ -14,7 +12,7 @@ use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use super::public_git::{SHA, git};
 use super::public_verdicts::{everything, public_sources};
-use crate::io::Repo as Checkout;
+use crate::io::{Repo as Checkout, serve_tls};
 
 const PUBLIC: &str = r#"{"full_name":"acme/shared-lib","private":false}"#;
 const EMPTY_TREE: &str = r#"{"sha":"0","tree":[],"truncated":false}"#;
@@ -58,36 +56,13 @@ fn serve_public_over_tls(pki: &Pki) -> String {
         })
         .unwrap_or_else(|e| unreachable!("{e}"));
     let config = Arc::new(config);
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
-    let url = format!(
-        "https://{}",
-        listener
-            .local_addr()
-            .unwrap_or_else(|e| unreachable!("{e}"))
-    );
-    thread::spawn(move || {
-        for tcp in listener.incoming().flatten() {
-            let Ok(connection) = rustls::ServerConnection::new(Arc::clone(&config)) else {
-                continue;
-            };
-            let mut stream = rustls::StreamOwned::new(connection, tcp);
-            let mut request = [0_u8; 4096];
-            let read = stream.read(&mut request).unwrap_or(0);
-            let body = if String::from_utf8_lossy(&request[..read]).contains("/git/trees/") {
-                EMPTY_TREE
-            } else {
-                PUBLIC
-            };
-            drop(write!(
-                stream,
-                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            ));
-            stream.conn.send_close_notify();
-            drop(stream.flush());
+    serve_tls(config, |request| {
+        if request.contains("/git/trees/") {
+            EMPTY_TREE
+        } else {
+            PUBLIC
         }
-    });
-    url
+    })
 }
 
 #[test]
