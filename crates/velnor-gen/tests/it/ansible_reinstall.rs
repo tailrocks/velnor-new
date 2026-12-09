@@ -44,7 +44,7 @@ fn ansible_steps(helper_version: &str) -> Result<Vec<String>, Box<dyn Error>> {
 
 #[test]
 fn pip_comes_from_a_hash_checked_wheel_so_the_runner_needs_no_pip() -> TestResult {
-    let steps = ansible_steps("0.1.126")?;
+    let steps = ansible_steps("0.1.128")?;
     let fetch = position(&steps, "pip.whl\", \"wb\")")?;
     let fetched = &steps[fetch];
     assert!(
@@ -76,7 +76,7 @@ fn pip_comes_from_a_hash_checked_wheel_so_the_runner_needs_no_pip() -> TestResul
 
 #[test]
 fn each_tool_is_installed_once_into_its_own_directory_that_the_imports_put_first() -> TestResult {
-    let steps = ansible_steps("0.1.126")?;
+    let steps = ansible_steps("0.1.128")?;
     let pip: Vec<_> = steps
         .iter()
         .filter(|run| run.contains("pip install"))
@@ -133,7 +133,7 @@ fn each_tool_is_installed_once_into_its_own_directory_that_the_imports_put_first
 
 #[test]
 fn pip_remains_on_the_runner_for_helper_versions_below_the_wheel_gate() -> TestResult {
-    let steps = ansible_steps("0.1.125")?;
+    let steps = ansible_steps("0.1.127")?;
     assert!(
         steps.iter().all(|run| !run.contains("pip.whl")),
         "{steps:?}"
