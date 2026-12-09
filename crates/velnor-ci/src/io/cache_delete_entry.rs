@@ -10,8 +10,6 @@ use crate::github::{GitHubWrite, Repo};
 use crate::restore_clock::SAFETY_MARGIN_SECONDS;
 use crate::time::{parse_utc, utc_text};
 
-const DEFAULT_API: &str = "https://api.github.com";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
     pub id: u64,
@@ -267,11 +265,7 @@ pub fn delete_by_id(
 #[must_use]
 pub fn resolved_report(repo: &Repo, key: &str, found: &Candidate, api_url: &str) -> String {
     let named = inert(key);
-    let api_prefix = if api_url == DEFAULT_API {
-        String::new()
-    } else {
-        format!("GITHUB_API_URL={} ", shell_quote(api_url))
-    };
+    let api_prefix = format!("GITHUB_API_URL={} ", shell_quote(api_url));
     format!(
         "cache entry ID {} ({named}, version {}, {}) is the entry on the first --ref, the ref the restore reads first; nothing was deleted\nThe two steps are needed once per run, not once per job: when another job of this run already deleted its entry, step 1 refuses instead of naming a later ref's entry. To delete exactly this entry, run the same command with the refs and --restored-before replaced by its ID, with GITHUB_TOKEN taken from the same source as for this command (a token is never printed): {api_prefix}velnor-ci cache delete-entry --repo {} --key {} --id {}\n",
         found.id,

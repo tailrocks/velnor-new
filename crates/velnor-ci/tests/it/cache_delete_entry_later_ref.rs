@@ -136,7 +136,7 @@ fn the_version_split_refusal_suggests_a_shell_quoted_raw_key() {
 }
 
 #[test]
-fn a_printed_id_command_names_a_non_default_api_and_never_a_token() {
+fn a_printed_id_command_always_names_the_resolved_api_and_never_a_token() {
     let found = Candidate {
         id: 12,
         version: VERSION_A.to_owned(),
@@ -144,7 +144,9 @@ fn a_printed_id_command_names_a_non_default_api_and_never_a_token() {
     };
     let default = resolved_report(&repo(), KEY, &found, "https://api.github.com");
     assert!(
-        !default.contains("GITHUB_API_URL=") && !default.contains("ghp_"),
+        default.contains(
+            "GITHUB_API_URL='https://api.github.com' velnor-ci cache delete-entry --repo"
+        ) && !default.contains("ghp_"),
         "{default}"
     );
     let enterprise = resolved_report(&repo(), KEY, &found, "https://ghe.example.com/api/v3");
