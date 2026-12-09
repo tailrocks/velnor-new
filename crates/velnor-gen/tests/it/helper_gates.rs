@@ -13,7 +13,7 @@ use crate::helper_gate_census::{census, tree_census};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-const ROWS: usize = 317;
+const ROWS: usize = 318;
 const REGENERATE: &str = "velnor-gen helper-gates > crates/velnor-gen/helper-gates.tsv";
 
 fn root() -> std::path::PathBuf {
