@@ -217,6 +217,7 @@ mod native_mise_isolation;
 mod native_mise_job_home;
 mod native_mise_links;
 mod native_mise_lock;
+mod native_mise_lock_shape;
 mod native_mise_lock_urls;
 mod native_mise_mount;
 mod native_mise_policy;

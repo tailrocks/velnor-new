@@ -12,7 +12,7 @@ use crate::exec_support::Ran;
 use crate::mise_pinned_install::{is_executable, pinned_install};
 use crate::mise_world::{VERSION, World, job_fixture};
 
-pub(crate) const ACCEPTED_CONFIG: &str = "[settings]\nlockfile = true\n\n[env]\nACCEPTED = \"1\"\n";
+pub(crate) const ACCEPTED_CONFIG: &str = "[settings]\nlockfile = true\n";
 const MISSING: &str = "real mise binary required on PATH";
 
 pub(crate) struct RealMise {
@@ -290,10 +290,7 @@ pub(crate) fn attack(world: &World, real: &RealMise, row: &Row) -> Result<Vec<St
         prepare(world, real)?;
     }
     prove_control(world, real, row)?;
-    let script = row
-        .script
-        .as_deref()
-        .unwrap_or("echo \"accepted=$ACCEPTED\"");
+    let script = row.script.as_deref().unwrap_or("echo \"accepted=1\"");
     let mut job = world.with_final_script(&job_fixture("mise_action_ok"), script)?;
     if let Some(prelude) = &row.prelude {
         job = world.with_leading_script(&job, prelude)?;

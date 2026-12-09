@@ -60,10 +60,10 @@ fn mise_action_exports_path_and_env() -> Result<()> {
     world.init_workspace(true)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     for expected in [
-        "foo=bar".to_owned(),
+        "foo=".to_owned(),
         "tooly-ran".to_owned(),
         format!("data={}", world.data_dir().display()),
-        "secret=***".to_owned(),
+        "secret=".to_owned(),
         binary.display().to_string(),
         "job succeeded".to_owned(),
     ] {
@@ -79,9 +79,13 @@ fn mise_action_masks_a_secret_that_contains_command_escapes() -> Result<()> {
     world.install_mise()?;
     world.init_workspace(true)?;
     world.configure_double(&[("SECRET", "tok%25en%0Aline")])?;
-    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+    let job = world.with_final_script(
+        &job_fixture("mise_action_ok"),
+        "echo \"leak=tok%25en%0Aline\"",
+    )?;
+    let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert!(ran.has_line("secret=***"), "{}", ran.stdout);
+    assert!(ran.has_line("leak=***"), "{}", ran.stdout);
     assert!(!ran.stdout.contains("tok%25en"), "{}", ran.stdout);
     Ok(())
 }

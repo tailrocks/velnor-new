@@ -12,6 +12,7 @@ use velnor_model::MisePlatform;
 
 mod binary;
 mod executable_only;
+mod forward;
 mod inputs;
 mod isolation;
 mod key;
@@ -27,6 +28,7 @@ mod walk;
 
 use self::binary::{Fetched, provision};
 use self::executable_only::{binary_only, require_runner_temp};
+use self::forward::is_forwarded;
 use self::inputs::MiseInputs;
 use self::isolation::Isolation;
 use self::key::ToolsKey;
@@ -192,14 +194,14 @@ async fn export(
         .map(|(name, value)| env_command(name, value))
         .collect::<Result<String, _>>()?;
     for (name, value) in &computed {
-        if name.eq_ignore_ascii_case("PATH") {
+        if name == "PATH" {
             let mut added = managed
                 .clone()
                 .unwrap_or_else(|| path_additions(value, &mise.inherited_path, &dir));
             require_confined(&added, &install.store.directories()).await?;
             added.reverse();
             paths.extend(added);
-        } else if name != "CARGO_HOME" || Path::new(value) != install.store.cargo_home {
+        } else if is_forwarded(name, value, &install.store) {
             variables.push_str(&env_command(name, value)?);
         }
     }

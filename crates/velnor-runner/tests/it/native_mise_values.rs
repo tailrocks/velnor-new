@@ -58,7 +58,7 @@ fn mise_action_refuses_tool_specs_that_name_a_local_or_remote_code_source() -> R
         (
             "file url in an option",
             "[tools]\n\"packslip:github.com/jdx/mr-boxington\" = { version = \"1\", workflow = \"file:///tmp/w\" }\n",
-            "",
+            "[[tools.\"packslip:github.com/jdx/mr-boxington\"]]\nversion = \"1\"\nbackend = \"packslip:github.com/jdx/mr-boxington\"\n",
             "tool 'packslip:github.com/jdx/mr-boxington' source 'file:///tmp/w'",
         ),
         (
@@ -194,8 +194,28 @@ fn mise_action_refuses_a_ubi_tool_that_names_an_http_url() -> Result<()> {
 }
 
 #[test]
-fn mise_action_refuses_reserved_env_names() -> Result<()> {
+fn mise_action_refuses_every_env_name_outside_the_allowlist() -> Result<()> {
     let names = [
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_SSH_COMMAND",
+        "HOST_CC",
+        "TARGET_CC",
+        "RANLIB",
+        "PKG_CONFIG",
+        "PKG_CONFIG_PATH",
+        "CMAKE_C_COMPILER",
+        "COMPILER_PATH",
+        "GCC_EXEC_PREFIX",
+        "GITHUB_ENV",
+        "GITHUB_PATH",
+        "GITHUB_OUTPUT",
+        "RUNNER_TEMP",
+        "GOTOOLCHAIN",
+        "NODE_OPTIONS",
+        "GREETING",
         "CARGO_HOME",
         "RUSTUP_HOME",
         "RUSTUP_TOOLCHAIN",
@@ -203,42 +223,12 @@ fn mise_action_refuses_reserved_env_names() -> Result<()> {
         "Path",
         "HOME",
         "MISE_DATA_DIR",
-        "MISE_SHIMS_DIR",
         "BASH_ENV",
-        "bash_env",
-        "ENV",
-        "RUSTC",
-        "RUSTC_WRAPPER",
-        "RUSTC_WORKSPACE_WRAPPER",
-        "CARGO",
-        "RUSTDOC",
-        "RUSTFLAGS",
-        "CARGO_INSTALL_ROOT",
-        "CARGO_BUILD_RUSTC_WRAPPER",
-        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
-        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
-        "CARGO_ALIAS_X",
         "LD_PRELOAD",
-        "DYLD_INSERT_LIBRARIES",
-        "BASH_FUNC_cargo",
-        "SHELLOPTS",
-        "BASHOPTS",
         "CC",
-        "CXX",
-        "CPP",
-        "AR",
-        "LD",
-        "CFLAGS",
-        "CXXFLAGS",
-        "CPPFLAGS",
-        "LDFLAGS",
-        "LIBRARY_PATH",
-        "CPATH",
-        "C_INCLUDE_PATH",
-        "CPLUS_INCLUDE_PATH",
-        "CARGO_BUILD_LINKER",
-        "CARGO_BUILD_TARGET_DIR",
-        "GOFLAGS",
+        "RUSTFLAGS",
+        "cflags",
+        "bash_env",
     ];
     each_row(&names, |name| {
         for section in ["[env]", "[[env]]"] {
@@ -246,28 +236,6 @@ fn mise_action_refuses_reserved_env_names() -> Result<()> {
             refused("env", &body, "", &format!("[env] name '{name}'"))?;
         }
         Ok(())
-    })
-}
-
-#[test]
-fn mise_action_refuses_env_names_by_pattern() -> Result<()> {
-    let names = [
-        "CGO_CFLAGS",
-        "CGO_CXXFLAGS",
-        "CGO_CPPFLAGS",
-        "CGO_LDFLAGS",
-        "CGO_ENABLED",
-        "ASFLAGS",
-        "OBJCFLAGS",
-        "RUSTC_BOOTSTRAP",
-        "CC_x86_64_unknown_linux_gnu",
-        "CXX_x86_64_unknown_linux_gnu",
-        "AR_x86_64_unknown_linux_gnu",
-        "CFLAGS_x86_64_unknown_linux_gnu",
-    ];
-    each_row(&names, |name| {
-        let body = format!("[env]\n{name} = \"/x\"\n");
-        refused("env", &body, "", &format!("[env] name '{name}'"))
     })
 }
 
@@ -296,9 +264,8 @@ fn mise_action_refuses_env_names_that_are_not_identifiers() -> Result<()> {
 fn mise_action_accepts_table_options_inside_the_safe_set() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
-    let config = format!(
-        "{HEAD}[env]\nGREETING = \"hi\"\n\n[tools]\nnode = {{ version = \"26.13.1\", os = [\"linux\", \"macos\"] }}\n"
-    );
+    let config =
+        format!("{HEAD}[tools]\nnode = {{ version = \"26.13.1\", os = [\"linux\", \"macos\"] }}\n");
     world.init_workspace_with_lock(&config, NODE_LOCK)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
@@ -349,5 +316,24 @@ fn mise_action_refuses_a_lock_entry_without_a_backend_that_install_args_names() 
         );
         assert_eq!(world.mise_calls(), Vec::<String>::new(), "{label}");
         Ok(())
+    })
+}
+
+#[test]
+fn mise_action_refuses_a_colon_keyed_tool_that_has_no_lock_entry() -> Result<()> {
+    let other = "[[tools.node]]\nversion = \"1\"\nbackend = \"core:node\"\n";
+    let rows = [
+        ("aqua:nextest-rs/nextest/cargo-nextest", ""),
+        ("github:tailrocks/alint", other),
+        ("packslip:github.com/jdx/mr-boxington", other),
+    ];
+    each_row(&rows, |(key, lock)| {
+        let body = format!("[tools]\n\"{key}\" = \"1\"\n");
+        refused(
+            key,
+            &body,
+            lock,
+            &format!("tool '{key}' without a backend in mise.lock"),
+        )
     })
 }

@@ -7,26 +7,32 @@ use crate::mise_double::each_row;
 use crate::mise_world::{World, job_fixture};
 use crate::native_mise_values::{HEAD, refused};
 
-const JACTIONLINT: &str = "github:jdx/jactionlint";
-const DOWNLOAD: &str = "https://github.com/jdx/jactionlint/releases/download/";
-const API: &str = "https://api.github.com/repos/jdx/jactionlint/releases/assets/";
+pub(crate) const JACTIONLINT: &str = "github:jdx/jactionlint";
+pub(crate) const DOWNLOAD: &str = "https://github.com/jdx/jactionlint/releases/download/";
+pub(crate) const API: &str = "https://api.github.com/repos/jdx/jactionlint/releases/assets/";
 const NODE_SOURCES: &str =
     "https://nodejs.org/dist/, https://unofficial-builds.nodejs.org/download/release/";
-const LINUX: &str = "\"platforms.linux-x64\"";
+pub(crate) const LINUX: &str = "\"platforms.linux-x64\"";
 
-fn locked(key: &str, backend: &str, platform: &str, fields: &str) -> String {
+pub(crate) fn locked(key: &str, backend: &str, platform: &str, fields: &str) -> String {
     format!(
         "[[tools.\"{key}\"]]\nversion = \"1\"\nbackend = \"{backend}\"\n\n[tools.\"{key}\".{platform}]\nchecksum = \"sha256:00\"\n{fields}\n"
     )
 }
 
-fn outside(field: &str, url: &str, key: &str, allowed: &str) -> String {
+pub(crate) fn outside(field: &str, url: &str, key: &str, allowed: &str) -> String {
     format!("lock {field} '{url}' of tool '{key}' outside [{allowed}]")
 }
 
-type Case = (&'static str, String, String);
+pub(crate) type Case = (&'static str, String, String);
 
-fn case(label: &'static str, key: &str, backend: &str, fields: &str, expected: String) -> Case {
+pub(crate) fn case(
+    label: &'static str,
+    key: &str,
+    backend: &str,
+    fields: &str,
+    expected: String,
+) -> Case {
     (label, locked(key, backend, LINUX, fields), expected)
 }
 
@@ -34,7 +40,7 @@ fn url(value: &str) -> String {
     format!("url = \"{value}\"")
 }
 
-fn refuse_all(rows: &[Case]) -> Result<()> {
+pub(crate) fn refuse_all(rows: &[Case]) -> Result<()> {
     let rows: Vec<&Case> = rows.iter().collect();
     each_row(&rows, |(label, lock, expected)| {
         refused(label, "", lock, expected)

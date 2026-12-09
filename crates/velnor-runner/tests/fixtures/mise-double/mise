@@ -84,7 +84,11 @@ case "$1" in
           cargo=$(conf CARGO_HOME_OTHER)
           [ "$(conf CARGO_HOME_FROM_ENV)" != 1 ] || cargo=$MISE_CARGO_HOME
           extra_name=$(conf EXTRA_ENV_NAME)
-          printf '{"PATH":"%s/tool-bin:%s%s","FOO":"bar","SECRET":"%s"%s%s}\n' "$bindir" "${extra_dir:+$extra_dir:}${promote:+$promote:}" "$inherited" "$secret" "${cargo:+,\"CARGO_HOME\":\"$cargo\"}" "${extra_name:+,\"$extra_name\":\"x\"}"
+          extra_value=$(conf EXTRA_ENV_VALUE)
+          extra_from=$(conf EXTRA_ENV_FROM)
+          [ -z "$extra_from" ] || extra_value=$(printenv "$extra_from")
+          extra_value=${extra_value:-x}
+          printf '{"PATH":"%s/tool-bin:%s%s","FOO":"bar","SECRET":"%s"%s%s}\n' "$bindir" "${extra_dir:+$extra_dir:}${promote:+$promote:}" "$inherited" "$secret" "${cargo:+,\"CARGO_HOME\":\"$cargo\"}" "${extra_name:+,\"$extra_name\":\"$extra_value\"}"
         fi
         ;;
     esac

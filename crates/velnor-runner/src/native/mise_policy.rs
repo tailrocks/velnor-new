@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::mise_lock::refuse;
-use super::mise_lock_urls::require_release_urls;
+use super::mise_lock_urls::{require_lock_shape, require_release_urls};
 use super::mise_registry;
 use crate::exec::ExecError;
 
@@ -15,44 +15,7 @@ const TOOL_OPTIONS: [&str; 6] = [
     "version",
     "workflow",
 ];
-const RESERVED_ENV: [&str; 19] = [
-    "CARGO_HOME",
-    "HOME",
-    "PATH",
-    "BASH_ENV",
-    "ENV",
-    "CARGO",
-    "RUSTDOC",
-    "CARGO_INSTALL_ROOT",
-    "SHELLOPTS",
-    "BASHOPTS",
-    "CC",
-    "CXX",
-    "CPP",
-    "AR",
-    "LD",
-    "LIBRARY_PATH",
-    "CPATH",
-    "C_INCLUDE_PATH",
-    "CPLUS_INCLUDE_PATH",
-];
-const RESERVED_ENV_SUFFIX: &str = "FLAGS";
-const RESERVED_ENV_PREFIXES: [&str; 14] = [
-    "MISE_",
-    "RUSTUP_",
-    "LD_",
-    "DYLD_",
-    "CARGO_BUILD_",
-    "BASH_FUNC_",
-    "CARGO_TARGET_",
-    "CARGO_ALIAS_",
-    "RUSTC",
-    "CGO_",
-    "CC_",
-    "CXX_",
-    "AR_",
-    "CFLAGS_",
-];
+pub(super) const ENV_ALLOWLIST: &[&str] = &[];
 const TEMPLATE_MARKERS: [&str; 3] = ["{{", "{%", "{#"];
 
 struct Spec<'a> {
@@ -150,6 +113,7 @@ fn require_pinned_backend(key: &str, backend: &str) -> Result<(), ExecError> {
 }
 
 fn require_supported_lock(lock: &toml::Table) -> Result<(), ExecError> {
+    require_lock_shape(lock)?;
     let tools = lock.get("tools").and_then(toml::Value::as_table);
     for (key, value) in tools.into_iter().flatten() {
         if key.contains(':') {
@@ -178,16 +142,14 @@ fn without_backend(key: &str) -> ExecError {
 }
 
 fn require_backend(lock: &toml::Table, key: &str) -> Result<(), ExecError> {
-    let named = key.contains(':');
-    if named {
+    if key.contains(':') {
         require_supported_backend(key, key)?;
     }
     require_pinned_row(key)?;
-    let locked = named
-        || lock
-            .get("tools")
-            .and_then(toml::Value::as_table)
-            .is_some_and(|tools| tools.contains_key(key));
+    let locked = lock
+        .get("tools")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|tools| tools.contains_key(key));
     if locked {
         Ok(())
     } else {
@@ -240,7 +202,7 @@ pub(super) fn is_env_name(name: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-fn require_unreserved_env(config: &toml::Table) -> Result<(), ExecError> {
+fn require_allowed_env(config: &toml::Table) -> Result<(), ExecError> {
     for name in section_entries(config, "env")
         .into_iter()
         .flat_map(toml::Table::keys)
@@ -248,13 +210,7 @@ fn require_unreserved_env(config: &toml::Table) -> Result<(), ExecError> {
         if !is_env_name(name) {
             return Err(refuse(&format!("[env] name '{}'", name.escape_debug())));
         }
-        let upper = name.to_ascii_uppercase();
-        if RESERVED_ENV.contains(&upper.as_str())
-            || upper.ends_with(RESERVED_ENV_SUFFIX)
-            || RESERVED_ENV_PREFIXES
-                .iter()
-                .any(|prefix| upper.starts_with(prefix))
-        {
+        if !ENV_ALLOWLIST.contains(&name.as_str()) {
             return Err(refuse(&format!("[env] name '{name}'")));
         }
     }
@@ -337,7 +293,7 @@ pub(super) fn require_supported_values(
     lock: &toml::Table,
 ) -> Result<(), ExecError> {
     require_no_templates(config)?;
-    require_unreserved_env(config)?;
+    require_allowed_env(config)?;
     require_supported_lock(lock)?;
     let tools = config.get("tools").and_then(toml::Value::as_table);
     for (key, value) in tools.into_iter().flatten() {
