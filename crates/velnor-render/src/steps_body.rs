@@ -19,12 +19,52 @@ use crate::install_steps::{
     generator_check_step, install_generator_step, install_helper, install_mise, install_tools,
 };
 
+use crate::rules::Trust;
 use crate::tools_steps::{tools_local_step, tools_lookup};
 
 const A_NEED_FAILED: &str =
     "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}";
 
+fn runs_repository_commands(kind: &StepKind) -> bool {
+    matches!(
+        kind,
+        StepKind::Cargo(_)
+            | StepKind::Lint(_)
+            | StepKind::TestSetup { .. }
+            | StepKind::Ansible { .. }
+            | StepKind::GeneratorCheck { .. }
+            | StepKind::Reuse(_)
+    )
+}
+
 pub(super) fn step_body(
+    step: &Step,
+    audit: bool,
+    tests: &Tests,
+    lane: CargoLane,
+    mise: &str,
+    tools_save_timeout: bool,
+    target_dir_hoisted: bool,
+) -> RenderedStep {
+    let body = dispatch_body(
+        step,
+        audit,
+        tests,
+        lane,
+        mise,
+        tools_save_timeout,
+        target_dir_hoisted,
+    );
+    if runs_repository_commands(&step.kind) {
+        return RenderedStep {
+            trust: Trust::Configured,
+            ..body
+        };
+    }
+    body
+}
+
+fn dispatch_body(
     step: &Step,
     audit: bool,
     tests: &Tests,

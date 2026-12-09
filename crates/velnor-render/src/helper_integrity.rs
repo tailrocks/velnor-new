@@ -3,7 +3,7 @@
 
 use velnor_model::{HelperRelease, Job, StepKind};
 
-use crate::rules::{RenderedJob, RenderedStep, SETUP_VELNOR_ACTION, Value};
+use crate::rules::{APP_TOKEN_ACTION, RenderedJob, RenderedStep, SETUP_VELNOR_ACTION, Value};
 use crate::yaml::{Yaml, entry, text};
 
 pub const PRIVILEGED_SHELL: &str = "bash -p -e -o pipefail {0}";
@@ -12,13 +12,27 @@ pub(crate) const SHELLCHECK_IGNORE: &str = "jactionlint ignore=shellcheck";
 
 pub(crate) const INVOCATION_PREFIX: &str = ". \"$VELNOR_EXEC\" ";
 
+fn mints_token(step: &RenderedStep) -> bool {
+    step.uses
+        .as_deref()
+        .is_some_and(|uses| uses.split('@').next() == Some(APP_TOKEN_ACTION))
+        || step.run.as_deref().is_some_and(|run| {
+            ["velnor-ci ", INVOCATION_PREFIX].iter().any(|prefix| {
+                run.strip_prefix(prefix)
+                    .is_some_and(|command| command.starts_with("app-token "))
+            })
+        })
+}
+
 pub(crate) fn defaults(jobs: &[RenderedJob]) -> Option<Yaml> {
     jobs.iter()
         .flat_map(|job| &job.steps)
         .any(|step| {
-            step.run
-                .as_deref()
-                .is_some_and(|run| run.starts_with(INVOCATION_PREFIX))
+            mints_token(step)
+                || step
+                    .run
+                    .as_deref()
+                    .is_some_and(|run| run.starts_with(INVOCATION_PREFIX))
         })
         .then(privileged_shell)
 }

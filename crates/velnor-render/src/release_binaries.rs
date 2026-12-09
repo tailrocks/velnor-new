@@ -20,8 +20,8 @@ use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{checkout, expression, join, shell_word, variables};
-use crate::release_tools::{cargo, exec, isolation_env, tool_steps};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::release_tools::{cargo, configured, exec, isolation_env, tool_steps};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::install_helper;
 
 mod private;
@@ -203,6 +203,7 @@ pub(crate) fn build_steps(
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
             env: build_env(binary, platform),
+            trust: Trust::Configured,
             ..command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
@@ -235,10 +236,10 @@ fn setup_step(script: &str) -> RenderedStep {
     } else {
         format!("./{script}")
     };
-    command(
+    configured(command(
         "Install build dependencies".to_owned(),
         format!("bash {}", shell_word(&script)),
-    )
+    ))
 }
 
 fn packaging_steps(

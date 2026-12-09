@@ -6,10 +6,11 @@ use std::error::Error;
 use serde_json::Value;
 use velnor_model::RELEASE_WORKFLOW_PATH;
 
-use super::tag_push_with_private_sources;
+use super::tag_push_view;
 use crate::release_token_order::{
     CHECKOUT, builds_take_the_token_before_untrusted_steps, holds_secret, jobs, steps, uses,
 };
+use crate::release_token_pin::rendered_view;
 use crate::yaml_tree::document;
 
 const MISE_ACTION: &str = "jdx/mise-action";
@@ -73,18 +74,16 @@ pub(super) fn holders_without_release_plz(
 pub(super) fn handoff_tag_push_holds_the_key_and_token_only_in_the_producer(
     helper: &str,
 ) -> Result<(), Box<dyn Error>> {
-    let files = tag_push_with_private_sources(helper, true)?;
-    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+    let view = tag_push_view(helper, true)?;
     crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job(
-        &document(text)?,
+        &rendered_view(&view, &RELEASE_WORKFLOW_PATH)?,
     )
 }
 
 pub(super) fn token_comes_before_untrusted_steps(helper: &str) -> Result<(), Box<dyn Error>> {
-    let files = tag_push_with_private_sources(helper, true)?;
-    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
-    let workflow = document(text)?;
-    assert_eq!(violations(&workflow, true)?, Vec::<String>::new());
-    builds_take_the_token_before_untrusted_steps(&workflow)
+    let view = tag_push_view(helper, true)?;
+    let rendered = rendered_view(&view, &RELEASE_WORKFLOW_PATH)?;
+    assert_eq!(violations(&rendered.workflow, true)?, Vec::<String>::new());
+    builds_take_the_token_before_untrusted_steps(&rendered)
         .map_err(|e| format!("{helper}: {e}").into())
 }

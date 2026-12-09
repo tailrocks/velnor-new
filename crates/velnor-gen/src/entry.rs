@@ -15,10 +15,28 @@ pub fn expected_with_notes(
     expected_over(view, &BTreeMap::new())
 }
 
+#[derive(Debug, Default)]
+pub struct Generated {
+    pub files: BTreeMap<RepoPath, String>,
+    pub notes: Vec<String>,
+    pub trusted: BTreeMap<RepoPath, String>,
+}
+
+pub fn expected_traced(view: &RepoView) -> Result<Generated, GenerateError> {
+    traced_over(view, &BTreeMap::new())
+}
+
 pub fn expected_over(
     view: &RepoView,
     on_disk: &BTreeMap<RepoPath, Vec<u8>>,
 ) -> Result<(BTreeMap<RepoPath, String>, Vec<String>), GenerateError> {
+    traced_over(view, on_disk).map(|generated| (generated.files, generated.notes))
+}
+
+fn traced_over(
+    view: &RepoView,
+    on_disk: &BTreeMap<RepoPath, Vec<u8>>,
+) -> Result<Generated, GenerateError> {
     let facts = velnor_rust::detect(view)?;
     let excluded = velnor_rust::excluded_lock_findings(view)?;
     if let Some(finding) = excluded.iter().find(|finding| finding.refusal) {
@@ -33,6 +51,13 @@ pub fn expected_over(
     let (mut plan, mut files, budget_notes) =
         crate::plan_render::plan_and_render(view, &facts, mise)?;
     let listed = crate::plan_render::routed(view, &facts, &mut plan, &mut files, mise)?;
+    let mut trusted = BTreeMap::new();
+    if files.contains_key(&velnor_model::WORKFLOW_PATH) {
+        trusted.insert(
+            velnor_model::WORKFLOW_PATH,
+            velnor_render::trusted_workflow_steps(&plan, mise).map_err(GenerateError::Rules)?,
+        );
+    }
     let release_notes = if let Some(helper) = helper {
         let cleanup_runner = crate::plan_render::cleanup_runner(
             &plan,
@@ -57,16 +82,16 @@ pub fn expected_over(
         {
             files.insert(velnor_render::DELTA_CLEANUP_PATH, cleanup);
         }
-        let (release, release_notes) =
-            crate::release::release_workflow(view, &facts, helper, &files, mise)?;
-        files.extend(release);
+        let release = crate::release::release_workflow(view, &facts, helper, &files, mise)?;
+        files.extend(release.files);
+        trusted.extend(release.trusted);
         files.extend(crate::homebrew::homebrew_workflow(
             view, helper, &files, on_disk, mise,
         )?);
-        files.extend(crate::image::image_workflow(
-            view, &facts, helper, &files, mise,
-        )?);
-        release_notes
+        let image = crate::image::image_workflow(view, &facts, helper, &files, mise)?;
+        files.extend(image.files);
+        trusted.extend(image.trusted);
+        release.notes
     } else {
         Vec::new()
     };
@@ -86,7 +111,11 @@ pub fn expected_over(
             .iter()
             .map(velnor_rust::ExcludedLockFinding::message),
     );
-    Ok((files, notes))
+    Ok(Generated {
+        files,
+        notes,
+        trusted,
+    })
 }
 
 pub fn plan_generate(

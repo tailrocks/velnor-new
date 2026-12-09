@@ -5,7 +5,7 @@ use std::error::Error;
 
 use serde_json::Value;
 use velnor_gen::{GenerateError, PrivateSourcesRefusal, expected_files};
-use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
 use crate::facts::TestResult;
@@ -21,21 +21,25 @@ mod staging;
 mod token_order;
 
 pub(crate) const HANDOFF_SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nenvironment = 'private-sources'\nsigning_public_key = 'abababababababababababababababababababababababababababababababab'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
-const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
+pub(crate) const ASSET: &str = "[[release_assets]]\nrepo = 'acme/fixtures'\ntag = 'fixtures-2026.11.1'\nasset = 'dataset.tar.zst'\nsha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\ndest = 'tests/fixtures/dataset'\n";
 const TRUSTED_PULL_REQUEST: &str = "github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')";
 const BINARY: &str = "[[binaries]]\npackage = \"app\"\nplatforms = [\"linux-x64\"]\n";
 const PRODUCER: &str = "private-sources";
 
-fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
+pub(crate) fn ci_view(roots: &[&str], config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut repo = private_repo(roots, config, "0.1.126")?;
     for root in roots {
         let lock = RepoPath::new(*root)?.sibling(&RepoPath::new("Cargo.lock")?);
         repo.files.insert(lock, GIT_LOCK.as_bytes().to_vec());
     }
-    Ok(document(&workflow(&repo)?)?)
+    Ok(repo)
 }
 
-fn release(config: &str) -> Result<Value, Box<dyn Error>> {
+fn ci(roots: &[&str], config: &str) -> Result<Value, Box<dyn Error>> {
+    Ok(document(&workflow(&ci_view(roots, config)?)?)?)
+}
+
+pub(crate) fn release_config_view(config: &str) -> Result<RepoView, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
     view.files.insert(
         CONFIG_PATH,
@@ -43,15 +47,23 @@ fn release(config: &str) -> Result<Value, Box<dyn Error>> {
     );
     view.files
         .insert(LOCK_PATH, LOCK.replace("0.1.81", "0.1.126").into_bytes());
-    let mut files = expected_files(&view)?;
+    Ok(view)
+}
+
+fn release(config: &str) -> Result<Value, Box<dyn Error>> {
+    let mut files = expected_files(&release_config_view(config)?)?;
     let text = files
         .remove(&RELEASE_WORKFLOW_PATH)
         .ok_or("no release.yml")?;
     Ok(document(&text)?)
 }
 
+pub(crate) fn image_assets_view() -> Result<RepoView, Box<dyn Error>> {
+    edited("image-private-handoff", |text| format!("{text}\n{ASSET}"))
+}
+
 fn image_with_assets() -> Result<Value, Box<dyn Error>> {
-    image(&edited("image-private-handoff", |text| format!("{text}\n{ASSET}"))?)
+    image(&image_assets_view()?)
 }
 
 fn steps(job: &Value) -> &[Value] {

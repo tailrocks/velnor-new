@@ -63,21 +63,20 @@ pub fn render_release(
     render_release_with_mise(plan, helper, branch, private, None, tools)
 }
 
-pub fn render_release_with_mise(
+fn rendered_release(
     plan: &ReleasePlan,
     helper: &HelperRelease,
-    branch: &str,
     private: Option<&PrivateSources>,
     mise: Option<&velnor_model::MiseBinary>,
     tools: &BuildTools,
-) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
-    let source = source_of(plan);
+    source: &Source,
+) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     let mut collisions = output_collisions(plan, "tag");
     collisions.extend(dist_collisions(plan));
     if !collisions.is_empty() {
         return Err(collisions);
     }
-    let mut jobs = vec![gate(plan, helper, &source)];
+    let mut jobs = vec![gate(plan, helper, source)];
     if !source.tag_push {
         jobs.push(release_pr(plan, helper));
     }
@@ -112,6 +111,30 @@ pub fn render_release_with_mise(
     if !isolation.is_empty() {
         return Err(isolation);
     }
+    Ok(rendered)
+}
+
+pub fn trusted_release_steps(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    private: Option<&PrivateSources>,
+    mise: Option<&velnor_model::MiseBinary>,
+    tools: &BuildTools,
+) -> Result<String, Vec<RuleViolation>> {
+    rendered_release(plan, helper, private, mise, tools, &source_of(plan))
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
+}
+
+pub fn render_release_with_mise(
+    plan: &ReleasePlan,
+    helper: &HelperRelease,
+    branch: &str,
+    private: Option<&PrivateSources>,
+    mise: Option<&velnor_model::MiseBinary>,
+    tools: &BuildTools,
+) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
+    let source = source_of(plan);
+    let rendered = rendered_release(plan, helper, private, mise, tools, &source)?;
     let workflow = [
         Some(entry("name", text("Release"))),
         Some(entry("on", trigger(plan, branch, &source))),
@@ -140,7 +163,7 @@ pub fn render_release_with_mise(
                 entry("cancel-in-progress", Yaml::Bool(false)),
             ]),
         )),
-        private.map(|_| entry("defaults", crate::helper_integrity::privileged_shell())),
+        crate::helper_integrity::defaults(&rendered.jobs).map(|value| entry("defaults", value)),
         Some(entry(
             "jobs",
             Yaml::Map(

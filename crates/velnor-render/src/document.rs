@@ -57,6 +57,14 @@ pub fn render_with_mise(
     render_workflow(plan, &rendered_workflow_with_mise(plan, mise)?)
 }
 
+pub fn trusted_workflow_steps(
+    plan: &WorkflowPlan,
+    mise: Option<&MiseBinary>,
+) -> Result<String, Vec<RuleViolation>> {
+    rendered_workflow_with_mise(plan, mise)
+        .map(|rendered| crate::token_trust::trusted_steps(&rendered))
+}
+
 pub fn rendered_workflow(plan: &WorkflowPlan) -> Result<RenderedWorkflow, Vec<RuleViolation>> {
     rendered_workflow_with_mise(plan, None)
 }

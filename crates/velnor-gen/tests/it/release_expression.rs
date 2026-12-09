@@ -109,3 +109,40 @@ pub(crate) fn names_step(tokens: &[Token], id: &str) -> bool {
         _ => true,
     })
 }
+
+fn secret_roots(tokens: &[Token]) -> impl Iterator<Item = Option<&str>> {
+    roots(tokens, "secrets").map(|rest| match rest {
+        [Token::Dot, Token::Ident(name), ..] | [Token::Open, Token::Literal(name), ..] => {
+            Some(name.as_str())
+        }
+        _ => None,
+    })
+}
+
+pub(crate) fn secrets_named(tokens: &[Token]) -> Vec<String> {
+    secret_roots(tokens).flatten().map(str::to_owned).collect()
+}
+
+pub(crate) fn names_key_secret(tokens: &[Token], keys: &[String]) -> bool {
+    secret_roots(tokens)
+        .any(|name| name.is_none_or(|name| keys.iter().any(|key| key.eq_ignore_ascii_case(name))))
+}
+
+pub(crate) fn names_token_output(tokens: &[Token]) -> bool {
+    tokens.windows(3).any(|window| match window {
+        [Token::Ident(group), Token::Dot, Token::Ident(name)]
+        | [Token::Ident(group), Token::Open, Token::Literal(name)] => {
+            group.eq_ignore_ascii_case("outputs") && name.eq_ignore_ascii_case("token")
+        }
+        _ => false,
+    })
+}
+
+pub(crate) fn names_step_exactly(tokens: &[Token], id: &str) -> bool {
+    roots(tokens, "steps").any(|rest| match rest {
+        [Token::Dot, Token::Ident(ident), ..] | [Token::Open, Token::Literal(ident), ..] => {
+            ident.eq_ignore_ascii_case(id)
+        }
+        _ => false,
+    })
+}

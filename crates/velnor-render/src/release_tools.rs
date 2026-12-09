@@ -5,7 +5,7 @@ use velnor_release::{BuildTools, ReleaseCargo};
 
 use crate::mise_digest::pinned_sha256;
 use crate::release_steps::shell_word;
-use crate::rules::{RenderedStep, Value};
+use crate::rules::{RenderedStep, Trust, Value};
 use crate::steps::MISE;
 use velnor_model::MISE_VERSION;
 
@@ -64,9 +64,16 @@ fn write(name: &str, variable: &str, content: String, command: String) -> Render
     }
 }
 
+pub(crate) fn configured(step: RenderedStep) -> RenderedStep {
+    RenderedStep {
+        trust: Trust::Configured,
+        ..step
+    }
+}
+
 pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Vec<RenderedStep> {
     let files = tools.files(zigbuild, runner);
-    vec![
+    let steps = vec![
         install_mise_binary(),
         RenderedStep {
             name: "Make the build tools folder".to_owned(),
@@ -116,7 +123,8 @@ pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Ve
             run: Some(INSTALL.to_owned()),
             ..RenderedStep::default()
         },
-    ]
+    ];
+    steps.into_iter().map(configured).collect()
 }
 
 pub(crate) fn exec(requests: &[&str], command: &str) -> String {

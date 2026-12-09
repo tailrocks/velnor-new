@@ -87,6 +87,7 @@ mod source_roots;
 mod steps;
 mod tests;
 mod token_commands;
+mod token_trust;
 mod tools_anchor_steps;
 mod tools_steps;
 mod workflow;
@@ -96,7 +97,7 @@ pub use crate::base_steps::SOURCES_LOCKS_RUN;
 pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
 pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
 use crate::document::document;
-pub use crate::document::{render, render_with_mise, rendered_workflow};
+pub use crate::document::{render, render_with_mise, rendered_workflow, trusted_workflow_steps};
 pub use crate::helper_integrity::{
     INSTALL_LAUNCHER, INSTALL_LAUNCHER_RUN, INSTALL_TOOLS, LAUNCHER, PRIVILEGED_SHELL,
     RESOLVE_TOOLS_RUN,
@@ -105,7 +106,7 @@ pub use crate::helper_steps::MBX_PRIVATE_RUN;
 pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
     IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,
-    ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise,
+    ImageBuild, ImageMbx, ImageWorkflow, render_image, render_image_with_mise, trusted_image_steps,
 };
 pub use crate::image_boundary::check_image_boundary;
 pub use crate::mise_digest::mise_sha256_input;
@@ -114,7 +115,9 @@ pub use crate::pinned_actions::{
     ACTIONS_CACHE, ATTEST_BUILD_PROVENANCE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, DOCKER_SETUP_BUILDX,
     GITHUB_SCRIPT, MR_BOXINGTON, PINNED_ACTIONS, PinnedAction,
 };
-pub use crate::release::{RELEASE_HEADER, render_release, render_release_with_mise};
+pub use crate::release::{
+    RELEASE_HEADER, render_release, render_release_with_mise, trusted_release_steps,
+};
 pub use crate::release_binaries::SAME_COMMIT_RUN;
 pub use crate::release_context::private_mbx_store_run;
 pub use crate::release_family::FAMILY_CHECK_RUN;
@@ -125,8 +128,9 @@ pub use crate::rules::{
     ALLOWED_ACTIONS, APP_TOKEN_ACTION, MAX_ENV_CHARACTERS, MAX_RUN_CHARACTERS, MAX_WORKFLOW_BYTES,
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Rule, RuleViolation,
-    SETUP_VELNOR_ACTION, Value, check_rules,
+    SETUP_VELNOR_ACTION, Trust, Value, check_rules,
 };
+pub use crate::token_trust::trusted_steps;
 use crate::workflow::ShellcheckMarks;
 use std::collections::BTreeMap;
 use velnor_model::{RepoPath, WORKFLOW_PATH, WorkflowPlan};

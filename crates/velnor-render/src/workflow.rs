@@ -289,7 +289,7 @@ fn literal(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
+pub(crate) fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
     let mut items = Vec::new();
     if let Some(id) = &step.id {
         items.push(entry("id", text(id)));

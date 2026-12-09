@@ -17,7 +17,7 @@ pub use check::check_rules;
 pub(crate) use check::holds_app_token;
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
-    RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
+    RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Trust, Value,
 };
 
 pub const SETUP_VELNOR_ACTION: &str = "tailrocks/velnor-new/actions/setup-velnor";
