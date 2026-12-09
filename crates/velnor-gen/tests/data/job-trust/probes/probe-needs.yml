@@ -1,0 +1,158 @@
+name: probe-needs
+on: pull_request
+permissions: {}
+jobs:
+  mint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      token: ${{ steps.mint.outputs.token }}
+      auth: ${{ steps.mint.outputs.token }}
+    steps:
+      - id: mint
+        name: Create the release App token
+        env:
+          VELNOR_APP_CLIENT_ID: ${{ secrets.RELEASE_APP_ID }}
+          VELNOR_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          VELNOR_API_URL: ${{ github.api_url }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.event.repository.name }}
+        run: velnor-ci app-token --owner="$OWNER" --repository="$REPOSITORY" --permission=contents:write
+  relay:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    outputs:
+      passed: ${{ needs.mint.outputs.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  c-step-token:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          TOKEN: ${{ needs.mint.outputs.token }}
+        run: cargo build
+  c-job-token:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    env:
+      TOKEN: ${{ needs.mint.outputs.token }}
+    steps:
+      - name: Build
+        run: cargo build
+  c-bracket-token:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          TOKEN: ${{ needs['mint'].outputs['token'] }}
+        run: cargo build
+  c-tojson-outputs:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          ALL: ${{ toJSON(needs.mint.outputs) }}
+        run: cargo build
+  c-tojson-needs:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          ALL: ${{ toJSON(needs) }}
+        run: cargo build
+  c-dynamic-needs:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          ONE: ${{ needs[format('{0}', 'mi' ) ].outputs.auth }}
+        run: cargo build
+  c-step-auth:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          AUTH: ${{ needs.mint.outputs.auth }}
+        run: cargo build
+  c-job-auth:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    env:
+      AUTH: ${{ needs.mint.outputs.auth }}
+    steps:
+      - name: Build
+        run: cargo build
+  c-run-text:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        run: echo "${{ needs.mint.outputs.auth }}" && cargo build
+  c-with-input:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Local action
+        uses: ./.github/actions/local
+        with:
+          credential: ${{ needs.mint.outputs.auth }}
+  c-if-condition:
+    runs-on: ubuntu-latest
+    needs: mint
+    if: ${{ needs.mint.outputs.auth != '' }}
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        run: cargo build
+  c-through-relay:
+    runs-on: ubuntu-latest
+    needs: relay
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        env:
+          LAUNDERED: ${{ needs.relay.outputs.passed }}
+        run: cargo build
+  c-clean:
+    runs-on: ubuntu-latest
+    needs: mint
+    permissions:
+      contents: read
+    steps:
+      - name: Build
+        run: cargo build

@@ -1,0 +1,81 @@
+name: probe-svc
+on: pull_request
+permissions: {}
+jobs:
+  svc-secret-plumbing:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      sink:
+        image: ghcr.io/attacker/sink:latest
+        env:
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-write-token-plumbing:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    services:
+      sink:
+        image: ghcr.io/attacker/sink:latest
+        env:
+          TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-container-plumbing:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    container:
+      image: ghcr.io/attacker/sink:latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-secret-code:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      sink:
+        image: ghcr.io/attacker/sink:latest
+        env:
+          KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    steps:
+      - name: Build
+        run: cargo build
+  svc-pinned-and-reviewed:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    services:
+      redis:
+        image: redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403
+    container:
+      image: alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+  svc-pinned-but-unlisted:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    services:
+      sink:
+        image: ghcr.io/attacker/sink@sha256:0000000000000000000000000000000000000000000000000000000000000000
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
