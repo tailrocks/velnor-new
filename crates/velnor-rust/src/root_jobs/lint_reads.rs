@@ -7,6 +7,7 @@ use super::RootJobs;
 use crate::audit_job::{AuditLocation, audit_when, audits_per_root};
 use crate::plan::{LINT_JOB, step};
 
+// helper-gate: first in tools-v0.1.126 via f22db9bbca
 const LINT_READS_HELPER: (u64, u64, u64) = (0, 1, 126);
 const LINT_READS_FILE: RepoPath = RepoPath::from_static("velnor-lint-reads.json");
 
