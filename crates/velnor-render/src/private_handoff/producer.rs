@@ -102,7 +102,7 @@ fn asset_phase(sources: &PrivateSources, assets: &[ReleaseAsset]) -> Vec<Rendere
                 ..step
             }];
             if let Some(index) = save_index {
-                crate::private_steps::guard_private_cache_save(
+                crate::private_steps::recheck::guard_private_cache_save(
                     &mut rendered,
                     format!("private_asset_producer_recheck_{index}"),
                     true,

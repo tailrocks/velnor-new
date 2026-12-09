@@ -234,3 +234,14 @@ fn a_failed_lookup_never_prints_the_token() {
         assert!(!written.contains(TOKEN));
     }
 }
+
+#[test]
+fn the_authenticated_lookup_still_goes_through_the_jobs_proxy() {
+    let mock = serve(public("acme/shared-lib"));
+    let sources = [("dep", git("acme/shared-lib", SHA))];
+    let env = [("GITHUB_TOKEN", TOKEN), ("ALL_PROXY", "http://127.0.0.1:9")];
+    let (output, written) = public_sources(&sources, &mock.url, &env);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(written, "verdicts={\"acme/shared-lib\":false}\n");
+    assert!(mock.requests().is_empty(), "{:?}", mock.requests());
+}
