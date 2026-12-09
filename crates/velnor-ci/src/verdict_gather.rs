@@ -7,6 +7,7 @@ use crate::error::CiError;
 use crate::github::{
     ApiPage, ApiRule, GitHub, Repo, compare_path, encode, parse, rules_path, run_jobs_path,
 };
+use crate::job_pages::{Listed, list_jobs};
 use crate::merge_group::workflow_file;
 use crate::private_token::parse_queue_ref;
 use crate::verdict::{
@@ -14,7 +15,6 @@ use crate::verdict::{
 };
 use crate::verdict_carry::{MAX_CARRIED_RUNS, carried_run};
 
-const JOB_PAGES: u32 = 5;
 const RULE_PAGES: u32 = 5;
 const RUNS_TRIED: usize = 10;
 const NON_FAST_FORWARD: &str = "non_fast_forward";
@@ -80,17 +80,19 @@ struct Linked {
 }
 
 #[derive(Deserialize)]
-struct RunJobs {
-    jobs: Vec<RunJob>,
-}
-
-#[derive(Deserialize)]
 struct RunJob {
+    id: u64,
     name: String,
     run_attempt: u32,
     conclusion: Option<String>,
     #[serde(default)]
     steps: Vec<RunStep>,
+}
+
+impl Listed for RunJob {
+    fn id(&self) -> u64 {
+        self.id
+    }
 }
 
 #[derive(Deserialize)]
@@ -143,27 +145,25 @@ fn forbids_force_push(github: &dyn GitHub, repo: &Repo, branch: &str) -> Result<
 }
 
 fn jobs_of(github: &dyn GitHub, repo: &Repo, run: u64) -> Result<Vec<JobEvidence>, Refusal> {
-    let mut found = Vec::new();
-    for page in 1..=JOB_PAGES {
-        let jobs: RunJobs = read(github, &run_jobs_path(repo, run, page), "jobs")?;
-        let last = jobs.jobs.len() < 100;
-        found.extend(jobs.jobs.into_iter().map(|job| {
-            JobEvidence {
-                name: job.name,
-                attempt: job.run_attempt,
-                conclusion: job.conclusion,
-                steps: job
-                    .steps
-                    .into_iter()
-                    .map(|step| (step.name, step.conclusion))
-                    .collect(),
-            }
-        }));
-        if last {
-            break;
-        }
-    }
-    Ok(found)
+    let listed = list_jobs::<RunJob>(github, run, |page| run_jobs_path(repo, run, page)).map_err(
+        |error| Refusal::Unreadable {
+            what: "jobs",
+            reason: error.to_string(),
+        },
+    )?;
+    Ok(listed
+        .into_iter()
+        .map(|job| JobEvidence {
+            name: job.name,
+            attempt: job.run_attempt,
+            conclusion: job.conclusion,
+            steps: job
+                .steps
+                .into_iter()
+                .map(|step| (step.name, step.conclusion))
+                .collect(),
+        })
+        .collect())
 }
 
 fn passed_run(

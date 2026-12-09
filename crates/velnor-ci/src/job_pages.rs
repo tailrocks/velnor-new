@@ -8,8 +8,8 @@ use serde::de::DeserializeOwned;
 use crate::error::CiError;
 use crate::github::{ApiJob, ApiPage, ApiRunJob, GitHub, parse};
 
-pub const JOB_PAGES: u32 = 6;
-pub const JOBS_PER_PAGE: usize = 100;
+const JOB_PAGES: u32 = 6;
+const JOBS_PER_PAGE: usize = 100;
 const MAX_JOBS: usize = JOB_PAGES as usize * JOBS_PER_PAGE;
 
 pub trait Listed {
