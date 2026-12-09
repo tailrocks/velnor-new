@@ -13,7 +13,10 @@ use velnor_rust::{
     complete_profile,
 };
 
-use crate::{COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM, PrivateSourcesRefusal};
+use crate::{
+    COMPATIBLE_HELPER_SERIES, GenerateError, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER,
+    PrivateSourcesRefusal,
+};
 
 const MERGE_GROUP_HELPER: (u64, u64, u64) = (0, 1, 103);
 // helper-gate: first in tools-v0.1.97 via af11477df1
@@ -27,6 +30,13 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
     require_compatible(release.version())?;
     if !release.version().at_least(HELPER_MINIMUM) {
         return Err(GenerateError::HelperTooOld(release.version().clone()));
+    }
+    if nextest_weakening_needs_helper(facts)
+        && !release.version().at_least(NEXTEST_WEAKENINGS_HELPER)
+    {
+        return Err(GenerateError::NextestWeakeningHelperTooOld(
+            release.version().clone(),
+        ));
     }
     if let Some(label) = macos_label(facts)
         && !release.digests().contains_key(&Platform::MacosArm64)
@@ -102,6 +112,33 @@ pub(crate) fn check_helper(facts: &RepoFacts) -> Result<&HelperRelease, Generate
     Ok(release)
 }
 
+fn nextest_weakening_needs_helper(facts: &RepoFacts) -> bool {
+    facts.weakenings.iter().any(|weakening| {
+        let file = weakening.file.as_str();
+        if file != ".config/nextest.toml" && !file.ends_with("/.config/nextest.toml") {
+            return false;
+        }
+        if weakening.inherited_checked_profile_policy {
+            return true;
+        }
+        let setting = weakening.setting.as_str();
+        let checked_profile = ["default", "ci"]
+            .iter()
+            .any(|profile| checked_profile_setting(setting, profile));
+        !checked_profile || setting.contains(".overrides default-filter =")
+    })
+}
+
+fn checked_profile_setting(setting: &str, profile: &str) -> bool {
+    let direct_scalar = ["retries", "slow-timeout", "run-extra-args"]
+        .iter()
+        .any(|key| setting.starts_with(&format!("profile.{profile} {key} =")));
+    let direct_key = ["default-filter =", "overrides ", "scripts "]
+        .iter()
+        .any(|key| setting.starts_with(&format!("profile.{profile}.{key}")));
+    direct_scalar || direct_key
+}
+
 fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(), GenerateError> {
     let Some(sources) = facts.config.private_sources.as_ref() else {
         return Ok(());
@@ -113,7 +150,10 @@ fn check_private_handoff(facts: &RepoFacts, release: &HelperRelease) -> Result<(
     }
     if sources.handoff().is_some() && facts.config.hosted_runners.declares_self_hosted(RUNNER_X64) {
         return Err(GenerateError::PrivateSources(
-            PrivateSourcesRefusal::ProducerNotHosted(RUNNER_X64.to_owned()),
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "rust-ci.toml",
+            },
         ));
     }
     if sources.handoff().is_some() && facts.config.crates_mirror.is_some() {

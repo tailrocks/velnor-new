@@ -17,6 +17,7 @@ pub(crate) fn reusable_workflows(
     view: &RepoView,
     helper: &HelperRelease,
     rust_ci: &WorkflowPlan,
+    private_handoff: bool,
     cleanup_runner: Option<&RunnerLabel>,
     listed: &[RepoPath],
 ) -> Result<BTreeMap<RepoPath, String>, GenerateError> {
@@ -27,14 +28,17 @@ pub(crate) fn reusable_workflows(
         .map_err(|_| GenerateError::ReleaseFileNotUtf8(WORKFLOWS_CONFIG_PATH))?;
     let mut plan = WorkflowsPlan::read_for(text, crate::release::release_runners(helper))
         .map_err(GenerateError::Workflows)?;
-    if rust_ci.jobs.iter().any(|job| job.producer.is_some())
+    if private_handoff
         && plan
             .self_hosted_labels()
             .iter()
             .any(|label| label.eq_ignore_ascii_case(RUNNER_X64))
     {
         return Err(GenerateError::PrivateSources(
-            PrivateSourcesRefusal::ProducerNotHosted(RUNNER_X64.to_owned()),
+            PrivateSourcesRefusal::ProducerNotHosted {
+                label: RUNNER_X64.to_owned(),
+                source: "workflows.toml",
+            },
         ));
     }
     let runners: Vec<&str> = rust_ci

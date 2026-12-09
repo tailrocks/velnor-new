@@ -152,19 +152,22 @@ fn cli_a_formula_proposal_branch_cannot_carry_another_file_while_an_ordinary_one
     assert!(ordinary.outputs().contains("formula-taskrock=changed\n"));
 
     let mut proposal = Harness::new("proposal-extra", &[&world]);
-    proposal.write_event("velnor/formula/taskrock", "tailrocks/homebrew-tap");
-    let output = proposal.verify(&proposal_scene("proposal-extra", true), "taskrock");
+    let scene = proposal_scene("proposal-extra", true);
+    proposal.write_event(&scene, "velnor/formula/taskrock", "tailrocks/homebrew-tap");
+    let output = proposal.verify(&scene, "taskrock");
     assert_eq!(output.status.code(), Some(1), "{}", text(&output));
     assert!(text(&output).contains("velnor/formula/taskrock"));
     proposal.nothing_written();
 
     let mut clean = Harness::new("proposal-clean", &[&world]);
-    clean.write_event("velnor/formula/taskrock", "tailrocks/homebrew-tap");
-    let output = clean.verify(&proposal_scene("proposal-clean", false), "taskrock");
+    let scene = proposal_scene("proposal-clean", false);
+    clean.write_event(&scene, "velnor/formula/taskrock", "tailrocks/homebrew-tap");
+    let output = clean.verify(&scene, "taskrock");
     assert!(output.status.success(), "{}", text(&output));
 
     let mut fork = Harness::new("proposal-fork", &[&world]);
-    fork.write_event("velnor/formula/taskrock", "someone/homebrew-tap");
-    let output = fork.verify(&proposal_scene("proposal-fork", true), "taskrock");
+    let scene = proposal_scene("proposal-fork", true);
+    fork.write_event(&scene, "velnor/formula/taskrock", "someone/homebrew-tap");
+    let output = fork.verify(&scene, "taskrock");
     assert!(output.status.success(), "{}", text(&output));
 }

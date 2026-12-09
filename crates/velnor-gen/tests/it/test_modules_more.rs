@@ -204,6 +204,7 @@ mod weaken;
 mod weaken_mbx;
 mod weaken_more;
 mod weaken_nextest;
+mod weaken_nextest_inherit;
 mod weaken_review;
 mod weaken_scope;
 mod wiring;

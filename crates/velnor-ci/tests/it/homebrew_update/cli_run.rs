@@ -194,10 +194,10 @@ fn cli_a_refused_invocation_makes_no_request_and_creates_nothing() {
         tweak(&mut command, &server);
         let output = command.output().unwrap_or_else(|e| unreachable!("{e}"));
         assert_eq!(output.status.code(), Some(1), "{case}: {}", text(&output));
-        assert!(server.requests().is_empty(), "{case}");
+        assert_eq!(server.requests(), Vec::<String>::new(), "{case}");
         assert!(!exists(&run.candidate), "{case}");
         assert_nothing_in(&run.checkout.join("Formula"));
-        assert!(run.shim_calls().is_empty(), "{case}");
+        assert_eq!(run.shim_calls(), Vec::new(), "{case}");
     }
 }
 
@@ -344,7 +344,7 @@ fn cli_a_formula_or_config_directory_that_is_a_symbolic_link_is_refused_before_a
         std::os::unix::fs::symlink(&outside, &inside).unwrap_or_else(|e| unreachable!("{e}"));
         let output = run.go_to_candidate(&server, &[]);
         assert_eq!(output.status.code(), Some(1), "{linked}: {}", text(&output));
-        assert!(server.requests().is_empty(), "{linked}");
+        assert_eq!(server.requests(), Vec::<String>::new(), "{linked}");
         assert!(!exists(&run.candidate), "{linked}");
     }
 }

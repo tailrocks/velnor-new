@@ -8,8 +8,8 @@ use clap::{Args, Parser, Subcommand};
 mod app_token;
 mod fetch_reports;
 pub use crate::cli_inputs::{
-    AuditArgs, InputsArgs, InputsBatchArgs, InputsBuildArgs, InputsCommand, InputsSaveArgs,
-    RestoredArgs,
+    AuditArgs, InputsArgs, InputsBatchArgs, InputsBuildArgs, InputsCommand, InputsReadsCommand,
+    InputsReadsExportArgs, InputsSaveArgs, RestoredArgs,
 };
 mod gate;
 mod report;

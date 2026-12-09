@@ -101,23 +101,43 @@ fn a_new_family_tag_is_created_on_the_verified_commit_with_one_draft_release() -
 }
 
 #[test]
-fn a_tag_on_another_commit_is_refused_before_anything_is_created() {
+fn a_family_tag_on_another_commit_fails_closed_with_both_commits_in_the_error() {
     let fake = Fake {
         tag_on: Mutex::new(Some(EARLIER.to_owned())),
         ..Fake::default()
     };
-    assert!(run(&fake).is_err());
+    let error = run(&fake).expect_err("a tag on another commit must be refused");
+    assert_eq!(
+        error.to_string(),
+        format!("tag v0.1.80 is on {EARLIER}, not on the verified commit {VERIFIED}")
+    );
     assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
 }
 
 #[test]
-fn a_published_release_on_an_earlier_commit_is_no_release() -> Result<(), CiError> {
+fn a_family_tag_rerun_on_the_same_commit_reuses_the_tag_and_draft() -> Result<(), CiError> {
+    let fake = Fake {
+        tag_on: Mutex::new(Some(VERIFIED.to_owned())),
+        draft: Mutex::new(true),
+        ..Fake::default()
+    };
+    assert_eq!(
+        lines(&run(&fake)?),
+        format!("tag=v0.1.80\ncommit={VERIFIED}\nbuild=true\n")
+    );
+    assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
+    Ok(())
+}
+
+#[test]
+fn a_published_family_release_on_an_earlier_ancestor_is_no_release() -> Result<(), CiError> {
     let fake = Fake {
         tag_on: Mutex::new(Some(EARLIER.to_owned())),
         published: true,
         ..Fake::default()
     };
     assert_eq!(lines(&run(&fake)?), "tag=v0.1.80\nbuild=false\n");
+    assert!(fake.posts.lock().is_ok_and(|posts| posts.is_empty()));
     Ok(())
 }
 

@@ -14,13 +14,15 @@ code has executed. That covers the verdict of a required check, any token, and
 any cache publication. A job that runs repository code hands data to such a job
 only as artifacts, which the receiving job validates.
 
-One exception exists: release-plz runs with the release App token in the
-`release-pr` and `tag` jobs. It reads the repository's `release-plz.toml` and
-manifests, and runs `cargo metadata`, `cargo update --workspace`,
-`cargo package --list` and `cargo publish`, so the rule holds only while
+release-plz runs with the release App token and key in the `release-pr` and
+`tag` jobs. It reads the repository's `release-plz.toml` and manifests, and
+runs `cargo metadata`, `cargo update --workspace`, `cargo package --list` and
+`cargo publish`, so it runs no repository code only while
 `velnor-ci release check-config` has refused, before the token exists, every
-setting that lets release-plz build or run repository code. The precondition
-is stated in [repo-verification.md](ci-maintenance/repo-verification.md#everything-goes-through-mbx).
+setting that lets release-plz build or run repository code. The
+classification is the decision "the release App key in `release-pr` and
+`tag`" below; the precondition is stated in
+[repo-verification.md](ci-maintenance/repo-verification.md#everything-goes-through-mbx).
 
 ## What velnor-gen enforces
 
@@ -52,13 +54,34 @@ request variables to mint a token that the attest step then signs an artifact
 for. `velnor-gen` refuses a declared job that does not meet this, and the test
 fails on a generated job that runs repository code with these scopes.
 
+A second rule of the same test follows "A secret is held for the whole job":
+it fails when any job of a generated sample workflow references a `secrets.`
+value, in the job, in the job `env` or in the workflow `env`, and has a step
+that runs repository code at any position, before or after the step that uses
+the secret. It counts repository code as above, so a release-plz step that an
+earlier step of the same job guards with `velnor-ci release check-config` is
+not repository code. The rule matches `secrets.`, `secrets[` and
+`toJSON(secrets)`. No job is excepted by name, with one temporary exception
+for the legacy path below.
+
+The sample test runs the rule over every sample. A pin below helper 0.1.125,
+the first helper with the private-sources hand-off, is the legacy path: a
+`[private_sources]` table there still mints the App token inside each compiling
+job, so the sample `image-ghcr` references the key in the jobs `rust` of
+`ci.yml` and `image-cluster-svc-build` of `image.yml` and runs repository code
+in them. The test lists those six (workflow, job, step) triples in
+`LEGACY_PER_JOB_TOKEN`. It fails on any violation outside the list, and it
+fails when a listed triple no longer occurs, so the list cannot go stale. The
+list is removed when the samples' pin is bumped after the `tools-v0.1.125`
+release.
+
 ## Where the generated workflows put the boundary
 
 | Concern | Job |
 |---|---|
 | Required verdict | `required`, which runs no repository code |
 | Upload verification, cache waste check (token) | `rust-trim` and `cache`, which run no repository code |
-| Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts; the `release-pr` and `tag` jobs are the exception and run release-plz only after `velnor-ci release check-config` (see the gaps below) |
+| Release tokens (GitHub App token, `contents: write`) | release jobs that run no repository code, fed by artifacts; the `release-pr` and `tag` jobs run release-plz only after `velnor-ci release check-config`, which makes it no repository code (see the decision on the release App key) |
 
 ## Release build jobs never load the repository's mise config
 
@@ -288,13 +311,24 @@ sealed copies are signed, so a compiling job can trust only what
    that job's stage directory, `git/db`, `registry/index`, `registry/cache`
    and `registry/src` under `$RUNNER_TEMP/velnor-sources/<job key>` (an
    offline fetch needs the index cache entries to resolve crates), and the
-   release-asset files that job declares, encrypted
-   with HPKE (X25519, HKDF-SHA256, AES-256-GCM) in the STREAM construction of
-   the `aead` crate (64 KiB chunks). It signs the ciphertext with Ed25519,
-   using `sources_signing_key`, over a domain tag
-   (`velnor-private-sources-v1`) and the length-prefixed fields job id, matrix
-   key, run id, run attempt and ciphertext digest (each a 4-byte big-endian
-   length, then the bytes), so no two tuples encode alike, and uploads the copy and the signature as
+   release-asset files that job declares, encrypted in 64 KiB chunks with
+   the `ring` crate. The producer makes an ephemeral X25519 key pair and
+   computes a shared secret with the job's public key (a low-order point is
+   refused). HKDF-SHA256 takes that shared secret as input keying material, the
+   ephemeral public key followed by the job's public key as salt, and
+   `velnor-private-sources-v1`, a space and `seal` as info. It yields a 32-byte
+   AES-256-GCM key and a 7-byte nonce prefix. Each 12-byte nonce is that
+   prefix, a 4-byte big-endian chunk counter that starts at 0, and one final
+   byte that is 1 for the last chunk only, so a truncated file does not
+   decrypt. The authenticated data of every chunk is the header
+   `VELNOR-SEAL-2` and a newline, then the ephemeral public key. The sealed
+   file is that header, the ephemeral public key and the chunks. The producer
+   signs the ciphertext with Ed25519, using `sources_signing_key`, over a
+   domain tag (`velnor-private-sources-v1`) and the fields job key (the job id
+   and matrix key as one value), run id, run attempt and the raw 32-byte
+   SHA-256 of the ciphertext. Each field is a 4-byte big-endian length, then
+   the bytes (the run id and attempt as decimal text), so no two tuples encode
+   alike. It uploads the copy and the signature as
    `velnor-sources-<job id>[-<matrix key>]-<run_attempt>` with
    `retention-days: 1`. Each job's plaintext holds only what that job holds
    today (see "One bundle per job"). On a trusted event where the token is
@@ -302,8 +336,11 @@ sealed copies are signed, so a compiling job can trust only what
 4. A compiling job polls for its own copy, with the same backoff, for at most 15
    minutes, and downloads it. It stops waiting as soon as the jobs API shows
    `private-sources` finished without its copy, which it checks on every 4th
-   poll. `velnor-ci sources open --from <dir>` first
-   verifies the signature against the public key pinned in
+   poll. The download is a zip of two files, untrusted until the signature
+   verifies, so preflight and archive indexing together read at most 256 KiB
+   from it, and a zip with more than two entries is refused before the
+   signature is looked at. `velnor-ci sources
+   open --from <dir>` then verifies the signature against the public key pinned in
    `.velnor/rust-ci.toml` (`[private_sources].signing_public_key`) and the
    job's own id, matrix key, run id and attempt. A bad or missing signature
    fails the step before anything is decrypted or extracted. It then decrypts
@@ -396,8 +433,9 @@ before any repository code. The
 tokenless fallback is one sequence everywhere in this document: the
 privacy-gated restores, then `cargo fetch --locked --offline`. On a fork pull
 request, a bot's pull request and a refused merge queue entry the restores are
-skipped, so nothing private is restored and the job builds only what the
-non-private caches provide, offline. A root with no private dependency
+skipped, so when `private_base_caches` is enabled nothing private is restored
+and the job builds only what the non-private caches provide, offline. Without
+`private_base_caches`, the restore may use the shared base caches. A root with no private dependency
 succeeds only when those caches hold every crate.
 
 Token skip. Each token is skipped only when everything it covers hit. The
@@ -447,9 +485,9 @@ by this decision.
 
 `private-sources` runs only on an ephemeral runner. Generation puts it on the
 GitHub-hosted label `ubuntu-26.04` and refuses the hand-off when `rust-ci.toml`
-declares that label self-hosted (`hosted = false`, on `runner`, the crates
-mirror, a test group or a lane), or `workflows.toml` does (a workflow or job
-runner, a `runner_labels` entry or a `scale_set_runner`), because a process an
+declares that label self-hosted on `runner` or a test lane `runner`, or
+`workflows.toml` declares it on a workflow runner, job runner, matrix runner
+label or `scale_set_runner`, because a process an
 earlier job left running could read the App key. It cannot see what a host maps
 the label to: on a GitHub Enterprise Server host, or where an administrator
 routes the label to a self-hosted pool without declaring it anywhere, the
@@ -570,14 +608,12 @@ the checkout or from a dependency: a build script, a proc macro, a test, a mise
 task, a cargo wrapper, credential provider or alias, a changelog template
 function (`get_env`) and a `replace_command`.
 
-The classification and the reviewed-version list are enforced by the secret-job
-rule of `job_trust_boundary.rs` (#3536) and by the release-plz version check and
-the refusals listed below (#3547). The decision holds only once both have
-landed; until then it describes the target. Until then the exception named
-in "Rule" and the last gap below stand, and #3536 rewords them. The classifier already counts a
-release-plz step as repository code unless the config refusal runs first, as
-"What velnor-gen enforces" says; #3536 extends that to every job that
-references a secret.
+The secret-job rule of `job_trust_boundary.rs` enforces the classification in
+the generated YAML: a release-plz step counts as repository code unless the
+config refusal runs first, as "What velnor-gen enforces" says, in every job
+that references a secret. The reviewed-version list and the refusals listed
+below (#3547) enforce the rest. The decision holds only once both have landed;
+until the version check lands it describes the target for that part.
 
 ### Why
 
@@ -690,8 +726,9 @@ is not met in full.
   be replaced between steps. These steps hold no token. A wrong `cache decide`
   can only make a save more or less likely, and the cache save above is the gap
   that matters.
-- release-plz with the release App token in `release-pr` and `tag`: it is the
-  exception to the rule above, and it holds only while `check-config` refuses
+- release-plz with the release App token in `release-pr` and `tag`: the
+  classification of the release App key decision treats it as no repository
+  code, and that holds only while `check-config` refuses
   `semver_check` other than `false`, a crates.io publish without
   `publish_no_verify = true`, every `release-plz.toml` key outside the
   allowlist (so no `[changelog]` `header` or `body`, `pr_name`, `pr_body`,

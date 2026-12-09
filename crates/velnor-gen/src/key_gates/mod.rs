@@ -136,7 +136,19 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
         let root = toml::Value::Table(table);
         for row in key_gates().filter(|row| row.file == file && !skip(row)) {
             let segments: Vec<&str> = row.key.split('.').collect();
-            if written(&root, &segments, row.value)
+            let present = if row.key == "lint.tools" && row.first == (0, 1, 126) {
+                root.get("lint")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|entries| {
+                        entries.iter().any(|entry| {
+                            entry.get("kind").and_then(toml::Value::as_str) == Some("alint")
+                                && entry.get("tools").is_some()
+                        })
+                    })
+            } else {
+                written(&root, &segments, row.value)
+            };
+            if present
                 && (!row.filled || filled(&root, &segments))
                 && newest.is_none_or(|best| row.first > best.first)
             {
