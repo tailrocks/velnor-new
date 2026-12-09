@@ -4,8 +4,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use velnor_model::{ChangeSet, RepoPath, RustSelection};
+use velnor_model::{ChangeSet, InputKey, InputOwner, PackageName, RepoPath, RustSelection};
 use velnor_rust::{LOCK_PATH, detect, select};
+
+use crate::io::Repo;
+use crate::io_plan::{plan_command, selected};
 
 fn planned_at(pin: Option<&str>, file: &str) -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -66,5 +69,62 @@ fn a_docs_only_change_selects_nothing_at_the_pin_the_repository_ships() {
     assert!(
         !source.iter().any(|(name, _)| name == "velnor-runner-host"),
         "{source:?}"
+    );
+}
+
+#[test]
+fn a_docs_change_selects_the_owner_of_an_excluded_symlink_module() {
+    let repo = Repo::new("excluded-symlink-module");
+    repo.write_all(&[
+        ("mise.toml", "[tools]\nrust = \"1.99.1\"\n"),
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"unrelated\"]\nexclude = [\"fixtures\"]\nresolver = \"3\"\n",
+        ),
+        ("Cargo.lock", "version = 4\n"),
+        (".velnor/rust-ci.toml", "exclude = [\"fixtures/**\"]\n"),
+        ("app/Cargo.toml", "[package]\nname = \"app\"\nedition = \"2024\"\n"),
+        ("app/src/lib.rs", "#[path = \"../../fixtures/linked.rs\"]\nmod linked;\n"),
+        ("unrelated/Cargo.toml", "[package]\nname = \"unrelated\"\nedition = \"2024\"\n"),
+        ("unrelated/src/lib.rs", ""),
+        ("fixtures/Cargo.toml", "[package]\nname = \"fixture\"\n"),
+        ("fixtures/src/lib.rs", ""),
+        ("docs/code.rs", "pub const DATA: &str = \"\";\n"),
+        ("docs/embedded.txt", "only the symlink target reads this"),
+    ]);
+    std::os::unix::fs::symlink("../docs/code.rs", repo.root().join("fixtures/linked.rs"))
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    repo.git(&["add", "fixtures/linked.rs"]);
+    repo.commit();
+    repo.write_unstaged(
+        "docs/code.rs",
+        "pub const DATA: &str = include_str!(\"../docs/embedded.txt\");\n",
+    );
+    let output = plan_command(&repo)
+        .args(["plan", "--explain", "--changed", "docs/code.rs"])
+        .output()
+        .unwrap_or_else(|e| unreachable!("{e}"));
+    assert!(output.status.success(), "{output:?}");
+    let report = selected(&output);
+    let selection: Vec<_> = report
+        .lines()
+        .take_while(|line| !line.starts_with("check does less: "))
+        .collect();
+    assert_eq!(selection, ["Cargo.toml: some", "  app unresolved-include"]);
+    let checkout =
+        velnor_gen::io::read_recorded_checkout(repo.root()).unwrap_or_else(|e| unreachable!("{e}"));
+    let facts = detect(&checkout.view).unwrap_or_else(|e| unreachable!("{e}"));
+    let app = InputOwner::at(
+        PackageName::from_static("app"),
+        RepoPath::from_static("app/Cargo.toml"),
+    );
+    assert_eq!(
+        facts.compile_inputs.get(&InputKey::Unresolved),
+        Some(&BTreeSet::from([app]))
+    );
+    assert!(
+        !facts
+            .compile_inputs
+            .contains_key(&InputKey::Path(RepoPath::from_static("docs/embedded.txt")))
     );
 }

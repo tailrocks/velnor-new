@@ -6,18 +6,27 @@ use velnor_model::{FetchedManifest, RepoPath};
 use crate::expression_length::{MAX_EXPRESSION_CHARACTERS, joined_length};
 use crate::gate::{ON_DEFAULT_BRANCH, gate_parts};
 use crate::helper_steps::hex_path;
-use crate::private_steps::TOKEN_STEP;
 use crate::release_steps::shell_word;
 use crate::rules::{MAX_RUN_CHARACTERS, RenderedStep, Value};
 
 const FETCH_MANIFESTS: &str = "VELNOR_FETCH_MANIFESTS";
+
+#[derive(Clone, Copy)]
+pub(crate) enum Auth<'a> {
+    Token(&'a str),
+    Anonymous,
+}
 
 struct Entry<'a> {
     path: &'a str,
     when: Option<String>,
 }
 
-pub(super) fn selected(manifests: &[FetchedManifest], listed: bool) -> RenderedStep {
+pub(super) fn selected(
+    manifests: &[FetchedManifest],
+    listed: bool,
+    auth: Auth<'_>,
+) -> RenderedStep {
     let entries = manifests
         .iter()
         .map(|manifest| Entry {
@@ -30,20 +39,21 @@ pub(super) fn selected(manifests: &[FetchedManifest], listed: bool) -> RenderedS
             }),
         })
         .collect::<Vec<_>>();
-    step(&entries, listed)
+    step(&entries, listed, auth)
 }
 
-pub(super) fn one(manifest: &str) -> RenderedStep {
+pub(super) fn one(manifest: &str, auth: Auth<'_>) -> RenderedStep {
     step(
         &[Entry {
             path: manifest,
             when: None,
         }],
         false,
+        auth,
     )
 }
 
-pub(super) fn every(manifests: &[RepoPath], listed: bool) -> RenderedStep {
+pub(super) fn every(manifests: &[RepoPath], listed: bool, auth: Auth<'_>) -> RenderedStep {
     let entries = manifests
         .iter()
         .map(|manifest| Entry {
@@ -51,10 +61,14 @@ pub(super) fn every(manifests: &[RepoPath], listed: bool) -> RenderedStep {
             when: None,
         })
         .collect::<Vec<_>>();
-    step(&entries, listed)
+    step(&entries, listed, auth)
 }
 
-fn step(entries: &[Entry<'_>], listed: bool) -> RenderedStep {
+fn step(entries: &[Entry<'_>], listed: bool, auth: Auth<'_>) -> RenderedStep {
+    let command = match auth {
+        Auth::Token(_) => "velnor-ci fetch",
+        Auth::Anonymous => "velnor-ci fetch --anonymous",
+    };
     let mut plain = true;
     let arguments = entries
         .iter()
@@ -65,32 +79,31 @@ fn step(entries: &[Entry<'_>], listed: bool) -> RenderedStep {
         })
         .collect::<Vec<_>>()
         .join(" ");
-    let run = format!("velnor-ci fetch {arguments}");
+    let run = format!("{command} {arguments}");
     let too_long = crate::helper_integrity::INVOCATION_PREFIX.len() + run.len()
         - "velnor-ci ".len()
         > MAX_RUN_CHARACTERS;
     let conditional = entries.iter().any(|entry| entry.when.is_some());
     let (run, variable) = if listed && (too_long || conditional) {
         (
-            format!("velnor-ci fetch --manifests-env {FETCH_MANIFESTS}"),
+            format!("{command} --manifests-env {FETCH_MANIFESTS}"),
             Some((FETCH_MANIFESTS.to_owned(), pairs(entries))),
         )
     } else if too_long && plain {
         (
-            format!("velnor-ci fetch ${FETCH_MANIFESTS}"),
+            format!("{command} ${FETCH_MANIFESTS}"),
             Some((FETCH_MANIFESTS.to_owned(), Value::Text(arguments))),
         )
     } else {
         (run, None)
     };
-    RenderedStep {
-        name: "Fetch the dependencies, then drop the token".to_owned(),
-        env: variable
-            .into_iter()
-            .chain([
+    let (name, env) = match auth {
+        Auth::Token(token) => (
+            "Fetch the dependencies, then drop the token",
+            vec![
                 (
                     "VELNOR_PRIVATE_TOKEN".to_owned(),
-                    Value::Expr(format!("${{{{ steps.{TOKEN_STEP}.outputs.token }}}}")),
+                    Value::Expr(format!("${{{{ steps.{token}.outputs.token }}}}")),
                 ),
                 (
                     "VELNOR_API_URL".to_owned(),
@@ -100,8 +113,13 @@ fn step(entries: &[Entry<'_>], listed: bool) -> RenderedStep {
                     "VELNOR_SERVER_URL".to_owned(),
                     Value::Expr("${{ github.server_url }}".to_owned()),
                 ),
-            ])
-            .collect(),
+            ],
+        ),
+        Auth::Anonymous => ("Fetch the dependencies offline", Vec::new()),
+    };
+    RenderedStep {
+        name: name.to_owned(),
+        env: variable.into_iter().chain(env).collect(),
         run: Some(run),
         ..RenderedStep::default()
     }

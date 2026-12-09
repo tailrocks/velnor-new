@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{Job, StepKind};
+use velnor_model::{Job, SHARED_RUNS_HELPER, StepKind};
 
 use crate::rules::RenderedStep;
 
@@ -14,14 +14,14 @@ pub(crate) fn mark(job: &Job, steps: &mut [RenderedStep]) {
     }) else {
         return;
     };
-    // helper-gate: first in tools-v0.1.111 via 6f9fabf5e1
-    if !release.version().at_least((0, 1, 111)) {
+    if !release.version().at_least(SHARED_RUNS_HELPER) {
         return;
     }
     for step in steps {
-        step.share_run = step
-            .run
-            .as_ref()
-            .is_some_and(|run| run.len() >= MIN_RUN_BYTES && !run.contains('\n'));
+        step.share_run = step.run.as_ref().is_some_and(|run| {
+            !run.contains('\n')
+                && (run.len() >= MIN_RUN_BYTES
+                    || run.ends_with("restored --target-dir \"$CARGO_TARGET_DIR\""))
+        });
     }
 }
