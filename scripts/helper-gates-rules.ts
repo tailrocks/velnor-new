@@ -11,6 +11,8 @@ export type Gate = { readonly id: GateId; readonly patch: number; readonly via: 
 export type Registry = ReadonlyMap<GateId, Gate>;
 
 export interface Git {
+  readonly base: string;
+  inBase(tag: number): boolean;
   tags(): readonly number[];
   registryAtTag(tag: number): Registry | null;
   firstParentRange(after: number | null, upTo: number): readonly Commit[];
@@ -43,10 +45,14 @@ export function parseRegistry(text: string, source: string): Registry {
 
 const tagText = (tag: number): string => `tools-v0.1.${tag}`;
 
-function floorOf(id: GateId, git: Git): number | null {
+type Floor = { readonly tag: number } | { readonly refused: string };
+
+function floorOf(id: GateId, git: Git): Floor | null {
   for (const tag of git.tags()) {
     const listed = git.registryAtTag(tag)?.get(id);
-    if (listed !== undefined && listed.patch <= tag) return tag;
+    if (listed === undefined || listed.patch > tag) continue;
+    if (git.inBase(tag)) return { tag };
+    return { refused: `${id}: ${tagText(tag)} lists it first but is not an ancestor of ${git.base}; refusing` };
   }
   return null;
 }
@@ -97,15 +103,22 @@ function released(gate: Gate, prior: Gate | undefined, floor: number, git: Git, 
 
 export function evaluate(base: Registry, head: Registry, latest: number, git: Git): Verdict {
   const verdict: Verdict = { errors: [], notes: [] };
-  const floors = new Map<GateId, number | null>();
-  const floor = (id: GateId): number | null => {
+  const floors = new Map<GateId, Floor | null>();
+  const floor = (id: GateId): number | null | "refused" => {
     if (!floors.has(id)) floors.set(id, floorOf(id, git));
-    return floors.get(id) ?? null;
+    const found = floors.get(id) ?? null;
+    if (found === null) return null;
+    if ("refused" in found) {
+      verdict.errors.push(found.refused);
+      return "refused";
+    }
+    return found.tag;
   };
   for (const gate of [...head.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const prior = base.get(gate.id);
     if (prior !== undefined && prior.patch === gate.patch && prior.via === gate.via) continue;
     const shipped = floor(gate.id);
+    if (shipped === "refused") continue;
     if (shipped !== null) released(gate, prior, shipped, git, verdict);
     else if (gate.patch <= latest) {
       verdict.errors.push(`${gate.id}: gate 0.1.${gate.patch} is at or below the latest release 0.1.${latest} and no release tag lists it; a new gate must be above 0.1.${latest}`);
@@ -116,6 +129,7 @@ export function evaluate(base: Registry, head: Registry, latest: number, git: Gi
   for (const gate of [...base.values()].sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (head.has(gate.id)) continue;
     const shipped = floor(gate.id);
+    if (shipped === "refused") continue;
     if (shipped !== null) {
       verdict.errors.push(`${gate.id}: removed; it shipped in ${tagText(shipped)} and a released gate cannot be removed`);
     } else if (gate.patch <= latest) {

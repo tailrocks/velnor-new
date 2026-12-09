@@ -6,9 +6,19 @@ import type { Commit, Git, Registry } from "./helper-gates-rules";
 
 export type Run = { readonly code: number; readonly out: string };
 
-export function run(cwd: string, args: readonly string[]): Run {
-  const child = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+function withoutGitVariables(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith("GIT_")));
+}
+
+export function run(gitDir: string, args: readonly string[]): Run {
+  const child = Bun.spawnSync(["git", `--git-dir=${gitDir}`, ...args], { env: withoutGitVariables(process.env), stdout: "pipe", stderr: "pipe" });
   return { code: child.exitCode, out: child.stdout.toString() };
+}
+
+export function discoverGitDir(cwd: string): string {
+  const child = Bun.spawnSync(["git", "rev-parse", "--absolute-git-dir"], { cwd, env: withoutGitVariables(process.env), stdout: "pipe", stderr: "pipe" });
+  if (child.exitCode !== 0) throw new Error("not inside a git repository; pass --git-dir");
+  return child.stdout.toString().trim();
 }
 
 export function manifestPatchOf(text: string): number {
@@ -26,15 +36,15 @@ export function manifestPatchOf(text: string): number {
   return match === null ? fail() : Number(match[1]);
 }
 
-export function showFile(cwd: string, rev: string, path: string): string | null {
-  const shown = run(cwd, ["show", `${rev}:${path}`]);
+export function showFile(gitDir: string, rev: string, path: string): string | null {
+  const shown = run(gitDir, ["show", `${rev}:${path}`]);
   return shown.code === 0 ? shown.out : null;
 }
 
 type Tag = { readonly name: string; readonly commit: string };
 
-function readTags(cwd: string): ReadonlyMap<number, Tag> {
-  const names = run(cwd, ["tag", "-l", "tools-v0.1.*", "rust-ci-v0.1.*"]).out.split("\n");
+function readTags(gitDir: string): ReadonlyMap<number, Tag> {
+  const names = run(gitDir, ["tag", "-l", "tools-v0.1.*", "rust-ci-v0.1.*"]).out.split("\n");
   const found = new Map<number, string>();
   for (const prefix of ["rust-ci-v", "tools-v"]) {
     for (const name of names) {
@@ -45,19 +55,31 @@ function readTags(cwd: string): ReadonlyMap<number, Tag> {
   const tags = new Map<number, Tag>();
   for (const [number, name] of [...found].sort((a, b) => a[0] - b[0])) {
     const ref = `refs/tags/${name}^{commit}`;
-    const resolved = run(cwd, ["rev-parse", "--verify", "-q", ref]);
+    const resolved = run(gitDir, ["rev-parse", "--verify", "-q", ref]);
     if (resolved.code !== 0) throw new Error(`cannot read ${ref}; the tag names a missing object`);
     tags.set(number, { name, commit: resolved.out.trim() });
   }
   return tags;
 }
 
-export function realGit(cwd: string): Git {
+export function realGit(gitDir: string, base: string): Git {
   let tags: ReadonlyMap<number, Tag> | null = null;
-  const known = (): ReadonlyMap<number, Tag> => (tags ??= readTags(cwd));
+  const known = (): ReadonlyMap<number, Tag> => (tags ??= readTags(gitDir));
   const atTag = new Map<number, Registry | null>();
   const atCommit = new Map<string, Registry | null>();
+  const inBaseHistory = new Map<number, boolean>();
   return {
+    base,
+    inBase(tag: number): boolean {
+      if (!inBaseHistory.has(tag)) {
+        const commit = known().get(tag)?.commit;
+        if (commit === undefined) throw new Error(`no tag for 0.1.${tag}`);
+        const ancestry = Bun.spawnSync(["git", `--git-dir=${gitDir}`, "merge-base", "--is-ancestor", commit, base], { env: withoutGitVariables(process.env), stdout: "pipe", stderr: "pipe" });
+        if (ancestry.exitCode > 1) throw new Error(`cannot tell whether tools-v0.1.${tag} is an ancestor of ${base}`);
+        inBaseHistory.set(tag, ancestry.exitCode === 0);
+      }
+      return inBaseHistory.get(tag) ?? false;
+    },
     tags(): readonly number[] {
       return [...known().keys()];
     },
@@ -65,7 +87,7 @@ export function realGit(cwd: string): Git {
       if (!atTag.has(tag)) {
         const named = known().get(tag);
         if (named === undefined) throw new Error(`no tag for 0.1.${tag}`);
-        const text = showFile(cwd, named.commit, REGISTRY_PATH);
+        const text = showFile(gitDir, named.commit, REGISTRY_PATH);
         atTag.set(tag, text === null ? null : parseRegistry(text, `${named.name}:${REGISTRY_PATH}`));
       }
       return atTag.get(tag) ?? null;
@@ -73,12 +95,12 @@ export function realGit(cwd: string): Git {
     firstParentRange(after: number | null, upTo: number): readonly Commit[] {
       const end = known().get(upTo)?.commit ?? "";
       const start = after === null ? null : (known().get(after)?.commit ?? "");
-      const listed = run(cwd, ["rev-list", "--first-parent", "--reverse", start === null ? end : `${start}..${end}`]);
+      const listed = run(gitDir, ["rev-list", "--first-parent", "--reverse", start === null ? end : `${start}..${end}`]);
       return listed.out.split("\n").filter((line) => line !== "") as Commit[];
     },
     registryAtCommit(commit: Commit): Registry | null {
       if (!atCommit.has(commit)) {
-        const text = showFile(cwd, commit, REGISTRY_PATH);
+        const text = showFile(gitDir, commit, REGISTRY_PATH);
         let parsed: Registry | null = null;
         if (text !== null) {
           try {

@@ -3,37 +3,38 @@
 "use strict";
 import { MANIFEST_PATH, REGISTRY_PATH, evaluate, parseRegistry } from "./helper-gates-rules";
 import type { Registry } from "./helper-gates-rules";
-import { manifestPatchOf, realGit, run, showFile } from "./helper-gates-git";
+import { discoverGitDir, manifestPatchOf, realGit, run, showFile } from "./helper-gates-git";
 
-function readRegistry(cwd: string, rev: string, label: string): Registry {
-  const text = showFile(cwd, rev, REGISTRY_PATH);
+function readRegistry(gitDir: string, rev: string, label: string): Registry {
+  const text = showFile(gitDir, rev, REGISTRY_PATH);
   if (text === null) throw new Error(`base registry ${REGISTRY_PATH} is missing at ${label}`);
   return parseRegistry(text, `${label}:${REGISTRY_PATH}`);
 }
 
-function manifestAt(cwd: string, rev: string): number {
-  const text = showFile(cwd, rev, MANIFEST_PATH);
+function manifestAt(gitDir: string, rev: string): number {
+  const text = showFile(gitDir, rev, MANIFEST_PATH);
   if (text === null) throw new Error(`${MANIFEST_PATH} is missing at ${rev}`);
   return manifestPatchOf(text);
 }
 
-export function check(cwd: string, base: string): { code: number; stdout: string[]; stderr: string[] } {
+export function check(gitDir: string, base: string): { code: number; stdout: string[]; stderr: string[] } {
   const stdout: string[] = [];
   const stderr: string[] = [];
   try {
-    const mergeBase = run(cwd, ["merge-base", base, "HEAD"]);
+    if (run(gitDir, ["rev-parse", "--git-dir"]).code !== 0) throw new Error(`${gitDir} is not a git repository`);
+    const mergeBase = run(gitDir, ["merge-base", base, "HEAD"]);
     const baseRev = mergeBase.code === 0 ? mergeBase.out.trim() : base;
-    const baseManifest = manifestAt(cwd, base);
-    const headManifest = manifestAt(cwd, "HEAD");
-    const git = realGit(cwd);
+    const baseManifest = manifestAt(gitDir, base);
+    const headManifest = manifestAt(gitDir, "HEAD");
+    const git = realGit(gitDir, base);
     const tags = git.tags();
     if (!tags.includes(baseManifest) && !tags.includes(baseManifest - 1)) {
       throw new Error(`no release tag for 0.1.${baseManifest} or 0.1.${baseManifest - 1}; fetch tags`);
     }
     const latest = Math.max(tags[tags.length - 1] ?? 0, baseManifest, headManifest);
-    const head = parseRegistry(showFile(cwd, "HEAD", REGISTRY_PATH) ?? "", `HEAD:${REGISTRY_PATH}`);
-    const result = evaluate(readRegistry(cwd, baseRev, base), head, latest, git);
-    const stray = run(cwd, ["grep", "-n", "helper-gate:", "HEAD", "--", "crates"]);
+    const head = parseRegistry(showFile(gitDir, "HEAD", REGISTRY_PATH) ?? "", `HEAD:${REGISTRY_PATH}`);
+    const result = evaluate(readRegistry(gitDir, baseRev, base), head, latest, git);
+    const stray = run(gitDir, ["grep", "-n", "helper-gate:", "HEAD", "--", "crates"]);
     for (const line of stray.out.split("\n").filter((l) => l !== "")) {
       const [, path = "", at = ""] = line.split(":");
       result.errors.push(`${path}:${at}: helper-gate: text is not allowed in crates`);
@@ -49,12 +50,12 @@ export function check(cwd: string, base: string): { code: number; stdout: string
 }
 
 if (import.meta.main) {
-  const base = process.argv[2];
-  if (base === undefined) {
-    console.error("usage: bun scripts/check-helper-gates.ts <base-ref>");
+  const [base, flag, explicit] = process.argv.slice(2);
+  if (base === undefined || (flag !== undefined && (flag !== "--git-dir" || explicit === undefined))) {
+    console.error("usage: bun scripts/check-helper-gates.ts <base-ref> [--git-dir <dir>]");
     process.exit(2);
   }
-  const result = check(process.cwd(), base);
+  const result = check(explicit ?? discoverGitDir(process.cwd()), base);
   for (const line of result.stdout) console.log(line);
   for (const line of result.stderr) console.error(line);
   process.exit(result.code);

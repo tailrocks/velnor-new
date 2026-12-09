@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { discoverGitDir } from "./helper-gates-git";
 
 const CHECKER = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts"] as const;
 const LEGACY = "scripts/check-helper-gates.sh";
+const BUN_FLAGS = ["--no-env-file", "--config=/dev/null"] as const;
 const SKIPPED = new Set(["schedule", "workflow_dispatch"]);
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -14,8 +16,12 @@ type Base = { readonly ref: string; readonly event: string } | { readonly skip: 
 
 class Refusal extends Error {}
 
-function git(args: readonly string[]): { code: number; out: string } {
-  const child = Bun.spawnSync(["git", ...args], { stdout: "pipe", stderr: "pipe" });
+function cleanEnv(env: Env): Record<string, string> {
+  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined && !entry[0].startsWith("GIT_")));
+}
+
+function git(gitDir: string, args: readonly string[]): { code: number; out: string } {
+  const child = Bun.spawnSync(["git", `--git-dir=${gitDir}`, ...args], { env: cleanEnv(process.env), stdout: "pipe", stderr: "pipe" });
   return { code: child.exitCode, out: child.stdout.toString() };
 }
 
@@ -52,13 +58,21 @@ export function resolveBase(env: Env): Base {
   throw new Refusal(`unsupported event ${event}`);
 }
 
-function exists(ref: string, path: string): boolean {
-  return git(["cat-file", "-e", `${ref}:${path}`]).code === 0;
+function exists(gitDir: string, ref: string, path: string): boolean {
+  return git(gitDir, ["cat-file", "-e", `${ref}:${path}`]).code === 0;
 }
 
-function runChecker(command: readonly string[], ref: string): number {
-  const child = Bun.spawnSync([...command, ref], { stdout: "inherit", stderr: "inherit" });
-  return child.exitCode;
+function runChecker(checker: string, gitDir: string, ref: string, env: Env): number {
+  const root = mkdtempSync(join(tmpdir(), "helper-gates-cwd-"));
+  const cwd = join(root, "empty");
+  mkdirSync(cwd);
+  try {
+    const isolated = { PATH: env.PATH ?? "", HOME: env.HOME ?? "", TMPDIR: env.TMPDIR ?? tmpdir() };
+    const child = Bun.spawnSync(["bun", ...BUN_FLAGS, checker, ref, "--git-dir", gitDir], { cwd, env: isolated, stdout: "inherit", stderr: "inherit" });
+    return child.exitCode;
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 export function launch(env: Env): number {
@@ -68,26 +82,27 @@ export function launch(env: Env): number {
     return 0;
   }
   const { ref, event } = base;
-  if (git(["rev-parse", "--verify", "-q", `${ref}^{commit}`]).code !== 0) throw new Refusal(`cannot resolve base ${ref}`);
+  const gitDir = discoverGitDir(process.cwd());
+  if (git(gitDir, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]).code !== 0) throw new Refusal(`cannot resolve base ${ref}`);
   console.log(`helper gates: base ${ref} (${event})`);
-  const present = CHECKER.filter((file) => exists(ref, `scripts/${file}`));
+  const present = CHECKER.filter((file) => exists(gitDir, ref, `scripts/${file}`));
   if (present.length === 0) {
-    if (!exists(ref, LEGACY)) {
+    if (!exists(gitDir, ref, LEGACY)) {
       throw new Refusal(`${ref} has neither the TypeScript checker nor ${LEGACY}; refusing to run this tree's checker`);
     }
     console.log(`helper gates: ${ref} has no TypeScript checker yet; running this tree's checker once`);
-    return runChecker(["bun", "scripts/check-helper-gates.ts"], ref);
+    return runChecker(join(import.meta.dir, "check-helper-gates.ts"), gitDir, ref, env);
   }
   const missing = CHECKER.find((file) => !present.includes(file));
   if (missing !== undefined) throw new Refusal(`${ref} has only part of the checker (missing ${missing}); refusing`);
   const dir = mkdtempSync(join(tmpdir(), "helper-gates-base-"));
   try {
     for (const file of CHECKER) {
-      const shown = git(["show", `${ref}:scripts/${file}`]);
+      const shown = git(gitDir, ["show", `${ref}:scripts/${file}`]);
       if (shown.code !== 0) throw new Refusal(`cannot read scripts/${file} from ${ref}`);
       writeFileSync(join(dir, file), shown.out);
     }
-    return runChecker(["bun", join(dir, "check-helper-gates.ts")], ref);
+    return runChecker(join(dir, "check-helper-gates.ts"), gitDir, ref, env);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
