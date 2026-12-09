@@ -60,7 +60,7 @@ pub(crate) fn install_tool(tool: &str) -> RenderedStep {
             ("install_args".to_owned(), Value::Text(tool.to_owned())),
             ("cache".to_owned(), Value::Bool(false)),
         ],
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
 

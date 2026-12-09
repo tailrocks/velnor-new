@@ -5,49 +5,37 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use serde_json::Value;
 use velnor_gen::expected_traced;
 
 use crate::facts::TestResult;
 use crate::golden::{load, sample_dirs, samples};
+use crate::release_token_detector::offence;
 use crate::release_token_pin::Trusted;
 
-const SEPARATORS: [&str; 5] = ["&&", "||", ";", "|", "\n"];
-const SHELLS: [&str; 3] = ["bash", "sh", "zsh"];
+const SETUP_VELNOR: &str = "tailrocks/velnor-new/actions/setup-velnor";
+const NEVER_LOAD_REPOSITORY_CONFIG: [&str; 11] = [
+    SETUP_VELNOR,
+    "docker/login-action",
+    "docker/setup-buildx-action",
+    "actions/attest-build-provenance",
+    "jdx/mr-boxington-action",
+    "actions/create-github-app-token",
+    "actions/cache/restore",
+    "actions/cache/save",
+    "actions/upload-artifact",
+    "actions/download-artifact",
+    "actions/checkout",
+];
 
-fn segments(run: &str) -> Vec<String> {
-    SEPARATORS
-        .iter()
-        .fold(vec![run.to_owned()], |parts, separator| {
-            parts
-                .iter()
-                .flat_map(|part| part.split(separator).map(str::to_owned).collect::<Vec<_>>())
-                .collect()
-        })
-}
-
-fn runs_repository_code(segment: &str) -> Option<&'static str> {
-    let words: Vec<&str> = segment
-        .split_whitespace()
-        .map(|word| word.trim_matches(['\'', '"']))
-        .collect();
-    let program = words.iter().find(|word| !word.contains('=') && **word != "env")?;
-    if program.starts_with("./") || program.starts_with("../") {
-        return Some("a path program");
+pub(crate) fn uses_offence(step: &Value) -> Option<&'static str> {
+    let uses = step["uses"].as_str()?;
+    let action = uses.split('@').next().unwrap_or_default();
+    if !NEVER_LOAD_REPOSITORY_CONFIG.contains(&action) {
+        return Some("an action that may load repository config");
     }
-    if words.iter().any(|word| *word == "cargo" || word.ends_with("/cargo")) {
-        return Some("cargo");
-    }
-    if SHELLS.contains(program) && words.iter().any(|word| Path::new(word).extension().is_some_and(|extension| extension == "sh")) {
-        return Some("a repository script");
-    }
-    None
-}
-
-pub(crate) fn offence(run: &str, checks: &BTreeSet<String>) -> Option<&'static str> {
-    if checks.contains(run) {
-        return Some("a release check");
-    }
-    segments(run).iter().find_map(|segment| runs_repository_code(segment))
+    (action == "actions/checkout" && step["with"]["persist-credentials"] != false)
+        .then_some("a checkout that keeps credentials")
 }
 
 fn check_runs(sample: &Path) -> BTreeSet<String> {
@@ -71,6 +59,9 @@ fn no_generated_step_of_any_sample_runs_repository_code() -> TestResult {
         with_checks += usize::from(!checks.is_empty());
         for (path, manifest) in &expected_traced(&load(&sample)?)?.trusted {
             for (job, step) in Trusted::parse(manifest)?.generated_steps() {
+                if let Some(found) = uses_offence(step) {
+                    offences.insert(format!("{path:?} {job}: {found}: {}", step["uses"]));
+                }
                 let Some(run) = step["run"].as_str() else { continue };
                 checked += 1;
                 if let Some(found) = offence(run, &checks) {
@@ -87,19 +78,17 @@ fn no_generated_step_of_any_sample_runs_repository_code() -> TestResult {
 }
 
 #[test]
-fn the_detector_names_each_kind_of_repository_code() {
-    let checks = BTreeSet::from(["bash scripts/check.sh".to_owned()]);
-    for (run, kind) in [
-        ("./app --version", "a path program"),
-        ("cd x && ./app check-tag \"$TAG\"", "a path program"),
-        ("velnor-ci run -- cargo build", "cargo"),
-        ("mise exec rust -- cargo fetch", "cargo"),
-        ("bash tools/build.sh", "a repository script"),
-        ("bash scripts/check.sh", "a release check"),
-    ] {
-        assert_eq!(offence(run, &checks), Some(kind), "{run}");
+fn the_uses_rule_names_each_kind_of_step() {
+    let step = |uses: &str, with: Value| serde_json::json!({"uses": uses, "with": with});
+    let checkout = |keep: Value| step("actions/checkout@abc", serde_json::json!({"persist-credentials": keep}));
+    assert_eq!(uses_offence(&checkout(false.into())), None);
+    assert_eq!(uses_offence(&checkout(true.into())), Some("a checkout that keeps credentials"));
+    assert_eq!(uses_offence(&step("actions/checkout@abc", Value::Null)), Some("a checkout that keeps credentials"));
+    for action in [SETUP_VELNOR, "actions/cache/save", "actions/cache/restore", "actions/upload-artifact", "actions/download-artifact", "actions/create-github-app-token", "docker/login-action", "docker/setup-buildx-action", "actions/attest-build-provenance", "jdx/mr-boxington-action"] {
+        assert_eq!(uses_offence(&step(&format!("{action}@abc"), Value::Null)), None, "{action}");
     }
-    for run in ["mkdir -p dist", "gh release create v1", "rustup target add x", "velnor-ci release record"] {
-        assert_eq!(offence(run, &checks), None, "{run}");
+    for action in ["jdx/mise-action", "docker/build-push-action", "actions/github-script", "./local"] {
+        assert!(uses_offence(&step(&format!("{action}@abc"), Value::Null)).is_some(), "{action}");
     }
+    assert_eq!(uses_offence(&serde_json::json!({"run": "true"})), None);
 }

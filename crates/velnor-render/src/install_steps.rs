@@ -24,7 +24,7 @@ pub(crate) fn install_tools(only: Option<&str>) -> RenderedStep {
         name: "Install tools".to_owned(),
         uses: Some(MISE.to_owned()),
         with,
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
 
@@ -41,7 +41,7 @@ pub(crate) fn install_mise() -> RenderedStep {
             ("install".to_owned(), Value::Bool(false)),
             ("cache".to_owned(), Value::Bool(false)),
         ],
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
 

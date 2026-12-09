@@ -141,7 +141,7 @@ pub(crate) fn preflight(hub: &Hub<'_>) -> RenderedStep {
 
 pub(crate) fn login(registry: &ImageRegistry) -> RenderedStep {
     let name = format!("Log in to {}", registry.host.name());
-    let step = DOCKER_LOGIN.step(name);
+    let step = DOCKER_LOGIN.step(name, Trust::Generated);
     let with = match (&registry.username, &registry.token) {
         (Some(username), Some(token)) => vec![
             ("username".to_owned(), Value::Expr(username.expression())),
@@ -195,7 +195,10 @@ pub(crate) fn push(image: &ImageConfig) -> RenderedStep {
             ("tags".to_owned(), tags(image)),
             ("labels".to_owned(), labels()),
         ],
-        ..DOCKER_BUILD_PUSH.step(format!("Build and push the {} image", image.name))
+        ..DOCKER_BUILD_PUSH.step(
+            format!("Build and push the {} image", image.name),
+            Trust::Configured,
+        )
     }
 }
 

@@ -12,7 +12,7 @@ use crate::install_steps::install_helper;
 use crate::pinned_actions::DOCKER_BUILD_PUSH;
 use crate::release_binaries::download_to;
 use crate::release_steps::{expression, permissions};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 
 const CHECK_TIMEOUT_MINUTES: u16 = 30;
 
@@ -56,7 +56,10 @@ pub(crate) fn check_job(
                 ("sbom".to_owned(), Value::Bool(false)),
                 ("labels".to_owned(), labels()),
             ],
-            ..DOCKER_BUILD_PUSH.step(format!("Build the {} image without pushing", image.name))
+            ..DOCKER_BUILD_PUSH.step(
+                format!("Build the {} image without pushing", image.name),
+                Trust::Configured,
+            )
         },
     ]);
     Some(RenderedJob {
