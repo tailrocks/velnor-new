@@ -184,6 +184,7 @@ pub struct Weakening {
     pub file: RepoPath,
     pub setting: String,
     pub effect: String,
+    pub inherited_checked_profile_policy: bool,
 }
 
 impl fmt::Display for Weakening {

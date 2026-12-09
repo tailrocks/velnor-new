@@ -43,6 +43,7 @@ pub(crate) const LINT_IGNORE: &str = "jactionlint ignore=dangerous-triggers";
 pub(crate) const ENVIRONMENT: &str = "release";
 const DEFAULT_BRANCH: &str = "${{ github.event.repository.default_branch }}";
 const RECOVERY_TOKEN_VARIABLE: &str = "VELNOR_RELEASE_RECOVERY_TOKEN";
+// helper-gate: first in tools-v0.1.126 via da50100ff5
 const FAMILY_TAG_PUSH_CONCURRENCY_HELPER: (u64, u64, u64) = (0, 1, 126);
 
 pub(crate) const FROM_A_PUSH: &str = "github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch";

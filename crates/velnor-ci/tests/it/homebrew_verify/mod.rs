@@ -8,9 +8,15 @@ use velnor_release::ReleaseTarget;
 
 mod cli_check_detected;
 mod cli_detect_record;
+mod cli_formula_kinds;
+mod cli_head_config;
 mod cli_refusals;
+mod cli_refusals_head;
 mod cli_resolver;
+mod cli_shallow_merge;
+mod cli_tap_symlink;
 mod cli_verified;
+mod event;
 mod fixture;
 mod rules;
 mod rules_paths;
