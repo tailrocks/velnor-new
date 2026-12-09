@@ -81,7 +81,7 @@ pub(super) fn patch_repo(name: &str, lock: Option<&str>, pin: &str) -> Repo {
 
 pub(super) fn stale_patch_consumer_repo(name: &str, lock: &str) -> Repo {
     let repo = Repo::new(name);
-    let helper = helper_pin("0.1.126");
+    let helper = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &helper),
@@ -168,7 +168,7 @@ dependencies = ["patched 1.0.0"]
 
 pub(super) fn root_patch_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),
@@ -197,7 +197,7 @@ pub(super) fn root_patch_repo(name: &str) -> Repo {
 
 pub(super) fn transitive_excluded_patch_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),
@@ -252,7 +252,7 @@ pub(super) fn direct_excluded_patch_repo(name: &str, patched_lib: &str) -> Repo 
 
 pub(super) fn patch_configurations_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),
@@ -298,7 +298,7 @@ pub(super) fn patch_configurations_repo(name: &str) -> Repo {
 
 pub(super) fn nested_patch_configurations_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),

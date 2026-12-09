@@ -7,7 +7,7 @@ use crate::io::Repo;
 #[test]
 fn configured_check_under_claimed_package_triggers_every_root() {
     let repo = Repo::new("configured-check-under-claimed-package");
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),
@@ -53,7 +53,7 @@ fn unread(output: &str) -> Vec<&str> {
 
 #[test]
 fn configured_check_keeps_package_reachability_bookkeeping() {
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     let make_repo = |name: &str, configured: bool| {
         let repo = Repo::new(name);
         let configuration = if configured {
@@ -101,7 +101,7 @@ fn configured_check_keeps_package_reachability_bookkeeping() {
 #[test]
 fn configured_root_manifest_version_only_change_triggers_unknown_path() {
     let repo = Repo::new("configured-root-manifest-version-only");
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),
@@ -148,7 +148,7 @@ fn configured_root_manifest_version_only_change_triggers_unknown_path() {
 #[test]
 fn configured_cargo_lock_check_triggers_unknown_path() {
     let repo = Repo::new("configured-check-cargo-lock");
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),
@@ -182,7 +182,7 @@ fn configured_cargo_lock_check_triggers_unknown_path() {
 #[test]
 fn unconfigured_cargo_lock_keeps_lock_selection() {
     let repo = Repo::new("unconfigured-check-cargo-lock");
-    let pin = helper_pin("0.1.126");
+    let pin = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &pin),

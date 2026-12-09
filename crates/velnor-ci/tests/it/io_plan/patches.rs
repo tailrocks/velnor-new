@@ -26,7 +26,7 @@ fn root_selections(output: &std::process::Output) -> String {
 
 fn independent_patch_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
-    let helper = helper_pin("0.1.126");
+    let helper = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &helper),
@@ -64,7 +64,7 @@ fn independent_patch_repo(name: &str) -> Repo {
 
 fn nested_patch_repo(name: &str) -> Repo {
     let repo = Repo::new(name);
-    let helper = helper_pin("0.1.126");
+    let helper = helper_pin("0.1.127");
     repo.write_all(&[
         ("mise.toml", "[tools]\nrust = \"1.100.0\"\n"),
         (".velnor/rust-ci.lock", &helper),
@@ -114,7 +114,7 @@ fn patch_changes_select_direct_and_transitive_consumers_by_lock_identity() {
     let repo = patch_repo(
         "patch-consumers",
         Some(transitive_lock()),
-        &helper_pin("0.1.126"),
+        &helper_pin("0.1.127"),
     );
     let output = stale_plan_command(&repo)
         .args(["plan", "--explain", "--changed", "patched/src/lib.rs"])
@@ -272,7 +272,7 @@ fn missing_or_unparsable_lock_selects_all_members_of_only_the_patched_root() {
         ("patch-no-lock", None),
         ("patch-invalid-lock", Some("not a lock")),
     ] {
-        let repo = patch_repo(name, lock, &helper_pin("0.1.126"));
+        let repo = patch_repo(name, lock, &helper_pin("0.1.127"));
         let output = stale_plan_command(&repo)
             .args(["plan", "--explain", "--changed", "patched/src/lib.rs"])
             .output()
@@ -324,7 +324,7 @@ fn changing_an_unread_file_outside_the_patch_directory_keeps_unknown_path_behavi
     let repo = patch_repo(
         "patch-unread-control",
         Some(transitive_lock()),
-        &helper_pin("0.1.126"),
+        &helper_pin("0.1.127"),
     );
     repo.write("scripts/unread.sh", "printf unused\n");
     let output = plan_command(&repo)
