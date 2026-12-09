@@ -111,6 +111,7 @@ fn a_mise_task_that_no_task_table_or_task_file_defines_is_refused() -> TestResul
     refused(&with_mise(known, "")?, "docs:lint")?;
     let mut view = with_mise(known, "")?;
     view.tracked_paths.insert(path("mise-tasks/docs/lint.sh")?);
+    view.executables.insert(path("mise-tasks/docs/lint.sh")?);
     workflow(&view)?;
     let toml = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\n";
     workflow(&with_mise(toml, "")?)?;
@@ -185,6 +186,86 @@ fn a_symlink_or_gitlink_in_a_task_folder_is_refused_under_every_name_of_the_path
         gitlink.gitlinks.insert(target.clone());
         refused(&gitlink, task)?;
     }
+    Ok(())
+}
+
+fn task_view(task: &str, files: &[(&str, bool)]) -> Result<RepoView, Box<dyn std::error::Error>> {
+    let config = format!("[[lint]]\nkind = 'mise-task'\ntask = '{task}'\n");
+    let mut view = with_mise(&config, "")?;
+    for (file, executable) in files {
+        view.tracked_paths.insert(path(file)?);
+        if *executable {
+            view.executables.insert(path(file)?);
+        }
+    }
+    Ok(view)
+}
+
+#[test]
+fn a_task_name_is_refused_when_any_file_that_provides_it_is_linked() -> TestResult {
+    for (provider, sibling) in [
+        ("mise-tasks/lint.sh", "mise-tasks/lint.ts"),
+        (".mise/tasks/lint.sh", "mise-tasks/lint.ts"),
+    ] {
+        let mut view = task_view("lint", &[(provider, true), (sibling, true)])?;
+        workflow(&view)?;
+        view.symlinks.insert(path(sibling)?);
+        refused(&view, "symlink")?;
+        view.symlinks.clear();
+        view.gitlinks.insert(path(sibling)?);
+        refused(&view, "submodule")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn an_extensionless_task_file_does_not_hide_a_linked_sibling_of_the_same_name() -> TestResult {
+    let mut view = task_view(
+        "lint",
+        &[("mise-tasks/lint", true), ("mise-tasks/lint.ts", true)],
+    )?;
+    workflow(&view)?;
+    view.symlinks.insert(path("mise-tasks/lint.ts")?);
+    refused(&view, "symlink")?;
+    Ok(())
+}
+
+#[test]
+fn a_task_name_is_refused_when_any_provider_is_not_executable_and_the_message_says_so() -> TestResult {
+    for (task, files) in [
+        ("lint", vec![("mise-tasks/lint.ts", false)]),
+        ("lint.ts", vec![("mise-tasks/lint.ts", false)]),
+        ("./mise-tasks/lint.ts", vec![("mise-tasks/lint.ts", false)]),
+        ("./scripts/lint.ts", vec![("scripts/lint.ts", false)]),
+        (
+            "lint",
+            vec![("mise-tasks/lint.sh", true), ("mise-tasks/lint.ts", false)],
+        ),
+        (
+            "lint",
+            vec![("mise-tasks/lint", true), (".mise/tasks/lint.ts", false)],
+        ),
+    ] {
+        let view = task_view(task, &files)?;
+        let error = workflow(&view).err().ok_or("accepted")?.to_string();
+        assert!(error.contains("not executable"), "{task}: {error}");
+        assert!(!error.contains("neither"), "{task}: {error}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_task_file_below_a_gitlink_is_refused_whatever_the_view_lists() -> TestResult {
+    let mut view = task_view(
+        "./vendor/sub/scripts/lint.ts",
+        &[("vendor/sub/scripts/lint.ts", true)],
+    )?;
+    workflow(&view)?;
+    view.gitlinks.insert(path("vendor/sub")?);
+    refused(&view, "submodule")?;
+    let mut folder = task_view("lint", &[("vendor/sub/mise-tasks/lint.ts", true)])?;
+    folder.gitlinks.insert(path("vendor/sub")?);
+    refused(&folder, "lint")?;
     Ok(())
 }
 
