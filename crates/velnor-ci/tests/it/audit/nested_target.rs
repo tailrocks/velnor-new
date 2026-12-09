@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::fmt::Write;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::process::Output;
 
-use super::{audit, command, own_units, unit, velnor_ci, workspace_below_the_root};
+use super::{audit, own_units, unit, velnor_ci, workspace_below_the_root};
 use crate::io::Repo;
-use velnor_test_support::real_cargo_str;
 
+mod recording;
 mod refusals;
+mod relative;
+
+pub(super) use recording::{record, record_test_run, try_record, try_record_in};
 
 pub(super) const DEBUG: &str = "rust/target/debug";
 pub(super) const NESTED_TARGET: &str = "rust/target/tests/trybuild";
@@ -26,65 +29,6 @@ pub(super) fn declaration(repo: &Repo, value: &str) {
 pub(super) fn markers(repo: &Repo, directory: &str) {
     unit(repo, &format!("{directory}/CACHEDIR.TAG"), "");
     unit(repo, &format!("{directory}/.rustc_info.json"), "{}");
-}
-
-/// A `cargo` or `cargo-nextest` that passes `metadata` to the real cargo and otherwise does
-/// nothing, so `velnor-ci inputs build` records the invocation it was given.
-fn drivers(repo: &Repo) {
-    for name in ["cargo", "cargo-nextest"] {
-        repo.write_unstaged(
-            &format!("driver/{name}"),
-            &format!(
-                "#!/bin/sh\n[ \"$1\" = metadata ] && exec \"{}\" \"$@\"\nexit 0\n",
-                real_cargo_str()
-            ),
-        );
-        let path = repo.root().join("driver").join(name);
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
-            .unwrap_or_else(|error| unreachable!("{error}"));
-    }
-}
-
-/// Records one invocation the way the generated jobs do, through the public
-/// `velnor-ci run -- velnor-ci inputs build -- <driver> <args>`.
-/// `target_dir` becomes `CARGO_TARGET_DIR` of that run.
-pub(super) fn try_record(
-    repo: &Repo,
-    program: &str,
-    args: &[&str],
-    target_dir: Option<&str>,
-) -> Output {
-    drivers(repo);
-    fs::create_dir_all(repo.root().join("runner-temp"))
-        .unwrap_or_else(|error| unreachable!("{error}"));
-    let mut build = command(env!("CARGO_BIN_EXE_velnor-ci"));
-    if let Some(dir) = target_dir {
-        build.env("CARGO_TARGET_DIR", dir);
-    }
-    build
-        .current_dir(repo.root().join("rust"))
-        .env("RUNNER_TEMP", repo.root().join("runner-temp"))
-        .args([
-            "run",
-            "--",
-            env!("CARGO_BIN_EXE_velnor-ci"),
-            "inputs",
-            "build",
-            "--",
-        ])
-        .arg(repo.root().join("driver").join(program))
-        .args(args)
-        .output()
-        .unwrap_or_else(|error| unreachable!("{error}"))
-}
-
-pub(super) fn record(repo: &Repo, program: &str, args: &[&str], target_dir: Option<&str>) {
-    let built = try_record(repo, program, args, target_dir);
-    assert!(built.status.success(), "{built:?}");
-}
-
-pub(super) fn record_test_run(repo: &Repo) {
-    record(repo, "cargo-nextest", &["nextest", "run"], None);
 }
 
 pub(super) fn audit_recorded(repo: &Repo) -> Output {
@@ -112,6 +56,23 @@ pub(super) fn refused(repo: &Repo, named: &str) {
 pub(super) fn absolute(repo: &Repo, path: &str) -> String {
     let root = fs::canonicalize(repo.root()).unwrap_or_else(|error| unreachable!("{error}"));
     root.join(path).display().to_string()
+}
+
+/// A nested `Cargo.lock`; a package is from a registry when its flag is set, else a path.
+pub(super) fn lock(packages: &[(&str, bool)]) -> String {
+    let mut text = String::new();
+    for (name, registry) in packages {
+        let source = if *registry {
+            "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+        } else {
+            ""
+        };
+        let _ = writeln!(
+            text,
+            "[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\n{source}"
+        );
+    }
+    text
 }
 
 /// The tree that schemalane's trybuild test leaves in `target/tests/trybuild`, captured from a
@@ -144,6 +105,11 @@ pub(super) fn trybuild_tree(repo: &Repo, root: &str) {
     );
     unit(
         repo,
+        &format!("{root}/schemalane-macros/Cargo.lock"),
+        &lock(&[("proc-macro2", true)]),
+    );
+    unit(
+        repo,
         &format!("{root}/schemalane-macros/main.rs"),
         "fn main() {}\n",
     );
@@ -159,7 +125,7 @@ pub(super) fn trybuild_tree(repo: &Repo, root: &str) {
     );
 }
 
-fn prepared() -> Repo {
+pub(super) fn prepared() -> Repo {
     let repo = workspace_below_the_root();
     own_units(&repo, DEBUG, &[]);
     declaration(&repo, "\"tests/trybuild\"");

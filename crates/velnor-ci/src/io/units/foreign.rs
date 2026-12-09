@@ -9,8 +9,57 @@ use std::path::{Path, PathBuf};
 use velnor_model::RepoPath;
 use velnor_rust::{NestedTargetDirFault, Reason};
 
-use super::UnitFile;
+use super::{Scanned, UnitFile};
 use crate::error::CiError;
+
+pub(super) fn finish_scan(
+    target: &Path,
+    mut found: Vec<(UnitFile, PathBuf)>,
+    mut artifacts: Vec<PathBuf>,
+    dep_infos: Vec<PathBuf>,
+    output_directories: &BTreeSet<PathBuf>,
+    nested_target_dirs: &[RepoPath],
+) -> Result<Scanned, CiError> {
+    let foreign = roots(target, nested_target_dirs, &found)?;
+    let owner = |path: &Path| foreign.iter().find(|root| path.starts_with(root)).cloned();
+    let foreign_dep_infos: Vec<(UnitFile, PathBuf)> = dep_infos
+        .into_iter()
+        .filter_map(|path| {
+            Some((
+                UnitFile::ForeignTargetDepInfo {
+                    root: owner(&path)?,
+                },
+                path,
+            ))
+        })
+        .collect();
+    let under = |path: &Path| owner(path).is_some();
+    let foreign_outputs: Vec<(UnitFile, PathBuf)> = found
+        .iter()
+        .filter(|(unit, _)| matches!(unit, UnitFile::BuildOutput { .. }))
+        .filter_map(|(_, path)| {
+            Some((
+                UnitFile::ForeignBuildOutput { root: owner(path)? },
+                path.clone(),
+            ))
+        })
+        .collect();
+    found.retain(|(_, path)| !under(path));
+    artifacts.retain(|path| !under(path));
+    let built = output_directories.iter().any(|directory| !under(directory));
+    found.extend(
+        foreign
+            .into_iter()
+            .map(|path| (UnitFile::ForeignTargetRoot, path))
+            .chain(foreign_dep_infos)
+            .chain(foreign_outputs),
+    );
+    Ok(Scanned {
+        found,
+        built,
+        artifacts,
+    })
+}
 
 pub(super) fn roots(
     target: &Path,
@@ -83,7 +132,7 @@ fn configuration(unit: &UnitFile, path: &Path, target: &Path) -> Option<String> 
         UnitFile::Script { .. } => script_configuration(path, target),
         UnitFile::Directory { .. }
         | UnitFile::ForeignTargetRoot
-        | UnitFile::ForeignBuildOutput
+        | UnitFile::ForeignBuildOutput { .. }
         | UnitFile::ForeignTargetDepInfo { .. } => None,
     }
 }

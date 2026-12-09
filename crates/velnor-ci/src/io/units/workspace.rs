@@ -122,7 +122,7 @@ fn apart(target: &Path, build: &Path, nested_target_dirs: &[RepoPath]) -> Result
             UnitFile::Directory { .. }
                 | UnitFile::ForeignTargetRoot
                 | UnitFile::ForeignTargetDepInfo { .. }
-                | UnitFile::ForeignBuildOutput
+                | UnitFile::ForeignBuildOutput { .. }
         )
     }));
     Ok(Apart {

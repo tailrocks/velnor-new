@@ -1,20 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use velnor_model::{InputKey, InputOwner};
 use velnor_rust::{Located, dep_info_paths, locate, rerun_if_changed};
 
+mod relative;
+
 use super::{Audit, UnitIdentity, modified, read};
 use crate::error::CiError;
 use crate::io::SOURCE_LIMIT;
+use relative::{build_package, is_external_package, lies_inside_root};
 
 impl Audit<'_> {
     /// Dep-info that a Cargo nested below a declared target root wrote. Absolute prerequisites are
     /// credited to every member of the audited workspace, as for the root's own units. A relative
-    /// one is resolved from the nearest project directory above the file, and refused when that
-    /// directory cannot be found or the path is a tracked repository file.
+    /// one is credited only when it provably names a file inside the nested root; every other
+    /// relative path is refused.
     pub(in crate::io::audit) fn record_foreign_dep_info(
         &mut self,
         indices: &[usize],
@@ -37,7 +40,7 @@ impl Audit<'_> {
         if paths.is_empty() && relative.is_empty() {
             return refuse_unparsed(file, &text);
         }
-        self.refuse_tracked_relative(file, root, &relative)?;
+        refuse_unproven_relative(file, root, &relative)?;
         if paths.is_empty() {
             return Ok(());
         }
@@ -81,6 +84,7 @@ impl Audit<'_> {
         &mut self,
         indices: &[usize],
         file: &Path,
+        root: &Path,
     ) -> Result<(), CiError> {
         let Some(&budget) = indices.first() else {
             return Ok(());
@@ -92,7 +96,16 @@ impl Audit<'_> {
             SOURCE_LIMIT,
             "nested build-script output",
         )?;
-        let named = rerun_if_changed(&text).into_iter().find(|path| {
+        let changed = rerun_if_changed(&text);
+        if let Some(path) = changed.iter().find(|path| Path::new(path).is_relative())
+            && !build_package(file).is_some_and(|package| is_external_package(root, &package))
+        {
+            return Err(CiError::new(format!(
+                "{} declares the relative rerun-if-changed={path}, and the audit cannot prove that its package is outside the repository; the audit does not credit nested build scripts",
+                file.display()
+            )));
+        }
+        let named = changed.into_iter().find(|path| {
             Path::new(path).is_absolute()
                 && !matches!(
                     locate(self.repository, Path::new("/"), path),
@@ -122,41 +135,6 @@ impl Audit<'_> {
             ))),
             None => Ok(()),
         }
-    }
-
-    fn refuse_tracked_relative(
-        &self,
-        file: &Path,
-        root: &Path,
-        relative: &[String],
-    ) -> Result<(), CiError> {
-        if relative.is_empty() {
-            return Ok(());
-        }
-        let projects = project_directories(root);
-        if projects.is_empty() {
-            return Err(CiError::new(format!(
-                "{} names the relative path {}, and {} holds no project with a Cargo.toml that says what it is relative to",
-                file.display(),
-                relative[0],
-                root.display()
-            )));
-        }
-        for path in relative {
-            for project in &projects {
-                if matches!(
-                    locate(self.repository, project, path),
-                    Located::Inside(source) if self.tracked.contains(&source)
-                ) {
-                    return Err(CiError::new(format!(
-                        "{} names the tracked file {path}, relative to {}; the audit does not credit relative nested dep-info",
-                        file.display(),
-                        project.display()
-                    )));
-                }
-            }
-        }
-        Ok(())
     }
 
     fn attribute_foreign_paths(&mut self, paths: &[String], members: &[velnor_rust::Owner<'_>]) {
@@ -194,19 +172,15 @@ fn is_build_script(file: &Path) -> bool {
         .is_some_and(|name| name.starts_with("build_script_"))
 }
 
-/// The directories of a nested target root that a relative dep-info path can be relative to: the
-/// root itself and its immediate children that hold a `Cargo.toml` (trybuild writes its generated
-/// project to `<root>/<name>/`).
-fn project_directories(root: &Path) -> Vec<PathBuf> {
-    let children = std::fs::read_dir(root)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path());
-    std::iter::once(root.to_path_buf())
-        .chain(children)
-        .filter(|directory| directory.join("Cargo.toml").is_file())
-        .collect()
+fn refuse_unproven_relative(file: &Path, root: &Path, relative: &[String]) -> Result<(), CiError> {
+    match relative.iter().find(|path| !lies_inside_root(root, path)) {
+        Some(path) => Err(CiError::new(format!(
+            "{} names the relative path {path}, which does not resolve to a file inside {}; the audit cannot tell what it is relative to, so it does not credit it",
+            file.display(),
+            root.display()
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Dep-info with no prerequisites is empty, or has a `target:` line and nothing after it.

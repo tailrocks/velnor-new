@@ -24,7 +24,7 @@ pub(super) fn target_directories(invocations: Option<&[Invocation]>) -> Vec<Path
         .collect()
 }
 
-fn runs_tests(argv: &[String]) -> bool {
+pub(in crate::io) fn runs_tests(argv: &[String]) -> bool {
     let mut words = argv.iter().map(String::as_str);
     let program = words
         .next()

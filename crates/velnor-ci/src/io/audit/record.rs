@@ -104,7 +104,9 @@ impl Audit<'_> {
             UnitFile::ForeignTargetDepInfo { root } => {
                 self.record_foreign_dep_info(indices, file, &root)?;
             }
-            UnitFile::ForeignBuildOutput => self.record_foreign_build_output(indices, file)?,
+            UnitFile::ForeignBuildOutput { root } => {
+                self.record_foreign_build_output(indices, file, &root)?;
+            }
             UnitFile::ForeignTargetRoot => {
                 let path = file
                     .strip_prefix(self.repository)

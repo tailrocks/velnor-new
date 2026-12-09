@@ -78,7 +78,9 @@ pub(super) enum UnitFile {
     ForeignTargetDepInfo {
         root: PathBuf,
     },
-    ForeignBuildOutput,
+    ForeignBuildOutput {
+        root: PathBuf,
+    },
     Directory {
         name: String,
         root: bool,
@@ -214,7 +216,7 @@ fn scan(
             }
         }
     }
-    finish_scan(
+    foreign::finish_scan(
         target,
         found,
         artifacts,
@@ -222,47 +224,6 @@ fn scan(
         &output_directories,
         nested_target_dirs,
     )
-}
-
-fn finish_scan(
-    target: &Path,
-    mut found: Vec<(UnitFile, PathBuf)>,
-    mut artifacts: Vec<PathBuf>,
-    dep_infos: Vec<PathBuf>,
-    output_directories: &BTreeSet<PathBuf>,
-    nested_target_dirs: &[RepoPath],
-) -> Result<Scanned, CiError> {
-    let foreign = foreign::roots(target, nested_target_dirs, &found)?;
-    let foreign_dep_infos: Vec<(UnitFile, PathBuf)> = dep_infos
-        .into_iter()
-        .filter_map(|path| {
-            let root = foreign.iter().find(|root| path.starts_with(root))?.clone();
-            Some((UnitFile::ForeignTargetDepInfo { root }, path))
-        })
-        .collect();
-    let under = |path: &Path| foreign.iter().any(|root| path.starts_with(root));
-    let foreign_outputs: Vec<(UnitFile, PathBuf)> = found
-        .iter()
-        .filter(|(unit, path)| matches!(unit, UnitFile::BuildOutput { .. }) && under(path))
-        .map(|(_, path)| (UnitFile::ForeignBuildOutput, path.clone()))
-        .collect();
-    found.retain(|(_, path)| !under(path));
-    artifacts.retain(|path| !foreign.iter().any(|root| path.starts_with(root)));
-    let built = output_directories
-        .iter()
-        .any(|directory| !foreign.iter().any(|root| directory.starts_with(root)));
-    found.extend(
-        foreign
-            .into_iter()
-            .map(|path| (UnitFile::ForeignTargetRoot, path))
-            .chain(foreign_dep_infos)
-            .chain(foreign_outputs),
-    );
-    Ok(Scanned {
-        found,
-        built,
-        artifacts,
-    })
 }
 
 fn directory_limit_exceeded(path: &Path, limit: usize) -> CiError {

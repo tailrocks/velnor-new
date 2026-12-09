@@ -13,7 +13,7 @@ mod read_roots;
 mod record;
 mod selection;
 mod setup;
-mod test_runs;
+pub(super) mod test_runs;
 mod timing;
 mod tracked;
 mod unhashed;

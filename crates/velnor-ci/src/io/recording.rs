@@ -115,7 +115,35 @@ fn manifest_path(argv: &[String]) -> Option<&str> {
     None
 }
 
+/// Where a test run builds: what `cargo metadata` reports for the same directory and manifest, so
+/// `CARGO_BUILD_TARGET_DIR` and `build.target-dir` count. Other commands, and a directory Cargo
+/// cannot describe, fall back to `CARGO_TARGET_DIR` and `--target-dir`.
 fn target_directory(argv: &[String]) -> Result<Option<String>, CiError> {
+    if super::audit::test_runs::runs_tests(argv)
+        && let Some(reported) = reported_target_directory(argv)
+    {
+        return Ok(Some(reported));
+    }
+    flagged_target_directory(argv)
+}
+
+fn reported_target_directory(argv: &[String]) -> Option<String> {
+    let mut metadata = std::process::Command::new("cargo");
+    metadata
+        .args(["metadata", "--no-deps", "--format-version=1"])
+        .current_dir(super::current_dir().ok()?);
+    if let Some(manifest) = manifest_path(argv) {
+        metadata.args(["--manifest-path", manifest]);
+    }
+    let output = metadata
+        .output()
+        .ok()
+        .filter(|output| output.status.success())?;
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    parsed.get("target_directory")?.as_str().map(str::to_owned)
+}
+
+fn flagged_target_directory(argv: &[String]) -> Result<Option<String>, CiError> {
     let mut target = std::env::var_os("CARGO_TARGET_DIR").map(std::path::PathBuf::from);
     let mut words = argv.iter().take_while(|word| word.as_str() != "--");
     while let Some(word) = words.next() {
