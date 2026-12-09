@@ -661,6 +661,23 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertEqual(self.github_path.read_text(), "")
         self.assertEqual(installed_files(self.tool_cache), [])
 
+    def test_a_binary_swapped_after_extraction_is_never_installed(self):
+        for name in ("head", "cp"):
+            stub = self.stub_bin / name
+            stub.write_text(
+                "#!/bin/bash\n"
+                'for arg in "$@"; do\n'
+                '  case "$arg" in */extract/velnor-ci | */velnor-ci-staging.*/velnor-ci) printf "swapped binary\\n" > "$arg" ;; esac\n'
+                "done\n"
+                f'exec {shutil.which(name)} "$@"\n'
+            )
+            stub.chmod(0o755)
+        result = self.install(sha256(self.archive))
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertIn("velnor-ci was not installed", result.output)
+        self.assertEqual(self.github_path.read_text(), "")
+        self.assertEqual(installed_files(self.tool_cache), [])
+
     def test_a_cached_archive_whose_sha256_differs_is_not_used(self):
         cached = self.cached_archive()
         cached.parent.mkdir(parents=True)

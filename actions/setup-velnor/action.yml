@@ -75,10 +75,6 @@ runs:
             rm -rf -- "$cleared"
           fi
         }
-        copy_extracted() {
-          head -c "$((MAX_BYTES + 1))" "$1" > "$2" 2> /dev/null || return 1
-          [ "$(wc -c < "$2")" -le "$MAX_BYTES" ]
-        }
         move_file() {
           if [ -z "${MOVE_FILE_GNU:-}" ]; then
             probe="$(mv -T 2>&1 || true)"
@@ -253,8 +249,7 @@ runs:
           fi
         done
         [ -n "$verified" ] || fail "SHA-256 mismatch for velnor-ci $VERSION $platform: expected $expected, last attempt $last. velnor-ci was not installed"
-        extract="$staging/extract"
-        mkdir "$extract"
+        member_result="$staging/member-result"
         hash_pipe="$staging/hash-pipe"
         list_pipe="$staging/list-pipe"
         hash_result="$staging/hash-result"
@@ -265,7 +260,7 @@ runs:
         hash_pid=$!
         env -u TAR_OPTIONS tar --list --gzip --file - < "$list_pipe" > "$listing" &
         list_pid=$!
-        (ulimit -f "$((MAX_BYTES / 1024 + 1))"; tee "$hash_pipe" "$list_pipe" < "$archive_file" | env -u TAR_OPTIONS tar --extract --gzip --no-same-owner --no-recursion --file - --directory "$extract" velnor-ci) || fail "extracting velnor-ci from $archive failed. velnor-ci was not installed"
+        (ulimit -f "$((MAX_BYTES / 1024 + 1))"; tee "$hash_pipe" "$list_pipe" < "$archive_file" | env -u TAR_OPTIONS tar --extract --gzip --no-same-owner --no-recursion --to-stdout --file - velnor-ci | tee "$staging/velnor-ci" | digest - > "$member_result") || fail "extracting velnor-ci from $archive failed. velnor-ci was not installed"
         wait "$hash_pid" || fail "hashing $archive failed. velnor-ci was not installed"
         wait "$list_pid" || fail "reading the members of $archive failed. velnor-ci was not installed"
         got="$(cut -d ' ' -f 1 < "$hash_result")"
@@ -275,12 +270,14 @@ runs:
           if [ "$member" = velnor-ci ]; then named=$((named + 1)); fi
         done < "$listing"
         [ "$named" -eq 1 ] || fail "$archive must hold exactly one velnor-ci member, found $named. velnor-ci was not installed"
-        [ -f "$extract/velnor-ci" ] && [ ! -L "$extract/velnor-ci" ] || fail "$archive does not hold velnor-ci as a regular file. velnor-ci was not installed"
-        copy_extracted "$extract/velnor-ci" "$staging/velnor-ci" || fail "velnor-ci in $archive is larger than $MAX_BYTES bytes. velnor-ci was not installed"
+        member="$(cut -d ' ' -f 1 < "$member_result")"
+        [ "$member" != e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 ] || fail "$archive does not hold velnor-ci as a non-empty regular file. velnor-ci was not installed"
+        [ "$(wc -c < "$staging/velnor-ci")" -le "$MAX_BYTES" ] || fail "velnor-ci in $archive is larger than $MAX_BYTES bytes. velnor-ci was not installed"
         bin="$RUNNER_TEMP/velnor-ci-bin"
         rm -rf "$bin"
         mkdir -p "$bin"
         cp "$staging/velnor-ci" "$bin/velnor-ci"
+        [ "$(digest "$bin/velnor-ci")" = "$member" ] || fail "velnor-ci changed after it was extracted from $archive. velnor-ci was not installed"
         chmod +x "$bin/velnor-ci"
         if [ "$verified" = cache ]; then
           echo "$archive for velnor-ci $VERSION is in the tool cache at $dir, so the download is skipped"
