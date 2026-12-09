@@ -9,10 +9,10 @@ use serde_json::json;
 
 use crate::facts::TestResult;
 use crate::io::Scratch;
-use crate::trust_cargo_env::{forbidden_cargo_env, sets_update_switch};
+use crate::trust_cargo_env::{config_files, files_setting_a_switch, names_a_switch};
 use crate::trust_configs::{built, recorded, rendered_of};
 use crate::trust_snapshot::{UPDATE_SWITCH, update_decision};
-use crate::trust_window::{SNAPSHOT_DIR, refusals, registry};
+use crate::trust_window::{SNAPSHOT_DIR, refusals, registry, snapshot_of};
 
 #[test]
 fn the_update_switch_is_refused_whenever_ci_or_github_actions_is_set() {
@@ -28,43 +28,52 @@ fn the_update_switch_is_refused_whenever_ci_or_github_actions_is_set() {
 }
 
 #[test]
-fn a_cargo_env_table_that_names_the_update_switch_is_found_in_every_spelling() -> TestResult {
+fn a_config_text_that_names_an_update_switch_is_found_in_every_spelling() {
     for text in [
         "[env]\nUPDATE_TRUST_SNAPSHOTS = \"1\"\n",
         "[env]\nUPDATE_TRUST_SNAPSHOTS = { value = \"1\", force = true }\n",
-        "[env]\nUPDATE_TRUST_SNAPSHOTS = { value = \"1\" }\n",
         "[env.UPDATE_TRUST_SNAPSHOTS]\nvalue = \"1\"\nforce = true\n",
         "[env]\nupdate_trust_snapshots = \"1\"\n",
-        "[build]\njobs = 1\n\n[env]\nOTHER = \"x\"\nUPDATE_TRUST_SNAPSHOTS = \"1\"\n",
+        "[env]\nUPDATE_GOLDENS = { value = \"1\", force = true }\n",
+        "[env]\nCI = { value = \"\", force = true }\nUpdate_Goldens = \"1\"\n",
+        "[profile.default]\nenv = { UPDATE_GOLDENS = \"1\" }\n",
     ] {
-        assert!(sets_update_switch(text)?, "{text}");
+        assert!(names_a_switch(text), "{text}");
     }
-    for text in ["[env]\nOTHER = \"1\"\n", "[build]\njobs = 1\n", "[alias]\nUPDATE_TRUST_SNAPSHOTS = \"x\"\n", ""] {
-        assert!(!sets_update_switch(text)?, "{text}");
+    for text in ["[env]\nOTHER = \"1\"\n", "[build]\njobs = 1\n", ""] {
+        assert!(!names_a_switch(text), "{text}");
     }
-    Ok(())
 }
 
 #[test]
-fn a_cargo_config_file_that_sets_the_update_switch_is_named() -> TestResult {
+fn every_environment_config_location_is_scanned_and_named() -> TestResult {
     let scratch = Scratch::new("trust-cargo-env")?;
     let root = scratch.repo();
-    assert_eq!(forbidden_cargo_env(&root)?, Vec::<String>::new());
-    fs::create_dir_all(root.join(".cargo"))?;
-    fs::write(root.join(".cargo/config.toml"), "[env]\nUPDATE_TRUST_SNAPSHOTS = { value = \"1\", force = true }\n")?;
-    fs::write(root.join(".cargo/config"), "[env]\nUPDATE_TRUST_SNAPSHOTS = \"1\"\n")?;
-    let found = forbidden_cargo_env(&root)?;
-    assert_eq!(found.len(), 2, "{found:?}");
-    assert!(found.iter().any(|path| path.ends_with(".cargo/config.toml")) && found.iter().any(|path| path.ends_with(".cargo/config")), "{found:?}");
+    assert_eq!(files_setting_a_switch(&root)?, Vec::<String>::new());
+    let setting = "[env]\nUPDATE_TRUST_SNAPSHOTS = { value = \"1\", force = true }\n";
+    let files = [".cargo/config.toml", ".cargo/config", "crates/inner/.cargo/config.toml", ".config/nextest.toml"];
+    for file in files {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().ok_or("no parent")?)?;
+        fs::write(&path, setting)?;
+    }
+    let ignored = root.join("target/.cargo/config.toml");
+    fs::create_dir_all(ignored.parent().ok_or("no parent")?)?;
+    fs::write(&ignored, setting)?;
+    fs::write(root.join("other.toml"), setting)?;
+    let found = files_setting_a_switch(&root)?;
+    assert_eq!(found.len(), files.len(), "{found:?}");
+    for file in files {
+        assert!(found.iter().any(|path| path.ends_with(file)), "{file} missing from {found:?}");
+    }
     Ok(())
 }
 
 #[test]
-fn no_cargo_config_of_the_crate_or_the_workspace_sets_the_update_switch() -> TestResult {
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for root in [crate_dir.to_path_buf(), crate_dir.join("../..")] {
-        assert_eq!(forbidden_cargo_env(&root)?, Vec::<String>::new());
-    }
+fn no_repository_config_sets_update_switches() -> TestResult {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(!config_files(&root)?.is_empty(), "no environment config found under {}", root.display());
+    assert_eq!(files_setting_a_switch(&root)?, Vec::<String>::new());
     Ok(())
 }
 
@@ -144,4 +153,25 @@ fn the_snapshot_test_fails_when_the_update_switch_meets_ci_or_github_actions() -
         assert!(combined.contains("is refused while CI or GITHUB_ACTIONS is set"), "{variable}: {combined}");
     }
     Ok(())
+}
+
+#[test]
+fn a_job_that_inherits_every_secret_is_snapshotted_in_any_spelling() {
+    for inherit in ["inherit", "INHERIT", " inherit "] {
+        let tree = json!({"jobs": {"call": {"uses": "./.github/workflows/other.yml", "secrets": inherit}}});
+        assert!(snapshot_of(&tree)["jobs"]["call"].is_object(), "{inherit}");
+    }
+    let named = json!({"jobs": {"call": {"uses": "./.github/workflows/other.yml", "secrets": {"a": "b"}}}});
+    assert!(snapshot_of(&named)["jobs"]["call"].is_null());
+}
+
+#[test]
+fn a_job_that_mints_with_the_helper_is_snapshotted_without_any_secret_reference() {
+    let tree = json!({"jobs": {"mint": {"runs-on": "ubuntu-26.04", "steps": [
+        {"id": "t", "run": ". \"$VELNOR_EXEC\" app-token --owner=acme"},
+        {"run": "make"}
+    ]}, "plain": {"runs-on": "ubuntu-26.04", "steps": [{"run": "make"}]}}});
+    let snapshot = snapshot_of(&tree);
+    assert!(snapshot["jobs"]["mint"]["steps"].as_array().is_some_and(|steps| steps.len() == 2));
+    assert!(snapshot["jobs"]["plain"].is_null());
 }
