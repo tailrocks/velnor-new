@@ -34,14 +34,15 @@ skip work on `push`, `merge_group`, or `workflow_dispatch`. Full runs record
 
 The first attempt of a push to one branch shares one concurrency group per
 workflow (the ref), and the `Image` workflow does the same; a re-run of a push
-keeps a group of its own, so a newer push never drops a requested re-run. GitHub runs one at a time, keeps one
-pending, and drops an older pending push when a newer one arrives; nothing is
-cancelled in progress. A push run is full, so the newest run covers every
-commit whose pending run was dropped. A dropped commit has no green `Required`
-and no `sha-<commit>` image of its own: to release or promote it, re-run its CI
-and Image push runs. The release workflow ignores a cancelled CI run. In CI,
-`merge_group`, `schedule` and `workflow_dispatch` runs keep their own run id as
-the group.
+keeps a group of its own, so a newer push never drops a requested re-run.
+GitHub runs one run of a group at a time, keeps one pending, and drops an older
+pending push when a newer one arrives; nothing is cancelled in progress. A push
+run is full, so the newest run covers every commit whose pending run was
+dropped. A dropped commit has no green `Required` and no `sha-<commit>` image
+of its own: re-running its Image push run publishes that image, which a release
+tag on that commit needs. The release workflow ignores a cancelled CI run and
+releases only the tip of the default branch. In CI, `merge_group`, `schedule`
+and `workflow_dispatch` runs keep their own run id as the group.
 
 The generated `pull_request` trigger includes `edited`. Retargeting a pull
 request's base branch re-runs the plan, so a narrow green `Required` computed
