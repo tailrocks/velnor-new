@@ -19,7 +19,7 @@ pub enum CacheCommand {
     )]
     PrivateRepo,
     #[command(
-        about = "Write private=true only when an anonymous repository lookup proves it cannot be read; write private=false for a public repository or an unavailable lookup, and unavailable=true when visibility cannot be confirmed. Sends no token; generated workflows run this immediately before each private cache save"
+        about = "Write not_public=true only when an anonymous repository lookup proves it cannot be read; write not_public=false for a public repository or an unavailable lookup, and unavailable=true when visibility cannot be confirmed. Sends no token; generated workflows run this immediately before each private cache save"
     )]
     PrivateRecheck(PrivateRecheckArgs),
     #[command(

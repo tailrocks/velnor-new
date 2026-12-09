@@ -24,13 +24,9 @@ struct NotFound {
     message: String,
 }
 
-/// How a visibility lookup is made, and whether a private reply proves the repository private.
 #[derive(Clone, Copy)]
 enum Probe {
-    /// A lookup with the caller's own settings; a private reply is a verdict.
     Repository,
-    /// An anonymous lookup over a direct connection that ignores the job's proxy and CA
-    /// settings; a private reply is not proof of hiding.
     Anonymous,
 }
 

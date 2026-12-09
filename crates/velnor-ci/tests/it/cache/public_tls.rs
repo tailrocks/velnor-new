@@ -23,9 +23,6 @@ fn openssl(directory: &Path, args: &[&str]) {
     assert!(output.status.success(), "{args:?}: {output:?}");
 }
 
-/// Serves the repository reply over TLS with a leaf signed by a throwaway CA (`ca.pem`). A file server
-/// cannot also serve the file tree below it, so a trusted handshake ends at the tree lookup: the
-/// test pins the handshake failure itself.
 struct TlsServer {
     child: Child,
     url: String,

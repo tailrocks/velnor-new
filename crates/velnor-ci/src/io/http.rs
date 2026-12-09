@@ -19,14 +19,10 @@ const ERROR_BODY_LIMIT: u64 = 64 * 1024;
 const DETAIL_LIMIT: usize = 500;
 const RESPONSE_HEADERS: &[&str] = &["retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
 
-pub(super) fn agent(timeout: Duration, no_redirects: bool) -> ureq::Agent {
-    let mut config = ureq::Agent::config_builder()
+pub(super) fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
-        .http_status_as_error(false);
-    if no_redirects {
-        config = config.max_redirects(0).max_redirects_will_error(false);
-    }
-    config
+        .http_status_as_error(false)
         .tls_config(
             ureq::tls::TlsConfig::builder()
                 .root_certs(crate::trusted_roots::configured_roots())
@@ -36,9 +32,6 @@ pub(super) fn agent(timeout: Duration, no_redirects: bool) -> ureq::Agent {
         .into()
 }
 
-/// Every public-visibility lookup. It connects directly, whatever proxy variables the job
-/// sets, and verifies the server only against the `WebPki` roots, so no CA bundle the job
-/// environment names can make a server look like GitHub.
 pub(super) fn verdict_agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
@@ -73,7 +66,7 @@ impl std::fmt::Debug for HttpGitHub {
 
 impl HttpGitHub {
     pub(super) fn new(api: String, token: String, timeout: Duration) -> Self {
-        let agent = agent(timeout, false);
+        let agent = agent(timeout);
         let graphql = graphql_url::graphql_url(&api);
         Self {
             agent,
