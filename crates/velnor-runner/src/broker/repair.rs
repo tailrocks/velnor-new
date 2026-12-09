@@ -346,10 +346,7 @@ pub(super) async fn patch_packed(stage: &Path, mirror: &Path, ids: &[String]) ->
         }
         let kind = typed.stdout.trim();
         let read = git_args(Some(stage), &["cat-file", kind, id]);
-        let write = git_args(
-            Some(stage),
-            &["hash-object", "-q", "-w", "-t", kind, "--stdin"],
-        );
+        let write = git_args(Some(stage), &["hash-object", "-w", "-t", kind, "--stdin"]);
         pipe(&read, &write, &env).await?;
         let (fan_out, rest) = id.split_at(2);
         let dir = mirror.join("objects").join(fan_out);

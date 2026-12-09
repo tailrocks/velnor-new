@@ -279,7 +279,7 @@ pub(super) async fn pipe(
 ) -> Result<()> {
     let mut source = Leader::spawn(from, &[], Pipes::Capture { feed: false })?;
     let stdout = source.child.stdout.take().context("git has no stdout")?;
-    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), held_lock())?;
+    let mut sink = Leader::launch(to, to_env, Stdio::from(stdout), Stdio::piped())?;
     let (read, wrote) = tokio::join!(source.finish(""), sink.finish(""));
     let wrote = wrote?;
     if !wrote.succeeded {
