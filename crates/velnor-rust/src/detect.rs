@@ -12,7 +12,7 @@ use velnor_model::{
 
 use crate::config::{CONFIG_PATH, excluded, parse};
 use crate::detect_checks::{check_build_targets, check_nextest_harnesses, check_setup_files};
-use crate::embedded::is_rust_source;
+use crate::embedded::{add_embedded_inputs, is_rust_source, locked_inputs};
 use crate::error::{DetectError, Reason};
 use crate::lock::{LOCK_PATH, parse_lock};
 use crate::mise::{MISE_CONFIGS, MISE_LOCK};
@@ -139,7 +139,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
             });
         }
     }
-    let compile_inputs = crate::embedded::locked_and_embedded(view, &rust_roots, &config)?;
+    let mut compile_inputs = locked_inputs(view)?;
     let inputs_lock_identified = view
         .files
         .get(&INPUTS_LOCK)
@@ -157,6 +157,7 @@ pub fn detect(view: &RepoView) -> Result<RepoFacts, DetectError> {
             Reason::UnknownLockedPackage(package),
         ));
     }
+    add_embedded_inputs(&mut compile_inputs, view, &rust_roots, &unowned, &config);
     check_nextest_harnesses(&config, &rust_roots)?;
     crate::detect_checks::check_packages(&config, &rust_roots)?;
     crate::config_test_groups::check_tests(&config, &rust_roots)?;
@@ -328,7 +329,7 @@ pub fn manifests(tracked: &BTreeSet<RepoPath>) -> Vec<RepoPath> {
     tracked_manifests(tracked).cloned().collect()
 }
 
-fn tracked_manifests(tracked: &BTreeSet<RepoPath>) -> impl Iterator<Item = &RepoPath> {
+pub(crate) fn tracked_manifests(tracked: &BTreeSet<RepoPath>) -> impl Iterator<Item = &RepoPath> {
     tracked.iter().filter(|path| is_named(path, CARGO_MANIFEST))
 }
 

@@ -239,8 +239,8 @@ pub(crate) fn runner(
     crate::config_runner::label("runner", label)
 }
 
-pub(crate) fn excluded(config: &RustCiConfig, manifest: &RepoPath) -> bool {
-    config.exclude.iter().any(|entry| entry.matches(manifest))
+pub(crate) fn excluded(config: &RustCiConfig, path: &RepoPath) -> bool {
+    config.exclude.iter().any(|entry| entry.matches(path))
 }
 
 fn rules(

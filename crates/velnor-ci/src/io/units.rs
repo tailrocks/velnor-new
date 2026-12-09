@@ -28,6 +28,7 @@ mod separation;
 mod workspace;
 
 pub(super) use build_dir::refuse_arguments;
+pub(super) use built::{artifact, owns_dep_info};
 pub(super) use metadata::{MetadataInvocation, own_workspace, workspace};
 pub(super) use separation::{apart, outside_tracked};
 pub(super) use workspace::{Roots, physical, unit_files_apart};
@@ -275,7 +276,7 @@ fn directory_limit_exceeded(path: &Path, limit: usize) -> CiError {
     ))
 }
 
-fn unit_file(relative: &Path) -> Option<UnitFile> {
+pub(super) fn unit_file(relative: &Path) -> Option<UnitFile> {
     let parts: Vec<&str> = relative
         .iter()
         .map(|part| part.to_str())

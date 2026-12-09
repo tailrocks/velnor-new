@@ -10,7 +10,9 @@ use velnor_rust::{DetectError, MAX_SOURCE_ROOTS, MetadataFileError};
 use velnor_workflows::WorkflowsError;
 
 use crate::helper_gate::REQUIRED_CHECK_HELPER;
-use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM};
+use crate::{COMPATIBLE_HELPER_SERIES, HELPER_MINIMUM, NEXTEST_WEAKENINGS_HELPER};
+
+mod display;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GenerateError {
@@ -57,6 +59,7 @@ pub enum GenerateError {
         runner: String,
     },
     HelperTooOld(HelperVersion),
+    NextestWeakeningHelperTooOld(HelperVersion),
     ConfigKeyHelperTooOld {
         file: String,
         key: &'static str,
@@ -83,6 +86,8 @@ pub enum GenerateError {
     VersionGroupsHelperTooOld(HelperVersion),
     MachoHelperTooOld(HelperVersion),
     PrivateSourcesHelperTooOld(HelperVersion),
+    PrivateHandoffHelperTooOld(HelperVersion),
+    PrivateSources(PrivateSourcesRefusal),
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -104,23 +109,58 @@ fn fmt_private_sources_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion
     )
 }
 
+fn fmt_private_handoff_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
+    let (major, minor, patch) = velnor_model::PRIVATE_HANDOFF_HELPER;
+    write!(
+        f,
+        "the sealed private-sources hand-off requires velnor-ci {major}.{minor}.{patch} or later, but velnor-ci {version} is pinned; pin a newer release with velnor-gen pin-helper"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PrivateSourcesRefusal {
+    HandoffKeys(HelperVersion),
+    TrustedRunner,
+    CratesMirror,
+    DuplicateJobName(String),
+    RecipientCycle(Vec<String>),
+    ProducerNotHosted { label: String, source: &'static str },
+}
+
+impl fmt::Display for PrivateSourcesRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HandoffKeys(version) => write!(
+                f,
+                "velnor-ci {version} seals the private sources of each job, so [private_sources] needs `environment` and `signing_public_key`"
+            ),
+            Self::DuplicateJobName(name) => write!(
+                f,
+                "two jobs that compile private sources can be named `{name}` in one run: the sealed hand-off finds each job by its name, so give them different names"
+            ),
+            Self::RecipientCycle(jobs) => write!(
+                f,
+                "[private_sources] creates a dependency cycle through recipient jobs: {}",
+                jobs.join(" -> ")
+            ),
+            Self::ProducerNotHosted { label, source } => write!(
+                f,
+                "the private-sources job runs on the GitHub-hosted label {label}, but {source} declares {label} self-hosted (`hosted = false`): it would hold the App key and the signing key on that pool; use another label for the self-hosted runner, or declare it `hosted = true`"
+            ),
+            Self::CratesMirror => f.write_str(
+                "[private_sources] with the sealed hand-off cannot be combined with [crates_mirror]: the private-sources job would fetch from crates.io while the compiling job reads the mirror",
+            ),
+            Self::TrustedRunner => f.write_str(
+                "[private_sources] with the sealed hand-off cannot be combined with a trusted_runner: the private-sources job runs on a GitHub-hosted runner of its own",
+            ),
+        }
+    }
+}
+
 impl fmt::Display for GenerateError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::MiseVersion(error) => write!(f, "{}: {error}", velnor_model::MISE_VERSION_PATH),
-            Self::MiseVersionNotText => write!(f, "{} must be a regular UTF-8 file", velnor_model::MISE_VERSION_PATH),
-            Self::ExternalWorkflow(error) => error.fmt(f),
-            Self::Image(error) => error.fmt(f),
-            Self::JobAuthority(error) => error.fmt(f),
-            Self::Homebrew(error) => error.fmt(f),
-            Self::HomebrewHelperTooOld(version) => fmt_homebrew_floor(f, version),
-            Self::DeltaStagingCollision(path) => write!(f, "tracked path {path} collides with delta cache staging"),
-            Self::Detect(error) => error.fmt(f),
-            Self::ExcludedLockRun(finding) => f.write_str(&finding.message()),
-            Self::IncompatibleHelper(version) => write!(f, "{}", incompatible_helper(version)),
-            Self::Release(error) => error.fmt(f),
-            Self::ReleaseFileNotUtf8(path) => write!(f, "{path} is not UTF-8 text"),
-            Self::NoReleaseConfig => write!(f, "{RELEASE_CONFIG_PATH} does not exist; there is no release to describe"),
+            Self::HomebrewHelperTooOld(version) => display::fmt_homebrew_floor(f, version),
             Self::RulesetNeedsDefaultApp { slug } => write!(f, "release: the release tag rulesets name the velnor-release App as their bypass actor; {RELEASE_CONFIG_PATH} sets release_app_slug {slug:?}, whose App id velnor-gen does not know"),
             Self::ReleaseToolMissing { tool, runner } => write!(f, "release: mise.toml and mise.lock must pin `{tool}` on `{runner}` for the zigbuild compile of the release binaries"),
             Self::ReleaseToolRepeated { tool, runner } => write!(f, "release: mise.toml lists `{tool}` under more than one key on `{runner}`; keep one"),
@@ -144,11 +184,17 @@ impl fmt::Display for GenerateError {
             Self::HelperNotPinned => f.write_str(
                 "velnor-ci is not pinned: every generated job runs it, so pin a release with `velnor-gen pin-helper <version>`",
             ),
-            Self::HelperTooOld(version) => write!(
+            Self::HelperTooOld(version) => fmt_helper_floor(
                 f,
-                "velnor-ci {version} is older than this generator supports; pin velnor-ci {}.{}.{} or later with `velnor-gen pin-helper {}.{}.{}`",
-                HELPER_MINIMUM.0, HELPER_MINIMUM.1, HELPER_MINIMUM.2,
-                HELPER_MINIMUM.0, HELPER_MINIMUM.1, HELPER_MINIMUM.2
+                version,
+                "is older than this generator supports",
+                HELPER_MINIMUM,
+            ),
+            Self::NextestWeakeningHelperTooOld(version) => fmt_helper_floor(
+                f,
+                version,
+                "does not report inherited Nextest settings or platform default-filter overrides",
+                NEXTEST_WEAKENINGS_HELPER,
             ),
             Self::ConfigKeyHelperTooOld { file, key, value, first: (major, minor, patch), pinned } => write!(
                 f,
@@ -164,12 +210,10 @@ impl fmt::Display for GenerateError {
             Self::BudgetModesHelperTooOld(v) => write!(f, "{}", modes_too_old(v)),
             Self::ApartLaneHelperTooOld(version) => write!(
                 f,
-                // helper-gate: first in tools-v0.1.120 via a5bb4a8861
                 "velnor-ci {version} refuses an exclusive test_lane with its own runner that builds only with features workspace_features already turns on; pin velnor-ci 0.1.120 or later with `velnor-gen pin-helper 0.1.120`, or add a feature of its own to the lane"
             ),
             Self::ApartWasteHelperTooOld(version) => write!(
                 f,
-                // helper-gate: first in tools-v0.1.123 via c38770bc6f
                 "velnor-ci {version} counts a unit built on the runner of an exclusive test_lane and again in the root job as a repeated compilation; pin velnor-ci 0.1.123 or later with `velnor-gen pin-helper 0.1.123`"
             ),
             Self::MergeGroupHelperTooOld(version) => write!(
@@ -197,29 +241,29 @@ impl fmt::Display for GenerateError {
                 "a macOS release build runs velnor-ci release check-macho, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
             ),
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
+            Self::PrivateHandoffHelperTooOld(version) => fmt_private_handoff_floor(f, version),
+            Self::PrivateSources(refusal) => refusal.fmt(f),
             Self::MacosRunnerHelperMissing => write!(
                 f,
                 "a macOS release build on macos-15 needs velnor-ci, whose pinned release has no macos-arm64 archive; pin a release that ships one with velnor-gen pin-helper"
             ),
             Self::Metadata(error) => error.fmt(f),
             Self::Workflows(error) => error.fmt(f),
-            Self::Rules(violations) => fmt_rules(f, violations),
+            _ => display::fmt_version_free(self, f),
         }
     }
 }
 
-fn fmt_rules(f: &mut fmt::Formatter<'_>, violations: &[RuleViolation]) -> fmt::Result {
-    f.write_str("the generated workflow breaks the YAML rules:")?;
-    for violation in violations {
-        write!(f, "\n  {violation}")?;
-    }
-    Ok(())
-}
-
-fn fmt_homebrew_floor(f: &mut fmt::Formatter<'_>, version: &HelperVersion) -> fmt::Result {
+fn fmt_helper_floor(
+    f: &mut fmt::Formatter<'_>,
+    version: &HelperVersion,
+    reason: &str,
+    floor: (u64, u64, u64),
+) -> fmt::Result {
+    let (major, minor, patch) = floor;
     write!(
         f,
-        "update-formula.yml runs velnor-ci homebrew update, which velnor-ci {version} lacks; pin a newer release with velnor-gen pin-helper"
+        "velnor-ci {version} {reason}; pin velnor-ci {major}.{minor}.{patch} or later with `velnor-gen pin-helper {major}.{minor}.{patch}`"
     )
 }
 

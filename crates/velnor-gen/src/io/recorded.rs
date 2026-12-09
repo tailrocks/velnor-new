@@ -5,6 +5,7 @@ use std::path::Path;
 
 use velnor_rust::{METADATA_PATH, metadata_file, recorded_metadata};
 
+use super::read::add_module_files;
 use super::{
     Checkout, Error, add_manifests, read_files, read_tracked, read_view, replace, toplevel,
 };
@@ -24,5 +25,6 @@ pub fn read_recorded_checkout(path: &Path) -> Result<Checkout, Error> {
     view.rust_metadata = recorded_metadata(&view, recorded.get(&METADATA_PATH).map(Vec::as_slice))
         .map_err(Error::MetadataFile)?;
     view.files.extend(recorded);
+    add_module_files(&root, &mut view)?;
     Ok(Checkout { root, view })
 }
