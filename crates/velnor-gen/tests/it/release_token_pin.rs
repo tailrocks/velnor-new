@@ -9,6 +9,7 @@ use velnor_gen::{Generated, expected_traced};
 use velnor_model::{RepoPath, RepoView};
 use velnor_render::PRIVILEGED_SHELL;
 
+use crate::release_token_env::{writes_environment_files, writes_only_constants};
 use crate::release_token_excuse::config_of;
 use crate::release_expression::{
     expressions, names_key_secret, names_step, names_step_exactly, names_token_output,
@@ -249,11 +250,6 @@ fn effective_shell<'a>(workflow: &'a Value, job: &'a Value, step: &'a Value) -> 
         .find_map(|level| level["shell"].as_str())
 }
 
-fn writes_environment_files(step: &Value) -> bool {
-    let text = step.to_string().to_ascii_uppercase();
-    text.contains("GITHUB_ENV") || text.contains("GITHUB_PATH")
-}
-
 pub(crate) const BEFORE_MINT: &str = "runs before the first mint";
 pub(crate) const IN_WINDOW: &str = "runs while a token is alive";
 pub(crate) const KEY_WITHOUT_MINT: &str = "holds the App key without minting";
@@ -321,7 +317,9 @@ pub(crate) fn token_job_is_pinned(
         }
         end = end.max(last);
     }
-    if let Some(step) = steps[..first].iter().find(|step| !trusted.trusts(id, step)) {
+    if let Some(step) = steps[..first]
+        .iter()
+        .find(|step| !trusted.trusts(id, step) || !writes_only_constants(step)) {
         return Err(format!("{id}: {} {BEFORE_MINT}", name(step)));
     }
     match steps[first..=end]
