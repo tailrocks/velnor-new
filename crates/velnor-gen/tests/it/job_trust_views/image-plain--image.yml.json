@@ -1,4 +1,8 @@
 {
+  "concurrency": {
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}",
+    "group": "image-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+  },
   "defaults": {
     "run": {
       "shell": "bash -p {0}"
@@ -10,6 +14,11 @@
   },
   "jobs": {
     "image-gate": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-gate-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
       "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-plain' }}",
       "outputs": {
         "ready": "${{ steps.gate.outputs.ready }}"
@@ -19,6 +28,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -68,9 +78,15 @@
           "name": "Wait for every required check of the commit",
           "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --wait-seconds=2400 --ignore-job=image-gate --ignore-job=image-plain-svc-publish"
         }
-      ]
+      ],
+      "timeout-minutes": 50
     },
     "image-plain-svc-advance": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-plain-svc-advance-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-plain-svc-publish"
@@ -78,6 +94,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -155,9 +172,11 @@
           "name": "Record that the default-branch tag was withheld",
           "run": "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-plain-svc-authority": {
+      "cache-mode": "read",
       "if": "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/plain-svc-v') && github.repository == 'image-plain' }}",
       "outputs": {
         "version": "${{ steps.version.outputs.version }}"
@@ -167,6 +186,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -229,9 +249,15 @@
           "name": "Read the version from the tag",
           "run": "echo \"version=${REF_NAME#plain-svc-v}\" >> \"$GITHUB_OUTPUT\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-plain-svc-build": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-plain-svc-build-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
       "if": "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-plain') || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-plain')) }}",
       "outputs": {
         "live": "${{ github.run_attempt != 1 || (steps.tip.outputs.ready == 'true' && steps.recheck.outputs.ready == 'true') }}",
@@ -240,6 +266,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set",
       "steps": [
         {
           "name": "Check out",
@@ -394,9 +421,11 @@
             "retention-days": 7
           }
         }
-      ]
+      ],
+      "timeout-minutes": 45
     },
     "image-plain-svc-check": {
+      "cache-mode": "read",
       "if": "${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-plain')) && needs.image-plain-svc-build.result != 'skipped' }}",
       "needs": [
         "image-plain-svc-build"
@@ -404,6 +433,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set",
       "steps": [
         {
           "if": "${{ needs.image-plain-svc-build.result == 'failure' }}",
@@ -496,9 +526,15 @@
             "sbom": false
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-plain-svc-promote": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-plain-svc-promote-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-plain-svc-authority"
@@ -506,6 +542,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -569,9 +606,15 @@
           "name": "Promote the pushed digest unless the version already names another",
           "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/plain-svc"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-plain-svc-publish": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-plain-svc-publish-${{ github.sha }}"
+      },
       "environment": "images",
       "if": "${{ needs.image-gate.outputs.ready == 'true' && needs.image-plain-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-plain' }}",
       "needs": [
@@ -584,6 +627,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "if": "${{ github.server_url != 'https://github.com' }}",
@@ -699,6 +743,31 @@
           "name": "Record the digest pushed to docker.io",
           "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
         }
+      ],
+      "timeout-minutes": 30
+    }
+  },
+  "on": {
+    "merge_group": {
+      "types": [
+        "checks_requested"
+      ]
+    },
+    "pull_request": {
+      "types": [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "edited"
+      ]
+    },
+    "push": {
+      "branches": [
+        "main"
+      ],
+      "tags": [
+        "plain-svc-v[0-9]*.[0-9]*.[0-9]*"
       ]
     }
   },

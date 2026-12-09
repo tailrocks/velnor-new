@@ -8,13 +8,13 @@ use velnor_gen::expected_files;
 use velnor_model::WORKFLOW_PATH;
 use velnor_test_support::gh_expr::{Value, evaluate};
 
-use crate::golden::{load, samples, update_requested};
+use crate::golden::{load, samples};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
 fn rust_ci_workflow() -> Result<String, Box<dyn Error>> {
     let sample = samples().join("velnor-new");
-    if update_requested(std::env::var_os("UPDATE_GOLDENS").as_deref()) {
+    if crate::job_trust_boundary_update_guard::update_switch("UPDATE_GOLDENS")? {
         return Ok(expected_files(&load(&sample)?)?
             .remove(&WORKFLOW_PATH)
             .ok_or("no generated workflow")?);

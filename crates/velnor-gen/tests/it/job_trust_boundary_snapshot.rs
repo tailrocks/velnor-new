@@ -83,10 +83,3 @@ pub(crate) fn matches_snapshot(workflow: &Value, entry: &Exception, dir: &Path) 
         .and_then(parsed)
         .is_some_and(|expected| equals_snapshot(workflow, entry.job, &expected))
 }
-
-pub(crate) fn update_snapshots(
-    _goldens: Option<&std::ffi::OsStr>,
-    snapshots: Option<&std::ffi::OsStr>,
-) -> bool {
-    crate::golden::update_requested(snapshots)
-}

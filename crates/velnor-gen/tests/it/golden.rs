@@ -217,7 +217,7 @@ pub(crate) fn check_sample(sample: &Path, update: bool) -> Result<Vec<String>, B
 
 #[test]
 fn every_sample_repository_renders_exactly_its_expected_files() -> TestResult {
-    let update = update_requested(std::env::var_os("UPDATE_GOLDENS").as_deref());
+    let update = crate::job_trust_boundary_update_guard::update_switch("UPDATE_GOLDENS")?;
     let samples = sample_dirs(&samples())?;
     assert!(!samples.is_empty(), "no sample recorded");
     let mut failures = Vec::new();

@@ -1,6 +1,11 @@
 {
+  "concurrency": {
+    "cancel-in-progress": false,
+    "group": "release-${{ github.event.workflow_run.head_sha }}"
+  },
   "jobs": {
     "build-app-linux-x64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -15,6 +20,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "id": "source",
@@ -113,9 +119,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "build-app-macos-arm64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -130,6 +138,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "id": "source",
@@ -243,9 +252,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "check-candidate-manifest": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
       "name": "Candidate manifest",
       "needs": [
@@ -259,6 +270,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -289,9 +301,11 @@
           "name": "Candidate manifest",
           "run": "bash scripts/candidate-manifest.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "check-qualify-linux": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
       "name": "Qualify linux",
       "needs": [
@@ -303,6 +317,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -325,9 +340,11 @@
           "name": "Qualify linux",
           "run": "bash scripts/qualify-linux.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "check-qualify-macos": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
       "name": "Qualify macOS",
       "needs": [
@@ -338,6 +355,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "macos-15",
       "steps": [
         {
           "name": "Check out",
@@ -360,9 +378,11 @@
           "name": "Qualify macOS",
           "run": "bash scripts/qualify-macos.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 20
     },
     "check-verify-release-inputs": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
       "name": "Verify release inputs",
       "needs": [
@@ -371,6 +391,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -385,9 +406,11 @@
           "name": "Verify release inputs",
           "run": "bash scripts/verify-release-inputs.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "gate": {
+      "cache-mode": "read",
       "if": "${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
       "outputs": {
         "ready": "${{ steps.gate.outputs.ready }}"
@@ -397,6 +420,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.125",
@@ -418,9 +442,11 @@
           "name": "Check that every required check passed on the commit",
           "run": "velnor-ci release-gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "publish-app": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
       "needs": [
         "gate",
@@ -433,6 +459,7 @@
       "permissions": {
         "contents": "write"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.125",
@@ -477,9 +504,15 @@
           "name": "Publish the release of app",
           "run": "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=velnor-release --dir=dist app-x86_64-unknown-linux-musl.tar.gz app-aarch64-apple-darwin.tar.gz"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "release-pr": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "release-pr"
+      },
       "environment": "release",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
@@ -488,6 +521,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Download release-plz",
@@ -602,9 +636,11 @@
           "name": "Revoke the release App token",
           "run": "velnor-ci revoke-token"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "sums-app": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
       "needs": [
         "gate",
@@ -613,6 +649,7 @@
         "build-app-macos-arm64"
       ],
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Download app-linux-x64",
@@ -645,9 +682,15 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "tag": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "release-tag"
+      },
       "environment": "release",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
       "needs": [
@@ -662,6 +705,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Download release-plz",
@@ -790,6 +834,20 @@
           "name": "Revoke the release App token",
           "run": "velnor-ci revoke-token"
         }
+      ],
+      "timeout-minutes": 30
+    }
+  },
+  "on": {
+    "workflow_run": {
+      "branches": [
+        "main"
+      ],
+      "types": [
+        "completed"
+      ],
+      "workflows": [
+        "CI"
       ]
     }
   },

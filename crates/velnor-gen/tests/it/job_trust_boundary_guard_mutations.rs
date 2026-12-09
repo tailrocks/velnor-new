@@ -6,7 +6,6 @@ use std::fs;
 
 use serde_json::{Value, json};
 
-use crate::golden::samples;
 use crate::io::TestResult;
 use crate::job_trust_boundary::{exception_differences, exception_verdict, violations};
 use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, guard};
@@ -28,8 +27,7 @@ fn exception_step_mut<'a>(
 fn ruleset_and_tools_save_exceptions_require_the_original_operation() -> TestResult {
     for entry in entries().filter(|entry| matches!(entry.guard, Guard::Ruleset | Guard::ToolsSave))
     {
-        let (sample, file) = entry.workflow.split_once('/').ok_or("workflow")?;
-        let workflows = samples().join(sample).join("expected/.github/workflows");
+        let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("workflow")?;
         let workflow = crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
         assert!(guard(&workflow, entry, &workflows), "{}", entry.workflow);
         let mut changed = workflow.clone();

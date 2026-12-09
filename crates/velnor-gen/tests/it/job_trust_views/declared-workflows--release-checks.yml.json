@@ -1,6 +1,14 @@
 {
+  "concurrency": {
+    "cancel-in-progress": true,
+    "group": "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  },
   "jobs": {
     "assets": {
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "assets-${{ github.workflow }}-${{ github.ref }}"
+      },
       "if": "${{ ((!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}",
       "needs": [
         "plan"
@@ -17,9 +25,11 @@
       }
     },
     "plan": {
+      "cache-mode": "read",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'velnor-linux-x64' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "checkout",
@@ -35,9 +45,11 @@
           "name": "Show the mode",
           "run": "printenv MODE"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "verify": {
+      "cache-mode": "read",
       "environment": "release",
       "needs": [
         "assets"
@@ -45,6 +57,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'velnor-linux-x64' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "download-artifact",
@@ -58,7 +71,57 @@
           "name": "Check the assets",
           "run": "ls -l"
         }
+      ],
+      "timeout-minutes": 15
+    }
+  },
+  "on": {
+    "merge_group": {},
+    "pull_request": {
+      "branches": [
+        "main"
+      ],
+      "paths": [
+        "crates/**",
+        "Cargo.lock",
+        ".velnor/**"
+      ],
+      "types": [
+        "opened",
+        "synchronize",
+        "reopened"
       ]
+    },
+    "push": {
+      "branches": [
+        "main"
+      ],
+      "paths-ignore": [
+        "docs/**",
+        "**.md"
+      ],
+      "tags": [
+        "rust-ci-v*"
+      ]
+    },
+    "schedule": [
+      {
+        "cron": "23 4 * * 1"
+      }
+    ],
+    "workflow_dispatch": {
+      "inputs": {
+        "mode": {
+          "default": "quick",
+          "description": "How much to check",
+          "options": [
+            "quick",
+            "full"
+          ],
+          "required": false,
+          "type": "choice"
+        }
+      }
     }
   },
   "permissions": {}

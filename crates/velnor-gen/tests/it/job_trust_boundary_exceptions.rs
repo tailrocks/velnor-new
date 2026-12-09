@@ -6,7 +6,6 @@ use std::fs;
 
 use serde_json::Value;
 
-use crate::golden::samples;
 use crate::job_trust_boundary_exception_guards::{
     build_assets_guard, qualification_guard, ruleset_operation_guard, tools_operation_guard,
 };
@@ -262,6 +261,7 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Exception> {
         .chain(crate::job_trust_boundary_image_exceptions::IMAGE_EXCEPTIONS)
         .chain(crate::job_trust_boundary_assets_exceptions::ASSETS_EXCEPTIONS)
         .chain(crate::job_trust_boundary_verdict_exceptions::VERDICT_EXCEPTIONS)
+        .chain(crate::job_trust_boundary_repository_exceptions::REPOSITORY_EXCEPTIONS)
 }
 
 fn violation(entry: &Exception, check: Check) -> Option<String> {
@@ -380,8 +380,7 @@ pub(crate) fn listed_and_allowed(
             continue;
         };
         let key = format!("{}: {violation}", entry.workflow);
-        let (sample, file) = entry.workflow.split_once('/').ok_or("exception workflow")?;
-        let workflows = samples().join(sample).join("expected/.github/workflows");
+        let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("exception workflow")?;
         let workflow = crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
         assert_ne!(entry.reason, "");
         assert!(listed.insert(key.clone()), "duplicate exception: {key}");

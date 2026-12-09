@@ -1,6 +1,11 @@
 {
+  "concurrency": {
+    "cancel-in-progress": false,
+    "group": "release-${{ github.sha }}"
+  },
   "jobs": {
     "build-app-linux-arm64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -15,6 +20,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-24.04-arm",
       "steps": [
         {
           "id": "source",
@@ -125,9 +131,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "build-app-linux-x64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -142,6 +150,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-24.04",
       "steps": [
         {
           "id": "source",
@@ -252,9 +261,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "build-tools-linux-arm64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -269,6 +280,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-24.04-arm",
       "steps": [
         {
           "id": "source",
@@ -379,9 +391,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "build-tools-linux-x64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -396,6 +410,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-24.04",
       "steps": [
         {
           "id": "source",
@@ -506,9 +521,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "family": {
+      "cache-mode": "read",
       "environment": "release",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' }}",
       "needs": [
@@ -523,6 +540,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.124",
@@ -574,9 +592,11 @@
           "name": "Revoke the release App token",
           "run": "velnor-ci revoke-token"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "family-versions": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -590,6 +610,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -685,9 +706,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "gate": {
+      "cache-mode": "read",
       "if": "${{ github.ref_type == 'tag' }}",
       "outputs": {
         "ready": "${{ steps.gate.outputs.ready }}"
@@ -697,6 +720,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.124",
@@ -727,9 +751,11 @@
           "name": "Check that every required check passed on the commit",
           "run": "velnor-ci release-gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "publish-family": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
       "needs": [
         "gate",
@@ -739,6 +765,7 @@
       "permissions": {
         "contents": "write"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.124",
@@ -798,9 +825,11 @@
           "name": "Publish the family release",
           "run": "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=velnor-release --dir=dist app-x86_64-unknown-linux-musl.tar.gz app-aarch64-unknown-linux-musl.tar.gz tools-x86_64-unknown-linux-musl.tar.gz tools-aarch64-unknown-linux-musl.tar.gz COMMIT BINARY-SHA256SUMS"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "sums-family": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
       "needs": [
         "gate",
@@ -814,6 +843,7 @@
         "attestations": "write",
         "id-token": "write"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Download app-linux-x64",
@@ -902,9 +932,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "verify-family": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.ref_type == 'tag' && needs.family.outputs.build == 'true' }}",
       "needs": [
         "gate",
@@ -914,6 +946,7 @@
       "permissions": {
         "attestations": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Download app-linux-x64",
@@ -1014,6 +1047,14 @@
           "name": "Verify the build provenance of SHA256SUMS",
           "run": "mise --no-config --no-env --no-hooks exec gh@2.104.0 -- gh attestation verify dist/SHA256SUMS --repo \"$GITHUB_REPOSITORY\" --source-digest \"$GITHUB_SHA\" --source-ref \"$GITHUB_REF\" --signer-workflow \"$GITHUB_REPOSITORY/.github/workflows/release.yml\" --signer-digest \"$GITHUB_SHA\" --deny-self-hosted-runners"
         }
+      ],
+      "timeout-minutes": 10
+    }
+  },
+  "on": {
+    "push": {
+      "tags": [
+        "tools-v*"
       ]
     }
   },

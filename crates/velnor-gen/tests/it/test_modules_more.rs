@@ -23,6 +23,7 @@ mod job_trust_boundary_equality;
 mod job_trust_boundary_equality_mutations;
 mod job_trust_boundary_equality_text;
 mod job_trust_boundary_view;
+mod job_trust_boundary_repository_exceptions;
 mod job_trust_boundary_verdict_exceptions;
 mod job_trust_boundary_view_test;
 mod job_trust_boundary_update_guard;

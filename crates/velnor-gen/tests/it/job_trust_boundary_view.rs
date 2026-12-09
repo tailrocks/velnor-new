@@ -4,18 +4,29 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 pub(crate) const VIEW_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/job_trust_views");
+const REPOSITORY_PREFIX: &str = "repository/";
 
-const WORKFLOW_KEYS: &[&str] = &["permissions", "env", "defaults"];
-const JOB_KEYS: &[&str] = &[
-    "name", "permissions", "env", "secrets", "uses", "with", "needs", "if", "container", "defaults",
-    "environment", "strategy", "outputs",
+/// Keys the view leaves out, each with the level it sits at and the reason it cannot matter for
+/// trust. Every other key of the workflow header, of a job and of a step is part of the view.
+pub(crate) const DROPPED: &[(&str, &str, &str)] = &[
+    ("workflow", "name", "display label of the workflow; grants nothing and runs nothing"),
+    ("workflow", "run-name", "display label of a run; grants nothing and runs nothing"),
 ];
-const STEP_KEYS: &[&str] = &[
+
+/// Keys reviewed as part of the view. A key of a golden that is in neither list fails a test, so
+/// a new generator key gets a decision instead of passing unseen.
+pub(crate) const KEPT_WORKFLOW: &[&str] = &["on", "concurrency", "permissions", "env", "defaults", "cache-mode"];
+pub(crate) const KEPT_JOB: &[&str] = &[
+    "name", "permissions", "env", "secrets", "uses", "with", "needs", "if", "container", "defaults", "environment",
+    "strategy", "outputs", "runs-on", "cache-mode", "services", "snapshot", "concurrency", "timeout-minutes",
+    "continue-on-error",
+];
+pub(crate) const KEPT_STEP: &[&str] = &[
     "name", "id", "if", "uses", "with", "run", "env", "working-directory", "shell", "continue-on-error",
     "timeout-minutes",
 ];
@@ -24,24 +35,31 @@ thread_local! {
     static COMMITTED: RefCell<BTreeMap<String, Option<Value>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
+pub(crate) fn is_dropped(level: &str, key: &str) -> bool {
+    DROPPED.iter().any(|(at, name, _)| *at == level && *name == key)
+}
+
 pub(crate) fn view_name(id: &str) -> String {
     format!("{}.json", id.replace('/', "--"))
 }
 
-fn pick(source: &Value, keys: &[&str]) -> Map<String, Value> {
-    keys.iter()
-        .filter(|key| !source[**key].is_null())
-        .map(|key| ((*key).to_owned(), source[*key].clone()))
+fn without_dropped(source: &Value, level: &str, skip: &[&str]) -> Map<String, Value> {
+    source
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| !skip.contains(&key.as_str()) && !is_dropped(level, key))
+        .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
 }
 
 pub(crate) fn trust_view(workflow: &Value) -> Value {
-    let mut view = pick(workflow, WORKFLOW_KEYS);
+    let mut view = without_dropped(workflow, "workflow", &["jobs"]);
     let mut jobs = Map::new();
     for (id, job) in workflow["jobs"].as_object().into_iter().flatten() {
-        let mut job_view = pick(job, JOB_KEYS);
+        let mut job_view = without_dropped(job, "job", &["steps"]);
         if let Some(steps) = job["steps"].as_array() {
-            let steps = steps.iter().map(|step| Value::Object(pick(step, STEP_KEYS))).collect();
+            let steps = steps.iter().map(|step| Value::Object(without_dropped(step, "step", &[]))).collect();
             job_view.insert("steps".to_owned(), Value::Array(steps));
         }
         jobs.insert(id.clone(), Value::Object(job_view));
@@ -67,21 +85,49 @@ pub(crate) fn view_matches(id: &str, workflow: &Value) -> bool {
     committed(id).is_some_and(|stored| stored == trust_view(workflow))
 }
 
-pub(crate) const DROPPED: &[(&str, &str)] = &[];
-pub(crate) const KEPT_WORKFLOW: &[&str] = &[];
-pub(crate) const KEPT_JOB: &[&str] = &[];
-pub(crate) const KEPT_STEP: &[&str] = &[];
+fn repository_workflow_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows")
+}
 
-pub(crate) fn repository_workflows() -> Vec<(String, std::path::PathBuf)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+/// The directory and file name of a workflow id: `<sample>/<file>` or `repository/<file>`.
+pub(crate) fn workflow_location(id: &str) -> Option<(PathBuf, String)> {
+    let (head, file) = id.split_once('/')?;
+    let dir = if format!("{head}/") == REPOSITORY_PREFIX {
+        repository_workflow_dir()
+    } else {
+        crate::golden::samples().join(head).join("expected/.github/workflows")
+    };
+    Some((dir, file.to_owned()))
+}
+
+/// The repository's own workflows that velnor-gen generates from `.velnor/*.toml`.
+pub(crate) fn repository_workflows() -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
-    for item in fs::read_dir(root).into_iter().flatten().flatten() {
+    for item in fs::read_dir(repository_workflow_dir()).into_iter().flatten().flatten() {
         let path = item.path();
         let generated = fs::read_to_string(&path).is_ok_and(|text| text.starts_with("# Generated by velnor-gen"));
         if let (true, Some(name)) = (generated, path.file_name()) {
-            found.push((format!("repository/{}", name.to_string_lossy()), path));
+            found.push((format!("{REPOSITORY_PREFIX}{}", name.to_string_lossy()), path));
         }
     }
     found.sort();
     found
+}
+
+/// Every workflow the views cover: the samples' expected workflows and the repository's generated ones.
+pub(crate) fn all_workflow_files() -> Result<Vec<(String, PathBuf)>, Box<dyn std::error::Error>> {
+    let mut found = Vec::new();
+    for dir in crate::golden::sample_dirs(&crate::golden::samples())? {
+        let Ok(files) = fs::read_dir(dir.join("expected/.github/workflows")) else {
+            continue;
+        };
+        for file in files {
+            let path = file?.path();
+            let sample = dir.file_name().ok_or("sample")?.to_string_lossy().into_owned();
+            let name = path.file_name().ok_or("file")?.to_string_lossy().into_owned();
+            found.push((format!("{sample}/{name}"), path));
+        }
+    }
+    found.extend(repository_workflows());
+    Ok(found)
 }

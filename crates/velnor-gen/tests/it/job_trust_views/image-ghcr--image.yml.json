@@ -1,4 +1,8 @@
 {
+  "concurrency": {
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}",
+    "group": "image-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+  },
   "defaults": {
     "run": {
       "shell": "bash -p {0}"
@@ -10,6 +14,7 @@
   },
   "jobs": {
     "image-changes": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-ghcr') || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-ghcr')) }}",
       "outputs": {
         "cluster-svc": "${{ steps.changes.outputs.cluster-svc }}"
@@ -18,6 +23,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -57,9 +63,15 @@
           "name": "Select the images that the pull request reaches",
           "run": ". \"$VELNOR_EXEC\" image changes --repo=\"$REPOSITORY\" --event=\"$EVENT\" --pull-request=\"$PULL_REQUEST\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-cluster-svc-advance": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-cluster-svc-advance-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-cluster-svc-publish"
@@ -68,6 +80,7 @@
         "contents": "read",
         "packages": "write"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -154,9 +167,11 @@
           "name": "Record that the default-branch tag was withheld",
           "run": "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-cluster-svc-authority": {
+      "cache-mode": "read",
       "environment": "release",
       "if": "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/cluster-svc-v') && github.repository == 'image-ghcr' }}",
       "outputs": {
@@ -168,6 +183,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -252,9 +268,15 @@
           "name": "Revoke the release App token",
           "run": ". \"$VELNOR_EXEC\" revoke-token"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-cluster-svc-build": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-cluster-svc-build-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
       "if": "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-ghcr') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-ghcr')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure'))) }}",
       "needs": [
         "image-changes"
@@ -267,6 +289,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set",
       "steps": [
         {
           "name": "Check out",
@@ -469,9 +492,11 @@
             "retention-days": 7
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "image-cluster-svc-check": {
+      "cache-mode": "read",
       "if": "${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]') && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-ghcr')) && (needs.image-changes.outputs.cluster-svc == 'true' || needs.image-changes.result == 'failure' || needs.image-cluster-svc-build.result == 'failure') }}",
       "needs": [
         "image-cluster-svc-build",
@@ -480,6 +505,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set",
       "steps": [
         {
           "if": "${{ needs.image-cluster-svc-build.result == 'failure' || needs.image-changes.result == 'failure' }}",
@@ -572,9 +598,15 @@
             "sbom": false
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-cluster-svc-promote": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-cluster-svc-promote-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-cluster-svc-authority"
@@ -583,6 +615,7 @@
         "contents": "read",
         "packages": "write"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -655,9 +688,15 @@
           "name": "Promote the pushed digest unless the version already names another",
           "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/cluster-svc --image=ghcr.io/acme/cluster-svc"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-cluster-svc-publish": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-cluster-svc-publish-${{ github.sha }}"
+      },
       "environment": "images",
       "if": "${{ needs.image-gate.outputs.ready == 'true' && needs.image-cluster-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-ghcr' }}",
       "needs": [
@@ -671,6 +710,7 @@
         "contents": "read",
         "packages": "write"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "if": "${{ github.server_url != 'https://github.com' }}",
@@ -810,9 +850,11 @@
           "name": "Record the digest pushed to ghcr.io",
           "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-exemptions": {
+      "cache-mode": "read",
       "environment": "release",
       "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-ghcr' }}",
       "permissions": {
@@ -821,6 +863,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -880,9 +923,15 @@
           "name": "Revoke the release App token",
           "run": ". \"$VELNOR_EXEC\" revoke-token"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-gate": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-gate-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
       "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-ghcr' }}",
       "needs": [
         "image-exemptions"
@@ -896,6 +945,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-slim",
       "steps": [
         {
           "env": {
@@ -945,6 +995,31 @@
           "name": "Wait for every required check of the commit",
           "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --wait-seconds=2400 --pr-only-check=DCO --ignore-job=image-gate --ignore-job=image-cluster-svc-publish"
         }
+      ],
+      "timeout-minutes": 50
+    }
+  },
+  "on": {
+    "merge_group": {
+      "types": [
+        "checks_requested"
+      ]
+    },
+    "pull_request": {
+      "types": [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "edited"
+      ]
+    },
+    "push": {
+      "branches": [
+        "main"
+      ],
+      "tags": [
+        "cluster-svc-v[0-9]*.[0-9]*.[0-9]*"
       ]
     }
   },

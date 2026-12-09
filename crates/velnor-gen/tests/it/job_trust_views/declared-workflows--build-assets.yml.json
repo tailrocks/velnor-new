@@ -1,6 +1,7 @@
 {
   "jobs": {
     "attest": {
+      "cache-mode": "read",
       "needs": [
         "build"
       ],
@@ -9,6 +10,7 @@
         "contents": "read",
         "id-token": "write"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "download-artifact",
@@ -26,15 +28,18 @@
             "subject-path": "target/release/app"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "build": {
+      "cache-mode": "read",
       "outputs": {
         "artifact_id": "${{ steps.upload.outputs.artifact-id }}"
       },
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "checkout",
@@ -67,14 +72,17 @@
             "path": "target/release/app"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 20
     },
     "smoke": {
+      "cache-mode": "read",
       "if": "${{ needs.build.result == 'success' }}",
       "needs": [
         "build"
       ],
       "permissions": {},
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -96,6 +104,30 @@
             "debug",
             "release"
           ]
+        }
+      },
+      "timeout-minutes": 10
+    }
+  },
+  "on": {
+    "workflow_call": {
+      "inputs": {
+        "dry_run": {
+          "default": true,
+          "description": "Build without publishing",
+          "required": false,
+          "type": "boolean"
+        },
+        "version": {
+          "description": "Version to build",
+          "required": true,
+          "type": "string"
+        }
+      },
+      "outputs": {
+        "artifact_id": {
+          "description": "Artifact that holds the assets",
+          "value": "${{ jobs.build.outputs.artifact_id }}"
         }
       }
     }

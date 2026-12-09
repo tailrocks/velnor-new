@@ -1,9 +1,15 @@
 {
+  "concurrency": {
+    "cancel-in-progress": true,
+    "group": "${{ github.workflow }}-${{ github.ref }}"
+  },
   "jobs": {
     "build": {
+      "cache-mode": "read",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ matrix.runner }}",
       "steps": [
         {
           "name": "checkout",
@@ -37,7 +43,16 @@
             }
           ]
         }
-      }
+      },
+      "timeout-minutes": 30
+    }
+  },
+  "on": {
+    "pull_request": {
+      "types": [
+        "opened",
+        "synchronize"
+      ]
     }
   },
   "permissions": {}

@@ -1,6 +1,11 @@
 {
+  "concurrency": {
+    "cancel-in-progress": false,
+    "group": "release-${{ github.event.workflow_run.head_sha }}"
+  },
   "jobs": {
     "build-app-linux-arm64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -15,6 +20,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-arm",
       "steps": [
         {
           "id": "source",
@@ -114,9 +120,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "build-app-linux-x64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -131,6 +139,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "id": "source",
@@ -230,9 +239,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "build-app-macos-arm64": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -247,6 +258,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "id": "source",
@@ -361,9 +373,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 60
     },
     "family": {
+      "cache-mode": "read",
       "environment": "release",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
       "needs": [
@@ -378,6 +392,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.125",
@@ -443,9 +458,11 @@
           "name": "Revoke the release App token",
           "run": "velnor-ci revoke-token"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "family-versions": {
+      "cache-mode": "read",
       "env": {
         "MISE_AUTO_INSTALL": "0",
         "MISE_NO_CONFIG": "1",
@@ -459,6 +476,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -576,9 +594,11 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "gate": {
+      "cache-mode": "read",
       "if": "${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
       "outputs": {
         "ready": "${{ steps.gate.outputs.ready }}"
@@ -588,6 +608,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.125",
@@ -609,9 +630,11 @@
           "name": "Check that every required check passed on the commit",
           "run": "velnor-ci release-gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "publish-family": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.family.outputs.build == 'true' }}",
       "needs": [
         "gate",
@@ -621,6 +644,7 @@
       "permissions": {
         "contents": "write"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Install velnor-ci 0.1.125",
@@ -673,9 +697,15 @@
           "name": "Publish the family release",
           "run": "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=velnor-release --dir=dist app-x86_64-unknown-linux-musl.tar.gz app-aarch64-unknown-linux-musl.tar.gz app-aarch64-apple-darwin.tar.gz"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "release-pr": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "release-pr"
+      },
       "environment": "release",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
       "needs": [
@@ -684,6 +714,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Download release-plz",
@@ -798,9 +829,11 @@
           "name": "Revoke the release App token",
           "run": "velnor-ci revoke-token"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "sums-family": {
+      "cache-mode": "read",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.family.outputs.build == 'true' }}",
       "needs": [
         "gate",
@@ -810,6 +843,7 @@
         "build-app-macos-arm64"
       ],
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Download app-linux-x64",
@@ -850,9 +884,15 @@
             "retention-days": 1
           }
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "tag": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "release-tag"
+      },
       "environment": "release",
       "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
       "needs": [
@@ -862,6 +902,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Download release-plz",
@@ -990,6 +1031,20 @@
           "name": "Revoke the release App token",
           "run": "velnor-ci revoke-token"
         }
+      ],
+      "timeout-minutes": 30
+    }
+  },
+  "on": {
+    "workflow_run": {
+      "branches": [
+        "main"
+      ],
+      "types": [
+        "completed"
+      ],
+      "workflows": [
+        "CI"
       ]
     }
   },

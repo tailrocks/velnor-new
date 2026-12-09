@@ -1,4 +1,8 @@
 {
+  "concurrency": {
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' && !(github.event.action == 'edited' && github.event.changes.base == null) }}",
+    "group": "ci-${{ github.workflow_ref }}-${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' && !(github.event.action == 'edited' && github.event.changes.base == null) && github.event.pull_request.number || github.run_id }}"
+  },
   "defaults": {
     "run": {
       "shell": "bash -p {0}"
@@ -10,6 +14,7 @@
   },
   "jobs": {
     "cache": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled()) }}",
       "name": "Cache",
       "needs": [
@@ -22,6 +27,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -65,9 +71,11 @@
           "name": "Check cache waste",
           "run": ". \"$VELNOR_EXEC\" report --check \"$RUNNER_TEMP/ci-metrics\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "required": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (always()) }}",
       "name": "Required",
       "needs": [
@@ -79,6 +87,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -113,9 +122,11 @@
           "name": "velnor-ci gate",
           "run": ". \"$VELNOR_EXEC\" gate --spec-env GATE_SPEC"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-lane-local-mode-root": {
+      "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
         "VELNOR_MBX_REPORTS": "true"
@@ -137,6 +148,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -441,9 +453,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-plan": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) }}",
       "outputs": {
         "rust_group_tools_mode": "${{ steps.plan.outputs.rust_group_tools_mode }}",
@@ -468,6 +482,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -527,9 +542,11 @@
           "name": "Read the anchor",
           "run": ". \"$VELNOR_EXEC\" tools-verify read"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-root": {
+      "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/target",
         "VELNOR_MBX_REPORTS": "true"
@@ -554,6 +571,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -927,9 +945,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-tools": {
+      "cache-mode": "write",
       "env": {
         "VELNOR_MBX_REPORTS": "true",
         "VELNOR_MODE_0": "${{ needs.rust-plan.outputs.rust_tools_b_mode }}"
@@ -954,6 +974,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -1303,9 +1324,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-trim": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
       "name": "Cache maintenance",
       "needs": [
@@ -1317,6 +1340,7 @@
         "actions": "write",
         "pull-requests": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -1457,8 +1481,32 @@
           "name": "Enforce the repository cache budget",
           "run": ". \"$VELNOR_EXEC\" cache budget --budget-bytes 8000000000"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     }
+  },
+  "on": {
+    "merge_group": {},
+    "pull_request": {
+      "types": [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "edited"
+      ]
+    },
+    "push": {
+      "branches": [
+        "main"
+      ]
+    },
+    "schedule": [
+      {
+        "cron": "29 13 * * *"
+      }
+    ],
+    "workflow_dispatch": {}
   },
   "permissions": {
     "contents": "read"

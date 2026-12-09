@@ -1,4 +1,8 @@
 {
+  "concurrency": {
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}",
+    "group": "image-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
+  },
   "defaults": {
     "run": {
       "shell": "bash -p {0}"
@@ -10,6 +14,7 @@
   },
   "jobs": {
     "image-changes": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace') || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-workspace')) }}",
       "outputs": {
         "multi-bin-svc": "${{ steps.changes.outputs.multi-bin-svc }}",
@@ -19,6 +24,7 @@
         "contents": "read",
         "pull-requests": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -58,9 +64,15 @@
           "name": "Select the images that the pull request reaches",
           "run": ". \"$VELNOR_EXEC\" image changes --repo=\"$REPOSITORY\" --event=\"$EVENT\" --pull-request=\"$PULL_REQUEST\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-gate": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-gate-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
       "if": "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace' }}",
       "outputs": {
         "ready": "${{ steps.gate.outputs.ready }}"
@@ -70,6 +82,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -119,9 +132,15 @@
           "name": "Wait for every required check of the commit",
           "run": ". \"$VELNOR_EXEC\" image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --wait-seconds=2400 --ignore-job=image-gate --ignore-job=image-multi-bin-svc-publish --ignore-job=image-ops-job-publish"
         }
-      ]
+      ],
+      "timeout-minutes": 50
     },
     "image-multi-bin-svc-advance": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-multi-bin-svc-advance-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-multi-bin-svc-publish"
@@ -129,6 +148,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -206,9 +226,11 @@
           "name": "Record that the default-branch tag was withheld",
           "run": "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-multi-bin-svc-authority": {
+      "cache-mode": "read",
       "if": "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/multi-bin-svc-v') && github.repository == 'image-workspace' }}",
       "outputs": {
         "version": "${{ steps.version.outputs.version }}"
@@ -218,6 +240,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -280,9 +303,15 @@
           "name": "Read the version from the tag",
           "run": "echo \"version=${REF_NAME#multi-bin-svc-v}\" >> \"$GITHUB_OUTPUT\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-multi-bin-svc-build": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": true,
+        "group": "image-multi-bin-svc-build-${{ github.event_name == 'push' && github.sha || github.run_id }}"
+      },
       "if": "${{ !cancelled() && ((github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace') || (((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-workspace')) && (needs.image-changes.outputs.multi-bin-svc == 'true' || needs.image-changes.outputs.ops-job == 'true' || needs.image-changes.result == 'failure'))) }}",
       "needs": [
         "image-changes"
@@ -295,6 +324,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set",
       "steps": [
         {
           "name": "Check out",
@@ -487,9 +517,11 @@
             "retention-days": 7
           }
         }
-      ]
+      ],
+      "timeout-minutes": 45
     },
     "image-multi-bin-svc-check": {
+      "cache-mode": "read",
       "if": "${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-workspace')) && (needs.image-changes.outputs.multi-bin-svc == 'true' || needs.image-changes.result == 'failure' || needs.image-multi-bin-svc-build.result == 'failure') }}",
       "needs": [
         "image-multi-bin-svc-build",
@@ -498,6 +530,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set",
       "steps": [
         {
           "if": "${{ needs.image-multi-bin-svc-build.result == 'failure' || needs.image-changes.result == 'failure' }}",
@@ -590,9 +623,15 @@
             "sbom": false
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-multi-bin-svc-promote": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-multi-bin-svc-promote-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-multi-bin-svc-authority"
@@ -600,6 +639,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -663,9 +703,15 @@
           "name": "Promote the pushed digest unless the version already names another",
           "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/multi-bin-svc"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-multi-bin-svc-publish": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-multi-bin-svc-publish-${{ github.sha }}"
+      },
       "environment": "images",
       "if": "${{ needs.image-gate.outputs.ready == 'true' && needs.image-multi-bin-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace' }}",
       "needs": [
@@ -678,6 +724,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "if": "${{ github.server_url != 'https://github.com' }}",
@@ -793,9 +840,15 @@
           "name": "Record the digest pushed to docker.io",
           "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-ops-job-advance": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-ops-job-advance-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-ops-job-publish"
@@ -803,6 +856,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -880,9 +934,11 @@
           "name": "Record that the default-branch tag was withheld",
           "run": "echo \"The main tag was not moved by this run: the tip of main has no image in every registry, so only sha-$COMMIT was pushed.\" >> \"$GITHUB_STEP_SUMMARY\""
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-ops-job-authority": {
+      "cache-mode": "read",
       "if": "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ops-job-v') && github.repository == 'image-workspace' }}",
       "outputs": {
         "version": "${{ steps.version.outputs.version }}"
@@ -892,6 +948,7 @@
         "contents": "read",
         "statuses": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -954,9 +1011,11 @@
           "name": "Read the version from the tag",
           "run": "echo \"version=${REF_NAME#ops-job-v}\" >> \"$GITHUB_OUTPUT\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-ops-job-check": {
+      "cache-mode": "read",
       "if": "${{ !cancelled() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'edited' || github.event.changes.base != null)) || (github.event_name == 'merge_group' && github.repository == 'image-workspace')) && (needs.image-changes.outputs.ops-job == 'true' || needs.image-changes.result == 'failure' || needs.image-multi-bin-svc-build.result == 'failure') }}",
       "needs": [
         "image-multi-bin-svc-build",
@@ -965,6 +1024,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set",
       "steps": [
         {
           "if": "${{ needs.image-multi-bin-svc-build.result == 'failure' || needs.image-changes.result == 'failure' }}",
@@ -1057,9 +1117,15 @@
             "sbom": false
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "image-ops-job-promote": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-ops-job-promote-${{ github.ref }}"
+      },
       "environment": "images",
       "needs": [
         "image-ops-job-authority"
@@ -1067,6 +1133,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "env": {
@@ -1130,9 +1197,15 @@
           "name": "Promote the pushed digest unless the version already names another",
           "run": ". \"$VELNOR_EXEC\" image promote --version \"$VERSION\" --commit \"$COMMIT\" --repo \"$REPOSITORY\" --tag \"$REF_NAME\" --image=docker.io/acme/ops-job"
         }
-      ]
+      ],
+      "timeout-minutes": 10
     },
     "image-ops-job-publish": {
+      "cache-mode": "read",
+      "concurrency": {
+        "cancel-in-progress": false,
+        "group": "image-ops-job-publish-${{ github.sha }}"
+      },
       "environment": "images",
       "if": "${{ needs.image-gate.outputs.ready == 'true' && needs.image-multi-bin-svc-build.outputs.live == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'image-workspace' }}",
       "needs": [
@@ -1145,6 +1218,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04-scale-set-publish",
       "steps": [
         {
           "if": "${{ github.server_url != 'https://github.com' }}",
@@ -1260,6 +1334,32 @@
           "name": "Record the digest pushed to docker.io",
           "run": "echo \"$IMAGE $DIGEST\" >> \"$GITHUB_STEP_SUMMARY\""
         }
+      ],
+      "timeout-minutes": 30
+    }
+  },
+  "on": {
+    "merge_group": {
+      "types": [
+        "checks_requested"
+      ]
+    },
+    "pull_request": {
+      "types": [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "edited"
+      ]
+    },
+    "push": {
+      "branches": [
+        "main"
+      ],
+      "tags": [
+        "multi-bin-svc-v[0-9]*.[0-9]*.[0-9]*",
+        "ops-job-v[0-9]*.[0-9]*.[0-9]*"
       ]
     }
   },

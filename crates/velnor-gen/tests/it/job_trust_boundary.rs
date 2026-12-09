@@ -17,7 +17,10 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
     let workflow_token = token_reference(&parsed["env"]);
     let workflow_has_secret = value_references_secret(&parsed["env"]);
     for (id, job) in parsed["jobs"].as_object().ok_or("jobs")? {
-        let inherited = workflow_token || token_reference(&job["env"]);
+        let inherited = workflow_token
+            || token_reference(&job["env"])
+            || token_reference(&job["services"])
+            || token_reference(&job["container"]);
         let inherited_secret = workflow_has_secret
             || value_references_secret(&job["env"])
             || value_references_secret(&job["if"])
@@ -132,26 +135,9 @@ pub(crate) fn exception_verdict(
 #[test]
 fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
     let mut found = BTreeSet::new();
-    for dir in sample_dirs(&samples())? {
-        let sample = dir
-            .file_name()
-            .ok_or("sample")?
-            .to_string_lossy()
-            .into_owned();
-        let workflows = dir.join("expected/.github/workflows");
-        let Ok(entries) = fs::read_dir(&workflows) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry?.path();
-            let file = path
-                .file_name()
-                .ok_or("workflow")?
-                .to_string_lossy()
-                .into_owned();
-            for violation in violations(&fs::read_to_string(&path)?)? {
-                found.insert(format!("{sample}/{file}: {violation}"));
-            }
+    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
+        for violation in violations(&fs::read_to_string(&path)?)? {
+            found.insert(format!("{id}: {violation}"));
         }
     }
     let (listed, allowed) = listed_and_allowed(Check::Ordered)?;

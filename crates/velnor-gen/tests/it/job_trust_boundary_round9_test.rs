@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::golden::{sample_dirs, samples};
+use crate::golden::samples;
 use crate::io::TestResult;
 use crate::job_trust_boundary::violations;
 use crate::job_trust_boundary_exceptions::{Check, listed_and_allowed};
 use crate::job_trust_boundary_update_guard::{config_files_setting_update_switches, update_allowed};
-use crate::job_trust_boundary_view::{DROPPED, KEPT_JOB, KEPT_STEP, KEPT_WORKFLOW, repository_workflows, trust_view, view_matches};
+use crate::job_trust_boundary_view::{KEPT_JOB, KEPT_STEP, KEPT_WORKFLOW, all_workflow_files, is_dropped, repository_workflows, trust_view, view_matches};
 
 fn sample(id: &str) -> Result<Value, Box<dyn std::error::Error>> {
     let (name, file) = id.split_once('/').ok_or("id")?;
@@ -22,21 +22,10 @@ fn sample(id: &str) -> Result<Value, Box<dyn std::error::Error>> {
 }
 
 fn all_workflows() -> Result<Vec<(String, Value)>, Box<dyn std::error::Error>> {
-    let mut found = Vec::new();
-    for dir in sample_dirs(&samples())? {
-        let Ok(files) = fs::read_dir(dir.join("expected/.github/workflows")) else {
-            continue;
-        };
-        for file in files {
-            let path = file?.path();
-            let id = format!("{}/{}", dir.file_name().ok_or("sample")?.to_string_lossy(), path.file_name().ok_or("file")?.to_string_lossy());
-            found.push((id, crate::yaml_tree::document(&fs::read_to_string(&path)?)?));
-        }
-    }
-    for (id, path) in repository_workflows() {
-        found.push((id, crate::yaml_tree::document(&fs::read_to_string(path)?)?));
-    }
-    Ok(found)
+    all_workflow_files()?
+        .into_iter()
+        .map(|(id, path)| Ok((id, crate::yaml_tree::document(&fs::read_to_string(path)?)?)))
+        .collect()
 }
 
 #[test]
@@ -83,7 +72,7 @@ fn every_job_and_workflow_key_changes_the_view() -> TestResult {
 fn the_view_keeps_every_key_that_is_not_dropped() -> TestResult {
     for (id, workflow) in all_workflows()? {
         let view = trust_view(&workflow);
-        let kept = |level: &str, key: &str| !DROPPED.contains(&(level, key));
+        let kept = |level: &str, key: &str| !is_dropped(level, key);
         for key in workflow.as_object().ok_or("workflow")?.keys().filter(|key| kept("workflow", key)) {
             assert!(view.get(key).is_some(), "{id}: workflow key {key}");
         }
@@ -105,7 +94,7 @@ fn the_view_keeps_every_key_that_is_not_dropped() -> TestResult {
 fn every_golden_key_is_kept_or_dropped() -> TestResult {
     let mut unknown = BTreeSet::new();
     for (id, workflow) in all_workflows()? {
-        let known = |level: &str, key: &str, kept: &[&str]| kept.contains(&key) || DROPPED.contains(&(level, key));
+        let known = |level: &str, key: &str, kept: &[&str]| kept.contains(&key) || is_dropped(level, key);
         for key in workflow.as_object().ok_or("workflow")?.keys().filter(|key| *key != "jobs") {
             if !known("workflow", key, KEPT_WORKFLOW) {
                 unknown.insert(format!("{id}: workflow key {key}"));
@@ -209,6 +198,8 @@ fn a_services_credential_of_the_job_token_is_a_token() -> TestResult {
         let workflow = json!({"jobs": {"j": {"services": services(password), "steps": [build.clone()]}}});
         assert_eq!(violations(&workflow.to_string())?, vec!["j: \"build\" carries a token".to_owned()], "{password}");
     }
+    let container = json!({"jobs": {"j": {"container": {"image": "ghcr.io/acme/c:pr", "credentials": {"username": "x", "password": "${{ github.token }}"}}, "steps": [build.clone()]}}});
+    assert_eq!(violations(&container.to_string())?, vec!["j: \"build\" carries a token".to_owned()]);
     let control = json!({"jobs": {"j": {"services": services("${{ vars.REGISTRY_PASSWORD }}"), "steps": [build]}}});
     assert_eq!(violations(&control.to_string())?, Vec::<String>::new());
     Ok(())

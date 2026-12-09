@@ -17,10 +17,7 @@ use crate::job_trust_boundary_snapshot::{SNAPSHOT_DIR, matches_snapshot, snapsho
 
 #[test]
 fn the_committed_snapshots_equal_the_head_render() -> TestResult {
-    let update = crate::job_trust_boundary_snapshot::update_snapshots(
-        std::env::var_os("UPDATE_GOLDENS").as_deref(),
-        std::env::var_os("UPDATE_TRUST_SNAPSHOTS").as_deref(),
-    );
+    let update = crate::job_trust_boundary_update_guard::update_switch("UPDATE_TRUST_SNAPSHOTS")?;
     let mut names = BTreeSet::new();
     for entry in publish_entries() {
         let (sample, file) = entry.workflow.split_once('/').ok_or("workflow")?;
@@ -91,18 +88,8 @@ fn a_changed_producer_job_refuses_the_publish_exception() -> TestResult {
     }
     let mut unrelated = workflow;
     unrelated["jobs"]["image-plain-svc-advance"]["runs-on"] = json!("self-hosted");
-    assert!(guard(&unrelated, entry, &dir));
+    assert!(!guard(&unrelated, entry, &dir), "any changed job changes the view");
     Ok(())
-}
-
-#[test]
-fn only_the_snapshot_switch_rewrites_snapshots() {
-    use std::ffi::OsStr;
-    let one = Some(OsStr::new("1"));
-    assert!(!crate::job_trust_boundary_snapshot::update_snapshots(one, None));
-    assert!(crate::job_trust_boundary_snapshot::update_snapshots(None, one));
-    assert!(!crate::job_trust_boundary_snapshot::update_snapshots(None, None));
-    assert!(!crate::job_trust_boundary_snapshot::update_snapshots(None, Some(OsStr::new("0"))));
 }
 
 #[test]

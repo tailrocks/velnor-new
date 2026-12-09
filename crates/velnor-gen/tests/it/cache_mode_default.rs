@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use velnor_gen::expected_with_notes;
 use velnor_model::RepoPath;
 
-use crate::golden::{files_under, load, sample_dirs, samples, update_requested};
+use crate::golden::{files_under, load, sample_dirs, samples};
 use crate::yaml_tree::parse;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -168,7 +168,7 @@ fn generated() -> Result<Vec<Generated>, Box<dyn Error>> {
             });
         }
     }
-    let updating = update_requested(std::env::var_os("UPDATE_GOLDENS").as_deref());
+    let updating = crate::job_trust_boundary_update_guard::update_switch("UPDATE_GOLDENS")?;
     for sample in sample_dirs(&samples())? {
         let writers = config_at(&sample.join("view"))?;
         for (path, text) in sample_workflows(&sample, updating)? {

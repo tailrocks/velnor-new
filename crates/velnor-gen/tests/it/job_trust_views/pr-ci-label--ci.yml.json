@@ -1,4 +1,8 @@
 {
+  "concurrency": {
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' }}",
+    "group": "ci-${{ github.workflow_ref }}-${{ github.event_name == 'pull_request' && startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed' && !(github.event.action == 'edited' && github.event.changes.base == null) && github.event.pull_request.number || github.run_id }}${{ ((github.event.action == 'labeled' && github.event.label.name != 'ci:run' && github.event.label.name != 'ci:auto') || (github.event.action == 'edited' && github.event.changes.base == null)) && format('-ignored-{0}', github.run_id) || '' }}"
+  },
   "defaults": {
     "run": {
       "shell": "bash -p {0}"
@@ -10,6 +14,7 @@
   },
   "jobs": {
     "cache": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled() && github.event.pull_request.draft != true && (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) }}",
       "name": "Cache",
       "needs": [
@@ -24,6 +29,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -67,9 +73,11 @@
           "name": "Check cache waste",
           "run": ". \"$VELNOR_EXEC\" report --check \"$RUNNER_TEMP/ci-metrics\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "ci-run-label": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci:run') && github.event.pull_request.draft != true && (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) }}",
       "name": "Remove the ci:run label",
       "needs": [
@@ -78,6 +86,7 @@
       "permissions": {
         "pull-requests": "write"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -87,9 +96,11 @@
           "name": "Remove the ci:run label",
           "run": "curl --fail --silent --show-error --request DELETE --header @- --header \"Accept: application/vnd.github+json\" \"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/ci%3Arun\" <<<\"Authorization: Bearer $GH_TOKEN\""
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "required": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (always() && (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) }}",
       "name": "${{ (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null) && 'Required' || 'Required (ignored event)' }}",
       "needs": [
@@ -103,6 +114,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "if": "${{ github.event.pull_request.draft == true }}",
@@ -156,9 +168,11 @@
           "name": "Fail when a Rust job failed or was cancelled",
           "run": "exit 1"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-inputs-audit": {
+      "cache-mode": "write",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.event.pull_request.draft != true && (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) }}",
       "needs": [
         "rust-plan"
@@ -166,6 +180,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -362,9 +377,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-lint-lab": {
+      "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/lab/target"
       },
@@ -382,6 +399,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -601,9 +619,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-lint-root": {
+      "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/target"
       },
@@ -621,6 +641,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -851,9 +872,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-plan": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (github.event.pull_request.draft != true && (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) }}",
       "outputs": {
         "rust_lab_docs": "${{ steps.plan.outputs.rust_lab_docs }}",
@@ -872,6 +895,7 @@
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -911,9 +935,11 @@
           "name": "velnor-ci plan",
           "run": ". \"$VELNOR_EXEC\" plan --explain"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-test-lab": {
+      "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/lab/target"
       },
@@ -938,6 +964,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -1183,9 +1210,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-test-root": {
+      "cache-mode": "write",
       "env": {
         "CARGO_TARGET_DIR": "${{ github.workspace }}/target"
       },
@@ -1210,6 +1239,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "name": "Check out",
@@ -1456,9 +1486,11 @@
             "retention-days": 3
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "rust-trim": {
+      "cache-mode": "read",
       "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.event.pull_request.draft != true && (github.event.action != 'labeled' || github.event.label.name == 'ci:run' || github.event.label.name == 'ci:auto') && (github.event.action != 'edited' || github.event.changes.base != null)) }}",
       "name": "Cache maintenance",
       "needs": [
@@ -1472,6 +1504,7 @@
         "actions": "write",
         "pull-requests": "read"
       },
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -1632,8 +1665,34 @@
           "name": "Enforce the repository cache budget",
           "run": ". \"$VELNOR_EXEC\" cache budget --budget-bytes 8000000000"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     }
+  },
+  "on": {
+    "merge_group": {},
+    "pull_request": {
+      "types": [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+        "edited",
+        "converted_to_draft",
+        "labeled"
+      ]
+    },
+    "push": {
+      "branches": [
+        "main"
+      ]
+    },
+    "schedule": [
+      {
+        "cron": "42 6 * * *"
+      }
+    ],
+    "workflow_dispatch": {}
   },
   "permissions": {
     "contents": "read"

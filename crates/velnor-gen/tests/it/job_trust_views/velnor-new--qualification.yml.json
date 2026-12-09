@@ -1,12 +1,14 @@
 {
   "jobs": {
     "artifacts-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'artifacts' }}",
       "name": "Artifacts / GitHub hosted",
       "permissions": {
         "actions": "write",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Write proof",
@@ -21,15 +23,18 @@
             "path": "g4-proof.txt"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "artifacts-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'artifacts' }}",
       "name": "Artifacts / Velnor Scale Set",
       "permissions": {
         "actions": "write",
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Write proof",
@@ -44,12 +49,15 @@
             "path": "g4-proof.txt"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "bind-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'bind' }}",
       "name": "Bind / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Write workspace file",
@@ -63,12 +71,15 @@
           "name": "Require the content",
           "run": "grep -qx bind-ok \"$RUNNER_TEMP/g4-bind-out\""
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "bind-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'bind' }}",
       "name": "Bind / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Write workspace file",
@@ -82,12 +93,15 @@
           "name": "Require the content",
           "run": "grep -qx bind-ok \"$RUNNER_TEMP/g4-bind-out\""
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "buildx-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'buildx' }}",
       "name": "Buildx / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Buildx version",
@@ -101,12 +115,15 @@
           "name": "Buildx probe",
           "run": "docker buildx build --progress=plain -t velnor-g4:probe ."
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "buildx-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'buildx' }}",
       "name": "Buildx / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Buildx version",
@@ -120,12 +137,15 @@
           "name": "Buildx probe",
           "run": "docker buildx build --progress=plain -t velnor-g4:probe ."
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "cache-default-branch-guard": {
+      "cache-mode": "read",
       "if": "${{ (inputs.mode == 'cache' || inputs.mode == 'empty-cache' || inputs.mode == 'mbx-cache-roundtrip') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}",
       "name": "Cache qualification / default branch guard",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Reject cache mode on the default branch",
@@ -135,9 +155,11 @@
           "name": "Fail the guard",
           "run": "exit 1"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "cache-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'cache' }}",
       "name": "Cache / GitHub hosted",
       "needs": [
@@ -147,6 +169,7 @@
         "actions": "write",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Restore cache",
@@ -161,9 +184,11 @@
           "name": "Check restore",
           "run": "grep -qx cache-ok g4-cache.txt"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "cache-scale-set": {
+      "cache-mode": "write",
       "env": {
         "MISE_NO_CONFIG": "1",
         "MISE_NO_ENV": "1"
@@ -174,6 +199,7 @@
         "actions": "write",
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Write cache file",
@@ -187,31 +213,39 @@
             "path": "g4-cache.txt"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "cancel-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'cancel' }}",
       "name": "Cancel / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Sleep until cancelled",
           "run": "sleep 180"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "cancel-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'cancel' }}",
       "name": "Cancel / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Sleep until cancelled",
           "run": "sleep 180"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "cancel-service-check": {
+      "cache-mode": "read",
       "if": "${{ always() && inputs.mode == 'cancel-service' }}",
       "name": "Check cancel-service / cancelled, not timed out",
       "needs": [
@@ -222,6 +256,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -237,51 +272,26 @@
           "name": "Check the cancelled runs",
           "run": "bash qualification/cancel-service-check.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "cancel-service-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'cancel-service' }}",
       "name": "Cancel service / GitHub hosted",
       "permissions": {
         "actions": "write",
         "contents": "read"
       },
-      "steps": [
-        {
-          "name": "Probe service",
-          "run": "nc -z -w 1 127.0.0.1 6379"
-        },
-        {
-          "name": "Announce service",
-          "run": "echo service-up"
-        },
-        {
-          "name": "Sleep before the cancel",
-          "run": "sleep 10"
-        },
-        {
-          "env": {
-            "GITHUB_TOKEN": "${{ github.token }}"
-          },
-          "name": "Cancel the run mid-step",
-          "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
-        },
-        {
-          "name": "Wait for the cancel",
-          "run": "sleep 120"
-        },
-        {
-          "name": "Fail when the cancel was not delivered",
-          "run": "exit 1"
+      "runs-on": "ubuntu-26.04",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
         }
-      ]
-    },
-    "cancel-service-scale-set": {
-      "if": "${{ inputs.mode == 'cancel-service' }}",
-      "name": "Cancel service / Velnor Scale Set",
-      "permissions": {
-        "actions": "write",
-        "contents": "read"
       },
       "steps": [
         {
@@ -311,9 +321,60 @@
           "name": "Fail when the cancel was not delivered",
           "run": "exit 1"
         }
-      ]
+      ],
+      "timeout-minutes": 5
+    },
+    "cancel-service-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cancel-service' }}",
+      "name": "Cancel service / Velnor Scale Set",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Probe service",
+          "run": "nc -z -w 1 127.0.0.1 6379"
+        },
+        {
+          "name": "Announce service",
+          "run": "echo service-up"
+        },
+        {
+          "name": "Sleep before the cancel",
+          "run": "sleep 10"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Cancel the run mid-step",
+          "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
+        },
+        {
+          "name": "Wait for the cancel",
+          "run": "sleep 120"
+        },
+        {
+          "name": "Fail when the cancel was not delivered",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
     },
     "compare": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'both' }}",
       "name": "Compare hosted and Velnor execution",
       "needs": [
@@ -321,19 +382,23 @@
         "verify-scale-set"
       ],
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Compare lanes",
           "run": "echo compare-lanes"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "compose-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'compose' }}",
       "name": "Compose / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -366,14 +431,17 @@
           "name": "Record compose",
           "run": "echo compose-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "compose-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'compose' }}",
       "name": "Compose / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -406,14 +474,17 @@
           "name": "Record compose",
           "run": "echo compose-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "composite-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'composite' }}",
       "name": "Composite / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -426,14 +497,17 @@
           "name": "Local composite",
           "uses": "./qualification/actions/composite"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "composite-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'composite' }}",
       "name": "Composite / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -446,42 +520,69 @@
           "name": "Local composite",
           "uses": "./qualification/actions/composite"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "container-hosted": {
+      "cache-mode": "read",
       "container": {
         "image": "alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b"
       },
       "if": "${{ inputs.mode == 'container' }}",
       "name": "Container / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
       "steps": [
         {
           "name": "Service DNS",
           "run": "nc -z -w 1 redis 6379"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "container-scale-set": {
+      "cache-mode": "read",
       "container": {
         "image": "alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b"
       },
       "if": "${{ inputs.mode == 'container' }}",
       "name": "Container / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
       "steps": [
         {
           "name": "Service DNS",
           "run": "nc -z -w 1 redis 6379"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "docker-action-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'docker-action' }}",
       "name": "Docker action / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -494,14 +595,17 @@
           "name": "Local docker",
           "uses": "./qualification/actions/docker"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "docker-action-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'docker-action' }}",
       "name": "Docker action / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -514,9 +618,11 @@
           "name": "Local docker",
           "uses": "./qualification/actions/docker"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "empty-cache-hosted": {
+      "cache-mode": "write",
       "env": {
         "MISE_NO_CONFIG": "1",
         "MISE_NO_ENV": "1"
@@ -527,6 +633,7 @@
         "actions": "write",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "id": "empty",
@@ -589,9 +696,11 @@
           "name": "Require spaced hit",
           "run": "test \"$HIT\" = true"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "empty-cache-scale-set": {
+      "cache-mode": "write",
       "env": {
         "MISE_NO_CONFIG": "1",
         "MISE_NO_ENV": "1"
@@ -602,6 +711,7 @@
         "actions": "write",
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "id": "empty",
@@ -664,12 +774,15 @@
           "name": "Require spaced hit",
           "run": "test \"$HIT\" = true"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "expect-fail-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'negative' }}",
       "name": "Expected negative / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Announce failure",
@@ -679,12 +792,15 @@
           "name": "Intentional failure",
           "run": "exit 1"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "expect-fail-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'negative' }}",
       "name": "Expected negative / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Announce failure",
@@ -694,14 +810,17 @@
           "name": "Intentional failure",
           "run": "exit 1"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "js-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'js' }}",
       "name": "JavaScript actions / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -718,12 +837,15 @@
           "name": "Run JavaScript",
           "run": "node -e 'console.log(\"js-action-ok\")'"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "js-pin-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'js-pin' }}",
       "name": "Pinned JavaScript / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Pinned script",
@@ -732,12 +854,15 @@
             "script": "console.log('js-pin-ok')"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "js-pin-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'js-pin' }}",
       "name": "Pinned JavaScript / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Pinned script",
@@ -746,14 +871,17 @@
             "script": "console.log('js-pin-ok')"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "js-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'js' }}",
       "name": "JavaScript actions / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -770,12 +898,15 @@
           "name": "Run JavaScript",
           "run": "node -e 'console.log(\"js-action-ok\")'"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "mask-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'mask' }}",
       "name": "Mask / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Register mask",
@@ -785,12 +916,15 @@
           "name": "Mask canary",
           "run": "echo g4-mask-canary"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "mask-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'mask' }}",
       "name": "Mask / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Register mask",
@@ -800,9 +934,11 @@
           "name": "Mask canary",
           "run": "echo g4-mask-canary"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "mbx-cache-read-hosted": {
+      "cache-mode": "read",
       "env": {
         "ACTIONS_CACHE_MODE": "read",
         "CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
@@ -827,6 +963,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -904,9 +1041,11 @@
           "name": "Clean MBX workspace outputs",
           "run": "bash qualification/mbx-cache-roundtrip.sh clean"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "mbx-cache-write-hosted": {
+      "cache-mode": "write",
       "env": {
         "ACTIONS_CACHE_MODE": "write",
         "CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
@@ -928,6 +1067,7 @@
         "actions": "write",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1001,14 +1141,17 @@
           "name": "Sample runner disk after cleanup",
           "run": "bash qualification/mbx-cache-roundtrip.sh disk"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "mise-pin-linux-x64": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'mise-pin' }}",
       "name": "Mise pin / hosted / Linux x64",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out selected ref",
@@ -1038,12 +1181,15 @@
           "name": "Verify selected ref, version, and binary digest",
           "run": "bash qualification/mise-pin.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "mode-guard": {
+      "cache-mode": "read",
       "if": "${{ !(inputs.mode == 'both' || inputs.mode == 'features' || inputs.mode == 'js' || inputs.mode == 'artifacts' || inputs.mode == 'buildx' || inputs.mode == 'negative' || inputs.mode == 'composite' || inputs.mode == 'docker-action' || inputs.mode == 'post-fail' || inputs.mode == 'oidc' || inputs.mode == 'cancel' || inputs.mode == 'compose' || inputs.mode == 'bind' || inputs.mode == 'testcontainers' || inputs.mode == 'submodule' || inputs.mode == 'pressure' || inputs.mode == 'mask' || inputs.mode == 'outputs' || inputs.mode == 'js-pin' || inputs.mode == 'services' || inputs.mode == 'container' || inputs.mode == 'cancel-service' || inputs.mode == 'ports' || inputs.mode == 'secret' || inputs.mode == 'mise-pin' || inputs.mode == 'stable-sources' || inputs.mode == 'cache' || inputs.mode == 'empty-cache' || inputs.mode == 'mbx-cache-roundtrip') }}",
       "name": "Mode guard / unknown mode",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Reject a mode that no job runs",
@@ -1053,43 +1199,52 @@
           "name": "Fail the guard",
           "run": "exit 1"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "oidc-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'oidc' }}",
       "name": "OIDC / GitHub hosted",
       "permissions": {
         "contents": "read",
         "id-token": "write"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Require OIDC request URL",
           "run": "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\""
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "oidc-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'oidc' }}",
       "name": "OIDC / Velnor Scale Set",
       "permissions": {
         "contents": "read",
         "id-token": "write"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Require OIDC request URL",
           "run": "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\""
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "outputs-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'outputs' }}",
       "name": "Outputs / GitHub hosted",
       "needs": [
         "outputs-scale-set"
       ],
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "env": {
@@ -1098,15 +1253,18 @@
           "name": "Check job output",
           "run": "test \"$PROOF\" = outputs-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "outputs-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'outputs' }}",
       "name": "Outputs / Velnor Scale Set",
       "outputs": {
         "proof": "${{ steps.emit.outputs.proof }}"
       },
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Create bin directory",
@@ -1145,14 +1303,17 @@
           "name": "Check path probe",
           "run": "grep -qx path-ok \"$RUNNER_TEMP/g4-path-out\""
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "ports-a-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'ports' }}",
       "name": "Ports A / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1166,14 +1327,17 @@
           "name": "Hold host port",
           "run": "bash qualification/ports.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "ports-a-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'ports' }}",
       "name": "Ports A / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -1187,14 +1351,17 @@
           "name": "Hold host port",
           "run": "bash qualification/ports.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "ports-b-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'ports' }}",
       "name": "Ports B / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1208,14 +1375,17 @@
           "name": "Hold host port",
           "run": "bash qualification/ports.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "ports-b-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'ports' }}",
       "name": "Ports B / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -1229,14 +1399,17 @@
           "name": "Hold host port",
           "run": "bash qualification/ports.sh"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "post-fail-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'post-fail' }}",
       "name": "Post failure / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1249,14 +1422,17 @@
           "name": "Main fails post runs",
           "uses": "./qualification/actions/post-fail"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "post-fail-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'post-fail' }}",
       "name": "Post failure / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -1269,12 +1445,15 @@
           "name": "Main fails post runs",
           "uses": "./qualification/actions/post-fail"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "pressure-a-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'pressure' }}",
       "name": "Pressure A / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Announce pressure",
@@ -1288,12 +1467,15 @@
           "name": "Record pressure",
           "run": "echo pressure-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "pressure-a-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'pressure' }}",
       "name": "Pressure A / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Announce pressure",
@@ -1307,12 +1489,15 @@
           "name": "Record pressure",
           "run": "echo pressure-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "pressure-b-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'pressure' }}",
       "name": "Pressure B / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Announce pressure",
@@ -1326,12 +1511,15 @@
           "name": "Record pressure",
           "run": "echo pressure-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "pressure-b-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'pressure' }}",
       "name": "Pressure B / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Announce pressure",
@@ -1345,12 +1533,15 @@
           "name": "Record pressure",
           "run": "echo pressure-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "pressure-c-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'pressure' }}",
       "name": "Pressure C / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Announce pressure",
@@ -1364,12 +1555,15 @@
           "name": "Record pressure",
           "run": "echo pressure-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "pressure-c-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'pressure' }}",
       "name": "Pressure C / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Announce pressure",
@@ -1383,12 +1577,15 @@
           "name": "Record pressure",
           "run": "echo pressure-ok"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "secret-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'secret' }}",
       "name": "Secret / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "env": {
@@ -1404,12 +1601,15 @@
           "name": "Hold secret canary",
           "run": "sleep 180"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "secret-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'secret' }}",
       "name": "Secret / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "env": {
@@ -1425,34 +1625,61 @@
           "name": "Hold secret canary",
           "run": "sleep 180"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "services-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'services' }}",
       "name": "Services / GitHub hosted",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
       "steps": [
         {
           "name": "Localhost port",
           "run": "nc -z -w 1 127.0.0.1 6379"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "services-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'features' || inputs.mode == 'services' }}",
       "name": "Services / Velnor Scale Set",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
       "steps": [
         {
           "name": "Localhost port",
           "run": "nc -z -w 1 127.0.0.1 6379"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "stable-sources-guard": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'stable-sources' && !(github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) }}",
       "name": "Stable sources / branch guard",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Reject stable sources outside a non-default branch",
@@ -1462,15 +1689,18 @@
           "name": "Fail the guard",
           "run": "exit 1"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "stable-sources-linux-cold": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
       "name": "Stable sources / linux / cold",
       "permissions": {
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1522,9 +1752,11 @@
           "name": "Measure offline archive guard build",
           "run": "bash qualification/stable-sources.sh archive-guard"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "stable-sources-linux-warm": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
       "name": "Stable sources / linux / warm",
       "needs": [
@@ -1534,6 +1766,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1638,9 +1871,11 @@
           "name": "Measure offline archive guard build",
           "run": "bash qualification/stable-sources.sh archive-guard"
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "stable-sources-producer-linux": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
       "name": "Stable sources / linux / producer",
       "outputs": {
@@ -1655,6 +1890,7 @@
         "actions": "read",
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1715,14 +1951,17 @@
             "retention-days": "1"
           }
         }
-      ]
+      ],
+      "timeout-minutes": 30
     },
     "submodule-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'submodule' }}",
       "name": "Submodule / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1749,14 +1988,17 @@
           "name": "Require the LFS file",
           "run": "grep -qx lfs-ok qualification/fixtures/lfs-marker.txt"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "submodule-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'submodule' }}",
       "name": "Submodule / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -1783,14 +2025,17 @@
           "name": "Require the LFS file",
           "run": "grep -qx lfs-ok qualification/fixtures/lfs-marker.txt"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "testcontainers-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'testcontainers' }}",
       "name": "Testcontainers / GitHub hosted",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Check out",
@@ -1807,14 +2052,17 @@
           "name": "Reap",
           "run": "node qualification/testcontainers/reap.mjs"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "testcontainers-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'testcontainers' }}",
       "name": "Testcontainers / Velnor Scale Set",
       "permissions": {
         "contents": "read"
       },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Check out",
@@ -1831,29 +2079,78 @@
           "name": "Reap",
           "run": "node qualification/testcontainers/reap.mjs"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "verify-hosted": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'both' }}",
       "name": "Verify / GitHub hosted / Linux x64",
       "permissions": {},
+      "runs-on": "ubuntu-26.04",
       "steps": [
         {
           "name": "Qualify hosted lane",
           "run": "echo qualification-hosted"
         }
-      ]
+      ],
+      "timeout-minutes": 5
     },
     "verify-scale-set": {
+      "cache-mode": "read",
       "if": "${{ inputs.mode == 'both' }}",
       "name": "Verify / Velnor Scale Set / Linux x64",
       "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
       "steps": [
         {
           "name": "Qualify scale-set lane",
           "run": "echo qualification-scale-set"
         }
-      ]
+      ],
+      "timeout-minutes": 5
+    }
+  },
+  "on": {
+    "workflow_dispatch": {
+      "inputs": {
+        "mode": {
+          "default": "both",
+          "options": [
+            "both",
+            "features",
+            "js",
+            "artifacts",
+            "buildx",
+            "negative",
+            "composite",
+            "docker-action",
+            "post-fail",
+            "oidc",
+            "cancel",
+            "compose",
+            "bind",
+            "testcontainers",
+            "submodule",
+            "pressure",
+            "mask",
+            "outputs",
+            "js-pin",
+            "services",
+            "container",
+            "cancel-service",
+            "ports",
+            "secret",
+            "mise-pin",
+            "stable-sources",
+            "cache",
+            "empty-cache",
+            "mbx-cache-roundtrip"
+          ],
+          "required": false,
+          "type": "choice"
+        }
+      }
     }
   },
   "permissions": {}

@@ -1,0 +1,2157 @@
+{
+  "jobs": {
+    "artifacts-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'artifacts' }}",
+      "name": "Artifacts / GitHub hosted",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Write proof",
+          "run": "echo g4-artifact > g4-proof.txt"
+        },
+        {
+          "name": "Upload proof",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "g4-proof-hosted",
+            "path": "g4-proof.txt"
+          }
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "artifacts-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'artifacts' }}",
+      "name": "Artifacts / Velnor Scale Set",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Write proof",
+          "run": "echo g4-artifact > g4-proof.txt"
+        },
+        {
+          "name": "Upload proof",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "g4-proof-scale-set",
+            "path": "g4-proof.txt"
+          }
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "bind-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'bind' }}",
+      "name": "Bind / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Write workspace file",
+          "run": "printf '%s\\n' bind-ok > \"$GITHUB_WORKSPACE/g4-bind.txt\""
+        },
+        {
+          "name": "Read it through a bind mount",
+          "run": "docker run --rm -v \"$GITHUB_WORKSPACE/g4-bind.txt:/g4-bind.txt:ro\" alpine:3.24.2@sha256:d56c381f961d307a21b3ca004cf1e3910f106644aefb1f43e654c8a56c4fd395 cat /g4-bind.txt > \"$RUNNER_TEMP/g4-bind-out\""
+        },
+        {
+          "name": "Require the content",
+          "run": "grep -qx bind-ok \"$RUNNER_TEMP/g4-bind-out\""
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "bind-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'bind' }}",
+      "name": "Bind / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Write workspace file",
+          "run": "printf '%s\\n' bind-ok > \"$GITHUB_WORKSPACE/g4-bind.txt\""
+        },
+        {
+          "name": "Read it through a bind mount",
+          "run": "docker run --rm -v \"$GITHUB_WORKSPACE/g4-bind.txt:/g4-bind.txt:ro\" alpine:3.24.2@sha256:d56c381f961d307a21b3ca004cf1e3910f106644aefb1f43e654c8a56c4fd395 cat /g4-bind.txt > \"$RUNNER_TEMP/g4-bind-out\""
+        },
+        {
+          "name": "Require the content",
+          "run": "grep -qx bind-ok \"$RUNNER_TEMP/g4-bind-out\""
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "buildx-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'buildx' }}",
+      "name": "Buildx / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Buildx version",
+          "run": "docker buildx version"
+        },
+        {
+          "name": "Write Dockerfile",
+          "run": "printf 'FROM scratch\\n' > Dockerfile"
+        },
+        {
+          "name": "Buildx probe",
+          "run": "docker buildx build --progress=plain -t velnor-g4:probe ."
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "buildx-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'buildx' }}",
+      "name": "Buildx / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Buildx version",
+          "run": "docker buildx version"
+        },
+        {
+          "name": "Write Dockerfile",
+          "run": "printf 'FROM scratch\\n' > Dockerfile"
+        },
+        {
+          "name": "Buildx probe",
+          "run": "docker buildx build --progress=plain -t velnor-g4:probe ."
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cache-default-branch-guard": {
+      "cache-mode": "read",
+      "if": "${{ (inputs.mode == 'cache' || inputs.mode == 'empty-cache' || inputs.mode == 'mbx-cache-roundtrip') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "Cache qualification / default branch guard",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Reject cache mode on the default branch",
+          "run": "echo '::error title=cache_qualification_requires_non_default_branch::Dispatch cache qualification modes from a non-default branch. Every cache job is skipped on the default branch.'"
+        },
+        {
+          "name": "Fail the guard",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cache-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cache' }}",
+      "name": "Cache / GitHub hosted",
+      "needs": [
+        "cache-scale-set"
+      ],
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Restore cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "fail-on-cache-miss": "true",
+            "key": "g4-cache-${{ github.run_id }}",
+            "path": "g4-cache.txt"
+          }
+        },
+        {
+          "name": "Check restore",
+          "run": "grep -qx cache-ok g4-cache.txt"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cache-scale-set": {
+      "cache-mode": "write",
+      "env": {
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1"
+      },
+      "if": "${{ inputs.mode == 'cache' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "Cache / Velnor Scale Set",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Write cache file",
+          "run": "echo cache-ok > g4-cache.txt"
+        },
+        {
+          "name": "Save cache",
+          "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "g4-cache-${{ github.run_id }}",
+            "path": "g4-cache.txt"
+          }
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cancel-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cancel' }}",
+      "name": "Cancel / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Sleep until cancelled",
+          "run": "sleep 180"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cancel-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cancel' }}",
+      "name": "Cancel / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Sleep until cancelled",
+          "run": "sleep 180"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cancel-service-check": {
+      "cache-mode": "read",
+      "if": "${{ always() && inputs.mode == 'cancel-service' }}",
+      "name": "Check cancel-service / cancelled, not timed out",
+      "needs": [
+        "cancel-service-hosted",
+        "cancel-service-scale-set"
+      ],
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Check the cancelled runs",
+          "run": "bash qualification/cancel-service-check.sh"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cancel-service-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cancel-service' }}",
+      "name": "Cancel service / GitHub hosted",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Probe service",
+          "run": "nc -z -w 1 127.0.0.1 6379"
+        },
+        {
+          "name": "Announce service",
+          "run": "echo service-up"
+        },
+        {
+          "name": "Sleep before the cancel",
+          "run": "sleep 10"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Cancel the run mid-step",
+          "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
+        },
+        {
+          "name": "Wait for the cancel",
+          "run": "sleep 120"
+        },
+        {
+          "name": "Fail when the cancel was not delivered",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "cancel-service-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'cancel-service' }}",
+      "name": "Cancel service / Velnor Scale Set",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Probe service",
+          "run": "nc -z -w 1 127.0.0.1 6379"
+        },
+        {
+          "name": "Announce service",
+          "run": "echo service-up"
+        },
+        {
+          "name": "Sleep before the cancel",
+          "run": "sleep 10"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Cancel the run mid-step",
+          "run": "curl --fail --silent --show-error --request POST --header \"Accept: application/vnd.github+json\" --header @- \"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/cancel\" <<<\"Authorization: Bearer $GITHUB_TOKEN\""
+        },
+        {
+          "name": "Wait for the cancel",
+          "run": "sleep 120"
+        },
+        {
+          "name": "Fail when the cancel was not delivered",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "compare": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'both' }}",
+      "name": "Compare hosted and Velnor execution",
+      "needs": [
+        "verify-hosted",
+        "verify-scale-set"
+      ],
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Compare lanes",
+          "run": "echo compare-lanes"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "compose-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'compose' }}",
+      "name": "Compose / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Start compose",
+          "run": "docker compose -f qualification/compose/stack.yml up -d --wait"
+        },
+        {
+          "name": "List running services",
+          "run": "docker compose -f qualification/compose/stack.yml ps --services --status running > \"$RUNNER_TEMP/g4-compose-ps\""
+        },
+        {
+          "name": "Require api",
+          "run": "grep -qx api \"$RUNNER_TEMP/g4-compose-ps\""
+        },
+        {
+          "name": "Require db",
+          "run": "grep -qx db \"$RUNNER_TEMP/g4-compose-ps\""
+        },
+        {
+          "name": "Remove compose",
+          "run": "docker compose -f qualification/compose/stack.yml down --volumes"
+        },
+        {
+          "name": "Record compose",
+          "run": "echo compose-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "compose-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'compose' }}",
+      "name": "Compose / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Start compose",
+          "run": "docker compose -f qualification/compose/stack.yml up -d --wait"
+        },
+        {
+          "name": "List running services",
+          "run": "docker compose -f qualification/compose/stack.yml ps --services --status running > \"$RUNNER_TEMP/g4-compose-ps\""
+        },
+        {
+          "name": "Require api",
+          "run": "grep -qx api \"$RUNNER_TEMP/g4-compose-ps\""
+        },
+        {
+          "name": "Require db",
+          "run": "grep -qx db \"$RUNNER_TEMP/g4-compose-ps\""
+        },
+        {
+          "name": "Remove compose",
+          "run": "docker compose -f qualification/compose/stack.yml down --volumes"
+        },
+        {
+          "name": "Record compose",
+          "run": "echo compose-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "composite-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'composite' }}",
+      "name": "Composite / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Local composite",
+          "uses": "./qualification/actions/composite"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "composite-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'composite' }}",
+      "name": "Composite / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Local composite",
+          "uses": "./qualification/actions/composite"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "container-hosted": {
+      "cache-mode": "read",
+      "container": {
+        "image": "alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b"
+      },
+      "if": "${{ inputs.mode == 'container' }}",
+      "name": "Container / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Service DNS",
+          "run": "nc -z -w 1 redis 6379"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "container-scale-set": {
+      "cache-mode": "read",
+      "container": {
+        "image": "alpine:3.24.4@sha256:0f49f331d9212aff11b932863be4eb01cdf962969aa86dab7d1ee21ac6f5f52b"
+      },
+      "if": "${{ inputs.mode == 'container' }}",
+      "name": "Container / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Service DNS",
+          "run": "nc -z -w 1 redis 6379"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "docker-action-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'docker-action' }}",
+      "name": "Docker action / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Local docker",
+          "uses": "./qualification/actions/docker"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "docker-action-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'docker-action' }}",
+      "name": "Docker action / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Local docker",
+          "uses": "./qualification/actions/docker"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "empty-cache-hosted": {
+      "cache-mode": "write",
+      "env": {
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1"
+      },
+      "if": "${{ (inputs.mode == 'empty-cache') && (github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) }}",
+      "name": "Empty cache / GitHub hosted",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "id": "empty",
+          "name": "Restore absent cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "fail-on-cache-miss": "false",
+            "key": "g4-empty-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+            "path": "g4-cache.txt"
+          }
+        },
+        {
+          "env": {
+            "HIT": "${{ steps.empty.outputs.cache-hit }}"
+          },
+          "name": "Require cache miss",
+          "run": "test \"$HIT\" != true"
+        },
+        {
+          "name": "Create spaced directory",
+          "run": "mkdir -p \"g4 cache\""
+        },
+        {
+          "name": "Write spaced path",
+          "run": "printf '%s\\n' cache-ok > \"g4 cache/note.txt\""
+        },
+        {
+          "name": "Save spaced path",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "g4-space-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+            "path": "g4 cache/note.txt"
+          }
+        },
+        {
+          "name": "Remove spaced path",
+          "run": "rm -f \"g4 cache/note.txt\""
+        },
+        {
+          "id": "space",
+          "name": "Restore spaced path",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "fail-on-cache-miss": "true",
+            "key": "g4-space-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+            "path": "g4 cache/note.txt"
+          }
+        },
+        {
+          "env": {
+            "HIT": "${{ steps.space.outputs.cache-hit }}"
+          },
+          "name": "Require spaced content",
+          "run": "grep -qx cache-ok \"g4 cache/note.txt\""
+        },
+        {
+          "env": {
+            "HIT": "${{ steps.space.outputs.cache-hit }}"
+          },
+          "name": "Require spaced hit",
+          "run": "test \"$HIT\" = true"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "empty-cache-scale-set": {
+      "cache-mode": "write",
+      "env": {
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1"
+      },
+      "if": "${{ (inputs.mode == 'empty-cache') && (github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) }}",
+      "name": "Empty cache / Velnor Scale Set",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "id": "empty",
+          "name": "Restore absent cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "fail-on-cache-miss": "false",
+            "key": "g4-empty-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+            "path": "g4-cache.txt"
+          }
+        },
+        {
+          "env": {
+            "HIT": "${{ steps.empty.outputs.cache-hit }}"
+          },
+          "name": "Require cache miss",
+          "run": "test \"$HIT\" != true"
+        },
+        {
+          "name": "Create spaced directory",
+          "run": "mkdir -p \"g4 cache\""
+        },
+        {
+          "name": "Write spaced path",
+          "run": "printf '%s\\n' cache-ok > \"g4 cache/note.txt\""
+        },
+        {
+          "name": "Save spaced path",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "g4-space-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+            "path": "g4 cache/note.txt"
+          }
+        },
+        {
+          "name": "Remove spaced path",
+          "run": "rm -f \"g4 cache/note.txt\""
+        },
+        {
+          "id": "space",
+          "name": "Restore spaced path",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "fail-on-cache-miss": "true",
+            "key": "g4-space-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}",
+            "path": "g4 cache/note.txt"
+          }
+        },
+        {
+          "env": {
+            "HIT": "${{ steps.space.outputs.cache-hit }}"
+          },
+          "name": "Require spaced content",
+          "run": "grep -qx cache-ok \"g4 cache/note.txt\""
+        },
+        {
+          "env": {
+            "HIT": "${{ steps.space.outputs.cache-hit }}"
+          },
+          "name": "Require spaced hit",
+          "run": "test \"$HIT\" = true"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "expect-fail-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'negative' }}",
+      "name": "Expected negative / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Announce failure",
+          "run": "echo expected-negative"
+        },
+        {
+          "name": "Intentional failure",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "expect-fail-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'negative' }}",
+      "name": "Expected negative / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Announce failure",
+          "run": "echo expected-negative"
+        },
+        {
+          "name": "Intentional failure",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "js-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'js' }}",
+      "name": "JavaScript actions / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Record checkout",
+          "run": "git rev-parse HEAD"
+        },
+        {
+          "name": "Run JavaScript",
+          "run": "node -e 'console.log(\"js-action-ok\")'"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "js-pin-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'js-pin' }}",
+      "name": "Pinned JavaScript / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Pinned script",
+          "uses": "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
+          "with": {
+            "script": "console.log('js-pin-ok')"
+          }
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "js-pin-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'js-pin' }}",
+      "name": "Pinned JavaScript / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Pinned script",
+          "uses": "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3",
+          "with": {
+            "script": "console.log('js-pin-ok')"
+          }
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "js-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'js' }}",
+      "name": "JavaScript actions / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Record checkout",
+          "run": "git rev-parse HEAD"
+        },
+        {
+          "name": "Run JavaScript",
+          "run": "node -e 'console.log(\"js-action-ok\")'"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "mask-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'mask' }}",
+      "name": "Mask / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Register mask",
+          "run": "echo \"::add-mask::g4-mask-canary\""
+        },
+        {
+          "name": "Mask canary",
+          "run": "echo g4-mask-canary"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "mask-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'mask' }}",
+      "name": "Mask / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Register mask",
+          "run": "echo \"::add-mask::g4-mask-canary\""
+        },
+        {
+          "name": "Mask canary",
+          "run": "echo g4-mask-canary"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "mbx-cache-read-hosted": {
+      "cache-mode": "read",
+      "env": {
+        "ACTIONS_CACHE_MODE": "read",
+        "CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
+        "MBX_GC_AUTO": "0",
+        "MBX_SHARE_OUT_DIR": "0",
+        "MISE_AUTO_INSTALL": "false",
+        "MISE_CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
+        "MISE_EXEC_AUTO_INSTALL": "false",
+        "MISE_LOCKFILE": "0",
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1",
+        "MISE_NO_HOOKS": "1",
+        "MISE_RUSTUP_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup",
+        "RUSTUP_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup"
+      },
+      "if": "${{ inputs.mode == 'mbx-cache-roundtrip' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "MBX objects cache / read-only reuse",
+      "needs": [
+        "mbx-cache-write-hosted"
+      ],
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Set up Mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false,
+            "env": "false",
+            "install": "false",
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Resolve project tool versions",
+          "run": "bash qualification/mbx-cache-roundtrip.sh resolve"
+        },
+        {
+          "name": "Install pinned Rust toolchain",
+          "run": "bash qualification/mbx-cache-roundtrip.sh install-rust"
+        },
+        {
+          "name": "Verify Rust channel manifest",
+          "run": "bash qualification/mbx-cache-roundtrip.sh verify-rust"
+        },
+        {
+          "name": "Put the verified Rust toolchain on PATH",
+          "run": "bash qualification/mbx-cache-roundtrip.sh rust-path"
+        },
+        {
+          "id": "mbx_cache",
+          "name": "Restore MBX objects",
+          "uses": "jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de",
+          "with": {
+            "cache-generation": "velnor-mbx-1.31.0-share-out-dir-disabled-v1",
+            "github-cache-mode": "objects",
+            "isolate-objects-cache": "true",
+            "save-on-workflow-dispatch": "false",
+            "toolchain": "1.100.0",
+            "version": "1.31.0"
+          }
+        },
+        {
+          "env": {
+            "CACHE_HIT": "${{ steps.mbx_cache.outputs.cache-hit }}",
+            "CACHE_SAVE_ELIGIBLE": "${{ steps.mbx_cache.outputs.cache-save-eligible }}",
+            "CACHE_SAVE_REASON": "${{ steps.mbx_cache.outputs.cache-save-reason }}",
+            "MBX_VERSION": "${{ steps.mbx_cache.outputs.mbx-version }}"
+          },
+          "id": "mbx-ready",
+          "name": "Verify MBX action identity and write policy",
+          "run": "bash qualification/mbx-cache-roundtrip.sh identity-read"
+        },
+        {
+          "name": "Require imported MBX objects",
+          "run": "bash qualification/mbx-cache-roundtrip.sh require-imported"
+        },
+        {
+          "name": "Compile MBX cache probe",
+          "run": "bash qualification/mbx-cache-roundtrip.sh probe"
+        },
+        {
+          "name": "Require reused compilation",
+          "run": "bash qualification/mbx-cache-roundtrip.sh require-reuse"
+        },
+        {
+          "if": "${{ always() && steps.mbx-ready.outcome == 'success' }}",
+          "name": "Clean MBX workspace outputs",
+          "run": "bash qualification/mbx-cache-roundtrip.sh clean"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "mbx-cache-write-hosted": {
+      "cache-mode": "write",
+      "env": {
+        "ACTIONS_CACHE_MODE": "write",
+        "CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
+        "MBX_GC_AUTO": "0",
+        "MBX_SHARE_OUT_DIR": "0",
+        "MISE_AUTO_INSTALL": "false",
+        "MISE_CARGO_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/cargo",
+        "MISE_EXEC_AUTO_INSTALL": "false",
+        "MISE_LOCKFILE": "0",
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1",
+        "MISE_NO_HOOKS": "1",
+        "MISE_RUSTUP_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup",
+        "RUSTUP_HOME": "${{ github.workspace }}/.velnor-mbx-cache-qualification/rustup"
+      },
+      "if": "${{ inputs.mode == 'mbx-cache-roundtrip' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "MBX objects cache / branch writer",
+      "permissions": {
+        "actions": "write",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Set up Mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false,
+            "env": "false",
+            "install": "false",
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Resolve project tool versions",
+          "run": "bash qualification/mbx-cache-roundtrip.sh resolve"
+        },
+        {
+          "name": "Install pinned Rust toolchain",
+          "run": "bash qualification/mbx-cache-roundtrip.sh install-rust"
+        },
+        {
+          "name": "Verify Rust channel manifest",
+          "run": "bash qualification/mbx-cache-roundtrip.sh verify-rust"
+        },
+        {
+          "name": "Put the verified Rust toolchain on PATH",
+          "run": "bash qualification/mbx-cache-roundtrip.sh rust-path"
+        },
+        {
+          "id": "mbx_cache",
+          "name": "Restore MBX objects",
+          "uses": "jdx/mr-boxington-action@88acf2bb50552c7c508cbac13e5f8c576b95b1de",
+          "with": {
+            "cache-generation": "velnor-mbx-1.31.0-share-out-dir-disabled-v1",
+            "github-cache-mode": "objects",
+            "isolate-objects-cache": "true",
+            "save-on-workflow-dispatch": "true",
+            "toolchain": "1.100.0",
+            "version": "1.31.0"
+          }
+        },
+        {
+          "env": {
+            "CACHE_HIT": "${{ steps.mbx_cache.outputs.cache-hit }}",
+            "CACHE_SAVE_ELIGIBLE": "${{ steps.mbx_cache.outputs.cache-save-eligible }}",
+            "CACHE_SAVE_REASON": "${{ steps.mbx_cache.outputs.cache-save-reason }}",
+            "MBX_VERSION": "${{ steps.mbx_cache.outputs.mbx-version }}"
+          },
+          "id": "mbx-ready",
+          "name": "Verify MBX action identity and write policy",
+          "run": "bash qualification/mbx-cache-roundtrip.sh identity-write"
+        },
+        {
+          "name": "Compile MBX cache probe",
+          "run": "bash qualification/mbx-cache-roundtrip.sh probe"
+        },
+        {
+          "if": "${{ always() && steps.mbx-ready.outcome == 'success' }}",
+          "name": "Clean MBX workspace outputs",
+          "run": "bash qualification/mbx-cache-roundtrip.sh clean"
+        },
+        {
+          "name": "Sample runner disk after cleanup",
+          "run": "bash qualification/mbx-cache-roundtrip.sh disk"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "mise-pin-linux-x64": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'mise-pin' }}",
+      "name": "Mise pin / hosted / Linux x64",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out selected ref",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false,
+            "ref": "${{ github.sha }}"
+          }
+        },
+        {
+          "name": "Setup Mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false,
+            "env": "false",
+            "install": "false",
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "env": {
+            "MISE_SHA256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "MISE_VERSION": "2026.11.10"
+          },
+          "name": "Verify selected ref, version, and binary digest",
+          "run": "bash qualification/mise-pin.sh"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "mode-guard": {
+      "cache-mode": "read",
+      "if": "${{ !(inputs.mode == 'both' || inputs.mode == 'features' || inputs.mode == 'js' || inputs.mode == 'artifacts' || inputs.mode == 'buildx' || inputs.mode == 'negative' || inputs.mode == 'composite' || inputs.mode == 'docker-action' || inputs.mode == 'post-fail' || inputs.mode == 'oidc' || inputs.mode == 'cancel' || inputs.mode == 'compose' || inputs.mode == 'bind' || inputs.mode == 'testcontainers' || inputs.mode == 'submodule' || inputs.mode == 'pressure' || inputs.mode == 'mask' || inputs.mode == 'outputs' || inputs.mode == 'js-pin' || inputs.mode == 'services' || inputs.mode == 'container' || inputs.mode == 'cancel-service' || inputs.mode == 'ports' || inputs.mode == 'secret' || inputs.mode == 'mise-pin' || inputs.mode == 'stable-sources' || inputs.mode == 'cache' || inputs.mode == 'empty-cache' || inputs.mode == 'mbx-cache-roundtrip') }}",
+      "name": "Mode guard / unknown mode",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Reject a mode that no job runs",
+          "run": "echo '::error title=unknown_qualification_mode::The mode is not one that Qualification runs. Without this job the run would succeed with every job skipped.'"
+        },
+        {
+          "name": "Fail the guard",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "oidc-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'oidc' }}",
+      "name": "OIDC / GitHub hosted",
+      "permissions": {
+        "contents": "read",
+        "id-token": "write"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Require OIDC request URL",
+          "run": "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\""
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "oidc-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'oidc' }}",
+      "name": "OIDC / Velnor Scale Set",
+      "permissions": {
+        "contents": "read",
+        "id-token": "write"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Require OIDC request URL",
+          "run": "test -n \"$ACTIONS_ID_TOKEN_REQUEST_URL\""
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "outputs-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'outputs' }}",
+      "name": "Outputs / GitHub hosted",
+      "needs": [
+        "outputs-scale-set"
+      ],
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "env": {
+            "PROOF": "${{ needs.outputs-scale-set.outputs.proof }}"
+          },
+          "name": "Check job output",
+          "run": "test \"$PROOF\" = outputs-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "outputs-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'outputs' }}",
+      "name": "Outputs / Velnor Scale Set",
+      "outputs": {
+        "proof": "${{ steps.emit.outputs.proof }}"
+      },
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Create bin directory",
+          "run": "mkdir -p \"$RUNNER_TEMP/g4-bin\""
+        },
+        {
+          "name": "Write path probe",
+          "run": "printf '%s\\n' '#!/bin/sh' 'echo path-ok' > \"$RUNNER_TEMP/g4-bin/g4-path-ok\""
+        },
+        {
+          "name": "Make probe executable",
+          "run": "chmod +x \"$RUNNER_TEMP/g4-bin/g4-path-ok\""
+        },
+        {
+          "id": "emit",
+          "name": "Write output",
+          "run": "echo proof=outputs-ok >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "name": "Write env",
+          "run": "echo G4_ENV=outputs-ok >> \"$GITHUB_ENV\""
+        },
+        {
+          "name": "Write path",
+          "run": "echo \"$RUNNER_TEMP/g4-bin\" >> \"$GITHUB_PATH\""
+        },
+        {
+          "name": "Check env",
+          "run": "test \"$G4_ENV\" = outputs-ok"
+        },
+        {
+          "name": "Run path probe",
+          "run": "g4-path-ok > \"$RUNNER_TEMP/g4-path-out\""
+        },
+        {
+          "name": "Check path probe",
+          "run": "grep -qx path-ok \"$RUNNER_TEMP/g4-path-out\""
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "ports-a-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'ports' }}",
+      "name": "Ports A / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false,
+            "sparse-checkout": "qualification"
+          }
+        },
+        {
+          "name": "Hold host port",
+          "run": "bash qualification/ports.sh"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "ports-a-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'ports' }}",
+      "name": "Ports A / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false,
+            "sparse-checkout": "qualification"
+          }
+        },
+        {
+          "name": "Hold host port",
+          "run": "bash qualification/ports.sh"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "ports-b-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'ports' }}",
+      "name": "Ports B / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false,
+            "sparse-checkout": "qualification"
+          }
+        },
+        {
+          "name": "Hold host port",
+          "run": "bash qualification/ports.sh"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "ports-b-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'ports' }}",
+      "name": "Ports B / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false,
+            "sparse-checkout": "qualification"
+          }
+        },
+        {
+          "name": "Hold host port",
+          "run": "bash qualification/ports.sh"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "post-fail-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'post-fail' }}",
+      "name": "Post failure / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Main fails post runs",
+          "uses": "./qualification/actions/post-fail"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "post-fail-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'post-fail' }}",
+      "name": "Post failure / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Main fails post runs",
+          "uses": "./qualification/actions/post-fail"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "pressure-a-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'pressure' }}",
+      "name": "Pressure A / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Announce pressure",
+          "run": "echo pressure-start"
+        },
+        {
+          "name": "Pressure sleep",
+          "run": "sleep 150"
+        },
+        {
+          "name": "Record pressure",
+          "run": "echo pressure-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "pressure-a-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'pressure' }}",
+      "name": "Pressure A / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Announce pressure",
+          "run": "echo pressure-start"
+        },
+        {
+          "name": "Pressure sleep",
+          "run": "sleep 150"
+        },
+        {
+          "name": "Record pressure",
+          "run": "echo pressure-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "pressure-b-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'pressure' }}",
+      "name": "Pressure B / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Announce pressure",
+          "run": "echo pressure-start"
+        },
+        {
+          "name": "Pressure sleep",
+          "run": "sleep 150"
+        },
+        {
+          "name": "Record pressure",
+          "run": "echo pressure-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "pressure-b-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'pressure' }}",
+      "name": "Pressure B / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Announce pressure",
+          "run": "echo pressure-start"
+        },
+        {
+          "name": "Pressure sleep",
+          "run": "sleep 150"
+        },
+        {
+          "name": "Record pressure",
+          "run": "echo pressure-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "pressure-c-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'pressure' }}",
+      "name": "Pressure C / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Announce pressure",
+          "run": "echo pressure-start"
+        },
+        {
+          "name": "Pressure sleep",
+          "run": "sleep 150"
+        },
+        {
+          "name": "Record pressure",
+          "run": "echo pressure-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "pressure-c-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'pressure' }}",
+      "name": "Pressure C / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Announce pressure",
+          "run": "echo pressure-start"
+        },
+        {
+          "name": "Pressure sleep",
+          "run": "sleep 150"
+        },
+        {
+          "name": "Record pressure",
+          "run": "echo pressure-ok"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "secret-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'secret' }}",
+      "name": "Secret / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "env": {
+            "G3_CANARY": "${{ secrets.G3_CANARY }}"
+          },
+          "name": "Require secret canary",
+          "run": "test -n \"$G3_CANARY\""
+        },
+        {
+          "env": {
+            "G3_CANARY": "${{ secrets.G3_CANARY }}"
+          },
+          "name": "Hold secret canary",
+          "run": "sleep 180"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "secret-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'secret' }}",
+      "name": "Secret / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "env": {
+            "G3_CANARY": "${{ secrets.G3_CANARY }}"
+          },
+          "name": "Require secret canary",
+          "run": "test -n \"$G3_CANARY\""
+        },
+        {
+          "env": {
+            "G3_CANARY": "${{ secrets.G3_CANARY }}"
+          },
+          "name": "Hold secret canary",
+          "run": "sleep 180"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "services-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'services' }}",
+      "name": "Services / GitHub hosted",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Localhost port",
+          "run": "nc -z -w 1 127.0.0.1 6379"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "services-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'features' || inputs.mode == 'services' }}",
+      "name": "Services / Velnor Scale Set",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "services": {
+        "redis": {
+          "image": "redis:8.10.2-alpine@sha256:16b124a2d3eacd620d917ead6fd26cbf1f1d7117fa94122398971931cfe2d403",
+          "options": "--health-cmd \"redis-cli ping\" --health-interval 5s --health-timeout 5s --health-retries 12",
+          "ports": [
+            "6379:6379"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Localhost port",
+          "run": "nc -z -w 1 127.0.0.1 6379"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "stable-sources-guard": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'stable-sources' && !(github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) }}",
+      "name": "Stable sources / branch guard",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Reject stable sources outside a non-default branch",
+          "run": "echo '::error title=stable_sources_requires_non_default_branch::Dispatch stable-sources from a non-default branch of this repository. Every stable-sources job is skipped otherwise.'"
+        },
+        {
+          "name": "Fail the guard",
+          "run": "exit 1"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "stable-sources-linux-cold": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "Stable sources / linux / cold",
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Verify branch source",
+          "run": "bash qualification/stable-sources.sh verify-source"
+        },
+        {
+          "name": "Set up Mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false,
+            "env": "false",
+            "install": "false",
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Resolve project tool versions",
+          "run": "bash qualification/stable-sources.sh resolve-tools"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Install pinned qualification tools",
+          "run": "bash qualification/stable-sources.sh install-tools"
+        },
+        {
+          "name": "Verify Rust channel manifest",
+          "run": "bash qualification/stable-sources.sh verify-rust"
+        },
+        {
+          "name": "Measure source preparation",
+          "run": "bash qualification/stable-sources.sh measure-cold"
+        },
+        {
+          "name": "Require source provenance and fetch mode",
+          "run": "bash qualification/stable-sources.sh provenance-cold"
+        },
+        {
+          "name": "Measure offline archive guard build",
+          "run": "bash qualification/stable-sources.sh archive-guard"
+        }
+      ],
+      "timeout-minutes": 30
+    },
+    "stable-sources-linux-warm": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "Stable sources / linux / warm",
+      "needs": [
+        "stable-sources-producer-linux"
+      ],
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Verify branch source",
+          "run": "bash qualification/stable-sources.sh verify-source"
+        },
+        {
+          "name": "Set up Mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false,
+            "env": "false",
+            "install": "false",
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Resolve project tool versions",
+          "run": "bash qualification/stable-sources.sh resolve-tools"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Install pinned qualification tools",
+          "run": "bash qualification/stable-sources.sh install-tools"
+        },
+        {
+          "name": "Verify Rust channel manifest",
+          "run": "bash qualification/stable-sources.sh verify-rust"
+        },
+        {
+          "name": "Install pinned GitHub CLI",
+          "run": "mise --no-config --no-env --no-hooks install gh@2.104.0"
+        },
+        {
+          "env": {
+            "GH_TOKEN": "${{ github.token }}",
+            "SOURCES_ID": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}"
+          },
+          "name": "Fetch exact source artifact metadata",
+          "run": "bash qualification/stable-sources.sh fetch-metadata"
+        },
+        {
+          "env": {
+            "SOURCES_ATTEMPT": "${{ needs.stable-sources-producer-linux.outputs.attempt }}",
+            "SOURCES_DIGEST": "${{ needs.stable-sources-producer-linux.outputs.artifact_digest }}",
+            "SOURCES_ID": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}",
+            "SOURCES_NAME": "proof-linux",
+            "SOURCES_ROOT_LOCK": "${{ needs.stable-sources-producer-linux.outputs.root_lock }}",
+            "SOURCES_RUNNER_LOCK": "${{ needs.stable-sources-producer-linux.outputs.runner_lock }}",
+            "SOURCES_TREE": "${{ needs.stable-sources-producer-linux.outputs.tree }}"
+          },
+          "id": "admission",
+          "name": "Admit same-run source artifact",
+          "run": "bash qualification/stable-sources.sh admit"
+        },
+        {
+          "env": {
+            "SOURCES_ADMITTED": "${{ steps.admission.outputs.admitted }}"
+          },
+          "name": "Require source artifact admission",
+          "run": "test \"$SOURCES_ADMITTED\" = true"
+        },
+        {
+          "env": {
+            "VELNOR_EVIDENCE_ARTIFACT_ID": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}"
+          },
+          "id": "validate",
+          "name": "Validate exact artifact ID",
+          "run": "bash qualification/stable-sources.sh validate-id"
+        },
+        {
+          "id": "download",
+          "name": "Download exact admitted sources",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "artifact-ids": "${{ needs.stable-sources-producer-linux.outputs.artifact_id }}",
+            "path": "${{ steps.validate.outputs.download_path }}"
+          }
+        },
+        {
+          "env": {
+            "SOURCES_TREE": "${{ needs.stable-sources-producer-linux.outputs.tree }}"
+          },
+          "name": "Measure source preparation",
+          "run": "bash qualification/stable-sources.sh measure-warm"
+        },
+        {
+          "name": "Require source provenance and fetch mode",
+          "run": "bash qualification/stable-sources.sh provenance-warm"
+        },
+        {
+          "name": "Measure offline archive guard build",
+          "run": "bash qualification/stable-sources.sh archive-guard"
+        }
+      ],
+      "timeout-minutes": 30
+    },
+    "stable-sources-producer-linux": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'stable-sources' && github.event_name == 'workflow_dispatch' && github.repository == 'tailrocks/velnor-new' && startsWith(github.ref, 'refs/heads/') && github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}",
+      "name": "Stable sources / linux / producer",
+      "outputs": {
+        "artifact_digest": "${{ steps.upload.outputs.artifact-digest }}",
+        "artifact_id": "${{ steps.upload.outputs.artifact-id }}",
+        "attempt": "${{ steps.identity.outputs.attempt }}",
+        "root_lock": "${{ steps.identity.outputs.root_lock }}",
+        "runner_lock": "${{ steps.identity.outputs.runner_lock }}",
+        "tree": "${{ steps.identity.outputs.tree }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Verify branch source",
+          "run": "bash qualification/stable-sources.sh verify-source"
+        },
+        {
+          "name": "Set up Mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false,
+            "env": "false",
+            "install": "false",
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Resolve project tool versions",
+          "run": "bash qualification/stable-sources.sh resolve-tools"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Install pinned qualification tools",
+          "run": "bash qualification/stable-sources.sh install-tools"
+        },
+        {
+          "name": "Verify Rust channel manifest",
+          "run": "bash qualification/stable-sources.sh verify-rust"
+        },
+        {
+          "name": "Prepare cold producer sources",
+          "run": "bash qualification/stable-sources.sh prepare-producer"
+        },
+        {
+          "id": "identity",
+          "name": "Record producer identity",
+          "run": "bash qualification/stable-sources.sh record-identity"
+        },
+        {
+          "id": "upload",
+          "name": "Upload exact source artifact",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "include-hidden-files": "true",
+            "name": "${{ steps.identity.outputs.upload_name }}",
+            "path": "${{ steps.identity.outputs.upload_path }}",
+            "retention-days": "1"
+          }
+        }
+      ],
+      "timeout-minutes": 30
+    },
+    "submodule-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'submodule' }}",
+      "name": "Submodule / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "lfs": "true",
+            "persist-credentials": false,
+            "submodules": "recursive"
+          }
+        },
+        {
+          "name": "Record HEAD",
+          "run": "git rev-parse HEAD > \"$RUNNER_TEMP/g4-head\""
+        },
+        {
+          "name": "Require the workflow commit",
+          "run": "grep -qx \"$GITHUB_SHA\" \"$RUNNER_TEMP/g4-head\""
+        },
+        {
+          "name": "Require the submodule",
+          "run": "grep -qx submodule-ok qualification/fixtures/submodule/MARKER"
+        },
+        {
+          "name": "Require the LFS file",
+          "run": "grep -qx lfs-ok qualification/fixtures/lfs-marker.txt"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "submodule-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'submodule' }}",
+      "name": "Submodule / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "lfs": "true",
+            "persist-credentials": false,
+            "submodules": "recursive"
+          }
+        },
+        {
+          "name": "Record HEAD",
+          "run": "git rev-parse HEAD > \"$RUNNER_TEMP/g4-head\""
+        },
+        {
+          "name": "Require the workflow commit",
+          "run": "grep -qx \"$GITHUB_SHA\" \"$RUNNER_TEMP/g4-head\""
+        },
+        {
+          "name": "Require the submodule",
+          "run": "grep -qx submodule-ok qualification/fixtures/submodule/MARKER"
+        },
+        {
+          "name": "Require the LFS file",
+          "run": "grep -qx lfs-ok qualification/fixtures/lfs-marker.txt"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "testcontainers-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'testcontainers' }}",
+      "name": "Testcontainers / GitHub hosted",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Install",
+          "run": "npm ci --prefix qualification/testcontainers"
+        },
+        {
+          "name": "Reap",
+          "run": "node qualification/testcontainers/reap.mjs"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "testcontainers-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'testcontainers' }}",
+      "name": "Testcontainers / Velnor Scale Set",
+      "permissions": {
+        "contents": "read"
+      },
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "Install",
+          "run": "npm ci --prefix qualification/testcontainers"
+        },
+        {
+          "name": "Reap",
+          "run": "node qualification/testcontainers/reap.mjs"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "verify-hosted": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'both' }}",
+      "name": "Verify / GitHub hosted / Linux x64",
+      "permissions": {},
+      "runs-on": "ubuntu-26.04",
+      "steps": [
+        {
+          "name": "Qualify hosted lane",
+          "run": "echo qualification-hosted"
+        }
+      ],
+      "timeout-minutes": 5
+    },
+    "verify-scale-set": {
+      "cache-mode": "read",
+      "if": "${{ inputs.mode == 'both' }}",
+      "name": "Verify / Velnor Scale Set / Linux x64",
+      "permissions": {},
+      "runs-on": "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}",
+      "steps": [
+        {
+          "name": "Qualify scale-set lane",
+          "run": "echo qualification-scale-set"
+        }
+      ],
+      "timeout-minutes": 5
+    }
+  },
+  "on": {
+    "workflow_dispatch": {
+      "inputs": {
+        "mode": {
+          "default": "both",
+          "options": [
+            "both",
+            "features",
+            "js",
+            "artifacts",
+            "buildx",
+            "negative",
+            "composite",
+            "docker-action",
+            "post-fail",
+            "oidc",
+            "cancel",
+            "compose",
+            "bind",
+            "testcontainers",
+            "submodule",
+            "pressure",
+            "mask",
+            "outputs",
+            "js-pin",
+            "services",
+            "container",
+            "cancel-service",
+            "ports",
+            "secret",
+            "mise-pin",
+            "stable-sources",
+            "cache",
+            "empty-cache",
+            "mbx-cache-roundtrip"
+          ],
+          "required": false,
+          "type": "choice"
+        }
+      }
+    }
+  },
+  "permissions": {}
+}

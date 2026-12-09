@@ -6,11 +6,13 @@
   },
   "jobs": {
     "check": {
+      "cache-mode": "read",
       "if": "${{ needs.plan.outputs.matrix != '' }}",
       "needs": [
         "plan"
       ],
       "permissions": {},
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -55,13 +57,16 @@
         "fail-fast": false,
         "matrix": "${{ fromJSON(needs.plan.outputs.matrix) }}",
         "max-parallel": 2
-      }
+      },
+      "timeout-minutes": 30
     },
     "plan": {
+      "cache-mode": "read",
       "outputs": {
         "matrix": "${{ steps.plan.outputs.matrix }}"
       },
       "permissions": {},
+      "runs-on": "ubuntu-latest",
       "steps": [
         {
           "env": {
@@ -98,7 +103,24 @@
           "name": "Plan the checks",
           "run": ". \"$VELNOR_EXEC\" plan"
         }
-      ]
+      ],
+      "timeout-minutes": 15
+    }
+  },
+  "on": {
+    "workflow_call": {
+      "inputs": {
+        "sdk_version": {
+          "description": "SDK version to check",
+          "required": true,
+          "type": "string"
+        },
+        "transition_id": {
+          "description": "Transition to check",
+          "required": true,
+          "type": "string"
+        }
+      }
     }
   },
   "permissions": {}

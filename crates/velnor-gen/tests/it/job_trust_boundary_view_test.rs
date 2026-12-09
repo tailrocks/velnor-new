@@ -11,7 +11,6 @@ use crate::golden::samples;
 use crate::io::TestResult;
 use crate::job_trust_boundary_equality::load;
 use crate::job_trust_boundary_exceptions::{Guard, entries, guard};
-use crate::golden::sample_dirs;
 use crate::job_trust_boundary_view::{VIEW_DIR, trust_view, view_matches, view_name};
 
 const RELEASE_BIN: &str = "release-bin/release.yml";
@@ -169,7 +168,7 @@ fn the_tools_save_exception_refuses_a_changed_job_environment() -> TestResult {
         }
         checked += 1;
     }
-    assert_eq!(checked, 5);
+    assert_eq!(checked, 9);
     Ok(())
 }
 
@@ -186,26 +185,19 @@ fn every_exception_refuses_a_workflow_whose_view_changed() -> TestResult {
 
 #[test]
 fn the_committed_views_equal_the_head_render() -> TestResult {
-    let update = crate::golden::update_requested(std::env::var_os("UPDATE_TRUST_SNAPSHOTS").as_deref());
+    let update = crate::job_trust_boundary_update_guard::update_switch("UPDATE_TRUST_SNAPSHOTS")?;
     let mut names = BTreeSet::new();
-    for dir in sample_dirs(&samples())? {
-        let Ok(files) = fs::read_dir(dir.join("expected/.github/workflows")) else {
-            continue;
-        };
-        for file in files {
-            let path = file?.path();
-            let id = format!("{}/{}", dir.file_name().ok_or("sample")?.to_string_lossy(), path.file_name().ok_or("file")?.to_string_lossy());
-            let workflow = crate::yaml_tree::document(&fs::read_to_string(&path)?)?;
-            let text = format!("{}\n", serde_json::to_string_pretty(&trust_view(&workflow))?);
-            let target = Path::new(VIEW_DIR).join(view_name(&id));
-            if update {
-                fs::create_dir_all(VIEW_DIR)?;
-                fs::write(&target, &text)?;
-            }
-            let committed = fs::read_to_string(&target).unwrap_or_default();
-            assert!(committed == text, "run `UPDATE_TRUST_SNAPSHOTS=1 cargo nextest run` and review {}", target.display());
-            names.insert(view_name(&id));
+    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
+    let workflow = crate::yaml_tree::document(&fs::read_to_string(&path)?)?;
+        let text = format!("{}\n", serde_json::to_string_pretty(&trust_view(&workflow))?);
+        let target = Path::new(VIEW_DIR).join(view_name(&id));
+        if update {
+            fs::create_dir_all(VIEW_DIR)?;
+            fs::write(&target, &text)?;
         }
+        let committed = fs::read_to_string(&target).unwrap_or_default();
+        assert!(committed == text, "run `UPDATE_TRUST_SNAPSHOTS=1 cargo nextest run` and review {}", target.display());
+        names.insert(view_name(&id));
     }
     let on_disk: BTreeSet<String> = fs::read_dir(VIEW_DIR)
         .map_or_else(|_| BTreeSet::new(), |items| items.filter_map(|item| item.ok().map(|item| item.file_name().to_string_lossy().into_owned())).collect());
@@ -223,17 +215,19 @@ fn leaf_pointers(value: &Value, at: &str, into: &mut Vec<String>) {
 
 #[test]
 fn every_field_of_the_view_changes_the_view() {
-    let workflow = json!({"permissions": {"contents": "read"}, "env": {"A": "1"}, "defaults": {"run": {"shell": "bash"}}, "jobs": {"j": {
-        "name": "n", "permissions": {"contents": "read"}, "env": {"B": "2"}, "secrets": {"S": "${{ secrets.S }}"},
+    let step = json!({"name": "s", "id": "s", "if": "true", "uses": "actions/checkout@abc", "with": {"persist-credentials": false},
+        "run": "true", "env": {"C": "3"}, "working-directory": "d", "shell": "bash", "continue-on-error": false, "timeout-minutes": 5});
+    let job = json!({"name": "n", "permissions": {"contents": "read"}, "env": {"B": "2"}, "secrets": {"S": "${{ secrets.S }}"},
         "uses": "./.github/workflows/x.yml", "with": {"w": "1"}, "needs": ["k"], "if": "true", "container": "alpine",
         "defaults": {"run": {"working-directory": "d"}}, "environment": "release", "strategy": {"matrix": {"a": ["1"]}},
-        "outputs": {"o": "${{ steps.s.outputs.x }}"},
-        "steps": [{"name": "s", "id": "s", "if": "true", "uses": "actions/checkout@abc", "with": {"persist-credentials": false},
-            "run": "true", "env": {"C": "3"}, "working-directory": "d", "shell": "bash", "continue-on-error": false, "timeout-minutes": 5}]}}});
+        "outputs": {"o": "${{ steps.s.outputs.x }}"}, "runs-on": "ubuntu-latest", "cache-mode": "read", "services": {"s": {"image": "i"}},
+        "snapshot": "n", "concurrency": {"group": "g"}, "timeout-minutes": 9, "continue-on-error": true, "steps": [step]});
+    let workflow = json!({"on": {"push": {"branches": ["main"]}}, "concurrency": {"group": "g"}, "cache-mode": "read",
+        "permissions": {"contents": "read"}, "env": {"A": "1"}, "defaults": {"run": {"shell": "bash"}}, "jobs": {"j": job}});
     let view = trust_view(&workflow);
     let mut pointers = Vec::new();
     leaf_pointers(&view, "", &mut pointers);
-    assert_eq!(pointers.len(), 27);
+    assert_eq!(pointers.len(), 37);
     for pointer in pointers {
         let mut changed = workflow.clone();
         let slot = changed.pointer_mut(&pointer);

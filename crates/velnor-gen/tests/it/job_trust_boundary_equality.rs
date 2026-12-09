@@ -7,7 +7,6 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use crate::golden::samples;
 use crate::io::TestResult;
 use crate::job_trust_boundary::{secret_job_violations, violations};
 use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, guard};
@@ -21,8 +20,7 @@ pub(crate) fn publish_entries() -> impl Iterator<Item = &'static Exception> {
 }
 
 pub(crate) fn load(entry: &Exception) -> Result<(Value, PathBuf), Box<dyn std::error::Error>> {
-    let (sample, file) = entry.workflow.split_once('/').ok_or("workflow")?;
-    let workflows = samples().join(sample).join("expected/.github/workflows");
+    let (workflows, file) = crate::job_trust_boundary_view::workflow_location(entry.workflow).ok_or("workflow")?;
     let workflow = crate::yaml_tree::document(&fs::read_to_string(workflows.join(file))?)?;
     Ok((workflow, workflows))
 }
