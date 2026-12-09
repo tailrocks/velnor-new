@@ -61,7 +61,7 @@ fn a_docs_only_change_plans_by_the_helper_the_pin_names() {
 }
 
 #[test]
-fn a_docs_only_change_selects_nothing_at_the_pin_the_repository_ships() {
+fn a_docs_only_change_selects_nothing_at_the_0_1_117_pin() {
     assert_eq!(planned_at("0.1.117", "docs/goals.md"), []);
     let source = planned_at("0.1.117", "crates/velnor-runner-cli/src/main.rs");
     assert!(
