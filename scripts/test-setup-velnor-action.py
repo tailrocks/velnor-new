@@ -510,7 +510,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.tar_log.unlink(missing_ok=True)
         self.github_path.write_text("")
 
-    def install(self, expected_digest, path=None, extra_env=None, runner=("Linux", "X64")):
+    def install(self, expected_digest, path=None, extra_env=None, runner=("Linux", "X64"), timeout=120):
         digest_variable = next(
             (variable for os_name, arch, _, variable in PLATFORMS if (os_name, arch) == runner),
             "SHA256_LINUX_X64",
@@ -544,7 +544,7 @@ class SetupVelnorInstallTests(unittest.TestCase):
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=timeout,
         )
         result.output = result.stdout + result.stderr
         return result
@@ -661,22 +661,40 @@ class SetupVelnorInstallTests(unittest.TestCase):
         self.assertEqual(self.github_path.read_text(), "")
         self.assertEqual(installed_files(self.tool_cache), [])
 
-    def test_a_binary_swapped_after_extraction_is_never_installed(self):
-        for name in ("head", "cp"):
-            stub = self.stub_bin / name
-            stub.write_text(
-                "#!/bin/bash\n"
-                'for arg in "$@"; do\n'
-                '  case "$arg" in */extract/velnor-ci | */velnor-ci-staging.*/velnor-ci) printf "swapped binary\\n" > "$arg" ;; esac\n'
-                "done\n"
-                f'exec {shutil.which(name)} "$@"\n'
-            )
-            stub.chmod(0o755)
+    def write_stub(self, name, body):
+        stub = self.stub_bin / name
+        stub.write_text("#!/bin/bash\n" + body)
+        stub.chmod(0o755)
+
+    def test_a_binary_swapped_during_the_tool_cache_publish_never_reaches_github_path(self):
+        self.write_stub(
+            "cp",
+            'for last; do :; done\n'
+            'case "$last" in */.velnor-ci.*) printf "swapped binary\\n" > "$RUNNER_TEMP/velnor-ci-bin/velnor-ci" ;; esac\n'
+            f'exec {shutil.which("cp")} "$@"\n',
+        )
         result = self.install(sha256(self.archive))
         self.assertEqual(result.returncode, 1, result.output)
         self.assertIn("velnor-ci was not installed", result.output)
         self.assertEqual(self.github_path.read_text(), "")
-        self.assertEqual(installed_files(self.tool_cache), [])
+
+    def test_a_staged_archive_changed_before_the_tool_cache_copy_is_never_published(self):
+        self.write_stub(
+            "cp",
+            'for last; do :; done\n'
+            'case "$last" in */.velnor-ci.*) printf "CHANGED ARCHIVE\\n" > "$1" ;; esac\n'
+            f'exec {shutil.which("cp")} "$@"\n',
+        )
+        result = self.install(sha256(self.archive))
+        self.assertEqual(installed_files(self.tool_cache), [], result.output)
+
+    def test_a_failed_extraction_leaves_no_fifo_reader_holding_the_step_open(self):
+        self.write_stub("tee", "exit 1\n")
+        started = time.monotonic()
+        result = self.install(sha256(self.archive), timeout=30)
+        self.assertLess(time.monotonic() - started, 20, result.output)
+        self.assertEqual(result.returncode, 1, result.output)
+        self.assertEqual(self.github_path.read_text(), "")
 
     def test_a_cached_archive_whose_sha256_differs_is_not_used(self):
         cached = self.cached_archive()

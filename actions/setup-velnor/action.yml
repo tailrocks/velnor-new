@@ -96,7 +96,8 @@ runs:
           mv "$1" "$2" "$3"
         }
         publish_entry() {
-          move_file -f "$1" "$2" 2> /dev/null && [ -f "$2" ] && [ ! -L "$2" ] && [ "$(digest "$2")" = "$expected" ]
+          { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(digest "$1")" = "$expected" ]; } || { rm -f "$1"; return 1; }
+          move_file -f "$1" "$2" 2> /dev/null && [ -f "$2" ] && [ ! -L "$2" ]
         }
         mtime_of() {
           stat -c %Y "$1" 2> /dev/null || stat -f %m "$1" 2> /dev/null
@@ -167,7 +168,7 @@ runs:
         fi
         staging="$(mktemp -d "$RUNNER_TEMP/velnor-ci-staging.XXXXXX")"
         chmod 700 "$staging"
-        trap 'rm -rf "$staging"' EXIT
+        trap 'kill ${hash_pid:-} ${list_pid:-} 2> /dev/null || true; rm -rf "$staging"' EXIT
         verified=
         archive_file=
         last=
@@ -292,4 +293,5 @@ runs:
             echo "Verified SHA-256 $expected and installed velnor-ci $VERSION in $bin"
           fi
         fi
+        [ "$(digest "$bin/velnor-ci")" = "$member" ] || fail "velnor-ci changed after it was extracted from $archive. velnor-ci was not installed"
         echo "$bin" >> "$GITHUB_PATH"
