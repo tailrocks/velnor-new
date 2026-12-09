@@ -7,7 +7,7 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::golden::{sample_dirs, samples};
-use crate::job_trust_boundary_env_keys::{JOB_ENV, STEP_ENV, WORKFLOW_ENV};
+use crate::job_trust_boundary_env_keys::allowed_pairs;
 
 use crate::io::TestResult;
 use crate::job_trust_boundary::violations;
@@ -15,9 +15,8 @@ use crate::job_trust_boundary_context::unsafe_execution_context;
 use crate::job_trust_boundary_equality::load;
 use crate::job_trust_boundary_exceptions::{Guard, entries, guard};
 
-// Variables git, the dynamic loader, bash and cargo read before any generated
-// command runs. None is a name the generator emits; RUSTC_WRAPPER is, but only
-// as the empty string.
+const LEVELS: [&str; 3] = ["workflow", "job", "step"];
+
 const ENVIRONMENT: [(&str, &str); 8] = [
     ("GIT_CONFIG_COUNT", "1"),
     ("GIT_CONFIG_KEY_0", "core.fsmonitor"),
@@ -41,6 +40,59 @@ fn workflow_with(level: &str, name: &str, value: &str) -> Value {
     workflow
 }
 
+fn refuses_at_every_level(name: &str, value: &str) -> TestResult {
+    for level in LEVELS {
+        let workflow = workflow_with(level, name, value);
+        let step = &workflow["jobs"]["j"]["steps"][0];
+        let job = &workflow["jobs"]["j"];
+        assert!(unsafe_execution_context(step, job, &workflow), "{name}={value} at the {level} level");
+        let found = violations(&workflow.to_string())?;
+        assert_eq!(found, vec!["j: \"publish\" carries a token".to_owned()], "{name}={value} at the {level} level");
+    }
+    Ok(())
+}
+
+fn tools_save_refuses(name: &str, value: &str) -> TestResult {
+    let mut checked = 0;
+    for entry in entries().filter(|entry| matches!(entry.guard, Guard::ToolsSave)) {
+        let (workflow, dir) = load(entry)?;
+        assert!(guard(&workflow, entry, &dir), "{}: control", entry.workflow);
+        let mut at_job = workflow.clone();
+        at_job["jobs"][entry.job]["env"][name] = json!(value);
+        assert!(!guard(&at_job, entry, &dir), "{}: {name}={value} at job", entry.workflow);
+        let mut at_workflow = workflow.clone();
+        at_workflow["env"][name] = json!(value);
+        assert!(!guard(&at_workflow, entry, &dir), "{}: {name}={value} at workflow", entry.workflow);
+        checked += 1;
+    }
+    assert_eq!(checked, 5);
+    Ok(())
+}
+
+macro_rules! vector {
+    ($refuses:ident, $tools:ident, $name:literal, $value:literal) => {
+        #[test]
+        fn $refuses() -> TestResult {
+            refuses_at_every_level($name, $value)
+        }
+
+        #[test]
+        fn $tools() -> TestResult {
+            tools_save_refuses($name, $value)
+        }
+    };
+}
+
+vector!(rustup_toolchain_refuses, rustup_toolchain_refuses_tools_save, "RUSTUP_TOOLCHAIN", "${{ github.workspace }}/tc");
+vector!(mise_global_config_refuses, mise_global_config_refuses_tools_save, "MISE_GLOBAL_CONFIG_FILE", "${{ github.workspace }}/evil.toml");
+vector!(mise_system_config_refuses, mise_system_config_refuses_tools_save, "MISE_SYSTEM_CONFIG_FILE", "${{ github.workspace }}/evil.toml");
+vector!(mise_trusted_paths_refuses, mise_trusted_paths_refuses_tools_save, "MISE_TRUSTED_CONFIG_PATHS", "${{ github.workspace }}");
+vector!(mise_no_config_false_refuses, mise_no_config_false_refuses_tools_save, "MISE_NO_CONFIG", "false");
+vector!(cargo_home_refuses, cargo_home_refuses_tools_save, "CARGO_HOME", "${{ github.workspace }}/cargo");
+vector!(rustup_home_refuses, rustup_home_refuses_tools_save, "RUSTUP_HOME", "${{ github.workspace }}/rustup");
+vector!(mise_rustup_home_refuses, mise_rustup_home_refuses_tools_save, "MISE_RUSTUP_HOME", "${{ github.workspace }}/rustup");
+vector!(mise_cargo_home_refuses, mise_cargo_home_refuses_tools_save, "MISE_CARGO_HOME", "${{ github.workspace }}/cargo");
+
 #[test]
 fn a_generated_helper_step_with_no_extra_env_is_safe() -> TestResult {
     let workflow = json!({"jobs": {"j": {"steps": [
@@ -53,62 +105,63 @@ fn a_generated_helper_step_with_no_extra_env_is_safe() -> TestResult {
 #[test]
 fn any_env_name_the_generator_does_not_emit_makes_a_step_repository_code() -> TestResult {
     for (name, value) in ENVIRONMENT {
-        for level in ["workflow", "job", "step"] {
-            let workflow = workflow_with(level, name, value);
-            let step = &workflow["jobs"]["j"]["steps"][0];
-            let job = &workflow["jobs"]["j"];
-            assert!(unsafe_execution_context(step, job, &workflow), "{name} at the {level} level");
-            let found = violations(&workflow.to_string())?;
-            assert_eq!(found, vec!["j: \"publish\" carries a token".to_owned()], "{name} at the {level} level");
-        }
+        refuses_at_every_level(name, value)?;
     }
     Ok(())
 }
 
 #[test]
 fn the_tools_save_exception_refuses_any_env_name_the_generator_does_not_emit() -> TestResult {
-    for entry in entries().filter(|entry| matches!(entry.guard, Guard::ToolsSave)) {
-        let (workflow, dir) = load(entry)?;
-        assert!(guard(&workflow, entry, &dir), "{}: control", entry.workflow);
-        for (name, value) in ENVIRONMENT {
-            let mut at_job = workflow.clone();
-            at_job["jobs"][entry.job]["env"][name] = json!(value);
-            assert!(!guard(&at_job, entry, &dir), "{}: {name} at job", entry.workflow);
-            let mut at_workflow = workflow.clone();
-            at_workflow["env"][name] = json!(value);
-            assert!(!guard(&at_workflow, entry, &dir), "{}: {name} at workflow", entry.workflow);
-        }
+    for (name, value) in ENVIRONMENT {
+        tools_save_refuses(name, value)?;
     }
     Ok(())
 }
 
-fn names(env: &Value, into: &mut BTreeSet<String>) {
-    if let Some(map) = env.as_object() {
-        into.extend(map.keys().cloned());
-    }
-}
-
-#[test]
-fn the_env_allowlists_equal_the_names_the_generator_emits() -> TestResult {
-    let [mut workflow_names, mut job_names, mut step_names] = <[BTreeSet<String>; 3]>::default();
+pub(crate) fn emitted_pairs() -> Result<BTreeSet<(String, String)>, Box<dyn std::error::Error>> {
+    let mut pairs = BTreeSet::new();
+    let mut collect = |env: &Value| {
+        for (name, value) in env.as_object().into_iter().flatten() {
+            pairs.insert((name.clone(), value.as_str().unwrap_or_default().to_owned()));
+        }
+    };
     for sample in sample_dirs(&samples())? {
         let Ok(files) = fs::read_dir(sample.join("expected/.github/workflows")) else {
             continue;
         };
         for file in files {
             let workflow = crate::yaml_tree::document(&fs::read_to_string(file?.path())?)?;
-            names(&workflow["env"], &mut workflow_names);
+            collect(&workflow["env"]);
             for job in workflow["jobs"].as_object().ok_or("jobs")?.values() {
-                names(&job["env"], &mut job_names);
+                collect(&job["env"]);
                 for step in job["steps"].as_array().map_or(&[][..], Vec::as_slice) {
-                    names(&step["env"], &mut step_names);
+                    collect(&step["env"]);
                 }
             }
         }
     }
-    let listed = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect::<BTreeSet<_>>();
-    assert_eq!(listed(WORKFLOW_ENV), workflow_names, "workflow env");
-    assert_eq!(listed(JOB_ENV), job_names, "job env");
-    assert_eq!(listed(STEP_ENV), step_names, "step env");
+    Ok(pairs)
+}
+
+#[test]
+fn an_emitted_name_with_any_other_value_makes_a_step_repository_code() -> TestResult {
+    let emitted = emitted_pairs()?;
+    let names = emitted.iter().map(|(name, _)| name.as_str()).collect::<BTreeSet<_>>();
+    for name in names {
+        let value = "./evil";
+        assert!(!emitted.contains(&(name.to_owned(), value.to_owned())));
+        for level in LEVELS {
+            let workflow = workflow_with(level, name, value);
+            let step = &workflow["jobs"]["j"]["steps"][0];
+            let job = &workflow["jobs"]["j"];
+            assert!(unsafe_execution_context(step, job, &workflow), "{name} at the {level} level");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn the_env_allowlist_equals_the_pairs_the_generator_emits() -> TestResult {
+    assert_eq!(allowed_pairs(), emitted_pairs()?);
     Ok(())
 }

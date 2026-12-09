@@ -194,3 +194,7 @@ pub(crate) fn env_is_generated(step: &Value, job: &Value, workflow: &Value) -> b
         && level_is_generated(&job["env"], JOB_ENV)
         && level_is_generated(&workflow["env"], WORKFLOW_ENV)
 }
+
+pub(crate) fn allowed_pairs() -> std::collections::BTreeSet<(String, String)> {
+    std::collections::BTreeSet::new()
+}
