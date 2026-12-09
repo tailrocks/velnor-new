@@ -89,6 +89,17 @@ The existing keys do not mean this. `control_runner` places the polling jobs and
 
 Each pool must meet the preconditions of [the runner of `private-sources`](#optional-private-dependencies): jobs that hold App keys and registry credentials run on self-hosted runners now, so each runner takes one job and is destroyed. `image-gate` holds a runner for up to 40 minutes while it waits for the checks of the commit, so give it a `control_runner` of its own or size the pool so that it cannot block those checks.
 
+**Platform and tools of the pools.** Every job that the key moves is a linux x64 job, so generation refuses a `runner` or `credential_runner` that names another platform (an `arm` or `aarch64` Linux label, macOS, Windows). A GitHub-hosted image preinstalls more than a self-hosted one need do. The runner image of the pools holds:
+
+- `bash`, `git`, `curl`, `tar`, `gzip` and the GNU coreutils (`sha256sum`), which the generated steps and `setup-velnor` call.
+- `rustup`, for `release-pr`, `tag`, the family version job and the image builds.
+- A C compiler and linker, and the system libraries that your crates link, for the release and image builds.
+- `dpkg-deb`, for an `[[image]]` with `openssl = "sysroot"`.
+- `jq`, for the release builds that write the provenance record of a raw asset.
+- Docker with a running daemon, for the `image.yml` build, check, publish, advance and promote jobs.
+
+`gh` is not needed: a moved job that calls it first downloads the pinned `gh` release and checks its SHA-256. A step that you write yourself, in `[[checks]]` or a declared workflow, installs what it calls.
+
 **What the key does not move.** Generation fails while one of these is configured:
 
 | Job | Label it needs | Why the key does not move it |

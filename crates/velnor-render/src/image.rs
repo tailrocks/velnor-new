@@ -224,7 +224,7 @@ pub fn render_image_with_mise(
 ) -> Result<BTreeMap<RepoPath, String>, Vec<RuleViolation>> {
     let mut jobs = image_jobs(workflow);
     if let Some(pools) = workflow.self_hosted {
-        crate::fork_fence::replace_hosted_runner(&mut jobs, workflow.runners.hosted(), pools);
+        crate::self_hosted::move_hosted_jobs(&mut jobs, workflow.runners.hosted(), pools)?;
     }
     if let Some(binary) = mise {
         for job in &mut jobs {

@@ -7,7 +7,6 @@ use velnor_workflows::{
     Workflow, WorkflowsPlan,
 };
 
-use crate::fork_fence::fork_fence;
 use crate::gate::all_conditions;
 use crate::pinned_actions::{
     ACTIONS_CACHE, DOCKER_BUILD_PUSH, DOCKER_LOGIN, GITHUB_SCRIPT, MR_BOXINGTON, PinnedAction,
@@ -20,6 +19,7 @@ use crate::rules::{
     RenderedMatrixSource, RenderedStep, RenderedTrusted, RenderedWorkflow, RuleViolation, Value,
     check_rules,
 };
+use crate::self_hosted::fork_fence;
 use crate::steps::{
     ATTEST_BUILD_PROVENANCE, CACHE_RESTORE, CACHE_SAVE, CHECKOUT, DOWNLOAD_ARTIFACT, MISE,
     UPLOAD_ARTIFACT, install_helper,

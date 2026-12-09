@@ -13,6 +13,9 @@ use crate::release_steps::{install_tool, permissions, variables};
 use crate::rules::{RenderedJob, RenderedStep, Value};
 
 pub(crate) const GH_VERSION: &str = "2.104.0";
+/// The digest of `gh_{GH_VERSION}_linux_amd64.tar.gz`: change both together.
+pub(crate) const GH_LINUX_X64_SHA256: &str =
+    "98cb101ad87dbbd3f6b2f2bfcbd43197ccd07643140121d8a9cfaa91eadbc24e";
 
 /// The `sums-<package>` step that attests every archive and `SHA256SUMS`.
 pub(crate) fn attest(binary: &BinaryPlan) -> RenderedStep {

@@ -78,6 +78,7 @@ pub enum Rule {
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
+    SelfHostedPoolNotX64(String),
     ReleaseAppKeyHelperTooOld(String),
     WorkflowTooLarge(usize),
     SourceRootsEnvCollision(String),
@@ -192,6 +193,10 @@ impl fmt::Display for RuleViolation {
             Rule::BuildOnlyTwinUnparsable(name) => write!(
                 f,
                 "the step {name:?} has a command the build-only twin cannot be derived from, because it holds a command substitution, ANSI-C quoting, a backtick or an unbalanced quote; simplify the filter"
+            ),
+            Rule::SelfHostedPoolNotX64(runner) => write!(
+                f,
+                "self_hosted_only moves this linux x64 job to {runner:?}, which names another platform; point rust-ci `runner` (and `credential_runner`) at linux x64 pools"
             ),
             Rule::TokenJobRunnerNotX64(runner) => write!(
                 f,

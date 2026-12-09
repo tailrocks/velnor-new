@@ -15,6 +15,7 @@ use crate::private_sources::private_repo;
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
+mod moved;
 mod written;
 
 const RUNNER: &str = "ubuntu-26.04-scale-set";
