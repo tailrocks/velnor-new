@@ -66,11 +66,12 @@ fn file_names(view: &RepoView) -> BTreeSet<String> {
 }
 
 pub(crate) fn task_names(path: &RepoPath) -> Vec<String> {
+    let explicit = format!("./{}", path.as_str());
     let Some(rest) = TASK_FOLDERS
         .iter()
         .find_map(|folder| path.as_str().strip_prefix(folder))
     else {
-        return Vec::new();
+        return vec![explicit];
     };
     let bare = rest
         .rsplit_once('.')
@@ -78,6 +79,7 @@ pub(crate) fn task_names(path: &RepoPath) -> Vec<String> {
         .map(|(stem, _)| stem.replace('/', ":"));
     std::iter::once(rest.replace('/', ":"))
         .chain(bare)
+        .chain(std::iter::once(explicit))
         .collect()
 }
 
