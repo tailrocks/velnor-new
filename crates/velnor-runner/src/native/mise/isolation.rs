@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::binary::nofollow::make_private;
 use crate::exec::ExecError;
-use crate::native::mise_lock::AcceptedConfig;
+use crate::native::mise_committed::AcceptedConfig;
 
 const CONFIG: &str = "mise.toml";
 const LOCK: &str = "mise.lock";

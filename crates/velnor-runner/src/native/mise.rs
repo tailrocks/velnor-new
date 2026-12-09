@@ -38,7 +38,8 @@ use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
-use super::mise_lock::{enforce_locked_mise_policy, read_committed, require_sole_config};
+use super::mise_committed::read_key_files;
+use super::mise_lock::{enforce_locked_mise_policy, require_sole_config};
 use super::mise_mbx::CargoRoute;
 use super::mise_policy::is_env_name;
 use crate::broker::{StoreWriter, TrustedFacts};
@@ -155,17 +156,17 @@ async fn mise_action(
     facts: &TrustedFacts,
     ctx: &mut StepContext<'_>,
 ) -> Result<StepResult, ExecError> {
-    let accepted = if inputs.binary_only.is_some() {
-        read_committed(ctx, facts).await?
-    } else {
-        enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?
+    let accepted = match inputs.binary_only {
+        Some(_) => None,
+        None => Some(enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?),
     };
+    let files = read_key_files(ctx, facts).await?;
     let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
     let key = ToolsKey::of(
         &platform,
         &inputs.version,
-        accepted.lock.as_bytes(),
-        accepted.rust_toolchain.as_deref().map(str::as_bytes),
+        files.lock.as_deref().map(str::as_bytes),
+        files.rust_toolchain.as_deref().map(str::as_bytes),
     );
     let tools = resolve(&store_root().join("tools"));
     let source = select(ctx, &tools, &key, inputs).await?;
@@ -175,15 +176,15 @@ async fn mise_action(
     if let ToolsSource::Job(install) = &source {
         let verified = verify_inputs(inputs)?;
         install.create_homes().await?;
-        let fetched = provision(ctx.cancel.as_ref(), inputs, &verified, &install.binary).await?;
+        let fetched = provision(ctx, inputs, &verified, &install.binary).await?;
         if fetched == Fetched::Cancelled {
             return Ok(StepResult::Cancelled);
         }
     }
-    if inputs.binary_only.is_some() {
+    let Some(accepted) = &accepted else {
         return binary_only(ctx, source.install()).await;
-    }
-    let isolation = Isolation::create(ctx.temp, &accepted).await?;
+    };
+    let isolation = Isolation::create(ctx.temp, accepted).await?;
     let mise = Mise::new(source.install(), &isolation);
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
     require_sole_config(&isolation.config_file(), &loaded)?;

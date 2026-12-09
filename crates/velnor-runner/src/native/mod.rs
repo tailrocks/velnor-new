@@ -8,6 +8,7 @@ mod composite;
 mod depth;
 mod git;
 mod mise;
+mod mise_committed;
 mod mise_lock;
 mod mise_lock_urls;
 mod mise_mbx;

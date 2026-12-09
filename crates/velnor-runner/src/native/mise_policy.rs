@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use super::mise_lock::{CONFIG, refuse};
+use super::mise_committed::CONFIG;
+use super::mise_lock::refuse;
 use super::mise_lock_urls::{require_lock_shape, require_release_urls};
 use super::mise_registry;
 use crate::exec::ExecError;

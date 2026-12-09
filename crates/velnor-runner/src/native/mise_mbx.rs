@@ -3,7 +3,8 @@
 
 use velnor_model::{standard_wrapper, strip_mbx_routing};
 
-use super::mise_lock::{CONFIG, refuse};
+use super::mise_committed::CONFIG;
+use super::mise_lock::refuse;
 use super::mise_policy::require_pinned_mbx;
 use crate::exec::ExecError;
 
