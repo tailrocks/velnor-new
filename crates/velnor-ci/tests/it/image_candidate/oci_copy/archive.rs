@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use velnor_ci::image_candidate::hashing::sha256_hex;
 
-use crate::image_candidate::fixture::{header_mode, tar_members};
+use crate::image_candidate::fixture::{gzip, header_mode, tar, tar_members};
 
 pub(crate) const REAL: &[u8] = include_bytes!("../../data/oci_copy/buildkit-0.35.1-attested.tar");
 pub(crate) const REAL_PLAIN: &[u8] =
@@ -243,9 +243,15 @@ impl Model {
 
     pub(crate) fn with_layers(mut self, count: usize) -> Self {
         let template = self.runtime["layers"][0].clone();
-        self.layers = (0..count)
-            .map(|n| format!("layer-{n}").into_bytes())
+        let tars: Vec<Vec<u8>> = (0..count)
+            .map(|n| {
+                let body = format!("layer-{n}").into_bytes();
+                tar(&[(format!("file-{n}").as_str(), body.as_slice())])
+            })
             .collect();
+        self.config["rootfs"]["diff_ids"] =
+            Value::Array(tars.iter().map(|data| json!(digest(data))).collect());
+        self.layers = tars.iter().map(|data| gzip(data)).collect();
         self.runtime["layers"] = Value::Array(vec![template; count]);
         self
     }
@@ -303,7 +309,12 @@ impl Model {
         let attestation_id = archive.add_blob(&attestation_bytes);
         let mut root = self.root.clone();
         wire(&mut root["manifests"][0], &runtime_bytes);
-        if let Some(child) = root["manifests"].get_mut(1) {
+        for child in root["manifests"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+            .skip(1)
+        {
             wire(child, &attestation_bytes);
             child["annotations"]["vnd.docker.reference.digest"] =
                 json!(self.reference.clone().unwrap_or_else(|| runtime_id.clone()));

@@ -18,12 +18,7 @@ fn an_archive_that_is_not_the_pinned_one_causes_no_request() {
     let outcome = rig.push(&Job::new(REAL).attested().pinned_to(&pinned));
     assert!(outcome.result.is_ok(), "control: {}", outcome.report());
 
-    let mut other = Model::real();
-    other.layers.push(b"another layer".to_vec());
-    other.runtime["layers"] = serde_json::json!([
-        other.runtime["layers"][0].clone(),
-        other.runtime["layers"][0].clone()
-    ]);
+    let other = Model::real().with_layers(2);
     let other = other.rebuilt().bytes();
     let own = Rig::new("other-valid");
     assert!(
@@ -31,18 +26,16 @@ fn an_archive_that_is_not_the_pinned_one_causes_no_request() {
         "the substitute is a valid image"
     );
 
-    let mut flipped = Archive::unpack(REAL);
-    let built = Model::real().build();
-    let name = Archive::blob_name(&built.layers[0]);
-    let mut data = built.archive.get(&name);
-    data[0] ^= 1;
-    flipped.set(&name, &data);
+    let layer = Model::real().layers[0].clone();
+    let at = REAL
+        .windows(32)
+        .position(|window| window == &layer[..32])
+        .unwrap_or_else(|| unreachable!("the layer is in the archive"));
+    let mut flipped = REAL.to_vec();
+    flipped[at + 20] ^= 1;
     for (label, bytes) in [
         ("a valid substitute", other),
-        (
-            "a byte flipped after sealing",
-            built_with(&flipped, &built.archive, &name, &data),
-        ),
+        ("a byte flipped after sealing", flipped),
     ] {
         let rig = Rig::new("substitute");
         let outcome = rig.push(&Job::new(&bytes).attested().pinned_to(&pinned));
@@ -50,12 +43,6 @@ fn an_archive_that_is_not_the_pinned_one_causes_no_request() {
         assert_eq!(rig.requests(), 0, "{label}");
         assert_eq!(outcome.output, "", "{label}");
     }
-}
-
-fn built_with(_unused: &Archive, base: &Archive, name: &str, data: &[u8]) -> Vec<u8> {
-    let mut archive = base.clone();
-    archive.set(name, data);
-    archive.bytes()
 }
 
 #[test]

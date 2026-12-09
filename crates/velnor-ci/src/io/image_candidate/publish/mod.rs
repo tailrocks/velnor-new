@@ -14,7 +14,7 @@ use crate::error::CiError;
 
 mod flow;
 mod gh;
-mod parallel;
+pub(in crate::io) mod parallel;
 mod push;
 mod registry;
 mod tags;
