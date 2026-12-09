@@ -44,7 +44,7 @@ pub struct ImagePushOciArgs {
     #[arg(
         long,
         value_parser = Tag::parse,
-        help = "The only tag to write, after every blob and manifest is in the registry"
+        help = "The only tag to write, after every blob and manifest is in the registry; it must be sha-<revision>"
     )]
     pub tag: Tag,
     #[arg(

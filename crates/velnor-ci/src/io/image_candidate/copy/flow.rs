@@ -133,6 +133,9 @@ fn moved(target: &Target, tag: &str, digest: &str, previous: Option<&Digest>) ->
 }
 
 pub(super) fn push(args: &ImagePushOciArgs, run: &CopyRun<'_>) -> Result<String, CiError> {
+    if args.tag.as_str() != format!("sha-{}", args.revision.as_str()) {
+        return fail("The tag must be sha-<revision>.");
+    }
     regular(&args.archive, "OCI archive")?;
     let output = output_file(run.output.as_deref())?;
     let credentials = args
