@@ -37,9 +37,56 @@ fn run_starts_with(step: &Value, prefix: &str) -> bool {
         .is_some_and(|run| run.starts_with(prefix))
 }
 
+fn run_is(step: &Value, exact: &str) -> bool {
+    step["run"].as_str() == Some(exact)
+}
+
+/// Two spellings of the pinned helper: the release workflows call `velnor-ci`, the generated CI
+/// workflow sources the launcher.
+const HELPER_PREFIXES: [&str; 2] = ["velnor-ci ", ". \"$VELNOR_EXEC\" "];
+/// Helper subcommands that run no checkout code. The list is closed: anything else is untrusted.
+const HELPER_ALLOWED: [&str; 7] = [
+    "app-token",
+    "fetch",
+    "private-token-allowed",
+    "sources budget",
+    "sources stage",
+    "sources seal",
+    "cache private-repo",
+];
+/// Shell syntax that chains a second command after an allowed one.
+const CHAINING: [&str; 7] = [";", "&", "|", "$(", "`", "\n", ">"];
+const CACHE_RESTORE: &str = "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
+
+/// The helper subcommand a step runs, with its arguments, when the run is one plain helper call.
+fn helper_call(step: &Value) -> Option<&str> {
+    let run = step["run"].as_str()?;
+    let rest = HELPER_PREFIXES
+        .iter()
+        .find_map(|prefix| run.strip_prefix(prefix))?;
+    (!CHAINING.iter().any(|chain| rest.contains(chain))).then_some(rest)
+}
+
+/// The helper subcommand name: the first word, or the first two for `sources` and `cache`.
+fn helper_command(step: &Value) -> Option<String> {
+    let mut words = helper_call(step)?.split(' ');
+    let first = words.next()?;
+    Some(match first {
+        "sources" | "cache" => format!("{first} {}", words.next()?),
+        _ => first.to_owned(),
+    })
+}
+
+fn runs_helper(step: &Value, command: &str) -> bool {
+    helper_command(step).is_some_and(|found| found == command)
+}
+
+/// A step holds the token `token` when it reads it, or when it holds the App key without being a
+/// mint. A mint holds only the token it creates: another mint's key use is not a use of this token.
 fn holds_token(step: &Value, token: &str) -> bool {
     let text = step.to_string();
-    text.contains(APP_KEY) || text.contains(&format!("steps.{token}.outputs.token"))
+    text.contains(&format!("steps.{token}.outputs.token"))
+        || (text.contains(APP_KEY) && (!mints(step) || step["id"] == token))
 }
 
 pub(crate) fn mints(step: &Value) -> bool {
@@ -47,64 +94,61 @@ pub(crate) fn mints(step: &Value) -> bool {
 }
 
 /// The hand-off producer mints the private-sources token with the pinned helper. The release App
-/// mint also runs `velnor-ci app-token`, with its own key, so the key tells them apart.
+/// mint also runs `app-token`, with its own key, so the key tells them apart.
 pub(crate) fn private_mint(step: &Value) -> bool {
-    run_starts_with(step, "velnor-ci app-token ") && step.to_string().contains(APP_KEY)
+    runs_helper(step, "app-token") && step.to_string().contains(APP_KEY)
 }
 
 fn fetches(step: &Value) -> bool {
-    run_starts_with(step, "velnor-ci fetch ")
+    runs_helper(step, "fetch")
 }
 
 fn trusted(step: &Value) -> bool {
     uses(step, CHECKOUT)
         || uses(step, SETUP_HELPER)
+        || uses(step, CACHE_RESTORE)
         || mints(step)
         || fetches(step)
-        || run_starts_with(step, "velnor-ci sources budget ")
-        || run_starts_with(step, "velnor-ci sources stage ")
+        || HELPER_ALLOWED.iter().any(|command| runs_helper(step, command))
         || run_starts_with(step, "echo \"MBX_CACHE_DIR=")
         || run_starts_with(step, "test -n \"$VERIFIED\"")
         || run_starts_with(step, "test -n \"$COMMIT\"")
+        || run_is(step, "eval \"$VELNOR_HELPER_INSTALL_TOOLS\"")
+        || run_is(step, "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\"")
+        || run_is(step, "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\"")
 }
 
-fn token_precedes_untrusted(steps: &[Value]) -> Result<(), String> {
-    let minted = steps
-        .iter()
-        .position(mints)
-        .ok_or("no step mints the private token")?;
-    let token = steps[minted]["id"]
-        .as_str()
-        .ok_or("the minting step has no id")?;
+/// Every mint in the job takes its token after the checkout, holds it only through its own fetch,
+/// and finishes before the first untrusted step.
+pub(crate) fn token_precedes_untrusted(steps: &[Value]) -> Result<(), String> {
     let checkout = steps
         .iter()
         .position(|step| uses(step, CHECKOUT))
         .ok_or("no checkout")?;
-    let first = steps
-        .iter()
-        .position(|step| holds_token(step, token))
-        .ok_or("no step holds the private token")?;
-    let last = steps
-        .iter()
-        .rposition(|step| holds_token(step, token))
-        .ok_or("no step holds the private token")?;
     let untrusted = steps
         .iter()
         .position(|step| !trusted(step))
-        .ok_or("every step is trusted")?;
-    if first != minted || !fetches(&steps[last]) {
-        return Err(format!(
-            "the token is not minted first and revoked by the fetch last: minted at {minted}, first holder {first}, last holder {last}"
-        ));
+        .unwrap_or(steps.len());
+    let mut minted_any = false;
+    for (minted, mint) in steps.iter().enumerate().filter(|(_, step)| mints(step)) {
+        minted_any = true;
+        let token = mint["id"].as_str().ok_or("the minting step has no id")?;
+        let holders = || steps.iter().enumerate().filter(|(_, step)| holds_token(step, token));
+        let first = holders().next().map(|(index, _)| index).ok_or("no step holds the private token")?;
+        let last = holders().next_back().map(|(index, _)| index).ok_or("no step holds the private token")?;
+        if first != minted || !fetches(&steps[last]) {
+            return Err(format!(
+                "the token is not minted first and revoked by the fetch last: minted at {minted}, first holder {first}, last holder {last}"
+            ));
+        }
+        if !(checkout < first && last < untrusted) {
+            return Err(format!(
+                "checkout {checkout}, first token {first}, last token {last}, first untrusted {untrusted}: {}",
+                steps.get(untrusted).map_or(&Value::Null, |step| &step["name"])
+            ));
+        }
     }
-    if checkout < first && last < untrusted {
-        Ok(())
-    } else {
-        Err(format!(
-            "checkout {checkout}, first token {first}, last token {last}, first untrusted {untrusted}: {}",
-            steps[untrusted]["name"]
-        ))
-    }
+    if minted_any { Ok(()) } else { Err("no step mints the private token".into()) }
 }
 
 pub(crate) fn builds_take_the_token_before_untrusted_steps(

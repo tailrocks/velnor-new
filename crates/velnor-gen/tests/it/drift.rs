@@ -6,6 +6,8 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+use crate::pinned_generator_guard::pinned_generator_gaps;
+use crate::yaml_tree::document;
 use velnor_gen::io::{add_manifests, read_files};
 use velnor_gen::{Drift, drift, required_helper};
 use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, RepoPath, RepoView, RepositoryIdentity};
@@ -309,15 +311,7 @@ fn the_pinned_generator_runs_for_generator_inputs_and_merge_group() -> TestResul
     let workflow = fs::read_to_string(root.join(".github/workflows/repository-checks.yml"))?;
     let inputs = fs::read_to_string(root.join(".velnor/rust-inputs.lock"))?;
     assert!(inputs.lines().any(|line| line.starts_with(".config/nextest.toml\t")));
-    let job = workflow
-        .split_once("  pinned-generator:\n")
-        .ok_or("pinned-generator job is missing")?
-        .1
-        .split_once("\n  helper-gates:")
-        .ok_or("helper-gates job is missing")?
-        .0;
-    assert!(!job.lines().any(|line| line.starts_with("    if:")));
-    assert!(workflow.contains("\n  merge_group:\n"));
+    assert_eq!(pinned_generator_gaps(&document(&workflow)?), Vec::<String>::new());
     Ok(())
 }
 
