@@ -106,8 +106,14 @@ verify_correction() {
     return 1
   fi
   if git merge-base --is-ancestor "$commit" "$prev_ref"; then
-    echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
-    return 1
+    local commit_sha prev_sha prev_version
+    commit_sha=$(git rev-parse --verify "$commit^{commit}")
+    prev_sha=$(git rev-parse --verify "$prev_ref^{commit}")
+    prev_version=$(git show "$prev_ref:crates/velnor-ci/Cargo.toml" 2>/dev/null | manifest_version || true)
+    if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v n="$n" '/^\+/ && ($0 ~ ("\\(0, ?1, ?" n "\\)") || $0 ~ ("0\\.1\\." n "([^0-9]|$)")) { found = 1 } END { exit !found }'; then
+      echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
+      return 1
+    fi
   fi
   echo "helper gate correction: OK ($gate first in $tag via $commit)"
 }

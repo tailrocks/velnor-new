@@ -26,10 +26,12 @@ use super::{api_url, append_outputs, current_dir, open_regular, read_limited, to
 use crate::cli::{HomebrewCommand, UpdateArgs};
 use crate::error::CiError;
 use crate::homebrew::{Limits, Outcome, UpdateError, UpdateMode, update_formula};
+use crate::homebrew_verify::check_case_collisions;
 
 const REPOSITORY_VARIABLE: &str = "GITHUB_REPOSITORY";
 const GH_VERSION_VARIABLE: &str = "VELNOR_GH_VERSION";
 const FORMULA_DIRECTORY: &str = "Formula";
+const ALIAS_DIRECTORY: &str = "aliases";
 const CONFIG_LIMIT: u64 = 1 << 20;
 
 pub(super) fn run(command: HomebrewCommand) -> Result<String, CiError> {
@@ -84,6 +86,70 @@ fn read_config(checkout: &Path) -> Result<HomebrewConfig, CiError> {
     let text = read_beneath(checkout, &components, CONFIG_LIMIT)?
         .ok_or_else(|| CiError::new(format!("{HOMEBREW_CONFIG_PATH} does not exist")))?;
     parse_config(&text).map_err(|e| CiError::new(e.to_string()))
+}
+
+fn collect_paths(directory: &Path, prefix: &str, paths: &mut Vec<String>) -> Result<(), CiError> {
+    let entries = fs::read_dir(directory)
+        .map_err(|error| CiError::new(format!("cannot read {}: {error}", directory.display())))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| {
+            CiError::new(format!("cannot read {}: {error}", directory.display()))
+        })?;
+        let path = entry.path();
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| CiError::new(format!("{} has a non-UTF-8 path", path.display())))?;
+        let relative = if prefix.is_empty() {
+            name
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let file_type = entry
+            .file_type()
+            .map_err(|error| CiError::new(format!("cannot read {}: {error}", path.display())))?;
+        paths.push(relative.clone());
+        if file_type.is_dir() {
+            collect_paths(&path, &relative, paths)?;
+        }
+    }
+    Ok(())
+}
+
+fn managed_paths(root: &Path) -> Result<Vec<String>, CiError> {
+    let metadata = fs::symlink_metadata(root)
+        .map_err(|error| CiError::new(format!("cannot read {}: {error}", root.display())))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err(CiError::new(format!(
+            "{} is not a plain directory",
+            root.display()
+        )));
+    }
+    let mut paths = Vec::new();
+    let entries = fs::read_dir(root)
+        .map_err(|error| CiError::new(format!("cannot read {}: {error}", root.display())))?;
+    for entry in entries {
+        let entry = entry
+            .map_err(|error| CiError::new(format!("cannot read {}: {error}", root.display())))?;
+        let file_name = entry.file_name();
+        let encoded_name = file_name.as_encoded_bytes();
+        if encoded_name.eq_ignore_ascii_case(FORMULA_DIRECTORY.as_bytes())
+            || encoded_name.eq_ignore_ascii_case(ALIAS_DIRECTORY.as_bytes())
+        {
+            let name = file_name.into_string().map_err(|_| {
+                CiError::new(format!("{} has a non-UTF-8 path", entry.path().display()))
+            })?;
+            let path = entry.path();
+            let file_type = entry.file_type().map_err(|error| {
+                CiError::new(format!("cannot read {}: {error}", path.display()))
+            })?;
+            paths.push(name.clone());
+            if file_type.is_dir() {
+                collect_paths(&path, &name, &mut paths)?;
+            }
+        }
+    }
+    Ok(paths)
 }
 
 fn existing(checkout: &Path, formula: &FormulaConfig) -> Result<Existing, UpdateError> {
@@ -160,6 +226,9 @@ fn update(args: &UpdateArgs) -> Result<String, CiError> {
         return Err(CiError::new("--tag needs --formula"));
     }
     let checkout = current_dir()?;
+    let paths = managed_paths(&checkout)?;
+    check_case_collisions(paths.iter().map(String::as_str))
+        .map_err(|error| CiError::new(error.to_string()))?;
     let config = read_config(&checkout)?;
     let formulas = select(&config, name)?;
     let environment = environment()?;

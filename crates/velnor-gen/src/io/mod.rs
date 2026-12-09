@@ -36,7 +36,7 @@ pub use check::{Cargo, check_metadata};
 pub use error::Error;
 use pin::{check_lock, pin_helper, with_running};
 pub use pin::{lock_root, retry_download, write_lock};
-pub use read::{add_manifests, read_files, view_of};
+pub use read::{add_manifests, add_module_files, read_files, view_of};
 use read::{read_tracked, read_view, regular_file};
 pub use recorded::{read_recorded_checkout, write_metadata};
 pub use sample::{

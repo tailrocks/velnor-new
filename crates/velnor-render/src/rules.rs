@@ -93,6 +93,7 @@ pub enum Rule {
     BuildOnlyTwinUnparsable(String),
     PrivateSourcesCycle(Vec<String>),
     NeedsCycle(String),
+    LintReadsDownloadWithoutAudit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,6 +116,9 @@ impl fmt::Display for RuleViolation {
                 jobs.join(" -> ")
             ),
             Rule::NeedsCycle(job) => write!(f, "the needs graph contains a cycle involving {job}"),
+            Rule::LintReadsDownloadWithoutAudit => {
+                f.write_str("a lint-reads download has no audit for its root")
+            }
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(
