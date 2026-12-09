@@ -68,6 +68,12 @@ fn rows() -> Vec<(&'static str, &'static str, Model)> {
     ));
 
     let mut model = Model::real();
+    statement(&mut model, SLSA, |body| {
+        body.as_object_mut().map(|map| map.remove("subject"));
+    });
+    rows.push(("a statement without a subject", INCORRECT, model));
+
+    let mut model = Model::real();
     statement(&mut model, SLSA, |body| body["subject"] = subject(&foreign));
     rows.push(("a subject naming another image", OTHER_IMAGE, model));
 
