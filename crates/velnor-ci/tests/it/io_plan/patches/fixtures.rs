@@ -234,17 +234,14 @@ pub(super) fn transitive_excluded_patch_repo(name: &str) -> Repo {
     record_metadata(repo)
 }
 
-pub(super) fn direct_excluded_patch_repo(name: &str) -> Repo {
+pub(super) fn direct_excluded_patch_repo(name: &str, patched_lib: &str) -> Repo {
     let repo = transitive_excluded_patch_repo(name);
     repo.write_all(&[
         (
             "app/Cargo.toml",
             "[package]\nname = \"app\"\nversion = \"1.0.0\"\nedition = \"2024\"\n\n[dependencies]\npatched = \"1.0\"\n",
         ),
-        (
-            "vendor/patched/src/lib.rs",
-            "const README: &str = include_str!(\"../README.md\");\n",
-        ),
+        ("vendor/patched/src/lib.rs", patched_lib),
         (
             "Cargo.lock",
             "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\"patched 1.0.0\"]\n\n[[package]]\nname = \"patched\"\nversion = \"1.0.0\"\n",
