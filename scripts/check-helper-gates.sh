@@ -105,30 +105,39 @@ verify_correction() {
     echo "$file: tag $prev is not in this checkout, cannot confirm $commit is new (fetch tags)" >&2
     return 1
   fi
+  local commit_sha prev_sha prev_version
+  commit_sha=$(git rev-parse --verify "$commit^{commit}")
+  prev_sha=$(git rev-parse --verify "$prev_ref^{commit}")
+  if [ "$commit_sha" = "$prev_sha" ]; then
+    echo "$file: $commit is the $prev release itself, so it cannot introduce gate $gate" >&2
+    return 1
+  fi
   if git merge-base --is-ancestor "$commit" "$prev_ref"; then
-    local commit_sha prev_sha prev_version
-    commit_sha=$(git rev-parse --verify "$commit^{commit}")
-    prev_sha=$(git rev-parse --verify "$prev_ref^{commit}")
     prev_version=$(git show "$prev_ref:crates/velnor-ci/Cargo.toml" 2>/dev/null | manifest_version || true)
-    if [ "$commit_sha" = "$prev_sha" ] || [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ] || ! git show --format= "$commit" -- "$file" | awk -v expected="$expression" -v n="$n" '
-      function versioned(line, s) {
-        s = line
-        gsub(/[ \t]+/, "", s)
-        return s ~ ("\\(0,1," n "\\)") || s ~ ("0\\.1\\." n "([^0-9]|$)")
-      }
-      function norm(line, s) {
-        s = line
-        gsub(/pub(\([a-z: ]+\))?[ \t]+/, "", s)
-        gsub(/[ \t]+/, "", s)
-        gsub(/\(0,1,[0-9]+\)|0\.1\.[0-9]+/, "V", s)
-        return s
-      }
-      /^\+/ && !/^\+\+\+/ && norm(substr($0, 2)) == expected && versioned(substr($0, 2)) { found = 1 }
-      END { exit !found }
-    '; then
-      echo "$file: $commit is already in $prev, so gate $gate is not its first release" >&2
+    if [ -z "$prev_version" ] || [ "$(vmax "$prev_version" "$gate")" != "$gate" ] || [ "$prev_version" = "$gate" ]; then
+      echo "$file: $prev manifest is ${prev_version:-unreadable}, not below gate $gate" >&2
       return 1
     fi
+  fi
+  # the expression goes through ENVIRON: awk -v would expand backslash escapes in it
+  if ! git show --format= "$commit" -- "$file" | GATE_EXPR="$expression" awk -v n="$n" '
+    function versioned(line, s) {
+      s = line
+      gsub(/[ \t]+/, "", s)
+      return s ~ ("\\(0,1," n "\\)") || s ~ ("0\\.1\\." n "([^0-9]|$)")
+    }
+    function norm(line, s) {
+      s = line
+      gsub(/pub(\([a-z: ]+\))?[ \t]+/, "", s)
+      gsub(/[ \t]+/, "", s)
+      gsub(/\(0,1,[0-9]+\)|0\.1\.[0-9]+/, "V", s)
+      return s
+    }
+    /^\+/ && !/^\+\+\+/ && norm(substr($0, 2)) == ENVIRON["GATE_EXPR"] && versioned(substr($0, 2)) { found = 1 }
+    END { exit !found }
+  '; then
+    echo "$file: $commit does not add gate $gate at 0.1.$n in this file" >&2
+    return 1
   fi
   echo "helper gate correction: OK ($gate first in $tag via $commit)"
 }
@@ -214,7 +223,7 @@ scan() {
     if (!tree && text ~ /^[ \t]*(\/\/|\/\*|\*).*helper-gate:|[;,{}][ \t]*\/\/.*helper-gate:/ && !marker(text, probe_mk)) { printf "MARKER\t%s\t%s\n", file, text; next }
     if (!counted) next
     stripped = strip(text)
-    has = marker(text, mk) || marker(above, mk)
+    has = marker(text, mk) || (aboveadded && kind(above) == "c" && marker(above, mk))
     markN_now = has ? mk["n"] : ""
     markC_now = has ? mk["commit"] : ""
     delete mk

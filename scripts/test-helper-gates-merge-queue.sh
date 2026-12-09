@@ -154,7 +154,6 @@ git_pre commit -q -am "attempt marker pointing at previous tag commit that touch
 if check_pre; then got=accepted; else got=rejected; fi
 expect "marker naming previous release commit itself is rejected even when it introduced the gate" rejected "$got"
 
-
 # inline markers: the comment delimiter that carries the marker must not leak into the gate identity
 git_inl() { git -C "$work/inline" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
 mkdir -p "$work/inline/crates/velnor-ci" "$work/inline/crates/velnor-gen/src"
