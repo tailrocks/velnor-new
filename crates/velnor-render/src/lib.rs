@@ -92,10 +92,16 @@ mod tools_steps;
 mod workflow;
 mod yaml;
 
+pub use crate::base_steps::SOURCES_LOCKS_RUN;
 pub use crate::cache::{RenderedKey, render_key, render_key_with_mise};
 pub use crate::delta_cleanup::{DELTA_CLEANUP_HELPER, DELTA_CLEANUP_PATH, delta_cleanup};
 use crate::document::document;
 pub use crate::document::{render, render_with_mise, rendered_workflow};
+pub use crate::helper_integrity::{
+    INSTALL_LAUNCHER, INSTALL_LAUNCHER_RUN, INSTALL_TOOLS, LAUNCHER, PRIVILEGED_SHELL,
+    RESOLVE_TOOLS_RUN,
+};
+pub use crate::helper_steps::MBX_PRIVATE_RUN;
 pub use crate::homebrew::{HOMEBREW_HEADER, render_homebrew};
 pub use crate::image::{
     IMAGE_BUILDKIT, IMAGE_ENVIRONMENT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, IMAGE_WORKFLOW_PATH,
@@ -109,6 +115,9 @@ pub use crate::pinned_actions::{
     GITHUB_SCRIPT, MR_BOXINGTON, PINNED_ACTIONS, PinnedAction,
 };
 pub use crate::release::{RELEASE_HEADER, render_release, render_release_with_mise};
+pub use crate::release_binaries::SAME_COMMIT_RUN;
+pub use crate::release_context::private_mbx_store_run;
+pub use crate::release_family::FAMILY_CHECK_RUN;
 pub use crate::rendered_pins::{RenderedPin, rendered_pins};
 pub use crate::reusable::{REUSABLE_HEADER, render_reusable};
 pub use crate::routed::Fence;

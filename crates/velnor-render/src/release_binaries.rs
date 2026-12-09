@@ -321,16 +321,17 @@ fn tag_commit(binary: &BinaryPlan) -> String {
     )
 }
 
+pub const SAME_COMMIT_RUN: &str = "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"";
+
 fn same_commit(binary: &BinaryPlan) -> RenderedStep {
     let expected = tag_commit(binary);
     let name = "Check that the tag is on the verified commit itself";
-    let test = "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\"";
     RenderedStep {
         env: variables(&[
             ("COMMIT", &expected),
             ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
         ]),
-        ..command(name.to_owned(), test.to_owned())
+        ..command(name.to_owned(), SAME_COMMIT_RUN.to_owned())
     }
 }
 

@@ -33,12 +33,15 @@ pub(crate) fn package_tag(binary: &BinaryPlan) -> String {
 /// build serves. The step points `MBX_CACHE_DIR` at a job-named directory under
 /// `$RUNNER_TEMP`, which the runner empties for every job, before the tools
 /// install or any cargo runs.
+#[must_use]
+pub fn private_mbx_store_run(job: &str) -> String {
+    format!("echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-{job}\" >> \"$GITHUB_ENV\"")
+}
+
 pub(crate) fn private_mbx_store(job: &str) -> RenderedStep {
     RenderedStep {
         name: "Private mbx store".to_owned(),
-        run: Some(format!(
-            "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-{job}\" >> \"$GITHUB_ENV\""
-        )),
+        run: Some(private_mbx_store_run(job)),
         ..RenderedStep::default()
     }
 }

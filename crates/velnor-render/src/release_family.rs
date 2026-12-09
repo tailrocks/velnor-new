@@ -26,6 +26,8 @@ const VERSIONS_ARTIFACT: &str = "family-versions";
 const VERSIONS_DIR: &str = "family-versions";
 pub(crate) const TAG_OUTPUT: &str = "needs.family.outputs.tag";
 pub(crate) const COMMIT_OUTPUT: &str = "needs.family.outputs.commit";
+pub const FAMILY_CHECK_RUN: &str =
+    "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\"";
 pub(crate) const BUILD_OUTPUT: &str = "needs.family.outputs.build == 'true'";
 
 pub(crate) fn family_jobs(
@@ -256,8 +258,7 @@ fn build(
         ]),
         ..command(
             "Check that the family tag is on the verified commit itself".to_owned(),
-            "test -n \"$VERIFIED\" -a \"$CHECKED_OUT\" = \"$VERIFIED\" -a \"$FAMILY\" = \"$VERIFIED\""
-                .to_owned(),
+            FAMILY_CHECK_RUN.to_owned(),
         )
     };
     RenderedJob {
