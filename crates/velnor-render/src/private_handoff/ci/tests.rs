@@ -137,7 +137,7 @@ fn rendered_shared_subgraphs_reuse_queue_budgets() {
 #[test]
 fn rendered_producer_asset_recheck_fails_when_visibility_is_unavailable() {
     let helper = HelperRelease::new(
-        HelperVersion::new("0.1.127").expect("valid helper version"),
+        HelperVersion::new("0.1.128").expect("valid helper version"),
         CommitSha::new("a".repeat(40)).expect("valid helper commit"),
         BTreeMap::from([(
             Platform::LinuxX64,

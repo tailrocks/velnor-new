@@ -9,7 +9,7 @@ use crate::yaml_tree::document;
 
 #[test]
 fn generated_check_private_fetch_stages_an_empty_cargo_home() -> TestResult {
-    let repo = locked(&format!("{HANDOFF_SECTION}{FROM_SOURCE}"), "0.1.127")?;
+    let repo = locked(&format!("{HANDOFF_SECTION}{FROM_SOURCE}"), "0.1.128")?;
     let tree = document(&workflow(&repo)?)?;
     let producer = &tree["jobs"][PRODUCER];
     let stage = steps(producer)
