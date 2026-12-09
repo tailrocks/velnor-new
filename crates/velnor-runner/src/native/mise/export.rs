@@ -4,10 +4,13 @@
 
 use std::path::Path;
 
-use super::isolation::Isolation;
+use super::cargo_shim;
+use super::forward::{is_forwarded, is_later_step_mise};
 use super::paths::require_confined;
-use super::{Install, Mise, env_command};
+use super::source::ToolsSource;
+use super::{Mise, env_command};
 use crate::exec::{ExecError, StepContext, append};
+use crate::native::mise_mbx::CargoRoute;
 
 fn path_additions(computed: &str, current: &str, binary_dir: &str) -> Vec<String> {
     let entries = |path: &str| -> Vec<String> {
@@ -41,14 +44,13 @@ fn path_additions(computed: &str, current: &str, binary_dir: &str) -> Vec<String
 async fn managed_paths(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
-    isolation: &Isolation,
 ) -> Result<Option<Vec<String>>, ExecError> {
     match mise.capture(ctx, &["env", "--paths"]).await {
         Err(ExecError::Cancelled) => Err(ExecError::Cancelled),
         output => Ok(output.ok().map(|text| {
             text.lines()
                 .filter(|line| !line.is_empty())
-                .map(|line| isolation.to_workspace(line))
+                .map(str::to_owned)
                 .collect()
         })),
     }
@@ -57,18 +59,16 @@ async fn managed_paths(
 pub(super) async fn export(
     ctx: &mut StepContext<'_>,
     mise: &Mise,
-    isolation: &Isolation,
-    install: &Install,
-    shim: Option<&Path>,
+    source: &ToolsSource,
+    route: CargoRoute,
 ) -> Result<(), ExecError> {
-    let redacted = mise
-        .json(ctx, isolation, &["env", "--redacted", "--json"])
-        .await?;
+    let install = source.install();
+    let redacted = mise.json(ctx, &["env", "--redacted", "--json"]).await?;
     for value in redacted.values() {
         ctx.add_mask(value);
     }
-    let computed = mise.json(ctx, isolation, &["env", "--json"]).await?;
-    let managed = managed_paths(ctx, mise, isolation).await?;
+    let computed = mise.json(ctx, &["env", "--json"]).await?;
+    let managed = managed_paths(ctx, mise).await?;
     let github_path = ctx.env.get("GITHUB_PATH").cloned().unwrap_or_default();
     let github_env = ctx.env.get("GITHUB_ENV").cloned().unwrap_or_default();
     let dir = install.store.bin.to_string_lossy().into_owned();
@@ -76,25 +76,29 @@ pub(super) async fn export(
         dir.clone(),
         install.store.shims.to_string_lossy().into_owned(),
     ];
-    let mut variables: String = install
+    let mut variables = install
         .exports
         .iter()
+        .filter(|(name, _)| is_later_step_mise(name))
         .map(|(name, value)| env_command(name, value))
-        .collect();
+        .collect::<Result<String, _>>()?;
     for (name, value) in &computed {
-        if name.eq_ignore_ascii_case("PATH") {
+        if name == "PATH" {
             let mut added = managed
                 .clone()
                 .unwrap_or_else(|| path_additions(value, &mise.inherited_path, &dir));
             require_confined(&added, &install.store.directories()).await?;
             added.reverse();
             paths.extend(added);
-        } else if name != "CARGO_HOME" || Path::new(value) != install.store.cargo_home {
-            variables.push_str(&env_command(name, value));
+        } else if is_forwarded(name, value, &install.store) {
+            variables.push_str(&env_command(name, value)?);
         }
     }
-    paths.extend(shim.map(|directory| directory.to_string_lossy().into_owned()));
-    install.require_read_only(false).await?;
+    if route == CargoRoute::PinnedMbx {
+        let shim = cargo_shim::write(ctx, mise, install).await?;
+        paths.push(shim.to_string_lossy().into_owned());
+    }
+    source.require_read_only(false).await?;
     append(
         Path::new(&github_path),
         (paths.join("\n") + "\n").as_bytes(),

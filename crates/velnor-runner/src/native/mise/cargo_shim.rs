@@ -4,7 +4,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use velnor_model::MBX_SHIM_MODE;
+use velnor_model::{MBX_SHIM_MODE, MBX_TOOL};
 
 use super::paths::require_confined;
 use super::{Install, Mise};
@@ -28,10 +28,19 @@ async fn pinned_mbx(
     mise: &Mise,
     install: &Install,
 ) -> Result<PathBuf, ExecError> {
+    let root = mise.capture(ctx, &["where", MBX_TOOL]).await?;
+    let root = PathBuf::from(root.trim());
+    let located = root.join("bin").join(COMMAND);
     let listed = mise.capture(ctx, &["which", COMMAND]).await?;
-    let located = PathBuf::from(listed.trim());
+    if Path::new(listed.trim()) != located {
+        return Err(ExecError::Invalid(format!(
+            "mise policy: {COMMAND} {} is not provided by tool '{MBX_TOOL}' at {}",
+            listed.trim(),
+            located.display()
+        )));
+    }
     let directories = install.store.directories();
-    let inside = located.is_absolute()
+    let inside = root.is_absolute()
         && directories
             .iter()
             .any(|(_, directory)| located.starts_with(directory));

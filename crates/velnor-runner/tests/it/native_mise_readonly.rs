@@ -13,7 +13,6 @@ use crate::mise_repo::{REPO_MISE_CONFIG, REPO_MISE_LOCK};
 use crate::mise_store::{Dir, StoreMode};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
-const SCRIPT: &str = "echo \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'";
 pub(crate) const CARGO_SCRIPT: &str =
     "echo \"$PATH\" | tr ':' '\\n' | sed 's/^/pathentry=/'\ncargo --version";
 pub(crate) const PINNED_OUTPUT: &str = "PINNED-MBX shim=1 args=--version";
@@ -42,7 +41,7 @@ pub(crate) fn store_env(world: &World) -> Vec<(String, String)> {
     ]
 }
 
-fn preinstall(world: &World, real: &RealMise, skip: Option<&str>) -> Result<()> {
+fn preinstall(world: &World, real: &RealMise) -> Result<()> {
     let tools = world.store.join("tools");
     let env = store_env(world);
     let listing = world
@@ -81,34 +80,21 @@ fn preinstall(world: &World, real: &RealMise, skip: Option<&str>) -> Result<()> 
         real.version,
         String::from_utf8_lossy(&installed.stderr)
     );
-    for (name, versions) in &listed {
-        if skip.is_some_and(|skipped| name.contains(skipped)) {
-            for version in versions {
-                let parent = Path::new(&version.install_path).parent();
-                std::fs::remove_dir_all(parent.context("the install parent")?)
-                    .context("remove the skipped tool")?;
-            }
-        }
-    }
     Ok(())
 }
 
-pub(crate) fn repository_world(real: &RealMise, skip: Option<&str>) -> Result<World> {
-    repository_world_with(real, skip, REPO_MISE_CONFIG)
+pub(crate) fn repository_world(real: &RealMise) -> Result<World> {
+    repository_world_with(real, REPO_MISE_CONFIG)
 }
 
-pub(crate) fn repository_world_with(
-    real: &RealMise,
-    skip: Option<&str>,
-    config: &str,
-) -> Result<World> {
+pub(crate) fn repository_world_with(real: &RealMise, config: &str) -> Result<World> {
     let world = World::new()?;
     world.install_real_mise(real)?;
     world.init_workspace_with_lock(config, REPO_MISE_LOCK)?;
     world.install_store_homes()?;
     std::fs::remove_dir_all(world.data_dir().join("installs/rust"))
         .context("remove the fixture rust installs")?;
-    preinstall(&world, real, skip)?;
+    preinstall(&world, real)?;
     Ok(world)
 }
 
@@ -165,7 +151,7 @@ pub(crate) fn store_tree(world: &World) -> Result<Vec<String>> {
 #[test]
 fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<()> {
     let real = real_mise(&World::new()?)?;
-    let world = repository_world(&real, None)?;
+    let world = repository_world(&real)?;
     let mbx = world.plant_pinned_mbx()?;
     ensure!(
         canonical(&resolved_mbx(&world, &real)?) == canonical(&mbx),
@@ -219,37 +205,6 @@ fn mise_action_runs_the_repository_config_against_a_read_only_store() -> Result<
             .collect::<Vec<_>>()
     );
     Ok(())
-}
-
-#[test]
-fn mise_action_fails_the_repository_config_when_a_tool_is_missing_from_the_store() -> Result<()> {
-    let real = real_mise(&World::new()?)?;
-    each_row(&["shellcheck", "mr-boxington"], |missing| {
-        let world = repository_world(&real, Some(missing))?;
-        let job = world.with_final_script(&job_fixture("mise_action_ok"), SCRIPT)?;
-        world.seal_read_only()?;
-        let ran = World::finish(world.start_clean(&job, &[])?)?;
-        assert_failed(&ran, "tool is not installed in the tools store");
-        ensure!(
-            !ran.stdout.contains("Permission denied"),
-            "{missing}: {}",
-            ran.stdout
-        );
-        let installs = world.data_dir().join("installs");
-        let installed: Vec<String> = std::fs::read_dir(installs)?
-            .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
-            .filter(|name| name.contains(missing))
-            .collect();
-        ensure!(
-            installed.is_empty(),
-            "{missing}: mise installed {installed:?}"
-        );
-        ensure!(
-            !world.temp().join("command-wrappers").exists(),
-            "{missing}: a cargo shim was written"
-        );
-        Ok(())
-    })
 }
 
 fn run_with(mode: StoreMode) -> Result<(World, crate::exec_support::Ran)> {

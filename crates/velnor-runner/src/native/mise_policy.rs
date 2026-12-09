@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::mise_lock::{CONFIG, refuse};
+use super::mise_lock_urls::{require_lock_shape, require_release_urls};
+use super::mise_registry;
 use crate::exec::ExecError;
 use velnor_model::{MBX_BACKEND, MBX_TOOL, rust_option_accepted};
 
@@ -14,8 +16,8 @@ const TOOL_OPTIONS: [&str; 6] = [
     "version",
     "workflow",
 ];
-const RESERVED_ENV: [&str; 3] = ["CARGO_HOME", "HOME", "PATH"];
-const RESERVED_ENV_PREFIXES: [&str; 2] = ["MISE_", "RUSTUP_"];
+pub(super) const ENV_ALLOWLIST: &[&str] = &[];
+const TEMPLATE_MARKERS: [&str; 3] = ["{{", "{%", "{#"];
 
 struct Spec<'a> {
     version: Option<&'a str>,
@@ -94,7 +96,29 @@ fn require_supported_backend(key: &str, backend: &str) -> Result<(), ExecError> 
     }
 }
 
+fn require_pinned_row(key: &str) -> Result<&'static [&'static str], ExecError> {
+    mise_registry::backends(key)
+        .ok_or_else(|| refuse(&format!("tool '{key}' without a pinned registry entry")))
+}
+
+fn require_pinned_backend(key: &str, backend: &str) -> Result<(), ExecError> {
+    let listed = require_pinned_row(key)?;
+    if key.contains(':') && backend != key {
+        return Err(refuse(&format!(
+            "backend '{backend}' of tool '{key}' that differs from its key"
+        )));
+    }
+    if listed.contains(&backend) {
+        return Ok(());
+    }
+    Err(refuse(&format!(
+        "backend '{backend}' of tool '{key}' that is not in its registry list [{}]",
+        listed.join(", ")
+    )))
+}
+
 fn require_supported_lock(lock: &toml::Table) -> Result<(), ExecError> {
+    require_lock_shape(lock)?;
     let tools = lock.get("tools").and_then(toml::Value::as_table);
     for (key, value) in tools.into_iter().flatten() {
         if key.contains(':') {
@@ -104,9 +128,15 @@ fn require_supported_lock(lock: &toml::Table) -> Result<(), ExecError> {
         if locked.is_empty() {
             return Err(without_backend(key));
         }
-        for entry in locked {
+        for entry in &locked {
             let backend = backend_of(entry).ok_or_else(|| without_backend(key))?;
             require_supported_backend(key, backend)?;
+        }
+        for backend in locked.iter().filter_map(|entry| backend_of(entry)) {
+            require_pinned_backend(key, backend)?;
+        }
+        for entry in &locked {
+            require_release_urls(key, backend_of(entry).unwrap_or_default(), entry)?;
         }
     }
     Ok(())
@@ -118,8 +148,9 @@ fn without_backend(key: &str) -> ExecError {
 
 fn require_backend(lock: &toml::Table, key: &str) -> Result<(), ExecError> {
     if key.contains(':') {
-        return require_supported_backend(key, key);
+        require_supported_backend(key, key)?;
     }
+    require_pinned_row(key)?;
     let locked = lock
         .get("tools")
         .and_then(toml::Value::as_table)
@@ -168,22 +199,97 @@ fn require_supported_tool(
     }
 }
 
-fn require_unreserved_env(config: &toml::Table) -> Result<(), ExecError> {
-    let tables: Vec<&toml::Table> = match config.get("env") {
-        Some(toml::Value::Table(table)) => vec![table],
-        Some(toml::Value::Array(entries)) => {
-            entries.iter().filter_map(toml::Value::as_table).collect()
-        }
-        _ => Vec::new(),
+pub(super) fn is_env_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+fn require_allowed_env(config: &toml::Table) -> Result<(), ExecError> {
+    let env = match config.get("env") {
+        None => None,
+        Some(toml::Value::Table(env)) => Some(env),
+        Some(_) => return Err(refuse("[env] that is not a table")),
     };
-    for name in tables.iter().flat_map(|table| table.keys()) {
-        let upper = name.to_ascii_uppercase();
-        if RESERVED_ENV.contains(&upper.as_str())
-            || RESERVED_ENV_PREFIXES
-                .iter()
-                .any(|prefix| upper.starts_with(prefix))
-        {
+    for name in env.into_iter().flat_map(toml::Table::keys) {
+        if !is_env_name(name) {
+            return Err(refuse(&format!("[env] name '{}'", name.escape_debug())));
+        }
+        if !ENV_ALLOWLIST.contains(&name.as_str()) {
             return Err(refuse(&format!("[env] name '{name}'")));
+        }
+    }
+    Ok(())
+}
+
+fn has_template(text: &str) -> bool {
+    TEMPLATE_MARKERS.iter().any(|marker| text.contains(marker))
+}
+
+fn holds_template(value: &toml::Value) -> bool {
+    let mut found = Vec::new();
+    strings(value, &mut found);
+    found.into_iter().any(has_template)
+}
+
+fn section_entries<'a>(config: &'a toml::Table, section: &str) -> Vec<&'a toml::Table> {
+    config.get(section).map_or_default(entries)
+}
+
+fn setting_with_template(prefix: &str, settings: &toml::Table) -> Option<String> {
+    settings.iter().find_map(|(key, value)| {
+        let name = format!("{prefix}{key}");
+        match value {
+            toml::Value::Table(inner) => setting_with_template(&format!("{name}."), inner),
+            _ => (has_template(key) || holds_template(value)).then_some(name),
+        }
+    })
+}
+
+fn require_no_templates(config: &toml::Table) -> Result<(), ExecError> {
+    for (section, label) in [("env", "[env]"), ("vars", "[vars]")] {
+        for (name, value) in section_entries(config, section).into_iter().flatten() {
+            if has_template(name) {
+                return Err(refuse(&format!(
+                    "{label} name '{name}' with template syntax"
+                )));
+            }
+            if holds_template(value) {
+                return Err(refuse(&format!(
+                    "{label} value of '{name}' with template syntax"
+                )));
+            }
+        }
+    }
+    let settings = config.get("settings").and_then(toml::Value::as_table);
+    if let Some(name) = settings.and_then(|settings| setting_with_template("", settings)) {
+        return Err(refuse(&format!(
+            "[settings] key '{name}' with template syntax"
+        )));
+    }
+    let tools = config.get("tools").and_then(toml::Value::as_table);
+    for (key, value) in tools.into_iter().flatten() {
+        if has_template(key) {
+            return Err(refuse(&format!("tool '{key}' with template syntax")));
+        }
+        for spec in specs(value).into_iter().flatten() {
+            let found = match spec.options {
+                Some(options) => options
+                    .iter()
+                    .find(|(_, option)| holds_template(option))
+                    .map(|(name, _)| name.as_str()),
+                None => spec
+                    .version
+                    .filter(|version| has_template(version))
+                    .map(|_| "version"),
+            };
+            if let Some(name) = found {
+                return Err(refuse(&format!(
+                    "tool option '{name}' of '{key}' with template syntax"
+                )));
+            }
         }
     }
     Ok(())
@@ -221,7 +327,8 @@ pub(super) fn require_supported_values(
     config: &toml::Table,
     lock: &toml::Table,
 ) -> Result<(), ExecError> {
-    require_unreserved_env(config)?;
+    require_no_templates(config)?;
+    require_allowed_env(config)?;
     require_supported_lock(lock)?;
     let tools = config.get("tools").and_then(toml::Value::as_table);
     for (key, value) in tools.into_iter().flatten() {

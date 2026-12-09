@@ -6,18 +6,20 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
+use crate::mise_job_home::BASE_URL;
+use crate::mise_server::{Reply, Server};
 use crate::mise_world::{
     SHA_PLACEHOLDER, VERSION, World, assert_failed, job_fixture, real_action, sha256_hex,
 };
 
 #[test]
-fn mise_action_runs_locked_install_with_store_data_dir() -> Result<()> {
+fn mise_action_calls_mise_with_the_environment_of_a_ready_store_run() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace(true)?;
     let job = world.with_final_script(
         &job_fixture("mise_action_ok"),
-        "echo \"later=$MISE_CACHE_DIR $MISE_AUTO_INSTALL $MISE_TRUSTED_CONFIG_PATHS $MISE_YES $MISE_SHIMS_DIR\"",
+        "echo \"later=${MISE_CACHE_DIR-unset} $MISE_AUTO_INSTALL ${MISE_TRUSTED_CONFIG_PATHS-unset} ${MISE_YES-unset} ${MISE_SHIMS_DIR-unset}\"",
     )?;
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
@@ -26,15 +28,11 @@ fn mise_action_runs_locked_install_with_store_data_dir() -> Result<()> {
         calls.first().map(|call| call.argv.as_str()),
         Some("config ls --json")
     );
-    assert_eq!(
-        world.mise_installs(),
-        vec!["argv=install --locked --dry-run-code"]
-    );
     for call in &calls {
         let root = call.root();
         assert_eq!(
             call.env_value("MISE_DATA_DIR"),
-            format!("{}/tools/data", world.store.display())
+            world.data_dir().display().to_string()
         );
         assert_eq!(
             call.env_value("MISE_CACHE_DIR"),
@@ -45,13 +43,8 @@ fn mise_action_runs_locked_install_with_store_data_dir() -> Result<()> {
             format!("{}/config", root.display())
         );
     }
-    let later = format!(
-        "later={}/mise-cache false {} 1 {}/mise-shims",
-        world.temp().display(),
-        world.workspace().display(),
-        world.temp().display()
-    );
-    assert!(ran.has_line(&later), "{later}\n{}", ran.stdout);
+    let later = "later=unset false unset unset unset";
+    assert!(ran.has_line(later), "{later}\n{}", ran.stdout);
     Ok(())
 }
 
@@ -62,10 +55,10 @@ fn mise_action_exports_path_and_env() -> Result<()> {
     world.init_workspace(true)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     for expected in [
-        "foo=bar".to_owned(),
+        "foo=".to_owned(),
         "tooly-ran".to_owned(),
-        format!("data={}/tools/data", world.store.display()),
-        "secret=***".to_owned(),
+        format!("data={}", world.data_dir().display()),
+        "secret=".to_owned(),
         binary.display().to_string(),
         "job succeeded".to_owned(),
     ] {
@@ -81,9 +74,13 @@ fn mise_action_masks_a_secret_that_contains_command_escapes() -> Result<()> {
     world.install_mise()?;
     world.init_workspace(true)?;
     world.configure_double(&[("SECRET", "tok%25en%0Aline")])?;
-    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+    let job = world.with_final_script(
+        &job_fixture("mise_action_ok"),
+        "echo \"leak=tok%25en%0Aline\"",
+    )?;
+    let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert!(ran.has_line("secret=***"), "{}", ran.stdout);
+    assert!(ran.has_line("leak=***"), "{}", ran.stdout);
     assert!(!ran.stdout.contains("tok%25en"), "{}", ran.stdout);
     Ok(())
 }
@@ -112,7 +109,7 @@ fn mise_action_skips_sha_check_for_empty_value() -> Result<()> {
     world.init_workspace(true)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
+    assert_eq!(world.mise_runs(), 1);
     Ok(())
 }
 
@@ -141,13 +138,16 @@ fn mise_action_prepends_tool_dirs_in_mise_order_without_duplicating_the_inherite
     let binary = world.install_mise()?;
     world.init_workspace(true)?;
     let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
-    world.configure_double(&[("EXTRA_DIR", "/zz-extra")])?;
+    let directory = world.binary_dir();
+    let extra = directory.join("zz-extra");
+    std::fs::create_dir_all(&extra)?;
+    world.configure_double(&[("EXTRA_DIR", &extra.to_string_lossy())])?;
     let ran = world.run(&job, &[("PATH", "/zz-inherited:/usr/bin:/bin")])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let directory = world.binary_dir();
     let expected = format!(
-        "path={}/tool-bin:/zz-extra:{}/mise-shims:{}:/zz-inherited:/usr/bin:/bin",
+        "path={}/tool-bin:{}:{}/mise-shims:{}:/zz-inherited:/usr/bin:/bin",
         directory.display(),
+        extra.display(),
         world.temp().display(),
         binary
             .parent()
@@ -158,50 +158,29 @@ fn mise_action_prepends_tool_dirs_in_mise_order_without_duplicating_the_inherite
 }
 
 #[test]
-fn mise_action_keeps_an_inherited_entry_that_mise_promotes() -> Result<()> {
-    for no_paths in ["0", "1"] {
+fn mise_action_refuses_an_inherited_entry_that_mise_promotes() -> Result<()> {
+    let rows = [
+        ("/usr/bin", "0", ""),
+        ("/usr/bin", "1", ""),
+        ("/b", "1", "1"),
+    ];
+    for (promote, no_paths, drop_promoted) in rows {
         let world = World::new()?;
-        let binary = world.install_mise()?;
+        world.install_mise()?;
         world.init_workspace(true)?;
         let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
-        world.configure_double(&[("PROMOTE", "/usr/bin"), ("NO_PATHS", no_paths)])?;
-        let ran = world.run(&job, &[("PATH", "/zz-inherited:/usr/bin:/bin")])?;
-        assert!(ran.has_line("job succeeded"), "{no_paths}\n{}", ran.stdout);
-        let expected = format!(
-            "path={}/tool-bin:/usr/bin:{}/mise-shims:{}:/zz-inherited:/usr/bin:/bin",
-            world.binary_dir().display(),
-            world.temp().display(),
-            binary
-                .parent()
-                .map_or_else(String::new, |dir| dir.display().to_string())
+        world.configure_double(&[
+            ("PROMOTE", promote),
+            ("NO_PATHS", no_paths),
+            ("DROP_PROMOTED", drop_promoted),
+        ])?;
+        let ran = world.run(&job, &[("PATH", "/a:/b:/usr/bin:/bin")])?;
+        assert_failed(
+            &ran,
+            &format!("mise policy: PATH entry {promote} is outside the read-only tools store"),
         );
-        assert!(
-            ran.has_line(&expected),
-            "{no_paths}\n{expected}\n{}",
-            ran.stdout
-        );
+        assert!(!ran.stdout.contains("path="), "{promote}\n{}", ran.stdout);
     }
-    Ok(())
-}
-
-#[test]
-fn mise_action_promotes_an_entry_mise_drops_from_its_inherited_position() -> Result<()> {
-    let world = World::new()?;
-    let binary = world.install_mise()?;
-    world.init_workspace(true)?;
-    let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
-    world.configure_double(&[("PROMOTE", "/b"), ("DROP_PROMOTED", "1")])?;
-    let ran = world.run(&job, &[("PATH", "/a:/b:/usr/bin:/bin")])?;
-    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let expected = format!(
-        "path={}/tool-bin:/b:{}/mise-shims:{}:/a:/b:/usr/bin:/bin",
-        world.binary_dir().display(),
-        world.temp().display(),
-        binary
-            .parent()
-            .map_or_else(String::new, |dir| dir.display().to_string())
-    );
-    assert!(ran.has_line(&expected), "{expected}\n{}", ran.stdout);
     Ok(())
 }
 
@@ -296,38 +275,17 @@ fn mise_action_keeps_the_callers_mise_environment() -> Result<()> {
 }
 
 #[test]
-fn mise_action_fails_when_binary_not_in_store() -> Result<()> {
+fn mise_action_falls_back_to_the_job_source_when_the_ready_store_lacks_the_binary() -> Result<()> {
     let world = World::new()?;
     world.init_workspace(true)?;
-    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
-    let expected = format!(
-        "mise {VERSION} is not in the tools store at {}/mise; run the tools store task first",
-        world.binary_dir().display()
-    );
-    assert_failed(&ran, &expected);
+    let server = Server::serve(Reply::Body(Vec::new()))?;
+    let ran = world.run(
+        &job_fixture("mise_action_ok"),
+        &[(BASE_URL, &server.base())],
+    )?;
+    assert_failed(&ran, &format!("mise {VERSION} sha256 mismatch"));
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    Ok(())
-}
-
-#[test]
-fn mise_action_reports_a_tool_missing_from_the_store() -> Result<()> {
-    let world = World::new()?;
-    world.install_mise()?;
-    world.init_workspace(true)?;
-    world.configure_double(&[("INSTALL_EXIT", "1")])?;
-    let ran = world.run(&job_fixture("mise_action_missing_tool"), &[])?;
-    assert!(
-        ran.has_line("mise ERROR: tool is missing"),
-        "{}",
-        ran.stdout
-    );
-    assert_failed(&ran, "tool is not installed in the tools store");
-    let calls = world.mise_calls();
-    assert_eq!(world.mise_installs().len(), 1, "{calls:?}");
-    assert!(
-        !calls.iter().any(|call| call.starts_with("argv=env")),
-        "{calls:?}"
-    );
+    assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
     Ok(())
 }
 
@@ -342,21 +300,6 @@ fn mise_action_rejects_untracked_mise_lock() -> Result<()> {
         "mise policy: mise.lock is missing from the trusted commit or is not a regular file",
     );
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    Ok(())
-}
-
-#[test]
-fn mise_action_honours_install_args() -> Result<()> {
-    let world = World::new()?;
-    world.install_mise()?;
-    world.init_workspace(true)?;
-    let ran = world.run(&job_fixture("mise_action_install_args"), &[])?;
-    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    let installs = world.mise_installs();
-    assert_eq!(
-        installs,
-        vec!["argv=install --locked --dry-run-code jactionlint shellcheck node"]
-    );
     Ok(())
 }
 
