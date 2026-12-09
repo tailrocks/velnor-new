@@ -6,7 +6,7 @@ use velnor_release::{BinaryFormat, BinaryPlan};
 
 use crate::release_assets::{STAGE, STAGE_SHELL, stem, versioned, word};
 use crate::release_macho::{host_runnable, runs_natively};
-use crate::release_steps::variables;
+use crate::release_steps::{shell_word, variables};
 use crate::rules::RenderedStep;
 use crate::rules::Trust;
 
@@ -68,7 +68,7 @@ pub(crate) fn raw_packaging(
             [
                 RenderedStep::command(
                     format!("Name {bin} for {}", platform.file_suffix()),
-                    format!("cp {release_dir}/{bin} {copy_to}"),
+                    format!("cp {release_dir}/{} {copy_to}", shell_word(bin)),
                     Trust::Generated,
                 ),
                 in_folder(RenderedStep::command(

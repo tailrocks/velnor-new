@@ -10,7 +10,7 @@ use crate::release_binaries::{
 };
 use crate::release_context::package_tag;
 use crate::release_steps::{install_tool, permissions, variables};
-use crate::rules::{RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 
 pub(crate) const GH_VERSION: &str = "2.104.0";
 
@@ -22,7 +22,7 @@ pub(crate) fn attest(binary: &BinaryPlan) -> RenderedStep {
 pub(crate) fn provenance(name: String) -> RenderedStep {
     RenderedStep {
         with: vec![("subject-path".to_owned(), Value::Text(format!("{DIST}/*")))],
-        ..ATTEST_BUILD_PROVENANCE.step(name)
+        ..ATTEST_BUILD_PROVENANCE.step(name, Trust::Generated)
     }
 }
 

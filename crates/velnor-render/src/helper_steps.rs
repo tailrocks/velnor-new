@@ -238,7 +238,7 @@ pub(crate) fn test_groups_step(groups: &[GroupFilter], features: &LaneFeatures) 
     RenderedStep {
         name: "velnor-ci test-groups check".to_owned(),
         run: Some(run),
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
 
