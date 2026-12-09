@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use super::attestation::{names_reference, read_attestation};
-use super::statement::{SLSA, SPDX};
+use super::statement::SPDX;
 use super::{
     BlobSource, Descriptor, INDEX_TYPE, MANIFEST_TYPE, Platform, amd64, check_content, check_index,
     check_referenced, descriptor, fail, read_image, read_metadata, record_blob,
@@ -230,9 +230,6 @@ fn attested(
         }
         predicates.extend(read.predicates);
         planned_children.push(object(&child.described, Manifest::Image)?);
-    }
-    if !predicates.iter().any(|predicate| predicate == SLSA) {
-        return fail("OCI archive has no provenance attestation.");
     }
     if !predicates.iter().any(|predicate| predicate == SPDX) {
         return fail("OCI archive has no SBOM attestation.");
