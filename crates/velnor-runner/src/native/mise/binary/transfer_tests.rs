@@ -145,3 +145,39 @@ async fn fetch_verified_leaves_nothing_after_a_truncated_body() {
     assert!(!destination.exists());
     assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn fetch_verified_replaces_a_matching_destination_that_is_not_mode_0755() {
+    for mode in [0o644, 0o4777] {
+        let scratch = Scratch::new("mode");
+        let server = Server::serving(BODY.to_vec()).await;
+        let destination = scratch.0.join("a/b/mise");
+        std::fs::create_dir_all(scratch.0.join("a/b")).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(&destination, BODY).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(mode))
+            .unwrap_or_else(|error| panic!("{error}"));
+
+        let result = fetch(&server, &digest_of(BODY), &destination).await;
+
+        assert!(matches!(result, Ok(Fetched::Done)), "{mode:o} {result:?}");
+        let actual =
+            std::fs::metadata(&destination).map(|stats| stats.permissions().mode() & 0o7777);
+        assert_eq!(actual.ok(), Some(0o755), "{mode:o}");
+    }
+}
+
+#[tokio::test]
+async fn fetch_verified_sweeps_partial_downloads_a_killed_job_left_behind() {
+    let scratch = Scratch::new("stale");
+    let server = Server::serving(BODY.to_vec()).await;
+    let destination = scratch.0.join("a/b/mise");
+    std::fs::create_dir_all(scratch.0.join("a/b")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(scratch.0.join("a/b/.mise-download-dead"), b"half")
+        .unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(scratch.0.join("a/b/keep"), b"other").unwrap_or_else(|error| panic!("{error}"));
+
+    let result = fetch(&server, &digest_of(BODY), &destination).await;
+
+    assert!(matches!(result, Ok(Fetched::Done)), "{result:?}");
+    assert_eq!(scratch.entries("a/b"), ["keep", "mise"]);
+}

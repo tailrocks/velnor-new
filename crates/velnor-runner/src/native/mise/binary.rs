@@ -40,8 +40,6 @@ async fn sha256_hex(file: std::fs::File, binary: &Path) -> Result<String, ExecEr
     Ok(hex_digest(context.finish().as_ref()))
 }
 
-/// Finds the pinned mise in the tools store. `None` means the store holds no
-/// mise for this version; a link, a non-file or a digest mismatch is an error.
 pub(super) async fn locate_binary(
     inputs: &MiseInputs,
     expected: &str,
@@ -87,6 +85,7 @@ const RELEASES: &str = "https://github.com/jdx/mise/releases/download";
 const BASE_URL_VARIABLE: &str = "VELNOR_TEST_MISE_BASE_URL";
 const SHA256_VARIABLE: &str = "VELNOR_TEST_MISE_SHA256";
 const MAX_BYTES: u64 = 268_435_456;
+const PARTIAL_PREFIX: &str = ".mise-download-";
 const MAX_REDIRECTS: usize = 5;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const TOTAL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -137,7 +136,6 @@ pub(super) fn pinned_source(
     })
 }
 
-/// The digest every mise binary must match: the pinned one for this platform.
 pub(super) fn expected_digest(version: &str) -> Result<String, ExecError> {
     let pinned = pinned_source(version, std::env::consts::OS, std::env::consts::ARCH)?;
     Ok(test_override(SHA256_VARIABLE).unwrap_or_else(|| pinned.sha256.to_owned()))
@@ -165,7 +163,10 @@ async fn matches_existing(destination: &Path, expected: &str) -> bool {
     let Ok(file) = opened else {
         return false;
     };
-    if !file.metadata().is_ok_and(|stats| stats.is_file()) {
+    let executable = file
+        .metadata()
+        .is_ok_and(|stats| stats.is_file() && stats.permissions().mode() & 0o7777 == 0o755);
+    if !executable {
         return false;
     }
     sha256_hex(file, destination)
@@ -202,8 +203,6 @@ async fn download(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(failed)?;
-    // The guard exists before the file does, and the open is synchronous: a
-    // cancellation cannot land between creating the file and owning its cleanup.
     let _partial = Partial(partial.to_path_buf());
     let created = std::fs::OpenOptions::new()
         .write(true)
@@ -243,6 +242,21 @@ async fn download(
         .map_err(|source| ExecError::io(format!("install {}", destination.display()), source))
 }
 
+async fn remove_stale_partials(directory: &Path) {
+    let Ok(mut entries) = tokio::fs::read_dir(directory).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(PARTIAL_PREFIX)
+        {
+            let _ = tokio::fs::remove_file(entry.path()).await;
+        }
+    }
+}
+
 pub(super) async fn fetch_verified(
     version: &str,
     url: &str,
@@ -263,7 +277,8 @@ pub(super) async fn fetch_verified(
         .create(parent)
         .await
         .map_err(|source| ExecError::io(format!("create {}", parent.display()), source))?;
-    let partial = parent.join(format!(".mise-download-{}", Uuid::new_v4()));
+    remove_stale_partials(parent).await;
+    let partial = parent.join(format!("{PARTIAL_PREFIX}{}", Uuid::new_v4()));
     let transfer = download(
         version,
         url,

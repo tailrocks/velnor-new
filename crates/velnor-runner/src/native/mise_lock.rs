@@ -125,7 +125,7 @@ fn require_regular_file(listing: &str, name: &str) -> Result<(), ExecError> {
     )))
 }
 
-async fn read_committed(
+pub(super) async fn read_committed(
     ctx: &mut StepContext<'_>,
     facts: &TrustedFacts,
 ) -> Result<AcceptedConfig, ExecError> {

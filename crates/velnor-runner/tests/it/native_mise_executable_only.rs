@@ -4,7 +4,7 @@
 use anyhow::Result;
 
 use crate::mise_store::{Dir, StoreMode};
-use crate::mise_world::{World, assert_failed, job_fixture};
+use crate::mise_world::{CONFIG, World, assert_failed, job_fixture};
 
 #[test]
 fn mise_action_installs_only_the_executable_when_every_switch_is_off() -> Result<()> {
@@ -117,6 +117,26 @@ fn mise_action_executable_only_mode_refuses_a_store_that_is_not_read_only() -> R
             world.dir(Dir::Binary).display()
         ),
     );
+    assert_eq!(world.mise_calls(), Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn mise_action_executable_only_mode_ignores_config_keys_the_install_policy_refuses() -> Result<()> {
+    let world = World::new()?;
+    world.install_mise()?;
+    world.init_workspace_with(
+        &format!("{CONFIG}\n[wrappers.cargo]\nrun = \"cargo\"\n"),
+        true,
+    )?;
+    let mut job = job_fixture("mise_action_ok");
+    for name in ["install", "env", "export_path", "add_shims_to_path"] {
+        job = world.with_input(&job, name, "false")?;
+    }
+    job = world.with_input(&job, "working_directory", &world.temp().to_string_lossy())?;
+    let job = world.only_first_step(&job)?;
+    let ran = world.run(&job, &[])?;
+    assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert_eq!(world.mise_calls(), Vec::<String>::new());
     Ok(())
 }

@@ -196,8 +196,6 @@ async fn job_home() -> Result<PathBuf, ExecError> {
     }
 }
 
-/// The host store's mise, or `None` when the job source must be used: no ready
-/// marker, or a marker whose mise is absent. An unsafe or corrupt mise errors.
 async fn host_binary(
     opened: Option<&Tools>,
     key: &ToolsKey,

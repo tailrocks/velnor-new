@@ -35,7 +35,7 @@ use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
-use super::mise_lock::{enforce_locked_mise_policy, require_sole_config};
+use super::mise_lock::{enforce_locked_mise_policy, read_committed, require_sole_config};
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
     AdapterRegistry, DeclaredInputs, ExecError, InputValue, ProcessOutcome, StepAdapter,
@@ -233,7 +233,11 @@ async fn mise_action(
     facts: &TrustedFacts,
     ctx: &mut StepContext<'_>,
 ) -> Result<StepResult, ExecError> {
-    let accepted = enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?;
+    let accepted = if inputs.binary_only.is_some() {
+        read_committed(ctx, facts).await?
+    } else {
+        enforce_locked_mise_policy(ctx, facts, &inputs.install_args).await?
+    };
     let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
     let key = ToolsKey::of(
         &platform,
