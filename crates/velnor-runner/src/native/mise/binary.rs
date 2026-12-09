@@ -12,7 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use uuid::Uuid;
 
 use super::inputs::MiseInputs;
-use super::tools::open_tools;
+use super::tools::Tools;
 use crate::exec::{ExecError, JobCancel};
 use crate::expr::hex_digest;
 
@@ -40,24 +40,27 @@ async fn sha256_hex(file: std::fs::File, binary: &Path) -> Result<String, ExecEr
     Ok(hex_digest(context.finish().as_ref()))
 }
 
-pub(super) async fn locate_binary(inputs: &MiseInputs, tools: &Path) -> Result<PathBuf, ExecError> {
-    let binary = tools.join(BINARY).join(&inputs.version).join(BINARY);
-    let missing = || {
-        ExecError::Invalid(format!(
-            "mise {} is not in the tools store at {}; run the tools store task first",
-            inputs.version,
-            binary.display()
-        ))
-    };
-    let held = open_tools(tools)?.ok_or_else(missing)?;
+/// Finds the pinned mise in the tools store. `None` means the store holds no
+/// mise for this version; a link, a non-file or a digest mismatch is an error.
+pub(super) async fn locate_binary(
+    inputs: &MiseInputs,
+    held: &Tools,
+) -> Result<Option<PathBuf>, ExecError> {
+    let binary = held.real.join(BINARY).join(&inputs.version).join(BINARY);
     let relative = Path::new(BINARY).join(&inputs.version).join(BINARY);
-    let descriptor = held
-        .open_below(&relative, OFlags::RDONLY)
-        .map_err(|error| match error {
-            Errno::NOENT => missing(),
-            Errno::LOOP | Errno::NOTDIR => refused(&binary, "is reached through a link"),
-            other => ExecError::io(format!("open {}", binary.display()), other.into()),
-        })?;
+    let descriptor = match held.open_below(&relative, OFlags::RDONLY) {
+        Ok(descriptor) => descriptor,
+        Err(Errno::NOENT) => return Ok(None),
+        Err(Errno::LOOP | Errno::NOTDIR) => {
+            return Err(refused(&binary, "is reached through a link"));
+        }
+        Err(other) => {
+            return Err(ExecError::io(
+                format!("open {}", binary.display()),
+                other.into(),
+            ));
+        }
+    };
     let stats = fstat(&descriptor)
         .map_err(|error| ExecError::io(format!("stat {}", binary.display()), error.into()))?;
     if FileType::from_raw_mode(stats.st_mode) != FileType::RegularFile {
@@ -72,7 +75,7 @@ pub(super) async fn locate_binary(inputs: &MiseInputs, tools: &Path) -> Result<P
             )));
         }
     }
-    Ok(binary)
+    Ok(Some(binary))
 }
 
 const RELEASES: &str = "https://github.com/jdx/mise/releases/download";

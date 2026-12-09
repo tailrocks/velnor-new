@@ -294,7 +294,7 @@ fn mise_action_keeps_the_callers_mise_environment() -> Result<()> {
 }
 
 #[test]
-fn mise_action_fails_when_binary_not_in_store() -> Result<()> {
+fn mise_action_falls_back_to_the_job_source_when_the_ready_store_lacks_the_binary() -> Result<()> {
     let world = World::new()?;
     world.init_workspace(true)?;
     let server = Server::serve(Reply::Body(Vec::new()))?;
@@ -302,13 +302,9 @@ fn mise_action_fails_when_binary_not_in_store() -> Result<()> {
         &job_fixture("mise_action_ok"),
         &[(BASE_URL, &server.base())],
     )?;
-    let expected = format!(
-        "mise {VERSION} is not in the tools store at {}/mise; run the tools store task first",
-        world.binary_dir().display()
-    );
-    assert_failed(&ran, &expected);
+    assert_failed(&ran, &format!("mise {VERSION} sha256 mismatch"));
     assert_eq!(world.mise_calls(), Vec::<String>::new());
-    assert_eq!(server.requests(), Vec::<String>::new());
+    assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
     Ok(())
 }
 

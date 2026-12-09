@@ -196,6 +196,19 @@ async fn job_home() -> Result<PathBuf, ExecError> {
     }
 }
 
+/// The host store's mise, or `None` when the job source must be used: no ready
+/// marker, or a marker whose mise is absent. An unsafe or corrupt mise errors.
+async fn host_binary(
+    opened: Option<&Tools>,
+    key: &ToolsKey,
+    inputs: &MiseInputs,
+) -> Result<Option<PathBuf>, ExecError> {
+    match opened {
+        Some(tools) if host_ready(Some(tools), key)? => locate_binary(inputs, tools).await,
+        _ => Ok(None),
+    }
+}
+
 pub(super) async fn select(
     ctx: &mut StepContext<'_>,
     tools_root: &Path,
@@ -203,8 +216,7 @@ pub(super) async fn select(
     inputs: &MiseInputs,
 ) -> Result<ToolsSource, ExecError> {
     let opened = open_tools(tools_root)?;
-    if host_ready(opened.as_ref(), key)? {
-        let binary = locate_binary(inputs, tools_root).await?;
+    if let Some(binary) = host_binary(opened.as_ref(), key, inputs).await? {
         let homes = Homes::host(tools_root, key);
         return Ok(ToolsSource::Host(Install::new(
             ctx, tools_root, binary, homes,
