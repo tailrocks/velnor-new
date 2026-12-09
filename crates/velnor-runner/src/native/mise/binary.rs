@@ -289,12 +289,7 @@ pub(super) async fn fetch_verified(
     if !acquire(&directory, parent, cancel).await? {
         return Ok(Fetched::Cancelled);
     }
-    nofollow::remove_prefixed(&directory, PARTIAL_PREFIX).map_err(|errno| {
-        ExecError::io(
-            format!("remove stale downloads in {}", parent.display()),
-            errno.into(),
-        )
-    })?;
+    nofollow::remove_prefixed(&directory, parent, PARTIAL_PREFIX)?;
     if matches_existing(&directory, name, expected_sha256).await {
         return Ok(Fetched::Done);
     }

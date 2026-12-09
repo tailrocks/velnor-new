@@ -223,6 +223,7 @@ mod native_mise_readonly;
 mod native_mise_reprobe;
 mod native_mise_source;
 mod native_mise_store;
+mod native_mise_tools_key;
 mod native_mise_values;
 mod native_setup_velnor;
 mod native_setup_velnor_admission;
