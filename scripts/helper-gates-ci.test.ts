@@ -54,10 +54,13 @@ describe("rule 5: the helper gates block Required", () => {
     expect(mise.tools.bun).toBeDefined();
     expect(run).toContain("git fetch --force --tags");
     const suites = readdirSync(join(ROOT, "scripts")).filter((file) => file.endsWith(".test.ts") && file.includes("helper-gates"));
-    expect(suites.length).toBeGreaterThanOrEqual(6);
-    for (const suite of suites) expect(run).toContain(`./scripts/${suite}`);
-    expect(run).toContain("bun scripts/run-helper-gates.ts");
-    expect(run).not.toContain("bun scripts/check-helper-gates.ts");
+    expect(suites.length).toBeGreaterThanOrEqual(9);
+    const lines = run.split("\n");
+    expect(lines.at(-2)?.startsWith("bun --no-env-file --config=/dev/null test ")).toBe(true);
+    expect(lines.at(-2)?.split(" ").slice(4).sort()).toEqual(suites.map((suite) => `./scripts/${suite}`).sort());
+    expect(lines.at(-1)).toBe("bun --no-env-file --config=/dev/null scripts/run-helper-gates.ts");
+    expect(run).not.toContain("bun scripts/");
+    expect(run).not.toContain("check-helper-gates.ts");
     const config = Bun.TOML.parse(read(".velnor/rust-ci.toml")) as { lint: Record<string, unknown>[] };
     const entry = config.lint.find((lint) => lint.id === "helper-gates");
     expect(entry).toEqual({ kind: "mise-task", id: "helper-gates", name: "Helper gates", task: "lint-helper-gates", tools: ["bun"], timeout_minutes: 15 });
@@ -82,6 +85,8 @@ describe("rule 8: the rationale names the boundary that holds", () => {
   test("T8-2 the doc states the residual risks", () => {
     const section = doc.split("### Residual risks of the Helper gates job")[1] ?? "";
     expect(section).toContain("can edit `lint-helper-gates` out of `Required`");
+    expect(section).toContain("(#3789)");
+    expect(section).toContain("`.mise.toml`, `mise.local.toml`");
     expect(section).toContain("does not pin the Linux mise binary digest");
     expect(section).toContain("fork pull requests run this job on GitHub-hosted runners");
   });
