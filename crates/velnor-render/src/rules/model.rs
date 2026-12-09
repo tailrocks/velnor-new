@@ -63,6 +63,15 @@ impl RenderedStep {
     }
 
     #[must_use]
+    pub fn command(name: String, run: String, trust: Trust) -> Self {
+        Self {
+            name,
+            run: Some(run),
+            ..Self::of(trust)
+        }
+    }
+
+    #[must_use]
     pub fn generated() -> Self {
         Self::of(Trust::Generated)
     }

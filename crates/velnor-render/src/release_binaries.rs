@@ -20,7 +20,7 @@ use crate::release_outputs::commit_output;
 use crate::release_raw::{raw_packaging, smoke_steps};
 use crate::release_source::PUSHED_COMMIT;
 use crate::release_steps::{checkout, expression, join, shell_word, variables};
-use crate::release_tools::{cargo, configured, exec, isolation_env, tool_steps};
+use crate::release_tools::{cargo, exec, isolation_env, tool_steps};
 use crate::rules::{RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::install_helper;
 
@@ -182,9 +182,10 @@ pub(crate) fn build_steps(
         steps.extend(private_steps(binary, platform, private));
     }
     steps.extend(tool_steps(tools, zigbuild, runner));
-    let mut target_step = command(
+    let mut target_step = RenderedStep::command(
         format!("Add the {triple} target"),
         exec(&requests, &format!("rustup target add {triple}")),
+        Trust::Generated,
     );
     target_step.env = vec![(
         "RUSTUP_TOOLCHAIN".to_owned(),
@@ -203,22 +204,23 @@ pub(crate) fn build_steps(
         RenderedStep {
             working_directory: (binary.root != ".").then(|| binary.root.clone()),
             env: build_env(binary, platform),
-            trust: Trust::Configured,
-            ..command(
+            ..RenderedStep::command(
                 format!("Build {} for {suffix}", binary.package),
                 format!(
                     "{} {profile_flag} --locked{offline} --manifest-path Cargo.toml{} --target {triple} --target-dir target",
                     cargo(tools, zigbuild, runner),
                     selection(binary)
                 ),
+                Trust::Configured,
             )
         },
     ]);
     steps.extend(read_version(binary, tag));
     if versioned(binary) {
-        steps.push(command(
+        steps.push(RenderedStep::command(
             "Create the stage folder".to_owned(),
             format!("mkdir \"{STAGE_SHELL}\""),
+            Trust::Generated,
         ));
     }
     steps.extend(packaging);
@@ -236,10 +238,11 @@ fn setup_step(script: &str) -> RenderedStep {
     } else {
         format!("./{script}")
     };
-    configured(command(
+    RenderedStep::command(
         "Install build dependencies".to_owned(),
         format!("bash {}", shell_word(&script)),
-    ))
+        Trust::Configured,
+    )
 }
 
 fn packaging_steps(
@@ -332,7 +335,11 @@ fn same_commit(binary: &BinaryPlan) -> RenderedStep {
             ("COMMIT", &expected),
             ("CHECKED_OUT", "${{ steps.source.outputs.commit }}"),
         ]),
-        ..command(name.to_owned(), SAME_COMMIT_RUN.to_owned())
+        ..RenderedStep::command(
+            name.to_owned(),
+            SAME_COMMIT_RUN.to_owned(),
+            Trust::Generated,
+        )
     }
 }
 
@@ -346,14 +353,6 @@ fn builds(binary: &BinaryPlan) -> Vec<String> {
         .iter()
         .map(|platform| build_id(&binary.package, *platform))
         .collect()
-}
-
-pub(crate) fn command(name: String, run: String) -> RenderedStep {
-    RenderedStep {
-        name,
-        run: Some(run),
-        ..RenderedStep::generated()
-    }
 }
 
 pub(crate) fn upload(name: String, path: String) -> RenderedStep {

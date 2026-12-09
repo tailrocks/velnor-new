@@ -636,9 +636,18 @@ until the version check lands it describes the target for that part.
   `release_plz/src/config.rs:117-130`), and `cargo publish --no-verify` skips
   `verify::run_verify` (cargo 0.101.0, `ops/cargo_package/mod.rs:348`). The
   token-order check in `release_token_excuse.rs` excuses a step that runs while
-  a token is alive only when a constant names its job and step, the step has
-  that flag, and a generated `check-config` step for the same config comes before
-  the first mint. A renderer mark does not excuse a step by itself.
+  a token is alive only when a constant names its job and step, and a generated
+  `check-config` step for the same config comes before the first mint. For the
+  `tag` step the constant also requires the `--no-verify` flag; the `release-pr`
+  step has no such flag and rests on the `check-config` guard alone. A renderer
+  mark does not excuse a step by itself.
+- Every rendered step that runs repository code, repository config through
+  cargo, or a binary built from the repository is `Trust::Configured`: the smoke
+  and `check-tag` steps, the `release_checks` commands, the cargo steps, the
+  source fetch and the `velnor-gen` install from source. `command()` takes the
+  trust as an argument, and `release_token_repo_code.rs` fails when a `Generated`
+  step of any sample invokes `./`, `cargo`, a release check or a repository
+  script.
 - `check-config` runs before the token exists and refuses every setting that
   names a program: external commands, `rustc-wrapper`, credential providers,
   `include` and any key off the allowlist. It also refuses a `.cargo/config` or

@@ -3,26 +3,23 @@
 
 use std::fmt::Write;
 
-use velnor_model::{ImageConfig, ImageOpenssl, ImagePrBuild, Step, StepKind};
+use velnor_model::{ImageConfig, ImagePrBuild, Step, StepKind};
 
 use crate::base_steps::sources_locks;
 use crate::cache::cache_step;
 use crate::cargo::offline_env;
 use crate::helper_steps::{mbx_private_step, mbx_store_step, mirror_step};
-use crate::image::{
-    Events, IMAGE_BUILDKIT, IMAGE_SYSROOT_LOCK, IMAGE_TARGET, ImageBuild, ImageMbx, ImageWorkflow,
-};
+use crate::image::{Events, IMAGE_BUILDKIT, IMAGE_TARGET, ImageBuild, ImageMbx, ImageWorkflow};
 use crate::image_changes::{CHANGES_JOB, fail_when, failed, selected, selective};
 use crate::image_group::Compile;
 use crate::image_publish::{TIP_STEP, host_guard, private_source_guard, tip};
-use crate::image_stage::{member_steps, stage_step, sums_output};
+use crate::image_stage::{compile_prelude, member_steps, stage_step, sums_output};
 use crate::install_steps::{install_helper, install_tools};
 use crate::mbx_out_dirs::mbx_out_dirs_step;
 use crate::pinned_actions::DOCKER_SETUP_BUILDX;
 use crate::private_steps::{CHECK_STEP, queued_phase};
-use crate::release_binaries::command;
 use crate::release_steps::{expression, join, permissions, shell_word};
-use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Value};
+use crate::rules::{RenderedConcurrency, RenderedJob, RenderedStep, Trust, Value};
 use crate::steps::{CACHE_RESTORE, CHECKOUT, RUN};
 
 pub(crate) const ARTIFACT_RETENTION_DAYS: u64 = 7;
@@ -315,22 +312,7 @@ fn build_steps(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> Vec<Rendere
     }
     steps.push(install_tools(None));
     steps.extend(workflow.mirror.map(mirror_step));
-    steps.extend([command(
-        format!("Add the {IMAGE_TARGET} target"),
-        format!("rustup target add {IMAGE_TARGET}"),
-    )]);
-    if first.image.openssl == ImageOpenssl::Sysroot {
-        steps.push(command(
-            "Unpack the pinned OpenSSL sysroot".to_owned(),
-            format!(
-                "velnor-ci image sysroot --lock {IMAGE_SYSROOT_LOCK} --out \"$RUNNER_TEMP/image-sysroot\""
-            ),
-        ));
-    }
-    steps.push(command(
-        "Refuse CPU-specific rustflags from the environment".to_owned(),
-        "velnor-ci image cpu-flags".to_owned(),
-    ));
+    steps.extend(compile_prelude(first.image));
     let before_compile = steps.len();
     steps.push(compile(workflow, group));
     for build in &group.members {
@@ -392,6 +374,10 @@ fn compile(workflow: &ImageWorkflow<'_>, group: &Compile<'_>) -> RenderedStep {
     RenderedStep {
         working_directory: (build.root != ".").then(|| build.root.to_owned()),
         env,
-        ..command(format!("Compile {name} with zigbuild"), run)
+        ..RenderedStep::command(
+            format!("Compile {name} with zigbuild"),
+            run,
+            Trust::Configured,
+        )
     }
 }

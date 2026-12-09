@@ -6,7 +6,8 @@ use velnor_render::PRIVILEGED_SHELL;
 
 use crate::facts::TestResult;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
-use crate::release_token_pin::{PRODUCER, Rendered, Trusted};
+use crate::release_token_pin::{ENV_REACHES, IN_WINDOW, KEY_WITHOUT_MINT, NAMED_OUTSIDE, NOT_DROPPED, PRODUCER, Rendered, SHELL_NOT_PINNED, Trusted};
+use crate::release_token_probes::refuses;
 
 pub(crate) const BUILD: &str = "build-app";
 
@@ -94,7 +95,7 @@ fn release_token_order_refuses_a_secret_named_in_a_build_expression() {
         "echo ${{ format('}}{0}', secrets.APP_KEY) }}",
         "echo ${{ format('it''s {0}', secrets.APP_KEY) }}",
     ] {
-        assert!(invariant(&build_with(run)).is_err(), "{run}");
+        refuses(invariant(&build_with(run)), KEY_WITHOUT_MINT, "{run}");
     }
 }
 
@@ -103,10 +104,10 @@ fn release_token_order_refuses_a_secret_in_a_bare_if_of_a_build_job() {
     for condition in ["secrets.APP_KEY != ''", "SECRETS['APP_KEY'] == 'x'"] {
         let step = json!({"if": condition, "run": "cargo build"});
         let workflow = workflow(&[checkout(), mint("private-token"), fetch("private-token")], &[step]);
-        assert!(invariant(&workflow).is_err(), "{condition}");
+        refuses(invariant(&workflow), KEY_WITHOUT_MINT, "{condition}");
         let mut job = clean();
         job.workflow["jobs"][BUILD]["if"] = json!(condition);
-        assert!(invariant(&job).is_err(), "{condition}");
+        refuses(invariant(&job), NAMED_OUTSIDE, "{condition}");
     }
 }
 
@@ -114,7 +115,7 @@ fn release_token_order_refuses_a_secret_in_a_bare_if_of_a_build_job() {
 fn release_token_order_refuses_a_secret_in_the_workflow_env() {
     let mut workflow = clean();
     workflow.workflow["env"] = json!({"K": "${{ secrets.APP_KEY }}"});
-    assert!(invariant(&workflow).is_err());
+    refuses(invariant(&workflow), NAMED_OUTSIDE, "case");
 }
 
 #[test]
@@ -141,10 +142,10 @@ fn release_token_order_refuses_a_window_step_that_changes_command_resolution() {
     for extra in cases {
         let mut step = helper();
         step.as_object_mut().into_iter().for_each(|map| map.extend(extra.as_object().cloned().unwrap_or_default()));
-        assert!(invariant(&inside_window(step)).is_err(), "{extra}");
+        refuses(invariant(&inside_window(step)), if extra.get("shell").is_some() { SHELL_NOT_PINNED } else { ENV_REACHES }, "{extra}");
     }
     for run in ["velnor-ci sources stage --job-key a <(echo x)", "velnor-ci sources stage --job-key a >(cat)"] {
-        assert!(invariant(&inside_window(json!({"run": run}))).is_err(), "{run}");
+        refuses(invariant(&inside_window(json!({"run": run}))), IN_WINDOW, "{run}");
     }
     assert!(invariant(&inside_window(helper())).is_ok());
 }
@@ -153,7 +154,7 @@ fn release_token_order_refuses_a_window_step_that_changes_command_resolution() {
 fn release_token_order_refuses_a_job_key_expression_in_a_window_step() {
     let key = "sources stage --job-key ${{ github.event.pull_request.head.ref }}";
     let step = json!({"run": format!(". \"$VELNOR_EXEC\" {key}")});
-    assert!(invariant(&inside_window(step)).is_err());
+    refuses(invariant(&inside_window(step)), IN_WINDOW, "case");
 }
 
 #[test]
@@ -165,8 +166,8 @@ fn release_token_order_allows_generated_steps_between_two_token_windows() {
         )
     };
     assert!(invariant(&between(save())).is_ok());
-    assert!(invariant(&between(json!({"run": "cargo build"}))).is_err());
-    assert!(invariant(&between(json!({"uses": "jdx/mise-action@v3"}))).is_err());
+    refuses(invariant(&between(json!({"run": "cargo build"}))), IN_WINDOW, "case");
+    refuses(invariant(&between(json!({"uses": "jdx/mise-action@v3"}))), IN_WINDOW, "case");
     let inside = workflow(
         &[checkout(), mint("asset-token"), save(), fetch("asset-token"), mint("private-token"), fetch("private-token")],
         &[json!({"run": "cargo build"})],
@@ -182,6 +183,6 @@ fn release_token_order_finds_the_last_consumer_through_brackets_and_case() {
             &[checkout(), mint("private-token"), fetch("private-token"), late],
             &[json!({"run": "cargo build"})],
         );
-        assert!(invariant(&workflow).is_err(), "{reference}");
+        refuses(invariant(&workflow), NOT_DROPPED, "{reference}");
     }
 }

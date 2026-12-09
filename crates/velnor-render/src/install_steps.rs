@@ -154,6 +154,6 @@ pub(crate) fn generator_check_step(
             .into_iter()
             .chain(lane.offline.then(offline_env))
             .collect(),
-        ..RenderedStep::generated()
+        ..RenderedStep::configured()
     }
 }
