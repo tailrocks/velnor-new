@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 
 use velnor_gen::{ConfigFile, GenerateError, expected_files, key_gates};
-use velnor_model::Selection;
+use velnor_model::{RepoPath, Selection};
 use velnor_release::{ReleaseFiles, ReleasePlan};
 use velnor_rust::{BUDGET_KEYS, KEYS, LOCK_PATH, detect};
 
@@ -337,5 +337,43 @@ fn pr_only_checks_key_gate_and_generator_agree_at_0_1_81() -> Result<(), Box<dyn
         .insert(LOCK_PATH, LOCK.replace("0.1.81", APP_MINT_FLOOR).into_bytes());
     let accepted = expected_files(&release);
     assert!(accepted.is_ok(), "{:?}", accepted.as_ref().err());
+    Ok(())
+}
+
+/// The task the repository's `.velnor/release.toml` names, defined as `mise.toml` defines it.
+const RELEASE_TASK: &str = "\n[tasks.\"velnor-runner:install\"]\ntools = { zig = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }\nrun = \"true\"\n";
+
+/// The refusal for a `.velnor/release.toml` that writes `config`, under a pin of `version`.
+fn release_refusal(config: &str, version: &str) -> Result<Option<GenerateError>, Box<dyn Error>> {
+    let mut repo = release_view(&[APP], Some(config))?;
+    let mise = RepoPath::new("mise.toml")?;
+    let mut text = String::from_utf8(repo.files.get(&mise).ok_or("no mise.toml")?.clone())?;
+    text.push_str(RELEASE_TASK);
+    repo.files.insert(mise, text.into_bytes());
+    repo.files
+        .insert(LOCK_PATH, LOCK.replace("0.1.81", version).into_bytes());
+    Ok(expected_files(&repo).err())
+}
+
+#[test]
+fn a_key_written_in_a_tools_release_is_refused_by_the_release_before_it()
+-> Result<(), Box<dyn Error>> {
+    let config = "zigbuild_tools_task = \"velnor-runner:install\"\n";
+    let below = release_refusal(config, "0.1.124")?;
+    assert!(
+        names_key(below.clone(), "zigbuild_tools_task", "0.1.125"),
+        "{below:?}"
+    );
+    let at = release_refusal(config, "0.1.125")?;
+    assert!(
+        !matches!(
+            at,
+            Some(GenerateError::ConfigKeyHelperTooOld {
+                key: "zigbuild_tools_task",
+                ..
+            })
+        ),
+        "{at:?}"
+    );
     Ok(())
 }

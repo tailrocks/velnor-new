@@ -7,10 +7,12 @@ use std::fs;
 use std::path::Path;
 
 use velnor_gen::io::{add_manifests, read_files};
-use velnor_gen::{Drift, drift};
+use velnor_gen::{Drift, drift, required_helper};
 use velnor_model::{JOB_AUTHORITY_INVENTORY_PATH, RepoPath, RepoView, RepositoryIdentity};
 use velnor_render::{Owner, RELEASE_HEADER, VELNOR_GEN_MARKER, owner_of, seal};
-use velnor_rust::{METADATA_PATH, build_script_sources, recorded_metadata, wanted_files};
+use velnor_rust::{
+    LOCK_PATH, METADATA_PATH, build_script_sources, recorded_metadata, wanted_files,
+};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -338,5 +340,36 @@ fn the_externals_list_of_this_repository_covers_the_generator_closure() -> TestR
         ".velnor/generator-externals.lock is out of date; missing: {missing:?}; stale: {stale:?}"
     );
     assert!(!velnor_rust::detect(&view)?.generator_unmodelled);
+    Ok(())
+}
+
+/// The version the committed `.velnor/rust-ci.lock` pins, as a triple.
+fn pinned_lock_version(root: &Path) -> Result<(u64, u64, u64), Box<dyn Error>> {
+    let lock = fs::read_to_string(root.join(LOCK_PATH.as_str()))?;
+    let version = lock
+        .lines()
+        .find_map(|line| line.strip_prefix("version = \""))
+        .and_then(|rest| rest.strip_suffix('"'))
+        .ok_or("the lock does not pin a helper version")?;
+    let numbers = version
+        .split('.')
+        .map(str::parse::<u64>)
+        .collect::<Result<Vec<_>, _>>()?;
+    match numbers[..] {
+        [major, minor, patch] => Ok((major, minor, patch)),
+        _ => Err(format!("the lock version {version} is not x.y.z").into()),
+    }
+}
+
+#[test]
+fn the_repositorys_own_config_is_runnable_by_its_pinned_helper() -> TestResult {
+    let root = fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))?;
+    let view = committed_view(&root)?;
+    let pinned = pinned_lock_version(&root)?;
+    let required = required_helper(&view);
+    assert!(
+        required.is_none_or(|required| required <= pinned),
+        "the lock pins {pinned:?} but the committed config needs {required:?}; repin .velnor/rust-ci.lock"
+    );
     Ok(())
 }
