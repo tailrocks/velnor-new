@@ -6,15 +6,16 @@ use anyhow::Result;
 use crate::mise_double::each_row;
 use crate::mise_world::{World, assert_failed, job_fixture};
 
-const HEAD: &str = "[settings]\nlockfile = true\n\n";
+pub(crate) const HEAD: &str = "[settings]\nlockfile = true\n\n";
 const GO_LOCK: &str = "[[tools.go]]\nversion = \"1.22.0\"\nbackend = \"core:go\"\n";
-const NODE_LOCK: &str = "[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
+pub(crate) const NODE_LOCK: &str =
+    "[[tools.node]]\nversion = \"26.13.1\"\nbackend = \"core:node\"\n";
 const RUST_LOCK: &str = "[[tools.rust]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\n";
 const NODE: &str = "[tools]\nnode = { version = \"26.13.1\", ";
 
-type Row = (&'static str, &'static str, &'static str, &'static str);
+pub(crate) type Row = (&'static str, &'static str, &'static str, &'static str);
 
-fn refused(label: &str, body: &str, lock: &str, expected: &str) -> Result<()> {
+pub(crate) fn refused(label: &str, body: &str, lock: &str, expected: &str) -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace_with_lock(&format!("{HEAD}{body}"), lock)?;
@@ -203,6 +204,22 @@ fn mise_action_refuses_reserved_env_names() -> Result<()> {
         "HOME",
         "MISE_DATA_DIR",
         "MISE_SHIMS_DIR",
+        "BASH_ENV",
+        "bash_env",
+        "ENV",
+        "RUSTC",
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "CARGO",
+        "RUSTDOC",
+        "RUSTFLAGS",
+        "CARGO_INSTALL_ROOT",
+        "CARGO_BUILD_RUSTC_WRAPPER",
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
+        "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER",
+        "CARGO_ALIAS_X",
+        "LD_PRELOAD",
+        "DYLD_INSERT_LIBRARIES",
     ];
     each_row(&names, |name| {
         for section in ["[env]", "[[env]]"] {
@@ -218,7 +235,7 @@ fn mise_action_accepts_table_options_inside_the_safe_set() -> Result<()> {
     let world = World::new()?;
     world.install_mise()?;
     let config = format!(
-        "{HEAD}[env]\nGREETING = \"hi\"\n_.path = [\"bin\"]\n\n[tools]\nnode = {{ version = \"26.13.1\", os = [\"linux\", \"macos\"] }}\n"
+        "{HEAD}[env]\nGREETING = \"hi\"\n\n[tools]\nnode = {{ version = \"26.13.1\", os = [\"linux\", \"macos\"] }}\n"
     );
     world.init_workspace_with_lock(&config, NODE_LOCK)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;

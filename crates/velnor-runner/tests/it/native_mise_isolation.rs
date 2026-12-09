@@ -124,8 +124,6 @@ fn mise_runs_in_a_private_copy_of_the_accepted_config() -> Result<()> {
         world.init_workspace_with(config, true)?;
         let workspace = world.workspace();
         world.commit_rust_toolchain(b"[toolchain]\nchannel = \"stable\"\n")?;
-        std::fs::write(workspace.join("mise.local.toml"), "[env]\nLOCAL = \"1\"\n")?;
-        std::fs::write(workspace.join(".tool-versions"), "node 22.0.0\n")?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
         assert!(ran.has_line("job succeeded"), "{linked}\n{}", ran.stdout);
         let calls = world.calls();
@@ -266,22 +264,25 @@ fn mise_action_removes_the_private_dir() -> Result<()> {
 #[test]
 fn mise_action_rejects_unsupported_env_directives() -> Result<()> {
     let rejected = [
-        ("[env]\n_.file = \".env\"\n", "_.file"),
-        ("[env]\n_.source = \"x.sh\"\n", "_.source"),
-        ("[env]\n_.python.venv = \".venv\"\n", "_.python"),
-        ("[env._]\nfile = \".env\"\n", "_.file"),
-        ("[[env]]\n_.file = \".env\"\n", "_.file"),
-        ("[[env]]\n_.source = \"x.sh\"\n", "_.source"),
-        ("[[env]]\n_.python.venv = \".venv\"\n", "_.python"),
+        ("[env]\n_.file = \".env\"\n", "[env] _.file"),
+        ("[env]\n_.source = \"x.sh\"\n", "[env] _.source"),
+        ("[env]\n_.python.venv = \".venv\"\n", "[env] _.python"),
+        ("[env]\n_.path = [\"bin\"]\n", "[env] _.path"),
+        ("[env._]\nfile = \".env\"\n", "[env] _.file"),
+        ("[env._]\npath = [\"bin\"]\n", "[env] _.path"),
+        ("[[env]]\n_.file = \".env\"\n", "[env] _.file"),
+        ("[[env]]\n_.source = \"x.sh\"\n", "[env] _.source"),
+        ("[[env]]\n_.python.venv = \".venv\"\n", "[env] _.python"),
+        ("[[env]]\n_.path = [\"bin\"]\n", "[env] _.path"),
+        ("[vars]\n_.path = [\"bin\"]\n", "[vars] _.path"),
     ];
     for (section, directive) in rejected {
         let world = World::new()?;
         world.install_mise()?;
         world.init_workspace_with(&format!("{CONFIG}\n{section}"), true)?;
         let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
-        let expected = format!(
-            "unsupported: mise policy: [env] {directive} is not supported by velnor-runner"
-        );
+        let expected =
+            format!("unsupported: mise policy: {directive} is not supported by velnor-runner");
         assert!(ran.has_line(&expected), "{section}\n{}", ran.stdout);
         assert!(
             ran.has_line("step 1 failed") && ran.code == Some(1),
@@ -290,16 +291,6 @@ fn mise_action_rejects_unsupported_env_directives() -> Result<()> {
         );
         assert_eq!(world.mise_calls(), Vec::<String>::new(), "{section}");
         assert_eq!(private_dirs(&world)?, Vec::<String>::new(), "{section}");
-    }
-    for section in [
-        "[env]\n_.path = [\"bin\"]\n",
-        "[[env]]\n_.path = [\"bin\"]\n",
-    ] {
-        let world = World::new()?;
-        world.install_mise()?;
-        world.init_workspace_with(&format!("{CONFIG}\n{section}"), true)?;
-        let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
-        assert!(ran.has_line("job succeeded"), "{section}\n{}", ran.stdout);
     }
     Ok(())
 }

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 
@@ -10,6 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 use crate::exec_support::Ran;
+use crate::mise_pinned::{is_executable, pinned_install};
 use crate::mise_world::{VERSION, World, job_fixture};
 
 pub(crate) const ACCEPTED_CONFIG: &str = "[settings]\nlockfile = true\n\n[env]\nACCEPTED = \"1\"\n";
@@ -43,6 +43,7 @@ pub(crate) struct Row {
     pub(crate) prelude: Option<String>,
     pub(crate) script: Option<String>,
     pub(crate) verify: Option<Verify>,
+    pub(crate) refusal: Option<&'static str>,
 }
 
 impl Plant {
@@ -74,12 +75,6 @@ struct Listed {
     path: PathBuf,
 }
 
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(path)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
 fn version_of(binary: &Path, world: &World) -> Result<String> {
     let output = Command::new(binary)
         .arg("--version")
@@ -92,59 +87,6 @@ fn version_of(binary: &Path, world: &World) -> Result<String> {
         .context("run mise --version")?;
     ensure!(output.status.success(), "mise --version failed");
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-}
-
-fn pinned_install_under(data: &Path) -> PathBuf {
-    data.join("installs/aqua-jdx-mise")
-        .join(VERSION)
-        .join("mise/bin/mise")
-}
-
-fn pinned_install_in(var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    let var = |name: &str| var(name).filter(|value| !value.is_empty());
-    let data = var("MISE_DATA_DIR")
-        .map(PathBuf::from)
-        .or_else(|| var("XDG_DATA_HOME").map(|xdg| PathBuf::from(xdg).join("mise")))
-        .or_else(|| var("HOME").map(|home| PathBuf::from(home).join(".local/share/mise")))?;
-    Some(pinned_install_under(&data))
-}
-
-fn pinned_install() -> Option<PathBuf> {
-    pinned_install_in(|name| std::env::var_os(name))
-}
-
-#[test]
-fn pinned_install_is_found_under_xdg_data_home() -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let world = World::new()?;
-    let xdg = world.root.join("xdg");
-    let binary = pinned_install_under(&xdg.join("mise"));
-    std::fs::create_dir_all(binary.parent().context("binary directory")?)?;
-    std::fs::write(&binary, "#!/bin/sh\n")?;
-    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755))?;
-    let found = pinned_install_in(|name| (name == "XDG_DATA_HOME").then(|| xdg.clone().into()));
-    ensure!(
-        found.as_deref().is_some_and(is_executable) && found.as_deref() == Some(binary.as_path()),
-        "lookup found {found:?}, wanted {}",
-        binary.display()
-    );
-    Ok(())
-}
-
-fn pinned_at(vars: &[[&str; 2]], data: &str) {
-    let got = pinned_install_in(|n| vars.iter().find(|v| v[0] == n).map(|v| v[1].into()));
-    let want = pinned_install_under(Path::new(&format!("/{data}")));
-    assert_eq!(got, Some(want));
-}
-
-#[test]
-fn empty_mise_data_dir_is_unset() {
-    pinned_at(&[["MISE_DATA_DIR", ""], ["XDG_DATA_HOME", "/x"]], "x/mise");
-}
-
-#[test]
-fn empty_xdg_data_home_is_unset() {
-    pinned_at(&[["XDG_DATA_HOME", ""], ["HOME", "/"]], ".local/share/mise");
 }
 
 pub(crate) fn real_mise(world: &World) -> Result<RealMise> {
@@ -382,7 +324,11 @@ fn report(world: &World, row: &Row, delivery: &str, ran: &Ran, real: &RealMise) 
     let accepted = ran.has_line("accepted=1");
     let succeeded = ran.has_line("job succeeded") && ran.code == Some(0);
     let verified = row.verify.as_ref().and_then(|verify| verify(world, ran));
-    if markers.is_empty() && accepted && succeeded && verified.is_none() {
+    let as_expected = match row.refusal {
+        Some(refusal) => ran.has_line(refusal) && !accepted && ran.code == Some(1),
+        None => accepted && succeeded,
+    };
+    if markers.is_empty() && as_expected && verified.is_none() {
         return None;
     }
     let unsupported: Vec<&str> = ran
