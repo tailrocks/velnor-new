@@ -11,6 +11,16 @@ async fn resolve(path: &Path) -> Result<PathBuf, ExecError> {
         .map_err(|source| ExecError::io(format!("resolve PATH entry {}", path.display()), source))
 }
 
+fn unexportable(entry: &str) -> Option<&'static str> {
+    if entry.contains(['\n', '\r']) {
+        Some("a newline")
+    } else if entry.contains(':') {
+        Some("a path separator")
+    } else {
+        None
+    }
+}
+
 pub(super) async fn require_confined(
     entries: &[String],
     directories: &[(&str, &Path)],
@@ -20,9 +30,9 @@ pub(super) async fn require_confined(
         real.push(resolve(directory).await?);
     }
     for entry in entries {
-        if entry.contains(['\n', '\r']) {
+        if let Some(found) = unexportable(entry) {
             return Err(ExecError::Invalid(format!(
-                "mise policy: PATH entry {} contains a newline",
+                "mise policy: PATH entry {} contains {found}",
                 entry.escape_debug()
             )));
         }

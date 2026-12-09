@@ -9,27 +9,15 @@ use crate::native::mise_policy::ENV_ALLOWLIST;
 const RUSTUP_HOME: &str = "RUSTUP_HOME";
 const RUSTUP_TOOLCHAIN: &str = "RUSTUP_TOOLCHAIN";
 
-const LATER_STEP_MISE: [(&str, &str); 4] = [
-    (
-        "MISE_DATA_DIR",
-        "a mise shim on the later PATH finds the installs only here; without it the shim installs into the default data directory",
-    ),
-    (
-        "MISE_AUTO_INSTALL",
-        "a shim run where a committed [tools] entry names an uninstalled version fetches it unless this is false",
-    ),
-    (
-        "MISE_CARGO_HOME",
-        "the rust shims resolve the store cargo home through this name",
-    ),
-    (
-        "MISE_RUSTUP_HOME",
-        "the rust shims resolve the store rustup home through this name",
-    ),
+const LATER_STEP_MISE: [&str; 4] = [
+    "MISE_DATA_DIR",
+    "MISE_AUTO_INSTALL",
+    "MISE_CARGO_HOME",
+    "MISE_RUSTUP_HOME",
 ];
 
 pub(super) fn is_later_step_mise(name: &str) -> bool {
-    LATER_STEP_MISE.iter().any(|(kept, _)| *kept == name)
+    LATER_STEP_MISE.contains(&name)
 }
 
 fn is_bare_toolchain(value: &str) -> bool {

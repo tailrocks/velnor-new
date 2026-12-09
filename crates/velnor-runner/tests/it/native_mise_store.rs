@@ -67,3 +67,22 @@ fn mise_action_refuses_a_path_entry_inside_the_private_copy() -> Result<()> {
     assert_eq!(private_dirs(&world)?, Vec::<String>::new());
     Ok(())
 }
+
+#[test]
+fn mise_action_refuses_a_path_entry_that_holds_a_colon() -> Result<()> {
+    let world = prepared()?;
+    let entry = format!(
+        "{}/tool-bin:{}/tool-bin",
+        world.binary_dir().display(),
+        "/usr"
+    );
+    world.configure_double(&[("EXTRA_DIR", &entry)])?;
+    let job = world.with_final_script(&job_fixture("mise_action_ok"), "echo \"path=$PATH\"")?;
+    let ran = world.run(&job, &[])?;
+    assert_failed(
+        &ran,
+        &format!("mise policy: PATH entry {entry} contains a path separator"),
+    );
+    assert!(!ran.stdout.contains("path="), "{}", ran.stdout);
+    Ok(())
+}

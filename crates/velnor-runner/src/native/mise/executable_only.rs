@@ -5,15 +5,8 @@ use std::path::Path;
 
 use super::Install;
 use super::env_command;
+use super::forward::is_later_step_mise;
 use crate::exec::{ExecError, StepContext, StepResult, append};
-
-const EXECUTABLE_ONLY_EXPORTS: [&str; 5] = [
-    "MISE_DATA_DIR",
-    "MISE_SHIMS_DIR",
-    "MISE_AUTO_INSTALL",
-    "MISE_CARGO_HOME",
-    "MISE_RUSTUP_HOME",
-];
 
 pub(super) fn require_runner_temp(directory: &str, ctx: &StepContext<'_>) -> Result<(), ExecError> {
     if Path::new(directory) == ctx.temp {
@@ -35,7 +28,7 @@ pub(super) async fn binary_only(
     let variables = install
         .exports
         .iter()
-        .filter(|(name, _)| EXECUTABLE_ONLY_EXPORTS.contains(&name.as_str()))
+        .filter(|(name, _)| is_later_step_mise(name))
         .map(|(name, value)| env_command(name, value))
         .collect::<Result<String, _>>()?;
     append(Path::new(&github_path), line.as_bytes()).await?;
