@@ -11,6 +11,7 @@ This runbook sets the credential that `velnor-host` uses to talk to GitHub for t
 
 - Admin refresh. The host mints a registration token when it acquires a job and on a schedule (`crates/velnor-runner-host/src/listen.rs`, `refresh_admin`).
 - Origin checks. The host reads workflow runs, pull requests, Git commits, Git trees and Git blobs to verify where a job came from (`workflow_run.rs`, `workflow_run/git_commit.rs` and `workflow_run/workflow_content.rs` in `crates/velnor-runner-github/src`).
+- Release attestation lookup. On the launch path the host reads `GET /repos/tailrocks/velnor-new/attestations/sha256:<digest>` to verify the runner release (`artifact_admission/runner_release.rs`, `artifact_admission/github.rs`). GitHub requires the `Attestations` read permission for this call.
 - Repository lookup. `connect` reads the repository, including its visibility, with the token it is given.
 
 ## Standard token
@@ -24,11 +25,14 @@ Create the token as the repository owner at GitHub, under Settings, Developer se
 | Actions | Read-only |
 | Contents | Read-only |
 | Pull requests | Read-only |
+| Attestations | Read-only |
 | Metadata | Read-only |
 | Other permissions | None |
 | Expiration | At most 90 days |
 
 Do not grant access to other repositories. Do not add other permissions.
+
+Residual risk: `Administration` write is broader than registration alone. The same permission can also delete the repository and change branch protection. The host needs it to mint registration tokens, so the limits are the single-repository scope, the 90-day expiry and prompt rotation.
 
 ## Connect with the token
 
@@ -52,11 +56,11 @@ Rotate before the expiry date. The configuration is idempotent: running `connect
 
 4. As the owner, delete the old token in the GitHub web interface.
 
-If you change a connection flag that is part of the connection identity, `connect` rejects the request with `Connection rejected.`. Rotation never needs that change.
+`connect` rejects the request with `Connection rejected.` when a flag changes the identity of the stored connection or one of the shared host or Docker settings. Rotation needs neither change, so repeat the flags unchanged.
 
 ## Job containers never get the token
 
-The token stays in the host process and the Keychain. A job container receives only `ACTIONS_RUNNER_INPUT_JITCONFIG`, the short-lived just-in-time runner configuration. The host does not pass the token in the container environment, arguments or labels.
+The token stays in the host process and the Keychain. The host sends the short-lived just-in-time runner configuration to the runner container over stdin, and the runner reads it as `ACTIONS_RUNNER_INPUT_JITCONFIG`. That is the only credential a job container receives. The container environment the host sets is `DOCKER_HOST` and `ACTIONS_RUNNER_HOOK_JOB_STARTED`. It does not contain the token.
 
 ## Fallback: the `gh` OAuth token
 
@@ -66,7 +70,7 @@ Until the owner creates the fine-grained token, the host can register with the O
 gh auth token --hostname github.com | velnor-host connect ...
 ```
 
-The pipe sends the token straight to stdin, so it is never echoed or held in a shell variable. This token is broader than the host needs. It is not limited to one repository, and it carries every scope that `gh` holds. Use it only as a fallback, and replace it with the standard token.
+The pipe sends the token straight to stdin, so it is never echoed or held in a shell variable. This token is broader than the host needs. It is not limited to one repository, and its scopes are `repo`, `read:org` and `gist`, and `repo` is read and write on every repository the owner can access. Use it only as a fallback, and replace it with the standard token.
 
 ## Later option
 
