@@ -1,14 +1,15 @@
 import { entries, packageGuardAllows, shellCommand, type Workflow } from "./translate.ts"
-import { lstat, mkdtemp, readdir, rm } from "node:fs/promises"
+import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 
-type Options = { list: boolean; json: boolean; base: string; jobs: string[]; platform?: string; shallow?: boolean }
+type Options = { list: boolean; dryRun: boolean; json: boolean; base: string; jobs: string[]; platform?: string; shallow?: boolean }
 
 function options(args: string[]): Options {
-  const result: Options = { list: false, json: false, base: "origin/main", jobs: [] }
+  const result: Options = { list: false, dryRun: false, json: false, base: "origin/main", jobs: [] }
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]
     if (arg === "--list") result.list = true
+    else if (arg === "--dry-run") result.list = result.dryRun = true
     else if (arg === "--json") result.json = true
     else if (arg === "--base" && args[index + 1]) result.base = args[++index]!
     else if (arg === "--job" && args[index + 1]) result.jobs.push(args[++index]!)
@@ -31,6 +32,8 @@ const allowedEnvironmentReasons = {
   RUNNER_TEMP: "provides the temporary directory expected by workflow commands",
   GITHUB_JOB: "identifies the selected workflow job to helper commands",
   GITHUB_OUTPUT: "lets the local planner write its workflow output",
+  VELNOR_TEST_JOB_HOOK_BINARY: "selects the job hook binary used by the Mac integration tests",
+  VELNOR_TEST_JOB_HOOK_ROOTFS: "selects the root filesystem used by the Mac integration tests",
   VELNOR_TEST_DOCKER_HOST: "locates the Docker daemon used by container tests",
 } satisfies Record<string, string>
 
@@ -63,12 +66,9 @@ async function output(command: string, args: string[], cwd?: string): Promise<st
 export async function changedPaths(base: string, cwd = process.cwd()): Promise<string[]> {
   const committed = await output("git", ["diff", "--no-renames", "--name-only", base + "...HEAD"], cwd)
   const working = await output("git", ["diff", "--no-renames", "--name-only", "HEAD"], cwd)
-  const listed = await output("git", ["ls-files", "--others", "--exclude-standard"], cwd)
-  const untracked: string[] = []
-  for (const path of listed ? listed.split("\n") : []) {
-    if ((await lstat(join(cwd, path)).catch(() => undefined))?.isFile()) untracked.push(path)
-  }
-  return [...new Set([committed, working].flatMap((value) => value ? value.split("\n") : []).concat(untracked))]
+  const untracked = await output("git", ["ls-files", "--others", "--exclude-standard"], cwd)
+  const paths = [committed, working, untracked].flatMap((value) => value ? value.split("\n") : [])
+  return [...new Set(paths.filter((path) => path !== "target"))]
 }
 
 export async function withRunnerTemp<T>(env: NodeJS.ProcessEnv, run: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
@@ -96,10 +96,16 @@ async function succeeds(command: string[], cwd: string): Promise<boolean> {
   return await spawnSanitized(command, { stdout: "ignore", stderr: "ignore", cwd }).exited === 0
 }
 
+export async function resolveBase(base: string, cwd = process.cwd()): Promise<string> {
+  if (base.startsWith("-")) throw new Error(`invalid --base: ${base} must not start with -`)
+  const child = spawnSanitized(["git", "rev-parse", "--verify", "--quiet", `${base}^{commit}`], { stdout: "pipe", stderr: "ignore", cwd })
+  const sha = (await new Response(child.stdout).text()).trim()
+  if (await child.exited !== 0 || !sha) throw new Error(`invalid --base: ${base} does not name a commit`)
+  return sha
+}
+
 export async function hasMergeBase(base: string, cwd = process.cwd()): Promise<boolean> {
-  if (!(await succeeds(["git", "rev-parse", "--verify", "--quiet", `${base}^{commit}`], cwd))) {
-    throw new Error(`invalid --base: ${base} does not name a commit`)
-  }
+  base = await resolveBase(base, cwd)
   if (await succeeds(["git", "merge-base", base, "HEAD"], cwd)) return true
   if ((await output("git", ["rev-parse", "--is-shallow-repository"], cwd)) === "true") return false
   throw new Error(`invalid --base: ${base} shares no history with HEAD`)
@@ -172,20 +178,27 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   const all = parsed.flatMap(({ file, workflow }) =>
     entries(workflow, file.split("/").at(-1)!, platform, isShallow, hostTriple),
   )
-  const selected = (opts.jobs.length ? all.filter((entry) => opts.jobs.includes(entry.job)) : all).map((entry) => ({
-    ...entry,
-    command: entry.command?.replace('"origin/${BASE_REF#refs/heads/}"', () => shellQuote(opts.base)),
-  }))
+  const chosen = opts.jobs.length ? all.filter((entry) => opts.jobs.includes(entry.job)) : all
   for (const requested of opts.jobs) {
     if (!all.some((entry) => entry.job === requested)) throw new Error(`unknown job: ${requested}`)
   }
+  const placeholder = '"origin/${BASE_REF#refs/heads/}"'
+  const needsPlan = chosen.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.guard || entry.needsMode)
+  const executing = !opts.json && (!opts.list || opts.dryRun)
+  if (executing && (needsPlan || chosen.some((entry) => entry.command?.includes(placeholder)))) {
+    opts.base = await resolveBase(opts.base)
+  }
+  const selected = chosen.map((entry) => ({
+    ...entry,
+    command: entry.command?.replace(placeholder, () => shellQuote(opts.base)),
+  }))
   if (opts.json) {
     console.log(JSON.stringify(selected, null, 2))
     return
   }
   let planned: Plan | undefined
   const commands = selected.filter((entry) => entry.command)
-  if (!opts.list && !opts.json) {
+  if (!opts.list) {
     const builds = [
       ...(commands.some((entry) => entry.command?.includes("target/debug/velnor-ci"))
         ? [["build", "--locked", "-p", "velnor-ci", "--bin", "velnor-ci"]]
@@ -198,8 +211,8 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
       const built = spawnSanitized(["cargo", ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" })
       if (await built.exited !== 0) throw new Error(`build failed: ${args.join(" ")}`)
     }
-    if (commands.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.guard || entry.needsMode)) planned = await plan(opts.base)
   }
+  if (executing && needsPlan) planned = await plan(opts.base)
   for (const entry of selected) {
     if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
       console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { entries, packageGuard, packageGuardAllows, shellCommand, translate, type Workflow } from "./translate.ts"
+import { entries, type Guard, packageGuard, packageGuardAllows, shellCommand, translate, type Workflow } from "./translate.ts"
 import { spawnSanitized } from "./main.ts"
 
 describe("workflow translation", () => {
@@ -176,8 +176,27 @@ describe("workflow translation", () => {
 
   test("refuses a package_args condition it cannot interpret", () => {
     expect(() => packageGuard("startsWith(needs.rust-plan.outputs.rust_root_package_args, '-p')")).toThrow("unparsed package_args guard")
-    expect(packageGuard("steps.test.outputs.built == 'true' && !(contains(needs.rust-plan.outputs.rust_root_package_args, 'x'))")).toBeUndefined()
     expect(packageGuard("always()")).toBeUndefined()
+  })
+
+  test("steps that need the test step to have run inherit its package guard", () => {
+    const contains = "contains(format(' {0} ', needs.rust-plan.outputs.rust_root_package_args), ' -p velnor-local ')"
+    const built = `steps.test.outputs.built == 'true' || !(${contains})`
+    const testGuard: Guard = { kind: "any", tokens: ["-p velnor-local"] }
+    expect(packageGuard(built, testGuard)).toEqual(testGuard)
+    expect(() => packageGuard(built)).toThrow("built guard without a guarded test step")
+    const testIf = `(${["velnor-local"].map((name) => `contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p ${name} ')`).join(" || ")})`
+    const workflow: Workflow = {
+      jobs: {
+        lane: {
+          steps: [
+            { id: "test", name: "test", if: testIf, run: "cargo nextest run" },
+            { name: "audit", if: `\${{ !cancelled() && (${built}) && (steps.test.outputs.built == 'true') }}`, run: "cargo audit" },
+          ],
+        },
+      },
+    }
+    expect(entries(workflow, "ci.yml", "linux", false).map((entry) => entry.guard)).toEqual([testGuard, testGuard])
   })
 
   test("marks steps that need a Rust plan from their own or their job's condition", () => {

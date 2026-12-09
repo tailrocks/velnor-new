@@ -1,4 +1,4 @@
-export type Step = { name?: string; run?: string; uses?: string; if?: string }
+export type Step = { id?: string; name?: string; run?: string; uses?: string; if?: string }
 export type Job = { if?: string; steps?: Step[] }
 export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
 export type Guard = { kind: "any" | "none" | "nonempty"; tokens: string[] }
@@ -72,9 +72,12 @@ export const SKIPPED = [
   },
 ]
 
-export function packageGuard(condition = ""): Guard | undefined {
+export function packageGuard(condition = "", testGuard?: Guard): Guard | undefined {
   if (!condition.includes("package_args")) return undefined
-  if (condition.includes("steps.test.outputs.built")) return undefined
+  if (condition.includes("steps.test.outputs.built == 'true'")) {
+    if (testGuard) return testGuard
+    throw new Error(`built guard without a guarded test step: ${condition}`)
+  }
   const pattern = /contains\(format\(' \{0\} ', \([^)]*package_args\)\), ' ([^']+) '\)/g
   const tokens = [...condition.matchAll(pattern)].map((match) => match[1]!)
   if (tokens.length > 0) return { kind: condition.includes("!(contains(format(") ? "none" : "any", tokens }
@@ -118,8 +121,10 @@ export function shellCommand(shell: string, command: string): string[] {
 
 export function entries(workflow: Workflow, file: string, platform: string, shallow: boolean, hostTriple = "host-tuple"): Entry[] {
   const shell = workflow.defaults?.run?.shell ?? "bash"
-  return Object.entries(workflow.jobs ?? {}).flatMap(([job, definition]) =>
-    (definition.steps ?? []).flatMap((step): Entry[] => {
+  return Object.entries(workflow.jobs ?? {}).flatMap(([job, definition]) => {
+    const testStep = (definition.steps ?? []).find((step) => step.id === "test")
+    const testGuard = testStep?.if?.includes("package_args") ? packageGuard(testStep.if) : undefined
+    return (definition.steps ?? []).flatMap((step): Entry[] => {
       const skipped = SKIPPED.find((item) => item.match(step, job, file, platform, shallow))
       if (skipped) return [{ job, step: step.name ?? "unnamed", reason: skipped.reason, shell }]
       if (!step.run) return []
@@ -128,7 +133,7 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
           /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run)
         ? ["linux"]
         : undefined
-      const guard = packageGuard(step.if)
+      const guard = packageGuard(step.if, testGuard)
       const needsMode = requiresMode(step.if, definition.if)
       return [
         {
@@ -141,6 +146,6 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
           shell,
         },
       ]
-    }),
-  )
+    })
+  })
 }

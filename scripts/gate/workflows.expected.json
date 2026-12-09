@@ -966,6 +966,14 @@
     "job": "rust-lane-local-mode",
     "step": "velnor-ci inputs audit --root .",
     "command": "target/debug/velnor-ci inputs audit --root .",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
     "needsMode": true,
     "shell": "bash -p {0}"
   },
@@ -973,6 +981,14 @@
     "job": "rust-lane-local-mode",
     "step": "Record that the build can be saved",
     "command": "echo 'the build can be saved'",
+    "guard": {
+      "kind": "any",
+      "tokens": [
+        "-p velnor-runner-host",
+        "-p velnor-local",
+        "--workspace"
+      ]
+    },
     "needsMode": true,
     "shell": "bash -p {0}"
   },
