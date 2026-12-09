@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use toml::{Table, Value};
-use velnor_model::MisePlatform;
+use velnor_model::{MBX_BACKEND, MisePlatform};
 
 use crate::error::ReleaseError;
 
@@ -26,7 +26,7 @@ impl Role {
     const fn backend(self) -> &'static str {
         match self {
             Self::Rust => "core:rust",
-            Self::Mbx => "packslip:github.com/jdx/mr-boxington",
+            Self::Mbx => MBX_BACKEND,
             Self::Zig => "core:zig",
             Self::ZigBuild => "aqua:rust-cross/cargo-zigbuild",
         }
