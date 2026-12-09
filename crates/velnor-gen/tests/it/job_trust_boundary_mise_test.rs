@@ -61,8 +61,9 @@ fn the_isolation_of_the_mise_action_is_a_value_rule() -> TestResult {
     isolated("runner.temp", mise(json!({"working_directory": temp}), Value::Null));
     isolated("under runner.temp", mise(json!({"working_directory": format!("{temp}/x")}), Value::Null));
     isolated("MISE_NO_CONFIG 1 in the step env", mise(json!({}), json!({"MISE_NO_CONFIG": "1"})));
-    isolated("install false and env false", mise(json!({"install": false, "env": false}), Value::Null));
-    isolated("the strings false and false", mise(json!({"install": "false", "env": "false"}), Value::Null));
+    reads("install false and env false: the action still runs mise ls in the working directory", mise(json!({"install": false, "env": false}), Value::Null));
+    reads("the strings false and false", mise(json!({"install": "false", "env": "false"}), Value::Null));
+    reads("install_dir is not the working directory the predicate trusts", mise(json!({"install_dir": temp}), Value::Null));
     Ok(())
 }
 
@@ -106,7 +107,7 @@ fn marker_run(repository: &std::path::Path, args: &[&str], cwd: &std::path::Path
         .args(args)
         .current_dir(cwd)
         .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("PATH", "/usr/bin:/bin")
         .env("HOME", &home)
         .env("MISE_DATA_DIR", home.join("data"))
         .env("MISE_CACHE_DIR", home.join("cache"))
@@ -138,7 +139,9 @@ fn the_oracle_mise_runs_repository_config_only_where_the_predicate_says_it_reads
     assert_eq!(marker_run(&repository, &["env", "--json"], &repository, &[])?, (true, true), "default env: vars and source run");
     assert_eq!(marker_run(&repository, &["env", "--json"], &repository, &[("MISE_NO_CONFIG", "1")])?, (false, false), "MISE_NO_CONFIG=1");
     assert_eq!(marker_run(&repository, &["env", "--json"], &outside, &[])?, (false, false), "a working directory outside the repository, with the repository trusted");
-    assert_eq!(marker_run(&repository, &["ls", "--current"], &repository, &[])?, (false, false), "install false and env false reduces to a listing");
+    assert_eq!(marker_run(&repository, &["ls", "--json", "--current"], &repository, &[])?, (true, true), "the unconditional listing of the action (setToolVersionOutputs) reads the config");
+    assert_eq!(marker_run(&repository, &["ls", "--json", "--current"], &repository, &[("MISE_NO_CONFIG", "1")])?, (false, false), "the listing under MISE_NO_CONFIG=1");
+    assert_eq!(marker_run(&repository, &["ls", "--json", "--current"], &outside, &[])?, (false, false), "the listing in a working directory outside the repository");
     assert_eq!(marker_run(&repository, &["--version"], &repository, &[])?, (false, false), "--version");
     Ok(())
 }

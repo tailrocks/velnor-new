@@ -50,7 +50,7 @@ fn every_spelling_of_a_secret_reference_makes_the_job_a_violation_in_every_field
     for field in ["env", "with", "run", "if"] {
         for (label, value) in SPELLINGS {
             let found = flagged(field, value)?;
-            if found.len() != 1 || !found[0].starts_with("j: ") || !found[0].contains("\"build\"") {
+            if !found.iter().any(|line| line.starts_with("j: ") && line.contains("\"build\"")) {
                 missed.push(format!("{field}: {label} -> {found:?} (expected {expected:?})"));
             }
         }

@@ -114,9 +114,11 @@ fn a_change_outside_the_job_header_of_one_copy_withdraws_the_exception_of_that_c
     Ok(())
 }
 
+const REFUSAL: &str = "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry";
+
 fn release_pr_with(probe: Option<Value>, before_refusal: bool) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let mut workflow = golden("release-bin", "release.yml")?;
-    let refusal = "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry";
+    let refusal = REFUSAL;
     if let Some(probe) = probe {
         if before_refusal {
             let at = position(&workflow, "release-pr", refusal)?;
@@ -135,7 +137,8 @@ fn a_step_that_may_rewrite_the_checkout_after_the_release_plz_refusal_withdraws_
     assert_eq!(release_pr_with(None, false)?, Vec::<String>::new(), "control: the golden");
     let checkout = json!({"name": "Check out again", "uses": CHECKOUT_PIN, "with": {"ref": "${{ github.sha }}", "persist-credentials": false}});
     assert_eq!(release_pr_with(Some(checkout.clone()), true)?, Vec::<String>::new(), "control: a checkout before the refusal");
-    assert_eq!(release_pr_with(Some(json!({"name": "Say hello", "run": "echo hello"})), false)?, Vec::<String>::new(), "control: an echo keeps the refusal");
+    let mint = golden("release-bin", "release.yml")?["jobs"]["release-pr"]["steps"][position(&golden("release-bin", "release.yml")?, "release-pr", REFUSAL)? + 1].clone();
+    assert_eq!(release_pr_with(Some(mint), false)?, Vec::<String>::new(), "control: a second mint step (velnor-ci app-token) keeps the refusal");
     for (label, probe) in [
         ("a checkout", checkout),
         ("an artifact download into the workspace", json!({"name": "Download", "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "with": {"name": "x", "path": "."}})),
