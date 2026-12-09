@@ -8,8 +8,6 @@ export type Tree = { readonly entries: readonly Entry[]; readonly read: (path: s
 
 type Table = Record<string, unknown>;
 
-const LIB = `${MODEL}/src/lib.rs`;
-const GATE_LINES = ["pub mod helper_gate;", "pub use helper_gate::helper_gates;", "pub mod key_gates;"] as const;
 const ROOT_SPEC = { version: "=0.0.0", path: "crates/velnor-model" };
 const CI_SPEC = { version: "=0.0.0", path: "../velnor-model" };
 const CRATE_SPEC = { workspace: true };
@@ -17,14 +15,14 @@ const SOURCE = /^crates\/[^/]+\/src\/.+\.rs$/;
 const MANIFEST = /^(?:crates\/(?:.+\/)?)?Cargo\.toml$/;
 const CARGO_CONFIG = /^(?:crates\/(?:.+\/)?)?\.cargo\/config(?:\.toml)?$/;
 const MISE_CONFIG = /^(?:crates\/(?:.+\/)?)?\.?mise(?:\.local)?\.toml$/;
-const OPAQUE = "(?:\\s|/\\*[\\s\\S]*?\\*/)*";
+const OPAQUE = "(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n]*)*";
 const MODEL_SOURCE = /^crates\/velnor-model\/src\/.+\.rs$/;
 const MODEL_RULES: readonly (readonly [string, RegExp])[] = [
   ["path attribute", new RegExp(`#\\s*!?${OPAQUE}\\[${OPAQUE}(?:r#)?path\\b`)],
   ["cfg_attr", /\bcfg_attr\b/],
-  ["include!", /\binclude\s*!/],
-  ["include_str!", /\binclude_str\s*!/],
-  ["include_bytes!", /\binclude_bytes\s*!/],
+  ["include!", new RegExp(`\\binclude${OPAQUE}!`)],
+  ["include_str!", new RegExp(`\\binclude_str${OPAQUE}!`)],
+  ["include_bytes!", new RegExp(`\\binclude_bytes${OPAQUE}!`)],
 ];
 const ALIAS_RULES: readonly (readonly [string, RegExp])[] = [
   ["extern crate", /\bextern\s+crate\b/],
@@ -48,7 +46,7 @@ function canonical(value: unknown): unknown {
 const isTable = (value: unknown): value is Table => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function modeErrors(tree: Tree): string[] {
-  const exact = new Set<string>([...Object.keys(PINS), ...Object.values(GENERATED), LIB, "Cargo.toml"]);
+  const exact = new Set<string>([...Object.keys(PINS), ...Object.values(GENERATED), "Cargo.toml"]);
   const errors: string[] = [];
   for (const { mode, path } of tree.entries) {
     const linked = mode === "120000" || mode === "160000";
@@ -118,24 +116,6 @@ function manifestErrors(tree: Tree): string[] {
   return errors;
 }
 
-function libErrors(tree: Tree): string[] {
-  const bytes = tree.read(LIB);
-  if (bytes === null) return [`${LIB}: missing`];
-  const errors: string[] = [];
-  const lines = decode(bytes).split("\n");
-  for (const wanted of GATE_LINES) {
-    const at = lines.flatMap((line, index) => (line === wanted ? [index + 1] : []));
-    if (at.length === 0) errors.push(`${LIB}:1: missing the line ${wanted}`);
-    if (at.length > 1) errors.push(`${LIB}:${at[1]}: the line ${wanted} appears ${at.length} times`);
-  }
-  lines.forEach((line, index) => {
-    if (!GATE_LINES.some((wanted) => wanted === line) && /helper_gate|key_gates/.test(line)) {
-      errors.push(`${LIB}:${index + 1}: this line mentions helper_gate or key_gates but is not one of the gate module lines`);
-    }
-  });
-  return errors;
-}
-
 function sourceErrors(tree: Tree): string[] {
   const errors: string[] = [];
   for (const { path } of tree.entries) {
@@ -171,5 +151,5 @@ function environmentErrors(tree: Tree): string[] {
 }
 
 export function wiringErrors(tree: Tree): string[] {
-  return [...modeErrors(tree), ...manifestErrors(tree), ...libErrors(tree), ...sourceErrors(tree), ...environmentErrors(tree)];
+  return [...modeErrors(tree), ...manifestErrors(tree), ...sourceErrors(tree), ...environmentErrors(tree)];
 }

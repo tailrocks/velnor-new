@@ -130,6 +130,12 @@ const CASES: readonly Case[] = [
     apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'include /* spacing */ !("shadow_extra.rs");\n'),
   },
   {
+    name: "C7 an include with a line comment before the bang",
+    path: "crates/velnor-model/src/shadow.rs",
+    fragments: ["include!"],
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'include // spacing\n!("shadow_extra.rs");\n'),
+  },
+  {
     name: "C7 include_str with a comment before the bang",
     path: "crates/velnor-model/src/shadow.rs",
     fragments: ["include_str!"],

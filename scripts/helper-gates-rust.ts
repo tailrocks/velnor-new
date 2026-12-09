@@ -23,6 +23,7 @@ export type Renderer = {
 export const PINS: Record<string, string[]> = {
   [`${MODEL}/Cargo.toml`]: ["8f25044711f94d1edf7a9cf8a37842019c7dc82d0f9f14f3659fb9af5fecf7a8"],
   [`${MODEL}/src/helper_gate.rs`]: ["a2c165cf80e4dcf27810aa0eac3a51f7f89c47b6bad0f08226c88da624c7bd24"],
+  [`${MODEL}/src/lib.rs`]: ["f4e9bef454bac9649e446412ecd36d2ea94c4e752f9c5c803a509e161fb284b1"],
   [`${MODEL}/src/key_gates/mod.rs`]: ["140d0e2602711046c1ba16bd882d714cd35018c1ca82bcd347b294b00924debc"],
 };
 
