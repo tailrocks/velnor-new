@@ -70,8 +70,10 @@ pub(crate) fn recorded(job: &Job) -> String {
     }
 }
 
+const RESTORE_BEGAN: i64 = 1_577_836_800 + 86_400;
+
 pub(crate) fn restore_began(job: &Job) {
-    velnor_ci::restore_clock::record(&job.root, velnor_ci::time::now_unix())
+    velnor_ci::restore_clock::record(&job.root, RESTORE_BEGAN)
         .unwrap_or_else(|e| unreachable!("{e}"));
 }
 
