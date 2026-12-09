@@ -207,6 +207,10 @@ impl World {
         let mut command = self.command(job)?;
         self.seal_store()?;
         self.declare_read_only(&mut command);
+        let host = self.binary_dir().join("mise");
+        if host.is_file() {
+            command.env(crate::mise_job_home::DIGEST, sha256_hex(&host)?);
+        }
         command
             .env("VELNOR_STORE_ROOT", &self.store)
             .env_remove("MISE_TRUSTED_CONFIG_PATHS")

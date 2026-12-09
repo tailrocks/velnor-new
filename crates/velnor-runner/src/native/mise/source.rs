@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use rustix::fs::{FileType, OFlags, fstat};
 use rustix::io::Errno;
 
-use super::binary::{BINARY, locate_binary};
+use super::binary::{BINARY, expected_digest, locate_binary};
 use super::inputs::MiseInputs;
 use super::isolation::StoreEnv;
 use super::key::ToolsKey;
@@ -202,9 +202,12 @@ async fn host_binary(
     opened: Option<&Tools>,
     key: &ToolsKey,
     inputs: &MiseInputs,
+    expected: &str,
 ) -> Result<Option<PathBuf>, ExecError> {
     match opened {
-        Some(tools) if host_ready(Some(tools), key)? => locate_binary(inputs, tools).await,
+        Some(tools) if host_ready(Some(tools), key)? => {
+            locate_binary(inputs, expected, tools).await
+        }
         _ => Ok(None),
     }
 }
@@ -216,11 +219,12 @@ pub(super) async fn select(
     inputs: &MiseInputs,
 ) -> Result<ToolsSource, ExecError> {
     let opened = open_tools(tools_root)?;
-    if let Some(binary) = host_binary(opened.as_ref(), key, inputs).await? {
+    let expected = expected_digest(&inputs.version)?;
+    if let Some(binary) = host_binary(opened.as_ref(), key, inputs, &expected).await? {
         let homes = Homes::host(tools_root, key);
-        return Ok(ToolsSource::Host(Install::new(
-            ctx, tools_root, binary, homes,
-        )));
+        let source = ToolsSource::Host(Install::new(ctx, tools_root, binary, homes));
+        source.require_read_only(true).await?;
+        return Ok(source);
     }
     let home = job_home().await?;
     let binary = home

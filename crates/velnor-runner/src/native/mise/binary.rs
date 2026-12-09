@@ -44,15 +44,20 @@ async fn sha256_hex(file: std::fs::File, binary: &Path) -> Result<String, ExecEr
 /// mise for this version; a link, a non-file or a digest mismatch is an error.
 pub(super) async fn locate_binary(
     inputs: &MiseInputs,
+    expected: &str,
     held: &Tools,
 ) -> Result<Option<PathBuf>, ExecError> {
     let binary = held.real.join(BINARY).join(&inputs.version).join(BINARY);
     let relative = Path::new(BINARY).join(&inputs.version).join(BINARY);
-    let descriptor = match held.open_below(&relative, OFlags::RDONLY) {
+    let descriptor = match held.open_below(&relative, OFlags::RDONLY | OFlags::NONBLOCK) {
         Ok(descriptor) => descriptor,
         Err(Errno::NOENT) => return Ok(None),
-        Err(Errno::LOOP | Errno::NOTDIR) => {
-            return Err(refused(&binary, "is reached through a link"));
+        Err(Errno::LOOP) => return Err(refused(&binary, "is reached through a link")),
+        Err(Errno::NOTDIR) => {
+            return Err(refused(
+                &binary,
+                "is reached through a link or a non-directory",
+            ));
         }
         Err(other) => {
             return Err(ExecError::io(
@@ -66,14 +71,14 @@ pub(super) async fn locate_binary(
     if FileType::from_raw_mode(stats.st_mode) != FileType::RegularFile {
         return Err(refused(&binary, "is not a regular file"));
     }
-    if !inputs.sha256.is_empty() {
-        let actual = sha256_hex(descriptor.into(), &binary).await?;
-        if !actual.eq_ignore_ascii_case(&inputs.sha256) {
-            return Err(ExecError::Invalid(format!(
-                "mise {} sha256 mismatch",
-                inputs.version
-            )));
-        }
+    let actual = sha256_hex(descriptor.into(), &binary).await?;
+    let job_digest_differs =
+        !inputs.sha256.is_empty() && !actual.eq_ignore_ascii_case(&inputs.sha256);
+    if job_digest_differs || !actual.eq_ignore_ascii_case(expected) {
+        return Err(ExecError::Invalid(format!(
+            "mise {} sha256 mismatch",
+            inputs.version
+        )));
     }
     Ok(Some(binary))
 }
@@ -130,6 +135,12 @@ pub(super) fn pinned_source(
         url: format!("{base}/v{version}/mise-v{version}-{suffix}"),
         sha256,
     })
+}
+
+/// The digest every mise binary must match: the pinned one for this platform.
+pub(super) fn expected_digest(version: &str) -> Result<String, ExecError> {
+    let pinned = pinned_source(version, std::env::consts::OS, std::env::consts::ARCH)?;
+    Ok(test_override(SHA256_VARIABLE).unwrap_or_else(|| pinned.sha256.to_owned()))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -191,15 +202,17 @@ async fn download(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(failed)?;
-    let mut file = tokio::fs::OpenOptions::new()
+    // The guard exists before the file does, and the open is synchronous: a
+    // cancellation cannot land between creating the file and owning its cleanup.
+    let _partial = Partial(partial.to_path_buf());
+    let created = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(partial)
-        .await
         .map_err(|source| io("create", source))?;
-    let _partial = Partial(partial.to_path_buf());
+    let mut file = tokio::fs::File::from_std(created);
     let mut context = digest::Context::new(&digest::SHA256);
     let mut received: u64 = 0;
     while let Some(chunk) = response.chunk().await.map_err(failed)? {
@@ -279,7 +292,7 @@ pub(super) async fn provision(
         std::env::consts::OS,
         std::env::consts::ARCH,
     )?;
-    let expected = test_override(SHA256_VARIABLE).unwrap_or_else(|| pinned.sha256.to_owned());
+    let expected = expected_digest(&inputs.version)?;
     if !inputs.sha256.is_empty() && !inputs.sha256.eq_ignore_ascii_case(&expected) {
         return Err(ExecError::Invalid(format!(
             "mise {} sha256 input does not match the pinned digest",

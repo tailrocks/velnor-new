@@ -293,3 +293,26 @@ fn mise_action_fails_the_step_on_an_http_error_and_leaves_nothing() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn mise_action_installs_into_the_job_home_when_the_ready_store_lacks_the_binary() -> Result<()> {
+    let world = unfilled()?;
+    world.configure_job_double(&[])?;
+    std::fs::create_dir_all(world.tools_dir())?;
+    std::fs::write(world.ready_file(), "")?;
+    let server = double_server()?;
+    let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+    let ran = world.run_downloading(&job, &server)?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(ran.has_line(&installed_line(&world)), "{}", ran.stdout);
+    ensure!(
+        server.requests() == vec![request_line()],
+        "{:?}",
+        server.requests()
+    );
+    ensure!(
+        world.job_binary().is_file(),
+        "the job binary was not installed"
+    );
+    Ok(())
+}

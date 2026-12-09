@@ -255,7 +255,6 @@ async fn mise_action(
     if inputs.binary_only.is_some() {
         return binary_only(ctx, source.install()).await;
     }
-    source.require_read_only(true).await?;
     let isolation = Isolation::create(ctx.temp, ctx.workspace, &accepted).await?;
     let mise = Mise::new(source.install(), &isolation);
     let loaded = mise.capture(ctx, &["config", "ls", "--json"]).await?;
