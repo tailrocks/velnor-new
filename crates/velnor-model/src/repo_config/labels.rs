@@ -3,6 +3,7 @@
 
 use super::RustCiConfig;
 use crate::ids::RunnerLabel;
+use crate::os::Os;
 use crate::runner_refusal::{ForkFallback, REFUSED_FORK_RUNNER};
 
 /// The labels of a repository that sets `self_hosted_only`.
@@ -10,6 +11,8 @@ use crate::runner_refusal::{ForkFallback, REFUSED_FORK_RUNNER};
 pub struct SelfHostedPools<'a> {
     pub builds: &'a RunnerLabel,
     pub credentials: &'a RunnerLabel,
+    /// The operating system of `builds`, from `os` or from the spelling of its label.
+    pub builds_os: Option<Os>,
 }
 
 impl RustCiConfig {
@@ -27,6 +30,7 @@ impl RustCiConfig {
         (self.fork_fallback() == ForkFallback::Refused).then(|| SelfHostedPools {
             builds: &self.runner,
             credentials: self.credential_runner.as_ref().unwrap_or(&self.runner),
+            builds_os: self.os,
         })
     }
 

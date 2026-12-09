@@ -80,8 +80,22 @@ fn a_written_hosted_label_is_refused_and_never_moved_to_the_pool() -> TestResult
 }
 
 #[test]
-fn a_larger_macos_runner_counts_as_github_hosted() -> TestResult {
-    for label in ["macos-14-xlarge", "macos-14-large", "macos-latest-xlarge"] {
+fn a_github_macos_runner_spelling_counts_as_github_hosted() -> TestResult {
+    for label in [
+        "macos-14-xlarge",
+        "macos-14-large",
+        "macos-latest-xlarge",
+        "xcode-27-xlarge",
+        "xcode-27",
+    ] {
+        let mut view = release("")?;
+        edit(
+            &mut view,
+            &CONFIG_PATH,
+            "'ubuntu-26.04-scale-set'",
+            &format!("'{label}'\nhosted = false"),
+        )?;
+        assert!(expected_files(&view).is_err(), "runner {label} was accepted");
         let workflow = DECLARED.replace(
             "runner = \"ubuntu-26.04-scale-set\"\n",
             &format!("runner = \"{label}\"\nhosted = false\n"),

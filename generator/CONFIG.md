@@ -61,7 +61,7 @@ With the key:
 - No job gains a condition that skips it.
 - Generation fails when any job of a generated workflow still names a GitHub-hosted label, and names the job and the label.
 
-Generation refuses the key unless `runner` is a self-hosted label that is not spelled like a GitHub-hosted one, with `fork_runner` (in either file), and with `[ci] route_by_job_authority`. `[private_sources]` needs its own `runner`.
+The key needs `runner` to be a self-hosted label that is not spelled like a GitHub-hosted one, and `[private_sources]`, when present, needs its own `runner`. `fork_runner` (in either file) and `[ci] route_by_job_authority` must both be absent: generation refuses the key while one of them is set.
 
 It also refuses every `hosted = true`, however the label is spelled: on `runner`, a test group or lane, a declared workflow, job or matrix leg. A job on a label declared hosted renders without the fork test, so one custom label would open the pool of that label to fork pull requests. A declared workflow therefore names its `runner`, and `[[workflow.case]]`, which always has a hosted leg, is refused.
 
@@ -89,7 +89,7 @@ The existing keys do not mean this. `control_runner` places the polling jobs and
 
 Each pool must meet the preconditions of [the runner of `private-sources`](#optional-private-dependencies): jobs that hold App keys and registry credentials run on self-hosted runners now, so each runner takes one job and is destroyed. `image-gate` holds a runner for up to 40 minutes while it waits for the checks of the commit, so give it a `control_runner` of its own or size the pool so that it cannot block those checks.
 
-**Platform and tools of the pools.** Every job that the key moves is a linux x64 job, so generation refuses a `runner` or `credential_runner` that names another platform (an `arm` or `aarch64` Linux label, macOS, Windows). A GitHub-hosted image preinstalls more than a self-hosted one need do. The runner image of the pools holds:
+**Platform and tools of the pools.** Every job that the key moves is a linux x64 job, so generation refuses a `runner` or `credential_runner` whose label names another platform (an `arm` or `aarch64` Linux label, macOS, Windows), and a `runner` whose `os` is `"macos"` or `"windows"`. A GitHub-hosted image preinstalls more than a self-hosted one need do. The runner image of the pools holds:
 
 - `bash`, `git`, `curl`, `tar`, `gzip` and the GNU coreutils (`sha256sum`), which the generated steps and `setup-velnor` call.
 - `rustup`, for `release-pr`, `tag`, the family version job and the image builds.
@@ -110,7 +110,7 @@ Each pool must meet the preconditions of [the runner of `private-sources`](#opti
 | The Homebrew tap workflow | `ubuntu-26.04` | A tap is a public repository |
 | A written GitHub-hosted label: any runner key of `rust-ci.toml` (`control_runner`, `publish_runner`, `cleanup_runner`, `credential_runner`, `[private_sources] runner`, a group or lane `runner`), `runs_on` of `[[checks]]` in `.velnor/release.toml`, a declared job or matrix leg | that label | It is the project's own choice; change or remove the key. A written label is refused even where no job would read it, and is never replaced |
 
-For this key the macOS larger runners (`macos-14-xlarge`, `macos-latest-large` and the other sizes) count as GitHub-hosted. A larger runner that the organisation names itself has no spelling to recognise, so keep such a label out of the configuration. Hand-written workflows are not checked.
+For this key the macOS larger runners (`macos-14-xlarge`, `macos-latest-large` and the other sizes) and the Xcode images (`xcode-27`, `xcode-27-xlarge`) count as GitHub-hosted. A larger runner that the organisation names itself has no spelling to recognise, so keep such a label out of the configuration. Hand-written workflows are not checked.
 
 ## Routing for the job-authority inventory
 

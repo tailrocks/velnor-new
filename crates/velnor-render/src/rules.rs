@@ -196,7 +196,7 @@ impl fmt::Display for RuleViolation {
             ),
             Rule::SelfHostedPoolNotX64(runner) => write!(
                 f,
-                "self_hosted_only moves this linux x64 job to {runner:?}, which names another platform; point rust-ci `runner` (and `credential_runner`) at linux x64 pools"
+                "self_hosted_only moves this linux x64 job to {runner:?}, which is another platform by its label or by `os`; point rust-ci `runner` (and `credential_runner`) at linux x64 pools"
             ),
             Rule::TokenJobRunnerNotX64(runner) => write!(
                 f,

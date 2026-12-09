@@ -113,22 +113,25 @@ pub fn looks_github_hosted(label: &str) -> bool {
     GITHUB_HOSTED.contains(&label.as_str()) || LEGACY_HOSTED_LABELS.contains(&label.as_str())
 }
 
-/// [`looks_github_hosted`], and every size of the macOS larger runners. For
+/// [`looks_github_hosted`], every size of the macOS larger runners, and the `xcode-<version>`
+/// images with or without a size. For
 /// `self_hosted_only`, where refusing a self-hosted label spelled this way costs a rename.
 /// A larger runner that an organisation names itself cannot be recognised.
 #[must_use]
 pub fn names_github_runner(label: &str) -> bool {
     let lower = label.to_ascii_lowercase();
-    let larger_macos = lower
-        .strip_prefix("macos-")
-        .and_then(|rest| {
-            rest.strip_suffix("-large")
-                .or_else(|| rest.strip_suffix("-xlarge"))
-        })
-        .is_some_and(|version| {
-            version == "latest" || version.bytes().all(|byte| byte.is_ascii_digit())
-        });
-    larger_macos || looks_github_hosted(label)
+    let sized = lower
+        .strip_suffix("-large")
+        .or_else(|| lower.strip_suffix("-xlarge"));
+    let version = |text: &str| text == "latest" || text.bytes().all(|byte| byte.is_ascii_digit());
+    let larger_macos = sized
+        .and_then(|name| name.strip_prefix("macos-"))
+        .is_some_and(version);
+    let xcode = sized
+        .unwrap_or(&lower)
+        .strip_prefix("xcode-")
+        .is_some_and(version);
+    larger_macos || xcode || looks_github_hosted(label)
 }
 
 impl RunnerLabel {
