@@ -60,6 +60,7 @@ With the key:
 - In `release.yml` and `image.yml`, every job that runs on the built-in `ubuntu-26.04` default runs on `runner`, or on [`credential_runner`](#credential-runner) when it holds a credential. That includes `image-gate`, `image-changes`, `image-exemptions` and the authority jobs.
 - No job gains a condition that skips it.
 - Generation fails when any job of a generated workflow still names a GitHub-hosted label, and names the job and the label.
+- Generation fails when a job calls a reusable workflow that is not a generated file of this repository, whatever event starts it: a hand-written `./.github/workflows/` file or a pinned `owner/repo` workflow has jobs the generator cannot check for a GitHub-hosted runner. Declare the callee in `.velnor/workflows.toml` and call it by its declared file; the declared callee is generated and checked like any other workflow.
 
 The key needs `runner` to be a self-hosted label that is not spelled like a GitHub-hosted one, and `[private_sources]`, when present, needs its own `runner`. `fork_runner` (in either file) and `[ci] route_by_job_authority` must both be absent: generation refuses the key while one of them is set.
 

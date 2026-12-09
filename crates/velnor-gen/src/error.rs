@@ -97,6 +97,11 @@ pub enum GenerateError {
         job: String,
         label: String,
     },
+    ReusableCallRefused {
+        workflow: RepoPath,
+        job: String,
+        uses: String,
+    },
     MacosRunnerHelperMissing,
     Metadata(MetadataFileError),
     Workflows(WorkflowsError),
@@ -255,10 +260,6 @@ impl fmt::Display for GenerateError {
             Self::HostedLabelWritten { key, label } => write!(
                 f,
                 "self_hosted_only = true, but `{key}` names the GitHub-hosted label {label}: name a self-hosted label or remove the key"
-            ),
-            Self::HostedRunnerRefused { workflow, job, label } => write!(
-                f,
-                "self_hosted_only = true, but job {job} of {workflow} runs on the GitHub-hosted label {label}: point the key that names its runner at a self-hosted label, or turn off the feature that needs a GitHub-hosted runner (see \"Self-hosted only\" in generator/CONFIG.md)"
             ),
             Self::MacosRunnerHelperMissing => write!(
                 f,

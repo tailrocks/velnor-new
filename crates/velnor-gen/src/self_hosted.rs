@@ -40,6 +40,17 @@ pub(crate) fn require_no_hosted_runner(
         };
         let document = parse_workflow(text).ok_or_else(|| refuse("(unreadable)", "(unknown)"))?;
         for (id, job) in document["jobs"].as_object().into_iter().flatten() {
+            if let Some(uses) = job["uses"].as_str()
+                && !files
+                    .keys()
+                    .any(|file| uses.strip_prefix("./") == Some(file.as_str()))
+            {
+                return Err(GenerateError::ReusableCallRefused {
+                    workflow: path.clone(),
+                    job: id.clone(),
+                    uses: uses.to_owned(),
+                });
+            }
             let runs_on = &job["runs-on"];
             let mut values = vec![runs_on];
             if runs_on
