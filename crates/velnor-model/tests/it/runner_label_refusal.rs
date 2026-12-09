@@ -17,6 +17,8 @@ const REFUSED: &[&str] = &[
     "ubuntu-24.04-arm",
     "Ubuntu-22.04-ARM",
     "ubuntu-28.04",
+    "ubuntu-24.04-scale-set",
+    "ubuntu-22.04-arm64",
 ];
 
 const ALLOWED: &[&str] = &[
@@ -26,10 +28,8 @@ const ALLOWED: &[&str] = &[
     "ubuntu-26.04-ARM",
     "ubuntu-slim",
     "ubuntu-26.04-scale-set",
-    "ubuntu-24.04-scale-set",
     "ubuntu-latest-box",
-    "ubuntu-24.04-arm64",
-    "ubuntu-24.04-armx",
+    "ubuntu-24.04x",
     "ubuntu-24.0",
     "ubuntu-",
     "my-ubuntu-24.04",
@@ -39,12 +39,11 @@ const ALLOWED: &[&str] = &[
 ];
 
 fn recommendation(label: &str) -> String {
-    let replacement = if label.to_ascii_lowercase().ends_with("-arm") {
-        RUNNER_ARM64
-    } else {
-        RUNNER_X64
-    };
-    format!("use \"{replacement}\"")
+    let suffix = label
+        .get("ubuntu-NN.NN".len()..)
+        .filter(|_| !label.eq_ignore_ascii_case("ubuntu-latest"))
+        .unwrap_or_default();
+    format!("use \"{RUNNER_X64}{}\"", suffix.to_ascii_lowercase())
 }
 
 fn names_exactly_the_recommendation(message: &str, label: &str) {
@@ -78,6 +77,46 @@ fn every_retired_label_is_refused_with_the_exact_recommendation() {
             .err()
             .unwrap_or_else(|| panic!("{label} must not construct"));
         names_exactly_the_recommendation(&error.to_string(), label);
+    }
+}
+
+#[test]
+fn a_retired_stem_is_refused_with_any_suffix_so_a_scale_set_cannot_carry_it() {
+    for stem in [
+        "ubuntu-24.04",
+        "ubuntu-22.04",
+        "ubuntu-20.04",
+        "Ubuntu-99.99",
+    ] {
+        for suffix in ["-scale-set", "-arm64", "-x", "-a-b-c"] {
+            let label = format!("{stem}{suffix}");
+            assert!(refused_runner_label(&label).is_some(), "{label}");
+            assert!(RunnerLabel::new(label.as_str()).is_err(), "{label}");
+        }
+    }
+    for suffix in ["-scale-set", "-arm64", "-x"] {
+        let label = format!("ubuntu-26.04{suffix}");
+        assert!(refused_runner_label(&label).is_none(), "{label}");
+        assert!(RunnerLabel::new(label.as_str()).is_ok(), "{label}");
+    }
+}
+
+#[test]
+fn the_refusal_says_that_the_suffix_of_a_runner_pool_stays_with_the_recommended_image() {
+    for label in ["ubuntu-24.04-scale-set", "ubuntu-24.04", "ubuntu-latest"] {
+        let message = refused_runner_label(label).unwrap_or_default();
+        assert!(
+            message.contains("other than \"ubuntu-26.04\" or the moving alias"),
+            "{label}: {message}"
+        );
+        assert!(
+            message.contains("each with the same suffix when a runner pool needs one"),
+            "{label}: {message}"
+        );
+        assert!(
+            !message.contains("never on another Ubuntu image"),
+            "{label}: {message}"
+        );
     }
 }
 

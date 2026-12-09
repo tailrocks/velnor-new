@@ -9,6 +9,7 @@ use velnor_model::CARRY_VERDICT_STEP;
 
 use crate::error::CiError;
 use crate::github::{ApiJobs, ApiPage, GitHub, Repo, parse, run_jobs_path};
+use crate::run_origin::RunOrigin;
 use crate::verdict::JobEvidence;
 use crate::verdict_gather::pull_request_runs_path;
 
@@ -25,6 +26,16 @@ struct Run {
     #[serde(rename = "run_started_at")]
     started: Option<String>,
     html_url: Option<String>,
+    #[serde(flatten)]
+    origin: RunOrigin,
+}
+
+impl Run {
+    fn is_of(&self, repository: &str, number: u64, head: &str) -> bool {
+        self.event == "pull_request"
+            && self.head_sha == head
+            && self.origin.is_of(repository, number)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +85,7 @@ pub struct Carrier<'a> {
     head: String,
     check: String,
     own: u64,
+    number: u64,
     classified: BTreeMap<u64, Kind>,
 }
 
@@ -82,6 +94,7 @@ impl std::fmt::Debug for Carrier<'_> {
         f.debug_struct("Carrier")
             .field("head", &self.head)
             .field("own", &self.own)
+            .field("number", &self.number)
             .finish_non_exhaustive()
     }
 }
@@ -95,6 +108,7 @@ impl<'a> Carrier<'a> {
         head: String,
         check: String,
         own: u64,
+        number: u64,
     ) -> Self {
         Self {
             github,
@@ -103,6 +117,7 @@ impl<'a> Carrier<'a> {
             head,
             check,
             own,
+            number,
             classified: BTreeMap::new(),
         }
     }
@@ -165,12 +180,11 @@ impl<'a> Carrier<'a> {
                 page.items.len()
             )));
         }
+        let repository = self.repo.to_string();
         let mut runs: Vec<&Run> = page
             .items
             .iter()
-            .filter(|run| {
-                run.event == "pull_request" && run.head_sha == self.head && run.id != self.own
-            })
+            .filter(|run| run.id != self.own && run.is_of(&repository, self.number, &self.head))
             .collect();
         runs.sort_by_key(|run| {
             Reverse((

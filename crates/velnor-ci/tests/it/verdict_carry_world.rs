@@ -176,6 +176,7 @@ pub(crate) fn run(id: u64, status: &str) -> Value {
         "run_attempt": 1,
         "run_started_at": started_at(id),
         "html_url": format!("https://github.com/owner/repo/actions/runs/{id}"),
+        "head_repository": {"full_name": "owner/repo"},
         "pull_requests": [{"number": 7}],
     })
 }
@@ -283,6 +284,7 @@ pub(crate) fn carry_with(
         .env("GITHUB_RUN_ID", OWN.to_string())
         .env("GITHUB_SHA", MERGE)
         .env("VELNOR_HEAD_SHA", HEAD)
+        .env("VELNOR_PULL_REQUEST_NUMBER", "7")
         .env("VELNOR_REQUIRED_CHECK", "Required")
         .env("VELNOR_CARRY_POLL_SECONDS", "0")
         .env("VELNOR_CARRY_MAX_POLLS", "3")

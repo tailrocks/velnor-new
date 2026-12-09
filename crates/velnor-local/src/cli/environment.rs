@@ -90,6 +90,9 @@ pub struct EnvironmentArgs {
 }
 
 pub fn runner_label(text: &str) -> Result<String, String> {
+    if let Some(refusal) = velnor_model::refused_runner_label(text) {
+        return Err(refusal);
+    }
     if !text.is_empty()
         && text
             .chars()

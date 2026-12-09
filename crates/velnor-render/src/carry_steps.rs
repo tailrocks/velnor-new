@@ -18,6 +18,10 @@ pub(crate) fn carry_required_verdict(check: &str) -> RenderedStep {
                 Value::Expr("${{ github.event.pull_request.head.sha }}".to_owned()),
             ),
             (
+                "VELNOR_PULL_REQUEST_NUMBER".to_owned(),
+                Value::Expr("${{ github.event.pull_request.number }}".to_owned()),
+            ),
+            (
                 "VELNOR_REQUIRED_CHECK".to_owned(),
                 Value::Text(check.to_owned()),
             ),

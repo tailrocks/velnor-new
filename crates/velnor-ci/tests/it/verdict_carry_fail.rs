@@ -168,18 +168,99 @@ fn a_server_that_ignores_the_query_cannot_make_a_push_run_or_another_head_a_verd
     assert_eq!(carried.code, Some(0), "{}", carried.output);
 }
 
+fn foreign_runs() -> Vec<(&'static str, serde_json::Value)> {
+    let fork = json!({"full_name": "fork/repo"});
+    let own = || run(11, "completed");
+    vec![
+        (
+            "another pull request of the same head",
+            with(own(), "pull_requests", json!([{"number": 8}])),
+        ),
+        (
+            "a run shared with another pull request of the same head",
+            with(
+                own(),
+                "pull_requests",
+                json!([{"number": 7}, {"number": 8}]),
+            ),
+        ),
+        (
+            "a run listing another pull request before this one",
+            with(
+                own(),
+                "pull_requests",
+                json!([{"number": 8}, {"number": 7}]),
+            ),
+        ),
+        (
+            "a fork run, which GitHub lists with no pull request",
+            with(
+                with(own(), "head_repository", fork.clone()),
+                "pull_requests",
+                json!([]),
+            ),
+        ),
+        (
+            "a fork run that names this pull request",
+            with(own(), "head_repository", fork),
+        ),
+        (
+            "a run with no head repository",
+            with(own(), "head_repository", json!(null)),
+        ),
+        (
+            "a run linked to no pull request",
+            with(own(), "pull_requests", json!([])),
+        ),
+    ]
+}
+
 #[test]
-fn a_run_linked_to_another_pull_request_of_the_same_head_counts_and_so_does_a_fork_run() {
-    for linked in [json!([{"number": 8}]), json!([])] {
-        let sibling = with(run(11, "completed"), "pull_requests", linked);
+fn a_green_run_of_another_pull_request_or_a_fork_is_never_carried() {
+    for (what, foreign) in foreign_runs() {
         let carried = scene(
-            vec![runs(&[run(10, "completed"), sibling])],
+            vec![runs(&[run(10, "completed"), foreign])],
+            vec![
+                one(10, real(Some("failure"))),
+                one(11, real(Some("success"))),
+            ],
+        );
+        assert!(carried.failed(), "{what}: {}", carried.output);
+        assert_eq!(carried.calls(&jobs_route(11)), 0, "{what}");
+    }
+}
+
+#[test]
+fn a_green_foreign_run_alone_leaves_no_real_run_to_carry() {
+    for (what, foreign) in foreign_runs() {
+        let carried = scene(vec![runs(&[foreign])], vec![one(11, real(Some("success")))]);
+        assert!(carried.failed(), "{what}: {}", carried.output);
+        assert!(
+            carried.output.contains("no real Required run"),
+            "{what}: {}",
+            carried.output
+        );
+    }
+}
+
+#[test]
+fn a_failed_foreign_run_does_not_hide_the_real_success_of_this_pull_request() {
+    for (what, foreign) in foreign_runs() {
+        let carried = scene(
+            vec![runs(&[run(10, "completed"), foreign])],
             vec![
                 one(10, real(Some("success"))),
                 one(11, real(Some("failure"))),
             ],
         );
-        assert!(carried.failed(), "{}", carried.output);
+        assert_eq!(carried.code, Some(0), "{what}: {}", carried.output);
+    }
+}
+
+#[test]
+fn a_pull_request_number_that_is_missing_or_not_a_number_is_refused_before_any_request() {
+    for number in ["", "seven", "-7", "7.5"] {
+        refused_before_any_request(&[("VELNOR_PULL_REQUEST_NUMBER", number)]);
     }
 }
 
