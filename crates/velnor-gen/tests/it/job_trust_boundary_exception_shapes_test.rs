@@ -1,39 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use serde_json::{Value, json};
 
 use crate::facts::TestResult;
 use crate::golden_modes::copy;
 use crate::job_trust_boundary_exceptions::{Exception, Guard, entries, guard};
-use crate::job_trust_boundary_view::{REPOSITORY_WORKFLOWS_ROOT, workflow_location};
-
-const SECRET_SCAN: &str = "job_trust_boundary::no_job_that_references_a_secret_runs_repository_code";
-const TOKEN_SCAN: &str = "job_trust_boundary::no_token_or_verdict_step_follows_repository_code_in_the_same_job";
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Result<Self, Box<dyn std::error::Error>> {
-        let path = std::env::temp_dir().join(format!("velnor-gen-exception-{tag}-{}", std::process::id()));
-        if path.exists() {
-            fs::remove_dir_all(&path)?;
-        }
-        fs::create_dir_all(&path)?;
-        Ok(Self(path))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
-    }
-}
+use crate::job_trust_boundary_scan::{SECRET_SCAN, Scratch, TOKEN_SCAN, samples_copy, scan, text};
+use crate::job_trust_boundary_view::workflow_location;
 
 fn load(entry: &Exception) -> Result<(Value, PathBuf), Box<dyn std::error::Error>> {
     let (dir, file) = workflow_location(entry.workflow).ok_or("workflow")?;
@@ -223,39 +200,10 @@ fn every_step_of_an_excepted_job_is_part_of_its_shape_when_the_exception_covers_
     Ok(())
 }
 
-fn scan(test: &str, samples: Option<&Path>, repository: Option<&Path>) -> Result<std::process::Output, Box<dyn std::error::Error>> {
-    let mut command = Command::new(std::env::current_exe()?);
-    command.args(["--exact", test]);
-    if let Some(samples) = samples {
-        command.env("VELNOR_GOLDEN_SAMPLES_ROOT", samples);
-    }
-    if let Some(repository) = repository {
-        command.env(REPOSITORY_WORKFLOWS_ROOT, repository);
-    }
-    Ok(command.output()?)
-}
-
-fn text(output: &std::process::Output) -> String {
-    format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))
-}
-
-fn samples_copy(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let samples = scratch.0.join("samples");
-    let names: BTreeSet<&str> = entries()
-        .filter_map(|entry| entry.workflow.split('/').next())
-        .filter(|name| *name != "repository")
-        .chain(["image-ghcr"])
-        .collect();
-    for name in names {
-        copy(&crate::golden::samples().join(name), &samples.join(name))?;
-    }
-    Ok(samples)
-}
-
 #[test]
 fn a_publish_step_with_the_same_name_and_another_body_is_not_excepted() -> TestResult {
     let scratch = Scratch::new("publish")?;
-    let samples = samples_copy(&scratch)?;
+    let samples = samples_copy(&scratch, &[])?;
     let control = scan(SECRET_SCAN, Some(&samples), None)?;
     assert!(control.status.success(), "the unchanged copy must pass first:\n{}", text(&control));
     let entry = entries().find(|entry| entry.workflow == "image-plain/image.yml" && matches!(entry.guard, Guard::ImagePublish)).ok_or("entry")?;

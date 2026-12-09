@@ -320,3 +320,27 @@ fn reusable_workflow_calls_with_explicit_credentials_are_token_holders() -> Test
     assert_eq!(violations(harmless)?, Vec::<String>::new());
     Ok(())
 }
+
+#[test]
+fn no_job_that_holds_a_write_permission_runs_repository_code() -> TestResult {
+    let mut found = BTreeSet::new();
+    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
+        for violation in crate::job_trust_boundary_credential::write_job_violations(&fs::read_to_string(&path)?)? {
+            found.insert(format!("{id}: {violation}"));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+    Ok(())
+}
+
+#[test]
+fn no_credentialed_job_has_an_unreviewed_env() -> TestResult {
+    let mut found = BTreeSet::new();
+    for (id, path) in crate::job_trust_boundary_view::all_workflow_files()? {
+        for violation in crate::job_trust_boundary_credential::credential_env_violations(&fs::read_to_string(&path)?)? {
+            found.insert(format!("{id}: {violation}"));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+    Ok(())
+}
