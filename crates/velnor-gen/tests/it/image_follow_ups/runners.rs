@@ -45,6 +45,22 @@ fn a_configured_control_runner_hosts_the_gate_and_the_authority_job() -> TestRes
 }
 
 #[test]
+fn an_explicit_scale_set_control_runner_wins_over_the_default() -> TestResult {
+    let view = edited("image-plain", |text| {
+        text.replace(
+            "attestations = false\n",
+            "attestations = false\ncontrol_runner = \"ubuntu-26.04-scale-set-control\"\n",
+        )
+    })?;
+    let workflow = image(&view)?;
+    assert_eq!(
+        workflow["jobs"]["image-gate"]["runs-on"],
+        "ubuntu-26.04-scale-set-control"
+    );
+    Ok(())
+}
+
+#[test]
 fn registry_jobs_run_on_the_publish_pool_and_pull_request_code_on_the_payload_pool() -> TestResult {
     for name in SAMPLES {
         let workflow = rendered(name)?;
