@@ -77,6 +77,24 @@ fn lock_file_link_is_replaced_and_its_target_is_not_created() -> Result<()> {
 }
 
 #[test]
+fn lock_directory_is_replaced_and_the_checkout_succeeds() -> Result<()> {
+    let rig = Rig::new()?;
+    let next = warm_mirror_then_advance(&rig)?;
+    let lock = lock_path(&rig);
+    std::fs::remove_file(&lock)?;
+    std::fs::create_dir(&lock)?;
+    std::fs::write(lock.join("entry"), "data")?;
+    let scratch = Scratch::new()?;
+    let ran = rig.run("checkout_depth1", &next, &scratch)?;
+    assert_eq!(ran.code, Some(0), "{}\n{}", ran.stdout, ran.stderr);
+    assert!(
+        lock.symlink_metadata()?.is_file(),
+        "the lock directory was not replaced"
+    );
+    Ok(())
+}
+
+#[test]
 fn head_link_is_replaced_and_its_target_is_not_written() -> Result<()> {
     let rig = Rig::new()?;
     let next = warm_mirror_then_advance(&rig)?;

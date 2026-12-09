@@ -139,3 +139,27 @@ async fn a_regular_lock_entry_is_kept() {
     assert!(is_locked(&path));
     drop(held);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn concurrent_repairs_of_one_bad_lock_entry_never_both_hold_a_lock() {
+    for round in 0..40 {
+        let root = Scratch::new(&format!("raced-{round}"));
+        let path = root.path().join("mirror.lock");
+        std::fs::create_dir(&path).expect("create lock directory");
+        let callers: Vec<_> = (0..6)
+            .map(|_| {
+                let path = path.clone();
+                tokio::spawn(async move { Held::acquire(&path).await.expect("acquire") })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        let finished = callers.iter().filter(|caller| caller.is_finished()).count();
+        assert_eq!(
+            finished, 1,
+            "round {round}: more than one caller holds the lock"
+        );
+        for caller in callers {
+            caller.abort();
+        }
+    }
+}

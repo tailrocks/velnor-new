@@ -15,6 +15,7 @@ pub(super) struct Held(Arc<File>);
 
 impl Held {
     pub(super) async fn acquire(path: &Path) -> Result<Self> {
+        let directory = lock_directory(path).await?;
         let mut attempts = 0;
         let file = loop {
             match tokio::fs::symlink_metadata(path).await {
@@ -50,6 +51,7 @@ impl Held {
                 }
             }
         };
+        drop(directory);
         let meta = file
             .metadata()
             .await
@@ -92,6 +94,23 @@ impl Held {
         .await
         .context("wait for the mirror cleanup")
     }
+}
+
+async fn lock_directory(path: &Path) -> Result<File> {
+    let parent = path
+        .parent()
+        .with_context(|| format!("find the directory of {}", path.display()))?
+        .to_owned();
+    tokio::task::spawn_blocking(move || {
+        let directory =
+            File::open(&parent).with_context(|| format!("open {}", parent.display()))?;
+        directory
+            .lock()
+            .with_context(|| format!("lock {}", parent.display()))?;
+        Ok(directory)
+    })
+    .await
+    .context("wait for the mirror directory lock")?
 }
 
 #[cfg(feature = "test-support")]
