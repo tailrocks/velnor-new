@@ -20,6 +20,27 @@ fn is_regular_file(path: &std::path::Path) -> bool {
         .is_file()
 }
 
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("velnor-held-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).expect("create scratch directory");
+        Self(dir)
+    }
+
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[tokio::test]
 async fn a_cleanup_that_outlives_its_future_keeps_the_lock_until_it_returns() {
     let path = std::env::temp_dir().join(format!("velnor-held-{}", std::process::id()));
@@ -56,7 +77,7 @@ async fn a_cleanup_that_outlives_its_future_keeps_the_lock_until_it_returns() {
 
 #[tokio::test]
 async fn a_lock_entry_that_is_not_a_regular_file_is_replaced() {
-    let root = tempfile::tempdir().expect("create temporary directory");
+    let root = Scratch::new("replaced");
     let path = root.path().join("mirror.lock");
     std::fs::create_dir(&path).expect("create lock directory");
     std::fs::write(path.join("entry"), "data").expect("write lock directory entry");
@@ -85,7 +106,7 @@ async fn a_lock_entry_that_is_not_a_regular_file_is_replaced() {
 
 #[tokio::test]
 async fn a_symlinked_lock_entry_target_is_left_alone() {
-    let root = tempfile::tempdir().expect("create temporary directory");
+    let root = Scratch::new("left-alone");
     let target_directory = root.path().join("target-directory");
     std::fs::create_dir(&target_directory).expect("create target directory");
     let target = target_directory.join("target");
@@ -104,7 +125,7 @@ async fn a_symlinked_lock_entry_target_is_left_alone() {
 
 #[tokio::test]
 async fn a_regular_lock_entry_is_kept() {
-    let root = tempfile::tempdir().expect("create temporary directory");
+    let root = Scratch::new("kept");
     let path = root.path().join("mirror.lock");
     std::fs::write(&path, "existing").expect("write regular lock");
     let before = std::fs::metadata(&path).expect("inspect regular lock");

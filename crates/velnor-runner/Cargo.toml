@@ -85,4 +85,3 @@ serde-saphyr = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-rustls = { workspace = true }
-tempfile = { version = "=3.27.0" }
