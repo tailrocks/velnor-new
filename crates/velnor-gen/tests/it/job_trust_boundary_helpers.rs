@@ -8,7 +8,6 @@ use serde_json::Value;
 use crate::job_trust_boundary_fetch::fetch_with_the_signing_key;
 use crate::release_plz_run::{refused_configs, release_plz_configs};
 
-const SECRET_REFERENCES: [&str; 3] = ["secrets.", "secrets[", "tojson(secrets)"];
 const TOKEN_MARKERS: &[&str] = &[
     "github.token",
     "github[",
@@ -33,11 +32,68 @@ pub(crate) fn token_text(text: &str) -> bool {
         .chars()
         .filter(|character| !character.is_whitespace())
         .collect();
-    TOKEN_MARKERS.iter().any(|marker| normalized.contains(marker))
+    TOKEN_MARKERS.iter().any(|marker| normalized.contains(marker)) || names_the_github_context(text)
+}
+
+/// The whole `github` context holds `github.token`, so `${{ github }}` and `format('{0}', github)` leak it
+/// although neither spells a marker. Only a bare `github` inside an expression counts: a property is judged by
+/// the markers (`github.token`) and a string literal such as `'github'` is not the context.
+fn names_the_github_context(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let mut rest = lower.as_str();
+    while let Some((_, after)) = rest.split_once("${{") {
+        let (outside, next) = outside_of_literals(after);
+        if bare_github(&outside) {
+            return true;
+        }
+        rest = next;
+    }
+    false
+}
+
+/// The text of one expression with its string literals removed, and what follows its closing `}}`.
+/// A `}}` inside a literal does not close it; an unterminated expression runs to the end.
+fn outside_of_literals(after: &str) -> (String, &str) {
+    let mut outside = String::new();
+    let mut literal = false;
+    for (at, character) in after.char_indices() {
+        if character == '\'' {
+            literal = !literal;
+        } else if !literal && after[at..].starts_with("}}") {
+            return (outside, &after[at + 2..]);
+        } else if !literal {
+            outside.push(character);
+        }
+    }
+    (outside, "")
+}
+
+fn bare_github(outside: &str) -> bool {
+    let is_id = |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '.');
+    outside.match_indices("github").any(|(at, word)| {
+        let before = outside[..at].chars().next_back();
+        let after = outside[at + word.len()..].trim_start().chars().next();
+        !before.is_some_and(is_id) && !after.is_some_and(|character| is_id(character) || character == '[')
+    })
+}
+
+/// A blank value carries nothing: `GH_TOKEN: ""` only removes a token, so it is not a token reference.
+fn without_blank_values(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => Value::Object(
+            fields
+                .iter()
+                .filter(|(_, field)| *field != "")
+                .map(|(key, field)| (key.clone(), without_blank_values(field)))
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(without_blank_values).collect()),
+        other => other.clone(),
+    }
 }
 
 pub(crate) fn token_reference(value: &Value) -> bool {
-    token_text(&text(value))
+    token_text(&text(&without_blank_values(value)))
 }
 
 fn names_a_token_output(text: &str) -> bool {
@@ -259,26 +315,19 @@ pub(crate) fn secret_violation(job: &str, step: &str) -> String {
     format!("{job}: references a secret and runs repository code in \"{step}\"")
 }
 
+/// A string that opens an expression and names `secrets` anywhere is a secret reference. The text is not parsed:
+/// a `}}` inside a string literal, a function call, a parenthesis, an index or an unterminated expression
+/// cannot hide the name, and an unterminated `${{` fails closed whatever it says.
 fn expression_references_secret(value: &str) -> bool {
-    let mut remaining = value;
-    while let Some((_, expression)) = remaining.split_once("${{") {
-        let Some((expression, rest)) = expression.split_once("}}") else {
-            return false;
-        };
-        let normalized: String = expression
-            .to_ascii_lowercase()
-            .chars()
-            .filter(|character| !character.is_whitespace())
-            .collect();
-        if SECRET_REFERENCES
-            .iter()
-            .any(|form| normalized.contains(form))
-        {
-            return true;
-        }
-        remaining = rest;
-    }
-    false
+    let Some((_, last)) = value.rsplit_once("${{") else {
+        return false;
+    };
+    let normalized: String = value
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    normalized.contains("secrets") || !last.contains("}}")
 }
 
 pub(crate) fn field_references_secret(value: &Value) -> bool {

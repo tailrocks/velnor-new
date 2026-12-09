@@ -15,7 +15,7 @@ use crate::job_trust_boundary_view::repository_workflows;
 fn the_generated_repository_workflows_have_no_unlisted_violation() -> TestResult {
     let (_, allowed) = listed_and_allowed(Check::Token)?;
     let mut unlisted = BTreeSet::new();
-    for (id, path) in repository_workflows() {
+    for (id, path) in repository_workflows()? {
         let text = fs::read_to_string(path)?;
         for violation in crate::job_trust_boundary::violations(&text)? {
             let key = format!("{id}: {violation}");

@@ -43,7 +43,7 @@ fn groups() -> Result<Vec<Group>, Box<dyn std::error::Error>> {
     }
     groups.push(Group {
         label: "repository".to_owned(),
-        files: repository_workflows().into_iter().map(|(_, path)| path).collect(),
+        files: repository_workflows()?.into_iter().map(|(_, path)| path).collect(),
     });
     Ok(groups)
 }

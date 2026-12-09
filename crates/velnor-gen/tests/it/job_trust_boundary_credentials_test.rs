@@ -46,7 +46,7 @@ fn registry_credentials_that_are_not_secrets_leave_repository_code_alone() -> Te
 fn the_secret_rule_covers_every_generated_repository_workflow() -> TestResult {
     let (listed, allowed) = listed_and_allowed(Check::Secret)?;
     let mut found = BTreeSet::new();
-    let workflows = repository_workflows();
+    let workflows = repository_workflows()?;
     assert!(workflows.len() >= 5, "{workflows:?}");
     for (id, path) in workflows {
         for violation in secret_job_violations(&fs::read_to_string(path)?)? {
