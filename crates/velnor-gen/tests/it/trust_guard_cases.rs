@@ -1,18 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::facts::TestResult;
 use crate::io::Scratch;
 use crate::trust_cargo_env::{config_files, files_setting_a_switch, names_a_switch};
 use crate::trust_configs::{built, recorded, rendered_of};
 use crate::trust_snapshot::{UPDATE_SWITCH, update_decision};
-use crate::trust_window::{SNAPSHOT_DIR, refusals, registry, snapshot_of};
+use crate::trust_window::{SNAPSHOT_DIR, holds_secret, refusals, registry, snapshot_of, verdict, verdict_in};
 
 #[test]
 fn the_update_switch_is_refused_whenever_ci_or_github_actions_is_set() {
@@ -174,4 +175,46 @@ fn a_job_that_mints_with_the_helper_is_snapshotted_without_any_secret_reference(
     let snapshot = snapshot_of(&tree);
     assert!(snapshot["jobs"]["mint"]["steps"].as_array().is_some_and(|steps| steps.len() == 2));
     assert!(snapshot["jobs"]["plain"].is_null());
+}
+
+#[test]
+fn secrets_inherit_is_refused_only_where_a_mint_key_is_known() {
+    let tree = json!({"jobs": {"call": {"uses": "./.github/workflows/other.yml", "secrets": "inherit"}}});
+    assert_eq!(refusals(&tree, &BTreeSet::new()), Vec::<String>::new());
+    let refused = refusals(&tree, &BTreeSet::from(["deps_app_private_key".to_owned()]));
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].contains("call: the job inherits every secret"), "{refused:?}");
+}
+
+#[test]
+fn a_committed_secret_holding_job_that_no_longer_holds_a_secret_is_refused() -> TestResult {
+    let (config, mut tree) = built()?.remove(0);
+    verdict(&config, &tree)?;
+    let id = tree["jobs"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .find(|(_, job)| holds_secret(job))
+        .map(|(id, _)| id.clone())
+        .ok_or("no secret-holding job")?;
+    tree["jobs"][&id] = json!({"runs-on": "ubuntu-26.04", "steps": [{"run": "make"}]});
+    let error = verdict(&config, &tree).err().ok_or("accepted")?;
+    assert!(error.contains(&format!("job {id} has a committed snapshot and holds no secret")), "{error}");
+    Ok(())
+}
+
+#[test]
+fn a_committed_snapshot_with_an_edited_mint_secret_list_is_refused() -> TestResult {
+    let (config, tree) = built()?.remove(0);
+    let scratch = Scratch::new("trust-tamper")?;
+    let dir = scratch.repo();
+    let file = format!("{config}.json");
+    let mut snapshot: Value = serde_json::from_str(&fs::read_to_string(Path::new(SNAPSHOT_DIR).join(&file))?)?;
+    fs::write(dir.join(&file), serde_json::to_string(&snapshot)?)?;
+    verdict_in(&dir, &config, &tree)?;
+    snapshot["mint_secrets"] = json!(["a_key_nobody_mints_with"]);
+    fs::write(dir.join(&file), serde_json::to_string(&snapshot)?)?;
+    let error = verdict_in(&dir, &config, &tree).err().ok_or("accepted")?;
+    assert!(error.contains("the mint secrets differ from the committed snapshot"), "{error}");
+    Ok(())
 }
