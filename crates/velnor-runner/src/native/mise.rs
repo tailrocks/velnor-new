@@ -37,7 +37,8 @@ use self::pin::require_pinned_revision;
 use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
-use super::mise_lock::{enforce_locked_mise_policy, read_key_files, require_sole_config};
+use super::mise_committed::read_key_files;
+use super::mise_lock::{enforce_locked_mise_policy, require_sole_config};
 use super::mise_policy::is_env_name;
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{

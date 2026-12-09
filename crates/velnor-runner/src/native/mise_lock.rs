@@ -8,14 +8,12 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::git;
+use super::mise_committed::{AcceptedConfig, CONFIG, read_committed};
 use super::mise_policy::require_supported_values;
 use crate::broker::{TrustedFacts, mirror_path};
 use crate::exec::{ExecError, StepContext};
 use crate::store::store_root;
 
-const CONFIG: &str = "mise.toml";
-const LOCK: &str = "mise.lock";
-const RUST_TOOLCHAIN: &str = "rust-toolchain.toml";
 const TOP_LEVEL_KEYS: [&str; 6] = ["env", "min_version", "settings", "tasks", "tools", "vars"];
 const SETTINGS: [&str; 8] = [
     "cargo.binstall",
@@ -82,16 +80,6 @@ fn validate_install_args(install_args: &str, lock_toml: &str) -> Result<(), Exec
     Ok(())
 }
 
-pub(super) struct AcceptedConfig {
-    pub(super) config: String,
-    pub(super) lock: String,
-}
-
-pub(super) struct KeyFiles {
-    pub(super) lock: Option<String>,
-    pub(super) rust_toolchain: Option<String>,
-}
-
 #[derive(Deserialize)]
 struct LoadedConfig {
     path: PathBuf,
@@ -112,85 +100,6 @@ pub(super) fn require_sole_config(expected: &Path, config_listing: &str) -> Resu
         listed.join(", "),
         expected.display()
     )))
-}
-
-fn require_regular_file(listing: &str, name: &str) -> Result<(), ExecError> {
-    let regular = listing.lines().any(|line| {
-        line.split_once('\t').is_some_and(|(meta, path)| {
-            let fields: Vec<&str> = meta.split_whitespace().collect();
-            path == name && matches!(fields.as_slice(), ["100644" | "100755", "blob", _])
-        })
-    });
-    if regular {
-        return Ok(());
-    }
-    Err(invalid(format!(
-        "mise policy: {name} is missing from the trusted commit or is not a regular file"
-    )))
-}
-
-fn is_listed(listing: &str, name: &str) -> bool {
-    listing
-        .lines()
-        .any(|line| line.split_once('\t').is_some_and(|(_, path)| path == name))
-}
-
-async fn read_optional(
-    ctx: &mut StepContext<'_>,
-    mirror: &Path,
-    sha: &str,
-    listing: &str,
-    name: &str,
-) -> Result<Option<String>, ExecError> {
-    if !is_listed(listing, name) {
-        return Ok(None);
-    }
-    require_regular_file(listing, name)?;
-    Ok(Some(git::read_blob(ctx, mirror, sha, name).await?))
-}
-
-async fn list_committed(
-    ctx: &mut StepContext<'_>,
-    facts: &TrustedFacts,
-) -> Result<(PathBuf, String), ExecError> {
-    let mirror =
-        mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
-    let args = [
-        "ls-tree",
-        facts.sha.as_str(),
-        "--",
-        CONFIG,
-        LOCK,
-        RUST_TOOLCHAIN,
-    ];
-    let listing = git::capture(ctx, Some(&mirror), &args).await?;
-    Ok((mirror, listing))
-}
-
-pub(super) async fn read_key_files(
-    ctx: &mut StepContext<'_>,
-    facts: &TrustedFacts,
-) -> Result<KeyFiles, ExecError> {
-    let (mirror, listing) = list_committed(ctx, facts).await?;
-    let sha = facts.sha.as_str();
-    Ok(KeyFiles {
-        lock: read_optional(ctx, &mirror, sha, &listing, LOCK).await?,
-        rust_toolchain: read_optional(ctx, &mirror, sha, &listing, RUST_TOOLCHAIN).await?,
-    })
-}
-
-pub(super) async fn read_committed(
-    ctx: &mut StepContext<'_>,
-    facts: &TrustedFacts,
-) -> Result<AcceptedConfig, ExecError> {
-    let (mirror, listing) = list_committed(ctx, facts).await?;
-    let sha = facts.sha.as_str();
-    require_regular_file(&listing, CONFIG)?;
-    require_regular_file(&listing, LOCK)?;
-    Ok(AcceptedConfig {
-        config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
-        lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,
-    })
 }
 
 pub(super) fn refuse(what: &str) -> ExecError {
