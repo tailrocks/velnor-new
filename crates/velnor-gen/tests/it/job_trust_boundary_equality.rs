@@ -181,6 +181,7 @@ fn token_spellings_after_repository_code_are_a_violation() -> TestResult {
         "${{ github.token }}", "${{ GITHUB.TOKEN }}", "${{ Github.Token }}", "${{ github[\"token\"] }}",
         "${{ github['token'] }}", "${{ toJSON(github) }}", "${{ github . token }}",
         "${{ format('{0}', github.TOKEN) }}", "${{ env.github_token }}", "${{ env.Gh_Token }}",
+        "${{ join(github.*, ' ') }}", "${{ GITHUB.* }}", "${{ github.*[5] }}",
     ];
     let build = json!({"name": "build", "run": "make test"});
     for spelling in spellings {

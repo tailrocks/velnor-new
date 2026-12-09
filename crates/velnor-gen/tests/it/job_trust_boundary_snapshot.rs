@@ -84,3 +84,13 @@ pub(crate) fn matches_snapshot(workflow: &Value, entry: &Exception, dir: &Path) 
         .and_then(parsed)
         .is_some_and(|expected| equals_snapshot(workflow, entry.job, &expected))
 }
+
+// Snapshots are rewritten only by their own switch, so a snapshot change is its own
+// diff and never rides along with a golden update.
+pub(crate) fn update_snapshots(
+    goldens: Option<&std::ffi::OsStr>,
+    snapshots: Option<&std::ffi::OsStr>,
+) -> bool {
+    let _ = snapshots;
+    crate::golden::update_requested(goldens)
+}
