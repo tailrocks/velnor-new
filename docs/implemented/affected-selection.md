@@ -36,8 +36,11 @@ Pushes to one branch share one concurrency group per workflow (`push-<ref>`),
 and the `Image` workflow does the same. GitHub runs one at a time, keeps one
 pending, and drops an older pending push when a newer one arrives; nothing is
 cancelled in progress. A push run is full, so the newest run covers every
-commit whose pending run was dropped. `merge_group`, `schedule` and
-`workflow_dispatch` runs keep their own run id as the group.
+commit whose pending run was dropped. A dropped commit has no green `Required`
+and no `sha-<commit>` image of its own: to release or promote it, re-run its CI
+and Image push runs. The release workflow ignores a cancelled CI run. In CI,
+`merge_group`, `schedule` and `workflow_dispatch` runs keep their own run id as
+the group.
 
 The generated `pull_request` trigger includes `edited`. Retargeting a pull
 request's base branch re-runs the plan, so a narrow green `Required` computed
