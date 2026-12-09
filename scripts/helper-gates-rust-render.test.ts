@@ -31,7 +31,7 @@ describe("the renderer", () => {
     const rendered = newest().render(registry(readFileSync(join(ROOT, REGISTRY_PATH), "utf8")));
     expect([...rendered.keys()].sort()).toEqual([`${MODEL}/helper_gate/helper_gates.rs`, `${MODEL}/key_gates/release.rs`, `${MODEL}/key_gates/rust_ci.rs`]);
     for (const [path, text] of rendered) expect(readFileSync(join(ROOT, path), "utf8")).toBe(text);
-    expect(Object.keys(PINS).sort()).toEqual(["crates/velnor-model/Cargo.toml", `${MODEL}/helper_gate.rs`, `${MODEL}/key_gates/mod.rs`]);
+    expect(Object.keys(PINS).sort()).toEqual(["crates/velnor-model/Cargo.toml", `${MODEL}/helper_gate.rs`, `${MODEL}/key_gates/mod.rs`, `${MODEL}/lib.rs`]);
     for (const [path, hashes] of Object.entries(PINS)) expect(hashes).toContain(sha256(readFileSync(join(ROOT, path))));
   });
 

@@ -93,20 +93,53 @@ const CASES: readonly Case[] = [
   {
     name: "a gate module line missing from lib.rs",
     path: LIB,
-    fragments: ["pub mod key_gates;"],
+    fragments: ["not a pinned value"],
     apply: (tree) => edit(tree.repo, LIB, (text) => text.replace("pub mod key_gates;\n", "")),
   },
   {
     name: "a gate module line twice in lib.rs",
     path: LIB,
-    fragments: ["pub mod helper_gate;"],
+    fragments: ["not a pinned value"],
     apply: (tree) => edit(tree.repo, LIB, (text) => text.replace("pub mod helper_gate;\n", "pub mod helper_gate;\npub mod helper_gate;\n")),
   },
   {
     name: "another lib.rs line that mentions key_gates",
     path: LIB,
-    fragments: ["key_gates"],
+    fragments: ["not a pinned value"],
     apply: append(LIB, "pub use key_gates::KeyGate as ShadowGate;\n"),
+  },
+  {
+    name: "C1 one byte appended to lib.rs",
+    path: LIB,
+    fragments: ["not a pinned value"],
+    apply: append(LIB, "\n"),
+  },
+  {
+    name: "C8 the gate line inside a block comment, a shadowing module and a glob re-export",
+    path: LIB,
+    fragments: ["not a pinned value"],
+    apply: (tree) => {
+      edit(tree.repo, LIB, (text) => `${text.replace("pub use helper_gate::helper_gates;\n", "/*\npub use helper_gate::helper_gates;\n*/\n")}mod evil;\npub use evil::*;\n`);
+      tree.repo.write(`${MODEL}/src/evil.rs`, "pub use crate::helper_gate::helper_gates::*;\n");
+    },
+  },
+  {
+    name: "C7 an include with a comment before the bang",
+    path: "crates/velnor-model/src/shadow.rs",
+    fragments: ["include!"],
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'include /* spacing */ !("shadow_extra.rs");\n'),
+  },
+  {
+    name: "C7 include_str with a comment before the bang",
+    path: "crates/velnor-model/src/shadow.rs",
+    fragments: ["include_str!"],
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'pub const X: &str = include_str /* spacing */ !("../evil.tsv");\n'),
+  },
+  {
+    name: "C7 include_bytes with a comment before the bang",
+    path: "crates/velnor-model/src/shadow.rs",
+    fragments: ["include_bytes!"],
+    apply: (tree) => tree.repo.write("crates/velnor-model/src/shadow.rs", 'pub const X: &[u8] = include_bytes /* spacing */ !("../evil.bin");\n'),
   },
   {
     name: "a path attribute in a velnor-model source points at another file",
