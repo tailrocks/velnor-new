@@ -4,6 +4,7 @@
 use crate::error::CiError;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use velnor_model::{RepoPath, RepoView};
 use velnor_rust::{METADATA_PATH, recorded_metadata, wanted_files};
@@ -34,6 +35,15 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
         })
         .cloned()
         .collect();
+    let executables: BTreeSet<_> = tracked_paths
+        .iter()
+        .filter(|path| {
+            fs::symlink_metadata(tracked.top.join(path.as_str())).is_ok_and(|metadata| {
+                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+            })
+        })
+        .cloned()
+        .collect();
     let symlink_locks: BTreeSet<_> = symlinks
         .iter()
         .filter(|path| {
@@ -59,7 +69,7 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
         tracked_paths,
         symlinks,
         gitlinks: super::inputs::gitlinks(&tracked.top)?,
-        executables: BTreeSet::new(),
+        executables,
         rust_metadata: BTreeMap::new(),
     };
     velnor_gen::io::add_manifests(&mut view, |paths| {

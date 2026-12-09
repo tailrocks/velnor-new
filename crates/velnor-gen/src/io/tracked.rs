@@ -33,11 +33,16 @@ const CONFIG_FILES: [RepoPath; 6] = [
     MISE_VERSION_PATH,
 ];
 
-type Listing = (BTreeSet<RepoPath>, BTreeSet<RepoPath>, BTreeSet<RepoPath>);
+pub(super) struct Listing {
+    pub(super) paths: BTreeSet<RepoPath>,
+    pub(super) symlinks: BTreeSet<RepoPath>,
+    pub(super) gitlinks: BTreeSet<RepoPath>,
+    pub(super) executables: BTreeSet<RepoPath>,
+}
 
 pub(super) fn tracked(root: &Path) -> Result<Listing, Error> {
     let listing = listed(root)?;
-    refuse_untracked_config(root, &listing.0)?;
+    refuse_untracked_config(root, &listing.paths)?;
     Ok(listing)
 }
 
@@ -65,6 +70,7 @@ fn listed(root: &Path) -> Result<Listing, Error> {
     let mut paths = BTreeSet::new();
     let mut symlinks = BTreeSet::new();
     let mut gitlinks = BTreeSet::new();
+    let mut executables = BTreeSet::new();
     for entry in listing
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
@@ -85,9 +91,17 @@ fn listed(root: &Path) -> Result<Listing, Error> {
         if meta.starts_with(GITLINK_MODE) {
             gitlinks.insert(path.clone());
         }
+        if meta.starts_with(EXECUTABLE_MODE) {
+            executables.insert(path.clone());
+        }
         paths.insert(path);
     }
-    Ok((paths, symlinks, gitlinks))
+    Ok(Listing {
+        paths,
+        symlinks,
+        gitlinks,
+        executables,
+    })
 }
 
 pub(super) fn build_setup_of(files: &BTreeMap<RepoPath, Vec<u8>>) -> Vec<String> {

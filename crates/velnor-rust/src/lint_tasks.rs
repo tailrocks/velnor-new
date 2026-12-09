@@ -64,11 +64,12 @@ fn declared(value: &Value) -> Declared {
 fn file_names(view: &RepoView) -> BTreeSet<String> {
     view.tracked_paths
         .iter()
+        .filter(|path| !view.symlinks.contains(*path) && !view.gitlinks.contains(*path))
         .flat_map(|path| {
-            let regular = !view.symlinks.contains(path) && !view.gitlinks.contains(path);
+            let executable = view.executables.contains(path);
             task_names(path)
                 .into_iter()
-                .filter(move |name| regular || !name.starts_with("./"))
+                .filter(move |name| executable || !name.starts_with("./"))
         })
         .collect()
 }
