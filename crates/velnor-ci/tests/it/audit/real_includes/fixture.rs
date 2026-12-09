@@ -81,8 +81,8 @@ pub(super) fn pinned_lock(repo: &Repo) {
     .unwrap_or_else(|e| unreachable!("{e}"));
     let version = committed
         .lines()
-        .find_map(|line| line.strip_prefix("version = \""))
-        .and_then(|rest| rest.split('"').next())
+        .find(|line| line.starts_with("version = "))
+        .and_then(|line| line.split('"').nth(1))
         .unwrap_or_else(|| unreachable!("{committed}"));
     let lock = committed.replacen(version, PIN, 1);
     assert!(lock.starts_with(&format!("version = \"{PIN}\"")), "{lock}");

@@ -6,6 +6,16 @@ use crate::pipeline::{view, workflow};
 
 pub(crate) const SECTION: &str = "[private_sources]\napp_id = 'vars.DEPS_APP_ID'\nprivate_key = 'secrets.DEPS_APP_PRIVATE_KEY'\nrepositories = ['acme/shared-lib', 'acme/other-lib']\n";
 
+/// The private-sources section a fixture at `helper` may carry: from the handoff helper on, the
+/// generator refuses a section without the handoff keys.
+pub(crate) fn section_at(helper: &str) -> &'static str {
+    let handoff = velnor_model::PRIVATE_HANDOFF_HELPER.2;
+    match helper.rsplit('.').next().and_then(|p| p.parse::<u64>().ok()) {
+        Some(patch) if patch >= handoff => crate::private_sources_handoff::HANDOFF_SECTION,
+        _ => SECTION,
+    }
+}
+
 pub(crate) fn private_repo(
     roots: &[&str],
     section: &str,
