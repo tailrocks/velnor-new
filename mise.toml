@@ -157,7 +157,7 @@ ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 mise exec -- cargo nextest run --locked -j 4 -p velnor-gen
 status=$(git status --porcelain --untracked-files=all --ignored=matching)
-out=$(printf '%s\n' "$status" | grep -v '^!! target/$' || true)
+out=$(printf '%s\n' "$status" | grep -Ev '^!! target/?$' || true)
 if [ -n "$out" ]; then
   printf 'the tests changed the working tree:\n%s\n' "$out" >&2
   exit 1

@@ -117,7 +117,7 @@ cargo run -p velnor-gen -- --root . bless
 
 `bless` refuses when `CI` or `GITHUB_ACTIONS` is set, renders every sample before it writes anything (a render error leaves the tree untouched), rewrites only the files that differ, removes orphans under `expected/`, and prints each path it writes or removes. `--root` must itself contain `generator/samples`: `bless` does not search the directories above it. It stages every changed file next to its target before it renames any of them, so a write failure leaves every sample unchanged. `bless_command` drives the command, including under `CI=true`.
 
-The tests never write the tree. The job `velnor-gen-tree-clean` of `.github/workflows/repository-checks.yml` runs `cargo nextest run --locked -j 4 -p velnor-gen` and then fails when `git status --porcelain --untracked-files=all --ignored=matching` lists anything but `target/`. Run the same two commands locally with `mise run test-clean-tree`.
+The tests never write the tree. The job `velnor-gen-tree-clean` of `.github/workflows/repository-checks.yml` runs `cargo nextest run --locked -j 4 -p velnor-gen` and then fails when `git status --porcelain --untracked-files=all --ignored=matching` lists anything but `target` (a directory, or the symlink a runner leaves there). Run the same two commands locally with `mise run test-clean-tree`.
 
 The check `generator-samples` lints every `expected/` workflow with `jactionlint`.
 

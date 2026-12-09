@@ -102,6 +102,21 @@ fn the_tree_check_passes_a_clean_tree_with_a_target_directory() -> TestResult {
 }
 
 #[test]
+fn the_tree_check_passes_when_target_is_a_symlink_that_the_runner_excludes() -> TestResult {
+    let script = clean_step()?;
+    let repository = Repository::new("symlink")?;
+    let cache = std::env::temp_dir().join(format!("velnor-gen-clean-tree-cache-{}", std::process::id()));
+    fs::create_dir_all(cache.join("debug"))?;
+    fs::write(repository.0.join(".git/info/exclude"), "/target\n")?;
+    std::os::unix::fs::symlink(&cache, repository.0.join("target"))?;
+    let output = repository.check(&script);
+    fs::remove_dir_all(&cache).ok();
+    let output = output?;
+    assert_eq!(output.status.code(), Some(0), "{}", report(&output));
+    Ok(())
+}
+
+#[test]
 fn the_tree_check_fails_and_names_every_kind_of_change() -> TestResult {
     let script = clean_step()?;
     for (kind, path, content, printed) in [

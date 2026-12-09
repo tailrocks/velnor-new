@@ -90,7 +90,7 @@ compare. `velnor-gen bless` is the only writer: it needs `--root` to contain `ge
 the ancestors of the directory, stages every file before it renames any of them, and refuses under `CI` or
 `GITHUB_ACTIONS`. The behavioural proof is the `velnor-gen-tree-clean` job of `repository-checks.yml` (and
 `mise run test-clean-tree` locally): after the `velnor-gen` tests the working tree, ignored files included,
-must be clean apart from `target/`.
+must be clean apart from `target`.
 
 ### Threat model
 

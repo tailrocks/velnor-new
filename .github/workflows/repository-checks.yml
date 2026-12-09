@@ -239,7 +239,7 @@ jobs:
       - name: Fail when the tests changed the working tree
         run: |
           status=$(git status --porcelain --untracked-files=all --ignored=matching)
-          out=$(printf '%s\n' "$status" | grep -v '^!! target/$' || true)
+          out=$(printf '%s\n' "$status" | grep -Ev '^!! target/?$' || true)
           if [ -n "$out" ]; then
             printf 'the tests changed the working tree:\n%s\n' "$out" >&2
             exit 1
