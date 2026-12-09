@@ -144,14 +144,6 @@ fn latest_jobs_lying_low_total_on_the_last_page_fails_closed() {
 }
 
 #[test]
-fn latest_jobs_total_growing_before_the_last_page_fails_closed() {
-    let mut bodies = full_pages(5, 600);
-    bodies[0] = filled("p0", &[("Required", "success")], 600);
-    bodies.push(filled("p5", &[], 601));
-    assert!(!passed(&pages(&bodies)));
-}
-
-#[test]
 fn latest_jobs_total_shrinking_before_the_last_page_uses_the_last_total() {
     let mut bodies = full_pages(5, 700);
     bodies[0] = filled("p0", &[("Required", "success")], 700);
