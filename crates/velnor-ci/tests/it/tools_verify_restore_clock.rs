@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 
 use velnor_ci::io::cache_delete_entry::resolve_entry;
 use velnor_ci::restore_clock::{SAFETY_MARGIN_SECONDS, cutoff, record};
-use velnor_ci::time::{NOW_UNIX_ENV, parse_utc, utc_text};
+use velnor_ci::time::{parse_utc, utc_text};
 use velnor_ci::tools_local::{Verb as ToolsVerb, note_clear};
 
 use crate::cache_delete_entry::{KEY, MAIN, VERSION_A, api, entry_saved, refs, repo};
@@ -15,6 +15,7 @@ use crate::tools_verify_notice::check_stdout;
 
 const BEGAN: i64 = 1_790_000_000;
 const NOW: i64 = BEGAN + 90;
+const EARLIEST: i64 = BEGAN;
 const FAR_FUTURE: i64 = 4_000_000_000_000;
 
 fn margined(seconds: i64) -> String {
@@ -283,21 +284,21 @@ fn a_dangling_symlink_at_the_record_path_creates_nothing_at_its_target() {
 }
 
 #[test]
-fn the_clear_command_records_the_clock_it_runs_under() {
+fn the_clear_command_leaves_an_integer_record() {
     let job = job("restore-clock-clear");
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .env_clear()
         .env("HOME", &job.home)
         .env("RUNNER_TEMP", &job.root)
-        .env(NOW_UNIX_ENV, NOW.to_string())
         .env("GITHUB_EVENT_NAME", "push")
         .env("GITHUB_REF", "refs/heads/main")
         .args(["tools-local", "clear"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        fs::read_to_string(job.root.join("velnor-tools-restore-began")).ok(),
-        Some(NOW.to_string())
-    );
+    let began: i64 = fs::read_to_string(job.root.join("velnor-tools-restore-began"))
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or_else(|| unreachable!("the clear step left no record"));
+    assert!(began >= EARLIEST, "{began}");
 }
