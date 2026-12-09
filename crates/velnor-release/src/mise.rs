@@ -121,15 +121,7 @@ fn exact_version(version: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-const MINIMUM_VERSION: [u64; 3] = [0, 3, 168];
-
-fn at_least_minimum(version: &str) -> bool {
-    let parts: Vec<u64> = version
-        .split('.')
-        .map(|part| part.parse().unwrap_or(0))
-        .collect();
-    parts.as_slice() >= MINIMUM_VERSION.as_slice()
-}
+pub(crate) const REVIEWED_RELEASE_PLZ_VERSIONS: &[&str] = &["0.4.3"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ReleasePlzDownload {
@@ -214,10 +206,13 @@ pub(crate) fn check(
                 version: wanted.to_owned(),
             });
         }
-        if !at_least_minimum(wanted) {
-            return Err(ReleaseError::ReleasePlzVersionTooOld {
+        if !REVIEWED_RELEASE_PLZ_VERSIONS.contains(&wanted) {
+            return Err(ReleaseError::ReleasePlzVersionNotReviewed {
                 version: wanted.to_owned(),
-                minimum: "0.3.168".to_owned(),
+                reviewed: REVIEWED_RELEASE_PLZ_VERSIONS
+                    .iter()
+                    .map(|version| (*version).to_owned())
+                    .collect(),
             });
         }
         let Some((_, entry)) = locked.iter().find(|(locked_key, _)| *locked_key == key) else {
