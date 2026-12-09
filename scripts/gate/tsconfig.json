@@ -4,6 +4,9 @@
     "noUncheckedIndexedAccess": true,
     "module": "esnext",
     "target": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "noEmit": true,
     "types": ["bun-types"]
   }
 }

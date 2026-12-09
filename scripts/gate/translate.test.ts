@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { entries, shellCommand, translate, type Workflow } from "./translate.ts"
+import { entries, packageGuard, packageGuardAllows, shellCommand, translate, type Workflow } from "./translate.ts"
 import { spawnSanitized } from "./main.ts"
 
 describe("workflow translation", () => {
@@ -116,7 +116,7 @@ describe("workflow translation", () => {
     const golden = await new Response(listing.stdout).text()
     expect(await listing.exited).toBe(0)
     expect(JSON.parse(golden)).toEqual(await Bun.file("scripts/gate/workflows.expected.json").json())
-    for (const [job, step] of [["rust", "Test"], ["rust-lane-local-mode", "Test (features: local-mode)"]]) {
+    for (const [job, step] of [["rust", "Test"], ["rust-lane-local-mode", "Test (features: local-mode)"]] as const) {
       const selected = Bun.spawn([process.execPath, "--no-env-file", "scripts/gate/main.ts", "--json", "--platform", "darwin", "--full-history", "--job", job], {
         stdout: "pipe",
         stderr: "ignore",
@@ -151,6 +151,19 @@ describe("workflow translation", () => {
       expect(await child.exited).toBe(0)
       expect(output.includes("scripts/install-secret-scanners.sh")).toBe(hasInstaller)
     }
+  })
+
+  test("honours the package guard of a step", () => {
+    const condition = "${{ !cancelled() && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-runner-host ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p velnor-local ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}"
+    const guard = packageGuard(condition)
+    expect(guard).toEqual(["-p velnor-runner-host", "-p velnor-local", "--workspace"])
+    expect(packageGuardAllows(guard, "-p velnor-archive-guard")).toBe(false)
+    expect(packageGuardAllows(guard, "-p velnor-archive-guard -p velnor-local")).toBe(true)
+    expect(packageGuardAllows(guard, "--workspace")).toBe(true)
+    expect(packageGuardAllows(undefined, "-p anything")).toBe(true)
+    expect(packageGuard("!(" + condition.slice(condition.indexOf("contains(")))).toBeUndefined()
+    const workflow: Workflow = { jobs: { lane: { steps: [{ name: "test", if: condition, run: "cargo nextest run" }] } } }
+    expect(entries(workflow, "ci.yml", "linux", false)[0]?.packages).toEqual(guard!)
   })
 
   test("keeps lane guards in their workflow job", () => {

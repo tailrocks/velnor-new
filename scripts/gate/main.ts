@@ -1,4 +1,4 @@
-import { entries, shellCommand, type Workflow } from "./translate.ts"
+import { entries, packageGuardAllows, shellCommand, type Workflow } from "./translate.ts"
 import { mkdtemp, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -31,6 +31,7 @@ const allowedEnvironmentReasons = {
   RUNNER_TEMP: "provides the temporary directory expected by workflow commands",
   GITHUB_JOB: "identifies the selected workflow job to helper commands",
   GITHUB_OUTPUT: "lets the local planner write its workflow output",
+  VELNOR_TEST_DOCKER_HOST: "locates the Docker daemon used by container tests",
 } satisfies Record<string, string>
 
 export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
@@ -44,7 +45,11 @@ export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJ
   return result
 }
 
-export function spawnSanitized(command: string[], options: Parameters<typeof Bun.spawn>[1] = {}) {
+export function spawnSanitized<
+  const In extends Bun.SpawnOptions.Writable = "ignore",
+  const Out extends Bun.SpawnOptions.Readable = "pipe",
+  const Err extends Bun.SpawnOptions.Readable = "inherit",
+>(command: string[], options: Bun.SpawnOptions.OptionsObject<In, Out, Err> = {}) {
   return Bun.spawn(command, { ...options, env: sanitizedEnvironment(options.env ?? process.env) })
 }
 
@@ -56,8 +61,8 @@ async function output(command: string, args: string[], cwd?: string): Promise<st
 }
 
 export async function changedPaths(base: string, cwd = process.cwd()): Promise<string[]> {
-  const committed = await output("git", ["diff", "--name-only", base + "...HEAD"], cwd)
-  const working = await output("git", ["diff", "--name-only", "HEAD"], cwd)
+  const committed = await output("git", ["diff", "--no-renames", "--name-only", base + "...HEAD"], cwd)
+  const working = await output("git", ["diff", "--no-renames", "--name-only", "HEAD"], cwd)
   const untracked = await output("git", ["ls-files", "--others", "--exclude-standard"], cwd)
   return [...new Set([committed, working, untracked].flatMap((value) => value ? value.split("\n") : []))]
 }
@@ -83,7 +88,15 @@ export function parseHostTriple(details: string): string {
   return host
 }
 
-async function testFilter(base: string): Promise<string> {
+export async function hasMergeBase(base: string, cwd = process.cwd()): Promise<boolean> {
+  const child = spawnSanitized(["git", "merge-base", base, "HEAD"], { stdout: "ignore", stderr: "ignore", cwd })
+  return await child.exited === 0
+}
+
+type Plan = { filter: string; packageArgs: string }
+
+async function plan(base: string): Promise<Plan> {
+  if (!(await hasMergeBase(base))) return { filter: "all()", packageArgs: "--workspace" }
   const paths = await changedPaths(base)
   const temp = await mkdtemp(process.cwd() + "/.gate-plan-")
   try {
@@ -106,10 +119,12 @@ async function testFilter(base: string): Promise<string> {
       stderr: "inherit",
     })
     if (await planner.exited !== 0) throw new Error("velnor-ci plan failed")
-    const value = (await Bun.file(temp + "/output").text())
-      .split("\n")
-      .find((line) => line.startsWith("rust_root_test_filter="))
-    return value?.slice("rust_root_test_filter=".length) || "all()"
+    const lines = (await Bun.file(temp + "/output").text()).split("\n")
+    const read = (name: string) => lines.find((line) => line.startsWith(name + "="))?.slice(name.length + 1)
+    return {
+      filter: read("rust_root_test_filter") || "all()",
+      packageArgs: read("rust_root_package_args") || "--workspace",
+    }
   } finally {
     await rm(temp, { recursive: true, force: true })
   }
@@ -151,7 +166,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
     console.log(JSON.stringify(selected, null, 2))
     return
   }
-  let filter: string | undefined
+  let planned: Plan | undefined
   const commands = selected.filter((entry) => entry.command)
   if (!opts.list && !opts.json) {
     const builds = [
@@ -166,14 +181,18 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
       const built = spawnSanitized(["cargo", ...args], { stdin: "inherit", stdout: "inherit", stderr: "inherit" })
       if (await built.exited !== 0) throw new Error(`build failed: ${args.join(" ")}`)
     }
-    if (commands.some((entry) => entry.command?.includes("$TEST_FILTER"))) filter = await testFilter(opts.base)
+    if (commands.some((entry) => entry.command?.includes("$TEST_FILTER") || entry.packages)) planned = await plan(opts.base)
   }
   for (const entry of selected) {
     if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
       console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)
       continue
     }
-    const command = filter === undefined ? entry.command! : entry.command!.replaceAll("$TEST_FILTER", filter)
+    if (planned && !packageGuardAllows(entry.packages, planned.packageArgs)) {
+      console.log(`skip ${entry.job}: ${entry.step}: plan selects ${planned.packageArgs}`)
+      continue
+    }
+    const command = planned === undefined ? entry.command! : entry.command!.replaceAll("$TEST_FILTER", planned.filter)
     if (opts.list) console.log(`${entry.job}: ${command}`)
     else {
       console.log(`${entry.job}: ${command}`)

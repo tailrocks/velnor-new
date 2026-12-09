@@ -167,6 +167,9 @@ printf "maintenance-phase: tag-ruleset-drift\n"
 bun test ./scripts/tag-ruleset-drift.test.ts
 printf "maintenance-phase: velnor-runner-install\n"
 bun test ./scripts/install-velnor-runner.test.ts
+printf "maintenance-phase: gate-tool\n"
+bun --no-env-file test ./scripts/gate
+bun --no-env-file scripts/gate/typecheck.ts
 printf "maintenance-phase: source-fetch\n"
 cargo fetch --locked
 printf "maintenance-phase: velnor-archive-guard\n"

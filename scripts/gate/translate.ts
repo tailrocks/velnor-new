@@ -1,7 +1,7 @@
 export type Step = { name?: string; run?: string; uses?: string; if?: string }
 export type Job = { steps?: Step[] }
 export type Workflow = { defaults?: { run?: { shell?: string } }; jobs?: Record<string, Job> }
-export type Entry = { job: string; step: string; command?: string; reason?: string; platforms?: string[]; shell: string }
+export type Entry = { job: string; step: string; command?: string; reason?: string; platforms?: string[]; packages?: string[]; shell: string }
 
 const runnerSetupCommands = [
   "prepare",
@@ -71,6 +71,19 @@ export const SKIPPED = [
   },
 ]
 
+export function packageGuard(condition = ""): string[] | undefined {
+  if (condition.includes("!(contains(format(")) return undefined
+  const pattern = /contains\(format\(' \{0\} ', \([^)]*package_args\)\), ' ([^']+) '\)/g
+  const tokens = [...condition.matchAll(pattern)].map((match) => match[1]!)
+  return tokens.length > 0 ? tokens : undefined
+}
+
+export function packageGuardAllows(tokens: string[] | undefined, packageArgs: string): boolean {
+  if (tokens === undefined) return true
+  const padded = ` ${packageArgs} `
+  return tokens.some((token) => padded.includes(` ${token} `))
+}
+
 export function translate(command: string, hostTriple = "host-tuple"): string {
   let result = command.trim()
   const launcher = /^\. "\$VELNOR_EXEC" run --\s*/
@@ -96,7 +109,7 @@ export function shellCommand(shell: string, command: string): string[] {
 export function entries(workflow: Workflow, file: string, platform: string, shallow: boolean, hostTriple = "host-tuple"): Entry[] {
   const shell = workflow.defaults?.run?.shell ?? "bash"
   return Object.entries(workflow.jobs ?? {}).flatMap(([job, definition]) =>
-    (definition.steps ?? []).flatMap((step) => {
+    (definition.steps ?? []).flatMap((step): Entry[] => {
       const skipped = SKIPPED.find((item) => item.match(step, job, file, platform, shallow))
       if (skipped) return [{ job, step: step.name ?? "unnamed", reason: skipped.reason, shell }]
       if (!step.run) return []
@@ -105,12 +118,14 @@ export function entries(workflow: Workflow, file: string, platform: string, shal
           /scripts\/(?:test-install-secret-scanners|install-secret-scanners)\.sh/.test(step.run)
         ? ["linux"]
         : undefined
+      const packages = packageGuard(step.if)
       return [
         {
           job,
           step: step.name ?? "unnamed",
           command: translated,
           ...(platforms ? { platforms } : {}),
+          ...(packages ? { packages } : {}),
           shell,
         },
       ]
