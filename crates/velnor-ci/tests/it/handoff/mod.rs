@@ -8,6 +8,8 @@ mod roundtrip;
 mod server;
 mod waiting;
 mod world;
+mod zip64_refusals;
+mod zip_refusals;
 
 use std::fs;
 use std::path::Path;

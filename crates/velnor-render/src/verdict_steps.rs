@@ -158,6 +158,9 @@ fn listed(jobs: &[Job], rendered: &[RenderedJob]) -> Vec<Json> {
         let name = shown.name.clone().unwrap_or_else(|| shown.id.clone());
         items.extend(shown.steps.iter().filter_map(|step| {
             let reuse = step.reuse.as_ref().filter(|reuse| !reuse.build_only)?;
+            if step.name == "Download lint-job reads" {
+                return None;
+            }
             Some(json!({"id": reuse.id, "job": name, "step": step.name}))
         }));
     }

@@ -7,14 +7,16 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use crate::homebrew_update::cli_server::{
-    GH_VERSION, Routes, SHIM, Server, TOKEN, add_world, start,
-};
+mod config;
+use super::event::payload as event_payload;
+use crate::homebrew_update::cli_server::{GH_VERSION, SHIM, Server, TOKEN, start};
 use crate::homebrew_update::world::{
     COMMIT, TASKROCK_IDENTITY, World, config, document, platforms,
 };
 use crate::io::Repo;
 use crate::support::fresh_dir;
+pub(super) use config::{VELNOR_GEN_IDENTITY, two_formula_config, with_packages};
+use config::{real_git, routes};
 
 pub(super) const FORMULA: &str = "Formula/taskrock.rb";
 pub(super) const CONFIG_PATH: &str = ".velnor/homebrew.toml";
@@ -32,12 +34,10 @@ exec \"$REAL_GIT\" \"$@\"
 pub(super) fn taskrock_config() -> String {
     document(TASKROCK_IDENTITY, &platforms("taskrock"))
 }
-
 pub(super) fn named_config(name: &str) -> String {
     let identity = TASKROCK_IDENTITY.replace("name = \"taskrock\"", &format!("name = \"{name}\""));
     document(&identity, &platforms("taskrock"))
 }
-
 pub(super) fn newer() -> String {
     World::taskrock().expected("taskrock")
 }
@@ -123,7 +123,11 @@ pub(super) fn gitlink(repo: &Repo, path: &str) {
         .args(["rev-parse", "HEAD"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
-    let sha = String::from_utf8_lossy(&head.stdout).trim().to_owned();
+    let sha = if head.status.success() {
+        String::from_utf8_lossy(&head.stdout).trim().to_owned()
+    } else {
+        "0".repeat(40)
+    };
     repo.git(&[
         "update-index",
         "--add",
@@ -139,6 +143,36 @@ pub(super) struct Scene {
 impl Scene {
     pub(super) fn merged(name: &str, base: &[(&str, String)], edit: impl FnOnce(&Repo)) -> Self {
         Self::merged_over(name, base, |_| (), edit)
+    }
+
+    pub(super) fn merged_with_base_gitlink(
+        name: &str,
+        base: &[(&str, String)],
+        path: &str,
+        edit: impl FnOnce(&Repo),
+    ) -> Self {
+        let repo = Repo::new(name);
+        let files: Vec<(&str, &str)> = base
+            .iter()
+            .map(|(path, text)| (*path, text.as_str()))
+            .collect();
+        repo.write_all(&files);
+        repo.commit();
+        gitlink(&repo, path);
+        identity_git(&repo, &["commit", "--quiet", "--amend", "--no-edit"]);
+        repo.git(&["branch", "-M", "main"]);
+        repo.git(&["checkout", "--quiet", "-b", "topic"]);
+        edit(&repo);
+        repo.commit();
+        repo.git(&["checkout", "--quiet", "main"]);
+        repo.write_unstaged("later.txt", "later\n");
+        repo.git(&["add", "later.txt"]);
+        repo.commit();
+        identity_git(
+            &repo,
+            &["merge", "--quiet", "--no-ff", "--message", "merge", "topic"],
+        );
+        Self { repo }
     }
 
     pub(super) fn merged_over(
@@ -184,13 +218,39 @@ impl Scene {
     pub(super) fn root(&self) -> &Path {
         self.repo.root()
     }
+
+    pub(super) fn commit(&self, revision: &str) -> String {
+        self.try_commit(revision).unwrap_or_default()
+    }
+
+    fn try_commit(&self, revision: &str) -> Option<String> {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(self.root())
+            .args(["rev-parse", revision])
+            .output()
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    pub(super) fn event_shas(&self) -> (String, String) {
+        if let Some(head) = self.try_commit("HEAD^2") {
+            (self.commit("HEAD^1"), head)
+        } else {
+            let head = self.commit("HEAD");
+            (head.clone(), head)
+        }
+    }
 }
 
 pub(super) struct Harness {
     scratch: velnor_test_support::ScratchDir,
     pub(super) server: Server,
     pub(super) repository: String,
-    pub(super) event: Option<PathBuf>,
+    event: Option<PathBuf>,
 }
 
 impl Harness {
@@ -199,6 +259,7 @@ impl Harness {
         let root = fs::canonicalize(&*scratch).unwrap_or_else(|e| unreachable!("{e}"));
         let shim_dir = root.join("shim");
         fs::create_dir_all(&shim_dir).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::create_dir_all(root.join("runner-temp")).unwrap_or_else(|e| unreachable!("{e}"));
         let harness = Self {
             scratch,
             server: start(routes(worlds)),
@@ -230,7 +291,11 @@ impl Harness {
     }
 
     pub(super) fn record(&self) -> PathBuf {
-        self.root().join("record.json")
+        self.runner_temp().join("velnor-homebrew-detect.json")
+    }
+
+    pub(super) fn runner_temp(&self) -> PathBuf {
+        self.root().join("runner-temp")
     }
 
     pub(super) fn output_file(&self) -> PathBuf {
@@ -263,12 +328,16 @@ impl Harness {
         .ok()
     }
 
-    pub(super) fn write_event(&mut self, head_ref: &str, head_repository: &str) {
+    pub(super) fn write_event(&mut self, scene: &Scene, head_ref: &str, head_repository: &str) {
         let path = self.root().join("event.json");
-        let event = format!(
-            "{{\"pull_request\":{{\"head\":{{\"ref\":\"{head_ref}\",\"repo\":{{\"full_name\":\"{head_repository}\"}}}}}}}}"
-        );
-        fs::write(&path, event).unwrap_or_else(|e| unreachable!("{e}"));
+        fs::write(&path, event_payload(scene, head_ref, head_repository))
+            .unwrap_or_else(|e| unreachable!("{e}"));
+        self.event = Some(path);
+    }
+
+    pub(super) fn write_event_text(&mut self, text: &str) {
+        let path = self.root().join("event.json");
+        fs::write(&path, text).unwrap_or_else(|e| unreachable!("{e}"));
         self.event = Some(path);
     }
 
@@ -284,14 +353,19 @@ impl Harness {
             .env("GITHUB_REPOSITORY", &self.repository)
             .env("GITHUB_API_URL", &self.server.api)
             .env("GITHUB_OUTPUT", self.output_file())
+            .env("RUNNER_TEMP", self.runner_temp())
             .env("VELNOR_GH_VERSION", GH_VERSION)
             .env("SHIM_LOG", self.root().join("shim.log"))
             .env("SHIM_ATTESTED_DIGEST", COMMIT)
             .env("GIT_LOG", self.root().join("git.log"))
             .env("REAL_GIT", real_git());
-        if let Some(event) = &self.event {
-            command.env("GITHUB_EVENT_PATH", event);
-        }
+        let event = self.event.clone().unwrap_or_else(|| {
+            let path = self.root().join("event.json");
+            fs::write(&path, event_payload(scene, "feature", &self.repository))
+                .unwrap_or_else(|e| unreachable!("{e}"));
+            path
+        });
+        command.env("GITHUB_EVENT_PATH", event);
         command
     }
 
@@ -321,39 +395,4 @@ impl Harness {
         assert!(!self.record().exists(), "record written");
         assert_eq!(self.outputs(), "");
     }
-}
-
-pub(super) const VELNOR_GEN_IDENTITY: &str = "name = \"velnor-gen\"\nsource = \"tailrocks/velnor-new\"\nsigner = \".github/workflows/release.yml\"\ntag = \"tools-v{{ version }}\"\nmanifest = \"crates/velnor-gen/Cargo.toml\"\ndepends_on = [\"zstd\", \"gh\"]\n";
-
-pub(super) fn with_packages(identity: &str, packages: &[&str]) -> String {
-    let list: Vec<String> = packages.iter().map(|name| format!("\"{name}\"")).collect();
-    identity.replacen(
-        "depends_on",
-        &format!("linux_packages = [{}]\ndepends_on", list.join(", ")),
-        1,
-    )
-}
-
-pub(super) fn two_formula_config(taskrock: &str, velnor_gen: &str) -> String {
-    format!(
-        "schema = 1\nbot_app = \"acme-tap-bot\"\n\n[[formula]]\n{taskrock}\n[formula.platforms]\n{}\n[[formula]]\n{velnor_gen}\n[formula.platforms]\n{}",
-        platforms("taskrock"),
-        platforms("velnor-gen"),
-    )
-}
-
-fn routes(worlds: &[&World]) -> Routes {
-    let mut routes = Routes::new();
-    for world in worlds {
-        add_world(&mut routes, world);
-    }
-    routes
-}
-
-fn real_git() -> PathBuf {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .map(|directory| directory.join("git"))
-        .find(|candidate| candidate.is_file())
-        .unwrap_or_else(|| unreachable!("git is on PATH"))
 }

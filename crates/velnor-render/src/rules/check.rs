@@ -11,7 +11,9 @@ use crate::pinned_actions::{credential_rules, pin_rules};
 use velnor_model::{CACHE_KEY_MAX_UNITS, REUSE_STEP};
 
 pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>> {
-    let violations: Vec<RuleViolation> = shared_job_names(workflow)
+    let violations: Vec<RuleViolation> = private_sources_cycle(workflow)
+        .into_iter()
+        .chain(shared_job_names(workflow))
         .chain(workflow.jobs.iter().flat_map(|job| {
             let holds_token = holds_app_token(job);
             let last = job.steps.len().saturating_sub(1);
@@ -45,6 +47,46 @@ pub fn check_rules(workflow: &RenderedWorkflow) -> Result<(), Vec<RuleViolation>
     } else {
         Err(violations)
     }
+}
+
+fn private_sources_cycle(workflow: &RenderedWorkflow) -> Option<RuleViolation> {
+    let producer_job = velnor_model::PRIVATE_SOURCES_JOB;
+    let producer_id = producer_job.as_str();
+    let producer = workflow.jobs.iter().find(|job| job.id == producer_id)?;
+    let recipients: Vec<_> = workflow
+        .jobs
+        .iter()
+        .filter(|job| {
+            job.steps
+                .iter()
+                .any(|step| step.id.as_deref() == Some(crate::private_handoff::KEY_STEP))
+        })
+        .collect();
+    let recipient_ids: Vec<_> = recipients.iter().map(|job| job.id.as_str()).collect();
+    let mut stack: Vec<(String, Vec<String>)> = producer
+        .needs
+        .iter()
+        .map(|need| (need.clone(), vec![producer_id.to_owned(), need.clone()]))
+        .collect();
+    while let Some((id, path)) = stack.pop() {
+        if recipient_ids.contains(&id.as_str()) {
+            return Some(RuleViolation {
+                job: producer_id.to_owned(),
+                step: 0,
+                rule: Rule::PrivateSourcesCycle(path),
+            });
+        }
+        if let Some(job) = workflow.jobs.iter().find(|job| job.id == id) {
+            for need in &job.needs {
+                if !path.contains(need) {
+                    let mut next = path.clone();
+                    next.push(need.clone());
+                    stack.push((need.clone(), next));
+                }
+            }
+        }
+    }
+    None
 }
 
 fn shared_job_names(workflow: &RenderedWorkflow) -> impl Iterator<Item = RuleViolation> + '_ {
@@ -267,5 +309,70 @@ fn action_rules(uses: &str, rules: &mut Vec<Rule>) {
         pin_rules(action, reference, rules);
     } else {
         rules.push(Rule::ActionNotPinned(uses.to_owned()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn workflow(relay_needs_recipient: bool) -> RenderedWorkflow {
+        let recipient = |id: &str| RenderedJob {
+            id: id.to_owned(),
+            steps: vec![RenderedStep {
+                id: Some(crate::private_handoff::KEY_STEP.to_owned()),
+                ..RenderedStep::default()
+            }],
+            ..RenderedJob::default()
+        };
+        let relay = RenderedJob {
+            id: "relay".to_owned(),
+            needs: relay_needs_recipient
+                .then(|| "recipient-one".to_owned())
+                .into_iter()
+                .collect(),
+            ..RenderedJob::default()
+        };
+        let producer = RenderedJob {
+            id: velnor_model::PRIVATE_SOURCES_JOB.to_string(),
+            needs: vec!["relay".to_owned()],
+            ..RenderedJob::default()
+        };
+        RenderedWorkflow {
+            jobs: vec![
+                producer,
+                relay,
+                recipient("recipient-one"),
+                recipient("recipient-two"),
+            ],
+        }
+    }
+
+    #[test]
+    fn private_sources_cycle_names_the_recipient_dependency_path() {
+        let Err(violations) = check_rules(&workflow(true)) else {
+            unreachable!("a producer that needs a recipient must be refused")
+        };
+
+        assert!(violations.iter().any(|violation| {
+            violation.job == velnor_model::PRIVATE_SOURCES_JOB_NAME
+                && violation.rule
+                    == Rule::PrivateSourcesCycle(vec![
+                        velnor_model::PRIVATE_SOURCES_JOB_NAME.to_owned(),
+                        "relay".to_owned(),
+                        "recipient-one".to_owned(),
+                    ])
+        }));
+    }
+
+    #[test]
+    fn private_sources_without_a_recipient_dependency_passes() {
+        let violations = check_rules(&workflow(false)).err().unwrap_or_default();
+        assert!(
+            !violations
+                .iter()
+                .any(|violation| matches!(violation.rule, Rule::PrivateSourcesCycle(_))),
+            "{violations:?}"
+        );
     }
 }
