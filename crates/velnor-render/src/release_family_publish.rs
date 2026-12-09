@@ -150,7 +150,7 @@ pub(crate) fn sums(plan: &ReleasePlan, family: &FamilyPlan, source: &Source) -> 
         } else {
             Vec::new()
         },
-        runs_on: velnor_model::RUNNER_X64.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_builds("sums-family", plan, builds(plan), source)
@@ -186,7 +186,7 @@ pub(crate) fn verify(
     bind_version(&mut steps);
     RenderedJob {
         permissions: permissions(&[("attestations", "read")]),
-        runs_on: velnor_model::RUNNER_X64.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_family("verify-family", vec!["sums-family".to_owned()], source)
@@ -236,7 +236,7 @@ pub(crate) fn publish(
     };
     RenderedJob {
         permissions: permissions(&[("contents", "write")]),
-        runs_on: velnor_model::RUNNER_X64.to_owned(),
+        runs_on: source.runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..after_the_family(

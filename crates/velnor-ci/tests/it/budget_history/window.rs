@@ -155,7 +155,7 @@ fn only_a_passed_run_is_a_sample_of_the_history() {
     );
     fake.respond(
         run_jobs_path(&repo(), 4, 1),
-        &required_jobs(&[("Required of CI", "success")]),
+        &required_jobs(&[("Required (ignored event)", "success")]),
     );
     let histories = gather(&fake, &repo(), "main", 10, None, &required())
         .unwrap_or_else(|e| unreachable!("{e}"))

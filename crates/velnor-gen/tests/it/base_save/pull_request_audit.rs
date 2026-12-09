@@ -62,9 +62,9 @@ fn a_pull_request_audits_inputs_with_a_warm_cache_from_helper_0_1_117() -> TestR
 
 #[test]
 fn a_merge_group_audits_inputs_with_a_warm_cache_from_helper_0_1_117() -> TestResult {
-    for (helper, config) in [("0.1.117", ""), ("0.1.117", EVERYTHING), ("0.1.125", LABEL)] {
+    for config in ["", EVERYTHING, LABEL] {
         assert!(
-            audit_runs(helper, config, "merge_group", false)?,
+            audit_runs("0.1.117", config, "merge_group", false)?,
             "{config}"
         );
     }

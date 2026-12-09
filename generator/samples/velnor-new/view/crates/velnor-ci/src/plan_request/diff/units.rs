@@ -16,7 +16,6 @@ pub(super) struct Unit {
     pub(super) name: String,
     pub(super) workspace: String,
     pub(super) build_script: bool,
-    pub(super) build_custom: bool,
 }
 
 #[derive(Debug, Default)]
@@ -55,7 +54,6 @@ pub(super) fn load(
             name: name.to_owned(),
             workspace: workspace_root(root, dir)?,
             build_script: has_build_script(dir, table, tracked),
-            build_custom: builds_custom(table),
         });
     }
     let mut edges = Vec::new();
@@ -161,15 +159,6 @@ fn workspace_root(root: &Path, dir: &str) -> Result<String, String> {
             None => current = "",
         }
     }
-}
-
-fn builds_custom(table: &Table) -> bool {
-    table
-        .get("package")
-        .and_then(Value::as_table)
-        .and_then(|package| package.get("build"))
-        .and_then(Value::as_str)
-        .is_some_and(|path| path != "build.rs")
 }
 
 fn has_build_script(dir: &str, table: &Table, tracked: &BTreeSet<String>) -> bool {

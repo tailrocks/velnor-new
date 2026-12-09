@@ -264,10 +264,15 @@ impl ReleasePlan {
         let mut runners: BTreeSet<&'static str> = self
             .binaries
             .iter()
-            .flat_map(|binary| binary.platforms.iter().map(|target| binary.runner(*target)))
+            .flat_map(|binary| {
+                binary
+                    .platforms
+                    .iter()
+                    .map(|target| binary.runner(*target, self.runners))
+            })
             .collect();
         if self.family.is_some() && self.mbx {
-            runners.insert(velnor_model::RUNNER_X64);
+            runners.insert(self.runners.hosted());
         }
         let source = Source {
             lock: &lock,

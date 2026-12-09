@@ -3,7 +3,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::target::MACOS_RUNNER;
 use crate::{BuildPath, ReleaseTarget};
 use velnor_model::{RepoPath, RustMetadata};
 
@@ -11,7 +10,6 @@ use crate::bundle::ExtraBin;
 use crate::check::{CheckPlan, plan_checks};
 use crate::error::ReleaseError;
 use crate::family::{FamilyPlan, check_trigger, plan_binaries_and_family};
-use crate::family_options::runs_release_plz;
 use crate::hazards::{
     cargo_config, nightly_manifest, shadowed_by_extensionless_config, symlink_on_config_path,
     toolchain_path,
@@ -43,12 +41,10 @@ pub struct ReleaseFiles {
     pub cargo_configs: BTreeMap<String, String>,
     pub toolchain_files: BTreeMap<String, String>,
     pub symlinks: BTreeSet<String>,
-    pub gitlinks: BTreeSet<String>,
     pub cargo_manifests: Option<BTreeSet<String>>,
     pub cargo_manifest_texts: BTreeMap<String, String>,
     pub bin_targets: Option<BTreeSet<(String, String, String)>>,
     pub tracked_paths: Option<BTreeSet<String>>,
-    pub git_tracked_paths: Option<BTreeSet<String>>,
     pub rust_metadata: Option<BTreeMap<RepoPath, RustMetadata>>,
     pub workflow_names: Option<BTreeSet<String>>,
     pub push_workflows: Option<BTreeSet<String>>,
@@ -69,10 +65,6 @@ pub struct RootPlan {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is an independent key of a [[binaries]] entry"
-)]
 pub struct BinaryPlan {
     pub package: String,
     pub bin: String,
@@ -90,9 +82,6 @@ pub struct BinaryPlan {
     pub member_digests: Option<Checksum>,
     pub profile: Option<String>,
     pub asset_name: Option<String>,
-    pub macos_deployment_target: String,
-    pub macos_runner: bool,
-    pub build_setup: Option<String>,
     pub tag_pattern: TagPattern,
 }
 
@@ -111,7 +100,6 @@ pub struct ReleasePlan {
     /// job that runs cargo sets up the mise tools first.
     pub mbx: bool,
     pub zigbuild_tools: Option<ZigbuildTools>,
-    app_slug: String,
 }
 
 pub(crate) fn read_all(files: &[(String, String)]) -> Result<Vec<RootConfig>, String> {
@@ -187,66 +175,27 @@ fn plan_roots(
 impl BinaryPlan {
     #[must_use]
     pub fn build_path(&self, target: ReleaseTarget) -> BuildPath {
-        let zigbuild = if target.is_macos() {
-            !self.on_macos_runner(target)
-        } else {
-            self.libc == Libc::Musl
-        };
-        if zigbuild {
+        if target.is_linux() && self.libc == Libc::Musl {
             BuildPath::Zigbuild
         } else {
             BuildPath::Native
         }
     }
-
-    #[must_use]
-    pub fn on_macos_runner(&self, target: ReleaseTarget) -> bool {
-        self.macos_runner && target.is_macos()
-    }
-
-    #[must_use]
-    pub fn runner(&self, target: ReleaseTarget) -> &'static str {
-        if self.on_macos_runner(target) {
-            MACOS_RUNNER
-        } else {
-            target.runner()
-        }
-    }
-
-    #[must_use]
-    pub fn checks_macho(&self, target: ReleaseTarget) -> bool {
-        target.is_macos()
-    }
-
-    #[must_use]
-    pub fn needs_macos_helper(&self, target: ReleaseTarget) -> bool {
-        self.checks_macho(target)
-    }
 }
 
 impl ReleasePlan {
-    #[must_use]
-    pub fn app_slug(&self) -> &str {
-        &self.app_slug
-    }
-
     #[must_use]
     pub fn zigbuild_runners(&self) -> Vec<&'static str> {
         let mut runners = Vec::new();
         for binary in &self.binaries {
             for target in &binary.platforms {
-                let runner = binary.runner(*target);
+                let runner = target.runner();
                 if binary.build_path(*target) == BuildPath::Zigbuild && !runners.contains(&runner) {
                     runners.push(runner);
                 }
             }
         }
         runners
-    }
-
-    #[must_use]
-    pub fn runs_release_plz(&self) -> bool {
-        runs_release_plz(self.family.as_ref().map(|family| family.trigger))
     }
 
     pub fn read(files: &ReleaseFiles) -> Result<ReleasePlan, ReleaseError> {
@@ -296,7 +245,6 @@ impl ReleasePlan {
                     shadowed_by_extensionless_config(file, |other| {
                         files.cargo_configs.contains_key(other)
                     }),
-                    runs_release_plz(config.family.trigger),
                 )?;
             }
         }
@@ -334,7 +282,6 @@ impl ReleasePlan {
             release_plz_sha256: release_plz.sha256,
             mbx: !files.mbx_opt_out && mise::declares_mbx(&files.mise_tomls),
             zigbuild_tools,
-            app_slug: config.app_slug,
         })
     }
 }

@@ -301,6 +301,13 @@ pub enum Env {
 
 impl WorkflowsPlan {
     pub fn read(text: &str) -> Result<Self, WorkflowsError> {
+        Self::read_for(text, velnor_model::ReleaseRunners::Ubuntu2604)
+    }
+
+    pub fn read_for(
+        text: &str,
+        runners: velnor_model::ReleaseRunners,
+    ) -> Result<Self, WorkflowsError> {
         let raw: RawFile =
             toml::from_str(text).map_err(|error| WorkflowsError(error.to_string()))?;
         if raw.workflow.is_empty() {
@@ -308,7 +315,7 @@ impl WorkflowsPlan {
         }
         let mut workflows: Vec<Workflow> = Vec::new();
         for flow in raw.workflow {
-            let checked = workflow(flow, &workflows)?;
+            let checked = workflow(flow, &workflows, runners)?;
             if workflows.iter().any(|other| other.file == checked.file) {
                 return refuse(format!(
                     "the workflow file {} is declared twice",

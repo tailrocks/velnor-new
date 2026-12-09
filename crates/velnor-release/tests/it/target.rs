@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::{Libc, ReleaseTarget};
+use velnor_release::{Libc, ReleaseRunners, ReleaseTarget};
 
 #[test]
 fn release_target_names_runners_and_triples() {
@@ -42,13 +42,26 @@ fn release_target_names_runners_and_triples() {
         assert_eq!(target.file_suffix(), suffix);
         assert_eq!(ReleaseTarget::parse(suffix), Some(target));
         assert_eq!(target.is_linux(), linux);
-        assert_eq!(target.runner(), runner);
+        assert_eq!(target.runner(ReleaseRunners::Ubuntu2604), runner);
+        assert_eq!(
+            target.runner(ReleaseRunners::BelowHelperGate),
+            runner.replacen("26.04", "24.04", 1)
+        );
         assert_eq!(target.triple(Libc::Musl), musl);
         assert_eq!(target.triple(Libc::Gnu), gnu);
     }
     for name in ["linux-amd64", "macos-x86", "", "Linux-X64"] {
         assert_eq!(ReleaseTarget::parse(name), None);
     }
+}
+
+#[test]
+fn the_hosted_runner_follows_the_gate() {
+    assert_eq!(ReleaseRunners::Ubuntu2604.hosted(), "ubuntu-26.04");
+    assert_eq!(
+        ReleaseRunners::BelowHelperGate.hosted(),
+        format!("ubuntu-{}", "latest")
+    );
 }
 
 #[test]

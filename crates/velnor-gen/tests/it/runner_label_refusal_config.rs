@@ -50,6 +50,12 @@ fn retired() -> Vec<String> {
         .to_vec()
 }
 
+fn real_hosted_retired() -> Vec<String> {
+    ["latest", "24.04", "24.04-arm", "22.04", "22.04-arm"]
+        .map(|suffix| format!("ubuntu-{suffix}"))
+        .to_vec()
+}
+
 fn not_hosted_by_github() -> Vec<String> {
     ["25.10", "99.99", "20.04", "20.04-arm", "18.04-arm"]
         .map(|suffix| format!("ubuntu-{suffix}"))
@@ -199,7 +205,35 @@ fn a_current_label_renders_at_every_workflows_toml_key_at_both_pins() -> TestRes
 }
 
 #[test]
-fn a_retired_workflows_toml_label_is_refused_with_the_exact_recommendation()
+fn below_the_gate_a_workflows_toml_key_keeps_a_retired_label() -> TestResult {
+    for (key, _) in WORKFLOW_KEYS
+        .iter()
+        .filter(|(key, _)| *key != "trusted_runner")
+    {
+        for label in real_hosted_retired() {
+            let text = render_declared(BELOW, &declared_config(key, &label))
+                .map_err(|error| format!("{key} {label}: {error}"))?;
+            assert!(text.contains(&label), "{key} {label}: {text}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn below_the_gate_a_trusted_pool_label_that_looks_hosted_is_refused_for_that_reason_not_ours() -> TestResult {
+    for key in ["trusted_runner"] {
+        for label in retired() {
+            let message = render_declared(BELOW, &declared_config(key, &label))
+                .err()
+                .ok_or_else(|| format!("{key} {label}: accepted"))?;
+            assert!(!message.contains("use \"ubuntu-26.04"), "{key} {label}: {message}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn at_the_gate_a_retired_workflows_toml_label_is_refused_with_the_exact_recommendation()
 -> TestResult {
     for (key, _) in WORKFLOW_KEYS {
         for label in retired() {

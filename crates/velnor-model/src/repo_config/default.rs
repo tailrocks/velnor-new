@@ -8,12 +8,18 @@ use crate::hosted::HostedRunners;
 use crate::ids::RunnerLabel;
 use crate::mbx::MbxMode;
 use crate::os::Os;
-use crate::release_runners::RunnerArch;
+use crate::release_runners::{ReleaseRunners, RunnerArch};
 use crate::trusted::TrustedRunners;
-
 impl Default for RustCiConfig {
     fn default() -> Self {
-        let hosted = RunnerLabel::fallback(RunnerArch::X64);
+        Self::default_for(ReleaseRunners::Ubuntu2604)
+    }
+}
+
+impl RustCiConfig {
+    #[must_use]
+    pub fn default_for(runners: ReleaseRunners) -> Self {
+        let hosted = RunnerLabel::fallback(runners, RunnerArch::X64);
         Self {
             os: Some(Os::Linux),
             runner: hosted.clone(),

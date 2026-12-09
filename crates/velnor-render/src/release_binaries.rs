@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use velnor_model::{HelperRelease, PrivateSources};
-use velnor_release::{BinaryFormat, BinaryPlan, BuildPath, BuildTools, ReleasePlan, ReleaseTarget};
+use velnor_release::{
+    BinaryFormat, BinaryPlan, BuildPath, BuildTools, ReleasePlan, ReleaseRunners, ReleaseTarget,
+};
 
 use crate::private_handoff::consumer_steps;
 use crate::private_steps::{anonymous_fetch, release_phase as private_phase};
@@ -49,11 +51,21 @@ pub(crate) fn binary_jobs(
             let mut jobs: Vec<RenderedJob> = binary
                 .platforms
                 .iter()
-                .map(|platform| build(binary, *platform, helper, private, plan.mbx, tools))
+                .map(|platform| {
+                    build(
+                        binary,
+                        *platform,
+                        helper,
+                        private,
+                        plan.mbx,
+                        tools,
+                        plan.runners,
+                    )
+                })
                 .collect();
-            jobs.push(sums(binary));
+            jobs.push(sums(binary, plan.runners));
             if binary.attest {
-                jobs.push(verify(binary));
+                jobs.push(verify(binary, plan.runners));
             }
             jobs.push(publish(plan, binary, helper));
             jobs
@@ -94,8 +106,9 @@ fn build(
     private: Option<&PrivateSources>,
     mbx: bool,
     tools: &BuildTools,
+    runners: ReleaseRunners,
 ) -> RenderedJob {
-    let runner = binary.runner(platform);
+    let runner = binary.runner(platform, runners);
     RenderedJob {
         permissions: build_permissions(private),
         env: isolation_env(),

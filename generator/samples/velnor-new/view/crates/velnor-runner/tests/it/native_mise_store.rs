@@ -23,9 +23,9 @@ fn mise_action_takes_cargo_and_rustup_homes_only_from_the_store() -> Result<()> 
         let job = world.with_job_env(&job_fixture("mise_action_ok"), &job_env)?;
         let ran = world.run(&job, &process_env)?;
         assert!(ran.has_line("job succeeded"), "{row}\n{}", ran.stdout);
-        let tools = world.tools_dir();
+        let tools = world.store.join("tools");
         let calls = world.calls();
-        assert_eq!(calls.len(), 4, "{row}");
+        assert_eq!(calls.len(), 5, "{row}");
         for call in calls {
             let label = format!("{row} {}", call.argv);
             assert_eq!(

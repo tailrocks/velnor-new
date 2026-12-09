@@ -13,14 +13,8 @@ use velnor_runner_github::{
 mod common;
 #[path = "poll_statistics/hook_event_ref.rs"]
 mod hook_event_ref;
-#[path = "poll_statistics/hook_workflow_id.rs"]
-mod hook_workflow_id;
 #[path = "poll_statistics/scale_set_group.rs"]
 mod scale_set_group;
-#[path = "poll_statistics/source_roots.rs"]
-mod source_roots;
-#[path = "poll_statistics/workflow_by_id.rs"]
-mod workflow_by_id;
 #[path = "poll_statistics/zero_request_id.rs"]
 mod zero_request_id;
 
@@ -331,12 +325,10 @@ fn compare_hook_source_matches_unqualified_branch_run_paths_and_rejects_ambiguou
         ("refs/tags/v1.2.3", "v1.2.3", false),
         ("refs/heads/main", "other", false),
         ("refs/heads/main", "refs/tags/main", false),
-        ("refs/heads/release@2", "release@2", true),
     ] {
-        let (event_name, head_branch) = event_ref.strip_prefix("refs/tags/").map_or(
-            ("push", event_ref.trim_start_matches("refs/heads/")),
-            |tag| ("release", tag),
-        );
+        let (event_name, head_branch) = event_ref
+            .strip_prefix("refs/tags/")
+            .map_or(("push", "main"), |tag| ("release", tag));
         let run_path = format!(".github/workflows/ci.yml@{run_suffix}");
         let workflow_ref = format!("donbeave/essential-mise/.github/workflows/ci.yml@{event_ref}");
         let job_workflow_ref =
@@ -383,8 +375,7 @@ fn compare_hook_source_matches_unqualified_branch_run_paths_and_rejects_ambiguou
             Ok(exchange(200, &run_body)),
             Ok(exchange(200, &commit_body)),
             Ok(exchange(200, &commit_body)),
-        ])
-        .with_workflow(77, ".github/workflows/ci.yml");
+        ]);
         let outcome = compare_hook_source(&mut script, &input, target, "token-1");
         if should_match {
             let facts = outcome.expect(&run_path);

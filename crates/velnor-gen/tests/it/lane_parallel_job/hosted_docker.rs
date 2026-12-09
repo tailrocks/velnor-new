@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::legacy_label::legacy;
 use crate::facts::TestResult;
 use crate::feature_lanes::lane_view;
 use crate::pipeline::workflow;
@@ -53,7 +54,7 @@ fn a_hosted_docker_lane_runs_on_its_runner_after_a_docker_check() -> TestResult 
     let jobs = jobs_of(&format!("{BASE}{HOSTED}"))?;
     let lane = &jobs[LANE_ID];
     assert_eq!(lane["runs-on"], "ubuntu-slim", "{lane}");
-    assert_eq!(jobs["rust-root"]["runs-on"], "ubuntu-26.04");
+    assert_eq!(jobs["rust-root"]["runs-on"], legacy("ubuntu-26.04"));
     let steps = names(lane);
     let check = steps
         .iter()

@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::routed::Fence;
 use crate::rules::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedStep, RenderedTrusted, Value,
@@ -9,7 +8,7 @@ use crate::rules::{
 use crate::yaml::{Yaml, entry, text};
 use velnor_model::{
     Job, MERGE_GROUP_SKIP_OUTPUT, TESTS_BY_PACKAGE_OUTPUT, TESTS_IGNORED_OUTPUT,
-    TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, WorkflowPlan,
+    TESTS_LISTED_OUTPUT, TESTS_RUN_OUTPUT, TRUSTED_EVENT, WorkflowPlan,
 };
 
 /// True for every event except a pull request from a fork.
@@ -41,7 +40,7 @@ pub(crate) fn yaml_job(job: &RenderedJob, marks: ShellcheckMarks) -> Yaml {
         items.push(entry("if", Yaml::Expr(condition.clone())));
     }
     if let Some(environment) = &job.environment {
-        let value = crate::private_handoff::environment(environment, job.no_deployment);
+        let value = text(environment);
         items.push(entry(
             "environment",
             match &job.environment_note {
@@ -128,17 +127,13 @@ fn cache_mode(job: &RenderedJob) -> Option<&str> {
 }
 
 pub(crate) fn yaml_concurrency(concurrency: &RenderedConcurrency) -> Yaml {
-    let mut items = vec![
+    Yaml::Map(vec![
         entry("group", Yaml::Expr(concurrency.group.clone())),
         entry(
             "cancel-in-progress",
             Yaml::Bool(concurrency.cancel_in_progress),
         ),
-    ];
-    if let Some(queue) = &concurrency.queue {
-        items.push(entry("queue", text(queue)));
-    }
-    Yaml::Map(items)
+    ])
 }
 
 fn yaml_outputs(outputs: &[(String, String)]) -> Yaml {
@@ -252,25 +247,19 @@ fn runs_on(job: &RenderedJob) -> Yaml {
         Some(axis) => format!("matrix.{axis}"),
         None => literal(&job.runs_on),
     };
-    let fence = match job.fence {
-        Fence::SameRepository => SAME_REPOSITORY.to_owned(),
-        Fence::AdmittedEvents => crate::routed::admitted_for(job),
-        Fence::HostedLegs => crate::routed::hosted_legs(job),
-    };
     let fenced = match &job.fork_runner {
-        Some(fork) => format!("{fence} && {primary} || {}", literal(fork)),
+        Some(fork) => format!("{SAME_REPOSITORY} && {primary} || {}", literal(fork)),
         None => primary.clone(),
     };
     match (&job.trusted_runner, &job.fork_runner, &job.runs_on_axis) {
         (Some(trusted), fork, axis) => {
             let label = literal(&trusted.label);
-            let trusted_event = crate::routed::trusted_event(job);
             let pick = match axis {
                 Some(_) => format!(
-                    "{trusted_event} && {primary} == {} && {label}",
+                    "{TRUSTED_EVENT} && {primary} == {} && {label}",
                     literal(&trusted.replaces)
                 ),
-                None => format!("{trusted_event} && {label}"),
+                None => format!("{TRUSTED_EVENT} && {label}"),
             };
             let rest = if fork.is_some() {
                 format!("({fenced})")
@@ -314,9 +303,6 @@ fn yaml_step(step: &RenderedStep, marks: ShellcheckMarks) -> Yaml {
     }
     if step.continue_on_error {
         items.push(entry("continue-on-error", Yaml::Bool(true)));
-    }
-    if let Some(minutes) = step.timeout_minutes {
-        items.push(entry("timeout-minutes", Yaml::Int(u64::from(minutes))));
     }
     if let Some(uses) = &step.uses {
         let value = match &step.uses_comment {

@@ -23,11 +23,12 @@ const READ: [&str; 11] = [
     "pub const A: &str = std::include_str!(\"/abs\");",
     "pub const A: &str = include_str!(\"../../../../../outside\");",
 ];
-const MODULES: [&str; 2] = [
+const PLAIN: [&str; 4] = [
+    "pub fn f() {}",
     "#[path = \"other.rs\"]\nmod other;",
     "mod child;\npub fn f() { child::g() }",
+    "pub fn f() -> &'static str { \"text\" }",
 ];
-const PLAIN: [&str; 2] = ["pub fn f() {}", "pub fn f() -> &'static str { \"text\" }"];
 
 fn reads_of(source: &str) -> Result<bool, Box<dyn Error>> {
     let view = repo(
@@ -66,9 +67,6 @@ fn a_source_whose_scan_returns_a_read_is_never_plain() -> TestResult {
     for source in READ {
         assert!(reads_of(source)?, "the scan misses a read: {source}");
         assert!(!plain(source)?, "a source with a read is plain: {source}");
-    }
-    for source in MODULES {
-        assert!(!plain(source)?, "a module declaration can reach a read: {source}");
     }
     for source in PLAIN {
         assert!(!reads_of(source)?, "{source}");

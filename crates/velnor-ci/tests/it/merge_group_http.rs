@@ -249,7 +249,7 @@ fn an_unset_required_check_means_required_and_the_run_conclusion_is_not_read() {
     assert_eq!(queue("cancelled", &passed, None).skip, "skip=true\n");
     for refused in [
         vec![("Required", "skipped"), ("rust-root", "success")],
-        vec![("Required of CI", "success")],
+        vec![("Required (ignored event)", "success")],
         vec![("Required", "success"), ("Required", "failure")],
     ] {
         assert_eq!(queue("success", &refused, None).skip, "skip=false\n");

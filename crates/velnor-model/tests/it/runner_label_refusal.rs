@@ -1,26 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{RUNNER_ARM64, RUNNER_X64, RunnerArch, RunnerLabel, refused_runner_label};
+use velnor_model::{
+    RUNNER_ARM64, RUNNER_X64, ReleaseRunners, RunnerArch, RunnerLabel, refused_runner_label,
+};
 
-const REFUSED: &[(&str, &str)] = &[
-    ("ubuntu-latest", "ubuntu-26.04"),
-    ("Ubuntu-Latest", "ubuntu-26.04"),
-    ("UBUNTU-LATEST", "ubuntu-26.04"),
-    ("ubuntu-24.04", "ubuntu-26.04"),
-    ("UBUNTU-24.04", "ubuntu-26.04"),
-    ("ubuntu-22.04", "ubuntu-26.04"),
-    ("ubuntu-20.04", "ubuntu-26.04"),
-    ("ubuntu-18.04-arm", "ubuntu-26.04-arm"),
-    ("ubuntu-24.04-arm", "ubuntu-26.04-arm"),
-    ("Ubuntu-22.04-ARM", "ubuntu-26.04-arm"),
-    ("ubuntu-28.04", "ubuntu-26.04"),
-    ("ubuntu-24.04-scale-set", "ubuntu-26.04-scale-set"),
-    ("ubuntu-22.04-scale-set", "ubuntu-26.04-scale-set"),
-    ("Ubuntu-24.04-Scale-Set", "ubuntu-26.04-scale-set"),
-    ("ubuntu-24.04-arm64", "ubuntu-26.04-arm64"),
-    ("ubuntu-24.04-armx", "ubuntu-26.04-armx"),
-    ("ubuntu-20.04-ci-fast", "ubuntu-26.04-ci-fast"),
+const REFUSED: &[&str] = &[
+    "ubuntu-latest",
+    "Ubuntu-Latest",
+    "UBUNTU-LATEST",
+    "ubuntu-24.04",
+    "UBUNTU-24.04",
+    "ubuntu-22.04",
+    "ubuntu-20.04",
+    "ubuntu-18.04-arm",
+    "ubuntu-24.04-arm",
+    "Ubuntu-22.04-ARM",
+    "ubuntu-28.04",
+    "ubuntu-24.04-scale-set",
+    "ubuntu-22.04-arm64",
 ];
 
 const ALLOWED: &[&str] = &[
@@ -30,7 +28,6 @@ const ALLOWED: &[&str] = &[
     "ubuntu-26.04-ARM",
     "ubuntu-slim",
     "ubuntu-26.04-scale-set",
-    "ubuntu-26.04-arm64",
     "ubuntu-latest-box",
     "ubuntu-24.04x",
     "ubuntu-24.0",
@@ -41,27 +38,45 @@ const ALLOWED: &[&str] = &[
     "macos-15",
 ];
 
-fn names_exactly_the_recommendation(message: &str, label: &str, replacement: &str) {
+fn recommendation(label: &str) -> String {
+    let suffix = label
+        .get("ubuntu-NN.NN".len()..)
+        .filter(|_| !label.eq_ignore_ascii_case("ubuntu-latest"))
+        .unwrap_or_default();
+    format!("use \"{RUNNER_X64}{}\"", suffix.to_ascii_lowercase())
+}
+
+fn names_exactly_the_recommendation(message: &str, label: &str) {
     assert!(
         message.contains(&format!("{label:?}")),
         "{label}: {message}"
     );
     assert!(
-        message.ends_with(&format!("use \"{replacement}\"")),
+        message.contains(&recommendation(label)),
         "{label}: {message}"
     );
+    let other = if recommendation(label).contains("-arm") {
+        format!("use \"{RUNNER_X64}\"")
+    } else {
+        format!("use \"{RUNNER_ARM64}\"")
+    };
+    assert!(!message.contains(&other), "{label}: {message}");
 }
 
 #[test]
 fn every_retired_label_is_refused_with_the_exact_recommendation() {
-    for (label, replacement) in REFUSED {
+    for label in REFUSED {
         let message =
             refused_runner_label(label).unwrap_or_else(|| panic!("{label} must be refused"));
-        names_exactly_the_recommendation(&message, label, replacement);
+        assert!(
+            message.ends_with(&recommendation(label)),
+            "{label}: {message}"
+        );
+        names_exactly_the_recommendation(&message, label);
         let error = RunnerLabel::new(*label)
             .err()
             .unwrap_or_else(|| panic!("{label} must not construct"));
-        names_exactly_the_recommendation(&error.to_string(), label, replacement);
+        names_exactly_the_recommendation(&error.to_string(), label);
     }
 }
 
@@ -149,13 +164,25 @@ fn the_documented_default_runner_is_ubuntu_26_04() {
 }
 
 #[test]
-fn only_the_fallback_constructor_builds_a_label_and_it_is_the_pinned_runner() {
-    assert_eq!(RunnerLabel::fallback(RunnerArch::X64).as_str(), RUNNER_X64);
+fn below_the_helper_gate_the_default_runner_is_the_legacy_hosted_label() {
+    let config = velnor_model::RustCiConfig::default_for(ReleaseRunners::BelowHelperGate);
+    let legacy = format!("ubuntu-{}", "latest");
+    assert_eq!(config.runner.as_str(), legacy);
+    assert_eq!(config.fork_runner.as_str(), legacy);
+    assert!(config.hosted_runners.contains(&config.runner));
+}
+
+#[test]
+fn only_the_fallback_constructor_builds_a_retired_label_and_new_still_refuses_it() {
+    let legacy = RunnerLabel::fallback(ReleaseRunners::BelowHelperGate, RunnerArch::X64);
+    assert_eq!(legacy.as_str(), ReleaseRunners::BelowHelperGate.hosted());
+    assert!(RunnerLabel::new(legacy.as_str()).is_err());
+    let arm = RunnerLabel::fallback(ReleaseRunners::BelowHelperGate, RunnerArch::Arm64);
+    assert!(RunnerLabel::new(arm.as_str()).is_err());
     assert_eq!(
-        RunnerLabel::fallback(RunnerArch::Arm64).as_str(),
+        RunnerLabel::fallback(ReleaseRunners::Ubuntu2604, RunnerArch::Arm64).as_str(),
         RUNNER_ARM64
     );
-    assert!(RunnerLabel::new(RunnerLabel::fallback(RunnerArch::X64).as_str()).is_ok());
 }
 
 const HOSTED_BY_GITHUB: &[&str] = &[

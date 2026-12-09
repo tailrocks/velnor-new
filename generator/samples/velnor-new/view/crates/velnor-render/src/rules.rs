@@ -14,7 +14,6 @@ mod check;
 mod model;
 
 pub use check::check_rules;
-pub(crate) use check::holds_app_token;
 pub use model::{
     RenderedConcurrency, RenderedContainer, RenderedJob, RenderedMatrix, RenderedMatrixSource,
     RenderedReuse, RenderedStep, RenderedTrusted, RenderedWorkflow, Value,
@@ -74,11 +73,9 @@ pub enum Rule {
     },
     MiseActionInTokenJob,
     MiseReadsRepositoryConfig,
-    MiseLoadsRepositoryConfigInBuildJob,
     UnreadableCommandInTokenJob,
     CombinedCacheNotLastStep,
     TokenJobRunnerNotX64(String),
-    ReleaseAppKeyHelperTooOld(String),
     WorkflowTooLarge(usize),
     SourceRootsEnvCollision(String),
     CacheKeyTooLong(usize),
@@ -91,9 +88,6 @@ pub enum Rule {
     ReusableStepNameShared(String),
     JobNameShared(String),
     BuildOnlyTwinUnparsable(String),
-    PrivateSourcesCycle(Vec<String>),
-    NeedsCycle(String),
-    LintReadsDownloadWithoutAudit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,15 +104,6 @@ impl fmt::Display for RuleViolation {
         }
         write!(f, "job {} step {}: ", self.job, self.step + 1)?;
         match &self.rule {
-            Rule::PrivateSourcesCycle(jobs) => write!(
-                f,
-                "the private-sources job would wait on recipient jobs in its dependency chain: {}",
-                jobs.join(" -> ")
-            ),
-            Rule::NeedsCycle(job) => write!(f, "the needs graph contains a cycle involving {job}"),
-            Rule::LintReadsDownloadWithoutAudit => {
-                f.write_str("a lint-reads download has no audit for its root")
-            }
             Rule::MultiLineRun => f.write_str("a run value has more than one line"),
             Rule::ForbiddenSyntax(token) => write!(f, "a run value contains `{token}`"),
             Rule::RunTooLong => write!(
@@ -152,15 +137,11 @@ impl fmt::Display for RuleViolation {
             Rule::MiseReadsRepositoryConfig => f.write_str(
                 "a job that holds the release App token runs mise without --no-config --no-env --no-hooks",
             ),
-            Rule::MiseLoadsRepositoryConfigInBuildJob => f.write_str(
-                "a job that checks out the repository or holds the release App token runs mise without --no-config --no-env --no-hooks, sets up jdx/mise-action in a way that reads the repository's mise config, lacks MISE_NO_CONFIG, MISE_NO_ENV and MISE_NO_HOOKS set to 1 or MISE_AUTO_INSTALL set to 0 in its env, or overrides MISE_NO_CONFIG, MISE_NO_ENV or MISE_NO_HOOKS in a step other than the install step",
-            ),
             Rule::UnreadableCommandInTokenJob => f.write_str(
                 "a job that holds the release App token runs a command that cannot be read, which may run mise with the repository config",
             ),
             Rule::CombinedCacheNotLastStep => f.write_str(crate::combined_cache::MESSAGE),
-            Rule::ReleaseAppKeyHelperTooOld(_)
-            | Rule::WorkflowTooLarge(_)
+            Rule::WorkflowTooLarge(_)
             | Rule::SourceRootsEnvCollision(_)
             | Rule::OutputNameCollision(_)
             | Rule::DistFileCollision(_) => Ok(()),

@@ -42,7 +42,6 @@ for argument in "$@"; do
     previous=$argument
 done
 if [ "$selected" = 1 ] && [ "$value" = w ]; then cat w.json
-elif [ "$selected" = 0 ] && [ "$value" = w ] && [ -f dw.json ]; then cat dw.json
 elif [ "$selected" = 1 ] && [ "$features" = 1 ]; then cat s.json
 elif [ "$selected" = 1 ]; then cat o.json
 elif [ "$features" = 1 ]; then cat l.json

@@ -34,7 +34,7 @@ fn file_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-pub(crate) fn safe_path(path: &str) -> bool {
+fn safe_path(path: &str) -> bool {
     !path.starts_with('-')
         && path
             .bytes()
@@ -98,7 +98,6 @@ pub(crate) fn check_targets(
     files: &ReleaseFiles,
 ) -> Result<(), ReleaseError> {
     check_include_files(binary, files)?;
-    crate::build_setup::check_tracked(binary, files)?;
     crate::profile_defined::check_profile(binary, root_manifest, files)?;
     let Some(targets) = &files.bin_targets else {
         return Ok(());

@@ -109,7 +109,7 @@ fn the_conclusion_of_the_run_never_decides_only_its_required_job_does() {
     let refused = [
         jobs(&[("Required", "failure"), ("Cache", "success")]),
         jobs(&[("Required", "skipped"), ("rust-root", "success")]),
-        jobs(&[("Required of CI", "success")]),
+        jobs(&[("Required (ignored event)", "success")]),
         jobs(&[("Required", "success"), ("Required", "failure")]),
         jobs(&[("Required", "failure"), ("Required", "success")]),
         jobs(&[]),

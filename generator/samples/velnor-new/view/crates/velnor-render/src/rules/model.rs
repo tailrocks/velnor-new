@@ -17,7 +17,6 @@ pub struct RenderedStep {
     pub name_expression: Option<String>,
     pub condition: Option<String>,
     pub continue_on_error: bool,
-    pub timeout_minutes: Option<u16>,
     pub uses: Option<String>,
     pub uses_comment: Option<String>,
     pub with: Vec<(String, Value)>,
@@ -42,7 +41,6 @@ pub struct RenderedReuse {
 pub struct RenderedConcurrency {
     pub group: String,
     pub cancel_in_progress: bool,
-    pub queue: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +80,6 @@ pub struct RenderedJob {
     pub condition: Option<String>,
     pub environment: Option<String>,
     pub environment_note: Option<String>,
-    pub no_deployment: bool,
     pub permissions: Vec<(String, String)>,
     pub no_permissions: bool,
     pub concurrency: Option<RenderedConcurrency>,
@@ -97,9 +94,7 @@ pub struct RenderedJob {
     /// When set, `runs-on` is `matrix.<axis>` and `runs_on` is unused.
     pub runs_on_axis: Option<String>,
     pub fork_runner: Option<String>,
-    pub self_hosted_legs: Vec<String>,
     pub trusted_runner: Option<RenderedTrusted>,
-    pub fence: crate::routed::Fence,
     pub timeout_minutes: u16,
     pub continue_on_error: bool,
     pub env: Vec<(String, Value)>,

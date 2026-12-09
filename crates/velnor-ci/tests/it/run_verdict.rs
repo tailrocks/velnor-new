@@ -43,6 +43,11 @@ fn run_passed_needs_a_completed_run_whose_required_jobs_all_succeeded() {
             false,
         ),
         (completed, vec![("Required", "cancelled")], false),
+        (
+            completed,
+            vec![("Required (ignored event)", "success")],
+            false,
+        ),
         (completed, vec![("Required of CI", "success")], false),
         (
             completed,

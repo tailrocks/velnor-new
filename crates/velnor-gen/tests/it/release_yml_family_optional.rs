@@ -54,7 +54,7 @@ fn an_optional_build_cannot_fail_the_run_and_a_required_one_still_can() -> TestR
         let build = job(&tree, id)?;
         assert_eq!(
             build.get("runs-on").and_then(Node::text),
-            Some(velnor_model::RUNNER_X64)
+            Some(velnor_model::ReleaseRunners::BelowHelperGate.build(velnor_model::RunnerArch::X64))
         );
         assert_eq!(
             build.get("continue-on-error").and_then(Node::text),

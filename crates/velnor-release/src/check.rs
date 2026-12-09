@@ -6,7 +6,7 @@ use std::fmt;
 
 use crate::ReleaseTarget;
 use serde::Deserialize;
-use velnor_model::{token_permission_accesses, token_permission_accesses_prose};
+use velnor_model::{ReleaseRunners, token_permission_accesses, token_permission_accesses_prose};
 
 use crate::error::ReleaseError;
 use crate::plan::BinaryPlan;
@@ -146,6 +146,7 @@ fn artifacts_of(
 pub(crate) fn plan_checks(
     raw: Vec<RawCheck>,
     binaries: &[BinaryPlan],
+    runners: ReleaseRunners,
 ) -> Result<Vec<CheckPlan>, ReleaseError> {
     let mut planned: Vec<CheckPlan> = Vec::new();
     for check in raw {
@@ -201,7 +202,9 @@ pub(crate) fn plan_checks(
             {
                 return Err(invalid(CheckProblem::RunnerCharacters(runner.clone())));
             }
-            if let Some(refusal) = velnor_model::refused_runner_label(runner) {
+            if runners == ReleaseRunners::Ubuntu2604
+                && let Some(refusal) = velnor_model::refused_runner_label(runner)
+            {
                 return Err(invalid(CheckProblem::RunnerRefused(refusal)));
             }
         }

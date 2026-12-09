@@ -12,7 +12,7 @@ fn plz_refusal(from: &str, to: &str) -> Result<Option<ReleaseError>, String> {
 fn rulesets(
     files: &velnor_release::ReleaseFiles,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
-    let lines = ruleset_json(&ReleasePlan::read(files)?)?;
+    let lines = ruleset_json(&ReleasePlan::read(files)?);
     Ok(lines
         .lines()
         .map(serde_json::from_str)

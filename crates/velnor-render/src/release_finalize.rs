@@ -48,7 +48,7 @@ pub(crate) fn finalize_job(plan: &ReleasePlan, helper: &HelperRelease) -> Option
             .map(|(index, package)| publish(index, package, plan.app_slug())),
     );
     steps.push(fail_when_a_publish_failed(packages.len()));
-    let gated = after_the_gate("finalize");
+    let gated = after_the_gate("finalize", plan.runners);
     Some(RenderedJob {
         needs: vec!["gate".to_owned(), "tag".to_owned()],
         condition: gated.condition.map(|gate| {

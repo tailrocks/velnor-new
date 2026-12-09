@@ -879,7 +879,7 @@ This is exactly the flow the owner asked for (decision 12, R3).
 | Another label added or removed; a title or body edit | Nothing | Unchanged: the new run's `Required` carries the verdict of the newest real run of the head |
 
 **Generator changes.** `PullRequestType` gains `Unlabeled` (proposed). `Edited` stays for a change of
-the base branch only. An unrelated event (another label, a title or body edit) runs in a
+the base branch only. An ignored event (another label, a title or body edit) runs in a
 concurrency group of its own and cancels nothing; its `Required` job copies the verdict of the last
 finished `Required` run of the head, so the newest run of a head always has a `Required` check. No earlier verdict is looked up by commit SHA in phase 0.
 

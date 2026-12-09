@@ -260,7 +260,6 @@ pub(crate) fn pool(
     let Some(label) = raw.trusted_runner.as_deref() else {
         return Ok(None);
     };
-    crate::check::not_refused(file, label)?;
     let label = runner_label_of(file, label).or_else(|_| {
         refuse(format!(
             "the trusted_runner {label:?} of {file} must be a label of letters, digits, dashes, underscores and dots"

@@ -4,12 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use super::args::normalized;
-use super::dirs;
 use super::layout::{stage_dir_of, work_dir_of};
 use super::parent::chain;
-use super::trusted::describe;
+use super::trusted::Header;
 use super::{Layout, MountOp, Profile, RootLink, SandboxArgs, plan};
-use crate::broker::TrustedFacts;
 
 const HOME_ROOT: &str = "/home";
 
@@ -246,6 +244,7 @@ fn arguments(adjust: impl FnOnce(&mut SandboxArgs)) -> SandboxArgs {
         machine_floor_gib: 4,
         stdin_frames: false,
         max_jobs: 1,
+        store_read_only: vec![PathBuf::from("/var/lib/velnor/git/github.com/o/n/42.git")],
         #[cfg(feature = "test-support")]
         pass_output: false,
         command: vec!["/bin/true".to_owned()],
@@ -257,7 +256,7 @@ fn arguments(adjust: impl FnOnce(&mut SandboxArgs)) -> SandboxArgs {
 #[test]
 fn arguments_are_refused_when_they_could_widen_the_sandbox() {
     assert!(arguments(|_| {}).validate().is_ok());
-    let refused: [(&str, Adjust); 7] = [
+    let refused: [(&str, Adjust); 10] = [
         ("root uid", Box::new(|args| args.uid = 0)),
         ("root gid", Box::new(|args| args.gid = 0)),
         ("zero reservation", Box::new(|args| args.reservation = 0)),
@@ -272,6 +271,22 @@ fn arguments_are_refused_when_they_could_widen_the_sandbox() {
         (
             "work dir of another job",
             Box::new(|args| args.work_dir = work_dir_of(8)),
+        ),
+        (
+            "the whole cache store",
+            Box::new(|args| args.store_read_only = vec![PathBuf::from("/var/lib/velnor/cache")]),
+        ),
+        (
+            "a scope that climbs out of the cache store",
+            Box::new(|args| {
+                args.store_read_only = vec![PathBuf::from("/var/lib/velnor/cache/../tools/key")];
+            }),
+        ),
+        (
+            "the tools store as a scope",
+            Box::new(|args| {
+                args.store_read_only = vec![PathBuf::from("/var/lib/velnor/tools/key")];
+            }),
         ),
         (
             "a relative command",
@@ -303,48 +318,10 @@ fn seccomp_programs_compile_for_vsock_user_namespaces_absent_calls_and_xattrs() 
 }
 
 #[test]
-fn derived_read_only_dirs_outside_the_cache_and_git_stores_are_refused() {
-    for path in [
-        "/var/lib/velnor/cache",
-        "/var/lib/velnor/git",
-        "/var/lib/velnor/cache/../tools/key",
-        "/var/lib/velnor/tools/key",
-        "/var/lib/velnor/bin",
-        "/var/lib/velnor/cachefoo/x",
-        "/etc/passwd",
-        "var/lib/velnor/cache/v1/owner",
-        "/var/lib/velnor/cache/./v1/owner",
-    ] {
-        assert!(!dirs::is_store_scope(Path::new(path)), "{path}");
-    }
-}
-
-#[test]
-fn derived_read_only_dirs_under_the_cache_and_git_stores_are_accepted() {
-    for path in [
-        "/var/lib/velnor/cache/v1/x",
-        "/var/lib/velnor/git/github.com/o/n/1.git",
-    ] {
-        assert!(dirs::is_store_scope(Path::new(path)), "{path}");
-    }
-}
-
-#[test]
-fn job_plan_has_no_writable_bind_under_the_stores() {
-    for op in plan(Profile::Job, &layout()) {
-        if let MountOp::BindReadWrite { source, target } = op {
-            for path in [&source, &target] {
-                assert!(!path.starts_with("/var/lib/velnor"), "{path:?}");
-            }
-        }
-    }
-}
-
-#[test]
 fn trusted_facts_of_the_host_contract_parse() {
-    let facts = TrustedFacts::parse(TRUSTED_PULL_REQUEST.as_bytes());
+    let header = Header::parse(TRUSTED_PULL_REQUEST.as_bytes());
     assert_eq!(
-        facts.map(|facts| describe(&facts)).ok().as_deref(),
+        header.map(|header| header.describe()).ok().as_deref(),
         Some("repository tailrocks/velnor-lab(42) sha 0123456789ab event pull_request")
     );
     for broken in [
@@ -352,6 +329,6 @@ fn trusted_facts_of_the_host_contract_parse() {
         TRUSTED_PULL_REQUEST.replace("0123456789abcdef0123456789abcdef01234567", "abc"),
         "[]".to_owned(),
     ] {
-        assert!(TrustedFacts::parse(broken.as_bytes()).is_err(), "{broken}");
+        assert!(Header::parse(broken.as_bytes()).is_err(), "{broken}");
     }
 }

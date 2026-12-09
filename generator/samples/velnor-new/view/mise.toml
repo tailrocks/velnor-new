@@ -21,7 +21,7 @@ rust = { version = "1.100.0", profile = "minimal", components = [
 mr-boxington = { version = "v1.31.0", workflow = "release.yml@refs/heads/main" }
 bun = "1.4.5"
 hk = "2.14.0"
-cargo-binstall = "1.29.0"
+cargo-binstall = "1.28.0"
 "aqua:nextest-rs/nextest/cargo-nextest" = "0.9.152"
 # Workflow linting (hard decision 10): CI reads these versions at run time,
 # and hk's check-only jactionlint step runs the same binaries locally.
@@ -39,8 +39,8 @@ python = "3.15.2"
 kingfisher = "v2.20.0"
 betterleaks = "v1.10.1"
 gitleaks = "8.30.1"
-rumdl = "v0.3.11"
-cargo-deny = "0.22.3"
+rumdl = "v0.3.6"
+cargo-deny = "0.22.1"
 "github:bnjbvr/cargo-machete" = "v0.10.1"
 opentofu = "1.13.10"
 # Release PRs and tags: release-plz.toml at the repository root (the tools and
@@ -96,32 +96,6 @@ cd "$ROOT"
 python3 scripts/hosted_phase_measurement/tests/test_mbx_summary.py
 python3 scripts/hosted_phase_measurement/tests/test_report_counters.py
 '''
-
-[tasks.lint-reuse]
-description = "Check REUSE compliance: every file has copyright and license information. reuse installs from the hashed .config/reuse-requirements.txt; regenerate it with: uv pip compile .config/reuse-requirements.in --generate-hashes --universal --no-build -o .config/reuse-requirements.txt"
-depends = ["check-reuse-requirements"]
-tools = { uv = "0.13.10" }
-run = '''
-set -eu
-ROOT="$(git rev-parse --show-toplevel)"
-cd "$ROOT"
-bun test scripts/check-reuse-requirements.test.ts
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-printf '{"private":true,"dependencies":{"@types/bun":"1.3.5","typescript":"5.9.3"}}\n' > "$TMP/package.json"
-(cd "$TMP" && bun install --no-save --ignore-scripts)
-"$TMP/node_modules/.bin/tsc" --noEmit --strict --target esnext --module preserve --moduleResolution bundler --types bun --typeRoots "$TMP/node_modules/@types" scripts/check-reuse-requirements.ts scripts/check-reuse-requirements.test.ts
-UV_PYTHON_DOWNLOADS=never
-export UV_PYTHON_DOWNLOADS
-uv venv "$TMP/venv"
-uv pip install --python "$TMP/venv/bin/python" --require-hashes --no-build -r "$ROOT/.config/reuse-requirements.txt"
-"$TMP/venv/bin/reuse" lint
-'''
-
-[tasks.check-reuse-requirements]
-description = "Check that the compiled REUSE requirements match their input"
-tools = { uv = "0.13.10", bun = "1.4.5" }
-run = "bun run scripts/check-reuse-requirements.ts \"$(git rev-parse --show-toplevel)\""
 
 [tasks.validate-hk]
 description = "Validate hk.pkl: fail when hk cannot load the config"

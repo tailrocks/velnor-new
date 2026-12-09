@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::legacy_label::legacy;
 use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_with_notes};
@@ -151,7 +152,7 @@ fn two_cargo_roots_render_a_job_each_and_a_verdict_job_that_needs_both() -> Test
 fn the_config_file_sets_runner_time_limit_and_excluded_roots() -> TestResult {
     let config = b"runner = \"self-hosted\"\ntimeout_minutes = 12\nexclude = [\"lab/\"]\n";
     let text = workflow(&view(&["Cargo.toml", "lab/Cargo.toml"], Some(config))?)?;
-    assert!(text.contains("    runs-on: '${{ (!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''self-hosted'' || ''ubuntu-26.04'' }}'\n    timeout-minutes: 12\n"));
+    assert!(text.contains(&legacy("    runs-on: '${{ (!startsWith(github.event_name, ''pull_request'') || github.event.pull_request.head.repo.full_name == github.repository) && ''self-hosted'' || ''ubuntu-26.04'' }}'\n    timeout-minutes: 12\n")));
     let format = step_named(&text, "Format");
     assert!(format.contains("!cancelled() && steps.restored.outcome == ''success'' && steps.plan.outcome == ''success'' && (steps.replan.outputs.rust_root_mode || steps.plan.outputs.rust_root_mode) != ''none''"));
     assert!(format.contains(r#""$VELNOR_EXEC" run -- cargo-fmt --all --check'"#));
@@ -167,7 +168,7 @@ fn values_yaml_or_cargo_would_misread_are_quoted_or_kept_out_of_arguments() -> T
         "odd\u{ffff}/Cargo.toml",
     ];
     let text = workflow(&view(&roots, Some(b"runner = \"on\"\n"))?)?;
-    assert!(text.contains("&& ''on'' || ''ubuntu-26.04'' }}'\n"));
+    assert!(text.contains(&legacy("&& ''on'' || ''ubuntu-26.04'' }}'\n")));
     let formats: Vec<&str> = text
         .split("\n      - ")
         .filter(|step| step.lines().any(|line| line.trim() == "name: Format"))

@@ -6,7 +6,7 @@ use velnor_ci::github::{Repo, job_log_path, jobs_path, repo_path, run_path, work
 use velnor_ci::timings::{TimingsReport, gather};
 use velnor_model::{RepoPath, RunnerLabel};
 
-use crate::support::{FakeGitHub, required};
+use crate::support::FakeGitHub;
 
 pub(crate) const LIST: &str = include_str!("data/timings/list-main-pr.json");
 pub(crate) const RECORDED_LIST: &str = include_str!("data/timings/list.json");
@@ -90,7 +90,6 @@ pub(crate) fn recorded(list: &str) -> FakeGitHub {
     fake.respond(workflow_runs_path(&repo, "ci.yml", 1), list);
     for &(id, run, jobs) in RUNS {
         fake.respond(run_path(&repo, id), run);
-        fake.required_success(&repo, id);
         fake.respond(jobs_path(&repo, id, 1, 1), jobs);
     }
     for &(id, log) in LOGS {
@@ -100,8 +99,7 @@ pub(crate) fn recorded(list: &str) -> FakeGitHub {
 }
 
 pub(crate) fn report(list: &str) -> TimingsReport {
-    gather(&recorded(list), &lab(), &roots(), &runner(), &required())
-        .unwrap_or_else(|e| unreachable!("{e}"))
+    gather(&recorded(list), &lab(), &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"))
 }
 
 pub(crate) fn median(mut values: Vec<f64>) -> u64 {
@@ -118,8 +116,7 @@ fn the_file_holds_the_medians_of_the_step_times_bench_collect_reports() {
     let runs: Vec<_> = RUNS
         .iter()
         .map(|(id, _, _)| {
-            collect(&recorded(LIST), &lab(), *id, false, &required())
-                .unwrap_or_else(|e| unreachable!("{e}"))
+            collect(&recorded(LIST), &lab(), *id, false).unwrap_or_else(|e| unreachable!("{e}"))
         })
         .collect();
     for (root, job) in [("Cargo.toml", "rust-root"), ("lab/Cargo.toml", "rust-lab")] {
@@ -186,18 +183,12 @@ fn only_ordinary_runs_count() {
     let report = report(LIST);
     assert_eq!(report.timings.len(), 2);
     let manual_only = LIST.replace("\"pull_request\"", "\"workflow_dispatch\"");
-    let report = gather(
-        &recorded(&manual_only),
-        &lab(),
-        &roots(),
-        &runner(),
-        &required(),
-    )
-    .unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&recorded(&manual_only), &lab(), &roots(), &runner())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(report.timings.is_empty());
     assert!(report.notes[0].contains("0 ordinary"), "{:?}", report.notes);
     let reruns = LIST.replace("\"run_attempt\":1", "\"run_attempt\":2");
-    let report = gather(&recorded(&reruns), &lab(), &roots(), &runner(), &required())
+    let report = gather(&recorded(&reruns), &lab(), &roots(), &runner())
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(report.timings.is_empty());
 }
@@ -205,14 +196,8 @@ fn only_ordinary_runs_count() {
 #[test]
 fn a_pull_request_into_another_branch_is_not_the_default_branch() {
     let elsewhere = LIST.replace("\"ref\":\"main\"", "\"ref\":\"release\"");
-    let report = gather(
-        &recorded(&elsewhere),
-        &lab(),
-        &roots(),
-        &runner(),
-        &required(),
-    )
-    .unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&recorded(&elsewhere), &lab(), &roots(), &runner())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(report.timings.is_empty());
 }
 
@@ -230,7 +215,7 @@ fn fewer_than_three_runs_write_nothing_and_say_so() {
         );
         value.to_string()
     };
-    let report = gather(&recorded(&two), &lab(), &roots(), &runner(), &required())
+    let report = gather(&recorded(&two), &lab(), &roots(), &runner())
         .unwrap_or_else(|e| unreachable!("{e}"));
     assert!(report.timings.is_empty());
     assert!(report.notes[0].contains("2 ordinary"), "{:?}", report.notes);
@@ -248,8 +233,7 @@ fn a_root_whose_steps_cannot_be_read_gets_no_entry() {
             &log.replace("##[group]Run", "##[group]Skip"),
         );
     }
-    let report = gather(&fake, &repo, &roots(), &runner(), &required())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &repo, &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
     assert!(report.timings.is_empty());
     assert_eq!(report.notes.len(), 5);
     assert!(
@@ -278,8 +262,7 @@ fn a_later_finished_line_in_the_test_step_is_not_the_test_build() {
         );
         fake.respond(job_log_path(&repo, id), &later);
     }
-    let report = gather(&fake, &repo, &roots(), &runner(), &required())
-        .unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&fake, &repo, &roots(), &runner()).unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report, self::report(LIST));
 }
 
@@ -300,13 +283,7 @@ fn only_the_newest_runs_are_read() {
         listed.push(stale);
     }
     value["workflow_runs"] = serde_json::Value::Array(listed);
-    let report = gather(
-        &recorded(&value.to_string()),
-        &lab(),
-        &roots(),
-        &runner(),
-        &required(),
-    )
-    .unwrap_or_else(|e| unreachable!("{e}"));
+    let report = gather(&recorded(&value.to_string()), &lab(), &roots(), &runner())
+        .unwrap_or_else(|e| unreachable!("{e}"));
     assert_eq!(report.timings.len(), 2);
 }

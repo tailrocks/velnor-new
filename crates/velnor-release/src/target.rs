@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::RunnerArch;
+use velnor_model::{ReleaseRunners, RunnerArch};
 
 use crate::macos_version::MacosVersion;
 use crate::velnor_config::Libc;
@@ -43,10 +43,10 @@ impl ReleaseTarget {
     }
 
     #[must_use]
-    pub const fn runner(self) -> &'static str {
+    pub const fn runner(self, runners: ReleaseRunners) -> &'static str {
         match self {
-            Self::LinuxArm64 => RunnerArch::Arm64.runner(),
-            Self::LinuxX64 | Self::MacosArm64 | Self::MacosX64 => RunnerArch::X64.runner(),
+            Self::LinuxArm64 => runners.build(RunnerArch::Arm64),
+            Self::LinuxX64 | Self::MacosArm64 | Self::MacosX64 => runners.build(RunnerArch::X64),
         }
     }
 

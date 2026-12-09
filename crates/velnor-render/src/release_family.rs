@@ -112,7 +112,7 @@ fn versions_job(
     ]);
     let requests = tools.cargo_requests();
     if plan.mbx {
-        steps.extend(tool_steps(tools, false, velnor_model::RUNNER_X64));
+        steps.extend(tool_steps(tools, false, source.runners.hosted()));
     }
     steps.extend(
         family_roots(plan)
@@ -150,7 +150,7 @@ fn versions_job(
             Vec::new()
         },
         environment: None,
-        ..after_the_gate_with(VERSIONS_JOB, source.passed)
+        ..after_the_gate_with(VERSIONS_JOB, source.passed, source.runners)
     }
 }
 
@@ -232,7 +232,7 @@ fn tag_job(
                 format_args!("{before}*{after}")
             )
         }),
-        ..after_the_gate_with("family", source.passed)
+        ..after_the_gate_with("family", source.passed, source.runners)
     }
 }
 
@@ -245,7 +245,7 @@ fn build(
     mbx: bool,
     tools: &BuildTools,
 ) -> RenderedJob {
-    let runner = binary.runner(platform);
+    let runner = binary.runner(platform, source.runners);
     let reference = format!("refs/tags/${{{{ {TAG_OUTPUT} }}}}");
     let tag = format!("${{{{ {TAG_OUTPUT} }}}}");
     let check = RenderedStep {

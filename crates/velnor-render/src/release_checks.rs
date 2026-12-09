@@ -165,7 +165,7 @@ fn job(plan: &ReleasePlan, check: &CheckPlan) -> RenderedJob {
         runs_on: check
             .runs_on
             .clone()
-            .unwrap_or_else(|| velnor_model::RUNNER_X64.to_owned()),
+            .unwrap_or_else(|| plan.runners.hosted().to_owned()),
         timeout_minutes: check.timeout_minutes,
         steps,
         ..RenderedJob::default()

@@ -8,7 +8,6 @@ use toml::Value;
 use crate::cargo_allowlist::unknown_key;
 use crate::error::ReleaseError;
 use crate::settings::executable_key;
-use crate::tag_push_cargo::{env_control, refused_alias};
 
 const BUILTIN_PROVIDER: &str = "cargo:token";
 
@@ -97,8 +96,7 @@ pub fn refuse_cargo_config(
     publishes_to_crates_io: bool,
     shadowed: bool,
 ) -> Result<(), String> {
-    cargo_config(file, text, publishes_to_crates_io, shadowed, true)
-        .map_err(|error| error.to_string())
+    cargo_config(file, text, publishes_to_crates_io, shadowed).map_err(|error| error.to_string())
 }
 
 pub(crate) fn cargo_config(
@@ -106,7 +104,6 @@ pub(crate) fn cargo_config(
     text: &str,
     publishes_to_crates_io: bool,
     shadowed: bool,
-    release_plz_token: bool,
 ) -> Result<(), ReleaseError> {
     let document = text
         .parse::<toml::Table>()
@@ -122,7 +119,7 @@ pub(crate) fn cargo_config(
             file: file.to_owned(),
         });
     }
-    let key = if release_plz_token && document.get("env").is_some() {
+    let key = if document.get("env").is_some() {
         Some("env")
     } else {
         program_key(&document)
@@ -132,20 +129,6 @@ pub(crate) fn cargo_config(
             file: file.to_owned(),
             key: key.to_owned(),
         });
-    }
-    if !release_plz_token {
-        if let Some(name) = env_control(&document) {
-            return Err(ReleaseError::CargoEnvControl {
-                file: file.to_owned(),
-                name,
-            });
-        }
-        if let Some(alias) = refused_alias(&document) {
-            return Err(ReleaseError::CargoAliasNotAllowed {
-                file: file.to_owned(),
-                alias,
-            });
-        }
     }
     if credential_provider(&document) {
         return Err(ReleaseError::CargoCredentialProvider {
@@ -164,7 +147,7 @@ pub(crate) fn cargo_config(
             file: file.to_owned(),
         });
     }
-    if let Some(key) = unknown_key(&document, release_plz_token) {
+    if let Some(key) = unknown_key(&document) {
         return Err(ReleaseError::CargoConfigKeyNotAllowed {
             file: file.to_owned(),
             key,

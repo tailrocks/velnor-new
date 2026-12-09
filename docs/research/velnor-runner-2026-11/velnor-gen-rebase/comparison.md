@@ -50,7 +50,7 @@ Main is still red at the live head `ae6dd5afe5`, for new reasons:
 - Run 44590714518 fails `velnor-ci plan` with "`crates/velnor-ci/Cargo.toml` changed after
   `.velnor/rust-metadata.json` was written".
 
-Open now: #1770 makes unrelated events stop skipping `Required`, and #1777 gates the batched inputs
+Open now: #1770 makes ignored events stop skipping `Required`, and #1777 gates the batched inputs
 commands on helper 0.1.97. Only AS noticed any post-tip merges. Every other answer plans work
 that has partly landed already. Sections 5 and 7 take this into account.
 

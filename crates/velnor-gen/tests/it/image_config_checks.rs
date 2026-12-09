@@ -205,13 +205,12 @@ fn the_dockerfile_must_be_tracked_and_the_runner_must_be_linux() -> TestResult {
         expected_files(&view),
         Err(GenerateError::Image(ImageError::DockerfileMissing { .. }))
     ));
-    let mut view = plain_with(|text| {
+    let view = plain_with(|text| {
         text.replace(
             "runner = \"ubuntu-26.04-scale-set\"\nhosted = false\nfork_runner = \"ubuntu-26.04\"",
             "runner = \"macos-15\"\nhosted = true",
         )
     })?;
-    crate::image_runner_gate::with_macos_digest(&mut view)?;
     assert!(matches!(
         expected_files(&view),
         Err(GenerateError::Image(ImageError::NotLinuxRunner { .. }))

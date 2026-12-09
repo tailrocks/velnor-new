@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::legacy_label::legacy;
 use serde_json::Value;
 use velnor_model::{RepoPath, RepoView};
 
@@ -60,11 +61,11 @@ pub(crate) fn uses(job: &Value) -> Vec<String> {
 #[test]
 fn every_lint_entry_renders_one_fenced_least_privilege_job_that_waits_for_nothing() -> TestResult {
     let jobs = jobs(&format!("runner = '{SCALE_SET}'\n{LINT}"))?;
-    let fence = "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}";
+    let fence = legacy("${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository) && 'ubuntu-26.04-scale-set' || 'ubuntu-26.04' }}");
     for id in IDS.iter().copied() {
         let job = &jobs[id];
         assert!(job.is_object(), "{id} missing");
-        assert_eq!(job["runs-on"].as_str(), Some(fence), "{id}");
+        assert_eq!(job["runs-on"].as_str(), Some(fence.as_str()), "{id}");
         assert_eq!(
             job["permissions"],
             serde_json::json!({"contents": "read"}),

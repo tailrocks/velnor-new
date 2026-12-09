@@ -4,7 +4,6 @@
 use std::fs;
 use std::os::unix::fs::symlink;
 
-use super::reads::many;
 use super::{FLAT, PINNED, decision, merge, plan, remove, world, world_over};
 use crate::io::Repo;
 use crate::io_plan::plan_command;
@@ -165,16 +164,34 @@ fn an_explicit_changed_list_runs_the_generated_check() {
     }
 }
 
+fn many(name: &str, count: usize) -> String {
+    let repo = world_over(name, FLAT, PINNED, |repo| {
+        for index in 0..count {
+            repo.write_unstaged(
+                &format!("crates/other/src/bulk/f{index}.rs"),
+                "pub fn f() {}\n",
+            );
+        }
+    });
+    merge(&repo, |repo| {
+        for index in 0..count {
+            repo.write_unstaged(
+                &format!("crates/other/src/bulk/f{index}.rs"),
+                "pub fn f() -> u32 { 1 }\n",
+            );
+        }
+    });
+    decision(&repo)
+}
+
 #[test]
 fn in_place_rust_edits_up_to_the_read_limit_are_read_and_skip() {
-    assert_eq!(many("gc-bulk-limit", 256, 0).decision, "skip");
+    assert_eq!(many("gc-bulk-limit", 256), "skip");
 }
 
 #[test]
 fn more_than_the_read_limit_of_in_place_rust_edits_runs_the_generated_check() {
-    let run = many("gc-bulk-over", 257, 0);
-    assert_eq!(run.decision, "run");
-    assert_eq!(run.count("cat-file"), 0, "{:?}", run.calls);
+    assert_eq!(many("gc-bulk-over", 257), "run");
 }
 
 #[test]

@@ -107,7 +107,7 @@ fn a_rust_source_carries_a_test_only_flag_only_in_a_velnor_ci_command() {
 #[test]
 fn the_flag_predicate_is_chosen_by_file_type() {
     let bare = "run: prog --home /tmp";
-    let in_command = format!("run: velnor-ci fetch {} /tmp", TEST_ONLY_FLAGS[2]);
+    let in_command = "run: velnor-ci fetch --home /tmp";
     let cases = [
         (".github/workflows/ci.yml", bare, true),
         ("generator/samples/x/expected/.github/workflows/release.yaml", bare, true),
@@ -116,7 +116,7 @@ fn the_flag_predicate_is_chosen_by_file_type() {
         ("generator/samples/x/view/scripts/run.sh", bare, true),
         ("generator/samples/x/view/README.md", bare, true),
         ("generator/samples/x/view/crates/a/src/cli.rs", bare, false),
-        ("generator/samples/x/view/crates/a/src/cli.rs", in_command.as_str(), true),
+        ("generator/samples/x/view/crates/a/src/cli.rs", in_command, true),
         ("generator/samples/x/view/ci/pipeline.yaml", "run: prog --home-dir /tmp", false),
     ];
     for (path, text, expected) in cases {

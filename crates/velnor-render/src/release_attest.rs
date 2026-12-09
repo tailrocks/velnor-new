@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_release::BinaryPlan;
+use velnor_release::{BinaryPlan, ReleaseRunners};
 
 use crate::pinned_actions::ATTEST_BUILD_PROVENANCE;
 use crate::release_assets::{assets, bind_version, read_version, word};
@@ -28,7 +28,7 @@ pub(crate) fn provenance(name: String) -> RenderedStep {
 
 /// The `verify-<package>` job: the pinned `gh` runs with a token that reads
 /// attestations and nothing else, and `publish-<package>` needs it.
-pub(crate) fn verify(binary: &BinaryPlan) -> RenderedJob {
+pub(crate) fn verify(binary: &BinaryPlan, runners: ReleaseRunners) -> RenderedJob {
     let mut steps: Vec<RenderedStep> = binary
         .platforms
         .iter()
@@ -40,7 +40,7 @@ pub(crate) fn verify(binary: &BinaryPlan) -> RenderedJob {
     bind_version(&mut steps);
     RenderedJob {
         permissions: permissions(&[("attestations", "read")]),
-        runs_on: velnor_model::RUNNER_X64.to_owned(),
+        runs_on: runners.hosted().to_owned(),
         timeout_minutes: PUBLISH_TIMEOUT_MINUTES,
         steps,
         ..behind_the_gate(

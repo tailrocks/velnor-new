@@ -4,10 +4,8 @@
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
-use velnor_release::SHARED_BOT_SLUGS;
 
 use crate::error::CiError;
-use crate::macho::{MachoArch, Minos, parse_minos};
 use crate::release::PlainName;
 
 #[derive(Debug, Args)]
@@ -54,30 +52,6 @@ pub enum ReleaseCommand {
         about = "Run the command after -- only when SHA256SUMS in the directory lists the file, as for an optional release asset: SHA256SUMS, not the success of a download, decides whether the file is released. Exit 1 when SHA256SUMS lists the file and it is not in the directory, or when the command fails; skip, with a notice and exit 0, a file SHA256SUMS does not list"
     )]
     VerifyListed(VerifyListedArgs),
-    #[command(
-        about = "Read a thin Mach-O executable without running it and exit 1 unless it is a macOS executable of --arch with an entry point inside its executable __TEXT segment, declares a minimum macOS version at most --deployment-target, and, for arm64 always and for x86_64 when present, carries a well formed ad-hoc CodeDirectory signature that ends the file and whose page and special-slot SHA-256 hashes match it. The check is integrity against the file, not provenance. With --report-host-runnable, also write host_runnable=true or false to $GITHUB_OUTPUT: true only when this macOS host natively runs the architecture and its macOS version is at least the declared minimum"
-    )]
-    CheckMacho(CheckMachoArgs),
-}
-
-#[derive(Debug, Args)]
-pub struct CheckMachoArgs {
-    #[arg(help = "The Mach-O executable to check")]
-    pub file: PathBuf,
-    #[arg(long, value_enum, help = "Architecture the file must have")]
-    pub arch: MachoArch,
-    #[arg(
-        long,
-        value_name = "MAJOR.MINOR",
-        value_parser = parse_minos,
-        help = "Newest minimum macOS version the file may declare"
-    )]
-    pub deployment_target: Minos,
-    #[arg(
-        long,
-        help = "Also write host_runnable=true|false to $GITHUB_OUTPUT: whether this macOS host natively runs the binary"
-    )]
-    pub report_host_runnable: bool,
 }
 
 #[derive(Debug, Args)]
@@ -339,18 +313,9 @@ fn tag(text: &str) -> Result<PlainName, CiError> {
 }
 
 fn app(text: &str) -> Result<PlainName, CiError> {
-    if SHARED_BOT_SLUGS.contains(&text) {
-        return Err(CiError::new(format!(
-            "App slug {text:?} is a shared bot that any repository can act as; name the release App of the repository"
-        )));
-    }
     PlainName::new("App slug", text)
 }
 
 fn file_name(text: &str) -> Result<PlainName, CiError> {
     PlainName::new("file", text)
 }
-
-#[cfg(test)]
-#[path = "cli_release_tests.rs"]
-mod tests;

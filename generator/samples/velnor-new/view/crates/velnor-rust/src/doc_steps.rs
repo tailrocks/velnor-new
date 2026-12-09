@@ -5,107 +5,52 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use velnor_model::{
-    OptionalSteps, RepoFacts, RepoPath, RepoView, RustRoot, SkipReason, StepNeed, Target,
-    TargetKind,
+    OptionalSteps, RepoFacts, RepoPath, RustRoot, SkipReason, StepNeed, Target, TargetKind,
 };
 
 mod markdown;
-pub(crate) mod modules;
 mod scan;
 pub(crate) mod tokens;
 
-use self::modules::{
-    ModuleChildren, ModuleFile, ModuleWalk, directory_of, relative_path, resolve_tracked,
-};
 use self::scan::Found;
-use self::tokens::tokens;
-use crate::config::excluded;
-use crate::config_exclude::InferredSources;
-use crate::detect::config;
-use crate::error::DetectError;
 use crate::roots::is_cargo_config;
 use crate::select::relative;
 
-pub fn load_module_sources<E>(
-    view: &mut RepoView,
-    mut read: impl FnMut(&RepoPath) -> Result<Option<Vec<u8>>, E>,
-    invalid: impl FnOnce(DetectError) -> E,
-) -> Result<(), E> {
-    let config = config(view).map_err(invalid)?;
-    let members: Vec<_> = view
-        .rust_metadata
-        .iter()
-        .filter(|(root, _)| !excluded(&config, root))
-        .flat_map(|(_, metadata)| &metadata.members)
-        .collect();
-    let targets = members
-        .iter()
-        .flat_map(|member| &member.targets)
-        .filter_map(|target| target.source.as_ref())
-        .collect::<BTreeSet<_>>();
-    let inferred = InferredSources::new(&config, &view.tracked_paths);
-    let mut walk = ModuleWalk::new(
-        view.tracked_paths
-            .iter()
-            .filter(|path| {
-                !view.symlinks.contains(path)
-                    && !view.gitlinks.contains(path)
-                    && (targets.contains(path)
-                        || (is_rust(path, &targets)
-                            && (inferred.contains(None, None, path)
-                                || members.iter().any(|member| {
-                                    inferred.contains(
-                                        member.manifest.parent().as_ref(),
-                                        Some(&member.manifest),
-                                        path,
-                                    )
-                                }))))
-            })
-            .map(|path| (path, targets.contains(path), ())),
-    );
-    while let Some((file, ())) = walk.next() {
-        if !view.files.contains_key(&file.path)
-            && let Some(bytes) = read(&file.path)?
-        {
-            view.files.insert(file.path.clone(), bytes);
-        }
-        walk.extend(
-            tracked_children(view, &file)
-                .files
-                .into_iter()
-                .map(|(child, _)| (child, ())),
-        );
-    }
-    Ok(())
-}
-
 #[must_use]
-pub fn root_sources(facts: &RepoFacts, root: &RustRoot, view: &RepoView) -> Option<Vec<RepoPath>> {
-    sources_of(facts, root, view, true)
+pub fn root_sources(
+    facts: &RepoFacts,
+    root: &RustRoot,
+    tracked: &BTreeSet<RepoPath>,
+) -> Option<Vec<RepoPath>> {
+    sources_of(facts, root, tracked, true)
 }
 
 #[must_use]
 pub fn member_sources(
     facts: &RepoFacts,
     root: &RustRoot,
-    view: &RepoView,
+    tracked: &BTreeSet<RepoPath>,
 ) -> Option<Vec<RepoPath>> {
-    sources_of(facts, root, view, false)
+    sources_of(facts, root, tracked, false)
 }
 
 fn sources_of(
     facts: &RepoFacts,
     root: &RustRoot,
-    view: &RepoView,
+    tracked: &BTreeSet<RepoPath>,
     whole_folder: bool,
 ) -> Option<Vec<RepoPath>> {
-    let tracked = &view.tracked_paths;
     let own = root.manifest.parent();
     let nested: Vec<Option<RepoPath>> = facts
         .rust_roots
         .iter()
         .map(|other| other.manifest.parent())
         .filter(|other| *other != own && contains(own.as_ref(), other.as_ref()))
+        .collect();
+    let members: Vec<Option<RepoPath>> = root
+        .members
+        .iter()
+        .map(|member| member.directory.clone())
         .collect();
     let read: Vec<Option<&RepoPath>> = facts
         .compile_inputs
@@ -143,8 +88,7 @@ fn sources_of(
     {
         return None;
     }
-    let inferred = InferredSources::new(&facts.config, tracked);
-    let mut sources = tracked
+    let sources = tracked
         .iter()
         .filter(|path| {
             let config_base = path.parent().and_then(|folder| folder.parent());
@@ -161,57 +105,12 @@ fn sources_of(
                     .iter()
                     .any(|input| relative(*input, path).is_some() || *input == Some(path))
                 || (rust
-                    && ((whole_folder
-                        && inferred.contains(own.as_ref(), None, path)
-                        && !nested.iter().any(under))
-                        || root.members.iter().any(|member| {
-                            inferred.contains(
-                                member.directory.as_ref(),
-                                Some(&member.manifest),
-                                path,
-                            )
-                        })))
+                    && ((whole_folder && under(&own) && !nested.iter().any(under))
+                        || members.iter().any(under)))
         })
         .cloned()
         .collect();
-    retain_modules(view, &targets, &mut sources)?;
-    Some(sources.into_iter().collect())
-}
-
-fn retain_modules(
-    view: &RepoView,
-    targets: &BTreeSet<&RepoPath>,
-    sources: &mut BTreeSet<RepoPath>,
-) -> Option<()> {
-    let mut walk = ModuleWalk::new(
-        sources
-            .iter()
-            .filter(|path| is_rust(path, targets))
-            .map(|path| (path, targets.contains(path), ())),
-    );
-    while let Some((file, ())) = walk.next() {
-        sources.insert(file.path.clone());
-        let children = tracked_children(view, &file);
-        if children.unresolved {
-            return None;
-        }
-        walk.extend(children.files.into_iter().map(|(child, _)| (child, ())));
-    }
-    Some(())
-}
-
-fn tracked_children(view: &RepoView, file: &ModuleFile) -> ModuleChildren {
-    let Some(bytes) = view.files.get(&file.path) else {
-        return ModuleChildren::default();
-    };
-    let text = String::from_utf8_lossy(bytes);
-    if text.contains("mod") {
-        file.children(&tokens(&text), |base, path| {
-            resolve_tracked(view, base, path, || {})
-        })
-    } else {
-        ModuleChildren::default()
-    }
+    Some(sources)
 }
 
 fn contains(outer: Option<&RepoPath>, inner: Option<&RepoPath>) -> bool {
@@ -243,7 +142,33 @@ pub fn optional_steps(
         .flat_map(|member| &member.targets)
         .flat_map(|target| &target.kinds)
         .any(|kind| matches!(kind, TargetKind::ProcMacro | TargetKind::BuildScript));
-    scan_sources(sources, &rust, &other_kinds, &mut found);
+    for (path, bytes) in sources {
+        let text = String::from_utf8_lossy(bytes);
+        if is_rust(path, &rust) {
+            let counts = !other_kinds.contains(path);
+            let mut pending = vec![(path.clone(), found.scan_rust(&text, counts))];
+            let mut visited = BTreeSet::new();
+            while let Some((from, reached)) = pending.pop() {
+                for include in &reached.includes {
+                    if let Some(read) = included(sources, &from, include) {
+                        found.scan_included(&String::from_utf8_lossy(read));
+                    }
+                }
+                for module in &reached.modules {
+                    let Some((module_path, bytes)) = included_entry(sources, &from, module) else {
+                        continue;
+                    };
+                    if is_rust(module_path, &rust) || !visited.insert(module_path.clone()) {
+                        continue;
+                    }
+                    let text = String::from_utf8_lossy(bytes);
+                    pending.push((module_path.clone(), found.scan_rust(&text, counts)));
+                }
+            }
+        } else {
+            found.scan_text(&text);
+        }
+    }
     let unseen = generates || !root.external_dependencies.is_empty();
     let doctests = if !has_doctest_library(root) {
         StepNeed::Skip(SkipReason::NoDoctestLibrary)
@@ -262,48 +187,6 @@ pub fn optional_steps(
         doctests,
         doctests_known,
         docs,
-    }
-}
-
-fn scan_sources(
-    sources: &BTreeMap<RepoPath, Vec<u8>>,
-    targets: &BTreeSet<&RepoPath>,
-    other_kinds: &BTreeSet<&RepoPath>,
-    found: &mut Found,
-) {
-    let mut walk = ModuleWalk::new(
-        sources
-            .keys()
-            .filter(|path| is_rust(path, targets))
-            .map(|path| (path, targets.contains(path), !other_kinds.contains(path))),
-    );
-    for (path, bytes) in sources {
-        if !is_rust(path, targets) {
-            found.scan_text(&String::from_utf8_lossy(bytes));
-        }
-    }
-    let resolve = |base: &[&str], path: &str| {
-        relative_path(base, path, |_| true).filter(|path| sources.contains_key(path))
-    };
-    while let Some((file, counts)) = walk.next() {
-        let text = String::from_utf8_lossy(&sources[&file.path]);
-        let tokens = tokens(&text);
-        for include in found.scan_rust(&text, &tokens, counts) {
-            if let Some(read) = resolve(&directory_of(&file.path), include) {
-                found.scan_included(&String::from_utf8_lossy(&sources[&read]));
-            }
-        }
-        let children = file.children(&tokens, resolve);
-        walk.extend(
-            children
-                .files
-                .into_iter()
-                .map(|(child, certain)| (child, counts && certain)),
-        );
-        if children.unresolved {
-            found.docs = true;
-            found.fenced = true;
-        }
     }
 }
 
@@ -347,4 +230,35 @@ fn is_rust(path: &RepoPath, targets: &BTreeSet<&RepoPath>) -> bool {
         || Path::new(path.as_str())
             .extension()
             .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
+}
+
+fn included<'a>(
+    sources: &'a BTreeMap<RepoPath, Vec<u8>>,
+    from: &RepoPath,
+    include: &str,
+) -> Option<&'a Vec<u8>> {
+    included_entry(sources, from, include).map(|(_, bytes)| bytes)
+}
+
+fn included_entry<'a>(
+    sources: &'a BTreeMap<RepoPath, Vec<u8>>,
+    from: &RepoPath,
+    include: &str,
+) -> Option<(&'a RepoPath, &'a Vec<u8>)> {
+    if include.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<&str> = from.as_str().split('/').collect();
+    parts.pop();
+    for part in include.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    let wanted = parts.join("/");
+    sources.iter().find(|(path, _)| path.as_str() == wanted)
 }

@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -167,11 +167,11 @@ fn a_termination_signal_stops_the_docker_build_and_removes_the_staging_directory
     );
     let mut child = source.spawn();
     let pids = ["build.pid", "sleep.pid"];
+    let started = Instant::now();
     while pids.iter().any(|name| source.text(name).is_empty()) {
-        let exited = child.try_wait().ok().flatten();
         assert!(
-            exited.is_none(),
-            "velnor-ci exited with {exited:?} before the build started"
+            started.elapsed() < Duration::from_secs(10),
+            "build never started"
         );
         std::thread::sleep(Duration::from_millis(5));
     }

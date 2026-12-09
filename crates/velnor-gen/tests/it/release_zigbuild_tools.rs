@@ -9,7 +9,7 @@ use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath, RepoView};
 use velnor_rust::DetectError;
 
 type TestResult = Result<(), Box<dyn Error>>;
-const ARM_RUNNER: &str = velnor_model::RUNNER_ARM64;
+const LEGACY_ARM: &str = concat!("ubuntu-", "24.04", "-arm");
 const ZIG: &str = "zig = \"0.17.1\"\n";
 const CARGO_ZIG: &str = "\"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\"\n";
 const BOTH: &str =
@@ -138,7 +138,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
         expected_files(&view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: ARM_RUNNER
+            runner: LEGACY_ARM
         })
     ));
     let mut view = fixture(BOTH)?;
@@ -158,7 +158,7 @@ fn x64_only_zig_lock_is_refused_for_arm() -> TestResult {
         expected_files(&view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: ARM_RUNNER
+            runner: LEGACY_ARM
         })
     ));
     Ok(())
@@ -230,7 +230,7 @@ fn zig_arm_refused(view: &RepoView) -> bool {
         expected_files(view),
         Err(GenerateError::ReleaseToolMissing {
             tool: "zig",
-            runner: ARM_RUNNER
+            runner: LEGACY_ARM
         })
     )
 }

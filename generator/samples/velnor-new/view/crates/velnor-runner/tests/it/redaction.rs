@@ -12,7 +12,7 @@ use velnor_runner::context_value::ContextValue;
 use velnor_runner::exec::{AdapterRegistry, JobCancel};
 use velnor_runner::expr::{ExprEnv, RootContext, evaluate_expression};
 use velnor_runner::job_message::{AgentJobRequestMessage, ContainerResource};
-use velnor_runner::lifecycle::{AdapterSource, RunJitOptions, SessionTimeouts};
+use velnor_runner::lifecycle::{AdapterSource, RunJitOptions};
 use velnor_runner::protocol::{
     BrokerClient, DecodedJitConfig, DecodedJitCredentials, DecodedJitRunnerSettings,
     FeedStreamClient, GitHubApiError, GithubHttpResponse, OAuthAccessToken, OAuthJwtCredentials,
@@ -343,14 +343,14 @@ fn run_jit_options_debug_output_hides_the_jit_configuration() {
         upload_block_budget: Duration::from_secs(60),
         cancel_poll_error_delay: Duration::from_secs(2),
         session_retry_interval: Duration::from_secs(30),
-        session_timeouts: SessionTimeouts::PRODUCTION,
+        session_close_timeout: Duration::from_secs(30),
         report_budget: Duration::from_secs(10),
         upload_drain_budget: Duration::from_secs(600),
         feed_flush_interval: Duration::from_millis(250),
         retry_delays: RetryDelays::default(),
         tool_cache: None,
         os: RunnerOs::Linux,
-        adapters: AdapterSource::new(|_| Ok(AdapterRegistry::empty())),
+        adapters: AdapterSource::new(|_| AdapterRegistry::empty()),
         started: Started::none(),
     };
 

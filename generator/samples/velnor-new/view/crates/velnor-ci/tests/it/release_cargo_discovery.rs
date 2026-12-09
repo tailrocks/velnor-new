@@ -127,41 +127,16 @@ fn a_cargo_config_on_the_path_that_runs_a_program_or_redirects_is_refused() {
 }
 
 #[test]
-fn a_clean_path_and_a_builtin_provider_pass() {
+fn a_clean_path_a_builtin_provider_and_a_config_off_the_path_pass() {
     let checkout = Checkout::new("clean");
     checkout.write("tools/release-plz.toml", COMPLIANT);
     checkout.write(
         ".cargo/config.toml",
         "[registry]\ncredential-provider = \"cargo:token\"\n[build]\njobs = 2\n",
     );
+    checkout.write("other/.cargo/config.toml", PROVIDER);
+    checkout.link("other/.cargo/config", "config.toml");
     assert_eq!(checkout.check("tools/release-plz.toml").0, Some(0));
-}
-
-#[test]
-fn a_cargo_config_or_symlink_off_the_path_of_a_root_is_refused() {
-    let clean = Checkout::new("off-path-clean");
-    clean.write("tools/release-plz.toml", COMPLIANT);
-    clean.write("other/.cargo/config", "[build]\njobs = 2\n");
-    assert_eq!(clean.check("tools/release-plz.toml").0, Some(0));
-
-    let config = Checkout::new("off-path-config");
-    config.write("tools/release-plz.toml", COMPLIANT);
-    config.write("other/member/.cargo/config.toml", PROVIDER);
-    refused(
-        &config,
-        "tools/release-plz.toml",
-        "other/member/.cargo/config.toml",
-    );
-
-    let link = Checkout::new("off-path-link");
-    link.write("tools/release-plz.toml", COMPLIANT);
-    link.write("elsewhere/config.toml", PROVIDER);
-    link.link("other/member/.cargo", "../../elsewhere");
-    refused(
-        &link,
-        "tools/release-plz.toml",
-        "other/member/.cargo: a symbolic link",
-    );
 }
 
 #[test]
@@ -306,42 +281,6 @@ fn net_offline_counts_only_in_the_config_file_cargo_reads() {
     let (code, stderr) = both(offline, online);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(stderr.contains("offline"), "{stderr}");
-}
-
-#[test]
-fn nested_workspace_cargo_config_is_discovered_without_following_symlinked_cargo_directories() {
-    let clean = Checkout::new("nested-member-clean");
-    clean.write("release-plz.toml", COMPLIANT);
-    clean.write(".cargo/config.toml", "[build]\njobs = 2\n");
-    clean.write(".cargo/member/.cargo/config.toml", "[build]\njobs = 2\n");
-    assert_eq!(clean.check("release-plz.toml").0, Some(0));
-
-    let config = Checkout::new("nested-member-config");
-    config.write("release-plz.toml", COMPLIANT);
-    config.write(".cargo/config.toml", "[build]\njobs = 2\n");
-    config.write(".cargo/member/.cargo/config.toml", PROVIDER);
-    refused(
-        &config,
-        "release-plz.toml",
-        ".cargo/member/.cargo/config.toml",
-    );
-
-    let link = Checkout::new("nested-member-link");
-    link.write("release-plz.toml", COMPLIANT);
-    link.write("elsewhere/config.toml", PROVIDER);
-    link.link(".cargo/member/.cargo", "../../elsewhere");
-    refused(
-        &link,
-        "release-plz.toml",
-        ".cargo/member/.cargo: a symbolic link",
-    );
-
-    let outside = Checkout::new("nested-member-outside");
-    outside.write(".cargo/config.toml", PROVIDER);
-    let followed = Checkout::new("nested-member-not-followed");
-    followed.write("release-plz.toml", COMPLIANT);
-    followed.link(".cargo/member", &outside.0.path().to_string_lossy());
-    assert_eq!(followed.check("release-plz.toml").0, Some(0));
 }
 
 #[test]

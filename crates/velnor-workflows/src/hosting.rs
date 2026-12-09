@@ -47,7 +47,7 @@ pub(crate) fn of_job(
         .as_deref()
         .filter(|runner| runner.contains(['$', '{']))
     {
-        let runner = matrix_runner(id, expression, raw, matrix)?;
+        let runner = matrix_runner(id, expression, raw, matrix, ctx.runners)?;
         let hosted = runner.labels.iter().all(|(_, hosted)| *hosted);
         return Ok(Chosen {
             runner: None,
@@ -63,7 +63,7 @@ pub(crate) fn of_job(
     let runner = raw
         .runner
         .as_deref()
-        .map(|label| runner_label_of(ctx.file, label))
+        .map(|label| runner_label_of(ctx.file, label, ctx.runners))
         .transpose()?;
     let hosted = fixed(ctx, id, runner.as_deref(), raw.hosted)?;
     Ok(Chosen {

@@ -278,7 +278,7 @@ fn with_setup(name: &str, knob: bool) -> Result<RepoView, Box<dyn std::error::Er
     let mut repo = view(&["Cargo.toml", "lab/Cargo.toml"], Some(config.as_bytes()))?;
     repo.files
         .insert(RepoPath::new("mise.toml")?, MISE.as_bytes().to_vec());
-    pin_helper(&mut repo, "0.1.125")?;
+    pin_helper(&mut repo, "0.1.118")?;
     Ok(repo)
 }
 

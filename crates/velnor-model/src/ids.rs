@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use crate::release_runners::{LEGACY_HOSTED_LABELS, RunnerArch};
+use crate::release_runners::{LEGACY_HOSTED_LABELS, ReleaseRunners, RunnerArch};
 use crate::runner_refusal::{refused, refused_runner_label};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,8 +115,8 @@ pub fn looks_github_hosted(label: &str) -> bool {
 
 impl RunnerLabel {
     #[must_use]
-    pub const fn fallback(arch: RunnerArch) -> Self {
-        Self(Cow::Borrowed(arch.runner()))
+    pub const fn fallback(runners: ReleaseRunners, arch: RunnerArch) -> Self {
+        Self(Cow::Borrowed(runners.fallback(arch)))
     }
 }
 

@@ -6,7 +6,7 @@ use velnor_release::{
     BinaryFormat, BinaryPlan, Checksum, asset_name_uses_version, expand_asset_name,
 };
 
-use crate::release_binaries::command;
+use crate::release_binaries::{command, target};
 use crate::release_binary_sums::BINARY_SUMS_FILE;
 use crate::release_raw::bin_names;
 use crate::release_steps::{shell_word, variables};
@@ -27,14 +27,14 @@ pub(crate) fn versioned(binary: &BinaryPlan) -> bool {
 pub(crate) fn stem(binary: &BinaryPlan, bin: &str, platform: ReleaseTarget) -> String {
     match &binary.asset_name {
         None => match binary.format {
-            BinaryFormat::Archive => format!("{bin}-{}", platform.triple(binary.libc)),
+            BinaryFormat::Archive => format!("{bin}-{}", target(platform, binary).1),
             BinaryFormat::Raw => format!("{bin}-{}", platform.file_suffix()),
         },
         Some(template) => expand_asset_name(
             template,
             bin,
             platform.file_suffix(),
-            platform.triple(binary.libc),
+            target(platform, binary).1,
             VERSION_REFERENCE,
         ),
     }
@@ -192,16 +192,15 @@ pub(crate) fn archive_packaging(
     file: &str,
     release_dir: &str,
 ) -> Vec<RenderedStep> {
-    let mut steps = if binary.on_macos_runner(platform) {
-        macos_pack(binary, file, release_dir)
-    } else {
-        vec![command(
+    let mut steps = match platform {
+        ReleaseTarget::MacosArm64 => macos_pack(binary, file, release_dir),
+        ReleaseTarget::LinuxX64 | ReleaseTarget::LinuxArm64 => vec![command(
             format!("Pack {file}"),
             linux_pack(binary, file, release_dir),
-        )]
+        )],
     };
     steps.extend(binary.checksum_files.map(|Checksum::Sha256| {
-        let checksum = if binary.on_macos_runner(platform) {
+        let checksum = if platform == ReleaseTarget::MacosArm64 {
             "shasum -a 256"
         } else {
             "sha256sum"

@@ -84,7 +84,11 @@ pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
 pub(crate) const EXEMPTIONS_JOB: &str = "image-exemptions";
 const EXEMPTIONS_STEP: &str = "exemptions";
 
-pub(crate) fn admin_token(mut job: RenderedJob, position: usize) -> RenderedJob {
+pub(crate) fn admin_token(
+    workflow: &ImageWorkflow<'_>,
+    mut job: RenderedJob,
+    position: usize,
+) -> RenderedJob {
     let scopes = [
         ("actions", "read"),
         ("checks", "read"),
@@ -105,7 +109,7 @@ pub(crate) fn admin_token(mut job: RenderedJob, position: usize) -> RenderedJob 
             );
         }
     }
-    velnor_model::RUNNER_X64.clone_into(&mut job.runs_on);
+    workflow.runners.hosted().clone_into(&mut job.runs_on);
     job.environment = Some(RELEASE_ENVIRONMENT.to_owned());
     job
 }

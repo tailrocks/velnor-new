@@ -141,7 +141,7 @@ jq '[.[].jobs[] | select(.runner_id != null) | ((((.completed_at | fromdateiso86
 
 ### 2. Required checks: `m2-required.json`
 
-Judge the job named exactly `Required` on the attempt-1 jobs of two `ci.yml` runs. One run is the `pull_request` run for the lab pull request head. The other is the `push` run on `main` at `SHA`. A job named `Required` with an ignored-event suffix does not count.
+Judge the job named exactly `Required` on the attempt-1 jobs of two `ci.yml` runs. One run is the `pull_request` run for the lab pull request head. The other is the `push` run on `main` at `SHA`. A job named `Required (ignored event)` does not count.
 
 ```sh
 PR_HEAD=$(gh api "repos/tailrocks/velnor-lab/pulls/$LAB_PR" --jq .head.sha)

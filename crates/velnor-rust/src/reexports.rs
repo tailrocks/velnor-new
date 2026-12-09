@@ -34,6 +34,7 @@ pub use crate::lock::{
     LOCK_PATH, LockError, binary_sums_url, commit_url, lists_binary_sums, pin_lock,
     release_version, sums_url,
 };
+pub use crate::lock::{UBUNTU_2604_HELPER, release_runners_for, release_runners_of};
 pub use crate::lock_affected::lock_affected;
 pub use crate::lock_check::{
     RunningGenerator, check_generator_binary, check_generator_entry, lock_version,

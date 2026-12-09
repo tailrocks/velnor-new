@@ -10,7 +10,6 @@ mod failure_identity;
 mod freshness;
 mod gated;
 mod generated_commands;
-mod git_metadata;
 mod global_options;
 mod groups;
 mod guards;
@@ -19,7 +18,6 @@ mod inventory;
 mod invocation_roots;
 mod link_targets;
 mod links;
-mod lint_reads;
 mod lock_identity;
 mod managed_target;
 mod migration;
@@ -35,7 +33,6 @@ mod plain_build;
 mod reads;
 mod real_cargo;
 mod real_includes;
-mod registry_reads;
 mod relative_build_dir;
 mod restored;
 mod restored_groups;
@@ -153,11 +150,7 @@ pub(super) fn workspace_below_the_root() -> Repo {
         "rust/Cargo.toml",
         "[workspace]\nmembers = [\"app\", \"lib\", \"macros\"]\nresolver = \"3\"\n",
     );
-    unit(
-        &repo,
-        "rust/Cargo.lock",
-        "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"lib\"\nversion = \"0.0.0\"\n\n[[package]]\nname = \"macros\"\nversion = \"0.0.0\"\n",
-    );
+    unit(&repo, "rust/Cargo.lock", "version = 4\n");
     for (package, extra) in [
         (
             "app",

@@ -8,6 +8,8 @@ use velnor_model::{
     Step,
 };
 
+use velnor_release::ReleaseRunners;
+
 use crate::helper_integrity::{defaults, secure_with};
 use crate::image_advance::advance_job;
 use crate::image_boundary::check_image_boundary;
@@ -63,12 +65,13 @@ pub struct ImageWorkflow<'a> {
     pub sources: Vec<Step>,
     pub mbx: ImageMbx,
     pub skip_draft_pull_requests: bool,
+    pub runners: ReleaseRunners,
 }
 
 impl ImageWorkflow<'_> {
     pub(crate) fn control_runner(&self) -> String {
         self.control_runner
-            .map_or_else(|| velnor_model::RUNNER_X64.to_owned(), ToString::to_string)
+            .map_or_else(|| self.runners.hosted().to_owned(), ToString::to_string)
     }
 
     pub(crate) fn publish_runner(&self, build: &ImageBuild<'_>) -> String {
@@ -197,7 +200,7 @@ fn image_jobs(workflow: &ImageWorkflow<'_>) -> Vec<RenderedJob> {
         .map(|job| {
             let job = match admin_position(&job) {
                 Some(position) if !workflow.pr_only_checks().is_empty() => {
-                    revoke_app_token(admin_token(job, position))
+                    revoke_app_token(admin_token(workflow, job, position))
                 }
                 _ => job,
             };
