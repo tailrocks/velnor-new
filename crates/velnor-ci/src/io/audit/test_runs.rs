@@ -5,10 +5,6 @@ use std::path::{Path, PathBuf};
 
 use crate::telemetry::Invocation;
 
-/// The canonical target directories that a recorded `cargo test`, `cargo nextest run` or
-/// `cargo-nextest nextest run` of this job built into. Only a test run can spawn a nested
-/// Cargo, so only a target directory in this set may exempt a declared nested target root.
-/// An absent target directory means Cargo's default, `<record root>/target`.
 pub(super) fn target_directories(invocations: Option<&[Invocation]>) -> Vec<PathBuf> {
     invocations
         .unwrap_or_default()

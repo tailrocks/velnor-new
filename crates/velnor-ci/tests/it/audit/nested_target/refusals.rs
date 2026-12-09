@@ -95,7 +95,6 @@ fn a_declaration_overlapping_a_builtin_target_profile_is_refused() {
         );
         unit(&repo, &format!("rust/target/{triple}/CACHEDIR.TAG"), "");
         declaration(&repo, &format!("\"{entry}\""));
-        // The build wrapper reads the same declaration, so it may refuse first.
         let built = try_record(&repo, "cargo-nextest", &["nextest", "run"], None);
         if built.status.success() {
             refused(&repo, &entry);

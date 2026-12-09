@@ -9,8 +9,6 @@ use super::super::command;
 use crate::io::Repo;
 use velnor_test_support::real_cargo_str;
 
-/// A `cargo` or `cargo-nextest` that passes `metadata` to the real cargo and otherwise does
-/// nothing, so `velnor-ci inputs build` records the invocation it was given.
 fn drivers(repo: &Repo) {
     for name in ["cargo", "cargo-nextest"] {
         repo.write_unstaged(
@@ -26,9 +24,6 @@ fn drivers(repo: &Repo) {
     }
 }
 
-/// Records one invocation the way the generated jobs do, through the public
-/// `velnor-ci run -- velnor-ci inputs build -- <driver> <args>`.
-/// `target_dir` becomes `CARGO_TARGET_DIR` of that run.
 pub(in crate::audit) fn try_record(
     repo: &Repo,
     program: &str,
@@ -38,7 +33,6 @@ pub(in crate::audit) fn try_record(
     record_with(repo, program, args, ("CARGO_TARGET_DIR", target_dir))
 }
 
-/// A test run whose target directory comes only from `CARGO_BUILD_TARGET_DIR`.
 pub(in crate::audit) fn try_record_in(repo: &Repo, target_dir: &str) -> Output {
     let args = ["nextest", "run"];
     record_with(
@@ -91,4 +85,18 @@ pub(in crate::audit) fn record(
 
 pub(in crate::audit) fn record_test_run(repo: &Repo) {
     record(repo, "cargo-nextest", &["nextest", "run"], None);
+}
+
+pub(in crate::audit) fn try_run(repo: &Repo, args: &[&str]) -> Output {
+    drivers(repo);
+    fs::create_dir_all(repo.root().join("runner-temp"))
+        .unwrap_or_else(|error| unreachable!("{error}"));
+    command(env!("CARGO_BIN_EXE_velnor-ci"))
+        .current_dir(repo.root().join("rust"))
+        .env("RUNNER_TEMP", repo.root().join("runner-temp"))
+        .args(["run", "--"])
+        .arg(repo.root().join("driver/cargo"))
+        .args(args)
+        .output()
+        .unwrap_or_else(|error| unreachable!("{error}"))
 }

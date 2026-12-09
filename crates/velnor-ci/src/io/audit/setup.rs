@@ -161,8 +161,6 @@ pub(super) fn gathered_files(
     let mut files: Vec<(UnitFile, PathBuf, Vec<usize>)> = Vec::new();
     for scan in scans.into_values() {
         let indices: Vec<usize> = scan.indices.into_iter().collect();
-        // A declared nested target root is exempt only below a target directory that a
-        // recorded test run built into; otherwise the declaration is ignored and the root is audited.
         let declared = if test_targets.contains(&resolved(&scan.target)?) {
             facts.config.nested_target_dirs.as_slice()
         } else {

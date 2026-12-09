@@ -115,16 +115,33 @@ fn manifest_path(argv: &[String]) -> Option<&str> {
     None
 }
 
-/// Where a test run builds: what `cargo metadata` reports for the same directory and manifest, so
-/// `CARGO_BUILD_TARGET_DIR` and `build.target-dir` count. Other commands, and a directory Cargo
-/// cannot describe, fall back to `CARGO_TARGET_DIR` and `--target-dir`.
 fn target_directory(argv: &[String]) -> Result<Option<String>, CiError> {
     if super::audit::test_runs::runs_tests(argv)
+        && !names_target_directory(argv)
         && let Some(reported) = reported_target_directory(argv)
     {
         return Ok(Some(reported));
     }
     flagged_target_directory(argv)
+}
+
+fn names_target_directory(argv: &[String]) -> bool {
+    argv.iter()
+        .take_while(|word| word.as_str() != "--")
+        .any(|word| word == "--target-dir" || word.starts_with("--target-dir="))
+}
+
+fn config_arguments(argv: &[String]) -> Vec<&str> {
+    let mut words = argv.iter().take_while(|word| word.as_str() != "--");
+    let mut found = Vec::new();
+    while let Some(word) = words.next() {
+        if word == "--config" {
+            found.extend(words.next().map(String::as_str));
+        } else if let Some(value) = word.strip_prefix("--config=") {
+            found.push(value);
+        }
+    }
+    found
 }
 
 fn reported_target_directory(argv: &[String]) -> Option<String> {
@@ -134,6 +151,9 @@ fn reported_target_directory(argv: &[String]) -> Option<String> {
         .current_dir(super::current_dir().ok()?);
     if let Some(manifest) = manifest_path(argv) {
         metadata.args(["--manifest-path", manifest]);
+    }
+    for config in config_arguments(argv) {
+        metadata.args(["--config", config]);
     }
     let output = metadata
         .output()

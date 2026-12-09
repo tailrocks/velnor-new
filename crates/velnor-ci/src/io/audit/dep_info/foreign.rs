@@ -11,13 +11,9 @@ mod relative;
 use super::{Audit, UnitIdentity, modified, read};
 use crate::error::CiError;
 use crate::io::SOURCE_LIMIT;
-use relative::{build_package, is_external_package, lies_inside_root};
+use relative::{build_package, climbs, is_external_package, lies_inside_project};
 
 impl Audit<'_> {
-    /// Dep-info that a Cargo nested below a declared target root wrote. Absolute prerequisites are
-    /// credited to every member of the audited workspace, as for the root's own units. A relative
-    /// one is credited only when it provably names a file inside the nested root; every other
-    /// relative path is refused.
     pub(in crate::io::audit) fn record_foreign_dep_info(
         &mut self,
         indices: &[usize],
@@ -75,11 +71,6 @@ impl Audit<'_> {
         Ok(())
     }
 
-    /// The output of a build script that ran in a nested Cargo. The audit does not credit its
-    /// `rerun-if-changed` lines, so it refuses one that names the repository by absolute path. A
-    /// relative path belongs to the script's own package, which a nested registry crate keeps
-    /// outside the repository; a script of the repository itself fails in
-    /// `refuse_repository_script`.
     pub(in crate::io::audit) fn record_foreign_build_output(
         &mut self,
         indices: &[usize],
@@ -97,8 +88,12 @@ impl Audit<'_> {
             "nested build-script output",
         )?;
         let changed = rerun_if_changed(&text);
-        if let Some(path) = changed.iter().find(|path| Path::new(path).is_relative())
-            && !build_package(file).is_some_and(|package| is_external_package(root, &package))
+        let external =
+            build_package(file).is_some_and(|package| is_external_package(root, &package));
+        if let Some(path) = changed
+            .iter()
+            .filter(|path| Path::new(path).is_relative())
+            .find(|path| climbs(path) || !external)
         {
             return Err(CiError::new(format!(
                 "{} declares the relative rerun-if-changed={path}, and the audit cannot prove that its package is outside the repository; the audit does not credit nested build scripts",
@@ -173,9 +168,12 @@ fn is_build_script(file: &Path) -> bool {
 }
 
 fn refuse_unproven_relative(file: &Path, root: &Path, relative: &[String]) -> Result<(), CiError> {
-    match relative.iter().find(|path| !lies_inside_root(root, path)) {
+    match relative
+        .iter()
+        .find(|path| !lies_inside_project(root, file, path))
+    {
         Some(path) => Err(CiError::new(format!(
-            "{} names the relative path {path}, which does not resolve to a file inside {}; the audit cannot tell what it is relative to, so it does not credit it",
+            "{} names the relative path {path}, which does not resolve to a file inside the one project of {} that owns this unit; the audit does not credit it",
             file.display(),
             root.display()
         ))),
@@ -183,7 +181,6 @@ fn refuse_unproven_relative(file: &Path, root: &Path, relative: &[String]) -> Re
     }
 }
 
-/// Dep-info with no prerequisites is empty, or has a `target:` line and nothing after it.
 fn refuse_unparsed(file: &Path, text: &str) -> Result<(), CiError> {
     let target_line = text
         .lines()

@@ -12,7 +12,7 @@ mod recording;
 mod refusals;
 mod relative;
 
-pub(super) use recording::{record, record_test_run, try_record, try_record_in};
+pub(super) use recording::{record, record_test_run, try_record, try_record_in, try_run};
 
 pub(super) const DEBUG: &str = "rust/target/debug";
 pub(super) const NESTED_TARGET: &str = "rust/target/tests/trybuild";
@@ -58,14 +58,15 @@ pub(super) fn absolute(repo: &Repo, path: &str) -> String {
     root.join(path).display().to_string()
 }
 
-/// A nested `Cargo.lock`; a package is from a registry when its flag is set, else a path.
-pub(super) fn lock(packages: &[(&str, bool)]) -> String {
+pub(super) const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+pub(super) fn lock(packages: &[(&str, &str)]) -> String {
     let mut text = String::new();
-    for (name, registry) in packages {
-        let source = if *registry {
-            "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n"
+    for (name, source) in packages {
+        let source = if source.is_empty() {
+            String::new()
         } else {
-            ""
+            format!("source = \"{source}\"\n")
         };
         let _ = writeln!(
             text,
@@ -75,20 +76,6 @@ pub(super) fn lock(packages: &[(&str, bool)]) -> String {
     text
 }
 
-/// The tree that schemalane's trybuild test leaves in `target/tests/trybuild`, captured from a
-/// real `cargo test -p schemalane-macros --test trybuild` run (Cargo 1.100.1,
-/// `CARGO_TARGET_DIR=<checkout>/target`, as in the #104 job):
-///
-/// ```text
-/// .rustc_info.json  CACHEDIR.TAG (in <triple>/)  schemalane-macros/{Cargo.toml,Cargo.lock,main.rs}
-/// debug/build/proc-macro2/<h>/{fingerprint,out,run/{invoked.timestamp,root-output,stderr,stdout}}
-/// <triple>/debug/build/schemalane-macros-tests/<h>/{fingerprint,out/trybuild000-<h>.d}
-/// <triple>/debug/build/schemalane-macros-tests/<h>/out/schemalane_macros_tests-<h>.d  (`main.rs`)
-/// ```
-///
-/// The failing `trybuild000-<h>.d` has absolute prerequisites. Two other files are the negative
-/// controls the audit must accept: the registry build script's `run/stdout` (relative
-/// `rerun-if-changed`) and the generated project's `main.rs`, relative to an untracked project.
 pub(super) fn trybuild_tree(repo: &Repo, root: &str) {
     markers(repo, root);
     let out = format!("{root}/{TRIPLE}/debug/build/schemalane-macros-tests");
@@ -101,12 +88,12 @@ pub(super) fn trybuild_tree(repo: &Repo, root: &str) {
     unit(
         repo,
         &format!("{root}/schemalane-macros/Cargo.toml"),
-        "[package]\n",
+        "[package]\nname = \"schemalane-macros-tests\"\n",
     );
     unit(
         repo,
         &format!("{root}/schemalane-macros/Cargo.lock"),
-        &lock(&[("proc-macro2", true)]),
+        &lock(&[("proc-macro2", REGISTRY)]),
     );
     unit(
         repo,
