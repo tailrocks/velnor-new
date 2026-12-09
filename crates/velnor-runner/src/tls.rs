@@ -15,8 +15,20 @@ use rustls::{RootCertStore, client::WebPkiServerVerifier};
 use std::path::PathBuf;
 
 const SSL_CERT_FILE: &str = "SSL_CERT_FILE";
-#[cfg(target_os = "linux")]
 const SSL_CERT_DIR: &str = "SSL_CERT_DIR";
+#[cfg(target_os = "linux")]
+const SYSTEM_CERT_FILES: [&str; 8] = [
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/pki/tls/cacert.pem",
+    "/etc/ssl/cert.pem",
+    "/opt/etc/ssl/certs/ca-certificates.crt",
+    "/etc/ssl/certs/cacert.pem",
+];
+#[cfg(target_os = "linux")]
+const SYSTEM_CERT_FILE_OVERRIDE: &str = "VELNOR_SYSTEM_CERT_FILE";
 
 pub(crate) fn client_config() -> Result<Arc<ClientConfig>> {
     static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
@@ -74,7 +86,7 @@ fn verifier(
             rustls_native_certs::load_certs_from_paths(None, Some(directory)),
         );
     }
-    for file in openssl_probe::candidate_cert_files().map(PathBuf::from) {
+    if let Some(file) = system_cert_file() {
         add_loaded(
             &mut roots,
             rustls_native_certs::load_certs_from_paths(Some(&file), None),
@@ -88,6 +100,22 @@ fn verifier(
             .build()
             .context("build the certificate verifier")?;
     Ok(verifier)
+}
+
+#[cfg(target_os = "linux")]
+fn system_cert_file() -> Option<PathBuf> {
+    let overridden = if cfg!(feature = "test-support") {
+        std::env::var_os(SYSTEM_CERT_FILE_OVERRIDE).map(PathBuf::from)
+    } else {
+        None
+    };
+    overridden.or_else(|| {
+        SYSTEM_CERT_FILES
+            .iter()
+            .copied()
+            .map(PathBuf::from)
+            .find(|path| path.exists())
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -134,6 +162,9 @@ fn ssl_cert_dir_roots() -> Result<Vec<CertificateDer<'static>>> {
             let path = entry
                 .with_context(|| format!("read {SSL_CERT_DIR} directory {}", directory.display()))?
                 .path();
+            if !path.is_file() {
+                continue;
+            }
             let certificates = CertificateDer::pem_file_iter(&path).with_context(|| {
                 format!(
                     "load PEM certificates from {SSL_CERT_DIR} directory {}",

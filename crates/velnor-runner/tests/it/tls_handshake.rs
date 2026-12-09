@@ -25,7 +25,7 @@ use super::support::TOKEN;
 const CHILD: &str = "VELNOR_TLS_CHILD";
 const HTTPS_PORT: &str = "VELNOR_TLS_HTTPS_PORT";
 const WSS_PORT: &str = "VELNOR_TLS_WSS_PORT";
-const CLEARED_VARIABLES: [&str; 10] = [
+const CLEARED_VARIABLES: [&str; 11] = [
     "HTTP_PROXY",
     "HTTPS_PROXY",
     "ALL_PROXY",
@@ -36,7 +36,10 @@ const CLEARED_VARIABLES: [&str; 10] = [
     "no_proxy",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
+    "VELNOR_SYSTEM_CERT_FILE",
 ];
+#[cfg(target_os = "linux")]
+const SYSTEM_BUNDLE: &str = "VELNOR_SYSTEM_CERT_FILE";
 #[cfg(target_os = "linux")]
 const UNIONED: &str = "a_root_in_ssl_cert_dir_and_a_root_in_ssl_cert_file_are_both_trusted";
 #[cfg(target_os = "linux")]
@@ -364,10 +367,10 @@ async fn a_system_bundle_and_ssl_cert_file_are_both_trusted() -> Result<()> {
     }
     let (system, configured) = (pki()?, pki()?);
     let (system_dir, configured_dir) = (Scratch::new()?, Scratch::new()?);
-    write_pem(system_dir.path(), "system.pem", &system.ca_pem)?;
+    let system_bundle = write_pem(system_dir.path(), "system.pem", &system.ca_pem)?;
     let configured_file = write_pem(configured_dir.path(), "configured.pem", &configured.ca_pem)?;
     let env = [
-        ("SSL_CERT_DIR", system_dir.path().as_os_str()),
+        (SYSTEM_BUNDLE, system_bundle.as_os_str()),
         ("SSL_CERT_FILE", configured_file.as_os_str()),
     ];
     for pki in [&system, &configured] {
@@ -388,9 +391,15 @@ async fn a_root_in_the_second_directory_of_ssl_cert_dir_is_trusted() -> Result<(
     }
     let (pki, first, second) = (pki()?, Scratch::new()?, Scratch::new()?);
     write_pem(second.path(), "a.pem", &pki.ca_pem)?;
+    std::fs::create_dir(second.path().join("nested"))?;
+    std::os::unix::fs::symlink(
+        second.path().join("missing.pem"),
+        second.path().join("dangling.pem"),
+    )?;
     std::fs::remove_dir(first.path())?;
     let dirs = std::env::join_paths([first.path(), second.path()])?;
-    let (report, served) = run_scenario(SECOND, &pki, &[("SSL_CERT_DIR", dirs.as_os_str())]).await?;
+    let (report, served) =
+        run_scenario(SECOND, &pki, &[("SSL_CERT_DIR", dirs.as_os_str())]).await?;
     assert!(report.contains("https=ok"), "{report}");
     assert!(report.contains("wss=ok"), "{report}");
     assert_eq!(served.https_requests.load(Ordering::SeqCst), 1);
