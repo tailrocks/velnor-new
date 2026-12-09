@@ -3,6 +3,10 @@
 
 use toml::{Table, Value};
 
+mod routing;
+
+pub use routing::strip_mbx_routing;
+
 pub const MBX_TOOL: &str = "mr-boxington";
 pub const MBX_ACTION_RELEASE: &str = "1.30.0";
 pub const MBX_SHIM_MODE: &str = "MBX_CARGO_SHIM_MODE";

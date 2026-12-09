@@ -27,10 +27,6 @@ fn absolute(text: &str) -> Option<PathBuf> {
     (path.is_absolute() && !text.contains(['\n', '\r'])).then_some(path)
 }
 
-/// Picks the executable that `mise which mbx` names, given what `mise where
-/// mr-boxington` printed, and returns its canonical path. The single check is
-/// canonical containment: the tool's root must resolve inside the store and the
-/// candidate must resolve inside that root.
 pub(super) fn locate_pinned(
     where_out: &str,
     which_out: &str,

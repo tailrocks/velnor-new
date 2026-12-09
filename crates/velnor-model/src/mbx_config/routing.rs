@@ -4,7 +4,7 @@
 use toml::de::{DeTable, DeValue};
 use toml::{Spanned, Value};
 
-use crate::mbx_config::{MBX_OPTION, RUST_TOOLS};
+use super::{MBX_OPTION, RUST_TOOLS};
 
 #[derive(Clone, Copy)]
 enum Scope {
