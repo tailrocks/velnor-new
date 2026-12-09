@@ -61,7 +61,7 @@ fn mise_action_refuses_a_mise_binary_that_is_not_a_regular_file_in_the_store() -
             Layout::LinkedVersion | Layout::LinkedFamily => {
                 "is reached through a link or a non-directory"
             }
-            _ => "is reached through a link",
+            Layout::LinkedBinary => "is reached through a link",
         };
         let binary = world.binary_dir().join("mise");
         assert_failed(
