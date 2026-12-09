@@ -53,7 +53,7 @@ fn branch_guard() -> RenderedStep {
             "${{ format('refs/heads/{0}', github.event.repository.default_branch) }}",
         )]),
         run: Some("test \"$GITHUB_REF\" = \"$EXPECTED_REF\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -65,7 +65,7 @@ pub(super) fn attempt_guard() -> RenderedStep {
             "${{ needs.preview-version.outputs.attempt }}",
         )]),
         run: Some("test \"$GITHUB_RUN_ATTEMPT\" = \"$EXPECTED_ATTEMPT\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -101,7 +101,7 @@ pub(super) fn preview_status_step(name: &str, archives_csv: &str) -> RenderedSte
             "velnor-ci release preview-status --repo=\"$REPOSITORY\" --commit=\"$COMMIT\" --archive=\"$PREVIEW_ARCHIVES\""
                 .to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -174,7 +174,7 @@ fn compute_version_step(plan: &ReleasePlan) -> RenderedStep {
             "velnor-ci release preview-version {}",
             args.join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -328,7 +328,7 @@ pub(super) fn publish_job(
                 "velnor-ci release preview-tag --repo=\"$REPOSITORY\" --commit=\"$COMMIT\" --version=\"$VERSION\" --archive=\"$PREVIEW_ARCHIVES\""
                     .to_owned(),
             ),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         RenderedStep {
             name: "Publish the preview release".to_owned(),
@@ -338,7 +338,7 @@ pub(super) fn publish_job(
                 "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=github-actions --dir=dist \"$PREVIEW_FILES\""
                     .to_owned(),
             ),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     ]);
     RenderedJob {

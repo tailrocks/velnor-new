@@ -91,7 +91,7 @@ pub(crate) fn verification_step(name: &str, path: &str) -> RenderedStep {
         name: format!("Verify the build provenance of {name}"),
         env: variables(&[("GH_TOKEN", "${{ github.token }}")]),
         run: Some(verify_command(path)),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

@@ -133,7 +133,7 @@ pub(crate) fn preflight(hub: &Hub<'_>) -> RenderedStep {
             "velnor-ci image preflight --repository {} --tag \"$IMAGE_TAG\"",
             registry.repository
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

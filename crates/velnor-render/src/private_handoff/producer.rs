@@ -135,7 +135,7 @@ fn candidate_steps(
             candidate.key,
             if candidate.cached { "" } else { " --empty" }
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let mut token_parts = candidate.selected.clone();
     token_parts.extend(checked.then(|| format!("({})", token_allowed(CHECK_STEP))));
@@ -229,7 +229,7 @@ fn budget(recipients: &Value) -> RenderedStep {
         run: Some(format!(
             "velnor-ci sources budget --recipients-env {RECIPIENTS}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -263,7 +263,7 @@ fn seal(recipients: &Value, assets: &[ReleaseAsset]) -> RenderedStep {
         run: Some(format!(
             "velnor-ci sources seal --into \"$RUNNER_TEMP/velnor-handoff\" --recipients-env {RECIPIENTS}{assets}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

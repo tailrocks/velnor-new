@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use serde_json::Value;
@@ -9,6 +9,7 @@ use velnor_gen::{Generated, expected_traced};
 use velnor_model::{RepoPath, RepoView};
 use velnor_render::PRIVILEGED_SHELL;
 
+use crate::release_token_excuse::config_of;
 use crate::release_expression::{
     expressions, names_key_secret, names_step, names_step_exactly, names_token_output,
     secrets_named,
@@ -71,6 +72,33 @@ impl Trusted {
         }
     }
 
+    pub(crate) fn exception_names(&self) -> BTreeSet<(String, String)> {
+        self.jobs
+            .iter()
+            .flat_map(|(id, job)| {
+                job.exceptions
+                    .iter()
+                    .map(move |step| (id.clone(), step["name"].as_str().unwrap_or_default().to_owned()))
+            })
+            .collect()
+    }
+
+    pub(crate) fn map_exceptions(&self, id: &str, change: impl Fn(&mut Value)) -> Self {
+        let mut changed = self.clone();
+        if let Some(job) = changed.jobs.get_mut(id) {
+            job.exceptions.iter_mut().for_each(change);
+        }
+        changed
+    }
+
+    pub(crate) fn replace_step(&self, id: &str, old: &Value, new: &Value) -> Self {
+        let mut changed = self.clone();
+        if let Some(job) = changed.jobs.get_mut(id) {
+            job.steps.iter_mut().filter(|step| *step == old).for_each(|step| *step = new.clone());
+        }
+        changed
+    }
+
     pub(crate) fn exceptions(&self, id: &str) -> &[Value] {
         self.jobs.get(id).map_or(&[], |job| job.exceptions.as_slice())
     }
@@ -79,8 +107,11 @@ impl Trusted {
         self.jobs.get(id).is_some_and(|job| job.steps.contains(step)) && !runs_commands(step)
     }
 
-    fn excuses(&self, id: &str, step: &Value) -> bool {
-        self.jobs
+    fn excuses(&self, id: &str, step: &Value, before: &[Value]) -> bool {
+        config_of(id, step).is_some_and(|config| {
+            before.iter().any(|guard| self.trusts(id, guard) && checks_config(guard, step, &config))
+        }) && self
+            .jobs
             .get(id)
             .is_some_and(|job| job.exceptions.contains(step))
             && !writes_environment_files(step)
@@ -118,6 +149,18 @@ fn helper_subcommand(step: &Value) -> Option<&str> {
 
 fn runs_commands(step: &Value) -> bool {
     helper_subcommand(step).is_some_and(|rest| rest == "run" || rest.starts_with("run "))
+}
+
+fn checks_config(guard: &Value, step: &Value, config: &str) -> bool {
+    helper_subcommand(guard)
+        .and_then(|rest| rest.strip_prefix("release check-config "))
+        .is_some_and(|rest| {
+            rest.split_whitespace()
+                .take_while(|word| !word.starts_with("--"))
+                .any(|word| word == config)
+        })
+        && guard["continue-on-error"] != true
+        && (guard.get("if").is_none() || guard["if"] == step["if"])
 }
 
 pub(crate) fn mints(step: &Value) -> bool {
@@ -259,7 +302,7 @@ pub(crate) fn token_job_is_pinned(
     }
     match steps[first..=end]
         .iter()
-        .find(|step| !trusted.trusts(id, step) && !trusted.excuses(id, step))
+        .find(|step| !trusted.trusts(id, step) && !trusted.excuses(id, step, &steps[..first]))
     {
         Some(step) => Err(format!("{id}: {} runs while a token is alive", name(step))),
         None => Ok(()),

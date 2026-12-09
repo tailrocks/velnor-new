@@ -18,7 +18,7 @@ impl PinnedAction {
             name,
             uses: Some(format!("{}@{}", self.action, self.commit)),
             uses_comment: Some(self.tag.to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         }
     }
 }

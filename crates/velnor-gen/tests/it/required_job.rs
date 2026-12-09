@@ -329,7 +329,7 @@ fn an_env_value_over_the_limit_is_a_rule_violation() {
         name: "step".to_owned(),
         run: Some("echo hi".to_owned()),
         env: vec![("SPEC".to_owned(), value)],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let violations = |value| {
         check_rules(&RenderedWorkflow {

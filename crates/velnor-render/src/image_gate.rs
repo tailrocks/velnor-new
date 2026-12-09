@@ -77,7 +77,7 @@ pub(crate) fn gate_step(options: &GateOptions<'_>) -> RenderedStep {
         run: Some(format!(
             "velnor-ci image gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\" --wait-seconds={wait}{flags}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

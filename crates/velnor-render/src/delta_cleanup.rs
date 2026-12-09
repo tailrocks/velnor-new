@@ -60,7 +60,7 @@ pub fn delta_cleanup(
                     ),
                 ],
                 run: Some("velnor-ci cache trim-deltas --run-id \"$RUN_ID\"".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             },
         ],
         ..RenderedJob::default()

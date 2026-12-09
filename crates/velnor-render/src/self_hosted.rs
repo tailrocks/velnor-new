@@ -172,7 +172,7 @@ mod tests {
                     runs_on: hosted.to_owned(),
                     steps: vec![RenderedStep {
                         run: Some("velnor-ci app-token --owner=acme --repository=tap --permission=actions:write".to_owned()),
-                        ..RenderedStep::default()
+                        ..RenderedStep::generated()
                     }],
                     ..RenderedJob::default()
                 },
@@ -186,7 +186,7 @@ mod tests {
                     steps: vec![RenderedStep {
                         env: vec![("SECRET".to_owned(), Value::Expr("${{ secrets.KEY }}".to_owned()))],
                         run: Some("echo ok".to_owned()),
-                        ..RenderedStep::default()
+                        ..RenderedStep::generated()
                     }],
                     ..RenderedJob::default()
                 },

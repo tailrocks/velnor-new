@@ -100,7 +100,7 @@ fn publish(index: usize, package: &str, slug: &str) -> RenderedStep {
         run: Some(format!(
             "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app={slug} --no-files"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -112,6 +112,6 @@ fn fail_when_a_publish_failed(packages: usize) -> RenderedStep {
         name: "Fail when a draft release was not published".to_owned(),
         condition: Some(expression(&failed.join(" || "))),
         run: Some("exit 1".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

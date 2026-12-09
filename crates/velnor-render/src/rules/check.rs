@@ -294,7 +294,7 @@ mod tests {
             id: id.to_owned(),
             steps: vec![RenderedStep {
                 id: Some(crate::private_handoff::KEY_STEP.to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             }],
             ..RenderedJob::default()
         };
@@ -357,7 +357,7 @@ mod tests {
                 name: format!("Upload {art}"),
                 uses: Some(crate::steps::UPLOAD_ARTIFACT.to_owned()),
                 with: vec![("name".to_owned(), Value::Text(art.to_owned()))],
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             }],
             ..RenderedJob::default()
         };

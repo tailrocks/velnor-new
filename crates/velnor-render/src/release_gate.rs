@@ -30,7 +30,7 @@ fn on_the_default_branch(source: &Source) -> RenderedStep {
             "gh api \"repos/$REPOSITORY/compare/$DEFAULT_BRANCH...$COMMIT\" --jq '.status == \"behind\" or .status == \"identical\" or error(\"the tagged commit is not on the default branch\")'"
                 .to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -86,7 +86,7 @@ pub(crate) fn gate(plan: &ReleasePlan, helper: &HelperRelease, source: &Source) 
             ("COMMIT", source.verified),
         ]),
         run: Some(command),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     RenderedJob {
         id: "gate".to_owned(),

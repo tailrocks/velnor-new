@@ -82,7 +82,7 @@ pub(super) fn rustup_add(kind: &str, items: &[String]) -> RenderedStep {
     RenderedStep {
         name: format!("Add Rust {kind}s"),
         run: Some(format!("rustup {kind} add {}", items.join(" "))),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

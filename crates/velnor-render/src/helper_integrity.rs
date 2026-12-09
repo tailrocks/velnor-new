@@ -106,7 +106,7 @@ fn resolve_tools(install: &RenderedStep) -> RenderedStep {
             "VELNOR_HELPER_INSTALL_TOOLS".to_owned(),
             Value::Text(INSTALL_TOOLS.to_owned()),
         )],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -137,7 +137,7 @@ fn install_launcher(install: &RenderedStep, release: &HelperRelease) -> Rendered
                 Value::Expr(digest_choice(release)),
             ),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

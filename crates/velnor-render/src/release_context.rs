@@ -42,6 +42,6 @@ pub(crate) fn private_mbx_store(job: &str) -> RenderedStep {
     RenderedStep {
         name: "Private mbx store".to_owned(),
         run: Some(private_mbx_store_run(job)),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

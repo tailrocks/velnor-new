@@ -29,7 +29,7 @@ fn require_settled_preview() -> RenderedStep {
         name: "Require a published or superseded preview".to_owned(),
         env: variables(&[("STATE", "${{ steps.status.outputs.state }}")]),
         run: Some("test \"$STATE\" = published -o \"$STATE\" = superseded".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -55,7 +55,7 @@ pub(super) fn prune_job(
             "velnor-ci release prune-previews --repo=\"$REPOSITORY\" --keep={} --keep-tag=\"preview-$COMMIT\"{tap_flag}",
             preview.keep
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     let mut steps = vec![install_helper(helper)];
     steps.extend(install_gh_isolated());

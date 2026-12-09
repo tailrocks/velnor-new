@@ -15,7 +15,9 @@ use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_token_pin::{
     CHECKOUT, Rendered, Trusted, mints, rendered_of, rendered_view, steps, token_jobs_are_pinned, uses,
 };
-use crate::release_token_probes::insert;
+use crate::release_token_probes::{
+    BEFORE_MINT, ENV_REACHES, IN_WINDOW, KEY_WITHOUT_MINT, insert, refused, refused_by_any,
+};
 use crate::release_yml_private::rendered_release_at;
 use crate::yaml_tree::document;
 
@@ -109,12 +111,12 @@ fn a_step_that_is_not_generated_is_refused_before_and_inside_every_token_window(
     for (name, rendered) in fixtures()? {
         for job in token_jobs(&rendered) {
             for (label, extra) in probes(&key_of(&rendered, &job)) {
-                for (place, offset) in [("before the mint", 0), ("inside the window", 1)] {
+                for (place, offset, reasons) in [
+                    ("before the mint", 0, [BEFORE_MINT, KEY_WITHOUT_MINT]),
+                    ("inside the window", 1, [IN_WINDOW, KEY_WITHOUT_MINT]),
+                ] {
                     let changed = insert(&rendered, &job, offset, &extra);
-                    assert!(
-                        token_jobs_are_pinned(&changed).is_err(),
-                        "{name}/{job}: {label} {place} was accepted"
-                    );
+                    refused_by_any(&changed, &reasons, &format!("{name}/{job}: {label} {place}"));
                 }
             }
         }
@@ -144,14 +146,14 @@ fn an_env_that_changes_command_resolution_is_refused_on_every_token_job() -> Tes
         for env in &envs {
             let mut top = rendered.clone();
             merge_env(&mut top.workflow, env);
-            assert!(token_jobs_are_pinned(&top).is_err(), "{name}: workflow {env}");
+            refused(&top, ENV_REACHES, &format!("{name}: workflow {env}"));
             for job in token_jobs(&rendered) {
                 let mut at_job = rendered.clone();
                 merge_env(&mut at_job.workflow["jobs"][&job], env);
-                assert!(token_jobs_are_pinned(&at_job).is_err(), "{name}/{job}: job {env}");
+                refused(&at_job, ENV_REACHES, &format!("{name}/{job}: job {env}"));
                 let mut at_step = rendered.clone();
                 merge_env(&mut at_step.workflow["jobs"][&job]["steps"][0], env);
-                assert!(token_jobs_are_pinned(&at_step).is_err(), "{name}/{job}: step {env}");
+                refused(&at_step, ENV_REACHES, &format!("{name}/{job}: step {env}"));
             }
         }
     }
@@ -184,7 +186,7 @@ fn a_changed_checkout_is_refused_on_every_token_job() -> TestResult {
             for (label, change) in changes {
                 let mut edited = rendered.clone();
                 change(&mut edited.workflow["jobs"][&job]["steps"][at]);
-                assert!(token_jobs_are_pinned(&edited).is_err(), "{name}/{job}: {label}");
+                refused(&edited, BEFORE_MINT, &format!("{name}/{job}: {label}"));
             }
         }
     }
@@ -196,7 +198,7 @@ fn a_changed_checkout_is_refused_on_every_token_job() -> TestResult {
 fn a_generated_job_that_is_missing_from_the_manifest_is_refused() -> TestResult {
     for (name, mut rendered) in fixtures()? {
         rendered.trusted = Trusted::default();
-        assert!(token_jobs_are_pinned(&rendered).is_err(), "{name}");
+        refused(&rendered, "is not a generated mint", name);
     }
     Ok(())
 }
@@ -240,7 +242,7 @@ fn the_documented_post_mint_exceptions_are_the_release_plz_steps() -> TestResult
         (
             "tag",
             "Tag the releases of the repository root",
-            "\"$RUNNER_TEMP/release-plz\" release --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\"",
+            "\"$RUNNER_TEMP/release-plz\" release --no-verify --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\"",
         ),
     ];
     let documented: Vec<(String, String, String)> = documented
@@ -256,8 +258,8 @@ fn an_exception_is_refused_before_the_mint_and_outside_its_own_job() -> TestResu
     let release = rendered_release_at(APP_MINT_FLOOR, true)?;
     let exception = release.trusted.exceptions("release-pr")[0].clone();
     let before = insert(&release, "release-pr", 0, std::slice::from_ref(&exception));
-    assert!(token_jobs_are_pinned(&before).is_err());
+    refused(&before, BEFORE_MINT, "before the mint");
     let elsewhere = insert(&release, "tag", 1, std::slice::from_ref(&exception));
-    assert!(token_jobs_are_pinned(&elsewhere).is_err());
+    refused(&elsewhere, IN_WINDOW, "outside its own job");
     Ok(())
 }

@@ -96,7 +96,7 @@ pub(super) fn publish(
             plan.app_slug(),
             quoted(binary, &assets(binary)).join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     bind_version(&mut steps);
     RenderedJob {

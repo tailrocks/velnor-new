@@ -155,7 +155,7 @@ fn a_lint_workflow_obeys_rule_nine_and_adds_no_action_to_the_fixed_list() -> Tes
     let step = |uses: &str| RenderedStep {
         name: "Run alint".to_owned(),
         uses: Some(uses.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     assert!(
         check_rules(&job(vec![step(&format!(
@@ -167,7 +167,7 @@ fn a_lint_workflow_obeys_rule_nine_and_adds_no_action_to_the_fixed_list() -> Tes
     let shell = RenderedStep {
         name: "Chain".to_owned(),
         run: Some("jactionlint && true".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     };
     assert!(check_rules(&job(vec![shell])).is_err());
     Ok(())

@@ -39,7 +39,7 @@ fn step(uses: &str, with: Vec<(&str, Value)>) -> RenderedStep {
             .into_iter()
             .map(|(key, value)| (key.to_owned(), value))
             .collect(),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
