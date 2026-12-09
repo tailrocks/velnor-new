@@ -236,7 +236,7 @@ async fn shutdown_during_session_recreation_closes_the_recreated_session() -> Re
     let deletes = mock.requests_to("DELETE", SESSION)?;
     assert_eq!(deletes.len(), 1);
     assert_eq!(deletes[0].query("sessionId"), Some(RECREATED_SESSION_ID));
-    assert!(mock.held_sessions().is_empty());
+    assert_eq!(mock.held_sessions(), Vec::<&str>::new());
     Ok(())
 }
 

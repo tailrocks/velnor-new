@@ -257,13 +257,15 @@ fn busy_script(cancel: &Cancel, decoy: &Value, refresh: &Value) -> BusyScript {
     }
 }
 
-pub(super) fn mount_broker(
-    server: &TestServer,
-    base: &str,
-    behavior: &Behavior,
-) -> Result<HeldSessions> {
-    let held = mount_session(server, behavior.session, behavior.close_delay)?;
-    mount_acknowledge(server, behavior.acknowledge)?;
+struct Messages {
+    request: Value,
+    cancel: Value,
+    decoy: Value,
+    shutdown: Value,
+    refresh: Value,
+}
+
+fn messages(base: &str, behavior: &Behavior) -> Messages {
     let kind = |name: &str| match behavior.message_types {
         MessageTypes::Lowercase => name.to_lowercase(),
         MessageTypes::Canonical => name.to_owned(),
@@ -293,6 +295,29 @@ pub(super) fn mount_broker(
     );
     let (cancel, decoy) = (cancel_of(JOB_ID), cancel_of(OTHER_JOB_ID));
     let refresh = message(&kind("ForceTokenRefresh"), &json!({}));
+    Messages {
+        request,
+        cancel,
+        decoy,
+        shutdown,
+        refresh,
+    }
+}
+
+pub(super) fn mount_broker(
+    server: &TestServer,
+    base: &str,
+    behavior: &Behavior,
+) -> Result<HeldSessions> {
+    let held = mount_session(server, behavior.session, behavior.close_delay)?;
+    mount_acknowledge(server, behavior.acknowledge)?;
+    let Messages {
+        request,
+        cancel,
+        decoy,
+        shutdown,
+        refresh,
+    } = messages(base, behavior);
     let BusyScript {
         after: cancel_after,
         first: first_busy,
@@ -305,7 +330,8 @@ pub(super) fn mount_broker(
     let online = behavior.online;
     let refresh_pending = AtomicBool::new(matches!(online, Online::ForceTokenRefreshThenJob));
     let delivered = AtomicBool::new(false);
-    let online_polls = AtomicUsize::new(0);
+    let expiry_pending = AtomicBool::new(matches!(online, Online::SessionExpiresOnce));
+    let expired = Arc::clone(&held);
     let busy_polls = Arc::new(AtomicUsize::new(0));
     server.respond("GET", "/broker/message", move |seen| {
         match seen.query("status") {
@@ -315,10 +341,11 @@ pub(super) fn mount_broker(
             Some("Online") if refresh_pending.swap(false, Ordering::SeqCst) => {
                 Reply::json(200, &refresh)
             }
-            Some("Online")
-                if matches!(online, Online::SessionExpiresOnce)
-                    && online_polls.fetch_add(1, Ordering::SeqCst) == 0 =>
-            {
+            Some("Online") if expiry_pending.swap(false, Ordering::SeqCst) => {
+                expired
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(SESSION_ID);
                 session_invalid.clone()
             }
             Some("Online") if matches!(online, Online::Idle) => {
@@ -326,10 +353,7 @@ pub(super) fn mount_broker(
             }
             Some("Online") => match online {
                 Online::Fails(status) => Reply::status(status),
-                _ => {
-                    online_polls.fetch_add(1, Ordering::SeqCst);
-                    Reply::json(200, &request)
-                }
+                _ => Reply::json(200, &request),
             },
             Some("Busy") => {
                 let number = busy_polls.fetch_add(1, Ordering::SeqCst);
