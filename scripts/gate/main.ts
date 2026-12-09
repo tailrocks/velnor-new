@@ -32,6 +32,7 @@ const allowedEnvironmentReasons = {
   RUNNER_TEMP: "provides the temporary directory expected by workflow commands",
   GITHUB_JOB: "identifies the selected workflow job to helper commands",
   GITHUB_OUTPUT: "lets the local planner write its workflow output",
+  TEST_FILTER: "carries the planner test filter to workflow commands as CI does",
   VELNOR_TEST_JOB_HOOK_BINARY: "selects the job hook binary used by the Mac integration tests",
   VELNOR_TEST_JOB_HOOK_ROOTFS: "selects the root filesystem used by the Mac integration tests",
   VELNOR_TEST_DOCKER_HOST: "locates the Docker daemon used by container tests",
@@ -46,6 +47,14 @@ export function sanitizedEnvironment(source: NodeJS.ProcessEnv, additions: NodeJ
     if (value !== undefined && Object.hasOwn(allowedEnvironmentReasons, name)) result[name] = value
   }
   return result
+}
+
+export function stepEnvironment(source: NodeJS.ProcessEnv, job: string, filter?: string): NodeJS.ProcessEnv {
+  return sanitizedEnvironment(source, {
+    GITHUB_WORKSPACE: process.cwd(),
+    GITHUB_JOB: job,
+    ...(filter === undefined ? {} : { TEST_FILTER: filter }),
+  })
 }
 
 export function spawnSanitized<
@@ -117,8 +126,8 @@ export function shellQuote(value: string): string {
 
 type Plan = { filter: string; packageArgs: string; mode: string }
 
-async function plan(base: string): Promise<Plan> {
-  if (!(await hasMergeBase(base))) return { filter: "all()", packageArgs: "--workspace", mode: "all" }
+async function plan(base: string, mergeBase: boolean): Promise<Plan> {
+  if (!mergeBase) return { filter: "all()", packageArgs: "--workspace", mode: "all" }
   const paths = await changedPaths(base)
   const temp = await mkdtemp(process.cwd() + "/.gate-plan-")
   try {
@@ -188,6 +197,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   if (executing && (needsPlan || chosen.some((entry) => entry.command?.includes(placeholder)))) {
     opts.base = await resolveBase(opts.base)
   }
+  const mergeBase = executing && needsPlan ? await hasMergeBase(opts.base) : true
   const selected = chosen.map((entry) => ({
     ...entry,
     command: entry.command?.replace(placeholder, () => shellQuote(opts.base)),
@@ -200,7 +210,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
   const commands = selected.filter((entry) => entry.command)
   if (!opts.list) {
     const builds = [
-      ...(commands.some((entry) => entry.command?.includes("target/debug/velnor-ci"))
+      ...(needsPlan || commands.some((entry) => entry.command?.includes("target/debug/velnor-ci"))
         ? [["build", "--locked", "-p", "velnor-ci", "--bin", "velnor-ci"]]
         : []),
       ...(commands.some((entry) => entry.command?.includes(`target/${hostTriple}/debug/velnor-gen`))
@@ -212,7 +222,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
       if (await built.exited !== 0) throw new Error(`build failed: ${args.join(" ")}`)
     }
   }
-  if (executing && needsPlan) planned = await plan(opts.base)
+  if (executing && needsPlan) planned = await plan(opts.base, mergeBase)
   for (const entry of selected) {
     if (entry.reason || (entry.platforms && !entry.platforms.includes(platform))) {
       console.log(`skip ${entry.job}: ${entry.step}: ${entry.reason ?? `requires ${entry.platforms!.join(" or ")}`}`)
@@ -226,7 +236,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
       console.log(`skip ${entry.job}: ${entry.step}: plan selects ${planned.packageArgs}`)
       continue
     }
-    const command = planned === undefined ? entry.command! : entry.command!.replaceAll("$TEST_FILTER", planned.filter)
+    const command = entry.command!
     if (opts.list) console.log(`${entry.job}: ${command}`)
     else {
       console.log(`${entry.job}: ${command}`)
@@ -235,10 +245,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<void> {
           stdin: "inherit",
           stdout: "inherit",
           stderr: "inherit",
-          env: sanitizedEnvironment(env, {
-            GITHUB_WORKSPACE: process.cwd(),
-            GITHUB_JOB: entry.job,
-          }),
+          env: stepEnvironment(env, entry.job, planned?.filter),
         })
         if (await child.exited !== 0) throw new Error(`gate command failed: ${entry.job}: ${entry.step}`)
       })

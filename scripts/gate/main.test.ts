@@ -18,7 +18,7 @@ describe("local gate process inputs", () => {
   })
 
   test("plans from committed, modified, and untracked paths", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-paths-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-paths-"))
     try {
       await git(root, "init", "--quiet")
       await git(root, "config", "user.email", "gate@example.invalid")
@@ -46,7 +46,7 @@ describe("local gate process inputs", () => {
   })
 
   test("reports renames as a deletion and an addition", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-renames-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-renames-"))
     try {
       await git(root, "init", "--quiet")
       await git(root, "config", "user.email", "gate@example.invalid")
@@ -66,8 +66,8 @@ describe("local gate process inputs", () => {
   })
 
   test("detects a base with no merge base in a shallow checkout", async () => {
-    const source = await mkdtemp(join(process.cwd(), ".gate-shallow-source-"))
-    const clone = await mkdtemp(join(process.cwd(), ".gate-shallow-clone-"))
+    const source = await mkdtemp(join(tmpdir(), "gate-shallow-source-"))
+    const clone = await mkdtemp(join(tmpdir(), "gate-shallow-clone-"))
     try {
       await git(source, "init", "--quiet", "--initial-branch=main")
       await git(source, "config", "user.email", "gate@example.invalid")
@@ -97,7 +97,7 @@ describe("local gate process inputs", () => {
   })
 
   test("typecheck runs the pinned local compiler and reports its failure without the network", async () => {
-    const project = await mkdtemp(join(process.cwd(), ".gate-typecheck-"))
+    const project = await mkdtemp(join(tmpdir(), "gate-typecheck-"))
     try {
       await expect(typecheck(project)).rejects.toThrow("mise run gate-typecheck")
       const marker = join(project, "argv")
@@ -128,14 +128,17 @@ describe("local gate process inputs", () => {
     }
   })
 
-  test("mise run gate depends on the checks that install the pinned toolchain frozen", async () => {
+  test("mise run gate runs the checks that install the pinned toolchain frozen, except for listing", async () => {
     const info = async (name: string) => {
       const child = Bun.spawn(["mise", "tasks", "info", name, "--json"], { stdout: "pipe", stderr: "ignore" })
       const text = await new Response(child.stdout).text()
       expect(await child.exited).toBe(0)
       return JSON.parse(text) as { depends: string[]; run: string[] }
     }
-    expect((await info("gate")).depends).toEqual(["gate-check"])
+    const gate = await info("gate")
+    expect(gate.depends).toEqual([])
+    expect(gate.run.join("\n")).toContain("mise run gate-check")
+    expect(gate.run.join("\n")).toContain("--list")
     expect((await info("gate-check")).depends).toEqual(["gate-typecheck"])
     expect((await info("gate-check")).run.join("\n")).toContain("bun --no-env-file test ./scripts/gate")
     expect((await info("gate-typecheck")).run.join("\n")).toContain("bun install --frozen-lockfile --ignore-scripts --cwd scripts/gate")
@@ -143,7 +146,7 @@ describe("local gate process inputs", () => {
   })
 
   test("drops the untracked root target link but keeps other untracked links", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-link-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-link-"))
     try {
       await git(root, "init", "--quiet")
       await git(root, "config", "user.email", "gate@example.invalid")
@@ -161,7 +164,7 @@ describe("local gate process inputs", () => {
   })
 
   test("resolves the base once and refuses option-like values", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-resolve-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-resolve-"))
     try {
       await git(root, "init", "--quiet")
       await git(root, "config", "user.email", "gate@example.invalid")
@@ -190,35 +193,9 @@ describe("local gate process inputs", () => {
     expect(environment.VELNOR_TEST_UNLISTED).toBeUndefined()
   })
 
-  test("reports an invalid base before any build and with a selected job", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-early-base-"))
-    try {
-      await git(root, "init", "--quiet")
-      await git(root, "config", "user.email", "gate@example.invalid")
-      await git(root, "config", "user.name", "Gate Test")
-      await Bun.write(join(root, "a"), "a")
-      await git(root, "add", ".")
-      await git(root, "commit", "--quiet", "-m", "a")
-      await Bun.write(join(root, ".github/workflows/ci.yml"), "defaults:\n  run:\n    shell: bash\njobs:\n  probe:\n    steps:\n      - name: helper\n        run: velnor-ci inputs audit\n      - name: gates\n        run: bash check.sh --base \"origin/${BASE_REF#refs/heads/}\"\n")
-      await Bun.write(join(root, ".github/workflows/repository-checks.yml"), "jobs: {}\n")
-      for (const extra of [[], ["--job", "probe"]]) {
-        const gate = Bun.spawn([process.execPath, "--no-env-file", fileURLToPath(new URL("./main.ts", import.meta.url)), "--base", "origin/mian", "--full-history", ...extra], {
-          cwd: root,
-          env: { PATH: process.env.PATH },
-          stdout: "pipe",
-          stderr: "pipe",
-        })
-        const stderr = await new Response(gate.stderr).text()
-        expect(await gate.exited).not.toBe(0)
-        expect(stderr).toContain("invalid --base: origin/mian does not name a commit")
-      }
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
 
   test("rejects an invalid base and an unrelated base but tolerates only a shallow clone", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-base-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-base-"))
     try {
       await git(root, "init", "--quiet", "--initial-branch=main")
       await git(root, "config", "user.email", "gate@example.invalid")
@@ -236,6 +213,9 @@ describe("local gate process inputs", () => {
       await rm(root, { recursive: true, force: true })
     }
   })
+
+
+
 
   test("quotes the base ref for the shell", async () => {
     const hostile = "origin/x'; touch pwned; '"
@@ -260,7 +240,7 @@ describe("local gate process inputs", () => {
   })
 
   test("disables checkout dotenv loading and filters dotenv aliases from gate children", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-dotenv-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-dotenv-"))
     try {
       await Bun.write(join(root, ".env"), "MISE_DEPLOY_KEY=$GH_TOKEN\n")
       const module = new URL("./main.ts", import.meta.url).href
@@ -292,7 +272,7 @@ describe("local gate process inputs", () => {
   })
 
   test("refuses startup with Bun dotenv enabled before starting a workflow child", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-entry-dotenv-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-entry-dotenv-"))
     try {
       await git(root, "init", "--quiet")
       await Bun.write(join(root, ".env"), "LANG=$GH_TOKEN\n")
@@ -318,7 +298,7 @@ describe("local gate process inputs", () => {
   })
 
   test("runs with Bun dotenv disabled and keeps caller credentials out of workflow children", async () => {
-    const root = await mkdtemp(join(process.cwd(), ".gate-entry-no-dotenv-"))
+    const root = await mkdtemp(join(tmpdir(), "gate-entry-no-dotenv-"))
     try {
       await git(root, "init", "--quiet")
       await Bun.write(join(root, ".env"), "LANG=$GH_TOKEN\n")

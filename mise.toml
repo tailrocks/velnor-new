@@ -54,8 +54,15 @@ lockfile = true
 
 [tasks.gate]
 description = "Run the local gate: the run steps of ci.yml and repository-checks.yml, translated for a checkout"
-depends = ["gate-check"]
-run = "bun --no-env-file scripts/gate/main.ts"
+usage = 'arg "[args]" var=#true var_min=0'
+run = '''
+set -euf
+case " ${usage_args:-} " in
+  *" --list "* | *" --json "* | *" --dry-run "*) ;;
+  *) mise run gate-check >&2 ;;
+esac
+exec bun --no-env-file scripts/gate/main.ts ${usage_args:-}
+'''
 
 [tasks.gate-typecheck]
 description = "Type check scripts/gate with the toolchain pinned by scripts/gate/bun.lock"
