@@ -123,6 +123,7 @@ fn a_mise_task_named_by_a_tracked_file_path_is_accepted_and_an_untracked_path_is
     refused(&with_mise(config, "")?, "./scripts/lint.ts")?;
     let mut view = with_mise(config, "")?;
     view.tracked_paths.insert(path("scripts/lint.ts")?);
+    view.executables.insert(path("scripts/lint.ts")?);
     workflow(&view)?;
     let mut elsewhere = with_mise(config, "")?;
     elsewhere.tracked_paths.insert(path("scripts/other.ts")?);
@@ -130,6 +131,7 @@ fn a_mise_task_named_by_a_tracked_file_path_is_accepted_and_an_untracked_path_is
     let escaping = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/../scripts/lint.ts'\n";
     let mut view = with_mise(escaping, "")?;
     view.tracked_paths.insert(path("scripts/lint.ts")?);
+    view.executables.insert(path("scripts/lint.ts")?);
     refused(&view, "./scripts/../scripts/lint.ts")?;
     Ok(())
 }
@@ -140,15 +142,49 @@ fn an_explicit_task_path_that_is_a_symlink_or_a_gitlink_is_refused() -> TestResu
     let target = path("scripts/lint.ts")?;
     let mut regular = with_mise(config, "")?;
     regular.tracked_paths.insert(target.clone());
+    regular.executables.insert(target.clone());
     workflow(&regular)?;
     let mut symlink = with_mise(config, "")?;
     symlink.tracked_paths.insert(target.clone());
+    symlink.executables.insert(target.clone());
     symlink.symlinks.insert(target.clone());
     refused(&symlink, "./scripts/lint.ts")?;
     let mut gitlink = with_mise(config, "")?;
     gitlink.tracked_paths.insert(target.clone());
+    gitlink.executables.insert(target.clone());
     gitlink.gitlinks.insert(target);
     refused(&gitlink, "./scripts/lint.ts")?;
+    Ok(())
+}
+
+#[test]
+fn an_explicit_task_path_must_be_executable() -> TestResult {
+    let config = "[[lint]]\nkind = 'mise-task'\ntask = './scripts/lint.ts'\n";
+    let target = path("scripts/lint.ts")?;
+    let mut plain = with_mise(config, "")?;
+    plain.tracked_paths.insert(target.clone());
+    refused(&plain, "./scripts/lint.ts")?;
+    plain.executables.insert(target);
+    workflow(&plain)?;
+    Ok(())
+}
+
+#[test]
+fn a_symlink_or_gitlink_in_a_task_folder_is_refused_under_every_name_of_the_path() -> TestResult {
+    let target = path("mise-tasks/lint.ts")?;
+    for task in ["lint", "lint.ts", "./mise-tasks/lint.ts"] {
+        let config = format!("[[lint]]\nkind = 'mise-task'\ntask = '{task}'\n");
+        let mut regular = with_mise(&config, "")?;
+        regular.tracked_paths.insert(target.clone());
+        regular.executables.insert(target.clone());
+        workflow(&regular)?;
+        let mut symlink = regular.clone();
+        symlink.symlinks.insert(target.clone());
+        refused(&symlink, task)?;
+        let mut gitlink = regular.clone();
+        gitlink.gitlinks.insert(target.clone());
+        refused(&gitlink, task)?;
+    }
     Ok(())
 }
 

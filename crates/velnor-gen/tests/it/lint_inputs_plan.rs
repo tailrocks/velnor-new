@@ -166,6 +166,7 @@ fn the_explicit_task_file_of_a_lint_counts_as_its_input_like_a_folder_task() -> 
         );
         let mut view = repo(&["Cargo.toml"], &config)?;
         view.tracked_paths.insert(RepoPath::new("scripts/lint.ts")?);
+        view.executables.insert(RepoPath::new("scripts/lint.ts")?);
         let facts = detect(&view)?;
         let paths = changed(&[path])?;
         let runs = lint_runs(

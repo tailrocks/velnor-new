@@ -14,6 +14,7 @@ pub struct RepoView {
     pub tracked_paths: BTreeSet<RepoPath>,
     pub symlinks: BTreeSet<RepoPath>,
     pub gitlinks: BTreeSet<RepoPath>,
+    pub executables: BTreeSet<RepoPath>,
     pub rust_metadata: BTreeMap<RepoPath, RustMetadata>,
 }
 

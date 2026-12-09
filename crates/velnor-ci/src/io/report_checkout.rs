@@ -59,6 +59,7 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
         tracked_paths,
         symlinks,
         gitlinks: super::inputs::gitlinks(&tracked.top)?,
+        executables: BTreeSet::new(),
         rust_metadata: BTreeMap::new(),
     };
     velnor_gen::io::add_manifests(&mut view, |paths| {

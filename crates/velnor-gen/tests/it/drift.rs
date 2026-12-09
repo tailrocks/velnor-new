@@ -256,6 +256,7 @@ fn committed_view(root: &Path) -> Result<RepoView, Box<dyn Error>> {
         tracked_paths: tracked,
         symlinks,
         gitlinks: BTreeSet::default(),
+        executables: BTreeSet::default(),
         rust_metadata: BTreeMap::new(),
     };
     add_manifests(&mut view, |paths| read_files(root, paths))?;

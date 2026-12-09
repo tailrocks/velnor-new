@@ -35,6 +35,7 @@ fn view_from(
         tracked_paths,
         symlinks,
         gitlinks,
+        executables: BTreeSet::new(),
         rust_metadata: BTreeMap::new(),
     };
     let missing = uncommitted(root, &build_setup_of(&view.files))?;
