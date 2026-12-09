@@ -25,6 +25,8 @@ mod job_trust_boundary_equality_text;
 mod job_trust_boundary_view;
 mod job_trust_boundary_verdict_exceptions;
 mod job_trust_boundary_view_test;
+mod job_trust_boundary_update_guard;
+mod job_trust_boundary_round9_test;
 mod job_trust_boundary_round8_test;
 mod private_base_caches;
 mod private_base_http;
