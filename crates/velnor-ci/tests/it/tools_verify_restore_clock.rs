@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 
 use velnor_ci::io::cache_delete_entry::resolve_entry;
 use velnor_ci::restore_clock::{SAFETY_MARGIN_SECONDS, cutoff, record};
-use velnor_ci::time::{now_unix, parse_utc, utc_text};
+use velnor_ci::time::{NOW_UNIX_ENV, parse_utc, utc_text};
 use velnor_ci::tools_local::{Verb as ToolsVerb, note_clear};
 
 use crate::cache_delete_entry::{KEY, MAIN, VERSION_A, api, entry_saved, refs, repo};
@@ -283,26 +283,21 @@ fn a_dangling_symlink_at_the_record_path_creates_nothing_at_its_target() {
 }
 
 #[test]
-fn the_clear_command_leaves_a_record_between_the_clock_before_and_after_it() {
+fn the_clear_command_records_the_clock_it_runs_under() {
     let job = job("restore-clock-clear");
-    let before = now_unix();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_velnor-ci"))
         .env_clear()
         .env("HOME", &job.home)
         .env("RUNNER_TEMP", &job.root)
+        .env(NOW_UNIX_ENV, NOW.to_string())
         .env("GITHUB_EVENT_NAME", "push")
         .env("GITHUB_REF", "refs/heads/main")
         .args(["tools-local", "clear"])
         .output()
         .unwrap_or_else(|e| unreachable!("{e}"));
-    let after = now_unix();
     assert!(output.status.success(), "{output:?}");
-    let began: i64 = fs::read_to_string(job.root.join("velnor-tools-restore-began"))
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .unwrap_or_else(|| unreachable!("the clear step left no record"));
-    assert!(
-        (before..=after).contains(&began),
-        "{before} {began} {after}"
+    assert_eq!(
+        fs::read_to_string(job.root.join("velnor-tools-restore-began")).ok(),
+        Some(NOW.to_string())
     );
 }

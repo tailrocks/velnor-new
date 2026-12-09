@@ -79,8 +79,16 @@ pub fn utc_text(unix_seconds: i64) -> String {
     )
 }
 
+pub const NOW_UNIX_ENV: &str = "VELNOR_NOW_UNIX";
+
 #[must_use]
 pub fn now_unix() -> i64 {
+    if let Some(fixed) = std::env::var(NOW_UNIX_ENV)
+        .ok()
+        .and_then(|text| text.parse().ok())
+    {
+        return fixed;
+    }
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
