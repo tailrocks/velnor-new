@@ -149,6 +149,21 @@ python3 scripts/test_mise_binary_digests.py
 python3 scripts/test_mise_binary_digests_entry.py
 '''
 
+[tasks.test-clean-tree]
+description = "Run the velnor-gen tests and fail when they changed the working tree; the same two commands as the velnor-gen-tree-clean job"
+run = '''
+set -eu
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+mise exec -- cargo nextest run --locked -j 4 -p velnor-gen
+status=$(git status --porcelain --untracked-files=all --ignored=matching)
+out=$(printf '%s\n' "$status" | grep -v '^!! target/$' || true)
+if [ -n "$out" ]; then
+  printf 'the tests changed the working tree:\n%s\n' "$out" >&2
+  exit 1
+fi
+'''
+
 [tasks."velnor-runner:install"]
 description = "macOS arm64: cross-compile a static Linux arm64 velnor-runner from HEAD and atomically install it at ~/.local/share/velnor/bin/velnor-runner (optional absolute path argument)"
 tools = { zig = "0.17.1", "aqua:rust-cross/cargo-zigbuild" = "0.24.1" }

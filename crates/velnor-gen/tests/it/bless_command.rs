@@ -146,7 +146,7 @@ fn a_second_bless_writes_nothing() -> TestResult {
 }
 
 #[test]
-fn a_run_interrupted_mid_write_is_finished_by_the_next_run() -> TestResult {
+fn a_leftover_temp_file_from_an_interrupted_write_is_removed_and_the_tree_converges() -> TestResult {
     let root = Root::with("interrupted", &["single-crate", "release-two-roots"])?;
     assert_eq!(bless(&root, &[])?.status.code(), Some(0));
     let settled = tree(&root.0)?;
@@ -168,7 +168,7 @@ fn a_run_interrupted_mid_write_is_finished_by_the_next_run() -> TestResult {
 }
 
 #[test]
-fn a_sample_that_cannot_render_stops_bless_before_any_write() -> TestResult {
+fn a_render_failure_in_any_sample_leaves_every_sample_unchanged() -> TestResult {
     let root = Root::with("all-or-nothing", &["single-crate", "release-bin"])?;
     fs::write(root.sample("release-bin/expected/.github/workflows/release.yml"), "stale\n")?;
     fs::write(root.sample("release-bin/expected/orphan.txt"), "orphan\n")?;

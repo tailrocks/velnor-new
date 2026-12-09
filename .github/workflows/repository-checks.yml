@@ -211,3 +211,35 @@ jobs:
         run: betterleaks git . --redact -c .betterleaks.toml --log-opts="--full-history --diff-merges=first-parent HEAD"
       - name: Scan the working tree with kingfisher
         run: bash scripts/secret-scan-worktree.sh
+  velnor-gen-tree-clean:
+    name: velnor-gen tests leave the tree clean
+    runs-on: [velnor, ubuntu-26.04-scale-set]
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -e {0}
+    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event_name == 'push' || github.event_name == 'merge_group'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: "1"
+          persist-credentials: "false"
+      - name: Install mise and the pinned tools
+        uses: jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d
+        with:
+          version: '2026.11.10'
+          sha256: b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9
+          cache: false
+      - name: Run the velnor-gen tests
+        env:
+          MISE_NO_CONFIG: "0"
+        run: mise exec -- cargo nextest run --locked -j 4 -p velnor-gen
+      - name: Fail when the tests changed the working tree
+        run: |
+          status=$(git status --porcelain --untracked-files=all --ignored=matching)
+          out=$(printf '%s\n' "$status" | grep -v '^!! target/$' || true)
+          if [ -n "$out" ]; then
+            printf 'the tests changed the working tree:\n%s\n' "$out" >&2
+            exit 1
+          fi

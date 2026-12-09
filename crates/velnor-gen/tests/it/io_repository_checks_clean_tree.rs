@@ -11,6 +11,7 @@ use crate::facts::TestResult;
 use crate::golden_modes::copy;
 
 const TASK: &str = "test-clean-tree";
+const TOOLS: &str = "/usr/bin:/bin";
 
 struct Repository(PathBuf);
 
@@ -30,7 +31,7 @@ impl Repository {
     }
 
     fn git(&self, arguments: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
-        let output = Command::new("git")
+        let output = Command::new(crate::setup_action::program("git"))
             .args(["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"])
             .args(arguments)
             .current_dir(&self.0)
@@ -52,7 +53,7 @@ impl Repository {
     }
 
     fn check(&self, script: &str) -> Result<Output, Box<dyn std::error::Error>> {
-        Ok(Command::new("bash").args(["-e", "-c", script]).current_dir(&self.0).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").output()?)
+        Ok(Command::new(crate::setup_action::program("bash")).args(["-e", "-c", script]).current_dir(&self.0).env("PATH", TOOLS).env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").output()?)
     }
 }
 
@@ -128,7 +129,7 @@ fn the_tree_check_fails_outside_a_git_repository() -> TestResult {
     let script = clean_step()?;
     let directory = std::env::temp_dir().join(format!("velnor-gen-clean-tree-nogit-{}", std::process::id()));
     fs::create_dir_all(&directory)?;
-    let output = Command::new("bash").args(["-e", "-c", &script]).current_dir(&directory).env("GIT_CEILING_DIRECTORIES", &directory).env_remove("GIT_DIR").output()?;
+    let output = Command::new(crate::setup_action::program("bash")).args(["-e", "-c", &script]).current_dir(&directory).env("PATH", TOOLS).env("GIT_CEILING_DIRECTORIES", &directory).env_remove("GIT_DIR").output()?;
     fs::remove_dir_all(&directory).ok();
     assert_ne!(output.status.code(), Some(0), "a check that cannot read the tree passed:\n{}", report(&output));
     Ok(())
@@ -165,7 +166,7 @@ fn a_bless_spawned_without_the_ci_variables_leaves_a_dirty_tree_that_the_check_r
 fn the_local_task_runs_the_same_tests_and_the_same_check() -> TestResult {
     let steps = steps()?;
     let [.., test, check] = steps.as_slice() else { return Err("steps".into()) };
-    let mise: toml::Value = fs::read_to_string(root().join("mise.toml"))?.parse()?;
+    let mise: toml::Value = toml::from_str(&fs::read_to_string(root().join("mise.toml"))?)?;
     let task = mise["tasks"][TASK]["run"].as_str().ok_or("mise.toml has no test-clean-tree task")?;
     let test = test["run"].as_str().ok_or("run")?;
     let check = check["run"].as_str().ok_or("run")?;

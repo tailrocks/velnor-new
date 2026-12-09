@@ -238,15 +238,19 @@ pub fn apply(
     Ok(())
 }
 
-fn replace(file: &Path, content: &[u8]) -> Result<(), Error> {
+fn temporary_path(file: &Path) -> PathBuf {
+    let mut name = OsString::from(".");
+    name.push(file.file_name().unwrap_or_default());
+    name.push(".velnor-gen");
+    file.with_file_name(name)
+}
+
+fn stage(file: &Path, content: &[u8]) -> Result<PathBuf, Error> {
     let parent = file
         .parent()
         .ok_or_else(|| Error::File(file.into(), ErrorKind::InvalidInput.into()))?;
     fs::create_dir_all(parent).map_err(|e| Error::File(parent.into(), e))?;
-    let mut name = OsString::from(".");
-    name.push(file.file_name().unwrap_or_default());
-    name.push(".velnor-gen");
-    let temporary = parent.join(name);
+    let temporary = temporary_path(file);
     match fs::remove_file(&temporary) {
         Err(error) if error.kind() != ErrorKind::NotFound => {
             return Err(Error::File(temporary, error));
@@ -258,8 +262,16 @@ fn replace(file: &Path, content: &[u8]) -> Result<(), Error> {
         .create_new(true)
         .open(&temporary)
         .and_then(|mut handle| handle.write_all(content))
-        .and_then(|()| fs::rename(&temporary, file))
-        .map_err(|e| Error::File(file.into(), e))
+        .map_err(|e| {
+            fs::remove_file(&temporary).ok();
+            Error::File(temporary.clone(), e)
+        })?;
+    Ok(temporary)
+}
+
+fn replace(file: &Path, content: &[u8]) -> Result<(), Error> {
+    let temporary = stage(file, content)?;
+    fs::rename(&temporary, file).map_err(|e| Error::File(file.into(), e))
 }
 
 pub fn manifest_file(root: &Path, manifest: &RepoPath) -> Result<PathBuf, Error> {

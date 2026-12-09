@@ -12,7 +12,7 @@ use velnor_rust::{
 };
 
 use super::sample::SAMPLE_REPOSITORY;
-use super::{Error, replace};
+use super::{Error, stage, temporary_path};
 use crate::{expected_with_notes, release_ruleset};
 
 const RULESET_SAMPLE: &str = "release-two-roots";
@@ -176,17 +176,15 @@ pub fn load_sample(sample: &Path) -> Result<RepoView, Error> {
     Ok(view)
 }
 
-fn samples_root(start: &Path) -> Result<PathBuf, Error> {
-    start
-        .ancestors()
-        .map(|dir| dir.join(SAMPLES))
-        .find(|dir| dir.is_dir())
-        .ok_or_else(|| {
-            failed(format!(
-                "no {SAMPLES} directory at or above {}",
-                start.display()
-            ))
-        })
+fn samples_root(root: &Path) -> Result<PathBuf, Error> {
+    let samples = root.join(SAMPLES);
+    if samples.is_dir() {
+        return Ok(samples);
+    }
+    Err(failed(format!(
+        "{} does not contain {SAMPLES}; pass --root as the directory that does",
+        root.display()
+    )))
 }
 
 fn expected_changes(sample: &Path) -> Result<Vec<Change>, Error> {
@@ -213,7 +211,10 @@ fn expected_changes(sample: &Path) -> Result<Vec<Change>, Error> {
         let json = release_ruleset(&view).map_err(Error::Generate)?;
         let file = sample.join(RULESET_FILE);
         if fs::read(&file).ok().as_deref() != Some(json.as_bytes()) {
-            changes.push(Change::Write(file, json.into_bytes()));
+            changes.push(Change::Write(file.clone(), json.into_bytes()));
+        }
+        if temporary_path(&file).exists() {
+            changes.push(Change::Remove(temporary_path(&file)));
         }
     }
     Ok(changes)
@@ -227,11 +228,36 @@ fn prune_empty_parents(file: &Path, stop: &Path) {
     }
 }
 
-pub fn bless(start: &Path) -> Result<String, Error> {
+fn remove_file(file: &Path) -> Result<(), Error> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(Error::File(file.into(), error)),
+        _ => Ok(()),
+    }
+}
+
+fn stage_all(changes: &[Change]) -> Result<Vec<(PathBuf, PathBuf)>, Error> {
+    let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for change in changes {
+        if let Change::Write(file, bytes) = change {
+            match stage(file, bytes) {
+                Ok(temporary) => staged.push((temporary, file.clone())),
+                Err(error) => {
+                    for (temporary, _) in &staged {
+                        fs::remove_file(temporary).ok();
+                    }
+                    return Err(error);
+                }
+            }
+        }
+    }
+    Ok(staged)
+}
+
+pub fn bless(root: &Path) -> Result<String, Error> {
     if std::env::var_os("CI").is_some() || std::env::var_os("GITHUB_ACTIONS").is_some() {
         return Err(failed(BLESS_REFUSAL.to_owned()));
     }
-    let samples = samples_root(start)?;
+    let samples = samples_root(root)?;
     let mut changes = Vec::new();
     for sample in sample_dirs(&samples)? {
         changes.extend(expected_changes(&sample)?);
@@ -239,20 +265,19 @@ pub fn bless(start: &Path) -> Result<String, Error> {
     if changes.is_empty() {
         return Ok("samples are up to date".to_owned());
     }
+    let staged = stage_all(&changes)?;
     let mut lines = Vec::new();
+    for (temporary, file) in &staged {
+        fs::rename(temporary, file).map_err(|e| Error::File(file.clone(), e))?;
+        lines.push(format!("wrote {}", file.display()));
+    }
     for change in &changes {
-        match change {
-            Change::Write(file, bytes) => {
-                replace(file, bytes)?;
-                lines.push(format!("wrote {}", file.display()));
+        if let Change::Remove(file) = change {
+            remove_file(file)?;
+            if let Some(expected) = file.ancestors().find(|dir| dir.ends_with("expected")) {
+                prune_empty_parents(file, expected);
             }
-            Change::Remove(file) => {
-                fs::remove_file(file).map_err(|e| Error::File(file.clone(), e))?;
-                if let Some(expected) = file.ancestors().find(|dir| dir.ends_with("expected")) {
-                    prune_empty_parents(file, expected);
-                }
-                lines.push(format!("removed {}", file.display()));
-            }
+            lines.push(format!("removed {}", file.display()));
         }
     }
     lines.push(format!("blessed {} file(s)", changes.len()));
