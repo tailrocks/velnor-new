@@ -101,18 +101,16 @@ impl Audit<'_> {
                     self.directory(*index, name.clone(), root);
                 }
             }
-            UnitFile::ForeignTargetDepInfo { root } => {
-                self.record_foreign_dep_info(indices, file, &root)?;
-            }
-            UnitFile::ForeignBuildOutput { root } => {
-                self.record_foreign_build_output(indices, file, &root)?;
-            }
-            UnitFile::ForeignTargetRoot => {
-                let path = file
+            UnitFile::ForeignTargetRoot(root) => {
+                let label = root.label();
+                let path = Path::new(&label)
                     .strip_prefix(self.repository)
-                    .unwrap_or(file)
+                    .unwrap_or_else(|_| Path::new(&label))
                     .to_path_buf();
-                self.foreign_nested_targets.insert(path);
+                self.foreign_nested_targets.insert(path.clone());
+                for index in indices {
+                    self.credit_nested_project(*index, &path)?;
+                }
             }
         }
         Ok(())

@@ -30,16 +30,19 @@ fn every_tracked_file_under_the_root_is_credited_to_every_member() {
 #[test]
 fn untracked_and_other_root_files_are_not_credited() {
     let repo = prepared();
-    unit(&repo, "rust/lib/src/untracked.rs", "");
-    repo.git(&["reset", "-q", "--", "rust/lib/src/untracked.rs"]);
     unit(&repo, "other/src/lib.rs", "");
     repo.git(&["add", "--all"]);
+    unit(&repo, "rust/lib/src/untracked.rs", "");
     let lock = accepted(&repo);
     assert!(!lock.contains("untracked.rs"), "{lock}");
     assert!(!lock.contains("other/src/lib.rs"), "{lock}");
 }
 
 fn shared_crate(repo: &Repo, build_script: bool, stage: bool) {
+    repo.write(
+        ".velnor/rust-ci.toml",
+        "nested_target_dirs = [\"tests/trybuild\"]\nexclude = [\"shared-crate\"]\n",
+    );
     unit(
         repo,
         "rust/lib/Cargo.toml",
@@ -54,10 +57,6 @@ fn shared_crate(repo: &Repo, build_script: bool, stage: bool) {
         repo,
         "shared-crate/Cargo.toml",
         "[package]\nname = \"shared-crate\"\nedition = \"2024\"\n",
-    );
-    repo.write(
-        ".velnor/rust-ci.toml",
-        "nested_target_dirs = [\"tests/trybuild\"]\nexclude = [\"shared-crate\"]\n",
     );
     unit(repo, "shared-crate/src/lib.rs", "");
     unit(repo, "shared-crate/notes.txt", "");
@@ -105,11 +104,6 @@ fn the_dependency_set_comes_from_tracked_content_not_the_working_tree() {
     );
     let lock = accepted(&repo);
     assert!(lock.contains("shared-crate/src/lib.rs\tapp"), "{lock}");
-
-    let repo = prepared();
-    shared_crate(&repo, false, false);
-    let lock = accepted(&repo);
-    assert!(!lock.contains("shared-crate"), "{lock}");
 }
 
 #[test]

@@ -13,7 +13,7 @@ use super::{
 };
 use crate::io::Repo;
 
-use super::super::{own_units, unit};
+use super::super::{own_units, unit, velnor_ci};
 
 const PROJECT: &str = "schemalane-macros";
 pub(super) const CREDITED: &str = "rust/lib/src/lib.rs\tapp";
@@ -44,7 +44,7 @@ pub(super) fn control() -> String {
 }
 
 fn within(repo: &Repo) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_velnor-ci"));
+    let mut command = velnor_ci();
     command
         .current_dir(repo.root())
         .env("RUNNER_TEMP", repo.root().join("runner-temp"))

@@ -17,7 +17,6 @@ use super::tracked;
 use super::{Audit, REBUILD, modified};
 use crate::error::CiError;
 use crate::io::{SOURCE_LIMIT, SOURCE_TOTAL_LIMIT};
-mod foreign;
 
 const ROOT_OUTPUT_LIMIT: u64 = 8 << 10;
 const FINGERPRINT_LIMIT: u64 = 1 << 20;

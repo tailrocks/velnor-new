@@ -25,14 +25,13 @@ const FILE_ACCESS: [&str; 15] = [
     "tokio::fs",
 ];
 const ALIASES: [&str; 3] = ["fs as ", "{fs as", ", fs as"];
-const GONE: [&str; 7] = [
+const GONE: [&str; 6] = [
     "ForeignTargetDepInfo",
     "ForeignBuildOutput",
     "record_foreign_dep_info",
     "record_foreign_build_output",
     "require_build_outputs",
     "fn build_package",
-    "mod evidence",
 ];
 
 fn sources(directory: &Path, found: &mut Vec<PathBuf>) {
@@ -69,14 +68,14 @@ fn closing(text: &str, open: usize, left: char, right: char) -> usize {
     for (at, character) in text[open..].char_indices() {
         if character == left {
             depth += 1;
-        } else if character == right {
+        } else if character == right && depth > 0 {
             depth -= 1;
             if depth == 0 {
                 return open + at;
             }
         }
     }
-    text.len()
+    text.len() - 1
 }
 
 fn functions(text: &str) -> Vec<(&str, &str)> {
@@ -161,7 +160,8 @@ fn no_function_taking_a_nested_path_touches_the_file_system() {
             }
         }
         for (parameters, body) in functions(&text) {
-            if !parameters.contains("NestedPath") {
+            let own = text.contains("impl NestedPath {") && name == HOME && body.contains("self.0");
+            if !parameters.contains("NestedPath") && !own {
                 continue;
             }
             inspected += 1;

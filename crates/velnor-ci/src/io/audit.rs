@@ -7,6 +7,7 @@ mod groups;
 mod inventory;
 mod links;
 mod lint_reads;
+mod nested_project;
 mod options;
 mod outside;
 mod read_roots;
@@ -66,6 +67,7 @@ pub(super) struct Audit<'a> {
     pub(super) rooted: BTreeSet<(usize, String)>,
     pub(super) present: BTreeSet<(usize, String, String)>,
     pub(super) foreign_nested_targets: BTreeSet<PathBuf>,
+    pub(super) nested_credited: BTreeSet<usize>,
     pub(super) scripts: BTreeMap<(usize, String), BTreeMap<RepoPath, SystemTime>>,
     outputs: dep_info::BuildOutputs,
     targets: Vec<RepoPath>,

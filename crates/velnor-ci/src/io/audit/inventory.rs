@@ -36,8 +36,9 @@ pub(super) fn foreign_nested_targets(scanned: &[Vec<(UnitFile, PathBuf)>]) -> Op
     let paths: BTreeSet<PathBuf> = scanned
         .iter()
         .flatten()
-        .filter_map(|(unit, path)| {
-            matches!(unit, UnitFile::ForeignTargetRoot).then_some(path.clone())
+        .filter_map(|(unit, _)| match unit {
+            UnitFile::ForeignTargetRoot(root) => Some(PathBuf::from(root.label())),
+            _ => None,
         })
         .collect();
     (!paths.is_empty()).then(|| paths.into_iter().collect())
