@@ -23,11 +23,11 @@ fn main_push(id: &'static str, attempt: &'static str) -> Run {
     run(other("push", "refs/heads/main"), id, attempt)
 }
 
-fn group(tree: &Json, run: &Run) -> Result<String, Box<dyn std::error::Error>> {
+fn expanded(tree: &Json, pointer: &str, run: &Run) -> Result<String, Box<dyn std::error::Error>> {
     let template = tree
-        .pointer("/concurrency/group")
+        .pointer(pointer)
         .and_then(Json::as_str)
-        .ok_or("no /concurrency/group")?;
+        .ok_or_else(|| format!("no {pointer}"))?;
     let results = std::collections::BTreeMap::new();
     let base = context(&run.event, &results, &[]);
     let resolve = |path: &str| match path {
@@ -39,12 +39,24 @@ fn group(tree: &Json, run: &Run) -> Result<String, Box<dyn std::error::Error>> {
     let mut rest = template;
     while let Some(start) = rest.find("${{") {
         out.push_str(&rest[..start]);
-        let end = rest.find("}}").ok_or("unterminated expression")?;
+        let end = start + rest[start..].find("}}").ok_or("unterminated expression")?;
         out.push_str(&evaluate(&rest[start..end + 2], &resolve)?.text());
         rest = &rest[end + 2..];
     }
     out.push_str(rest);
     Ok(out)
+}
+
+fn group(tree: &Json, run: &Run) -> Result<String, Box<dyn std::error::Error>> {
+    expanded(tree, "/concurrency/group", run)
+}
+
+fn assert_no_push_cancels(tree: &Json, run: &Run) -> Result<(), Box<dyn std::error::Error>> {
+    if run.event.name == "push" {
+        let cancel = expanded(tree, "/concurrency/cancel-in-progress", run)?;
+        assert_eq!(cancel, "false", "{} {} attempt {}", run.event.git_ref, run.id, run.attempt);
+    }
+    Ok(())
 }
 
 fn assert_groups(
@@ -53,8 +65,10 @@ fn assert_groups(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let newest = group(tree, &main_push("100", "1"))?;
     assert_eq!(group(tree, &main_push("99", "1"))?, newest);
+    assert_no_push_cancels(tree, &main_push("100", "1"))?;
     let mut seen = vec![("the newest push of main".to_owned(), newest)];
     for (name, run) in others {
+        assert_no_push_cancels(tree, &run)?;
         let found = group(tree, &run)?;
         for (earlier, value) in &seen {
             assert_ne!(&found, value, "{name} shares a group with {earlier}");
@@ -64,7 +78,7 @@ fn assert_groups(
     Ok(())
 }
 
-fn reruns() -> Vec<(&'static str, Run)> {
+fn other_runs() -> Vec<(&'static str, Run)> {
     vec![
         ("a re-run of the older main push", main_push("99", "2")),
         ("a re-run of the newest main push", main_push("100", "2")),
@@ -95,7 +109,7 @@ fn a_newer_main_push_replaces_the_pending_one_and_never_a_rerun_or_any_other_ci_
         crate::yaml_tree::document(&render("0.1.88", "shape = \"lint-test\"\n")?)?,
     ] {
         assert!(tree.pointer("/on/schedule").is_some() && tree.pointer("/on/workflow_dispatch").is_some());
-        assert_groups(&tree, reruns().into_iter().chain(scheduled()).collect())?;
+        assert_groups(&tree, other_runs().into_iter().chain(scheduled()).collect())?;
     }
     Ok(())
 }
@@ -106,7 +120,7 @@ fn a_newer_main_push_replaces_the_pending_image_run_and_never_a_rerun_or_any_oth
     for sample in SAMPLES {
         let tree = rendered(sample)?;
         assert!(tree.pointer("/on/schedule").is_none(), "{sample}");
-        assert_groups(&tree, reruns())?;
+        assert_groups(&tree, other_runs())?;
     }
     Ok(())
 }
