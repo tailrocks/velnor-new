@@ -26,7 +26,7 @@ pub(crate) fn unclassified(
     rel: &str,
     text: &str,
     found: Vec<String>,
-    used: &mut BTreeSet<usize>,
+    needed: &mut BTreeSet<usize>,
 ) -> Result<Vec<String>, Box<dyn std::error::Error>> {
     let workflow: Value = crate::yaml_tree::document(text)?;
     let mut remaining = Vec::new();
@@ -38,17 +38,14 @@ pub(crate) fn unclassified(
         let steps: Vec<&Value> = workflow["jobs"][job]["steps"]
             .as_array()
             .map_or(Vec::new(), |steps| steps.iter().filter(|step| step["name"] == name.as_str()).collect());
-        let mut hits = Vec::new();
-        for step in &steps {
-            match classes().position(|class| class_matches(class, rel, step)) {
-                Some(index) => hits.push(index),
-                None => break,
-            }
-        }
-        if steps.is_empty() || hits.len() != steps.len() {
+        let matches: Vec<Vec<usize>> = steps
+            .iter()
+            .map(|step| classes().enumerate().filter(|(_, class)| class_matches(class, rel, step)).map(|(index, _)| index).collect())
+            .collect();
+        if steps.is_empty() || matches.iter().any(Vec::is_empty) {
             remaining.push(violation);
         } else {
-            used.extend(hits);
+            needed.extend(matches.iter().filter(|found| found.len() == 1).map(|found| found[0]));
         }
     }
     Ok(remaining)

@@ -148,12 +148,12 @@ fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestRes
             found.insert(format!("{id}: {violation}"));
         }
     }
-    let unused: Vec<_> = classes()
+    let redundant: Vec<String> = classes()
         .enumerate()
         .filter(|(index, _)| !used.contains(index))
-        .map(|(_, class)| class.reason)
+        .map(|(_, class)| format!("{:?}", class.shape))
         .collect();
-    assert!(unused.is_empty(), "classes that no step matches: {}", unused.len());
+    assert!(redundant.is_empty(), "classes that no step needs, deleting each changes nothing: {redundant:#?}");
     let (listed, allowed) = listed_and_allowed(Check::Ordered)?;
     exception_verdict(&found, &listed, &allowed)?;
     Ok(())

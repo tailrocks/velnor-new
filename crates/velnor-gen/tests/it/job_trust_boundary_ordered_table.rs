@@ -12,7 +12,7 @@ pub(crate) enum Scope {
     Files(&'static [&'static str]),
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Shape {
     Run(&'static str),
     Uses(&'static str),
