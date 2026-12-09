@@ -382,6 +382,6 @@ pub use crate::repo_config::{
     CacheDebug, CheckoutScope, CiDebugInfo, CratesMirror, DocsRun, FullRun, GitRepository,
     InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, OnMain,
     PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PrCi, PrivateHandoff, PrivateSources,
-    PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SetupPhase, SpeedBudget,
-    TestSetup, WorkspaceGroup,
+    PublicSources, PushAfterMergeGroup, ReusePrVerdict, RustCiConfig, SHARED_RUNS_HELPER,
+    SetupPhase, SpeedBudget, TestSetup, WorkspaceGroup,
 };

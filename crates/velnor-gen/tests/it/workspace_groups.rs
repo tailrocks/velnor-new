@@ -81,6 +81,28 @@ fn the_group_shares_one_target_directory_and_one_cache_entry() -> TestResult {
 }
 
 #[test]
+fn a_group_restores_its_own_target_when_the_job_does_not_hoist_it() -> TestResult {
+    let mut view = view(ROOTS, Some(GROUP.as_bytes()))?;
+    crate::pipeline::pin_helper(&mut view, "0.1.125")?;
+    let text = workflow(&view)?;
+    let group = job(&text, "rust-tools");
+    let tree = crate::yaml_tree::parse(&text)?;
+    let jobs = tree.get("jobs").ok_or("no jobs")?;
+    let rust_tools = jobs.get("rust-tools").ok_or("no rust-tools job")?;
+    assert!(
+        rust_tools
+            .get("env")
+            .is_none_or(|env| env.get("CARGO_TARGET_DIR").is_none()),
+        "{group}"
+    );
+    assert!(
+        group.contains(r#"restored --target-dir "${GITHUB_WORKSPACE}"/target-velnor/tools"#),
+        "{group}"
+    );
+    Ok(())
+}
+
+#[test]
 fn every_root_of_the_group_keeps_its_own_selection() -> TestResult {
     let text = grouped(GROUP)?;
     assert!(

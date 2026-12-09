@@ -61,6 +61,7 @@ export const RULESET_PAYLOAD: Obj = {
   ],
 };
 export const OWNER_LOGIN = "donbeave";
+export const WORKFLOW_FIX_PULL_REQUEST = 442;
 
 export const WAIT_BOUNDS = {
   queue: { seconds: 21600, applies_to: "a dispatched run completing, required checks completing on a head, a pull request merging after its checks, both strict pull requests reading CLEAN" },
@@ -124,6 +125,10 @@ export const STATE = process.env.T5_STATE ?? "";
 export const RAW = process.env.T5_RAW ?? "";
 const REPO_ROOT = process.env.T5_ROOT ?? "";
 const SECRET = /(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|Bearer\s+[A-Za-z0-9._~+/-]{20,}|(?:access[_-]?token|private[_-]?key|client[_-]?secret)\s*[:=]\s*["']?[A-Za-z0-9._~+/-]{16,})/gi;
+
+export function containsSecret(text: string): boolean {
+  return new RegExp(SECRET.source, "i").test(text);
+}
 
 export function requireEnv(): void {
   if (STATE === "" || RAW === "" || REPO_ROOT === "") throw new Error("T5_STATE, T5_RAW and T5_ROOT are required");
