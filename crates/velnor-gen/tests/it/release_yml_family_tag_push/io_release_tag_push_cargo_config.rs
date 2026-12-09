@@ -59,7 +59,8 @@ fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_
 }
 
 fn handoff_pin() -> String {
-    format!("0.1.{}", PRIVATE_HANDOFF_HELPER.2)
+    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER;
+    format!("{major}.{minor}.{patch}")
 }
 
 #[test]
@@ -78,11 +79,52 @@ fn a_handoff_keyed_release_plz_release_holds_the_key_and_token_only_in_the_priva
 }
 
 #[test]
-fn the_pre_handoff_shape_is_not_the_handoff_shape() -> TestResult {
+fn the_invariant_refuses_a_release_without_the_handoff_producer_job() -> TestResult {
     let below = format!("0.1.{}", PRIVATE_HANDOFF_HELPER.2 - 1);
-    assert!(
+    let refusal =
         handoff_holds_the_key_and_token_only_in_the_private_sources_job(&release_at(&below, true)?)
-            .is_err()
-    );
+            .err()
+            .map(|e| e.to_string());
+    assert_eq!(refusal.as_deref(), Some("no private-sources job"));
+    Ok(())
+}
+
+fn refused_after(mutate: impl FnOnce(&mut serde_json::Value)) -> Result<String, Box<dyn Error>> {
+    let mut workflow = release_at(&handoff_pin(), true)?;
+    mutate(&mut workflow);
+    Ok(
+        handoff_holds_the_key_and_token_only_in_the_private_sources_job(&workflow)
+            .err()
+            .ok_or("the mutated workflow was accepted")?
+            .to_string(),
+    )
+}
+
+#[test]
+fn a_second_command_between_the_mint_and_the_fetch_is_refused() -> TestResult {
+    let refusal = refused_after(|workflow| {
+        let steps = workflow["jobs"]["private-sources"]["steps"]
+            .as_array_mut()
+            .into_iter()
+            .flatten();
+        for step in steps {
+            if step["run"].as_str().is_some_and(|run| run.starts_with("velnor-ci sources stage")) {
+                let run = format!("{}\necho untrusted-between-mint-and-fetch", step["run"].as_str().unwrap_or_default());
+                step["run"] = run.into();
+            }
+        }
+    })?;
+    assert!(refusal.starts_with("checkout 0, first secret"), "{refusal}");
+    Ok(())
+}
+
+#[test]
+fn a_secret_in_a_build_job_is_refused() -> TestResult {
+    let refusal = refused_after(|workflow| {
+        if let Some(steps) = workflow["jobs"]["build-app-linux-x64"]["steps"].as_array_mut() {
+            steps.push(serde_json::json!({"run": "echo ${{ secrets.DEPS_APP_KEY }}"}));
+        }
+    })?;
+    assert_eq!(refusal, "build-app-linux-x64 holds a secret or the token");
     Ok(())
 }
