@@ -87,6 +87,45 @@ fn token_precedes_untrusted(steps: &[Value]) -> Result<(), String> {
     }
 }
 
+fn helper_command(step: &Value, subcommand: &str) -> bool {
+    let single = step["run"].as_str().is_some_and(|run| {
+        !run.contains(['\n', ';', '&', '|', '`']) && !run.contains("$(")
+    });
+    single
+        && (run_starts_with(step, &format!("velnor-ci {subcommand}"))
+            || run_starts_with(step, &format!(". \"$VELNOR_EXEC\" {subcommand}")))
+}
+
+pub(crate) fn handoff_holds_the_key_and_token_only_in_the_private_sources_job(
+    workflow: &Value,
+) -> Result<(), Box<dyn Error>> {
+    let jobs = jobs(workflow)?;
+    let producer = steps(jobs.get("private-sources").ok_or("no private-sources job")?);
+    let checkout = producer
+        .iter()
+        .position(|step| uses(step, CHECKOUT))
+        .ok_or("no checkout")?;
+    let first = producer.iter().position(holds_secret).ok_or("no step holds a secret")?;
+    let last = producer
+        .iter()
+        .rposition(|step| step.to_string().contains("steps.private-token"))
+        .ok_or("no step holds the private token")?;
+    if !(checkout < first
+        && helper_command(&producer[first], "app-token ")
+        && helper_command(&producer[last], "fetch ")
+        && producer[first..=last].iter().all(|step| helper_command(step, "")))
+    {
+        return Err(format!("checkout {checkout}, first secret {first}, last token {last}").into());
+    }
+    for (id, job) in jobs {
+        let text = job.to_string();
+        if id.starts_with("build-") && (text.contains(SECRET) || text.contains("private-token")) {
+            return Err(format!("{id} holds a secret or the token").into());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn builds_take_the_token_before_untrusted_steps(
     workflow: &Value,
 ) -> Result<(), Box<dyn Error>> {
