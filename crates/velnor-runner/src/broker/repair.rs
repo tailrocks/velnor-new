@@ -120,14 +120,14 @@ async fn scope(mirror: &Path, sha: &str, window: Window, tag_ref: Option<&str>) 
     Ok(match window {
         Window::Last(count) => {
             let mut walked = walk(mirror, sha, count).await?;
-            if let Some(tag_ref) = tag_ref {
-                if let Ok(refs) = refs(mirror).await {
-                    walked.tags = refs
-                        .into_iter()
-                        .find_map(|(id, name)| (name == tag_ref).then_some(id))
-                        .into_iter()
-                        .collect();
-                }
+            if let Some(tag_ref) = tag_ref
+                && let Ok(refs) = refs(mirror).await
+            {
+                walked.tags = refs
+                    .into_iter()
+                    .find_map(|(id, name)| (name == tag_ref).then_some(id))
+                    .into_iter()
+                    .collect();
             }
             Scope::Walked(walked)
         }
