@@ -16,9 +16,6 @@ const REPOSITORY: &str = "tailrocks/velnor-new/";
 const INSTALL_STEP: &str = "      - name: Install velnor-ci";
 const TOOLS: &str = "/usr/bin:/bin";
 
-/// Every external command the install script runs. Fixtures that restrict
-/// `PATH` provide exactly these; `the_install_script_runs_only_listed_tools`
-/// fails when the script uses one that is missing here.
 pub(crate) const INSTALL_TOOLS: &[&str] = &[
     "bash", "cat", "chmod", "cp", "curl", "cut", "date", "env", "find", "gzip", "head", "mkdir",
     "mkfifo", "mktemp", "mv", "rm", "seq", "shasum", "sleep", "sort", "stat", "sync", "tail", "tar",
