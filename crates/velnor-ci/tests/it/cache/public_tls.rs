@@ -2,138 +2,87 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::fs;
-use std::net::{TcpListener, TcpStream};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::thread::sleep;
-use std::time::{Duration, Instant};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::thread;
+
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
 use super::public_git::{SHA, git};
 use super::public_verdicts::{everything, public_sources};
-use crate::io::Repo as Checkout;
 
+const CA_BUNDLE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/data/tls/ca.pem");
+const LEAF_CERTIFICATE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/data/tls/leaf.pem");
+const LEAF_KEY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/it/data/tls/TEST-ONLY-not-a-secret-leaf-key.pem"
+);
 const PUBLIC: &str = r#"{"full_name":"acme/shared-lib","private":false}"#;
+const EMPTY_TREE: &str = r#"{"sha":"0","tree":[],"truncated":false}"#;
 
-fn openssl(directory: &Path, args: &[&str]) {
-    let output = Command::new("openssl")
-        .args(args)
-        .current_dir(directory)
-        .output()
-        .unwrap_or_else(|e| unreachable!("the openssl command is required: {e}"));
-    assert!(output.status.success(), "{args:?}: {output:?}");
-}
-
-struct TlsServer {
-    child: Child,
-    url: String,
-}
-
-impl Drop for TlsServer {
-    fn drop(&mut self) {
-        self.child.kill().ok();
-        self.child.wait().ok();
+fn server_config() -> Arc<rustls::ServerConfig> {
+    let mut chain = Vec::new();
+    for item in ureq::tls::parse_pem(&fs::read(LEAF_CERTIFICATE).unwrap_or_default()) {
+        if let Ok(ureq::tls::PemItem::Certificate(certificate)) = item {
+            chain.push(CertificateDer::from(certificate.der().to_vec()));
+        }
     }
-}
-
-fn tls_server(directory: &Path) -> TlsServer {
-    let ext = "subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n";
-    fs::write(directory.join("leaf.ext"), ext).unwrap_or_else(|e| unreachable!("{e}"));
-    let ec = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"];
-    openssl(
-        directory,
-        &[
-            &[
-                "req",
-                "-x509",
-                "-nodes",
-                "-days",
-                "1",
-                "-subj",
-                "/CN=Evil Job CA",
-            ][..],
-            &ec,
-            &["-keyout", "ca.key", "-out", "ca.pem"],
-            &["-addext", "basicConstraints=critical,CA:TRUE"],
-            &["-addext", "keyUsage=critical,keyCertSign"],
-        ]
-        .concat(),
-    );
-    openssl(
-        directory,
-        &[
-            &["req", "-new", "-nodes", "-subj", "/CN=localhost"][..],
-            &ec,
-            &["-keyout", "leaf.key", "-out", "leaf.csr"],
-        ]
-        .concat(),
-    );
-    openssl(
-        directory,
-        &[
-            "x509",
-            "-req",
-            "-in",
-            "leaf.csr",
-            "-CA",
-            "ca.pem",
-            "-CAkey",
-            "ca.key",
-            "-days",
-            "1",
-            "-extfile",
-            "leaf.ext",
-            "-out",
-            "leaf.pem",
-            "-CAcreateserial",
-        ],
-    );
-    let route = directory.join("www/repos/acme");
-    fs::create_dir_all(&route).unwrap_or_else(|e| unreachable!("{e}"));
-    let reply = format!(
-        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{PUBLIC}",
-        PUBLIC.len()
-    );
-    fs::write(route.join("shared-lib"), reply).unwrap_or_else(|e| unreachable!("{e}"));
-    let port = TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .unwrap_or_else(|e| unreachable!("{e}"))
-        .port();
-    let child = Command::new("openssl")
-        .args([
-            "s_server",
-            "-HTTP",
-            "-cert",
-            "../leaf.pem",
-            "-key",
-            "../leaf.key",
-        ])
-        .args(["-accept", &format!("127.0.0.1:{port}")])
-        .current_dir(directory.join("www"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap_or_else(|e| unreachable!("the openssl command is required: {e}"));
-    let server = TlsServer {
-        child,
-        url: format!("https://127.0.0.1:{port}"),
+    let key_pem = fs::read(LEAF_KEY).unwrap_or_default();
+    let Some(Ok(ureq::tls::PemItem::PrivateKey(key))) = ureq::tls::parse_pem(&key_pem).next()
+    else {
+        unreachable!("the leaf key fixture holds no private key");
     };
-    let started = Instant::now();
-    while TcpStream::connect(("127.0.0.1", port)).is_err() {
-        assert!(started.elapsed() < Duration::from_secs(10), "no server");
-        sleep(Duration::from_millis(50));
-    }
-    server
+    let key = PrivateKeyDer::from(PrivatePkcs8KeyDer::from(key.der().to_vec()));
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .and_then(|builder| builder.with_no_client_auth().with_single_cert(chain, key));
+    Arc::new(config.unwrap_or_else(|e| unreachable!("{e}")))
+}
+
+/// Answers every lookup as a public repository with an empty file tree, over TLS with a leaf
+/// that only the CA of `ca.pem` signs.
+fn serve_public_over_tls() -> String {
+    let config = server_config();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| unreachable!("{e}"));
+    let url = format!(
+        "https://{}",
+        listener
+            .local_addr()
+            .unwrap_or_else(|e| unreachable!("{e}"))
+    );
+    thread::spawn(move || {
+        for tcp in listener.incoming().flatten() {
+            let Ok(connection) = rustls::ServerConnection::new(Arc::clone(&config)) else {
+                continue;
+            };
+            let mut stream = rustls::StreamOwned::new(connection, tcp);
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let first_line = String::from_utf8_lossy(&request[..read]);
+            let body = if first_line.contains("/git/trees/") {
+                EMPTY_TREE
+            } else {
+                PUBLIC
+            };
+            drop(write!(
+                stream,
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            ));
+            stream.conn.send_close_notify();
+            drop(stream.flush());
+        }
+    });
+    url
 }
 
 #[test]
 fn a_ca_named_by_the_job_cannot_make_a_dependency_look_public() {
-    let pki = Checkout::new("public-tls-pki");
-    let server = tls_server(pki.root());
-    let ca = pki.root().join("ca.pem");
-    let ca = ca.to_string_lossy();
+    let url = serve_public_over_tls();
     let sources = [("dep", git("acme/shared-lib", SHA))];
-    let (output, written) = public_sources(&sources, &server.url, &[("SSL_CERT_FILE", &ca)]);
+    let (output, written) = public_sources(&sources, &url, &[("SSL_CERT_FILE", CA_BUNDLE)]);
     let text = everything(&output);
     assert!(output.status.success(), "{text}");
     assert_eq!(written, "verdicts={\"acme/shared-lib\":false}\n", "{text}");
