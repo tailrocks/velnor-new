@@ -1,0 +1,32 @@
+{
+  "jobs": {
+    "rust-trim": {
+      "if": "${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.path == '.github/workflows/ci.yml' && github.event.workflow_run.head_repository.id == github.event.repository.id }}",
+      "permissions": {
+        "actions": "write",
+        "contents": "read",
+        "pull-requests": "read"
+      },
+      "steps": [
+        {
+          "name": "Install velnor-ci 0.1.107",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@deecd34963d017f58a6bccb190ee30f3e3332492",
+          "with": {
+            "sha256-linux-arm64": "bf274b2d865162fcc20299e8144348afd01eb8ab099e51074a44a5f189f17ea3",
+            "sha256-linux-x64": "21c483bce5e9c335ddc60cc570a4783208367efd2037f7cdfa9a2166fe98531f",
+            "version": "0.1.107"
+          }
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "RUN_ID": "${{ github.event.workflow_run.id }}"
+          },
+          "name": "Delete older PR delta entries",
+          "run": "velnor-ci cache trim-deltas --run-id \"$RUN_ID\""
+        }
+      ]
+    }
+  },
+  "permissions": {}
+}

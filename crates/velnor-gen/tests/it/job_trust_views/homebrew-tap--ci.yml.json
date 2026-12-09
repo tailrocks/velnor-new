@@ -1,0 +1,65 @@
+{
+  "defaults": {
+    "run": {
+      "shell": "bash -p {0}"
+    }
+  },
+  "env": {
+    "MISE_AUTO_INSTALL": "false"
+  },
+  "jobs": {
+    "rust-trim": {
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
+      "name": "Cache maintenance",
+      "permissions": {
+        "actions": "write",
+        "pull-requests": "read"
+      },
+      "steps": [
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.125",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@4652dfef59d5f2a3e2a8e963067e4df98aa0bafd",
+          "with": {
+            "sha256-linux-arm64": "97540825bb5622ea52121cfb5f906fe209a5493900ace6f8dc9368cf95129eb7",
+            "sha256-linux-x64": "4f8f8b3e778edda3d556929696bf0f205bffe52b64f86f354907ba0069421416",
+            "version": "0.1.125"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '459a43158804538fe5345f146b12f0b14e80e667e5670538e31232a9f507f3a4' || runner.os == 'Linux' && runner.arch == 'ARM64' && '1f9cd7f1f59ca48ad7951a253d9152e7c0a8e76e83ab3ab7895e86fcc7c1d67f' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Enforce the repository cache budget",
+          "run": ". \"$VELNOR_EXEC\" cache budget --budget-bytes 8000000000"
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "if": "${{ !cancelled() }}",
+          "name": "Delete the private-base caches unless the repository is private",
+          "run": ". \"$VELNOR_EXEC\" cache purge-private --if-public"
+        }
+      ]
+    }
+  },
+  "permissions": {
+    "contents": "read"
+  }
+}

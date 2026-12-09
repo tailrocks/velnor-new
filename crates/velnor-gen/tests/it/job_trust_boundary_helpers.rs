@@ -27,6 +27,9 @@ const VERDICT_MARKERS: &[&str] = &[
     "cache verify",
     "$VELNOR_EXEC\" gate ",
     "$VELNOR_EXEC\" cache check ",
+    "image verify",
+    "image gate",
+    "tools-verify check",
 ];
 
 pub(crate) fn text(value: &Value) -> String {
@@ -44,6 +47,26 @@ pub(crate) fn token_text(text: &str) -> bool {
 
 pub(crate) fn token_reference(value: &Value) -> bool {
     token_text(&text(value))
+}
+
+fn names_a_token_output(text: &str) -> bool {
+    let normalized: String = text
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    let is_id = |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '-');
+    normalized.match_indices(".outputs.").any(|(at, marker)| {
+        let before = &normalized[..at];
+        let id_start = before.rfind(|character| !is_id(character)).map_or(0, |index| index + 1);
+        let source = &before[..id_start];
+        let output: String = normalized[at + marker.len()..].chars().take_while(|character| is_id(*character)).collect();
+        (source.ends_with("steps.") || source.ends_with("needs.")) && output.contains("token")
+    })
+}
+
+fn step_values_name_a_token_output(step: &Value) -> bool {
+    ["env", "with", "run"].iter().any(|key| names_a_token_output(&text(&step[*key])))
 }
 
 pub(crate) fn single_shell_invocation(run: &str) -> bool {
@@ -186,6 +209,7 @@ pub(crate) fn needs_a_clean_job(
     inherited_secret: bool,
 ) -> Option<&'static str> {
     if token_reference(step)
+        || step_values_name_a_token_output(step)
         || inherited_token
         || field_references_secret(step)
         || inherited_secret
@@ -270,5 +294,18 @@ pub(crate) fn value_references_secret(value: &Value) -> bool {
         Value::Array(values) => values.iter().any(value_references_secret),
         Value::Object(fields) => fields.values().any(value_references_secret),
         _ => false,
+    }
+}
+
+pub(crate) fn callers_grants_write(job: &Value, workflow: &Value) -> bool {
+    let permissions = if job["permissions"].is_null() {
+        &workflow["permissions"]
+    } else {
+        &job["permissions"]
+    };
+    match permissions {
+        Value::String(value) => value != "read-all",
+        Value::Object(scopes) => scopes.values().any(|scope| scope != "read" && scope != "none"),
+        _ => true,
     }
 }

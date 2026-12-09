@@ -28,6 +28,7 @@ pub(crate) enum Guard {
     Ruleset,
     ToolsSave,
     ImagePublish,
+    Listed,
 }
 
 pub(crate) struct Exception {
@@ -260,6 +261,7 @@ pub(crate) fn entries() -> impl Iterator<Item = &'static Exception> {
         .iter()
         .chain(crate::job_trust_boundary_image_exceptions::IMAGE_EXCEPTIONS)
         .chain(crate::job_trust_boundary_assets_exceptions::ASSETS_EXCEPTIONS)
+        .chain(crate::job_trust_boundary_verdict_exceptions::VERDICT_EXCEPTIONS)
 }
 
 fn violation(entry: &Exception, check: Check) -> Option<String> {
@@ -330,6 +332,9 @@ fn tools_guard(step: &Value) -> bool {
 }
 
 pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::Path) -> bool {
+    if !crate::job_trust_boundary_view::view_matches(entry.workflow, workflow) {
+        return false;
+    }
     let job = &workflow["jobs"][entry.job];
     if matches!(entry.guard, Guard::BuildAssets) {
         return build_assets_guard(job, workflows);
@@ -354,6 +359,7 @@ pub(crate) fn guard(workflow: &Value, entry: &Exception, workflows: &std::path::
         Guard::BuildAssets => unreachable!(),
         Guard::Ruleset => ruleset_guard(workflow, job, entry),
         Guard::ToolsSave => tools_guard(matching[0]),
+        Guard::Listed => true,
         Guard::ImagePublish => {
             crate::job_trust_boundary_snapshot::matches_snapshot(
                 workflow,

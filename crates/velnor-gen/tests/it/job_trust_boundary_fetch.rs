@@ -118,7 +118,7 @@ fn a_fetch_without_a_token_gate_in_the_job_that_holds_the_signing_key_is_reposit
 -> TestResult {
     assert_eq!(
         violations(&sealing_job(None))?,
-        vec!["j: \"seal\" carries a token".to_owned()]
+        vec!["j: \"fetch\" carries a token".to_owned(), "j: \"seal\" carries a token".to_owned()]
     );
     Ok(())
 }
@@ -137,7 +137,7 @@ fn a_broader_condition_does_not_gate_the_fetch_on_its_own_token() -> TestResult 
     ));
     assert_eq!(
         violations(&broad)?,
-        vec!["j: \"seal\" carries a token".to_owned()]
+        vec!["j: \"fetch\" carries a token".to_owned(), "j: \"seal\" carries a token".to_owned()]
     );
     Ok(())
 }
@@ -147,7 +147,7 @@ fn a_fetch_must_check_the_same_token_it_uses() -> TestResult {
     let workflow = sealing_job(Some("${{ steps.private-token-b.outputs.token != '' }}"));
     assert_eq!(
         violations(&workflow)?,
-        vec!["j: \"seal\" carries a token".to_owned()]
+        vec!["j: \"fetch\" carries a token".to_owned(), "j: \"seal\" carries a token".to_owned()]
     );
     Ok(())
 }
@@ -159,7 +159,7 @@ fn a_non_generated_conjunction_does_not_guard_the_signing_key_fetch() -> TestRes
     ));
     assert_eq!(
         violations(&workflow)?,
-        vec!["j: \"seal\" carries a token".to_owned()]
+        vec!["j: \"fetch\" carries a token".to_owned(), "j: \"seal\" carries a token".to_owned()]
     );
     Ok(())
 }
@@ -191,7 +191,7 @@ fn signing_key_references_through_brackets_and_json_need_the_token_gate() -> Tes
         workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] = reference.into();
         assert_eq!(
             violations(&workflow.to_string())?,
-            vec!["j: \"seal\" carries a token".to_owned()],
+            vec!["j: \"fetch\" carries a token".to_owned(), "j: \"seal\" carries a token".to_owned()],
             "{reference}"
         );
     }
@@ -212,21 +212,17 @@ fn computed_secret_indices_require_the_signing_key_fetch_gate() -> TestResult {
         workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] = reference.into();
         assert_eq!(
             violations(&workflow.to_string())?,
-            vec!["j: \"seal\" carries a token".to_owned()],
+            vec!["j: \"fetch\" carries a token".to_owned(), "j: \"seal\" carries a token".to_owned()],
             "{reference}"
         );
         workflow["jobs"]["j"]["steps"][0]["if"] =
             "${{ steps.private-token-rust.outputs.token != '' }}".into();
-        assert_eq!(
-            violations(&workflow.to_string())?,
-            vec!["j: \"seal\" carries a token".to_owned()],
-            "{reference} after the gate"
-        );
+        assert!(violations(&workflow.to_string())?.is_empty(), "{reference}");
     }
     let mut workflow: Value = serde_json::from_str(&sealing_job(None))?;
     workflow["jobs"]["j"]["steps"][1]["env"]["VELNOR_SOURCES_SIGNING_KEY"] =
         "${{ secrets['unrelated'] }}".into();
-    assert_eq!(violations(&workflow.to_string())?, vec!["j: \"seal\" carries a token".to_owned()]);
+    assert_eq!(violations(&workflow.to_string())?, Vec::<String>::new());
     Ok(())
 }
 

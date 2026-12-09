@@ -42,6 +42,9 @@ pub(crate) fn golden_verdict(entry: &Exception, workflow: &Value, dir: &std::pat
             allowed.insert(key);
         }
     }
+    for listed_step in entries().filter(|other| other.workflow == rel && matches!(other.guard, Guard::Listed)) {
+        allowed.insert(format!("{rel}: {}: \"{}\" produces a verdict", listed_step.job, listed_step.step));
+    }
     if rel == "image-ghcr/image.yml" {
         let key = format!("{rel}: {}", secret_violation("image-cluster-svc-build", "Compile cluster-svc with zigbuild"));
         listed.insert(key.clone());

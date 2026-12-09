@@ -1,0 +1,104 @@
+{
+  "jobs": {
+    "attest": {
+      "needs": [
+        "build"
+      ],
+      "permissions": {
+        "attestations": "write",
+        "contents": "read",
+        "id-token": "write"
+      },
+      "steps": [
+        {
+          "name": "download-artifact",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "assets",
+            "path": "target/release"
+          }
+        },
+        {
+          "name": "attest",
+          "uses": "actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8",
+          "with": {
+            "push-to-registry": false,
+            "subject-path": "target/release/app"
+          }
+        }
+      ]
+    },
+    "build": {
+      "outputs": {
+        "artifact_id": "${{ steps.upload.outputs.artifact-id }}"
+      },
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "name": "checkout",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "persist-credentials": false
+          }
+        },
+        {
+          "name": "mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "cache_save": false
+          }
+        },
+        {
+          "env": {
+            "VERSION": "${{ inputs.version }}"
+          },
+          "name": "Build",
+          "run": "cargo build --release --locked"
+        },
+        {
+          "id": "upload",
+          "name": "upload-artifact",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "name": "assets",
+            "path": "target/release/app"
+          }
+        }
+      ]
+    },
+    "smoke": {
+      "if": "${{ needs.build.result == 'success' }}",
+      "needs": [
+        "build"
+      ],
+      "permissions": {},
+      "steps": [
+        {
+          "env": {
+            "OS": "${{ matrix.os }}",
+            "PROFILE": "${{ matrix.profile }}"
+          },
+          "name": "Smoke test",
+          "run": "echo smoke"
+        }
+      ],
+      "strategy": {
+        "fail-fast": false,
+        "matrix": {
+          "os": [
+            "ubuntu-26.04",
+            "macos-15"
+          ],
+          "profile": [
+            "debug",
+            "release"
+          ]
+        }
+      }
+    }
+  },
+  "permissions": {}
+}

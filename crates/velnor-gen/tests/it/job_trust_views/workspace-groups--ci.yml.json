@@ -1,0 +1,1298 @@
+{
+  "defaults": {
+    "run": {
+      "shell": "bash -p {0}"
+    }
+  },
+  "env": {
+    "MISE_AUTO_INSTALL": "false",
+    "RUSTUP_AUTO_INSTALL": "0"
+  },
+  "jobs": {
+    "cache": {
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled()) }}",
+      "name": "Cache",
+      "needs": [
+        "rust-root",
+        "rust-tools",
+        "rust-inputs-audit",
+        "rust-trim"
+      ],
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.96",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7",
+          "with": {
+            "sha256-linux-arm64": "01dd3f41058acb8a3ef9829650a8ce247c34f8faa60a6d3cf726f9b96fd7a361",
+            "sha256-linux-x64": "941b4fce7e92c46668f8815b83e4caa3023f2ce8fbebe88c2792a40b6145e12e",
+            "version": "0.1.96"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '3f09e395796906f388f08c9ac8bc745a2a9b0a311f0074df85e940dbabd833bb' || runner.os == 'Linux' && runner.arch == 'ARM64' && '66bd963bd2ccb7bf3bf2bd44ac1691e805d43afee354c2e60a5b657586bdfd13' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "name": "Download cache metrics",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "path": "${{ runner.temp }}/ci-metrics",
+            "pattern": "ci-metrics-*"
+          }
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.token || '' }}",
+            "VELNOR_REPORT_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+            "VELNOR_REPORT_NEEDS": "${{ toJSON(needs) }}"
+          },
+          "name": "Check cache waste",
+          "run": ". \"$VELNOR_EXEC\" report --check \"$RUNNER_TEMP/ci-metrics\""
+        }
+      ]
+    },
+    "required": {
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (always()) }}",
+      "name": "Required",
+      "needs": [
+        "rust-plan",
+        "rust-root",
+        "rust-tools",
+        "rust-inputs-audit"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.96",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7",
+          "with": {
+            "sha256-linux-arm64": "01dd3f41058acb8a3ef9829650a8ce247c34f8faa60a6d3cf726f9b96fd7a361",
+            "sha256-linux-x64": "941b4fce7e92c46668f8815b83e4caa3023f2ce8fbebe88c2792a40b6145e12e",
+            "version": "0.1.96"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '3f09e395796906f388f08c9ac8bc745a2a9b0a311f0074df85e940dbabd833bb' || runner.os == 'Linux' && runner.arch == 'ARM64' && '66bd963bd2ccb7bf3bf2bd44ac1691e805d43afee354c2e60a5b657586bdfd13' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "env": {
+            "GATE_SPEC": "--plan rust-plan --job rust-plan=always --job rust-root=lane:root --job rust-tools=lane:group_tools --job rust-inputs-audit=schedule-or-dispatch --tests rust-root=root --tests rust-tools=tools_a,tools_b,tools_c",
+            "NEEDS_JSON": "${{ toJSON(needs) }}"
+          },
+          "name": "velnor-ci gate",
+          "run": ". \"$VELNOR_EXEC\" gate --spec-env GATE_SPEC"
+        }
+      ]
+    },
+    "rust-inputs-audit": {
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
+      "needs": [
+        "rust-plan"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 1,
+            "persist-credentials": false
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.96",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7",
+          "with": {
+            "sha256-linux-arm64": "01dd3f41058acb8a3ef9829650a8ce247c34f8faa60a6d3cf726f9b96fd7a361",
+            "sha256-linux-x64": "941b4fce7e92c46668f8815b83e4caa3023f2ce8fbebe88c2792a40b6145e12e",
+            "version": "0.1.96"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '3f09e395796906f388f08c9ac8bc745a2a9b0a311f0074df85e940dbabd833bb' || runner.os == 'Linux' && runner.arch == 'ARM64' && '66bd963bd2ccb7bf3bf2bd44ac1691e805d43afee354c2e60a5b657586bdfd13' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "name": "Private mbx store",
+          "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "id": "tools",
+          "name": "Restore the tools cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}",
+            "path": "~/.local/share/mise\n~/.rustup\n"
+          }
+        },
+        {
+          "name": "Install tools",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Add Rust components",
+          "run": "rustup component add clippy rustfmt"
+        },
+        {
+          "id": "save_tools",
+          "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.tools.outputs.cache-hit != 'true' }}",
+          "name": "Save the tools cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}",
+            "path": "~/.local/share/mise\n~/.rustup\n"
+          }
+        },
+        {
+          "id": "prepare",
+          "name": "velnor-ci prepare",
+          "run": ". \"$VELNOR_EXEC\" prepare"
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata"
+        },
+        {
+          "env": {
+            "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock', 'tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}"
+          },
+          "id": "sources_locks",
+          "name": "Hash the sources lockfiles",
+          "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "id": "sources_root",
+          "name": "Restore the sources cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+            "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+            "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+          }
+        },
+        {
+          "id": "target_root",
+          "name": "Restore the target cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}",
+            "path": "target",
+            "restore-keys": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-\nvelnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-\n"
+          }
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata",
+          "working-directory": "tools/a"
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata",
+          "working-directory": "tools/b"
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata",
+          "working-directory": "tools/c"
+        },
+        {
+          "id": "target_tools",
+          "name": "Restore the target cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}",
+            "path": "target-velnor/tools",
+            "restore-keys": "velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}-\nvelnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-\n"
+          }
+        },
+        {
+          "name": "velnor-ci inputs restore",
+          "run": ". \"$VELNOR_EXEC\" inputs restore --target-dir target"
+        },
+        {
+          "name": "velnor-ci inputs restore",
+          "run": ". \"$VELNOR_EXEC\" inputs restore --target-dir target-velnor/tools"
+        },
+        {
+          "env": {
+            "VELNOR_BASE_MAX_AGE_DAYS": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '7' || '0' }}",
+            "VELNOR_CACHE_TARGETS": "target\ntarget-velnor/tools\n"
+          },
+          "id": "restored",
+          "name": "velnor-ci restored",
+          "run": ". \"$VELNOR_EXEC\" restored"
+        },
+        {
+          "id": "replan",
+          "if": "${{ steps.restored.outputs.expired == 'true' }}",
+          "name": "velnor-ci plan --full",
+          "run": ". \"$VELNOR_EXEC\" plan --full"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
+          "name": "Build every target",
+          "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo build --workspace --all-targets --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
+          "name": "Build every target",
+          "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo build --manifest-path 'tools/a/Cargo.toml' --workspace --all-targets --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
+          "name": "Build every target",
+          "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo build --manifest-path 'tools/b/Cargo.toml' --workspace --all-targets --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
+          "name": "Build every target",
+          "run": ". \"$VELNOR_EXEC\" run -- velnor-ci inputs build -- cargo build --manifest-path 'tools/c/Cargo.toml' --workspace --all-targets --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "name": "velnor-ci inputs audit",
+          "run": ". \"$VELNOR_EXEC\" inputs audit"
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "VELNOR_REPORT_CACHES": "[{\"family\":\"tools\",\"restore_step\":\"tools\",\"root\":null,\"save_step\":\"save_tools\"},{\"family\":\"sources\",\"restore_step\":\"sources_root\",\"root\":null,\"save_step\":\"sources_save_root\"},{\"family\":\"target\",\"restore_step\":\"target_root\",\"root\":\".\",\"save_step\":\"save_target_root\"},{\"family\":\"target\",\"restore_step\":\"target_tools\",\"root\":\"tools\",\"save_step\":\"save_target_tools\"}]",
+            "VELNOR_REPORT_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+            "VELNOR_REPORT_STEPS": "${{ toJSON(steps) }}"
+          },
+          "id": "report_cache_metrics",
+          "if": "${{ !cancelled() }}",
+          "name": "Report cache telemetry",
+          "run": ". \"$VELNOR_EXEC\" report"
+        },
+        {
+          "continue-on-error": true,
+          "if": "${{ (steps.report_cache_metrics.outcome == 'success') && (!cancelled()) }}",
+          "name": "Upload cache metrics",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "ci-metrics-${{ github.job }}",
+            "overwrite": true,
+            "path": "${{ runner.temp }}/ci-metrics.json",
+            "retention-days": 3
+          }
+        }
+      ]
+    },
+    "rust-plan": {
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) }}",
+      "outputs": {
+        "rust_group_tools_mode": "${{ steps.plan.outputs.rust_group_tools_mode }}",
+        "rust_root_docs": "${{ steps.plan.outputs.rust_root_docs }}",
+        "rust_root_mode": "${{ steps.plan.outputs.rust_root_mode }}",
+        "rust_root_package_args": "${{ steps.plan.outputs.rust_root_package_args }}",
+        "rust_root_test_filter": "${{ steps.plan.outputs.rust_root_test_filter }}",
+        "rust_root_tests": "${{ steps.plan.outputs.rust_root_tests }}",
+        "rust_tools_a_docs": "${{ steps.plan.outputs.rust_tools_a_docs }}",
+        "rust_tools_a_mode": "${{ steps.plan.outputs.rust_tools_a_mode }}",
+        "rust_tools_a_package_args": "${{ steps.plan.outputs.rust_tools_a_package_args }}",
+        "rust_tools_a_test_filter": "${{ steps.plan.outputs.rust_tools_a_test_filter }}",
+        "rust_tools_a_tests": "${{ steps.plan.outputs.rust_tools_a_tests }}",
+        "rust_tools_b_docs": "${{ steps.plan.outputs.rust_tools_b_docs }}",
+        "rust_tools_b_mode": "${{ steps.plan.outputs.rust_tools_b_mode }}",
+        "rust_tools_b_package_args": "${{ steps.plan.outputs.rust_tools_b_package_args }}",
+        "rust_tools_b_test_filter": "${{ steps.plan.outputs.rust_tools_b_test_filter }}",
+        "rust_tools_b_tests": "${{ steps.plan.outputs.rust_tools_b_tests }}",
+        "rust_tools_c_docs": "${{ steps.plan.outputs.rust_tools_c_docs }}",
+        "rust_tools_c_mode": "${{ steps.plan.outputs.rust_tools_c_mode }}",
+        "rust_tools_c_package_args": "${{ steps.plan.outputs.rust_tools_c_package_args }}",
+        "rust_tools_c_test_filter": "${{ steps.plan.outputs.rust_tools_c_test_filter }}",
+        "rust_tools_c_tests": "${{ steps.plan.outputs.rust_tools_c_tests }}"
+      },
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 2,
+            "persist-credentials": false
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.96",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7",
+          "with": {
+            "sha256-linux-arm64": "01dd3f41058acb8a3ef9829650a8ce247c34f8faa60a6d3cf726f9b96fd7a361",
+            "sha256-linux-x64": "941b4fce7e92c46668f8815b83e4caa3023f2ce8fbebe88c2792a40b6145e12e",
+            "version": "0.1.96"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '3f09e395796906f388f08c9ac8bc745a2a9b0a311f0074df85e940dbabd833bb' || runner.os == 'Linux' && runner.arch == 'ARM64' && '66bd963bd2ccb7bf3bf2bd44ac1691e805d43afee354c2e60a5b657586bdfd13' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "id": "plan",
+          "name": "velnor-ci plan",
+          "run": ". \"$VELNOR_EXEC\" plan --explain"
+        }
+      ]
+    },
+    "rust-root": {
+      "env": {
+        "CARGO_TARGET_DIR": "${{ github.workspace }}/target"
+      },
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled() && needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_root_mode != 'none') && (needs.rust-inputs-audit.result == 'success' || needs.rust-inputs-audit.result == 'skipped') }}",
+      "needs": [
+        "rust-plan",
+        "rust-inputs-audit"
+      ],
+      "outputs": {
+        "base_prefix": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-",
+        "base_save": "${{ steps.base.outputs.save }}",
+        "sources_key": "${{ steps.sources_root_key.outputs.key }}",
+        "sources_prefix": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-",
+        "sources_saved": "${{ steps.sources_save_root.outcome == 'success' }}",
+        "target_key": "${{ steps.target_key.outputs.key }}",
+        "tests_by_package": "${{ steps.test.outputs.tests_by_package }}",
+        "tests_ignored": "${{ steps.test.outputs.tests_ignored }}",
+        "tests_listed": "${{ steps.test.outputs.tests_listed }}",
+        "tests_run": "${{ steps.test.outputs.tests_run }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 1,
+            "persist-credentials": false
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.96",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7",
+          "with": {
+            "sha256-linux-arm64": "01dd3f41058acb8a3ef9829650a8ce247c34f8faa60a6d3cf726f9b96fd7a361",
+            "sha256-linux-x64": "941b4fce7e92c46668f8815b83e4caa3023f2ce8fbebe88c2792a40b6145e12e",
+            "version": "0.1.96"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '3f09e395796906f388f08c9ac8bc745a2a9b0a311f0074df85e940dbabd833bb' || runner.os == 'Linux' && runner.arch == 'ARM64' && '66bd963bd2ccb7bf3bf2bd44ac1691e805d43afee354c2e60a5b657586bdfd13' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "name": "Private mbx store",
+          "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "id": "tools",
+          "name": "Restore the tools cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}",
+            "path": "~/.local/share/mise\n~/.rustup\n"
+          }
+        },
+        {
+          "name": "Install tools",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Add Rust components",
+          "run": "rustup component add clippy rustfmt"
+        },
+        {
+          "id": "save_tools",
+          "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.tools.outputs.cache-hit != 'true' }}",
+          "name": "Save the tools cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}",
+            "path": "~/.local/share/mise\n~/.rustup\n"
+          }
+        },
+        {
+          "id": "prepare",
+          "name": "velnor-ci prepare",
+          "run": ". \"$VELNOR_EXEC\" prepare"
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata"
+        },
+        {
+          "env": {
+            "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock', 'tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}"
+          },
+          "id": "sources_locks",
+          "name": "Hash the sources lockfiles",
+          "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "id": "sources_root",
+          "name": "Restore the sources cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+            "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+            "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+          }
+        },
+        {
+          "id": "target_root",
+          "name": "Restore the target cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}",
+            "path": "target",
+            "restore-keys": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-\nvelnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-\n"
+          }
+        },
+        {
+          "env": {
+            "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}"
+          },
+          "id": "delta_base_root",
+          "if": "${{ github.event_name == 'pull_request' }}",
+          "name": "velnor-ci delta prepare",
+          "run": ". \"$VELNOR_EXEC\" delta prepare --target-dir target --staging-dir target.velnor-delta"
+        },
+        {
+          "id": "delta_root",
+          "if": "${{ github.event_name == 'pull_request' && steps.delta_base_root.outcome == 'success' && steps.target_root.outputs.cache-matched-key != '' }}",
+          "name": "Restore the delta cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-${{ github.run_id }}",
+            "path": "target.velnor-delta",
+            "restore-keys": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-"
+          }
+        },
+        {
+          "env": {
+            "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}"
+          },
+          "if": "${{ github.event_name == 'pull_request' }}",
+          "name": "velnor-ci delta apply",
+          "run": ". \"$VELNOR_EXEC\" delta apply --target-dir target --staging-dir target.velnor-delta"
+        },
+        {
+          "name": "velnor-ci inputs restore",
+          "run": ". \"$VELNOR_EXEC\" inputs restore --target-dir target"
+        },
+        {
+          "env": {
+            "VELNOR_BASE_MAX_AGE_DAYS": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '7' || '0' }}",
+            "VELNOR_CACHE_TARGETS": "target\ntarget-velnor/tools\n"
+          },
+          "id": "restored",
+          "name": "velnor-ci restored",
+          "run": ". \"$VELNOR_EXEC\" restored"
+        },
+        {
+          "id": "replan",
+          "if": "${{ steps.restored.outputs.expired == 'true' }}",
+          "name": "velnor-ci plan --full",
+          "run": ". \"$VELNOR_EXEC\" plan --full"
+        },
+        {
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
+          "name": "Format",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-fmt --all --check"
+        },
+        {
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
+          "name": "Lint",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-clippy clippy --workspace --all-targets --locked --message-format=json-render-diagnostics -- -D warnings"
+        },
+        {
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_root_mode || needs.rust-plan.outputs.rust_root_mode) != 'none' && (steps.replan.outputs.rust_root_docs || needs.rust-plan.outputs.rust_root_docs) == 'run' && (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args) != '' }}",
+          "name": "Documentation",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo doc --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --message-format=json-render-diagnostics"
+        },
+        {
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' -p app ') || contains(format(' {0} ', (steps.replan.outputs.rust_root_package_args || needs.rust-plan.outputs.rust_root_package_args)), ' --workspace ')) }}",
+          "name": "Check app alone",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo check -p app --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "id": "build_1",
+          "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
+          "name": "Build the tests",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --workspace --locked --cargo-message-format=json-render-diagnostics --ignore-default-filter --no-run"
+        },
+        {
+          "env": {
+            "TEST_FILTER": "${{ steps.replan.outputs.rust_root_test_filter || needs.rust-plan.outputs.rust_root_test_filter }}"
+          },
+          "id": "test",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' }}",
+          "name": "Test",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --workspace --locked --cargo-message-format=json-render-diagnostics --no-fail-fast --ignore-default-filter --status-level pass -E \"$TEST_FILTER\" --no-tests=pass"
+        },
+        {
+          "if": "${{ !cancelled() && steps.build_1.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
+          "name": "velnor-ci inputs save",
+          "run": ". \"$VELNOR_EXEC\" inputs save --target-dir target"
+        },
+        {
+          "env": {
+            "VELNOR_CACHE_BUDGET_BYTES": "8000000000",
+            "VELNOR_CACHE_MANIFESTS": "Cargo.toml\ntools/a/Cargo.toml\ntools/b/Cargo.toml\ntools/c/Cargo.toml\n"
+          },
+          "id": "base",
+          "if": "${{ (!cancelled() && steps.build_1.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Decide whether to save the build directory",
+          "run": ". \"$VELNOR_EXEC\" cache decide --target-dir target"
+        },
+        {
+          "continue-on-error": true,
+          "id": "save_target_root",
+          "if": "${{ (!cancelled() && steps.build_1.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.save == 'true') && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Save the target cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}",
+            "path": "target"
+          }
+        },
+        {
+          "env": {
+            "CACHE_KEY": "velnor-tgt-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.prepare.outputs.lock_root }}-${{ github.sha }}-${{ github.run_id }}"
+          },
+          "id": "target_key",
+          "if": "${{ (!cancelled() && steps.build_1.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.save == 'true') && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Record the target cache key",
+          "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "if": "${{ (!cancelled() && steps.restored.outcome == 'success' && steps.save_target_root.outcome == 'success' && steps.test.outcome == 'failure') && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Note the target cache saved after a test failure",
+          "run": "echo 'target cache saved after test failure'"
+        },
+        {
+          "continue-on-error": true,
+          "id": "sources_fetch_all",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.base.outputs.sources == 'true' && steps.sources_root.outputs.cache-hit != 'true' }}",
+          "name": "Fetch the sources of every root",
+          "run": ". \"$VELNOR_EXEC\" sources fetch --roots . ./tools/a ./tools/b ./tools/c"
+        },
+        {
+          "continue-on-error": true,
+          "id": "sources_save_root",
+          "if": "${{ (!cancelled() && steps.build_1.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.sources == 'true' && steps.sources_root.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
+          "name": "Save the sources cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+            "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n"
+          }
+        },
+        {
+          "env": {
+            "CACHE_KEY": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}"
+          },
+          "id": "sources_root_key",
+          "if": "${{ (!cancelled() && steps.build_1.outcome == 'success' && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.sources == 'true' && steps.sources_root.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
+          "name": "Record the sources cache key",
+          "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",
+          "name": "velnor-ci inputs save",
+          "run": ". \"$VELNOR_EXEC\" inputs save --target-dir target"
+        },
+        {
+          "env": {
+            "BASE_CACHE_KEY": "${{ steps.target_root.outputs.cache-matched-key }}",
+            "EXPECTED_SOURCE_IDENTITY": "${{ steps.delta_base_root.outputs.source_identity }}",
+            "VELNOR_DELTA_PACKAGES": "app"
+          },
+          "id": "delta",
+          "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' }}",
+          "name": "velnor-ci delta stage",
+          "run": ". \"$VELNOR_EXEC\" delta stage --target-dir target --staging-dir target.velnor-delta"
+        },
+        {
+          "id": "save_delta_root",
+          "if": "${{ github.event_name == 'pull_request' && !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && steps.delta.outputs.save == 'true' }}",
+          "name": "Save the delta cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-dlt-pr${{ github.event.pull_request.number }}-rust-root.root.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ steps.delta_base_root.outputs.base8 }}-${{ github.run_id }}",
+            "path": "target.velnor-delta"
+          }
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "VELNOR_REPORT_CACHES": "[{\"family\":\"tools\",\"restore_step\":\"tools\",\"root\":null,\"save_step\":\"save_tools\"},{\"family\":\"sources\",\"restore_step\":\"sources_root\",\"root\":null,\"save_step\":\"sources_save_root\"},{\"family\":\"target\",\"restore_step\":\"target_root\",\"root\":\".\",\"save_step\":\"save_target_root\"},{\"family\":\"delta\",\"restore_step\":\"delta_root\",\"root\":\".\",\"save_step\":\"save_delta_root\"}]",
+            "VELNOR_REPORT_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+            "VELNOR_REPORT_STEPS": "${{ toJSON(steps) }}",
+            "VELNOR_TESTS_RUN": "${{ steps.test.outputs.tests_run }}"
+          },
+          "id": "report_cache_metrics",
+          "if": "${{ !cancelled() }}",
+          "name": "Report cache telemetry",
+          "run": ". \"$VELNOR_EXEC\" report"
+        },
+        {
+          "continue-on-error": true,
+          "if": "${{ (steps.report_cache_metrics.outcome == 'success') && (!cancelled()) }}",
+          "name": "Upload cache metrics",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "ci-metrics-${{ github.job }}",
+            "overwrite": true,
+            "path": "${{ runner.temp }}/ci-metrics.json",
+            "retention-days": 3
+          }
+        }
+      ]
+    },
+    "rust-tools": {
+      "env": {
+        "VELNOR_MODE_0": "${{ needs.rust-plan.outputs.rust_tools_a_mode }}",
+        "VELNOR_MODE_1": "${{ needs.rust-plan.outputs.rust_tools_b_mode }}",
+        "VELNOR_MODE_2": "${{ needs.rust-plan.outputs.rust_tools_c_mode }}"
+      },
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled() && needs.rust-plan.result == 'success' && needs.rust-plan.outputs.rust_group_tools_mode != 'none') && (needs.rust-inputs-audit.result == 'success' || needs.rust-inputs-audit.result == 'skipped') }}",
+      "needs": [
+        "rust-plan",
+        "rust-inputs-audit"
+      ],
+      "outputs": {
+        "base_prefix": "velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-",
+        "base_save": "${{ steps.base.outputs.save }}",
+        "sources_key": "${{ steps.sources_tools_key.outputs.key }}",
+        "sources_prefix": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-",
+        "sources_saved": "${{ steps.sources_save_tools.outcome == 'success' }}",
+        "target_key": "${{ steps.target_key.outputs.key }}",
+        "tests_by_package_tools_a": "${{ steps.test_tools_a.outputs.tests_by_package }}",
+        "tests_by_package_tools_b": "${{ steps.test_tools_b.outputs.tests_by_package }}",
+        "tests_by_package_tools_c": "${{ steps.test_tools_c.outputs.tests_by_package }}",
+        "tests_ignored_tools_a": "${{ steps.test_tools_a.outputs.tests_ignored }}",
+        "tests_ignored_tools_b": "${{ steps.test_tools_b.outputs.tests_ignored }}",
+        "tests_ignored_tools_c": "${{ steps.test_tools_c.outputs.tests_ignored }}",
+        "tests_listed_tools_a": "${{ steps.test_tools_a.outputs.tests_listed }}",
+        "tests_listed_tools_b": "${{ steps.test_tools_b.outputs.tests_listed }}",
+        "tests_listed_tools_c": "${{ steps.test_tools_c.outputs.tests_listed }}",
+        "tests_run_tools_a": "${{ steps.test_tools_a.outputs.tests_run }}",
+        "tests_run_tools_b": "${{ steps.test_tools_b.outputs.tests_run }}",
+        "tests_run_tools_c": "${{ steps.test_tools_c.outputs.tests_run }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 1,
+            "persist-credentials": false
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.96",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7",
+          "with": {
+            "sha256-linux-arm64": "01dd3f41058acb8a3ef9829650a8ce247c34f8faa60a6d3cf726f9b96fd7a361",
+            "sha256-linux-x64": "941b4fce7e92c46668f8815b83e4caa3023f2ce8fbebe88c2792a40b6145e12e",
+            "version": "0.1.96"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '3f09e395796906f388f08c9ac8bc745a2a9b0a311f0074df85e940dbabd833bb' || runner.os == 'Linux' && runner.arch == 'ARM64' && '66bd963bd2ccb7bf3bf2bd44ac1691e805d43afee354c2e60a5b657586bdfd13' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "name": "Private mbx store",
+          "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "id": "tools",
+          "name": "Restore the tools cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}",
+            "path": "~/.local/share/mise\n~/.rustup\n"
+          }
+        },
+        {
+          "name": "Install tools",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "cache": false,
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10"
+          }
+        },
+        {
+          "name": "Add Rust components",
+          "run": "rustup component add clippy rustfmt",
+          "working-directory": "tools/a"
+        },
+        {
+          "id": "save_tools",
+          "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && steps.tools.outputs.cache-hit != 'true' }}",
+          "name": "Save the tools cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tools-${{ runner.os }}-${{ runner.arch }}-mise2026.11.10-${{ hashFiles('mise.lock') }}",
+            "path": "~/.local/share/mise\n~/.rustup\n"
+          }
+        },
+        {
+          "id": "prepare",
+          "name": "velnor-ci prepare",
+          "run": ". \"$VELNOR_EXEC\" prepare"
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata",
+          "working-directory": "tools/a"
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata",
+          "working-directory": "tools/b"
+        },
+        {
+          "name": "velnor-ci check-metadata",
+          "run": ". \"$VELNOR_EXEC\" check-metadata",
+          "working-directory": "tools/c"
+        },
+        {
+          "env": {
+            "SOURCES_LOCKS": "${{ hashFiles('Cargo.lock', 'tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}"
+          },
+          "id": "sources_locks",
+          "name": "Hash the sources lockfiles",
+          "run": "echo \"hash=$SOURCES_LOCKS\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "id": "sources_tools",
+          "name": "Restore the sources cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+            "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n",
+            "restore-keys": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-"
+          }
+        },
+        {
+          "id": "target_tools",
+          "name": "Restore the target cache",
+          "uses": "actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}",
+            "path": "target-velnor/tools",
+            "restore-keys": "velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}-\nvelnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-\n"
+          }
+        },
+        {
+          "name": "velnor-ci inputs restore",
+          "run": ". \"$VELNOR_EXEC\" inputs restore --target-dir target-velnor/tools"
+        },
+        {
+          "env": {
+            "VELNOR_BASE_MAX_AGE_DAYS": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && '7' || '0' }}",
+            "VELNOR_CACHE_TARGETS": "target\ntarget-velnor/tools\n"
+          },
+          "id": "restored",
+          "name": "velnor-ci restored",
+          "run": ". \"$VELNOR_EXEC\" restored"
+        },
+        {
+          "id": "replan",
+          "if": "${{ steps.restored.outputs.expired == 'true' }}",
+          "name": "velnor-ci plan --full",
+          "run": ". \"$VELNOR_EXEC\" plan --full"
+        },
+        {
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_a_mode || needs.rust-plan.outputs.rust_tools_a_mode) != 'none' }}",
+          "name": "Format",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-fmt --manifest-path 'tools/a/Cargo.toml' --all --check"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_a_mode || needs.rust-plan.outputs.rust_tools_a_mode) != 'none' }}",
+          "name": "Lint",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-clippy clippy --manifest-path 'tools/a/Cargo.toml' --workspace --all-targets --locked --message-format=json-render-diagnostics -- -D warnings"
+        },
+        {
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_b_mode || needs.rust-plan.outputs.rust_tools_b_mode) != 'none' }}",
+          "name": "Format",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-fmt --manifest-path 'tools/b/Cargo.toml' --all --check"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_b_mode || needs.rust-plan.outputs.rust_tools_b_mode) != 'none' }}",
+          "name": "Lint",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-clippy clippy --manifest-path 'tools/b/Cargo.toml' --workspace --all-targets --locked --message-format=json-render-diagnostics -- -D warnings"
+        },
+        {
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_c_mode || needs.rust-plan.outputs.rust_tools_c_mode) != 'none' }}",
+          "name": "Format",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-fmt --manifest-path 'tools/c/Cargo.toml' --all --check"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_c_mode || needs.rust-plan.outputs.rust_tools_c_mode) != 'none' }}",
+          "name": "Lint",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-clippy clippy --manifest-path 'tools/c/Cargo.toml' --workspace --all-targets --locked --message-format=json-render-diagnostics -- -D warnings"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_a_mode || needs.rust-plan.outputs.rust_tools_a_mode) != 'none' && (steps.replan.outputs.rust_tools_a_docs || needs.rust-plan.outputs.rust_tools_a_docs) == 'run' && (steps.replan.outputs.rust_tools_a_package_args || needs.rust-plan.outputs.rust_tools_a_package_args) != '' }}",
+          "name": "Documentation",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo doc --manifest-path 'tools/a/Cargo.toml' --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_tools_a_package_args || needs.rust-plan.outputs.rust_tools_a_package_args)), ' -p tool-a ') || contains(format(' {0} ', (steps.replan.outputs.rust_tools_a_package_args || needs.rust-plan.outputs.rust_tools_a_package_args)), ' --workspace ')) }}",
+          "name": "Check tool-a alone",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo check --manifest-path 'tools/a/Cargo.toml' -p tool-a --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_b_mode || needs.rust-plan.outputs.rust_tools_b_mode) != 'none' && (steps.replan.outputs.rust_tools_b_docs || needs.rust-plan.outputs.rust_tools_b_docs) == 'run' && (steps.replan.outputs.rust_tools_b_package_args || needs.rust-plan.outputs.rust_tools_b_package_args) != '' }}",
+          "name": "Documentation",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo doc --manifest-path 'tools/b/Cargo.toml' --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_tools_b_package_args || needs.rust-plan.outputs.rust_tools_b_package_args)), ' -p tool-b ') || contains(format(' {0} ', (steps.replan.outputs.rust_tools_b_package_args || needs.rust-plan.outputs.rust_tools_b_package_args)), ' --workspace ')) }}",
+          "name": "Check tool-b alone",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo check --manifest-path 'tools/b/Cargo.toml' -p tool-b --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_c_mode || needs.rust-plan.outputs.rust_tools_c_mode) != 'none' && (steps.replan.outputs.rust_tools_c_docs || needs.rust-plan.outputs.rust_tools_c_docs) == 'run' && (steps.replan.outputs.rust_tools_c_package_args || needs.rust-plan.outputs.rust_tools_c_package_args) != '' }}",
+          "name": "Documentation",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo doc --manifest-path 'tools/c/Cargo.toml' --workspace --no-deps --locked --config 'build.rustdocflags=[\"-D\",\"warnings\"]' --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (contains(format(' {0} ', (steps.replan.outputs.rust_tools_c_package_args || needs.rust-plan.outputs.rust_tools_c_package_args)), ' -p tool-c ') || contains(format(' {0} ', (steps.replan.outputs.rust_tools_c_package_args || needs.rust-plan.outputs.rust_tools_c_package_args)), ' --workspace ')) }}",
+          "name": "Check tool-c alone",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo check --manifest-path 'tools/c/Cargo.toml' -p tool-c --locked --message-format=json-render-diagnostics"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "id": "build_1",
+          "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (steps.replan.outputs.rust_tools_a_mode || needs.rust-plan.outputs.rust_tools_a_mode) != 'none' }}",
+          "name": "Build the tests",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --manifest-path 'tools/a/Cargo.toml' --workspace --locked --cargo-message-format=json-render-diagnostics --ignore-default-filter --no-run"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "id": "build_2",
+          "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (steps.replan.outputs.rust_tools_b_mode || needs.rust-plan.outputs.rust_tools_b_mode) != 'none' }}",
+          "name": "Build the tests",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --manifest-path 'tools/b/Cargo.toml' --workspace --locked --cargo-message-format=json-render-diagnostics --ignore-default-filter --no-run"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools"
+          },
+          "id": "build_3",
+          "if": "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (steps.replan.outputs.rust_tools_c_mode || needs.rust-plan.outputs.rust_tools_c_mode) != 'none' }}",
+          "name": "Build the tests",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --manifest-path 'tools/c/Cargo.toml' --workspace --locked --cargo-message-format=json-render-diagnostics --ignore-default-filter --no-run"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools",
+            "TEST_FILTER": "${{ steps.replan.outputs.rust_tools_a_test_filter || needs.rust-plan.outputs.rust_tools_a_test_filter }}"
+          },
+          "id": "test_tools_a",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_a_mode || needs.rust-plan.outputs.rust_tools_a_mode) != 'none' }}",
+          "name": "Test",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --manifest-path 'tools/a/Cargo.toml' --workspace --locked --cargo-message-format=json-render-diagnostics --no-fail-fast --ignore-default-filter --status-level pass -E \"$TEST_FILTER\" --no-tests=pass"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools",
+            "TEST_FILTER": "${{ steps.replan.outputs.rust_tools_b_test_filter || needs.rust-plan.outputs.rust_tools_b_test_filter }}"
+          },
+          "id": "test_tools_b",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_b_mode || needs.rust-plan.outputs.rust_tools_b_mode) != 'none' }}",
+          "name": "Test",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --manifest-path 'tools/b/Cargo.toml' --workspace --locked --cargo-message-format=json-render-diagnostics --no-fail-fast --ignore-default-filter --status-level pass -E \"$TEST_FILTER\" --no-tests=pass"
+        },
+        {
+          "env": {
+            "CARGO_TARGET_DIR": "${{ github.workspace }}/target-velnor/tools",
+            "TEST_FILTER": "${{ steps.replan.outputs.rust_tools_c_test_filter || needs.rust-plan.outputs.rust_tools_c_test_filter }}"
+          },
+          "id": "test_tools_c",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && (steps.replan.outputs.rust_tools_c_mode || needs.rust-plan.outputs.rust_tools_c_mode) != 'none' }}",
+          "name": "Test",
+          "run": ". \"$VELNOR_EXEC\" run -- cargo-nextest nextest run --manifest-path 'tools/c/Cargo.toml' --workspace --locked --cargo-message-format=json-render-diagnostics --no-fail-fast --ignore-default-filter --status-level pass -E \"$TEST_FILTER\" --no-tests=pass"
+        },
+        {
+          "if": "${{ !cancelled() && (steps.build_1.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_0 != 'none'))) && (steps.build_2.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_1 != 'none'))) && (steps.build_3.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_2 != 'none'))) && (steps.build_1.outcome == 'success' || steps.build_2.outcome == 'success' || steps.build_3.outcome == 'success') && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
+          "name": "velnor-ci inputs save",
+          "run": ". \"$VELNOR_EXEC\" inputs save --target-dir target-velnor/tools"
+        },
+        {
+          "env": {
+            "VELNOR_CACHE_BUDGET_BYTES": "8000000000",
+            "VELNOR_CACHE_MANIFESTS": "Cargo.toml\ntools/a/Cargo.toml\ntools/b/Cargo.toml\ntools/c/Cargo.toml\n"
+          },
+          "id": "base",
+          "if": "${{ (!cancelled() && (steps.build_1.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_0 != 'none'))) && (steps.build_2.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_1 != 'none'))) && (steps.build_3.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_2 != 'none'))) && (steps.build_1.outcome == 'success' || steps.build_2.outcome == 'success' || steps.build_3.outcome == 'success') && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Decide whether to save the build directory",
+          "run": ". \"$VELNOR_EXEC\" cache decide --target-dir target-velnor/tools"
+        },
+        {
+          "continue-on-error": true,
+          "id": "save_target_tools",
+          "if": "${{ (!cancelled() && (steps.build_1.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_0 != 'none'))) && (steps.build_2.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_1 != 'none'))) && (steps.build_3.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_2 != 'none'))) && (steps.build_1.outcome == 'success' || steps.build_2.outcome == 'success' || steps.build_3.outcome == 'success') && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.save == 'true') && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Save the target cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}",
+            "path": "target-velnor/tools"
+          }
+        },
+        {
+          "env": {
+            "CACHE_KEY": "velnor-tgt-rust-tools.tools.${{ runner.os }}-${{ runner.arch }}-${{ steps.prepare.outputs.compat }}-${{ hashFiles('tools/a/Cargo.lock', 'tools/b/Cargo.lock', 'tools/c/Cargo.lock') }}-${{ github.sha }}-${{ github.run_id }}"
+          },
+          "id": "target_key",
+          "if": "${{ (!cancelled() && (steps.build_1.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_0 != 'none'))) && (steps.build_2.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_1 != 'none'))) && (steps.build_3.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_2 != 'none'))) && (steps.build_1.outcome == 'success' || steps.build_2.outcome == 'success' || steps.build_3.outcome == 'success') && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.save == 'true') && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Record the target cache key",
+          "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "if": "${{ (!cancelled() && steps.restored.outcome == 'success' && steps.save_target_tools.outcome == 'success' && (steps.test_tools_a.outcome == 'failure' || steps.test_tools_b.outcome == 'failure' || steps.test_tools_c.outcome == 'failure')) && (steps.restored.outputs.expired != 'true' || needs.rust-inputs-audit.result == 'success') }}",
+          "name": "Note the target cache saved after a test failure",
+          "run": "echo 'target cache saved after test failure'"
+        },
+        {
+          "continue-on-error": true,
+          "id": "sources_fetch_all",
+          "if": "${{ !cancelled() && steps.restored.outcome == 'success' && steps.base.outputs.sources == 'true' && steps.sources_tools.outputs.cache-hit != 'true' }}",
+          "name": "Fetch the sources of every root",
+          "run": ". \"$VELNOR_EXEC\" sources fetch --roots . ./tools/a ./tools/b ./tools/c"
+        },
+        {
+          "continue-on-error": true,
+          "id": "sources_save_tools",
+          "if": "${{ (!cancelled() && (steps.build_1.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_0 != 'none'))) && (steps.build_2.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_1 != 'none'))) && (steps.build_3.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_2 != 'none'))) && (steps.build_1.outcome == 'success' || steps.build_2.outcome == 'success' || steps.build_3.outcome == 'success') && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.sources == 'true' && steps.sources_tools.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
+          "name": "Save the sources cache",
+          "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+          "with": {
+            "key": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}",
+            "path": "~/.cargo/registry/index\n~/.cargo/registry/cache\n~/.cargo/git/db\n"
+          }
+        },
+        {
+          "env": {
+            "CACHE_KEY": "velnor-src-${{ runner.os }}-${{ runner.arch }}-all.roots-${{ steps.sources_locks.outputs.hash }}"
+          },
+          "id": "sources_tools_key",
+          "if": "${{ (!cancelled() && (steps.build_1.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_0 != 'none'))) && (steps.build_2.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_1 != 'none'))) && (steps.build_3.outcome == 'success' || !(steps.replan.outcome == 'success' || (env.VELNOR_MODE_2 != 'none'))) && (steps.build_1.outcome == 'success' || steps.build_2.outcome == 'success' || steps.build_3.outcome == 'success') && steps.restored.outcome == 'success' && steps.replan.outcome != 'failure' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && steps.base.outputs.sources == 'true' && steps.sources_tools.outputs.cache-hit != 'true') && (steps.sources_fetch_all.outcome == 'success') }}",
+          "name": "Record the sources cache key",
+          "run": "echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "VELNOR_REPORT_CACHES": "[{\"family\":\"tools\",\"restore_step\":\"tools\",\"root\":null,\"save_step\":\"save_tools\"},{\"family\":\"sources\",\"restore_step\":\"sources_tools\",\"root\":null,\"save_step\":\"sources_save_tools\"},{\"family\":\"target\",\"restore_step\":\"target_tools\",\"root\":\"tools\",\"save_step\":\"save_target_tools\"}]",
+            "VELNOR_REPORT_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+            "VELNOR_REPORT_STEPS": "${{ toJSON(steps) }}",
+            "VELNOR_TESTS_RUN": "${{ steps.test_tools_a.outputs.tests_run }}"
+          },
+          "id": "report_cache_metrics",
+          "if": "${{ !cancelled() }}",
+          "name": "Report cache telemetry",
+          "run": ". \"$VELNOR_EXEC\" report"
+        },
+        {
+          "continue-on-error": true,
+          "if": "${{ (steps.report_cache_metrics.outcome == 'success') && (!cancelled()) }}",
+          "name": "Upload cache metrics",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "ci-metrics-${{ github.job }}",
+            "overwrite": true,
+            "path": "${{ runner.temp }}/ci-metrics.json",
+            "retention-days": 3
+          }
+        }
+      ]
+    },
+    "rust-trim": {
+      "if": "${{ (github.event_name != 'pull_request' || (startsWith(github.ref, 'refs/pull/') && github.event.pull_request.state != 'closed')) && (!cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')) }}",
+      "name": "Cache maintenance",
+      "needs": [
+        "rust-root",
+        "rust-tools",
+        "rust-inputs-audit"
+      ],
+      "permissions": {
+        "actions": "write",
+        "pull-requests": "read"
+      },
+      "steps": [
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_TOOLS": "fail() { printf '%s\\n' \"::error title=setup-velnor::$1\"; exit 1; }; resolve_tool() { local path; path=\"$(command -v \"$2\")\" && [[ \"$path\" = /* && -f \"$path\" && -x \"$path\" ]] || fail \"required tool '$2' was not found on PATH\"; printf '%s=%s\\n' \"$1\" \"$path\" >> \"$GITHUB_ENV\"; }; for binding in MKTEMP:mktemp CP:cp CHMOD:chmod MKDIR:mkdir ENV:env; do resolve_tool \"VELNOR_HELPER_${binding%:*}\" \"${binding#*:}\"; done; if command -v sha256sum > /dev/null; then checksum=sha256sum; arguments='--check --status'; else checksum=shasum; arguments='-a 256 --check --status'; fi; resolve_tool VELNOR_HELPER_CHECKSUM \"$checksum\"; printf '%s=%s\\n' VELNOR_HELPER_CHECKSUM_ARGUMENTS \"$arguments\" >> \"$GITHUB_ENV\""
+          },
+          "name": "Resolve released helper tools",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_TOOLS\""
+        },
+        {
+          "name": "Install velnor-ci 0.1.96",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@6f1359196bb14dadee8cfdd4329536b36ce70ce7",
+          "with": {
+            "sha256-linux-arm64": "01dd3f41058acb8a3ef9829650a8ce247c34f8faa60a6d3cf726f9b96fd7a361",
+            "sha256-linux-x64": "941b4fce7e92c46668f8815b83e4caa3023f2ce8fbebe88c2792a40b6145e12e",
+            "version": "0.1.96"
+          }
+        },
+        {
+          "env": {
+            "VELNOR_HELPER_INSTALL_LAUNCHER": "directory=\"$RUNNER_TEMP/velnor-trusted-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB\" && \"$VELNOR_HELPER_MKDIR\" -m 700 \"$directory\" && \"$VELNOR_HELPER_CP\" \"$RUNNER_TEMP/velnor-ci-bin/velnor-ci\" \"$directory/velnor-ci\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci\" && printf '%s\\n' \"$VELNOR_HELPER_LAUNCHER\" > \"$directory/velnor-ci-exec\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$directory/velnor-ci-exec\" && printf '%s=%s\\n' VELNOR_HELPER \"$directory/velnor-ci\" VELNOR_EXEC \"$directory/velnor-ci-exec\" VELNOR_HELPER_SHA256 \"$VELNOR_HELPER_SHA256\" >> \"$GITHUB_ENV\"",
+            "VELNOR_HELPER_LAUNCHER": "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"",
+            "VELNOR_HELPER_SHA256": "${{ runner.os == 'Linux' && runner.arch == 'X64' && '3f09e395796906f388f08c9ac8bc745a2a9b0a311f0074df85e940dbabd833bb' || runner.os == 'Linux' && runner.arch == 'ARM64' && '66bd963bd2ccb7bf3bf2bd44ac1691e805d43afee354c2e60a5b657586bdfd13' || '' }}"
+          },
+          "name": "Install the released helper launcher",
+          "run": "eval \"$VELNOR_HELPER_INSTALL_LAUNCHER\""
+        },
+        {
+          "env": {
+            "CACHE_PREFIX": "${{ needs.rust-root.outputs.base_prefix }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "if": "${{ needs.rust-root.outputs.base_save == 'true' }}",
+          "name": "Delete the older rust-root entries",
+          "run": ". \"$VELNOR_EXEC\" cache trim --prefix \"$CACHE_PREFIX\""
+        },
+        {
+          "env": {
+            "CACHE_PREFIX": "${{ needs.rust-root.outputs.sources_prefix }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "if": "${{ needs.rust-root.outputs.sources_prefix != '' && (needs.rust-root.outputs.sources_saved == 'true' || needs.rust-root.outputs.sources_key != '') }}",
+          "name": "Delete the older rust-root sources entries",
+          "run": ". \"$VELNOR_EXEC\" cache trim --prefix \"$CACHE_PREFIX\""
+        },
+        {
+          "env": {
+            "CACHE_PREFIX": "${{ needs.rust-tools.outputs.base_prefix }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "if": "${{ needs.rust-tools.outputs.base_save == 'true' }}",
+          "name": "Delete the older rust-tools entries",
+          "run": ". \"$VELNOR_EXEC\" cache trim --prefix \"$CACHE_PREFIX\""
+        },
+        {
+          "env": {
+            "CACHE_PREFIX": "${{ needs.rust-tools.outputs.sources_prefix }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "if": "${{ needs.rust-tools.outputs.sources_prefix != '' && (needs.rust-tools.outputs.sources_saved == 'true' || needs.rust-tools.outputs.sources_key != '') }}",
+          "name": "Delete the older rust-tools sources entries",
+          "run": ". \"$VELNOR_EXEC\" cache trim --prefix \"$CACHE_PREFIX\""
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "CACHE_KEY": "${{ needs.rust-root.outputs.target_key }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "id": "verify-rust-root-target_key",
+          "if": "${{ needs.rust-root.outputs.target_key != '' }}",
+          "name": "Verify the rust-root target cache upload",
+          "run": ". \"$VELNOR_EXEC\" cache verify --key \"$CACHE_KEY\""
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "CACHE_KEY": "${{ needs.rust-root.outputs.sources_key }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "id": "verify-rust-root-sources_key",
+          "if": "${{ needs.rust-root.outputs.sources_key != '' }}",
+          "name": "Verify the rust-root sources cache upload",
+          "run": ". \"$VELNOR_EXEC\" cache verify --key \"$CACHE_KEY\""
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "CACHE_KEY": "${{ needs.rust-tools.outputs.target_key }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "id": "verify-rust-tools-target_key",
+          "if": "${{ needs.rust-tools.outputs.target_key != '' }}",
+          "name": "Verify the rust-tools target cache upload",
+          "run": ". \"$VELNOR_EXEC\" cache verify --key \"$CACHE_KEY\""
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "CACHE_KEY": "${{ needs.rust-tools.outputs.sources_key }}",
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "id": "verify-rust-tools-sources_key",
+          "if": "${{ needs.rust-tools.outputs.sources_key != '' }}",
+          "name": "Verify the rust-tools sources cache upload",
+          "run": ". \"$VELNOR_EXEC\" cache verify --key \"$CACHE_KEY\""
+        },
+        {
+          "env": {
+            "CACHE_OK": "${{ steps.verify-rust-root-target_key.outcome != 'failure' && steps.verify-rust-root-sources_key.outcome != 'failure' && steps.verify-rust-tools-target_key.outcome != 'failure' && steps.verify-rust-tools-sources_key.outcome != 'failure' }}"
+          },
+          "name": "Require verified cache uploads",
+          "run": ". \"$VELNOR_EXEC\" cache check --success \"$CACHE_OK\""
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}"
+          },
+          "name": "Enforce the repository cache budget",
+          "run": ". \"$VELNOR_EXEC\" cache budget --budget-bytes 8000000000"
+        }
+      ]
+    }
+  },
+  "permissions": {
+    "contents": "read"
+  }
+}

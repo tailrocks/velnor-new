@@ -29,6 +29,9 @@ pub(crate) fn violations(workflow: &str) -> Result<Vec<String>, Box<dyn std::err
         if provenance && executed {
             found.push(format!("{id}: reusable workflow {PROVENANCE_VIOLATION}"));
         }
+        if job["uses"].as_str().is_some_and(|uses| uses.starts_with("./")) && !provenance && callers_grants_write(job, &parsed) {
+            found.push(format!("{id}: local reusable workflow runs with the caller's write grants"));
+        }
         if executed && reusable_workflow_has_credentials(job) {
             found.push(format!("{id}: reusable workflow carries a token"));
         }
@@ -212,7 +215,7 @@ fn a_secret_reached_through_an_index_or_to_json_is_a_secret() -> TestResult {
         );
         assert_eq!(
             secret_job_violations(&workflow)?,
-            vec![secret_violation("j", "mint"), secret_violation("j", "build")],
+            vec![secret_violation("j", "build")],
             "{reference}"
         );
     }

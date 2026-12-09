@@ -1,0 +1,810 @@
+{
+  "jobs": {
+    "build-app-linux-x64": {
+      "env": {
+        "MISE_AUTO_INSTALL": "0",
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1",
+        "MISE_NO_HOOKS": "1"
+      },
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "needs": [
+        "gate",
+        "tag"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "id": "source",
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 1,
+            "persist-credentials": false,
+            "ref": "refs/tags/${{ needs.tag.outputs.app }}"
+          }
+        },
+        {
+          "name": "Private mbx store",
+          "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-linux-x64\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "env": {
+            "CHECKED_OUT": "${{ steps.source.outputs.commit }}",
+            "COMMIT": "${{ needs.tag.outputs.app_commit }}"
+          },
+          "name": "Check that the tag is on the verified commit itself",
+          "run": "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\""
+        },
+        {
+          "name": "Install mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "add_shims_to_path": false,
+            "cache": false,
+            "env": false,
+            "export_path": false,
+            "install": false,
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10",
+            "working_directory": "${{ runner.temp }}"
+          }
+        },
+        {
+          "name": "Make the build tools folder",
+          "run": "mkdir \"$RUNNER_TEMP/mise-release\""
+        },
+        {
+          "name": "Write an empty mise config",
+          "run": ": > \"$RUNNER_TEMP/mise-release/empty.toml\""
+        },
+        {
+          "env": {
+            "VELNOR_MISE_CONFIG": "tools = { \"rust\" = { version = \"1.99.1\", mr_boxington = true }, \"mr-boxington\" = { version = \"v1.30.0\", workflow = \"release.yml@refs/heads/main\" }, \"zig\" = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }"
+          },
+          "name": "Write the build tools config",
+          "run": "printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"$RUNNER_TEMP/mise-release/mise.toml\""
+        },
+        {
+          "env": {
+            "VELNOR_MISE_LOCK": "tools = { \"rust\" = [ { version = \"1.99.1\", backend = \"core:rust\", specifiers = [\"1.99.1\"] } ], \"mr-boxington\" = [ { version = \"1.30.0\", backend = \"packslip:github.com/jdx/mr-boxington\", specifiers = [\"v1.30.0\"], \"platforms.linux-x64\" = { checksum = \"sha256:f4992b401fe65744b7c6e7400933d2106da205b499405621d088051a31a8f3f2\", url = \"https://github.com/jdx/mr-boxington/releases/download/v1.30.0/mbx-x86_64-unknown-linux-gnu.tar.gz\", signer = \"sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml\", repository_ids = { repository = \"1340721957\" } } } ], \"zig\" = [ { version = \"0.17.1\", backend = \"core:zig\", specifiers = [\"0.17.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a\", url = \"https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz\", provenance = \"minisign\" } } ], \"aqua:rust-cross/cargo-zigbuild\" = [ { version = \"0.24.1\", backend = \"aqua:rust-cross/cargo-zigbuild\", specifiers = [\"0.24.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:32581c8e13f27a807bb244aaaac870522f5b51263c766cf77b1a99771ce9fa5c\", url = \"https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.24.1/cargo-zigbuild-x86_64-unknown-linux-gnu.tar.xz\", checksum_source = \"mise-versions\", url_api = \"https://api.github.com/repos/rust-cross/cargo-zigbuild/releases/assets/709674861\" } } ] }"
+          },
+          "name": "Write the build tools lock",
+          "run": "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"$RUNNER_TEMP/mise-release/mise.lock\""
+        },
+        {
+          "env": {
+            "MISE_CEILING_PATHS": "${{ runner.temp }}",
+            "MISE_GLOBAL_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+            "MISE_NO_CONFIG": "false",
+            "MISE_SYSTEM_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+            "MISE_TRUSTED_CONFIG_PATHS": "${{ runner.temp }}/mise-release"
+          },
+          "name": "Install the build tools",
+          "run": "mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked"
+        },
+        {
+          "env": {
+            "RUSTUP_TOOLCHAIN": "stable"
+          },
+          "name": "Add the x86_64-unknown-linux-musl target",
+          "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- rustup target add x86_64-unknown-linux-musl"
+        },
+        {
+          "env": {
+            "VELNOR_COMMIT": "${{ github.sha }}"
+          },
+          "name": "Build app for linux-x64",
+          "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin app --target x86_64-unknown-linux-musl --target-dir target"
+        },
+        {
+          "name": "Pack app-x86_64-unknown-linux-musl.tar.gz",
+          "run": "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app-x86_64-unknown-linux-musl.tar.gz -C target/x86_64-unknown-linux-musl/release app"
+        },
+        {
+          "name": "Checksum app-x86_64-unknown-linux-musl.tar.gz",
+          "run": "sha256sum app-x86_64-unknown-linux-musl.tar.gz > app-x86_64-unknown-linux-musl.tar.gz.sha256"
+        },
+        {
+          "name": "Upload app-linux-x64",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "app-linux-x64",
+            "path": "app-x86_64-unknown-linux-musl.tar.gz\napp-x86_64-unknown-linux-musl.tar.gz.sha256\n",
+            "retention-days": 1
+          }
+        }
+      ]
+    },
+    "build-app-macos-arm64": {
+      "env": {
+        "MISE_AUTO_INSTALL": "0",
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1",
+        "MISE_NO_HOOKS": "1"
+      },
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "needs": [
+        "gate",
+        "tag"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "id": "source",
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 1,
+            "persist-credentials": false,
+            "ref": "refs/tags/${{ needs.tag.outputs.app }}"
+          }
+        },
+        {
+          "name": "Private mbx store",
+          "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-macos-arm64\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "env": {
+            "CHECKED_OUT": "${{ steps.source.outputs.commit }}",
+            "COMMIT": "${{ needs.tag.outputs.app_commit }}"
+          },
+          "name": "Check that the tag is on the verified commit itself",
+          "run": "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\""
+        },
+        {
+          "name": "Install mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "add_shims_to_path": false,
+            "cache": false,
+            "env": false,
+            "export_path": false,
+            "install": false,
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10",
+            "working_directory": "${{ runner.temp }}"
+          }
+        },
+        {
+          "name": "Make the build tools folder",
+          "run": "mkdir \"$RUNNER_TEMP/mise-release\""
+        },
+        {
+          "name": "Write an empty mise config",
+          "run": ": > \"$RUNNER_TEMP/mise-release/empty.toml\""
+        },
+        {
+          "env": {
+            "VELNOR_MISE_CONFIG": "tools = { \"rust\" = { version = \"1.99.1\", mr_boxington = true }, \"mr-boxington\" = { version = \"v1.30.0\", workflow = \"release.yml@refs/heads/main\" }, \"zig\" = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }"
+          },
+          "name": "Write the build tools config",
+          "run": "printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"$RUNNER_TEMP/mise-release/mise.toml\""
+        },
+        {
+          "env": {
+            "VELNOR_MISE_LOCK": "tools = { \"rust\" = [ { version = \"1.99.1\", backend = \"core:rust\", specifiers = [\"1.99.1\"] } ], \"mr-boxington\" = [ { version = \"1.30.0\", backend = \"packslip:github.com/jdx/mr-boxington\", specifiers = [\"v1.30.0\"], \"platforms.linux-x64\" = { checksum = \"sha256:f4992b401fe65744b7c6e7400933d2106da205b499405621d088051a31a8f3f2\", url = \"https://github.com/jdx/mr-boxington/releases/download/v1.30.0/mbx-x86_64-unknown-linux-gnu.tar.gz\", signer = \"sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml\", repository_ids = { repository = \"1340721957\" } } } ], \"zig\" = [ { version = \"0.17.1\", backend = \"core:zig\", specifiers = [\"0.17.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a\", url = \"https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz\", provenance = \"minisign\" } } ], \"aqua:rust-cross/cargo-zigbuild\" = [ { version = \"0.24.1\", backend = \"aqua:rust-cross/cargo-zigbuild\", specifiers = [\"0.24.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:32581c8e13f27a807bb244aaaac870522f5b51263c766cf77b1a99771ce9fa5c\", url = \"https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.24.1/cargo-zigbuild-x86_64-unknown-linux-gnu.tar.xz\", checksum_source = \"mise-versions\", url_api = \"https://api.github.com/repos/rust-cross/cargo-zigbuild/releases/assets/709674861\" } } ] }"
+          },
+          "name": "Write the build tools lock",
+          "run": "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"$RUNNER_TEMP/mise-release/mise.lock\""
+        },
+        {
+          "env": {
+            "MISE_CEILING_PATHS": "${{ runner.temp }}",
+            "MISE_GLOBAL_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+            "MISE_NO_CONFIG": "false",
+            "MISE_SYSTEM_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+            "MISE_TRUSTED_CONFIG_PATHS": "${{ runner.temp }}/mise-release"
+          },
+          "name": "Install the build tools",
+          "run": "mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked"
+        },
+        {
+          "env": {
+            "RUSTUP_TOOLCHAIN": "stable"
+          },
+          "name": "Add the aarch64-apple-darwin target",
+          "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- rustup target add aarch64-apple-darwin"
+        },
+        {
+          "env": {
+            "MACOSX_DEPLOYMENT_TARGET": "12.0",
+            "VELNOR_COMMIT": "${{ github.sha }}"
+          },
+          "name": "Build app for macos-arm64",
+          "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin app --target aarch64-apple-darwin --target-dir target"
+        },
+        {
+          "name": "Install velnor-ci 0.1.125",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.125"
+          }
+        },
+        {
+          "name": "Check the Mach-O of app",
+          "run": "velnor-ci release check-macho target/aarch64-apple-darwin/release/app --arch=arm64 --deployment-target=12.0"
+        },
+        {
+          "name": "Pack app-aarch64-apple-darwin.tar.gz",
+          "run": "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app-aarch64-apple-darwin.tar.gz -C target/aarch64-apple-darwin/release app"
+        },
+        {
+          "name": "Checksum app-aarch64-apple-darwin.tar.gz",
+          "run": "sha256sum app-aarch64-apple-darwin.tar.gz > app-aarch64-apple-darwin.tar.gz.sha256"
+        },
+        {
+          "name": "Upload app-macos-arm64",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "app-macos-arm64",
+            "path": "app-aarch64-apple-darwin.tar.gz\napp-aarch64-apple-darwin.tar.gz.sha256\n",
+            "retention-days": 1
+          }
+        }
+      ]
+    },
+    "build-app-macos-x64": {
+      "env": {
+        "MISE_AUTO_INSTALL": "0",
+        "MISE_NO_CONFIG": "1",
+        "MISE_NO_ENV": "1",
+        "MISE_NO_HOOKS": "1"
+      },
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "needs": [
+        "gate",
+        "tag"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "id": "source",
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 1,
+            "persist-credentials": false,
+            "ref": "refs/tags/${{ needs.tag.outputs.app }}"
+          }
+        },
+        {
+          "name": "Private mbx store",
+          "run": "echo \"MBX_CACHE_DIR=$RUNNER_TEMP/mbx-release-build-app-macos-x64\" >> \"$GITHUB_ENV\""
+        },
+        {
+          "env": {
+            "CHECKED_OUT": "${{ steps.source.outputs.commit }}",
+            "COMMIT": "${{ needs.tag.outputs.app_commit }}"
+          },
+          "name": "Check that the tag is on the verified commit itself",
+          "run": "test -n \"$COMMIT\" -a \"$CHECKED_OUT\" = \"$COMMIT\""
+        },
+        {
+          "name": "Install mise",
+          "uses": "jdx/mise-action@236a21c3b91f5db6d4e174b348674a0f0caac06d",
+          "with": {
+            "add_shims_to_path": false,
+            "cache": false,
+            "env": false,
+            "export_path": false,
+            "install": false,
+            "sha256": "b603a4f48563fc379a794d9ea2cf9f709ed276c9141068604cb0c59fa3e674a9",
+            "version": "2026.11.10",
+            "working_directory": "${{ runner.temp }}"
+          }
+        },
+        {
+          "name": "Make the build tools folder",
+          "run": "mkdir \"$RUNNER_TEMP/mise-release\""
+        },
+        {
+          "name": "Write an empty mise config",
+          "run": ": > \"$RUNNER_TEMP/mise-release/empty.toml\""
+        },
+        {
+          "env": {
+            "VELNOR_MISE_CONFIG": "tools = { \"rust\" = { version = \"1.99.1\", mr_boxington = true }, \"mr-boxington\" = { version = \"v1.30.0\", workflow = \"release.yml@refs/heads/main\" }, \"zig\" = \"0.17.1\", \"aqua:rust-cross/cargo-zigbuild\" = \"0.24.1\" }"
+          },
+          "name": "Write the build tools config",
+          "run": "printf '%s\\n' \"$VELNOR_MISE_CONFIG\" > \"$RUNNER_TEMP/mise-release/mise.toml\""
+        },
+        {
+          "env": {
+            "VELNOR_MISE_LOCK": "tools = { \"rust\" = [ { version = \"1.99.1\", backend = \"core:rust\", specifiers = [\"1.99.1\"] } ], \"mr-boxington\" = [ { version = \"1.30.0\", backend = \"packslip:github.com/jdx/mr-boxington\", specifiers = [\"v1.30.0\"], \"platforms.linux-x64\" = { checksum = \"sha256:f4992b401fe65744b7c6e7400933d2106da205b499405621d088051a31a8f3f2\", url = \"https://github.com/jdx/mr-boxington/releases/download/v1.30.0/mbx-x86_64-unknown-linux-gnu.tar.gz\", signer = \"sigstore-oidc:https://github.com/jdx/mr-boxington/.github/workflows/release.yml\", repository_ids = { repository = \"1340721957\" } } } ], \"zig\" = [ { version = \"0.17.1\", backend = \"core:zig\", specifiers = [\"0.17.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a\", url = \"https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz\", provenance = \"minisign\" } } ], \"aqua:rust-cross/cargo-zigbuild\" = [ { version = \"0.24.1\", backend = \"aqua:rust-cross/cargo-zigbuild\", specifiers = [\"0.24.1\"], \"platforms.linux-x64\" = { checksum = \"sha256:32581c8e13f27a807bb244aaaac870522f5b51263c766cf77b1a99771ce9fa5c\", url = \"https://github.com/rust-cross/cargo-zigbuild/releases/download/v0.24.1/cargo-zigbuild-x86_64-unknown-linux-gnu.tar.xz\", checksum_source = \"mise-versions\", url_api = \"https://api.github.com/repos/rust-cross/cargo-zigbuild/releases/assets/709674861\" } } ] }"
+          },
+          "name": "Write the build tools lock",
+          "run": "printf 'lockfile_version = 3\\n%s\\n' \"$VELNOR_MISE_LOCK\" > \"$RUNNER_TEMP/mise-release/mise.lock\""
+        },
+        {
+          "env": {
+            "MISE_CEILING_PATHS": "${{ runner.temp }}",
+            "MISE_GLOBAL_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+            "MISE_NO_CONFIG": "false",
+            "MISE_SYSTEM_CONFIG_FILE": "${{ runner.temp }}/mise-release/empty.toml",
+            "MISE_TRUSTED_CONFIG_PATHS": "${{ runner.temp }}/mise-release"
+          },
+          "name": "Install the build tools",
+          "run": "mise -C \"$RUNNER_TEMP/mise-release\" --no-env --no-hooks install --locked"
+        },
+        {
+          "env": {
+            "RUSTUP_TOOLCHAIN": "stable"
+          },
+          "name": "Add the x86_64-apple-darwin target",
+          "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- rustup target add x86_64-apple-darwin"
+        },
+        {
+          "env": {
+            "MACOSX_DEPLOYMENT_TARGET": "12.0",
+            "VELNOR_COMMIT": "${{ github.sha }}"
+          },
+          "name": "Build app for macos-x64",
+          "run": "mise --no-config --no-env --no-hooks exec 'rust[mr_boxington=true]@1.99.1' 'mr-boxington[workflow=release.yml@refs/heads/main]@v1.30.0' 'zig@0.17.1' 'aqua:rust-cross/cargo-zigbuild@0.24.1' -- cargo zigbuild --release --locked --manifest-path Cargo.toml --package app --bin app --target x86_64-apple-darwin --target-dir target"
+        },
+        {
+          "name": "Install velnor-ci 0.1.125",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.125"
+          }
+        },
+        {
+          "name": "Check the Mach-O of app",
+          "run": "velnor-ci release check-macho target/x86_64-apple-darwin/release/app --arch=x86_64 --deployment-target=12.0"
+        },
+        {
+          "name": "Pack app-x86_64-apple-darwin.tar.gz",
+          "run": "tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf app-x86_64-apple-darwin.tar.gz -C target/x86_64-apple-darwin/release app"
+        },
+        {
+          "name": "Checksum app-x86_64-apple-darwin.tar.gz",
+          "run": "sha256sum app-x86_64-apple-darwin.tar.gz > app-x86_64-apple-darwin.tar.gz.sha256"
+        },
+        {
+          "name": "Upload app-macos-x64",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "app-macos-x64",
+            "path": "app-x86_64-apple-darwin.tar.gz\napp-x86_64-apple-darwin.tar.gz.sha256\n",
+            "retention-days": 1
+          }
+        }
+      ]
+    },
+    "gate": {
+      "if": "${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "outputs": {
+        "ready": "${{ steps.gate.outputs.ready }}"
+      },
+      "permissions": {
+        "actions": "read",
+        "contents": "read",
+        "statuses": "read"
+      },
+      "steps": [
+        {
+          "name": "Install velnor-ci 0.1.125",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.125"
+          }
+        },
+        {
+          "env": {
+            "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "id": "gate",
+          "name": "Check that every required check passed on the commit",
+          "run": "velnor-ci release-gate --repo=\"$REPOSITORY\" --sha=\"$COMMIT\""
+        }
+      ]
+    },
+    "publish-app": {
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "needs": [
+        "gate",
+        "tag",
+        "sums-app"
+      ],
+      "permissions": {
+        "contents": "write"
+      },
+      "steps": [
+        {
+          "name": "Install velnor-ci 0.1.125",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.125"
+          }
+        },
+        {
+          "name": "Download app-linux-x64",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "app-linux-x64",
+            "path": "dist"
+          }
+        },
+        {
+          "name": "Download app-macos-arm64",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "app-macos-arm64",
+            "path": "dist"
+          }
+        },
+        {
+          "name": "Download app-macos-x64",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "app-macos-x64",
+            "path": "dist"
+          }
+        },
+        {
+          "name": "Download app-sums",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "app-sums",
+            "path": "dist"
+          }
+        },
+        {
+          "env": {
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}",
+            "TAG": "${{ needs.tag.outputs.app }}"
+          },
+          "name": "Publish the release of app",
+          "run": "velnor-ci release publish --repo=\"$REPOSITORY\" --tag=\"$TAG\" --app=velnor-release --dir=dist app-x86_64-unknown-linux-musl.tar.gz app-x86_64-unknown-linux-musl.tar.gz.sha256 app-aarch64-apple-darwin.tar.gz app-aarch64-apple-darwin.tar.gz.sha256 app-x86_64-apple-darwin.tar.gz app-x86_64-apple-darwin.tar.gz.sha256"
+        }
+      ]
+    },
+    "release-pr": {
+      "environment": "release",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && github.event.workflow_run.head_sha == github.sha }}",
+      "needs": [
+        "gate"
+      ],
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "name": "Download release-plz",
+          "run": "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/release-plz.tar.gz\" 'https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz'"
+        },
+        {
+          "name": "Write the release-plz digest",
+          "run": "printf '%s  %s/release-plz.tar.gz\\n' f4b0cc404cd9a58cd1b33f49e439bba65186773f63e323ea47f3ea57e557a3d3 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\""
+        },
+        {
+          "name": "Verify the release-plz digest",
+          "run": "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\""
+        },
+        {
+          "name": "Unpack release-plz",
+          "run": "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz"
+        },
+        {
+          "name": "Install the Rust toolchain",
+          "run": "rustup toolchain install 1.100.0 --profile minimal --no-self-update"
+        },
+        {
+          "name": "Install velnor-ci 0.1.125",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.125"
+          }
+        },
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.workflow_run.head_sha }}"
+          }
+        },
+        {
+          "env": {
+            "BRANCH": "${{ github.event.repository.default_branch }}",
+            "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+            "GH_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "id": "newest",
+          "name": "Check that the verified commit is still the newest on the default branch",
+          "run": "gh api \"repos/$REPOSITORY/git/ref/heads/$BRANCH\" --jq '\"newest=\\(.object.sha == env.COMMIT)\"' >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "env": {
+            "BRANCH": "${{ github.event.repository.default_branch }}"
+          },
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Move the verified commit onto the default branch",
+          "run": "git switch --force-create \"$BRANCH\""
+        },
+        {
+          "env": {
+            "CARGO_BUILD_RUSTC": "rustc",
+            "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+            "CARGO_BUILD_RUSTC_WRAPPER": "",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}",
+            "RUSTC": "rustc",
+            "RUSTC_WORKSPACE_WRAPPER": "",
+            "RUSTC_WRAPPER": "",
+            "RUSTUP_TOOLCHAIN": "1.100.0"
+          },
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Refuse a release-plz config that runs commands, changes the tag patterns or names another registry",
+          "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --repo=\"$REPOSITORY\" --manifests"
+        },
+        {
+          "env": {
+            "OWNER": "${{ github.repository_owner }}",
+            "REPOSITORY": "${{ github.event.repository.name }}",
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+            "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+          },
+          "id": "app",
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Create the release App token",
+          "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:write"
+        },
+        {
+          "env": {
+            "CARGO_BUILD_RUSTC": "rustc",
+            "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+            "CARGO_BUILD_RUSTC_WRAPPER": "",
+            "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+            "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+            "RUSTC": "rustc",
+            "RUSTC_WORKSPACE_WRAPPER": "",
+            "RUSTC_WRAPPER": "",
+            "RUSTUP_TOOLCHAIN": "1.100.0"
+          },
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Open the release pull request of the repository root",
+          "run": "\"$RUNNER_TEMP/release-plz\" release-pr --forge github --manifest-path Cargo.toml --config release-plz.toml"
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"
+          },
+          "if": "${{ always() && steps.app.outputs.token != '' }}",
+          "name": "Revoke the release App token",
+          "run": "velnor-ci revoke-token"
+        }
+      ]
+    },
+    "sums-app": {
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch && needs.tag.outputs.app != '' }}",
+      "needs": [
+        "gate",
+        "tag",
+        "build-app-linux-x64",
+        "build-app-macos-arm64",
+        "build-app-macos-x64"
+      ],
+      "permissions": {},
+      "steps": [
+        {
+          "name": "Download app-linux-x64",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "app-linux-x64",
+            "path": "dist"
+          }
+        },
+        {
+          "name": "Download app-macos-arm64",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "app-macos-arm64",
+            "path": "dist"
+          }
+        },
+        {
+          "name": "Download app-macos-x64",
+          "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+          "with": {
+            "name": "app-macos-x64",
+            "path": "dist"
+          }
+        },
+        {
+          "name": "Write SHA256SUMS",
+          "run": "sha256sum app-x86_64-unknown-linux-musl.tar.gz app-x86_64-unknown-linux-musl.tar.gz.sha256 app-aarch64-apple-darwin.tar.gz app-aarch64-apple-darwin.tar.gz.sha256 app-x86_64-apple-darwin.tar.gz app-x86_64-apple-darwin.tar.gz.sha256 > SHA256SUMS",
+          "working-directory": "dist"
+        },
+        {
+          "name": "Upload app-sums",
+          "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+          "with": {
+            "if-no-files-found": "error",
+            "name": "app-sums",
+            "path": "dist/SHA256SUMS",
+            "retention-days": 1
+          }
+        }
+      ]
+    },
+    "tag": {
+      "environment": "release",
+      "if": "${{ needs.gate.outputs.ready == 'true' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == github.event.repository.default_branch }}",
+      "needs": [
+        "gate"
+      ],
+      "outputs": {
+        "app": "${{ steps.record.outputs.app }}",
+        "app_commit": "${{ steps.record.outputs.app_commit }}"
+      },
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "read"
+      },
+      "steps": [
+        {
+          "name": "Download release-plz",
+          "run": "curl --fail --silent --show-error --location --output \"$RUNNER_TEMP/release-plz.tar.gz\" 'https://github.com/release-plz/release-plz/releases/download/release-plz-v0.4.3/release-plz-x86_64-unknown-linux-gnu.tar.gz'"
+        },
+        {
+          "name": "Write the release-plz digest",
+          "run": "printf '%s  %s/release-plz.tar.gz\\n' f4b0cc404cd9a58cd1b33f49e439bba65186773f63e323ea47f3ea57e557a3d3 \"$RUNNER_TEMP\" > \"$RUNNER_TEMP/release-plz.sha256\""
+        },
+        {
+          "name": "Verify the release-plz digest",
+          "run": "sha256sum --check \"$RUNNER_TEMP/release-plz.sha256\""
+        },
+        {
+          "name": "Unpack release-plz",
+          "run": "tar --extract --gzip --file \"$RUNNER_TEMP/release-plz.tar.gz\" --directory \"$RUNNER_TEMP\" release-plz"
+        },
+        {
+          "name": "Install the Rust toolchain",
+          "run": "rustup toolchain install 1.100.0 --profile minimal --no-self-update"
+        },
+        {
+          "name": "Install velnor-ci 0.1.125",
+          "uses": "tailrocks/velnor-new/actions/setup-velnor@a87c35aed5b68dd3e82b36df3e8d7364311abba8",
+          "with": {
+            "sha256-linux-arm64": "de279a7db363cf6943489b379e2c9360786156245ba7a3ae0fc85467ea860c2c",
+            "sha256-linux-x64": "659a551f2dbc7cd34c745dce2a787717aa8b8214841e4b9f9fa3a6334ebe8e3c",
+            "sha256-macos-arm64": "21015c7f0244d7fda84e36f26945ad11a811122b183224467ba4b8ed9bf68d51",
+            "version": "0.1.125"
+          }
+        },
+        {
+          "name": "Check out",
+          "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+          "with": {
+            "fetch-depth": 0,
+            "persist-credentials": false,
+            "ref": "${{ github.event.workflow_run.head_sha }}"
+          }
+        },
+        {
+          "env": {
+            "BRANCH": "${{ github.event.repository.default_branch }}",
+            "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+            "GH_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "id": "newest",
+          "name": "Check that the verified commit is still the newest on the default branch",
+          "run": "gh api \"repos/$REPOSITORY/git/ref/heads/$BRANCH\" --jq '\"newest=\\(.object.sha == env.COMMIT)\"' >> \"$GITHUB_OUTPUT\""
+        },
+        {
+          "env": {
+            "CARGO_BUILD_RUSTC": "rustc",
+            "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+            "CARGO_BUILD_RUSTC_WRAPPER": "",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}",
+            "RUSTC": "rustc",
+            "RUSTC_WORKSPACE_WRAPPER": "",
+            "RUSTC_WRAPPER": "",
+            "RUSTUP_TOOLCHAIN": "1.100.0"
+          },
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Refuse a release-plz config that runs commands, changes the tag patterns or the branch prefixes or names another registry",
+          "run": "velnor-ci release check-config release-plz.toml --tag-pattern release-plz.toml 'app-v{{ version }}' --tag-pattern release-plz.toml '{{ package }}-v{{ version }}' --branch-prefix release-plz.toml release-plz- --repo=\"$REPOSITORY\" --manifests --released-versions"
+        },
+        {
+          "env": {
+            "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}"
+          },
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Check that release-plz would tag the verified commit",
+          "run": "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --branch-prefix=release-plz-"
+        },
+        {
+          "env": {
+            "OWNER": "${{ github.repository_owner }}",
+            "REPOSITORY": "${{ github.event.repository.name }}",
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_APP_CLIENT_ID": "${{ secrets.RELEASE_APP_ID }}",
+            "VELNOR_APP_PRIVATE_KEY": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}"
+          },
+          "id": "app",
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Create the release App token",
+          "run": "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" --permission=contents:write --permission=pull_requests:read"
+        },
+        {
+          "env": {
+            "CARGO_BUILD_RUSTC": "rustc",
+            "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "",
+            "CARGO_BUILD_RUSTC_WRAPPER": "",
+            "GITHUB_TOKEN": "${{ steps.app.outputs.token }}",
+            "GIT_TOKEN": "${{ steps.app.outputs.token }}",
+            "RUSTC": "rustc",
+            "RUSTC_WORKSPACE_WRAPPER": "",
+            "RUSTC_WRAPPER": "",
+            "RUSTUP_TOOLCHAIN": "1.100.0"
+          },
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Tag the releases of the repository root",
+          "run": "\"$RUNNER_TEMP/release-plz\" release --forge github --manifest-path Cargo.toml --config release-plz.toml -o json > \"$RUNNER_TEMP/release-0.json\""
+        },
+        {
+          "env": {
+            "COMMIT": "${{ github.event.workflow_run.head_sha }}",
+            "GITHUB_TOKEN": "${{ github.token }}",
+            "REPOSITORY": "${{ github.repository }}",
+            "RUSTUP_TOOLCHAIN": "1.100.0"
+          },
+          "id": "record",
+          "if": "${{ steps.newest.outputs.newest == 'true' }}",
+          "name": "Record the released packages and the commits their tags are on",
+          "run": "velnor-ci release record --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" --app=velnor-release --config=release-plz.toml \"$RUNNER_TEMP/release-0.json\""
+        },
+        {
+          "continue-on-error": true,
+          "env": {
+            "VELNOR_API_URL": "${{ github.api_url }}",
+            "VELNOR_APP_TOKEN": "${{ steps.app.outputs.token }}"
+          },
+          "if": "${{ always() && steps.app.outputs.token != '' }}",
+          "name": "Revoke the release App token",
+          "run": "velnor-ci revoke-token"
+        }
+      ]
+    }
+  },
+  "permissions": {}
+}

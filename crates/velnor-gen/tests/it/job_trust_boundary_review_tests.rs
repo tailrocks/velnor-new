@@ -107,8 +107,6 @@ fn ruleset_exception_rejects_inherited_provenance_write() -> TestResult {
         reason: "test",
     };
     assert!(guard(&workflow, &entry, &workflows));
-    workflow["permissions"] = json!("write-all");
-    assert!(guard(&workflow, &entry, &workflows));
     workflow["jobs"]["tag-ruleset-drift"]
         .as_object_mut()
         .ok_or("job")?

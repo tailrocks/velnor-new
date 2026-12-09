@@ -35,8 +35,10 @@ environment values and explicit credentials passed to a reusable workflow.
 Token detection is one normaliser (`token_reference`): the text is lowercased and its whitespace
 removed, so `GITHUB.TOKEN`, `github["token"]`, `github . token`, `toJSON(github)` and `github.*` are the same
 reference everywhere, including the ruleset guard.
-A verdict includes `velnor-ci gate`, `velnor-ci cache check` and
-`velnor-ci verify`.
+A verdict includes `velnor-ci gate`, `velnor-ci cache check`, `velnor-ci verify`,
+`image verify`, `image gate` and `tools-verify check`. A token is also an expression
+that reads a `token` output of a step or a needed job (`steps.*.outputs.*token*`,
+`needs.*.outputs.*token*`) in `env`, `with` or `run`, whatever the variable is named.
 
 The classifier fails closed: an unknown `run` command is repository code.
 It recognizes only the generator's specific safe commands and their literal
@@ -44,13 +46,23 @@ arguments, including helper invocations, installer payloads and launcher,
 release preparation, checksums and selected archive operations. An expression
 or unexpected option value does not match a safe command. A custom shell or
 an overridden launcher or helper variable makes a `run` step repository code.
-So does any env pair (level, name, exact value) the generator does not emit:
-a step whose workflow, job or step env holds a pair outside
-`job_trust_boundary_env_pairs.json` is repository code, and so is an env that is
-not a map. A test keeps the file equal to the pairs in the samples;
-`UPDATE_TRUST_SNAPSHOTS=1` rewrites it. A job container also makes
-action steps repository code. Local actions, Docker builds with any context,
+So does an env that is not a map, or one that sets the launcher, a loader or a startup
+variable. A job container also makes action steps repository code. A call to a local reusable
+workflow is repository code that runs with the caller's grants: it is a violation unless the
+caller's permissions are all `read` or `none`. Local actions, Docker builds with any context,
 and reusable workflow calls also run repository code.
+
+### Trust views
+
+The classifier is a rule check, not a proof. Every workflow of every sample also has a trust
+view in `crates/velnor-gen/tests/it/job_trust_views/<sample>--<file>.json`: the workflow's
+`permissions`, `env` and `defaults`, and for every job its `permissions`, `env`, `secrets`,
+`uses`, `with`, `needs`, `if`, `container`, `defaults`, `environment`, `strategy` and `outputs`,
+and for every step its `name`, `id`, `if`, `uses`, `with`, `run`, `env`, `working-directory`,
+`shell`, `continue-on-error` and `timeout-minutes`. `the_committed_views_equal_the_head_render`
+compares the head render with the store by exact equality, so any generator change to any job
+fails until `UPDATE_TRUST_SNAPSHOTS=1` rewrites the store and the diff shows the job. Every
+golden exception also requires its workflow's view to equal the store.
 
 ### Threat model
 
@@ -788,6 +800,13 @@ is not met in full.
   sources caches runs after the tests. A build script can tamper with the
   directory before the save. The trusted base cache is written by the `cache`
   job; the per-job saves are the gap.
+- Verdict steps after generator-owned commands the classifier does not recognise. Six steps are
+  listed in `job_trust_boundary_verdict_exceptions.rs`, each tied to the committed view: the five
+  `Check that the <image> directory is unchanged right before the upload` steps (`image verify`
+  of the staged directory in the build job; the publish job verifies the downloaded artifact
+  again) and `Verify tools` in the `rust` job of `image-private-handoff/ci.yml` (`tools-verify
+  check` after the generated `rustup toolchain install`, which the classifier does not
+  recognise).
 - Hosted concurrency is a per-account limit, not a per-job one. The producer's
   hosted runner can queue behind the compiling jobs when the account is at its
   limit. The compiling jobs then wait out their 15 minutes and fail, and the
