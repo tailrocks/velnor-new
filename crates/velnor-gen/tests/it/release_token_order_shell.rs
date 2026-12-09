@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 Alexey Zhokhov
+// SPDX-License-Identifier: Apache-2.0
+
+use serde_json::{Value, json};
+
+use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
+use crate::release_token_order_probes::{checkout, clean, fetch, helper, inside_window, mint, workflow};
+
+fn producer(workflow: &mut Value) -> &mut Value {
+    &mut workflow["jobs"]["private-sources"]
+}
+
+#[test]
+fn release_token_order_refuses_a_bash_func_env_key_at_any_level() {
+    let key = json!({"BASH_FUNC_velnor-ci%%": "() { echo HIJACKED; }"});
+    let mut window = inside_window(helper());
+    window["jobs"]["private-sources"]["steps"][2]["env"] = key.clone();
+    assert!(invariant(&window).is_err());
+    let mut job = clean();
+    producer(&mut job)["env"] = json!({"bash_func_x%%": "() { :; }"});
+    assert!(invariant(&job).is_err());
+    let mut top = clean();
+    top["env"] = key;
+    assert!(invariant(&top).is_err());
+}
+
+#[test]
+fn release_token_order_refuses_a_plain_bash_step_in_the_producer_job() {
+    let mut workflow = clean();
+    let tail = json!({"name": "Report", "run": "echo done", "shell": "bash"});
+    producer(&mut workflow)["steps"]
+        .as_array_mut()
+        .into_iter()
+        .for_each(|steps| steps.push(tail.clone()));
+    assert!(invariant(&workflow).is_err());
+}
+
+#[test]
+fn release_token_order_refuses_a_producer_job_without_the_privileged_shell() {
+    let mut none = clean();
+    none.as_object_mut().into_iter().for_each(|map| drop(map.remove("defaults")));
+    assert!(invariant(&none).is_err());
+    let mut other = clean();
+    producer(&mut other)["defaults"] = json!({"run": {"shell": "bash -e {0}"}});
+    assert!(invariant(&other).is_err());
+}
+
+#[test]
+fn release_token_order_accepts_the_privileged_shell_at_job_or_step_level() {
+    let mut job = clean();
+    job.as_object_mut().into_iter().for_each(|map| drop(map.remove("defaults")));
+    producer(&mut job)["defaults"] = json!({"run": {"shell": "bash -p {0}"}});
+    assert!(invariant(&job).is_ok());
+    let mut step = clean();
+    step["defaults"] = json!({"run": {"shell": "bash"}});
+    for at in 0..3 {
+        step["jobs"]["private-sources"]["steps"][at]["shell"] = json!("bash -p {0}");
+    }
+    assert!(invariant(&step).is_ok());
+}
+
+#[test]
+fn release_token_order_refuses_a_producer_container_or_services() {
+    for (key, value) in [
+        ("container", json!({"image": "x", "env": {"PATH": "/tmp/evil"}})),
+        ("container", json!("ubuntu")),
+        ("services", json!({"db": {"image": "postgres"}})),
+    ] {
+        let mut workflow = clean();
+        producer(&mut workflow)[key] = value;
+        assert!(invariant(&workflow).is_err(), "{key}");
+    }
+}
+
+#[test]
+fn release_token_order_counts_a_whole_steps_context_as_consuming_every_token() {
+    for reference in ["${{ toJSON(steps) }}", "${{ steps[format('{0}', 'private-token')].outputs.token }}", "${{ steps }}"] {
+        let late = json!({"run": "cargo build", "env": {"T": reference}});
+        let workflow = workflow(&[checkout(), mint("private-token"), fetch("private-token"), late], &[json!({"run": "cargo build"})]);
+        assert!(invariant(&workflow).is_err(), "{reference}");
+    }
+    let fetch = json!({"run": "velnor-ci fetch --manifest-path Cargo.toml", "env": {"T": "${{ toJSON(steps) }}"}});
+    let inside = workflow(&[checkout(), mint("private-token"), fetch], &[json!({"run": "cargo build"})]);
+    assert!(invariant(&inside).is_ok());
+}

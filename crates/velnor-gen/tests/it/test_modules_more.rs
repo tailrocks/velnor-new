@@ -68,6 +68,7 @@ mod release_unguarded;
 mod release_expression;
 mod release_token_order;
 mod release_token_order_probes;
+mod release_token_order_shell;
 mod release_workflow;
 mod release_yml;
 mod release_yml_archive_standard;
