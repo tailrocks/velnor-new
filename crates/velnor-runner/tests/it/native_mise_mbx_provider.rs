@@ -81,3 +81,36 @@ fn mise_action_refuses_routing_when_real_mise_has_no_mbx_in_the_sealed_store() -
     );
     Ok(())
 }
+
+#[test]
+fn mise_action_does_not_route_an_empty_wrappers_table() -> Result<()> {
+    let mut world = World::new()?;
+    world.store_mode = StoreMode::Unfilled;
+    let config = "wrappers = {}\n\n[settings]\nlockfile = true\n\n[tools]\nrust = \"1.90.0\"\n";
+    let lock = "[[tools.rust]]\nversion = \"1.90.0\"\nbackend = \"core:rust\"\n";
+    world.init_workspace_with_lock(config, lock)?;
+    std::fs::create_dir_all(world.home()).context("create HOME")?;
+    world.configure_job_double(&[])?;
+    let server = Server::serve(Reply::Body(double_bytes()?))?;
+    let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
+    let job = world.with_input(&job, "install_args", "rust")?;
+    let ran = world.run_downloading(&job, &server)?;
+    ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
+    ensure!(
+        world.mise_installs() == vec!["argv=install --locked rust"],
+        "{:?}",
+        world.mise_calls()
+    );
+    ensure!(
+        !world.temp().join("command-wrappers").exists(),
+        "a cargo shim was written"
+    );
+    let calls = world.calls();
+    let received = String::from_utf8(calls[0].files["mise.toml"].clone())?;
+    ensure!(
+        received.parse::<toml::Table>()?.get("wrappers")
+            == Some(&toml::Value::Table(toml::Table::new())),
+        "mise did not receive the wrappers table untouched: {received}"
+    );
+    Ok(())
+}

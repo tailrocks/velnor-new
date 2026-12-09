@@ -35,23 +35,21 @@ fn quoted(text: &str) -> String {
     Value::String(text.to_owned()).to_string()
 }
 
-fn fields(table: &DeTable<'_>, scope: Scope, routed: &mut bool) -> Vec<String> {
+fn fields(table: &DeTable<'_>, scope: Scope) -> Vec<String> {
     let mut entries: Vec<_> = table.iter().collect();
     entries.sort_by_key(|(key, _)| key.span().start);
     let mut rendered = Vec::with_capacity(entries.len());
     for (key, value) in entries {
         let name = key.get_ref().as_ref();
-        if scope.omits(name) {
-            *routed = true;
-        } else {
-            let text = inline(value, scope.within(name), routed);
+        if !scope.omits(name) {
+            let text = inline(value, scope.within(name));
             rendered.push(format!("{} = {text}", quoted(name)));
         }
     }
     rendered
 }
 
-fn inline(value: &Spanned<DeValue<'_>>, scope: Scope, routed: &mut bool) -> String {
+fn inline(value: &Spanned<DeValue<'_>>, scope: Scope) -> String {
     match value.get_ref() {
         DeValue::String(text) => quoted(text),
         DeValue::Integer(number) => number.to_string(),
@@ -59,19 +57,14 @@ fn inline(value: &Spanned<DeValue<'_>>, scope: Scope, routed: &mut bool) -> Stri
         DeValue::Boolean(flag) => flag.to_string(),
         DeValue::Datetime(moment) => moment.to_string(),
         DeValue::Array(items) => {
-            let items: Vec<String> = items
-                .iter()
-                .map(|item| inline(item, scope, routed))
-                .collect();
+            let items: Vec<String> = items.iter().map(|item| inline(item, scope)).collect();
             format!("[{}]", items.join(", "))
         }
-        DeValue::Table(table) => format!("{{ {} }}", fields(table, scope, routed).join(", ")),
+        DeValue::Table(table) => format!("{{ {} }}", fields(table, scope).join(", ")),
     }
 }
 
-pub fn strip_mbx_routing(source: &str) -> Result<Option<String>, toml::de::Error> {
+pub fn strip_mbx_routing(source: &str) -> Result<String, toml::de::Error> {
     let document = DeTable::parse(source)?;
-    let mut routed = false;
-    let lines = fields(document.get_ref(), Scope::Root, &mut routed);
-    Ok(routed.then(|| lines.join("\n") + "\n"))
+    Ok(fields(document.get_ref(), Scope::Root).join("\n") + "\n")
 }

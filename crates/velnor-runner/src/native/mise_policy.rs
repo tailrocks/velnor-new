@@ -175,13 +175,17 @@ fn require_supported_tool(
     let Some(specs) = specs(value) else {
         return Err(refuse(&format!("tool '{key}' with this value")));
     };
+    let listed = value.is_array();
     let mut texts = vec![key];
     for spec in &specs {
         texts.extend(spec.version);
         if let Some(options) = spec.options {
             if let Some(name) = options
                 .iter()
-                .find(|(name, value)| !option_allowed(key, name, value))
+                .find(|(name, option)| {
+                    !option_allowed(key, name, option)
+                        || (listed && rust_option_accepted(key, name, option))
+                })
                 .map(|(name, _)| name)
             {
                 return Err(refuse(&format!("tool option '{name}' of '{key}'")));

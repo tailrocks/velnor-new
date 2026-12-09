@@ -20,7 +20,7 @@ enum Escape {
     NotAFile,
 }
 
-fn routed_world() -> Result<World> {
+pub(crate) fn routed_world() -> Result<World> {
     let world = World::new()?;
     world.install_mise()?;
     world.init_workspace_with_lock(&routed_config(), &routed_lock())?;

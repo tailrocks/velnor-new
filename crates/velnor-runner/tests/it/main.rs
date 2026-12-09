@@ -210,6 +210,7 @@ mod native_mise_admission;
 mod native_mise_ancestors;
 mod native_mise_attack;
 mod native_mise_cargo_shim;
+mod native_mise_cargo_shim_links;
 mod native_mise_env_export;
 mod native_mise_executable_only;
 mod native_mise_homes;

@@ -10,8 +10,10 @@ use super::{Install, Mise};
 use crate::exec::{ExecError, StepContext};
 
 mod locate;
+mod publish;
 
 use locate::locate_pinned;
+use publish::publish;
 
 const COMMAND: &str = "mbx";
 const SHIM_PATH: &str = "MBX_CARGO_SHIM_PATH";
@@ -86,18 +88,6 @@ pub(super) async fn write(
         shell_quoted(&shim.to_string_lossy()),
         shell_quoted(&mbx.to_string_lossy()),
     );
-    tokio::fs::create_dir_all(&directory)
-        .await
-        .map_err(io("create", &directory))?;
-    let staged = directory.join("cargo.staged");
-    tokio::fs::write(&staged, script)
-        .await
-        .map_err(io("write", &staged))?;
-    tokio::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755))
-        .await
-        .map_err(io("chmod", &staged))?;
-    tokio::fs::rename(&staged, &shim)
-        .await
-        .map_err(io("rename", &staged))?;
+    publish(ctx.temp, &directory, script).await?;
     Ok(directory)
 }

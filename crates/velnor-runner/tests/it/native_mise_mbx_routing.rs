@@ -16,7 +16,6 @@ const CORE_RUST_LOCK: &str =
 const NATIVE_RUST: &str = "rust = { version = \"1.90.0\", mr_boxington = true }\n";
 const CORE_RUST: &str = "\"core:rust\" = { version = \"1.90.0\", mr_boxington = true }\n";
 const PLAIN_RUST: &str = "rust = \"1.90.0\"\n";
-const ARRAY_RUST: &str = "rust = [{ version = \"1.90.0\", mr_boxington = true }]\n";
 
 #[test]
 fn mise_action_accepts_the_repository_mise_config() -> Result<()> {
@@ -154,12 +153,11 @@ fn mise_action_refuses_mbx_routing_without_the_pinned_mbx_tool() -> Result<()> {
 
 #[test]
 fn mise_action_accepts_mr_boxington_true_on_the_rust_tools() -> Result<()> {
-    let rows: [(&str, &str, bool); 5] = [
+    let rows: [(&str, &str, bool); 4] = [
         ("rust", NATIVE_RUST, false),
         ("core:rust", CORE_RUST, false),
         ("wrapper only", PLAIN_RUST, true),
         ("both", NATIVE_RUST, true),
-        ("array form", ARRAY_RUST, false),
     ];
     each_row(&rows, |(label, rust, wrapper)| {
         let world = World::new()?;

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use velnor_model::{standard_wrapper, strip_mbx_routing};
+use velnor_model::{MbxDeclaration, MbxRule, mbx_declaration, standard_wrapper, strip_mbx_routing};
 
 use super::mise_committed::CONFIG;
 use super::mise_lock::refuse;
@@ -34,13 +34,11 @@ pub(super) fn route(
     config: &toml::Table,
     lock: &toml::Table,
 ) -> Result<(CargoRoute, Option<String>), ExecError> {
+    if mbx_declaration([config], MbxRule::Strict) != MbxDeclaration::Declared {
+        return Ok((CargoRoute::Plain, None));
+    }
+    require_pinned_mbx(config, lock)?;
     let stripped = strip_mbx_routing(source)
         .map_err(|error| ExecError::Invalid(format!("{CONFIG} is not valid TOML: {error}")))?;
-    match stripped {
-        Some(text) => {
-            require_pinned_mbx(config, lock)?;
-            Ok((CargoRoute::PinnedMbx, Some(text)))
-        }
-        None => Ok((CargoRoute::Plain, None)),
-    }
+    Ok((CargoRoute::PinnedMbx, Some(stripped)))
 }
