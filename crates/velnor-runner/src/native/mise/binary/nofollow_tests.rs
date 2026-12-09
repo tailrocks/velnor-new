@@ -4,7 +4,6 @@
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use super::super::testing::Scratch;
-use super::nofollow::create_below;
 use super::tests::{VERSION, digest_of, fetch, invalid};
 use super::*;
 
@@ -35,18 +34,6 @@ async fn fetch_verified_refuses_a_linked_install_directory() {
     assert!(invalid(result).contains(".local/share/velnor"));
     assert_eq!(scratch.entries("outside"), Vec::<String>::new());
     assert_eq!(server.requests(), Vec::<String>::new());
-}
-
-#[tokio::test]
-async fn create_below_refuses_a_linked_final_component() {
-    let scratch = Scratch::new("linked-final");
-    plant(&scratch, ".cargo");
-    let home = scratch.0.join("home");
-
-    let result = create_below(&home, &home.join(".cargo"), Mode::from_raw_mode(0o755)).await;
-
-    assert!(matches!(result, Err(ExecError::Invalid(_))), "{result:?}");
-    assert_eq!(scratch.entries("outside"), Vec::<String>::new());
 }
 
 #[tokio::test]

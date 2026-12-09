@@ -251,10 +251,10 @@ async fn mise_action(
         require_runner_temp(directory, ctx)?;
     }
     if let ToolsSource::Job(install) = &source {
+        install.create_homes().await?;
         if provision(ctx.cancel.as_ref(), inputs, &install.binary).await? == Fetched::Cancelled {
             return Ok(StepResult::Cancelled);
         }
-        install.create_homes().await?;
     }
     if inputs.binary_only.is_some() {
         return binary_only(ctx, source.install()).await;

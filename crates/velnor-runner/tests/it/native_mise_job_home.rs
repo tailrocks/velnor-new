@@ -230,10 +230,6 @@ fn mise_action_cancelled_during_the_download_leaves_nothing() -> Result<()> {
         world.job_home_leftovers()
     );
     ensure!(world.calls().is_empty(), "{:?}", world.mise_calls());
-    ensure!(
-        !world.home().join(".cargo").exists(),
-        "the step went on after the cancellation"
-    );
     Ok(())
 }
 
@@ -319,12 +315,9 @@ fn mise_action_installs_into_the_job_home_when_the_ready_store_lacks_the_binary(
 
 #[test]
 fn mise_action_refuses_a_link_at_a_home_leaf_and_writes_nothing_through_it() -> Result<()> {
-    for link in [".cargo", ".local/share/mise"] {
+    for link in [".cargo", ".rustup", ".local/share/mise"] {
         let world = unfilled()?;
         world.configure_job_double(&[])?;
-        std::fs::create_dir_all(world.job_binary_dir())?;
-        std::fs::write(world.job_binary(), double_bytes()?)?;
-        std::fs::set_permissions(world.job_binary(), std::fs::Permissions::from_mode(0o755))?;
         let outside = world.root.join("outside");
         std::fs::create_dir_all(&outside)?;
         let at = world.home().join(link);
