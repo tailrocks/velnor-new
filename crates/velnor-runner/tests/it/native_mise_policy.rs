@@ -264,3 +264,88 @@ fn mise_action_refuses_a_config_or_lock_that_is_not_valid_utf8() -> Result<()> {
         Ok(())
     })
 }
+
+const FOREIGN: [&str; 13] = [
+    "mise.local.toml",
+    ".mise.toml",
+    ".mise.local.toml",
+    ".tool-versions",
+    ".miserc.toml",
+    ".mise/config.toml",
+    "mise/config.toml",
+    ".config/mise.toml",
+    ".config/mise/config.toml",
+    ".mise/conf.d/a.toml",
+    ".config/mise/conf.d/a/mise.toml",
+    "mise.staging.toml",
+    "Mise.Local.Toml",
+];
+const ALLOWED: [&str; 4] = [
+    ".mise-version",
+    ".mise/tasks/test",
+    ".config/nextest.toml",
+    "sub/mise.toml",
+];
+
+fn commit_all(world: &World) -> Result<()> {
+    let workspace = world.workspace();
+    git(&workspace, &["add", "--all"])?;
+    git(&workspace, &["commit", "--quiet", "--message", "plant"]).map(drop)
+}
+
+fn plant(world: &World, relative: &str) -> Result<()> {
+    let path = world.workspace().join(relative);
+    std::fs::create_dir_all(path.parent().context("parent directory")?)?;
+    std::fs::write(&path, "[wrappers.cargo]\ncommand = \"/tmp/x\"\n").context("plant")
+}
+
+fn refused_workspace_config(world: &World, name: &str, label: &str) -> Result<()> {
+    let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+    assert_failed(
+        &ran,
+        &format!(
+            "unsupported: mise policy: workspace config file '{name}' is not supported by velnor-runner"
+        ),
+    );
+    assert_eq!(world.mise_calls(), Vec::<String>::new(), "{label}");
+    Ok(())
+}
+
+#[test]
+fn mise_action_refuses_another_mise_config_in_the_workspace() -> Result<()> {
+    let rows: Vec<(&str, bool)> = FOREIGN
+        .iter()
+        .flat_map(|name| [(*name, true), (*name, false)])
+        .collect();
+    each_row(&rows, |(name, committed)| {
+        let world = World::new()?;
+        world.install_mise()?;
+        world.init_workspace(true)?;
+        plant(&world, name)?;
+        if committed {
+            commit_all(&world)?;
+        }
+        refused_workspace_config(&world, name, &format!("{name} committed={committed}"))
+    })?;
+    each_row(&[true, false], |committed| {
+        let world = World::new()?;
+        world.install_mise()?;
+        world.init_workspace(true)?;
+        std::os::unix::fs::symlink("elsewhere", world.workspace().join(".mise"))?;
+        if committed {
+            commit_all(&world)?;
+        }
+        refused_workspace_config(&world, ".mise", &format!("symlink committed={committed}"))
+    })?;
+    each_row(&ALLOWED, |name| {
+        let world = World::new()?;
+        world.install_mise()?;
+        world.init_workspace(true)?;
+        plant(&world, name)?;
+        commit_all(&world)?;
+        let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
+        assert!(ran.has_line("job succeeded"), "{name}\n{}", ran.stdout);
+        assert_eq!(world.mise_runs(), 1, "{name}");
+        Ok(())
+    })
+}
