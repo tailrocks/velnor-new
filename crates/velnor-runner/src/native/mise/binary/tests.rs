@@ -29,12 +29,15 @@ pub(super) async fn fetch(
 ) -> Result<Fetched, ExecError> {
     fetch_verified(
         VERSION,
-        &server.url(PATH),
-        expected,
+        &Verified {
+            url: server.url(PATH),
+            expected: expected.to_string(),
+        },
         true,
         home,
         destination,
         None,
+        &mut |_| {},
     )
     .await
 }
@@ -96,14 +99,19 @@ async fn fetch_verified_stops_when_cancelled_and_leaves_nothing() {
     let cancel = JobCancel::new();
     let url = server.url(PATH);
     let expected = digest_of(b"any");
+    let verified = Verified {
+        url: url.clone(),
+        expected: expected.clone(),
+    };
+    let mut ignore = |_: &Path| {};
     let fetching = fetch_verified(
         VERSION,
-        &url,
-        &expected,
+        &verified,
         true,
         &scratch.0,
         &destination,
         Some(&cancel),
+        &mut ignore,
     );
     let watcher = async {
         while !scratch
