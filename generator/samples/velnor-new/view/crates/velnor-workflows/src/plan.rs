@@ -11,7 +11,6 @@ mod action;
 
 pub use action::Action;
 
-pub(crate) const DEFAULT_RUNNER: &str = "ubuntu-26.04";
 pub(crate) const DEFAULT_TIMEOUT_MINUTES: u16 = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +27,7 @@ pub struct Workflow {
     pub hosted: bool,
     pub fork_runner: String,
     pub trusted: Option<TrustedPool>,
+    pub routing: velnor_model::Routing,
     pub condition: Option<String>,
     pub concurrency: Option<Concurrency>,
     pub triggers: Triggers,

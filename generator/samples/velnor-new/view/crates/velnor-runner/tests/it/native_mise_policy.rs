@@ -99,7 +99,7 @@ fn mise_action_ignores_git_from_the_step_path() -> Result<()> {
     let ran = world.run(&job, &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
     assert!(!world.fake_git_marker().exists(), "the fake git ran");
-    assert_eq!(world.mise_installs().len(), 1);
+    assert_eq!(world.mise_runs(), 1);
     Ok(())
 }
 
@@ -238,7 +238,7 @@ fn mise_action_accepts_the_repository_mise_config_without_wrappers() -> Result<(
     world.init_workspace_with_lock(&repo_config_without_wrappers()?, REPO_MISE_LOCK)?;
     let ran = world.run(&job_fixture("mise_action_ok"), &[])?;
     assert!(ran.has_line("job succeeded"), "{}", ran.stdout);
-    assert_eq!(world.mise_installs().len(), 1);
+    assert_eq!(world.mise_runs(), 1);
     Ok(())
 }
 

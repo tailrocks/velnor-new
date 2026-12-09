@@ -2,14 +2,33 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use serde_json::{Value, json};
 
 use crate::plan::ReleasePlan;
 use crate::tag::PACKAGE_WILDCARD;
 
-pub const RELEASE_APP_SLUG: &str = "velnor-release";
+pub const DEFAULT_RELEASE_APP_SLUG: &str = "velnor-release";
 pub const RELEASE_APP_ID: u64 = 5_762_496;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RulesetNeedsDefaultApp {
+    pub slug: String,
+}
+
+impl fmt::Display for RulesetNeedsDefaultApp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "the release tag rulesets name the {DEFAULT_RELEASE_APP_SLUG} App as their bypass actor, but .velnor/release.toml sets release_app_slug {:?}",
+            self.slug
+        )
+    }
+}
+
+impl std::error::Error for RulesetNeedsDefaultApp {}
+
 const CREATION_RULESET: &str = "release-tags";
 const IMMUTABLE_RULESET: &str = "release-tags-immutable";
 const VERSION_PLACEHOLDER: &str = "{{ version }}";
@@ -38,20 +57,22 @@ pub fn ruleset_refs(plan: &ReleasePlan) -> BTreeSet<String> {
         .collect()
 }
 
-#[must_use]
-pub fn ruleset_json(plan: &ReleasePlan) -> String {
-    rulesets(plan)
+pub fn ruleset_json(plan: &ReleasePlan) -> Result<String, RulesetNeedsDefaultApp> {
+    Ok(rulesets(plan)?
         .iter()
         .flat_map(|ruleset| [ruleset.to_string(), "\n".to_owned()])
-        .collect()
+        .collect())
 }
 
-#[must_use]
-pub fn ruleset_drift(plan: &ReleasePlan, live: &str) -> Vec<String> {
+pub fn ruleset_drift(
+    plan: &ReleasePlan,
+    live: &str,
+) -> Result<Vec<String>, RulesetNeedsDefaultApp> {
+    let wanted = rulesets(plan)?;
     let Ok(Value::Array(live)) = serde_json::from_str::<Value>(live) else {
-        return vec!["the live rulesets are not a JSON array".to_owned()];
+        return Ok(vec!["the live rulesets are not a JSON array".to_owned()]);
     };
-    rulesets(plan)
+    Ok(wanted
         .iter()
         .flat_map(|wanted| {
             let name = wanted["name"].as_str().unwrap_or_default();
@@ -82,7 +103,7 @@ pub fn ruleset_drift(plan: &ReleasePlan, live: &str) -> Vec<String> {
                     .collect(),
             }
         })
-        .collect()
+        .collect())
 }
 
 fn differs(
@@ -151,7 +172,12 @@ fn bypass(ruleset: &Value) -> Option<BTreeSet<String>> {
         .collect()
 }
 
-fn rulesets(plan: &ReleasePlan) -> Vec<Value> {
+fn rulesets(plan: &ReleasePlan) -> Result<Vec<Value>, RulesetNeedsDefaultApp> {
+    if plan.app_slug() != DEFAULT_RELEASE_APP_SLUG {
+        return Err(RulesetNeedsDefaultApp {
+            slug: plan.app_slug().to_owned(),
+        });
+    }
     let include = ruleset_refs(plan);
     let conditions = json!({ "ref_name": { "include": include, "exclude": [] } });
     let creation = json!({
@@ -174,5 +200,5 @@ fn rulesets(plan: &ReleasePlan) -> Vec<Value> {
         "rules": [{ "type": "update" }, { "type": "deletion" }],
         "bypass_actors": []
     });
-    vec![creation, immutable]
+    Ok(vec![creation, immutable])
 }

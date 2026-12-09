@@ -370,6 +370,5 @@ async fn a_minted_runner_without_extra_labels_registers_the_built_in_ones_only()
         .unwrap_or_else(|e| unreachable!("{e}"));
     let call = docker.calls().concat().join(" ");
     assert!(call.contains(&format!("--labels {built_in} >&2")), "{call}");
-    assert!(built_in.starts_with("ubuntu-26.04,"), "{built_in}");
-    assert!(built_in.ends_with(",ubuntu-26.04-arm"), "{built_in}");
+    assert_eq!(built_in, "ubuntu-26.04,ubuntu-26.04-arm");
 }

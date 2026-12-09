@@ -381,7 +381,7 @@ fn refspecs_name_only_what_the_event_trusts() -> Result<()> {
     ];
     for (event, expected) in cases {
         facts.event = event;
-        assert_eq!(facts.refspecs(), expected, "{:?}", facts.event);
+        assert_eq!(facts.refspecs(false), expected, "{:?}", facts.event);
     }
     Ok(())
 }

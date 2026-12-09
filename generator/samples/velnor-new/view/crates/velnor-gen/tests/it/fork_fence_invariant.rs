@@ -24,7 +24,7 @@ const EVENTS: &[&str] = &["pull_request", "pull_request_target", "workflow_call"
 fn github_hosted(label: &str) -> bool {
     ["ubuntu-", "macos-", "windows-"].iter().any(|family| {
         label.strip_prefix(family).is_some_and(|version| {
-            version == "slim" || version.starts_with(|c: char| c.is_ascii_digit())
+            version == "latest" || version == "slim" || version.starts_with(|c: char| c.is_ascii_digit())
         })
     })
 }

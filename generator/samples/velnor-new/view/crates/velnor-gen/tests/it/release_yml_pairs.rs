@@ -149,7 +149,7 @@ fn a_versioned_archive_packs_the_extra_bins_and_files_under_the_expanded_name() 
         "{commands:?}"
     );
     assert!(commands.iter().any(|run| {
-        run.starts_with("cargo ") && run.contains("--package app --bin app --bin rg --target")
+        run.contains("-- cargo ") && run.contains("--package app --bin app --bin rg --target")
     }));
     Ok(())
 }

@@ -715,6 +715,18 @@
         {
           "features": [],
           "kind": null,
+          "name": "tar",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.4.46",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
+          "features": [],
+          "kind": null,
           "name": "toml",
           "optional": false,
           "registry": null,
@@ -746,7 +758,7 @@
           "path": "/repo/crates/velnor-gen",
           "registry": null,
           "rename": null,
-          "req": "=0.1.124",
+          "req": "=0.1.127",
           "source": null,
           "target": null,
           "uses_default_features": true
@@ -789,6 +801,21 @@
           "source": null,
           "target": null,
           "uses_default_features": true
+        },
+        {
+          "features": [
+            "static_secrets",
+            "zeroize"
+          ],
+          "kind": null,
+          "name": "x25519-dalek",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=3.0.0",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
         },
         {
           "features": [],
@@ -862,7 +889,7 @@
       "edition": "2024",
       "features": {},
       "homepage": null,
-      "id": "path+file:///repo/crates/velnor-ci#0.1.124",
+      "id": "path+file:///repo/crates/velnor-ci#0.1.127",
       "keywords": [],
       "license": "Apache-2.0",
       "license_file": null,
@@ -925,7 +952,7 @@
           "test": true
         }
       ],
-      "version": "0.1.124"
+      "version": "0.1.127"
     },
     {
       "authors": [],
@@ -1067,6 +1094,18 @@
         {
           "features": [],
           "kind": "dev",
+          "name": "proc-macro2",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=1.0.107",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
+          "features": [],
+          "kind": "dev",
           "name": "sha2",
           "optional": false,
           "registry": null,
@@ -1089,6 +1128,22 @@
           "uses_default_features": true
         },
         {
+          "features": [
+            "full",
+            "parsing",
+            "visit"
+          ],
+          "kind": "dev",
+          "name": "syn",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=2.0.119",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
           "features": [],
           "kind": "dev",
           "name": "velnor-test-support",
@@ -1107,7 +1162,7 @@
       "edition": "2024",
       "features": {},
       "homepage": null,
-      "id": "path+file:///repo/crates/velnor-gen#0.1.124",
+      "id": "path+file:///repo/crates/velnor-gen#0.1.127",
       "keywords": [],
       "license": "Apache-2.0",
       "license_file": null,
@@ -1164,7 +1219,7 @@
           "test": true
         }
       ],
-      "version": "0.1.124"
+      "version": "0.1.127"
     },
     {
       "authors": [],
@@ -2374,6 +2429,34 @@
         },
         {
           "features": [
+            "aws-lc-rs",
+            "std",
+            "tls12"
+          ],
+          "kind": null,
+          "name": "rustls",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.23.46",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
+          "features": [],
+          "kind": null,
+          "name": "rustls-platform-verifier",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.7.1",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": true
+        },
+        {
+          "features": [
             "derive"
           ],
           "kind": null,
@@ -2451,7 +2534,8 @@
         {
           "features": [
             "formatting",
-            "parsing"
+            "parsing",
+            "serde-well-known"
           ],
           "kind": null,
           "name": "time",
@@ -2592,6 +2676,22 @@
           "uses_default_features": false
         },
         {
+          "features": [
+            "crypto",
+            "aws_lc_rs",
+            "pem"
+          ],
+          "kind": "dev",
+          "name": "rcgen",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.14.10",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
           "features": [],
           "kind": "dev",
           "name": "rsa",
@@ -2651,6 +2751,21 @@
           "uses_default_features": true
         },
         {
+          "features": [
+            "aws_lc_rs",
+            "tls12"
+          ],
+          "kind": "dev",
+          "name": "tokio-rustls",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.26.6",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": null,
+          "uses_default_features": false
+        },
+        {
           "features": [],
           "kind": null,
           "name": "landlock",
@@ -2670,6 +2785,30 @@
           "registry": null,
           "rename": null,
           "req": "=0.2.191",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": "cfg(target_os = \"linux\")",
+          "uses_default_features": true
+        },
+        {
+          "features": [],
+          "kind": null,
+          "name": "openssl-probe",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.2.1",
+          "source": "registry+https://github.com/rust-lang/crates.io-index",
+          "target": "cfg(target_os = \"linux\")",
+          "uses_default_features": true
+        },
+        {
+          "features": [],
+          "kind": null,
+          "name": "rustls-native-certs",
+          "optional": false,
+          "registry": null,
+          "rename": null,
+          "req": "=0.8.5",
           "source": "registry+https://github.com/rust-lang/crates.io-index",
           "target": "cfg(target_os = \"linux\")",
           "uses_default_features": true
@@ -3224,7 +3363,7 @@
           "path": "/repo/crates/velnor-gen",
           "registry": null,
           "rename": null,
-          "req": "=0.1.124",
+          "req": "=0.1.127",
           "source": null,
           "target": null,
           "uses_default_features": true
@@ -4468,6 +4607,19 @@
         {
           "features": [],
           "kind": null,
+          "name": "velnor-resource-probe",
+          "optional": false,
+          "path": "/repo/crates/velnor-resource-probe",
+          "registry": null,
+          "rename": null,
+          "req": "=0.1.0",
+          "source": null,
+          "target": null,
+          "uses_default_features": true
+        },
+        {
+          "features": [],
+          "kind": null,
           "name": "velnor-runner-core",
           "optional": false,
           "path": "/repo/crates/velnor-runner-core",
@@ -4786,8 +4938,8 @@
     "path+file:///repo/crates/velnor-runner-image-manifest#0.1.0",
     "path+file:///repo/crates/velnor-test-support#0.0.0",
     "path+file:///repo/crates/velnor-cache-rules#0.0.0",
-    "path+file:///repo/crates/velnor-ci#0.1.124",
-    "path+file:///repo/crates/velnor-gen#0.1.124",
+    "path+file:///repo/crates/velnor-ci#0.1.127",
+    "path+file:///repo/crates/velnor-gen#0.1.127",
     "path+file:///repo/crates/velnor-model#0.0.0",
     "path+file:///repo/crates/velnor-release#0.0.0",
     "path+file:///repo/crates/velnor-render#0.0.0",
@@ -4808,8 +4960,8 @@
     "path+file:///repo/crates/velnor-runner-image-manifest#0.1.0",
     "path+file:///repo/crates/velnor-test-support#0.0.0",
     "path+file:///repo/crates/velnor-cache-rules#0.0.0",
-    "path+file:///repo/crates/velnor-ci#0.1.124",
-    "path+file:///repo/crates/velnor-gen#0.1.124",
+    "path+file:///repo/crates/velnor-ci#0.1.127",
+    "path+file:///repo/crates/velnor-gen#0.1.127",
     "path+file:///repo/crates/velnor-model#0.0.0",
     "path+file:///repo/crates/velnor-release#0.0.0",
     "path+file:///repo/crates/velnor-render#0.0.0",
