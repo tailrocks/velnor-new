@@ -196,6 +196,10 @@ impl Fake {
             (Some(lie), true) => lie.clone(),
             _ => digest,
         };
+        let header = match (&self.flaws.read_digest_header, method) {
+            (Some(lie), "GET") => lie.clone(),
+            _ => header,
+        };
         let content_type = self
             .flaws
             .served_content_type

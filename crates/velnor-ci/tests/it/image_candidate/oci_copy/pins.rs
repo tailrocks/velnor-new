@@ -73,6 +73,19 @@ fn a_missing_credential_output_variable_or_symlinked_archive_causes_no_request()
             outcome.result,
             Err(format!("Credentials for {host} are missing."))
         );
+        let other = if image == GHCR { HUB } else { GHCR };
+        let own = Rig::new("other-credential");
+        let outcome = own.push(
+            &Job::new(&bytes)
+                .attested()
+                .to(&[image])
+                .with_credentials_for(other),
+        );
+        assert_eq!(
+            outcome.result,
+            Err(format!("Credentials for {host} are missing."))
+        );
+        assert_eq!(own.requests(), 0);
     }
     let rig2 = Rig::new("no-output");
     let outcome = rig2.push(&Job::new(&bytes).attested().without_output());

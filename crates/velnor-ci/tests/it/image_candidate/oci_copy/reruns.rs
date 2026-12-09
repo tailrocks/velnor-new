@@ -79,7 +79,11 @@ fn a_blob_with_the_right_digest_but_the_wrong_length_is_not_skipped() {
     let control = rig.push(&Job::new(REAL).attested());
     assert!(control.result.is_ok(), "{}", control.report());
     let outcome = rig_flawed.push(&Job::new(REAL).attested());
-    assert!(outcome.result.is_err(), "a longer blob must fail the run");
+    assert_eq!(
+        outcome.result,
+        Err("Registry size HEAD verification failed.".to_owned()),
+        "a longer blob must fail the run"
+    );
     assert_eq!(outcome.output, "");
     assert!(rig_flawed.ghcr.tags().is_empty());
 }

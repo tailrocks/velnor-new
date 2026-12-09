@@ -32,6 +32,30 @@ fn assert_copied(fake: &Fake, archive: &Archive) {
     }
 }
 
+fn assert_root_then_tag(fake: &Fake, archive: &Archive) {
+    let root = archive.root_digest();
+    let writes: Vec<(String, String)> = fake
+        .writes()
+        .into_iter()
+        .map(|seen| (seen.method, seen.url))
+        .collect();
+    let by_digest = format!("/manifests/{root}");
+    let by_tag = format!("/manifests/{TAG}");
+    let [.., root_write, tag_write] = writes.as_slice() else {
+        unreachable!("an archive is never copied without writes");
+    };
+    assert!(
+        root_write.0 == "PUT" && root_write.1.ends_with(&by_digest),
+        "the root is the second to last write: {root_write:?}"
+    );
+    assert!(
+        tag_write.0 == "PUT" && tag_write.1.ends_with(&by_tag),
+        "the tag is the last write: {tag_write:?}"
+    );
+    let roots = writes.iter().filter(|(_, url)| url.ends_with(&by_digest));
+    assert_eq!(roots.count(), 1, "the root is written by digest once");
+}
+
 #[test]
 fn an_attested_archive_is_copied_with_its_root_digest_and_every_manifest_and_blob() {
     let rebuilt = Model::real().rebuilt();
@@ -41,6 +65,7 @@ fn an_attested_archive_is_copied_with_its_root_digest_and_every_manifest_and_blo
         let outcome = rig.push(&Job::new(&bytes).attested());
         assert!(outcome.result.is_ok(), "{label}: {}", outcome.report());
         let archive = Archive::unpack(&bytes);
+        assert_root_then_tag(&rig.ghcr, &archive);
         assert_copied(&rig.ghcr, &archive);
         assert_eq!(
             outcome.output,

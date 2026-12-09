@@ -118,6 +118,7 @@ pub(crate) struct Flaws {
     pub(crate) fail_write: Option<usize>,
     pub(crate) redirect_manifest_get: Option<String>,
     pub(crate) tag_digest_header: Option<String>,
+    pub(crate) read_digest_header: Option<String>,
     pub(crate) served_content_type: Option<String>,
     pub(crate) tamper: Tamper,
 }

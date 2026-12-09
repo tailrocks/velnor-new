@@ -17,6 +17,7 @@ enum Side {
 struct Flaw {
     label: &'static str,
     side: Side,
+    refusal: &'static str,
     make: fn() -> Flaws,
 }
 
@@ -25,6 +26,7 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a foreign realm on a Hub challenge",
             side: Side::Hub,
+            refusal: "Registry authentication challenge has an incorrect format.",
             make: || Flaws {
                 challenge: Some(EVIL.to_owned()),
                 ..Flaws::default()
@@ -33,6 +35,7 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a redirect on the Hub manifest and tag reads",
             side: Side::Hub,
+            refusal: "Registry manifest redirects are not permitted.",
             make: || Flaws {
                 redirect_manifest_get: Some(CDN.to_owned()),
                 ..Flaws::default()
@@ -41,6 +44,7 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a redirect on the ghcr manifest and tag reads",
             side: Side::Ghcr,
+            refusal: "Registry manifest redirects are not permitted.",
             make: || Flaws {
                 redirect_manifest_get: Some(CDN.to_owned()),
                 ..Flaws::default()
@@ -49,6 +53,7 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a tag whose digest header differs from the root",
             side: Side::Ghcr,
+            refusal: "Registry tag does not name the pushed digest.",
             make: || Flaws {
                 tag_digest_header: Some(format!("sha256:{}", "1".repeat(64))),
                 ..Flaws::default()
@@ -57,14 +62,25 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a tag whose digest header differs from the root on Hub",
             side: Side::Hub,
+            refusal: "Registry tag does not name the pushed digest.",
             make: || Flaws {
                 tag_digest_header: Some(format!("sha256:{}", "2".repeat(64))),
                 ..Flaws::default()
             },
         },
         Flaw {
+            label: "a manifest read whose digest header differs from its digest",
+            side: Side::Ghcr,
+            refusal: "Registry GET digest header is different from the requested digest.",
+            make: || Flaws {
+                read_digest_header: Some(format!("sha256:{}", "3".repeat(64))),
+                ..Flaws::default()
+            },
+        },
+        Flaw {
             label: "a manifest served under another content type",
             side: Side::Ghcr,
+            refusal: "Registry manifest content type is different from the pushed type.",
             make: || Flaws {
                 served_content_type: Some(MANIFEST.to_owned()),
                 ..Flaws::default()
@@ -73,6 +89,7 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a manifest read back with other bytes",
             side: Side::Ghcr,
+            refusal: "Registry response bytes have an incorrect digest or size.",
             make: || Flaws {
                 tamper: Tamper::ManifestBody,
                 ..Flaws::default()
@@ -81,6 +98,7 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a Hub blob whose HEAD reports another length",
             side: Side::Hub,
+            refusal: "Registry size HEAD verification failed.",
             make: || Flaws {
                 tamper: Tamper::BlobHeadLength,
                 ..Flaws::default()
@@ -89,6 +107,7 @@ fn flaws() -> Vec<Flaw> {
         Flaw {
             label: "a ghcr blob whose HEAD reports another length",
             side: Side::Ghcr,
+            refusal: "Registry size HEAD verification failed.",
             make: || Flaws {
                 tamper: Tamper::BlobHeadLength,
                 ..Flaws::default()
@@ -132,7 +151,12 @@ fn a_registry_that_misbehaves_fails_the_copy_and_writes_no_output() {
     for flaw in flaws() {
         let rig = rig_with(&flaw);
         let outcome = rig.push(&Job::new(REAL).attested().both());
-        assert!(outcome.result.is_err(), "{}: the run must fail", flaw.label);
+        assert_eq!(
+            outcome.result,
+            Err(flaw.refusal.to_owned()),
+            "{}",
+            flaw.label
+        );
         assert_eq!(outcome.output, "", "{}", flaw.label);
         for fake in [&rig.ghcr, &rig.hub] {
             assert!(

@@ -43,13 +43,21 @@ impl Transport for Split<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Credentials {
+    Both,
+    GhcrOnly,
+    HubOnly,
+    Neither,
+}
+
 pub(crate) struct Job<'a> {
     pub(crate) bytes: &'a [u8],
     pub(crate) attestations: bool,
     pub(crate) images: Vec<&'a str>,
     pub(crate) sha: Option<String>,
     pub(crate) revision: &'a str,
-    pub(crate) credentials: bool,
+    pub(crate) credentials: Credentials,
     pub(crate) output: bool,
 }
 
@@ -61,7 +69,7 @@ impl<'a> Job<'a> {
             images: vec![GHCR],
             sha: None,
             revision: REVISION,
-            credentials: true,
+            credentials: Credentials::Both,
             output: true,
         }
     }
@@ -91,7 +99,16 @@ impl<'a> Job<'a> {
     }
 
     pub(crate) fn without_credentials(mut self) -> Self {
-        self.credentials = false;
+        self.credentials = Credentials::Neither;
+        self
+    }
+
+    pub(crate) fn with_credentials_for(mut self, image: &str) -> Self {
+        self.credentials = if image == GHCR {
+            Credentials::GhcrOnly
+        } else {
+            Credentials::HubOnly
+        };
         self
     }
 
@@ -184,8 +201,10 @@ impl Rig {
         };
         let run = CopyRun {
             output: job.output.then(|| output.clone()),
-            ghcr: job.credentials.then(|| credential(ACTOR, TOKEN)),
-            hub: job.credentials.then(|| credential(HUB_USER, HUB_SECRET)),
+            ghcr: matches!(job.credentials, Credentials::Both | Credentials::GhcrOnly)
+                .then(|| credential(ACTOR, TOKEN)),
+            hub: matches!(job.credentials, Credentials::Both | Credentials::HubOnly)
+                .then(|| credential(HUB_USER, HUB_SECRET)),
             transport: &split,
         };
         let result = push_oci_with(&args, &run).map_err(|e| e.to_string());
