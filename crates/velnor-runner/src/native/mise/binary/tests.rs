@@ -24,6 +24,7 @@ pub(super) fn invalid(result: Result<Fetched, ExecError>) -> String {
 pub(super) async fn fetch(
     server: &Server,
     expected: &str,
+    home: &Path,
     destination: &Path,
 ) -> Result<Fetched, ExecError> {
     fetch_verified(
@@ -31,6 +32,7 @@ pub(super) async fn fetch(
         &server.url(PATH),
         expected,
         true,
+        home,
         destination,
         None,
     )
@@ -44,8 +46,8 @@ async fn fetch_verified_installs_a_matching_download() {
     let server = Server::serving(body.clone()).await;
     let destination = scratch.0.join("a/b/mise");
 
-    let first = fetch(&server, &digest_of(&body), &destination).await;
-    let second = fetch(&server, &digest_of(&body), &destination).await;
+    let first = fetch(&server, &digest_of(&body), &scratch.0, &destination).await;
+    let second = fetch(&server, &digest_of(&body), &scratch.0, &destination).await;
 
     assert!(matches!(first, Ok(Fetched::Done)), "{first:?}");
     assert!(matches!(second, Ok(Fetched::Done)), "{second:?}");
@@ -62,7 +64,7 @@ async fn fetch_verified_refuses_a_mismatch_and_leaves_nothing() {
     let server = Server::serving(b"served".to_vec()).await;
     let destination = scratch.0.join("a/b/mise");
 
-    let result = fetch(&server, &digest_of(b"expected"), &destination).await;
+    let result = fetch(&server, &digest_of(b"expected"), &scratch.0, &destination).await;
 
     assert_eq!(invalid(result), "mise 2026.11.10 sha256 mismatch");
     assert!(!destination.exists());
@@ -75,7 +77,7 @@ async fn fetch_verified_refuses_an_oversized_body() {
     let server = Server::start(|_| Reply::Zeros(268_435_457)).await;
     let destination = scratch.0.join("a/b/mise");
 
-    let result = fetch(&server, &digest_of(b"any"), &destination).await;
+    let result = fetch(&server, &digest_of(b"any"), &scratch.0, &destination).await;
 
     assert_eq!(invalid(result), "mise 2026.11.10 download exceeds 256 MiB");
     assert!(!destination.exists());
@@ -94,7 +96,15 @@ async fn fetch_verified_stops_when_cancelled_and_leaves_nothing() {
     let cancel = JobCancel::new();
     let url = server.url(PATH);
     let expected = digest_of(b"any");
-    let fetching = fetch_verified(VERSION, &url, &expected, true, &destination, Some(&cancel));
+    let fetching = fetch_verified(
+        VERSION,
+        &url,
+        &expected,
+        true,
+        &scratch.0,
+        &destination,
+        Some(&cancel),
+    );
     let watcher = async {
         while !scratch
             .entries("a/b")

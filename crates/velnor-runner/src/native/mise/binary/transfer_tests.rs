@@ -20,6 +20,7 @@ async fn fetch_verified_refuses_a_plain_http_url() {
         &server.url(PATH),
         &digest_of(BODY),
         false,
+        &scratch.0,
         &destination,
         None,
     )
@@ -36,7 +37,7 @@ async fn fetch_verified_gives_up_on_an_endless_redirect() {
     let server = Server::start(|_| Reply::Redirect("/again".to_owned())).await;
     let destination = scratch.0.join("a/b/mise");
 
-    let result = fetch(&server, &digest_of(BODY), &destination).await;
+    let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
     assert!(invalid(result).contains("download failed"));
     assert!(server.requests().len() <= 6, "{:?}", server.requests());
@@ -56,7 +57,7 @@ async fn fetch_verified_follows_a_single_redirect() {
     .await;
     let destination = scratch.0.join("a/b/mise");
 
-    let result = fetch(&server, &digest_of(BODY), &destination).await;
+    let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
     assert!(matches!(result, Ok(Fetched::Done)), "{result:?}");
     assert_eq!(std::fs::read(&destination).ok(), Some(BODY.to_vec()));
@@ -73,7 +74,7 @@ async fn fetch_verified_replaces_a_planted_destination() {
     std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(0o755))
         .unwrap_or_else(|error| panic!("{error}"));
 
-    let result = fetch(&server, &digest_of(BODY), &destination).await;
+    let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
     assert!(matches!(result, Ok(Fetched::Done)), "{result:?}");
     assert_eq!(std::fs::read(&destination).ok(), Some(BODY.to_vec()));
@@ -92,7 +93,7 @@ async fn fetch_verified_replaces_a_fifo_destination() {
         .unwrap_or_else(|error| panic!("run mkfifo: {error}"));
     assert!(made.success());
 
-    let result = fetch(&server, &digest_of(BODY), &destination).await;
+    let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
     assert!(matches!(result, Ok(Fetched::Done)), "{result:?}");
     assert_eq!(std::fs::read(&destination).ok(), Some(BODY.to_vec()));
@@ -108,7 +109,7 @@ async fn fetch_verified_replaces_a_linked_destination_without_following_it() {
     std::fs::write(&target, BODY).unwrap_or_else(|error| panic!("{error}"));
     symlink(&target, &destination).unwrap_or_else(|error| panic!("{error}"));
 
-    let result = fetch(&server, &digest_of(BODY), &destination).await;
+    let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
     assert!(matches!(result, Ok(Fetched::Done)), "{result:?}");
     let stats = std::fs::symlink_metadata(&destination).unwrap_or_else(|error| panic!("{error}"));
@@ -123,7 +124,7 @@ async fn fetch_verified_leaves_nothing_after_an_http_error() {
     let server = Server::start(|_| Reply::Status(404)).await;
     let destination = scratch.0.join("a/b/mise");
 
-    let result = fetch(&server, &digest_of(BODY), &destination).await;
+    let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
     assert!(invalid(result).contains("download failed"));
     assert_eq!(scratch.entries("a/b"), Vec::<String>::new());
@@ -139,7 +140,7 @@ async fn fetch_verified_leaves_nothing_after_a_truncated_body() {
     .await;
     let destination = scratch.0.join("a/b/mise");
 
-    let result = fetch(&server, &digest_of(BODY), &destination).await;
+    let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
     assert!(invalid(result).contains("download failed"));
     assert!(!destination.exists());
@@ -157,7 +158,7 @@ async fn fetch_verified_replaces_a_matching_destination_that_is_not_mode_0755() 
         std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(mode))
             .unwrap_or_else(|error| panic!("{error}"));
 
-        let result = fetch(&server, &digest_of(BODY), &destination).await;
+        let result = fetch(&server, &digest_of(BODY), &scratch.0, &destination).await;
 
         assert!(matches!(result, Ok(Fetched::Done)), "{mode:o} {result:?}");
         let actual =

@@ -3,9 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use rustix::fs::{FileType, OFlags, fstat};
+use rustix::fs::{FileType, Mode, OFlags, fstat};
 use rustix::io::Errno;
 
+use super::binary::nofollow::create_below;
 use super::binary::{BINARY, expected_digest, locate_binary};
 use super::inputs::MiseInputs;
 use super::isolation::StoreEnv;
@@ -117,17 +118,13 @@ impl Install {
 
 impl Install {
     pub(super) async fn create_homes(&self) -> Result<(), ExecError> {
+        let root = job_home().await?;
         for home in [
             &self.store.data,
             &self.store.rustup_home,
             &self.store.cargo_home,
         ] {
-            tokio::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o755)
-                .create(home)
-                .await
-                .map_err(|source| ExecError::io(format!("create {}", home.display()), source))?;
+            create_below(&root, home, Mode::from_raw_mode(0o755)).await?;
         }
         Ok(())
     }
@@ -179,7 +176,7 @@ fn host_ready(tools: Option<&Tools>, key: &ToolsKey) -> Result<bool, ExecError> 
     Ok(FileType::from_raw_mode(stats.st_mode) == FileType::RegularFile)
 }
 
-async fn job_home() -> Result<PathBuf, ExecError> {
+pub(super) async fn job_home() -> Result<PathBuf, ExecError> {
     let refused = || {
         ExecError::Invalid(
             "mise policy: HOME is not an absolute directory; tools cannot be installed into this job"
