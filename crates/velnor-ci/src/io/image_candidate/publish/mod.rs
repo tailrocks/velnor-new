@@ -17,6 +17,7 @@ mod gh;
 mod parallel;
 mod push;
 mod registry;
+mod tags;
 mod transport;
 
 pub use push::OpenBlob;

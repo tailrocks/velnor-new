@@ -6,6 +6,7 @@ use velnor_ci::image_publish::digest::Digest;
 use velnor_ci::image_publish::location::{
     DOWNLOAD_HOST, Kind, download, fixed, object, upload, with_digest,
 };
+use velnor_ci::image_publish::target::{Host, Target};
 
 const HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -24,7 +25,7 @@ fn only_a_sha256_digest_addresses_a_registry_object() {
     ] {
         assert!(Digest::parse(tag).is_err(), "{tag}");
     }
-    let url = object(Kind::Manifests, &digest());
+    let url = object(&Target::job_image(), Kind::Manifests, &digest());
     assert_eq!(
         url,
         format!("https://ghcr.io/v2/tailrocks/velnor-job/manifests/sha256:{HEX}")
@@ -35,11 +36,14 @@ fn only_a_sha256_digest_addresses_a_registry_object() {
 fn the_upload_location_must_stay_on_the_fixed_upload_path() {
     let state = "/v2/tailrocks/velnor-job/blobs/uploads/abc?_state=xyz";
     assert_eq!(
-        upload(state).as_deref(),
+        upload(&Target::job_image(), state).as_deref(),
         Ok(format!("https://ghcr.io{state}").as_str())
     );
     let absolute = format!("https://ghcr.io:443{state}");
-    assert_eq!(upload(&absolute).as_deref(), Ok(absolute.as_str()));
+    assert_eq!(
+        upload(&Target::job_image(), &absolute).as_deref(),
+        Ok(absolute.as_str())
+    );
     for refused in [
         "",
         "uploads/abc",
@@ -57,7 +61,7 @@ fn the_upload_location_must_stay_on_the_fixed_upload_path() {
         "/v2/tailrocks/velnor-job/blobs/uploads/a\\b",
         "/v2/tailrocks/velnor-job/blobs/uploads/a?=x",
     ] {
-        assert!(upload(refused).is_err(), "{refused}");
+        assert!(upload(&Target::job_image(), refused).is_err(), "{refused}");
     }
 }
 
@@ -103,7 +107,7 @@ fn a_blob_redirect_may_only_reach_the_package_download_host() {
 #[test]
 fn the_authentication_challenge_must_name_the_fixed_token_endpoint() {
     let real = r#"Bearer realm="https://ghcr.io/token",service="ghcr.io",scope="repository:user/image:pull""#;
-    assert!(challenge::verify(real).is_ok());
+    assert!(challenge::verify(Host::Ghcr, real).is_ok());
     for refused in [
         "Basic realm=\"https://ghcr.io/token\"",
         "Bearer",
@@ -113,7 +117,7 @@ fn the_authentication_challenge_must_name_the_fixed_token_endpoint() {
         r#"Bearer realm="https://ghcr.io/token",service="ghcr.io",extra="x""#,
         r#"Bearer realm="https://ghcr.io/token" service="ghcr.io""#,
     ] {
-        assert!(challenge::verify(refused).is_err(), "{refused}");
+        assert!(challenge::verify(Host::Ghcr, refused).is_err(), "{refused}");
     }
 }
 
@@ -137,7 +141,7 @@ fn a_registry_token_has_the_token_format_and_the_exchange_asks_for_push() {
         assert!(challenge::token(refused.as_bytes()).is_err(), "{refused}");
     }
     assert_eq!(
-        challenge::token_url(),
+        challenge::token_url(&Target::job_image()),
         "https://ghcr.io/token?service=ghcr.io&scope=repository%3Atailrocks%2Fvelnor-job%3Apull%2Cpush"
     );
     assert_eq!(
@@ -148,7 +152,7 @@ fn a_registry_token_has_the_token_format_and_the_exchange_asks_for_push() {
 
 #[test]
 fn targets_and_tags_parse_only_the_known_registries_and_shapes() {
-    use velnor_ci::image_publish::target::{Host, Tag, Target};
+    use velnor_ci::image_publish::target::Tag;
 
     let hex = "a".repeat(40);
     let accepted = [

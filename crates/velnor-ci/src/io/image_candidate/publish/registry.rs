@@ -11,10 +11,13 @@ use crate::error::CiError;
 use crate::image_candidate::hashing::{Hashing, is_limit};
 use crate::image_publish::challenge;
 use crate::image_publish::digest::Digest;
-use crate::image_publish::location::{self, DOWNLOAD_HOST, Kind, REGISTRY};
+use crate::image_publish::location::{self, DOWNLOAD_HOST, Kind};
+use crate::image_publish::media::Manifest;
+use crate::image_publish::target::{Host, Target};
 
 pub(super) const MAX_BODY: u64 = 2 * 1024 * 1024;
-pub(super) const MANIFEST_TYPE: &str = "application/vnd.oci.image.manifest.v1+json";
+pub(super) const MANIFEST_ACCEPT: &str =
+    "application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json";
 const BLOB_TYPE: &str = "application/octet-stream";
 
 pub(super) fn fail<T>(message: &str) -> Result<T, CiError> {
@@ -34,6 +37,7 @@ impl fmt::Debug for Credential {
 
 pub struct Registry<'a> {
     transport: &'a dyn Transport,
+    pub(super) target: Target,
     token: Zeroizing<String>,
 }
 
@@ -44,12 +48,17 @@ impl fmt::Debug for Registry<'_> {
 }
 
 impl<'a> Registry<'a> {
-    pub fn login(transport: &'a dyn Transport, actor: &str, secret: &str) -> Result<Self, CiError> {
+    pub fn login(
+        transport: &'a dyn Transport,
+        target: &Target,
+        credential: &Credential,
+    ) -> Result<Self, CiError> {
+        let host = target.host;
         let challenged = send(
             transport,
-            REGISTRY,
+            host.registry(),
             "GET",
-            location::api(),
+            location::api(host),
             Vec::new(),
             Body::Empty,
         )?;
@@ -57,13 +66,13 @@ impl<'a> Registry<'a> {
         if challenged.status != 401 {
             return fail("Registry did not ask for authentication.");
         }
-        challenge::verify(header.as_deref().unwrap_or_default())?;
-        let basic = challenge::basic(actor, secret);
+        challenge::verify(host, header.as_deref().unwrap_or_default())?;
+        let basic = challenge::basic(&credential.username, &credential.secret);
         let exchanged = send(
             transport,
-            REGISTRY,
+            host.token_host(),
             "GET",
-            challenge::token_url(),
+            challenge::token_url(target),
             vec![
                 ("Authorization", basic.as_str().to_owned()),
                 ("Accept", "application/json".to_owned()),
@@ -74,7 +83,11 @@ impl<'a> Registry<'a> {
             return fail("Registry token request failed.");
         }
         let token = challenge::token(&exchanged.bounded(MAX_BODY)?)?;
-        Ok(Self { transport, token })
+        Ok(Self {
+            transport,
+            target: target.clone(),
+            token,
+        })
     }
 
     fn signed(
@@ -88,7 +101,14 @@ impl<'a> Registry<'a> {
             0,
             ("Authorization", format!("Bearer {}", self.token.as_str())),
         );
-        send(self.transport, REGISTRY, method, url, headers, body)
+        send(
+            self.transport,
+            self.target.host.registry(),
+            method,
+            url,
+            headers,
+            body,
+        )
     }
 
     pub(super) fn request(
@@ -107,11 +127,11 @@ impl<'a> Registry<'a> {
 
     pub fn exists(&self, kind: Kind, digest: &Digest, size: u64) -> Result<bool, CiError> {
         let headers = match kind {
-            Kind::Manifests => vec![("Accept", MANIFEST_TYPE.to_owned())],
+            Kind::Manifests => vec![("Accept", MANIFEST_ACCEPT.to_owned())],
             Kind::Blobs => Vec::new(),
         };
-        let response =
-            self.request("HEAD", location::object(kind, digest), headers, Body::Empty)?;
+        let url = location::object(&self.target, kind, digest);
+        let response = self.request("HEAD", url, headers, Body::Empty)?;
         if response.status == 404 {
             return Ok(false);
         }
@@ -127,14 +147,32 @@ impl<'a> Registry<'a> {
     }
 
     pub fn verify(&self, kind: Kind, digest: &Digest, size: u64) -> Result<(), CiError> {
-        let media = match kind {
-            Kind::Manifests => MANIFEST_TYPE,
-            Kind::Blobs => BLOB_TYPE,
-        };
-        let url = location::object(kind, digest);
+        let url = location::object(&self.target, kind, digest);
+        match kind {
+            Kind::Blobs if self.target.host == Host::DockerHub => {
+                if self.exists(kind, digest, size)? {
+                    Ok(())
+                } else {
+                    fail("Registry blob is absent.")
+                }
+            }
+            Kind::Blobs => self.read(url, digest, size, BLOB_TYPE, None),
+            Kind::Manifests => self.read(url, digest, size, MANIFEST_ACCEPT, None),
+        }
+    }
+
+    pub(super) fn read(
+        &self,
+        url: String,
+        digest: &Digest,
+        size: u64,
+        accept: &str,
+        media: Option<Manifest>,
+    ) -> Result<(), CiError> {
+        let blob = accept == BLOB_TYPE;
         let mut response =
-            self.signed("GET", url, vec![("Accept", media.to_owned())], Body::Empty)?;
-        if kind == Kind::Blobs && matches!(response.status, 302 | 307) {
+            self.signed("GET", url, vec![("Accept", accept.to_owned())], Body::Empty)?;
+        if blob && matches!(response.status, 302 | 307) {
             response = self.download(&response, digest)?;
         }
         if (300..400).contains(&response.status) {
@@ -151,6 +189,15 @@ impl<'a> Registry<'a> {
             .is_some_and(|header| header != digest.as_str())
         {
             return fail("Registry GET digest header is different from the requested digest.");
+        }
+        if let Some(media) = media {
+            let served = response
+                .header("content-type")
+                .and_then(|value| value.split(';').next())
+                .map(str::trim);
+            if served != Some(media.media_type()) {
+                return fail("Registry manifest content type is different from the pushed type.");
+            }
         }
         let mut hashing = Hashing::new(response.body, size);
         let copied = io::copy(&mut hashing, &mut io::sink());

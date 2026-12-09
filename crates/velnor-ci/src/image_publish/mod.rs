@@ -7,6 +7,7 @@ pub mod digest;
 pub mod evidence;
 pub mod gate;
 pub mod location;
+pub mod media;
 pub mod pins;
 pub mod plan;
 pub mod target;
