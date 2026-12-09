@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
+use super::binary::nofollow::make_private;
 use crate::exec::ExecError;
 use crate::native::mise_lock::AcceptedConfig;
 
@@ -49,18 +50,27 @@ fn io(action: &str, path: &Path) -> impl FnOnce(std::io::Error) -> ExecError {
     move |source| ExecError::io(context, source)
 }
 
+#[cfg(feature = "test-support")]
+fn declared_name() -> Option<String> {
+    std::env::var("VELNOR_TEST_ISOLATION_NAME")
+        .ok()
+        .filter(|name| !name.is_empty())
+}
+
+#[cfg(not(feature = "test-support"))]
+fn declared_name() -> Option<String> {
+    None
+}
+
 impl Isolation {
     pub(super) async fn create(
         temp: &Path,
         workspace: &Path,
         accepted: &AcceptedConfig,
     ) -> Result<Self, ExecError> {
-        let candidate = temp.join(format!("velnor-mise-{}", Uuid::new_v4()));
-        tokio::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&candidate)
-            .await
-            .map_err(io("create", &candidate))?;
+        let name = declared_name().unwrap_or_else(|| format!("velnor-mise-{}", Uuid::new_v4()));
+        let candidate = temp.join(name);
+        make_private(&candidate)?;
         let mut isolation = Self {
             root: candidate,
             workspace: workspace.to_path_buf(),
