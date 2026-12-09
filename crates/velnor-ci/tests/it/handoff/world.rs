@@ -153,6 +153,9 @@ impl World {
 
     pub(crate) fn keygen(&self, job: &Job) -> Result<[u8; 32], Box<dyn Error>> {
         let file = job.dir.join("github-output");
+        if file.exists() {
+            fs::remove_file(&file)?;
+        }
         let output = run(self
             .base(job)
             .env("GITHUB_OUTPUT", &file)
@@ -190,6 +193,21 @@ impl World {
             .base(sealer)
             .env("CARGO_HOME", cargo)
             .args(["sources", "stage", "--job-key", key]))
+    }
+
+    pub(crate) fn stage_empty(
+        &self,
+        sealer: &Job,
+        key: &str,
+        cargo: &Path,
+    ) -> Result<Output, Box<dyn Error>> {
+        run(self.base(sealer).env("CARGO_HOME", cargo).args([
+            "sources",
+            "stage",
+            "--job-key",
+            key,
+            "--empty",
+        ]))
     }
 
     pub(crate) fn seal(

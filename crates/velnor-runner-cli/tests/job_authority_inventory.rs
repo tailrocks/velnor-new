@@ -75,6 +75,35 @@ fn connect(
 }
 
 #[test]
+fn connect_reports_unsupported_job_authority_inventory_schema() -> TestResult {
+    let scratch = tempfile::tempdir()?;
+    let state = scratch.path().canonicalize()?;
+    let (source_sha, artifact) = identity()?;
+    let inventory = state.join("unsupported-schema.json");
+    std::fs::write(
+        &inventory,
+        format!(
+            "{{\"schema_version\":2,\"generator_source_sha\":\"{source_sha}\",\"inventory_sha256\":\"57308e8d75b6f5d4ea1554a9a07ad6c8aba03c66ffd4ee9f1a0871483b8358de\",\"workflows\":[]}}"
+        ),
+    )?;
+    let output = connect(
+        &state,
+        &inventory,
+        &source_sha,
+        &artifact,
+        &BRANCH_RESTRICTED,
+    )?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("the job-authority inventory is schema 2, expected 1; regenerate the job-authority inventory"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains(REFUSAL), "{stderr}");
+    Ok(())
+}
+
+#[test]
 fn connect_accepts_generated_inventory() -> TestResult {
     let scratch = tempfile::tempdir()?;
     let state = scratch.path().canonicalize()?;

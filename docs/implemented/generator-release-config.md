@@ -27,8 +27,8 @@ read permissions. Administration write is needed to expose `bypass_actors`;
 see the [ruleset API evidence](../proposed/github-actions-reference.md#rulesets-api-bypass_actors-visibility).
 The gate requests these permissions on a token scoped to
 the current repository. It checks out nothing and runs only the pinned helper.
-With `velnor-ci` 0.1.114 or later the helper mints that token itself and the
-gate's last step revokes it; see **The release App key** in
+Generation requires `velnor-ci` 0.1.114 or later for a release, because the
+helper mints that token itself and the gate's last step revokes it; see **The release App key** in
 [`generator/CONFIG.md`](../../generator/CONFIG.md#release-settings).
 The job's own `GITHUB_TOKEN` retains read permissions. Without exemptions,
 the gate uses `github.token` and needs neither the App nor the environment.
