@@ -112,6 +112,16 @@ pub(crate) fn exception_differences<'a>(
     )
 }
 
+// Placeholder for the tests-only commit: the fix commit replaces the body.
+pub(crate) fn exception_verdict(
+    found: &BTreeSet<String>,
+    listed: &BTreeSet<String>,
+    allowed: &BTreeSet<String>,
+) -> Result<(), String> {
+    let _ = (found, listed, allowed);
+    Ok(())
+}
+
 #[test]
 fn no_token_or_verdict_step_follows_repository_code_in_the_same_job() -> TestResult {
     let mut found = BTreeSet::new();
