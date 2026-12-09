@@ -24,6 +24,16 @@ struct NotFound {
     message: String,
 }
 
+/// How a visibility lookup is made, and whether a private reply proves the repository private.
+#[derive(Clone, Copy)]
+enum Probe {
+    /// A lookup with the caller's own settings; a private reply is a verdict.
+    Repository,
+    /// An anonymous lookup over a direct connection that ignores the job's proxy and CA
+    /// settings; a private reply is not proof of hiding.
+    Anonymous,
+}
+
 #[derive(Deserialize)]
 struct Tree {
     tree: Vec<TreeEntry>,
@@ -91,7 +101,7 @@ pub(super) fn check(
     token: Option<&str>,
     deadline: Deadline,
 ) -> Result<Credentials, Rejection> {
-    check_with_private_response(api, repository, token, deadline, true)
+    check_with_probe(api, repository, token, deadline, Probe::Repository)
 }
 
 pub(super) fn check_anonymous(
@@ -99,15 +109,15 @@ pub(super) fn check_anonymous(
     repository: &GitRepository,
     deadline: Deadline,
 ) -> Result<Credentials, Rejection> {
-    check_with_private_response(api, repository, None, deadline, false)
+    check_with_probe(api, repository, None, deadline, Probe::Anonymous)
 }
 
-fn check_with_private_response(
+fn check_with_probe(
     api: &str,
     repository: &GitRepository,
     token: Option<&str>,
     deadline: Deadline,
-    private_response_is_private: bool,
+    probe: Probe,
 ) -> Result<Credentials, Rejection> {
     let url = format!(
         "{}/repos/{}/{}",
@@ -121,14 +131,7 @@ fn check_with_private_response(
     } else {
         Credentials::None
     };
-    read(
-        &url,
-        repository,
-        token,
-        credentials,
-        deadline,
-        private_response_is_private,
-    )
+    read(&url, repository, token, credentials, deadline, probe)
 }
 
 fn read(
@@ -137,9 +140,9 @@ fn read(
     token: Option<&str>,
     credentials: Credentials,
     deadline: Deadline,
-    private_response_is_private: bool,
+    probe: Probe,
 ) -> Result<Credentials, Rejection> {
-    let mut response = get(url, token, deadline).map_err(Rejection::Unproven)?;
+    let mut response = get(url, token, deadline, probe).map_err(Rejection::Unproven)?;
     let status = response.status().as_u16();
     if status == 404 {
         let bytes = super::read_limited(response.body_mut().as_reader(), BODY_LIMIT)
@@ -170,10 +173,11 @@ fn read(
         )));
     }
     if lookup.private {
-        let rejection = if private_response_is_private {
-            Rejection::Private("the repository is private".to_owned())
-        } else {
-            Rejection::Unproven("the anonymous lookup returned a private repository".to_owned())
+        let rejection = match probe {
+            Probe::Repository => Rejection::Private("the repository is private".to_owned()),
+            Probe::Anonymous => {
+                Rejection::Unproven("the anonymous lookup returned a private repository".to_owned())
+            }
         };
         return Err(rejection);
     }
@@ -195,7 +199,7 @@ fn check_submodules(
     );
     let token = token.filter(|_| bearer_allowed(&url));
     let unproven = |reason: String| Rejection::Unproven(format!("commit {commit}: {reason}"));
-    let mut response = get(&url, token, deadline).map_err(unproven)?;
+    let mut response = get(&url, token, deadline, Probe::Repository).map_err(unproven)?;
     let status = response.status().as_u16();
     if status != 200 {
         return Err(unproven(format!("HTTP {status} reading the file tree")));
@@ -226,11 +230,15 @@ fn get(
     url: &str,
     token: Option<&str>,
     deadline: Deadline,
+    probe: Probe,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
     let timeout: Duration = deadline
         .request_timeout()
         .ok_or_else(|| "the time budget for the lookups ran out".to_owned())?;
-    let agent = super::http::agent(timeout, true);
+    let agent = match probe {
+        Probe::Repository => super::http::agent(timeout, true),
+        Probe::Anonymous => super::http::verdict_agent(timeout),
+    };
     let mut request = agent
         .get(url)
         .header("User-Agent", "velnor-ci")
