@@ -4,11 +4,12 @@
 use std::error::Error;
 
 use serde_json::Value;
-use velnor_model::RELEASE_WORKFLOW_PATH;
+use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH};
 
 use super::tag_push_with_private_sources;
 use crate::release_token_order::{
-    CHECKOUT, builds_take_the_token_before_untrusted_steps, holds_secret, jobs, steps, uses,
+    CHECKOUT, builds_take_the_token_before_untrusted_steps, holds_secret, jobs,
+    minters_take_the_token_before_untrusted_steps, private_mint, steps, uses,
 };
 use crate::yaml_tree::document;
 
@@ -39,10 +40,13 @@ fn runs_release_plz(workflow: &Value) -> bool {
         .any(|id| workflow["jobs"].get(*id).is_some())
 }
 
-fn violations(workflow: &Value, skip_builds: bool) -> Result<Vec<String>, Box<dyn Error>> {
+fn violations(
+    workflow: &Value,
+    exempt: impl Fn(&str, &Value) -> bool,
+) -> Result<Vec<String>, Box<dyn Error>> {
     let mut found = Vec::new();
     for (id, job) in jobs(workflow)? {
-        if (skip_builds && id.starts_with("build-")) || !holds_authority(workflow, job) {
+        if exempt(id, job) || !holds_authority(workflow, job) {
             continue;
         }
         for step in steps(job) {
@@ -61,7 +65,7 @@ pub(super) fn holders_without_release_plz(
     if runs_release_plz(&workflow) {
         return Ok(None);
     }
-    assert_eq!(violations(&workflow, false)?, Vec::<String>::new());
+    assert_eq!(violations(&workflow, |_, _| false)?, Vec::<String>::new());
     Ok(Some(
         jobs(&workflow)?
             .values()
@@ -74,7 +78,18 @@ pub(super) fn token_comes_before_untrusted_steps(helper: &str) -> Result<(), Box
     let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
     let workflow = document(text)?;
-    assert_eq!(violations(&workflow, true)?, Vec::<String>::new());
-    builds_take_the_token_before_untrusted_steps(&workflow)
-        .map_err(|e| format!("{helper}: {e}").into())
+    // Below the hand-off helper the build jobs take the token themselves. From it on they hold no
+    // token and the hand-off producer takes it instead, and that producer checks out before it
+    // mints, which the minter ordering check covers.
+    let handoff = HelperVersion::new(helper)?.at_least(PRIVATE_HANDOFF_HELPER);
+    let exempt = |id: &str, job: &Value| {
+        id.starts_with("build-") || (handoff && steps(job).iter().any(private_mint))
+    };
+    assert_eq!(violations(&workflow, exempt)?, Vec::<String>::new());
+    let checked = if handoff {
+        minters_take_the_token_before_untrusted_steps(&workflow)
+    } else {
+        builds_take_the_token_before_untrusted_steps(&workflow)
+    };
+    checked.map_err(|e| format!("{helper}: {e}").into())
 }

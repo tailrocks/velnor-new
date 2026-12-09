@@ -12,7 +12,7 @@ use super::release_tag_push_cargo_config::{
     holders_without_release_plz, token_comes_before_untrusted_steps,
 };
 use crate::golden::{sample_dirs, samples};
-use crate::release_token_order::builds_take_the_token_before_untrusted_steps;
+use crate::release_token_order::minters_take_the_token_before_untrusted_steps;
 use crate::release_yml_private::release_at;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -48,14 +48,14 @@ fn no_job_that_holds_a_secret_or_write_permission_checks_out_or_installs_tools()
 }
 
 #[test]
-fn a_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
+fn a_private_sources_token_holder_takes_its_token_before_any_untrusted_step_at_the_floor_and_the_pin()
 -> TestResult {
     token_comes_before_untrusted_steps(APP_MINT_FLOOR)?;
     token_comes_before_untrusted_steps(&pin()?)
 }
 
 #[test]
-fn a_release_plz_private_sources_build_job_takes_its_token_before_any_untrusted_step_at_the_pin()
+fn a_release_plz_private_sources_token_holder_takes_its_token_before_any_untrusted_step_at_the_pin()
 -> TestResult {
-    builds_take_the_token_before_untrusted_steps(&release_at(&pin()?, true)?)
+    minters_take_the_token_before_untrusted_steps(&release_at(&pin()?, true)?)
 }
