@@ -130,10 +130,10 @@ pub fn render_release_with_mise(
         return Err(isolation);
     }
     let workflow = [
-        entry("name", text("Release")),
-        entry("on", trigger(plan, branch, &source)),
-        entry("permissions", Yaml::Map(Vec::new())),
-        entry(
+        Some(entry("name", text("Release"))),
+        Some(entry("on", trigger(plan, branch, &source))),
+        Some(entry("permissions", Yaml::Map(Vec::new()))),
+        Some(entry(
             "concurrency",
             Yaml::Map(vec![
                 entry(
@@ -156,8 +156,9 @@ pub fn render_release_with_mise(
                 ),
                 entry("cancel-in-progress", Yaml::Bool(false)),
             ]),
-        ),
-        entry(
+        )),
+        private.map(|_| entry("defaults", crate::helper_integrity::privileged_shell())),
+        Some(entry(
             "jobs",
             Yaml::Map(
                 rendered
@@ -166,8 +167,11 @@ pub fn render_release_with_mise(
                     .map(|job| (job.id.clone(), yaml_job(job, ShellcheckMarks::Jobs)))
                     .collect(),
             ),
-        ),
-    ];
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     let file = crate::seal(RELEASE_HEADER, &emit(&workflow));
     if file.len() > MAX_WORKFLOW_BYTES {
         return Err(vec![crate::rule_messages::size_report::too_large(

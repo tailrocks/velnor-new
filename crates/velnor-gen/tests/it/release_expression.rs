@@ -106,6 +106,6 @@ pub(crate) fn names_step(tokens: &[Token], id: &str) -> bool {
         [Token::Dot, Token::Ident(ident), ..] | [Token::Open, Token::Literal(ident), ..] => {
             ident.eq_ignore_ascii_case(id)
         }
-        _ => false,
+        _ => true,
     })
 }

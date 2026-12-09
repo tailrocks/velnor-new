@@ -20,8 +20,14 @@ pub(crate) fn defaults(jobs: &[RenderedJob]) -> Option<Yaml> {
                 .as_deref()
                 .is_some_and(|run| run.starts_with(INVOCATION_PREFIX))
         })
-        .then(|| entry("run", Yaml::Map(vec![entry("shell", text(DEFAULT_SHELL))])))
-        .map(|run| Yaml::Map(vec![run]))
+        .then(privileged_shell)
+}
+
+pub(crate) fn privileged_shell() -> Yaml {
+    Yaml::Map(vec![entry(
+        "run",
+        Yaml::Map(vec![entry("shell", text(DEFAULT_SHELL))]),
+    )])
 }
 
 const LAUNCHER: &str = "directory=$(\"$VELNOR_HELPER_MKTEMP\" -d \"$RUNNER_TEMP/velnor-helper.XXXXXXXXXX\") && copy=$(\"$VELNOR_HELPER_MKTEMP\" \"$directory/velnor-ci.XXXXXXXXXX\") && \"$VELNOR_HELPER_CP\" \"$VELNOR_HELPER\" \"$copy\" && \"$VELNOR_HELPER_CHMOD\" 500 \"$copy\" && { \"$VELNOR_HELPER_ENV\" -i PATH=/usr/bin:/bin \"$VELNOR_HELPER_CHECKSUM\" $VELNOR_HELPER_CHECKSUM_ARGUMENTS <<< \"$VELNOR_HELPER_SHA256  $copy\" || { printf '%s\\n' 'velnor-ci integrity check failed' >&2; exit 1; }; } && exec \"$copy\" \"$@\"";

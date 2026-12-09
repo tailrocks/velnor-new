@@ -6,26 +6,26 @@ use serde_json::{Value, json};
 use crate::facts::TestResult;
 use crate::release_token_order::handoff_holds_the_key_and_token_only_in_the_private_sources_job as invariant;
 
-fn mint(id: &str) -> Value {
+pub(crate) fn mint(id: &str) -> Value {
     json!({"id": id, "run": "velnor-ci app-token --owner=acme", "env": {"KEY": "${{ secrets.APP_KEY }}"}})
 }
 
-fn fetch(id: &str) -> Value {
+pub(crate) fn fetch(id: &str) -> Value {
     json!({"run": "velnor-ci fetch --manifest-path Cargo.toml", "env": {"T": format!("${{{{ steps.{id}.outputs.token }}}}")}})
 }
 
-fn workflow(producer: &[Value], build: &[Value]) -> Value {
-    json!({"jobs": {
+pub(crate) fn workflow(producer: &[Value], build: &[Value]) -> Value {
+    json!({"defaults": {"run": {"shell": "bash -p {0}"}}, "jobs": {
         "private-sources": {"steps": producer},
         "build-app": {"steps": build},
     }})
 }
 
-fn checkout() -> Value {
+pub(crate) fn checkout() -> Value {
     json!({"uses": "actions/checkout@v6"})
 }
 
-fn clean() -> Value {
+pub(crate) fn clean() -> Value {
     workflow(
         &[checkout(), mint("private-token"), fetch("private-token")],
         &[json!({"run": "cargo build"})],
@@ -39,7 +39,7 @@ fn build_with(run: &str) -> Value {
     )
 }
 
-fn inside_window(step: Value) -> Value {
+pub(crate) fn inside_window(step: Value) -> Value {
     workflow(
         &[checkout(), mint("private-token"), step, fetch("private-token")],
         &[json!({"run": "cargo build"})],
@@ -136,7 +136,7 @@ fn release_token_order_allows_other_steps_between_two_token_windows() {
     assert!(invariant(&inside).is_err());
 }
 
-fn helper() -> Value {
+pub(crate) fn helper() -> Value {
     json!({"run": ". \"$VELNOR_EXEC\" sources stage --job-key a"})
 }
 

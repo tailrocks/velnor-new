@@ -116,10 +116,6 @@ fn env_overrides(scope: &Value) -> bool {
 
 fn overrides_command_resolution(scope: Scope<'_>, step: &Value) -> bool {
     [scope.workflow, scope.job, step].into_iter().any(env_overrides)
-        || step.get("shell").is_some()
-        || [scope.workflow, scope.job]
-            .iter()
-            .any(|level| level["defaults"]["run"].get("shell").is_some_and(|shell| shell != DEFAULT_SHELL))
         || step["run"]
             .as_str()
             .is_some_and(|run| run.contains("<(") || run.contains(">("))
@@ -136,6 +132,33 @@ fn helper_command(scope: Scope<'_>, step: &Value, subcommands: &[&str]) -> bool 
 }
 
 const DEFAULT_SHELL: &str = "bash -p {0}";
+
+fn effective_shell<'a>(scope: Scope<'a>, step: &'a Value) -> Option<&'a str> {
+    [step, &scope.job["defaults"]["run"], &scope.workflow["defaults"]["run"]]
+        .into_iter()
+        .find_map(|level| level["shell"].as_str())
+}
+
+fn bash_func_env(level: &Value) -> bool {
+    match level.get("env") {
+        None => false,
+        Some(Value::Object(env)) => env.keys().any(|key| key.to_ascii_lowercase().starts_with("bash_func_")),
+        Some(_) => true,
+    }
+}
+
+fn producer_is_pinned(scope: Scope<'_>, producer: &[Value]) -> Result<(), String> {
+    if scope.job.get("container").is_some() || scope.job.get("services").is_some() {
+        return Err("the producer job has a container or services".to_owned());
+    }
+    if [scope.workflow, scope.job].into_iter().chain(producer).any(bash_func_env) {
+        return Err("a BASH_FUNC_ env key reaches the producer job".to_owned());
+    }
+    match producer.iter().find(|step| step.get("run").is_some() && effective_shell(scope, step) != Some(DEFAULT_SHELL)) {
+        Some(step) => Err(format!("the shell of {} is not {DEFAULT_SHELL}", step["name"])),
+        None => Ok(()),
+    }
+}
 const HELPERS: &[&str] = &[""];
 const FETCHES: &[&str] = &["fetch ", "fetch-assets "];
 
@@ -167,6 +190,7 @@ pub(crate) fn handoff_holds_the_key_and_token_only_in_the_private_sources_job(
     let job = jobs.get("private-sources").ok_or("no private-sources job")?;
     let scope = Scope { workflow, job };
     let producer = steps(job);
+    producer_is_pinned(scope, producer)?;
     let checkout = producer
         .iter()
         .position(|step| uses(step, CHECKOUT))
