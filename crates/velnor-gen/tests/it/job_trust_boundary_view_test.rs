@@ -220,7 +220,7 @@ fn every_field_of_the_view_changes_the_view() {
     let job = json!({"name": "n", "permissions": {"contents": "read"}, "env": {"B": "2"}, "secrets": {"S": "${{ secrets.S }}"},
         "uses": "./.github/workflows/x.yml", "with": {"w": "1"}, "needs": ["k"], "if": "true", "container": "alpine",
         "defaults": {"run": {"working-directory": "d"}}, "environment": "release", "strategy": {"matrix": {"a": ["1"]}},
-        "outputs": {"o": "${{ steps.s.outputs.x }}"}, "runs-on": "ubuntu-latest", "cache-mode": "read", "services": {"s": {"image": "i"}},
+        "outputs": {"o": "${{ steps.s.outputs.x }}"}, "runs-on": "ubuntu-26.04", "cache-mode": "read", "services": {"s": {"image": "i"}},
         "snapshot": "n", "concurrency": {"group": "g"}, "timeout-minutes": 9, "continue-on-error": true, "steps": [step]});
     let workflow = json!({"on": {"push": {"branches": ["main"]}}, "concurrency": {"group": "g"}, "cache-mode": "read",
         "permissions": {"contents": "read"}, "env": {"A": "1"}, "defaults": {"run": {"shell": "bash"}}, "jobs": {"j": job}});
@@ -237,4 +237,27 @@ fn every_field_of_the_view_changes_the_view() {
         }
         assert_ne!(trust_view(&changed), view, "{pointer}");
     }
+}
+
+#[test]
+fn renaming_a_workflow_refuses_every_exception_tied_to_it() -> TestResult {
+    for entry in entries() {
+        for (key, value) in [("name", "Renamed"), ("run-name", "Renamed run")] {
+            let (mut workflow, dir) = load(entry)?;
+            assert!(guard(&workflow, entry, &dir), "{}: control", entry.workflow);
+            workflow[key] = json!(value);
+            assert!(!guard(&workflow, entry, &dir), "{} {}: {key} changed", entry.workflow, entry.job);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_workflow_run_target_that_names_another_workflow_changes_the_view() -> TestResult {
+    let id = "velnor-new/rust-cache-trim.yml";
+    let mut workflow = sample(id)?;
+    assert!(view_matches(id, &workflow), "control");
+    workflow["on"]["workflow_run"]["workflows"] = json!(["Build"]);
+    assert!(!view_matches(id, &workflow));
+    Ok(())
 }

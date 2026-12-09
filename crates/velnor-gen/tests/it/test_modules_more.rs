@@ -230,3 +230,7 @@ mod workspace_features;
 mod workspace_groups;
 mod yaml_line_breaks;
 mod yaml_tree;
+mod bless_command;
+mod no_test_writes;
+mod no_test_writes_syntax;
+mod job_trust_boundary_ordered;
