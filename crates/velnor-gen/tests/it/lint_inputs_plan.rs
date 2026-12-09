@@ -355,11 +355,11 @@ fn a_change_to_only_the_file_that_provides_the_lint_task_selects_the_lint() -> T
         Ok(*runs.values().next().ok_or("no decision")?)
     };
     for (task, provider) in [
-        ("check", "mise-tasks/check"),
-        ("check", ".mise-tasks/check.ts"),
-        ("check", "mise/tasks/check"),
-        ("check", ".mise/tasks/check.sh"),
-        ("check", ".config/mise/tasks/check"),
+        ("provided", "mise-tasks/provided"),
+        ("provided", ".mise-tasks/provided.ts"),
+        ("provided", "mise/tasks/provided"),
+        ("provided", ".mise/tasks/provided.sh"),
+        ("provided", ".config/mise/tasks/provided"),
         ("dir:x", "mise-tasks/dir/x"),
         ("dir:x", ".config/mise/tasks/dir/x.ts"),
         ("./scripts/lint.ts", "scripts/lint.ts"),

@@ -46,9 +46,10 @@ fn view_from(
 
 pub(super) fn read_tracked(root: &Path) -> Result<RepoView, Error> {
     let listing = tracked(root)?;
-    let executables = listing.executables;
+    let (executables, filtered) = (listing.executables, listing.filtered);
     let mut view = view_from(root, listing.paths, listing.symlinks, listing.gitlinks)?;
     view.executables = executables;
+    view.filtered = filtered;
     Ok(view)
 }
 
@@ -58,7 +59,7 @@ pub(super) fn read_view(
     cargo: Option<&Cargo<'_>>,
 ) -> Result<Recorded, Error> {
     let listing = tracked(root)?;
-    let executables = listing.executables;
+    let (executables, filtered) = (listing.executables, listing.filtered);
     let (mut view, recorded) = view_of(
         root,
         listing.paths,
@@ -68,6 +69,7 @@ pub(super) fn read_view(
         cargo,
     )?;
     view.executables = executables;
+    view.filtered = filtered;
     Ok((view, recorded))
 }
 

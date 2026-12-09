@@ -23,6 +23,7 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
         symlinks,
         gitlinks,
         executables,
+        filtered,
     } = velnor_gen::io::index_listing(&top).map_err(ci)?;
     let symlink_locks: BTreeSet<_> = symlinks
         .iter()
@@ -50,7 +51,7 @@ pub(super) fn read(directory: &Path) -> Result<ReportCheckout, CiError> {
         symlinks,
         gitlinks,
         executables,
-        filtered: BTreeSet::new(),
+        filtered,
         rust_metadata: BTreeMap::new(),
     };
     velnor_gen::io::add_manifests(&mut view, |paths| velnor_gen::io::read_files(&top, paths))

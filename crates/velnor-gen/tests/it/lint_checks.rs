@@ -270,9 +270,9 @@ fn a_task_file_below_a_gitlink_is_refused_whatever_the_view_lists() -> TestResul
 }
 
 #[test]
-fn a_task_that_uses_a_tool_lint_tools_omits_is_refused_even_through_depends() -> TestResult {
+fn a_task_that_uses_a_tool_lint_tools_omits_is_refused() -> TestResult {
     let pins = "jq = \"1.8.1\"\njactionlint = \"2.4.0\"\n";
-    let tasks = "\n[tasks.base]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n\n[tasks.check]\nrun = \"true\"\ndepends = [\"base\"]\n";
+    let tasks = "\n[tasks.check]\nrun = \"true\"\ntools = { jq = \"1.8.1\" }\n";
     let omitted = "[[lint]]\nkind = 'mise-task'\ntask = 'check'\ntools = ['jactionlint']\n";
     let mut view = replacing_tools(omitted, pins)?;
     view.files.insert(

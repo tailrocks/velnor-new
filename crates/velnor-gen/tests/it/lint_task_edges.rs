@@ -114,3 +114,31 @@ fn a_provider_path_with_a_filter_attribute_is_refused() -> TestResult {
     workflow(&unrelated)?;
     Ok(())
 }
+
+#[test]
+fn a_lint_name_defined_in_a_mise_table_and_by_a_task_folder_file_is_refused_as_defined_twice() -> TestResult {
+    for (provider, executable) in [
+        ("mise-tasks/check", true),
+        ("mise-tasks/check.ts", true),
+        (".config/mise/tasks/check", false),
+    ] {
+        refused(&task_view("check", &[(provider, executable)])?, "defined twice")?;
+    }
+    let mut linked = task_view("check", &[("mise-tasks/check.sh", true)])?;
+    linked.symlinks.insert(path("mise-tasks/check.sh")?);
+    refused(&linked, "symlink")?;
+    workflow(&task_view("check", &[("scripts/check", true)])?)?;
+    Ok(())
+}
+
+#[test]
+fn an_explicit_task_path_below_a_gitlink_is_a_submodule_fault_although_the_index_does_not_list_it() -> TestResult {
+    let mut view = task_view("./vendor/sub/scripts/lint.ts", &[])?;
+    view.gitlinks.insert(path("vendor/sub")?);
+    view.tracked_paths.insert(path("vendor/sub")?);
+    refused(&view, "submodule")?;
+    let mut sibling = task_view("./vendor/subway/lint.ts", &[])?;
+    sibling.gitlinks.insert(path("vendor/sub")?);
+    refused(&sibling, "neither")?;
+    Ok(())
+}

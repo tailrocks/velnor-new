@@ -4,8 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
+use std::process::Stdio;
 
 use velnor_model::{
     HOMEBREW_CONFIG_PATH, JOB_AUTHORITY_CONFIG_PATH, MISE_VERSION_PATH, RELEASE_CONFIG_PATH,
@@ -39,6 +40,7 @@ pub struct Listing {
     pub symlinks: BTreeSet<RepoPath>,
     pub gitlinks: BTreeSet<RepoPath>,
     pub executables: BTreeSet<RepoPath>,
+    pub filtered: BTreeSet<RepoPath>,
 }
 
 pub(super) fn tracked(root: &Path) -> Result<Listing, Error> {
@@ -97,12 +99,57 @@ pub fn index_listing(root: &Path) -> Result<Listing, Error> {
         }
         paths.insert(path);
     }
+    let filtered = filtered(root, &paths)?;
     Ok(Listing {
         paths,
         symlinks,
         gitlinks,
         executables,
+        filtered,
     })
+}
+
+fn filtered(root: &Path, paths: &BTreeSet<RepoPath>) -> Result<BTreeSet<RepoPath>, Error> {
+    let label = "git check-attr".to_owned();
+    let failed = |error: std::io::Error| Error::Program(label.clone(), error.to_string());
+    let mut child = Process::new("git")
+        .args(["check-attr", "--cached", "-z", "--stdin", "filter"])
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(failed)?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| Error::Program(label.clone(), "no standard input".to_owned()))?;
+    let output = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || {
+            paths.iter().try_for_each(|path| {
+                stdin
+                    .write_all(path.as_str().as_bytes())
+                    .and_then(|()| stdin.write_all(&[0]))
+            })
+        });
+        let output = child.wait_with_output();
+        writer.join().ok();
+        output
+    })
+    .map_err(failed)?;
+    if !output.status.success() {
+        return Err(Error::Program(
+            label,
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        ));
+    }
+    let fields: Vec<&[u8]> = output.stdout.split(|byte| *byte == 0).collect();
+    Ok(fields
+        .chunks_exact(3)
+        .filter(|entry| !matches!(entry[2], b"unspecified" | b"unset"))
+        .filter_map(|entry| std::str::from_utf8(entry[0]).ok())
+        .filter_map(|path| RepoPath::new(path).ok())
+        .collect())
 }
 
 pub(super) fn build_setup_of(files: &BTreeMap<RepoPath, Vec<u8>>) -> Vec<String> {

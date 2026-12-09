@@ -12,7 +12,7 @@ use crate::classify::is_prose;
 use crate::config::CONFIG_PATH;
 use crate::embedded::is_rust_source;
 use crate::generator_inputs::Generator;
-use crate::lint_tasks::{TASK_FOLDERS, runs_as, task_names};
+use crate::lint_tasks::{on_task_folder_path, runs_as, task_names};
 use crate::mise::{MISE_CONFIGS, MISE_LOCK};
 
 #[must_use]
@@ -279,10 +279,7 @@ fn reached(facts: &RepoFacts, lint: &LintJob, path: &RepoPath, tree: &Tree<'_>) 
         || implicit(lint, path)
         || below_one(lint, path)
         || matches!(&lint.kind, LintKind::MiseTask { task, .. }
-        if runs_as(task, path)
-            || TASK_FOLDERS.iter().any(|folder| {
-                path.as_str().starts_with(folder) || folder.starts_with(&format!("{path}/"))
-            }))
+        if runs_as(task, path) || on_task_folder_path(path))
 }
 
 fn below_one(lint: &LintJob, path: &RepoPath) -> bool {
