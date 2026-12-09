@@ -171,8 +171,8 @@ fn graph_rows() -> Vec<Row> {
             |model| model.att_layers[0].0["mediaType"] = json!("application/octet-stream"),
         ),
         modelled(
-            "no provenance",
-            "OCI archive has no provenance attestation.",
+            "no provenance beside the SBOM",
+            "OCI SBOM attestation is not bound to the source commit.",
             |model| {
                 model
                     .att_layers

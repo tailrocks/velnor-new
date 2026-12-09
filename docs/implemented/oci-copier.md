@@ -5,8 +5,9 @@
 ## What the checks establish
 
 - `seal` never opens a connection. It checks that the archive is a bounded OCI layout, that its runtime image is linux/amd64 and carries `--revision`, that its blobs are exactly the referenced ones with the right digests, and that BuildKit provenance and SBOM attestations are present exactly when `--attestations` is set.
-- Each attestation manifest must name the runtime manifest. Each in-toto statement must have `_type` `https://in-toto.io/Statement/v1`, a `predicateType` equal to its layer annotation and a `subject` array. Every subject entry that is present must carry the runtime manifest digest as `sha256`.
-- Each provenance statement must record `org.opencontainers.image.revision` in its build arguments (`label:org.opencontainers.image.revision`), and the value must equal `--revision`. A missing or different value is refused. This catches provenance that was copied from another build.
+- Each attestation manifest must name the runtime manifest: its `subject` carries the runtime manifest digest and a whole-number `size` equal to the runtime manifest size, and a missing or non-integer `size` is refused. Each in-toto statement must have `_type` `https://in-toto.io/Statement/v1`, a `predicateType` equal to its layer annotation and a `subject` array. Every subject entry that is present must carry the runtime manifest digest as `sha256`.
+- Each provenance statement must record `org.opencontainers.image.revision` in its build arguments (`label:org.opencontainers.image.revision`), and the value must equal `--revision`. A missing or different value is refused. This binds the provenance to the source commit, not to this image: provenance copied from another build of the same commit passes, and that same-commit substitution is an accepted limit until signatures land.
+- BuildKit's SPDX statement records no revision, so an SBOM cannot be bound to the commit on its own. An SBOM is accepted only when its attestation manifest also carries a provenance statement that passes the revision check. An attestation manifest with an SBOM and no passing provenance is refused.
 - `push-oci` refuses any `--tag` other than `sha-<revision>`, before it reads the archive or opens a connection.
 
 ## Limits that stay

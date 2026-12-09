@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
-use super::attestation::{SLSA, SPDX, names, read_attestation};
+use super::attestation::{names_reference, read_attestation};
+use super::statement::{SLSA, SPDX};
 use super::{
     BlobSource, Descriptor, INDEX_TYPE, MANIFEST_TYPE, Platform, amd64, check_content, check_index,
     check_referenced, descriptor, fail, read_image, read_metadata, record_blob,
@@ -16,6 +17,7 @@ use crate::image_candidate::hashing::sha256_hex;
 use crate::image_candidate::json::{parse, uint};
 use crate::image_publish::digest::Digest;
 use crate::image_publish::media::Manifest;
+use crate::image_publish::pins::Revision;
 use crate::image_publish::plan::Blob;
 
 const MAX_MANIFEST: u64 = 2 << 20;
@@ -87,7 +89,7 @@ fn blobs_of(
 pub fn plan(
     scan: &Scanned,
     source: &dyn BlobSource,
-    revision: &str,
+    revision: &Revision,
     expect: Attestations,
 ) -> Result<Planned, CiError> {
     let root = check_index(scan, Platform::Optional)?;
@@ -111,12 +113,12 @@ pub fn plan(
 fn plain(
     scan: &Scanned,
     source: &dyn BlobSource,
-    revision: &str,
+    revision: &Revision,
     described: Descriptor,
 ) -> Result<Planned, CiError> {
     let image = read_image(scan, source, described)?;
     check_referenced(scan, &image.referenced)?;
-    check_content(scan, source, &image, revision)?;
+    check_content(scan, source, &image, revision.as_str())?;
     let manifests = BTreeSet::from([image.described.hex.clone()]);
     Ok(Planned {
         root: object(&image.described, Manifest::Image)?,
@@ -176,7 +178,7 @@ fn is_attestation(child: &Child) -> bool {
 fn attested(
     scan: &Scanned,
     source: &dyn BlobSource,
-    revision: &str,
+    revision: &Revision,
     described: &Descriptor,
 ) -> Result<Planned, CiError> {
     let Some(blob) = scan.blobs.get(&described.hex) else {
@@ -217,7 +219,7 @@ fn attested(
         if child.value["platform"] != unknown {
             return fail("OCI attestation platform is incorrect.");
         }
-        names(&runtime.described, reference, &Value::Null)?;
+        names_reference(&runtime.described, reference)?;
         if !manifests.insert(child.described.hex.clone()) {
             continue;
         }
@@ -236,7 +238,7 @@ fn attested(
         return fail("OCI archive has no SBOM attestation.");
     }
     check_referenced(scan, &referenced)?;
-    check_content(scan, source, &image, revision)?;
+    check_content(scan, source, &image, revision.as_str())?;
     for (hex, _) in referenced
         .iter()
         .filter(|(hex, _)| !manifests.contains(*hex))

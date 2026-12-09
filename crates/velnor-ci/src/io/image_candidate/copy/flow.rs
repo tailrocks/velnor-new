@@ -38,7 +38,7 @@ pub(super) fn seal(args: &ImageSealArgs, output: Option<&Path>) -> Result<String
     let planned = oci::plan(
         &scan,
         &source,
-        args.revision.as_str(),
+        &args.revision,
         Attestations::from(args.attestations),
     )?;
     let root = planned.root.digest.as_str();
@@ -150,7 +150,7 @@ pub(super) fn push(args: &ImagePushOciArgs, run: &CopyRun<'_>) -> Result<String,
     let planned = oci::plan(
         &scan,
         &source,
-        args.revision.as_str(),
+        &args.revision,
         Attestations::from(args.attestations),
     )?;
     let copy = Copy {

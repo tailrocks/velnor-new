@@ -176,7 +176,11 @@ impl<'a> Registry<'a> {
             response = self.download(&response, digest)?;
         }
         if (300..400).contains(&response.status) {
-            return fail("Registry manifest redirects are not permitted.");
+            return fail(if blob {
+                "Registry blob redirects are not permitted."
+            } else {
+                "Registry manifest redirects are not permitted."
+            });
         }
         if response.status != 200 {
             return fail("Registry GET status is incorrect.");

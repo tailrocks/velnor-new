@@ -358,9 +358,9 @@ impl Model {
         if let Some(bytes) = &sbom_only_bytes {
             let mut extra = root["manifests"][1].clone();
             wire(&mut extra, bytes);
-            root["manifests"]
-                .as_array_mut()
-                .map(|children| children.push(extra));
+            if let Some(children) = root["manifests"].as_array_mut() {
+                children.push(extra);
+            }
         }
         let root_bytes = json_bytes(&root);
         archive.add_blob(&root_bytes);

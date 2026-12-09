@@ -14,6 +14,7 @@ use crate::error::CiError;
 mod attestation;
 mod index;
 mod layers;
+mod statement;
 use layers::{check_layers, diff_ids};
 
 pub use index::{Attestations, Object, Planned, plan};
