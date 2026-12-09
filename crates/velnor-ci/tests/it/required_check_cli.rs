@@ -199,7 +199,7 @@ fn five_hundred_jobs(required_on_first_page: &str) -> Vec<String> {
             if page == 0 {
                 entries[0] = ("Required", required_on_first_page);
             }
-            crate::support::required_jobs_total(&entries, 500)
+            crate::support::required_jobs_from(page * 100 + 1, &entries, 500)
         })
         .collect()
 }
