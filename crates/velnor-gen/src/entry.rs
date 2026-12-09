@@ -29,6 +29,14 @@ pub fn expected_over(
     if let Some(roots) = velnor_rust::source_roots_over_limit(&facts) {
         return Err(GenerateError::TooManySourceRoots(roots));
     }
+    if facts.config.self_hosted_pools().is_some() {
+        crate::self_hosted::require_no_written_label(
+            facts
+                .config
+                .runner_keys()
+                .map(|(key, label)| (key, label.as_str())),
+        )?;
+    }
     let mise = crate::mise_version::read(view)?;
     let (mut plan, mut files, budget_notes) =
         crate::plan_render::plan_and_render(view, &facts, mise)?;

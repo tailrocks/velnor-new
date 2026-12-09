@@ -102,6 +102,13 @@ pub(crate) fn release_workflow(
             reject_release_credential_hooks(view, &detected.manifest)?;
         }
     }
+    if facts.config.self_hosted_pools().is_some() {
+        crate::self_hosted::require_no_written_label(
+            plan.checks
+                .iter()
+                .filter_map(|check| Some(("checks.runs_on", check.runs_on.as_deref()?))),
+        )?;
+    }
     let files = render_release_with_mise(
         &plan,
         helper,

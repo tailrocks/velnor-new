@@ -31,34 +31,50 @@ impl RustCiConfig {
     }
 
     pub fn runner_labels(&self) -> impl Iterator<Item = &RunnerLabel> {
+        self.runner_keys().map(|(_, label)| label)
+    }
+
+    /// Every runner label of `rust-ci.toml`, each with the key that names it.
+    pub fn runner_keys(&self) -> impl Iterator<Item = (&'static str, &RunnerLabel)> {
         [
-            Some(&self.runner),
-            Some(&self.fork_runner),
-            self.cleanup_runner.as_ref(),
-            self.credential_runner.as_ref(),
-            self.crates_mirror.as_ref().map(|mirror| &mirror.runner),
-            self.private_sources
-                .as_ref()
-                .and_then(|sources| sources.runner.as_ref()),
+            ("runner", Some(&self.runner)),
+            ("fork_runner", Some(&self.fork_runner)),
+            ("cleanup_runner", self.cleanup_runner.as_ref()),
+            ("credential_runner", self.credential_runner.as_ref()),
+            (
+                "crates_mirror.runner",
+                self.crates_mirror.as_ref().map(|mirror| &mirror.runner),
+            ),
+            (
+                "private_sources.runner",
+                self.private_sources
+                    .as_ref()
+                    .and_then(|sources| sources.runner.as_ref()),
+            ),
         ]
         .into_iter()
-        .flatten()
-        .chain(self.trusted_runners.labels())
+        .filter_map(|(key, label)| Some((key, label?)))
+        .chain(
+            self.trusted_runners
+                .labels()
+                .map(|label| ("trusted_runner", label)),
+        )
         .chain(
             self.test_groups
                 .iter()
-                .filter_map(|group| group.runner.as_ref()),
+                .filter_map(|group| Some(("test_groups.runner", group.runner.as_ref()?))),
         )
         .chain(self.test_lanes.iter().filter_map(|lane| {
-            lane.job
-                .parallel()
-                .and_then(|job| job.runner.as_ref())
-                .map(|runner| &runner.label)
+            let runner = lane.job.parallel()?.runner.as_ref()?;
+            Some(("test_lane.runner", &runner.label))
         }))
         .chain(self.images.iter().flat_map(|image| {
-            [image.control_runner.as_ref(), image.publish_runner.as_ref()]
-                .into_iter()
-                .flatten()
+            [
+                ("image.control_runner", image.control_runner.as_ref()),
+                ("image.publish_runner", image.publish_runner.as_ref()),
+            ]
+            .into_iter()
+            .filter_map(|(key, label)| Some((key, label?)))
         }))
     }
 }

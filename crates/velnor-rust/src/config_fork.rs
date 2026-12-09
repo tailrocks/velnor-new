@@ -59,7 +59,7 @@ impl PoolKeys {
         }
         let fork = refused(
             self.fork_runner.as_deref(),
-            (runner, credential.as_ref()),
+            runner,
             hosted_runners,
             self.routing,
         )?;
@@ -98,7 +98,7 @@ fn fork_runner(
 
 fn refused(
     fork_runner: Option<&str>,
-    (runner, credential): (&RunnerLabel, Option<&RunnerLabel>),
+    runner: &RunnerLabel,
     hosted_runners: &HostedRunners,
     routing: JobAuthorityRouting,
 ) -> Result<RunnerLabel, Reason> {
@@ -114,11 +114,6 @@ fn refused(
     if hosted_runners.declares_any() {
         return refuse(
             "refuses every `hosted = true`, because a job on a label declared hosted runs a fork pull request without the fork test",
-        );
-    }
-    if credential.is_some_and(|label| looks_github_hosted(label.as_str())) {
-        return refuse(
-            "needs `credential_runner` to name a self-hosted label that is not spelled like a GitHub-hosted one",
         );
     }
     if routing == JobAuthorityRouting::On {

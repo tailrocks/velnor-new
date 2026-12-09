@@ -88,6 +88,10 @@ pub enum GenerateError {
     PrivateSourcesHelperTooOld(HelperVersion),
     PrivateHandoffHelperTooOld(HelperVersion),
     PrivateSources(PrivateSourcesRefusal),
+    HostedLabelWritten {
+        key: &'static str,
+        label: String,
+    },
     HostedRunnerRefused {
         workflow: RepoPath,
         job: String,
@@ -248,6 +252,10 @@ impl fmt::Display for GenerateError {
             Self::PrivateSourcesHelperTooOld(version) => fmt_private_sources_floor(f, version),
             Self::PrivateHandoffHelperTooOld(version) => fmt_private_handoff_floor(f, version),
             Self::PrivateSources(refusal) => refusal.fmt(f),
+            Self::HostedLabelWritten { key, label } => write!(
+                f,
+                "self_hosted_only = true, but `{key}` names the GitHub-hosted label {label}: name a self-hosted label or remove the key"
+            ),
             Self::HostedRunnerRefused { workflow, job, label } => write!(
                 f,
                 "self_hosted_only = true, but job {job} of {workflow} runs on the GitHub-hosted label {label}: point the key that names its runner at a self-hosted label, or turn off the feature that needs a GitHub-hosted runner (see \"Self-hosted only\" in generator/CONFIG.md)"

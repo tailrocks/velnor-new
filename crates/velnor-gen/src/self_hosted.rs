@@ -4,10 +4,27 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value;
-use velnor_model::{RepoPath, looks_github_hosted};
+use velnor_model::{RepoPath, names_github_runner};
 
 use crate::GenerateError;
 use crate::workflow_triggers::parse_workflow;
+
+/// Refuses a GitHub-hosted label that the project wrote. Rendering moves the jobs of the
+/// built-in hosted default to a pool and cannot tell a written label from that default.
+pub(crate) fn require_no_written_label<'a>(
+    written: impl IntoIterator<Item = (&'static str, &'a str)>,
+) -> Result<(), GenerateError> {
+    match written
+        .into_iter()
+        .find(|(_, label)| names_github_runner(label))
+    {
+        Some((key, label)) => Err(GenerateError::HostedLabelWritten {
+            key,
+            label: label.to_owned(),
+        }),
+        None => Ok(()),
+    }
+}
 
 pub(crate) fn require_no_hosted_runner(
     files: &BTreeMap<RepoPath, String>,
@@ -45,8 +62,8 @@ fn hosted_label(value: &Value) -> Option<&str> {
             .split('\'')
             .skip(1)
             .step_by(2)
-            .find(|literal| looks_github_hosted(literal)),
-        Value::String(text) => Some(text.as_str()).filter(|label| looks_github_hosted(label)),
+            .find(|literal| names_github_runner(literal)),
+        Value::String(text) => Some(text.as_str()).filter(|label| names_github_runner(label)),
         Value::Array(items) => items.iter().find_map(hosted_label),
         Value::Object(entries) => entries.values().find_map(hosted_label),
         _ => None,

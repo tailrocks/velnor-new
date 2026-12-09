@@ -97,9 +97,9 @@ Each pool must meet the preconditions of [the runner of `private-sources`](#opti
 | A `linux-arm64` release build | `ubuntu-26.04-arm` | `runner` is an x64 pool |
 | A release build with `macos_runner = true` | a macOS label | `runner` is a Linux pool |
 | The Homebrew tap workflow | `ubuntu-26.04` | A tap is a public repository |
-| A key that names a GitHub-hosted label: `control_runner`, `publish_runner`, `cleanup_runner`, `credential_runner`, a group or lane `runner`, a declared job or matrix leg | that label | It is the project's own choice; change or remove the key |
+| A written GitHub-hosted label: any runner key of `rust-ci.toml` (`control_runner`, `publish_runner`, `cleanup_runner`, `credential_runner`, `[private_sources] runner`, a group or lane `runner`), `runs_on` of `[[checks]]` in `.velnor/release.toml`, a declared job or matrix leg | that label | It is the project's own choice; change or remove the key. A written label is refused even where no job would read it, and is never replaced |
 
-Hand-written workflows are not checked.
+For this key the macOS larger runners (`macos-14-xlarge`, `macos-latest-large` and the other sizes) count as GitHub-hosted. A larger runner that the organisation names itself has no spelling to recognise, so keep such a label out of the configuration. Hand-written workflows are not checked.
 
 ## Routing for the job-authority inventory
 

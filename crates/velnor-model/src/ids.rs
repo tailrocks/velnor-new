@@ -113,6 +113,24 @@ pub fn looks_github_hosted(label: &str) -> bool {
     GITHUB_HOSTED.contains(&label.as_str()) || LEGACY_HOSTED_LABELS.contains(&label.as_str())
 }
 
+/// [`looks_github_hosted`], and every size of the macOS larger runners. For
+/// `self_hosted_only`, where refusing a self-hosted label spelled this way costs a rename.
+/// A larger runner that an organisation names itself cannot be recognised.
+#[must_use]
+pub fn names_github_runner(label: &str) -> bool {
+    let lower = label.to_ascii_lowercase();
+    let larger_macos = lower
+        .strip_prefix("macos-")
+        .and_then(|rest| {
+            rest.strip_suffix("-large")
+                .or_else(|| rest.strip_suffix("-xlarge"))
+        })
+        .is_some_and(|version| {
+            version == "latest" || version.bytes().all(|byte| byte.is_ascii_digit())
+        });
+    larger_macos || looks_github_hosted(label)
+}
+
 impl RunnerLabel {
     #[must_use]
     pub const fn fallback(runners: ReleaseRunners, arch: RunnerArch) -> Self {

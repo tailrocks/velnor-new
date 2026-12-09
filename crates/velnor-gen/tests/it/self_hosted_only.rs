@@ -15,6 +15,8 @@ use crate::private_sources::private_repo;
 use crate::release_fixture::{APP, LOCK, release_view};
 use crate::yaml_tree::document;
 
+mod written;
+
 const RUNNER: &str = "ubuntu-26.04-scale-set";
 const PUBLISH: &str = "ubuntu-26.04-scale-set-publish";
 const FENCED: &str = "${{ (!startsWith(github.event_name, 'pull_request') || github.event.pull_request.head.repo.full_name == github.repository || github.event.repository.visibility == 'private') && 'ubuntu-26.04-scale-set' || 'velnor-refused-public-fork' }}";
@@ -187,7 +189,13 @@ fn a_configuration_that_would_still_use_a_hosted_runner_is_refused() -> TestResu
         "publish_runner",
         "control_runner = \"ubuntu-slim\"\npublish_runner",
     )?;
-    assert_eq!(hosted_job(&hosted_gate)?, "image-gate");
+    assert!(matches!(
+        refused(&hosted_gate)?,
+        GenerateError::HostedLabelWritten {
+            key: "image.control_runner",
+            ..
+        }
+    ));
     let hosted_workflow = DECLARED.replace(
         "runner = \"ubuntu-26.04-scale-set\"\n",
         "runner = \"ubuntu-26.04\"\nhosted = true\n",
