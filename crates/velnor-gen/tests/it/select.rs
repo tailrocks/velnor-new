@@ -90,6 +90,7 @@ pub(crate) fn facts(roots: Vec<(&str, Vec<RustMember>)>) -> RepoFacts {
         private_sources: None,
         private_base_caches: false,
         private_suggestion: None,
+        local_patches: BTreeMap::new(),
         unowned,
         policy: PolicyTools {
             deny: false,

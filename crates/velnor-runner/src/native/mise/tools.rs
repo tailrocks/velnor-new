@@ -9,9 +9,9 @@ use rustix::io::Errno;
 
 use crate::exec::ExecError;
 
-struct Trust {
-    owner: u32,
-    anchor: PathBuf,
+pub(super) struct Trust {
+    pub(super) owner: u32,
+    pub(super) anchor: PathBuf,
 }
 
 #[cfg(feature = "test-support")]
@@ -79,6 +79,10 @@ pub(super) fn resolve(tools: &Path) -> PathBuf {
 }
 
 pub(super) fn open_tools(tools: &Path) -> Result<Option<Tools>, ExecError> {
+    open_tools_with(tools, &trust())
+}
+
+pub(super) fn open_tools_with(tools: &Path, trust: &Trust) -> Result<Option<Tools>, ExecError> {
     let real = match std::fs::canonicalize(tools) {
         Ok(real) => real,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -93,7 +97,6 @@ pub(super) fn open_tools(tools: &Path) -> Result<Option<Tools>, ExecError> {
             real.display()
         )));
     }
-    let trust = trust();
     let mut walked = PathBuf::new();
     let mut current: Option<OwnedFd> = None;
     for component in real.components() {
@@ -115,7 +118,7 @@ pub(super) fn open_tools(tools: &Path) -> Result<Option<Tools>, ExecError> {
                 ));
             }
         };
-        require_trusted(descriptor.as_fd(), &walked, &trust)?;
+        require_trusted(descriptor.as_fd(), &walked, trust)?;
         current = Some(descriptor);
     }
     Ok(current.map(|descriptor| Tools { descriptor, real }))

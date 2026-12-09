@@ -7,8 +7,17 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
+use sha2::{Digest, Sha256};
+use velnor_model::MisePlatform;
+
+use crate::mise_helpers::hex;
 use crate::mise_real::canonical;
-use crate::mise_world::World;
+use crate::mise_world::{VERSION, World};
+
+pub(crate) struct Committed {
+    pub(crate) lock: Vec<u8>,
+    pub(crate) toolchain: Option<Vec<u8>>,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Dir {
@@ -45,6 +54,7 @@ pub(crate) enum StoreMode {
     Linked(Dir),
     Real,
     Bits,
+    Unfilled,
 }
 
 fn chmod(path: &Path, mode: u32) -> Result<()> {
@@ -80,16 +90,63 @@ fn walk(root: &Path, mode: u32) -> Result<()> {
 }
 
 impl World {
+    pub(crate) fn tools_key(&self) -> String {
+        let committed = self
+            .committed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let platform = MisePlatform::new(std::env::consts::OS, std::env::consts::ARCH).lock_key();
+        let mut context = Sha256::new();
+        for part in [
+            b"velnor-tools-v1".as_slice(),
+            platform.as_bytes(),
+            VERSION.as_bytes(),
+            &committed.lock,
+        ] {
+            context.update(part);
+            context.update([0]);
+        }
+        match &committed.toolchain {
+            None => context.update(b"absent"),
+            Some(bytes) => {
+                context.update(b"present\0");
+                context.update(bytes);
+            }
+        }
+        hex(&context.finalize())[..16].to_owned()
+    }
+
+    pub(crate) fn tools_dir(&self) -> PathBuf {
+        self.store.join("tools").join(self.tools_key())
+    }
+
     pub(crate) fn data_dir(&self) -> PathBuf {
-        self.store.join("tools/data")
+        self.tools_dir().join("data")
     }
 
     pub(crate) fn rustup_dir(&self) -> PathBuf {
-        self.store.join("tools/rustup")
+        self.tools_dir().join("rustup")
     }
 
     pub(crate) fn cargo_dir(&self) -> PathBuf {
-        self.store.join("tools/cargo")
+        self.tools_dir().join("cargo")
+    }
+
+    pub(crate) fn ready_file(&self) -> PathBuf {
+        self.tools_dir().join(".ready")
+    }
+
+    pub(crate) fn mark_ready(&self) -> Result<()> {
+        let tools = self.store.join("tools");
+        std::fs::create_dir_all(&tools).context("create the tools directory")?;
+        if matches!(self.store_mode, StoreMode::Unfilled) {
+            return Ok(());
+        }
+        std::fs::create_dir_all(self.tools_dir()).context("create the key directory")?;
+        if self.ready_file().symlink_metadata().is_ok() {
+            return Ok(());
+        }
+        std::fs::write(self.ready_file(), "").context("write .ready")
     }
 
     pub(crate) fn dir(&self, dir: Dir) -> PathBuf {
@@ -138,10 +195,12 @@ impl World {
     }
 
     fn present(&self, directory: &Path) -> bool {
-        !matches!(self.store_mode, StoreMode::Missing(dir) if self.dir(dir) == directory)
+        !matches!(self.store_mode, StoreMode::Unfilled)
+            && !matches!(self.store_mode, StoreMode::Missing(dir) if self.dir(dir) == directory)
     }
 
     pub(crate) fn seal_store(&self) -> Result<()> {
+        self.mark_ready()?;
         for directory in self.homes().iter().filter(|home| self.present(home)) {
             if self.linked(directory) {
                 self.link_home(directory)?;
@@ -170,6 +229,7 @@ impl World {
             chmod(&binary, 0o555)?;
         }
         for directory in [
+            self.tools_dir(),
             self.store.join("tools/mise"),
             self.store.join("tools"),
             self.store.clone(),
@@ -190,6 +250,7 @@ impl World {
             self.root.clone(),
             self.store.clone(),
             tools.clone(),
+            self.tools_dir(),
             tools.join("mise"),
             self.binary_dir(),
         ] {
@@ -223,7 +284,10 @@ impl World {
             StoreMode::Writable(dir) | StoreMode::Missing(dir) => {
                 declared.retain(|directory| *directory != self.real(dir));
             }
-            StoreMode::Sealed | StoreMode::Loose(..) | StoreMode::Linked(_) => {}
+            StoreMode::Sealed
+            | StoreMode::Loose(..)
+            | StoreMode::Linked(_)
+            | StoreMode::Unfilled => {}
         }
         if let Ok(list) = std::env::join_paths(declared) {
             command.env("VELNOR_TEST_READ_ONLY_DIRS", list);
