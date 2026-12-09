@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 "use strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MANIFEST_PATH, REGISTRY_PATH } from "./helper-gates-rules";
@@ -12,6 +12,7 @@ export type Outcome = { readonly code: number; readonly stdout: string; readonly
 const SCRIPTS = import.meta.dir;
 const CHECKER = join(SCRIPTS, "check-helper-gates.ts");
 const LAUNCHER = join(SCRIPTS, "run-helper-gates.ts");
+export const BUN_FLAGS = ["--no-env-file", "--config=/dev/null"] as const;
 export const CHECKER_FILES = ["check-helper-gates.ts", "helper-gates-rules.ts", "helper-gates-git.ts"] as const;
 
 export function tsv(rows: readonly Row[]): string {
@@ -20,6 +21,7 @@ export function tsv(rows: readonly Row[]): string {
 
 export class Repo {
   readonly dir: string = mkdtempSync(join(tmpdir(), "helper-gates-"));
+  private originRoot: string | null = null;
 
   constructor() {
     this.git("init", "-q", "-b", "main");
@@ -75,6 +77,24 @@ export class Repo {
     for (const file of CHECKER_FILES) this.write(`scripts/${file}`, readFileSync(join(SCRIPTS, file), "utf8"));
   }
 
+  installProduction(): void {
+    for (const file of readdirSync(SCRIPTS)) {
+      if (!file.includes("helper-gates") || file.endsWith(".test.ts") || file.endsWith(".testlib.ts") || file.startsWith("extract-")) continue;
+      mkdirSync(join(this.dir, "scripts"), { recursive: true });
+      copyFileSync(join(SCRIPTS, file), join(this.dir, "scripts", file));
+    }
+  }
+
+  withOrigin(sha: string): string {
+    this.originRoot = mkdtempSync(join(tmpdir(), "helper-gates-origin-"));
+    const bare = join(this.originRoot, "origin.git");
+    this.git("clone", "-q", "--bare", this.dir, bare);
+    this.git("remote", "add", "origin", bare);
+    this.git("fetch", "-q", "origin", "+refs/heads/*:refs/remotes/origin/*");
+    this.remote("main", sha);
+    return bare;
+  }
+
   remote(name: string, sha: string): void {
     this.git("update-ref", `refs/remotes/origin/${name}`, sha);
   }
@@ -91,12 +111,13 @@ export class Repo {
   launch(env: Record<string, string>, tmp?: string): Outcome {
     const clean: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env };
     if (tmp !== undefined) clean.TMPDIR = tmp;
-    const child = Bun.spawnSync(["bun", LAUNCHER], { cwd: this.dir, env: clean, stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawnSync(["bun", ...BUN_FLAGS, LAUNCHER], { cwd: this.dir, env: clean, stdout: "pipe", stderr: "pipe" });
     return { code: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
   }
 
   dispose(): void {
     rmSync(this.dir, { recursive: true, force: true });
+    if (this.originRoot !== null) rmSync(this.originRoot, { recursive: true, force: true });
   }
 }
 

@@ -115,6 +115,7 @@ mod harness_kinds;
 mod harness_undecided;
 mod helper_floors;
 mod helper_gate_census;
+mod helper_gate_closed;
 mod helper_gate_closure;
 mod helper_gate_sites;
 mod helper_gates;
