@@ -13,6 +13,8 @@ const PREDICATE: &str = "in-toto.io/predicate-type";
 const NOT_JSON: &str = "OCI attestation statement JSON has an incorrect format.";
 const INCORRECT: &str = "OCI attestation statement is incorrect.";
 const OTHER_IMAGE: &str = "OCI attestation statement names another image.";
+const REVISION: &str = "OCI provenance revision is not the source commit.";
+const LABEL: &str = "label:org.opencontainers.image.revision";
 
 fn statement(model: &mut Model, predicate: &str, edit: impl FnOnce(&mut Value)) {
     let layer = model
@@ -40,6 +42,22 @@ fn runtime_hex(model: &Model) -> String {
 
 fn subject(hex: &str) -> Value {
     json!([{"name": "image", "digest": {"sha256": hex}}])
+}
+
+fn recorded(body: &mut Value, commit: Option<&str>, root_too: bool) {
+    let mut paths = vec!["/predicate/buildDefinition/externalParameters/request/args"];
+    if root_too {
+        paths.push("/predicate/buildDefinition/externalParameters/request/root/request/args");
+    }
+    for path in paths {
+        let Some(args) = body.pointer_mut(path).and_then(Value::as_object_mut) else {
+            unreachable!("the real provenance has {path}");
+        };
+        match commit {
+            Some(commit) => args.insert(LABEL.to_owned(), json!(commit)),
+            None => args.remove(LABEL),
+        };
+    }
 }
 
 fn rows() -> Vec<(&'static str, &'static str, Model)> {
@@ -98,6 +116,41 @@ fn rows() -> Vec<(&'static str, &'static str, Model)> {
     rows
 }
 
+fn revision_rows() -> Vec<(&'static str, &'static str, Model)> {
+    let other = "b".repeat(40);
+    let mut rows = Vec::new();
+    let mut model = Model::real();
+    statement(&mut model, SLSA, |body| {
+        body["subject"] = json!([]);
+        recorded(body, Some(&other), false);
+    });
+    rows.push((
+        "an empty subject and another recorded commit",
+        REVISION,
+        model,
+    ));
+
+    let mut model = Model::real();
+    statement(&mut model, SLSA, |body| {
+        body["subject"] = json!([]);
+        recorded(body, Some(&other), true);
+    });
+    rows.push((
+        "provenance of another build with an empty subject",
+        REVISION,
+        model,
+    ));
+
+    let mut model = Model::real();
+    statement(&mut model, SLSA, |body| recorded(body, None, true));
+    rows.push(("provenance that records no commit", REVISION, model));
+
+    let mut model = Model::real();
+    statement(&mut model, SLSA, |body| body["predicate"] = json!({}));
+    rows.push(("provenance without build parameters", REVISION, model));
+    rows
+}
+
 #[test]
 fn an_attestation_that_is_not_a_statement_about_the_runtime_image_is_refused_by_seal_and_push() {
     let runtime = runtime_hex(&Model::real());
@@ -121,7 +174,16 @@ fn an_attestation_that_is_not_a_statement_about_the_runtime_image_is_refused_by_
         assert!(pushed.result.is_ok(), "{label}: {}", pushed.report());
     }
 
-    for (label, message, model) in rows() {
+    refuse(rows());
+}
+
+#[test]
+fn provenance_that_does_not_record_the_source_commit_is_refused_by_seal_and_push() {
+    refuse(revision_rows());
+}
+
+fn refuse(rows: Vec<(&'static str, &'static str, Model)>) {
+    for (label, message, model) in rows {
         let bytes = model.rebuilt().bytes();
         let rig = Rig::new("statement-row");
         let sealed = rig.seal(&Job::new(&bytes).attested());
