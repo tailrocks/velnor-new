@@ -225,6 +225,7 @@ mod native_mise_reprobe;
 mod native_mise_source;
 mod native_mise_store;
 mod native_mise_template_and_lock_backend;
+mod native_mise_tool_keys;
 mod native_mise_values;
 mod native_setup_velnor;
 mod native_setup_velnor_admission;

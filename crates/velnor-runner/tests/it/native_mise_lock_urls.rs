@@ -132,14 +132,84 @@ fn mise_action_refuses_a_lock_url_on_a_core_or_unsourced_backend() -> Result<()>
             &url(loopback),
             outside("url", loopback, "rust", ""),
         ),
-        case(
-            "backend without a release source",
-            "gitlab:a/b",
-            "gitlab:a/b",
-            &url(loopback),
-            outside("url", loopback, "gitlab:a/b", ""),
+    ];
+    refuse_all(&rows)
+}
+
+fn shaped(
+    label: &'static str,
+    key: &str,
+    backend: &str,
+    field: &str,
+    text: &str,
+    allowed: &str,
+) -> Case {
+    case(
+        label,
+        key,
+        backend,
+        &format!("{field} = '{text}'"),
+        outside(field, &text.escape_debug().to_string(), key, allowed),
+    )
+}
+
+#[test]
+fn mise_action_refuses_a_github_lock_url_that_is_not_an_exact_release_asset_path() -> Result<()> {
+    let climb = format!(
+        "{DOWNLOAD}v2.6.0/..;/..;/..;/..;/..;/nextest-rs/nextest/releases/download/v1/x.tgz"
+    );
+    let port = "https://github.com:443/jdx/jactionlint/releases/download/v1/x.tgz";
+    let texts = [
+        ("semicolon climb", climb),
+        ("query", format!("{DOWNLOAD}v1/x.tgz?redirect=evil")),
+        ("fragment", format!("{DOWNLOAD}v1/x.tgz#evil")),
+        ("at sign", format!("{DOWNLOAD}v1/x@evil.tgz")),
+        ("port", port.to_owned()),
+        ("encoded slash", format!("{DOWNLOAD}v1%2Fx.tgz")),
+        ("backslash", format!("{DOWNLOAD}v1\\x.tgz")),
+        ("extra segment", format!("{DOWNLOAD}v1/a/x.tgz")),
+        ("missing tag", format!("{DOWNLOAD}x.tgz")),
+    ];
+    let mut rows: Vec<Case> = texts
+        .iter()
+        .map(|(label, text)| shaped(label, "jactionlint", JACTIONLINT, "url", text, DOWNLOAD))
+        .collect();
+    for (label, text) in [
+        ("api id with letters", format!("{API}7x")),
+        ("api id with a path", format!("{API}7/8")),
+    ] {
+        rows.push(shaped(
+            label,
+            "jactionlint",
+            JACTIONLINT,
+            "url_api",
+            &text,
+            API,
+        ));
+    }
+    refuse_all(&rows)
+}
+
+#[test]
+fn mise_action_refuses_a_core_lock_url_that_is_not_an_exact_source_path() -> Result<()> {
+    let texts = [
+        (
+            "core port",
+            "https://nodejs.org:443/dist/v26.13.1/node.tar.gz",
+        ),
+        (
+            "core query",
+            "https://nodejs.org/dist/v26.13.1/node.tar.gz?x=1",
+        ),
+        (
+            "core semicolon climb",
+            "https://nodejs.org/dist/v26.13.1/..;/..;/evil.tar.gz",
         ),
     ];
+    let rows: Vec<Case> = texts
+        .iter()
+        .map(|(label, text)| shaped(label, "node", "core:node", "url", text, NODE_SOURCES))
+        .collect();
     refuse_all(&rows)
 }
 

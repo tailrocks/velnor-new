@@ -14,6 +14,10 @@ fn mise_action_refuses_to_export_a_name_that_could_split_the_env_file() -> Resul
         ("A<<B", "A<<B"),
         (r"A\nB", r"A\nB"),
         (r"A\rB", r"A\rB"),
+        (r"A\u0000B", r"A\0B"),
+        (r"A\u001bB", r"A\u{1b}B"),
+        ("A-B", "A-B"),
+        ("1A", "1A"),
     ];
     each_row(&rows, |(name, shown)| {
         let world = World::new()?;

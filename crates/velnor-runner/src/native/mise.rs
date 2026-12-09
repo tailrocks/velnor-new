@@ -36,6 +36,7 @@ use self::source::{Install, ToolsSource, select};
 use self::tools::resolve;
 use super::composite::SetupVelnor;
 use super::mise_lock::{enforce_locked_mise_policy, read_committed, require_sole_config};
+use super::mise_policy::is_env_name;
 use crate::broker::{StoreWriter, TrustedFacts};
 use crate::exec::{
     AdapterRegistry, DeclaredInputs, ExecError, InputValue, ProcessOutcome, StepAdapter,
@@ -57,7 +58,7 @@ pub(super) fn register(registry: &mut AdapterRegistry, store: &Arc<StoreWriter>)
 }
 
 fn env_command(name: &str, value: &str) -> Result<String, ExecError> {
-    if name.is_empty() || name.contains(['=', '<']) || name.chars().any(char::is_whitespace) {
+    if !is_env_name(name) {
         return Err(ExecError::Invalid(format!(
             "mise env name '{}' cannot be exported to a later step",
             name.escape_debug()

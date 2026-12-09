@@ -1,18 +1,29 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use url::Url;
-
 use super::mise_lock::refuse;
-use super::mise_registry::sources;
+use super::mise_registry::{is_segment, sources};
 use crate::exec::ExecError;
 
-fn is_under(text: &str, prefixes: &[String]) -> bool {
-    Url::parse(text).is_ok_and(|url| {
-        prefixes
-            .iter()
-            .any(|prefix| url.as_str().starts_with(prefix.as_str()))
-    })
+const FORBIDDEN: [char; 6] = [';', '%', '\\', '?', '#', '@'];
+const RELEASES: &str = "/releases/download/";
+
+fn has_shape(name: &str, text: &str, prefixes: &[String]) -> bool {
+    !text.contains(FORBIDDEN)
+        && prefixes.iter().any(|prefix| {
+            text.strip_prefix(prefix.as_str()).is_some_and(|rest| {
+                let segments: Vec<&str> = rest.split('/').collect();
+                segments.iter().all(|segment| is_segment(segment))
+                    && match name {
+                        "url_api" => {
+                            segments.len() == 1
+                                && segments[0].bytes().all(|byte| byte.is_ascii_digit())
+                        }
+                        _ if prefix.ends_with(RELEASES) => segments.len() == 2,
+                        _ => true,
+                    }
+            })
+        })
 }
 
 fn require_urls(
@@ -34,7 +45,9 @@ fn require_urls(
                     require_urls(inner, key, download, api)?;
                 }
             }
-            toml::Value::String(text) if name.starts_with("url") && !is_under(text, allowed) => {
+            toml::Value::String(text)
+                if name.starts_with("url") && !has_shape(name, text, allowed) =>
+            {
                 return Err(refuse(&format!(
                     "lock {name} '{}' of tool '{key}' outside [{}]",
                     text.escape_debug(),

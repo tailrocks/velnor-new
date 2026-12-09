@@ -8,6 +8,23 @@ const REGISTRY: &[(&str, &[&str])] = &[
     ("rust", &["core:rust"]),
     ("zig", &["core:zig"]),
     ("go", &["core:go"]),
+    (
+        "aqua:nextest-rs/nextest/cargo-nextest",
+        &["aqua:nextest-rs/nextest/cargo-nextest"],
+    ),
+    (
+        "aqua:release-plz/release-plz",
+        &["aqua:release-plz/release-plz"],
+    ),
+    (
+        "aqua:rust-cross/cargo-zigbuild",
+        &["aqua:rust-cross/cargo-zigbuild"],
+    ),
+    (
+        "github:bnjbvr/cargo-machete",
+        &["github:bnjbvr/cargo-machete"],
+    ),
+    ("github:tailrocks/alint", &["github:tailrocks/alint"]),
     ("hk", &["packslip:github.com/jdx/hk", "aqua:jdx/hk"]),
     (
         "cargo-binstall",
@@ -61,10 +78,16 @@ const REGISTRY: &[(&str, &[&str])] = &[
     ),
 ];
 
-pub(super) fn backends(short: &str) -> Option<&'static [&'static str]> {
+pub(super) fn backends(key: &str) -> Option<&'static [&'static str]> {
     REGISTRY
         .iter()
-        .find(|(name, _)| *name == short)
+        .find(|(name, listed)| {
+            if key.contains(':') {
+                listed.contains(&key)
+            } else {
+                *name == key
+            }
+        })
         .map(|(_, listed)| *listed)
 }
 
@@ -92,11 +115,11 @@ pub(super) struct Sources {
     pub(super) api: Vec<String>,
 }
 
-fn is_segment(text: &str) -> bool {
+pub(super) fn is_segment(text: &str) -> bool {
     !matches!(text, "" | "." | "..")
         && text
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'+'))
 }
 
 fn github_sources(repository: &str) -> Option<Sources> {

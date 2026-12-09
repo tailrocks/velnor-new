@@ -15,21 +15,14 @@ const TOOL_OPTIONS: [&str; 6] = [
     "version",
     "workflow",
 ];
-const RESERVED_ENV: [&str; 31] = [
+const RESERVED_ENV: [&str; 19] = [
     "CARGO_HOME",
     "HOME",
     "PATH",
     "BASH_ENV",
     "ENV",
-    "RUSTC",
-    "RUSTC_WRAPPER",
-    "RUSTC_WORKSPACE_WRAPPER",
     "CARGO",
     "RUSTDOC",
-    "RUSTFLAGS",
-    "RUSTDOCFLAGS",
-    "CARGO_ENCODED_RUSTFLAGS",
-    "CARGO_ENCODED_RUSTDOCFLAGS",
     "CARGO_INSTALL_ROOT",
     "SHELLOPTS",
     "BASHOPTS",
@@ -38,17 +31,13 @@ const RESERVED_ENV: [&str; 31] = [
     "CPP",
     "AR",
     "LD",
-    "CFLAGS",
-    "CXXFLAGS",
-    "CPPFLAGS",
-    "LDFLAGS",
     "LIBRARY_PATH",
     "CPATH",
     "C_INCLUDE_PATH",
     "CPLUS_INCLUDE_PATH",
-    "GOFLAGS",
 ];
-const RESERVED_ENV_PREFIXES: [&str; 8] = [
+const RESERVED_ENV_SUFFIX: &str = "FLAGS";
+const RESERVED_ENV_PREFIXES: [&str; 14] = [
     "MISE_",
     "RUSTUP_",
     "LD_",
@@ -57,6 +46,12 @@ const RESERVED_ENV_PREFIXES: [&str; 8] = [
     "BASH_FUNC_",
     "CARGO_TARGET_",
     "CARGO_ALIAS_",
+    "RUSTC",
+    "CGO_",
+    "CC_",
+    "CXX_",
+    "AR_",
+    "CFLAGS_",
 ];
 const TEMPLATE_MARKERS: [&str; 3] = ["{{", "{%", "{#"];
 
@@ -133,18 +128,18 @@ fn require_supported_backend(key: &str, backend: &str) -> Result<(), ExecError> 
     }
 }
 
+fn require_pinned_row(key: &str) -> Result<&'static [&'static str], ExecError> {
+    mise_registry::backends(key)
+        .ok_or_else(|| refuse(&format!("tool '{key}' without a pinned registry entry")))
+}
+
 fn require_pinned_backend(key: &str, backend: &str) -> Result<(), ExecError> {
-    if key.contains(':') {
-        return if backend == key {
-            Ok(())
-        } else {
-            Err(refuse(&format!(
-                "backend '{backend}' of tool '{key}' that differs from its key"
-            )))
-        };
+    let listed = require_pinned_row(key)?;
+    if key.contains(':') && backend != key {
+        return Err(refuse(&format!(
+            "backend '{backend}' of tool '{key}' that differs from its key"
+        )));
     }
-    let listed = mise_registry::backends(key)
-        .ok_or_else(|| refuse(&format!("tool '{key}' without a pinned registry entry")))?;
     if listed.contains(&backend) {
         return Ok(());
     }
@@ -183,13 +178,16 @@ fn without_backend(key: &str) -> ExecError {
 }
 
 fn require_backend(lock: &toml::Table, key: &str) -> Result<(), ExecError> {
-    if key.contains(':') {
-        return require_supported_backend(key, key);
+    let named = key.contains(':');
+    if named {
+        require_supported_backend(key, key)?;
     }
-    let locked = lock
-        .get("tools")
-        .and_then(toml::Value::as_table)
-        .is_some_and(|tools| tools.contains_key(key));
+    require_pinned_row(key)?;
+    let locked = named
+        || lock
+            .get("tools")
+            .and_then(toml::Value::as_table)
+            .is_some_and(|tools| tools.contains_key(key));
     if locked {
         Ok(())
     } else {
@@ -234,7 +232,7 @@ fn require_supported_tool(
     }
 }
 
-fn is_env_name(name: &str) -> bool {
+pub(super) fn is_env_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes
         .next()
@@ -252,6 +250,7 @@ fn require_unreserved_env(config: &toml::Table) -> Result<(), ExecError> {
         }
         let upper = name.to_ascii_uppercase();
         if RESERVED_ENV.contains(&upper.as_str())
+            || upper.ends_with(RESERVED_ENV_SUFFIX)
             || RESERVED_ENV_PREFIXES
                 .iter()
                 .any(|prefix| upper.starts_with(prefix))

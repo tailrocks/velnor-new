@@ -41,7 +41,7 @@ fn mise_registry_rows_match_the_pinned_mise() -> Result<()> {
     let rows = rows()?;
     ensure!(rows.len() >= 19, "parsed only {} registry rows", rows.len());
     let mut drift = Vec::new();
-    for (name, row) in &rows {
+    for (name, row) in rows.iter().filter(|(name, _)| !name.contains(':')) {
         let output = world
             .control(&real, &world.home(), &[])
             .args(["registry", name])

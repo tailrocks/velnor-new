@@ -105,15 +105,15 @@ fn mise_action_refuses_a_lock_backend_that_differs_from_its_key() -> Result<()> 
         ),
         (
             "prefixed key locked to another repository",
-            "github:a/b",
+            "github:jdx/jactionlint",
             &["github:evil/x"],
-            "backend 'github:evil/x' of tool 'github:a/b' that differs from its key",
+            "backend 'github:evil/x' of tool 'github:jdx/jactionlint' that differs from its key",
         ),
         (
             "prefixed key locked to another prefix",
-            "aqua:a/b",
-            &["github:a/b"],
-            "backend 'github' of tool 'aqua:a/b' that differs from its key",
+            "aqua:jdx/jactionlint",
+            &["github:jdx/jactionlint"],
+            "backend 'github' of tool 'aqua:jdx/jactionlint' that differs from its key",
         ),
         (
             "bare key with no registry row",
@@ -123,9 +123,9 @@ fn mise_action_refuses_a_lock_backend_that_differs_from_its_key() -> Result<()> 
         ),
         (
             "second entry that differs",
-            "github:a/b",
-            &["github:a/b", "github:evil/x"],
-            "backend 'github:evil/x' of tool 'github:a/b' that differs from its key",
+            "github:jdx/jactionlint",
+            &["github:jdx/jactionlint", "github:evil/x"],
+            "backend 'github:evil/x' of tool 'github:jdx/jactionlint' that differs from its key",
         ),
     ];
     each_row(&rows, |(label, key, backends, expected)| {

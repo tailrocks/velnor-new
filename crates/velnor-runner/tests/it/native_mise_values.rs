@@ -250,6 +250,28 @@ fn mise_action_refuses_reserved_env_names() -> Result<()> {
 }
 
 #[test]
+fn mise_action_refuses_env_names_by_pattern() -> Result<()> {
+    let names = [
+        "CGO_CFLAGS",
+        "CGO_CXXFLAGS",
+        "CGO_CPPFLAGS",
+        "CGO_LDFLAGS",
+        "CGO_ENABLED",
+        "ASFLAGS",
+        "OBJCFLAGS",
+        "RUSTC_BOOTSTRAP",
+        "CC_x86_64_unknown_linux_gnu",
+        "CXX_x86_64_unknown_linux_gnu",
+        "AR_x86_64_unknown_linux_gnu",
+        "CFLAGS_x86_64_unknown_linux_gnu",
+    ];
+    each_row(&names, |name| {
+        let body = format!("[env]\n{name} = \"/x\"\n");
+        refused("env", &body, "", &format!("[env] name '{name}'"))
+    })
+}
+
+#[test]
 fn mise_action_refuses_env_names_that_are_not_identifiers() -> Result<()> {
     let names = [
         (r"BASH_ENV=/x\nFOO", r"BASH_ENV=/x\nFOO"),
