@@ -264,3 +264,35 @@ fn rust_runner_controller_admits_same_repository_pull_requests_and_refuses_forks
         &[],
     )
 }
+
+#[test]
+fn a_fork_pull_request_grant_launches_nothing() -> TestResult<()> {
+    if let Some(root) = super::child_root() {
+        return super::child::run(&root);
+    }
+    let mut world = World::new("T2d", 1, true)?;
+    world.write_host_toml_text(&repository_pull_request_host_toml()?)?;
+    world.queue_message(
+        41,
+        &[with_head_repository(pull_offer(1, 4001, 9, None), 43)],
+    )?;
+    world.spawn_controller("source::a_fork_pull_request_grant_launches_nothing", &[])?;
+    world.wait_for_event("the refusal of the fork pull request", 60, |events| {
+        events
+            .iter()
+            .any(|event| event.label == "message.delete" && event.field("id") == "41")
+    });
+    assert_eq!(acquire_ids(&world), Vec::<String>::new());
+    assert!(world.gh("jit").is_empty());
+    assert!(
+        world
+            .events()
+            .iter()
+            .all(|event| !event.is_runner_start() && !event.text.contains(" sandbox ")),
+        "a fork pull request reached the sandbox"
+    );
+    world.stop()?;
+    assert_eq!(world.finish()?, "Ok(Shutdown)");
+    assert_clean(&world, "1");
+    Ok(())
+}

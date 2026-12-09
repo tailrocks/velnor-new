@@ -77,10 +77,6 @@ impl Fixture {
     }
 
     pub(super) fn launcher(&self) -> RustRunnerLauncher {
-        self.production_launcher().with_open_launch_for_tests()
-    }
-
-    pub(super) fn production_launcher(&self) -> RustRunnerLauncher {
         RustRunnerLauncher::new(
             self.root.join("orb"),
             self.store.clone(),

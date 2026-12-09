@@ -167,8 +167,8 @@ public_test!(
     failure::run
 );
 public_test!(
-    rust_runner_controller_refuses_to_launch_while_the_launch_gate_is_closed,
-    failure::refuses_to_launch_while_the_launch_gate_is_closed
+    rust_runner_controller_proves_cleanup_after_a_launch_without_the_runner_binary,
+    failure::proves_cleanup_after_a_launch_without_the_runner_binary
 );
 public_test!(
     rust_runner_controller_defers_a_check_github_could_not_answer,
