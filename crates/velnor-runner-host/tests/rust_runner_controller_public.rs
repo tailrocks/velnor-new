@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
+#[macro_use]
+#[path = "rust_runner_controller_public/public_test.rs"]
+mod public_test;
 #[path = "rust_runner_controller_public/acquire_shape.rs"]
 mod acquire_shape;
 #[path = "rust_runner_controller_public/admission.rs"]
@@ -99,22 +102,6 @@ mod world_files;
 mod world_heartbeat;
 
 use fixtures::TestResult;
-
-fn child_root() -> Option<std::path::PathBuf> {
-    std::env::var_os(harness::CHILD_MARKER).map(Into::into)
-}
-
-macro_rules! public_test {
-    ($name:ident, $run:path) => {
-        #[test]
-        fn $name() -> TestResult<()> {
-            match child_root() {
-                Some(root) => child::run(&root),
-                None => $run(stringify!($name)),
-            }
-        }
-    };
-}
 
 public_test!(rust_runner_controller_runs_authorized_job_once, once::run);
 public_test!(
