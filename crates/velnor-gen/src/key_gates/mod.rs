@@ -7,102 +7,19 @@
 //! generation refuses the pin when the key is written. A test walks the parsers' own key lists
 //! and fails when a key has no row, so a new key cannot land without a gate.
 
-mod release;
-mod rust_ci;
-
-use velnor_model::helper_gate::HelperGate;
 use velnor_model::helper_gates::{PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER};
+use velnor_model::key_gates::LINT_TOOLS_ALINT;
+pub use velnor_model::key_gates::{ConfigFile, KeyGate, key_gates};
 use velnor_model::{HelperVersion, RELEASE_CONFIG_PATH, RepoPath, RepoView};
 use velnor_rust::CONFIG_PATH;
 
 use crate::GenerateError;
 
-/// The config file a key lives in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConfigFile {
-    RustCi,
-    Release,
-}
-
-impl ConfigFile {
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::RustCi => "rust-ci",
-            Self::Release => "release",
-        }
+fn config_path(file: ConfigFile) -> RepoPath {
+    match file {
+        ConfigFile::RustCi => CONFIG_PATH,
+        ConfigFile::Release => RELEASE_CONFIG_PATH,
     }
-
-    #[must_use]
-    pub fn path(self) -> RepoPath {
-        match self {
-            Self::RustCi => CONFIG_PATH,
-            Self::Release => RELEASE_CONFIG_PATH,
-        }
-    }
-}
-
-/// A dotted key path (array elements are transparent: `lint.kind` is the `kind` of each
-/// `[[lint]]`) and the first `velnor-ci` whose parser accepts it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct KeyGate {
-    pub file: ConfigFile,
-    pub key: &'static str,
-    pub value: Option<&'static str>,
-    pub filled: bool,
-    pub gate: HelperGate,
-}
-
-impl KeyGate {
-    #[must_use]
-    pub const fn via(mut self, commit: &'static str) -> Self {
-        self.gate = self.gate.via(commit);
-        self
-    }
-
-    #[must_use]
-    pub const fn scoped(mut self, scope: &'static str) -> Self {
-        self.gate = self.gate.scoped(scope);
-        self
-    }
-}
-
-const fn row(
-    file: ConfigFile,
-    key: &'static str,
-    value: Option<&'static str>,
-    filled: bool,
-    patch: u64,
-) -> KeyGate {
-    KeyGate {
-        file,
-        key,
-        value,
-        filled,
-        gate: HelperGate::config(file.name(), key, value, filled, patch),
-    }
-}
-
-const fn gate(file: ConfigFile, key: &'static str, patch: u64) -> KeyGate {
-    row(file, key, None, false, patch)
-}
-
-const fn gate_filled(file: ConfigFile, key: &'static str, patch: u64) -> KeyGate {
-    row(file, key, None, true, patch)
-}
-
-const fn gate_value(
-    file: ConfigFile,
-    key: &'static str,
-    value: &'static str,
-    patch: u64,
-) -> KeyGate {
-    row(file, key, Some(value), false, patch)
-}
-
-/// Every row, `rust-ci.toml` first.
-pub fn key_gates() -> impl Iterator<Item = &'static KeyGate> {
-    rust_ci::RUST_CI.iter().chain(release::RELEASE)
 }
 
 fn filled(value: &toml::Value, segments: &[&str]) -> bool {
@@ -139,7 +56,7 @@ fn written(value: &toml::Value, segments: &[&str], expected: Option<&str>) -> bo
 fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static KeyGate> {
     let mut newest: Option<&KeyGate> = None;
     for file in [ConfigFile::RustCi, ConfigFile::Release] {
-        let Some(bytes) = view.files.get(&file.path()) else {
+        let Some(bytes) = view.files.get(&config_path(file)) else {
             continue;
         };
         let Ok(table) = std::str::from_utf8(bytes)
@@ -151,7 +68,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
         let root = toml::Value::Table(table);
         for row in key_gates().filter(|row| row.file == file && !skip(row)) {
             let segments: Vec<&str> = row.key.split('.').collect();
-            let present = if row.gate.id() == rust_ci::LINT_TOOLS_ALINT.gate.id() {
+            let present = if row.gate.id() == LINT_TOOLS_ALINT.gate.id() {
                 root.get("lint")
                     .and_then(toml::Value::as_array)
                     .is_some_and(|entries| {
@@ -176,7 +93,7 @@ fn newest(view: &RepoView, skip: impl Fn(&KeyGate) -> bool) -> Option<&'static K
 
 fn writes_private_sources(view: &RepoView) -> bool {
     view.files
-        .get(&ConfigFile::RustCi.path())
+        .get(&config_path(ConfigFile::RustCi))
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|text| toml::from_str::<toml::Table>(text).ok())
         .is_some_and(|table| table.contains_key("private_sources"))
@@ -184,7 +101,7 @@ fn writes_private_sources(view: &RepoView) -> bool {
 
 fn writes_private_handoff(view: &RepoView) -> bool {
     view.files
-        .get(&ConfigFile::RustCi.path())
+        .get(&config_path(ConfigFile::RustCi))
         .and_then(|bytes| std::str::from_utf8(bytes).ok())
         .and_then(|text| toml::from_str::<toml::Table>(text).ok())
         .and_then(|table| {
@@ -210,7 +127,7 @@ pub fn required_helper(view: &RepoView) -> Option<(u64, u64, u64)> {
 pub fn check_config_keys(view: &RepoView, pinned: &HelperVersion) -> Result<(), GenerateError> {
     match newest(view, |row| pinned.at_least(row.gate)) {
         Some(row) => Err(GenerateError::ConfigKeyHelperTooOld {
-            file: row.file.path().to_string(),
+            file: config_path(row.file).to_string(),
             key: row.key,
             value: row.value,
             first: row.gate.first(),

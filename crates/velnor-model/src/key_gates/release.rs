@@ -4,7 +4,7 @@
 //! Every key `.velnor/release.toml` accepts, with the first `velnor-ci` that parses it.
 
 use super::{ConfigFile::Release, KeyGate, gate, gate_filled, gate_value};
-use velnor_model::helper_gates::{HELPER_MINIMUM, MACHO_HELPER};
+use crate::helper_gates::{HELPER_MINIMUM, MACHO_HELPER};
 
 pub(super) const RELEASE: &[KeyGate] = &[
     gate(Release, "after", HELPER_MINIMUM.patch()),

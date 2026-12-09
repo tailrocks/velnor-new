@@ -4,9 +4,9 @@
 //! Every key `.velnor/rust-ci.toml` accepts, with the first `velnor-ci` that parses it.
 
 use super::{ConfigFile::RustCi, KeyGate, gate, gate_value};
-use velnor_model::helper_gates::{CLEANUP_RUNNER_HELPER, HELPER_MINIMUM, IMAGE_HELPER};
+use crate::helper_gates::{CLEANUP_RUNNER_HELPER, HELPER_MINIMUM, IMAGE_HELPER};
 
-pub(super) const LINT_TOOLS_ALINT: KeyGate = gate(RustCi, "lint.tools", 126)
+pub const LINT_TOOLS_ALINT: KeyGate = gate(RustCi, "lint.tools", 126)
     .via("f45d50ee6c")
     .scoped("alint");
 

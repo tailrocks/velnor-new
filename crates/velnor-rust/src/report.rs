@@ -10,9 +10,23 @@ use velnor_model::helper_gates::{
 use crate::lane::{PLAN_JOB, present_plan_job, used_outputs};
 use crate::plan::{HELPER_JOB, job, step};
 use velnor_model::{
-    Access, CI_RUN_LABEL, CacheKey, HelperVersion, Job, JobId, PermissionScope, Permissions, PrCi,
-    PrRun, PushAfterMergeGroup, RepoFacts, Step, StepKind, ToolsLocalVerb, ToolsTelemetry, When,
+    Access, CI_RUN_LABEL, CacheKey, Job, JobId, PermissionScope, Permissions, PrCi, PrRun,
+    PushAfterMergeGroup, RepoFacts, Step, StepKind, ToolsLocalVerb, ToolsTelemetry, When,
 };
+
+const NEXTEST_ARTIFACTS_FROM: (u64, u64, u64) = (0, 9, 123);
+
+fn nextest_lock_has_artifacts(version: &str) -> bool {
+    let mut parts = version.split('.').map(|part| part.parse::<u64>().ok());
+    match (
+        parts.next().flatten(),
+        parts.next().flatten(),
+        parts.next().flatten(),
+    ) {
+        (Some(major), Some(minor), Some(patch)) => (major, minor, patch) >= NEXTEST_ARTIFACTS_FROM,
+        _ => false,
+    }
+}
 
 fn helper_at_least(facts: &RepoFacts, gate: HelperGate) -> bool {
     facts
@@ -33,10 +47,10 @@ fn attach(facts: &RepoFacts, jobs: &mut [Job], maintenance: Option<&Job>) -> Job
         .and_then(|name| facts.tools.tools.get(name))
         .is_some_and(|pin| {
             !pin.locked.is_empty()
-                && pin.locked.iter().all(|lock| {
-                    HelperVersion::new(lock.version.clone())
-                        .is_ok_and(|version| version.at_least_tool_version(0, 9, 123))
-                })
+                && pin
+                    .locked
+                    .iter()
+                    .all(|lock| nextest_lock_has_artifacts(&lock.version))
         });
     let not_generated = not_generated(facts);
     let optional_saves = helper_at_least(facts, REPORT_FIELDS_HELPER);
@@ -228,4 +242,26 @@ pub fn finish_present(facts: &RepoFacts, jobs: &mut Vec<Job>) {
     jobs.extend(trim);
     jobs.push(verdict);
     jobs.extend(label_reset(facts));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nextest_lock_has_artifacts;
+
+    #[test]
+    fn nextest_artifacts_start_at_0_9_123() {
+        assert!(!nextest_lock_has_artifacts("0.9.122"));
+        assert!(nextest_lock_has_artifacts("0.9.123"));
+        assert!(nextest_lock_has_artifacts("0.9.152"));
+        assert!(nextest_lock_has_artifacts("0.10.0"));
+        assert!(nextest_lock_has_artifacts("1.0.0"));
+        assert!(!nextest_lock_has_artifacts("0.8.999"));
+    }
+
+    #[test]
+    fn a_version_that_is_not_a_triple_has_no_artifacts() {
+        for version in ["", "0.9", "0.9.x", "0.9.123-rc1", "latest", "0..123"] {
+            assert!(!nextest_lock_has_artifacts(version), "{version}");
+        }
+    }
 }

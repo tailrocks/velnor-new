@@ -251,12 +251,6 @@ impl HelperVersion {
         format!("{prefix}{}", self.0)
     }
 
-    #[must_use]
-    pub fn at_least_tool_version(&self, major: u64, minor: u64, patch: u64) -> bool {
-        self.triple()
-            .is_some_and(|version| version >= (major, minor, patch))
-    }
-
     fn triple(&self) -> Option<(u64, u64, u64)> {
         let mut parts = self.0.split('.').map(|part| part.parse::<u64>().ok());
         Some((
@@ -268,15 +262,7 @@ impl HelperVersion {
 
     #[must_use]
     pub fn at_least(&self, gate: HelperGate) -> bool {
-        let mut parts = self.0.split('.').map(|part| part.parse::<u64>().ok());
-        match (
-            parts.next().flatten(),
-            parts.next().flatten(),
-            parts.next().flatten(),
-        ) {
-            (Some(major), Some(minor), Some(patch)) => (major, minor, patch) >= gate.first(),
-            _ => false,
-        }
+        self.triple().is_some_and(|version| version >= gate.first())
     }
 }
 

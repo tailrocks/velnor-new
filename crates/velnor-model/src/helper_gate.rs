@@ -88,7 +88,7 @@ pub struct HelperGate {
 
 impl HelperGate {
     #[must_use]
-    pub const fn named(id: &'static str, patch: u64) -> Self {
+    pub(crate) const fn named(id: &'static str, patch: u64) -> Self {
         Self {
             id: GateId::Name(id),
             patch,
@@ -97,7 +97,7 @@ impl HelperGate {
     }
 
     #[must_use]
-    pub const fn config(
+    pub(crate) const fn config(
         file: &'static str,
         key: &'static str,
         value: Option<&'static str>,
@@ -118,7 +118,7 @@ impl HelperGate {
     }
 
     #[must_use]
-    pub const fn scoped(mut self, scope: &'static str) -> Self {
+    pub(crate) const fn scoped(mut self, scope: &'static str) -> Self {
         if let GateId::Config {
             scope: ref mut slot,
             ..
@@ -130,7 +130,7 @@ impl HelperGate {
     }
 
     #[must_use]
-    pub const fn via(mut self, commit: &'static str) -> Self {
+    pub(crate) const fn via(mut self, commit: &'static str) -> Self {
         self.via = Some(Commit::new(commit));
         self
     }

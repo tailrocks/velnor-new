@@ -7,7 +7,7 @@ use std::path::Path;
 
 use velnor_test_support::ScratchDir;
 
-use crate::helper_gate_census::{construction_census, workspace_census};
+use crate::helper_gate_sites::{construction_census, workspace_census};
 
 type TestResult = Result<(), Box<dyn Error>>;
 

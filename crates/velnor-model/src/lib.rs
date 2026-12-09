@@ -17,6 +17,7 @@ mod hosted;
 mod ids;
 mod image;
 mod job_authority_limit;
+pub mod key_gates;
 mod lint;
 mod mbx;
 mod mbx_config;

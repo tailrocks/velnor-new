@@ -87,13 +87,3 @@ pub(crate) fn tree_census(root: &Path) -> Result<Vec<String>, String> {
     }
     Ok(hits)
 }
-
-pub(crate) fn construction_census(path: &str, text: &str) -> Result<Vec<String>, String> {
-    let _ = (path, text);
-    Ok(Vec::new())
-}
-
-pub(crate) fn workspace_census(root: &Path) -> Result<Vec<String>, String> {
-    let _ = root;
-    Ok(Vec::new())
-}
