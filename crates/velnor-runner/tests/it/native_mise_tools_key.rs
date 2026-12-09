@@ -13,6 +13,7 @@ struct Keys {
     lock_and_toolchain: &'static str,
     no_lock: &'static str,
     empty_lock: &'static str,
+    empty_toolchain: &'static str,
 }
 
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
@@ -21,6 +22,7 @@ const PINNED: Keys = Keys {
     lock_and_toolchain: "5ec01051a4bc61ea",
     no_lock: "443a16cd17288b4d",
     empty_lock: "5956c771cf7c15a3",
+    empty_toolchain: "57f268cfc802a824",
 };
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -29,6 +31,7 @@ const PINNED: Keys = Keys {
     lock_and_toolchain: "011b16a81e561bdd",
     no_lock: "a11b0f783aabaffa",
     empty_lock: "a77b8763e9add226",
+    empty_toolchain: "52bd2fb2fa58fa71",
 };
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -37,6 +40,7 @@ const PINNED: Keys = Keys {
     lock_and_toolchain: "6fd01f194b59467e",
     no_lock: "268e5b50078bcd8a",
     empty_lock: "4890daac0e675df2",
+    empty_toolchain: "d6d940b6b8528812",
 };
 
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
@@ -45,6 +49,7 @@ const PINNED: Keys = Keys {
     lock_and_toolchain: "0af8ff597848afc0",
     no_lock: "f1e61d16277b0a65",
     empty_lock: "3956cc69a9f6a3d7",
+    empty_toolchain: "1fe7acdbf52f88c0",
 };
 
 #[cfg(not(any(
@@ -104,4 +109,11 @@ fn mise_action_tools_key_tells_a_missing_lock_from_an_empty_one() -> Result<()> 
     world.install_mise()?;
     world.write_workspace(CONFIG.as_bytes(), b"", true)?;
     assert_keyed(&world, PINNED.empty_lock)
+}
+
+#[test]
+fn mise_action_tools_key_tells_an_empty_rust_toolchain_from_a_missing_one() -> Result<()> {
+    let world = prepared()?;
+    world.commit_rust_toolchain(b"")?;
+    assert_keyed(&world, PINNED.empty_toolchain)
 }

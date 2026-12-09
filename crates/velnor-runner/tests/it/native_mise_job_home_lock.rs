@@ -1,16 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Alexey Zhokhov
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 
+use crate::artifact_support::wait_until;
 use crate::mise_job_home::{double_bytes, unfilled};
+use crate::mise_reader::Reading;
 use crate::mise_server::{Reply, Server};
 use crate::mise_world::{World, assert_failed, job_fixture};
 
 const STALE: &str = ".mise-download-stale";
+const WAITING: &str = "velnor: waiting for the mise download lock on";
+const SETTLE: Duration = Duration::from_secs(1);
+const TICK: Duration = Duration::from_millis(50);
 
 fn live_partial(world: &World) -> bool {
     std::fs::read_dir(world.job_binary_dir()).is_ok_and(|entries| {
@@ -24,26 +28,24 @@ fn live_partial(world: &World) -> bool {
     })
 }
 
-#[cfg(target_os = "linux")]
-fn holds_open(pid: u32, directory: &Path) -> bool {
-    std::fs::read_dir(format!("/proc/{pid}/fd")).is_ok_and(|entries| {
-        entries
-            .filter_map(Result::ok)
-            .any(|entry| std::fs::read_link(entry.path()).is_ok_and(|target| target == directory))
-    })
-}
-
-#[cfg(not(target_os = "linux"))]
-fn holds_open(pid: u32, directory: &Path) -> bool {
-    std::process::Command::new("lsof")
-        .args(["-Fn", "-p", &pid.to_string()])
-        .output()
-        .is_ok_and(|output| {
-            String::from_utf8_lossy(&output.stdout).lines().any(|line| {
-                line.strip_prefix('n')
-                    .is_some_and(|name| Path::new(name) == directory)
-            })
-        })
+fn hold_still(second: &mut Reading, serving: &Server) -> Result<()> {
+    let end = Instant::now() + SETTLE;
+    loop {
+        ensure!(
+            second.running()?,
+            "the second job exited while the first held the lock\n{}",
+            second.captured()
+        );
+        ensure!(
+            serving.requests().is_empty(),
+            "the second job downloaded while the first held the lock: {:?}",
+            serving.requests()
+        );
+        if Instant::now() >= end {
+            return Ok(());
+        }
+        std::thread::sleep(TICK);
+    }
 }
 
 #[test]
@@ -75,32 +77,15 @@ fn mise_action_waits_for_a_concurrent_download_and_then_sweeps_what_it_left() ->
     let serving = Server::serve(Reply::Body(double_bytes()?))?;
     let job = world.only_first_step(&job_fixture("mise_action_ok"))?;
     let mut first = world.start_downloading(&job, &stalled)?;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !live_partial(&world) {
-        if Instant::now() > deadline {
-            bail!("the first download never started");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let second = world.start_downloading(&job, &serving)?;
-    let directory = std::fs::canonicalize(world.job_binary_dir())?;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !holds_open(second.id(), &directory) {
-        if Instant::now() > deadline {
-            bail!("the second job never opened the download directory");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    std::thread::sleep(Duration::from_millis(500));
-    ensure!(
-        serving.requests().is_empty(),
-        "the second job downloaded while the first held the directory: {:?}",
-        serving.requests()
-    );
+    wait_until("the first download", || live_partial(&world))?;
+    let mut second = Reading::of(world.start_downloading(&job, &serving)?)?;
+    second.wait_for_line(WAITING)?;
+    hold_still(&mut second, &serving)?;
     ensure!(live_partial(&world), "the live partial was removed");
+    hold_still(&mut second, &serving)?;
     first.kill().context("kill the first job")?;
     first.wait().context("reap the first job")?;
-    let ran = World::finish(second)?;
+    let ran = second.finish()?;
     ensure!(ran.has_line("job succeeded"), "{}", ran.stdout);
     ensure!(serving.requests().len() == 1, "{:?}", serving.requests());
     ensure!(

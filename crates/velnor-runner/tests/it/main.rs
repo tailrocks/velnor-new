@@ -120,6 +120,7 @@ mod mise_double;
 mod mise_helpers;
 mod mise_job_edit;
 mod mise_job_home;
+mod mise_reader;
 mod mise_real;
 mod mise_repo;
 mod mise_server;
