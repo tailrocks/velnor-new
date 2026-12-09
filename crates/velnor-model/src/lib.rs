@@ -9,6 +9,7 @@ mod cache_outputs;
 mod cargo_build;
 mod check_configurations;
 mod cron;
+mod handoff;
 mod helper;
 mod hosted;
 mod ids;
@@ -41,6 +42,7 @@ mod steps;
 mod test_group;
 mod test_lane;
 mod token_permission;
+mod tools_store;
 mod trusted;
 mod verdict;
 
@@ -68,6 +70,7 @@ pub use cache_outputs::{
 pub use cargo_build::BuildRecord;
 pub use check_configurations::CheckConfigurations;
 pub use cron::CronExpr;
+pub use handoff::{HandoffStep, PRIVATE_SOURCES_JOB, PRIVATE_SOURCES_JOB_NAME, PrivateProducer};
 pub use helper::{HelperRelease, Platform};
 pub use hosted::HostedRunners;
 pub use ids::{
@@ -102,10 +105,11 @@ pub use release_runners::{ReleaseRunners, RunnerArch};
 pub use repo::{
     CacheDebug, CheckoutScope, CiDebugInfo, CompileInputs, CratesMirror, CustomHarness, DenyCheck,
     DenyChecks, DenyLane, DependencyKind, DocsRun, FullRun, GitRepository, InputKey, InputOwner,
-    InputRule, JobAuthorityRouting, LaneFeatures, MbxRemote, MbxStore, MemberDependency, OnMain,
-    PRIVATE_SOURCES_HELPER, PackageDependency, PolicyTable, PolicyTools, PrCi, PrivateSources,
-    PublicSources, PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature,
-    ReusePrVerdict, RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SetupPhase,
+    InputRule, JobAuthorityRouting, LaneFeatures, LocalPatch, LocalPatches, MbxRemote, MbxStore,
+    MemberDependency, OnMain, PRIVATE_HANDOFF_HELPER, PRIVATE_SOURCES_HELPER, PackageDependency,
+    PolicyTable, PolicyTools, PrCi, PrivateHandoff, PrivateSources, PublicSources,
+    PushAfterMergeGroup, RepoFacts, RepoView, RepositoryIdentity, RequiredFeature, ReusePrVerdict,
+    RustCiConfig, RustMember, RustMetadata, RustPackage, RustRoot, SHARED_RUNS_HELPER, SetupPhase,
     SpeedBudget, Target, TargetKind, TestSetup, Timings, ToolLock, ToolPin, ToolPins, ToolRequest,
     Toolchain, UnownedPackage, Unread, Weakening, WorkspaceGroup,
 };
@@ -134,6 +138,7 @@ pub use test_lane::{
 pub use token_permission::{
     token_permission_accesses, token_permission_accesses_prose, token_permission_scopes,
 };
+pub use tools_store::TOOLS_KEY_LOCK_STALE_AFTER;
 pub use trusted::{TRUSTED_EVENT, TrustedRunners};
 pub use verdict::{JobCondition, VerdictJob, VerdictSpec};
 

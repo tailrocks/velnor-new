@@ -73,6 +73,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "ci", (0, 1, 88)),
     // helper-gate: first in tools-v0.1.118 via 956bb6e9fd
     gate_untagged(RustCi, "ci.reuse_pr_verdict", (0, 1, 118)),
+    // helper-gate: first in tools-v0.1.125 via 6a8b0be5f8
     gate_untagged(RustCi, "ci.route_by_job_authority", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.88 via 5e731ce593
     gate(RustCi, "ci.skip_push_after_merge_group", (0, 1, 88)),
@@ -176,13 +177,15 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "lint.task", (0, 1, 89)),
     // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.timeout_minutes", (0, 1, 89)),
-    // helper-gate: first in tools-v0.1.89 via 330573ef6d
     gate(RustCi, "lint.tools", (0, 1, 89)),
+    // helper-gate: first in tools-v0.1.126 via f45d50ee6c
+    gate(RustCi, "lint.tools", (0, 1, 126)),
     // helper-gate: first in tools-v0.1.85 via e79060d249
     gate(RustCi, "mbx_shared_store", (0, 1, 85)),
     gate(RustCi, "nextest_harnesses", HELPER_MINIMUM),
     gate(RustCi, "non_inputs", HELPER_MINIMUM),
     gate(RustCi, "on_main", HELPER_MINIMUM),
+    // helper-gate: first in tools-v0.1.126 via bd85b6e7e1
     gate(RustCi, "os", (0, 1, 126)),
     // helper-gate: first in tools-v0.1.111 via 050fcb6e15
     gate(RustCi, "policy", (0, 1, 111)),
@@ -202,11 +205,13 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "public_sources.git", (0, 1, 111)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.app_id", (0, 1, 88)),
+    // helper-gate: first in tools-v0.1.125 via 4d1c3aee51
     gate(RustCi, "private_sources.environment", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.private_key", (0, 1, 88)),
     // helper-gate: first in tools-v0.1.88 via eb3f4deda4
     gate(RustCi, "private_sources.repositories", (0, 1, 88)),
+    // helper-gate: first in tools-v0.1.125 via 4d1c3aee51
     gate(RustCi, "private_sources.signing_public_key", (0, 1, 125)),
     // helper-gate: first in tools-v0.1.109 via 202c8c0ed6
     gate(RustCi, "release_assets", (0, 1, 109)),
@@ -290,6 +295,7 @@ pub(super) const RUST_CI: &[KeyGate] = &[
     gate(RustCi, "test_lane.needs", (0, 1, 119)),
     // helper-gate: first in tools-v0.1.107 via ecf0352364
     gate(RustCi, "test_lane.no_default_features", (0, 1, 107)),
+    // helper-gate: first in tools-v0.1.126 via bd85b6e7e1
     gate(RustCi, "test_lane.os", (0, 1, 126)),
     // helper-gate: first in tools-v0.1.93 via 3099634289
     gate(RustCi, "test_lane.packages", (0, 1, 93)),

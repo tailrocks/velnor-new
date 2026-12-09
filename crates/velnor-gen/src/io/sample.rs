@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use velnor_model::{RepoPath, RepoView, SAMPLES};
+use velnor_model::{InputKey, RepoFacts, RepoPath, RepoView, SAMPLES};
 use velnor_rust::{cargo_files, is_plain_source, manifests, wanted_files};
 
 use crate::expected_with_notes;
@@ -51,14 +51,23 @@ pub fn recording_of(
         writeln!(out, "velnor-gen: {note}").ok();
     }
     let symlinks = view.symlinks.iter().cloned().collect();
+    let facts = velnor_rust::detect(&view).map_err(Error::Detect)?;
+    let inputs: BTreeSet<_> = facts
+        .compile_inputs
+        .keys()
+        .filter_map(InputKey::path)
+        .filter(|path| view.tracked_paths.contains(path))
+        .cloned()
+        .collect();
     let mut manifests = cargo_files(&view.tracked_paths);
-    manifests.extend(image_inputs(&view)?);
+    manifests.extend(image_inputs(&view, &facts));
     manifests.extend(build_setup_inputs(&view)?);
+    manifests.extend(inputs.iter().cloned());
     manifests.sort();
     manifests.dedup();
     Ok(Recording {
         symlinks,
-        view: recorded_files(view.files, &view.tracked_paths),
+        view: keep_files(view.files, &view.tracked_paths, &inputs),
         manifests,
         metadata: metadata
             .into_iter()
@@ -74,16 +83,14 @@ fn build_setup_inputs(view: &RepoView) -> Result<Vec<RepoPath>, Error> {
         .collect()
 }
 
-fn image_inputs(view: &RepoView) -> Result<Vec<RepoPath>, Error> {
-    let facts = velnor_rust::detect(view).map_err(Error::Detect)?;
+fn image_inputs(view: &RepoView, facts: &RepoFacts) -> Vec<RepoPath> {
     let inputs: Vec<&str> = facts
         .config
         .images
         .iter()
         .flat_map(|image| image.inputs.iter().map(String::as_str))
         .collect();
-    Ok(view
-        .tracked_paths
+    view.tracked_paths
         .iter()
         .filter(|path| {
             inputs.iter().any(|input| {
@@ -93,7 +100,7 @@ fn image_inputs(view: &RepoView) -> Result<Vec<RepoPath>, Error> {
             })
         })
         .cloned()
-        .collect())
+        .collect()
 }
 
 #[must_use]
@@ -101,11 +108,21 @@ pub fn recorded_files(
     files: BTreeMap<RepoPath, Vec<u8>>,
     tracked: &BTreeSet<RepoPath>,
 ) -> BTreeMap<RepoPath, Vec<u8>> {
+    keep_files(files, tracked, &BTreeSet::new())
+}
+
+fn keep_files(
+    files: BTreeMap<RepoPath, Vec<u8>>,
+    tracked: &BTreeSet<RepoPath>,
+    inputs: &BTreeSet<RepoPath>,
+) -> BTreeMap<RepoPath, Vec<u8>> {
     let mut wanted = wanted_files(tracked);
     wanted.extend(manifests(tracked));
     files
         .into_iter()
-        .filter(|(path, bytes)| wanted.contains(path) && !is_plain_source(path, bytes))
+        .filter(|(path, bytes)| {
+            inputs.contains(path) || (wanted.contains(path) && !is_plain_source(path, bytes))
+        })
         .collect()
 }
 

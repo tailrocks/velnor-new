@@ -41,6 +41,14 @@ pub(crate) fn runs(job: &Value) -> Vec<String> {
         .collect()
 }
 
+pub(crate) fn install_args(job: &Value) -> Option<&str> {
+    job["steps"]
+        .as_array()?
+        .iter()
+        .find(|step| step["name"] == "Install tools")?["with"]["install_args"]
+        .as_str()
+}
+
 pub(crate) fn uses(job: &Value) -> Vec<String> {
     job["steps"]
         .as_array()
@@ -122,6 +130,17 @@ fn each_lint_job_runs_its_tool_as_one_command_or_one_pinned_action() -> TestResu
     );
     let install = &jobs["lint-lint-generator-samples"]["steps"][1];
     assert_eq!(install["with"]["install_args"], "jactionlint");
+    Ok(())
+}
+
+#[test]
+fn alint_installs_its_additional_mise_tools() -> TestResult {
+    let config = "[[lint]]\nkind = 'alint'\nconfig = '.alint.yml'\ntools = ['jactionlint']\n";
+    let jobs = jobs(config)?;
+    assert_eq!(
+        install_args(&jobs["lint-alint"]),
+        Some("github:asamarts/alint jactionlint")
+    );
     Ok(())
 }
 
