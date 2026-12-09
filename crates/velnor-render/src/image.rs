@@ -90,6 +90,14 @@ impl ImageWorkflow<'_> {
     }
 }
 
+pub(crate) const IMAGE_CHECK_LABEL: &str = "image-check";
+
+pub(crate) fn unrelated_event() -> String {
+    format!(
+        "(github.event.action == 'edited' && github.event.changes.base == null) || (github.event.action == 'labeled' && github.event.label.name != '{IMAGE_CHECK_LABEL}')"
+    )
+}
+
 pub(crate) struct Events<'a> {
     pub(crate) repository: &'a str,
     pub(crate) branch: &'a str,
@@ -123,8 +131,9 @@ impl Events<'_> {
         } else {
             " && !endsWith(github.actor, '[bot]') && !endsWith(github.event.pull_request.user.login, '[bot]')"
         };
+        let unrelated = unrelated_event();
         format!(
-            "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository{bots} && (github.event.action != 'edited' || github.event.changes.base != null){draft}"
+            "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository{bots} && contains(github.event.pull_request.labels.*.name, '{IMAGE_CHECK_LABEL}') && !({unrelated}){draft}"
         )
     }
 
@@ -245,15 +254,15 @@ pub fn render_image_with_mise(
                 entry(
                     "group",
                     Yaml::Expr(
-                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ github.event.action == 'edited' && github.event.changes.base == null && format('-edit-{0}', github.run_id) || '' }}"
-                            .to_owned(),
+                        "image-${{ github.event_name == 'push' && (github.run_attempt == 1 && format('push-{0}', github.ref) || format('rerun-{0}', github.run_id)) || github.ref }}${{ (%U%) && format('-unrelated-{0}', github.run_id) || '' }}"
+                            .replace("%U%", &unrelated_event()),
                     ),
                 ),
                 entry(
                     "cancel-in-progress",
                     Yaml::Expr(
-                        "${{ github.event_name == 'pull_request' && !(github.event.action == 'edited' && github.event.changes.base == null) }}"
-                            .to_owned(),
+                        "${{ github.event_name == 'pull_request' && !(%U%) }}"
+                            .replace("%U%", &unrelated_event()),
                     ),
                 ),
             ]),
@@ -311,6 +320,7 @@ fn triggers(workflow: &ImageWorkflow<'_>) -> Yaml {
                     "reopened",
                     "ready_for_review",
                     "edited",
+                    "labeled",
                 ]
                 .map(str::to_owned),
             ),
