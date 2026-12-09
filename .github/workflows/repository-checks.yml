@@ -169,6 +169,8 @@ jobs:
           fi
       - name: Test the gate check against a release cut before the queue entry
         run: bash scripts/test-helper-gates-merge-queue.sh
+      - name: Test the gate check's marker and identity rules
+        run: bash scripts/test-helper-gates-findings.sh
       - name: Check the added gates against the base
         env:
           BASE_REF: ${{ github.event.merge_group.base_ref || github.base_ref }}
