@@ -84,6 +84,7 @@ fn in_file(file: &RepoPath, bytes: &[u8]) -> Vec<Weakening> {
         file: file.clone(),
         setting,
         effect,
+        inherited_checked_profile_policy: false,
     };
     if *file == CONFIG_PATH {
         return parse(bytes, velnor_model::ReleaseRunners::Ubuntu2604).map_or_else(

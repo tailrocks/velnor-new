@@ -15,6 +15,7 @@ use crate::store::store_root;
 
 const CONFIG: &str = "mise.toml";
 const LOCK: &str = "mise.lock";
+const RUST_TOOLCHAIN: &str = "rust-toolchain.toml";
 const TOP_LEVEL_KEYS: [&str; 6] = ["env", "min_version", "settings", "tasks", "tools", "vars"];
 const SETTINGS: [&str; 8] = [
     "cargo.binstall",
@@ -84,6 +85,7 @@ fn validate_install_args(install_args: &str, lock_toml: &str) -> Result<(), Exec
 pub(super) struct AcceptedConfig {
     pub(super) config: String,
     pub(super) lock: String,
+    pub(super) rust_toolchain: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -123,20 +125,31 @@ fn require_regular_file(listing: &str, name: &str) -> Result<(), ExecError> {
     )))
 }
 
-async fn read_committed(
+pub(super) async fn read_committed(
     ctx: &mut StepContext<'_>,
     facts: &TrustedFacts,
 ) -> Result<AcceptedConfig, ExecError> {
     let mirror =
         mirror_path(&store_root(), facts).map_err(|error| invalid(format!("{error:#}")))?;
     let sha = facts.sha.as_str();
-    let args = ["ls-tree", sha, "--", CONFIG, LOCK];
+    let args = ["ls-tree", sha, "--", CONFIG, LOCK, RUST_TOOLCHAIN];
     let listing = git::capture(ctx, Some(&mirror), &args).await?;
     require_regular_file(&listing, CONFIG)?;
     require_regular_file(&listing, LOCK)?;
+    let toolchain_listed = listing.lines().any(|line| {
+        line.split_once('\t')
+            .is_some_and(|(_, path)| path == RUST_TOOLCHAIN)
+    });
+    let rust_toolchain = if toolchain_listed {
+        require_regular_file(&listing, RUST_TOOLCHAIN)?;
+        Some(git::read_blob(ctx, &mirror, sha, RUST_TOOLCHAIN).await?)
+    } else {
+        None
+    };
     Ok(AcceptedConfig {
         config: git::read_blob(ctx, &mirror, sha, CONFIG).await?,
         lock: git::read_blob(ctx, &mirror, sha, LOCK).await?,
+        rust_toolchain,
     })
 }
 

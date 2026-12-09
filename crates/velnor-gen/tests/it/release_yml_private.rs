@@ -6,12 +6,11 @@ use std::error::Error;
 use std::collections::BTreeMap;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_model::{HelperVersion, RELEASE_WORKFLOW_PATH, RepoPath};
 
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
-use crate::private_sources::SECTION;
-use crate::private_sources_handoff::HANDOFF_SECTION;
+use crate::private_sources::section_at;
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, release_view};
 use crate::trust_window::verdict;
 use crate::yaml_tree::document;
@@ -29,14 +28,7 @@ fn release_files(
     private: bool,
 ) -> Result<BTreeMap<RepoPath, String>, Box<dyn Error>> {
     let mut view = release_view(&[APP], Some(BINARY))?;
-    // From the handoff release a private source must name the handoff keys, so a pin there takes
-    // the handoff form and a pin below it the older form.
-    let handoff = HelperVersion::new(helper)?.at_least(PRIVATE_HANDOFF_HELPER);
-    let section = match (private, handoff) {
-        (false, _) => "",
-        (true, false) => SECTION,
-        (true, true) => HANDOFF_SECTION,
-    };
+    let section = if private { section_at(helper) } else { "" };
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),

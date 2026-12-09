@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::Value;
-use velnor_model::{RELEASE_WORKFLOW_PATH, RepoPath};
+use velnor_model::{PRIVATE_HANDOFF_HELPER, RELEASE_WORKFLOW_PATH, RepoPath};
 
 use crate::golden::{sample_dirs, samples};
 use crate::pinned_generator_guard::{committed, pinned_snapshot};
@@ -15,6 +15,7 @@ use crate::private_sources_handoff::{ASSET, HANDOFF_SECTION, ci, image_with_asse
 use crate::release_fixture::APP_MINT_FLOOR;
 use crate::release_yml_family_tag_push::tag_push_with_private_sources;
 use crate::release_yml_private::release_at;
+use crate::step_refs_sweep::gate_patch;
 use crate::trust_snapshot::file;
 use crate::trust_window::snapshot_of;
 use crate::yaml_tree::document;
@@ -22,11 +23,12 @@ use crate::yaml_tree::document;
 type Tree = (String, Value);
 
 pub(crate) fn pin() -> Result<String, Box<dyn Error>> {
-    let lock = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.velnor/rust-ci.lock"))?;
-    lock.lines()
-        .find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
-        .map(str::to_owned)
-        .ok_or_else(|| "no version in the helper lock".into())
+    Ok(format!("0.1.{}", gate_patch("release_app_slug")?))
+}
+
+pub(crate) fn handoff_pin() -> String {
+    let (major, minor, patch) = PRIVATE_HANDOFF_HELPER;
+    format!("{major}.{minor}.{patch}")
 }
 
 fn tag_push(helper: &str) -> Result<Value, Box<dyn Error>> {
@@ -48,8 +50,10 @@ pub(crate) fn built() -> Result<Vec<Tree>, Box<dyn Error>> {
         ("image-assets".into(), image_with_assets()?),
         ("release-handoff".into(), release(HANDOFF_SECTION)?),
         ("release-plz-floor".into(), release_at(APP_MINT_FLOOR, true)?),
+        ("release-plz-handoff".into(), release_at(&handoff_pin(), true)?),
         ("release-plz-pin".into(), release_at(&pin, true)?),
         ("tag-push-floor".into(), tag_push(APP_MINT_FLOOR)?),
+        ("tag-push-handoff".into(), tag_push(&handoff_pin())?),
         ("tag-push-pin".into(), tag_push(&pin)?),
     ])
 }

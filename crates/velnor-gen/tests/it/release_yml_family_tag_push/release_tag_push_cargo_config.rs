@@ -71,6 +71,14 @@ pub(super) fn holders_without_release_plz(
     ))
 }
 
+pub(super) fn handoff_tag_push_holds_the_key_and_token_only_in_the_producer(
+    helper: &str,
+) -> Result<(), Box<dyn Error>> {
+    let files = tag_push_with_private_sources(helper, true)?;
+    let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;
+    verdict("tag-push-handoff", &document(text)?).map_err(Into::into)
+}
+
 pub(super) fn token_comes_before_untrusted_steps(config: &str, helper: &str) -> Result<(), Box<dyn Error>> {
     let files = tag_push_with_private_sources(helper, true)?;
     let text = files.get(&RELEASE_WORKFLOW_PATH).ok_or("no release.yml")?;

@@ -5,12 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use velnor_gen::{GenerateError, expected_files};
-use velnor_model::{HelperVersion, PRIVATE_HANDOFF_HELPER, RepoPath};
+use velnor_model::{HelperVersion, RepoPath};
 use velnor_release::{FamilyError, ReleaseError};
 use velnor_rust::{CONFIG_PATH, LOCK_PATH};
 
-use crate::private_sources::SECTION;
-use crate::private_sources_handoff::HANDOFF_SECTION;
+use crate::private_sources::section_at;
 use crate::release_family_fixture::{HELPER, generate, refused_releasing, tools_like};
 use crate::release_fixture::{APP, APP_MINT_FLOOR, LOCK, jobs, release_plz, release_view, steps};
 use crate::release_yml_binaries::{job, permissions, runs};
@@ -161,14 +160,7 @@ pub(crate) fn tag_push_with_private_sources(
         RepoPath::new("release-plz.toml").unwrap_or_else(|e| unreachable!("{e}")),
         format!("{}release = false\n", release_plz(&APP)).into_bytes(),
     );
-    let handoff = HelperVersion::new(helper)
-        .map_err(|_| GenerateError::HelperNotPinned)?
-        .at_least(PRIVATE_HANDOFF_HELPER);
-    let section = match (private, handoff) {
-        (false, _) => "",
-        (true, false) => SECTION,
-        (true, true) => HANDOFF_SECTION,
-    };
+    let section = if private { section_at(helper) } else { "" };
     view.files.insert(
         CONFIG_PATH,
         format!("full_run = \"off\"\n{section}").into_bytes(),
