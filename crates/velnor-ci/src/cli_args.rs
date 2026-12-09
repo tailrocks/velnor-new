@@ -221,7 +221,7 @@ pub enum ImageCommand {
     )]
     Seal(ImageSealArgs),
     #[command(
-        about = "Copy a sealed OCI archive to every --image without changing a byte: the root manifest, each child manifest (runtime and attestations) and every blob keep their digests, and only --tag is written, last. Exit 1 before any request unless the archive has the sha256 given by --archive-sha256 and passes the seal checks. Reads GITHUB_TOKEN and GITHUB_ACTOR for ghcr.io, and VELNOR_HUB_USERNAME and VELNOR_HUB_TOKEN for Docker Hub. Writes digest=<root digest> to $GITHUB_OUTPUT after every registry names that digest for the tag"
+        about = "Copy a sealed OCI archive to every --image without changing a byte: the root manifest, each child manifest (runtime and attestations) and every blob keep their digests, and only --tag is written, last. Exit 1 before any request unless the archive has the sha256 given by --archive-sha256 and passes the seal checks. On ghcr.io every blob is read back and hashed before any manifest or the tag is written; Docker Hub blobs are checked by HEAD only, because its blob reads redirect to a CDN host that cannot be pinned. Reads GITHUB_TOKEN and GITHUB_ACTOR for ghcr.io, and VELNOR_HUB_USERNAME and VELNOR_HUB_TOKEN for Docker Hub. Writes digest=<root digest> to $GITHUB_OUTPUT after every registry names that digest for the tag"
     )]
     PushOci(ImagePushOciArgs),
     #[command(

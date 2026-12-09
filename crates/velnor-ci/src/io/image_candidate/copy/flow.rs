@@ -11,6 +11,7 @@ use crate::image_candidate::archive::Scanned;
 use crate::image_candidate::hashing::sha256_hex;
 use crate::image_candidate::oci::{self, Attestations, BlobSource, Object, Planned};
 use crate::image_publish::digest::Digest;
+use crate::image_publish::location::Kind;
 use crate::image_publish::target::{Host, Tag, Target};
 use crate::io::append_file;
 use crate::io::image_candidate::publish::{Credential, Registry, parallel};
@@ -98,7 +99,8 @@ impl Copy<'_> {
         let registry = Registry::login(self.run.transport, target, credential)?;
         parallel::each(&self.planned.blobs, &|blob| {
             let entry = &self.scan.blobs[blob.digest.hex()];
-            registry.push_blob(&blob.digest, blob.size, &|| self.source.open(entry))
+            registry.push_blob(&blob.digest, blob.size, &|| self.source.open(entry))?;
+            registry.verify(Kind::Blobs, &blob.digest, blob.size)
         })?;
         for child in &self.planned.children {
             let bytes = manifest_bytes(self.source, self.scan, child)?;

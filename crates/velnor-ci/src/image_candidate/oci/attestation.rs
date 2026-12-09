@@ -8,6 +8,7 @@ use crate::error::CiError;
 use crate::image_candidate::archive::Scanned;
 use crate::image_candidate::hashing::sha256_hex;
 use crate::image_candidate::json::{parse, uint};
+use serde_json::Value;
 
 pub(super) const SLSA: &str = "https://slsa.dev/provenance/v1";
 pub(super) const SPDX: &str = "https://spdx.dev/Document";
@@ -16,6 +17,9 @@ const EMPTY_TYPE: &str = "application/vnd.oci.empty.v1+json";
 const IN_TOTO: &str = "application/vnd.in-toto+json";
 const PREDICATE: &str = "in-toto.io/predicate-type";
 const NAMES_OTHER: &str = "OCI attestation does not name the runtime manifest.";
+const STATEMENT: &str = "https://in-toto.io/Statement/v1";
+const STATEMENT_INCORRECT: &str = "OCI attestation statement is incorrect.";
+const STATEMENT_OTHER_IMAGE: &str = "OCI attestation statement names another image.";
 
 pub(super) struct Attestation {
     pub(super) referenced: BTreeMap<String, (u64, String)>,
@@ -31,6 +35,40 @@ pub(super) fn names(
         Ok(())
     } else {
         fail(NAMES_OTHER)
+    }
+}
+
+fn check_statement(
+    scan: &Scanned,
+    source: &dyn BlobSource,
+    entry: &Descriptor,
+    predicate: &str,
+    runtime: &Descriptor,
+) -> Result<(), CiError> {
+    let Some(blob) = scan.blobs.get(&entry.hex) else {
+        return fail("OCI archive has missing or unreferenced blobs.");
+    };
+    if blob.size != entry.size {
+        return fail("OCI blob size is not the same as its descriptor size.");
+    }
+    let raw = read_metadata(source, blob)?;
+    if sha256_hex(&raw) != entry.hex {
+        return fail(
+            "OCI blob bytes are not the same as the bytes identified by their descriptor.",
+        );
+    }
+    let statement = parse(&raw, "OCI attestation statement")?;
+    let Some(subjects) = statement["subject"].as_array() else {
+        return fail(STATEMENT_INCORRECT);
+    };
+    if statement["_type"] != STATEMENT || statement["predicateType"] != predicate {
+        return fail(STATEMENT_INCORRECT);
+    }
+    let names_runtime = |subject: &Value| subject["digest"]["sha256"] == runtime.hex.as_str();
+    if subjects.iter().all(names_runtime) {
+        Ok(())
+    } else {
+        fail(STATEMENT_OTHER_IMAGE)
     }
 }
 
@@ -110,6 +148,7 @@ pub(super) fn read_attestation(
             return fail("OCI attestation predicate type is not allowed.");
         }
         record_blob(&mut referenced, &entry.hex, entry.size, &entry.media_type)?;
+        check_statement(scan, source, &entry, predicate, runtime)?;
         predicates.push(predicate.to_owned());
     }
     Ok(Attestation {
