@@ -25,7 +25,7 @@ mod testing;
 mod tools;
 mod walk;
 
-use self::binary::{Fetched, provision};
+use self::binary::{Fetched, provision, verify_inputs};
 use self::executable_only::{binary_only, require_runner_temp};
 use self::inputs::MiseInputs;
 use self::isolation::Isolation;
@@ -251,8 +251,10 @@ async fn mise_action(
         require_runner_temp(directory, ctx)?;
     }
     if let ToolsSource::Job(install) = &source {
+        let verified = verify_inputs(inputs)?;
         install.create_homes().await?;
-        if provision(ctx.cancel.as_ref(), inputs, &install.binary).await? == Fetched::Cancelled {
+        let fetched = provision(ctx.cancel.as_ref(), inputs, &verified, &install.binary).await?;
+        if fetched == Fetched::Cancelled {
             return Ok(StepResult::Cancelled);
         }
     }

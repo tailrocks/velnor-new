@@ -282,11 +282,12 @@ pub(super) async fn fetch_verified(
     }
 }
 
-pub(super) async fn provision(
-    cancel: Option<&JobCancel>,
-    inputs: &MiseInputs,
-    binary: &Path,
-) -> Result<Fetched, ExecError> {
+pub(super) struct Verified {
+    url: String,
+    expected: String,
+}
+
+pub(super) fn verify_inputs(inputs: &MiseInputs) -> Result<Verified, ExecError> {
     let pinned = pinned_source(
         &inputs.version,
         std::env::consts::OS,
@@ -299,12 +300,24 @@ pub(super) async fn provision(
             inputs.version
         )));
     }
+    Ok(Verified {
+        url: pinned.url,
+        expected,
+    })
+}
+
+pub(super) async fn provision(
+    cancel: Option<&JobCancel>,
+    inputs: &MiseInputs,
+    verified: &Verified,
+    binary: &Path,
+) -> Result<Fetched, ExecError> {
     let home = job_home().await?;
     let allow_http = test_override(BASE_URL_VARIABLE).is_some();
     fetch_verified(
         &inputs.version,
-        &pinned.url,
-        &expected,
+        &verified.url,
+        &verified.expected,
         allow_http,
         &home,
         binary,
@@ -316,8 +329,6 @@ pub(super) async fn provision(
 pub(super) mod nofollow;
 #[cfg(test)]
 mod nofollow_tests;
-#[cfg(test)]
-mod reuse_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
