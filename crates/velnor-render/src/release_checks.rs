@@ -149,7 +149,7 @@ fn job(plan: &ReleasePlan, check: &CheckPlan) -> RenderedJob {
     steps.push(RenderedStep {
         name: check.name.clone(),
         run: Some(check.run.clone()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     let scopes: Vec<(&str, &str)> = check
         .permissions

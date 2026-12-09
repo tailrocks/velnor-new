@@ -289,7 +289,7 @@ fn step_body_tail(
         StepKind::TestSetup { name, run, .. } | StepKind::Ansible { name, run } => RenderedStep {
             name: name.clone(),
             run: Some(run.clone()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         StepKind::GeneratorCheck { from_source } => {
             generator_check_step(*from_source, directory, lane)
@@ -377,6 +377,6 @@ fn fail_when_a_need_failed() -> RenderedStep {
         name: "Fail when a Rust job failed or was cancelled".to_owned(),
         condition: Some(A_NEED_FAILED.to_owned()),
         run: Some("exit 1".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

@@ -20,9 +20,9 @@ use crate::release_outputs::{commit_outputs, output_collisions};
 use crate::release_source::{Source, source_of};
 use crate::release_steps::{
     APP_TOKEN_OUTPUT, RECORD_GROUPS_HELPER, RECORD_RECOVERY_HELPER, TOOLCHAIN, app_token, checkout,
-    expression, install_release_plz, join, label, permissions, refuse_commands,
-    release_plz_arguments, release_plz_step, require_app_token_helper, revoke_app_token,
-    shell_word, variables,
+    expression, install_release_plz, join, label, open_release_pr_step, permissions,
+    refuse_commands, release_plz_arguments, require_app_token_helper, revoke_app_token, shell_word,
+    tag_releases_step, variables,
 };
 use crate::rules::{
     MAX_WORKFLOW_BYTES, RenderedConcurrency, RenderedJob, RenderedStep, RenderedWorkflow,
@@ -216,9 +216,9 @@ fn release_pr(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         ("pull-requests", "write"),
     ]));
     steps.extend(plan.roots.iter().map(|root| {
-        release_plz_step(
+        open_release_pr_step(
             format!("Open the release pull request of {}", label(root)),
-            &format!("release-plz release-pr {}", release_plz_arguments(root)),
+            &release_plz_arguments(root),
         )
     }));
     only_while_newest(&mut steps);
@@ -262,12 +262,10 @@ fn tag(plan: &ReleasePlan, helper: &HelperRelease) -> RenderedJob {
         .map(|index| format!("\"$RUNNER_TEMP/release-{index}.json\""))
         .collect();
     steps.extend(plan.roots.iter().zip(&files).map(|(root, file)| {
-        release_plz_step(
+        tag_releases_step(
             format!("Tag the releases of {}", label(root)),
-            &format!(
-                "release-plz release {} -o json > {file}",
-                release_plz_arguments(root)
-            ),
+            &release_plz_arguments(root),
+            file,
         )
     }));
     steps.push(record(plan, helper, &files));
@@ -324,7 +322,7 @@ fn source_preflight(plan: &ReleasePlan) -> RenderedStep {
         run: Some(format!(
             "velnor-ci release preflight --repo=\"$REPOSITORY\" --verified-commit=\"$COMMIT\" {prefixes}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -363,7 +361,7 @@ fn record(plan: &ReleasePlan, helper: &HelperRelease, files: &[String]) -> Rende
         name: "Record the released packages and the commits their tags are on".to_owned(),
         env,
         run: Some(format!("{run} {files}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -394,6 +392,6 @@ pub(crate) fn newest_check() -> RenderedStep {
             "gh api \"repos/$REPOSITORY/git/ref/heads/$BRANCH\" --jq '\"newest=\\(.object.sha == env.COMMIT)\"' >> \"$GITHUB_OUTPUT\""
                 .to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

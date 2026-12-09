@@ -175,7 +175,7 @@ fn verify_step(verb: ToolsLocalVerb, anchor: &ToolsAnchor) -> RenderedStep {
         shared: true,
         env,
         run: Some(format!("velnor-ci tools-verify {word}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -199,7 +199,7 @@ fn clear_step() -> RenderedStep {
     RenderedStep {
         name: "Clear the tools directories".to_owned(),
         run: Some("velnor-ci tools-local clear".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -281,7 +281,7 @@ pub(crate) fn tools_local_step(
         run: Some(format!(
             "velnor-ci tools-local {word} --key \"$VELNOR_TOOLS_KEY\""
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -313,7 +313,7 @@ fn tools_restored_step(key: String) -> RenderedStep {
             "printf 'cache-primary-key=%s\\ncache-matched-key=%s\\ncache-hit=%s\\n' \"$CACHE_KEY\" \"${NODE_HIT:+$CACHE_KEY}$MATCHED\" \"$EXACT\" >> \"$GITHUB_OUTPUT\""
                 .to_owned(),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -334,7 +334,7 @@ fn tools_saved_key_step(key: String) -> RenderedStep {
         )),
         env: vec![("CACHE_KEY".to_owned(), Value::Expr(key))],
         run: Some("echo \"key=$CACHE_KEY\" >> \"$GITHUB_OUTPUT\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -371,7 +371,7 @@ fn tools_saved_step() -> RenderedStep {
             )),
         )],
         run: Some("velnor-ci cache check --success \"$CACHE_OK\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

@@ -60,7 +60,7 @@ fn restore(asset: &ReleaseAsset, index: usize) -> RenderedStep {
         condition: Some(format!("${{{{ {PRIVATE_REPOSITORY} }}}}")),
         uses: Some(CACHE_RESTORE.to_owned()),
         with: cache_with(asset),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -74,7 +74,7 @@ fn save(asset: &ReleaseAsset, index: usize) -> RenderedStep {
         continue_on_error: true,
         uses: Some(CACHE_SAVE.to_owned()),
         with: cache_with(asset),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -126,6 +126,6 @@ fn fetch(assets: &[ReleaseAsset]) -> RenderedStep {
             ),
         ],
         run: Some(format!("velnor-ci fetch-assets {}", arguments.join(" "))),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

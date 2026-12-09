@@ -22,7 +22,7 @@ pub(crate) fn delta_step(root: &CacheRoot, verb: &str) -> RenderedStep {
             )),
         )],
         run: Some(format!("velnor-ci delta {verb}{args}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

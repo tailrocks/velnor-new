@@ -630,6 +630,15 @@ until the version check lands it describes the target for that part.
   `check-config` refuses `semver_check` other than `false`, and refuses a
   crates.io publish without `publish_no_verify = true`, so `cargo publish` gets
   `--no-verify`. None of the rest compiles or runs a build script.
+- The generated `tag` step passes `--no-verify` itself, so the guard does not
+  rest on the config alone: release-plz copies the flag into the default and
+  every package config (`release_plz/src/args/release.rs:114`,
+  `release_plz/src/config.rs:117-130`), and `cargo publish --no-verify` skips
+  `verify::run_verify` (cargo 0.101.0, `ops/cargo_package/mod.rs:348`). The
+  token-order check in `release_token_excuse.rs` excuses a step that runs while
+  a token is alive only when a constant names its job and step, the step has
+  that flag, and a generated `check-config` step for the same config comes before
+  the first mint. A renderer mark does not excuse a step by itself.
 - `check-config` runs before the token exists and refuses every setting that
   names a program: external commands, `rustc-wrapper`, credential providers,
   `include` and any key off the allowlist. It also refuses a `.cargo/config` or

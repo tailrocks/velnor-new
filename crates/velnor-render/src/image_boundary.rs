@@ -108,7 +108,7 @@ pub fn check_image_boundary(jobs: &[RenderedJob]) -> Vec<RuleViolation> {
         if job.env.iter().any(|(name, value)| {
             carries_a_secret(&RenderedStep {
                 env: vec![(name.clone(), value.clone())],
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             })
         }) {
             found.push(violation(

@@ -133,16 +133,16 @@ mod tests {
                 steps: vec![
                     RenderedStep {
                         uses: Some("actions/checkout@v4".to_owned()),
-                        ..RenderedStep::default()
+                        ..RenderedStep::generated()
                     },
                     RenderedStep {
                         env: vec![(overriding.to_owned(), Value::Text("false".to_owned()))],
                         run: Some(run.to_owned()),
-                        ..RenderedStep::default()
+                        ..RenderedStep::generated()
                     },
                     RenderedStep {
                         run: Some(INSTALL.to_owned()),
-                        ..RenderedStep::default()
+                        ..RenderedStep::generated()
                     },
                 ],
                 ..RenderedJob::default()

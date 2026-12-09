@@ -16,7 +16,7 @@ fn job(id: &str, steps: usize) -> RenderedJob {
             .map(|index| RenderedStep {
                 name: format!("step {index} {}", "n".repeat(150)),
                 run: Some("echo ok".to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             })
             .collect(),
         ..RenderedJob::default()

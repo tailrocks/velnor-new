@@ -126,6 +126,6 @@ fn check_dispatch_ref() -> RenderedStep {
             "${{ github.event.repository.default_branch }}",
         )]),
         run: Some("test \"$GITHUB_REF\" = \"refs/heads/$DEFAULT_BRANCH\"".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

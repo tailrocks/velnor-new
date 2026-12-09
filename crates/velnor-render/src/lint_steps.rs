@@ -31,7 +31,7 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
             RenderedStep {
                 name: "Lint the workflows".to_owned(),
                 run: Some(words.join(" ")),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             }
         }
         LintCommand::Alint { config } => RenderedStep {
@@ -39,17 +39,17 @@ pub(crate) fn lint_step(command: &LintCommand) -> RenderedStep {
             run: Some(format!(
                 "alint --format github --config {config} --fail-on-warning check ."
             )),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         LintCommand::Probe(script) => RenderedStep {
             name: format!("Run {script}"),
             run: Some(format!("bash {script}")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         LintCommand::MiseTask(task) => RenderedStep {
             name: format!("Run the mise task {task}"),
             run: Some(format!("mise run --force --skip-tools {task}")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     }
 }

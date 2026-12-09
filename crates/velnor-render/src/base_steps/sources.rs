@@ -71,7 +71,7 @@ fn fetch_all_steps(manifests: &[RepoPath], lane: crate::cargo::CargoLane) -> Vec
                 "{FETCH_ROOTS} {}",
                 roots_argument(manifests, &roots, lane.literal_roots)
             )),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         })
         .collect()
 }
@@ -89,7 +89,7 @@ pub(crate) fn sources_fetch_all(
     fetch_all_steps(manifests, lane)
         .into_iter()
         .next()
-        .unwrap_or_default()
+        .unwrap_or_else(RenderedStep::generated)
 }
 
 pub(crate) fn sources_fetch_all_rest(

@@ -43,7 +43,7 @@ fn install_mise_binary() -> RenderedStep {
                 Value::Expr("${{ runner.temp }}".to_owned()),
             ),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -60,7 +60,7 @@ fn write(name: &str, variable: &str, content: String, command: String) -> Render
         name: name.to_owned(),
         env: vec![(variable.to_owned(), Value::Text(content))],
         run: Some(command),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -78,12 +78,12 @@ pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Ve
         RenderedStep {
             name: "Make the build tools folder".to_owned(),
             run: Some(format!("mkdir \"{FOLDER}\"")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         RenderedStep {
             name: "Write an empty mise config".to_owned(),
             run: Some(format!(": > \"{FOLDER}/empty.toml\"")),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
         write(
             "Write the build tools config",
@@ -121,7 +121,7 @@ pub(crate) fn tool_steps(tools: &BuildTools, zigbuild: bool, runner: &str) -> Ve
                 ),
             ],
             run: Some(INSTALL.to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         },
     ];
     steps.into_iter().map(configured).collect()

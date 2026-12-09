@@ -135,7 +135,7 @@ fn steps_never_set_a_shell_and_the_workflow_default_is_the_hardened_one() -> Tes
                 name: "trusted".to_owned(),
                 run: Some(". \"$VELNOR_EXEC\" plan".to_owned()),
                 shell: Some(DEFAULT_SHELL.to_owned()),
-                ..RenderedStep::default()
+                ..RenderedStep::generated()
             }],
             ..RenderedJob::default()
         }],

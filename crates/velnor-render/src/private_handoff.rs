@@ -50,7 +50,7 @@ pub(crate) fn keygen() -> RenderedStep {
         id: Some(KEY_STEP.to_owned()),
         name: "Generate the key of this job".to_owned(),
         run: Some("velnor-ci sources keygen".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -61,7 +61,7 @@ pub(crate) fn key() -> RenderedStep {
             "velnor-key ${{{{ steps.{KEY_STEP}.outputs.public }}}}"
         )),
         run: Some("true".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -85,7 +85,7 @@ pub(crate) fn open(
         run: Some(format!(
             "velnor-ci sources open --from {HANDOFF_DIRECTORY} --public-key {signing_public_key} --job-key {job_key}{assets}"
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

@@ -243,7 +243,7 @@ fn trusted_helper_arguments_still_reject_shell_syntax() -> TestResult {
                 steps: vec![RenderedStep {
                     name: "trusted helper".to_owned(),
                     run: Some(format!("{command}{suffix}")),
-                    ..RenderedStep::default()
+                    ..RenderedStep::generated()
                 }],
                 ..RenderedJob::default()
             }],

@@ -13,7 +13,7 @@ pub(crate) fn say_draft_failed() -> RenderedStep {
         name: "Say why: CI is not requested on a draft pull request".to_owned(),
         condition: Some(IS_DRAFT.to_owned()),
         run: Some(DRAFT_ERROR.to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn clear_run_label() -> RenderedStep {
             "curl --fail --silent --show-error --request DELETE --header @- --header \"Accept: application/vnd.github+json\" \"$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/{}\" <<<\"Authorization: Bearer $GH_TOKEN\"",
             CI_RUN_LABEL.replace(':', "%3A")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -44,6 +44,6 @@ pub(crate) fn fail_on_draft() -> RenderedStep {
             .to_owned(),
         condition: Some(IS_DRAFT.to_owned()),
         run: Some("exit 1".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

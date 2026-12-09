@@ -33,6 +33,6 @@ pub(crate) fn budget_step(
         }))
         .collect(),
         run: Some(format!("velnor-ci bench budget --last {last}")),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

@@ -71,7 +71,7 @@ pub(crate) fn render(kind: &StepKind) -> RenderedStep {
         StepKind::ReleaseAssets { assets, part } => {
             crate::private_steps::release_asset_steps::render(assets, part)
         }
-        _ => RenderedStep::default(),
+        _ => RenderedStep::generated(),
     }
 }
 
@@ -141,7 +141,7 @@ fn privacy() -> RenderedStep {
         name: "Check that the repository is private".to_owned(),
         env: api_env(),
         run: Some("velnor-ci cache private-repo".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -177,7 +177,7 @@ pub(crate) fn install_rust_toolchain(toolchain: &str) -> RenderedStep {
             "rustup toolchain install {} --profile minimal --no-self-update",
             shell_word(toolchain)
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -209,7 +209,7 @@ pub(crate) fn check() -> RenderedStep {
             ),
         ],
         run: Some("velnor-ci private-token-allowed".to_owned()),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -252,7 +252,7 @@ pub(crate) fn app_token(
             shell_word(owner),
             names.join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -273,7 +273,7 @@ pub(crate) fn advisory_fetch(configs: &[Option<RepoPath>]) -> RenderedStep {
     RenderedStep {
         name: "Fetch the RustSec advisory database".to_owned(),
         run: Some(run),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

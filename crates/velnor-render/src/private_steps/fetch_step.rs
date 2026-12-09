@@ -121,7 +121,7 @@ fn step(entries: &[Entry<'_>], listed: bool, auth: Auth<'_>) -> RenderedStep {
         name: name.to_owned(),
         env: variable.into_iter().chain(env).collect(),
         run: Some(run),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

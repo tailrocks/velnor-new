@@ -226,7 +226,7 @@ pub(crate) fn publish(
             plan.app_slug(),
             publish_files(plan, family)
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     bind_version(&mut steps);
     let gate = if family.attest {

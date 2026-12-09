@@ -205,7 +205,7 @@ fn tag_job(
             packages.join(" "),
             files.join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     });
     if !source.tag_push {
         only_while_newest(&mut steps);

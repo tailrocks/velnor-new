@@ -24,7 +24,7 @@ pub(crate) fn install_tools(only: Option<&str>) -> RenderedStep {
         name: "Install tools".to_owned(),
         uses: Some(MISE.to_owned()),
         with,
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -41,7 +41,7 @@ pub(crate) fn install_mise() -> RenderedStep {
             ("install".to_owned(), Value::Bool(false)),
             ("cache".to_owned(), Value::Bool(false)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -59,7 +59,7 @@ pub(crate) fn install_helper(release: &HelperRelease) -> RenderedStep {
         uses: Some(format!("{SETUP_VELNOR_ACTION}@{}", release.action())),
         uses_comment: Some(version.release_tag()),
         with,
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -111,7 +111,7 @@ pub(crate) fn install_generator_step(release: &HelperRelease) -> RenderedStep {
             ),
             ("VELNOR_GEN_SHA256".to_owned(), Value::Expr(choice(digest))),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -138,7 +138,7 @@ pub(crate) fn generator_check_step(
         return RenderedStep {
             name: "Check the generated workflow".to_owned(),
             run: Some("velnor-gen check --verify-release".to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         };
     }
     let offline = if lane.offline { " --offline" } else { "" };
@@ -154,6 +154,6 @@ pub(crate) fn generator_check_step(
             .into_iter()
             .chain(lane.offline.then(offline_env))
             .collect(),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }

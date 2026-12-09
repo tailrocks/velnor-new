@@ -4,7 +4,7 @@
 use velnor_model::{HelperRelease, RELEASE_PLZ_FILE};
 use velnor_release::{ReleasePlan, RootPlan};
 
-use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Trust, Value};
+use crate::rules::{RenderedJob, RenderedStep, Rule, RuleViolation, Value};
 use crate::steps::{CHECKOUT, MISE};
 
 pub(crate) const RECORD_RECOVERY_HELPER: (u64, u64, u64) = (0, 1, 93);
@@ -43,7 +43,7 @@ pub(crate) fn checkout(reference: &str, depth: u64) -> RenderedStep {
             ("fetch-depth".to_owned(), Value::Int(depth)),
             ("persist-credentials".to_owned(), Value::Bool(false)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -60,7 +60,7 @@ pub(crate) fn install_tool(tool: &str) -> RenderedStep {
             ("install_args".to_owned(), Value::Text(tool.to_owned())),
             ("cache".to_owned(), Value::Bool(false)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -71,7 +71,7 @@ fn run_step(name: &str, run: String, env: Vec<(String, Value)>) -> RenderedStep 
         name: name.to_owned(),
         env,
         run: Some(run),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -147,7 +147,7 @@ pub(crate) fn app_token(scopes: &[(&str, &str)]) -> RenderedStep {
             "velnor-ci app-token --owner=\"$OWNER\" --repository=\"$REPOSITORY\" {}",
             permissions.join(" ")
         )),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn revoke_app_token(mut job: RenderedJob) -> RenderedJob {
                 ("VELNOR_API_URL", "${{ github.api_url }}"),
             ]),
             run: Some("velnor-ci revoke-token".to_owned()),
-            ..RenderedStep::default()
+            ..RenderedStep::generated()
         });
     }
     job
@@ -256,11 +256,12 @@ pub(crate) fn refuse_commands(roots: &[RootPlan], tag_job: bool) -> RenderedStep
             .collect::<Vec<_>>()
             .join(" "),
         ),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
-pub(crate) fn release_plz_step(name: String, run: &str) -> RenderedStep {
+pub(crate) const NO_VERIFY: &str = "--no-verify";
+fn release_plz_step(name: String, run: String) -> RenderedStep {
     let mut env = variables(&[
         ("GITHUB_TOKEN", APP_TOKEN_OUTPUT),
         ("GIT_TOKEN", APP_TOKEN_OUTPUT),
@@ -277,13 +278,20 @@ pub(crate) fn release_plz_step(name: String, run: &str) -> RenderedStep {
     RenderedStep {
         name,
         env,
-        trust: Trust::ThirdParty,
-        run: Some(format!(
-            "{RELEASE_PLZ_BIN} {}",
-            run.strip_prefix("release-plz ").unwrap_or(run)
-        )),
-        ..RenderedStep::default()
+        run: Some(run),
+        ..RenderedStep::third_party()
     }
+}
+
+pub(crate) fn open_release_pr_step(name: String, arguments: &str) -> RenderedStep {
+    release_plz_step(name, format!("{RELEASE_PLZ_BIN} release-pr {arguments}"))
+}
+
+pub(crate) fn tag_releases_step(name: String, arguments: &str, output: &str) -> RenderedStep {
+    release_plz_step(
+        name,
+        format!("{RELEASE_PLZ_BIN} release {NO_VERIFY} {arguments} -o json > {output}"),
+    )
 }
 
 pub(crate) fn release_plz_arguments(root: &RootPlan) -> String {

@@ -70,7 +70,7 @@ pub(crate) fn checkout() -> RenderedStep {
             ("fetch-depth".to_owned(), Value::Int(1)),
             ("persist-credentials".to_owned(), Value::Bool(false)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 

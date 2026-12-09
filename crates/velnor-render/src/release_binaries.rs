@@ -352,7 +352,7 @@ pub(crate) fn command(name: String, run: String) -> RenderedStep {
     RenderedStep {
         name,
         run: Some(run),
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -377,7 +377,7 @@ pub(crate) fn upload(name: String, path: String) -> RenderedStep {
             ),
             ("retention-days".to_owned(), Value::Int(1)),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
 
@@ -394,6 +394,6 @@ pub(crate) fn download_to(name: String, path: &str) -> RenderedStep {
             ("name".to_owned(), Value::Text(name)),
             ("path".to_owned(), Value::Text(path.to_owned())),
         ],
-        ..RenderedStep::default()
+        ..RenderedStep::generated()
     }
 }
