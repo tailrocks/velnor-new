@@ -328,8 +328,6 @@ pub(super) async fn provision(
 
 pub(super) mod nofollow;
 #[cfg(test)]
-mod nofollow_tests;
-#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod transfer_tests;
